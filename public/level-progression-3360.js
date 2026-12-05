@@ -49,6 +49,7 @@ function root(){if(!g)return{};g.campaign=g.campaign||{};let z=g.campaign.levelR
 function hs(h){let r=root();return r.hero[h]||(r.hero[h]={used:{},round:{},buff:{},turnStart:null})}
 function worldAuthority3360(){return typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected()}
 function used(h,k){
+ if(h==='Aldric'&&k===16&&window.ascAldricLegendaryBastion1061?.used(g))return true;
  if(h==='Rowan'&&k===16&&window.ascRowanOneShot1061?.used(g))return true;
  if(h==='Lucien'&&k===15&&window.ascLucienStorm1061?.used(g))
   return !window.ascLucienStorm1061.pending(g,h);
@@ -228,7 +229,17 @@ function useAbility(h,L){
  if(L===13||L===14){if(h==='Rowan'&&L===14){if(x.round.deathmark===g.round){logL('Deathmark already chosen this Round.');return}q=chooseEnemy(h,'Deathmark — choose Quarry',1);if(!q)return;x.round.deathmark=g.round;x.buff.quarry=q.en;addCond(q.en,'Marked');logL(`Deathmark: ${q.en.name} is Rowan's Quarry this turn.`);sync();return}if(h==='Asha'&&L===13){if(x.round.spiritRoad===g.round)return;q=totemKeys().filter(k=>{let [tx,ty]=k.split(',').map(Number),p=pos(h);return graphDistance(p.x,p.y,tx,ty)<=1});if(!q.length)return logL('Spirit Road: no Totem in Asha\'s or a connected Location.');x.round.spiritRoad=g.round;triggerTotem(q[0],'Spirit Road');sync();return}if(h==='Seraphine'&&L===13){if(x.round.banner===g.round)return;let allies=partyHeroes().filter(a=>a!==h&&!heroDefeated(a)&&same(a,h)),a=chooseHero(allies,'Banner of Oaths — choose ally');if(!a)return;x.round.banner=g.round;if(heroHasCondition(a,'Frightened'))removeHeroCondition(a,'Frightened');else if(heroHasCondition(a,'Marked'))removeHeroCondition(a,'Marked');else addHeroCondition(a,'Guarded');logL('Banner of Oaths resolves.');sync();return}logL(`${AB[h][L][0]} is a passive/triggered ability and is active automatically.`);return}
  if(used(h,L))return logL(`${AB[h][L][0]} was already used this Quest.`);
  switch(h){
-  case'Aldric': if(L===15){return logL('Aegis Eternal triggers when the same effect damages 2 or more Heroes; the game will prompt at that moment.')}else{if(!spend(h,1))return;use(h,L);x.buff.bastionUntilRound=g.round+1;x.buff.bastion=true;for(const a of partyHeroes().filter(a=>!heroDefeated(a)))addHeroCondition(a,'Guarded');logL('Legendary Bastion: all living Heroes gain +2 Armor and forced-move immunity until Aldric\'s next turn.')}break;
+  case'Aldric': {
+   if(L===15)return logL('Aegis Eternal triggers when the same effect damages 2 or more Heroes; the game will prompt at that moment.');
+   const rules=window.ascAldricLegendaryBastion1061;
+   if(!rules||controlledHero()!==h||!mpCanControl(h))return;
+   if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom)
+    return window.ascMechanics33621?.command(rules.op,{},h);
+   const pending=busy()||window.ascFirstVisit1061?.blocking(g,h)||window.ascPartyResourceExtras1058?.pending(g);
+   const result=rules.start(g,h,{turnHero:g.activeHero,pending,log:logL});
+   if(result.error)return logL(result.error);
+   sync();return result;
+  }
   case'Lyra': if(L===15)return logL('No Witnesses triggers automatically after Lyra defeats an Enemy.');return nightSovereign();
   case'Elara': if(L===15){return logL('Miracle Weaver triggers automatically when a Hero would be Defeated.')}else{if(!spend(h,1))return;use(h,L);for(const a of partyHeroes().filter(a=>!heroDefeated(a))){healHeroBy(a,5,'Saint of Dawn');removeHarm(a);addHeroCondition(a,'Inspired')}logL('Saint of Dawn resolves.')}break;
   case'Vaelis': if(L===16&&worldAuthority3360())return window.ascMechanics33621.command('RUNIC_MASTER_REALITY_1061',{},h);if(L===15){let a=chooseHero(partyHeroes().filter(a=>!heroDefeated(a)),'Chronarch — choose Hero');if(!a)return;use(h,L);let p=x.turnStart?.[a]||root().roundStart?.[a];if(p)enterHeroLocation(a,p.x,p.y,'Chronarch');let s=st(a);if(s)s.actions=Math.min(3,Number(s.actions||0)+1);logL(`Chronarch: ${heroDisplayName(a)} returns to the recorded turn-start Location and restores 1 Action.`)}else{if(!spend(h,1))return;use(h,L);x.buff.masterRealityRound=g.round;x.buff.masterRealityCopies=0;logL('Master of Reality: first three non-Reaction Spells this round generate free echo cards.')}break;

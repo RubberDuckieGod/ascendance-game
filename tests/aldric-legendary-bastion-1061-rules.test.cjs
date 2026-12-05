@@ -1,0 +1,71 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const R=require('../public/aldric-legendary-bastion-1061.js');
+const W=require('../public/enemy-world-v1074.js');
+const A=require('../public/enemy-hero-attack-v1074.js');
+
+function fixture(){
+ const enemy={enemyId:'E018',enemyUid1074:'BODYGUARD',name:'Goblin Chieftain’s Bodyguard',hp:40,max:40,armor:3,conditions:[]};
+ return {round:3,phase:'Hero Phase',activeHero:'Aldric',partyHeroes:['Aldric','Lyra','Rowan'],hero:{x:0,y:0},
+  hp:14,actions:3,conditions:[],lyra:{x:1,y:0,hp:7,actions:0,conditions:[]},
+  heroRuntimeStates:{Rowan:{x:0,y:0,hp:0,conditions:[]}},xp:{Aldric:13500},levels:{Aldric:16,Lyra:1},
+  campaign:{currentQuest:'Q003',instanceId32537:'bastion-direct',day:4,downtime:false},
+  inventory:{Aldric:[],Lyra:[]},equipped:{Aldric:{Weapon:'EQ054',Accessory:[]},Lyra:{Weapon:'EQ001',Accessory:[]}},
+  equippedInstances1061:{Aldric:{Weapon:{id:'EQ054',instanceId:'bastion-crossbow'}}},
+  tiles:{'0,0':{id:'L000',edges:{E:true},revealed:true,enemies:[enemy]},
+   '1,0':{id:'L001',edges:{W:true,E:true},revealed:true,enemies:[]},
+   '2,0':{id:'L004',edges:{W:true},revealed:true,enemies:[]}}};
+}
+const firstHit={hitId:'typed-attack/1',heroHpBefore:14,heroHpAfter:12};
+
+test('Legendary Bastion pays a general Action and protects living party members until Aldric actually starts',()=>{
+ const g=fixture();
+ assert.match(R.start(g,'Lyra').error,/Level 16 Aldric/);
+ assert.match(R.start(g,'Aldric',{turnHero:'Lyra'}).error,/current Hero turn/);
+ g.attackOnlyActions=3;
+ assert.match(R.start(g,'Aldric').error,/general Action/);
+ delete g.attackOnlyActions;
+ assert.deepEqual(R.start(g,'Aldric'),{cost:1,active:true,patchChanged:true});
+ assert.equal(g.actions,2);
+ assert.deepEqual(g.conditions,[]);
+ assert.equal(W.buffs(g,'Aldric','armor'),2);
+ assert.equal(W.buffs(g,'Lyra','armor'),2);
+ assert.equal(R.active(g,'Rowan'),false);
+ assert.equal(W.apply(g,{type:'moveHero',targetId:'Lyra',fromKey:'1,0',toKey:'2,0',forced:true}),false);
+ assert.equal(g.lyra.x,1);
+ g.round=4;R.heroStart(g,'Lyra','turn-lyra');
+ assert.equal(R.armor(g,'Lyra'),2);
+ R.heroStart(g,'Aldric','next-turn-aldric');
+ assert.equal(R.armor(g,'Lyra'),0);
+ assert.match(R.start(g,'Aldric').error,/already been used this Quest/);
+ assert.equal(g.actions,2);
+});
+
+test('Legendary Bastion checks the original legal target, Powerful Shot and the exact equipped crossbow',()=>{
+ const g=fixture(),enemy=g.tiles['0,0'].enemies[0];
+ R.start(g,'Aldric');g.hp=12;
+ const shot=R.resolve(g,'Aldric',enemy.enemyUid1074,firstHit,true);
+ assert.equal(shot.attack.armor,1);
+ assert.equal(shot.attack.damage,shot.attack.attackValue-1);
+ assert.equal(enemy.hp,40-shot.attack.damage);
+ assert.equal(g.actions,2);
+ assert.equal(A.crossbowUnloaded(g,'Aldric'),true);
+ assert.equal(shot.attack.copy,'EQ054:copy:bastion-crossbow');
+ assert.equal(R.resolve(g,'Aldric',enemy.enemyUid1074,{...firstHit,hitId:'typed-attack/2'},true),null);
+});
+
+test('Legendary Bastion records declined, unloaded and lethal first hits without firing again',()=>{
+ for(const kind of ['declined','unloaded','lethal','unreachable']){
+  const g=fixture(),enemy=g.tiles['0,0'].enemies[0];
+  R.start(g,'Aldric');
+  if(kind==='unloaded')g[A.explosiveCrossbowField]={'EQ054:copy:bastion-crossbow':true};
+  if(kind==='unreachable')g.tiles['0,0'].revealed=false;
+  const hit=kind==='lethal'?{...firstHit,heroHpAfter:0}:firstHit;
+  g.hp=hit.heroHpAfter;
+  assert.equal(R.resolve(g,'Aldric',enemy.enemyUid1074,hit,kind!=='declined').attack,undefined,kind);
+  assert.equal(enemy.hp,40,kind);
+  g.hp=7;
+  assert.equal(R.resolve(g,'Aldric',enemy.enemyUid1074,{...firstHit,hitId:'typed-attack/2'},true),null,kind);
+ }
+});

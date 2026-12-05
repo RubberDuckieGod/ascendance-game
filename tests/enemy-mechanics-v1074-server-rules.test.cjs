@@ -656,6 +656,96 @@ test('Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack o
  assert.equal(Attack.crossbowUnloaded(saved,hero),true);
 });
 
+test('Legendary Bastion atomically pays Aldric and lets the damaged owner choose the first Heavy Crossbow retaliation',async()=>{
+ const R=require('../public/aldric-legendary-bastion-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');
+ const {a,b,name}=await room('E018',{owner:'Aldric',peer:'Lyra',enemy:{hp:40,max:40},setup(g){
+  g.activeHero='Aldric';g.xp.Aldric=13500;g.levels.Aldric=16;g.equipped.Lyra.Weapon='EQ054';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+ }});
+ const baseline=(await a.canonical()).data.game;
+ assert.equal((await b.rpc('MECHANICS_COMMAND',R.op)).type,'MECHANICS_COMMAND_REJECTED');
+ const rest=path.join(dir,name+'.json.tmp');
+ fs.mkdirSync(rest);
+ let failed;
+ try{failed=await a.rpc('MECHANICS_COMMAND',R.op,{id:'BASTION-ACTIVATE'})}
+ finally{fs.rmdirSync(rest)}
+ assert.match(failed.data.reason,/could not be saved/);
+ assert.equal((await a.canonical()).data.game.actions,baseline.actions);
+ const paid=await a.rpc('MECHANICS_COMMAND',R.op,{id:'BASTION-ACTIVATE'});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.op,{id:'BASTION-ACTIVATE'})).data.duplicate,true);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.op)).type,'MECHANICS_COMMAND_REJECTED');
+ const activated=(await b.canonical()).data;
+ assert.equal(activated.game.actions,baseline.actions-1);
+ assert.equal(R.armor(activated.game,'Aldric'),2);
+ assert.equal(R.armor(activated.game,'Lyra'),2);
+ const stale=copy(activated);
+ delete stale.game[R.field];
+ stale.game.campaign.levelRuntime3360={quest:'Q003',hero:{Aldric:{used:{16:true},buff:{bastion:true,bastionUntilRound:8}}}};
+ await patch(a,stale);
+ const preserved=(await b.canonical()).data.game;
+ assert.deepEqual(R.receipt(preserved),R.receipt(activated.game));
+ assert.equal(preserved.campaign.levelRuntime3360?.hero.Aldric?.buff?.bastion,undefined);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal(R.armor((await a.canonical()).data.game,'Lyra'),2);
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const witness={hitId:`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`,heroHpBefore:game.lyra.hp,heroHpAfter:game.lyra.hp-2,
+  heroKey:'0,0',enemyKey:'0,0',enemyHp:40,heroConditions:[],enemyConditions:[]};
+ const request={id:'BASTION-FIRST-HIT',phaseTxnId:job.phaseTxnId,sourceUid:enemyId,targetId:'Lyra',
+  sourceHash1074:C.source.sha256,legendaryBastion1061:witness};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...request,id:'BASTION-ZERO-HIT',
+  legendaryBastion1061:{...witness,heroHpAfter:witness.heroHpBefore}}),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,'BASTION-ZERO-HIT');
+ const offerAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',request);
+ await b.wait(offerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===request.id);
+ const choice={id:request.id,optionId:'retaliate'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',choice),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,request.id);
+ const responseAt=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',choice);
+ const hit=(await a.wait(responseAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===request.id)).data.legendaryBastion1061;
+ assert.equal(hit.attack.armor,1);
+ assert.equal(hit.attack.damage,hit.attack.attackValue-1);
+ assert.equal(hit.attack.copy,Attack.reloadableCrossbow(game,'Lyra','EQ054').copy);
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...request,id:'BASTION-REPEAT-HIT'}),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,'BASTION-REPEAT-HIT');
+ const declinedAt=a.messages.length,declinedId='BASTION-ALDRIC-DECLINES';
+ a.send('ENEMY_CHOICE_REQUEST1074',{...request,id:declinedId,targetId:'Aldric',
+  legendaryBastion1061:{...witness,hitId:witness.hitId.replace(/1$/,'2'),enemyHp:hit.attack.after,
+   heroHpBefore:game.hp,heroHpAfter:game.hp-1}});
+ await a.wait(declinedAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===declinedId);
+ const declinedReply=(await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id:declinedId,optionId:'decline'}),
+  m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===declinedId)).data.legendaryBastion1061;
+ assert.equal(declinedReply.attack,undefined);
+ game.lyra.hp=witness.heroHpAfter;game.hp=declinedReply.after;enemy.hp=hit.attack.after;
+ game[Attack.explosiveCrossbowField]={[hit.attack.copy]:true};
+ Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/approved Legendary Bastion/);
+ Object.assign(game[R.field].hits,{Lyra:hit,Aldric:declinedReply});
+ const settled=await commit();
+ assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(saved[R.field].hits,{Lyra:hit,Aldric:declinedReply});
+ assert.equal(Attack.crossbowUnloaded(saved,'Lyra'),true);
+ assert.equal(R.armor(saved,'Lyra'),2);
+ const token=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');
+ b.ws.terminate();await ended;
+ const restored=await connect(name,'Lyra');
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(R.receipt((await restored.canonical()).data.game),R.receipt(saved));
+ const lyraTurn=await restored.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(lyraTurn.type,'TURN_COMMAND_ACK',JSON.stringify(lyraTurn.data));
+ assert.equal(R.armor((await a.canonical()).data.game,'Lyra'),2);
+ assert.equal((await restored.rpc('TURN_COMMAND','PASS',{round:2})).type,'TURN_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+ assert.equal(R.armor((await restored.canonical()).data.game,'Lyra'),0);
+});
+
 test('Bloodletter Axe Counter Strike commits its Ward resistance without adding Bleeding',async()=>{
  const hero='Kael',card={id:'H009-018',uid:'bloodletter-counter-card',name:'Counter Strike',cost:0,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:6,conditions:['Ward']},setup(g){

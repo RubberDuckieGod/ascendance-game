@@ -342,6 +342,50 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: paid Legendary Bastion lets the damaged Hero fire their Heavy Crossbow`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
+  heroes:{Aldric:{key:'3,0'}},heroLevels:{Aldric:16},heroXp:{Aldric:13500},turnActions:{Aldric:3},
+  tiles:{'0,0':{id:'L001'}},equipped:{Lyra:{Weapon:'EQ054'}},enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  hp:g.tiles['0,0'].enemies[0]?.hp,Aldric:g.hp,Lyra:g.lyra.hp,
+  actions:heroActionCount('Aldric'),protection:ascAldricLegendaryBastion1061.armor(g,'Lyra'),
+  state:g.aldricLegendaryBastion1061,unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lyra'),
+ }));
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.01});
+  if(!multi)await owner.evaluate(()=>{
+   const original=window.confirm;
+   window.confirm=function(message){return /^Legendary Bastion:/.test(message)||original.call(this,message)};
+  });
+  const before=await read(owner);
+  const ability=owner.locator('#heroAbilities3360 [data-lv3360="16"]');
+  await expect(ability).toBeEnabled();
+  await ability.evaluate(button=>button.click());
+  await expect.poll(()=>read(owner)).toMatchObject({actions:before.actions-1,protection:2,unloaded:false});
+  await expect(ability).toBeDisabled();
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({actions:before.actions-1,protection:2});
+  const round=finishRound(room);
+  if(peer)await peer.getByRole('button',{name:'Retaliate · Free Basic Attack',exact:true}).click();
+  await round;
+  const result=await read(owner),hit=result.state?.hits.Lyra?.attack;
+  expect(result.Lyra).toBeLessThan(before.Lyra);
+  expect(result.Aldric).toBe(before.Aldric);
+  expect(hit).toMatchObject({armor:1,weaponId:'EQ054',before:40});
+  expect(result.hp).toBe(40-hit.damage);
+  expect(hit.damage).toBe(hit.attackValue-1);
+  expect(result.unloaded).toBe(true);
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(result);
+   expect((await canonical(owner)).aldricLegendaryBastion1061).toEqual(result.state);
+  }
+  await reload(room,multi?1:0);
+  await expect.poll(()=>read(peer||owner)).toEqual(result);
+  await info.attach('paid-legendary-bastion-heavy-crossbow',{body:JSON.stringify({before,result},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Knight’s Plate protects another Hero once per round at the same Location`,async({browser},info)=>{
  for(const sameLocation of [true,false]){
   const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
