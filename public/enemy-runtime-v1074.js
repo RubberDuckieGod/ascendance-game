@@ -1011,6 +1011,31 @@ async function automaticCountermeasure(en,route){
   (game[rule.proofField]??={})[approved.id]=result;
  }
  if(result?.hpAfter===0)window.q001AfterEnemyDefeat?.();
+ else if(result&&(!approved||approved.tidalPullOffered))await countermeasureTidalPull(game,en,rule.hero,result,approved);
+}
+async function countermeasureTidalPull(game,enemy,hero,countermeasure,approved){
+ const rules=window.ascTridentOfTheTides1061,enemyTurn=countermeasure.turn;
+ const eventId=approved?`${approved.id}:tidal`:crypto.randomUUID();
+ const offer=rules?.record(game,hero,enemy,{eventId,hpBefore:countermeasure.hpBefore,enemyTurn});
+ if(!offer){
+  if(approved)throw Error('The approved Tidal Pull target changed during the Enemy turn.');
+  return;
+ }
+ const response=approved?await roomEquipmentDamage(hero,equipmentPhaseId(),'phaseTidalPull1061',
+  {countermeasureId:approved.id,enemyId:countermeasure.enemyId}):await showEnemyReactionChoice({id:offer.id,
+   ability:'EQ034.TidalPull',prompt:`Tidal Pull — move ${enemy.name}?`,options:[{id:rules.decline,label:'Decline Tidal Pull'},
+    ...offer.moves.map(move=>({id:move.tileKey,label:`${move.direction} to ${move.name}`}))]});
+ if(game!==G())return;
+ const destination=response?.optionId||rules.decline,receipt={enemyId:countermeasure.enemyId,destination,turn:enemyTurn};
+ if(approved&&JSON.stringify(response.phaseTidalPull1061)!==JSON.stringify(receipt))
+  throw Error('The room did not confirm Mira’s Tidal Pull choice.');
+ const result=rules.decide(game,hero,{offerId:offer.id,destination},options({enemyTurn}));
+ if(result.error)throw Error(result.error);
+ if(result.moved){
+  if(enemy.hp>0)await moveArcaneWard1061(game,enemy,offer.from,destination,[offer.from,destination],{forced:true});
+  log(`Tidal Pull: ${enemy.name} moves to ${game.tiles[destination].name}.`);
+ }
+ if(approved)(game[rules.phaseProofField]??={})[approved.id]=receipt;
 }
 function localForcedCountermeasure(game,enemy,{entryId,sourceHero,from,to}){
  const rule=window.ascAutomaticCountermeasure1061;
@@ -1159,12 +1184,23 @@ function showEnemyReactionChoice(data){
  promptState.answer=new Promise(resolve=>{
   const overlay=document.getElementById('reactionOverlay'),use=document.getElementById('useReaction'),decline=document.getElementById('declineReaction');
   const choices=data.options.filter(option=>option.id!=='decline');
+  const tidal=data.ability==='EQ034.TidalPull',previousUseHidden=use.hidden;
+  let destinations;
   document.getElementById('reactionText').textContent=data.prompt;
   use.textContent=data.phaseWandCurse1061?'Choose Hex':choices.length===1?choices[0].label:data.phaseMaulCounter1061?'Choose Push destination':'Choose Defensive Reaction';
   decline.hidden=Boolean(data.phaseWandCurse1061);
   use.disabled=false;overlay.classList.remove('hidden');
-  const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;decline.onclick=null;decline.hidden=false;enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
+  const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;use.hidden=previousUseHidden;decline.onclick=null;decline.hidden=false;destinations?.remove();enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
   promptState.finish=finish;
+  if(tidal){
+   destinations=document.createElement('div');destinations.setAttribute('role','group');destinations.setAttribute('aria-label','Tidal Pull destinations');
+   destinations.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
+   for(const choice of choices){
+    const button=document.createElement('button');button.type='button';button.textContent=choice.label;
+    button.onclick=()=>finish(choice.id);destinations.append(button);
+   }
+   use.before(destinations);use.hidden=true;
+  }
   use.onclick=()=>{
    const selected=choices.length===1?choices[0]:choices[Number(prompt(choices.map((choice,index)=>`${index+1}. ${choice.label}`).join('\n')))-1];
    if(selected)finish(selected.id);
@@ -2403,7 +2439,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H005-017.Overwatch','H010-018.AutomaticCountermeasure','H015-014.Sidestep','EQ010.RiposteMaster'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){

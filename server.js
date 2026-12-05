@@ -2499,7 +2499,7 @@ function rememberEnemyChoice1074(r,choice){
 }
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
- if((c.phaseWandCurse1061||c.phaseMaulCounter1061)&&!owner)return true;
+ if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061)&&!owner)return true;
  if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.arcaneBarrier1061||c.automaticCountermeasure1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{})};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
@@ -2647,17 +2647,50 @@ function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
  const proof=withEnemyRules1074(trial,()=>rule.play(trial,enemy,route,request.turn,request.cardUid,
   {concussiveStrike:true,sunderingBlow:true,deepWounds:true,random:()=>crypto.randomInt(6)/6}));
  if(!proof||proof.from!==request.from||proof.to!==request.to||proof.key!==request.key){decline();return;}
+ const tidalUses=job.phaseTidalPulls1061;
+ const tidalOffer=!immediate&&![...(tidalUses?.values()||[])].some(play=>play.result?.turn===proof.turn&&
+  play.result.destination!==tridentOfTheTides1061.decline)&&tridentOfTheTides1061.record(trial,hero,enemy,
+  {eventId:`${id}:tidal`,hpBefore:proof.hpBefore,enemyTurn:proof.turn});
  const choice={id,hero,ability:'H010-018.AutomaticCountermeasure',prompt:`${enemy.name} enters Mira’s Location. Play Automatic Countermeasure?`,
   options:[{id:'countermeasure',label:'Play Automatic Countermeasure (0 Actions)'},{id:'decline',label:'Decline Reaction'}],hand:[],
-  jobToken:job.token,resolverRole:job.resolverRole,automaticCountermeasure1061:proof};
+  jobToken:job.token,resolverRole:job.resolverRole,automaticCountermeasure1061:proof,
+  ...(tidalOffer?{countermeasureTidalOffer:{offer:tidalOffer,activation:Number(source.enemy.enemyState1074?.activationSerial||0)+1,
+   movedBefore:route.length-1}}:{})};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+}
+function phaseTidalPullChoice1061(r,rn,ws,id,cmd,g,reject){
+ const rules=tridentOfTheTides1061,hero=automaticCountermeasure1061.hero,job=equipmentReactionJob1061(r,ws,cmd,g);
+ const source=cmd.phaseTidalPull1061?.countermeasureId,play=job?.phaseTidalPulls1061?.get(source);
+ const receipt=job?.automaticCountermeasurePlays1061?.get(source);
+ if(!job||job!==r.phaseTxn3320||cmd.targetId!==hero||!play||play.choiceId||receipt?.enemyId!==cmd.sourceUid){
+  reject('Tidal Pull needs the surviving Enemy from Mira’s approved Countermeasure.');return;
+ }
+ const enemy=enemyMap3301(g).get(receipt.enemyId)?.enemy,offer=play.offer;
+ const choice={id,hero,ability:'EQ034.TidalPull',jobToken:job.token,resolverRole:job.resolverRole,
+  prompt:`Tidal Pull — move ${enemy?.name||'the Enemy'}?`,hand:[],
+  options:[{id:rules.decline,label:'Decline Tidal Pull'},...offer.moves.map(move=>({id:move.tileKey,label:`${move.direction} to ${move.name}`}))],
+  phaseTidalPull1061:{source,enemyId:receipt.enemyId}};
+ play.choiceId=id;rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function validateAutomaticCountermeasurePhase1061(job,before,next){
  const rule=automaticCountermeasure1061,plays=job?.automaticCountermeasurePlays1061||new Map();
  if(!isDeepStrictEqual(next[rule.proofField]||{},Object.fromEntries(plays)))
   return 'The Enemy job must include the exact approved Automatic Countermeasure.';
+ const tidalProofs={},tidalField=tridentOfTheTides1061.phaseProofField;
+ const finalEnemies=enemyMap3301(next);
+ for(const [source,play] of job?.phaseTidalPulls1061||[]){
+  if(!play.result)return 'Wait for Mira’s approved Tidal Pull choice.';
+  const {destination,enemyId}=play.result;
+  tidalProofs[source]=play.result;
+  const target=finalEnemies.get(enemyId),state=target?.enemy.enemyState1074||{};
+  if(destination!==tridentOfTheTides1061.decline&&target&&target.tileKey!==destination&&
+     Number(state.activationSerial||0)<=play.activation&&Number(state.movedThisActivation||0)<=play.movedBefore+1)
+   return 'The Enemy job must apply the chosen Tidal Pull movement.';
+ }
+ if(!isDeepStrictEqual(next[tidalField]||{},tidalProofs))return 'The Enemy job must commit the approved Tidal Pull choice.';
+ delete next[tidalField];
  if(!plays.size)return null;
- const prior=heroCardZones3310(before,rule.hero),zones=heroCardZones3310(next,rule.hero),enemies=enemyMap3301(next);
+ const prior=heroCardZones3310(before,rule.hero),zones=heroCardZones3310(next,rule.hero),enemies=finalEnemies;
  const keepsScope=enemyWorld1074.scope(before)===enemyWorld1074.scope(next),receipts=enemyWorld1074.state(next).receipts;
  const defeats=[],latestByEnemy=new Map();let blood,drain;
  for(const proof of plays.values()){
@@ -3781,6 +3814,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'arcaneWardEntry1061')){arcaneWardEntryChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'arcaneBarrier1061')){arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'automaticCountermeasure1061')){automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'phaseTidalPull1061')){phaseTidalPullChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'duelistRapierRiposte1061')){duelistRapierRiposteChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'steelLongswordRiposte1061')){steelLongswordRiposteChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'shieldBash')||cmd.ability==='EQ080.BrutalCounter'){shieldBashChoice1061(r,rn,ws,id,cmd,g,reject);return}
@@ -3887,6 +3921,17 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   job.automaticCountermeasurePlays1061.set(id,proof);
   job.automaticCountermeasureScope1061=enemyWorld1074.scope(g);
   result.automaticCountermeasure1061=proof;
+  if(c.countermeasureTidalOffer){
+   (job.phaseTidalPulls1061??=new Map()).set(id,c.countermeasureTidalOffer);
+   result.tidalPullOffered=true;
+  }
+ }
+ if(c.phaseTidalPull1061){
+  const job=r.phaseTxn3320,{source,enemyId}=c.phaseTidalPull1061,play=job?.phaseTidalPulls1061?.get(source);
+  if(job?.token!==c.jobToken||ws.role!==c.hero||!play||play.choiceId!==id||play.result){
+   reject('Only Mira may answer the current Tidal Pull choice.');return;
+  }
+  play.result={enemyId,destination:option.id,turn:play.offer.turn};result.phaseTidalPull1061=play.result;
  }
  if(c.phaseWandCurse1061){
   const {entry,result:counter}=c.phaseWandCurse1061;
@@ -4511,6 +4556,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  delete next[arcaneBarrier1061.proofField];
  delete next[automaticCountermeasure1061.proofField];
  delete next[enemyWorld1074.spiritWolfHitsField];
+ delete next[tridentOfTheTides1061.phaseProofField];
  automaticCountermeasure1061.preserveForced(freshAttempt?null:current,next);
  if(!freshAttempt&&tooAngryToFall1061.scope(current)===tooAngryToFall1061.scope(next)&&r.latestState[blightGarrukOfferField1061])incoming[blightGarrukOfferField1061]=clone3301(r.latestState[blightGarrukOfferField1061]);
  else delete incoming[blightGarrukOfferField1061];
@@ -6193,7 +6239,7 @@ wss.on('connection',ws=>{
     const resumedGame=gameFromRoom3300(r),turnHero=r.turnAuthority3300?.turnHero;
     if(['Q039','Q060','Q069','Q072'].includes(resumedGame?.campaign?.currentQuest)&&(turnHero?turnHero===ws.role:ws===r.host)&&['Q039','Q060','Q069','Q072'].includes(pendingEnemyActivation1074(resumedGame)?.sourceId))announceEnemyActivation1074(r,rn,ws);
     for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
-     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.automaticCountermeasure1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.automaticCountermeasure1061||c.phaseTidalPull1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
    }

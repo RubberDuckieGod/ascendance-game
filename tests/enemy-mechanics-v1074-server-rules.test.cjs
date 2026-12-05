@@ -743,6 +743,67 @@ for(const guarded of [false,true])test(`Mira’s authenticated Bloodletter Count
  assert.equal(saved[Rule.proofField],undefined);
 });
 
+test('Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exact owner choice',async()=>{
+ const reaction=require('../public/automatic-countermeasure-1061.js'),trident=require('../public/trident-of-the-tides-1061.js');
+ const card={id:reaction.cardId,uid:'trident-enemy-reaction',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:4},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.equipped.Mira={Weapon:trident.id,Accessory:[]};g.inventory.Mira=[];
+  g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const phaseAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(phaseAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const initial=(await a.canonical()).data,trial=copy(initial.game),enemy=one(trial),route=['0,0','1,0'];
+ trial.phase='World Phase';
+ W.activationStart(trial,enemy);
+ const turn=enemy.enemyState1074.activationToken,enemyId=enemy.roomEnemyId3301;
+ assert.equal(W.moveUnit(trial,{type:'moveEnemy',targetUid:enemyId,toKey:'1,0'}),true);
+ const local=reaction.offer(trial,enemy,route,turn,card.uid);
+ const req=(socket,id,fields)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Mira',sourceUid:enemyId,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,...fields});
+ const result=(socket,id,fields)=>socket.wait(req(socket,id,fields),m=>m.data?.id===id);
+ const attackId='MIRA-TRIDENT-CARD',tidalId='MIRA-TRIDENT-CHOICE',tidal={phaseTidalPull1061:{countermeasureId:attackId}};
+ assert.equal((await result(a,'NO-DAMAGE-COMMIT',tidal)).type,'ENEMY_CHOICE_REJECTED1074');
+ let observed=b.messages.length;
+ req(a,attackId,{automaticCountermeasure1061:{...local,route,enemyHp:4,heroHp:8}});
+ await b.wait(observed,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===attackId);
+ let approval=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:attackId,optionId:'countermeasure'});
+ const agreed=(await a.wait(approval,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===attackId)).data;
+ assert.equal(agreed.tidalPullOffered,true);
+ assert.deepEqual(reaction.play(trial,enemy,route,turn,card.uid),agreed.automaticCountermeasure1061);
+ trial[reaction.proofField]={[attackId]:agreed.automaticCountermeasure1061};
+ assert.equal(enemy.hp,2);
+ assert.equal((await result(b,'OWNER-IS-NOT-WORKER',tidal)).type,'ENEMY_CHOICE_REJECTED1074');
+ observed=b.messages.length;req(a,tidalId,tidal);
+ const offer=(await b.wait(observed,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===tidalId)).data;
+ assert.equal(offer.ability,'EQ034.TidalPull');assert.equal(offer.fallback,false);
+ assert.deepEqual(offer.options.map(row=>row.id),['decline','2,0','0,0']);
+ const answer=(socket,optionId)=>socket.wait(socket.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId}),m=>m.data?.id===tidalId);
+ assert.equal((await answer(a,'0,0')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await answer(b,'2,1')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await result(a,'MIRA-TRIDENT-FRESH-ID',tidal)).type,'ENEMY_CHOICE_REJECTED1074');
+ approval=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId:'0,0'});
+ const moved=(await a.wait(approval,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===tidalId)).data.phaseTidalPull1061;
+ assert.deepEqual(moved,{enemyId,destination:'0,0',turn});
+ const pending=trident.record(trial,'Mira',enemy,{eventId:`${attackId}:tidal`,hpBefore:4,enemyTurn:turn});
+ const finish=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state:{...initial,game:{...trial,round:2,phase:'Hero Phase'}}}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await finish()).data.reason,/must apply the chosen Tidal Pull movement/);
+ assert.equal(trident.decide(trial,'Mira',{offerId:pending.id,destination:moved.destination},{enemyTurn:turn}).moved,true);
+ assert.match((await finish()).data.reason,/must commit the approved Tidal Pull choice/);
+ trial[trident.phaseProofField]={[attackId]:moved};
+ assert.equal((await finish()).type,'ROUND_RESOLVE_ACK');
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.tiles['0,0'].enemies[0].hp,2);
+ assert.equal(saved.tiles['0,0'].enemies[0].roomEnemyId3301,enemyId);assert.deepEqual(saved.tiles['1,0'].enemies,[]);
+ assert.equal(saved.heroRuntimeStates.Mira.hp,8);assert.deepEqual(saved.heroRuntimeStates.Mira.discard,[card]);
+ assert.equal(saved[trident.phaseProofField],undefined);
+});
+
 test('Mira may interrupt Earthbreaker’s forced entry on another Hero’s turn through rejoin and rollback',async()=>{
  const Rule=require('../public/automatic-countermeasure-1061.js'),maul=require('../public/maul-of-the-mountain-1061.js');
  const card={id:Rule.cardId,uid:'mira-earthbreaker-card',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
