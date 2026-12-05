@@ -771,6 +771,41 @@ test('Actual Craft spends materials and Gold atomically and creates the authored
  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR001'));
 });
 
+test('Arcane Resin adds the second printed copy once and leaves reserved Loot alone',()=>{
+ const g=game(),resin={key:'loot:LT065',kind:'loot',id:'LT065',qty:1};
+ g.inventory.Rowan=[resin];
+ g.lootDeck=['LT034'];
+ rules.migrateExpandedMaterialStock(g);
+ assert.equal(g.campaign.arcaneResinStock1061,2);
+ assert.equal(g.lootDeck.filter(id=>id==='LT065').length,1);
+ const once=structuredClone(g);
+ rules.migrateExpandedMaterialStock(g);
+ assert.deepEqual(g,once);
+ const spent=game();
+ spent.lootDeck=['LT065'];
+ spent.lootDiscard=['LT065'];
+ rules.migrateExpandedMaterialStock(spent);
+ assert.equal(spent.lootDeck.filter(id=>id==='LT065').length,1);
+ assert.deepEqual(spent.lootDiscard,['LT065']);
+ const sealed={...game(),lootDeck:['LT065'],sealedLootDeck:true},initial=structuredClone(sealed);
+ rules.migrateExpandedMaterialStock(sealed);
+ assert.deepEqual(sealed,initial);
+});
+
+test('CR154 transfers either available Arcane Resin copy and refuses an exhausted supply',()=>{
+ const g=crafter('CR154'),ingredients=structuredClone(g.inventory.Rowan);
+ g.campaign.professionMastery3280={Alchemy:4};
+ g.lootDeck=['LT065','LT065','LT034'];
+ for(const remaining of [1,0]){
+  assert.equal(rules.craft(g,'Rowan','CR154').goldSpent,25);
+  assert.equal(g.lootDeck.filter(id=>id==='LT065').length,remaining);
+  assert.equal(g.inventory.Rowan.find(row=>row.id==='LT065').qty,2-remaining);
+  g.inventory.Rowan.push(...structuredClone(ingredients));
+ }
+ assert.match(rules.craftState(g,'Rowan','CR154').error,/one available Arcane Resin/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR154'));
+});
+
 test('Ordinary consumable recipes transfer one stocked result and leave paid costs unchanged',()=>{
  const ordinary=rules.listRecipes().filter(row=>/^LT\d{3}$/.test(row.resultId)&&Number(row.resultId.slice(2))<=30);
  assert.equal(ordinary.length,29);

@@ -1386,13 +1386,13 @@ test('CR123 room Arcane Forge upgrades one unequipped Heavy Crossbow after Q025'
   game.lyra.x = 0;
   const crossbow = {key: 'equipment:EQ054', kind: 'equipment', id: 'EQ054', qty: 1};
   const attached = {...crossbow, instanceId: 'mounted-crossbow', attachment: {id: 'XR013'}};
-  const materials = [item('LT039', 2), item('LT065', 3), item('LT034', 3)];
-  game.inventory = {Aldric: [attached, ...materials], Lyra: [crossbow, ...materials]};
+  const materials = [item('LT039', 2), item('LT065', 2), item('LT034', 3)];
+  game.inventory = {Aldric: [attached, ...materials], Lyra: [crossbow]};
   game.equipped.Aldric.Weapon = 'EQ054';
   game.gold = 260;
   game.lootDeck = ['LT034', 'LT039'];
   game.lootDiscard = ['LT015'];
-  game.equipmentDecks = {Uncommon: ['EQ030'], Epic: ['EQ058']};
+  game.equipmentDecks = {Uncommon: ['EQ030'], Epic: ['EQ057', 'EQ058']};
   assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
   assert.equal(legacy.act(game, 'Lyra', 'Craft').error, undefined);
   await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
@@ -1452,9 +1452,9 @@ test('CR123 room Arcane Forge upgrades one unequipped Heavy Crossbow after Q025'
    assert.equal(state.game.gold, initial.data.game.gold - 205);
    assert.equal(state.game.actions, initial.data.game.actions);
    assert.deepEqual(state.game.lootDeck, initial.data.game.lootDeck);
-   assert.deepEqual(state.game.equipmentDecks, initial.data.game.equipmentDecks);
+   assert.deepEqual(state.game.equipmentDecks, {Uncommon: ['EQ030'], Epic: ['EQ058']});
    assert.deepEqual(state.game.lootDiscard, ['LT015', 'LT039', 'LT065', 'LT065', 'LT034', 'LT034']);
-   assert.deepEqual(state.game.inventory.Aldric, [attached, item('LT039', 1), item('LT065', 1), item('LT034', 1),
+   assert.deepEqual(state.game.inventory.Aldric, [attached, item('LT039', 1), item('LT034', 1),
     {key: 'equipment:EQ057', kind: 'equipment', id: 'EQ057', qty: 1}]);
    assert.deepEqual(state.game.inventory.Lyra, initial.data.game.inventory.Lyra);
    assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId, 'CR123');
@@ -1488,6 +1488,7 @@ for (const trustedHistory of [false, true]) {
    game.gold = 260;
    game.inventory.Aldric = [{key: 'equipment:EQ054', kind: 'equipment', id: 'EQ054', qty: 1},
     item('LT039', 1), item('LT065', 2), item('LT034', 2)];
+   game.equipmentDecks = {Epic: ['EQ057']};
    assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
    await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
    host = await startHost(dir, port);
