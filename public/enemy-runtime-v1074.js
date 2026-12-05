@@ -694,8 +694,7 @@ async function resolveAttack(en,target,meta={}){
  if(ascBattlefieldSupport1071.canRedirect(gg,target.id)&&heroCanBeEnemyTarget('Aldric')&&confirm('Unyielding Stand: redirect '+en.name+'’s Attack to Aldric?'))target=heroTarget('Aldric');
  d=distance(p.x,p.y,target.x,target.y);const effectiveEnemyRange=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
  const h=ctx.heroes.find(h=>h.id===target.id),ranged=B.attackKind?B.attackKind(ctx.enemy,d)==='ranged':range>0;
- const keywords=String(C.byId[W.enemyId(en)]?.keywords||'').split(/[;,]/).map(value=>value.trim());
- const attack={...meta,isAttack:true,ranged,melee:!ranged,damageType:meta.damageType??(keywords.includes('Lightning')?'Lightning':undefined)};
+ const attack={...meta,isAttack:true,ranged,melee:!ranged,damageType:W.enemyAttackDamageType1061(en,meta)};
  const mods=W.attackMods(gg,en,h,attack,options());
  let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false,barrier=null;
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
