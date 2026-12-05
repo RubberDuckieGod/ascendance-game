@@ -52,6 +52,8 @@ function used(h,k){
  if(h==='Rowan'&&k===16&&window.ascRowanOneShot1061?.used(g))return true;
  if(h==='Lucien'&&k===15&&window.ascLucienStorm1061?.used(g))
   return !window.ascLucienStorm1061.pending(g,h);
+ if(h==='Kael'&&k===16&&window.ascKaelBeyondMotion1061?.used(g))
+  return !window.ascKaelBeyondMotion1061.pending(g,h);
  if(h==='Garruk'&&k===16&&window.ascGarrukTitan1061?.used(g))return true;
  if(h==='Vaelis'&&k===16&&worldAuthority3360())return !!g.campaign?.runicMasterRealityUses1061?.[qid()];
  return !!hs(h).used[k];
@@ -89,6 +91,52 @@ function markNature(k,type='Nature'){let r=root();r.nature=r.nature||{};r.nature
 function isNatureTile(t){let k0=Object.entries(g.tiles||{}).find(([k,v])=>v===t)?.[0];return !!(k0&&root().nature?.[k0])}
 function onceRound(h,k){let x=hs(h);if(x.round[k]===g.round)return false;x.round[k]=g.round;return true}
 
+async function beyondMotion1061(){
+ const rules=window.ascKaelBeyondMotion1061,h='Kael',connected=mpMode==='remote'&&!!mpRoom;
+ const turn=connected?window.ascRoomTurn33618?.state():null;
+ if(!rules||controlledHero()!==h||!mpCanControl(h))return;
+ if(connected&&(!turn||turn.resolving||mpSocket?.readyState!==1))return logL('Reconnect before using Beyond Motion.');
+ const offer=rules.options(g,h,{turnHero:turn?.turnHero??g.activeHero,passed:turn?.passed?.[h],
+  pendingEffect:busy()||window.ascFirstVisit1061?.blocking(g,h)||window.ascPartyResourceExtras1058?.pending(g)});
+ if(offer.error)return logL(offer.error);
+ let request;
+ if(offer.entry){
+  const lines=offer.targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
+  const input=lines.length?prompt('Beyond Motion — choose a Basic Attack target\n'+lines.join('\n')+'\n0. Skip this Attack'):'0';
+  if(input===null)return;
+  if(input.trim()==='0')request={choice:'skip'};
+  else{
+   const target=offer.targets[Number(input)-1];
+   if(!target)return logL('Choose a listed Enemy or skip.');
+   request={choice:'strike',targetId:target.id,weapon:offer.weapon};
+  }
+ }else{
+  if(!offer.moves.length&&!offer.continuing)return logL('Beyond Motion needs a legal connected Move.');
+  const options=offer.moves.map((move,index)=>`${index+1}. ${move.name}${move.cost?' · '+move.cost+' additional Action(s)':''}`);
+  const input=prompt('Beyond Motion — choose Move '+(offer.steps+1)+' of 5\n'+options.join('\n')+
+   (offer.continuing?'\n0. Finish Beyond Motion':''));
+  if(input===null)return;
+  if(input.trim()==='0'&&offer.continuing)request={choice:'finish'};
+  else{
+   const move=offer.moves[Number(input)-1];
+   if(!move)return logL('Choose a listed Location.');
+   const tile=g.tiles[move.key],entry={};
+   if(tile.id==='L043'&&tile.hiddenMovementByHero33627?.[h]!==g.round){
+    const benefit=prompt('Foggy Meadow: choose Hidden Movement benefit\n1. Gain Hidden\n2. Gain +1 Armor');
+    if(benefit!=='1'&&benefit!=='2')return;
+    entry.fog=benefit==='1'?'Hidden':'Armor';
+   }
+   if(window.ascStatusRules33627.body(g,'Thorne')?.hp>0&&
+      move.key===window.ascEnemyWorld1074.key(window.ascStatusRules33627.position(g,'Thorne'))&&
+      g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)
+    entry.wildGrowth=confirm('Wild Growth: give Kael Regenerating?');
+   request={choice:'move',tileKey:move.key,entryChoices:{[h]:entry}};
+  }
+ }
+ const result=await window.ascEnemyRuntime1074?.kaelBeyondMotion1061(request);
+ if(result?.error)logL(result.error);
+ return result;
+}
 function onKill(h,q,label){
  let x=hs(h);
  if(h==='Lyra'&&lvl(h)>=15&&!used(h,'noWitnesses')&&confirm('No Witnesses: move up to 2 connections and make a free Basic Attack?')){use(h,'noWitnesses');freeMove(h,2,'No Witnesses');let z=chooseEnemy(h,'No Witnesses — choose target',equipmentRange?.(h)||1);if(z)directAttack(h,z,'No Witnesses')}
@@ -177,7 +225,7 @@ function useAbility(h,L){
   case'Seraphine': if(L===15){return logL('Sacred Dominion is a passive ability and is active automatically.')}else{if(!spend(h,1))return;use(h,L);x.buff.oathRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a)&&same(a,h))){addHeroCondition(a,'Guarded');addHeroCondition(a,'Inspired')}logL('Oath Incarnate is active through end of round.')}break;
   case'Thorne': if(L===15){use(h,L);x.buff.avatarUntilRound=g.round+1;logL('Primal Avatar: +3 Attack, +2 Armor, +1 Move through end of Thorne\'s next turn.')}else{use(h,L);let p=pos(h),ks=[key(p.x,p.y),...neighbors(p.x,p.y).map(n=>key(n.x,n.y))].filter(k=>g.tiles[k]);for(let i=0;i<3&&ks.length;i++){let raw=prompt('Worldroot Eternal: choose Location '+(i+1)+' of up to 3\n'+ks.map((k,j)=>`${j+1}. ${g.tiles[k].name}`).join('\n')+(i?'\n0. Done':''));if(Number(raw)===0||raw===null)break;let k=ks.splice(Number(raw)-1,1)[0];if(k)markNature(k,'Worldroot')}logL('Worldroot Eternal markers placed.')}break;
   case'Cassian': if(L===15){let a=chooseHero(partyHeroes().filter(a=>a!==h&&!heroDefeated(a)),'Legendary Performance — choose Hero');if(!a)return;use(h,L);let s=st(a);s.actions=Math.min(3,Number(s.actions||0)+1);logL(`${heroDisplayName(a)} gains 1 additional Action.`)}else{if(!spend(h,1))return;use(h,L);x.buff.songRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a))){addHeroCondition(a,'Inspired');drawCardsForHero(a,2);hs(a).buff.songReturnRound=g.round;hs(a).buff.songReturned=false}logL('Song That Remains: all living Heroes Inspired, draw 2, and their first Hero card this round returns to hand.')}break;
-  case'Kael': if(L===15){let types=[...(x.round.actionTypes||[])];if(types.length<3)return logL('Perfect Sequence requires three different Actions this turn.');use(h,L);let choice=prompt('Perfect Sequence — repeat which Action for free?\n'+types.map((a,i)=>`${i+1}. ${a}`).join('\n'));let type=types[Number(choice)-1];if(type==='Attack'){q=chooseEnemy(h,'Perfect Sequence — free Basic Attack',equipmentRange?.(h)||1);if(q)directAttack(h,q,'Perfect Sequence')}else if(type==='Move')freeMove(h,1,'Perfect Sequence');else if(type==='Draw')drawCardsForHero(h,1);else{let s=st(h);s.actions=Math.min(3,s.actions+1);logL(`Perfect Sequence: ${type} gets one temporary free Action to resolve manually.`)}}else{if(globalThis.heroMayMoveFree33621?.(h)===false)return;use(h,L);let seen=new Set();for(let i=0;i<5;i++){let p=pos(h),ns=neighbors(p.x,p.y);if(!ns.length)break;let raw=prompt(`Beyond Motion — Move ${i+1}/5\n`+ns.map((n,j)=>`${j+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(i?'\n0. Stop':''));if(raw===null||Number(raw)===0)break;let n=ns[Number(raw)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,'Beyond Motion',{freeMoveAction:true});if(pos(h).x===p.x&&pos(h).y===p.y)break;q=chooseEnemy(h,'Beyond Motion — choose a target here',0,z=>!seen.has(z.en));if(q){seen.add(q.en);directAttack(h,q,'Beyond Motion')}}}break;
+  case'Kael': if(L===15){let types=[...(x.round.actionTypes||[])];if(types.length<3)return logL('Perfect Sequence requires three different Actions this turn.');use(h,L);let choice=prompt('Perfect Sequence — repeat which Action for free?\n'+types.map((a,i)=>`${i+1}. ${a}`).join('\n'));let type=types[Number(choice)-1];if(type==='Attack'){q=chooseEnemy(h,'Perfect Sequence — free Basic Attack',equipmentRange?.(h)||1);if(q)directAttack(h,q,'Perfect Sequence')}else if(type==='Move')freeMove(h,1,'Perfect Sequence');else if(type==='Draw')drawCardsForHero(h,1);else{let s=st(h);s.actions=Math.min(3,s.actions+1);logL(`Perfect Sequence: ${type} gets one temporary free Action to resolve manually.`)}}else return beyondMotion1061();break;
   case'Mira': if(L===15){use(h,L);let k=key(pos(h).x,pos(h).y);root().constructs=root().constructs||[];root().constructs.push({id:'GrandConstruct-'+Date.now(),owner:h,k,hp:8,maxHp:8,armor:3,move:1,attack:heroAttackDisplay(h),lastRound:0});logL(`Grand Construct created at ${g.tiles[k]?.name||k}: 8 HP, 3 Armor, Attack ${heroAttackDisplay(h)}.`)}else{if(!spend(h,1))return;use(h,L);for(const c of root().constructs||[])c.lastRound=0;logL('Impossible Workshop: all Mira Constructs/Gadgets refreshed. Use their Activate controls immediately.')}break;
   case'Malachar': if(L===15){use(h,L);x.buff.worldfire=true;logL('Worldfire armed: next damaging Spell gains +3 and splashes every Enemy in its target Location.')}else{if(!spend(h,1))return;use(h,L);x.buff.stormbornRound=g.round;logL('Stormborn Ascendant: damaging Spells gain +2 through end of this turn.')}break;
   case'Garruk': {

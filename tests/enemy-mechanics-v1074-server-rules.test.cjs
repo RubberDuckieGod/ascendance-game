@@ -35,11 +35,85 @@ async function room(id,extra={}){
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 function damagePacket(g,amount,options={}){
  const trial=copy(g),en=one(trial),before=copy(en.enemyState1074||{}),hp=en.hp,heroHp=trial.lyra.hp,eventId='ENEMY-EVENT-'+(++eventSerial),attack={eventId,attackerId:'Lyra',isAttack:true,ranged:false,melee:true,damageType:'Physical',...options};
- const result=W.damageEnemy(trial,en,amount,attack),event={enemyId:en.roomEnemyId3301,incoming:amount,attack,beforeState:before,afterDamage:result.damage};
+ const result=W.damageEnemy(trial,en,amount,attack,{maulAttack:!!options.maulAttack1061}),event={enemyId:en.roomEnemyId3301,incoming:amount,attack,beforeState:before,afterDamage:result.damage};
  return {trial,event,eventId,heroDelta:trial.lyra.hp-heroHp,changes:result.damage?[{enemyId:en.roomEnemyId3301,hpDelta:en.hp-hp,...(en.hp<=0?{remove:true}:{})}]:[]};
 }
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
+
+test('Earthbreaker holds the last paid Attack, binds the owner to the legal Push, and resumes on rejoin',async()=>{
+ const maul=require('../public/maul-of-the-mountain-1061.js');
+ const {a,b,name}=await room('E025',{enemy:{hp:8},setup(g){g.equipped.Lyra.Weapon='EQ023';}});
+ const attack={weaponAttack:true,maulAttack1061:{weapon:'EQ023'}};
+ let state=(await a.canonical()).data;
+ const payload=damagePacket(state.game,4,attack);
+ const forged=await a.rpc('COMBAT_COMMAND','',{changes:payload.changes,enemyEvents1074:[payload.event]});
+ assert.equal(forged.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(forged.data.reason,/paid or authorized/);
+ assert.equal(one((await b.canonical()).data.game).hp,8);
+ const prior=state.game.lyra.actions-1;
+ if(prior>0)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-prior,reason:'prior fixture spend'})).type,'TURN_COMMAND_ACK');
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'maul-attack-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const refusedPass=await a.rpc('TURN_COMMAND','PASS');
+ assert.equal(refusedPass.type,'TURN_COMMAND_REJECTED');
+ const result=await hit(a,4,attack);
+ assert.equal(result.ack.type,'COMBAT_COMMAND_ACK',result.ack.data.reason);
+ state=(await b.canonical()).data;
+ const [offer]=maul.pending(state.game,'Lyra');assert.ok(offer);
+ assert.equal(state.game.roomAuthority3300.turnHero,'Lyra');
+ assert.equal(state.game.lyra.actions,0);
+ assert.equal(one(state.game).hp,4);
+ const choose={offerId:offer.id,destination:'1,0'};
+ assert.equal((await b.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',choose)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await a.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',{...choose,destination:'2,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ await patch(b,{...copy(state),game:{...copy(state.game),maulOfTheMountain1061:null}});
+ a.ws.terminate();
+ await pause(40);
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(maul.pending((await resumed.canonical()).data.game,'Lyra'),[offer]);
+ const accepted=await resumed.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',{...choose,id:'earthbreaker-choice-1'});
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.moved,true);
+ state=(await b.canonical()).data;
+ assert.equal(state.game.tiles['0,0'].enemies.length,0);
+ assert.equal(state.game.tiles['1,0'].enemies[0].hp,4);
+ assert.deepEqual(maul.pending(state.game),[]);
+ assert.equal(state.game.lyra.actions,0);
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',{...choose,id:'earthbreaker-choice-1'})).data.duplicate,true);
+});
+
+test('Heavy Impact is automatic only for genuine inability to Push in an authenticated room',async()=>{
+ const maul=require('../public/maul-of-the-mountain-1061.js');
+ const {a,b}=await room('E095',{enemy:{hp:8},setup(g){g.equipped.Lyra.Weapon='EQ023';}});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'maul-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const result=await hit(a,3,{weaponAttack:true,maulAttack1061:{weapon:'EQ023'}});
+ assert.equal(result.ack.type,'COMBAT_COMMAND_ACK',result.ack.data.reason);
+ const g=(await b.canonical()).data.game;
+ assert.equal(one(g).hp,4);
+ assert.deepEqual(maul.pending(g),[]);
+ assert.equal(g.tiles['0,0'].enemies.length,1);
+});
+
+test('A paid Maul Attack preserves the carried Dragonfire Ember and applies both separate one-damage effects once',async()=>{
+ const {a,b}=await room('E095',{enemy:{hp:8},setup(g){
+  g.equipped.Lyra.Weapon='EQ023';g.inventory.Lyra.push({id:'LT147',key:'loot:LT147',kind:'loot',qty:1});
+ }});
+ const attack={weaponAttack:true,maulAttack1061:{weapon:'EQ023'}};
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'maul-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const first=await hit(a,3,{...attack,dragonfireEmber1061:true});
+ assert.equal(first.ack.type,'COMBAT_COMMAND_ACK',first.ack.data.reason);
+ assert.equal(first.ack.data.applied[0].hpAfter,3);
+ const after=(await b.canonical()).data.game;
+ assert.deepEqual(after.inventory.Lyra,[{id:'LT147',key:'loot:LT147',kind:'loot',qty:1}]);
+ assert.equal(after.dragonfireEmber1061.Lyra.eventId,first.eventId);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'maul-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const next=await hit(a,1,attack);
+ assert.equal(next.ack.type,'COMBAT_COMMAND_ACK',next.ack.data.reason);
+ assert.equal(next.ack.data.applied[0].hpAfter,1);
+ assert.deepEqual((await b.canonical()).data.game.dragonfireEmber1061,after.dragonfireEmber1061);
+});
 
 test('Blessed Morningstar recovers on credited room defeats once per Encounter across stale sync and restart',{timeout:20000},async()=>{
  const {a:lyra,b:aldric,name}=await room('E041',{enemy:{hp:3,encounterToken:'first-crypt-ambush'},setup(g,enemy){
@@ -632,6 +706,28 @@ test('allowed Zeal roll delegates Ward once and neutral Exhausted does not spend
 async function resources(c,edit){const at=c.send('REQUEST_RESOURCE_STATE',{}),data=(await c.wait(at,m=>m.type==='RESOURCE_STATE')).data,after=copy(data.resources);edit(after);const ack=await c.rpc('RESOURCE_COMMAND','',{baseSeq:data.seq,resources:after});assert.equal(ack.type,'RESOURCE_COMMAND_ACK',ack.data.reason)}
 async function aldricTurn(r){assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');assert.equal((await r.b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');return r.b}
 const grantCard=(id,uid)=>({id,uid,name:id==='H001-013'?'Coordinated Strike':'Heroic Charge',cost:id==='H001-013'?2:1,speed:'Action'});
+test('A paid Coordinated Strike grants the allied Maul wearer the Earthbreaker choice',async()=>{
+ const maul=require('../public/maul-of-the-mountain-1061.js');
+ const r=await room('E025',{enemy:{hp:8},setup(g){
+  g.equipped.Lyra.Weapon='EQ023';g.heroHand=[grantCard('H001-013','maul-ally-card')];
+ }}),aldric=await aldricTurn(r);
+ const pay=await aldric.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2});assert.equal(pay.type,'TURN_COMMAND_ACK');
+ const g=(await aldric.canonical()).data.game,lyraActions=g.lyra.actions;
+ const attack=damagePacket(g,2,{weaponAttack:true,maulAttack1061:{weapon:'EQ023'},
+  grant:{cardId:'H001-013',cardUid:'maul-ally-card',byHero:'Aldric',resolutionId:'maul-ally-grant'}});
+ const hit=await aldric.rpc('COMBAT_COMMAND','',{changes:attack.changes,enemyEvents1074:[attack.event]});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const after=(await r.a.canonical()).data.game,[offer]=maul.pending(after,'Lyra');
+ assert.ok(offer);assert.equal(after.actions,g.actions);assert.equal(after.lyra.actions,lyraActions);
+ const choice={offerId:offer.id,destination:maul.decline};
+ assert.equal((await aldric.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',choice)).type,'MECHANICS_COMMAND_REJECTED');
+ const decline=await r.a.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',choice);
+ assert.equal(decline.type,'MECHANICS_COMMAND_ACK',decline.data.reason);
+ const finished=(await aldric.canonical()).data.game;
+ assert.equal(finished.tiles['0,0'].enemies[0].hp,6);
+ assert.equal(finished.lyra.actions,lyraActions);
+ assert.deepEqual(maul.pending(finished),[]);
+});
 test('Coordinated Strike validates source, paid Actions, actual ally and distance, and new UUIDs cannot replay the same card play',{timeout:20000},async()=>{
  const r=await room('E015',{setup(g){g.heroHand=[grantCard('H001-013','coord-card')]}}),c=await aldricTurn(r),grant={cardId:'H001-013',cardUid:'coord-card',byHero:'Aldric',resolutionId:'GRANT-1'};
  let g=(await c.canonical()).data.game,packet=damagePacket(g,2,{grant});
@@ -931,4 +1027,42 @@ test('Priest’s Reliquary resolves one lethal canonical Attack and persists acr
  const fresh=(await resumed.canonical()).data.game;
  assert.equal(one(fresh),undefined);
  assert.deepEqual(fresh.inventory.Lyra,[carry]);
+});
+
+test('An invalid claimed Maul Counter Strike cannot be adopted as the Enemy phase result',async()=>{
+ const card={id:'H009-018',uid:'maul-counter-card',name:'Counter Strike',cost:0,speed:'Reaction'};
+ const {a,b}=await room('E025',{owner:'Aldric',peer:'Kael',setup(g){
+  g.partyHeroes=['Aldric','Kael'];g.activeHero='Aldric';
+  g.campaign.currentQuest='Q003';
+  g.heroRuntimeStates={Kael:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Kael={Weapon:'EQ023',Armor:null,Accessory:[]};g.inventory.Kael=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const before=(await a.canonical()).data,enemy=one(before.game),sourceUid=enemy.roomEnemyId3301;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:'Kael'};
+ const hitId=`${W.phaseToken(before.game)}:${enemy.enemyUid1074}:1/1`,choiceId='MAUL-PHASE-COUNTER';
+ const ownerAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,
+  hit:{heroHpBefore:9,heroHpAfter:9,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
+ assert.equal((await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,'Kael');
+ const acceptedAt=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'counter'});
+ await a.wait(acceptedAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const strike={enemyId:sourceUid,enemyHpBefore:18,enemyHpAfter:15,incoming:3,afterDamage:3,
+  beforeState:{},heroConditions:[],maulWeapon1061:'another-copy',attack:{attackerId:'Kael',isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId:'bad-maul-counter'}};
+ const invalid=a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'BAD-MAUL-PHASE-RECEIPT',postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike}});
+ assert.match((await a.wait(invalid,m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.reason,/actual equipped Maul/);
+ const state=copy(before),kael=state.game.heroRuntimeStates.Kael;
+ kael.discard.push(kael.hand.splice(0)[0]);
+ Object.assign(state.game,{round:before.game.round+1,phase:'Hero Phase'});
+ const forged=a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state});
+ assert.match((await a.wait(forged,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/rejected Maul counterattack/);
+ const unchanged=(await b.canonical()).data.game;
+ assert.equal(unchanged.round,before.game.round);
+ assert.equal(unchanged.heroRuntimeStates.Kael.hand.find(row=>row.uid===card.uid)?.id,card.id);
+ assert.equal(one(unchanged).hp,18);
 });

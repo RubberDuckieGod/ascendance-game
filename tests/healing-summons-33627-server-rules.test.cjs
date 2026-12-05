@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(passage){g.partyHeroes.push('Asha');g.heroRuntimeStates.Asha={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Asha={Accessory:[]};g.inventory.Asha=[];g.levels.Asha=5;g.asc329={totem:{'1,0':1}}}
@@ -15,6 +15,12 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
   g.tiles['1,0'].enemies=[{id:'E001',name:'Goblin Scout',hp:6,maxHp:6}];
   g.encDeck.push({id:'EN009',name:'Abandoned Goblin Camp',type:'Discovery',a:'Gain 10 Gold',b:'Draw 1 Loot card',c:'Draw 1 Loot and 1 Item',d:'Draw 1 Loot and 1 Equipment; then spawn 1 E011'});
  }
+ if(consecrating){
+  g.levels.Elara=1;
+  g.equipped.Elara.Accessory=['EQ105'];
+  g.heroRuntimeStates.Elara.hand=[{id:'H003-004',uid:'held-consecrated-blow',name:'Consecrated Blow',cost:1,category:'Attack',speed:'Action'}];
+  g.tiles['1,0'].enemies=[{id:'E001',name:'Goblin Raider',hp:6,maxHp:6,armor:0,conditions:[]}];
+ }
  return g;
 }
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
@@ -24,6 +30,47 @@ async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/w
 async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const a=await client(p,name,'Elara');clients.push(a);let at=a.send('NEW_GAME_JOIN',{game:fixture(options)});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
+
+test('actual room: Rosary Attack creation requires Elara’s exact paid card and persists one recovery with the damage',{timeout:20000},async()=>{
+ const r=await room({consecrating:true});
+ try{
+  const {a,b,dir,name}=r,world=require('../public/enemy-world-v1074.js');
+  const initial=(await a.canonical()).data.game;
+  const id=initial.tiles['1,0'].enemies[0].roomEnemyId3301;
+  const combat=(key,game,uid='held-consecrated-blow',by=a)=>{
+   const enemy=game.tiles['1,0'].enemies[0];
+   return by.rpc('COMBAT_COMMAND','',{id:key,sourceHash1074:world.C.source.sha256,changes:[{enemyId:id,hpDelta:-1}],
+    enemyEvents1074:[{enemyId:id,incoming:1,afterDamage:1,beforeState:enemy.enemyState1074||{},attack:{eventId:key+'-hit',
+     attackerId:'Elara',attackerKind:'hero',isAttack:true,ranged:true,equipmentCard1061:'H003-004',
+     consecrationClaim33627:{id:'H003-004',uid}}}]});
+  };
+  const view=game=>[game.heroRuntimeStates.Elara.hp,game.heroRuntimeStates.Elara.prayerOfShelter1061?.round,
+   game.tiles['0,0'].consecratedAuthority33627?.cardId,game.tiles['1,0'].enemies[0].hp,
+   game.heroRuntimeStates.Elara.discard.filter(card=>card.uid==='held-consecrated-blow').length];
+  let result=await combat('unpaid-blow',initial);
+  assert.match(result.data.reason,/current paid Attack card/);
+  result=await combat('borrowed-blow',initial,'held-consecrated-blow',b);
+  assert.equal(result.type,'COMBAT_COMMAND_REJECTED');
+  const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'consecrating-attack-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  result=await combat('wrong-copy',initial,'other-copy');
+  assert.match(result.data.reason,/current paid Attack card/);
+  assert.deepEqual(view((await b.canonical()).data.game),view(initial));
+  const at=b.messages.length;
+  result=await combat('real-blow',initial);
+  assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+  await b.wait(at,m=>m.type==='STATE'&&m.statusOnly33627===true&&m.data.game.tiles['0,0'].consecratedAuthority33627?.cardId==='H003-004');
+  const committed=(await b.canonical()).data.game;
+  const expected=[initial.heroRuntimeStates.Elara.hp+2,1,'H003-004',5,1];
+  assert.deepEqual(view(committed),expected);
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game),expected);
+  const replayPayment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'consecrating-attack-payment'});
+  assert.equal(replayPayment.type,'TURN_COMMAND_ACK',replayPayment.data.reason);
+  result=await combat('replayed-copy',committed);
+  assert.match(result.data.reason,/current paid Attack card/);
+  assert.deepEqual(view((await a.canonical()).data.game),expected);
+ }finally{await r.close()}
+});
 
 test('actual room: Rallying Presence heals nearby Heroes once per live combat across rollback, reconnect and another Encounter',{timeout:20000},async()=>{
  const r=await room({rally:true});let resumedHost,resumed;

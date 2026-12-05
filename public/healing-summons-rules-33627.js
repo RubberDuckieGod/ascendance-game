@@ -56,6 +56,50 @@ function cleansingSmokeTargets(g,h){
  });
 }
 function consecrated(g,k){const t=g.tiles?.[k];return !!t&&(t.consecratedAuthority33627?.active===true||/consecrated/i.test([t.name,...(t.traits||[])].join(' '))||!!t.consecrated32526||Number(t.consecratedUntilRound||0)>=Number(g.round||1))}
+const consecratingAttackCards=new Set(['H003-004','H003-006']);
+const isConsecratingAttack=id=>consecratingAttackCards.has(id);
+const prayerOfShelterScope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',
+ g?.campaign?.questAttempt??g?.campaign?.attempt??0,g?.questTransitionAuthority33626?.epoch??g?.partyResourceEpoch1058??0]);
+const wearsRosary=(g,h)=>Array.isArray(g.equipped?.[h]?.Accessory)&&g.equipped[h].Accessory.includes('EQ105');
+function prayerOfShelter(g,h,tileKey,context={}){
+ const tile=g.tiles?.[tileKey],round=Number(g.round),unit=body(g,h);
+ if(!Number.isSafeInteger(round)||round<1||!alive(g,h)||!wearsRosary(g,h)||g.campaign?.downtime||
+    !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||key(position(g,h))!==tileKey||!consecrated(g,tileKey))return 0;
+ const scope=prayerOfShelterScope(g),prior=unit.prayerOfShelter1061;
+ if(prior?.scope===scope&&prior.round===round||!prior&&unit.equipmentLoot33612?.['eq105:round']===round)return 0;
+ unit.prayerOfShelter1061={scope,round};
+ const actual=heal(g,h,1,{...context,prayerOfShelter:true},h);
+ if(actual)log(g,`Consecrated Rosary — Prayer of Shelter: ${h} recovers ${actual} Health.`,context);
+ return actual;
+}
+function preservePrayerOfShelter(before,after,{phaseResult=false}={}){
+ const scope=prayerOfShelterScope(after),same=scope===prayerOfShelterScope(before),round=Number(before?.round);
+ for(const h of after.partyHeroes||[]){
+  const old=body(before,h),next=body(after,h);
+  if(!next)continue;
+  const oldMark=old?.prayerOfShelter1061,legacy=old?.equipmentLoot33612?.['eq105:round'];
+  const canonical=same&&oldMark?.scope===scope?oldMark:same&&Number.isSafeInteger(legacy)?{scope,round:legacy}:null;
+  const proposed=next.prayerOfShelter1061;
+  const destination=key(position(after,h));
+  const accepted=same&&phaseResult&&proposed?.scope===scope&&proposed.round===round&&wearsRosary(before,h)&&
+   key(position(before,h))!==destination&&consecrated(before,destination)?proposed:canonical;
+  if(accepted)next.prayerOfShelter1061={...accepted};
+  else delete next.prayerOfShelter1061;
+  if(next.equipmentLoot33612)delete next.equipmentLoot33612['eq105:round'];
+ }
+}
+function createConsecratedGround(g,h,tileKey,cardId,context={}){
+ const tile=g.tiles?.[tileKey],unit=body(g,h);
+ if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!alive(g,h)||h!=='Elara'||key(position(g,h))!==tileKey||
+    cardId!=='H003-017'&&!isConsecratingAttack(cardId))return false;
+ const already=consecrated(g,tileKey);
+ tile.consecratedUntilRound=g.round+1;tile.consecratedBy=h;
+ g.healingConsecrationSequence33627=Number(g.healingConsecrationSequence33627||0)+1;
+ tile.consecratedAuthority33627={id:context.commandId||`CONSECRATE-${g.healingConsecrationSequence33627}`,owner:h,
+  cardId,active:true,createdToken:unit.statusActivation33627?.start||null};
+ if(!already)prayerOfShelter(g,h,tileKey,context);
+ return true;
+}
 function constructs(g){return [...(g.heroCreatedPieces3294||[]).filter(p=>['turret','construct'].includes(p.type)),...(g.campaign?.levelRuntime3360?.constructs||[])]}
 function choices(g,h,cardId){const p=position(g,h),t=g.tiles?.[key(p)];return {heroes:here(g,key(p)),allies:(g.partyHeroes||[]).filter(w=>w!==h&&alive(g,w)&&key(position(g,w))===key(p)),locations:neighbors(g,h),enemies:(t?.enemies||[]).map((en,index)=>({en,index})).filter(q=>Number(q.en?.hp)>0),cardId}}
 function moveError(g,h,ignoreEngaged=false){const b=body(g,h),c=conditions(g,h),t=g.tiles?.[key(position(g,h))];
@@ -514,7 +558,8 @@ function healCore(g,h,n,context,actor){
    const root=(g.campaign.repPerks3360??={quest:{},event:{},downtime:{}});root.quest??={};const q=root.quest[qid]??={};
    if(!q.dawnFirstHeal){q.dawnFirstHeal=true;amount++}
   }
-  if(amount>0&&Number(b.hp)<max&&consecrated(g,key(position(g,h)))){t.consecratedHealing33627??={};if(t.consecratedHealing33627[h]!==g.round){t.consecratedHealing33627[h]=g.round;amount++}}
+  const consecratedRecovery=!context.prayerOfShelter||t?.consecratedAuthority33627?.active===true&&t.consecratedAuthority33627.cardId==='H003-004';
+  if(amount>0&&Number(b.hp)<max&&consecratedRecovery&&consecrated(g,key(position(g,h)))){t.consecratedHealing33627??={};if(t.consecratedHealing33627[h]!==g.round){t.consecratedHealing33627[h]=g.round;amount++}}
   if(amount>0&&Number(b.hp)<max&&alive(g,'Elara')&&level(g,'Elara')>=5&&key(position(g,'Elara'))===key(position(g,h))&&consecrated(g,key(position(g,h))))amount++;
   if((['Q067','Q068','Q069'].includes(qid)&&Number(g.campaign?.c6Sunfall??2)>=6&&/Desert|Solar/i.test(tags))||g.activeEncounter320?.healPenalty){
    const s=(g.campaign.parity3360??={quest:{},round:{},miragePaid:{},tempest:{},encounter:{}});s.round??={};
@@ -599,7 +644,7 @@ function entryPassives(g,moved,tileKey,args={},context={},actor=moved[0]){
   const e=b.equipmentLoot33612??={};if(e.moveRound!==g.round){e.moveRound=g.round;e.moveCount=0}e.moveCount=Number(e.moveCount||0)+1;
   const auto=g.equipmentAutoHit33613??={lastRound:g.round,encounterUsed:{},roundUsed:{},movedRound:{},lastEmber:{}};(auto.movedRound??={})[h]=g.round;
   if(equipped(g,h,'EQ143'))e.tempoRound=g.round;if(equipped(g,h,'EQ107')&&(t.enemies||[]).some(en=>en.hp>0))e.vanguardRound=g.round;
-  if(equipped(g,h,'EQ105')&&consecrated(g,tileKey)&&e['eq105:round']!==g.round){e['eq105:round']=g.round;heal(g,h,1,context,actor)}
+  prayerOfShelter(g,h,tileKey,context);
   if(t.id==='L043'){
    t.hiddenMovementByHero33627??={};if(t.hiddenMovementByHero33627[h]!==g.round&&t.lastHiddenMovementStamp!==`${g.round}:${h}`){t.hiddenMovementByHero33627[h]=g.round;t.lastHiddenMovementStamp=`${g.round}:${h}`;
     if(opts.fog==='Hidden')grant(g,h,'Hidden',context,actor);else{b.locationArmorBuff=Number(b.locationArmorBuff||0)+1;b.locationArmorBuffExpiresRound=g.round+1}
@@ -714,12 +759,20 @@ function perfectFinaleHop(g,h,receipt,move,args,context,{footwork=false,ability}
  Object.assign(position(g,h),{x,y});
  W.heroMoved(g,h,fromKey);
  if(!footwork&&receipt){receipt.steps++;receipt.entered=tileKey}
- log(g,(ability||(footwork?'Fancy Footwork':'Perfect Finale'))+': Lucien moves to '+g.tiles[tileKey].name+'.',context);
+ log(g,(ability||(footwork?'Fancy Footwork':'Perfect Finale'))+': '+h+' moves to '+g.tiles[tileKey].name+'.',context);
  entryPassives(g,[h],tileKey,args,context,h);
  return {moved:[h],tileKey,entryReceipt:makeEntryReceipt(g,h,tileKey,context),
   enemyEntries1074:[{hero:h,fromKey,toKey:tileKey}],pendingChoices:passiveChoices(g,h).length>0};
 }
-function stormBladesMoves(g,h){return perfectFinaleMoves(g,h,0,{freeAbilityMove:true})}
+function abilityMoves(g,h){return perfectFinaleMoves(g,h,0,{freeAbilityMove:true})}
+function advanceAbilityMove(g,h,tileKey,args,context,ability){
+ const move=abilityMoves(g,h).find(row=>row.key===tileKey&&row.t.revealed!==false&&!row.t.unrevealed&&!row.t.faceDown);
+ if(!move)return {error:ability+' needs a legal connected Move.'};
+ if(move.t.id==='L043'&&move.t.hiddenMovementByHero33627?.[h]!==g.round&&!['Hidden','Armor'].includes(args.entryChoices?.[h]?.fog))
+  return {error:'Choose the Foggy Meadow entry effect before moving.'};
+ return {...perfectFinaleHop(g,h,null,move,args,context,{ability}),cost:move.cost};
+}
+const stormBladesMoves=abilityMoves;
 function stormBladesAdvance(g,h,tileKey,context={}){
  const move=stormBladesMoves(g,h).find(row=>row.key===tileKey);
  if(!move)return {error:'Storm of Blades needs a legal connected Move.'};
@@ -913,9 +966,7 @@ function playCard(g,h,args={},context={}){
   if(args.cardId==='H003-015'){if(args.mode==='heal'){recipient=h;recovered=heal(g,h,1,context,h)}else removeCondition(g,h,args.condition,context,h);if(consecrated(g,plan.tileKey))draw(g,h,1,context)}
   if(args.cardId==='H003-017'){
    if(args.mode==='heal'){recipient=args.healHero;recovered=heal(g,recipient,2,context,h);log(g,`${card.name}: ${recipient} recovers ${recovered} Health (${body(g,recipient).hp} current Health).`,context)}else for(const [who,name]of Object.entries(args.cleanse||{}))removeCondition(g,who,name,context,h);
-   g.tiles[plan.tileKey].consecratedUntilRound=g.round+1;g.tiles[plan.tileKey].consecratedBy=h;
-   g.healingConsecrationSequence33627=Number(g.healingConsecrationSequence33627||0)+1;
-   g.tiles[plan.tileKey].consecratedAuthority33627={id:context.commandId||`CONSECRATE-${g.healingConsecrationSequence33627}`,owner:h,active:true,createdToken:b.statusActivation33627?.start||null};
+   createConsecratedGround(g,h,plan.tileKey,args.cardId,context);
   }
   return finish({cardId:args.cardId,cost:plan.cost,moved,tileKey:plan.tileKey,healHero:recipient,heal:recovered,healHealth:recipient?Number(body(g,recipient).hp):null,entryReceipt:makeEntryReceipt(g,h,plan.tileKey,context),pendingChoices:passiveChoices(g,h).length>0});
  }
@@ -972,6 +1023,7 @@ function defeat(g,h,args={}){
 // snapshots cannot delete it, restore a defeated one, or alter its owner/location.
 function preserveCanonical(current,incoming,{phaseResult=false}={}){
  if(!current||!incoming)return incoming;
+ preservePrayerOfShelter(current,incoming,{phaseResult});
  const scope=g=>[g.campaign?.instanceId32537,g.campaign?.currentQuest,g.campaign?.day,g.campaign?.questAttempt].join(':');
  if(scope(current)!==scope(incoming))return incoming;
  reconcile(current);
@@ -993,10 +1045,13 @@ function preserveCanonical(current,incoming,{phaseResult=false}={}){
  if(current.healingPassiveChoices33627)incoming.healingPassiveChoices33627=JSON.parse(JSON.stringify(current.healingPassiveChoices33627));else delete incoming.healingPassiveChoices33627;
  if(current.healingPassiveSequence33627!==undefined)incoming.healingPassiveSequence33627=current.healingPassiveSequence33627;
  if(current.healingConsecrationSequence33627!==undefined)incoming.healingConsecrationSequence33627=current.healingConsecrationSequence33627;
- for(const [k,t]of Object.entries(current.tiles||{})){const next=incoming.tiles?.[k],authority=t.consecratedAuthority33627;if(!next||!authority)continue;const wasStale=next.consecratedAuthority33627?.id===authority.id&&next.consecratedAuthority33627?.active===true;
-  next.consecratedAuthority33627=JSON.parse(JSON.stringify(authority));
-  if(authority.active){next.consecratedUntilRound=t.consecratedUntilRound;next.consecratedBy=t.consecratedBy}
-  else if(wasStale){delete next.consecratedUntilRound;delete next.consecratedBy}
+ for(const [k,next]of Object.entries(incoming.tiles||{})){
+  if(!next)continue;
+  const old=current.tiles?.[k],sameTile=old&&old.id===next.id;
+  for(const field of ['consecratedAuthority33627','consecratedUntilRound','consecratedBy','consecrated32526']){
+   if(sameTile&&old[field]!==undefined)next[field]=JSON.parse(JSON.stringify(old[field]));
+   else delete next[field];
+  }
  }
  preserveConsumed(current,incoming,{phaseResult});
  return incoming;
@@ -1006,7 +1061,7 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  const trueFlags=(old,next,filter=()=>true)=>{if(!old||!next)return;for(const [k,v]of Object.entries(old))if(filter(k)&&v===true)next[k]=true};
  for(const h of current.partyHeroes||[]){const old=body(current,h),next=body(incoming,h);if(!old||!next)continue;
   for(const k of ['supportInnateRound','oathboundRound','natureRenewalRound33627'])if(Number.isSafeInteger(old[k])&&(!Number.isSafeInteger(next[k])||next[k]<old[k]))next[k]=old[k];
-  if(old.equipmentLoot33612){if(!record(next.equipmentLoot33612))next.equipmentLoot33612={};maxStamps(old.equipmentLoot33612,next.equipmentLoot33612,k=>['eq142:round','eq105:round'].includes(k))}
+  if(old.equipmentLoot33612){if(!record(next.equipmentLoot33612))next.equipmentLoot33612={};maxStamps(old.equipmentLoot33612,next.equipmentLoot33612,k=>k==='eq142:round')}
  }
  const oldRuntime=current.heroAbilityRuntime3362;
  if(oldRuntime){const next=runtime(incoming);maxStamps(oldRuntime.round,next.round,k=>/^(?:Asha::(?:Ancestral Aid|Spirit Chorus|Spirit Passage:|Spirit Conclave|Ancestor's Circle)|Elara::(?:Blessed Presence|Dawn's Embrace|Mercy Unbound|Purifying Light|Beacon of Dawn)|Thorne::(?:Wild Growth|Verdant Reach|Nature Renewal:)|Seraphine::Sanctified Vanguard)/.test(k));trueFlags(oldRuntime.quest,next.quest,k=>/::Worldroot Entry$/.test(k));for(const [k,v]of Object.entries(oldRuntime.turn||{}))if(/::Living Wilds Draw$/.test(k)&&typeof v==='string')next.turn[k]=v}
@@ -1027,5 +1082,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });
