@@ -1228,6 +1228,34 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
 }
 function questEffect(e){const gg=G();if(e.kind&&e.key&&gg.tiles[e.key])gg.tiles[e.key]['enemy'+e.kind+'1074']=true;}
 function cardHand(h){return (h==='Aldric'?G().heroHand:h==='Lyra'?G().lyraHand:h==='Seraphine'?G().seraphineHand:S.body(G(),h)?.hand)||[]}
+async function pathfinderAfterReelIn1061(game,e){
+ const rules=window.ascScoutCompass1061,hero=e.targetId,source=W.find(game,e.sourceUid);
+ const card=rules.phaseCard(game,hero),at=W.key(S.position(game,hero));
+ if(!card||!['Enemy Phase','World Phase'].includes(game.phase)||at!==e.toKey||!source||source.key!==at||num(source.en.hp)<=0||
+    pLoc||pSearch||pEnc||window.ascFirstVisit1061?.blocking(game,hero))return;
+ const activation=source.en.enemyState1074?.activationToken;
+ if(!activation||activation!==e.activationToken)return;
+ let receipt;
+ if(online()){
+  const phase=equipmentPhaseId();if(!phase||immediateWorker)return;
+  const look=await roomEquipmentDamage(hero,phase,'phasePathfinder1061',{
+   stage:'offer',activation,from:e.fromKey,to:e.toKey,enemyId:source.en.roomEnemyId3301});
+  if(look?.optionId!=='look')return;
+  const settled=await roomEquipmentDamage(hero,phase,'phasePathfinder1061',{
+   stage:'order',lookId:look.id,enemyId:source.en.roomEnemyId3301});
+  receipt=settled?.phasePathfinder1061;
+ }else{
+  const ask=(prompt,options)=>showEnemyReactionChoice({id:crypto.randomUUID(),hero,ability:rules.phaseAbility,prompt,options});
+  const peek=await ask(`${heroDisplayName(hero)} entered through Reel In. Look at the top Encounter card with Pathfinder?`,
+   [{id:'look',label:'Look at top Encounter card'},{id:'decline',label:'Skip Pathfinder'}]);
+  if(peek?.optionId!=='look')return;
+  const choice=await ask(rules.describe(card),[{id:'bottom',label:'Put on bottom'},{id:'decline',label:'Leave on top'}]);
+  receipt={hero,round:Number(game.round),to:at,choice:choice?.optionId==='bottom'?'bottom':'leave'};
+ }
+ if(G()!==game||!receipt||!rules.finishReelIn(game,receipt))throw Error('The approved Scout’s Compass entry changed.');
+ if(online())(game[rules.phaseField]??={})[receipt.id]=receipt;
+ log(receipt.choice==='bottom'?'Pathfinder puts the Encounter card on the bottom.':'Pathfinder leaves the Encounter card on top.');
+}
 async function drain(elaraGroups){
  if(draining)return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
@@ -1248,7 +1276,16 @@ async function drain(elaraGroups){
    else if(durable)W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
   }
   else if(e.type==='moveEnemy'){const en=W.find(gg,e.targetUid)?.en;if(en)await moveEnemy(en,e.toKey,e)}
-  else if(e.type==='moveHero'){const from=W.key(S.position(gg,e.targetId));if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){const [x,y]=e.toKey.split(',').map(Number);enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced,forcedKind:e.ability})}}
+  else if(e.type==='moveHero'){
+   const from=W.key(S.position(gg,e.targetId));
+   if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){
+    const [x,y]=e.toKey.split(',').map(Number);
+    enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced,forcedKind:e.ability});
+    if(['Enemy Phase','World Phase'].includes(gg.phase)&&e.forced&&e.ability===window.ascScoutCompass1061?.reelIn&&
+       W.key(S.position(gg,e.targetId))===e.toKey&&window.ascScoutCompass1061.phaseCard(gg,e.targetId))
+     pending.push({type:'pathfinderReelIn1061',game:gg,entry:e});
+   }
+  }else if(e.type==='pathfinderReelIn1061'&&e.game===gg)await pathfinderAfterReelIn1061(gg,e.entry);
   else if(e.type==='choice'){
    const choices=(e.options||[]).filter(o=>!o.effects.some(x=>x.type==='discard')||cardHand(e.targetId).length>0).filter(o=>!o.effects.some(x=>x.type==='actionLoss'&&x.timing==='now'&&num(S.body(G(),e.targetId)?.actions)<num(x.amount)));
    if(!choices.length)continue;let choice;
@@ -1278,12 +1315,16 @@ function showEnemyReactionChoice(data){
   const overlay=document.getElementById('reactionOverlay'),use=document.getElementById('useReaction'),decline=document.getElementById('declineReaction');
   const choices=data.options.filter(option=>option.id!=='decline');
   const tidal=data.ability==='EQ034.TidalPull',previousUseHidden=use.hidden;
+  const pathfinder=data.ability===window.ascScoutCompass1061?.phaseAbility,previousDecline=decline.textContent;
   let destinations;
-  document.getElementById('reactionText').textContent=data.prompt;
+  const text=document.getElementById('reactionText'),priorWhitespace=text.style.whiteSpace;
+  const heading=overlay.querySelector('h2'),previousHeading=heading.textContent;
+  text.textContent=data.prompt;
+  if(pathfinder){heading.textContent='Scout’s Compass — Pathfinder';text.style.whiteSpace='pre-line';decline.textContent=data.options.find(option=>option.id==='decline').label;}
   use.textContent=data.phaseWandCurse1061?'Choose Hex':choices.length===1?choices[0].label:data.phaseMaulCounter1061?'Choose Push destination':'Choose Defensive Reaction';
   decline.hidden=Boolean(data.phaseWandCurse1061);
   use.disabled=false;overlay.classList.remove('hidden');
-  const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;use.hidden=previousUseHidden;decline.onclick=null;decline.hidden=false;destinations?.remove();enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
+  const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;use.hidden=previousUseHidden;decline.onclick=null;decline.hidden=false;decline.textContent=previousDecline;heading.textContent=previousHeading;text.style.whiteSpace=priorWhitespace;destinations?.remove();enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
   promptState.finish=finish;
   if(tidal){
    destinations=document.createElement('div');destinations.setAttribute('role','group');destinations.setAttribute('aria-label','Tidal Pull destinations');
@@ -2551,7 +2592,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){

@@ -9,6 +9,7 @@ const compass=require('../public/scout-compass-1061.js');
 const scoutPatrol=require('../public/scout-patrol-1061.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisit=require('../public/first-visit-rules-v1061.js');
+const phasePathfinder=require('../server/scout-compass-phase-1061.js');
 
 const owner='Aldric',other='Lyra',room='PATHFINDER-ROOM';
 function fixture(){
@@ -298,4 +299,103 @@ test('The typed Q035 Portal Stabilizer enters a distant revealed portal before P
  assert.equal(settled.turn.actions.Aldric,before);
  assert.deepEqual((await b.exploration()).encDeck.map(card=>card.id),['EN047','EN046']);
  assert.deepEqual(read().encDeck.map(card=>card.id),['EN047','EN046']);
+});
+
+function reelInFixture(){
+ const game=fixture(),enemyId='room-chain-warden-pathfinder',printed=world.C.get('E060');
+ Object.assign(game.campaign,{currentQuest:'Q030',activeEvent:'WE010',questStatus:{Q030:'Available'},c34Quest:{id:'Q030',flags:{}}});
+ game.lyra.x=1;
+ game.equipped.Aldric.Accessory=[];game.equipped.Lyra.Accessory=['EQ100'];
+ game.inventory.Lyra=game.inventory.Aldric;game.inventory.Aldric=[];
+ const warden={...printed,id:'E060',workbookId:'E060',enemyId:'E060',roomEnemyId3301:enemyId,
+  enemyUid1074:enemyId,hp:printed.hp,max:printed.hp,conditions:[],enemyState1074:{}};
+ Object.assign(game.tiles['2,0'],{id:'L109',name:'Chain Relay',enc:true,visited:false,enemies:[warden]});
+ const stock=encounterDeck.catalog(game);
+ game.encDeck=['EN046','EN047','EN048'].map(id=>stock.find(card=>card.id===id));
+ const activation=`${world.phaseToken(game)}:${world.uid(game,warden)}:1`;
+ return {game,enemyId,activation};
+}
+
+test('Reel In must match the canonical Warden, selected adjacent wearer, activation and an unused Pathfinder round',()=>{
+ const {game,enemyId,activation}=reelInFixture(),entry={activation,from:'1,0',to:'2,0'};
+ assert.deepEqual(phasePathfinder.witness(game,enemyId,'Lyra',entry),{
+  activation,serial:1,sourceUid:enemyId,hero:'Lyra',round:2,from:'1,0',to:'2,0'});
+ assert.equal(phasePathfinder.witness(game,enemyId,'Lyra',{...entry,to:'3,0'}),null);
+ assert.equal(phasePathfinder.witness(game,enemyId,'Lyra',{...entry,activation:activation+'0'}),null);
+ const immovable=structuredClone(game);immovable.lyra.conditions=['Immovable'];
+ assert.equal(phasePathfinder.witness(immovable,enemyId,'Lyra',entry),null);
+ const moved=structuredClone(game);
+ moved.lyra.x=0;compass.record(moved,'Lyra','1,0','0,0');
+ const offer=compass.ready(moved,'Lyra');
+ compass.resolve(moved,'Lyra',{offerId:offer.id,choice:'peek'});
+ compass.resolve(moved,'Lyra',{offerId:offer.id,choice:'leave'});
+ moved.lyra.x=1;
+ assert.equal(phasePathfinder.witness(moved,enemyId,'Lyra',entry),null);
+});
+
+test('Enemy-phase Reel In keeps the room paused for the owning wearer and commits the exact post-entry Pathfinder order',{timeout:18000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-eq100-reel-')),file=path.join(dir,room+'.json'),port=await openPort();
+ const clients=[];let host;
+ t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true});});
+ const {game,enemyId,activation}=reelInFixture();
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ host=await launch(port,dir);
+ const resolver=await connect(port,owner),wearer=await connect(port,other);clients.push(resolver,wearer);
+ ack(await turn(resolver,'CLAIM_TURN'),'TURN_COMMAND');
+ ack(await turn(resolver,'PASS'),'TURN_COMMAND');
+ ack(await turn(wearer,'CLAIM_TURN'),'TURN_COMMAND');
+ ack(await turn(wearer,'PASS'),'TURN_COMMAND');
+ const job=(await resolver.wait(0,m=>m.type==='ROUND_RESOLVE')).data;
+ const request=(id,entry)=>resolver.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:world.C.source.sha256,sourceUid:enemyId,targetId:other,phasePathfinder1061:entry});
+ const invalid=request('reel-invalid',{stage:'offer',activation,from:'1,0',to:'3,0'});
+ assert.equal((await resolver.wait(invalid,m=>m.data?.id==='reel-invalid')).data.optionId,'decline');
+ const initial=request('reel-look',{stage:'offer',activation,from:'1,0',to:'2,0'});
+ const prompt=(await wearer.wait(0,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='reel-look')).data;
+ assert.match(prompt.prompt,/Reel In/);assert.doesNotMatch(prompt.prompt,/Falling Scree/);
+ const forge=resolver.send('ENEMY_CHOICE_RESPONSE1074',{id:'reel-look',optionId:'look'});
+ assert.equal((await resolver.wait(forge,m=>m.data?.id==='reel-look')).type,'ENEMY_CHOICE_REJECTED1074');
+ wearer.send('ENEMY_CHOICE_RESPONSE1074',{id:'reel-look',optionId:'look'});
+ assert.equal((await resolver.wait(initial,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id==='reel-look')).data.optionId,'look');
+
+ const base=(await resolver.state()).data,state=structuredClone(base),worker=state.game;
+ worker.phase='Enemy Phase';
+ const warden=world.find(worker,enemyId).en;
+ world.activationStart(worker,warden);
+ assert.deepEqual([worker.lyra.x,worker.lyra.y],[2,0]);
+ assert.equal(worker.tiles['2,0'].visited,false);
+ const sendResult=next=>resolver.wait(resolver.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state:next}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const missed=await sendResult(state);
+ assert.equal(missed.type,'ROUND_RESOLVE_REJECTED');assert.match(missed.data.reason,/Finish the Scout’s Compass choice/);
+
+ const order=request('reel-order',{stage:'order',lookId:'reel-look'});
+ const orderOffer=(await wearer.wait(0,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='reel-order')).data;
+ assert.match(orderOffer.prompt,/Falling Scree \(EN046\)/);
+ const closed=once(wearer.ws,'close');wearer.ws.terminate();await closed;
+ const rejoined=await connect(port,other,wearer.token);clients.push(rejoined);
+ const resumed=(await rejoined.wait(0,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='reel-order')).data;
+ assert.equal(resumed.prompt,orderOffer.prompt);
+ rejoined.send('ENEMY_CHOICE_RESPONSE1074',{id:'reel-order',optionId:'bottom'});
+ const approved=(await resolver.wait(order,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id==='reel-order')).data;
+ assert.doesNotMatch(JSON.stringify(approved),/Falling Scree|EN046/);
+ const receipt=approved.phasePathfinder1061;
+ assert.equal(compass.finishReelIn(worker,receipt),true);
+ assert.equal(compass.finishReelIn(worker,receipt),false);
+ worker[compass.phaseField]={[receipt.id]:receipt};
+ assert.deepEqual(worker.encDeck.map(card=>card.id),['EN047','EN048','EN046']);
+ assert.deepEqual(read().encDeck.map(card=>card.id),['EN046','EN047','EN048']);
+ world.activationEnd(worker,warden);
+ worker.round++;worker.phase='Hero Phase';
+ const forgedDeck=structuredClone(state);forgedDeck.game.encDeck.reverse();
+ assert.match((await sendResult(forgedDeck)).data.reason,/approved Encounter Deck order/);
+ const forgedActivation=structuredClone(state);world.find(forgedActivation.game,enemyId).en.enemyState1074.activationSerial=0;
+ assert.match((await sendResult(forgedActivation)).data.reason,/complete the Warden activation/);
+ const committed=await sendResult(state);
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ assert.deepEqual(read().encDeck.map(card=>card.id),['EN047','EN048','EN046']);
+ assert.equal(read().tiles['2,0'].visited,false);
+ assert.equal(read().lyra.x,2);
+ assert.equal(read()[compass.phaseField],undefined);
 });

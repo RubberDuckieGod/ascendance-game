@@ -6,6 +6,7 @@
 })(globalThis,()=>{
  'use strict';
  const field='scoutCompass1061', privateKey='scoutCompassCard1061', op='SCOUT_COMPASS_1061';
+ const phaseField='scoutCompassPhase1061', reelIn='E060.ReelIn', phaseAbility='EQ100.PathfinderReelIn';
  const clone=value=>JSON.parse(JSON.stringify(value));
  const scope=g=>JSON.stringify([g?.campaign?.instanceId32537,g?.campaign?.currentQuest??g?.scenario,
   g?.questTransitionAuthority33626?.epoch??g?.campaign?.questAttempt??g?.partyResourceEpoch1058,Number(g?.round)]);
@@ -14,6 +15,7 @@
  const scoutPatrol=()=>typeof module==='object'&&module.exports?require('./scout-patrol-1061.js'):globalThis.ascScoutPatrol1061;
  const encounters=()=>typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
  const held=(g,hero)=>[].concat(g?.equipped?.[hero]?.Accessory||[]).includes('EQ100');
+ const used=(g,hero)=>g?.[field]?.scope===scope(g)&&['peek','used'].includes(g[field].heroes?.[hero]?.stage);
 
  function eligible(g,hero){
   return g?.phase==='Hero Phase'&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&
@@ -46,6 +48,28 @@
  function top(g){
   const card=g?.encDeck?.[0],id=typeof card==='string'?card:card?.id;
   return typeof id==='string'&&/^EN\d{3}$/.test(id)?card:null;
+ }
+
+ function phaseCard(g,hero){
+  return held(g,hero)&&!used(g,hero)&&Number(status().body(g,hero)?.hp)>0?top(g):null;
+ }
+
+ function finishReelIn(g,receipt){
+  const {hero,round,to,choice}=receipt;
+  if(round!==Number(g.round)||!['leave','bottom'].includes(choice)||!phaseCard(g,hero))return false;
+  const p=status().position(g,hero);
+  if(!p||`${p.x},${p.y}`!==to)return false;
+  if(choice==='bottom'&&g.encDeck.length>1)g.encDeck.push(g.encDeck.shift());
+  if(g[field]?.scope!==scope(g))g[field]={scope:scope(g),heroes:{}};
+  g[field].heroes[hero]={stage:'used',to};
+  return true;
+ }
+
+ function describe(card){
+  if(typeof card==='string')return card;
+  return [`${card.name||card.id} (${card.id})`,card.type,card.trigger,
+   ...[card.a,card.b,card.c,card.d].map((text,index)=>text&&`${['Severity 1–2','Severity 3–4','Severity 5–6','Severity 7+'][index]} — ${text}`),
+   card.reward&&`Reward — ${card.reward}`,card.failure&&`Failure — ${card.failure}`,card.scaling].filter(Boolean).join('\n');
  }
 
  function candidate(g,hero){
@@ -107,9 +131,11 @@
 
  function preserve(before,next){
   if(!next)return;
+  delete next[phaseField];
   if(before?.[field]?.scope===scope(before)&&scope(before)===scope(next))next[field]=clone(before[field]);
   else delete next[field];
  }
 
- return Object.freeze({field,privateKey,op,held,record,candidate,deckPending,ready,view,resolve,rejoin,preserve});
+ return Object.freeze({field,privateKey,op,phaseField,reelIn,phaseAbility,held,used,phaseCard,finishReelIn,describe,
+  record,candidate,deckPending,ready,view,resolve,rejoin,preserve});
 });

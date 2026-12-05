@@ -211,3 +211,85 @@ isolated('EQ100 native EN084 waits for its intermediate Arrival and actual final
  await button(page,'bottom').click();
  await expect.poll(()=>deck(page)).toEqual(['EN079','EN078']);
 });
+
+async function reelInState(page,room=false){
+ await page.waitForFunction(()=>window.ascPhaseSync33625?.ready());
+ return page.evaluate(room=>{
+  init('Q030',['Aldric','Lyra']);lobbySetMultiplayerControls('local','REELINFIXTURE','Aldric');lobbyClose();
+  const printed=LOCS.find(tile=>tile.id==='L109');
+  const tile=(id,name,visited,edges)=>({...structuredClone(printed),id,name,visited,edges,
+   enc:!visited,enemies:[],revealed:true,revealResolved:true});
+  const warden={...encounterEnemy320('E060'),enemyUid1074:'native-pathfinder-warden'};
+  g.tiles={'0,0':tile('L108','Distant Entry',true,{E:1}),'1,0':tile('L111','Connected Passage',true,{W:1,E:1}),
+   '2,0':tile('L109','Chain Relay',false,{W:1})};
+  g.tiles['2,0'].enemies=[warden];
+  g.hero={x:0,y:0};Object.assign(g.lyra,{x:1,y:0,actions:room?1:0});
+  g.activeHero='Aldric';g.round=2;g.phase='Hero Phase';g.actions=1;
+  g.heroHand=[];g.lyraHand=[];g.heroDeck=[];g.lyraDeck=[];
+  const stock=ascEncounterDeckRules33624.catalog(g);
+  g.encDeck=['EN046','EN047','EN048'].map(id=>stock.find(card=>card.id===id));g.encDiscard=[];
+  addInventoryItem('Lyra','EQ100','equipment');equipInventoryItem('Lyra','equipment:EQ100');
+  addInventoryItem('Lyra','EQ088','equipment');equipInventoryItem('Lyra','equipment:EQ088');
+  if(!g.equipped.Lyra.Accessory.includes('EQ100'))throw Error('Lyra must wear a Scout’s Compass for this fixture.');
+  delete g.firstVisit1061;
+  render();
+  const save=serializableGameState();save.adventureStarted32723=save.game.adventureStarted32723=true;
+  if(room)save.game.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',
+   started:{Aldric:true,Lyra:true},actions:{Aldric:1,Lyra:1},startSeqByHero:{Aldric:1,Lyra:1},
+   passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+  return save;
+ },room);
+}
+
+function reelInPrompt(page){
+ const overlay=page.locator('#reactionOverlay');
+ return {overlay,text:overlay.locator('#reactionText'),look:overlay.getByRole('button',{name:'Look at top Encounter card'}),
+  bottom:overlay.getByRole('button',{name:'Put on bottom'}),leave:overlay.getByRole('button',{name:'Leave on top'})};
+}
+
+isolated('EQ100 native solo E060 Reel In pauses the Enemy phase for the moved wearer and applies Leave',async({page,server})=>{
+ page.on('dialog',dialog=>dialog.dismiss());
+ await open(page,server.url);await reelInState(page);
+ await page.locator('#pass32521').click();
+ const prompt=reelInPrompt(page);
+ await expect(prompt.look).toBeVisible();
+ await expect(prompt.text).toContainText('Reel In');
+ await expect(prompt.text).not.toContainText('Falling Scree');
+ expect(await page.evaluate(()=>[['Enemy Phase','World Phase'].includes(g.phase),g.round,g.lyra.x,g.tiles['2,0'].visited]))
+  .toEqual([true,2,2,false]);
+ await prompt.look.click();
+ await expect(prompt.text).toContainText('Falling Scree (EN046)');
+ await prompt.leave.click();
+ await page.waitForFunction(()=>g.round===3&&g.phase==='Hero Phase');
+ expect(await deck(page)).toEqual(['EN046','EN047','EN048']);
+});
+
+isolated('EQ100 native room E060 Reel In resumes the owner’s phase look after rejoin and commits Bottom',async({browser,server})=>{
+ const resolver=await browser.newPage(),wearer=await browser.newPage(),code='EQ100REEL'+Date.now();
+ const file=path.join(server.dir,code+'.json');
+ try{
+  for(const player of [resolver,wearer])player.on('dialog',dialog=>dialog.dismiss());
+  await Promise.all([open(resolver,server.url),open(wearer,server.url)]);
+  const saved=await reelInState(resolver,true);fs.writeFileSync(file,JSON.stringify({room:code,state:saved}));
+  await join(resolver,code,'Aldric');await join(wearer,code,'Lyra');
+  await resolver.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await resolver.evaluate(()=>ascRoomTurn33618.end());
+  await wearer.evaluate(()=>ascRoomTurn33618.claim());
+  await wearer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+  await wearer.evaluate(()=>ascRoomTurn33618.end());
+  const prompt=reelInPrompt(wearer);
+  await expect(prompt.look).toBeVisible();
+  await expect(reelInPrompt(resolver).look).toHaveCount(0);
+  await prompt.look.click();
+  await expect(prompt.text).toContainText('Falling Scree (EN046)');
+  await open(wearer,server.url);await join(wearer,code,'Lyra');
+  await expect(prompt.text).toContainText('Falling Scree (EN046)');
+  await prompt.bottom.click();
+  await resolver.waitForFunction(()=>g.round===3&&g.phase==='Hero Phase');
+  await wearer.waitForFunction(()=>g.round===3&&g.phase==='Hero Phase');
+  await expect.poll(()=>deck(wearer)).toEqual(['EN047','EN048','EN046']);
+  const canonical=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect([canonical.lyra.x,canonical.tiles['2,0'].visited,canonical.encDeck.map(card=>card.id)])
+   .toEqual([2,false,['EN047','EN048','EN046']]);
+ }finally{await resolver.close();await wearer.close();}
+});

@@ -51,6 +51,7 @@ const merchantTerrain33627=require('./public/merchant-terrain-rules-33627.js');
 const statusRules33627=require('./public/status-rules-33627.js');
 const searchShortcut1061=require('./public/search-shortcut-rules-1061.js');
 const scoutCompass1061=require('./public/scout-compass-1061.js');
+const scoutCompassPhase1061=require('./server/scout-compass-phase-1061.js');
 const lightingLoot1061=require('./public/lighting-loot-rules-1061.js');
 const locationQuest33627=require('./public/location-quest-rules-33627.js');
 const explorationRelics1061=locationQuest33627.explorationRelics1061;
@@ -2537,7 +2538,7 @@ function rememberEnemyChoice1074(r,choice){
 }
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
- if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061)&&!owner)return true;
+ if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061||c.phasePathfinder1061)&&!owner)return true;
  if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{})};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
@@ -2641,6 +2642,35 @@ function equipmentReactionJob1061(r,ws,cmd,g){
     !immediate&&(!turn?.resolving||job.token!==turn.resolveToken)||
     cmd.sourceHash1074!==enemyWorld1074.C.source.sha256||!party3300(g).includes(cmd.targetId))return null;
  return job;
+}
+function phasePathfinderChoice1061(r,rn,ws,id,cmd,g,reject){
+ const rules=scoutCompass1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.phasePathfinder1061,hero=cmd.targetId;
+ if(!job||job!==r.phaseTxn3320||!['offer','order'].includes(request?.stage)){
+  reject('Pathfinder needs the current Enemy Phase and its exact Reel In entry.');return;
+ }
+ const plays=job.scoutCompassPlays1061??=new Map();
+ let play,options,prompt;
+ if(request.stage==='offer'){
+  const source=scoutCompassPhase1061.witness(g,cmd.sourceUid,hero,request);
+  const unavailable=!source||[...plays.values()].some(prior=>prior.stage!=='finished'||
+   prior.source.hero===hero&&(prior.receipt||prior.source.activation===source.activation));
+  if(unavailable){send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});return;}
+  job.scoutCompassDeck1061??=clone3301(g.encDeck);
+  play={id,source,stage:'offered'};plays.set(id,play);
+  prompt=`${hero} entered ${g.tiles[source.to].name} through Reel In. Look at the top Encounter card with Pathfinder?`;
+  options=[{id:'look',label:'Look at top Encounter card'},{id:'decline',label:'Skip Pathfinder'}];
+ }else{
+  play=plays.get(request.lookId);
+  if(play?.stage!=='looked'||play.source.hero!==hero||play.source.sourceUid!==cmd.sourceUid){
+   reject('Finish the exact Scout’s Compass look approved for this Hero.');return;
+  }
+  play.stage='ordering';
+  prompt=rules.describe(job.scoutCompassDeck1061[0]);
+  options=[{id:'bottom',label:'Put on bottom'},{id:'decline',label:'Leave on top'}];
+ }
+ const choice={id,hero,ability:rules.phaseAbility,prompt,options,hand:[],jobToken:job.token,resolverRole:job.resolverRole,
+  phasePathfinder1061:{playId:play.id,stage:request.stage}};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=automaticCountermeasure1061,hero=rule.hero,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.automaticCountermeasure1061;
@@ -3926,6 +3956,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'arcaneBarrier1061')){arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'automaticCountermeasure1061')){automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'phaseTidalPull1061')){phaseTidalPullChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'phasePathfinder1061')||cmd.ability===scoutCompass1061.phaseAbility){phasePathfinderChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'duelistRapierRiposte1061')){duelistRapierRiposteChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'steelLongswordRiposte1061')){steelLongswordRiposteChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'shieldBash')||cmd.ability==='EQ080.BrutalCounter'){shieldBashChoice1061(r,rn,ws,id,cmd,g,reject);return}
@@ -4052,6 +4083,19 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    reject('Only the Trident wielder may answer the current Tidal Pull choice.');return;
   }
   play.result={enemyId,destination:option.id,turn:play.offer.turn};result.phaseTidalPull1061=play.result;
+ }
+ if(c.phasePathfinder1061){
+  const job=r.phaseTxn3320,{playId,stage}=c.phasePathfinder1061,play=job?.scoutCompassPlays1061?.get(playId);
+  if(job?.token!==c.jobToken||ws.role!==c.hero||!play||play.stage!==(stage==='offer'?'offered':'ordering')){
+   reject('Only the wearer may answer this Scout’s Compass choice.');return;
+  }
+  if(stage==='offer')play.stage=option.id==='look'?'looked':'finished';
+  else{
+   const choice=option.id==='bottom'?'bottom':'leave',deck=job.scoutCompassDeck1061;
+   if(choice==='bottom'&&deck.length>1)deck.push(deck.shift());
+   play.stage='finished';play.receipt={...play.source,id:play.id,choice};
+   result.phasePathfinder1061=play.receipt;
+  }
  }
  if(c.phaseWandCurse1061){
   const {entry,result:counter}=c.phaseWandCurse1061;
@@ -6416,7 +6460,7 @@ wss.on('connection',ws=>{
        ['Q039','Q060','Q069','Q072'].includes(resumedGame?.campaign?.currentQuest)&&(turnHero?turnHero===ws.role:ws===r.host)&&
        ['Q039','Q060','Q069','Q072'].includes(pendingActivation?.sourceId))announceEnemyActivation1074(r,rn,ws);
     for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
-     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061||c.phaseTidalPull1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phasePathfinder1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
    }
@@ -8944,7 +8988,8 @@ wss.on('connection',ws=>{
     (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)||validatePhaseWandCurse1061(phaseReactions,priorGame,resolvedGame)||validateElaraDefense1061(phaseReactions,priorGame,resolvedGame)));
    if(lyraError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:lyraError,turn:turnPublic3300(r)}});return}
    const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(phaseReactions));
-   const reactionError=(!failedQuestReset3302&&validateArcaneWardPhase1061(phaseReactions,priorGame,resolvedGame))||
+   const reactionError=(!failedQuestReset3302&&scoutCompassPhase1061.validate(phaseReactions,resolvedGame))||
+    (!failedQuestReset3302&&validateArcaneWardPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateArcaneBarrierPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateSpellReflectionPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame))||
