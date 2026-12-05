@@ -251,3 +251,30 @@ for(const hero of ['Garruk','Lucien']){
   assert.equal(stopped.damage,0);
  });
 }
+
+test('The three approved Basic counters can apply Deep Wounds with the equipped Axe in regular and immediate jobs',()=>{
+ for(const hero of Object.keys(cardId))for(const immediate of [false,true]){
+  const game=state(hero,false);
+  game.equipped[hero].Weapon='EQ019';game.roomAuthority3300={};
+  const approved=Counter.offer(game,{...request(game,hero),immediate});
+  assert.deepEqual(Counter.settle(game,approved,strike(hero)).deepWounds,{enemyId:'raider',applied:true,wardSpent:false});
+  const target=game.tiles['0,0'].enemies[0];
+  target.conditions=['Ward'];
+  const guarded={...strike(hero),enemyConditions:['Ward']};
+  assert.deepEqual(Counter.settle(game,approved,guarded).deepWounds,{enemyId:'raider',applied:false,wardSpent:true});
+  assert.match(Counter.settle(game,approved,{...guarded,deepWoundsRolls1061:{sanctified:5}}).error,/actual harmful-Condition rolls/);
+  assert.equal(Counter.settle(game,approved,{...guarded,heroConditions:['Disarmed']}).deepWounds,undefined);
+ }
+});
+
+test('An Axe wearer’s Dragonfire relic damage does not reapply Bleeding after Ward stops the Basic counter’s Deep Wounds',()=>{
+ const hero='Garruk',game=state(hero),target=game.tiles['0,0'].enemies[0];
+ game.equipped[hero].Weapon='EQ019';target.conditions=['Ward'];game.roomAuthority3300={};
+ const result=Counter.settle(game,Counter.offer(game,request(game,hero)),{...strike(hero),enemyConditions:['Ward']});
+ assert.deepEqual(result.deepWounds,{enemyId:'raider',applied:false,wardSpent:true});
+ assert.equal(result.dragonfire.afterHp,2);
+ assert.equal(target.hp,6);
+ World.resolveDragonfire(game,target,hero,3,'separate-relic',{deepWounds:true});
+ assert.equal(target.hp,5);
+ assert.deepEqual(target.conditions,['Ward']);
+});

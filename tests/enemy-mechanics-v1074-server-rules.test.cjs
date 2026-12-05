@@ -293,6 +293,116 @@ test('Divine Resolve grants and persists one authenticated free Counter Strike r
  assert.equal(disk.heroRuntimeStates.Kael.discard[0].uid,card.uid);
 });
 
+test('An owned Bloodletter Axe Counter Strike commits only the verified lasting Bleeding and survives room rejoin',async()=>{
+ const hero='Kael',card={id:'H009-018',uid:'bloodletter-counter-card',name:'Counter Strike',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:6},setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ019',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const command={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero};
+ const hitId=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`,choiceId='BLOODLETTER-PHASE-COUNTER';
+ const ownerAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{...command,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,
+  hit:{heroHpBefore:9,heroHpAfter:9,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
+ assert.equal((await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,hero);
+ const answer={id:choiceId,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+ await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const strike={enemyId,enemyHpBefore:6,enemyHpAfter:3,incoming:3,afterDamage:3,beforeState:{},heroConditions:[],enemyConditions:[],
+  attack:{attackerId:hero,isAttack:true,weaponAttack:false,ranged:false,damageType:'Physical',eventId:'bloodletter-owner-counter'}};
+ const settle=(id,receipt)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...command,id,
+  postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike:receipt}}),m=>m.data?.id===id);
+ assert.equal((await settle('NO-COUNTER-WITNESS',null)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('EXTRA-COUNTER-ROLL',{...strike,deepWoundsRolls1061:{sanctified:2}})).type,'ENEMY_CHOICE_REJECTED1074');
+ const proof=(await settle('TRUE-COUNTER',strike)).data.deepWounds;
+ assert.deepEqual(proof,{enemyId,applied:true,wardSpent:false});
+ assert.deepEqual((await settle('SAME-COUNTER',strike)).data.deepWounds,proof);
+ const unit=game.heroRuntimeStates[hero];
+ unit.discard.push(unit.hand.shift());enemy.hp=3;
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+ enemy.conditions.push('Bleeding');S.recordApplication(enemy,'Bleeding',{round:1});
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Bloodletter Axe could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(one((await b.canonical()).data.game).hp,6);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ assert.equal(one(JSON.parse(fs.readFileSync(file,'utf8')).state.game).statusDurations33628.Bleeding.duration,'Until removed.');
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.deepEqual(one(joined).conditions,['Bleeding']);assert.equal(one(joined).hp,3);
+ assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+});
+
+test('Bloodletter Axe Counter Strike commits its Ward resistance without adding Bleeding',async()=>{
+ const hero='Kael',card={id:'H009-018',uid:'bloodletter-counter-card',name:'Counter Strike',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:6,conditions:['Ward']},setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ019',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const command={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero};
+ const hitId=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`,choiceId='BLOODLETTER-PHASE-COUNTER';
+ const ownerAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{...command,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,
+  hit:{heroHpBefore:9,heroHpAfter:9,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
+ assert.equal((await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,hero);
+ const answer={id:choiceId,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+ await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const strike={enemyId,enemyHpBefore:6,enemyHpAfter:3,incoming:3,afterDamage:3,beforeState:{},heroConditions:[],enemyConditions:['Ward'],
+  attack:{attackerId:hero,isAttack:true,weaponAttack:false,ranged:false,damageType:'Physical',eventId:'bloodletter-owner-counter'}};
+ const settle=(id,receipt)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...command,id,
+  postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike:receipt}}),m=>m.data?.id===id);
+ assert.equal((await settle('NO-COUNTER-WITNESS',null)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('EXTRA-COUNTER-ROLL',{...strike,deepWoundsRolls1061:{sanctified:2}})).type,'ENEMY_CHOICE_REJECTED1074');
+ const proof=(await settle('TRUE-COUNTER',strike)).data.deepWounds;
+ assert.deepEqual(proof,{enemyId,applied:false,wardSpent:true});
+ assert.deepEqual((await settle('SAME-COUNTER',strike)).data.deepWounds,proof);
+ const unit=game.heroRuntimeStates[hero];
+ unit.discard.push(unit.hand.shift());enemy.hp=3;
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+ S.remove(enemy,'Ward');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Bloodletter Axe could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(one((await b.canonical()).data.game).hp,6);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ assert.deepEqual(one(JSON.parse(fs.readFileSync(file,'utf8')).state.game).conditions,[]);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.deepEqual(one(joined).conditions,[]);assert.equal(one(joined).hp,3);
+ assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+});
+
 test('Blessed Morningstar recovers on credited room defeats once per Encounter across stale sync and restart',{timeout:20000},async()=>{
  const {a:lyra,b:aldric,name}=await room('E041',{enemy:{hp:3,encounterToken:'first-crypt-ambush'},setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
@@ -554,6 +664,86 @@ test('Mira may interrupt Earthbreaker’s forced entry on another Hero’s turn 
  assert.deepEqual(saved.heroRuntimeStates.Mira.discard,[card]);assert.equal(W.buffs(saved,'Mira','attack'),1);
  assert.equal(Rule.pendingForced(saved),null);
  assert.equal((await resumed.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer)).data.duplicate,true);
+});
+
+test('Tidal Pull spends only the verified legal move and pauses for Mira on the exact new entry',async()=>{
+ const rule=require('../public/trident-of-the-tides-1061.js'),reaction=require('../public/automatic-countermeasure-1061.js');
+ const card={id:reaction.cardId,uid:'trident-entry-reaction',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{peer:'Mira',enemy:{hp:4},setup(g,enemy){
+  g.partyHeroes=['Lyra','Mira'];g.equipped.Lyra.Weapon=rule.id;
+  g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'another-raider',hp:6});
+ }});
+ const damage=async amount=>{
+  const attack=await hit(a,amount,{weaponAttack:true,attackerKind:'hero'});
+  assert.equal(attack.ack.type,'COMBAT_COMMAND_ACK',attack.ack.data.reason);
+ };
+ const pay=async()=>assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'paid-trident-attack',combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ await damage(0);
+ assert.deepEqual(rule.pending((await a.canonical()).data.game),[]);
+ await pay();await damage(1);
+ const firstGame=(await b.canonical()).data.game,[first]=rule.pending(firstGame);
+ const enemyId=firstGame.tiles['0,0'].enemies[0].roomEnemyId3301;
+ assert.equal(firstGame.tiles['0,0'].enemies[0].hp,3);
+ assert.deepEqual(first.moves.map(row=>[row.tileKey,row.direction]),[['1,0','Push']]);
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Tidal Pull/);
+ const answer=(actor,offer,destination,id)=>actor.rpc('MECHANICS_COMMAND',rule.op,{offerId:offer.id,destination,id});
+ assert.equal((await answer(b,first,'1,0')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await answer(a,first,'2,0')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await answer(a,first,rule.decline)).data.result.declined,true);
+ const declined=(await a.canonical()).data.game;
+ assert.equal(declined[rule.field].used.Lyra,undefined);
+ assert.equal(declined.tiles['0,0'].enemies[0].hp,3);
+ await pay();await damage(1);
+ const [second]=rule.pending((await a.canonical()).data.game);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await answer(a,second,'1,0','tidal-push')).data.reason,/Tidal Pull choice could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const held=(await b.canonical()).data.game;
+ assert.deepEqual(rule.pending(held),[second]);assert.equal(held.tiles['0,0'].enemies[0].hp,2);
+ const pushed=await answer(a,second,'1,0','tidal-push');
+ assert.equal(pushed.type,'MECHANICS_COMMAND_ACK',pushed.data.reason);
+ assert.equal(pushed.data.result.countermeasurePending,true);
+ assert.equal((await answer(a,second,'1,0','tidal-push')).data.duplicate,true);
+ const afterMove=(await b.canonical()).data.game,entry=reaction.pendingForced(afterMove);
+ assert.equal(afterMove.tiles['1,0'].enemies[0].roomEnemyId3301,enemyId);
+ assert.equal(afterMove[rule.field].used.Lyra,second.turn);
+ assert.equal(entry.enemyId,enemyId);assert.equal(entry.cardUid,card.uid);
+ const accepted=await b.rpc('MECHANICS_COMMAND',reaction.forcedChoice,{entryId:entry.entryId,accept:true});
+ assert.equal(accepted.data.result.countermeasure.hpAfter,0);
+ await pay();await damage(1);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(rule.pending(saved),[]);assert.equal(saved.tiles['0,0'].enemies[0].hp,5);
+ assert.equal(saved[rule.field].used.Lyra,second.turn);
+ assert.deepEqual(saved.heroRuntimeStates.Mira.discard,[card]);assert.deepEqual(saved.tiles['1,0'].enemies,[]);
+});
+
+test('Tidal Pull can trigger on Aldric’s actual turn after Lyra already used it on hers in the same round',async()=>{
+ const rule=require('../public/trident-of-the-tides-1061.js');
+ const card={id:'H001-013',uid:'tidal-coordinated-strike',name:'Coordinated Strike',cost:2,speed:'Action'};
+ const {a,b}=await room('E001',{setup(g,enemy){
+  g.equipped.Lyra.Weapon=rule.id;g.heroHand=[card];
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'tidal-grant-target'});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const firstHit=await hit(a,1,{weaponAttack:true});
+ assert.equal(firstHit.ack.type,'COMBAT_COMMAND_ACK',firstHit.ack.data.reason);
+ const [first]=rule.pending((await a.canonical()).data.game);
+ const firstPush=await a.rpc('MECHANICS_COMMAND',rule.op,{offerId:first.id,destination:'1,0'});
+ assert.equal(firstPush.type,'MECHANICS_COMMAND_ACK',firstPush.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'tidal-grant'};
+ const granted=await hit(b,1,{weaponAttack:true,attackerKind:'hero',grant});
+ assert.equal(granted.ack.type,'COMBAT_COMMAND_ACK',granted.ack.data.reason);
+ const next=(await b.canonical()).data.game,[second]=rule.pending(next);
+ assert.equal(next.round,1);assert.equal(second.turnHero,'Aldric');assert.equal(second.hero,'Lyra');
+ assert.notEqual(second.turn,first.turn);
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rule.op,{offerId:second.id,destination:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ const secondPush=await a.rpc('MECHANICS_COMMAND',rule.op,{offerId:second.id,destination:'1,0'});
+ assert.equal(secondPush.type,'MECHANICS_COMMAND_ACK',secondPush.data.reason);
+ assert.equal((await b.canonical()).data.game[rule.field].used.Lyra,second.turn);
 });
 
 test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original attacker through room rollback and rejoin',async()=>{
@@ -2843,4 +3033,74 @@ test('Spirit Wolf can be defeated by a legal Enemy Reach Attack and stays remove
  const recovered=(await rejoined.canonical()).data.game;
  assert.deepEqual(pieces(recovered),[]);
  assert.equal(recovered.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
+});
+
+for(const [weapon,field,rider] of [
+ ['EQ015',W.steelBattleAxeField,'sunderingBlow'],['EQ022',W.steelWarhammerField,'concussiveStrike'],
+])test(`Mira’s authorized Countermeasure credits the first ${weapon} damage and saves across rejoin`,async()=>{
+ const Rule=require('../public/automatic-countermeasure-1061.js');
+ const card={id:Rule.cardId,uid:`mira-first-${weapon}`,name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:6,armor:3},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.equipped.Mira={Weapon:weapon,Accessory:[]};g.inventory.Mira=[];
+  g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,message=>message.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,state=copy(prior),g=state.game,enemy=one(g),route=['0,0','1,0'];
+ g.phase='World Phase';
+ W.activationStart(g,enemy);
+ const turn=enemy.enemyState1074.activationToken,enemyId=enemy.roomEnemyId3301;
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:enemyId,toKey:'1,0'}),true);
+ const local=Rule.offer(g,enemy,route,turn,card.uid),choiceId=`MIRA-STEEL-${weapon}`;
+ const observed=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{id:choiceId,targetId:'Mira',phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,
+  automaticCountermeasure1061:{...local,route,enemyHp:6,heroHp:8}});
+ assert.equal((await b.wait(observed,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===choiceId)).data.fallback,false);
+ const acceptedAt=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'countermeasure'});
+ const accepted=(await a.wait(acceptedAt,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===choiceId)).data.automaticCountermeasure1061;
+ assert.deepEqual([accepted.hpBefore,accepted.hpAfter,accepted.damage,accepted.credited],[6,4,2,false]);
+ const {encounter,...receipt}=accepted[rider];
+ assert.deepEqual(receipt,{hero:'Mira',enemyId,eventId:null,applied:true});
+ assert.deepEqual(Rule.play(g,enemy,route,turn,card.uid,{concussiveStrike:true,sunderingBlow:true,
+  concussiveRolls1061:accepted.concussiveRolls}),accepted);
+ assert.equal(W.enemyArmor(g,enemy),weapon==='EQ015'?-1:0);
+ assert.equal(S.has(enemy,'Staggered'),weapon==='EQ022');
+ assert.equal(enemy.armor,3);
+
+ g[Rule.proofField]={[choiceId]:accepted};
+ Object.assign(g,{round:2,phase:'Hero Phase'});
+ const commit=result=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state:result}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ const stripped=copy(state);delete stripped.game[field];
+ assert.match((await commit(stripped)).data.reason,/retain the approved Countermeasure’s Steel weapon effects/);
+ if(weapon==='EQ022'){
+  const noStatus=copy(state);S.remove(one(noStatus.game),'Staggered');
+  assert.match((await commit(noStatus)).data.reason,/keep Staggered until its next Attack/);
+ }
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit(state)).data.reason,/Automatic Countermeasure could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game[field],undefined);
+ const settled=await commit(state);
+ assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
+ assert.match((await commit(state)).data.reason,/resolution token/i);
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,'Mira');
+ await rejoined.wait(rejoined.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ for(const stable of [(await rejoined.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(stable[field].uses[encounter],receipt);
+  assert.equal(stable[Rule.proofField],undefined);
+  assert.equal(one(stable).hp,4);
+  assert.equal(one(stable).armor,3);
+  assert.equal(S.has(one(stable),'Staggered'),weapon==='EQ022');
+  assert.equal(W.enemyArmor(stable,one(stable)),weapon==='EQ015'?-1:0);
+  assert.deepEqual(stable.heroRuntimeStates.Mira.discard,[card]);
+ }
 });

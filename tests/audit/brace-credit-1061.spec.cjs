@@ -29,12 +29,13 @@ async function roomServer(){
  return {url,dir,restart:async()=>{await stop();await start()},close:async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true})}};
 }
 
-function seedBraceEncounter({wand,flamingSword}){
+function seedBraceEncounter({wand,flamingSword,bloodletter,bleeding}){
  const road=g.pool.find(tile=>tile.id==='L052');
  if(!road)throw Error('Expected the Campaign II fixture Location.');
  const first=encounterEnemy320('E040'),remaining=encounterEnemy320('E041');
  // A prepared high-damage attacker keeps Brace above its 2-Health threshold on every d6.
- Object.assign(first,{attack:8,hp:wand?24:flamingSword?9:1,...(wand?{max:24,armor:0}:flamingSword?{armor:1}:{}),encounterToken:'brace-crypt-ambush',enemyUid1074:'brace-soldier'});
+ Object.assign(first,{attack:8,hp:wand||bloodletter?24:flamingSword?9:1,...(wand||bloodletter?{max:24,armor:0}:flamingSword?{armor:1}:{}),
+  ...(bleeding?{conditions:['Bleeding']}:{}),encounterToken:'brace-crypt-ambush',enemyUid1074:'brace-soldier'});
  Object.assign(remaining,{hp:1,encounterToken:'brace-crypt-ambush',enemyUid1074:'brace-archer',conditions:['Stunned']});
  g.tiles={'0,0':{...road,revealed:true,visited:true,revealResolved:true,edges:{},enemies:[first,remaining]},
   '2,0':{...road,id:'L053',name:'Auditor’s isolated road',revealed:true,visited:true,revealResolved:true,edges:{},enemies:[]}};
@@ -50,9 +51,9 @@ function seedBraceEncounter({wand,flamingSword}){
  g.heroHand=[brace];
  g.heroDeck=[];
  g.heroDiscard=[];
- g.equipped.Aldric={Weapon:wand?'EQ073':flamingSword?'EQ006':'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
- if(wand){
-  const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ073');
+ g.equipped.Aldric={Weapon:wand?'EQ073':flamingSword?'EQ006':bloodletter?'EQ019':'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ if(wand||bloodletter){
+  const stock=g.equipmentDecks.Epic,index=stock.indexOf(wand?'EQ073':'EQ019');
   if(index>=0)stock.splice(index,1);
  }
  g.activeEncounter320={id:'EN039',name:'Gravebound Patrol',token:'brace-crypt-ambush',origin:{x:0,y:0}};
@@ -96,9 +97,10 @@ async function attack(page,enemyId){
 
 const enemies=game=>Object.values(game.tiles).flatMap(tile=>tile.enemies||[]);
 
-for(const kit of ['EQ024','EQ073','EQ006']){
-const wand=kit==='EQ073',flamingSword=kit==='EQ006';
-test(flamingSword?
+for(const [kit,bleeding] of [['EQ024'],['EQ073'],['EQ006'],['EQ019',false],['EQ019',true]]){
+const wand=kit==='EQ073',flamingSword=kit==='EQ006',bloodletter=kit==='EQ019';
+test(bloodletter?
+ `EQ019 room Brace ${bleeding?'gains Blood Frenzy before Armor on the surviving Bleeding attacker':'applies Deep Wounds to the surviving attacker'}`:flamingSword?
  'EQ006 room Brace applies Ignite from the real surviving counterattack and keeps the Encounter use across restart':wand?
  'room Brace owner chooses EQ073 Hex after actual positive damage and keeps it across restart':
  'room Brace credits its real Undead counterattack to the Blessed Morningstar wearer once across restart',async({browser},info)=>{
@@ -116,17 +118,17 @@ test(flamingSword?
      let message;
      try{message=JSON.parse(String(payload))}catch{return}
      if(!/^(?:ROUND_RESOLVE|ENEMY_CHOICE|TURN_COMMAND_(?:ACK|REJECTED))/.test(message.type))return;
-     const {ability,braceStage,id,op,optionId,reason,strike,turn}=message.data||{};
-     phasePackets.push({role,direction,type:message.type,ability,braceStage,id,op,optionId,reason,strike,turn});
+     const {ability,braceStage,id,op,optionId,reason,strike,turn,deepWounds}=message.data||{};
+     phasePackets.push({role,direction,type:message.type,ability,braceStage,id,op,optionId,reason,strike,turn,deepWounds});
     });
    });
   }
   await Promise.all([open(wearer,server.url),open(peer,server.url)]);
-  await wearer.evaluate(({seed,wand,flamingSword})=>{
+  await wearer.evaluate(({seed,wand,flamingSword,bloodletter,bleeding})=>{
    window.braceFixtureInit=init;
-   init=function(){const out=braceFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')({wand,flamingSword});return out};
+   init=function(){const out=braceFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')({wand,flamingSword,bloodletter,bleeding});return out};
    init('Q013',['Aldric']);mpFreshNewGame32529=true;
-  },{seed:seedBraceEncounter.toString(),wand,flamingSword});
+  },{seed:seedBraceEncounter.toString(),wand,flamingSword,bloodletter,bleeding});
   await connect(wearer,code,'Aldric');
   await connect(peer,code,'Lyra');
   for(const page of [wearer,peer])await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
@@ -163,6 +165,12 @@ test(flamingSword?
   expect(await resolver.evaluate(()=>g.actions)).toBe(held-2);
   const incoming=Number(counter.prompt.match(/dealt (\d+) damage/)?.[1]);
   expect(incoming).toBeGreaterThan(2);
+  const withoutBloodFrenzy=bloodletter?await resolver.evaluate(id=>{
+   const enemy=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>enemy.roomEnemyId3301===id);
+   const world=ascEnemyWorld1074,frame={attackerId:'Aldric',isAttack:true,ranged:false,melee:true};
+   const attackOnlyArmor=world.enemyArmor(g,enemy,frame)-world.enemyArmor(g,enemy);
+   return aldricBaseAttackValue()+(g.inspired?1:0)+(g.divineBlessing_Aldric||0)-effArmor(enemy)-attackOnlyArmor;
+  },soldier.roomEnemyId3301):null;
   await reaction.getByRole('button',{name:/Make basic Attack/i}).click();
   if(wand){
    const hex=await offer(wearer,'EQ073.Hex');
@@ -175,6 +183,21 @@ test(flamingSword?
   }
   await wearer.waitForFunction(()=>bracePackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
   const after=await canonical(wearer);
+  if(bloodletter){
+   const countered=enemies(after).find(enemy=>enemy.roomEnemyId3301===soldier.roomEnemyId3301);
+   const settle=phasePackets.find(packet=>packet.braceStage==='settle'&&packet.direction==='framesent');
+   const expectedDamage=Math.max(1,withoutBloodFrenzy+Number(bleeding));
+   expect(settle?.strike).toMatchObject({enemyHpBefore:24-Number(bleeding),incoming:expectedDamage,afterDamage:expectedDamage});
+   expect(countered.hp).toBe(24-Number(bleeding)-expectedDamage);
+   expect(countered.conditions.filter(condition=>condition==='Bleeding')).toHaveLength(1);
+   expect(countered.statusDurations33628.Bleeding.duration).toBe('Until removed.');
+   if(!bleeding)expect(phasePackets.some(packet=>packet.deepWounds?.applied===true&&packet.deepWounds.enemyId===soldier.roomEnemyId3301)).toBe(true);
+   expect(after.heroDiscard.filter(card=>card.uid===brace.uid)).toHaveLength(1);
+   expect(enemies(await canonical(peer)).find(enemy=>enemy.roomEnemyId3301===soldier.roomEnemyId3301)).toEqual(countered);
+   await server.restart();await open(wearer,server.url);await connect(wearer,code,'Aldric');
+   expect(enemies(await canonical(wearer)).find(enemy=>enemy.roomEnemyId3301===soldier.roomEnemyId3301)).toEqual(countered);
+   return;
+  }
   if(flamingSword){
    const countered=enemies(after).find(enemy=>enemy.roomEnemyId3301===soldier.roomEnemyId3301);
    expect(countered?.conditions).toContain('Burning');

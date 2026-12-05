@@ -1,5 +1,6 @@
 'use strict';
 
+const Bloodletter=require('./server/bloodletter-axe-1061.js');
 const World=require('./public/enemy-world-v1074.js');
 const Status=require('./public/status-rules-33627.js');
 const Healing=require('./public/healing-summons-rules-33627.js');
@@ -114,6 +115,7 @@ function settle(g,approved,strike,uses=[],options={}){
  const allowsEmber=current.heroKey===current.enemyKey&&options.allowDragonfire!==false&&World.dragonfireAvailable(g,hero);
  const wand=Status.wearWeapon(g,hero,'EQ073');
  const flamingSword=current.heroKey===current.enemyKey&&!!World.flamingLongswordCopy(g,hero);
+ const bloodletter=current.heroKey===current.enemyKey&&World.bloodletterAxe(g,hero);
  if(current.maulWeapon&&!Array.isArray(strike?.heroConditions))return {error:'The Maul counterattack needs Aldric’s current Conditions.'};
  const maulWeapon=current.maulWeapon&&Maul.weapon({...g,conditions:strike.heroConditions},hero);
  if(maulWeapon?strike?.maulWeapon1061!==maulWeapon:strike?.maulWeapon1061!==undefined)
@@ -129,11 +131,11 @@ function settle(g,approved,strike,uses=[],options={}){
  const target=indexedEnemy(g,current.enemyId),warChief=Q004.boundChief(g,target?.enemy);
  const sovereign=World.q024SovereignTarget(g,target?.enemy);
  const fallenSun=World.q072Boss(g,target?.enemy)?.stage==='E125';
- if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!maulWeapon&&!vampiricWeapon&&!warChief&&!sovereign&&!fallenSun)return unchanged();
+ if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!bloodletter&&!maulWeapon&&!vampiricWeapon&&!warChief&&!sovereign&&!fallenSun)return unchanged();
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
  const frame=strike?.attack||strike;
  const ranged=current.heroKey!==current.enemyKey;
- const invalidWeapon=wand?frame?.weaponAttack===true:frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
+ const invalidWeapon=wand?frame?.weaponAttack===true:!bloodletter&&frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
  if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
     invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand||
     typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
@@ -180,6 +182,10 @@ function settle(g,approved,strike,uses=[],options={}){
   if(Status.isConcealed(enemy)||distance>range)return {error:'Brace still requires the original attacker in Aldric’s Weapon range.'};
  }
 
+ if(bloodletter){
+  if(!Array.isArray(strike.enemyConditions))return {error:'Deep Wounds requires the original attacker’s current Conditions.'};
+  enemy.conditions=structuredClone(strike.enemyConditions);
+ }
  if(flamingSword){
   if(!Array.isArray(strike.enemyConditions))return {error:'The Flaming Longsword counterattack needs the Enemy’s current Conditions.'};
   enemy.conditions=structuredClone(strike.enemyConditions);
@@ -193,10 +199,12 @@ function settle(g,approved,strike,uses=[],options={}){
  let missingRoll=false;
  const hadWard=Status.has(enemy,'Ward');
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
- const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{
+ const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{...rules,
   dragonfireAttack:false,maulAttack:!!maulWeapon,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
   flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(g):null,vampiricLongsword:false,
- }));
+ })));
+ if(wound.error)return wound;
+ const damage=wound.result;
  if(missingRoll||damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
  const wandCurseProof1061=wand?World.wandCurseCounterProof(g,trial,enemy,hero,{eventId:frame.eventId,
   damage:damage.damage,enemyStatusSerial:strike.enemyStatusSerial}):null;
@@ -214,6 +222,7 @@ function settle(g,approved,strike,uses=[],options={}){
   ...(sovereign&&World.q024SovereignVictory(trial)?{q024SovereignDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
   ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:current.enemyId,hpBefore:enemyHpBefore}}:{}),
   ...(vampiricBrace?{vampiricBrace}:{}),
+  ...(wound.proof?{deepWounds:wound.proof}:{}),
   ...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
   ...(maulWeapon&&current.immediate?{maulAfterHp:Number(enemy.hp)}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId:current.enemyId,activation:Number(enemy.enemyState1074?.activationSerial||0),

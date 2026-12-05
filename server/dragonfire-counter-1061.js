@@ -1,5 +1,6 @@
 'use strict';
 
+const Bloodletter=require('./bloodletter-axe-1061.js');
 const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const Healing=require('../public/healing-summons-rules-33627.js');
@@ -127,7 +128,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const maulWeapon=Maul.weapon(trial,hero);
  if(maulWeapon?(attack.weaponAttack!==true||strike.maulWeapon1061!==maulWeapon):strike.maulWeapon1061!==undefined)
   return {error:`${rule(hero).name} needs the actual equipped Maul and its Basic Weapon Attack.`};
- if(maulWeapon||vampiricWeapon){
+ if(maulWeapon||vampiricWeapon||World.bloodletterAxe(trial,hero)){
   if(!Array.isArray(strike.enemyConditions))return {error:'The counterattack needs the original Enemy’s current Conditions.'};
   enemy.conditions=structuredClone(strike.enemyConditions);
   if(Status.isConcealed(enemy))return {error:maulWeapon?'The original attacker must remain a legal Maul target.':'The original attacker must remain a legal counterattack target.'};
@@ -142,11 +143,13 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ranged:false,melee:true,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061};
  let missingRoll=false;
  const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
- const base=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false,maulAttack:!!maulWeapon,
+ const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{...rules,dragonfireAttack:false,maulAttack:!!maulWeapon,
   flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(game):null,
   vampiricLongsword:false,
   flamingLongswordRolls:rolls,recordFlamingLongswordRolls:(kind,roll)=>{if(rolls?.[kind]!==roll)missingRoll=true},
- }));
+ })));
+ if(wound.error)return wound;
+ const base=wound.result;
  if(missingRoll||base.damage!==afterDamage||enemy.hp!==enemyHpAfter){
   return {error:'The Basic Attack damage no longer matches the Enemy’s defenses.'};
  }
@@ -162,7 +165,8 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  }
  const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  const resolve=enemy.hp===0?divineResolve?.(trial,hero,enemy):null;
- return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,...(dragonfire?{dragonfire}:{}),...(resolve?{divineResolve:resolve}:{}),
+ return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,
+  ...(wound.proof?{deepWounds:wound.proof}:{}),...(dragonfire?{dragonfire}:{}),...(resolve?{divineResolve:resolve}:{}),
   ...(vampiricCounter?{vampiricCounter}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{activation:Number(enemy.enemyState1074?.activationSerial||0),
    moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),

@@ -1669,8 +1669,11 @@ test('CR123 room Arcane Forge upgrades one unequipped Heavy Crossbow after Q025'
  }
 });
 
-test('CR035 room transfers one stocked Flaming Longsword at an authorized High Forge', {timeout: 20000}, async () => {
- const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-flaming-longsword-room-'));
+for(const {recipe, name, card, cost, materials} of [
+ {recipe:'CR035',name:'Flaming Longsword',card:'EQ006',cost:135,materials:[['LT039',3],['LT103',1],['LT065',1],['LT034',2]]},
+ {recipe:'CR037',name:'Stormcleaver',card:'EQ018',cost:155,materials:[['LT039',4],['LT062',1],['LT103',1],['LT090',1]]},
+])test(`${recipe} room transfers one stocked ${name} at an authorized High Forge`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-stocked-arcane-forge-room-'));
  const players = [];
  let host;
  try {
@@ -1683,16 +1686,16 @@ test('CR035 room transfers one stocked Flaming Longsword at an authorized High F
   game.hero.x = 1;
   game.lyra.x = 0;
   game.gold = 300;
-  game.inventory.Aldric = [item('LT039', 3), item('LT103', 1), item('LT065', 1), item('LT034', 2)];
-  game.equipmentDecks = {Epic: ['EQ006', 'EQ058']};
+  game.inventory.Aldric = materials.map(([id, count]) => item(id, count));
+  game.equipmentDecks = {Epic: [card, 'EQ058']};
   assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
   await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
   host = await startHost(dir, port);
   const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
   players.push(aldric, lyra);
   const before = await aldric.state();
-  const command = {id: 'craft-flaming-longsword', op: 'CRAFT_RECIPE', type: 'CraftRecipe',
-   token: legacy.token(before.data.game), recipeId: 'CR035'};
+  const command = {id: `craft-${recipe}`, op: 'CRAFT_RECIPE', type: 'CraftRecipe',
+   token: legacy.token(before.data.game), recipeId: recipe};
   await fs.mkdir(file + '.tmp');
   const refused = await aldric.command(command);
   assert.equal(refused.type, 'DOWNTIME_COMMAND_REJECTED');
@@ -1702,7 +1705,8 @@ test('CR035 room transfers one stocked Flaming Longsword at an authorized High F
 
   const accepted = await aldric.command(command);
   assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
-  assert.equal(accepted.data.result.goldSpent, 135);
+  assert.equal(accepted.data.result.goldSpent, cost);
+  assert.equal(accepted.data.result.forgeDiscount, 5);
   assert.equal((await aldric.command(command)).data.duplicate, true);
   const peer = await lyra.state(), saved = JSON.parse(await fs.readFile(file, 'utf8')).state;
   for (const player of players) player.socket.terminate();
@@ -1711,11 +1715,11 @@ test('CR035 room transfers one stocked Flaming Longsword at an authorized High F
   const restored = await connect(port, 'Aldric', aldric.token);
   players.push(restored);
   for (const {game: state} of [peer.data, saved, (await restored.state()).data]) {
-   assert.equal(state.gold, 165);
+   assert.equal(state.gold, 300 - cost);
    assert.equal(state.actions, before.data.game.actions);
    assert.deepEqual(state.equipmentDecks, {Epic: ['EQ058']});
-   assert.deepEqual(state.inventory.Aldric, [{key: 'equipment:EQ006', kind: 'equipment', id: 'EQ006', qty: 1}]);
-   assert.deepEqual(state.lootDiscard, ['LT039', 'LT039', 'LT039', 'LT103', 'LT065', 'LT034', 'LT034']);
+   assert.deepEqual(state.inventory.Aldric, [{key: `equipment:${card}`, kind: 'equipment', id: card, qty: 1}]);
+   assert.deepEqual(state.lootDiscard, materials.flatMap(([id, count]) => Array(count).fill(id)));
   }
  } finally {
   for (const player of players) player.socket.terminate();

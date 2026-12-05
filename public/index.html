@@ -1077,7 +1077,7 @@ function shadowSignalDefeatDraw(heroName,wasExposed,dead){
  if(heroName==='Lyra')drawLyraCards(1);else drawHeroCards(1);
  log(`Shadow Signal: ${heroName} is the first allied Hero this round to defeat an Exposed Enemy and draws 1 card.`);
 }
-function lyraAttackEnemy(e,label,bonus=0){clearHiddenOnAttack('Lyra');bonus+=lyraQuickDrawBonus()+legacyEquipmentAttackBonus('Lyra');
+function lyraAttackEnemy(e,label,bonus=0){clearHiddenOnAttack('Lyra');bonus+=lyraQuickDrawBonus()+legacyEquipmentAttackBonus('Lyra')+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Lyra',e)||0);
  triggerLyraOpportunist(e);
  let divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;let exposed=hasCond(e,'Exposed'),av=lyraAttackValue()+bonus+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
  log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
@@ -1659,7 +1659,7 @@ function seraphineArmor(){let guard=heroHasCondition('Seraphine','Guarded')?1:0,
 function seraphineAttackValue(){return seraphineBaseAttackValue()+(heroHasCondition('Seraphine','Inspired')?1:0)}
 function seraphineEngaged(){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)];return t&&livingEnemies(t).length>0}
 function seraphineEnemyHere(label){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)],a=livingEnemies(t);if(!a.length){log(`${label}: no Enemy in Seraphine's Location.`);return null}if(a.length===1)return a[0];let raw=prompt(`${label}: choose Enemy\n`+a.map((e,i)=>`${i+1}. ${e.name} — ${e.hp} HP`).join('\n'));return a[parseInt(raw,10)-1]||null}
-function seraphineAttackEnemy(e,label,bonus=0,ignoreArmor=false){clearHiddenOnAttack('Seraphine');let bless=g.seraphine.blessedAttack||0;g.seraphine.blessedAttack=0;let av=seraphineBaseAttackValue()+legacyEquipmentAttackBonus('Seraphine')+(heroHasCondition('Seraphine','Inspired')?1:0)+bonus+bless,arm=ignoreArmor?0:effArmor(e),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-arm,minimum:0,armor:arm}});else e.hp=Math.max(0,e.hp-dmg);log(`${label}: Seraphine Attack ${av} − ${e.name} Armor ${arm} = ${dmg} damage.`);let dead=e.hp<=0;if(dead){let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);log(`${e.name} is Defeated by Seraphine.`);q001AfterEnemyDefeat()}return {dead,dmg}}
+function seraphineAttackEnemy(e,label,bonus=0,ignoreArmor=false){clearHiddenOnAttack('Seraphine');let bless=g.seraphine.blessedAttack||0;g.seraphine.blessedAttack=0;let av=seraphineBaseAttackValue()+legacyEquipmentAttackBonus('Seraphine')+(heroHasCondition('Seraphine','Inspired')?1:0)+bonus+bless+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Seraphine',e)||0),arm=ignoreArmor?0:effArmor(e),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-arm,minimum:0,armor:arm}});else e.hp=Math.max(0,e.hp-dmg);log(`${label}: Seraphine Attack ${av} − ${e.name} Armor ${arm} = ${dmg} damage.`);let dead=e.hp<=0;if(dead){let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);log(`${e.name} is Defeated by Seraphine.`);q001AfterEnemyDefeat()}return {dead,dmg}}
 function seraphineOathbound(){if(g.seraphine.oathboundRound===g.round)return;g.seraphine.oathboundRound=g.round;addHeroCondition('Seraphine','Guarded');log('OATHBOUND: an allied Hero in Seraphine’s Location was healed or gained Guarded; Seraphine gains Guarded.')}
 function seraphineMoveChoice(label){let ns=neighbors(g.seraphine.x,g.seraphine.y);if(!ns.length)return false;let raw=prompt(`${label}: choose connected Location\n`+ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(!n)return false;enterHeroLocation('Seraphine',n.x,n.y,label);return true}
 function removeOneHarmful(hero){let bad=['Burning','Poisoned','Stunned','Rooted','Weakened','Bleeding'];let arr=bad.filter(x=>heroHasCondition(hero,x));if(!arr.length)return false;removeHeroCondition(hero,arr[0]);log(`CLEANSING: ${hero} removes ${arr[0]}.`);return true}
@@ -6734,7 +6734,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
    if(!roomStrike)g.actions-=cost;
    g.difficultPrepared=false;
    let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;
-   let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);
+   let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0)+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Aldric',e)||0);
    let armor=effArmor(e),dmg=Math.max(1,attackValue-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:attackValue-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
    log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
    if(exposed)consumeExposed(e);let dead=e.hp<=0;
@@ -6908,7 +6908,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
  const _aldricCardAttack32532=aldricCardAttack;
  aldricCardAttack=function(e,label){
    clearHiddenOnAttack('Aldric');let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0,exposed=hasCond(e,'Exposed'),mark=markedBonus32532(e),insp=g.inspired?1:0,shadow=(g.shadowSignal&&exposed)?1:0;
-   let av=aldricBaseAttackValue()+insp+divine+(exposed?1:0)+shadow+mark+(window.ascBeastLoreBonus1061?.(e)||0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
+   let av=aldricBaseAttackValue()+insp+divine+(exposed?1:0)+shadow+mark+(window.ascBeastLoreBonus1061?.(e)||0)+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Aldric',e)||0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
    let parts=[];if(insp)parts.push('Inspired +1');if(divine)parts.push(`Divine Blessing +${divine}`);if(exposed)parts.push('Exposed +1');if(shadow)parts.push('Shadow Signal +1');if(mark)parts.push(`Predator's Mark +1`);
    log(`ATTACK: Aldric → ${e.name} (${label}) · Attack ${av}${bonusText32532(parts)} − Armor ${armor} = ${dmg} damage.`);if(exposed)consumeExposed(e);
    if(e.hp<=0){if(typeof creditKill3259==='function')creditKill3259('Aldric',e,label);let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);q001AfterEnemyDefeat();if(typeof checkQ003Objective==='function')checkQ003Objective()}return dmg;
@@ -10244,6 +10244,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      const quickField=window.ascQuickStrike1061?.field;
      const maulField=window.ascMaulOfTheMountain1061?.field;
      if(maulField){if(data.maulOfTheMountain1061)g[maulField]=data.maulOfTheMountain1061;else delete g[maulField]}
+     const tidalField=window.ascTridentOfTheTides1061?.field;
+     if(tidalField&&Object.hasOwn(data,tidalField)){
+       if(data[tidalField])g[tidalField]=clone(data[tidalField]);else delete g[tidalField];
+     }
      if(quickField&&data.quickStrike1061){
        for(const [h,offer] of Object.entries(data.quickStrike1061)){
          const turn=window.ascStatusRules33627?.body(g,h)?.statusActivation33627;
@@ -10951,8 +10955,21 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }
    // Commit the Search exactly once in the room BEFORE local reward resolution. This makes
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
-   const ack=await sendCommand('SEARCH_RESOLVE',{},true);if(!ack||ack.rejected)return false;
+   const searchingHero=pSearch.hero;
+   const roomSearchStats=['SD044','SD047','SD049','SD051'].includes(searchId)&&heroActionCount(searchingHero)===0;
+   const ack=await sendCommand('SEARCH_RESOLVE',roomSearchStats?{canonicalSearchStats1061:true}:{},true);if(!ack||ack.rejected)return false;
    if(applyManifestSearch1061(ack))return true;
+   if(ack.result?.searchStats1061){
+    const {name,damage,actions}=ack.result.searchStats1061;
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.exploration)apply(ack.exploration,'search-stats');
+    for(const row of damage){
+     log(`${name}: ${heroDisplayName(row.hero)} suffers ${row.amount} damage ignoring Armor.`);
+    }
+    if(actions)log(`${name}: ${heroDisplayName(searchingHero)} ${actions>0?'gains':'loses'} ${Math.abs(actions)} Action.`);
+    return true;
+   }
    let queuedEncounter=null,deferredState=false;const startNow=window.startEncounter,scheduleNow=window.mpScheduleState;
    window.startEncounter=function(source,origin=null){queuedEncounter={source,origin:clone(origin||{})};return true};
    window.mpScheduleState=function(){deferredState=true};
@@ -11313,6 +11330,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="quick-strike-rules-1061.js"></script>
 <script src="maul-of-the-mountain-1061.js"></script>
+<script src="trident-of-the-tides-1061.js"></script>
 <script src="wand-shadows-1061.js"></script>
 <script src="mechanics-runtime-33621.js?v=33625"></script>
 <script src="downtime-rules-33622.js"></script>
