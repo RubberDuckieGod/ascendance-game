@@ -38,7 +38,7 @@ test('Master Workbench uses actual Q025 evidence at functioning Ironhaven and re
  assert.equal(rules.availableTool(g,'Aldric','Workbench').id,'L088');
  g.campaign.history=history;
  assert.equal(rules.availableTool(g,'Aldric',tool).id,'L088');
- assert.equal(rules.availableTool(g,'Aldric',tool,'L088'),null);
+ assert.equal(rules.availableTool(g,'Aldric',tool,'L088').id,'L088');
  g.roomAuthority3300={};
  assert.equal(rules.availableTool(g,'Aldric',tool),null);
  g.campaign.questRewardReceipts33622={wrong:{quest:'Q025',event:'WE009',day:1,instance:'other'}};
@@ -62,6 +62,48 @@ test('Master Workbench uses actual Q025 evidence at functioning Ironhaven and re
  g.campaign.facilityChanges.L088.disabled=[];
  g.tiles['0,0'].functional=false;
  assert.equal(rules.availableTool(g,'Aldric',tool),null);
+});
+
+test('Visiting the Ironhaven Master Workbench honors real and recorded closures and only opens ended Downtime after Q036 victory',()=>{
+ const g=ironhavenWorkbench(),tool='Master Workbench',workshop=g.tiles['0,0'];
+ const visit=()=>rules.availableTool(g,'Aldric',tool,'L088');
+ g.tiles={'0,0':{id:'L124',name:'Heart Chamber',enemies:[],revealed:true}};
+ assert.equal(visit().name,'Ironhaven');
+ assert.equal(rules.availableTool(g,'Aldric',tool),null);
+ g.campaign.campaignEnded=true;
+ assert.equal(visit(),null);
+ const finale={quest:'Q036',event:'WE012',day:4,outcome:'Completed'};
+ Object.assign(g.campaign,{currentQuest:'Q036',activeEvent:'WE012',questStatus:{Q025:'Completed',Q036:'Completed'},
+  c3CampaignVictory:true,lastQuestOutcome:finale});
+ assert.equal(visit(),null);
+ g.campaign.c3MountainHeartChoice='Harmonize';g.campaign.history.push(finale);
+ g.roomAuthority3300={};
+ g.campaign.legacyArcaneForge1061=true;
+ assert.equal(visit(),null);
+ g.campaign.questRewardReceipts33622={finale:{instance:'workbench-test',quest:'Q036',event:'WE012',source:'mountain-heart-choice',mountainHeartChoice:'Harmonize'}};
+ const before=structuredClone(g);
+ assert.equal(visit().id,'L088');
+ assert.deepEqual(g,before);
+ g.campaign.factionReputation3342={forgeCouncil:-3};
+ assert.equal(visit(),null);
+ g.campaign.factionReputation3342.forgeCouncil=0;
+ g.campaign.serviceAccess={L088:false};
+ assert.equal(visit(),null);
+ g.campaign.serviceAccess.L088=true;
+ g.campaign.facilityChanges={L088:{disabled:['Workbench']}};
+ assert.equal(visit(),null);
+ g.campaign.facilityChanges.L088.disabled=[];
+ g.campaign.destroyedSites=['L088'];
+ assert.equal(visit(),null);
+ g.campaign.destroyedSites=[];
+ g.tiles['1,0']={...workshop,enemies:[{hp:1}]};
+ assert.equal(visit(),null);
+ g.tiles['1,0'].enemies=[];g.tiles['1,0'].sealed=true;
+ assert.equal(visit(),null);
+ g.tiles['1,0'].sealed=false;
+ assert.equal(visit(),g.tiles['1,0']);
+ g.campaign.currentQuest='Q048';
+ assert.equal(visit(),null);
 });
 
 test('CR060 spends the printed materials and 70 base Gold and transfers one available Rare Hunter’s Quiver',()=>{

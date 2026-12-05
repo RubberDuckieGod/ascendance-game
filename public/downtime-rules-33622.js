@@ -246,7 +246,8 @@
  const mountainHeartChoices=['Seal','Harmonize','Shatter'];
  const highForgeLegendaryRecipes=new Set(['CR104','CR187','CR190','CR195','CR200']);
  const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
- const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107'};
+ const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107','Master Workbench':'L088'};
+ const visitSiteNames={L088:'Ironhaven',L089:'High Forge',L107:'Forge-Shrine'};
  const sacredForgeRequirement='Discover Forge-Shrine, then visit its functioning Sacred Forge during Downtime.';
  const enchantersLoom="Enchanter's Loom";
  const masterWorkbench='Master Workbench';
@@ -268,7 +269,7 @@
   if(craftSite!=null&&!visiting)return null;
   const pos=mechanics?.pos(g,hero),position=pos&&`${pos.x},${pos.y}`;
   const [key,tile]=visiting?(Object.entries(g.tiles||{}).find(([,t])=>t?.id===craftSite)||
-   [craftSite,{id:craftSite,name:craftSite==='L089'?'High Forge':'Forge-Shrine',revealed:true,enemies:[]}]) : [position,g.tiles?.[position]];
+   [craftSite,{id:craftSite,name:visitSiteNames[craftSite],revealed:true,enemies:[]}]) : [position,g.tiles?.[position]];
   if(!tile?.id||tile.revealed===false||tile.unrevealed||tile.faceDown||c.craftingPermitted===false||tile.craftingPermitted===false)return null;
   const changes=c.facilityChanges?.[tile.id],disabled=Array.isArray(changes?.disabled)?changes.disabled:[];
   const arcane=tool==='Arcane Forge';
@@ -276,13 +277,15 @@
   const sacred=tool==='Sacred Forge';
   const master=tool===masterWorkbench;
   if(disabled.includes(tool)||legendary&&!legendaryForgeUnlocked(g))return null;
+  const victoryVisit=master&&visiting&&c.campaignEnded&&c.currentQuest==='Q036'&&c.activeEvent==='WE012'&&
+   c.lastQuestOutcome?.quest==='Q036'&&c.lastQuestOutcome.outcome==='Completed'&&c.c3CampaignVictory===true&&legendaryForgeUnlocked(g);
   if(master&&(tile.id!=='L088'||!g.partyHeroes?.includes(hero)||!masterWorkbenchUnlocked(g)||
-   disabled.includes('Workbench')||c.c3SavedFacilities?.L088===false))return null;
+   disabled.includes('Workbench')||c.c3SavedFacilities?.L088===false||c.campaignEnded&&visiting&&!victoryVisit))return null;
   if(sacred&&(tile.id!=='L107'||!firstVisitRules()?.sacredForgeDiscovered(g)))return null;
   if(arcane&&(tile.id!=='L089'||!arcaneForgeUnlocked(g)||
    c.campaignEnded&&(c.c3CampaignVictory!==true||!legendaryForgeUnlocked(g))))return null;
   // Apply ordinary service checks during Downtime after a campaign finale, too.
-  const serviceGame=arcane||legendary||sacred?{...g,campaign:{...c,campaignEnded:false},
+  const serviceGame=arcane||legendary||sacred||master&&visiting?{...g,campaign:{...c,campaignEnded:false},
    tiles:visiting&&!g.tiles?.[key]?{...g.tiles,[key]:tile}:g.tiles}:g;
   if(firstVisitRules()?.serviceAvailable(serviceGame,{id:tile.id,key,hero})!==true)return null;
   if(arcane||legendary||sacred||master)return tile;

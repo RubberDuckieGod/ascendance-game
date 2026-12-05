@@ -1002,6 +1002,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <button type="button" id="arcaneForgeVisit1061" hidden>Visit Arcane Forge</button>
 <button type="button" id="legendaryForgeVisit1061" hidden>Visit Legendary Forge</button>
 <button type="button" id="sacredForgeVisit1061" hidden>Visit Sacred Forge</button>
+<button type="button" id="ironhavenWorkbenchVisit1061" hidden>Visit Ironhaven Master Workbench</button>
 <form class="merchantFilters3351 craftRecipeFilters" aria-label="Filter crafting recipes" oninput="renderCrafting()" onreset="setTimeout(()=>renderCrafting(),0)" onsubmit="event.preventDefault()">
   <input id="craftSearch" type="search" placeholder="Search recipes" aria-label="Search crafting recipes" />
   <select id="craftProfession" aria-label="Filter recipes by profession"><option value="">All Professions</option></select>
@@ -2194,22 +2195,25 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  const spiritLoom="Enchanter's Loom";
  const facilities=locationFacilities(tile).filter(tool=>tool!=='Arcane Forge'&&tool!==spiritLoom&&(tile?.id!=='L089'||!highForgeTools.includes(tool)));
  const downtime=window.ascDowntime33622,visitedTool=downtime?.craftVisitTool?.(hero);
- for(const [tool,site,id] of [
+ for(const [tool,site,id,label] of [
   ['Arcane Forge','L089','#arcaneForgeVisit1061'],
   ['Legendary Forge','L089','#legendaryForgeVisit1061'],
   ['Sacred Forge','L107','#sacredForgeVisit1061'],
+  ['Master Workbench','L088','#ironhavenWorkbenchVisit1061','Ironhaven Master Workbench'],
  ]){
   const button=$(id),visiting=visitedTool===tool;
   const canVisit=rules?.availableTool?.(g,hero,tool,site)&&mpCanControl(hero);
-  button.hidden=!canVisit||site==='L089'&&heroTile?.id===site&&!visiting;
-  button.textContent=`${visiting?'Return from':'Visit'} ${tool}`;
+  button.hidden=!canVisit||site==='L089'&&heroTile?.id===site&&!visiting||site==='L088'&&rules?.availableTool?.(g,hero,tool)&&!visiting;
+  button.textContent=`${visiting?'Return from':'Visit'} ${label||tool}`;
   button.onclick=()=>downtime?.toggleForgeVisit?.(hero,tool);
  }
  if(tile?.id==='L089')facilities.push(...highForgeTools.filter(tool=>rules?.availableTool?.(g,hero,tool)));
  if(heroTile?.id==='L107'&&rules?.availableTool?.(g,hero,'Sacred Forge')&&!facilities.includes('Sacred Forge'))facilities.push('Sacred Forge');
+ if(heroTile?.id==='L088'&&rules?.availableTool?.(g,hero,'Master Workbench')&&!facilities.includes('Master Workbench'))facilities.push('Master Workbench');
  if(rules?.availableTool?.(g,hero,spiritLoom))facilities.push(spiritLoom);
  if(rules?.availableTool?.(g,hero,'Master Workbench')&&!facilities.includes('Master Workbench'))facilities.push('Master Workbench');
- const visitLabel=visitedTool?`${visitedTool==='Sacred Forge'?'Forge-Shrine':'High Forge'} · ${visitedTool}`:'';
+ const visitLabels={'Arcane Forge':'High Forge','Legendary Forge':'High Forge','Sacred Forge':'Forge-Shrine','Master Workbench':'Ironhaven'};
+ const visitLabel=visitedTool?`${visitLabels[visitedTool]} · ${visitedTool}`:'';
  $('#craftLocation').textContent=visitLabel?`${hero} · ${visitLabel}`:`${hero} · Current Location: ${tile?.name||'Unknown'} · Facilities: ${facilities.length?facilities.join(', '):'None'}`;
  const forgeUnlockQuest={'Arcane Forge':rules?.arcaneForgeUnlocked?.(g)===false?'Q025':null,'Legendary Forge':rules?.legendaryForgeUnlocked?.(g)===false?'Q036':null};
  const catalog=CRAFTING_RECIPES.map(printed=>{
