@@ -1008,11 +1008,12 @@ test('Ritual Circle commits Q006 Dark Ritual once per room round and charges the
  assert.equal(saved.heroRuntimeStates.Rowan.actions,before-1);
 });
 
-test('CR167 spends the held Fetish after authentic Goblin Shaman defeat and awards the Shaman Ward Token',{timeout:20000},async t=>{
+for(const use of ['craft','sale'])test(`LT092 earns its physical Fetish from the Q006 Altar for ${use==='craft'?'CR167':'ordinary sale'}`,{timeout:20000},async t=>{
  const crafted=require('../public/downtime-rules-33622.js');
  const printed=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN018');
  const materials=['LT092','LT070','LT069'];
- const r=await cacheRoom(t,'L024',[{...printed,fixedSeverity:4}],['LT095','LT100'],materials.map(id=>loot(id,1)),null,g=>{
+ const otherMaterials=materials.slice(1).map(id=>loot(id,1)),stock=['LT092','LT100'];
+ const r=await cacheRoom(t,'L024',[{...printed,fixedSeverity:4}],stock,otherMaterials,null,g=>{
   Object.assign(g.campaign,{currentQuest:'Q006',activeEvent:'WE002',questStatus:{Q006:'Available'},professionMastery3280:{Enchanting:4},
    masterworksDowntime1061:true,masterworksDowntimeAuthority1061:g.campaign.instanceId32537});
   g.gold=100;
@@ -1021,9 +1022,12 @@ test('CR167 spends the held Fetish after authentic Goblin Shaman defeat and awar
  const entered=await r.enter();
  const encounterSerial33621=entered.encounterSerial33621;
  const opened=await rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,spawnedEnemies:[{
-  tileKey:'1,0',clientSpawnId:'cr167-goblin-shaman',enemy:{workbookId:'E005',type:'E005',name:'Goblin Shaman',hp:5,max:5,armor:0,conditions:[]}
+  tileKey:'1,0',clientSpawnId:'cr167-goblin-shaman',enemy:{workbookId:'E005',type:'E005',name:'Goblin Shaman',hp:5,max:5,armor:1,conditions:[]}
  }]});
  assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+ const altarRequest={id:'EARN-PHYSICAL-FETISH',feature:'L024',action:'altar',option:'loot',encounterSerial33621};
+ const claim=owner=>owner.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',altarRequest);
+ assert.equal((await claim(rowan)).type,'MECHANICS_COMMAND_REJECTED');
  const prepared=r.read().game,noDefeat=structuredClone(prepared);
  const recipe=crafted.recipe('CR167');
  assert.equal(recipe.tool,'Enchanting Table');
@@ -1047,8 +1051,28 @@ test('CR167 spends the held Fetish after authentic Goblin Shaman defeat and awar
  const event={enemyId:shaman.roomEnemyId3301,incoming:5,attack,beforeState,afterDamage:hit.damage};
  const lethal=await rowan.rpc('COMBAT_COMMAND',null,{changes:[{enemyId:event.enemyId,hpDelta:-5,remove:true}],enemyEvents1074:[event],sourceHash1074:world.C.source.sha256});
  assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
- assert.deepEqual(r.read().game.campaign.defeatedEnemyNames,['Goblin Shaman']);
- assert.deepEqual(r.read().game.inventory.Rowan,materials.map(id=>loot(id,1)));
+ const clear=r.read().game;
+ assert.deepEqual(clear.campaign.defeatedEnemyNames,['Goblin Shaman']);
+ assert.deepEqual(clear.lootDeck,stock);
+ assert.deepEqual(clear.inventory.Rowan,otherMaterials);
+ assert.equal(clear.gold,125,'The Encounter itself awards only its printed Gold.');
+ assert.equal(clear.firstVisitCaches1061.entries.L024.stage,'ready');
+ assert.equal((await claim(aldric)).type,'MECHANICS_COMMAND_REJECTED');
+ const blocker=r.file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  assert.match((await claim(rowan)).data.reason,/Desecrated Altar reward could not be saved/);
+  assert.deepEqual(r.read().game.lootDeck,stock);
+  assert.deepEqual(r.read().game.inventory.Rowan,otherMaterials);
+ }finally{fs.rmdirSync(blocker)}
+ const claimed=await claim(rowan);
+ assert.equal(claimed.type,'MECHANICS_COMMAND_ACK',claimed.data.reason);
+ assert.deepEqual(claimed.data.result.reward,{name:'Desecrated Altar',choice:'loot',itemIds:['LT092']});
+ const earned=(await aldric.canonical()).data.game;
+ assert.deepEqual(earned.lootDeck,['LT100']);
+ assert.deepEqual(earned.inventory.Rowan,[...otherMaterials,loot('LT092',1)]);
+ assert.deepEqual(earned.inventory.Aldric,[]);
+ assert.equal(earned.heroRuntimeStates.Rowan.actions,clear.heroRuntimeStates.Rowan.actions);
+ assert.equal((await claim(rowan)).data.duplicate,true);
  assert.equal((await rowan.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
  const waitForPhase=rowan.messages.length;
@@ -1070,6 +1094,26 @@ test('CR167 spends the held Fetish after authentic Goblin Shaman defeat and awar
  const restart=await rowan.wait(rowan.send('QUEST_RETREAT_1061',retreat),packet=>/^QUEST_RETREAT_1061_(?:ACK|REJECTED)$/.test(packet.type));
  assert.equal(restart.type,'QUEST_RETREAT_1061_ACK',restart.data.reason);
  const downtime=(await rowan.canonical()).data.game,token=crafted.token(downtime);
+ if(use==='sale'){
+  const resource=(await rowan.wait(rowan.send('REQUEST_RESOURCE_STATE',{}),m=>m.type==='RESOURCE_STATE')).data;
+  const {goldLedger1067,lore,evidence,partyResources1058,...resources}=structuredClone(resource.resources);
+  resources.inventory.Rowan=resources.inventory.Rowan.filter(item=>item.id!=='LT092');
+  const sell=(id,price)=>rowan.rpc('RESOURCE_COMMAND',null,{id,round:resource.round,
+   questEpoch33626:downtime.questTransitionAuthority33626?.epoch||0,baseSeq:resource.seq,
+   resources:{...resources,gold:resource.resources.gold+price}});
+  assert.equal((await sell('WRONG-FETISH-PRICE',26)).type,'RESOURCE_COMMAND_REJECTED');
+  const accepted=await sell('SELL-EARNED-FETISH',25);
+  assert.equal(accepted.type,'RESOURCE_COMMAND_ACK',accepted.data.reason);
+  assert.equal((await sell('SELL-EARNED-FETISH',25)).data.duplicate,true);
+  const settled=(await aldric.canonical()).data.game;
+  assert.equal(settled.gold,downtime.gold+25);
+  assert.equal(settled.heroRuntimeStates.Rowan.actions,downtime.heroRuntimeStates.Rowan.actions);
+  assert.deepEqual(settled.inventory.Rowan,otherMaterials);
+  await r.restart();
+  const peer=await r.join('Aldric'),saved=(await peer.canonical()).data.game;
+  for(const field of ['lootDeck','inventory','gold'])assert.deepEqual(saved[field],settled[field],field);
+  return;
+ }
  const started=await rowan.rpc('DOWNTIME_COMMAND','ACTIVITY',{token,type:'Craft'});
  assert.equal(started.type,'DOWNTIME_COMMAND_ACK',started.data.reason);
  const before=r.read().game,underTier=structuredClone(before);
