@@ -1390,6 +1390,38 @@ test('Arcane Forge upgrades preserve all six printed Equipment ingredients',()=>
  }
 });
 
+test('All 18 Arcane Forge recipes transfer exactly one stocked Epic card',()=>{
+ const sheets=require('../audit/workbook-reference-v10.52.json').sheets;
+ const printed=sheets['Crafting Recipes'].filter(row=>row['Required Tool']==='Arcane Forge');
+ const recipes=rules.listRecipes().filter(row=>row.tool==='Arcane Forge');
+ assert.equal(printed.length,18);
+ assert.deepEqual(recipes.map(row=>row.id),printed.map(row=>row['Recipe ID']));
+ for(const [index,recipe] of recipes.entries()){
+  const row=printed[index],resultId=recipe.resultId;
+  assert.equal(resultId,row['Result ID'],recipe.id);
+  assert.equal(sheets.Equipment.find(item=>item['Card ID']===resultId)?.Rarity,'Epic',recipe.id);
+  const g=highForgeCrafter(recipe.id);
+  g.campaign.questStatus={Q025:'Completed'};
+  g.campaign.professionMastery3280.Enchanting=7;
+  g.equipmentDecks={Epic:[]};
+  assert.match(rules.craftState(g,'Rowan',recipe.id).error,/available card in the Epic Equipment Deck/,recipe.id);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipe.id));
+  g.equipmentDecks.Epic=[resultId,resultId];
+  assert.match(rules.craftState(g,'Rowan',recipe.id).error,/stock is inconsistent/,recipe.id);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipe.id));
+  g.equipmentDecks.Epic=[resultId];
+  const expectedGold=row['Gold Cost']-(row.Profession==='Blacksmithing'?5:0);
+  const result=rules.craft(g,'Rowan',recipe.id);
+  assert.equal(result.error,undefined,recipe.id);
+  assert.equal(result.goldSpent,expectedGold,recipe.id);
+  assert.equal(g.gold,1000-expectedGold,recipe.id);
+  assert.deepEqual(g.inventory.Rowan,[{key:`equipment:${resultId}`,kind:'equipment',id:resultId,qty:1}],recipe.id);
+  assert.deepEqual(g.equipmentDecks.Epic,[],recipe.id);
+  assert.deepEqual(g.lootDiscard,recipe.materials.filter(item=>item.id.startsWith('LT')).flatMap(({id,qty})=>Array(qty).fill(id)),recipe.id);
+  assert.equal(g.heroRuntimeStates.Rowan.actions,2,recipe.id);
+ }
+});
+
 test('Mana Crystal adds one physical copy to old ordinary stock and does not refill spent or sealed decks',()=>{
  const marker='manaCrystalStock1061';
  function saved(){
