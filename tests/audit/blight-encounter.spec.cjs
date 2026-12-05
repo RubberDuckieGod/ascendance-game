@@ -445,11 +445,21 @@ test('H012-014 bystander Blight Spores resumes an accepted choice after the init
   await actor.evaluate(challenge=>mpSend('BLIGHT_GARRUK_CHOICE_RESPONSE1061',{challenge,accept:true}),challenge);
   await canonical(actor);
   expect(server.savedState(room.code).blightGarrukOffer1061.accepted).toBeUndefined();
+  const beforeDisconnect=await owner.evaluate(()=>blightPackets.length);
   await actor.close();
+  // Closing the browser tab does not establish when the room removed its socket.
+  // Answer only after the room confirms Garruk is the sole connected Hero.
+  await owner.waitForFunction(at=>blightPackets.slice(at).some(packet=>
+   packet.type==='PARTY_ROSTER'&&packet.data?.heroes?.includes('Garruk')&&!packet.data.heroes.includes('Rowan')
+  ),beforeDisconnect);
   await owner.evaluate(challenge=>mpSend('BLIGHT_GARRUK_CHOICE_RESPONSE1061',{challenge,accept:true}),challenge);
   await expect.poll(()=>server.savedState(room.code).blightGarrukOffer1061.accepted).toBe(true);
+  const approved=server.savedState(room.code);
+  const pending=intact.explorationAuthority3305.pendingByHero.Rowan;
+  expect(approved.explorationAuthority3305.pendingByHero.Rowan).toEqual(pending);
+  expect(inspectBlight(approved.game)).toEqual(inspectBlight(intact.game));
   const restored=await rejoin(room,server);
-  await restored.waitForFunction(()=>pEnc?.card?.id==='EN061');
+  await restored.waitForFunction(serial=>pEnc?.card?.id==='EN061'&&pEnc.encounterSerial33621===serial,pending.encounterSerial33621);
   await restored.locator('#resolveEnc').click();
   try{await restored.waitForFunction(()=>!pEnc,null,{timeout:15000})}
   catch(error){
