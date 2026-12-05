@@ -4664,6 +4664,109 @@ for(const scenario of [
  assert.equal(after.explorationAuthority3305.pendingByHero.Lyra,undefined);
 });
 
+for(const scenario of [
+ {name:'help and bottom',mode:'bottom',gold:20,capability:true},
+ {name:'help and keep on the final additional Action',mode:'keep',gold:20,capability:true,spentBeforeSearch:1},
+ {name:'decline',mode:'leave',gold:0,capability:true},
+ {name:'decline after the last Action',mode:'leave',gold:0,capability:false},
+ {name:'help with an empty Encounter deck',mode:'empty',gold:20,capability:true},
+])test(`SD076 settles one physical Wounded Hunter Search for ${scenario.name}`,{timeout:20000},async()=>{
+ const deck=[
+  {id:'EN030',name:'Quiet Road',uid:'hunter-quiet-copy',type:'Respite',fixedSeverity:1},
+  {id:'EN003',name:'Scout Patrol',uid:'hunter-scout-copy',type:'Combat',fixedSeverity:1},
+ ];
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],
+   searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  g.gold=25;
+  g.searchDeck=[{id:'SD076',uid:'hunter-physical-search',name:'Wounded Hunter',elig:['Forest','Hills','Road']}];
+  g.encDeck=scenario.mode==='empty'?[]:deck;
+ }});
+ const spentBeforeSearch=scenario.spentBeforeSearch??(scenario.capability?0:2);
+ if(spentBeforeSearch)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-spentBeforeSearch})).type,'TURN_COMMAND_ACK');
+ const before=(await b.canonical()).data.game;
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD076']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.uid,'hunter-physical-search');
+ const held=(await b.canonical()).data.game;
+ assert.equal(held.lyra.actions,before.lyra.actions-1);
+ const resolve=(client,id,choice)=>client.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',
+  {id,...(choice?{woundedHunterChoice1061:choice}:{})});
+ const offer=await resolve(a,'WOUNDED-HUNTER-OFFER');
+ assert.equal(offer.type,'EXPLORATION_COMMAND_ACK',offer.data.reason);
+ assert.deepEqual(offer.data.result.woundedHunter1061,{stage:'offer',canHelp:scenario.capability});
+ assert.equal((await resolve(b,'WOUNDED-HUNTER-OTHER-OWNER',{kind:'help'})).type,'EXPLORATION_COMMAND_REJECTED');
+ let owner=a,completed;
+ const file=path.join(dir,name+'.json');
+ if(scenario.mode==='leave'){
+  if(!scenario.capability)assert.match((await resolve(a,'WOUNDED-HUNTER-NO-ACTION',{kind:'help'})).data.reason,/additional general Action/);
+  completed=await resolve(a,'WOUNDED-HUNTER-LEAVE',{kind:'leave'});
+ }else{
+  if(scenario.mode==='bottom'){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    assert.match((await resolve(a,'WOUNDED-HUNTER-PAID',{kind:'help'})).data.reason,/could not be saved/);
+    const rollback=(await b.canonical()).data;
+    assert.equal(rollback.game.gold,25);
+    assert.equal(rollback.game.lyra.actions,held.lyra.actions);
+    assert.equal(rollback.explorationAuthority3305.pendingByHero.Lyra.woundedHunter1061,undefined);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const paid=await resolve(a,'WOUNDED-HUNTER-PAID',{kind:'help'});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.woundedHunter1061.gold,20);
+  assert.equal(paid.data.turn.actions.Lyra,held.lyra.actions-1);
+  assert.equal(paid.data.resource.resources.gold,45);
+  if(scenario.mode==='empty'){
+   assert.equal(paid.data.result.woundedHunter1061.stage,'done');
+   completed=paid;
+  }else{
+   const inspection=paid.data.result.woundedHunter1061;
+   assert.equal(inspection.stage,'inspect');
+   assert.equal(inspection.card.uid,'hunter-quiet-copy');
+   assert.equal((await resolve(a,'WOUNDED-HUNTER-PAID',{kind:'help'})).data.duplicate,true);
+   assert.match((await resolve(a,'WOUNDED-HUNTER-WRONG-TOKEN',{kind:'bottom',token:'wrong'})).data.reason,/reserved top/);
+   assert.match((await a.rpc('EXPLORATION_COMMAND','EXPLORE_REORDER_ENCOUNTER',{order:['EN003','EN030']})).data.reason,/Finish the Wounded Hunter inspection/);
+   assert.match((await a.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL')).data.reason,/Finish the paid Wounded Hunter/);
+   const pending=(await b.canonical()).data;
+   assert.equal(pending.game.tiles['0,0'].searchCount,0);
+   assert.deepEqual(pending.game.encDeck,deck);
+   assert.equal(pending.explorationAuthority3305.pendingByHero.Lyra.woundedHunter1061.token,inspection.token);
+   const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+   const closed=once(a.ws,'close');a.ws.close();await closed;
+   owner=await connect(name,'Lyra');
+   await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+   const restored=await resolve(owner,'WOUNDED-HUNTER-REJOIN-OFFER');
+   assert.deepEqual(restored.data.result.woundedHunter1061,{stage:'inspect',token:inspection.token,card:deck[0]});
+   if(scenario.mode==='bottom'){
+    fs.mkdirSync(file+'.tmp');
+    try{
+     assert.match((await resolve(owner,'WOUNDED-HUNTER-INSPECTED',{kind:scenario.mode,token:inspection.token})).data.reason,/could not be saved/);
+     const rollback=(await b.canonical()).data;
+     assert.deepEqual(rollback.game.encDeck,deck);
+     assert.equal(rollback.game.gold,45);
+     assert.equal(rollback.explorationAuthority3305.pendingByHero.Lyra.woundedHunter1061.token,inspection.token);
+    }finally{fs.rmdirSync(file+'.tmp')}
+   }
+   completed=await resolve(owner,'WOUNDED-HUNTER-INSPECTED',{kind:scenario.mode,token:inspection.token});
+  }
+ }
+ assert.equal(completed.type,'EXPLORATION_COMMAND_ACK',completed.data.reason);
+ assert.equal(completed.data.result.woundedHunter1061.stage,'done');
+ const after=(await b.canonical()).data,closed=after.game;
+ assert.equal(after.explorationAuthority3305.pendingByHero.Lyra,undefined);
+ assert.equal(closed.gold,before.gold+scenario.gold);
+ assert.equal(closed.lyra.actions,held.lyra.actions-Number(scenario.gold>0));
+ assert.equal(closed.tiles['0,0'].searchCount,1);
+ assert.deepEqual(closed.searchDeck,[]);
+ assert.deepEqual(closed.partySearchDiscard1058.map(card=>card.uid),['hunter-physical-search']);
+ const expectedDeck=scenario.mode==='empty'?[]:scenario.mode==='bottom'?[deck[1],deck[0]]:deck;
+ assert.deepEqual(closed.encDeck,expectedDeck);
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.encDeck,expectedDeck);
+ assert.deepEqual(closed.encDiscard,[]);
+});
+
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
  const {a,b,name}=await room('E004',{setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
@@ -5794,4 +5897,99 @@ for(const [enemy,quest,event,location,op,arg,objective,ability,option] of [
  assert.equal(Sword.uses(after).length,option==='redirect'?1:0);
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  assert.deepEqual(measure(saved),measure(after));assert.deepEqual(Sword.uses(saved),Sword.uses(after));
+});
+
+async function eq005LegacyRoomPhase(enemy,setup){
+ const {a,b,name}=await room(enemy,{owner:'Lyra',peer:'Rowan',setup(g,en){
+  g.partyHeroes=['Lyra','Rowan'];
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:12,maxHp:12,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ005',Accessory:[]};
+  setup(g,en);
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data;
+ const approve=async(id,request)=>{
+  const at=b.messages.length;const worker=a.send('ENEMY_CHOICE_REQUEST1074',request);
+  const offer=await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+  assert.equal(offer.data.hero,'Rowan');assert.equal(offer.data.fallback,false);
+  assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'}),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'});
+  return (await a.wait(worker,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id)).data.holdTheLine;
+ };
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ return {a,b,name,job,game:state.game,approve,commit};
+}
+
+test('EQ005 Resonant Toll authenticates the chosen damage branch and does not transfer a discarded card',async()=>{
+ const Sword=require('../public/knights-longsword-1061.js');
+ const {a,b,job,game,approve,commit}=await eq005LegacyRoomPhase('E096',(g,enemy)=>{
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{},objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1}}}});
+  g.tiles['0,0'].id='L176';g.lyraHand=[{id:'H002-001',uid:'original-owner-card',name:'Original owner card'}];
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-bell-thrall'});
+ });
+ const [discardSource,damageSource]=game.tiles['0,0'].enemies;
+ const toll=source=>W.activationStart(game,source,{activationPlan:plan=>plan}).effects.find(e=>e.ability==='E096.ResonantToll');
+ const first=toll(discardSource),second=toll(damageSource);
+ const offerToll=async(id,choice,optionId,cardUid)=>{
+  const at=a.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:choice.sourceUid,ability:choice.ability,targetId:choice.targetId,
+   sourceHash1074:C.source.sha256,prompt:choice.prompt,options:choice.options.map(option=>({id:option.id,label:option.label,requiresCard:option.id==='discard'})),
+   hand:game.lyraHand});
+  assert.equal((await a.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id)).data.responderRole,'Lyra');
+  assert.equal((await b.wait(b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'damage'}),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+  a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId,cardUid});
+  return (await a.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id)).data;
+ };
+ const approvedDiscard=await offerToll('EQ005-TOLL-DISCARD',first,'discard','original-owner-card');
+ assert.equal(approvedDiscard.optionId,'discard');
+ W.apply(game,first.options.find(o=>o.id==='discard').effects[0],{discardIndex:0});
+ assert.deepEqual(game.lyraDiscard.map(card=>card.uid),['original-owner-card']);
+ assert.equal(game.lyra.hp,8);
+ const damage=second.options.find(o=>o.id==='damage').effects[0];
+ const wearer=S.body(game,'Rowan'),proof= Sword.directOffer(game,'Rowan',damage);
+ const request=(id,resonantTollChoiceId)=>({id,phaseTxnId:job.phaseTxnId,sourceUid:damageSource.roomEnemyId3301,
+  targetId:'Rowan',sourceHash1074:C.source.sha256,holdTheLine1061:{sourceId:damage.sourceUid,sourceKey:'0,0',
+   hitId:proof.hitId,damage:1,actions:wearer.actions,directEffect:damage,resonantTollChoiceId}});
+ const no='EQ005-TOLL-NO-APPROVAL';
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',request(no,approvedDiscard.id)),m=>m.data?.id===no)).data.optionId,'decline');
+ const approvedDamage=await offerToll('EQ005-TOLL-DAMAGE',second,'damage');
+ const id='EQ005-TOLL-REDIRECT',receipt=await approve(id,request(id,approvedDamage.id));
+ const redirect=Sword.directAccept(game,'Rowan',damage);assert.deepEqual(redirect.receipt,receipt);
+ W.apply(game,redirect.effect);
+ assert.deepEqual([game.lyra.hp,wearer.hp,wearer.actions],[8,11,receipt.beforeActions-1]);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const final=(await b.canonical()).data.game;
+ assert.equal(final.lyra.hp,8);assert.equal(S.body(final,'Rowan').hp,11);
+ assert.deepEqual(Sword.uses(final),[receipt]);
+});
+
+test('EQ005 redirects a room Spiderling Attack after one authenticated legacy movement link',async()=>{
+ const Sword=require('../public/knights-longsword-1061.js');
+ const {a,b,job,game,approve,commit}=await eq005LegacyRoomPhase('E023',(g,enemy)=>{
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.tiles['0,0'].enemies=[];g.tiles['2,0'].enemies=[enemy];
+  W.activationStart(g,enemy);
+ });
+ const source=W.all(game).find(row=>Sword.legacyEnemy(row.en));
+ assert.equal(source.key,'1,0');assert.equal(W.enemyId(source.en),'');
+ const wearer=S.body(game,'Rowan'),victim='Lyra';
+ const hit={sourceId:source.en.roomEnemyId3301,victim,hitId:Sword.legacyHitId(game,source.en),damage:2};
+ const request=(id,route)=>({id,phaseTxnId:job.phaseTxnId,sourceUid:hit.sourceId,targetId:'Rowan',sourceHash1074:C.source.sha256,
+  holdTheLine1061:{...hit,sourceKey:'0,0',actions:wearer.actions,legacy:true,route}});
+ const invalid='EQ005-SPIDERLING-WRONG-ORIGIN';
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',request(invalid,['2,0','0,0'])),m=>m.data?.id===invalid)).type,'ENEMY_CHOICE_REJECTED1074');
+ const id='EQ005-SPIDERLING-REDIRECT',receipt=await approve(id,request(id,['1,0','0,0']));
+ source.t.enemies=source.t.enemies.filter(en=>en!==source.en);game.tiles['0,0'].enemies.push(source.en);
+ assert.deepEqual(Sword.accept(game,'Rowan',hit),receipt);
+ wearer.hp--;Object.assign(game,{round:2,phase:'Hero Phase'});
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const final=(await b.canonical()).data.game;
+ assert.deepEqual([final.lyra.hp,S.body(final,'Rowan').hp],[8,11]);
+ assert.deepEqual(Sword.uses(final),[receipt]);
 });

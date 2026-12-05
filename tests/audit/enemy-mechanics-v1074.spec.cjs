@@ -119,6 +119,10 @@ function fixture(options={}){
   const enemy=encounterEnemy320(spec.id);Object.assign(enemy,structuredClone(spec.patch||{}));enemy.enemyUid1074='fixture-'+spec.id+'-'+index;
   g.tiles[spec.key||'0,0'].enemies.push(enemy);
  }
+ if(options.savedBrood){
+  const mother=g.tiles[options.savedBrood].enemies.find(enemy=>enemyId322(enemy)==='E023');
+  ascEnemyWorld1074.activationStart(g,mother);
+ }
  if(options.encounterCard){
   const encounter=structuredClone(ENCS.find(card=>card.id===options.encounterCard));
   if(options.encounterFixedSeverity!==undefined)encounter.fixedSeverity=options.encounterFixedSeverity;
@@ -3049,5 +3053,96 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Drowning Tol
   await reload(room,multi?1:0);
   expect(await owner.evaluate(()=>ascKnightsLongsword1061.uses(g))).toEqual(measured.uses);
   await info.attach('eq005-drowning-toll',{contentType:'application/json',body:JSON.stringify(measured,null,2)});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Toll redirects damage only after the affected Hero chooses it`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
+  heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},cards:{Lyra:['Evasive Maneuver']},
+  tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},enemies:[{id:'E096',patch:{attack:0,move:0,range:0}}],
+  questState:{c56Quest:{id:'Q051',resolved:false,flags:{revealed:{L176:true},optional:{}},counters:{},
+   objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1,max:2}}}}},multi);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ try{
+  await worker.evaluate(()=>{
+   const apply=ascEnemyWorld1074.apply;
+   ascEnemyWorld1074.apply=function(game,effect){
+    if(effect?.ability!=='E096.ResonantToll'||effect.type!=='damage')return apply.apply(this,arguments);
+    const hp=()=>Object.fromEntries(['Lyra','Rowan'].map(hero=>[hero,ascStatusRules33627.body(game,hero).hp]));
+    const before=hp(),result=apply.apply(this,arguments);
+    enemyAudit1074.resonantToll={before,after:hp(),target:effect.targetId,uses:ascKnightsLongsword1061.uses(game)};
+    return result;
+   };
+  });
+  worker.removeAllListeners('dialog');
+  worker.on('dialog',dialog=>{
+   const message=dialog.message();
+   if(message.includes('Choose a card discard or damage.')){dialogs.push(message);return dialog.accept('2')}
+   if(!multi&&message.includes('Hold the Line')){dialogs.push(message);return dialog.accept()}
+   return dialog.dismiss();
+  });
+  const end=multi?finishRound(room):worker.evaluate(async()=>{
+   g.phase='Enemy Phase';await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
+  });
+  if(multi){
+   const button=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect effect · 1 Action',exact:true});
+   await expect(button).toBeVisible();
+   expect(dialogs).toEqual([expect.stringContaining('Discard 1 card')]);
+   await expect(owner.locator('#reactionText')).toContainText('Resonant Toll instead of Lyra');
+   await expect(worker.getByRole('button',{name:'Redirect effect · 1 Action',exact:true})).toHaveCount(0);
+   await button.click();
+  }
+  await end;
+  if(!multi)expect(dialogs).toEqual([expect.stringContaining('Discard 1 card'),expect.stringContaining('Resonant Toll instead of Lyra')]);
+  const measured=await worker.evaluate(()=>enemyAudit1074.resonantToll);
+  expect(measured).toMatchObject({target:'Rowan',before:{Lyra:30,Rowan:40},after:{Lyra:30,Rowan:39},
+   uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',directAbility:'E096.ResonantToll',cost:1,beforeActions:1})]});
+  await reload(room,multi?1:0);
+  expect(await owner.evaluate(()=>ascKnightsLongsword1061.uses(g))).toEqual(measured.uses);
+  await info.attach('eq005-resonant-toll',{contentType:'application/json',body:JSON.stringify(measured,null,2)});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an authored Spiderling’s legacy World-phase Attack`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
+  heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'},multi);
+ const [worker,owner=worker]=room.pages,prompts=[];
+ const read=page=>page.evaluate(()=>({lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,
+  uses:ascKnightsLongsword1061.uses(g),lines:g.adventureLog.filter(line=>line.includes('Spiderling')||line.includes('Hold the Line'))}));
+ try{
+  expect(await worker.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>({name:enemy.name,typed:ascEnemyRuntime1074.handles(enemy)}))))
+   .toEqual([{name:'Spiderling',typed:false}]);
+  if(!multi){
+   await worker.evaluate(()=>{Math.random=()=>0.8});
+   worker.removeAllListeners('dialog');
+   worker.on('dialog',dialog=>{
+    if(!dialog.message().includes('Hold the Line'))return dialog.dismiss();
+    prompts.push(dialog.message());return dialog.accept();
+   });
+  }
+  const end=finishRound(room);
+  if(multi){
+   const button=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect Attack · 1 Action',exact:true});
+   await expect(button).toBeVisible();
+   await expect(owner.locator('#reactionText')).toContainText('Spiderling’s Attack instead of Lyra');
+   await expect(worker.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
+   await button.click();
+  }
+  await end;
+  if(!multi)expect(prompts).toEqual([expect.stringContaining('redirect Spiderling’s Attack from Lyra Nightshade to Rowan Greenward')]);
+  const measured=await read(owner);
+  expect(measured.lyra).toBe(30);
+  const damage=measured.lines.map(line=>line.match(/^Spiderling: (\d+) \+ Attack (\d+) − Rowan.* Armor (\d+) = (\d+) damage to Rowan/)).find(Boolean);
+  expect(damage).toBeTruthy();
+  const [die,attack,armor,dealt]=damage.slice(1).map(Number);
+  expect(dealt).toBe(Math.max(0,die+attack-armor));
+  expect(measured.rowan).toBe(40-dealt);
+  if(!multi)expect(dealt).toBeGreaterThan(0);
+  expect(measured.uses).toEqual([expect.objectContaining({hero:'Rowan',victim:'Lyra',cost:1,beforeActions:1,hitId:expect.stringContaining(':legacy/1')})]);
+  expect(measured.lines).toEqual(expect.arrayContaining([expect.stringMatching(/ENEMY ATTACK — Spiderling → Rowan/)]));
+  await reload(room,multi?1:0);
+  expect((await read(owner)).uses).toEqual(measured.uses);
+  await info.attach('eq005-authored-spiderling',{contentType:'application/json',body:JSON.stringify(measured,null,2)});
  }finally{await room.close()}
 });

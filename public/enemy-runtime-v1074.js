@@ -599,7 +599,7 @@ async function begin(en,{immediate=false}={}){
   if(!plan.effects.some(drowningToll))return W.applyPlan(game,en,plan,opts);
   const effects=opts.filterEffects(en,plan.effects),toll=effects.find(drowningToll);
   if(toll){
-   const redirected=await drowningTollHoldTheLine1061(game,en,toll,{minimumHealth:opts.healthFloor?.(toll)});
+   const redirected=await namedHoldTheLine1061(game,en,toll,{minimumHealth:opts.healthFloor?.(toll)});
    if(redirected)effects[effects.indexOf(toll)]=redirected;
    const hero=(redirected||toll).targetId,before=heroCurrentHp(hero);
    const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
@@ -656,6 +656,10 @@ async function moveEnemy(en,to,opts={}){
  }
  if(en.hp>0&&ctx.heroes.some(h=>h.hp>0&&h.key===to))S.remove(en,'Hidden');
  W.reconcileTethers(gg);return true;
+}
+function legacyHoldTheLineEntry1061(en,from,to){
+ const token=equipmentPhaseId();
+ if(token&&window.ascKnightsLongsword1061?.legacyEnemy(en))enemyEntryRoutes1074.set(en,{token,keys:[from,to]});
 }
 async function travel(en,target){
  const gg=G();let ctx=context(en),mods=A.movement(ctx);W.applyPlan(gg,en,mods,options());const budget=Math.max(0,num(en.move)+num(mods.movementBonus)+W.buffs(gg,W.uid(gg,en),'movement')-num(window.q003EnemyMovePenalty?.(en))-(en.locationMovePenaltyRound===gg.round?num(en.locationMovePenalty):0)-(S.has(en,'Slowed')?1:0));
@@ -871,12 +875,12 @@ async function resolveAttack(en,target,meta={}){
   if(resolvedAttack)lavaVentAfterEnemyAttack(gg,en);
  }
 }
-async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack){
+async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack,{legacy=false}={}){
  const rules=window.ascKnightsLongsword1061;
  if(!rules)return null;
  const owners=W.party(game).filter(hero=>hero!==victim&&S.wearWeapon(game,hero,'EQ005'));
  if(!owners.length)return null;
- const source=W.find(game,en,false),hitId=enemyHitId1061(en);
+ const source=W.find(game,en,false),hitId=legacy?rules.legacyHitId(game,en):enemyHitId1061(en);
  if(!source||!hitId)return null;
  const loss={victim,hitId,sourceId:en.roomEnemyId3301||source.uid,range,damage};
  const incoming={damageType:attack.damageType,isAttack:true,rangedAttack:attack.ranged,
@@ -892,7 +896,7 @@ async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack){
    const id=crypto.randomUUID(),route=enemyEntryRoutes1074.get(en);
    const wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
    mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:en.roomEnemyId3301,targetId:hero,sourceHash1074:C.source.sha256,
-    holdTheLine1061:{...loss,sourceKey:source.key,route:route?.token===phaseTxnId?route.keys:undefined,
+    holdTheLine1061:{...loss,sourceKey:source.key,route:route?.token===phaseTxnId?route.keys:undefined,legacy,
      actions:Number(S.body(game,hero).actions)}});
    approved=(await wait).holdTheLine;
    if(!approved||G()!==game)continue;
@@ -903,6 +907,17 @@ async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack){
   return hero;
  }
  return null;
+}
+function legacyHoldTheLine1061(en,victim,damage,range){
+ if(!window.ascKnightsLongsword1061?.legacyEnemy(en))return null;
+ return knightsLongswordRedirect1061(G(),en,victim,damage,range,
+  {damageType:W.enemyAttackDamageType1061(en,{}),ranged:false,melee:true},{legacy:true});
+}
+function scriptedHoldTheLine1061(en,victim,damage,range){
+ if(boundObjectiveRoom())return null;
+ const ranged=range>0;
+ return knightsLongswordRedirect1061(G(),en,victim,damage,range,
+  {damageType:W.enemyAttackDamageType1061(en,{}),ranged,melee:!ranged});
 }
 function holdTheLineNamedPrompt1061(rules,hero,effect){
  return `Hold the Line — spend 1 saved Action for ${heroDisplayName(hero)} to take ${rules.directRule(effect).name} instead of ${heroDisplayName(effect.targetId)}?`;
@@ -920,9 +935,9 @@ function localHoldTheLineDamage1061(effect,damageOptions){
  }
  return null;
 }
-async function drowningTollHoldTheLine1061(game,en,effect,damageOptions){
+async function namedHoldTheLine1061(game,en,effect,damageOptions,resonantTollChoiceId){
  const rules=window.ascKnightsLongsword1061;
- if(effect.ability!=='E097.DrowningToll'||!rules?.directRule(effect))return null;
+ if(!rules?.directRule(effect))return null;
  for(const hero of W.party(game)){
   const offer=rules.directOffer(game,hero,effect,damageOptions);
   if(!offer)continue;
@@ -933,13 +948,13 @@ async function drowningTollHoldTheLine1061(game,en,effect,damageOptions){
    const id=crypto.randomUUID(),route=enemyEntryRoutes1074.get(en);
    const wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
    mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:en.roomEnemyId3301,targetId:hero,sourceHash1074:C.source.sha256,
-    holdTheLine1061:{sourceId:effect.sourceUid,sourceKey:source.key,hitId:offer.hitId,directEffect:effect,
+    holdTheLine1061:{sourceId:effect.sourceUid,sourceKey:source.key,hitId:offer.hitId,directEffect:effect,resonantTollChoiceId,
      route:route?.token===phaseTxnId?route.keys:undefined,actions:Number(S.body(game,hero).actions),damage:effect.amount}});
    approval=(await wait).holdTheLine;
    if(!approval||G()!==game)continue;
   }else if(!confirm(holdTheLineNamedPrompt1061(rules,hero,effect)))continue;
   const result=rules.directAccept(game,hero,effect,damageOptions);
-  if(!result||approval&&JSON.stringify(result.receipt)!==JSON.stringify(approval))throw Error('Hold the Line could not settle Drowning Toll.');
+  if(!result||approval&&JSON.stringify(result.receipt)!==JSON.stringify(approval))throw Error(`Hold the Line could not settle ${rules.directRule(effect).name}.`);
   logHoldTheLineNamed1061(hero,effect);return result.effect;
  }
  return null;
@@ -1568,7 +1583,14 @@ async function drain(elaraGroups){
     const result=resolve(G(),e,choice.optionId,options({cardUid:choice.cardUid}));
     questChoicesQueued.delete(W.scope(G())+'|'+e.id);if(result.error)throw Error(result.error);continue;
    }
-   for(const effect of selected.effects){const hand=cardHand(e.targetId),discardIndex=choice.cardUid?hand.findIndex(c=>c.uid===choice.cardUid):0;if(effect.type==='discard'&&discardIndex<0)throw Error('The selected discard card is no longer in hand.');W.apply(G(),effect,{...aegisEffectOptions(G(),elaraGroups),discardIndex})}
+   for(const effect of selected.effects){
+    const hand=cardHand(e.targetId),discardIndex=choice.cardUid?hand.findIndex(c=>c.uid===choice.cardUid):0;
+    if(effect.type==='discard'&&discardIndex<0)throw Error('The selected discard card is no longer in hand.');
+    const opts=aegisEffectOptions(gg,elaraGroups);
+    const toll=effect.type==='damage'&&effect.ability==='E096.ResonantToll'?W.find(gg,effect.sourceUid,false):null;
+    const redirected=toll&&await namedHoldTheLine1061(gg,toll.en,effect,{minimumHealth:opts.healthFloor?.(effect)},choice.id);
+    W.apply(gg,redirected||effect,{...opts,discardIndex});
+   }
   }else if(e.type==='pendingStatusRoll'){const en=W.find(gg,e.targetUid)?.en;if(en)addCond(en,e.status)}
  }await settleShadowReactions()}finally{draining=false}if(G())render();
 }
@@ -1993,7 +2015,7 @@ async function postDamageCounter1061(en,hero,hit){
 }
 async function dragonfireOverwatch(en,p,card,route){
  const game=G(),phaseTxnId=equipmentPhaseId();
- const recorded=enemyEntryRoutes1074.get(en),entryRoute=Array.isArray(route)?route:recorded?.token===phaseTxnId?recorded.keys:null;
+ const recorded=enemyEntryRoutes1074.get(en),entryRoute=Array.isArray(route)?route:recorded&&recorded.token===phaseTxnId?recorded.keys:null;
  const gear=window.ascEnemyHeroAttack1074,heavy=gear?.reloadableCrossbow(game,'Rowan','EQ054');
  const unit=S.body(game,'Rowan'),actions=Number(unit?.actions||0),cost=Number(card?.cost||1);
  if(heavy&&(gear.crossbowUnloaded(game,'Rowan')||actions-Number(unit?.attackOnlyActions||0)<cost||
@@ -3502,7 +3524,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,q072Ward,q072WardEligibility,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};

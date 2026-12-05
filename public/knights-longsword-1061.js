@@ -9,6 +9,7 @@
  'use strict';
  const field='knightsLongsword1061',weapon='EQ005',ability='EQ005.HoldTheLine',cost=1;
  const directDamage={
+  'E096.ResonantToll':{name:'Resonant Toll',sourceId:'E096'},
   'E097.DrowningToll':{name:'Drowning Toll',sourceId:'E097'},
   'E087.FeedingPulse':{name:'Feeding Pulse',sourceId:'E087',location:'L161'},
   'E106.Heartshock':{name:'Heartshock',sourceId:'E106',location:'L198'},
@@ -17,6 +18,18 @@
  const scope=g=>world().scope(g),clone=value=>JSON.parse(JSON.stringify(value));
  const ready=(g,hero)=>status().wearWeapon(g,hero,weapon)&&Number(status().body(g,hero)?.hp)>0;
  const position=(g,hero)=>world().key(status().position(g,hero));
+ const legacyEnemy=en=>en?.enemyId==='E023_SPIDERLING'&&en.summoned1074===true&&en.noXp1074===true&&en.noLoot1074===true;
+ const legacyHitId=(g,en)=>`${world().phaseToken(g)}:${world().uid(g,en)}:legacy/1`;
+ function legacyRoute(g,source,route){
+  const W=world(),S=status();
+  if(!legacyEnemy(source?.en)||!Array.isArray(route)||route.length!==2||route[0]!==source.key||
+     S.movementError(source.en)||Number(source.en.move)<1||S.has(source.en,'Slowed')||
+     source.en.locationMovePenaltyRound===g.round&&Number(source.en.locationMovePenalty)>0)return null;
+  const ctx=W.context(g,source.en);
+  if(ctx.tiles[source.key]?.difficult||W.B.engagedAt(ctx,source.key)||
+     !W.edges(g,source.key).some(edge=>edge.key===route[1]&&!edge.blocked&&!edge.fractured))return null;
+  return route;
+ }
  function armor(g,hero){
   return Number(ready(g,hero)&&world().party(g).some(ally=>
    ally!==hero&&Number(status().body(g,ally)?.hp)>0&&position(g,ally)===position(g,hero)));
@@ -93,8 +106,8 @@
   const {source,receipt}=plan,tile=g.tiles[receipt.tile];
   if(W.enemyId(source.en)!==rule.sourceId||Number(effect.round)!==Number(g.round)||
      tile.revealed===false||tile.unrevealed||tile.faceDown)return null;
-  if(rule.location?tile.id!==rule.location:source.key!==receipt.tile||!S.canEnemyTarget(g,hero)||
-     !S.canEnemyTarget(g,victim)||S.has(S.body(g,victim),'Inspired'))return null;
+  if(rule.location?tile.id!==rule.location:source.key!==receipt.tile||!S.canEnemyTarget(g,hero)||!S.canEnemyTarget(g,victim))return null;
+  if(rule.sourceId==='E097'&&S.has(S.body(g,victim),'Inspired'))return null;
   const damage={damageType:effect.damageType,minimumHealth:damageOptions.minimumHealth,enemyRules1074:true};
   if(!S.heroDamage(clone(g),victim,effect.amount,damage))return null;
   return {...receipt,directAbility:effect.ability};
@@ -133,5 +146,6 @@
   // A last objective can defeat the source after its pulse was already emitted.
   return {receipt:pay(g,receipt),effect:{...effect,targetId:hero}};
  }
- return {field,ability,cost,armor,offer,accept,uses,append,preserve,directRule,directHitId,directOffer,directAccept,isDamageChoice,queueDamage,acceptQueuedDamage};
+ return {field,ability,cost,armor,offer,accept,uses,append,preserve,legacyEnemy,legacyHitId,legacyRoute,
+  directRule,directHitId,directOffer,directAccept,isDamageChoice,queueDamage,acceptQueuedDamage};
 });
