@@ -185,6 +185,39 @@ function trailwiseDamage(g,hero,amount,{encounter,unavoidable,log}={}){
  log?.("Warden's Hide — Trailwise: first Hazard damage ignored.");
  return 0;
 }
+function scaleMailScope1061(g){
+ const c=g.campaign||{};
+ return JSON.stringify([c.instanceId32537??'',c.currentQuest??'',c.questAttempt??c.attempt??'',g.questTransitionAuthority33626?.epoch??g.partyResourceEpoch1058??0]);
+}
+function scaleMailUsedRound1061(g,h){
+ const unit=body(g,h),mark=unit?.armorDefense1061;
+ if(mark)return mark.scope===scaleMailScope1061(g)?mark.rounds?.EQ087:undefined;
+ return unit?.equipmentLoot33612?.['eq087:round'];
+}
+function reduceScaleMail1061(g,h,value,{rangedAttack=false,armorSuppressed=false,unavoidable=false,log}={}){
+ const round=Number(g.round);
+ if(value<=0||!rangedAttack||armorSuppressed||unavoidable||!Number.isSafeInteger(round)||
+    !g.partyHeroes?.includes(h)||g.equipped?.[h]?.Armor!=='EQ087'||scaleMailUsedRound1061(g,h)===round)return value;
+ body(g,h).armorDefense1061={scope:scaleMailScope1061(g),rounds:{EQ087:round}};
+ log?.('Scale Mail — Overlapping Plates: reduced ranged Attack damage by 1.');
+ return value-1;
+}
+function preserveScaleMail1061(before,next,{phaseResult=false,freshAttempt=false}={}){
+ const scope=scaleMailScope1061(next),sameAttempt=!freshAttempt&&scope===scaleMailScope1061(before);
+ for(const h of next.partyHeroes||[]){
+  const old=body(before,h),unit=body(next,h);
+  if(!unit)continue;
+  const received=unit.armorDefense1061,sourceRound=Number(before.round);
+  const committed=sameAttempt&&phaseResult&&received?.scope===scope&&received.rounds?.EQ087===sourceRound&&
+   before.equipped?.[h]?.Armor==='EQ087';
+  const round=committed?sourceRound:sameAttempt?scaleMailUsedRound1061(before,h):undefined;
+  if(Number.isSafeInteger(round))unit.armorDefense1061={scope,rounds:{EQ087:round}};
+  else delete unit.armorDefense1061;
+  const legacy=old?.equipmentLoot33612?.['eq087:round'];
+  if(sameAttempt&&Number.isSafeInteger(legacy))(unit.equipmentLoot33612??={})['eq087:round']=legacy;
+  else if(unit.equipmentLoot33612)delete unit.equipmentLoot33612['eq087:round'];
+ }
+}
 let damageInterceptor1074=null,heroDamageContext=null;
 function setDamageInterceptor1074(fn){damageInterceptor1074=typeof fn==='function'?fn:null}
 function heroDamage(g,hero,amount,options={},apply){
@@ -196,6 +229,7 @@ function heroDamage(g,hero,amount,options={},apply){
   pending-=blocked;
   options.log?.(`Stormwoven Mail — Grounded: prevented ${blocked} Lightning damage.`);
  }
+ pending=reduceScaleMail1061(g,hero,pending,options);
  if(!apply)return damage(unit,pending,options);
  const previous=heroDamageContext;
  heroDamageContext={unit,options,used:false};
@@ -485,5 +519,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,preserveScaleMail1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

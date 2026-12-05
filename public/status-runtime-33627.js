@@ -22,6 +22,7 @@ function applyRoomMetadata(message){
  if(message.statusOnly33627===true){
   globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
   R.preserveSmoke?.(source,gg);
+  R.preserveScaleMail1061(source,gg);
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
    const target=R.body(gg,h),from=R.body(source,h);if(!target||!from)continue;
