@@ -25,6 +25,7 @@ function choose(list,label,fmt=x=>String(x)){if(!list?.length)return null;if(lis
 function cname(x){return typeof x==='string'?x:x?.name}
 function harmfulEnemy(en){return !!(en?.conditions||[]).some(x=>HARMFUL.includes(cname(x)))}
 function tags(x){return String([x?.name,x?.type,x?.family,x?.traits,x?.keywords,x?.damage,x?.rules].flat().filter(Boolean).join(' ')).toLowerCase()}
+function apprenticeWandSpell(h,c){return !!globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ069')&&/\bSpell\b/i.test(c?.traits||'')}
 function enemyTags(en){return String([en?.name,en?.type,en?.family,en?.traits].flat().filter(Boolean).join(' ')).toLowerCase()}
 function tileRef(t){for(const [k,v] of Object.entries(G()?.tiles||{}))if(v===t){let [x,y]=k.split(',').map(Number);return{k,t:v,x,y}}return null}
 function enemyRef(en){try{return globalThis.findE?.(en)||null}catch(_){return null}}
@@ -37,14 +38,19 @@ function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,
 function isConsecratedTile(h){let t=curTile(h);return /consecrated/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.consecrated32526}
 function naturalTile(h){let t=curTile(h);return /(forest|woods|grove|swamp|plains|river|nature)/i.test(String([t?.name,t?.terrain,...(t?.traits||[])].join(' ')))}
 function encKey(){let gg=G();return gg?.activeEncounter320?.token||`${gg?.campaign?.currentQuest||'QUEST'}:${gg?.campaign?.day??0}:${gg?.campaign?.questAttempt??gg?.campaign?.attempt??0}`}
-function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v)return false;s[k]=v;return true}
+function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
 function markCardOnce1085(h,c,key){
  const frame=equipmentCardCast1085;
  if(!frame||frame.hero!==h||!c||!frame.card||String(frame.card.id||'')!==String(c.id||''))return markOnce(h,key,'round');
  if(!frame.uses.has(key))frame.uses.set(key,markOnce(h,key,'round'));
  return frame.uses.get(key);
 }
-function used(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey();return s[`${key}:${scope}`]===v}
+function used(h,key,scope='round'){
+ if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);
+ const game=G(),v=scope==='round'?Number(game?.round||0):encKey();
+ if(key==='eq069'&&scope==='round'&&game?.enemyRules1074?.apprenticeWandCasts1061?.[h]?.round===v)return true;
+ return es(h)[`${key}:${scope}`]===v;
+}
 function heroHp(h){try{return Number(globalThis.heroCurrentHp?.(h)??st(h)?.hp??0)}catch(_){return 0}}
 function heroMax(h){try{return Number(globalThis.heroMaxHp?.(h)??st(h)?.maxHp??1)}catch(_){return 1}}
 function setHeroHp(h,v){let gg=G(),s=st(h);v=Math.max(0,Number(v||0));if(h==='Aldric')gg.hp=v;else if(s)s.hp=v}
@@ -244,7 +250,7 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const firebolt=eq(h,'EQ062')&&(forBasic||c?.id==='BASIC-EQ'||c?.category==='Attack'&&
   /\b(?:make|suffers?) (?:a |one |1 )?basic Attack\b/i.test(c.rules||''));
  if(eq(h,'EQ064')&&s.chargedFocusRound===G().round){bonus+=1;delete s.chargedFocusRound}
- if(eq(h,'EQ069')&&!forBasic&&/spell|arcane/i.test(tags(c))&&markOnce(h,'eq069','round'))bonus+=1
+ if(!forBasic&&apprenticeWandSpell(h,c)&&markCardOnce1085(h,c,'eq069'))bonus+=1
  if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
  if(eq(h,'EQ111')&&s.braceEnemy===en&&s.braceRound===G().round){bonus+=1;delete s.braceEnemy;delete s.braceRound}
  const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;
@@ -398,7 +404,26 @@ function installActiveEquipmentUI(){
 
 function installStatusAndCardHooks(){
  // Track the acting Hero while a card resolves so status-driven accessories know who caused the status.
- if(typeof globalThis.playExtraCard==='function'){const old=globalThis.playExtraCard;globalThis.playExtraCard=function(c){let h=globalThis.controlledHero?.(),s=st(h),beforeA=Number(globalThis.heroActionCount?.(h)||0);G().equipmentLootActingHero33612=h;const priorCast=equipmentCardCast1085;equipmentCardCast1085={hero:h,card:c,uses:new Map()};try{return old.apply(this,arguments)}finally{equipmentCardCast1085=priorCast;G().equipmentLootActingHero33612=null;let afterA=Number(globalThis.heroActionCount?.(h)||0);if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&afterA<beforeA&&markOnce(h,'eq110','round')){addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.')}}}}
+ if(typeof globalThis.playExtraCard==='function'){
+  const old=globalThis.playExtraCard;
+  globalThis.playExtraCard=function(c){
+   const h=globalThis.controlledHero?.(),game=G(),beforeA=Number(globalThis.heroActionCount?.(h)||0);
+   const wandSpell=apprenticeWandSpell(h,c)&&c?.uid&&st(h)?.hand?.some(card=>card.uid===c.uid);
+   game.equipmentLootActingHero33612=h;
+   const priorCast=equipmentCardCast1085;
+   equipmentCardCast1085={hero:h,card:c,uses:new Map()};
+   try{return old.apply(this,arguments)}
+   finally{
+    equipmentCardCast1085=priorCast;game.equipmentLootActingHero33612=null;
+    const body=st(h);
+    if(wandSpell&&G()===game&&!body?.hand?.some(card=>card.uid===c.uid)&&body?.discard?.some(card=>card.uid===c.uid))
+     markOnce(h,'eq069','round');
+    if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&Number(globalThis.heroActionCount?.(h)||0)<beforeA&&markOnce(h,'eq110','round')){
+     addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.');
+    }
+   }
+  };
+ }
  if(typeof globalThis.addEnemyStatus==='function'){const old=globalThis.addEnemyStatus;globalThis.addEnemyStatus=function(en,n){let h=G()?.equipmentLootActingHero33612||globalThis.controlledHero?.(),r=old.apply(this,arguments);if(h&&eq(h,'EQ141')&&markOnce(h,'eq141','round')){let s=es(h);s.spiritMarkTarget=en;s.spiritMarkRound=G().round;logx(`Carved Totem — Spirit Mark: next Attack against ${en.name} this round gains +1 Attack.`)}return r}}
  // Field Toolkit: device/object Hero-card effects cost 1 less once per round.
  if(typeof globalThis.extraCardActionCost32611==='function'){const old=globalThis.extraCardActionCost32611;globalThis.extraCardActionCost32611=function(h,c,s){let cost=Number(old.apply(this,arguments));let device=/device|object|turret|trap|snare|totem|servant|ward|repair|place|interact/i.test(String([c?.name,c?.rules,c?.traits,c?.keywords,c?.category].filter(Boolean).join(' ')));if(eq(h,'EQ144')&&device&&!used(h,'eq144','round')&&cost>0){c._fieldToolkit33612=true;cost=Math.max(0,cost-1)}return cost}}

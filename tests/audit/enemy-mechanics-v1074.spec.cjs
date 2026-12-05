@@ -94,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054'].includes(weapon)||weapon==='EQ061'&&weapon!==startingWeapon){
+  if(['EQ005','EQ045','EQ053','EQ054'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -177,7 +177,11 @@ async function finishRound(room){
  if(room.multi){const current=await room.pages[0].evaluate(()=>ascRoomTurn33618.state()?.turnHero),order=[...(current?[current]:[]),...room.party.filter(hero=>hero!==current)];for(const hero of order){if(await room.pages[0].evaluate(hero=>ascRoomTurn33618.state()?.passed?.[hero]===true,hero))continue;const page=await claim(room,hero);await page.evaluate(()=>ascRoomTurn33618.end())}}
  else await room.pages[0].evaluate(()=>endTurn());
  for(const page of room.pages)await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',next,{timeout:20000});
- if(room.multi)await room.pages[0].waitForFunction(round=>enemyAudit1074.packets.some(message=>message.type==='ROUND_RESOLVE_ACK'&&message.data?.toRound===round),next);
+ if(room.multi)await expect.poll(async()=>{
+  const replies=await Promise.all(room.pages.map(page=>page.evaluate(round=>enemyAudit1074.packets.some(message=>
+   message.type==='ROUND_RESOLVE_ACK'&&message.data?.toRound===round),next)));
+  return replies.some(Boolean);
+ }).toBe(true);
  return next;
 }
 async function canonical(page){
@@ -244,6 +248,68 @@ test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on
   await expect.poll(()=>peer.evaluate(()=>runtimeHeroState('Vaelis').discard.map(({id})=>id))).toEqual(settled.discard);
   await info.attach('unetched-apprentice-staff',{
    body:JSON.stringify({ward,next,settled}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Room: unetched Apprentice’s Wand grants Quick Cast once per Round and preserves the use on rejoin',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:3},equipped:{Vaelis:{Weapon:'EQ069'}},
+  cards:{Vaelis:['H004-001','H004-002','H004-004']},
+  deckCards:{Vaelis:['H004-003','H004-005','H004-006','H004-018','H004-020']},tiles:{'0,0':{id:'L001'}},
+  enemies:[{id:'E001',patch:{hp:40,max:40}}]},true);
+ const [owner,peer]=room.pages;
+ const read=async()=>{
+  const game=await canonical(owner),body=game.heroRuntimeStates.Vaelis;
+  const enemy=Object.values(game.tiles).flatMap(tile=>tile.enemies).find(row=>row.enemyUid1074==='fixture-E001-0');
+  return {hp:enemy?.hp,round:game.round,discard:body.discard.map(({id})=>id),
+   quickCast:game.enemyRules1074.apprenticeWandCasts1061?.Vaelis?.cardId??null};
+ };
+ const cast=name=>owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(name)}).click();
+ try{
+  expect(await owner.evaluate(()=>ascEquipmentInstances1061.weaponEtchingDamage(g,'Vaelis','EQ069'))).toBeFalsy();
+  const {printedAttack,armor}=await owner.evaluate(()=>({printedAttack:heroAttackValueFor('Vaelis'),armor:effArmor(g.tiles['0,0'].enemies[0])}));
+  const spellDamage=printedAttack+1-armor;
+  const first={round:3,hp:40-spellDamage,discard:['H004-001'],quickCast:'H004-001'};
+  await cast('Arcane Bolt');
+  await expect.poll(read).toEqual(first);
+  await reload(room,0);
+  expect(await read()).toEqual(first);
+  await cast('Arcane Missile');
+  const second={round:3,hp:first.hp-spellDamage,discard:['H004-001','H004-002'],quickCast:'H004-001'};
+  await expect.poll(read).toEqual(second);
+  await finishRound(room);
+  await claim(room,'Vaelis');
+  await cast('Arcane Surge');
+  const next={round:4,hp:second.hp-spellDamage,discard:['H004-001','H004-002','H004-004'],quickCast:'H004-004'};
+  await expect.poll(read).toEqual(next);
+  await expect.poll(()=>peer.evaluate(()=>Object.values(g.tiles).flatMap(tile=>tile.enemies)
+   .find(row=>row.enemyUid1074==='fixture-E001-0')?.hp)).toBe(next.hp);
+  await info.attach('unetched-apprentice-wand',{
+   body:JSON.stringify({printedAttack,armor,first,second,next}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Room: unetched Apprentice’s Wand treats a non-damaging first Spell as the Quick Cast',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:3},equipped:{Vaelis:{Weapon:'EQ069'}},
+  cards:{Vaelis:['H004-012','H004-001']},deckCards:{Vaelis:['H004-002','H004-004']},
+  tiles:{'0,0':{id:'L001',traits:['Arcane']}},enemies:[{id:'E001',patch:{hp:40,max:40}}]},true);
+ const [owner]=room.pages;
+ const read=async()=>{
+  const game=await canonical(owner);
+  return {hp:game.tiles['0,0'].enemies[0].hp,discard:game.heroRuntimeStates.Vaelis.discard.map(card=>card.id),
+   quickCast:game.enemyRules1074.apprenticeWandCasts1061?.Vaelis?.cardId??null};
+ };
+ try{
+  const damage=await owner.evaluate(()=>heroAttackValueFor('Vaelis')+1-effArmor(g.tiles['0,0'].enemies[0]));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Intellect/}).click();
+  const intellect={hp:40,discard:['H004-012'],quickCast:'H004-012'};
+  await expect.poll(read).toEqual(intellect);
+  await reload(room,0);
+  expect(await read()).toEqual(intellect);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Bolt/}).click();
+  const bolt={hp:40-damage,discard:['H004-012','H004-001'],quickCast:'H004-012'};
+  await expect.poll(read).toEqual(bolt);
+  await info.attach('unetched-apprentice-wand-utility',{body:JSON.stringify({intellect,bolt}),contentType:'application/json'});
  }finally{await room.close()}
 });
 

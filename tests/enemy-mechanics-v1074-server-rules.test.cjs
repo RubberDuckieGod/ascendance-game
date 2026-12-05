@@ -92,6 +92,58 @@ test('An unetched Apprentice’s Staff saves the ordinary Arcane utility play be
  assert.equal(next.type,'MECHANICS_COMMAND_ACK',next.data.reason);
  assert.equal(next.data.result.cost,2);
 });
+
+test('An unetched Apprentice’s Wand canonically binds Quick Cast to one exact Spell through rejoin',async()=>{
+ const hero='Vaelis';
+ const first={id:'H004-012',uid:'quick-cast-intellect',name:'Arcane Intellect',speed:'Action',category:'Support',
+  cost:1,traits:'Arcane; Spell'};
+ const second={id:'H004-001',uid:'quick-cast-bolt',name:'Arcane Bolt',speed:'Action',category:'Attack',
+  cost:1,traits:'Arcane; Spell'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,actions:0,x:0,y:0,conditions:[],deck:[],hand:[first,second],discard:[]}};
+  g.xp[hero]=0;g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ069',Accessory:[]};g.inventory[hero]=[];
+ }});
+ const snapshot=async(socket,card)=>{
+  const {seq,resources}=copy((await socket.wait(socket.send('REQUEST_RESOURCE_STATE',{}),m=>m.type==='RESOURCE_STATE')).data);
+  const cards=resources.cards[hero];
+  cards.discard.push(cards.hand.splice(cards.hand.findIndex(row=>row.uid===card.uid),1)[0]);
+  return {baseSeq:seq,resources,apprenticeQuickCast1061:{cardId:card.id,cardUid:card.uid,round:1}};
+ };
+ const read=async socket=>{
+  const game=(await socket.canonical()).data.game;
+  return {receipt:game.enemyRules1074.apprenticeWandCasts1061?.[hero],
+   actions:game.heroRuntimeStates[hero].actions,discard:game.heroRuntimeStates[hero].discard.map(card=>card.uid)};
+ };
+ const pay=async socket=>{
+  const reply=await socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1});
+  assert.equal(reply.type,'TURN_COMMAND_ACK',reply.data.reason);
+ };
+ const initial=await read(a);
+ const stillHeld=await snapshot(a,second);
+ const denied=await b.rpc('RESOURCE_COMMAND','',stillHeld);
+ assert.equal(denied.type,'RESOURCE_COMMAND_REJECTED');
+ assert.deepEqual(await read(a),initial);
+ await pay(a);
+ const played=await snapshot(a,first),receipt=played.apprenticeQuickCast1061;
+ const accepted=await a.rpc('RESOURCE_COMMAND','',played);
+ assert.equal(accepted.type,'RESOURCE_COMMAND_ACK',accepted.data.reason);
+ const expected={receipt,actions:initial.actions-1,discard:[first.uid]};
+ assert.deepEqual(await read(b),expected);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(await read(resumed),expected);
+ const claim=await resumed.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ await pay(resumed);
+ const later=await resumed.rpc('RESOURCE_COMMAND','',await snapshot(resumed,second));
+ assert.equal(later.type,'RESOURCE_COMMAND_ACK',later.data.reason);
+ assert.deepEqual(await read(b),{receipt,actions:initial.actions-2,discard:[first.uid,second.uid]});
+});
+
 function damagePacket(g,amount,options={}){
  const trial=copy(g),en=one(trial),before=copy(en.enemyState1074||{}),hp=en.hp,heroHp=trial.lyra.hp,eventId='ENEMY-EVENT-'+(++eventSerial),attack={eventId,attackerId:'Lyra',isAttack:true,ranged:false,melee:true,damageType:'Physical',...options};
  const result=W.damageEnemy(trial,en,amount,attack,{maulAttack:!!options.maulAttack1061}),event={enemyId:en.roomEnemyId3301,incoming:amount,attack,beforeState:before,afterDamage:result.damage};

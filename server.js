@@ -1372,6 +1372,14 @@ function recordRunicEquipmentCast1061(game,hero,claim,nextCards,weapon){
  if(!scope||scope.current)return null;
  return {...scope,claim:{...claim,attack:false}};
 }
+function recordApprenticeQuickCast1061(game,hero,claim,nextCards){
+ const card=runicResourceCastCard1061(game,hero,claim,nextCards);
+ if(!card||card.speed!=='Action'||!/\bSpell\b/i.test(card.traits||'')||
+    !statusRules33627.wearWeapon(game,hero,'EQ069')||game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero||
+    !isDeepStrictEqual(claim,{cardId:card.id,cardUid:card.uid,round:game.round})||
+    enemyStore1074(game).apprenticeWandCasts1061?.[hero]?.round===game.round)return null;
+ return {...claim};
+}
 function runicSpellweaverScope1061(game,hero,card,claim){
  if(hero!=='Vaelis'||!card||!card.uid||card.speed!=='Action'||!/\bSpell\b/i.test(card.traits||'')||
     game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero||
@@ -2537,7 +2545,7 @@ function enemyPhaseSource1074(before,next,failedReset=false){
  const flamingLongsword=prior.receipts?.flamingLongsword1061;
  if(prior.scope===store.scope&&flamingLongsword)(store.receipts??={}).flamingLongsword1061=clone3301(flamingLongsword);
  else if(store.receipts)delete store.receipts.flamingLongsword1061;
- for(const key of ['damageCredits','choiceReceipts','heroActionSpends','grantPlayCycles','grantAttackUses','aldricDefeatCredits1061','etchedRapidShots1061','runicWandCasts1061','runicApprenticeCasts1061','runicSpellweaver1061','runicVaelisSpells1061'])store[key]=clone3301(prior[key]||{});recordEnemyCardRecovery1074(next,heroCardZones3310(before,'Aldric'),heroCardZones3310(next,'Aldric'));return null;
+ for(const key of ['damageCredits','choiceReceipts','heroActionSpends','grantPlayCycles','grantAttackUses','aldricDefeatCredits1061','etchedRapidShots1061','runicWandCasts1061','runicApprenticeCasts1061','apprenticeWandCasts1061','runicSpellweaver1061','runicVaelisSpells1061'])store[key]=clone3301(prior[key]||{});recordEnemyCardRecovery1074(next,heroCardZones3310(before,'Aldric'),heroCardZones3310(next,'Aldric'));return null;
 }
 function pendingEnemyActivation1074(g){return (enemyStore1074(g)?.pending||[]).find(e=>e.type==='immediateActivation'&&enemyWorld1074.find(g,e.targetUid||e.sourceUid)?.en?.hp>0)||null}
 function wolfRiderResolver1070(r){
@@ -9244,6 +9252,7 @@ wss.on('connection',ws=>{
     recordRunicEquipmentCast1061(g,hero,cmd.runicWandCast1061,proposedCards,'EQ074'),
     recordRunicEquipmentCast1061(g,hero,cmd.runicApprenticeCast1061,proposedCards,'EQ061'),
    ].filter(Boolean);
+   const apprenticeQuickCast=recordApprenticeQuickCast1061(g,hero,cmd.apprenticeQuickCast1061,proposedCards);
    const runicSpellweaver=recordRunicSpellweaver1061(g,hero,cmd.runicSpellweaver1061,proposedCards);
    const vaelisCast=runicVaelisResource1061(g,hero,cmd.runicVaelisSpell1061,proposedCards);
    const vaelisFree=hero==='Vaelis'&&timeStopCard;
@@ -9258,13 +9267,14 @@ wss.on('connection',ws=>{
     proposedResources1075.equipped?.[hero]?.Armor==='EQ083'&&statusRules33627.armorDefenseReady1061(g,hero,'EQ083');
    const armedVolatile=hero==='Malachar'&&t?.turnHero===hero&&
     statusRules33627.volatileMagicCard1061(heroCardZones3310(g,hero),proposedResources1075.cards?.[hero]);
-   const equipmentBaseline=(resourceEcho||vaelisCast||vaelisFree||timeStopCard||boundWandCast||boundReinforced||armedVolatile||runicEquipmentCasts.length||runicSpellweaver)&&{...scoutRoomBaseline1061(r),processedResource3310:new Map(r.processedResource3310)};
+   const equipmentBaseline=(resourceEcho||vaelisCast||vaelisFree||timeStopCard||boundWandCast||boundReinforced||armedVolatile||runicEquipmentCasts.length||runicSpellweaver||apprenticeQuickCast)&&{...scoutRoomBaseline1061(r),processedResource3310:new Map(r.processedResource3310)};
    const priorVigor=party3300(g).filter(h=>mechanics33621.equipped(g,h,'EQ097'));
    const weaponIdentity=h=>JSON.stringify([g.equipped?.[h]?.Weapon,equipmentInstances1061.equippedAt(g,h,'Weapon')?.instanceId]);
    const sharpened=party3300(g).filter(h=>g[whetstone1061.field]?.[h]||statusRules33627.body(g,h)?.firstVisitWhetstone1063);
    const previousWeapons=new Map(sharpened.map(h=>[h,weaponIdentity(h)]));
    r.goldContext1067={hero,source:downtime33622Active?'Downtime resource transaction':'Hero resource transaction',detail:String(cmd.reason||'sync')};applyResources3310(g,proposedResources1075,hero);rememberResource3310(r,id);r.resourceSeq3310++;
    for(const cast of runicEquipmentCasts)(cast.store[cast.field]??={})[hero]=cast.claim;
+   if(apprenticeQuickCast)(enemyStore1074(g).apprenticeWandCasts1061??={})[hero]=apprenticeQuickCast;
    if(vaelisCast){
     if(vaelisCast.paid)delete vaelisCast.paid[vaelisCast.card.uid];
     recordRunicVaelisSpell1061(g,hero,vaelisCast.card,{parallel:vaelisCast.parallel});
@@ -9319,8 +9329,8 @@ wss.on('connection',ws=>{
    if(vigorHealthChanged||whetstoneChanged1061)broadcastHero3303(r,rn,{reason:vigorHealthChanged?'vigor-unequipped':'whetstone-weapon-removed',by:hero});
    if(shadowStep)broadcastHero3303(r,rn,{reason:'shadow-step',by:hero});
    if(boundReinforced)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});
-   if(vaelisCast||vaelisFree||runicEquipmentCasts.length&&hero==='Vaelis'&&Number(g.levels?.[hero]||1)>=7)
-    broadcastCombat3301(r,rn,{reason:'vaelis-spell',by:hero});
+   if(vaelisCast||vaelisFree||runicEquipmentCasts.length||apprenticeQuickCast)
+    broadcastCombat3301(r,rn,{reason:apprenticeQuickCast?'apprentice-quick-cast':'vaelis-spell',by:hero});
    if(echoChanged&&!timeStopCard)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    if(timeStopCard){
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
