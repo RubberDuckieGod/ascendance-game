@@ -3763,15 +3763,39 @@ test('Q012 continuation: the host carries the actual Goblin King trophy and an u
     await peer.locator('#pass32521').click();
    }
   }
-  await host.waitForFunction(()=>g.campaign.questStatus.Q012==='Completed'&&g.campaign.q012Trophies1061);
-  const dismiss=host.getByRole('button',{name:'Proceed to Downtime',exact:true});
-  if(await dismiss.isVisible())await dismiss.click();
+  await host.waitForFunction(()=>g.campaign.questStatus.Q012==='Completed'&&g.campaign.q012Trophies1061,null,{timeout:10000}).catch(async error=>{
+   const state=await host.evaluate(()=>({status:g.campaign.questStatus.Q012,throne:g.tiles['1,0'].enemies.map(enemy=>[enemy.name,enemy.hp]),
+    quest:q3231(),turn:ascRoomTurn33618.state(),job:ascRoomPhaseWorker33625.pending(),
+    packets:questPackets.filter(packet=>/REJECT|PHASE|COMMAND_ACK/.test(packet.type)).slice(-12).map(packet=>[packet.type,packet.data?.reason]),
+    log:g.adventureLog?.slice(-10)}));
+   throw new Error(error.message+' '+JSON.stringify(state));
+  });
+  const dismiss=host.getByRole('button',{name:/^Proceed to Downtime/});
+  const completed=await canonical(host);
+  if(completed.campaign.afterQuestExplore32920?.active){
+   await expect(dismiss).toBeVisible();
+   const afterVictory=await host.evaluate(()=>questPackets.length);
+   await dismiss.click();
+   await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='STATE'&&
+    packet.data?.game?.campaign?.downtime===true),afterVictory,{timeout:10000}).catch(async error=>{
+    const state=await host.evaluate(at=>({downtime:g.campaign.downtime,exploration:g.campaign.afterQuestExplore32920,
+     packets:questPackets.slice(at).filter(packet=>/REJECT|STATE/.test(packet.type)).slice(-12).map(packet=>[packet.type,packet.data?.reason]),
+     log:g.adventureLog?.slice(-5)}),afterVictory);
+    throw new Error(error.message+' '+JSON.stringify(state));
+   });
+  }
   const before=await host.evaluate(goblinContinuationView,await canonical(host));
+  expect(before.downtime).toBe(true);
   expect(before.proof.items.LT094).toEqual({status:'awarded',hero:'Aldric'});
   expect(before.carry.inventory.Aldric.filter(item=>item.id==='LT094')).toEqual([{key:'loot:LT094',kind:'loot',id:'LT094',qty:1}]);
   expect(before.carry.lootDeck).not.toContain('LT094');
   expect(before.carry.explosiveCrossbow1061).toEqual({EQ057:true});
-  await expect(ironhaven(host)).toBeEnabled();
+  await expect(ironhaven(host)).toBeEnabled().catch(async error=>{
+   const state=await host.evaluate(()=>({downtime:g.campaign.downtime,ended:g.campaign.campaignEnded,
+    proof:g.campaign.q012Trophies1061,opening:ascQuestTransitionRules33626.chapterContinuation(g),
+    exploration:g.campaign.afterQuestExplore32920,dialog:document.querySelector('#questTransition')?.innerText?.slice(0,1200)}));
+   throw new Error(error.message+' '+JSON.stringify(state));
+  });
   await expect(ironhaven(peer)).toBeDisabled();
   await host.evaluate(()=>{
    const send=mpSend;
@@ -3781,7 +3805,12 @@ test('Q012 continuation: the host carries the actual Goblin King trophy and an u
    };
   });
   await ironhaven(host).click();
-  await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.receipt?.quest==='Q025'));
+  await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.receipt?.quest==='Q025'),null,{timeout:10000}).catch(async error=>{
+   const state=await host.evaluate(()=>({transition:ascQuestTransition33626.result(),
+    packets:questPackets.filter(packet=>packet.type.startsWith('QUEST_TRANSITION')).slice(-5).map(packet=>[packet.type,packet.data?.reason]),
+    log:g.adventureLog?.slice(-8)}));
+   throw new Error(error.message+' '+JSON.stringify(state));
+  });
   const after=await host.evaluate(goblinContinuationView,await canonical(host));
   expect(after).toMatchObject({quest:'Q025',event:'WE009',day:1,round:1,phase:'Hero Phase',location:'L088',
    instability:2,ended:false,downtime:false,standalone:false,instance:before.instance,proof:before.proof,history:before.history});
