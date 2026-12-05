@@ -15,6 +15,7 @@
   'E069.RotCloud':{name:'Rot Cloud',sourceId:'E069',defeat:true},
   'E106.Heartshock':{name:'Heartshock',sourceId:'E106',location:'L198'},
   'E125.BurningHalo':{name:'Burning Halo',sourceId:'E125',location:'L235'},
+  'EN084.Undertow':{name:'Undertow’s damage',sourceId:'EN084',undertow:true},
  };
  const scope=g=>world().scope(g),clone=value=>JSON.parse(JSON.stringify(value));
  const ready=(g,hero)=>status().wearWeapon(g,hero,weapon)&&Number(status().body(g,hero)?.hp)>0;
@@ -74,6 +75,21 @@
   if(!proof)return null;
   return pay(g,proof);
  }
+ function ballistaOffer(g,hero,proof){
+  const W=world(),S=status(),shot=W.q010BallistaShot(g,proof?.index);
+  if(!shot||shot.hitId!==proof.hitId||shot.sourceKey!==proof.sourceKey||shot.victim!==proof.victim||shot.victimKey!==proof.victimKey||
+     !Number.isSafeInteger(proof.die)||proof.die<1||proof.die>6||!Number.isSafeInteger(proof.armor)||proof.armor<0)return null;
+  const wearer=eligibleHero(g,hero,shot.victim),encounter=healing().divineResolveEncounter(g);
+  if(!wearer||!W.B.legalHeroes(W.context(g,null)).some(target=>target.id===hero)||!encounter||used(g,encounter,shot.hitId))return null;
+  const damage=Math.max(1,proof.die+4-proof.armor);
+  if(!S.heroDamage(clone(g),shot.victim,damage))return null;
+  return {scope:scope(g),hero,victim:shot.victim,sourceId:shot.sourceId,hitId:shot.hitId,tile:wearer.tile,
+   encounter,cost,beforeActions:Number(wearer.unit.actions),ballista:shot.index+1};
+ }
+ function ballistaAccept(g,hero,proof){
+  const receipt=ballistaOffer(g,hero,proof);
+  return receipt?pay(g,receipt):null;
+ }
  function pay(g,receipt){
   status().body(g,receipt.hero).actions-=cost;
   append(g,receipt);
@@ -97,9 +113,20 @@
  function directHitId(effect){
   return JSON.stringify([effect.ability,effect.sourceUid,Number(effect.round),effect.activationToken||null,effect.targetId]);
  }
+ function undertowOffer(g,hero,effect,{undertow,wouldDamage}){
+  const W=world(),victim=effect.targetId,wearer=eligibleHero(g,hero,victim);
+  if(!wearer||!undertow||g.undertow1070!==undertow||undertow.band!==3||
+     !undertow.targets.includes(hero)||!undertow.targets.includes(victim)||!(Number(status().body(g,victim)?.hp)>0)||
+     effect.sourceUid!=='ENC1070-'+undertow.receipt||effect.phaseToken!==W.phaseToken(g)||!wouldDamage?.())return null;
+  const hitId=directHitId(effect),encounter=healing().divineResolveEncounter(g,{encounterToken:effect.sourceUid});
+  if(!encounter||used(g,encounter,hitId))return null;
+  return {scope:scope(g),hero,victim,sourceId:effect.sourceUid,hitId,tile:wearer.tile,encounter,cost,
+   beforeActions:Number(wearer.unit.actions),directAbility:effect.ability};
+ }
  function directOffer(g,hero,effect,damageOptions={}){
   const rule=directRule(effect),W=world(),S=status();
   if(!rule)return null;
+  if(rule.undertow)return undertowOffer(g,hero,effect,damageOptions);
   const victim=effect.targetId,sourceId=effect.sourceUid;
   const defeat=rule.defeat?damageOptions.rotCloudDefeat:null;
   const defeatedRow=defeat&&W.find(g,sourceId);
@@ -131,7 +158,7 @@
  const isDamageChoice=effect=>effect?.type==='choice'&&effect.sourceId===weapon&&effect.ability===ability&&!!directRule(effect.holdTheLineDamage1061);
  function queueDamage(g,effect,available,damageOptions){
   const W=world(),rule=directRule(effect);
-  if(!rule?.location&&!rule?.defeat)return false;
+  if(!rule?.location&&!rule?.defeat&&!rule?.undertow)return false;
   const receipt=W.party(g).filter(available).map(hero=>directOffer(g,hero,effect,damageOptions)).find(Boolean);
   if(!receipt)return false;
   const {hero}=receipt;
@@ -152,9 +179,12 @@
      receipt.beforeActions!==Number(wearer.unit.actions)||used(g,receipt.encounter,receipt.hitId))return null;
   if(directRule(effect).defeat&&(!receipt.defeatEventId||!world().party(g).includes(receipt.defeatAttacker)||
      !status().canEnemyTarget(g,hero)||!status().canEnemyTarget(g,effect.targetId)))return null;
+  if(directRule(effect).undertow&&(receipt.victim!==effect.targetId||receipt.sourceId!==effect.sourceUid||
+     receipt.hitId!==directHitId(effect)||effect.phaseToken!==world().phaseToken(g)||
+     !(Number(status().body(g,effect.targetId)?.hp)>0)))return null;
   // A last objective can defeat the source after its pulse was already emitted.
   return {receipt:pay(g,receipt),effect:replacementDamage(g,hero,effect)};
  }
- return {field,ability,cost,armor,offer,accept,uses,append,preserve,legacyEnemy,legacyHitId,legacyRoute,
+ return {field,ability,cost,armor,offer,accept,uses,append,preserve,legacyEnemy,legacyHitId,legacyRoute,ballistaOffer,ballistaAccept,
   directRule,directHitId,directOffer,directAccept,isDamageChoice,queueDamage,acceptQueuedDamage};
 });

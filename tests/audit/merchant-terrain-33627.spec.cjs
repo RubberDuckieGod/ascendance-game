@@ -179,6 +179,60 @@ for(const row of [
   await info.attach('lost-merchant-stock',{body:JSON.stringify({row,result:await actor.evaluate(lostMerchantState)}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(c=>c.close()));await server.close()}
 });
+for(const hosted of [false,true])test(`EQ129 Iron Greatsword transfers stocked Equipment and excludes a Shield in ${hosted?'an authenticated room':'solo'}`,async({browser},info)=>{
+ const server=await isolated(),room=`GREATSWORD${Date.now()}`;
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ try{
+  const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await open(actor,server);
+  await fixture(actor,server,room,{merchant:false,searchCard:'SD080',lostStock:{loot:[],equipment:['EQ129']}});
+  if(peer){await open(peer,server);await join(actor,room,'Aldric');await join(peer,room,'Rowan')}
+  const starting=await actor.evaluate(()=>structuredClone(g.equipped.Aldric));
+  expect(starting).toMatchObject({Weapon:'EQ003',Shield:'EQ078'});
+  await actor.locator('#search').click();
+  await actor.waitForFunction(()=>pSearch?.card?.id==='SD080');
+  await actor.locator('#resolveSearch').click();
+  await actor.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
+  await actor.locator('#merchantSearch3351').fill('Iron Greatsword');
+  const offer=actor.locator('#merchantList .invCard').filter({hasText:'EQ129'});
+  await offer.getByRole('button',{name:'Buy 55',exact:true}).click();
+  await expect.poll(()=>actor.evaluate(()=>({gold:g.gold,stock:g.equipmentDecks.Common,count:heroInventory('Aldric').filter(row=>row.id==='EQ129').length}))).toEqual({gold:45,stock:[],count:1});
+  await actor.locator('#invTabInventory').click();
+  const equip=id=>actor.locator('#inventoryList .invCard').filter({hasText:id}).getByRole('button',{name:'Equip',exact:true}).click();
+  await equip('EQ129');
+  const view=(state=g)=>({weapon:state.equipped.Aldric.Weapon,shield:state.equipped.Aldric.Shield,carried:state.inventory.Aldric.map(row=>[row.id,row.qty]).sort()});
+  const greatsword={weapon:'EQ129',shield:null,carried:[['EQ003',1],['EQ078',1]]};
+  await expect.poll(()=>actor.evaluate(view)).toEqual(greatsword);
+  await equip('EQ078');
+  await expect.poll(()=>actor.evaluate(()=>g.adventureLog.some(line=>line.includes('cannot equip a Shield while using Iron Greatsword')))).toBe(true);
+  expect(await actor.evaluate(view)).toEqual(greatsword);
+  if(peer){
+   await expect.poll(async()=>actor.evaluate(view,await canonical(actor))).toEqual(greatsword);
+   await expect.poll(()=>peer.evaluate(view)).toEqual(greatsword);
+   await open(actor,server);
+   await join(actor,room,'Aldric');
+   if(await actor.evaluate(()=>ascRoomTurn33618.state()?.turnHero)!=='Aldric'){
+    await actor.locator('#startTurn33618').click();
+    await actor.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Aldric');
+   }
+  }else{
+   const save=await actor.evaluate(()=>buildSaveFile('Iron Greatsword without Shield'));
+   await open(actor,server);
+   await actor.evaluate(file=>{applyLoadedSave(file);lobbyClose()},save);
+  }
+  await expect.poll(()=>actor.evaluate(view)).toEqual(greatsword);
+  await actor.evaluate(()=>openInventoryScreen('inventory'));
+  await equip('EQ003');
+  const oneHanded={weapon:'EQ003',shield:null,carried:[['EQ078',1],['EQ129',1]]};
+  if(peer)await expect.poll(()=>peer.evaluate(view)).toEqual(oneHanded);
+  await equip('EQ078');
+  const swordAndShield={weapon:'EQ003',shield:'EQ078',carried:[['EQ129',1]]};
+  await expect.poll(()=>(peer||actor).evaluate(view)).toEqual(swordAndShield);
+  if(peer)expect(await actor.evaluate(view,await canonical(actor))).toEqual(swordAndShield);
+  await info.attach('physical-greatsword',{body:JSON.stringify({gold:45,stock:[],greatsword,swordAndShield}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
 test('Merchant 33627: EN029 free Item grants one Consumable while Equipment keeps its listed price',async({browser},info)=>{
  const r=await nativeMerchant33627(browser,{encounterCard:'EN029'}),actor=r.pages[0];
  try{

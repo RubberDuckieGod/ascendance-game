@@ -2752,13 +2752,35 @@ function equipmentReactionJob1061(r,ws,cmd,g){
 function holdTheLinePaid1061(job,hero){
  return [...(job?.holdTheLine1061?.values()||[])].filter(receipt=>receipt.hero===hero).length;
 }
+function q010BallistaHoldTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
+ const W=enemyWorld1074,S=statusRules33627,R=knightsLongsword1061;
+ const job=equipmentReactionJob1061(r,ws,cmd,g),hero=cmd.targetId,proof=cmd.q010BallistaHoldTheLine1061;
+ if(!job||job!==r.phaseTxn3320||!proof||g.campaign?.currentQuest!=='Q010'){
+  reject('A Fortress Gate Ballista requires the current Q010 phase worker.');return;
+ }
+ const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
+ const shot=W.q010BallistaShot(g,proof.index);
+ const available=getHeroActions3300(g,hero)-holdTheLinePaid1061(job,hero)-Number(hero==='Aldric'&&job.braceActionsSpent||0);
+ if(!shot||cmd.sourceUid!==shot.sourceId||!Number.isSafeInteger(proof.actions)||proof.actions<1||proof.actions>available){decline();return;}
+ const trial=clone3301(g),unit=S.body(trial,hero);
+ if(!unit){decline();return;}
+ unit.actions=proof.actions;
+ for(const use of job.holdTheLine1061?.values()||[])R.append(trial,use);
+ const receipt=R.ballistaOffer(trial,hero,proof),offers=job.holdTheLineOffers1061??=new Set(),key=JSON.stringify([hero,shot.hitId]);
+ if(!receipt||offers.has(key)){decline();return;}
+ offers.add(key);
+ const choice={id,hero,ability:R.ability,jobToken:job.token,resolverRole:job.resolverRole,hand:[],holdTheLine1061:receipt,
+  prompt:`Hold the Line — spend 1 saved Action to take Fortress Gate Ballista ${receipt.ballista}’s Attack instead of ${receipt.victim}?`,
+  options:[{id:'redirect',label:'Redirect Attack · 1 Action'},{id:'decline',label:'Decline Reaction'}]};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+}
 function holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  const W=enemyWorld1074,S=statusRules33627,R=knightsLongsword1061,hero=cmd.targetId,proof=cmd.holdTheLine1061;
  const job=equipmentReactionJob1061(r,ws,cmd,g),source=W.find(g,cmd.sourceUid,false);
  const printed=source&&W.C.byId[W.enemyId(source.en)],immediate=job===r.enemyActivation1074,direct=proof?.directEffect;
  const finalObjective=W.isFinalObjectiveAttack(job?.effect);
  const namedRule=direct&&R.directRule(direct);
- const namedSource=namedRule&&!namedRule.location&&!namedRule.defeat&&W.find(g,proof.sourceId,false)?.en===source?.en;
+ const namedSource=namedRule&&!namedRule.location&&!namedRule.defeat&&!namedRule.undertow&&W.find(g,proof.sourceId,false)?.en===source?.en;
  const legacy=proof?.legacy===true&&R.legacyEnemy(source?.en)&&job===r.phaseTxn3320;
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
  const attackMatches=legacy?proof.hitId===R.legacyHitId(g,source.en):printed&&typeof proof?.hitId==='string'&&
@@ -2823,8 +2845,9 @@ function replayFinalObjectivePayment1074(r,rn,ws,cmd){
  }else send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id:cmd.id,duplicate:true,result:clone3301(result),turn:turnPublic3300(r)}});
  return true;
 }
+const roomHoldTheLineOwner1061=r=>hero=>[...r.clients].some(peer=>peer.role===hero&&peer.joinReady&&peer.readyState===1);
 function roomHoldTheLineDamage1061(r,g){
- const connected=hero=>[...r.clients].some(peer=>peer.role===hero&&peer.joinReady&&peer.readyState===1);
+ const connected=roomHoldTheLineOwner1061(r);
  return (effect,damageOptions)=>knightsLongsword1061.queueDamage(g,effect,connected,damageOptions)?{pending:true}:null;
 }
 function validateHoldTheLine1061(job,before,next,{immediate=false}={}){
@@ -4577,6 +4600,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'wandReaction1061')){wandReactionChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'tooAngryToFall1061')){tooAngryToFallChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'rageBeyondDeath1061')){rageBeyondDeathChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'q010BallistaHoldTheLine1061')){q010BallistaHoldTheLineChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'holdTheLine1061')){holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'spellReflection1061')){spellReflectionChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'sanctuary1061')){elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,'H003-009');return}
@@ -4817,7 +4841,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    const redirect=option.id==='redirect'?sword.acceptQueuedDamage(trial,c.hero,effect):null;
    if(option.id==='redirect'&&!redirect){reject('Hold the Line is no longer available.');return}
    if(redirect){result.holdTheLine=redirect.receipt;log(`${c.hero} spent 1 saved Action on Hold the Line to take ${sword.directRule(original).name} instead of ${original.targetId}.`);}
-   withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,redirect?.effect||original,{log}));
+   const damage=redirect?.effect||original;
+   if(sword.directRule(original).undertow)encounterEffects1070.applyUndertowDamage(trial,damage,{log});
+   else withEnemyRules1074(trial,()=>enemyWorld1074.apply(trial,damage,{log}));
    if(redirect?.receipt.directAbility==='E069.RotCloud'){
     for(const pending of store.pending){
      const prior=pending.holdTheLineReceipt1061;
@@ -6989,7 +7015,8 @@ function finishEncounter3305(r,hero,cmd={}){
  }
  if(encounterEffects1070.supports(p)){
   if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
-  const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{room:true,makeEnemy:encounterEnemy1070,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+  const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{
+   room:true,makeEnemy:encounterEnemy1070,undertowOwner:roomHoldTheLineOwner1061(r),random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
   if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
   const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
   if(Number(g.gold||0)!==oldGold)r.goldContext1067=out.result.dragonlordsHoard1061?
@@ -9850,7 +9877,8 @@ wss.on('connection',ws=>{
    else if(undertowContinue){
     const entryHero=undertow?.entry?.hero,waiting=!!(entryHero&&
      (r.explorePending3305?.[entryHero]||firstVisit1061.blocking(g,entryHero)));
-    const outcome=encounterEffects1070.continueUndertow(g,hero,{serial:cmd.encounterSerial33621,choices:cmd.encounterChoices1070},{waiting});
+    const outcome=encounterEffects1070.continueUndertow(g,hero,{serial:cmd.encounterSerial33621,choices:cmd.encounterChoices1070},
+     {waiting,room:true,undertowOwner:roomHoldTheLineOwner1061(r)});
     if(outcome.game){
      r.latestState.game=outcome.game;result=outcome.result;
      const searchAwards=searchTravelGold1061.settle(outcome.game);
