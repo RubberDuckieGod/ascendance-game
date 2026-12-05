@@ -14,6 +14,7 @@ test('An ordinary Iron Longsword craft needs Downtime even at the Stonebrook For
   init('Q001',['Aldric']);
   const town=g.tiles['0,0'];
   if(town?.id!=='L000')throw Error('Expected Q001 to start in Stonebrook.');
+  town.enemies=[];
   g.gold=100;
   for(const [id,qty] of [['LT031',3],['LT034',1]]){
    for(let copy=0;copy<qty;copy++){
