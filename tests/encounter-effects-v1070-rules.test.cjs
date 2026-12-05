@@ -84,3 +84,85 @@ test('LT139 Quest stock draws its Crown at the Royal Crypt and exact Rare Ruins,
   assert.ok(E.resolve(result.game,search,{},env).error,id);
  }
 });
+
+test('Warg Hunt gates the real Gold or Loot choice on the roster and matches Warg physical stock',()=>{
+ const c=card('EN005'),g=fixture(c);
+ g.lootDeck=['LT084','LT087','LT082','LT086','LT094'];
+ const state=play(g,pending(c,5)).game;
+ assert.deepEqual(state.tiles['0,0'].enemies.map(enemy=>enemy.workbookId).sort(),['E020','E029']);
+ assert.deepEqual(E.beastRewardOffers(state,'Aldric'),[]);
+ state.tiles['0,0'].enemies[0].hp=0;
+ assert.deepEqual(E.settleBeastRewards(state),[]);
+ state.tiles['0,0'].enemies[1].hp=0;
+ assert.equal(E.settleBeastRewards(state).length,1);
+ const [offer]=E.beastRewardOffers(state,'Aldric');
+ assert.equal(offer.loot,true);
+ assert.ok(E.claimBeastReward(state,'Rowan',{receipt:offer.id,choice:'loot'}).error);
+ const gold=structuredClone(state);
+ assert.equal(E.claimBeastReward(gold,'Aldric',{receipt:offer.id,choice:'gold'}).beastReward.gold,25);
+ assert.equal(gold.gold,125);
+ assert.deepEqual(gold.lootDeck,g.lootDeck);
+ for(const [roll,item] of [[0,'LT087'],[0.4,'LT082'],[0.8,'LT086']]){
+  const material=structuredClone(state);
+  const award=E.claimBeastReward(material,'Aldric',{receipt:offer.id,choice:'loot'},{random:()=>roll});
+  assert.deepEqual(award.beastReward.lootIds,[item]);
+  assert.equal(material.gold,100);
+  assert.equal(material.lootDeck.includes(item),false);
+  assert.equal(material.inventory.Aldric.find(row=>row.id===item).qty,1);
+  assert.ok(E.claimBeastReward(material,'Aldric',{receipt:offer.id,choice:'gold'}).error);
+ }
+ const wolfOnly=play(g,pending(c,2)).game;
+ wolfOnly.tiles['0,0'].enemies[0].hp=0;
+ E.settleBeastRewards(wolfOnly);
+ assert.deepEqual(E.beastRewardOffers(wolfOnly,'Aldric').map(offer=>offer.loot),[false]);
+});
+
+test('Spider Webs earns one source-matched draw with cleared webs, or two physical copies only after its Severity-five fight',()=>{
+ const c=card('EN012'),g=fixture(c);
+ g.lootDeck=['LT087',{id:'LT084',qty:2},'LT094'];
+ const low=play(g,pending(c,2)).game;
+ assert.equal(low.tiles['0,0'].enemies.length,0);
+ assert.equal(low.inventory.Aldric.find(row=>row.id==='LT084').qty,1);
+ assert.deepEqual(low.lootDeck,['LT087',{id:'LT084',qty:1},'LT094']);
+ const high=play(g,pending(c,5)).game;
+ assert.equal(high.tiles['0,0'].enemies.length,2);
+ assert.equal(S.has(high,'Rooted'),true);
+ const [web]=E.spiderWebs(high,'Aldric');
+ assert.ok(E.clearSpiderWebs(high,'Rowan',web.id).error);
+ const unbound=structuredClone(high);
+ assert.equal(E.clearSpiderWebs(unbound,'Aldric',web.id).cost,1);
+ assert.equal(unbound.actions,2);
+ assert.equal(S.has(unbound,'Rooted'),false);
+ assert.ok(E.clearSpiderWebs(unbound,'Aldric',web.id).error);
+ g.conditions.push('Rooted');
+ const layered=play(g,pending(c,3)).game;
+ assert.equal(E.clearSpiderWebs(layered,'Aldric',E.spiderWebs(layered,'Aldric')[0].id).cost,1);
+ assert.equal(S.has(layered,'Rooted'),true,'an independent source remains Rooted');
+ assert.deepEqual(high.lootDeck,g.lootDeck);
+ high.tiles['0,0'].enemies[0].hp=0;
+ assert.deepEqual(E.settleBeastRewards(high),[]);
+ high.tiles['0,0'].enemies[1].hp=0;
+ const [award]=E.settleBeastRewards(high,{random:()=>0});
+ assert.deepEqual(award.lootIds,['LT084','LT084']);
+ assert.deepEqual(high.lootDeck,['LT087','LT094']);
+ assert.equal(high.inventory.Aldric.find(row=>row.id==='LT084').qty,2);
+ assert.deepEqual(E.settleBeastRewards(high),[]);
+});
+
+test('legacy beast stock migration adds only one new copy of each approved material and preserves physical zones',()=>{
+ const stock=require('../public/downtime-rules-33622.js');
+ const g=fixture(card('EN005'));
+ g.lootDeck=['LT087','LT086'];
+ g.lootDiscard=['LT084'];
+ g.inventory.Aldric=[{id:'LT082',kind:'loot',key:'loot:LT082',qty:1}];
+ const fixed=structuredClone(g);fixed.fixedLootDeck=true;
+ stock.migrateExpandedMaterialStock(fixed);
+ assert.deepEqual(fixed.lootDeck,g.lootDeck);
+ for(let attempt=0;attempt<2;attempt++)stock.migrateExpandedMaterialStock(g);
+ assert.deepEqual(g.lootDeck.filter(id=>['LT082','LT084','LT086','LT087'].includes(id)).sort(),['LT082','LT084','LT086','LT087','LT087']);
+ assert.deepEqual(g.lootDiscard,['LT084']);
+ assert.equal(g.inventory.Aldric[0].qty,1);
+ assert.equal(g.campaign.thickBeastHideStock1061,2);
+ assert.equal(g.campaign.venomSacStock1061,2);
+ assert.equal(g.campaign.wargFangStock1061,2);
+});

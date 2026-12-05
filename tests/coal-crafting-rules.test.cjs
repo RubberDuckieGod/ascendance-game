@@ -149,11 +149,13 @@ test('Spiked Shield uses and consumes the printed Iron Shield input', () => {
  const printed = workbook.sheets['Crafting Recipes'].find(row => row['Recipe ID'] === recipe.id);
  assert.equal(recipe.materials.map(({id, name, qty}) => `${id} ${name} x${qty}`).join('; '), printed['Required Materials']);
  const g = fixture(recipe), [shield, ...materials] = g.inventory.Aldric;
+ g.equipmentDecks = {Rare: ['EQ080']};
  g.inventory.Aldric = materials;
  g.equipped = {Aldric: {Shield: 'EQ078'}};
  assert.match(crafting.craft(g, 'Aldric', recipe.id).error, /Missing Iron Shield: 0\/1/);
  g.inventory.Aldric.unshift(shield);
  assert.equal(crafting.craft(g, 'Aldric', recipe.id).resultName, 'Spiked Shield');
  assert.deepEqual(g.inventory.Aldric, [{key: 'equipment:EQ080', kind: 'equipment', id: 'EQ080', qty: 1}]);
+ assert.deepEqual(g.equipmentDecks.Rare, []);
  assert.equal(g.equipped.Aldric.Shield, 'EQ078');
 });
