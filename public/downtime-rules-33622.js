@@ -35,10 +35,12 @@
  for(const recipe of CRAFT_RECIPES){
   const input=upgradeEquipmentInputs[recipe.id];
   if(input)recipe.materials.unshift({id:input[0],name:input[1],qty:1});
+  if(recipe.id==='CR025')recipe.materials.find(material=>material.id==='LT070').qty=1;
   if(requiresGoblinKingVictory(recipe.id))recipe.unlock=goblinKingUnlock;
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR151';
+ const reservedEquipmentRarity={CR025:'Rare',CR104:'Legendary'};
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
@@ -251,7 +253,7 @@
   if(/^EQ\d+$/i.test(row.resultId)&&!EQUIPMENT_IDS.includes(row.resultId))return {error:'The recipe Equipment result is unavailable.'};
   if(/^LT\d+$/i.test(row.resultId)&&!LOOT_META[row.resultId])return {error:'The recipe Loot result is unavailable.'};
   if(isStockRefinement(id)){const stock=refinementStock(g,row);if(stock.error)return stock;}
-  if(id==='CR104'){const stock=crownStock(g);if(stock.error)return stock;}
+  if(reservedEquipmentRarity[id]){const stock=equipmentResultStock(g,row);if(stock.error)return stock;}
   return {recipeId:id,profession,resultName:row.result,goldSpent,researchDiscount,regionalDiscount:regional.discount,...(forgeDiscount?{forgeDiscount}:{}),materials:clone(plan.materials),materialSubstitution:clone(plan.substitution),consumeCrystal:plan.consumeCrystal,discountMarks:regional.marks,discountKey:regional.key};
  }
  function firstVisitFacility(g,hero,row,site,authorizedTile){
@@ -311,19 +313,20 @@
   }
   return {stock,rules};
  }
- function crownStock(g){
-  const id='EQ109',matches=row=>row===id||row?.id===id||row?.key===`equipment:${id}`;
+ function equipmentResultStock(g,recipe){
+  const {resultId:id,result}=recipe,rarity=reservedEquipmentRarity[recipe.id];
+  const matches=row=>row===id||row?.id===id||row?.key===`equipment:${id}`;
   const carried=Object.values(g.inventory||{}).flat();
   const equipped=[g.equipped,g[equipmentRules()?.field]].flatMap(heroes=>
    Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat()));
   const stash=g.campaign?.partyStash1061?.items;
   if(carried.some(matches)||equipped.some(matches)||Array.isArray(stash)&&stash.some(entry=>matches(entry?.item))){
-   return {error:'The party already has the only printed Crown of Resolve.'};
+   return {error:`The party already has the only printed ${result}.`};
   }
-  const deck=g.equipmentDecks?.Legendary,index=Array.isArray(deck)?deck.indexOf(id):-1;
+  const deck=g.equipmentDecks?.[rarity],index=Array.isArray(deck)?deck.indexOf(id):-1;
   const stockCount=Object.values(g.equipmentDecks||{}).flat().filter(matches).length;
-  if(stockCount===0)return {error:'Crown of Resolve requires its one available card in the Legendary Equipment Deck.'};
-  if(stockCount!==1||index<0)return {error:'The Crown of Resolve stock is inconsistent.'};
+  if(stockCount===0)return {error:`${result} requires its one available card in the ${rarity} Equipment Deck.`};
+  if(stockCount!==1||index<0)return {error:`The ${result} stock is inconsistent.`};
   return {deck,index};
  }
  function craft(g,hero,id,options={}){
@@ -342,13 +345,13 @@
   trial.inventory=trial.inventory||{};trial.inventory[hero]=rows;trial.partyQuestItems=trial.partyQuestItems||[];
   const rid=String(row.resultId||''),at=typeof options.now==='function'?options.now():options.now||new Date().toISOString();
   const stockRefinement=isStockRefinement(id);
-  const crown=id==='CR104';
+  const reservesEquipment=!!reservedEquipmentRarity[id];
   let strongbox;
   if(id==='CR173'){
    strongbox=locationQuestRules().settleQ002StrongboxRepair(trial,hero,options);
    if(strongbox.error)return strongbox;
   }else if(/^EQ\d+$/i.test(rid)){
-   if(crown){const {deck,index,error}=crownStock(trial);if(error)return {error};deck.splice(index,1);}
+   if(reservesEquipment){const {deck,index,error}=equipmentResultStock(trial,row);if(error)return {error};deck.splice(index,1);}
    addResult(rows,rid,'equipment');
   }
   else if(stockRefinement){
@@ -368,7 +371,7 @@
   for(const field of ['gold','inventory','partyQuestItems','craftedSpecials','lootDiscard'])if(Object.prototype.hasOwnProperty.call(trial,field))g[field]=trial[field];
   for(const field of ['researchPrep3252','professionCraftedThisDowntime3280','repPerks3360'])if(Object.prototype.hasOwnProperty.call(trial.campaign,field))g.campaign[field]=trial.campaign[field];
   if(strongbox||stockRefinement)g.lootDeck=trial.lootDeck;
-  if(crown)g.equipmentDecks=trial.equipmentDecks;
+  if(reservesEquipment)g.equipmentDecks=trial.equipmentDecks;
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }

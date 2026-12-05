@@ -4881,7 +4881,6 @@ function equipmentConditionalArmor321(hero){let n=0;if(hasEq321(hero,'EQ005')&&a
 const _equipmentArmor321=equipmentArmor;equipmentArmor=function(hero){return _equipmentArmor321(hero)+equipmentConditionalArmor321(hero)};
 function enemyTags321(e){return String([e?.type,e?.family,e?.traits,e?.name].flat().join(' ')).toLowerCase()}
 function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags321(e),b=0,ignore=0,post=0;
- if(ids.includes('EQ024')&&/(undead|demon)/.test(tags))post+=2;
  if(ids.includes('EQ045')&&/beast/.test(tags))post+=1;
  if(ids.includes('EQ059')&&/(boss|elite)/.test(tags))post+=3;
  if(ids.includes('EQ112')&&/goblin/.test(tags))post+=1;
@@ -5945,6 +5944,7 @@ mpEnsureLocalHero3256=function(){
     g.heroKills3259[hero]=(g.heroKills3259[hero]||0)+1;
     q002RefreshCaptain(en);
     log(`${heroDisplayName(hero)} defeated ${en.name||'an Enemy'} with ${label}. ${heroDisplayName(hero)} Kills: ${g.heroKills3259[hero]}.`);
+    if(!(mpMode==='remote'&&mpRoom))window.ascHealingSummonsRules33627?.divineResolve(g,hero,en,{log});
     return true;
   }
   creditKill3259=recordKill32521;
@@ -9620,7 +9620,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    status:(pending=false,reason='stability-33621')=>sendCmd3300('STATUS',{pending:!!pending,reason}),
    adjust:(delta,opts={})=>sendCmd3300('ADJUST_ACTIONS',{delta:Number(delta),reason:opts.reason||'stability-33621',reaction:opts.reaction===true,transaction:'33621'})
  };
- window.ascRoomPhaseWorker33625={executing:()=>!!resolve3300?.executing,pending:()=>!!resolve3300};
+ window.ascRoomPhaseWorker33625={executing:()=>!!resolve3300?.executing,pending:()=>!!resolve3300,id:()=>resolve3300?.phaseTxnId};
  window.ascendance3300=()=>({build:V,authority:'room-command-sequential-turns',room:mpRoom,role:mpRole,revision:Number(mpRoomRevision||0),turn:roomTurn3300?JSON.parse(JSON.stringify(roomTurn3300)):null,resolving:resolve3300?{round:resolve3300.round,token:String(resolve3300.token).slice(0,8)}:null,local:{round:g?.round,phase:g?.phase,actions:typeof partyHeroes==='function'?Object.fromEntries(partyHeroes().map(h=>[h,localActions3300(h)])):{}},pendingForMe:pendingForMe3300()});
  window.ASCENDANCE_BUILD=V;
  function boot3300(){window.ASCENDANCE_BUILD=V;const e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}

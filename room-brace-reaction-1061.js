@@ -1,0 +1,103 @@
+'use strict';
+
+const World=require('./public/enemy-world-v1074.js');
+const Status=require('./public/status-rules-33627.js');
+const Healing=require('./public/healing-summons-rules-33627.js');
+
+const hero='Aldric';
+const cardId='H001-010';
+const unchanged=()=>({used:false,heal:0,encounter:null});
+const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=200;
+const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
+const points=value=>Number.isSafeInteger(value)&&value>=0;
+const revealed=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
+const locationKey=value=>typeof value==='string'&&/^-?\d+,-?\d+$/.test(value)&&value.length<=32;
+
+function indexedEnemy(g,enemyId){
+ if(!identifier(enemyId))return null;
+ let found=null;
+ for(const [key,tile] of Object.entries(g?.tiles||{}))for(const enemy of tile?.enemies||[]){
+  if(enemy?.roomEnemyId3301!==enemyId)continue;
+  if(found)return null;
+  found={enemy,key};
+ }
+ if(!found||!points(found.enemy.hp)||found.enemy.hp===0)return null;
+ const id=World.enemyId(found.enemy);
+ return Object.hasOwn(World.C.byId,id)?{...found,printed:World.C.byId[id]}:null;
+}
+
+function play(g,enemyId,cardUid){
+ const target=indexedEnemy(g,enemyId);
+ if(!target)return {error:'Brace requires the original living Enemy in this room.'};
+ const unit=Status.body(g,hero);
+ if(!Healing.alive(g,hero)||Status.actionError(unit,{duringTurn:false}))return {error:'Aldric cannot play Brace right now.'};
+ const actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
+ if(!points(actions)||!points(attackOnly)||actions-attackOnly<2)return {error:'Brace requires two saved general Actions.'};
+ const held=(Array.isArray(g.heroHand)?g.heroHand:[]).filter(card=>card?.uid===cardUid);
+ if(!identifier(cardUid)||held.length!==1||held[0].id!==cardId)return {error:'Aldric must hold the exact Brace card for this reaction.'};
+ return {enemyId,cardUid,enemyName:target.printed.name};
+}
+
+function counter(g,played,hit){
+ const target=indexedEnemy(g,played?.enemyId);
+ if(!target||!identifier(played.cardUid))return {error:'This counterattack needs its current Brace and original Enemy.'};
+ const {heroHpBefore,heroHpAfter,heroKey,enemyKey}=hit||{};
+ const max=Math.max(Status.maxHp(g,hero),Number(Status.body(g,hero)?.hp||0));
+ if(!points(heroHpBefore)||!points(heroHpAfter)||heroHpAfter===0||heroHpBefore>max||heroHpBefore-heroHpAfter<=2){
+  return {error:'Aldric must survive more than two damage from the attack that triggered Brace.'};
+ }
+ if(!locationKey(heroKey)||!locationKey(enemyKey)||!Object.hasOwn(g.tiles,heroKey)||!Object.hasOwn(g.tiles,enemyKey)||
+    !revealed(g.tiles[heroKey])||!revealed(g.tiles[enemyKey]))return {error:'Brace requires the current revealed locations of Aldric and his attacker.'};
+ const qualifies=heroKey===enemyKey&&g.equipped?.[hero]?.Weapon==='EQ024'&&Healing.morningstarTarget(target.printed);
+ return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies};
+}
+
+function settle(g,approved,strike,uses=[],options={}){
+ const current=counter(g,approved,approved);
+ if(current.error)return current;
+ if(!current.qualifies)return unchanged();
+ const target=indexedEnemy(g,current.enemyId);
+ const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
+ const frame=strike?.attack||strike;
+ if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||frame.weaponAttack!==true||
+    frame.ranged===true||typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
+  return {error:'The receipt must identify Aldric’s Blessed Morningstar counterattack on the original attacker.'};
+ }
+ const max=Math.max(target.enemy.hp,Number(target.enemy.max||0),Number(target.enemy.maxHp||0),target.printed.maxHp);
+ if(!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>max||!points(enemyHpAfter)||enemyHpAfter>enemyHpBefore||
+    !points(incoming)||incoming>9999||!points(afterDamage)||afterDamage!==enemyHpBefore-enemyHpAfter||
+    !record(beforeState)||!Array.isArray(heroConditions))return {error:'The counterattack receipt does not match the Enemy’s current Health and damage.'};
+
+ const trial=structuredClone(g),original=indexedEnemy(trial,current.enemyId);
+ // The standard phase worker runs Enemy attacks inside its World Phase.
+ trial.phase='World Phase';
+ const enemy=original.enemy;
+ enemy.hp=enemyHpBefore;
+ enemy.enemyState1074=structuredClone(beforeState);
+ if(original.key!==current.enemyKey){
+  const origin=trial.tiles[original.key];
+  origin.enemies=origin.enemies.filter(unit=>unit!==enemy);
+  (trial.tiles[current.enemyKey].enemies??=[]).push(enemy);
+ }
+ const [x,y]=current.heroKey.split(',').map(Number);
+ trial.hero={...trial.hero,x,y};
+ trial.hp=current.heroHpAfter;
+ trial.conditions=structuredClone(heroConditions);
+ if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false}))return unchanged();
+
+ const withRules=options.withRules||((_,apply)=>apply());
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Physical'};
+ const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack));
+ if(damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
+ if(!damage.defeated||enemyHpAfter!==0)return unchanged();
+
+ const encounter=options.encounter?options.encounter(g,target.enemy):Healing.divineResolveEncounter(g,target.enemy);
+ if(!encounter)return unchanged();
+ const previous=new Set([...(Array.isArray(g.divineResolve1061)?g.divineResolve1061:[]),...(Array.isArray(uses)?uses:[])]);
+ if(previous.has(encounter))return unchanged();
+ trial.divineResolve1061=[...previous];
+ const heal=withRules(trial,()=>Healing.divineResolve(trial,hero,enemy,{encounter,actor:hero}));
+ return trial.divineResolve1061.includes(encounter)?{used:true,heal,encounter}:unchanged();
+}
+
+module.exports={play,counter,settle};

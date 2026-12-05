@@ -41,6 +41,70 @@ function damagePacket(g,amount,options={}){
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
 
+test('Blessed Morningstar recovers on credited room defeats once per Encounter across stale sync and restart',{timeout:20000},async()=>{
+ const {a:lyra,b:aldric,name}=await room('E041',{enemy:{hp:3,encounterToken:'first-crypt-ambush'},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.lyra.hp=5;
+  g.equipped.Lyra.Weapon='EQ024';
+  g.inventory.Lyra=[{id:'LT020',kind:'loot',key:'loot:LT020',qty:1}];
+  g.tiles['0,0'].enemies.push({...copy(enemy),hp:1,enemyUid1074:'second-crypt-archer'});
+  g.encDeck=[{id:'EN040',name:'Arrows of the Dead',type:'Ambush',a:'1 E041',b:'2 E041',c:'2 E041 + 1 E040',d:'2 E041 + 1 E044',reward:'1 Loot draw'}];
+ }});
+ const before=(await lyra.canonical()).data;
+ const first=damagePacket(before.game,1,{weaponAttack:true});
+ assert.equal(first.event.afterDamage,3);
+ const payload={id:'morningstar-crypt-hit',changes:first.changes,enemyEvents1074:[first.event]};
+ const malformed={...first.event,afterDamage:first.event.afterDamage+1};
+ assert.equal((await lyra.rpc('COMBAT_COMMAND','',{changes:first.changes,enemyEvents1074:[malformed]})).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await aldric.rpc('COMBAT_COMMAND','',payload)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await lyra.canonical()).data.game.lyra.hp,5);
+ const pay=socket=>socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+ assert.equal((await pay(lyra)).type,'TURN_COMMAND_ACK');
+ const killed=await lyra.rpc('COMBAT_COMMAND','',payload);
+ assert.equal(killed.type,'COMBAT_COMMAND_ACK',killed.data.reason);
+ assert.deepEqual(killed.data.divineResolve,[{hero:'Lyra',enemyId:first.event.enemyId,amount:2}]);
+ let current=(await aldric.canonical()).data.game;
+ assert.equal(current.lyra.hp,7);
+ assert.equal(current.divineResolve1061.length,1);
+ const firstScope=current.divineResolve1061;
+ const sync=copy(before);
+ sync.game.divineResolve1061=['forged-scope'];
+ assert.equal((await patch(aldric,sync)).type,'STATE');
+ current=(await lyra.canonical()).data.game;
+ assert.deepEqual(current.divineResolve1061,firstScope);
+ assert.equal(current.lyra.hp,7);
+ assert.equal((await lyra.rpc('COMBAT_COMMAND','',payload)).data.duplicate,true);
+ const second=await lyra.rpc('MECHANICS_COMMAND','DAMAGE_CONSUMABLE_1089',{itemKey:'loot:LT020',enemyId:one(current).roomEnemyId3301});
+ assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+ assert.equal(second.data.result.killed,true);
+ assert.equal(second.data.result.divineResolve,undefined);
+ assert.equal((await aldric.canonical()).data.game.lyra.hp,7);
+
+ lyra.ws.terminate();aldric.ws.terminate();
+ const ended=once(processHandle,'exit');processHandle.kill('SIGTERM');await ended;await startServer();
+ const resumed=await connect(name,'Lyra');await resumed.wait(resumed.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ current=(await resumed.canonical()).data.game;
+ assert.equal(current.lyra.hp,7);
+ assert.deepEqual(current.divineResolve1061,firstScope);
+ assert.equal((await resumed.rpc('COMBAT_COMMAND','',payload)).data.duplicate,true);
+ const draw=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Search Card',origin:{x:0,y:0,hero:'Lyra'},fixedSeverity:1});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.id,'EN040');
+ const encounterSerial33621=draw.data.result.pending.encounterSerial33621;
+ const archer={...copy(C.get('E041')),enemyId:'E041',hp:1,encounterToken:'first-crypt-ambush'};
+ const resolved=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,spawnedEnemies:[{tileKey:'0,0',clientSpawnId:'next-crypt',enemy:archer}]});
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ assert.equal(one((await resumed.canonical()).data.game).roomDivineResolveEncounter1061,`ROOM-ENCOUNTER-${encounterSerial33621}`);
+ assert.equal((await pay(resumed)).type,'TURN_COMMAND_ACK');
+ const next=await hit(resumed,1);
+ assert.equal(next.ack.type,'COMBAT_COMMAND_ACK',next.ack.data.reason);
+ assert.deepEqual(next.ack.data.divineResolve,[{hero:'Lyra',enemyId:next.event.enemyId,amount:1}]);
+ current=(await resumed.canonical()).data.game;
+ assert.equal(current.lyra.hp,8);
+ assert.deepEqual(current.divineResolve1061.slice(0,1),firstScope);
+ assert.equal(current.divineResolve1061.length,2);
+});
+
 test('Q012 room awards one Ancient Banner after four paid Banners and an actual E032 defeat', {timeout:20000}, async()=>{
  const {a:lyra,b:aldric,name}=await room('E032',{enemy:{hp:2,enemyState1074:{lastStand:true}},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q012',activeEvent:'WE004',questStatus:{Q012:'Available'},

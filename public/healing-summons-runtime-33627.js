@@ -6,6 +6,7 @@ if(!R)return;
 let pending=false;
 const entryInFlight=new Set();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
+const creditKill=(...args)=>(window.recordKill32521||window.creditKill3259)?.(...args);
 function permitted(h){
  if(!g||h!==controlledHero()||!R.alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||pLoc||pSearch||pEnc||!mpCanControl(h))return false;
  if(!remote())return true;
@@ -97,7 +98,7 @@ function chooseOptions(h,label,options,max){
 let grandInFlight=null;
 function miraDirectDamage(h,q,amount,label){
  if(!q?.en||Number(q.en.hp)<=0)return;const S=globalThis.ascStatusRules33627,damage=S.damage(q.en,amount);log(label+': '+q.en.name+' suffers '+damage+' direct damage.');
- if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(e=>e!==q.en);window.recordKill32521?.(h,q.en,label);window.q001AfterEnemyDefeat?.()}
+ if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(e=>e!==q.en);creditKill(h,q.en,label);window.q001AfterEnemyDefeat?.()}
 }
 function resolveGrand(){
  const h=controlledHero(),receipt=R.grandReceipt(g,h);if(!receipt||!permitted(h)||grandInFlight===receipt.id)return {error:'No Grand Invention Attack is ready.'};
@@ -214,11 +215,11 @@ function install(){
  if(globalThis.ascHealingSummons33627)return;
  const actionBefore=mechanics.action;
  mechanics.action=function(game,h,op,args={}){
-  if(op==='PLAY_HEAL_SUMMON')return R.playCard(game,h,args,game===g?{log,kill:(...a)=>window.recordKill32521?.(...a)}:{});
+  if(op==='PLAY_HEAL_SUMMON')return R.playCard(game,h,args,game===g?{log,kill:creditKill}:{});
   if(op==='CARD_ENTRY_COMPLETE')return R.completeEntry(game,h,args);
   if(op==='ROCKET_BOOTS_CONTINUE')return R.continueRocketBoots(game,h,args,game===g?{log}:{});
   if(op==='RESOLVE_HEAL_PASSIVE')return R.resolveChoice(game,h,args,game===g?{log}:{});
-  if(op==='FIRE_TURRET')return R.fireTurret(game,h,args,game===g?{log,kill:(...a)=>window.recordKill32521?.(...a)}:{});
+  if(op==='FIRE_TURRET')return R.fireTurret(game,h,args,game===g?{log,kill:creditKill}:{});
   if(op==='DEFEAT_SPIRIT_WOLF')return R.defeat(game,h,args);
   return actionBefore.apply(this,arguments);
  };

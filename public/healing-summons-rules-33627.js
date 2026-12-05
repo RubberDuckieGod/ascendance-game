@@ -236,19 +236,23 @@ function grant(g,h,status,context={},actor=h){
 }
 function heal(g,h,n,context,actor){const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;return status.withRecovery(body(g,h),()=>healCore(g,h,n,context,actor))}
 const rallyingPresenceField='rallyingPresence1061';
-function rallyingEncounter(g){
+function combatEncounterKey(g,travel){
  const campaign=g?.campaign;
  if(!campaign?.currentQuest)return null;
  const identity=campaign.instanceId32537||campaign.playerScaling32761?.current?.instance||'legacy';
  const attempt=g.roomAuthority3300?['room',g.questTransitionAuthority33626?.epoch??0]:
   [campaign.activeEvent,campaign.currentQuest,campaign.questAttempt??0];
+ return JSON.stringify([identity,...attempt,...(travel?['travel',travel]:['quest'])]);
+}
+function rallyingEncounter(g){
+ if(!g?.campaign?.currentQuest)return null;
  const enemies=Object.values(g.tiles||{}).filter(tile=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown)
   .flatMap(tile=>tile.enemies||[]).filter(enemy=>Number(enemy?.hp)>0);
  if(!enemies.length)return null;
  const tokens=[...new Set(enemies.map(enemy=>enemy.encounterToken).filter(token=>typeof token==='string'&&token))];
  const active=g.activeEncounter320?.token;
  const travel=tokens.includes(active)?active:tokens.sort()[0];
- return JSON.stringify([identity,...attempt,...(travel?['travel',travel]:['quest'])]);
+ return combatEncounterKey(g,travel);
 }
 const rallyingPresenceUses=g=>Array.isArray(g?.[rallyingPresenceField]?.uses)?g[rallyingPresenceField].uses:[];
 function rallyingPresenceState(g,hero,{turnHero}={}){
@@ -293,6 +297,44 @@ function preserveRallyingPresence(before,after,{freshAttempt=false}={}){
  if(!after)return;
  if(!freshAttempt&&before?.[rallyingPresenceField])after[rallyingPresenceField]=JSON.parse(JSON.stringify(before[rallyingPresenceField]));
  else delete after[rallyingPresenceField];
+}
+function morningstarTarget(enemy){
+ if(!enemy)return false;
+ const catalogue=typeof module==='object'&&module.exports?require('./enemy-catalog-v1074.js'):globalThis.ascEnemyCatalog1074;
+ const printed=catalogue?.get(enemy.workbookId||enemy.enemyId||enemy.id)||enemy;
+ return [printed.type,printed.enemyType,printed.traits].flat(Infinity).some(value=>typeof value==='string'&&
+  value.split(/[;,|]/).some(tag=>/^(undead|demons?)$/i.test(tag.trim())));
+}
+const divineResolveField='divineResolve1061';
+const divineResolveUses=g=>Array.isArray(g?.[divineResolveField])?g[divineResolveField]:[];
+function divineResolveEncounter(g,enemy){
+ // The defeated target determines the group, including the last Enemy in an Encounter.
+ const token=enemy?.encounterToken;
+ return combatEncounterKey(g,typeof token==='string'&&token);
+}
+function divineResolve(g,hero,enemy,context={}){
+ const c=g?.campaign;
+ if(!c?.currentQuest||c.downtime||c.campaignEnded||!enemy||!Number.isFinite(Number(enemy.hp))||Number(enemy.hp)>0||
+    !alive(g,hero)||!morningstarTarget(enemy))return 0;
+ const hands=g.equipped?.[hero],unit=body(g,hero);
+ const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ if(hands?.Weapon!=='EQ024'&&hands?.Offhand!=='EQ024'||status.has(unit,'Disarmed'))return 0;
+ const encounter=context.encounter??divineResolveEncounter(g,enemy),uses=divineResolveUses(g);
+ if(!encounter||uses.includes(encounter))return 0;
+ const oldKey=enemy.encounterToken||`${c.currentQuest}:${c.day??0}:${c.questAttempt??c.attempt??0}`;
+ if(g.partyHeroes.some(h=>body(g,h)?.equipmentLoot33612?.eq024Enc===oldKey))return 0;
+ g[divineResolveField]=[...uses,encounter];
+ const healed=heal(g,hero,2,context,hero);
+ const message=`Blessed Morningstar — Divine Resolve: ${hero} recovered ${healed} Health.`;
+ if(context.log)context.log(message);
+ else{(g.adventureLog??=[]).unshift(message);if(g.adventureLog.length>250)g.adventureLog.length=250}
+ return healed;
+}
+function preserveDivineResolve(before,after,{freshAttempt=false}={}){
+ if(!after)return;
+ const uses=divineResolveUses(before);
+ if(!freshAttempt&&uses.length)after[divineResolveField]=[...uses];
+ else delete after[divineResolveField];
 }
 function healCore(g,h,n,context,actor){
  const b=body(g,h);if(b.noHealUntilTurnEnd||b.noHealUntilRound===g.round)return 0;
@@ -636,5 +678,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence};
+return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

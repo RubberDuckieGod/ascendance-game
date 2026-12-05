@@ -6,6 +6,40 @@ function fixture(id,quest='Q024'){
  const g={round:1,phase:'Hero Phase',activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:40,maxHp:40,actions:3,conditions:[],lyra:{x:1,y:0,hp:40,maxHp:40,actions:3,conditions:[]},campaign:{currentQuest:quest,instanceId32537:'q024',genericQuest:{id:quest,counters:{wardHp:6,haleStrain:1},flags:{haleStrainRound:1}}},tiles:{'0,0':{id:'L087',name:'Veiled Sanctum',enemies:[enemy],edges:{E:true}},'1,0':{id:'L086',name:'Black Cathedral',enemies:[],edges:{W:true}}}};
  return {g,enemy};
 }
+test('Holy Strike augments one Blessed Morningstar weapon hit against a printed Undead target before defenses',()=>{
+ const {g,enemy}=fixture('E041','Q013');
+ g.equipped={Aldric:{Weapon:'EQ024'}};
+ enemy.conditions=[{name:'Barrier',remaining:2}];
+ const hp=enemy.hp;
+ // Ordinary Armor was already subtracted by the weapon attack.
+ const attack={attackerId:'Aldric',isAttack:true,weaponAttack:true};
+ const first=W.damageEnemy(g,enemy,3,attack);
+ assert.equal(first.incoming,5);
+ assert.equal(first.damage,3);
+ assert.equal(enemy.hp,hp-3);
+ assert.equal(enemy.conditions.length,0);
+ assert.equal(W.damageEnemy(g,enemy,3,attack).damage,5);
+});
+test('Holy Strike uses the printed type or trait and requires a living armed attacker with a Morningstar weapon hit',()=>{
+ const weaponHit={attackerId:'Aldric',isAttack:true,weaponAttack:true};
+ for(const {label,id='E041',hands={Weapon:'EQ024'},attack=weaponHit,conditions=[],amount=2,bonus=0} of [
+  {label:'Drowned with Undead trait',id:'E088',bonus:2},
+  {label:'Drowned Spirit without Undead trait',id:'E094'},
+  {label:'nonqualifying Goblin',id:'E001'},
+  {label:'different main Weapon',hands:{Weapon:'EQ021'}},
+  {label:'spare Offhand',hands:{Weapon:'EQ021',Offhand:'EQ024'}},
+  {label:'disarmed Hero',conditions:['Disarmed']},
+  {label:'spell Attack',attack:{...weaponHit,weaponAttack:false,damageType:'Arcane'}},
+  {label:'direct damage',attack:{...weaponHit,isAttack:false}},
+  {label:'unattributed damage',attack:{...weaponHit,attackerId:null}},
+  {label:'zero damage before enemy defenses',amount:0},
+ ]){
+  const {g,enemy}=fixture(id,'Q013');
+  g.equipped={Aldric:hands};
+  g.conditions=conditions;
+  assert.equal(W.damageEnemy(g,enemy,amount,attack).incoming,amount+bonus,label);
+ }
+});
 test('Ancient Ward reduces only Undead and Demonic Enemy attacks made from Forgotten Shrine',()=>{
  for(const {id,type,penalty} of [
   {id:'E040',penalty:1},
