@@ -469,6 +469,13 @@ test('CR196 uses the naturally found Merchant Ledger in the normal Stonebrook Cr
   await expect(craft).toBeDisabled();
   const saved = await page.evaluate(() => buildSaveFile('Cataloged Dragonlord Hoard'));
   expect(hoardCatalog(saved.state.game)).toEqual(after);
+  await open(page);
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, saved);
+  await expect.poll(() => page.evaluate(hoardCatalog)).toEqual(after);
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabInventory').click();
+  await page.locator('#campaignTrophyList1061').getByRole('button', { name: 'Cataloged Dragonlord Hoard', exact: true }).click();
+  await expect(page.locator('#craftingTreeDialog1061')).toContainText('Records the Cataloged Dragonlord Hoard in Campaign Trophies.');
 });
 
 function inspectDossier(game = g) {

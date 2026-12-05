@@ -2482,7 +2482,7 @@ function renderCampaignTrophies1061(){
  const panel=$('#campaignTrophies1061'),list=$('#campaignTrophyList1061');
  const records=Array.isArray(g.craftedSpecials)?g.craftedSpecials:[];
  list.replaceChildren();
- for(const id of ['CR174','CR175','CR186','CR187','CR190','CR194','CR195','CR197','CR200']){
+ for(const id of ['CR174','CR175','CR186','CR187','CR190','CR194','CR195','CR196','CR197','CR198','CR199','CR200']){
   const record=records.find(row=>row?.recipeId===id);
   const recipe=window.ascDowntimeRules33622?.recipe(id);
   if(!record||!recipe)continue;

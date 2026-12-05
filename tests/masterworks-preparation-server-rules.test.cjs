@@ -1479,6 +1479,7 @@ for(const [recipeId,resultId,materials,expectedName,goldCost] of [
  ['CR194','Legendary Treasure',[['LT152',1],['LT045',2],['LT070',1]],'World Tree Reliquary',0],
  ['CR195','Legendary Treasure',[['LT151',1],['LT098',1],['LT105',1]],'Restored Crown of the First King',0],
  ['CR197','Legendary Treasure',[['LT159',1],['LT062',2],['LT069',2]],'Focused Crystal of Creation',0],
+ ['CR198','Campaign',[['LT155',1],['LT100',2],['LT040',2]],'Eternal Forge Crucible',0],
  ['CR118','EQ044',[['LT066',1],['LT104',1],['LT155',1]],"Night's Whisper",270],
 ]) test(`${recipeId} room settles ${expectedName} once at the High Forge across save failure, replay and restart`,{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),`asc-first-king-${recipeId}-`)),players=[];
@@ -1488,7 +1489,7 @@ for(const [recipeId,resultId,materials,expectedName,goldCost] of [
   const completed={quest:'Q036',event:'WE012',day:4,outcome:'Completed'};
   Object.assign(game.campaign,{instanceId32537:instance,masterworksDowntimeAuthority1061:instance,
    currentQuest:'Q036',activeEvent:'WE012',day:5,questStatus:{Q036:'Completed'},history:[completed],lastQuestOutcome:completed,
-   c3MountainHeartChoice:'Harmonize',c3CampaignVictory:true,campaignEnded:true,professionMastery3280:{Enchanting:10},
+   c3MountainHeartChoice:'Harmonize',c3CampaignVictory:true,campaignEnded:true,professionMastery3280:recipeId==='CR198'?{Blacksmithing:10}:{Enchanting:10},
    questRewardReceipts33622:{forge:{...completed,instance,source:'mountain-heart-choice',mountainHeartChoice:'Harmonize'}}});
   game.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,visited:true,enemies:[]}};
   game.lyra.x=0;game.reputation=2;
