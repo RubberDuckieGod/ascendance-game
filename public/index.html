@@ -2467,6 +2467,14 @@ function renderInventory(){
     button.onclick=()=>window.ascMechanics33621?.useSaintIcon(hero,row.key);
     acts.appendChild(button);
    }
+   if(row.kind==='loot'&&row.id==='LT152'&&can){
+    const button=document.createElement('button');
+    const used=window.ascMechanicsRules33621?.worldTreeHeartUsed(g);
+    button.textContent=used?'Used this Scenario':'Activate Heart of the World Tree';
+    button.dataset.relic321=row.id;button.disabled=!!used;
+    button.onclick=()=>window.ascMechanics33621?.useWorldTreeHeart(hero,row.key);
+    acts.appendChild(button);
+   }
    if(row.kind==='loot'&&row.id==='LT148'&&can){
     const button=document.createElement('button');
     const used=window.ascMechanicsRules33621?.worldrootUsed(g);
@@ -5142,12 +5150,7 @@ function equipmentAfterDamage321(hero,e,dmg,dead){if(dmg<=0)return;let ids=eqIds
  if(dead&&ids.includes('EQ007')){addHeroCondition(hero,'Inspired');log('Blood Hunger: Inspired represents the +1 Attack through the next turn.')}
  if(dead&&ids.includes('EQ101')){g.gold=(g.gold||0)+5;log('Goblin Fang Talisman: +5 Gold.')}}
 const _runtimeHeroAttackEnemy321=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let ctx=equipmentAttackContext321(h,q.en),before=q.en.hp,res=_runtimeHeroAttackEnemy321(h,c,q,bonus+ctx.bonus,Math.max(ignoreArmor,ctx.ignore));if(ctx.post&&q.en.hp>0){q.en.hp=Math.max(0,q.en.hp-ctx.post);log(`${equipmentById(g.equipped?.[h]?.Weapon)?.name||'Equipment'}: +${ctx.post} bonus damage.`)}equipmentAfterDamage321(h,q.en,Math.max(0,before-q.en.hp),q.en.hp<=0);if(q.en.hp<=0&&q.t?.enemies?.includes(q.en))q.t.enemies=q.t.enemies.filter(x=>x!==q.en);return q.en.hp<=0};
-function lootScenarioKey321(id){return `${g.campaign?.currentQuest||'Q'}:${id}`}
-function useRelic321(hero,id){if(id==='LT144')return window.ascMechanics33621?.useSaintIcon(hero,'loot:LT144');g.relicUses321=g.relicUses321||{};let k=lootScenarioKey321(id);if(g.relicUses321[k]){log(`RELIC: ${lootById(id)?.name} has already been used this Scenario.`);return}
- if(id==='LT152'){partyHeroes().filter(h=>!heroDefeated(h)).forEach(h=>{healHeroBy(h,3,'Heart of the World Tree');let neg=negativeHeroConditions().filter(c=>heroHasCondition(h,c));if(neg[0])removeHeroCondition(h,neg[0])});log('Heart of the World Tree: all Heroes recover 3 Health and remove 1 negative Condition.')}
- else return;g.relicUses321[k]=true;renderInventory();render();mpScheduleState()}
 const _addInventory321=addInventoryItem;addInventoryItem=function(hero,id,kind,qty=1){let before=countInventoryItem?countInventoryItem(hero,id):0,res=_addInventory321(hero,id,kind,qty);if(kind==='loot'&&id!=='LT153'&&before===0){g.lootAcquired321=g.lootAcquired321||{};if(!g.lootAcquired321[id]){g.lootAcquired321[id]=true;if(id==='LT151'){g.reputation=(g.reputation||0)+2;log('Crown of the First King: +2 Reputation.')}if(id==='LT154')log('Blade of the Ascendant: CR100 can be forged when the Campaign permits it and all requirements are met.');if(id==='LT155')g.legendaryBlacksmithingUnlocked=true;if(id==='LT158')g.advancedEnchantingUnlocked=true}}return res};
-const _renderInventory321=renderInventory;renderInventory=function(){_renderInventory321();let hero=inventoryHero();if(!mpCanControl(hero))return;document.querySelectorAll('#inventoryList .invCard').forEach(card=>{let txt=card.textContent||'';for(const id of ['LT152']){let c=lootById(id);if(c&&txt.includes(c.name)&&!card.querySelector(`[data-relic321="${id}"]`)){let a=card.querySelector('.invActions')||document.createElement('div');if(!a.parentNode){a.className='invActions';card.appendChild(a)}let b=document.createElement('button');b.dataset.relic321=id;b.textContent='Activate Relic';b.onclick=()=>useRelic321(hero,id);a.appendChild(b)}}})};
 // Keep equipment/loot text authoritative and expose implementation state in the log.
 log('3.21.0: Equipment + Loot mechanics layer active — conditional Armor/Health, common weapon traits, status riders, Relic activations, and Legendary Treasure acquisition effects are enabled.');
 

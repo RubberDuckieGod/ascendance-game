@@ -114,9 +114,9 @@ function preserveSaintIcon(before,after,{freshAttempt=false}={}){
  if(after.relicQuest3304)delete after.relicQuest3304.saintUsed;
  for(const key of Object.keys(after.relicUses321||{}))if(key.endsWith(':LT144'))delete after.relicUses321[key];
 }
-const saintStatus=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+const relicStatus=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
 function saintIconOptions(g,h,itemKey,{turnHero}={}){
- const H=healingRules33627(),S=saintStatus(),owner=turnHero??(g?.roomAuthority3300?g.roomAuthority3300.turnHero:g?.activeHero);
+ const H=healingRules33627(),S=relicStatus(),owner=turnHero??(g?.roomAuthority3300?g.roomAuthority3300.turnHero:g?.activeHero);
  const site=g&&tile(g,h),origin=g&&pos(g,h);
  if(!g||!H.alive(g,h)||owner!==h||g.phase!=='Hero Phase'||!g.campaign?.currentQuest||g.campaign.downtime||g.campaign.campaignEnded||
     g.passedHeroes32521?.[h]||!site||site.revealed===false||site.unrevealed||site.faceDown)return {error:'Use Saint’s Icon during your own living Hero turn.'};
@@ -138,11 +138,71 @@ function useSaintIcon(g,h,{itemKey,targetHero,turnHero,commandId}={}){
  const quote=saintIconOptions(g,h,itemKey,{turnHero});if(quote.error)return quote;
  const target=quote.targets.find(row=>row.hero===targetHero);
  if(!target)return {error:'Choose one living Hero here with a negative Condition.'};
- for(const condition of target.conditions)saintStatus().remove(body(g,target.hero),condition);
+ for(const condition of target.conditions)relicStatus().remove(body(g,target.hero),condition);
  const result={itemId:saintIconId,hero:target.hero,removed:target.conditions,cost:0,patchChanged:true,
   message:`Saint’s Icon removes ${target.conditions.join(', ')} from ${target.hero}.`};
  g[saintIconField]={scope:saintIconScope(g),actor:h,target:target.hero,commandId:commandId??null,result};
  const log=g.adventureLog??=[];log.unshift(result.message);log.length=Math.min(log.length,250);
+ return result;
+}
+const worldTreeHeartId='LT152',worldTreeHeartField='worldTreeHeartUse1061';
+const worldTreeHeartScope=g=>scenarioUseKey(g,worldTreeHeartId);
+function worldTreeHeartReceipt(g){
+ return g&&g[worldTreeHeartField]?.scope===worldTreeHeartScope(g)?g[worldTreeHeartField]:null;
+}
+function worldTreeHeartUsed(g){
+ const quest=g?.campaign?.currentQuest;
+ return !!quest&&(!!worldTreeHeartReceipt(g)||g.relicUses321?.[`${quest}:LT152`]===true);
+}
+function preserveWorldTreeHeart(before,after,{freshAttempt=false}={}){
+ if(!after)return;
+ const quest=before?.campaign?.currentQuest;
+ if(!freshAttempt&&quest&&quest===after.campaign?.currentQuest&&worldTreeHeartUsed(before)){
+  after[worldTreeHeartField]={...JSON.parse(JSON.stringify(worldTreeHeartReceipt(before)||{})),scope:worldTreeHeartScope(after)};
+ }else delete after[worldTreeHeartField];
+ for(const key of Object.keys(after.relicUses321||{}))if(key.endsWith(':LT152'))delete after.relicUses321[key];
+}
+function worldTreeHeartOptions(g,h,itemKey,{turnHero}={}){
+ const H=healingRules33627(),S=relicStatus(),owner=turnHero??(g?.roomAuthority3300?g.roomAuthority3300.turnHero:g?.activeHero);
+ if(!g||!H.alive(g,h)||owner!==h||g.phase!=='Hero Phase'||!g.campaign?.currentQuest||g.campaign.downtime||
+    g.campaign.campaignEnded||g.passedHeroes32521?.[h]||!tile(g,h))
+  return {error:'Use the Heart of the World Tree during your own living Hero turn.'};
+ const blocked=S.actionError(body(g,h));if(blocked)return {error:blocked};
+ if(H.hasPending(g,h))return {error:'Resolve the current effect before using the Heart of the World Tree.'};
+ if(itemKey!==`loot:${worldTreeHeartId}`||!(g.inventory?.[h]||[]).some(row=>row.id===worldTreeHeartId&&row.kind==='loot'&&
+    row.key===itemKey&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0))
+  return {error:'The Heart of the World Tree must be in your Inventory.'};
+ if(worldTreeHeartUsed(g))return {error:'The Heart of the World Tree has already been used this Scenario.',used:true};
+ const targets=g.partyHeroes.flatMap(hero=>{
+  const target=body(g,hero),location=tile(g,hero),fate=g.campaign.heroFates?.[hero]?.status;
+  if(!target||!location||location.revealed===false||location.unrevealed||location.faceDown||target.lost||target.removed||
+     !H.alive(g,hero)&&!(fate==='Downed'&&Number(target.hp)===0))return [];
+  return [{hero,conditions:H.cleansingSmokeConditions(g,hero)}];
+ });
+ return targets.some(target=>target.hero===h)?{targets}:{error:'Use the Heart from a revealed Location.'};
+}
+function useWorldTreeHeart(g,h,{itemKey,cleanses,turnHero,commandId}={}){
+ const quote=worldTreeHeartOptions(g,h,itemKey,{turnHero});if(quote.error)return quote;
+ const required=quote.targets.filter(row=>row.conditions.length>0);
+ if(!cleanses||typeof cleanses!=='object'||Array.isArray(cleanses)||Object.keys(cleanses).length!==required.length||
+    required.some(row=>!Object.hasOwn(cleanses,row.hero)||!row.conditions.includes(cleanses[row.hero])))
+  return {error:'Choose one currently removable harmful Condition for each eligible Hero.'};
+ const H=healingRules33627(),S=relicStatus(),removed={};
+ const healed=Object.fromEntries(quote.targets.map(({hero})=>[hero,H.heal(g,hero,3,{actor:h},h)]));
+ for(const {hero} of required){
+  const condition=cleanses[hero],recipient=body(g,hero);
+  if(!S.has(recipient,condition)||S.remove(recipient,condition))removed[hero]=condition;
+ }
+ const details=quote.targets.flatMap(({hero})=>{
+  const outcomes=[healed[hero]>0?`recovers ${healed[hero]} Health`:'',removed[hero]?`removes ${removed[hero]}`:''].filter(Boolean);
+  return outcomes.length?[`${hero} ${outcomes.join(' and ')}`]:[];
+ });
+ const result={itemId:worldTreeHeartId,healed,removed,cost:0,patchChanged:true,
+  message:`Heart of the World Tree — ${details.length?details.join('. '):'no Health or Conditions changed'}.`};
+ g[worldTreeHeartField]={scope:worldTreeHeartScope(g),actor:h,commandId:commandId??null,cleanses:{...cleanses},result};
+ const log=g.adventureLog??=[];
+ log.unshift(result.message);
+ log.length=Math.min(log.length,250);
  return result;
 }
 function orbScenarioKey(g){return scenarioUseKey(g,'LT150')}
@@ -500,6 +560,7 @@ function action(g,h,op,args={}){
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
  if(op==='USE_WORLDROOT_SEED_1061')return useWorldrootSeed(g,h,args);
  if(op==='USE_SAINT_ICON_1061')return useSaintIcon(g,h,args);
+ if(op==='USE_WORLD_TREE_HEART_1061')return useWorldTreeHeart(g,h,args);
  if(op==='RALLYING_PRESENCE')return healingRules33627().rallyingPresence(g,h,{...args,actor:h});
  if(op==='RECOVERY_CONSUMABLE')return useRecoveryLoot(g,h,args);
  if(op==='REST'&&g?.campaign?.downtime){
@@ -699,5 +760,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });
