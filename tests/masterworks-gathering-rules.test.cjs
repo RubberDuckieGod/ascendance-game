@@ -157,7 +157,7 @@ test('Rune Chapel explains its missing Stone-Singer service without granting it 
  const attempt=choice(g,{sourceId:'GS07',materialId:'LT063',quantity:1}),before=structuredClone(g);
  const view=rules.gatheringAvailability(g,'Aldric');
  assert.equal(view.options.length,0);
- assert.match(view.notices[0],/Rune Chapel.*requires authorized access to Edda Runevoice’s Stone-Singer service/);
+ assert.match(view.notices[0],/Friendly Stone-Singer standing.*visiting Rune Chapel in Q034/);
  assert.match(rules.gather(g,'Aldric',attempt).error,/Stone-Singer/);
  assert.deepEqual(g,before);
  g.campaign.serviceAccess.L092=true;
@@ -166,6 +166,41 @@ test('Rune Chapel explains its missing Stone-Singer service without granting it 
  assert.deepEqual(rules.state(g).receipts,[]);
  g.campaign.factionReputation3342.stoneSinger=0;
  assert.equal(rules.gather(g,'Aldric',attempt).receipt.details.sourceId,'GS07');
+});
+
+test('Actual Friendly Q034 visits unlock Rune Chapel Gathering across saves',()=>{
+ const g=fixture();
+ Object.assign(g.campaign,{currentQuest:'Q034',downtime:false,factionReputation3342:{stoneSinger:1}});
+ g.hero={x:0,y:0};
+ g.tiles={'0,0':{id:'L089',revealed:true,enemies:[]},'1,0':{id:'L092',revealed:true,enemies:[]}};
+ g.lootDeck=['LT063','LT064'];
+ assert.equal(rules.rememberRuneChapelVisit(g,'Aldric','1,0'),false);
+ g.hero.x=1;
+ for(const score of [0,-1,-3,undefined]){
+  g.campaign.factionReputation3342.stoneSinger=score;
+  assert.equal(rules.rememberRuneChapelVisit(g,'Aldric','1,0'),false);
+ }
+ g.campaign.factionReputation3342.stoneSinger=1;
+ g.tiles['1,0'].faceDown=true;
+ assert.equal(rules.rememberRuneChapelVisit(g,'Aldric','1,0'),false);
+ delete g.tiles['1,0'].faceDown;
+ assert.equal(rules.rememberRuneChapelVisit(g,'Aldric','1,0'),true);
+ assert.equal(rules.rememberRuneChapelVisit(g,'Aldric','1,0'),false);
+ assert.equal(g.campaign.serviceAccess.L092,undefined);
+ g.campaign.downtime=true;
+ g.campaign.lastQuestOutcome={quest:'Q034',day:4,outcome:'Completed'};
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(rules.gatherOptions(saved,'Aldric')[0].materials.map(row=>row.id),['LT063','LT064']);
+ const hostile=structuredClone(saved);
+ hostile.campaign.factionReputation3342.stoneSinger=-3;
+ assert.equal(rules.gatherOptions(hostile,'Aldric').length,0);
+ for(const materialId of ['LT063','LT064']){
+  const candidate=structuredClone(saved);
+  const result=rules.gather(candidate,'Aldric',choice(candidate,{sourceId:'GS07',materialId,quantity:1}));
+  assert.equal(result.receipt.details.materialId,materialId);
+  assert.equal(candidate.lootDeck.includes(materialId),false);
+  assert.equal(candidate.inventory.Aldric.find(item=>item.id===materialId).qty,1);
+ }
 });
 
 test('Chainworks Gathering requires an actual cleared visit after Q055 or Q057',()=>{
