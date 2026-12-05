@@ -1425,3 +1425,50 @@ test('Broken Barricade retries the same paid Search after a failed room save',{t
   assert.equal(saved.explorationAuthority3305.pendingByHero.Aldric.card.id,'EN030');
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('Q051 room uses the printed Tidecave Mouth and Bell Cavern route to reach Sunken Bell Tower',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-bell-tower-route-')),p=await port(),room='Q051-BELL-TOWER';
+ const source=fs.readFileSync(require.resolve('../public/campaign56-3350.js'),'utf8');
+ const locations=JSON.parse(source.match(/^const C56_LOCATIONS=(.*);$/m)[1]);
+ const tile=id=>({...structuredClone(locations.find(row=>row.id===id)),enemies:[],visited:false,revealed:true});
+ const scout=require('../public/scout-kit-rules-1061.js'),catalog=require('../public/enemy-catalog-v1074.js');
+ const g=game(false),edges={N:1,E:1,S:1,W:0};
+ g.hero={x:0,y:0};g.heroRuntimeStates.Rowan.x=0;g.heroRuntimeStates.Rowan.y=0;
+ g.tiles={'0,0':{...tile('L174'),visited:true}};g.pool=['L175','L176'].map(tile);
+ g.inventory.Rowan=[{kind:'loot',id:'LT136',qty:1}];
+ g.campaign={currentQuest:'Q051',activeEvent:'WE017',instanceId32537:'bell-tower-route',day:2,
+  questStatus:{Q051:'Available'},c56Quest:{id:'Q051',flags:{revealed:{L174:true}},objectives:{}},history:[]};
+ for(const card of g.pool){
+  assert.equal(scout.protectedLocation(g,card),true);
+  assert.equal(scout.compassAvailable(g,'Rowan',card),false);
+ }
+ let child,actor;
+ try{
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,p);actor=await client(p,room,'Rowan');
+  await actor.wait(actor.send('JOIN',{}),m=>m.type==='ADVENTURE_RESUME');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=(x,y,id)=>actor.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x,y},validTileIds:[id]});
+  const place=(id,y,rotation=edges,op='EXPLORE_PLACE')=>actor.rpc('EXPLORATION_COMMAND',op,{tileId:id,x:0,y,edges:rotation});
+  assert.equal((await draw(0,0,'L176')).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await place('L176',-1,edges,'EXPLORE_DIRECT_PLACE')).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await actor.canonical()).data.game.roomAuthority3300.actions.Rowan,3);
+  assert.equal((await draw(0,0,'L175')).data.result.pending.tile.id,'L175');
+  assert.equal((await place('L175',-1)).type,'EXPLORATION_COMMAND_ACK');
+  const move=await actor.rpc('HERO_COMMAND',undefined,{changes:[{hero:'Rowan',to:{x:0,y:-1}}],sourceHash1074:catalog.source.sha256,
+   enemyMoves1074:[{hero:'Rowan',fromKey:'0,0',toKey:'0,-1',forced:false,surcharge:0,entryHpDelta:0,ordinaryPaid1061:true}]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'ordinary-paid-move'})).type,'TURN_COMMAND_ACK');
+  const tower=await draw(0,-1,'L176');
+  assert.equal(tower.data.result.pending.tile.id,'L176');
+  assert.equal(tower.data.turn.actions.Rowan,0);
+  assert.equal((await place('L176',-2,{N:1,E:1,S:0,W:1})).type,'EXPLORATION_COMMAND_REJECTED');
+  const valid=await place('L176',-2);
+  assert.equal(valid.type,'EXPLORATION_COMMAND_ACK',valid.data.reason);
+  const result=(await actor.canonical()).data.game;
+  assert.equal(result.tiles['0,-2'].id,'L176');
+  assert.equal(result.pool.length,0);
+ }finally{
+  actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});
+ }
+});

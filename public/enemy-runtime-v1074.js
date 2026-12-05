@@ -390,8 +390,8 @@ function incoming(en,amount,opts={}){
  if(result.defeated&&W.enemyId(en)==='E084'&&!boundObjectiveRoom())queueMicrotask(()=>{
   if(G()===gg&&W.q045Victory(gg))window.checkGenericQuestObjective?.();
  });
- if(result.defeated&&W.enemyId(en)==='E115'&&!boundObjectiveRoom())queueMicrotask(()=>{
-  if(G()===gg&&W.q063Victory(gg))window.checkGenericQuestObjective?.();
+ if(result.defeated&&['E097','E115'].includes(W.enemyId(en))&&!boundObjectiveRoom())queueMicrotask(()=>{
+  if(G()===gg&&(W.q051Victory(gg)||W.q063Victory(gg)))window.checkGenericQuestObjective?.();
  });
  scheduleDrain();return result.damage;
 }
@@ -2065,7 +2065,7 @@ function installRoom(){
   ensure();syncQuestChoices(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type));
   if(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type)&&W.q039Victory(G())&&
      window.ascRoomTurn33618?.state()?.turnHero===controlledHero())window.checkGenericQuestObjective?.();
-  if(['COMBAT_STATE','COMBAT_COMMAND_ACK','ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type)&&(W.q045Victory(G())||W.q063Victory(G()))&&
+  if(['COMBAT_STATE','COMBAT_COMMAND_ACK','ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type)&&(W.q045Victory(G())||W.q051Victory(G())||W.q063Victory(G()))&&
      window.ascRoomTurn33618?.state()?.turnHero===controlledHero())window.checkGenericQuestObjective?.();
  }
  return out;

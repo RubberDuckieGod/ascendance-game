@@ -274,7 +274,7 @@ function breakwaterSetup(game){
   flood:routeFlood||stormgateFlooded,stormgateFlooded,quest};
 }
 function hasQuestItem(game,id){
- return (game.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)===id)||
+ return partyHoldsQuestItem(game,id)||
   party(game).some(hero=>(game.inventory?.[hero]||[]).some(item=>item.id===id&&item.kind==='loot'&&Number(item.qty)>0));
 }
 function cathedralSetup(game){

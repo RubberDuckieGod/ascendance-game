@@ -2040,6 +2040,111 @@ test('Quest transition: Q054 solo opens the Cathedral with an earned Bellbreaker
  await expect.poll(()=>page.evaluate(inspectCathedral)).toMatchObject(expected);
 });
 
+function prepareBellbreakerVictory(){
+ const party=[...g.partyHeroes];init('Q051',party);
+ const harbor={event:'WE017',quest:'Q049',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'bellbreaker-victory',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'bellbreaker-victory',activeEvent:'WE017',day:2,downtime:false,
+  questStatus:{Q049:'Completed',Q050:'Available',Q051:'Available'},lastQuestOutcome:harbor,history:[harbor],c5Doomtide:3});
+ g.partyQuestItems=[];g.xp.Aldric=7700;g.levels.Aldric=12;
+ g.equipped.Aldric.Weapon='EQ008';addInventoryItem('Aldric','EQ008','equipment',1);
+ g.equipped.Aldric.Armor='EQ093';addInventoryItem('Aldric','EQ093','equipment',1);
+ g.hp=heroMaxHp('Aldric');
+ for(const [id,k,y] of [['L175','0,-1',-1],['L176','0,-2',-2]]){
+  const tile=g.pool.find(row=>row.id===id);
+  if(!tile)throw Error('Missing authored Q051 tile '+id);
+  g.tiles[k]={...structuredClone(tile),enemies:[],revealed:true,visited:true,revealResolved:true};
+  genericQuestReveal(g.tiles[k],0,y);
+ }
+ g.pool=g.pool.filter(tile=>!['L175','L176'].includes(tile.id));
+ const tower=g.tiles['0,-2'],keeper=tower.enemies.find(e=>ascEnemyWorld1074.enemyId(e)==='E097');
+ if(!keeper)throw Error('Expected actual Morcant Bell-Keeper at the Sunken Bell Tower.');
+ tower.enemies=[keeper];keeper.hp=13;
+ const locks=Object.values(g.campaign.c56Quest.objectives);
+ for(const lock of locks.slice(0,-1))lock.hp=0;
+ locks.at(-1).hp=1;
+ g.hero={x:0,y:-2};g.activeHero=g.turnHero='Aldric';g.round=4;g.phase='Hero Phase';g.actions=3;
+}
+
+function inspectBellbreaker(game=g){
+ const c=game.campaign,q=c.c56Quest;
+ return {quest:c.currentQuest,status:c.questStatus[c.currentQuest],actions:game.actions,doomtide:c.c5Doomtide,
+  silenced:c.c5HarborBellsSilenced===true,items:game.partyQuestItems.filter(item=>item==='LT180'),
+  stock:game.lootDeck.filter(item=>item==='LT180'),locks:Object.values(q.objectives).map(row=>row.hp),
+  keeper:Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E097')?.hp??0,
+  receipts:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q051').map(receipt=>receipt.questItems)};
+}
+
+async function fightForBellbreaker(page,connected){
+ await page.evaluate(()=>{Math.random=()=>0.999});
+ for(let strike=0;strike<4;strike++){
+  const before=await page.evaluate(inspectBellbreaker);
+  if(!before.keeper||before.status==='Completed')return;
+  if(connected&&before.actions===0)await finishDeepheartRound(connected);
+  await expect.poll(async()=>{
+   await declineEnemyReaction(page);
+   if(await page.locator('#attack').isEnabled())return 'ready';
+   return page.evaluate(()=>JSON.stringify({phase:g.phase,actions:g.actions,hp:g.hp,busy:busy(),turn:ascRoomTurn33618.state()?.turnHero}));
+  }).toBe('ready');
+  await page.locator('#attack').click();
+  await expect.poll(async()=>{
+   await declineEnemyReaction(page);
+   return (await page.evaluate(inspectBellbreaker)).keeper;
+  },{timeout:10000}).toBeLessThan(before.keeper);
+ }
+}
+
+async function advanceBellbreakerToCathedral(page){
+ await declineDeepheartVisit(page);
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click();
+ const advance=page.locator('#questTransition').getByRole('button',{name:'Advance to WE018',exact:true});
+ await expect(async()=>{await declineDeepheartVisit(page);await advance.click({timeout:2000})}).toPass({timeout:10000});
+ await page.waitForFunction(()=>g.campaign.activeEvent==='WE018'&&g.campaign.downtime,null,{timeout:10000});
+ await beginCathedral(page);
+}
+
+test('Bellbreaker Key: solo earns one from the paid final Lock and Bell-Keeper defeat, then removes one opening Choir Bell',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareBellbreakerVictory.toString());
+ const read=()=>page.evaluate(inspectBellbreaker);
+ expect(await read()).toMatchObject({quest:'Q051',status:'Available',actions:3,items:[],stock:[],keeper:13,locks:[0,1]});
+ await page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+ await expect.poll(read).toMatchObject({quest:'Q051',status:'Available',actions:2,items:[],keeper:13,locks:[0,0]});
+ await fightForBellbreaker(page);
+ await expect.poll(read).toMatchObject({quest:'Q051',status:'Completed',items:['LT180'],stock:[],keeper:0,doomtide:2,silenced:true});
+ await advanceBellbreakerToCathedral(page);
+ const opened={...CATHEDRAL_OPENING,items:['LT180'],bells:[cathedralBell('L183#0',0,true),cathedralBell('L183#1')],enemies:CATHEDRAL_ENEMIES};
+ await expect.poll(()=>page.evaluate(inspectCathedral)).toMatchObject(opened);
+ await expect(cathedralBellButton(page,'L183#0')).toHaveCount(0);
+ const save=await page.evaluate(()=>buildSaveFile('Q054 — earned Bellbreaker Key'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},save);
+ await expect.poll(()=>page.evaluate(inspectCathedral)).toMatchObject(opened);
+});
+
+test('Bellbreaker Key: hosted Q051 award carries one actual opening Choir Bell removal into Q054 and survives peer rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,prepare:prepareBellbreakerVictory});
+ const [host,peer]=connected.pages;
+ const read=async()=>host.evaluate(inspectBellbreaker,await canonical(host));
+ try{
+  await claimDeepheartTurn(host,'Aldric');
+  await expect.poll(read).toMatchObject({quest:'Q051',status:'Available',actions:3,items:[],stock:[],keeper:13,locks:[0,0,1]});
+  await host.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  await expect.poll(read).toMatchObject({quest:'Q051',actions:2,items:[],keeper:13,locks:[0,0,0]});
+  await fightForBellbreaker(host,connected);
+  await expect.poll(read).toMatchObject({quest:'Q051',status:'Completed',items:['LT180'],stock:[],keeper:0,doomtide:2,silenced:true,receipts:[['LT180']]});
+  await advanceBellbreakerToCathedral(host);
+  const opened={...CATHEDRAL_OPENING,items:['LT180'],pool:['L180','L181','L182','L185'],
+   bells:[cathedralBell('L183#0',0,true),cathedralBell('L183#1'),cathedralBell('L184#0')],enemies:CATHEDRAL_ENEMIES};
+  await expect.poll(()=>peer.evaluate(inspectCathedral)).toMatchObject(opened);
+  await rejoinCathedral(peer,connected.code);
+  await expect.poll(()=>peer.evaluate(inspectCathedral)).toMatchObject(opened);
+  expect(await peer.evaluate(()=>g.tiles['0,-1']?.id)).toBe('L184');
+ }finally{await connected.close()}
+});
+
 test('Quest transition: Q054 opens scaled enemies and keeps the connected Salt Crypt Bell after a room rejoin',async({browser})=>{
  const connected=await room(browser,3,{fromDisk:true,orderedJoin:true,extraHeroes:['Mira'],prepare:prepareCathedralOpening});
  const [host,peer]=connected.pages;
