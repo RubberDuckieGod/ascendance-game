@@ -29,6 +29,13 @@ function applyRoomMetadata(message){
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
    const target=R.body(gg,h),from=R.body(source,h);if(!target||!from)continue;
+   const stasis=window.ascTemporalStasis1061?.field;
+   if(stasis&&(own(from,stasis)||own(target,stasis))){
+    if(own(from,stasis))target[stasis]=clone(from[stasis]);else delete target[stasis];
+    const position=R.position(source,h);
+    if(position)Object.assign(R.position(gg,h),{x:position.x,y:position.y});
+    target.hp=from.hp;
+   }
    for(const field of ['statusActivation33627','wildGrowthRegenerating33627','natureRenewalRound33627','statusDurations33628']){if(own(from,field))target[field]=clone(from[field]);else delete target[field]}
    if(own(source.campaign?.heroFates,h)){gg.campaign.heroFates??={};gg.campaign.heroFates[h]=clone(source.campaign.heroFates[h])}
    else if(gg.campaign?.heroFates)delete gg.campaign.heroFates[h];
@@ -57,7 +64,10 @@ function ledger(){const gg=G();if(!gg)return null;const value=gg.statusHeroes336
 function heroStart(h,{extra=false}={}){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!gg||!state||!b||online())return null;
  if(state.started[h]&&!extra)return null;
+ const stasis=window.ascTemporalStasis1061;
+ if(R.offBoard(b)&&h!==stasis?.hero)return null;
  const token=`${scope()}:${h}:${state.serial[h]=Number(state.serial[h]||0)+1}`;state.tokens[h]=token;state.started[h]=true;delete state.ended[h];
+ stasis?.returnAtStart(gg,h,token,{draw:target=>window.drawCardsForHero?.(target,1),log});
  if(h==='Aldric')globalThis.ascBattlefieldSupport1071?.expireStand(gg);
  window.ascHealingSummonsRules33627?.expireOnHeroStart?.(gg,h,{token});
  let spent=0;
@@ -145,14 +155,21 @@ function install(){
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);if(!online()){delete G().statusHeroes33627;syncSolo()}return out};
  const max0=window.heroMaxHp;if(typeof max0==='function')window.heroMaxHp=function(h){const base=Number(max0.apply(this,arguments));return R.woundActive(G(),h)?Math.max(1,base-1):base};
  const render0=window.render;window.render=function(){if(!online())R.woundReconcile(G());syncSolo();return render0.apply(this,arguments)};
- const end0=window.endTurn;window.endTurn=async function(){const gg=G(),round=gg?.round;beforeRoundEnd();const out=await end0.apply(this,arguments);if(G()===gg&&Number(gg.round)>Number(round))R.expireRound(gg,round);syncSolo();return out};
+ const end0=window.endTurn;window.endTurn=async function(){
+  const gg=G(),round=gg?.round;beforeRoundEnd();const out=await end0.apply(this,arguments);
+  if(G()===gg&&Number(gg.round)>Number(round)){
+   R.expireRound(gg,round);
+   for(const hero of gg.partyHeroes||[]){const unit=R.body(gg,hero);if(R.offBoard(unit))unit.actions=0;}
+  }
+  syncSolo();return out;
+ };
  const pass0=window.passHero32521;window.passHero32521=function(){if(!online()&&(window.ascTridentOfTheTides1061?.pending(G()).length||window.ascGarrukTitan1061?.pending(G(),controlledHero())||window.ascGarrukRampage1061?.current(G(),controlledHero())))return;if(!online())heroEnd(controlledHero());return pass0.apply(this,arguments)};
  for(const name of ['attack','explore','search','playExtraCard'])wrap(name,()=>controlledHero());
  for(const [name,h]of [['playHandCard','Aldric'],['playLyraCard','Lyra'],['playSeraphineCard','Seraphine'],['spendLyraReaction','Lyra'],['spendSeraphineReaction','Seraphine']])wrap(name,h);
  wrap('heroBasicAttackFor',h=>h);
  wrap('spendExtraReaction',h=>h);wrap('spendHeroActions',h=>h);
  for(const [name,h]of [['move','Aldric'],['moveLyra','Lyra'],['moveSeraphine','Seraphine'],['runtimeHeroMove',()=>controlledHero()]])wrap(name,h,true);
- const entry0=window.enterHeroLocation;if(typeof entry0==='function')window.enterHeroLocation=function(h,x,y,label='Move'){const forced=/push|pull|forced|knockback|enemy/i.test(String(label));if(!forced&&deny(h,true))return false;return entry0.apply(this,arguments)};
+ const entry0=window.enterHeroLocation;if(typeof entry0==='function')window.enterHeroLocation=function(h,x,y,label='Move'){const forced=/push|pull|forced|knockback|enemy/i.test(String(label));if(R.offBoard(R.body(G(),h))||!forced&&deny(h,true))return false;return entry0.apply(this,arguments)};
  const remove0=window.removeHeroCondition;if(typeof remove0==='function')window.removeHeroCondition=function(h,status){const out=remove0.apply(this,arguments);if(status==='Regenerating'&&!R.has(R.body(G(),h),'Regenerating'))delete R.body(G(),h).wildGrowthRegenerating33627;return out};
  const reaction0=window.runtimeHeroReactionWindow;if(typeof reaction0==='function')window.runtimeHeroReactionWindow=async function(en,target){if(deny(target?.id))return {};return reaction0.apply(this,arguments)};
  const gainHero=window.addHeroCondition;if(typeof gainHero==='function')window.addHeroCondition=function(h,status){

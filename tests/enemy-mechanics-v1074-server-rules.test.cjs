@@ -8015,6 +8015,85 @@ test('EQ005 Drowning Toll proves its printed current activation and lets only th
  assert.deepEqual(Sword.uses(saved),[redirect.receipt]);
 });
 
+for(const [enemyId,weapon,price,via] of [['E001','EQ061',1,'Attack'],['E097','EQ069',2,'Drowning Toll']])
+test(`Temporal Stasis saves Lyra from ${via} and returns her only on Vaelis’s authenticated next turn`,async()=>{
+ const Stasis=require('../public/temporal-stasis-1061.js'),hero=Stasis.hero;
+ const card={id:Stasis.cardId,uid:'protected-room-stasis',name:'Temporal Stasis',cost:2,speed:'Reaction',traits:'Arcane; Time; Spell'};
+ const bonus={id:'H002-003',uid:'stasis-return-draw',cost:1,speed:'Action'};
+ const opening=['H002-001','H002-002'].map(id=>({...bonus,id,uid:'lyra-start-'+id}));
+ const {a,b,name}=await room(enemyId,{peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Lyra',hero];g.lyra.hp=1;g.lyraDeck=[...opening,bonus];
+  g.tiles['1,0'].id='L068';g.tiles['1,0'].traits=['Urban','Arcane'];
+  g.heroRuntimeStates={[hero]:{x:1,y:0,hp:7,maxHp:7,actions:0,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:price-3})).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,source=one(game),sourceId=source.roomEnemyId3301;
+ const trial=copy(game),probe=one(trial);
+ const effect=enemyId==='E097'&&W.activationStart(trial,probe,{activationPlan:plan=>plan}).effects.find(e=>e.ability==='E097.DrowningToll');
+ if(enemyId==='E097')assert.equal(effect.targetId,'Lyra');
+ const hitId=effect?null:`${W.phaseToken(game)}:${W.uid(game,source)}:1/1`;
+ const witness={cardUid:card.uid,target:'Lyra',sourceId,enemyId:sourceId,heroKey:'0,0',enemyKey:'0,0',hitId,before:1,damage:1,
+  witness:{amount:1,type:'',conditions:[]},...(effect?{effect}:{})};
+ const request=(socket,id,proof)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:hero,
+  sourceHash1074:C.source.sha256,sourceUid:sourceId,temporalStasis1061:proof});
+ const forged='FALSE-TEMPORAL-STASIS';
+ assert.equal((await b.wait(request(b,forged,witness),m=>m.data?.id===forged)).type,'ENEMY_CHOICE_REJECTED1074');
+ const unrelated='UNRELATED-TEMPORAL-STASIS';
+ const wrong={...witness,heroKey:'1,0'};
+ assert.equal((await a.wait(request(a,unrelated,wrong),m=>m.data?.id===unrelated)).data.optionId,'decline');
+ const id='AUTHENTIC-TEMPORAL-STASIS',asked=b.messages.length,hostAt=request(a,id,witness);
+ const offer=await b.wait(asked,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+ assert.equal(offer.data.fallback,false);
+ assert.equal(offer.data.options.find(option=>option.id==='stasis').label,`Play Temporal Stasis (${price} Action${price===1?'':'s'})`);
+ const response={id,optionId:'stasis'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',response),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ b.send('ENEMY_CHOICE_RESPONSE1074',response);
+ const approved=(await a.wait(hostAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.temporalStasis1061;
+ assert.equal(approved.stasis.draw,true);
+ let played;
+ S.heroDamage(game,'Lyra',1,{beforeDefeat:loss=>!!(played=Stasis.play(game,'Lyra',card.uid,loss))});
+ assert.deepEqual(played.stasis,approved.stasis);
+ game[Stasis.proofField]={[id]:approved};
+ Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+ const committed=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const absent=(await a.canonical()).data.game;
+ assert.deepEqual(absent.lyra[Stasis.field],approved.stasis);
+ assert.equal(absent.lyra.hp,1);assert.equal(absent.lyra.x,9999);
+ assert.deepEqual(absent.heroRuntimeStates[hero].discard,[card]);
+ if(weapon==='EQ069')assert.deepEqual(absent.enemyRules1074.apprenticeWandCasts1061[hero],{cardId:card.id,cardUid:card.uid,round:1});
+ const cannotClaim=await a.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.match(cannotClaim.data.reason,/off the battlefield/);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual((await resumed.canonical()).data.game.lyra[Stasis.field],approved.stasis);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  const rolledBack=await b.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+  assert.match(rolledBack.data.reason,/Temporal Stasis return could not be saved/);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual((await resumed.canonical()).data.game.lyra[Stasis.field],approved.stasis);
+ const startedNext=await b.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(startedNext.type,'TURN_COMMAND_ACK',startedNext.data.reason);
+ const returned=(await resumed.canonical()).data.game;
+ assert.equal(returned.lyra[Stasis.field],undefined);
+ assert.deepEqual([returned.lyra.x,returned.lyra.y,returned.lyra.hp],[0,0,1]);
+ assert.deepEqual(returned.lyraHand.map(card=>card.uid),[...opening,bonus].map(card=>card.uid));
+ assert.equal(returned.lyraDeck.length,0);
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+ assert.deepEqual((await resumed.canonical()).data.game.lyraHand,returned.lyraHand);
+});
+
 for(const [enemy,quest,event,location,op,arg,objective,ability,option] of [
  ['E087','Q048','WE016','L161','Q048_BLOOM_ROOT_1074','rootId','L161#0','FeedingPulse','redirect'],
  ['E106','Q060','WE020','L198','Q060_DAMAGE_CHAIN_1074','chainId','L198#0','Heartshock','decline'],

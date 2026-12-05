@@ -193,7 +193,7 @@ function restoreFocusedStatus1089(root,focus){
  });
  next?.focus({preventScroll:true});
 }
-function renderEnemies(t){
+function renderEnemies(t,inStasis=false){
  const list=enemies(t),focus=document.activeElement?.dataset?.phoneEnemy,statusFocus=focusedStatus1089(by('phoneEnemies1074')),here=tileKey(point(viewedHero||player()));
  renderActorRows(by('phoneEnemies1074'),list.map((e,i)=>{const ref=safe(()=>enemyReference1071(e),{data:{}}),id=ref.id||ref.data.id||safe(()=>ascLocationQuestRules33627.enemyPortraitId(e,typeof ENEMY_WORKBOOK_320==='undefined'?{}:ENEMY_WORKBOOK_320),''),hp=Number(e.hp),max=Math.max(1,Number(e.max??e.maxHp??ref.data.hp??hp)),conditions=(e.conditions||[]).map(c=>typeof c==='string'?c:c.name).join(' · '),range=safe(()=>enemyMapRangeBadge1073(e),'');return `<div class="phoneActorWrap1081"><button class="phoneEnemy1074" data-phone-enemy="${esc(enemyKey(e,i))}" aria-label="Inspect ${esc(e.name)}"><span class="phoneEnemyArt1074"><span aria-hidden="true">◆</span>${/^E\d{3}$/.test(id)?`<img src="/assets/enemy-${id.toLowerCase()}.jpg" alt="" loading="eager">`:''}</span><span class="phoneEnemyInfo1074"><b>${esc(e.name)}</b><span class="phoneEnemyStats1074">${range}<span>♥ ${hp}/${max}</span></span><span class="phoneHealthTrack1074" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,100*hp/max))}%"></i></span>${conditions?'':'<span class="phoneEnemyConditions1074">Tap for abilities</span>'}</span></button>${conditions?'<div class="phoneEnemyConditions1074 statusInfoChips1081" role="group" aria-label="Enemy statuses">'+statusMarkup(e.conditions)+'</div>':''}</div>`}).join(''));
  [...by('phoneEnemies1074').querySelectorAll('.phoneEnemy1074')].forEach((b,i)=>{b.parentElement.enemy1072=list[i];b.onclick=()=>{lastEnemyFocus={key:b.dataset.phoneEnemy,location:here};b.focus({preventScroll:true});inspectEnemy1071(list[i])}});
@@ -202,6 +202,7 @@ function renderEnemies(t){
  text(by('phoneEnemyCount1074'),list.length?list.length+' enem'+(list.length===1?'y':'ies')+' here':'Location');
  flag(by('phoneQuiet1074'),'hidden',!!list.length);flag(by('phoneEnemies1074'),'hidden',!list.length);
  const h=viewedHero||player(),near=Object.entries(game().tiles).filter(([k])=>k!==here).reduce((n,[,tile])=>n+enemies(tile).length,0);
+ if(inStasis){html(by('phoneQuiet1074'),'<div><h2>Off the battlefield</h2><p>Returns at the start of Vaelis’s next turn.</p></div>');return;}
  html(by('phoneQuiet1074'),`<img src="/assets/${esc(h.toLowerCase())}.jpg" alt=""/><div><span class="phoneEyebrow1074">${viewedHero?'PARTY VIEW':'EXPLORATION'}</span><h2>No enemies here</h2><p>${near?near+' enem'+(near===1?'y remains':'ies remain')+' on the revealed map.':'The revealed map is clear.'}</p><p>${viewedHero?'View the map, or return to your Hero to take an Action.':'Open the map to travel, or choose an Action below.'}</p></div>`);
 }
 function renderParty(){
@@ -210,7 +211,8 @@ function renderParty(){
   const b=unit(h)||{},hp=Number(b.hp||0),max=Math.max(1,safe(()=>ascStatusRules33627.maxHp(game(),h),Number(b.maxHp||hp)));
   const actions=remote&&Number.isFinite(ledger?.actions?.[h])?ledger.actions[h]:safe(()=>heroActionCount(h),0);
   const turnStatus=remote?window.ascPartyTurnStatus1079?.status(Number(ledger?.round)===Number(game()?.round)?ledger:null,h,hp<=0):null;
-  const loc=game().tiles[tileKey(point(h))]?.name||'Unknown Location',statusValues=safe(()=>heroStatuses(h),[]);
+  const loc=window.ascStatusRules33627?.offBoard(b)?'Temporal Stasis':game().tiles[tileKey(point(h))]?.name||'Unknown Location';
+  const statusValues=safe(()=>heroStatuses(h),[]);
   const statuses=statusValues.map(x=>typeof x==='string'?x:x.name).filter(Boolean).join(' · ');
   const tileClass=`phoneActorWrap1081 phoneHeroTile1074${h===mine?' isControlled':''}${h===turn?' isTurn':''}${h===viewedHero?' isViewed':''}${hp<=0?' isDown':''}`;
   // The tile frames both controls. Status buttons remain separate from the Location button.
@@ -242,11 +244,12 @@ function render(){
  const scope=JSON.stringify([game().campaign?.instanceId32537,game().campaign?.currentQuest,game().campaign?.day]);if(scope!==lastScope||lastControlled!==player()){viewedHero=null;lastEnemyFocus=null;lastScope=scope;lastControlled=player()}
  if(viewedHero&&!roster().includes(viewedHero))viewedHero=null;
  flag(document.body,'ascPhoneMap1074',view==='map');flag(document.body,'ascPhoneInspect1074',!!viewedHero);
- const h=viewedHero||player(),t=game().tiles[tileKey(point(h))]||{};
- text(by('phoneLocation1074'),t.name||'Current Location');text(by('phoneTerrain1074'),[t.terrain||t.type,'CURRENT LOCATION'].filter(Boolean).join(' · '));
- text(by('phoneLocationSub1074'),'Here: '+roster().filter(who=>tileKey(point(who))===tileKey(point(h))).join(' · '));
+ const h=viewedHero||player(),t=game().tiles[tileKey(point(h))]||{},inStasis=window.ascStatusRules33627?.offBoard(unit(h));
+ text(by('phoneLocation1074'),inStasis?'Temporal Stasis':t.name||'Current Location');
+ text(by('phoneTerrain1074'),inStasis?'Off the battlefield':[t.terrain||t.type,'CURRENT LOCATION'].filter(Boolean).join(' · '));
+ text(by('phoneLocationSub1074'),inStasis?'':'Here: '+roster().filter(who=>tileKey(point(who))===tileKey(point(h))).join(' · '));
  text(by('phoneQuestName1074'),game().campaign?.currentQuest||'Objectives');by('phoneQuest1074').title=by('questTitle')?.textContent||'Quest and objectives';
- renderTurn();miniMap(h);renderEnemies(t);renderParty();syncWagonAction();syncActionSheet();syncRitualDetails(t);window.ascBattlefieldInspector1061?.renderPhone(h);
+ renderTurn();miniMap(h);renderEnemies(t,inStasis);renderParty();syncWagonAction();syncActionSheet();syncRitualDetails(t);window.ascBattlefieldInspector1061?.renderPhone(h);
  const dock=by('ascMobileDock3361'),map=dock?.querySelector('[data-pane="map"]');if(map){map.innerHTML='<span aria-hidden="true">◆</span><br>Location';map.setAttribute('aria-label','Current Location');map.onclick=()=>{viewedHero=null;window.ascMobile3367?.close?.();window.ascMobile3361?.closeDrawers?.();setView('battle')}}
 }
 function install(){

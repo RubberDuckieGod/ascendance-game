@@ -24,7 +24,8 @@ const position=(g,h)=>h==='Aldric'?g?.hero:body(g,h);
 // Vanish's separate printed protection still ends at the next activation.
 const isConcealed=unit=>!!unit&&(!!unit.stealth||has(unit,'Stealth')||has(unit,'Hidden'));
 const ignoresEngagement=isConcealed;
-const canEnemyTarget=(g,h)=>{const unit=body(g,h);return !!unit&&Number(unit.hp)>0&&!isConcealed(unit)&&!unit.vanishUntargetable};
+const offBoard=unit=>!!unit?.temporalStasis33611;
+const canEnemyTarget=(g,h)=>{const unit=body(g,h);return !!unit&&Number(unit.hp)>0&&!offBoard(unit)&&!isConcealed(unit)&&!unit.vanishUntargetable};
 function breakConcealment(unit){if(!unit)return false;const hidden=remove(unit,'Hidden'),stealth=remove(unit,'Stealth');return hidden||stealth}
 
 // WE003's Wound is a Quest marker, never a Condition or damage event.
@@ -177,6 +178,7 @@ function preserveEclipseRecovery(before,next){
   heroes:[...new Set([...previous.heroes,...(incoming?.heroes||[])])],prism:previous.prism||incoming?.prism===true};
 }
 function recoveryAmount(unit,amount,options={}){
+ if(offBoard(unit))return 0;
  let value=Math.max(0,Number(amount)||0),capacity=Math.max(0,Number(options.capacity??Infinity));
  const turnRestriction=options.outsideQuest!==true&&(unit?.noHealUntilTurnEnd||options.round!=null&&unit?.noHealUntilRound===options.round);
  if(!value||!capacity||turnRestriction)return 0;
@@ -403,7 +405,7 @@ let damageInterceptor1074=null,heroDamageContext=null;
 function setDamageInterceptor1074(fn){damageInterceptor1074=typeof fn==='function'?fn:null}
 function heroDamage(g,hero,amount,options={},apply){
  const unit=body(g,hero);
- if(!unit||Number(unit.hp)<=0)return 0;
+ if(!unit||offBoard(unit)||Number(unit.hp)<=0)return 0;
  let pending=Math.max(0,Number(amount)||0);
  if(pending&&g.equipped?.[hero]?.Armor==='EQ090'&&String(options.damageType||'').toLowerCase()==='lightning'){
   const blocked=Math.min(pending,2);
@@ -451,6 +453,7 @@ function deferLethalDamage(context,offer,loss){
  return true;
 }
 function damage(unit,amount,options={}){
+ if(offBoard(unit))return 0;
  if(heroDamageContext?.unit===unit&&!heroDamageContext.used){
   heroDamageContext.used=true;
   options={...heroDamageContext.options,...options,damageType:options.damageType??heroDamageContext.options.damageType};
@@ -721,6 +724,7 @@ function preserveDefensiveSlash1061(before,next){
 }
 function heroStart(g,h,options={}){
  const b=body(g,h),opts=heroOptions(g,h,options),p=position(g,h),thorn=position(g,'Thorne'),stamp=`Thorne::Nature Renewal:${h}`;
+ if(offBoard(b))return {...result(b,opts,[],true),actions:0};
  const beganHidden=has(b,'Hidden');
  const renewal=(g.partyHeroes||[]).includes('Thorne')&&Number(body(g,'Thorne')?.hp)>0&&Number(g.levels?.Thorne||1)>=2&&p&&thorn&&p.x===thorn.x&&p.y===thorn.y&&b?.natureRenewalRound33627!==g.round&&g.heroAbilityRuntime3362?.round?.[stamp]!==g.round;
  if(renewal){opts.regeneratingAmount=2;if(!opts.reduceHealing){const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;if(blight)opts.reduceHealing=n=>blight.reduceHealing(g,h,n)}}
@@ -750,7 +754,9 @@ function heroStart(g,h,options={}){
  return out;
 }
 function heroEnd(g,h,options={}){
- const b=body(g,h),opts=heroOptions(g,h,options),out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068;if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}}
+ const b=body(g,h),opts=heroOptions(g,h,options);
+ if(offBoard(b))return {...result(b,opts,[],true),actions:0};
+ const out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068;if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}}
  expireSmoke(g,h,opts.token);
  if(!out.duplicate&&temp&&String(temp.appliedToken??'')!==String(opts.token)){remove(b,'Regenerating');out.events.push({status:'Regenerating',kind:'remove',source:'Wild Growth'})}
  return out;
@@ -855,7 +861,7 @@ function canGainArmorRelic(game,hero,id){
  return id!==heartOfTheMountain||carriedRelicArmor(game,hero)===0;
 }
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
-function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
-function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,preserveEclipseRecovery,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,lastCitadelHealthLoss1061,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+function movementError(unit){if(offBoard(unit))return 'This Hero is off the battlefield in Temporal Stasis.';if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
+function actionError(unit,options={}){if(offBoard(unit))return 'This Hero is off the battlefield in Temporal Stasis.';if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,offBoard,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,preserveEclipseRecovery,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,lastCitadelHealthLoss1061,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

@@ -1764,7 +1764,12 @@ function addPartyHero(hero){
 function partyAllDefeated(){return partyHeroes().every(h=>h==='Aldric'?g.hp<=0:h==='Lyra'?g.lyra.hp<=0:g.seraphine.hp<=0)}
 function controlledHero(){return (typeof mpConnected==='function'&&mpConnected()&&mpMode==='remote'&&['Aldric','Lyra','Seraphine'].includes(mpRole))?mpRole:g.activeHero}
 function activePos(){let h=controlledHero();return h==='Lyra'?{x:g.lyra.x,y:g.lyra.y}:h==='Seraphine'?{x:g.seraphine.x,y:g.seraphine.y}:g.hero}
-function activeTile(){let p=activePos();return g.tiles[key(p.x,p.y)]}
+function activeTile(){
+ const p=activePos(),tile=g.tiles[key(p.x,p.y)],status=window.ascStatusRules33627;
+ if(tile||!status?.offBoard(status.body(g,controlledHero())))return tile;
+ return {name:'Temporal Stasis',terrain:'Off the battlefield',traits:[],edges:{},enemies:[],searchCount:0,searchLimit:0,
+  special:'This Hero returns at the start of Vaelis’s next turn.'};
+}
 function activeActions(){let h=controlledHero();return h==='Lyra'?g.lyra.actions:h==='Seraphine'?g.seraphine.actions:g.actions}
 function spendActiveAction(n=1){let h=controlledHero();if(h==='Lyra')g.lyra.actions-=n;else if(h==='Seraphine')g.seraphine.actions-=n;else g.actions-=n}
 function activeEngaged(){return livingEnemies(activeTile()).length>0}
@@ -3782,7 +3787,7 @@ $('#board').style.width=bw+'px';
 $('#board').style.height=bh+'px';
 for(let [k,tile] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=document.createElement('div');d.className='tile';d.dataset.key=k;d.style.left=(pad+(x-minX)*step)+'px';d.style.top=(pad+(y-minY)*step)+'px';let ah=isPartyHero('Aldric')&&x===g.hero.x&&y===g.hero.y,lh=isPartyHero('Lyra')&&g.lyra&&x===g.lyra.x&&y===g.lyra.y,sh=isPartyHero('Seraphine')&&g.seraphine&&x===g.seraphine.x&&y===g.seraphine.y,eh=partyHeroes().filter(isRuntimeHero).filter(h=>{let p=heroPos(h);return p.x===x&&p.y===y});if(ah||lh||sh||eh.length)d.classList.add('hero');d.innerHTML=`<div class="tname">${tile.name}${((tile.traits||[]).some(v=>/arcane/i.test(String(v)))||(tile.arcaneUntilRound||0)>=g.round)?' · ✦ ARCANE':''}</div><div class="sub">${tile.terrain}${isDifficult(tile)?' · DIFFICULT':''} · Search ${tile.searchCount}/${tile.searchLimit}</div><span class="n">${tile.edges.N?'✔N':'✘N'}</span><span class="e">${tile.edges.E?'E✔':'E✘'}</span><span class="s">${tile.edges.S?'S✔':'S✘'}</span><span class="w">${tile.edges.W?'✔W':'✘W'}</span>${ah?'<div class="heroMark">🛡 Aldric</div>':''}${lh?'<div class="heroMark" style="top:98px">🗡 Lyra</div>':''}${sh?'<div class="heroMark" style="top:116px">✦ Seraphine</div>':''}${eh.map((h,i)=>`<div class="heroMark" style="top:${134+i*18}px">◆ ${h}</div>`).join('')}${(typeof q002Active==='function'&&q002Active()?(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&w.x===x&&w.y===y).map((w,i)=>`<div class="wagonMark32559" style="top:${64+i*25}px">▣ Wagon ${w.id} · Supply ${'●'.repeat(w.supply)}${'○'.repeat(Math.max(0,4-w.supply))} (${w.supply}/4)</div>`).join(''):'')}<div class="enemyList"></div>`;let list=d.querySelector('.enemyList');renderLocationEnemyRows1073(list,tile);let localHero=controlledHero(),ap=activePos(),ax=ap.x,ay=ap.y,dx=x-ax,dy=y-ay,aa=activeActions(),ae=activeEngaged();if(Math.abs(dx)+Math.abs(dy)===1&&g.phase==='Hero Phase'&&(aa||window.ascSearchShortcut1061?.plan(g,localHero,k)?.total===0||window.ascSearchShortcut1061?.pathfinderPlan(g,localHero,k)?.total===0)&&(!ae||heroIsConcealed(localHero)||window.ascLocationQuestRules33627?.q054SaltCryptPassage?.(g,key(ax,ay),k))&&!busy()){let dir=dx===1?'E':dx===-1?'W':dy===1?'S':'N',origin=g.tiles[key(ax,ay)];if(origin.edges[dir]&&tile.edges[OP[dir]]){d.style.cursor='pointer';d.onclick=()=>controlledHero()==='Lyra'?moveLyra(x,y):controlledHero()==='Seraphine'?moveSeraphine(x,y):isRuntimeHero(controlledHero())?runtimeHeroMove(x,y):move(x,y)}}$('#board').appendChild(d)}
 wireEnemyConditionHovers($('#board'));
-let ready=g.phase==='Hero Phase'&&activeActions()>0&&!busy();$('#explore').disabled=!(ready&&!activeEngaged()&&g.pool.some(x=>legal(x,activePos()).length));$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
+let inStasis=window.ascStatusRules33627?.offBoard(window.ascStatusRules33627.body(g,controlledHero()));let ready=g.phase==='Hero Phase'&&!inStasis&&activeActions()>0&&!busy();$('#explore').disabled=!(ready&&!activeEngaged()&&g.pool.some(x=>legal(x,activePos()).length));$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
  const mapButton=$('#exploreTrackingMap1061'),mapHero=controlledHero();
  const mapRow=g.inventory?.[mapHero]?.find(row=>window.ascScoutTrackingMapRules1061?.held(g,mapHero,row.key));
  mapButton.hidden=!mapRow||!!g.campaign?.downtime;
@@ -3790,7 +3795,7 @@ let ready=g.phase==='Hero Phase'&&activeActions()>0&&!busy();$('#explore').disab
   !!scoutKitExploreIssue1061(mapHero,'Scout Tracking Map');
  mapButton.onclick=()=>window.ascScoutTrackingMapRuntime1061?.use(mapHero,mapRow?.key);
  renderLocationFacilities();let legalDraws=g.pool.filter(x=>legal(x,activePos()).length);
-$('#status').textContent=pSearch?'SEARCH PENDING: resolve the Search card in the right panel before Explore, Move, Attack, or End Turn.':pEnc?'Resolve the Encounter.':activeEngaged()?`${activeName()} is Engaged with ${livingEnemies(t).length} Enem${livingEnemies(t).length===1?'y':'ies'}: ${livingEnemies(t).map(e=>e.name).join(', ')}.`:`${t.name}: normal Actions available. ${legalDraws.length?legalDraws.length+' Location tile(s) currently have a legal Explore placement.':'No remaining Quest Location tile currently has a legal placement from this Location.'}`;refreshEnemyInspection1072()}
+$('#status').textContent=inStasis?'This Hero is in Temporal Stasis until Vaelis starts a turn.':pSearch?'SEARCH PENDING: resolve the Search card in the right panel before Explore, Move, Attack, or End Turn.':pEnc?'Resolve the Encounter.':activeEngaged()?`${activeName()} is Engaged with ${livingEnemies(t).length} Enem${livingEnemies(t).length===1?'y':'ies'}: ${livingEnemies(t).map(e=>e.name).join(', ')}.`:`${t.name}: normal Actions available. ${legalDraws.length?legalDraws.length+' Location tile(s) currently have a legal Explore placement.':'No remaining Quest Location tile currently has a legal placement from this Location.'}`;refreshEnemyInspection1072()}
 function reorderTopEncounterCards(label='Case the Area'){
  let count=Math.min(3,g.encDeck.length);
  if(count<=0){log(`${label}: Encounter Deck has no cards to inspect.`);return}
@@ -6760,7 +6765,7 @@ mpEnsureLocalHero3256=function(){
   function ensurePass32521(){g.passedHeroes32521=g.passedHeroes32521||{}}
   function passHero32521(){let h=controlledHero();if(!isPartyHero(h)||heroDefeated(h)||g.phase!=='Hero Phase'||scoutKitLocalOffer1061()||window.ascScoutTrackingMapRuntime1061?.pending()||(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h)))return;ensurePass32521();g.passedHeroes32521[h]=true;log(`${heroDisplayName(h)} passes with ${heroActionCount(h)} Action${heroActionCount(h)===1?'':'s'} held for Reactions.`);render();mpScheduleState();checkPassedRound32521()}
   function authoritative32521(){return !(mpConnected()&&mpMode==='remote')}
-  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length)))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
+  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length))))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
   window.passHero32521=passHero32521;
   const _end32521=endTurn;
   endTurn=async function(){let r=await _end32521();if(g?.phase==='Hero Phase'){clearVaelisTempArcane32521();g.passedHeroes32521={};render();mpScheduleState()}return r};
@@ -8166,7 +8171,7 @@ if(typeof addHeroCondition==='function'){
  function ready(){
    if(!g||g.phase!=='Hero Phase'||busy()||!authority())return false;ensure();
    const live=partyHeroes().filter(h=>!heroDefeated(h));
-   return !!live.length&&live.every(h=>!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length));
+   return !!live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length)));
  }
  function reconcile(){
    if(!ready()||resolvingRound===g.round||g.autoRoundResolving3259)return;
@@ -11697,6 +11702,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="arcane-ward-1061.js"></script>
 <script src="apprentice-staff-1061.js"></script>
 <script src="blink-1061.js"></script>
+<script src="temporal-stasis-1061.js"></script>
 <script src="arcane-barrier-1061.js"></script>
 <script src="spell-reflection-1061.js"></script>
 <script src="phase-shift-1061.js"></script>

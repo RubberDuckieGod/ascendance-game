@@ -24,7 +24,7 @@ function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats336
 function options(extra={}){return {heroStats,filterEffects,move:true,defer:deferEnemyEffect1061,log:message=>window.log?.(message),
  concussiveStrike:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
  sunderingBlow:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
- damageHero:(h,n,label,opts)=>S.heroDamage(G(),h,n,{...opts,log},amount=>window.damageHeroBy(h,amount,label,opts)),
+ damageHero:abilityHeroDamage1061,
  holdTheLineDamage:localHoldTheLineDamage1061,
  afterHeroDamage:queueStormwoven,afterEnemyHeal:queueDragonfireRecovery1061,
  spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
@@ -1237,6 +1237,58 @@ async function finishArcaneBarrier1061(game,en,proof,resolved){
   await damagedEnemyTidalPull(game,en,rule.hero,{...retaliation,turn:damageTurn},proof.choiceId);
 }
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
+function temporalStasisWindow1061(game,en,target){
+ const rule=window.ascTemporalStasis1061,plan=rule?.option(game,target),entry=W.find(game,en);
+ if(!plan||!entry||!handles(en))return null;
+ const phaseTxnId=equipmentPhaseId();
+ if(boundObjectiveRoom()&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return null;
+ return {game,en,target,plan,entry,phaseTxnId};
+}
+async function approveTemporalStasis1061(current,loss,effect){
+ const rule=window.ascTemporalStasis1061,{game,en,target,plan,entry,phaseTxnId}=current;
+ let approved;
+ if(boundObjectiveRoom()){
+  const route=enemyEntryRoutes1074.get(en),turn=enemyTurns.findLast(entry=>entry.enemy===en);
+  const order=!effect&&enemyAttack?.meta.riposteOrder1061,commander=order?.game===game?order.source:null;
+  const hitId=effect?null:enemyHitId1061(en,commander?enemyTurnHistory1061.get(commander):turn);
+  const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'temporalStasis1061',{
+   cardUid:plan.cardUid,target,sourceId:en.roomEnemyId3301,enemyId:en.roomEnemyId3301,enemyKey:entry.key,
+   before:loss.before,damage:loss.damage,witness:loss.witness,heroKey:plan.from,hitId,
+   ...(effect?{effect}:{}),...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})});
+  approved=answer.temporalStasis1061;
+  if(!approved)return null;
+ }else if(!confirm(`${heroDisplayName(target)} would be defeated.\n\nPlay Temporal Stasis for ${plan.cost} Action${plan.cost===1?'':'s'}?`))return null;
+ if(G()!==game)throw Error('The room changed before Temporal Stasis could resolve.');
+ return hit=>{
+  const caster=S.body(game,rule.hero),card=caster.hand.find(card=>card.uid===plan.cardUid);
+  const play=rule.play(game,target,plan.cardUid,hit);
+  if(!play||approved&&Object.entries(play).some(([key,value])=>JSON.stringify(approved[key])!==JSON.stringify(value)))
+   throw Error('The approved Temporal Stasis could not resolve.');
+  if(approved)(game[rule.proofField]??={})[approved.id]=approved;
+  if(!S.offBoard(caster)&&S.wearWeapon(game,rule.hero,'EQ072'))
+   shadowReactions.push({game,hero:rule.hero,enemy:en,card,castId:approved?.id});
+  log(`Temporal Stasis: Vaelis spends ${play.cost} Action${play.cost===1?'':'s'}. ${heroDisplayName(target)} remains at 1 Health and leaves the battlefield.`);
+  return true;
+ };
+}
+function abilityHeroDamage1061(hero,amount,label,opts={}){
+ const game=G(),effect=opts.enemyEffect1061,en=effect&&W.find(game,effect.sourceUid)?.en;
+ const current=!opts.unavoidable&&en&&temporalStasisWindow1061(game,en,hero);
+ const deferDefeat=current?(loss,settle)=>{
+  pending.push({type:'temporalStasisDefeat1061',game,current,loss,settle,effect});
+  return true;
+ }:undefined;
+ return S.heroDamage(game,hero,amount,{...opts,log,deferDefeat},value=>window.damageHeroBy(hero,value,label,opts));
+}
+async function settleAbilityStasis1061({current,loss,settle,effect}){
+ const {game,en,target}=current;
+ if(heroCurrentHp(target)<=0||S.offBoard(S.body(game,target)))return;
+ const decide=temporalStasisWindow1061(game,en,target)?await approveTemporalStasis1061(current,loss,effect):null;
+ settle(decide);
+ const after=heroCurrentHp(target);
+ if(after<loss.before)queueStormwoven(game,en,target,loss.before,after);
+ if(after<=0&&!effect.deferHeroFate)for(const row of W.all(game))sourceEffects(row.en,'heroDefeat',[W.normalHero(game,target,options())]);
+}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
  const salve=window.ascWargHunterSalve1061;
@@ -1247,12 +1299,13 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  const reaction=window.ascTooAngryToFall1061;
  const rage=window.ascGarrukRageBeyondDeath1061;
  const rageAvailable=rage?.available(game,target.id);
+ const stasis=temporalStasisWindow1061(game,en,target.id);
  const phaseTxnId=target.id==='Garruk'&&online()&&equipmentPhaseId();
  let pendingDefeat;
- const deferDefeat=rageAvailable||phaseTxnId&&en.roomEnemyId3301?(loss,settle)=>{
+ const deferDefeat=rageAvailable||stasis||phaseTxnId&&en.roomEnemyId3301?(loss,settle)=>{
   if(rageAvailable){pendingDefeat={loss,settle,rage:true};return true}
-  const card=reaction.option(game);
-  if(!card)return false;
+  const card=phaseTxnId&&en.roomEnemyId3301&&reaction.option(game);
+  if(!stasis&&!card)return false;
   pendingDefeat={loss,settle,card};
   return true;
  }:undefined;
@@ -1273,18 +1326,26 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
   await resolveRageBeyondDeath1061(game,en,phaseTxnId,pendingDefeat);
  }else if(pendingDefeat){
   const {loss,settle,card}=pendingDefeat,lossId=crypto.randomUUID();
-  const wait=new Promise((resolve,reject)=>choiceWaiters.set(lossId,{resolve,reject}));
-  mpSend('ENEMY_CHOICE_REQUEST1074',{id:lossId,phaseTxnId,targetId:'Garruk',sourceUid:en.roomEnemyId3301,
-   sourceHash1074:C.source.sha256,tooAngryToFall1061:{cardUid:card.uid,before:loss.before,damage:loss.damage,witness:loss.witness}});
-  const answer=await wait;
-  if(G()!==game)throw Error('The room changed before Garruk’s damage could be settled.');
-  const decide=answer.optionId==='survive'?reaction.decideAtLethalDamage(game,{
-   sourceId:en.roomEnemyId3301,lossId,choose:()=>card.uid,
-  }):undefined;
-  settle(decide);
+  const stasisDecision=stasis&&await approveTemporalStasis1061(stasis,loss);
+  if(stasisDecision||!card)settle(stasisDecision);
+  else{
+   const wait=new Promise((resolve,reject)=>choiceWaiters.set(lossId,{resolve,reject}));
+   mpSend('ENEMY_CHOICE_REQUEST1074',{id:lossId,phaseTxnId,targetId:'Garruk',sourceUid:en.roomEnemyId3301,
+    sourceHash1074:C.source.sha256,tooAngryToFall1061:{cardUid:card.uid,before:loss.before,damage:loss.damage,witness:loss.witness}});
+   const answer=await wait;
+   if(G()!==game)throw Error('The room changed before Garruk’s damage could be settled.');
+   const decide=answer.optionId==='survive'?reaction.decideAtLethalDamage(game,{
+    sourceId:en.roomEnemyId3301,lossId,choose:()=>card.uid,
+   }):undefined;
+   settle(decide);
+  }
  }
  await settleShadowReactions();
  const after=heroCurrentHp(target.id),dealt=Math.max(0,before-after);
+ if(S.offBoard(S.body(game,target.id))){
+  if(mark)markEnemyHeroDamage(en,target.id,dealt);
+  return {before,after,dealt};
+ }
  const equipmentReprisal=dealt>0&&queueStormwoven(game,en,target.id,before,after);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
  const reflectClaws=dealt>0&&after>0&&handles(en)&&W.enemyId(en)==='E028'&&
@@ -1805,6 +1866,7 @@ async function pathfinderAfterReelIn1061(game,e){
 async function drain(elaraGroups){
  if(draining)return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
+  else if(e.type==='temporalStasisDefeat1061'&&e.game===gg)await settleAbilityStasis1061(e);
   else if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
   else if(e.type==='dragonfireRecovery1061'&&e.game===gg)await settleDragonfireRecovery1061(e);
   else if(e.type==='immediateAttack'){
@@ -3281,7 +3343,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
