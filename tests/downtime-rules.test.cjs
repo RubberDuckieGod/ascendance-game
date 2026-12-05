@@ -177,7 +177,7 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -424,7 +424,7 @@ test('Fine Silk migration adds two cards once, preserves an old spent card and n
  const g=spiritCourtCrafter('CR057');
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
  g.inventory.Rowan=[];
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT106'];
@@ -1328,7 +1328,7 @@ test('Goblin Tooth migration honors existing physical supply and seals the bound
  const g=game();
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,
-  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
+  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT072'];
  g.inventory.Rowan=[{key:'loot:LT072',kind:'loot',id:'LT072',qty:1}];
@@ -1440,7 +1440,7 @@ test('Existing standard Loot gains exactly two scoped Dragon Scale cards once wi
  const g=game();
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
   leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3,goblinToothStock1061:3,fineSilkStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
  g.lootDeck=['LT060'];g.lootDiscard=[];
  const sealed=structuredClone(g);
  sealed.sealedLootDeck=true;
