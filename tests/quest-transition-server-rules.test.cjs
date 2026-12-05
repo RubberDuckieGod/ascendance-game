@@ -223,6 +223,8 @@ test('Q036 continuation is host-owned, rolls back on save failure, and replays a
  const file=path.join(dir,room+'.json');
  const prior=game();const c=prior.campaign;
  prior.heroRuntimeStates.Rowan.hp=9;prior.heroRuntimeStates.Garruk.hp=12;
+ prior.equipped.Garruk.Weapon='EQ057';
+ prior.explosiveCrossbow1061={EQ057:true};
  prior.equipmentDecks.Legendary=['EQ008','EQ027'];
  prior.lootDeck=['LT155','LT159','LT020'];prior.lootDiscard=['LT002'];
  prior.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,visited:true,revealResolved:true,enemies:[]}};
@@ -246,6 +248,7 @@ test('Q036 continuation is host-owned, rolls back on save failure, and replays a
   const {socket:host,token}=await join('Rowan'),{socket:peer}=await join('Garruk');
   const original=await read(host),old=original.data.game,state=clone(original.data),next=state.game;
   assert.equal(rules.available(old,'Q037'),true);
+  assert.deepEqual(old.explosiveCrossbow1061,{EQ057:true});
   Object.assign(next,rules.canonicalResources(old,'Q037').values);
   next.round=1;next.phase='Hero Phase';next.tiles={'0,0':{id:'L125',name:'Eldergrove',enemies:[]}};
   next.pool=['L126','L127','L129','L132','L133','L134','L135','L136'].map(id=>({id}));
@@ -272,7 +275,7 @@ test('Q036 continuation is host-owned, rolls back on save failure, and replays a
   assert.equal(now.campaign.currentQuest,'Q037');assert.equal(now.campaign.activeEvent,'WE013');
   assert.equal(now.campaign.day,1);assert.equal(now.campaign.c4Blight,2);assert.equal(now.campaign.campaignEnded,false);
   assert.equal(now.tiles['0,0'].id,'L125');
-  for(const key of ['partyHeroes','gold','xp','levels','equipped','inventory','lootDeck','lootDiscard','equipmentDecks','partyQuestItems'])
+  for(const key of ['partyHeroes','gold','xp','levels','equipped','inventory','lootDeck','lootDiscard','equipmentDecks','partyQuestItems','explosiveCrossbow1061'])
    assert.deepEqual(now[key],old[key],key);
   for(const key of ['history','lastQuestOutcome','questRewardReceipts33622','c3MountainHeartChoice','c3Instability','c3SavedFacilities','professionMastery3280'])
    assert.deepEqual(now.campaign[key],old.campaign[key],key);

@@ -949,7 +949,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="panel boardwrap"><div class="muted">QUEST MAP</div>
 <div class="board" id="board"></div></div>
 <div class="actions">
-<button class="primary" id="explore">Explore · 1 Action</button><button id="attack">Attack · 1 Action</button><button id="search">Search · 1 Action</button><button id="end">End Turn</button>
+<button class="primary" id="explore">Explore · 1 Action</button><button id="exploreTrackingMap1061" type="button" hidden>Explore with Scout Tracking Map · 1 Action</button><button id="attack">Attack · 1 Action</button><button id="search">Search · 1 Action</button><button id="end">End Turn</button>
 </div>
 </main>
 <aside class="side">
@@ -1519,13 +1519,20 @@ function chooseWeaponTarget(hero,label='Choose target'){
  let a=enemiesInWeaponRange(hero);if(!a.length)return null;if(a.length===1)return a[0];
  let raw=prompt(`${label}:\n`+a.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP, Armor ${effArmor(q.en)}`).join('\n'));if(raw===null)return null;return a[parseInt(raw,10)-1]||null
 }
-function shieldWallRangedBonus(targetId,en){
- if(en.range<=0)return 0;
- let tp=heroPos(targetId);
- return partyHeroes().some(h=>h!==targetId&&heroHasEquipped(h,'EQ078')&&heroPos(h).x===tp.x&&heroPos(h).y===tp.y)?1:0
+function enemyAttackKindForDefense1061(hero,en){
+ const behavior=window.ascEnemyBehavior1074,found=findE(en),target=heroPos(hero);
+ if(found&&target&&window.ascEnemyCatalog1074?.byId[behavior?.enemyId(en)]){
+  return behavior.attackKind(en,distance(found.x,found.y,target.x,target.y));
+ }
+ return Number(en.range)>0?'ranged':'melee';
 }
-function ironLongswordParryAvailable(hero,en){
- return en.range<=0&&heroHasEquipped(hero,'EQ003')&&g[`parryUsed_${hero}`]!==g.round
+function shieldWallRangedBonus(targetId,en){
+ return window.ascStatusRules33627?.shieldWallArmor1061(g,targetId,
+  {rangedAttack:enemyAttackKindForDefense1061(targetId,en)==='ranged'})||0;
+}
+function parryEnemyDamage1061(hero,en,amount){
+ return window.ascStatusRules33627?.ironLongswordParry1061(g,hero,amount,
+  {meleeAttack:enemyAttackKindForDefense1061(hero,en)!=='ranged',log})??amount;
 }
 
 function aldricBaseAttackValue(){return HERO_BUILD.Aldric.baseAttack+equipmentAttack('Aldric')}
@@ -2513,6 +2520,11 @@ function renderInventory(){
     button.onclick=()=>window.ascMechanics33621?.useWorldrootSeed(hero,row.key);
     acts.appendChild(button);
    }
+   if(can&&row.id==='LT076'&&window.ascScoutTrackingMapRules1061?.held(g,hero,row.key)){
+    const button=document.createElement('button');button.textContent='Explore with Scout Tracking Map';
+    button.disabled=!!scoutKitExploreIssue1061(hero,'Scout Tracking Map')||busy()||!window.ascScoutTrackingMapRules1061.topTwo(g);
+    button.onclick=()=>window.ascScoutTrackingMapRuntime1061?.use(hero,row.key);acts.appendChild(button);
+   }
    if(can&&!window.ascEquipmentInstances1061?.isMarked(row)&&merchantAccess(hero).ok&&merchantCanSellDef(def)){let x=document.createElement('button');x.textContent=`Sell ${sellPrice(def)}`;x.onclick=()=>merchantSellCarried(hero,row.key);acts.appendChild(x)}if(acts.children.length)d.appendChild(acts);(row.kind==='loot'&&def.crafting?mat:inv).appendChild(d)});
  if(!inv.children.length)inv.innerHTML='<div class="muted">No carried items.</div>';if(!mat.children.length)mat.innerHTML='<div class="muted">No crafting materials.</div>';
  let qi=$('#questItemsList');qi.innerHTML='';(g.partyQuestItems||[]).forEach(id=>{
@@ -2535,7 +2547,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascTomeOffer1061?.())}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.())}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
@@ -2853,9 +2865,11 @@ const ASC_STATE_VERSION='3.14.3';
 function serializableGameState(){
  const localScoutPlacement=!scoutKitRoomMode1061()&&!!pLoc?.scoutKitLocal1061;
  const localExplorePlacement=!scoutKitRoomMode1061()&&pLoc&&!localScoutPlacement&&!g.caseAreaRevealPending&&!g.specialLocationReveal;
+ const localMapChoice=!scoutKitRoomMode1061()&&window.ascScoutTrackingMapRuntime1061?.save();
  return {version:ASC_STATE_VERSION,savedAt:new Date().toISOString(),game:JSON.parse(JSON.stringify(g)),
  pending:{pEnc:pEnc?JSON.parse(JSON.stringify(pEnc)):null,pSearch:pSearch?JSON.parse(JSON.stringify(pSearch)):null,skipSearch:JSON.parse(JSON.stringify(skipSearch||[])),
   ...(!scoutKitRoomMode1061()&&scoutKitLocalOffer1061()?{scoutKitChoice1061:JSON.parse(JSON.stringify(scoutKitLocalOffer1061()))}:{}),
+  ...(localMapChoice?{scoutTrackingMap1061:localMapChoice}:{}),
   ...(localScoutPlacement?{scoutKitPlacement1061:JSON.parse(JSON.stringify({tile:pLoc,skipped:skipLoc,hero:g.pendingExploreHero3257}))}:{}),
   ...(localExplorePlacement?{explorationPlacement1061:JSON.parse(JSON.stringify({tile:pLoc,skipped:skipLoc,hero:g.pendingExploreHero3257||controlledHero()}))}:{})}};
 }
@@ -2890,10 +2904,11 @@ function applySerializedGameState(payload){
    $('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';
    $('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(pLoc)}</b><br><span class="good">Legal draw. Choose where/how to place it.</span>`;
    $('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
-   const scoutDirection=pLoc.scoutKitLocal1061||pLoc.scoutKitRoom1061;
+   const scoutDirection=explorePaidDirection1061(pLoc);
    opts.filter(o=>!scoutDirection||scoutDirection===o.dir).forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});
    $('#locDraw').classList.remove('hidden');
  }
+ window.ascScoutTrackingMapRuntime1061?.restore(!scoutKitRoomMode1061()?payload.pending?.scoutTrackingMap1061:null);
  render();
  if(pendingExplore32738)$('#locDraw').classList.remove('hidden');
  const scoutOffer=scoutKitLocalOffer1061();
@@ -3726,6 +3741,12 @@ $('#board').style.height=bh+'px';
 for(let [k,tile] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=document.createElement('div');d.className='tile';d.dataset.key=k;d.style.left=(pad+(x-minX)*step)+'px';d.style.top=(pad+(y-minY)*step)+'px';let ah=isPartyHero('Aldric')&&x===g.hero.x&&y===g.hero.y,lh=isPartyHero('Lyra')&&g.lyra&&x===g.lyra.x&&y===g.lyra.y,sh=isPartyHero('Seraphine')&&g.seraphine&&x===g.seraphine.x&&y===g.seraphine.y,eh=partyHeroes().filter(isRuntimeHero).filter(h=>{let p=heroPos(h);return p.x===x&&p.y===y});if(ah||lh||sh||eh.length)d.classList.add('hero');d.innerHTML=`<div class="tname">${tile.name}${((tile.traits||[]).some(v=>/arcane/i.test(String(v)))||(tile.arcaneUntilRound||0)>=g.round)?' · ✦ ARCANE':''}</div><div class="sub">${tile.terrain}${isDifficult(tile)?' · DIFFICULT':''} · Search ${tile.searchCount}/${tile.searchLimit}</div><span class="n">${tile.edges.N?'✔N':'✘N'}</span><span class="e">${tile.edges.E?'E✔':'E✘'}</span><span class="s">${tile.edges.S?'S✔':'S✘'}</span><span class="w">${tile.edges.W?'✔W':'✘W'}</span>${ah?'<div class="heroMark">🛡 Aldric</div>':''}${lh?'<div class="heroMark" style="top:98px">🗡 Lyra</div>':''}${sh?'<div class="heroMark" style="top:116px">✦ Seraphine</div>':''}${eh.map((h,i)=>`<div class="heroMark" style="top:${134+i*18}px">◆ ${h}</div>`).join('')}${(typeof q002Active==='function'&&q002Active()?(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&w.x===x&&w.y===y).map((w,i)=>`<div class="wagonMark32559" style="top:${64+i*25}px">▣ Wagon ${w.id} · Supply ${'●'.repeat(w.supply)}${'○'.repeat(Math.max(0,4-w.supply))} (${w.supply}/4)</div>`).join(''):'')}<div class="enemyList"></div>`;let list=d.querySelector('.enemyList');renderLocationEnemyRows1073(list,tile);let localHero=controlledHero(),ap=activePos(),ax=ap.x,ay=ap.y,dx=x-ax,dy=y-ay,aa=activeActions(),ae=activeEngaged();if(Math.abs(dx)+Math.abs(dy)===1&&g.phase==='Hero Phase'&&(aa||window.ascSearchShortcut1061?.plan(g,localHero,k)?.total===0||window.ascSearchShortcut1061?.pathfinderPlan(g,localHero,k)?.total===0)&&(!ae||heroIsConcealed(localHero)||window.ascLocationQuestRules33627?.q054SaltCryptPassage?.(g,key(ax,ay),k))&&!busy()){let dir=dx===1?'E':dx===-1?'W':dy===1?'S':'N',origin=g.tiles[key(ax,ay)];if(origin.edges[dir]&&tile.edges[OP[dir]]){d.style.cursor='pointer';d.onclick=()=>controlledHero()==='Lyra'?moveLyra(x,y):controlledHero()==='Seraphine'?moveSeraphine(x,y):isRuntimeHero(controlledHero())?runtimeHeroMove(x,y):move(x,y)}}$('#board').appendChild(d)}
 wireEnemyConditionHovers($('#board'));
 let ready=g.phase==='Hero Phase'&&activeActions()>0&&!busy();$('#explore').disabled=!(ready&&!activeEngaged()&&g.pool.some(x=>legal(x,activePos()).length));$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
+ const mapButton=$('#exploreTrackingMap1061'),mapHero=controlledHero();
+ const mapRow=g.inventory?.[mapHero]?.find(row=>window.ascScoutTrackingMapRules1061?.held(g,mapHero,row.key));
+ mapButton.hidden=!mapRow||!!g.campaign?.downtime;
+ mapButton.disabled=$('#explore').disabled||!window.ascScoutTrackingMapRules1061?.topTwo(g)||
+  !!scoutKitExploreIssue1061(mapHero,'Scout Tracking Map');
+ mapButton.onclick=()=>window.ascScoutTrackingMapRuntime1061?.use(mapHero,mapRow?.key);
  renderLocationFacilities();let legalDraws=g.pool.filter(x=>legal(x,activePos()).length);
 $('#status').textContent=pSearch?'SEARCH PENDING: resolve the Search card in the right panel before Explore, Move, Attack, or End Turn.':pEnc?'Resolve the Encounter.':activeEngaged()?`${activeName()} is Engaged with ${livingEnemies(t).length} Enem${livingEnemies(t).length===1?'y':'ies'}: ${livingEnemies(t).map(e=>e.name).join(', ')}.`:`${t.name}: normal Actions available. ${legalDraws.length?legalDraws.length+' Location tile(s) currently have a legal Explore placement.':'No remaining Quest Location tile currently has a legal placement from this Location.'}`;refreshEnemyInspection1072()}
 function reorderTopEncounterCards(label='Case the Area'){
@@ -3854,13 +3875,14 @@ function scoutKitLegacy1061(hero){return g?.scoutKitPrepared?.hero===hero&&g.sco
 function scoutKitItem1061(hero,itemKey){
  return heroInventory(hero).some(row=>row.key===itemKey&&row.kind==='loot'&&row.id==='LT027'&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0);
 }
-function scoutKitExploreIssue1061(hero){
+function explorePaidDirection1061(tile){return tile?.scoutTrackingMapDirection1061||tile?.scoutKitLocal1061||tile?.scoutKitRoom1061;}
+function scoutKitExploreIssue1061(hero,itemName="Scout’s Kit"){
  const body=window.ascStatusRules33627?.body(g,hero)||searchHeroState(hero);
  if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||hero!==controlledHero()||
     !isPartyHero(hero)||heroDefeated(hero)||g.passedHeroes32521?.[hero])
-  return 'Use Scout’s Kit during your own Hero turn.';
+  return `Use ${itemName} during your own Hero turn.`;
  if(scoutKitRoomMode1061()&&window.ascRoomTurn33618?.state()?.turnHero!==hero)
-  return 'Start your Hero’s turn before using Scout’s Kit.';
+  return `Start your Hero’s turn before using ${itemName}.`;
  const statusError=window.ascStatusRules33627?.actionError(body);
  if(statusError)return statusError;
  if(window.ascEnemyWorld1074?.q058NeedsChoice(g))
@@ -3868,12 +3890,12 @@ function scoutKitExploreIssue1061(hero){
  if(pLoc||pSearch||pEnc||g.caseAreaRevealPending||g.specialLocationReveal||
     window.ascFirstVisit1061?.blocking(g,hero)||window.ascPartyResourceExtras1058?.pending(g)||
     window.ascHealingSummonsRules33627?.hasPending(g,hero))
-  return 'Finish the current action before using Scout’s Kit.';
+  return `Finish the current action before using ${itemName}.`;
  const position=heroPos(hero),tile=g.tiles[key(position.x,position.y)];
  if(!tile||livingEnemies(tile).length)
   return 'You cannot Explore while Engaged.';
  if(Number(body?.actions||0)-Number(body?.attackOnlyActions||0)<1)
-  return 'Scout’s Kit requires 1 Action to Explore.';
+  return `${itemName} requires 1 Action to Explore.`;
  return '';
 }
 function scoutKitDirections1061(origin){
@@ -4004,7 +4026,8 @@ function showScoutKitPlacement1061(origin){
  $('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(tile=>tile.name).join(', '):'';
  const placements=$('#placements');
  placements.replaceChildren();
- for(const option of legal(pLoc,origin).filter(option=>!pLoc.scoutKitLocal1061||option.dir===pLoc.scoutKitLocal1061)){
+ const direction=explorePaidDirection1061(pLoc);
+ for(const option of legal(pLoc,origin).filter(option=>!direction||option.dir===direction)){
   const button=document.createElement('button');
   button.textContent=`Place ${option.dir} · rotate ${option.r*90}°`;
   button.onclick=()=>place(option);
@@ -4033,7 +4056,8 @@ function beginScoutKitDirection1061(choice,direction){
  return true;
 }
 function useScoutKit1061(hero,itemKey,legacy=false){
- if(scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.())return false;
+ if(scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||
+    window.ascScoutTrackingMapRuntime1061?.pending())return false;
  const reason=scoutKitExploreIssue1061(hero);
  if(reason){log(reason);return false}
  if(!(legacy?scoutKitLegacy1061(hero):scoutKitItem1061(hero,itemKey)))return false;
@@ -4055,13 +4079,14 @@ async function explore(options={}){if(!mpCanControl(activeName())){log(`MULTIPLA
  while(g.pool.length){let t=g.pool.shift();$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;let p=legal(t,origin);if(p.length){pLoc=t;$('#placeInfo').innerHTML+=`<br><span class="good">Legal draw. Choose where/how to place it.</span>`;p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render();return}skipLoc.push(t);$('#locSkipped').textContent='Skipped: '+skipLoc.map(x=>x.name).join(', ');log(`${t.id} ${t.name} has no legal placement from ${g.tiles[key(origin.x,origin.y)].name}; temporarily set aside.`);await new Promise(r=>setTimeout(r,120))}g.pool=shuffle(skipLoc);skipLoc=[];if(explorer==='Lyra')g.lyra.actions++;else g.actions++;g.pendingExploreHero3257=null;$('#locDraw').classList.add('hidden');render();}
 function place(o){
  let wasCase=!!g.caseAreaRevealPending,specialReveal=g.specialLocationReveal,placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
- if(pLoc.scoutKitLocal1061){
+ const paidDirection=!scoutKitRoomMode1061()&&explorePaidDirection1061(pLoc);
+ if(paidDirection){
   const verified=legal(pLoc,heroPos(revealingHero)).find(option=>
-   option.dir===pLoc.scoutKitLocal1061&&option.x===o.x&&option.y===o.y&&option.r===o.r);
+   option.dir===paidDirection&&option.x===o.x&&option.y===o.y&&option.r===o.r);
   if(!verified)return false;
   o=verified;
  }
- delete pLoc.scoutKitLocal1061;delete pLoc.scoutKitRoom1061;
+ delete pLoc.scoutKitLocal1061;delete pLoc.scoutKitRoom1061;delete pLoc.scoutTrackingMapDirection1061;
  pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];if(window.ascLocationQuestRules33627?.q060SuppressesEncounter(g,pLoc))pLoc.enc=false;g.tiles[key(o.x,o.y)]=pLoc;
  log(`${specialReveal?.label||(wasCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
  resolveLocationReveal(revealedTile,o.x,o.y,revealingHero);
@@ -4217,7 +4242,8 @@ function resolveSearch(){
 }
 
 function attack(){
- if($('#attack').disabled)return;let hero=controlledHero(),specialTarget=globalThis.heroCardChooseBasicTarget33611?.(hero),q=specialTarget===undefined?chooseWeaponTarget(hero):specialTarget;if(!q)return;
+ if($('#attack').disabled)return;let hero=controlledHero(),specialTarget=globalThis.heroCardChooseBasicTarget33611?.(hero),q=specialTarget===undefined?chooseWeaponTarget(hero):specialTarget;
+ if(!q||globalThis.ascEnemyRuntime1074?.explosiveBoltTargetAllowed(hero,q)===false)return;
  let en=q.en,t=q.t,p=heroPos(hero),from=g.tiles[key(p.x,p.y)];
  globalThis.ascQuickStrike1061?.forfeit(g,hero);
  spendActiveAction(1);
@@ -4587,31 +4613,30 @@ async function endTurn(){
    }
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
    if(shieldWall)log(`IRON SHIELD — Shield Wall: ${target.name} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
-   if(ironLongswordParryAvailable(target.id,en)){dmg=Math.max(0,dmg-1);g[`parryUsed_${target.id}`]=g.round;log(`IRON LONGSWORD — Parry (equipment ability): ${target.name} automatically reduces melee damage by 1; no Action is spent.`)}
-   if(target.id==='Aldric'){log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);let reaction=await reactionWindow(en,die,dmg);if(reaction)dmg=Math.max(1,die+atk-(aldricArmor()+reaction.bonus));dmg=sanctuaryReduce('Aldric',dmg);dmg=seraphineIntercession('Aldric',dmg);const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,dmg);dmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Aldric',dmg);enemyAfterDamage322(en,p,target,dmg);log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);if(reaction&&reaction.name==='Brace'&&dmg>2&&en.hp>0){if(confirm(`Brace: the Attack dealt ${dmg} damage. Make an immediate basic Attack against ${en.name}?`)){aldricCardAttack(en,'Brace counterattack');log('Brace: Aldric immediately makes a basic Attack against the attacker.')}}}
+   if(target.id==='Aldric'){log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);let reaction=await reactionWindow(en,die,dmg);if(reaction)dmg=Math.max(1,die+atk-(aldricArmor()+reaction.bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p)));dmg=sanctuaryReduce('Aldric',dmg);dmg=seraphineIntercession('Aldric',dmg);const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,dmg));dmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Aldric',dmg);enemyAfterDamage322(en,p,target,dmg);log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);if(reaction&&reaction.name==='Brace'&&dmg>2&&en.hp>0){if(confirm(`Brace: the Attack dealt ${dmg} damage. Make an immediate basic Attack against ${en.name}?`)){aldricCardAttack(en,'Brace counterattack');log('Brace: Aldric immediately makes a basic Attack against the attacker.')}}}
    else if(target.id==='Seraphine'){
     let sArmor=seraphineArmor()+shieldWall;
     let sDmg=Math.max(1,die+atk-sArmor);
     if(g.seraphine.sanctuaryUntilRound>g.round){sDmg=Math.max(0,sDmg-1);log(`Sanctuary: Seraphine reduces Enemy Attack damage by 1.`)}
-    const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,sDmg);sDmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Seraphine',sDmg);enemyAfterDamage322(en,p,target,sDmg);
+    const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,sDmg));sDmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Seraphine',sDmg);enemyAfterDamage322(en,p,target,sDmg);
     log(`${en.name}: ${die} + Attack ${atk} − Seraphine Armor ${sArmor} = ${sDmg} damage to Seraphine.`);
    }
    else if(target.id==='Lyra'){
     let lr=await lyraDeclaredReactionWindow(en);
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
-      let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+(lr.armorBonus||0);
+      let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+(lr.armorBonus||0)+shieldWallRangedBonus('Lyra',en);
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
       let protect=await allyProtectionWindow(en,die,currentAtk,target);
       if(protect){
-        let aArmor=aldricArmor()+protect.bonus,d2=Math.max(1,die+currentAtk-aArmor);
-        damageHero({id:'Aldric'},d2);
+        let aArmor=aldricArmor()+protect.bonus+shieldWallRangedBonus('Aldric',en),d2=Math.max(1,die+currentAtk-aArmor);
+        d2=parryEnemyDamage1061('Aldric',en,d2);damageHero({id:'Aldric'},d2);
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${aldricArmor()}${protect.bonus?` − ${protect.kind} (+${protect.bonus} Armor)`:''} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
         lyraDmg=await lyraAfterAttackWindow(en,lyraDmg);lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
-        const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,lyraDmg);const afterDamage=heroCurrentHp(target.id);lyraDmg=Math.max(0,beforeDamage33628-afterDamage);markEnemyHeroDamage(en,'Lyra',lyraDmg);enemyAfterDamage322(en,p,target,lyraDmg);log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
+        const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,lyraDmg));const afterDamage=heroCurrentHp(target.id);lyraDmg=Math.max(0,beforeDamage33628-afterDamage);markEnemyHeroDamage(en,'Lyra',lyraDmg);enemyAfterDamage322(en,p,target,lyraDmg);log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
         await lyraFeintAfterAttack1061(en,{before:beforeDamage33628,after:afterDamage,damage:lyraDmg});
       }
       await lyraUncannyAfter1061(en,lr);
@@ -4621,10 +4646,10 @@ async function endTurn(){
     let a=Math.max(0,heroArmorValue(target.id)+shieldWall-enemyArmorIgnore322(en,p)),d2=Math.max(1,die+atk-a);
     let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange);
     if(xr?.cancel){log(`${en.name}'s Attack against ${heroDisplayName(target.id)} ends before damage.`);d2=0;}else{
-      a+=xr?.armor||0;d2=Math.max(0,die+atk-a-(xr?.reduce||0));
+      a=Math.max(0,heroArmorValue(target.id)+shieldWallRangedBonus(target.id,en)-enemyArmorIgnore322(en,p))+(xr?.armor||0);d2=Math.max(0,die+atk-a-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
-      const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,d2);d2=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,target.id,d2);enemyAfterDamage322(en,p,target,d2);
+      const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,d2));d2=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,target.id,d2);enemyAfterDamage322(en,p,target,d2);
       if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
       if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
       log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);
@@ -4845,9 +4870,9 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
   if(ally==='Mira'&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===target.x&&mp.y===target.y){c=extraReactionOffer('Mira','H010-017',`${heroDisplayName(h)} would suffer damage. Mira may use Energy Shield.`);if(c&&spendExtraReaction('Mira',c)){out.reduce+=2;out.name=c.name}}}
  }
  return out}
-async function extraEnemyEntryReactionWindow(en,p){
+async function extraEnemyEntryReactionWindow(en,p,route){
  if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
- if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
+ if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,'Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){const held=extraCardInHand('Rowan','H005-017');if(await window.ascEnemyRuntime1074?.dragonfireOverwatch(en,p,held,route))return;let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
 function moveExtraByCard(h,c,maxSteps=1,ignoreEngage=false){let st=runtimeHeroState(h);for(let step=0;step<maxSteps;step++){let ns=neighbors(st.x,st.y);if(!ns.length)break;let raw=prompt(`${c.name}: choose Location${step?' (0 = stop)':''}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(step?'\n0. Stop':''));if(step&&parseInt(raw,10)===0)break;let n=ns[parseInt(raw,10)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,c.name)} }
@@ -4898,7 +4923,17 @@ function extraTileForHero(h){let p=heroPos(h);return g.tiles[key(p.x,p.y)]}
 function extraArcaneHere(h){let t=extraTileForHero(h);return !!t && ((t.traits||[]).some(x=>/arcane/i.test(String(x))) || (t.arcaneUntilRound||0)>=g.round)}
 function extraEnemyTrait(en,rx){return rx.test(String(en?.traits||'')+' '+String(en?.name||''))}
 function extraHarmful(en){return ['Stunned','Rooted','Weakened','Burning','Poisoned','Bleeding','Shaken','Knocked Down','Slowed'].some(x=>hasCond(en,x))}
-function extraDealDirect(q,n,label){q.en.hp=Math.max(0,q.en.hp-n);log(`${label}: ${q.en.name} suffers ${n} damage.`);if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated.`);q001AfterEnemyDefeat()}}
+function extraDealDirect(q,n,label){
+ const hero=q.attackerId,W=window.ascEnemyWorld1074,E=window.ascEnemyRuntime1074;
+ const damage=hero&&W?.flamingLongswordCopy(g,hero)?E?.damage(q.en,n,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false}):null;
+ if(damage==null)q.en.hp=Math.max(0,q.en.hp-n);
+ log(damage==null?`${label}: ${q.en.name} suffers ${n} damage.`:`${label}: ${q.en.name} loses ${damage} Health after damage effects.`);
+ if(q.en.hp<=0){
+  q.t.enemies=q.t.enemies.filter(x=>x!==q.en);
+  log(`${q.en.name} is Defeated.`);
+  q001AfterEnemyDefeat();
+ }
+}
 function extraAttackOnce(h,c,q,bonus=0,ignore=0){let before=q.en.hp,dead=runtimeHeroAttackEnemy(h,c,q,bonus,ignore);return {q,damage:Math.max(0,before-q.en.hp),dead}}
 function extraChooseFrom(qs,label,optional=false){if(!qs.length)return null;if(qs.length===1)return qs[0];let raw=prompt(label+'\n'+qs.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n')+(optional?'\n0. Done':''));if(optional&&parseInt(raw,10)===0)return null;return qs[parseInt(raw,10)-1]||null}
 function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extraTileForHero(h), local=livingEnemies(here).map(en=>({en,t:here,dist:0}));let q,rs=[],bonus=0,ignore=0;
@@ -4937,25 +4972,25 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(['H003-004','H003-006'].includes(id)&&hit.length){here.arcaneUntilRound=here.arcaneUntilRound||0;here.consecratedUntilRound=g.round+1;log(`${c.name}: ${here.name} is Consecrated until the start of ${h}'s next turn.`)}
  if(id==='H003-005'&&hit.length){let who=choosePartyHero(heroesAt(h,false),'Judgment of the Faithful: choose allied Hero to gain Inspired');if(who)addHeroCondition(who,'Inspired');if(extraEnemyTrait(primary.q.en,/undead|cursed/i))drawHeroRuntimeCards(h,1)}
  if(id==='H003-006'&&hit.length){let pool=heroesAt(h,false),chosen=[];for(let i=0;i<2&&pool.length;i++){let raw=prompt(`Beacon of Hope: choose allied Hero ${i+1} to recover 1 Health (0 = Done)\n`+pool.map((x,j)=>`${j+1}. ${heroDisplayName(x)}`).join('\n'));if(raw===null||parseInt(raw,10)===0)break;let z=pool[parseInt(raw,10)-1];if(!z)break;chosen.push(z);pool=pool.filter(x=>x!==z)}for(const z of chosen)healHeroBy(z,1,'Beacon of Hope')}
- if(id==='H004-002'&&extraArcaneHere(h)){let others=extraLegalEnemyTargets(h,c).filter(x=>x.en.hp>0&&x.en!==primary.q.en);let z=extraChooseFrom(others,'Arcane Missile: choose another Enemy for 1 damage',true);if(z)extraDealDirect(z,1,'Arcane Missile')}
+ if(id==='H004-002'&&extraArcaneHere(h)){let others=extraLegalEnemyTargets(h,c).filter(x=>x.en.hp>0&&x.en!==primary.q.en);let z=extraChooseFrom(others,'Arcane Missile: choose another Enemy for 1 damage',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Missile')}
  if(id==='H004-003'&&hit.length)moveDamagedEnemyPrompt(h,c,hit.map(x=>x.q),extraArcaneHere(h)?2:1);
- if(id==='H004-004'&&hit.length){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));if(extraArcaneHere(h)){let z=extraChooseFrom(others,'Arcane Surge: choose another Enemy for 1 damage',true);if(z)extraDealDirect(z,1,'Arcane Surge');moveDamagedEnemyPrompt(h,c,[primary.q],1)}else if(confirm('Arcane Surge: deal 1 damage to another Enemy?')){let z=extraChooseFrom(others,'Choose Enemy',true);if(z)extraDealDirect(z,1,'Arcane Surge')}else moveDamagedEnemyPrompt(h,c,[primary.q],1)}
+ if(id==='H004-004'&&hit.length){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));if(extraArcaneHere(h)){let z=extraChooseFrom(others,'Arcane Surge: choose another Enemy for 1 damage',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge');moveDamagedEnemyPrompt(h,c,[primary.q],1)}else if(confirm('Arcane Surge: deal 1 damage to another Enemy?')){let z=extraChooseFrom(others,'Choose Enemy',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge')}else moveDamagedEnemyPrompt(h,c,[primary.q],1)}
  if(id==='H004-006'&&extraArcaneHere(h))for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Burning');
  if(id==='H007-001'&&hit.length&&primary.q.dist===1){const pos=heroPos(h);if(ascEnemyRuntime1074.forceEnemy(primary.q.en,key(pos.x,pos.y),h))log(`Thorn Whip moves ${primary.q.en.name} into ${here.name}.`)}
  if(id==='H007-003')addHeroCondition(h,'Guarded');
  if(id==='H007-007')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Bleeding');
- if(id==='H007-008')for(const x of hit)if(hasCond(x.q.en,'Rooted')&&x.q.en.hp>0)extraDealDirect(x.q,1,'Wrath of the Forest');
+ if(id==='H007-008')for(const x of hit)if(hasCond(x.q.en,'Rooted')&&x.q.en.hp>0)extraDealDirect({...x.q,attackerId:h},1,'Wrath of the Forest');
  if(id==='H008-001')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Shaken');
  if(id==='H008-003')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Weakened');
  if(id==='H008-005'&&primary&&extraHarmful(primary.q.en))drawHeroRuntimeCards(h,1);
  if(id==='H008-007'){let who=choosePartyHero(heroesAt(h,false),'Ballad of Heroes: choose another Hero to gain Inspired');if(who)addHeroCondition(who,'Inspired')}
- if(id==='H008-008')for(const x of hit)if(extraHarmful(x.q.en)&&x.q.en.hp>0)extraDealDirect(x.q,1,'Final Verse');
+ if(id==='H008-008')for(const x of hit)if(extraHarmful(x.q.en)&&x.q.en.hp>0)extraDealDirect({...x.q,attackerId:h},1,'Final Verse');
  if(id==='H009-002')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Stunned');
  if(id==='H009-003')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Knocked Down');
  if(id==='H010-003')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Shocked');
  if(id==='H010-005')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Burning');
- if(id==='H010-007'&&primary){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));let z=extraChooseFrom(others,'Arc Cannon: choose second Enemy for 2 damage',true);if(z)extraDealDirect(z,2,'Arc Cannon')}
- if(id==='H010-008')for(const x of hit)if(hasCond(x.q.en,'Burning')&&x.q.en.hp>0)extraDealDirect(x.q,1,'Overloaded Reactor');
+ if(id==='H010-007'&&primary){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));let z=extraChooseFrom(others,'Arc Cannon: choose second Enemy for 2 damage',true);if(z)extraDealDirect({...z,attackerId:h},2,'Arc Cannon')}
+ if(id==='H010-008')for(const x of hit)if(hasCond(x.q.en,'Burning')&&x.q.en.hp>0)extraDealDirect({...x.q,attackerId:h},1,'Overloaded Reactor');
  return true
 }
 const _playExtraCard317=playExtraCard;
@@ -5212,11 +5247,9 @@ function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags
  if(ids.includes('EQ043')&&Number(e?.hp||0)<Number(e?.max||e?.maxHp||e?.hp||0)*.5)ignore=99;
  return {bonus:b,ignore,post};}
 function equipmentAfterDamage321(hero,e,dmg,dead){if(dmg<=0)return;let ids=eqIds321(hero),st=searchHeroState(hero);
- if(ids.includes('EQ006')){let k='eq006r'+g.round;if(st[k]!==g.round){e.hp=Math.max(0,e.hp-1);st[k]=g.round;log('Flaming Longsword — Blazing Strike: +1 Fire damage.')}}
  if(ids.includes('EQ007')){let k='eq007r'+g.round;if(st[k]!==g.round){healHeroBy(hero,1,'Vampiric Longsword');st[k]=g.round}}
  if(ids.includes('EQ015')&&!e.eq015Sundered){e.armor=Math.max(0,(e.armor||0)-1);e.eq015Sundered=true;log(`Sundering Blow: ${e.name} loses 1 Armor for this encounter.`)}
  if(ids.includes('EQ019'))addCond(e,'Bleeding');if(ids.includes('EQ040'))addCond(e,'Poisoned');
- if(ids.includes('EQ147')||carriedLoot321(hero,'LT147')){let k='lt147r';if(st[k]!==g.round){e.hp=Math.max(0,e.hp-1);st[k]=g.round;log('Dragonfire Ember: +1 damage.')}}
  if(dead&&ids.includes('EQ007')){addHeroCondition(hero,'Inspired');log('Blood Hunger: Inspired represents the +1 Attack through the next turn.')}
  if(dead&&ids.includes('EQ101')){g.gold=(g.gold||0)+5;log('Goblin Fang Talisman: +5 Gold.')}}
 const _runtimeHeroAttackEnemy321=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let ctx=equipmentAttackContext321(h,q.en),before=q.en.hp,res=_runtimeHeroAttackEnemy321(h,c,q,bonus+ctx.bonus,Math.max(ignoreArmor,ctx.ignore));if(ctx.post&&q.en.hp>0){q.en.hp=Math.max(0,q.en.hp-ctx.post);log(`${equipmentById(g.equipped?.[h]?.Weapon)?.name||'Equipment'}: +${ctx.post} bonus damage.`)}equipmentAfterDamage321(h,q.en,Math.max(0,before-q.en.hp),q.en.hp<=0);if(q.en.hp<=0&&q.t?.enemies?.includes(q.en))q.t.enemies=q.t.enemies.filter(x=>x!==q.en);return q.en.hp<=0};
@@ -6392,7 +6425,7 @@ mpEnsureLocalHero3256=function(){
 
   // PASS / HOLD ACTIONS: Hero is done taking Hero Phase actions but retains Actions for Reactions.
   function ensurePass32521(){g.passedHeroes32521=g.passedHeroes32521||{}}
-  function passHero32521(){let h=controlledHero();if(!isPartyHero(h)||heroDefeated(h)||g.phase!=='Hero Phase'||scoutKitLocalOffer1061())return;ensurePass32521();g.passedHeroes32521[h]=true;log(`${heroDisplayName(h)} passes with ${heroActionCount(h)} Action${heroActionCount(h)===1?'':'s'} held for Reactions.`);render();mpScheduleState();checkPassedRound32521()}
+  function passHero32521(){let h=controlledHero();if(!isPartyHero(h)||heroDefeated(h)||g.phase!=='Hero Phase'||scoutKitLocalOffer1061()||window.ascScoutTrackingMapRuntime1061?.pending())return;ensurePass32521();g.passedHeroes32521[h]=true;log(`${heroDisplayName(h)} passes with ${heroActionCount(h)} Action${heroActionCount(h)===1?'':'s'} held for Reactions.`);render();mpScheduleState();checkPassedRound32521()}
   function authoritative32521(){return !(mpConnected()&&mpMode==='remote')}
   function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
   window.passHero32521=passHero32521;
@@ -8148,7 +8181,7 @@ if(typeof addHeroCondition==='function'){
    if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
    if(h==='Veyra'){if((c=offer('H013-014',`${en.name} declares an Attack.`)))addEnemyStatus(en,'Weakened');if((c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2}
    if(h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
-   if(h==='Lucien'){if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;if((c=offer('H015-014',`${en.name} targets Lucien. Sidestep?`))){let before={...heroPos(h)};if(moveOne(h,true,'Sidestep')){let ep=findE(en),np=heroPos(h);if(ep&&graphDistance(ep.x,ep.y,np.x,np.y)>enemyRange)out.cancel=true}}if(!out.cancel&&Math.max(0,raw-(out.reduce||0)-(out.armor||0))===0){c=offer('H015-005',`${en.name}'s Attack will deal 0 damage. Riposte?`);if(c)out.counter=true}}
+   if(h==='Lucien'){if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;if((c=offer('H015-014',`${en.name} targets Lucien. Sidestep?`))){let before={...heroPos(h)};if(moveOne(h,true,'Sidestep')){let ep=findE(en),np=heroPos(h);if(ep&&graphDistance(ep.x,ep.y,np.x,np.y)>enemyRange)out.cancel=true}}if(!window.ascEnemyRuntime1074?.handles(en)&&!out.cancel&&Math.max(0,raw-(out.reduce||0)-(out.armor||0))===0){c=offer('H015-005',`${en.name}'s Attack will deal 0 damage. Riposte?`);if(c)out.counter=true}}
    if(h==='Asha'){if((c=offer('H016-015',`${en.name} would damage Asha.`)))out.reduce+=2;if((c=offer('H016-016',`${en.name} targets Asha.`)))out.armor+=1}
    return out};
  // Cross-Hero reactions: Dead Interpose and Asha Protective Ancestor / Spirit Warning.
@@ -8161,7 +8194,7 @@ if(typeof addHeroCondition==='function'){
      if(h==='Garruk'&&!globalThis.ascHeroRuntime3362&&x.bloodrageRound!==g.round){x.bloodrageRound=g.round;x.bloodrageBonus=2;log('Bloodrage: Garruk’s next Attack this Round gains +2 Attack.')}
      let en=x.lastEnemyAttacker329,ep=en?findE(en):null;
      if(h==='Malachar'&&en&&ep&&graphDistance(heroPos(h).x,heroPos(h).y,ep.x,ep.y)<=3){let c=extraReactionOffer(h,'H011-018',`${en.name} damaged Malachar.`);if(c&&spendExtraReaction(h,c)){const before=Number(en.hp),resolved=window.ascEnemyRuntime1074?.damage(en,2,{attackerId:h,isAttack:false,weaponAttack:false,damageType:'Lightning'});if(resolved==null)en.hp=Math.max(0,before-2);log(`Static Reprisal: ${en.name} suffers ${before-en.hp} Lightning damage.`)}}
-     if(h==='Garruk'&&en&&ep&&ep.x===heroPos(h).x&&ep.y===heroPos(h).y){let c=extraReactionOffer(h,'H012-018',`${en.name} damaged Garruk in his Location.`);if(c&&spendExtraReaction(h,c))extraBasicAttackAgainst(h,{en,t:ep.t,dist:0},'Blood for Blood')}
+     if(h==='Garruk'&&en&&ep&&!window.ascEnemyRuntime1074?.handles(en)&&ep.x===heroPos(h).x&&ep.y===heroPos(h).y){let c=extraReactionOffer(h,'H012-018',`${en.name} damaged Garruk in his Location.`);if(c&&spendExtraReaction(h,c))extraBasicAttackAgainst(h,{en,t:ep.t,dist:0},'Blood for Blood')}
      if(h==='Lucien'){let c=extraReactionOffer(h,'H015-018',`Lucien suffered ${dealt} damage.`);if(c&&spendExtraReaction(h,c))moveOne(h,true,'Acrobatic Escape')}
    }
    if(x)x.lastEnemyAttacker329=null;
@@ -10061,6 +10094,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'goblinbane-oil-attack-payment');
      else if(skullcrusher||weaponAttack33621?.whetstone1061?.hero===mpRole)
        window.ascRoomTurn33618?.commitSpent(mpRole,skullcrusher?'skullcrusher-attack-payment':'whetstone-attack-payment');
+     else if(window.ascStatusRules33627?.wearWeapon(g,mpRole,'EQ006')&&enemyEvents1074.some(event=>
+       event.attack?.attackerId===mpRole&&!event.attack.grant))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'flaming-longsword-combat-payment');
      else if(quickStrike)window.ascRoomTurn33618?.commitSpent(mpRole,'quick-strike-combat-payment');
      else if(enemyEvents1074.some(event=>event.attack?.livingArrow1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'living-arrow-attack-payment');
@@ -10068,8 +10104,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'deep-quiver-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.rowanQuarry1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'rowan-quarry-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.explosiveBolt1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'explosive-crossbow-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.lavaAttack1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'volcanic-burst-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.dragonfireEmber1061&&event.attack.attackerId===mpRole&&!event.attack.grant))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'dragonfire-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
@@ -10101,6 +10141,16 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
          if(!turn)continue;
          if(offer?.activation===turn.start)turn[quickField]=offer;else delete turn[quickField];
        }
+     }
+     const crossbowField=window.ascEnemyHeroAttack1074?.explosiveCrossbowField;
+     if(crossbowField&&Object.hasOwn(data,crossbowField)){
+       if(data[crossbowField])g[crossbowField]=structuredClone(data[crossbowField]);
+       else delete g[crossbowField];
+     }
+     const dragonfireField=window.ascEnemyWorld1074?.dragonfireField;
+     if(dragonfireField&&Object.hasOwn(data,dragonfireField)){
+       if(data[dragonfireField])g[dragonfireField]=structuredClone(data[dragonfireField]);
+       else delete g[dragonfireField];
      }
      const quiverField=window.ascEnemyHeroAttack1074?.deepQuiverField;
      if(quiverField&&Object.hasOwn(data,quiverField)){
@@ -10305,13 +10355,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const discard=pLoc;
    st().compassUsed[h]=Number(g.round||0);
    (g.explorationDiscard3304??=[]).push(discard);
-   if(direction)delete discard.scoutKitLocal1061;
+   const mapDirection=discard.scoutTrackingMapDirection1061;
+   if(direction){delete discard.scoutKitLocal1061;delete discard.scoutTrackingMapDirection1061;}
    pLoc=null;
    while(g.pool.length){
     const tile=g.pool.shift();
     if(valid(tile)){
      log(`EXPLORER'S COMPASS: ${heroDisplayName(h)} discards ${discard.name} and draws ${tile.name}.`);
-     if(direction){pLoc=tile;pLoc.scoutKitLocal1061=direction;showScoutKitPlacement1061(origin)}
+     if(direction){pLoc=tile;if(mapDirection)pLoc.scoutTrackingMapDirection1061=direction;else pLoc.scoutKitLocal1061=direction;showScoutKitPlacement1061(origin)}
      else showPlacement(tile,origin);
      diag('RELIC_LT136_REDRAW_3304',{hero:h,discard:discard.id,next:tile.id,round:g.round});render();
      return true;
@@ -10326,11 +10377,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
   const button=$('#explorerCompass1061');if(!button)return;
   const current=pLoc;
   if(!g||!current){button.hidden=true;return}
-  const hero=controlledHero(),origin=activePos();
-  const next=(g.pool||[]).find(tile=>tile.id!==current.id&&compassPlacements1061(tile,origin).length);
+  const hero=controlledHero(),origin=activePos(),direction=current.scoutTrackingMapDirection1061;
+  const next=(g.pool||[]).find(tile=>tile.id!==current.id&&compassPlacements1061(tile,origin).some(o=>!direction||o.dir===direction));
   button.hidden=current.scoutKitLocal1061||current.scoutKitRoom1061||g.caseAreaRevealPending||g.specialLocationReveal||!next||
     !compassPlacements1061(current,origin).length||!mpCanControl(hero)||!window.ascScoutKitRules1061?.compassAvailable(g,hero,current);
-  button.onclick=()=>current.roomAuthority3305?window.ascUseRoomCompass1061?.():offerExplorerCompass3304(hero,origin);
+  button.onclick=()=>current.roomAuthority3305?window.ascUseRoomCompass1061?.():offerExplorerCompass3304(hero,origin,direction);
  };
 
  // The Tome offers only the acting player's exact, still-current top card.
@@ -10441,7 +10492,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 (()=>{
  const V='3.30.7';
  let exploreSeq=0,cmdSeq=0,roomPending={},waitingExplore=false,waitingSearch=false,resolvingSupplyCrate=false,resolvingEncounter3306=false,lastEncounterSig='',requests=new Map(),encounterDraw33026=null;
- let scoutKitRoomScope1061='',waitingScoutKit1061=false;
+ let scoutKitRoomScope1061='',waitingScoutKit1061=false,waitingTrackingMap1061=false;
  function remote(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function clone(v){try{return JSON.parse(JSON.stringify(v))}catch(_){return v}}
  function diag(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
@@ -10462,6 +10513,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  function ownPending(){return roomPending?.[mpRole]||null}
  window.ascRoomScoutKitPending1061=()=>scoutKitRoomMode1061()&&scoutKitRoomScope1061===mpRoom&&ownPending()?.kind==='scoutKit1061';
+ window.ascRoomTrackingMapPending1061=()=>scoutKitRoomMode1061()&&scoutKitRoomScope1061===mpRoom&&ownPending()?.kind==='scoutTrackingMap1061';
  function restoreRoomScoutKit1061(pending){
    const choice=pending?.scoutKitChoice1061;
    if(!window.ascRoomScoutKitPending1061()||!choice||pending.hero!==mpRole)return;
@@ -10474,8 +10526,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  async function replaceRoomCompass1061(pending){
    if(replacingCompass1061||pending?.kind!=='explore'||pending.replaced||
       !window.ascScoutKitRules1061?.compassAvailable(g,mpRole,pending.tile))return false;
-   const next=g.pool.find(tile=>compassPlacements1061(tile,pending.origin).some(option=>!pending.scoutKit1061||option.dir===pending.direction));
-   if(!next||pending.scoutKit1061&&!confirm(`Explorer’s Compass: discard ${pending.tile.name} and draw the next valid Location instead?`))return false;
+   const direction=(pending.scoutKit1061||pending.scoutTrackingMapDirection1061)&&pending.direction;
+   const next=g.pool.find(tile=>compassPlacements1061(tile,pending.origin).some(option=>!direction||option.dir===direction));
+   if(!next||direction&&!confirm(`Explorer’s Compass: discard ${pending.tile.name} and draw the next valid Location instead?`))return false;
    replacingCompass1061=true;
    try{
      const replacement=await sendCommand('EXPLORE_REPLACE',{tileId:next.id,discardOld:true});
@@ -10512,6 +10565,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function clearOwnedUiIfServerCleared(){
    const p=ownPending();
    if(p?.kind!=='scoutKit1061')hideScoutKitOffer1061('room');
+   if(p?.kind!=='scoutTrackingMap1061')window.ascScoutTrackingMapRuntime1061?.clearRoomOffer();
    if(!p){
      if(pLoc?.roomAuthority3305){pLoc=null;skipLoc=[];g.pendingExploreHero3257=null;$('#locDraw')?.classList.add('hidden')}
      if(pSearch?.roomAuthority3305){pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden')}
@@ -10531,6 +10585,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const p=ownPending();if(!p)return;
    try{
      if(p.kind==='scoutKit1061')restoreRoomScoutKit1061(p);
+     else if(p.kind==='scoutTrackingMap1061')window.ascScoutTrackingMapRuntime1061?.roomOffer(p.scoutTrackingMapChoice1061);
      else if(p.kind==='search'&&!pSearch){
        let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058};skipSearch=clone(p.skipped||[]);
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
@@ -10544,8 +10599,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
        pLoc=clone(p.tile);pLoc.roomAuthority3305=true;skipLoc=clone(p.skipped||[]);g.pendingExploreHero3257=p.hero;const origin=p.origin||activePos();
        if(p.scoutKit1061)pLoc.scoutKitRoom1061=p.direction;
+       if(p.scoutTrackingMapDirection1061)pLoc.scoutTrackingMapDirection1061=p.scoutTrackingMapDirection1061;
        $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(pLoc)}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
-       for(const o of legal(pLoc,origin).filter(option=>!p.scoutKit1061||option.dir===p.direction)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
+       const direction=explorePaidDirection1061(pLoc);
+       for(const o of legal(pLoc,origin).filter(option=>!direction||option.dir===direction)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
      }
    }catch(e){diag('PENDING_UI_ERROR_3305',{error:String(e?.stack||e)})}
  }
@@ -10572,6 +10629,25 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
  globalThis.ascHazardEncounterPending1070=()=>Object.values(roomPending).filter(p=>p?.kind==='encounter'&&['EN010','EN021'].includes(p.card?.id));
+ async function trackingMapCommand1061(op,extra){
+   if(waitingTrackingMap1061||!remote())return false;
+   waitingTrackingMap1061=true;
+   try{
+     const ack=await sendCommand(op,extra);
+     if(!ack||ack.rejected){
+       log(ack?.reason||'Scout Tracking Map was not confirmed.');
+       if(!ack)sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});
+       return false;
+     }
+     if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+     if(ack.turn)mpHandleMessage({type:'TURN_STATE',room:mpRoom,from:'SERVER',data:ack.turn});
+     return apply(ack.exploration,'scout-tracking-map');
+   }finally{waitingTrackingMap1061=false}
+ }
+ window.ascStartRoomTrackingMap1061=(hero,itemKey,direction)=>hero===mpRole&&!waitingExplore&&!pLoc&&!pSearch&&!pEnc&&!ownPending()&&
+   trackingMapCommand1061('EXPLORE_MAP_START_1061',{itemKey,direction});
+ window.ascOrderRoomTrackingMap1061=(token,reverse)=>ownPending()?.scoutTrackingMapChoice1061?.token===token&&
+   trackingMapCommand1061('EXPLORE_MAP_ORDER_1061',{token,reverse});
  window.ascUseRoomScoutKit1061=async function(hero,itemKey,legacy,direction){
    if(!remote()||hero!==mpRole){log('Reconnect and start your Hero’s turn to use Scout’s Kit.');return false}
    if(waitingExplore||pLoc||pSearch||pEnc||ownPending())return false;
@@ -10590,7 +10666,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const exploreBefore=window.explore;
  window.explore=async function(options){
    window.ascLocationQuestRules33627?.repairLocationPool(g,{localPending:pLoc,skipped:skipLoc,roomClient:mpMode==='remote'&&!!mpRoom});
-   if(!remote())return exploreBefore.apply(this,arguments);if(waitingExplore||window.ascRoomScoutKitPending1061?.()||scoutKitLocalOffer1061())return;
+   if(!remote())return exploreBefore.apply(this,arguments);if(waitingExplore||waitingTrackingMap1061||window.ascRoomTrackingMapPending1061?.()||
+    window.ascScoutTrackingMapRuntime1061?.pending()||window.ascRoomScoutKitPending1061?.()||scoutKitLocalOffer1061())return;
    const hero=controlledHero(),origin={...activePos()};
    if(!options?.skipScoutLegacy1061&&scoutKitLegacy1061(hero)&&await useScoutKit1061(hero,null,true))return;
    const valid=(g.pool||[]).filter(t=>legal(t,origin).length).map(cardKey);if(!valid.length){log('No unrevealed Location has a legal placement. No Action is spent.');render();return}
@@ -10608,7 +10685,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(!remote())return pLoc?.scoutKitRoom1061?false:placeBefore.apply(this,arguments);
    if(!pLoc)return;
    const savedTile=clone(pLoc),savedSkip=clone(skipLoc||[]),p=ownPending(),standard=p?.kind==='explore'&&cardKey(p.tile)===cardKey(savedTile),op=standard?'EXPLORE_PLACE':'EXPLORE_DIRECT_PLACE';
-   if(pLoc.scoutKitRoom1061&&(!standard||o.dir!==pLoc.scoutKitRoom1061))return false;
+   const direction=explorePaidDirection1061(pLoc);
+   if(direction&&(!standard||o.dir!==direction))return false;
    const ack=await sendCommand(op,{tileId:cardKey(savedTile),x:o.x,y:o.y,edges:clone(o.edges||{}),skippedIds:savedSkip.map(cardKey)});if(!ack||ack.rejected){log(`ROOM EXPLORE: placement rejected${ack?.reason?` — ${ack.reason}`:''}.`);return}
    const placed=ack.result?.placed?.tile;
    const committedHeat=placed?.id==='L033'&&placed.firstReveal33627;
@@ -11140,6 +11218,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="search-shortcut-rules-1061.js"></script>
 <script src="search-gold-rewards-1061.js"></script>
 <script src="scout-kit-rules-1061.js"></script>
+<script src="scout-tracking-map-rules-1061.js"></script>
+<script src="scout-tracking-map-runtime-1061.js"></script>
 <script src="location-quest-runtime-33627.js"></script>
 <script src="world-event-chain-rules-33627.js"></script>
 <script src="world-event-chain-runtime-33627.js"></script>

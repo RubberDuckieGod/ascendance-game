@@ -242,3 +242,175 @@ test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Gobl
   oil:{id:'LT193',kind:'loot',qty:1}});
  for(const id of ['LT075','LT056','LT065'])expect(await held(page,id)).toBe(0);
 });
+
+async function openBear(page){
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready()&&window.ascEnemyRuntime1074?.ready());
+}
+function stageBear({online=false,craftMaterials=false}={}){
+ init('Q003',online?['Aldric','Lyra']:['Aldric']);
+ const forest=g.pool.find(tile=>tile.id==='L001'),card=ENCS.find(row=>row.id==='EN014');
+ const placement=legal(forest,heroPos('Aldric')).find(row=>row.dir==='E');
+ g.tiles['1,0']={...forest,edges:placement.edges,enc:false,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ g.pool=g.pool.filter(tile=>tile!==forest);
+ g.hero={x:1,y:0};g.actions=3;g.gold=400;
+ const weapons=g.equipmentDecks.Legendary;
+ if(!weapons.includes('EQ008'))throw Error('The prepared Hero needs the one physical Dragonsteel Longsword.');
+ weapons.splice(weapons.indexOf('EQ008'),1);
+ if(g.equipped.Aldric.Weapon)addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+ g.equipped.Aldric.Weapon='EQ008';
+ if(!g.lootDeck.includes('LT088'))throw Error('The fresh physical Cave Bear Paw is required.');
+ if(craftMaterials)for(const [id,quantity] of [['LT039',4],['LT040',2]]){
+  for(let count=0;count<quantity;count++){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error('Missing physical material '+id);
+   g.lootDeck.splice(index,1);
+  }
+  addInventoryItem('Aldric',id,'loot',quantity);
+ }
+ // Keep one matching copy in this prepared deck to isolate the result of the physical draw.
+ g.lootDeck=['LT084','LT088','LT001'];g.lootDiscard=[];
+ g.encDeck=[{...structuredClone(card),fixedSeverity:3}];g.encDiscard=[];
+ g.campaign.instanceId32537='native-bear-territory';g.adventureStarted32723=true;
+ if(!online)lobbySetMultiplayerControls('local','LOCAL-BEAR-TERRITORY','Aldric');
+ lobbyClose();render();
+ return serializableGameState();
+}
+async function bearDraw(page){
+ await page.evaluate(()=>startEncounter('Travel',{x:1,y:0,hero:'Aldric'}));
+ await expect(page.locator('#encName')).toHaveText('Bear Territory');
+ await expect(page.locator('#severity')).toContainText('3 (Fixed');
+ await page.locator('#resolveEnc').click();
+ await expect.poll(()=>page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>[enemy.workbookId,enemy.hp]))).toEqual([['E025',18]]);
+ await expect(page.locator('#beastEncounterReward1061')).toBeHidden();
+}
+const bearHealth=page=>page.evaluate(()=>g.tiles['1,0'].enemies.find(enemy=>enemy.workbookId==='E025')?.hp||0);
+async function bearAttack(page,witness=page){
+ for(let last=18,i=0;i<3&&last>0;i++){
+  await expect(page.locator('#attack')).toBeEnabled();
+  await page.locator('#attack').click();
+  await expect.poll(()=>bearHealth(witness)).toBeLessThan(last);
+  last=await bearHealth(witness);
+ }
+ expect(await bearHealth(witness)).toBe(0);
+}
+const bearReceipt=page=>page.evaluate(()=>Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN014'));
+async function bearJoin(page,room,hero,{highForge=false}={}){
+ await page.evaluate(({room,hero})=>{
+  lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect();
+ },{room,hero});
+ await page.waitForFunction(highForge=>mpJoinReady&&mpConnected()&&mpRoomRevision>0&&(highForge
+  ?g.campaign.downtime===true&&g.tiles['0,0']?.id==='L089'
+  :document.body.dataset.ascAdventureActive==='1'),highForge,{timeout:15000});
+ if(highForge)await page.evaluate(()=>lobbyClose());
+}
+
+test('Bear Territory pays 30 Gold after a normal solo Cave Bear fight and restores the settled choice',async({page})=>{
+ await openBear(page);await page.evaluate(stageBear,{});
+ await bearDraw(page);
+ await bearAttack(page);
+ const reward=page.locator('#beastEncounterReward1061');
+ await expect(reward).toContainText('Bear Territory reward');
+ await reward.getByRole('button',{name:'Gain 30 Gold',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>g.gold)).toBe(430);
+ await expect(reward).toBeHidden();
+ expect((await bearReceipt(page)).reward).toEqual({choice:'gold',gold:30,lootIds:[]});
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084','LT088','LT001']);
+ const saved=await page.evaluate(()=>buildSaveFile('Bear Territory settled'));
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+ await expect(reward).toBeHidden();
+ expect(await page.evaluate(()=>g.gold)).toBe(430);
+ expect((await bearReceipt(page)).stage).toBe('resolved');
+});
+
+const bearCraftResult=(page,resultId,rarity)=>page.evaluate(([resultId,rarity])=>({gold:g.gold,actions:g.actions,stock:g.lootDeck,
+ materials:g.inventory.Aldric.filter(row=>['LT039','LT040','LT088'].includes(row.id)).map(({id,qty})=>[id,qty]),
+ result:g.inventory.Aldric.find(row=>row.id===resultId)||null,
+ resultStock:g.equipmentDecks[rarity].filter(id=>id===resultId).length,discard:[...g.lootDiscard].sort()}),[resultId,rarity]);
+const pawPayment=['LT039','LT039','LT039','LT039','LT040','LT040','LT088'];
+
+test('Bear Territory awards a physical Paw that CR024 spends for the stocked Maul of the Mountain',async({page})=>{
+ test.setTimeout(60000);
+ await openBear(page);await page.evaluate(stageBear,{craftMaterials:true});
+ await bearDraw(page);await bearAttack(page);
+ await page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'}).click();
+ expect((await bearReceipt(page)).reward).toEqual({choice:'loot',gold:0,lootIds:['LT088']});
+ expect(await bearCraftResult(page,'EQ023','Rare')).toMatchObject({gold:400,result:null,resultStock:1,materials:[['LT039',4],['LT040',2],['LT088',1]]});
+ await forge(page,'Blacksmithing','CR024','Master Forge',85);
+ expect(await bearCraftResult(page,'EQ023','Rare')).toEqual({gold:315,actions:3,stock:['LT084','LT001'],materials:[],
+  result:{id:'EQ023',key:'equipment:EQ023',kind:'equipment',qty:1},resultStock:0,discard:pawPayment});
+});
+
+function bearForgeCheckpoint(state){
+ const game=state.game,c=game.campaign;
+ const tile=structuredClone(LOCS.find(tile=>tile.id==='L089'));
+ game.tiles={'0,0':{...tile,revealed:true,revealResolved:true,visited:true,enemies:[]}};
+ Object.assign(game,{hero:{x:0,y:0},adventureStarted32723:true});
+ const end={quest:'Q025',event:'WE009',day:1,outcome:'Completed'};
+ Object.assign(c,{currentQuest:'Q025',activeEvent:'WE009',day:2,downtime:true,lastQuestOutcome:end,history:[end],
+  afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q025:true},serviceAccess:{L089:true},c3SavedFacilities:{L089:true},
+  professionMastery3280:{Blacksmithing:7},factionReputation3342:{}});
+ c.questStatus.Q025='Completed';
+ return {...state,adventureStarted32723:true};
+}
+
+test('Bear Territory grants one Paw only to its room owner and CR039 preserves the paid Skullcrusher on rejoin',async({browser})=>{
+ test.setTimeout(90000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const stamp=Date.now().toString(36).toUpperCase(),room='NATIVE-BEAR-'+stamp,forgeRoom='BEAR-FORGE-'+stamp;
+ const roomFile=path.join(server.dir,room+'.json'),forgeFile=path.join(server.dir,forgeRoom+'.json');
+ try{
+  await Promise.all([openBear(owner),openBear(peer)]);
+  const state=await owner.evaluate(stageBear,{online:true,craftMaterials:true});
+  fs.writeFileSync(roomFile,JSON.stringify({room,state}));
+  await bearJoin(owner,room,'Aldric');await bearJoin(peer,room,'Lyra');
+  await expect.poll(async()=>{
+   await owner.evaluate(()=>{if(!ascRoomTurn33618.state()?.turnHero)ascRoomTurn33618.claim()});
+   return owner.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  }).toBe('Aldric');
+  await bearDraw(owner);
+  await expect.poll(()=>bearHealth(peer)).toBe(18);
+  await bearAttack(owner,peer);
+  const reward=owner.locator('#beastEncounterReward1061');
+  await expect(reward.getByRole('button',{name:'Gain 30 Gold',exact:true})).toBeEnabled();
+  await expect(peer.locator('#beastEncounterReward1061')).toBeHidden();
+  await reward.getByRole('button',{name:'Draw one source-matched Loot card',exact:true}).click();
+  await expect.poll(()=>held(peer,'LT088')).toBe(1);
+  await expect(reward).toBeHidden();
+  expect((await bearReceipt(peer)).reward).toEqual({choice:'loot',gold:0,lootIds:['LT088']});
+  expect(await peer.evaluate(()=>({gold:g.gold,stock:g.lootDeck}))).toEqual({gold:400,stock:['LT084','LT001']});
+  await owner.reload({waitUntil:'domcontentloaded'});
+  await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  await bearJoin(owner,room,'Aldric');
+  await expect(owner.locator('#beastEncounterReward1061')).toBeHidden();
+  expect(await held(owner,'LT088')).toBe(1);
+  expect((await bearReceipt(owner)).stage).toBe('resolved');
+  const earned=JSON.parse(fs.readFileSync(roomFile,'utf8')).state;
+  expect(earned.game.inventory.Aldric.some(row=>row.id==='LT088'&&row.qty===1)).toBe(true);
+  await Promise.all([openBear(owner),openBear(peer)]);
+  const forgeState=await owner.evaluate(bearForgeCheckpoint,earned);
+  fs.writeFileSync(forgeFile,JSON.stringify({room:forgeRoom,state:forgeState}));
+  await bearJoin(owner,forgeRoom,'Aldric',{highForge:true});await bearJoin(peer,forgeRoom,'Lyra',{highForge:true});
+  const before=await bearCraftResult(peer,'EQ025','Epic');
+  expect(before).toMatchObject({gold:400,result:null,resultStock:1,materials:[['LT039',4],['LT040',2],['LT088',1]]});
+  await owner.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click({timeout:10000});
+  await owner.locator('#invTabDowntime').click();
+  await owner.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).click();
+  await owner.waitForFunction(()=>ascDowntimeRules33622.state(g).activities.Aldric?.type==='Craft');
+  await owner.locator('#invTabCrafting').click();
+  await owner.locator('#craftSearch').fill('CR039');
+  const recipe=owner.locator('#craftingList .craftRecipe').filter({hasText:'CR039 — Skullcrusher'});
+  await expect(recipe).toContainText('Cave Bear Paw x1');
+  await recipe.getByRole('button',{name:'Craft',exact:true}).click();
+  const after={...before,gold:255,result:{id:'EQ025',key:'equipment:EQ025',kind:'equipment',qty:1},resultStock:0,materials:[],discard:pawPayment};
+  for(const player of [owner,peer])await expect.poll(()=>bearCraftResult(player,'EQ025','Epic')).toEqual(after);
+  const committed=JSON.parse(fs.readFileSync(forgeFile,'utf8')).state.game;
+  expect(committed.gold).toBe(after.gold);
+  expect(committed.inventory.Aldric.find(row=>row.id==='EQ025')).toEqual(after.result);
+  expect(committed.equipmentDecks.Epic).not.toContain('EQ025');
+  await expect(recipe.getByRole('button',{name:'Craft',exact:true})).toBeDisabled();
+  await openBear(peer);await bearJoin(peer,forgeRoom,'Lyra',{highForge:true});
+  expect(await bearCraftResult(peer,'EQ025','Epic')).toEqual(after);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

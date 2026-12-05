@@ -865,7 +865,7 @@ test('Quest transition: Q036 room persists the Mountain Heart opening and earned
  }finally{await connected.close()}
 });
 
-function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crystalCraft=false,wardenCraft=false}={}){
+function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crystalCraft=false,wardenCraft=false,archmageCraft=false}={}){
  const party=[...g.partyHeroes];
  init('Q036',party);
  const descent={event:'WE012',quest:'Q035',day:2,outcome:'Completed'};
@@ -885,18 +885,23 @@ function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crysta
   if(g.equipmentDecks.Legendary.filter(id=>id==='EQ109').length!==1)throw Error('Fresh Q036 needs the one physical Crown of Resolve.');
   legendaryRewards.push('EQ109');
  }
+ if(archmageCraft){
+  if(g.equipmentDecks.Legendary.filter(id=>id==='EQ067').length!==1)throw Error('Fresh Q036 needs the one physical Archmage’s Staff.');
+  legendaryRewards.push('EQ067');
+ }
  g.equipmentDecks={...g.equipmentDecks,Legendary:legendaryRewards};
  for(const hero of party){g.xp[hero]=900;g.levels[hero]=4;g.inventory[hero]=[];}
  g.reputation=1;g.gold=37;g.round=10;g.phase='Hero Phase';
  g.questTransitionAuthority33626={version:'3.36.26',epoch:4,commands:{}};
- if(emberCraft||crystalCraft){
+ if(emberCraft||crystalCraft||archmageCraft){
   g.gold=400;
   g.lootDiscard=[];
   g.campaign.c3SavedFacilities={L089:true};
   g.campaign.professionMastery3280={Blacksmithing:10,Enchanting:10};
   g.campaign.factionReputation3342={};
   // Stage existing printed stock on Rowan. The Ember itself stays in the Loot Deck.
-  const materials=crystalCraft?[['LT100',2],['LT040',2],['LT098',1],['LT105',1],['LT068',1]]:[['LT100',2],['LT040',3]];
+  const materials=archmageCraft?[['LT062',2],['LT066',1],['LT105',1]]
+   :crystalCraft?[['LT100',2],['LT040',2],['LT098',1],['LT105',1],['LT068',1]]:[['LT100',2],['LT040',3]];
   for(const [id,quantity] of materials){
    for(let copy=0;copy<quantity;copy++){
     const index=g.lootDeck.indexOf(id);
@@ -1178,6 +1183,33 @@ test('Quest transition: Q036 solo awards the physical Crystal with the Ember and
  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
  expect(await page.evaluate(inspectEmberForge)).toEqual(crafted);
  await expect(mountainChoice(page,'Harmonize')).toHaveCount(0);
+});
+
+test('CR130 spends the actual Q036 Ember for one stocked Archmage’s Staff',async({page})=>{
+ await open(page);
+ await seedSoloMountainDecision(page,{kingHp:1,archmageCraft:true});
+ const inspect=()=>page.evaluate(()=>({
+  gold:g.gold,actions:g.heroRuntimeStates.Rowan.actions,stock:g.equipmentDecks.Legendary.filter(id=>id==='EQ067').length,
+  emberStock:g.lootDeck.filter(id=>id==='LT155').length,discard:g.lootDiscard,
+  materials:Object.fromEntries(['LT062','LT066','LT105','LT155','LT159','EQ067'].map(id=>[id,
+   g.inventory.Rowan.filter(item=>item.id===id).reduce((total,item)=>total+item.qty,0)])),
+ }));
+ expect(await inspect()).toMatchObject({emberStock:1,stock:1,materials:{LT062:2,LT066:1,LT105:1,LT155:0}});
+ await page.locator('#attack').click();
+ const harmonize=mountainChoice(page,'Harmonize');
+ await expect(harmonize).toBeEnabled();
+ await harmonize.click();
+ await expect.poll(inspect).toMatchObject({emberStock:0,stock:1,materials:{LT155:1,LT159:1}});
+ await openMountainLegendaryForge(page);
+ await page.locator('#craftSearch').fill('CR130');
+ const craft=page.locator('#craftingList .craftRecipe').filter({hasText:/CR130.*Archmage/});
+ for(const material of ['Mana Crystal x2','Void Crystal x1','Moonstone x1','Eternal Forge Ember x1']){
+  await expect(craft).toContainText(material);
+ }
+ const before=await inspect();
+ await craft.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect.poll(inspect).toEqual({...before,gold:140,stock:0,discard:['LT062','LT062','LT066','LT105','LT155'],
+  materials:{LT062:0,LT066:0,LT105:0,LT155:0,LT159:1,EQ067:1}});
 });
 
 function inspectIronhavenVisit(game=g){
@@ -3701,6 +3733,130 @@ function expectEldergrove(after,before){
  expect(after).toMatchObject({quest:'Q037',event:'WE013',day:1,blight:2,ended:false,downtime:false,round:1,
   phase:'Hero Phase',tile:'L125',locations:['L126','L127','L129','L132','L133','L134','L135','L136']});
 }
+
+function prepareGoblinKingForContinuation(){
+ init('Q012',['Aldric','Lyra']);
+ g.campaign.instanceId32537='q012-ironhaven-actual-victory';
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected a fresh Masterworks campaign.');
+ const throne=g.pool.find(tile=>tile.id==='L021');
+ if(!throne)throw Error('The authored Goblin Throne Room is absent.');
+ const history=[{event:'WE004',quest:'Q010',day:1,outcome:'Completed'},
+  {event:'WE004',quest:'Q011',day:2,outcome:'Completed'}];
+ Object.assign(g.campaign,{activeEvent:'WE004',day:3,downtime:false,history,lastQuestOutcome:history[1],
+  questStatus:{Q010:'Completed',Q011:'Completed',Q012:'Available'},professionMastery3280:{Blacksmithing:4}});
+ Object.assign(throne,{visited:true,revealed:true,revealResolved:true,enemies:[]});
+ g.tiles['0,0'].enemies=[];
+ g.tiles['1,0']=throne;
+ g.pool=g.pool.filter(tile=>tile.id!=='L021');
+ g.hero={x:1,y:0};g.activeHero=g.turnHero='Aldric';g.round=3;g.phase='Hero Phase';g.actions=3;
+ q3231().flags.q012Setup=false;q012Setup3231(throne);q3231().counters.banners=1;
+ const king=throne.enemies.find(enemy=>enemyId322(enemy)==='E032');
+ Object.assign(king,{hp:1,armor:0});throne.enemies=[king];
+ g.equipped.Lyra={Weapon:'EQ057',Offhand:null,Shield:null,Armor:g.equipped.Lyra.Armor,Accessory:[]};
+ g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ057');
+ g.explosiveCrossbow1061={EQ057:true};
+ g.gold=320;g.xp.Aldric=250;g.xp.Lyra=200;
+ render();
+}
+function goblinContinuationView(game=g){
+ const c=game.campaign;
+ const fields=['partyHeroes','inventory','equipped','explosiveCrossbow1061','gold','xp','levels',
+  'equipmentDecks','lootDeck','lootDiscard','partyQuestItems'];
+ return {quest:c.currentQuest,event:c.activeEvent,day:c.day,ended:c.campaignEnded,round:game.round,
+  downtime:c.downtime,phase:game.phase,location:game.tiles['0,0']?.id,instability:c.c3Instability,
+  carry:Object.fromEntries(fields.map(key=>[key,game[key]])),
+  instance:c.instanceId32537,proof:c.q012Trophies1061,history:c.history,
+  standalone:c.c3StandaloneApplied===true,
+ };
+}
+
+test('Q012 continuation: the host carries the actual Goblin King trophy and an unloaded crossbow into Q025',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,
+  restoreRound:3,prepare:prepareGoblinKingForContinuation});
+ const [host,peer]=connected.pages;
+ const ironhaven=page=>page.locator('#questTransition [data-continue-to-ironhaven1061]');
+ try{
+  await expect(ironhaven(host)).toHaveCount(0);
+  const original=await canonical(host);
+  expect(original.lootDeck.filter(id=>id==='LT094')).toEqual(['LT094']);
+  expect(original.inventory.Aldric.some(item=>item.id==='LT094')).toBe(false);
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await host.locator('#questObjectiveStatus').getByRole('button',{name:'Destroy Banner · 1 Action',exact:true}).click();
+  await host.waitForFunction(()=>q3231().counters.banners===0);
+  await host.locator('#attack').click();
+  await host.waitForFunction(()=>!g.tiles['1,0'].enemies.some(enemy=>enemy.hp>0));
+  if(await host.evaluate(()=>g.campaign.questStatus.Q012!=='Completed')){
+   await host.locator('#pass32521').click();
+   await peer.waitForFunction(()=>g.campaign.questStatus.Q012==='Completed'||ascRoomTurn33618.state()?.turnHero==='Lyra'||ascRoomTurn33618.state()?.turnHero===null);
+   if(await peer.evaluate(()=>g.campaign.questStatus.Q012!=='Completed')){
+    await peer.evaluate(()=>ascRoomTurn33618.claim());
+    await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+    await peer.locator('#pass32521').click();
+   }
+  }
+  await host.waitForFunction(()=>g.campaign.questStatus.Q012==='Completed'&&g.campaign.q012Trophies1061,null,{timeout:10000}).catch(async error=>{
+   const state=await host.evaluate(()=>({status:g.campaign.questStatus.Q012,throne:g.tiles['1,0'].enemies.map(enemy=>[enemy.name,enemy.hp]),
+    quest:q3231(),turn:ascRoomTurn33618.state(),job:ascRoomPhaseWorker33625.pending(),
+    packets:questPackets.filter(packet=>/REJECT|PHASE|COMMAND_ACK/.test(packet.type)).slice(-12).map(packet=>[packet.type,packet.data?.reason]),
+    log:g.adventureLog?.slice(-10)}));
+   throw new Error(error.message+' '+JSON.stringify(state));
+  });
+  const dismiss=host.getByRole('button',{name:/^Proceed to Downtime/});
+  const completed=await canonical(host);
+  if(completed.campaign.afterQuestExplore32920?.active){
+   await expect(dismiss).toBeVisible();
+   const afterVictory=await host.evaluate(()=>questPackets.length);
+   await dismiss.click();
+   await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='STATE'&&
+    packet.data?.game?.campaign?.downtime===true),afterVictory,{timeout:10000}).catch(async error=>{
+    const state=await host.evaluate(at=>({downtime:g.campaign.downtime,exploration:g.campaign.afterQuestExplore32920,
+     packets:questPackets.slice(at).filter(packet=>/REJECT|STATE/.test(packet.type)).slice(-12).map(packet=>[packet.type,packet.data?.reason]),
+     log:g.adventureLog?.slice(-5)}),afterVictory);
+    throw new Error(error.message+' '+JSON.stringify(state));
+   });
+  }
+  const before=await host.evaluate(goblinContinuationView,await canonical(host));
+  expect(before.downtime).toBe(true);
+  expect(before.proof.items.LT094).toEqual({status:'awarded',hero:'Aldric'});
+  expect(before.carry.inventory.Aldric.filter(item=>item.id==='LT094')).toEqual([{key:'loot:LT094',kind:'loot',id:'LT094',qty:1}]);
+  expect(before.carry.lootDeck).not.toContain('LT094');
+  expect(before.carry.explosiveCrossbow1061).toEqual({EQ057:true});
+  await expect(ironhaven(host)).toBeEnabled().catch(async error=>{
+   const state=await host.evaluate(()=>({downtime:g.campaign.downtime,ended:g.campaign.campaignEnded,
+    proof:g.campaign.q012Trophies1061,opening:ascQuestTransitionRules33626.chapterContinuation(g),
+    exploration:g.campaign.afterQuestExplore32920,dialog:document.querySelector('#questTransition')?.innerText?.slice(0,1200)}));
+   throw new Error(error.message+' '+JSON.stringify(state));
+  });
+  await expect(ironhaven(peer)).toBeDisabled();
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='QUEST_TRANSITION_33626')window.ironhavenContinuation=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await ironhaven(host).click();
+  await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.receipt?.quest==='Q025'),null,{timeout:10000}).catch(async error=>{
+   const state=await host.evaluate(()=>({transition:ascQuestTransition33626.result(),
+    packets:questPackets.filter(packet=>packet.type.startsWith('QUEST_TRANSITION')).slice(-5).map(packet=>[packet.type,packet.data?.reason]),
+    log:g.adventureLog?.slice(-8)}));
+   throw new Error(error.message+' '+JSON.stringify(state));
+  });
+  const after=await host.evaluate(goblinContinuationView,await canonical(host));
+  expect(after).toMatchObject({quest:'Q025',event:'WE009',day:1,round:1,phase:'Hero Phase',location:'L088',
+   instability:2,ended:false,downtime:false,standalone:false,instance:before.instance,proof:before.proof,history:before.history});
+  expect(after.carry).toEqual(before.carry);
+  await expect.poll(()=>peer.evaluate(goblinContinuationView)).toEqual(after);
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('QUEST_TRANSITION_33626',ironhavenContinuation);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.duplicate),replayAt);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q025');
+  await expect.poll(()=>peer.evaluate(goblinContinuationView)).toEqual(after);
+ }finally{await connected.close()}
+});
 
 test('Q036 continuation: an earned Mountain Heart save can continue in solo through the World Map without any entry package',async({page})=>{
  await open(page);await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});

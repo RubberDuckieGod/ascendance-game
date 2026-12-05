@@ -8,7 +8,7 @@ const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
 const downtimeResources=require('../public/downtime-resource-rules-33622.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT086','LT087','LT088','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -361,6 +361,41 @@ function highForgeCrafter(recipeId){
  return g;
 }
 
+test('Cave Bear Paw pays the two printed Master Forge recipes for their one available Equipment copy',()=>{
+ for(const [id,resultId,rarity,tier,actions,baseGold] of [
+  ['CR024','EQ023','Rare','III',5,90],['CR039','EQ025','Epic','IV',6,150],
+ ]){
+  const recipe=rules.recipe(id);
+  assert.deepEqual([recipe.tool,recipe.resultId,recipe.tier,recipe.actions,recipe.gold],['Master Forge',resultId,tier,actions,baseGold]);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]).sort(),[['LT039',4],['LT040',2],['LT088',1]]);
+  const g=highForgeCrafter(id);
+  g.equipmentDecks={[rarity]:[]};
+  assert.match(rules.craftState(g,'Rowan',id).error,/requires its one available card/);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  g.equipmentDecks[rarity]=[resultId,resultId];
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  g.equipmentDecks[rarity].pop();
+  g.campaign.facilityChanges={L089:{disabled:['Master Forge']}};
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  delete g.campaign.facilityChanges;
+  const paw=g.inventory.Rowan.splice(g.inventory.Rowan.findIndex(row=>row.id==='LT088'),1)[0];
+  g.inventory.Lyra=[paw];
+  g.lootDeck=['LT088'];
+  assert.match(rules.craftState(g,'Rowan',id).error,/Missing Cave Bear Paw: 0\/1/);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  g.inventory.Rowan.push(g.inventory.Lyra.pop());
+  g.lootDeck=[];
+  const result=rules.craft(g,'Rowan',id);
+  assert.equal(result.goldSpent,baseGold-5);
+  assert.equal(g.gold,1000-baseGold+5);
+  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+  assert.deepEqual(g.inventory.Rowan,[{key:'equipment:'+resultId,kind:'equipment',id:resultId,qty:1}]);
+  assert.deepEqual(g.equipmentDecks[rarity],[]);
+  assert.deepEqual(g.lootDiscard.sort(),['LT039','LT039','LT039','LT039','LT040','LT040','LT088']);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+ }
+});
+
 test('Dwarven Steel transfers exactly one card from bounded physical High Forge stock',()=>{
  const bar={key:'loot:LT100',kind:'loot',id:'LT100',qty:1};
  for(const existing of ['deck','inventory','discard']){
@@ -506,6 +541,7 @@ test('High Forge transfers the third Dwarven Steel Bar and Titan’s Maul needs 
  assert.deepEqual(refining.lootDeck,['LT015']);
 
  const g=legendaryCrafter('CR108'),bars=g.inventory.Rowan.find(item=>item.id==='LT100');
+ g.equipmentDecks={Legendary:['EQ027']};
  bars.qty=2;
  const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
  g.inventory.Rowan.push(crystal);
@@ -517,6 +553,7 @@ test('High Forge transfers the third Dwarven Steel Bar and Titan’s Maul needs 
  assert.equal(result.goldSpent,295);
  assert.equal(g.actions,2);
  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.equipmentDecks.Legendary,[]);
  assert.deepEqual(g.lootDiscard,['LT100','LT100','LT100','LT088','LT155']);
  assert.deepEqual(g.inventory.Rowan,[crystal,{key:'equipment:EQ027',kind:'equipment',id:'EQ027',qty:1}]);
 });
@@ -1143,10 +1180,14 @@ test('L089 Arcane Forge opens during Downtime after Q025 and requires the Hero a
  assert.match(rules.craftState(g,'Rowan','CR123').error,/Requires Arcane Forge/);
 });
 
-function mountainHeartCrafter(recipeId='CR104'){
+function mountainHeartCrafter(recipeId='CR104',{earnEmber=false}={}){
  const g=crafter(recipeId);
  g.phase='Hero Phase';g.actions=3;g.heroRuntimeStates={Rowan:{x:0,y:0,hp:8}};
  g.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',enemies:[]}};
+ if(earnEmber){
+  g.inventory.Rowan=g.inventory.Rowan.filter(item=>item.id!=='LT155');
+  g.lootDeck=['LT155'];
+ }
  if(recipeId==='CR104')g.equipmentDecks={Legendary:['EQ008','EQ027','EQ109','EQ119']};
  g.campaign={currentQuest:'Q036',activeEvent:'WE012',instanceId32537:'mountain-heart-forge',day:4,
   questStatus:{Q036:'Available'},history:[],professionMastery3280:{Enchanting:10,Blacksmithing:10},
@@ -1160,6 +1201,35 @@ function mountainHeartCrafter(recipeId='CR104'){
  assert.equal(rules.act(result.game,'Rowan','Craft').error,undefined);
  return result.game;
 }
+
+test('The 12 ordinary Legendary Forge Equipment recipes transfer their stocked Legendary card',()=>{
+ const sheets=require('../audit/workbook-reference-v10.52.json').sheets;
+ const legendaryIds=new Set(sheets.Equipment.filter(item=>item.Rarity==='Legendary').map(item=>item['Card ID']));
+ const recipes=sheets['Crafting Recipes'].filter(row=>row['Required Tool']==='Legendary Forge'&&legendaryIds.has(row['Result ID']));
+ assert.equal(recipes.length,12);
+ const site={craftSite:'L089'};
+ for(const row of recipes){
+  const id=row['Recipe ID'],recipe=rules.recipe(id),resultId=row['Result ID'];
+  const game=mountainHeartCrafter(id,{earnEmber:true});
+  assert.equal(recipe.resultId,resultId,id);
+  game.equipmentDecks={Legendary:[]};
+  assert.match(rules.craftState(game,'Rowan',id,null,site.craftSite).error,/available card in the Legendary Equipment Deck/,id);
+  unchangedAfterError(game,()=>rules.craft(game,'Rowan',id,site));
+  const another=resultId==='EQ008'?'EQ120':'EQ008';
+  game.equipmentDecks.Legendary=[another,resultId];
+  const before=structuredClone(game);
+  const payment=Math.max(0,row['Gold Cost']-(row.Profession==='Blacksmithing'?5:0));
+  const result=rules.craft(game,'Rowan',id,site);
+  assert.equal(result.error,undefined,id);
+  assert.equal(result.goldSpent,payment,id);
+  assert.equal(game.gold,before.gold-payment,id);
+  assert.deepEqual(game.equipmentDecks.Legendary,[another],id);
+  const ingredientIds=new Set(recipe.materials.map(item=>item.id));
+  assert.deepEqual(game.inventory.Rowan,[...before.inventory.Rowan.filter(item=>!ingredientIds.has(item.id)),
+   {key:`equipment:${resultId}`,kind:'equipment',id:resultId,qty:1}],id);
+  assert.equal(game.actions,before.actions,id);
+ }
+});
 
 function recordGoblinKingVictory(g){
  g.campaign.questStatus.Q012='Completed';
@@ -1387,6 +1457,38 @@ test('Arcane Forge upgrades preserve all six printed Equipment ingredients',()=>
   const recipe=rules.recipe(id);
   assert.equal(recipe.tool,'Arcane Forge',id);
   assert.deepEqual(recipe.materials.filter(material=>material.id.startsWith('EQ')).map(material=>[material.id,material.qty]),[[input,1]],id);
+ }
+});
+
+test('All 18 Arcane Forge recipes transfer exactly one stocked Epic card',()=>{
+ const sheets=require('../audit/workbook-reference-v10.52.json').sheets;
+ const printed=sheets['Crafting Recipes'].filter(row=>row['Required Tool']==='Arcane Forge');
+ const recipes=rules.listRecipes().filter(row=>row.tool==='Arcane Forge');
+ assert.equal(printed.length,18);
+ assert.deepEqual(recipes.map(row=>row.id),printed.map(row=>row['Recipe ID']));
+ for(const [index,recipe] of recipes.entries()){
+  const row=printed[index],resultId=recipe.resultId;
+  assert.equal(resultId,row['Result ID'],recipe.id);
+  assert.equal(sheets.Equipment.find(item=>item['Card ID']===resultId)?.Rarity,'Epic',recipe.id);
+  const g=highForgeCrafter(recipe.id);
+  g.campaign.questStatus={Q025:'Completed'};
+  g.campaign.professionMastery3280.Enchanting=7;
+  g.equipmentDecks={Epic:[]};
+  assert.match(rules.craftState(g,'Rowan',recipe.id).error,/available card in the Epic Equipment Deck/,recipe.id);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipe.id));
+  g.equipmentDecks.Epic=[resultId,resultId];
+  assert.match(rules.craftState(g,'Rowan',recipe.id).error,/stock is inconsistent/,recipe.id);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipe.id));
+  g.equipmentDecks.Epic=[resultId];
+  const expectedGold=row['Gold Cost']-(row.Profession==='Blacksmithing'?5:0);
+  const result=rules.craft(g,'Rowan',recipe.id);
+  assert.equal(result.error,undefined,recipe.id);
+  assert.equal(result.goldSpent,expectedGold,recipe.id);
+  assert.equal(g.gold,1000-expectedGold,recipe.id);
+  assert.deepEqual(g.inventory.Rowan,[{key:`equipment:${resultId}`,kind:'equipment',id:resultId,qty:1}],recipe.id);
+  assert.deepEqual(g.equipmentDecks.Epic,[],recipe.id);
+  assert.deepEqual(g.lootDiscard,recipe.materials.filter(item=>item.id.startsWith('LT')).flatMap(({id,qty})=>Array(qty).fill(id)),recipe.id);
+  assert.equal(g.heroRuntimeStates.Rowan.actions,2,recipe.id);
  }
 });
 
@@ -1866,7 +1968,7 @@ function hideCrafter(id,holds){
  Object.assign(g.campaign,{instanceId32537:'thick-hide-proof',masterworksDowntime1061:true,
   masterworksDowntimeAuthority1061:'thick-hide-proof'});
  g.inventory.Rowan=g.inventory.Rowan.filter(row=>row.id!=='LT050').concat(holds);
- g.equipmentDecks={Epic:['EQ093','EQ094']};
+ g.equipmentDecks={Rare:['EQ009','EQ016'],Uncommon:['EQ091'],Epic:['EQ093','EQ094']};
  return g;
 }
 
@@ -1891,7 +1993,8 @@ test('LT082 substitutes one for one in the four printed Thick Hide recipes, pres
   assert.deepEqual(g.lootDiscard,quote.materials.flatMap(m=>Array(m.qty).fill(m.id)));
   assert.equal(g.heroRuntimeStates.Rowan.actions,2);
   assert.deepEqual(g.lootDeck,before.lootDeck);
-  if(id==='CR093')assert.deepEqual(g.equipmentDecks.Epic,['EQ094']);
+  const deck=Object.keys(before.equipmentDecks).find(rarity=>before.equipmentDecks[rarity].includes(output));
+  assert.deepEqual(g.equipmentDecks,{...before.equipmentDecks,[deck]:before.equipmentDecks[deck].filter(id=>id!==output)});
  }
 });
 

@@ -25,23 +25,33 @@ function ironhavenChapterExit(g){
  return c?.currentQuest==='Q036'&&c.activeEvent==='WE012'&&
   (c.campaignEnded===true||c.downtime===true&&['Completed','Failed'].includes(c.questStatus?.Q036));
 }
-function chapterContinuation(g,quest='Q037'){
+function chapterExit(g){
+ if(ironhavenChapterExit(g))return 'Q037';
  const c=g?.campaign;
- if(quest!=='Q037'||!ironhavenChapterExit(g)||c.downtime!==true||c.afterQuestExplore32920?.active||
-    (c.questStatus?.Q037||'Available')!=='Available')return null;
+ return c?.currentQuest==='Q012'&&c.activeEvent==='WE004'&&
+  (c.campaignEnded===true||c.downtime===true&&c.questStatus?.Q012==='Completed')?'Q025':null;
+}
+function chapterContinuation(g,quest=chapterExit(g)){
+ const c=g?.campaign;
+ if(!quest||quest!==chapterExit(g)||c.downtime!==true||c.afterQuestExplore32920?.active||
+    (c.questStatus?.[quest]||'Available')!=='Available')return null;
  const rewards=typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):globalThis.ascQuestRewardRules33622;
+ if(quest==='Q025')return rewards?.goblinTrophyVictory(g)?{quest,event:'WE009',day:1,instability:2}:null;
  return rewards?.verifiedMountainHeartVictory(g)?{quest:'Q037',event:'WE013',day:1,blight:2}:null;
 }
-function continuationStatuses(before){
+function continuationStatuses(before,quest){
  const statuses={...before.campaign.questStatus};
- for(const quest of ['Q037','Q038','Q039'])if(!own(statuses,quest))statuses[quest]='Available';
+ const quests=quest==='Q025'?['Q025','Q026','Q027']:['Q037','Q038','Q039'];
+ for(const id of quests)if(!own(statuses,id))statuses[id]='Available';
  return statuses;
 }
 function applyChapterContinuation(before,next,quest){
  const opening=chapterContinuation(before,quest);
  if(!opening)return;
- Object.assign(next.campaign,{activeEvent:opening.event,day:opening.day,campaignEnded:false,c4Blight:opening.blight,
-  questStatus:continuationStatuses(before)});
+ Object.assign(next.campaign,{activeEvent:opening.event,day:opening.day,campaignEnded:false,
+  questStatus:continuationStatuses(before,quest)});
+ if(quest==='Q025')next.campaign.c3Instability=opening.instability;
+ else next.campaign.c4Blight=opening.blight;
  if(own(before,'worldEventAuthority33627'))next.worldEventAuthority33627=copy(before.worldEventAuthority33627);
 }
 const eldergroveLocations=['L126','L127','L129','L132','L133','L134','L135','L136'];
@@ -55,8 +65,21 @@ function validateEldergroveOpening(next){
   return 'Continuation must begin with the full Sickened Grove Blight Nodes.';
  return '';
 }
+const firstCollapseLocations=['L089','L090','L091','L093','L094','L095','L096','L097','L098'];
+function validateFirstCollapseOpening(next){
+ const story=next.campaign.c34Quest;
+ if(!equal(next.pool.map(tile=>tile.id).sort(),firstCollapseLocations)||story?.id!=='Q025'||story.resolved!==false)
+  return 'Continuation must open the authored First Collapse Quest at Ironhaven.';
+ const objectives=story.objectives,miners=['L095','L096','L097'];
+ if(!isObject(objectives)||Object.keys(objectives).length!==miners.length||!miners.every(loc=>{
+  const miner=objectives[`${loc}#0`];
+  return miner?.loc===loc&&miner.hp===1&&miner.max===1;
+ })||!equal(story.counters,{collapse:0})||!equal(story.flags,{optional:{},transformed:false,revealed:{L088:true}}))
+  return 'Continuation must start before the First Collapse timer advances, with all three work crews waiting.';
+ return '';
+}
 function available(g,quest){
- if(ironhavenChapterExit(g))return !!chapterContinuation(g,quest);
+ if(chapterExit(g))return !!chapterContinuation(g,quest);
  const c=g?.campaign,n=Number(String(quest).slice(1)),event='WE'+String(Math.floor((n-1)/3)+1).padStart(3,'0');
  if(quest==='Q060'&&c?.questStatus?.Q059!=='Completed')return false;
  return /^Q\d{3}$/.test(String(quest))&&n>=1&&n<=72&&String(c?.activeEvent)===event&&String(c?.questStatus?.[quest]||'Available')==='Available'&&!c?.campaignEnded&&!deadlineSpent(g);
@@ -543,7 +566,7 @@ const stashRules=()=>typeof module==='object'&&module.exports?require('./party-s
 const itemRules=()=>typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
 function maxHealth(g,hero){const spec=HEROES[hero];if(!spec)return 0;const gear=g.equipped?.[hero]||{};return Math.max(1,spec.maxHp+(Object.values(gear).flat().includes('EQ097')?2:0)-Number(!!statusRules()?.woundActive(g,hero)))}
 function specMaxForSetup(g,hero){return HEROES[hero].maxHp+(Object.values(g.equipped?.[hero]||{}).flat().includes('EQ097')?2:0)}
-const persistent=['startingHealingPotionsInitialized','startingPotionRosterFix3233','gold','goldLedger1067','reputation','xp','levels','inventory','equipped','equippedInstances1061','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321','dragonlordsHoard1061'];
+const persistent=['startingHealingPotionsInitialized','startingPotionRosterFix3233','gold','goldLedger1067','reputation','xp','levels','inventory','equipped','equippedInstances1061','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321','dragonlordsHoard1061','explosiveCrossbow1061'];
 const resourceGuard=['gold','reputation','xp','levels','inventory','equipped','equippedInstances1061','partyQuestItems','lootDeck','lootDiscard','equipmentDecks'];
 // Starting items are campaign initialization, not a per-Quest replenishment.
 // A progressed legacy save cannot distinguish missing from consumed potions;
@@ -777,15 +800,19 @@ function validate(before,proposed,command={}){
  if(deadlineSpent(before))return {error:'The final Campaign Day has been spent. Advance the World Event before starting another Quest.'};
  if(!available(before,quest))return {error:'The next Quest is not available in the active World Event.'};
  const continuation=chapterContinuation(before,quest),targetEvent=continuation?.event||c.activeEvent,targetDay=continuation?.day??c.day;
+ const wrongTrack=continuation&&(quest==='Q025'?nc?.c3Instability!==continuation.instability:nc?.c4Blight!==continuation.blight);
  if(!isObject(nc)||nc.currentQuest!==quest||String(nc.activeEvent)!==String(targetEvent)||Number(nc.day)!==Number(targetDay)||
-    String(nc.instanceId32537||'')!==String(c.instanceId32537||'')||continuation&&(nc.campaignEnded!==false||nc.c4Blight!==continuation.blight))
+    String(nc.instanceId32537||'')!==String(c.instanceId32537||'')||continuation&&nc.campaignEnded!==false||wrongTrack)
   return {error:'Quest transition changed campaign identity, World Event, Day or opening state.'};
  if(!equal(party(before),party(next))||!party(next).length||party(next).some(h=>!HEROES[h]))return {error:'Quest transition cannot change the party roster.'};
  if(next.round!==1||next.phase!=='Hero Phase'||nc.downtime!==false)return {error:'A new Quest must begin at Round 1 in Hero Phase.'};
  const cathedralPlan=quest==='Q054'?cathedralSetup(before):null;
  if(!isObject(next.tiles)||Object.keys(next.tiles).length!==(cathedralPlan?.saltCrypt?2:1)||next.tiles['0,0']?.id!==startingLocation(quest))return {error:'The next Quest must rebuild its authored starting Locations.'};
  if(!Array.isArray(next.pool)||!next.pool.length||next.pool.length>100||next.pool.some(t=>!/^L\d{3}$/.test(String(t?.id||''))||Number(String(t.id).slice(1))<1||Number(String(t.id).slice(1))>235)||new Set(next.pool.map(t=>t.id)).size!==next.pool.length||next.pool.some(t=>t.id===next.tiles['0,0'].id))return {error:'The next Quest Location Pool is invalid.'};
- if(continuation){const error=validateEldergroveOpening(next);if(error)return {error}}
+ if(continuation){
+  const error=quest==='Q025'?validateFirstCollapseOpening(next):validateEldergroveOpening(next);
+  if(error)return {error};
+ }
  const royalTomb=quest==='Q020'?openingRoyalTomb(before,next):null;
  if(royalTomb?.error)return royalTomb;
  const veiledSanctum=quest==='Q024'?openingVeiledSanctum(before,next):null;
@@ -818,7 +845,7 @@ function validate(before,proposed,command={}){
  if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&!deep&&!drownedTide&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
- const status=continuation?continuationStatuses(before):c.questStatus;
+ const status=continuation?continuationStatuses(before,quest):c.questStatus;
  if(!equal(status,nc.questStatus))return {error:'Quest setup cannot alter campaign questStatus.'};
  for(const key of ['history','lastQuestOutcome','questRewardReceipts33622','questRewardEquipmentOwed33622','factionReputation3342'])if(!equal(key==='factionReputation3342'?(c[key]||{}):c[key],key==='factionReputation3342'?(nc[key]||{}):nc[key]))return {error:'Quest setup cannot grant completion rewards or alter campaign '+key+'.'};
  for(const hero of party(before)){

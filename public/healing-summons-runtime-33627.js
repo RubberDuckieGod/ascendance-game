@@ -136,7 +136,11 @@ function chooseOptions(h,label,options,max){
 }
 let grandInFlight=null;
 function miraDirectDamage(h,q,amount,label){
- if(!q?.en||Number(q.en.hp)<=0)return;const S=globalThis.ascStatusRules33627,damage=S.damage(q.en,amount);log(label+': '+q.en.name+' suffers '+damage+' direct damage.');
+ if(!q?.en||Number(q.en.hp)<=0)return;
+ const W=globalThis.ascEnemyWorld1074,S=globalThis.ascStatusRules33627;
+ const source=W?.flamingLongswordCopy(g,h)?{attackerId:h,attackerKind:'hero',isAttack:false,weaponAttack:false}:undefined;
+ const damage=S.damage(q.en,amount,source);
+ log(label+': '+q.en.name+' suffers '+damage+' direct damage.');
  if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(e=>e!==q.en);creditKill(h,q.en,label);window.q001AfterEnemyDefeat?.()}
 }
 function resolveGrand(){

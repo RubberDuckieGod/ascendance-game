@@ -177,14 +177,18 @@ function install(){
   if(busy)return;
   busy=true;
   try{
-   if(boundRoom()&&!online())return log('Reconnect to claim the Warg Hunt reward.');
+   if(boundRoom()&&!online())return log('Reconnect to claim the Beast Encounter reward.');
    const cmd={receipt,choice};
    let result;
    if(online())result=await window.ascMechanics33621.command('CLAIM_BEAST_ENCOUNTER_1061',cmd,h);
    else{
     const before=g.goldLedger1067||window.ascHotfix1067.ledger(g);
     result=R.claimBeastReward(g,h,cmd);
-    if(!result.error){window.ascHotfix1067.ledger(g,before,{source:'Encounter reward',hero:h,cardId:'EN005',detail:'Warg Hunt'});mpScheduleState()}
+    if(!result.error){
+     const reward=result.beastReward;
+     window.ascHotfix1067.ledger(g,before,{source:'Encounter reward',hero:h,cardId:reward.cardId,detail:reward.name});
+     mpScheduleState();
+    }
    }
    if(result?.error)log(result.error);
   }finally{busy=false;render()}
@@ -197,7 +201,7 @@ function install(){
   panel.replaceChildren();panel.hidden=!offers.length&&!webs.length;
   for(const offer of offers){
    const line=document.createElement('div');line.textContent=`${offer.name} reward `;
-   for(const [choice,label] of [['gold','Gain 25 Gold'],['loot','Draw one source-matched Loot card']]){
+   for(const [choice,label] of [['gold',`Gain ${offer.gold} Gold`],['loot','Draw one source-matched Loot card']]){
     const button=document.createElement('button');button.textContent=label;
     button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&!online()||choice==='loot'&&!offer.loot;
     button.onclick=()=>claimBeast(h,offer.id,choice);line.appendChild(button);

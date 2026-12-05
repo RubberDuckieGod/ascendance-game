@@ -89,3 +89,31 @@ test('H002-010 permits an Enemy whose legacy Stealth broke when it declared the 
  game.tiles['0,0'].enemies[0].stealth=true;
  assert.equal(Rules.settle(game,play,strike).strike?.damage,2);
 });
+
+test('H002-010 can counter with the loaded crossbow but cannot fire its unloaded copy',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ057';
+ assert.equal(Rules.settle(game,play,strike).strike?.damage,2);
+ game.explosiveCrossbow1061={EQ057:true};
+ assert.match(Rules.settle(game,play,strike).error,/legal Basic Attack target/);
+});
+
+test('H002-010 admits EQ073 Hex only on the exact verified positive counterattack',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ073';
+ strike.enemyStatusSerial=1;
+ const settled=Rules.settle(game,play,strike);
+ assert.deepEqual(settled.wandCurseProof1061,{hero:'Lyra',round:3,targetId:'attacker',targetUid:'attacker',
+  eventId:'strike',endActivation:2,afterHp:6});
+ assert.equal(game.tiles['0,0'].enemies[0].hp,8);
+ assert.equal(game.enemyRules1074,undefined);
+ for(const enemyStatusSerial of [undefined,-1,2,10]){
+  assert.match(Rules.settle(game,play,{...strike,enemyStatusSerial}).error,/Enemy activation/);
+ }
+ const prevented={...strike,sourceConditions:['Protected'],enemyConditions:['Protected'],incoming:1,enemyHpAfter:8,afterDamage:0};
+ assert.equal(Rules.settle(game,play,prevented).wandCurseProof1061,undefined);
+ const lethal={...strike,incoming:8,enemyHpAfter:0,afterDamage:8};
+ assert.equal(Rules.settle(game,play,lethal).wandCurseProof1061?.afterHp,0);
+ game.equipped.Lyra.Weapon='EQ045';
+ assert.equal(Rules.settle(game,play,strike).wandCurseProof1061,undefined);
+});

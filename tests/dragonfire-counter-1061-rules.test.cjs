@@ -1,0 +1,128 @@
+'use strict';
+
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const Counter=require('../server/dragonfire-counter-1061.js');
+const World=require('../public/enemy-world-v1074.js');
+
+const cardId={Kael:'H009-018',Garruk:'H012-018',Lucien:'H015-005'};
+const raider={workbookId:'E001',name:'Goblin Raider',roomEnemyId3301:'raider',hp:6,max:6,move:1,conditions:[]};
+const tile=(edges,enemies=[])=>({id:'L001',name:'Forest Path',terrain:'Forest',revealed:true,edges,enemies});
+
+function state(hero,withEmber=true){
+ const card={id:cardId[hero],uid:cardId[hero]+'-0',speed:'Reaction',cost:Counter.rule(hero).cost};
+ return {phase:'Hero Phase',round:2,campaign:{instanceId32537:'counter-example',currentQuest:'Q004',questAttempt:1},
+  partyHeroes:[hero],heroRuntimeStates:{[hero]:{x:0,y:0,hp:8,actions:Counter.rule(hero).cost,conditions:[],hand:[card],discard:[]}},
+  equipped:{[hero]:{}},inventory:{[hero]:withEmber?[{id:'LT147',kind:'loot',qty:1}]:[]},
+  tiles:{'0,0':tile({E:1},[structuredClone(raider)]),'1,0':tile({W:1})}};
+}
+
+function request(g,hero){
+ return {hero,enemyId:'raider',cardUid:cardId[hero]+'-0',hitId:`${World.phaseToken(g)}:raider:1/1`,
+  hit:{heroKey:'0,0',enemyKey:'0,0',heroHpBefore:8,heroHpAfter:hero==='Garruk'?6:8,attackResolved:true}};
+}
+
+const strike=hero=>({enemyId:'raider',enemyHpBefore:6,enemyHpAfter:3,incoming:3,afterDamage:3,beforeState:{},heroConditions:[],
+ attack:{attackerId:hero,isAttack:true,ranged:false,weaponAttack:false,damageType:'Physical',eventId:'counter-1'}});
+
+test('Blood for Blood requires actual surviving loss and Riposte requires a resolved zero-damage Attack',()=>{
+ for(const hero of ['Garruk','Lucien']){
+  const game=state(hero),choice=request(game,hero);
+  assert.deepEqual(Counter.offer(game,choice),{hero,cardId:cardId[hero],cardUid:choice.cardUid,enemyId:'raider',
+   enemyName:'Goblin Raider',hitId:choice.hitId,scope:World.phaseToken(game),hit:choice.hit});
+  for(const changed of [{attackResolved:false},{heroHpAfter:hero==='Garruk'?8:6},{heroHpAfter:0},{heroHpBefore:100},
+   {heroHpAfter:9},{heroKey:'1,0'}]){
+   assert.ok(Counter.offer(game,{...choice,hit:{...choice.hit,...changed}}).error);
+  }
+  for(const hitId of [undefined,'not-an-activation',choice.hitId.replace(':1/1',':2/1'),choice.hitId.replace(':1/1',':1/5')]){
+   assert.ok(Counter.offer(game,{...choice,hitId}).error);
+  }
+  const misplaced=structuredClone(game);
+  misplaced.heroRuntimeStates[hero].x=1;
+  assert.match(Counter.offer(misplaced,choice).error,/current revealed Location/);
+  assert.ok(Counter.offer(game,{...choice,enemyId:'another'}).error);
+  assert.ok(Counter.offer(game,{...choice,cardUid:'another'}).error);
+  const unit=game.heroRuntimeStates[hero];
+  unit.attackOnlyActions=1;
+  assert.match(Counter.offer(game,choice).error,/saved general Action/);
+  unit.attackOnlyActions=0;unit.conditions=['Stunned'];
+  assert.match(Counter.offer(game,choice).error,/able to React/);
+ }
+});
+
+test('A moved attacker must use its legal reciprocal entry to the Hero’s current Location',()=>{
+ const game=state('Lucien'),choice=request(game,'Lucien');
+ game.tiles['1,0'].enemies=game.tiles['0,0'].enemies.splice(0);
+ assert.match(Counter.offer(game,choice).error,/legal entry/);
+ choice.hit.enemyRoute=['1,0','0,0'];
+ const approved=Counter.offer(game,choice);
+ assert.deepEqual(approved.hit.enemyRoute,choice.hit.enemyRoute);
+ assert.equal(Counter.settle(game,approved,strike('Lucien')).dragonfire.afterHp,2);
+ game.tiles['0,0'].edges.E=0;
+ assert.match(Counter.offer(game,choice).error,/legal entry/);
+});
+
+test('Each approved Basic Attack uses canonical base damage and a separate positive Ember receipt',()=>{
+ for(const hero of ['Garruk','Lucien']){
+  const game=state(hero),approved=Counter.offer(game,request(game,hero)),before=structuredClone(game);
+  const result=Counter.settle(game,approved,strike(hero));
+  assert.deepEqual(result,{hero,enemyId:'raider',baseHp:3,afterHp:2,damage:3,dragonfire:{hero,targetId:'raider',
+   baseHp:3,afterHp:2,damage:1,receipt:{scope:'["counter-example","Q004",1,0]',round:2,enemyUid:'raider',eventId:'counter-1'}}});
+  assert.deepEqual(game,before);
+  game[World.dragonfireField]={[hero]:result.dragonfire.receipt};
+  assert.deepEqual(Counter.settle(game,approved,strike(hero)),{hero,enemyId:'raider',baseHp:3,afterHp:3,damage:3});
+  game.round++;
+  assert.match(Counter.settle(game,approved,strike(hero)).error,/expired/);
+ }
+});
+
+test('A Basic counter works without an Ember or Weapon and cannot substitute a forged hit',()=>{
+ const hero='Garruk',game=state(hero,false),approved=Counter.offer(game,request(game,hero)),proof=strike(hero);
+ assert.deepEqual(Counter.settle(game,approved,{...proof,heroConditions:['Disarmed']}),
+  {hero,enemyId:'raider',baseHp:3,afterHp:3,damage:3});
+ for(const change of [candidate=>{candidate.enemyId='another'},candidate=>{candidate.attack.isAttack=false},
+  candidate=>{candidate.attack.attackerId='Lucien'},candidate=>{candidate.attack.ranged=true},
+  candidate=>{candidate.attack.weaponAttack=true},candidate=>{candidate.attack.eventId=''},
+  candidate=>{candidate.incoming=2},candidate=>{candidate.enemyHpBefore=7},candidate=>{candidate.heroConditions=['Stunned']}]){
+  const invalid=structuredClone(proof);change(invalid);
+  assert.ok(Counter.settle(game,approved,invalid).error);
+ }
+});
+
+test('No Ember receipt is created if the base counter deals zero or already defeats its Enemy',()=>{
+ const hero='Lucien',game=state(hero),approved=Counter.offer(game,request(game,hero)),proof=strike(hero);
+ for(const damage of [0,6]){
+  assert.deepEqual(Counter.settle(game,approved,{...proof,incoming:damage,afterDamage:damage,enemyHpAfter:6-damage}),
+   {hero,enemyId:'raider',baseHp:6-damage,afterHp:6-damage,damage});
+ }
+ assert.equal(World.dragonfireAvailable(game,hero),true);
+});
+
+
+test('Counter Strike needs the exact zero-cost physical card, actual prevention and the original attacker',()=>{
+ const hero='Kael',game=state(hero),offer=request(game,hero),approved=Counter.offer(game,offer);
+ assert.equal(approved.cardId,'H009-018');
+ assert.equal(game.heroRuntimeStates.Kael.actions,0);
+ assert.equal(Counter.settle(game,approved,strike(hero)).dragonfire.afterHp,2);
+ for(const hit of [{attackResolved:false},{heroHpAfter:7},{enemyKey:'1,0'}]){
+  assert.ok(Counter.offer(game,{...offer,hit:{...offer.hit,...hit}}).error);
+ }
+ const wrongCost=structuredClone(game);
+ wrongCost.heroRuntimeStates.Kael.hand[0].cost=1;
+ assert.match(Counter.offer(wrongCost,offer).error,/exact Counter Strike/);
+ const attackOnly=structuredClone(game);
+ Object.assign(attackOnly.heroRuntimeStates.Kael,{actions:1,attackOnlyActions:1});
+ assert.equal(Counter.offer(attackOnly,offer).cardId,'H009-018');
+});
+
+test('An immediate Counter Strike replays phase-dependent Enemy defenses in Hero Phase',()=>{
+ const hero='Kael',game=state(hero),enemy=game.tiles['0,0'].enemies[0];
+ Object.assign(enemy,{workbookId:'E024',name:'Armored Boar'});
+ const current=request(game,hero),normal=Counter.offer(game,current);
+ const immediate=Counter.offer(game,{...current,immediate:true});
+ assert.equal(immediate.immediate,true);
+ assert.equal(Counter.settle(game,immediate,strike(hero)).dragonfire.afterHp,2);
+ assert.match(Counter.settle(game,normal,strike(hero)).error,/Enemy’s defenses/);
+ const worldDamage={...strike(hero),afterDamage:2,enemyHpAfter:4};
+ assert.equal(Counter.settle(game,normal,worldDamage).dragonfire.afterHp,4);
+});

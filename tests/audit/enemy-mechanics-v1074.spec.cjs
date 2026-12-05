@@ -64,7 +64,18 @@ function fixture(options={}){
   Object.assign(body,{actions:options.turnActions?.[hero]??3,hp:80,maxHp:80,conditions:[],stealth:false,...placement});delete body.key;
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
   g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
+  if(g.equipped[hero].Weapon==='EQ073'){
+   const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ073');
+   if(index<0)throw Error('Expected the stocked Wand of Curses.');
+   stock.splice(index,1);
+  }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
+  if(options.emberOwner===hero){
+   const index=g.lootDeck.indexOf('LT147');
+   if(index<0)throw Error('Missing the physical Dragonfire Ember.');
+   g.lootDeck.splice(index,1);
+   addInventoryItem(hero,'LT147','loot',1);
+  }
   const zones=hero==='Aldric'?[g.heroHand,g.heroDeck,g.heroDiscard]:hero==='Lyra'?[g.lyraHand,g.lyraDeck,g.lyraDiscard]:hero==='Seraphine'?[g.seraphineHand,g.seraphineDeck,g.seraphineDiscard]:[body.hand,body.deck,body.discard];
   const source=zones.flat(),cards=(options.cards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id||c.name===id);if(!card)throw Error('Missing printed reaction card '+id);return card});
   for(const zone of zones)zone.splice(0);
@@ -325,13 +336,16 @@ for (const scenario of [
  { card: 'H002-009', name: 'Feint is unavailable after damage', prevented: false, choice: '2' },
  { card: 'H002-010', name: 'Uncanny Reflexes declares Stealth before damage', prevented: false, choice: '1', stage: 'declare', stealth: true },
  { card: 'H002-010', name: 'Uncanny Reflexes counters after damage', prevented: false, choice: '2', stage: 'declare', counter: true },
+ { card: 'H002-010', name: 'Uncanny Reflexes counters with LT147 Dragonfire Ember', prevented: false, choice: '2', stage: 'declare', counter: true, ember: true },
+ { card: 'H002-010', name: 'Uncanny Reflexes owner chooses EQ073 Hex after actual positive damage', prevented: false, choice: '2', stage: 'declare', counter: true, wandCurse: true },
+ { card: 'H002-010', name: 'Uncanny Reflexes settles EQ073 Hex and LT147 Dragonfire Ember from the same counterattack', prevented: false, choice: '2', stage: 'declare', counter: true, wandCurse: true, ember: true },
 ]) test(`${scenario.card} ${scenario.name} in an immediate Last Stand activation`, async ({ browser }) => {
  test.setTimeout(90000);
  const room = await setup(browser, {
-  party: ['Aldric', 'Lyra'], turnActions: { Aldric: 3, Lyra: 1 },
+  party: ['Aldric', 'Lyra'], turnActions: { Aldric: 3, Lyra: 1 }, emberOwner: scenario.ember ? 'Lyra' : null,
   tiles: { '0,0': { id: 'L021', name: 'Goblin Throne Room' } },
   heroes: { Aldric: { key: '1,0' }, Lyra: { conditions: scenario.prevented ? ['Protected'] : [] } },
-  equipped: { Aldric: { Weapon: 'EQ045' }, Lyra: { Weapon: scenario.counter ? 'EQ045' : null, Armor: 'EQ086', Shield: 'EQ078' } },
+  equipped: { Aldric: { Weapon: 'EQ045' }, Lyra: { Weapon: scenario.wandCurse ? 'EQ073' : scenario.counter ? 'EQ045' : null, Armor: 'EQ086', Shield: 'EQ078' } },
   cards: { Lyra: [scenario.card, ...(scenario.draw ? ['H002-001'] : [])] },
   deckCards: scenario.draw ? { Lyra: ['H002-002', 'H002-003', 'H002-004'] } : {},
   enemies: [{ id: 'E032', patch: { hp: 15, armor: 0, attack: 0, range: 0 } }],
@@ -382,16 +396,36 @@ for (const scenario of [
   });
   const read = () => {
    const king = g.tiles['0,0'].enemies.find(enemy => enemyId322(enemy) === 'E032');
-   return { enemyId: king?.roomEnemyId3301, enemyHp: king?.hp, enemyConditions: king?.conditions,
+   return { enemyId: king?.roomEnemyId3301, enemyUid: king?.enemyUid1074 || king?.roomEnemyId3301, enemyHp: king?.hp, enemyConditions: king?.conditions,
     hp: g.lyra.hp, actions: g.lyra.actions, stealth: g.lyra.stealth,
     hand: g.lyraHand.map(card => card.uid), deck: g.lyraDeck.map(card => card.uid),
-    discard: g.lyraDiscard.map(card => card.uid), round: g.round, phase: g.phase };
+    discard: g.lyraDiscard.map(card => card.uid), round: g.round, phase: g.phase,
+    curse: ascEnemyWorld1074.state(g).effects.find(effect => effect.sourceId === 'EQ073'),
+    curseRound: ascEnemyWorld1074.state(g).receipts.wandCurseHex1061?.Lyra,
+    ember: g.dragonfireEmber1061?.Lyra, emberCopies: g.inventory.Lyra.find(row=>row.id==='LT147')?.qty||0 };
   };
   const before = await worker.evaluate(read);
   expect(before).toMatchObject({ enemyHp: 15, hp: 80, actions: 1, discard: [], round: 3 });
   expect(before.hand).toHaveLength(scenario.draw ? 2 : 1);
   if (scenario.draw) expect(before.deck).toHaveLength(3);
+  let priorLyraOffers;
   await worker.locator('#attack').click();
+  if(scenario.wandCurse){
+   const chooser=owner.locator('#reactionOverlay');
+   await expect(chooser.getByText(/Wand of Curses/)).toBeVisible();
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   const curseOffer=await owner.evaluate(()=>enemyAudit1074.packets.find(message=>
+    message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.ability==='EQ073.Hex').data);
+   expect(curseOffer).toMatchObject({hero:'Lyra',responderRole:'Lyra',resolverRole:'Aldric'});
+   await worker.evaluate(id=>mpSend('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'attack'}),curseOffer.id);
+   await worker.waitForFunction(id=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_CHOICE_REJECTED1074'&&message.data.id===id),curseOffer.id);
+   priorLyraOffers=await owner.evaluate(()=>enemyAudit1074.packets.filter(message=>
+    message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.lyraStage).map(message=>message.data));
+   await reload(room,1);
+   await owner.waitForFunction(id=>enemyAudit1074.packets.some(message=>
+    message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id),curseOffer.id);
+   await chooser.getByRole('button',{name:'Choose Hex'}).click({timeout:10000});
+  }
   await worker.waitForFunction(() => enemyAudit1074.packets.some(message =>
    message.type === 'ENEMY_ACTIVATION_ACK1074' && !message.data?.duplicate), null, { timeout: 15000 });
   const { lyraCounters, lyraAtDamage, jobEnemyHP } = await worker.evaluate(enemyId => {
@@ -419,15 +453,17 @@ for (const scenario of [
   const offers = await Promise.all(room.pages.map(page => page.evaluate(() => enemyAudit1074.packets
    .filter(message => message.type === 'ENEMY_CHOICE_OFFER1074' && message.data?.lyraStage).map(message => message.data))));
   expect(offers[0]).toEqual([]);
+  if(priorLyraOffers)offers[1]=priorLyraOffers;
   const stages = scenario.draw ? ['feint', 'feint-discard'] : scenario.stage ? [scenario.stage] : [];
   expect(offers[1]).toEqual(stages.map(stage => expect.objectContaining({
    hero: 'Lyra', responderRole: 'Lyra', resolverRole: 'Aldric', lyraStage: stage, jobToken: expect.any(String),
   })));
-  expect(ownerPrompts).toHaveLength(stages.length);
+  expect(ownerPrompts).toHaveLength(stages.length + Number(Boolean(scenario.wandCurse)));
   expect(workerPrompts.every(prompt => !/Feint|Uncanny Reflexes/.test(prompt))).toBe(true);
   expect(committed.enemyConditions?.includes('Exposed') || false).toBe(scenario.prevented && !scenario.draw);
   if (scenario.counter) {
-   expect(lyraCounters).toEqual([{ enemyId: before.enemyId, hp: expected.hp, before: jobEnemyHP, after: committed.enemyHp }]);
+   const afterBasic=committed.enemyHp+Number(!!scenario.ember);
+   expect(lyraCounters).toEqual([{ enemyId: before.enemyId, hp: expected.hp, before: jobEnemyHP, after: afterBasic }]);
    expect(committed.enemyHp).toBeLessThan(jobEnemyHP);
    const proof=await worker.evaluate(() => {
     const request=enemyAudit1074.sent.find(message=>message.data.lyraStage==='settle-counter')?.data;
@@ -439,9 +475,22 @@ for (const scenario of [
    expect(proof.request).toMatchObject({priorId:offers[1][0].id, sourceUid:before.enemyId, cardUid:before.hand[0],
     strike:{payment:{cardUid:before.hand[0],before:1,after:0,attackOnly:0,discarded:true},heroHp:expected.hp}});
    expect(proof.accepted?.strike).toEqual({hero:'Lyra',cardUid:before.hand[0],eventId:proof.request.strike.attack.eventId,
-    sourceEnemyId:before.enemyId,targetId:before.enemyId,beforeHp:jobEnemyHP,afterHp:committed.enemyHp,
-    damage:jobEnemyHP-committed.enemyHp});
+    sourceEnemyId:before.enemyId,targetId:before.enemyId,beforeHp:jobEnemyHP,afterHp:afterBasic,
+    damage:jobEnemyHP-afterBasic});
+   if(scenario.ember){
+    expect(committed.emberCopies).toBe(1);
+    expect(proof.accepted.dragonfire).toMatchObject({hero:'Lyra',targetId:before.enemyId,baseHp:afterBasic,
+     afterHp:committed.enemyHp,damage:1,receipt:{round:3,eventId:proof.accepted.strike.eventId}});
+    expect(proof.duplicate.dragonfire).toEqual(proof.accepted.dragonfire);
+    expect(committed.ember).toEqual(proof.accepted.dragonfire.receipt);
+   }else expect(proof.accepted.dragonfire).toBeUndefined();
    expect(proof.duplicate?.strike).toEqual(proof.accepted.strike);
+   if(scenario.wandCurse){
+    expect(proof.accepted.wandCurseHex1061).toMatchObject({hero:'Lyra',round:3,targetId:before.enemyId,stat:'armor'});
+    expect(proof.duplicate.wandCurseHex1061).toEqual(proof.accepted.wandCurseHex1061);
+    expect(committed.curse).toMatchObject({sourceId:'EQ073',sourceHero:'Lyra',targetUid:before.enemyUid,stat:'armor',amount:-2,endActivation:2});
+    expect(committed.curseRound).toBe(3);
+   }
    expect(proof.altered?.reason).toMatch(/already settled/);
   } else {
    expect(await worker.evaluate(() => enemyAudit1074.sent.filter(message=>message.data.lyraStage==='settle-counter'))).toEqual([]);

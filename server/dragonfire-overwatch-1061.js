@@ -1,0 +1,128 @@
+'use strict';
+
+const World=require('../public/enemy-world-v1074.js');
+const Status=require('../public/status-rules-33627.js');
+const Healing=require('../public/healing-summons-rules-33627.js');
+const Fletching=require('../public/owlbear-fletching-1061.js');
+
+const hero='Rowan';
+const cardId='H005-017';
+const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=200;
+const locationKey=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+$/.test(value);
+const revealed=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
+const points=value=>Number.isSafeInteger(value)&&value>=0;
+const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
+
+function indexedEnemy(game,id){
+ if(!identifier(id))return null;
+ let found=null;
+ for(const [key,tile] of Object.entries(game?.tiles||{}))for(const enemy of tile?.enemies||[]){
+  if(enemy?.roomEnemyId3301!==id)continue;
+  if(found)return null;
+  const printed=World.C.byId[World.enemyId(enemy)];
+  if(!printed||!points(enemy.hp)||enemy.hp===0)return null;
+  found={enemy,key,printed};
+ }
+ return found;
+}
+
+function routeKeys(game,enemy,route){
+ const keys=Array.isArray(route)?route:[route?.fromKey,route?.toKey];
+ if(keys.length<2||keys.length>16||keys[0]!==enemy.key||
+    !keys.every(key=>locationKey(key)&&revealed(game.tiles[key]))||Status.movementError(enemy.enemy))return null;
+
+ const trial=structuredClone(game),source=indexedEnemy(trial,enemy.enemy.roomEnemyId3301);
+ const context=World.context(trial,source.enemy);
+ const movement=World.A.movement(context);
+ const budget=Math.max(0,context.enemy.move+movement.movementBonus+
+  World.buffs(trial,context.enemy.uid,'movement')-
+  Number(source.enemy.locationMovePenaltyRound===game.round?source.enemy.locationMovePenalty||0:0)-
+  Number(Status.has(source.enemy,'Slowed')));
+ const movementContext={...context,movement:{...movement,budget}};
+ const target=World.q052SectionTarget(trial,source.enemy)||World.B.chooseTarget(movementContext);
+ const plan=World.B.movePlan(movementContext,target);
+ if(keys.every((key,index)=>plan.path[index]===key))return [...keys];
+
+ let cost=0;
+ let difficultWaived=false;
+ for(let index=1;index<keys.length;index++){
+  const from=keys[index-1],to=keys[index],edge=World.edges(trial,from).find(edge=>edge.key===to);
+  if(!edge||edge.blocked||edge.fractured||World.B.engagedAt(context,from)&&!movement.ignoreEngagement)return null;
+  const difficult=context.tiles[from].difficult;
+  const waive=difficult&&movement.ignoreFirstDifficult&&!difficultWaived;
+  if(waive)difficultWaived=true;
+  cost+=1+Number(difficult&&!movement.ignoreTerrain&&!waive);
+ }
+ return cost<=budget?[...keys]:null;
+}
+
+function offer(game,{enemyId,cardUid,route}={}){
+ const target=indexedEnemy(game,enemyId),unit=Status.body(game,hero);
+ if(!target||!Healing.alive(game,hero)||Status.isConcealed(target.enemy)||
+    game.campaign?.downtime||game.campaign?.campaignEnded||
+    Status.actionError(unit,{duringTurn:false})||!World.dragonfireAvailable(game,hero)){
+  return {error:'Overwatch requires a visible living Enemy and a living Rowan with an available Dragonfire Ember.'};
+ }
+ const actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
+ if(!points(actions)||!points(attackOnly)||actions-attackOnly<1)return {error:'Overwatch requires one saved general Action.'};
+ const held=(unit.hand||[]).filter(card=>card?.uid===cardUid);
+ if(!identifier(cardUid)||held.length!==1||held[0].id!==cardId||held[0].speed!=='Reaction'||held[0].cost!==1){
+  return {error:'Rowan must hold the exact Overwatch Reaction.'};
+ }
+ const keys=routeKeys(game,target,route);
+ if(!keys)return {error:'Overwatch requires the Enemy’s connected, revealed entry route.'};
+ const tileKey=keys.at(-1),rowanKey=World.key(Status.position(game,hero));
+ const weapon=Fletching.rangedAttack(game,hero,{tileKey,card:held[0],allowOverwatch:true});
+ if(!revealed(game.tiles[rowanKey])||!weapon)return {error:'The Enemy must enter a Location Rowan can target with his ranged Weapon.'};
+ return {hero,enemyId,cardUid,tileKey,rowanKey,weaponId:weapon.weaponId,route:keys,enemyName:target.printed.name,
+  scope:World.phaseToken(game)};
+}
+
+function settle(game,approved,strike,{withRules=(_,apply)=>apply()}={}){
+ if(!approved||approved.hero!==hero||approved.scope!==World.phaseToken(game))return {error:'This Overwatch offer has expired.'};
+ const current=offer(game,approved);
+ if(current.error)return current;
+ if(current.tileKey!==approved.tileKey||current.rowanKey!==approved.rowanKey||current.weaponId!==approved.weaponId){
+  return {error:'This Overwatch must use the original Enemy entry and Rowan’s ranged Weapon.'};
+ }
+ const {enemyId,enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
+ const ranged=current.rowanKey!==current.tileKey;
+ if(enemyId!==current.enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==ranged||
+    !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!=='physical'){
+  return {error:'The receipt must identify Rowan’s Overwatch Attack against the original Enemy.'};
+ }
+ const trial=structuredClone(game),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
+ const max=Math.max(enemy.hp,Number(enemy.max||0),Number(enemy.maxHp||0),Number(target.printed.hp||0));
+ if(!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>max||!points(enemyHpAfter)||enemyHpAfter>enemyHpBefore||
+    !points(incoming)||incoming>9999||!points(afterDamage)||afterDamage!==enemyHpBefore-enemyHpAfter||
+    !record(beforeState)||!Array.isArray(heroConditions)){
+  return {error:'The Overwatch receipt does not match the Enemy’s Health and damage.'};
+ }
+ trial.phase='World Phase';
+ const unit=Status.body(trial,hero);
+ unit.conditions=structuredClone(heroConditions);
+ if(!Status.wearWeapon(trial,hero,current.weaponId)||Status.actionError(unit,{duringTurn:false}))return null;
+ enemy.hp=enemyHpBefore;
+ enemy.enemyState1074=structuredClone(beforeState);
+ if(target.key!==current.tileKey){
+  const origin=trial.tiles[target.key],destination=trial.tiles[current.tileKey];
+  origin.enemies=origin.enemies.filter(candidate=>candidate!==enemy);
+  (destination.enemies??=[]).push(enemy);
+ }
+
+ const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
+  ranged,melee:!ranged,damageType:'Physical',eventId:attack.eventId};
+ const result=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false}));
+ if(result.damage!==afterDamage||enemy.hp!==enemyHpAfter){
+  return {error:'The Overwatch damage no longer matches the Enemy’s defenses.'};
+ }
+ const ember=withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,result.damage,attack.eventId));
+ return ember?{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
+  baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}:null;
+}
+
+function enemyEntryRoute(game,enemyId,route){
+ const enemy=indexedEnemy(game,enemyId);
+ return enemy?routeKeys(game,enemy,route):null;
+}
+module.exports={offer,settle,enemyEntryRoute};

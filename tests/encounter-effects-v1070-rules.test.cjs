@@ -146,6 +146,60 @@ test('Warg Hunt gates the real Gold or Loot choice on the roster and matches War
  assert.deepEqual(E.beastRewardOffers(wolfOnly,'Aldric').map(offer=>offer.loot),[false]);
 });
 
+test('Bear Territory uses all four printed bands and pays exactly one post-combat reward',()=>{
+ const c=card('EN014'),bear=env.makeEnemy('E025'),wolf=env.makeEnemy('E020');
+ assert.deepEqual([c.a,c.b,c.c,c.d],[
+  'Signs only; may avoid encounter','1 E025','1 E025 with +2 Health','1 E025 + 1 E020',
+ ]);
+ for(const [severity,expected] of [
+  [2,[]],[3,[['E025',bear.hp,bear.max]]],[5,[['E025',bear.hp+2,bear.max+2]]],
+  [7,[['E025',bear.hp,bear.max],['E020',wolf.hp,wolf.max]]],
+ ]){
+  const initial=fixture(c);initial.lootDeck=['LT088','LT082','LT080','LT084','LT055','LT001'];
+  const {game,result}=play(initial,pending(c,severity));
+  const roster=game.tiles['0,0'].enemies;
+  assert.deepEqual(roster.map(e=>[e.workbookId,e.hp,e.max]),expected);
+  assert.deepEqual(E.beastRewardOffers(game,'Aldric'),[]);
+  assert.equal(game.gold,100);
+  assert.deepEqual(game.lootDeck,initial.lootDeck);
+  assert.deepEqual(game.encDiscard.map(card=>card.id),['EN014']);
+  if(!roster.length){assert.deepEqual(result.spawned,[]);assert.equal(game.beastEncounterRewards1061,undefined);continue;}
+  const [receipt]=Object.values(game.beastEncounterRewards1061);
+  assert.deepEqual(receipt.enemyIds,roster.map(e=>e.roomEnemyId3301));
+  assert.ok(E.claimBeastReward(game,'Aldric',{receipt:receipt.id,choice:'gold'}).error);
+  roster[0].hp=0;
+  if(severity===7){
+   assert.deepEqual(E.settleBeastRewards(game),[]);
+   assert.ok(E.claimBeastReward(game,'Aldric',{receipt:receipt.id,choice:'loot'}).error);
+   roster[1].hp=0;
+  }
+  assert.equal(E.settleBeastRewards(game).length,1);
+  assert.deepEqual(E.beastRewardOffers(game,'Rowan'),[]);
+  assert.deepEqual(E.beastRewardOffers(game,'Aldric'),[{id:receipt.id,name:'Bear Territory',gold:30,loot:true}]);
+  const cmd={receipt:receipt.id,choice:'loot'};
+  assert.ok(E.claimBeastReward(game,'Rowan',cmd).error);
+  const paid=structuredClone(game);
+  assert.equal(E.claimBeastReward(paid,'Aldric',{...cmd,choice:'gold'}).beastReward.gold,30);
+  assert.deepEqual(paid.lootDeck,initial.lootDeck);
+  assert.equal(paid.gold,130);
+  assert.ok(E.claimBeastReward(paid,'Aldric',cmd).error);
+  assert.deepEqual(E.settleBeastRewards(paid),[]);
+  for(const [random,item] of [[0,'LT088'],[0.51,'LT082'],[0.99,severity===7?'LT080':'LT082']]){
+   const saved=JSON.parse(JSON.stringify(game));
+   const claim=E.claimBeastReward(saved,'Aldric',cmd,{random:()=>random});
+   assert.deepEqual(claim.beastReward.lootIds,[item]);
+   assert.equal(saved.inventory.Aldric.find(row=>row.id===item).qty,1);
+   assert.deepEqual(saved.lootDeck,initial.lootDeck.filter(id=>id!==item));
+   assert.equal(saved.gold,100);
+   assert.ok(E.claimBeastReward(saved,'Aldric',cmd).error);
+  }
+  const depleted=structuredClone(game);depleted.lootDeck=['LT084','LT055','LT001'];
+  assert.equal(E.beastRewardOffers(depleted,'Aldric')[0].loot,false);
+  assert.match(E.claimBeastReward(depleted,'Aldric',cmd).error,/30 Gold option/);
+  assert.equal(E.claimBeastReward(depleted,'Aldric',{...cmd,choice:'gold'}).beastReward.gold,30);
+ }
+});
+
 test('Spider Webs earns one source-matched draw with cleared webs, or two physical copies only after its Severity-five fight',()=>{
  const c=card('EN012'),g=fixture(c);
  g.lootDeck=['LT087',{id:'LT084',qty:2},'LT094'];
