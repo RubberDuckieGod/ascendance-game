@@ -6,6 +6,223 @@ async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd
 async function stop(proc){if(proc&&proc.exitCode===null){const done=once(proc,'exit');proc.kill('SIGTERM');await done}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<250;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type).join(','))},async rpc(type,op,extra={}){const id=extra.id||`${type}-${op}-${Date.now()}-${Math.random()}`,at=this.send(type,{id,op,hero,round:1,...extra});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},close(){ws.close()}}}
 
+test('actual Q009 room: Cave Entrance requires a revealed reciprocal route and resumes its pending draw after restart',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q009-cave-room-')),p=await port(),clients=[];
+ const entrance={id:'L012',name:'Cave Entrance',terrain:'Cave',edges:{N:1,E:0,S:0,W:1},
+  required:'One open connection must lead to a Cave, Mine, or Underground Location.',enemies:[]};
+ const caveSave=revealed=>{
+  const g=game(false);
+  g.activeHero='Aldric';
+  g.tiles['1,0']={id:'L026',name:'Crystal Cavern',terrain:'Cave',type:'Cavern',traits:['Underground'],
+   can:['Cave','Mine','Underground'],edges:{N:1,E:1,S:1,W:1},enemies:[],revealed,visited:true,revealResolved:true};
+  g.pool=[structuredClone(entrance)];
+  g.campaign={currentQuest:'Q009',activeEvent:'WE003',instanceId32537:'ISOLATED-Q009-CAVE',
+   questStatus:{Q009:'Available'},day:1,history:[],downtime:false};
+  return {game:g,adventureStarted32723:true};
+ };
+ const join=async(room,hero='Aldric',token)=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  const credential=await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL');
+  return {socket,token:credential.data.token};
+ };
+ let proc;
+ try{
+  const blockedRoom='Q009-CAVE-BLOCKED',room='Q009-CAVE-ROOM',roomSave=path.join(dir,room+'.json');
+  fs.writeFileSync(path.join(dir,blockedRoom+'.json'),JSON.stringify({state:caveSave(false)}));
+  fs.writeFileSync(roomSave,JSON.stringify({state:caveSave(true)}));
+  proc=await start(dir,p);
+  const {socket:blocked}=await join(blockedRoom);
+  assert.equal((await blocked.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw={origin:{x:1,y:0},validTileIds:['L012']};
+  const place={tileId:'L012',x:2,y:0,edges:entrance.edges};
+  const explore=(socket,op,data)=>socket.rpc('EXPLORATION_COMMAND',op,data);
+  assert.equal((await explore(blocked,'EXPLORE_DRAW',draw)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await explore(blocked,'EXPLORE_DIRECT_PLACE',place)).type,'EXPLORATION_COMMAND_REJECTED');
+  const unchanged=(await blocked.canonical()).data.game;
+  assert.equal(unchanged.actions,3);
+  assert.deepEqual(unchanged.pool.map(tile=>tile.id),['L012']);
+  assert.equal(unchanged.tiles['2,0'],undefined);
+  const {socket:host,token}=await join(room);
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const drew=await explore(host,'EXPLORE_DRAW',draw);
+  assert.equal(drew.type,'EXPLORATION_COMMAND_ACK',drew.data.reason);
+  assert.equal(drew.data.result.pending.tile.required,entrance.required);
+  assert.equal(drew.data.turn.actions.Aldric,2);
+  assert.equal((await explore(host,'EXPLORE_PLACE',{...place,edges:{N:0,E:1,S:0,W:1}})).type,'EXPLORATION_COMMAND_REJECTED');
+  const pending=JSON.parse(fs.readFileSync(roomSave,'utf8')).state;
+  assert.equal(pending.explorationAuthority3305.pendingByHero.Aldric.tile.required,entrance.required);
+  assert.deepEqual(pending.game.pool,[]);
+  assert.equal(pending.game.tiles['2,0'],undefined);
+  for(const socket of clients)socket.close();
+  await stop(proc);
+  proc=await start(dir,p);
+  const {socket:restored}=await join(room,'Aldric',token);
+  const {socket:peer}=await join(room,'Rowan');
+  const settled=await explore(restored,'EXPLORE_PLACE',place);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.equal((await explore(restored,'EXPLORE_PLACE',place)).type,'EXPLORATION_COMMAND_REJECTED');
+  for(const socket of [restored,peer]){
+   const {game:g,explorationAuthority3305:authority}=(await socket.canonical()).data;
+   assert.equal(authority.pendingByHero.Aldric,undefined);
+   assert.equal(g.tiles['2,0'].id,'L012');
+   assert.deepEqual(g.tiles['2,0'].edges,entrance.edges);
+   assert.deepEqual(g.hero,{x:1,y:0});
+   assert.equal(g.actions,2);
+   assert.deepEqual(g.pool,[]);
+  }
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual Q009 room: Stonebrook can draw the single Rocky Pass and rejects a closed rotation',{timeout:12000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q009-rocky-room-')),p=await port(),room='Q009-ROCKY-ROOM',clients=[];
+ const g=game(false);
+ g.activeHero='Aldric';g.hero={x:0,y:0};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',terrain:'Village',can:['Forest','Road','River','Meadow'],
+  edges:{N:1,E:1,S:1,W:1},enemies:[],visited:true,revealResolved:true}};
+ g.pool=[
+  {id:'L012',name:'Cave Entrance',terrain:'Cave',edges:{N:1,E:0,S:0,W:1},enemies:[]},
+  {id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Pass',traits:['Outdoor','Rocky'],can:['Hills','Mountain','Forest','Road','Cave'],
+   edges:{N:1,E:0,S:1,W:0},enemies:[]},
+  {id:'L026',name:'Crystal Cavern',terrain:'Cave',edges:{N:1,E:1,S:1,W:1},enemies:[]},
+ ];
+ g.campaign={currentQuest:'Q009',activeEvent:'WE003',instanceId32537:'ISOLATED-Q009-ROCKY',
+  questStatus:{Q009:'Available'},day:1,history:[],downtime:false};
+ const join=async hero=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ let proc;
+ try{
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const host=await join('Aldric'),peer=await join('Rowan');
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=ids=>host.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:ids});
+  assert.equal((await draw(['L012'])).type,'EXPLORATION_COMMAND_REJECTED');
+  const pending=await draw(['L012','L009']);
+  assert.equal(pending.type,'EXPLORATION_COMMAND_ACK',pending.data.reason);
+  assert.equal(pending.data.result.pending.tile.id,'L009');
+  assert.equal(pending.data.turn.actions.Aldric,2);
+  const place=edges=>host.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L009',x:1,y:0,edges});
+  assert.equal((await place({N:1,E:0,S:1,W:0})).type,'EXPLORATION_COMMAND_REJECTED');
+  const edges={N:0,E:1,S:0,W:1},placed=await place(edges);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  const board=(await peer.canonical()).data.game;
+  assert.equal(board.tiles['1,0'].id,'L009');
+  assert.deepEqual(board.tiles['1,0'].edges,edges);
+  assert.deepEqual(board.tiles['0,0'].can,['Forest','Road','River','Meadow']);
+  assert.deepEqual(board.pool.map(tile=>tile.id).sort(),['L012','L026']);
+  assert.equal(board.actions,2);
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual Q009 room: Prison Pens joins Goblin Mines only through reciprocal open edges',{timeout:12000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q009-prison-room-')),p=await port(),clients=[];
+ const prison={id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Indoor','Prison'],
+  edges:{N:1,E:1,S:0,W:1},enemies:[]};
+ const setup=(id,quest='Q009')=>{
+  const g=game(false);
+  g.activeHero='Aldric';
+  g.tiles['1,0']={id,name:id==='L031'?'Goblin Mines':'Abandoned Mine',terrain:'Mine',
+   can:id==='L031'?['Mine','Cave','Underground','Goblin Stronghold']:['Cave','Mine','Hills','Goblin Mine'],
+   edges:{N:0,E:1,S:1,W:1},enemies:[],revealed:true,visited:true,revealResolved:true};
+  g.pool=[structuredClone(prison)];
+  g.campaign={currentQuest:quest,activeEvent:'WE003',instanceId32537:'ISOLATED-Q009-PRISON',
+   questStatus:{[quest]:'Available'},day:1,history:[],downtime:false};
+  return {game:g,adventureStarted32723:true};
+ };
+ const join=async(room,hero='Aldric')=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ let proc;
+ try{
+  const room='Q009-PRISON',blockedRoom='Q009-PRISON-BLOCKED';
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:setup('L031')}));
+  fs.writeFileSync(path.join(dir,blockedRoom+'.json'),JSON.stringify({state:setup('L018')}));
+  proc=await start(dir,p);
+  const draw=socket=>socket.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:1,y:0},validTileIds:['L023']});
+  const place=(socket,op,edges)=>socket.rpc('EXPLORATION_COMMAND',op,{tileId:'L023',x:2,y:0,edges});
+  const blocked=await join(blockedRoom);
+  assert.equal((await blocked.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await draw(blocked)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await place(blocked,'EXPLORE_DIRECT_PLACE',prison.edges)).type,'EXPLORATION_COMMAND_REJECTED');
+  const untouched=(await blocked.canonical()).data.game;
+  assert.equal(untouched.actions,3);
+  assert.deepEqual(untouched.pool.map(tile=>tile.id),['L023']);
+  const host=await join(room),peer=await join(room,'Rowan');
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const drew=await draw(host);
+  assert.equal(drew.type,'EXPLORATION_COMMAND_ACK',drew.data.reason);
+  assert.equal(drew.data.result.pending.tile.id,'L023');
+  assert.equal(drew.data.turn.actions.Aldric,2);
+  assert.equal((await place(host,'EXPLORE_PLACE',{N:1,E:1,S:1,W:0})).type,'EXPLORATION_COMMAND_REJECTED');
+  const placed=await place(host,'EXPLORE_PLACE',prison.edges);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  const board=(await peer.canonical()).data.game;
+  assert.deepEqual(board.tiles['2,0'].edges,prison.edges);
+  assert.deepEqual(board.tiles['2,0'].traits,['Indoor','Prison']);
+  assert.equal(board.tiles['2,0'].terrain,'Fortress');
+  assert.equal(board.actions,2);
+  assert.deepEqual(board.pool,[]);
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('actual Q009 room: a legacy Cave Entrance reserves its open exit against Prison Pens and accepts Crystal Cavern',{timeout:12000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q009-cave-exit-')),p=await port(),room='Q009-CAVE-EXIT';
+ const g=game(false);
+ g.activeHero='Aldric';g.hero={x:2,y:-1};
+ g.tiles={
+  '0,0':{id:'L009',terrain:'Hills',edges:{N:0,E:1,S:0,W:1},enemies:[]},
+  '1,0':{id:'L012',name:'Cave Entrance',terrain:'Cave',edges:{N:1,E:0,S:0,W:1},enemies:[],
+   required:'One open connection must lead to a Cave, Mine, or Underground Location.'},
+  '2,-1':{id:'L031',name:'Goblin Mines',terrain:'Mine',can:['Mine','Cave','Underground','Goblin Stronghold'],
+   edges:{N:0,E:1,S:1,W:1},enemies:[]},
+  '2,0':{id:'L028',terrain:'Cave',edges:{N:1,E:1,S:0,W:1},enemies:[]},
+  '3,-1':{id:'L034',terrain:'Cave',edges:{N:1,E:1,S:1,W:1},enemies:[]},
+ };
+ g.pool=[{id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Indoor','Prison'],
+  edges:{N:1,E:1,S:0,W:1},enemies:[]},
+ {id:'L029',name:'Collapsed Tunnel',terrain:'Cave',edges:{N:1,E:0,S:1,W:0},enemies:[]},
+ {id:'L026',name:'Crystal Cavern',terrain:'Cave',edges:{N:1,E:1,S:1,W:1},enemies:[]}];
+ g.campaign={currentQuest:'Q009',activeEvent:'WE003',instanceId32537:'ISOLATED-Q009-CAVE-EXIT',
+  questStatus:{Q009:'Available'},day:1,history:[],downtime:false};
+ let proc,host;
+ try{
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  host=await client(p,room,'Aldric');
+  await host.wait(host.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=ids=>host.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:2,y:-1},validTileIds:ids});
+  assert.equal((await draw(['L023'])).type,'EXPLORATION_COMMAND_REJECTED');
+  const denied=await host.rpc('EXPLORATION_COMMAND','EXPLORE_DIRECT_PLACE',{
+   tileId:'L023',x:1,y:-1,edges:{N:0,E:1,S:1,W:1},
+  });
+  assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+  const wrongRotation=await host.rpc('EXPLORATION_COMMAND','EXPLORE_DIRECT_PLACE',{
+   tileId:'L029',x:1,y:-1,edges:{N:0,E:1,S:1,W:1},
+  });
+  assert.equal(wrongRotation.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await host.canonical()).data.game.actions,3);
+  const drew=await draw(['L023','L026']);
+  assert.equal(drew.type,'EXPLORATION_COMMAND_ACK',drew.data.reason);
+  assert.equal(drew.data.result.pending.tile.id,'L026');
+  const placed=await host.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{
+   tileId:'L026',x:1,y:-1,edges:{N:1,E:1,S:1,W:1},
+  });
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  const board=(await host.canonical()).data.game;
+  assert.equal(board.tiles['1,-1'].id,'L026');
+  assert.deepEqual(board.pool.map(tile=>tile.id).sort(),['L023','L029']);
+  assert.equal(board.actions,2);
+ }finally{host?.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 function q063Save(){
  const initial=game(false);
  const location=(id,name,terrain,edges,fields={})=>({id,name,terrain,edges,enemies:[],...fields});
