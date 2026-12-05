@@ -4308,3 +4308,71 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: LT187 waives one p
   await info.attach('lt187-q071-waiver',{contentType:'application/json',body:JSON.stringify({prompts,before,after},null,2)});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])for(const spell of [
+ {hero:'Malachar',card:'H011-018',name:'Static Reprisal',key:'0,0',enemyKey:'-1,0',damage:2},
+ {hero:'Veyra',card:'H013-017',name:'Malefic Echo',key:'1,0',enemyKey:'0,0',damage:0},
+])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'} pays ${spell.name} for its printed non-Attack effect`,async({browser},info)=>{
+ const weapon=multi?'EQ069':'EQ061',cost=multi?1:0,token='native-apprentice-reaction';
+ const room=await setup(browser,{party:['Lyra',spell.hero],turnActions:{Lyra:3,[spell.hero]:1},
+  heroes:{Lyra:{key:spell.damage?'3,0':'0,0',hp:16,maxHp:16},[spell.hero]:{key:spell.key,hp:16,maxHp:16}},
+  equipped:{[spell.hero]:{Weapon:weapon}},cards:{[spell.hero]:[spell.card]},activeEncounterToken:token,
+  deckCards:{[spell.hero]:(spell.hero==='Malachar'?['H011-001','H011-002','H011-003']:['H013-001','H013-002','H013-003'])},
+  enemies:[{id:'E001',key:spell.enemyKey,patch:{hp:20,max:20,move:spell.damage?1:0,conditions:spell.damage?[]:['Staggered']}}]},multi);
+ const [worker,owner=worker]=room.pages,prompts=[[],[]];
+ const read=(page,card)=>page.evaluate(({hero,card})=>({round:g.round,enemy:ascEnemyWorld1074.all(g).find(row=>row.en.enemyId==='E001')?.en.hp,
+  staff:runtimeHeroState(hero).apprenticeStaffUsedEncounter32611,wand:g.enemyRules1074.apprenticeWandCasts1061?.[hero],
+  paid:runtimeHeroState(hero).discard.find(held=>held.id===card)?.uid}),{hero:spell.hero,card});
+ try{
+  for(const [index,page] of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(dialog.message().includes(`Play ${spell.name}`)){
+     prompts[index].push(dialog.message());
+     return page===owner?dialog.accept():dialog.dismiss();
+    }
+    return dialog.dismiss();
+   });
+  }
+  await worker.evaluate(({hero,card})=>{
+   enemyAudit1074.apprenticePayment=[];
+   const spend=window.spendExtraReaction;
+   window.spendExtraReaction=function(actor,held){
+    const before=heroActionCount(actor),result=spend.apply(this,arguments);
+    if(actor===hero&&held.id===card)enemyAudit1074.apprenticePayment.push({before,after:heroActionCount(actor),result,uid:held.uid});
+    return result;
+   };
+   if(hero==='Veyra'){
+    const end=ascStatus33627.enemyEnd;
+    ascStatus33627.enemyEnd=function(enemy){
+     const reapplied=ascStatusRules33627.has(enemy,'Staggered')&&enemy.statusDurations33628?.Staggered;
+     const result=end.apply(this,arguments);
+     if(reapplied)enemyAudit1074.echoEffect={reapplied,removed:!ascStatusRules33627.has(enemy,'Staggered')};
+     return result;
+    };
+   }
+  },{hero:spell.hero,card:spell.card});
+  const phase=finishRound(room);
+  if(multi&&spell.damage){
+   await expect(owner.locator('#reactionOverlay')).toContainText('Deal 2 Lightning damage');
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   await owner.locator('#reactionOverlay').getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  }
+  await phase;
+  const payment=await worker.evaluate(()=>enemyAudit1074.apprenticePayment);
+  expect(payment).toEqual([{before:1,after:1-cost,result:true,uid:expect.any(String)}]);
+  if(!multi||!spell.damage)expect(prompts[multi?1:0]).toEqual([expect.stringContaining(`for ${cost} Action`)]);
+  if(multi)expect(prompts[0]).toEqual([]);
+  if(!spell.damage){
+   const echo=await worker.evaluate(()=>enemyAudit1074.echoEffect);
+   expect(echo.removed).toBe(true);expect(JSON.stringify(echo.reapplied)).toContain('H013-017');
+  }
+  const after=await read(owner,spell.card);
+  expect(after).toMatchObject({round:4,enemy:20-spell.damage,paid:payment[0].uid});
+  if(multi)expect(after.wand).toEqual({cardId:spell.card,cardUid:payment[0].uid,round:3});
+  else expect(after.staff).toBe(token);
+  await reload(room,multi?1:0);
+  expect(await read(owner,spell.card)).toEqual(after);
+  await info.attach('apprentice-non-attack-reaction',{body:JSON.stringify({after,payment}),contentType:'application/json'});
+ }finally{await room.close()}
+});

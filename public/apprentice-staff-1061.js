@@ -15,5 +15,11 @@
   if(!token||caster[field]===token||game.enemyRules1074?.runicApprenticeCasts1061?.[hero]?.encounter===token)return null;
   return token;
  }
- return {field,discount};
+ function reactionPayment(game,hero,card,spentEncounter){
+  const available=/\bArcane\b/i.test(card?.traits||'')?discount(game,hero):null;
+  const staffEncounter=available&&available!==spentEncounter?available:null;
+  return {cost:Math.max(0,Number(card.cost)-Number(!!staffEncounter)),staffEncounter};
+ }
+ const apprenticeWeapon=(game,hero)=>['EQ061','EQ069'].includes(game.equipped?.[hero]?.Weapon);
+ return {field,discount,reactionPayment,apprenticeWeapon};
 });

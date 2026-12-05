@@ -1428,23 +1428,32 @@ async function offerMaleficEcho(enemy,status){
  const gg=G(),hero='Veyra',actor=S.body(gg,hero),token=enemy?.statusEnemyToken33627,found=W.find(gg,enemy,false);
  if(!found||!token||enemy.statusActivation33627?.start!==token||enemy.statusActivation33627?.end===token||
     !S.isHarmful(status)||S.has(enemy,status)||!W.party(gg).includes(hero)||num(actor?.hp)<=0||
-    num(actor.actions)-num(actor.attackOnlyActions)<1||S.actionError(actor,{duringTurn:false}))return false;
+    S.actionError(actor,{duringTurn:false}))return false;
  const from=W.key(S.position(gg,hero)),to=found.key;
  if(B.distance(context(enemy),from,to)>2)return false;
  const card=actor.hand?.find(card=>card.id==='H013-017'&&card.uid&&card.cost===1&&card.speed==='Reaction');
  if(!card)return false;
- const prompt=enemy.name+' removed '+status+'. Play Malefic Echo to reapply it for the current activation?';
+ const gear=window.ascApprenticeStaff1061;
+ const payment=gear.apprenticeWeapon(gg,hero)?gear.reactionPayment(gg,hero,card):null;
+ const cost=payment?.cost??card.cost;
+ if(num(actor.actions)-num(actor.attackOnlyActions)<cost)return false;
+ const prompt=`${enemy.name} removed ${status}. Play Malefic Echo for ${cost} Action${cost===1?'':'s'} to reapply it for the current activation?`;
  let receiptId;
  if(online()){
   const phaseTxnId=equipmentPhaseId();if(!phaseTxnId||!enemy.roomEnemyId3301)return false;
   receiptId=crypto.randomUUID();
   const wait=new Promise((resolve,reject)=>choiceWaiters.set(receiptId,{resolve,reject}));
+  const route=enemyEntryRoutes1074.get(enemy);
   mpSend('ENEMY_CHOICE_REQUEST1074',{id:receiptId,phaseTxnId,targetId:hero,sourceUid:enemy.roomEnemyId3301,
-   sourceHash1074:C.source.sha256,maleficEcho1061:{cardUid:card.uid,status,token,from,to}});
-  if((await wait).optionId!=='echo')return false;
+   sourceHash1074:C.source.sha256,maleficEcho1061:{cardUid:card.uid,status,token,from,to,
+    ...(payment&&route?.token===phaseTxnId?{route:route.keys}:{})}});
+  const answer=await wait;
+  if(answer.optionId!=='echo')return false;
+  if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
+   throw Error('Malefic Echo must use its approved Apprentice equipment payment.');
  }else if(!confirm(prompt))return false;
  if(G()!==gg||!W.find(gg,enemy,false)||S.has(enemy,status)||!actor.hand.some(held=>held.uid===card.uid)||
-    !spendExtraReaction(hero,card))return false;
+    !spendExtraReaction(hero,card,payment))return false;
  addCond(enemy,status);
  S.recordTemporaryApplication(enemy,status,{source:'H013-017',token,round:gg.round,duration:'Until the end of its current activation.'});
  if(receiptId)(gg.maleficEchoReceipts1061??={})[receiptId]={cardUid:card.uid,enemyId:enemy.roomEnemyId3301,status,token};
@@ -2093,7 +2102,8 @@ const postDamageCounters1061={
  Malachar:{id:'H011-018',label:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
 function staticReprisalAttack1061(enemy){
- return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&W.bloodletterAxe(G(),'Malachar');
+ return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&
+  (W.bloodletterAxe(G(),'Malachar')||window.ascApprenticeStaff1061?.apprenticeWeapon(G(),'Malachar'));
 }
 async function perfectRiposte1061(game,en,hit){
  const rules=globalThis.ascPerfectRiposte1061,source=W.find(game,en,false),hero='Lucien';
@@ -2128,17 +2138,20 @@ function enemyHitId1061(en,turn=enemyTurns.findLast(entry=>entry.enemy===en)){
 async function postDamageCounter1061(en,hero,hit){
  const game=G(),rule=postDamageCounters1061[hero],unit=S.body(game,hero);
  const dealt=hit.heroHpBefore-hit.heroHpAfter;
- if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!W.bloodletterAxe(game,hero))return;
+ const gear=window.ascApprenticeStaff1061,apprentice=rule.direct&&gear.apprenticeWeapon(game,hero);
+ if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!W.bloodletterAxe(game,hero)&&!apprentice)return;
  const canAttack=()=>{
   const entry=W.find(game,en,false),from=W.key(S.position(game,hero));
   if(G()!==game||!(num(unit?.hp)>0)||!entry||S.actionError(unit,{duringTurn:false}))return false;
   return rule.direct?W.B.distance(W.context(game,en),from,entry.key)<=rule.range:
    !globalThis.ascEnemyHeroAttack1074?.crossbowUnloaded(game,hero)&&!S.isConcealed(en)&&entry.key===from&&enemiesInWeaponRange(hero).some(target=>target.en===en);
  };
- const canPay=card=>num(unit.actions)-num(unit.attackOnlyActions)>=rule.cost&&unit.hand.some(held=>held.uid===card.uid);
  if(!canAttack()||!rule.direct&&hit.heroKey!==hit.enemyKey)return;
  const card=unit.hand?.find(held=>held.id===rule.id&&held.uid&&held.cost===rule.cost&&held.speed==='Reaction');
- if(!card||!canPay(card))return;
+ if(!card)return;
+ const payment=apprentice?gear.reactionPayment(game,hero,card):null,cost=payment?.cost??rule.cost;
+ const canPay=()=>num(unit.actions)-num(unit.attackOnlyActions)>=cost&&unit.hand.some(held=>held.uid===card.uid);
+ if(!canPay())return;
  const bound=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId(),sourceUid=en.roomEnemyId3301;
  const request=(stage,detail={})=>{
   const id=crypto.randomUUID(),result=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
@@ -2151,8 +2164,10 @@ async function postDamageCounter1061(en,hero,hit){
   const route=enemyEntryRoutes1074.get(en);
   const answer=await request('offer',{hit:{...hit,enemyRoute:route?.token===phaseTxnId?route.keys:undefined}});
   if(answer.optionId!=='counter')return;
- }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+rule.cost+' Action'+(rule.cost===1?'':'s')+'?'))return;
- if(!canAttack()||!canPay(card)||!window.spendExtraReaction(hero,card))return;
+  if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
+   throw Error('Static Reprisal must use its approved Apprentice equipment payment.');
+ }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+cost+' Action'+(cost===1?'':'s')+'?'))return;
+ if(!canAttack()||!canPay()||!window.spendExtraReaction(hero,card,payment))return;
  const target=W.find(game,en),strike={hero,enemy:en,receipt:null,direct:rule.direct,vampiric:W.vampiricSwordCopy(game,hero)};
  const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
  if(bound||maul||strike.vampiric)postDamageStrike=strike;

@@ -4983,9 +4983,9 @@ function extraCardInHand(h,id){let st=runtimeHeroState(h);return st?.hand?.find(
 function apprenticeStaffReactionDiscount32611(h,c){
  if(c?.id==='H004-009'&&(!mpConnected()||mpMode!=='remote'))return window.ascApprenticeStaff1061?.discount(g,h);
 }
-function spendExtraReaction(h,c){
- const st=runtimeHeroState(h),staffEncounter=apprenticeStaffReactionDiscount32611(h,c);
- const cost=staffEncounter?0:c?.cost;
+function spendExtraReaction(h,c,payment){
+ const st=runtimeHeroState(h),staffEncounter=payment?payment.staffEncounter:apprenticeStaffReactionDiscount32611(h,c);
+ const cost=payment?payment.cost:staffEncounter?0:c?.cost;
  if(!st||!c||st.actions<cost)return false;
  st.actions-=cost;
  if(staffEncounter)st[window.ascApprenticeStaff1061.field]=staffEncounter;

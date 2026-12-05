@@ -8107,3 +8107,96 @@ test('LT187 Q071 verifies the exact paid Mirage quote, refunds failed saves and 
  assert.equal(disk.tiles['1,0'].c56Crushed,true);
  assert.equal(W.moveCost(disk,'Aldric','1,0',{moveAction:true}).cost,1);
 });
+
+for(const weapon of ['EQ061','EQ069'])test(`${weapon} authenticates both Malefic Echo and Static Reprisal in the same Enemy activation`,async()=>{
+ const Staff=require('../public/apprentice-staff-1061.js'),Wand=require('../public/apprentice-wand-1061.js');
+ const name=`${weapon}-TWO-PRINTED-SPELL-REACTIONS`,file=path.join(dir,name+'.json'),encounter='apprentice-reaction-encounter';
+ const cost=weapon==='EQ061'?0:1;
+ const echo={id:'H013-017',uid:'apprentice-owned-echo',name:'Malefic Echo',cost:1,speed:'Reaction',traits:'Arcane; Curse; Spell'};
+ const reprisal={id:'H011-018',uid:'apprentice-owned-reprisal',name:'Static Reprisal',cost:1,speed:'Reaction',traits:'Arcane; Lightning; Spell'};
+ const cards={Veyra:echo,Malachar:reprisal};
+ const seed=fixture('E001',{enemy:{hp:9,conditions:['Staggered'],encounterToken:encounter},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Lyra','Malachar','Veyra'];g.lyra.x=2;
+  g.activeEncounter320={id:'EN001',token:encounter};
+  g.heroRuntimeStates={};
+  for(const [hero,x] of [['Malachar',0],['Veyra',1]]){
+   g.heroRuntimeStates[hero]={hp:7,maxHp:7,x,y:0,actions:cost,conditions:[],hand:[cards[hero]],deck:[],discard:[]};
+   g.equipped[hero]={Weapon:weapon,Accessory:[]};
+  }
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Malachar:true,Veyra:true},
+   actions:{Lyra:1,Malachar:cost,Veyra:cost}};
+ }});
+ fs.writeFileSync(file,JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const worker=await connect(name,'Lyra'),malachar=await connect(name,'Malachar'),veyra=await connect(name,'Veyra');
+ for(const p of [worker,malachar,veyra])await p.wait(p.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const started=worker.messages.length;
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ for(const peer of [malachar,veyra]){
+  if(cost)assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await peer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ }
+ const job=(await worker.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId};
+ const activation=`${game.campaign.instanceId32537}:Q003:1:1:enemy:1`;
+ const effect={cardUid:echo.uid,status:'Staggered',token:activation,from:'1,0',to:'0,0'};
+ const request=(id,owner,detail)=>worker.send('ENEMY_CHOICE_REQUEST1074',{...common,id,targetId:owner.hero,...detail});
+ const denied=request('APPRENTICE-OLD-STATUS',veyra,{maleficEcho1061:{...effect,token:activation.replace('enemy:1','enemy:2')}});
+ assert.equal((await worker.wait(denied,m=>m.data?.id==='APPRENTICE-OLD-STATUS')).data.optionId,'decline');
+ const expectedPayment={cost,staffEncounter:weapon==='EQ061'?encounter:null};
+ const accept=async(id,owner,detail,optionId)=>{
+  const at=owner.messages.length;request(id,owner,detail);
+  const offered=(await owner.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+  assert.match(optionId==='echo'?offered.prompt:offered.options[0].label,new RegExp(`for ${cost} Action|\\(${cost} Action`));
+  const wrong=worker.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+  assert.equal((await worker.wait(wrong,m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+  const accepted=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+  assert.deepEqual((await worker.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.apprenticePayment1061,expectedPayment);
+ };
+ const echoId='APPRENTICE-ECHO';await accept(echoId,veyra,{maleficEcho1061:effect},'echo');
+ const hitId=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`;
+ const hit={heroHpBefore:7,heroHpAfter:5,heroKey:'0,0',enemyKey:'0,0',attackResolved:true};
+ await accept('APPRENTICE-STATIC',malachar,{postDamageCounter1061:{stage:'offer',cardUid:reprisal.uid,hitId,hit}},'counter');
+ const strike={enemyId,enemyHpBefore:9,enemyHpAfter:7,incoming:2,afterDamage:2,beforeState:{},heroConditions:[],enemyConditions:[],
+  attack:{attackerId:'Malachar',isAttack:false,weaponAttack:false,ranged:false,damageType:'Lightning',eventId:'apprentice-two-lightning'}};
+ const settle=(id,receipt)=>worker.wait(request(id,malachar,{postDamageCounter1061:{stage:'settle',cardUid:reprisal.uid,hitId,strike:receipt}}),m=>m.data?.id===id);
+ assert.match((await settle('APPRENTICE-UNVERIFIED-STATIC',null)).data.reason,/needs its direct Lightning/);
+ assert.match((await settle('APPRENTICE-EXTRA-STATIC',{...strike,incoming:3})).data.reason,/exactly 2 Lightning/);
+ const confirmed=await settle('APPRENTICE-VERIFIED-STATIC',strike);
+ assert.equal(confirmed.type,'ENEMY_CHOICE_RESULT1074',confirmed.data.reason);assert.equal(confirmed.data.damage,2);
+ game.maleficEchoReceipts1061={[echoId]:{cardUid:echo.uid,enemyId,status:'Staggered',token:activation}};
+ Object.assign(game,{round:2,phase:'Hero Phase'});enemy.hp=7;S.remove(enemy,'Staggered');
+ S.body(game,'Malachar').hp=5;
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/discard the exact approved physical card/);
+ for(const hero of Object.keys(cards)){
+  const unit=S.body(game,hero);unit.discard.push(unit.hand.shift());unit.actions-=cost;
+ }
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Apprentice Reaction could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(one((await veyra.canonical()).data.game).hp,9);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const credential=(await veyra.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,ended=once(veyra.ws,'close');
+ veyra.ws.terminate();await ended;
+ const resumed=await connect(name,'Veyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const saved=(await resumed.canonical()).data.game;
+ assert.equal(one(saved).hp,7);assert.equal(S.body(saved,'Malachar').hp,5);assert.deepEqual(one(saved).conditions,[]);
+ for(const [hero,card] of Object.entries(cards)){
+  assert.deepEqual(S.body(saved,hero).discard,[card]);assert.deepEqual(S.body(saved,hero).hand,[]);
+  if(weapon==='EQ061'){
+   assert.equal(S.body(saved,hero)[Staff.field],encounter);
+   assert.equal(Staff.reactionPayment(saved,hero,card).cost,1);
+   const nextEncounter=copy(saved);
+   one(nextEncounter).encounterToken=nextEncounter.activeEncounter320.token='next-apprentice-encounter';
+   assert.equal(Staff.reactionPayment(nextEncounter,hero,card).cost,0);
+  }else{
+   assert.deepEqual(saved.enemyRules1074[Wand.field][hero],{cardId:card.id,cardUid:card.uid,round:1});
+   assert.equal(Wand.firstCast({...saved,round:1},hero,card),null);
+   assert.equal(Wand.firstCast(saved,hero,card).round,2);
+  }
+ }
+});
