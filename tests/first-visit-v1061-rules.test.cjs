@@ -278,30 +278,38 @@ test('L024 Desecrated Altar offers each printed outcome after its Encounter and 
  const cache=require('../server/first-visit-cache-1061.js');
  const recipe=require('../public/downtime-rules-33622.js');
  const pending={kind:'encounter',source:'First Visit',hero:'Aldric',firstVisitTileKey:'0,0',encounterSerial33621:2,card:{id:'EN030'}};
+ const sealedFetish={id:'LT092',qty:1,sealed:true};
+ const stock=['LT095','LT092','LT068',sealedFetish];
  const game={partyHeroes:['Aldric','Lyra'],phase:'Hero Phase',round:2,actions:2,hp:12,hero:{x:0,y:0},lyra:{x:1,y:0,hp:8,conditions:['Burning','Guarded']},
   campaign:{instanceId32537:'ritual-circle',activeEvent:'WE002',currentQuest:'Q006',professionMastery3280:{Blacksmithing:10,Enchanting:10}},
-  lootDeck:['LT095','LT068'],equipmentDecks:{Common:['EQ001']},inventory:{Aldric:[],Lyra:[]},
+  lootDeck:stock,equipmentDecks:{Common:['EQ001']},inventory:{Aldric:[],Lyra:[]},
   tiles:{'0,0':{id:'L024',name:'Ritual Circle',terrain:'Ruins',revealed:true,visited:true,enemies:[],ritualTokens:1}}};
- const claim=(g,option,hero='Aldric')=>cache.chooseReward(g,hero,{feature:'L024',action:'altar',option,encounterSerial33621:2},
-  {random:()=>0});
+ const claim=(g,option,hero='Aldric',roll=0)=>cache.chooseReward(g,hero,{feature:'L024',action:'altar',option,encounterSerial33621:2},
+  {random:()=>roll});
  assert.equal(recipe.gatherPool(game,'Blacksmithing').includes('LT095'),false);
  assert.equal(recipe.gatherPool(game,'Enchanting').includes('LT095'),false);
+ assert.equal(recipe.gatherPool(game,'Enchanting').includes('LT092'),false);
  assert.match(claim(game,'loot').error,/Resolve the Ritual Circle First Visit Encounter/);
  cache.bind(game,pending,[],{random:()=>0});
  assert.match(claim(game,'loot').error,/Remove all Ritual Tokens/);
- assert.deepEqual(game.lootDeck,['LT095','LT068']);
+ assert.deepEqual(game.lootDeck,stock);
  game.tiles['0,0'].ritualTokens=0;
  assert.match(claim(game,'loot','Lyra').error,/unclaimed Desecrated Altar reward/);
- const equipment=structuredClone(game),cleansing=structuredClone(game);
+ const equipment=structuredClone(game),cleansing=structuredClone(game),fetish=structuredClone(game),empty=structuredClone(game);
  assert.deepEqual(claim(game,'loot').reward.itemIds,['LT095']);
- assert.deepEqual(game.lootDeck,['LT068']);assert.equal(game.inventory.Aldric[0].id,'LT095');
+ assert.deepEqual(game.lootDeck,['LT092','LT068',sealedFetish]);assert.equal(game.inventory.Aldric[0].id,'LT095');
  assert.equal(game.actions,2);assert.ok(claim(game,'loot').error);
+ assert.deepEqual(claim(fetish,'loot','Aldric',0.9).reward.itemIds,['LT092']);
+ assert.deepEqual(fetish.lootDeck,['LT095','LT068',sealedFetish]);
+ assert.deepEqual(fetish.inventory.Aldric,[{id:'LT092',kind:'loot',key:'loot:LT092',qty:1}]);
+ empty.lootDeck=['LT068',sealedFetish];
+ assert.match(claim(empty,'loot').error,/No source-matched Loot card remains/);
  assert.deepEqual(claim(equipment,'equipment').reward.itemIds,['EQ001']);
- assert.deepEqual(equipment.lootDeck,['LT095','LT068']);
+ assert.deepEqual(equipment.lootDeck,stock);
  assert.ok(claim(cleansing,'cleanse:Lyra:Guarded').error);
  assert.deepEqual(claim(cleansing,'cleanse:Lyra:Burning').reward.cleanse,{hero:'Lyra',condition:'Burning'});
  assert.deepEqual(cleansing.lyra.conditions,['Guarded']);
- assert.deepEqual(cleansing.lootDeck,['LT095','LT068']);
+ assert.deepEqual(cleansing.lootDeck,stock);
 });
 
 test('L024 Dark Ritual counts living co-located Spellcasters once per round and respects Q006’s actual Raider supply',()=>{

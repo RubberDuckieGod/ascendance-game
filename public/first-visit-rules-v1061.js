@@ -352,7 +352,10 @@ function ordinaryRewardEquipment(g){
 function siteRewardLoot(g,tile,hero,exactId){
  const rules=materialStock(),defs=encounterEffects().LOOT,counts=new Map();
  const tags=new Set(encounterEffects().lootLocationTags(tile).map(tag=>String(tag).toLowerCase()));
- if(tile.id==='L024')tags.add('goblin ritual');
+ if(tile.id==='L024'){
+  // The printed Ritual Circle Story Entry is Goblin Shaman Ritual.
+  tags.add('goblin ritual');tags.add('goblin shaman');
+ }
  if(tile.id==='L050'&&g.campaign?.currentQuest==='Q034')tags.add('dragon hoard');
  for(const row of rules.lootStock(g)){
   const id=lootId(row),def=Object.hasOwn(defs,id)&&defs[id];

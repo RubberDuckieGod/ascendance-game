@@ -375,6 +375,32 @@ test('Beastmaster Hunt grants 35 Gold and one matched physical trophy after its 
  assert.deepEqual(game.lootDeck,empty.lootDeck);
 });
 
+test('LT078 can be drawn from E007’s actual EN025 defeat and remains stocked after the Common lineup',()=>{
+ const encounter=card('EN025'),W=require('../public/enemy-world-v1074.js');
+ const beastmaster=W.C.get('E007');
+ assert.deepEqual([beastmaster.type,beastmaster.difficulty],['Goblin','Elite']);
+ for(const [severity,result] of [[1,'LT075'],[3,'LT078']]){
+  const source=fixture(encounter);
+  source.lootDeck=['LT078','LT075'];
+  const {game}=play(source,pending(encounter,severity));
+  const enemies=game.tiles['0,0'].enemies;
+  const wolf=enemies.find(enemy=>enemy.workbookId==='E020');
+  const goblin=enemies.find(enemy=>enemy.workbookId===(severity===3?'E007':'E001'));
+  const strike=enemy=>W.damageEnemy(game,enemy,enemy.hp,{attackerId:'Aldric',attackerKind:'hero',
+   isAttack:true,weaponAttack:true,eventId:`crest-hunt-${enemy.workbookId}`});
+  assert.equal(strike(wolf).defeated,true);
+  assert.deepEqual(E.settleBeastRewards(game,{random:()=>0}),[]);
+  assert.deepEqual(game.lootDeck,source.lootDeck);
+  assert.equal(strike(goblin).defeated,true);
+  const settled=E.settleBeastRewards(game,{random:()=>0});
+  assert.deepEqual(settled.map(row=>row.lootIds),[[result]]);
+  assert.deepEqual(game.lootDeck,source.lootDeck.filter(id=>id!==result));
+  assert.equal(game.inventory.Aldric.find(row=>row.id===result).qty,1);
+  assert.equal(game.gold,source.gold+35);
+  assert.deepEqual(E.settleBeastRewards(game),[]);
+ }
+});
+
 test('EN091 resolves only its printed choice, Health and Mirage for each Severity band',()=>{
  const c=card('EN091');
  assert.equal(c.type,'Hazard');

@@ -64,7 +64,7 @@
    const legacyGale=Number(!!here.c56Gale&&!here.enemyGale1074);
    const legacyCrushed=Number(!!here.c56Crushed&&!here.enemyCrushed1074)+Number(!!there.c56Crushed&&!there.enemyCrushed1074);
    const mirageKey=`${game.round}:${hero}:${to}`;
-   const legacyMirage=!!there.c56Mirage&&!there.enemyMirage1074&&!game.campaign?.parity3360?.miragePaid?.[mirageKey];
+   const legacyMirage=game.campaign?.currentQuest!=='Q071'&&!!there.c56Mirage&&!there.enemyMirage1074&&!game.campaign?.parity3360?.miragePaid?.[mirageKey];
    const cost=step.cost+Number(unprepared&&!terrainFree)+hazard.cost+legacyFlood+legacyGale+legacyCrushed+Number(legacyMirage);
    return cost<=available?[{tileKey:to,name:there.name||to,cost,terrainFree,legacyMirage,hazard,moveActions,...(step.arrows?{arrows:step.arrows}:{})}]:[];
   });

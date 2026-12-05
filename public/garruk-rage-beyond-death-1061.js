@@ -69,7 +69,7 @@
   const marked=Number(S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round);
   const value=A.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue+4+
    Number(exposed)+Number(shadow)+marked-W.enemyAttackPenalty(g,target.en,attack);
-  const armor=Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+W.enemyArmor(g,target.en,attack));
+  const armor=W.encounterPiercingArmor(g,target.en,attack,Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+W.enemyArmor(g,target.en,attack)));
   const etching=bow&&A.etchedWeaponAttack(g,hero,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   S.breakConcealment(body);
@@ -82,6 +82,7 @@
    target.t.enemies=target.t.enemies.filter(unit=>unit!==target.en);
   }
   receipt.attack={targetId,enemyId:id(target),value,armor,damage:result.damage,before:hpBefore,after:Number(target.en.hp),
+   ...(attack.encounterPiercing1061?{encounterPiercing1061:attack.encounterPiercing1061}:{}),
    ...(bow?{copy:bow.copy}:{}),...(result.defeated?{defeated:true}:{}),...(affected.length?{earthshaker:affected}:{})};
   log?.(`Rage Beyond Death: Garruk’s Basic Attack deals ${result.damage} damage to ${target.en.name}.`);
   return receipt;

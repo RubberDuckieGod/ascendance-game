@@ -90,8 +90,27 @@ function q047Waiver(g,h,from,to,penalty){
  if(!penalty||receipts(g).heartseedCoreRoute||!hasPartyQuestItem(g,'LT177'))return null;
  return {item:'LT177',round:Number(g.round),hero:heroId(h),from,to,markerId:penalty.markerId,direction:penalty.direction};
 }
+function q071RouteActive(g){
+ const c=g?.campaign;
+ return c?.activeEvent==='WE024'&&c.currentQuest==='Q071'&&c.c56Quest?.id==='Q071'&&!c.c56Quest.resolved&&
+  !c.downtime&&!c.campaignEnded&&(c.questStatus?.Q071??'Available')==='Available';
+}
+function q071Connection(g,from,to){
+ const a=g.tiles[from],b=g.tiles[to];
+ if([a,b].some(tile=>!tile||tile.revealed===false||tile.unrevealed||tile.faceDown))return false;
+ const [x,y]=from.split(',').map(Number),[u,v]=to.split(',').map(Number);
+ const direction=[[0,-1,'N','S'],[1,0,'E','W'],[0,1,'S','N'],[-1,0,'W','E']].find(([dx,dy])=>u-x===dx&&v-y===dy);
+ if(!direction||[`${from}>${to}`,`${to}>${from}`,`${from}|${to}`,`${to}|${from}`].some(pair=>g.blockedConnections?.[pair]||g.campaign?.blockedConnections?.[pair]))return false;
+ const open=edge=>edge===1||edge===true||edge?.open===true&&!edge.blocked&&!edge.fractured;
+ return open(a.edges?.[direction[2]])&&open(b.edges?.[direction[3]]);
+}
+function q071OasisUse(g,h,from,to,tax){
+ if(!tax||receipts(g).oasisCovenantRoute||!hasPartyQuestItem(g,'LT187'))return null;
+ return {item:'LT187',round:Number(g.round),hero:heroId(h),from,to,tax};
+}
 function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),reasons=[];if(!f||!t||f===t||!g?.tiles?.[f]||!g.tiles[t])return {cost:0,reasons};
  const add=(type,k,direction,amount,source)=>{if(amount>0)reasons.push({kind:type,key:k,direction,amount,source})};
+ const q071=q071RouteActive(g);
  for(const [k,direction] of [[f,'leave'],[t,'enter']]){
   const tile=g.tiles[k];
   if(at(pieces,k,'CaveIn').length){const rule=caveRule(g,tile);add('CaveIn',k,direction,rule[direction],rule.source)}
@@ -101,7 +120,7 @@ function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),rea
   if(gales.length)add('Gale',k,direction,1,gales.some(p=>p.sourceId==='EN076')?'Encounter Deck!I77:J77':'Quests!J56');
   if(scorchedRoadCost(g,k,pieces))add('Heat',k,direction,1,'Locations!L210');
   if(direction==='leave'&&tile.id==='L217'&&heatActive(g,k,pieces))add('Heat',k,direction,1,'Locations!L219');
-  if(direction==='enter'&&at(pieces,k,'Mirage').length&&!miragePaid(g,h,k))add('Mirage',k,direction,1,'World Events!D23');
+  if(direction==='enter'&&(at(pieces,k,'Mirage').length||q071&&tile.c56Mirage)&&!miragePaid(g,h,k))add('Mirage',k,direction,1,'World Events!D23');
  }
  if(g.campaign?.currentQuest==='Q059'){
   if(at(pieces,t,'Crushed').some(p=>p.sourceId==='Q059'))add('Crushed',t,'enter',1,'Quests!J60');
@@ -109,15 +128,24 @@ function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),rea
  }
  const choked=q047ChokedPenalties(g,f,t,pieces),waiver=q047Waiver(g,h,f,t,choked[0]);
  reasons.push(...(waiver?choked.slice(1):choked));
- return {cost:reasons.reduce((n,r)=>n+r.amount,0),reasons,...(choked.length?{choked:true,waiver}:{})};
+ const oasisTax=q071&&q071Connection(g,f,t)?reasons.find(reason=>['Mirage','Heat'].includes(reason.kind)):null;
+ const oasisWaiver=q071OasisUse(g,h,f,t,oasisTax);
+ if(oasisWaiver)reasons.splice(reasons.indexOf(oasisTax),1);
+ return {cost:reasons.reduce((n,r)=>n+r.amount,0),reasons,...(choked.length?{choked:true,waiver}:{}),
+  ...(oasisTax?{oasisTax,oasisWaiver}:{})};
 }
 function entry(g,h,from,to,pieces=[],options={}){const f=key(from,g),t=key(to,g),effects=[];if(!f||!t||f===t||!g?.tiles?.[t])return effects;
  if(!options.forced&&heroKey(g,h)===t){
   const waiver=q047Waiver(g,h,f,t,q047ChokedPenalties(g,f,t,pieces)[0]);
   if(waiver){receipts(g,true).heartseedCoreRoute=waiver;options.log?.('Heartseed Core ignores the first Choked route surcharge.');}
+  const oasisWaiver=movementCost(g,h,f,t,pieces).oasisWaiver;
+  if(oasisWaiver){receipts(g,true).oasisCovenantRoute=oasisWaiver;options.log?.(`Oasis Covenant Seal waives the first ${oasisWaiver.tax.kind} route tax.`);}
  }
  if(!options.forced&&(scorchedRoadCost(g,f,pieces)||scorchedRoadCost(g,t,pieces)))receipts(g,true).scorchedRoadHeatRound=round(g);
- if(!options.forced&&at(pieces,t,'Mirage').length){const mk=mirageKey(g,h,t),r=receipts(g,true);(r.miragePaid??={})[mk]=true;if(g?.campaign?.parity3360)(g.campaign.parity3360.miragePaid??={})[mk]=true}
+ if(!options.forced&&(at(pieces,t,'Mirage').length||q071RouteActive(g)&&g.tiles[t].c56Mirage)){
+  const mk=mirageKey(g,h,t),r=receipts(g,true);(r.miragePaid??={})[mk]=true;
+  if(g?.campaign?.parity3360)(g.campaign.parity3360.miragePaid??={})[mk]=true;
+ }
  const caves=at(pieces,t,'CaveIn');
  if(g?.campaign?.currentQuest==='Q026'&&caves.length&&/mine|cavern/i.test(tileText(g.tiles[t]))&&receipts(g).q026EntryRound!==round(g)){
   receipts(g,true).q026EntryRound=round(g);effects.push({type:'damage',targetId:heroId(h),amount:1,hazard:true,sourceId:'Q026',sourceUid:'marker:'+String(caves[0].id||t),ability:'Q026.UnstableRoute',sourceCell:'Quests!J27'});

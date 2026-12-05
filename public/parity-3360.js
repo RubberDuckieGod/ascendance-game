@@ -31,7 +31,7 @@ function moveSurcharge(h,x,y){let from=tileForHero(h),to=g?.tiles?.[key(x,y)];if
  if(from.c56Flood&&!from.enemyFlood1074){n++;why.push('leave Flood')} if(to.c56Flood&&!to.enemyFlood1074){n++;why.push('enter Flood')}
  if(from.c56Gale&&!from.enemyGale1074){n++;why.push('leave Gale')}
  if(from.c56Crushed&&!from.enemyCrushed1074){n++;why.push('leave Crushed route')} if(to.c56Crushed&&!to.enemyCrushed1074){n++;why.push('enter Crushed route')}
- if(to.c56Mirage&&!to.enemyMirage1074){let mk=`${g.round}:${h}:${key(x,y)}`;if(!P().miragePaid[mk]){n++;why.push('enter Mirage');P().miragePending=mk}}
+ if(qid()!=='Q071'&&to.c56Mirage&&!to.enemyMirage1074){let mk=`${g.round}:${h}:${key(x,y)}`;if(!P().miragePaid[mk]){n++;why.push('enter Mirage');P().miragePending=mk}}
  return {n,why};
 }
 function installMovement(){for(const [name,hfn] of [['move',()=> 'Aldric'],['moveLyra',()=> 'Lyra'],['moveSeraphine',()=> 'Seraphine'],['runtimeHeroMove',()=>controlledHero()]]){let base=window[name];if(typeof base!=='function'||String(base).includes('PAR3360_MOVE'))continue;window[name]=function(x,y){/* PAR3360_MOVE */let h=hfn(),p0=heroPos(h),a0=heroActionCount(h),s=moveSurcharge(h,x,y);if(s.n&&a0<1+s.n){P().miragePending=null;logP(`${heroDisplayName(h)} needs ${1+s.n} Actions to Move (${s.why.join(', ')}).`);render();return false}let r=base.apply(this,arguments),p1=heroPos(h),moved=p0.x!==p1.x||p0.y!==p1.y;if(moved&&s.n){spendHeroActions(h,s.n);if(P().miragePending){P().miragePaid[P().miragePending]=true;P().miragePending=null}logP(`${heroDisplayName(h)} spends ${s.n} additional Action${s.n===1?'':'s'} for ${s.why.join(' + ')}.`);render();try{mpScheduleState()}catch(_){}}else P().miragePending=null;return r}}

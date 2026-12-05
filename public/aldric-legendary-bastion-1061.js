@@ -93,7 +93,7 @@
   const value=A.resolve(g,h,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
   const attackValue=value-W.enemyAttackPenalty(g,target.en,attack)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
-  const armor=Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+W.enemyArmor(g,target.en,attack));
+  const armor=W.encounterPiercingArmor(g,target.en,attack,Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+W.enemyArmor(g,target.en,attack)));
   const etching=A.etchedWeaponAttack(g,h,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   const before=Number(target.en.hp);
@@ -106,6 +106,7 @@
   }
   log?.(`${name}: ${h} deals ${result.damage} damage to ${target.en.name}.`);
   return {enemyId:id(target),attackValue,armor,before,after:Number(target.en.hp),damage:result.damage,
+   ...(attack.encounterPiercing1061?{encounterPiercing1061:attack.encounterPiercing1061}:{}),
    ...(attack.weaponId?{weaponId:attack.weaponId}:{}),...(bow?{copy:bow.copy}:{}),...(result.defeated?{defeated:true}:{})};
  }
  function preserve(before,next,{freshAttempt=false}={}){

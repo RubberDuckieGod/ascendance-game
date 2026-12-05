@@ -20,6 +20,49 @@ function fixture(hero='Aldric'){
 }
 function b(g,h){return S.body(g,h)}
 
+test('Prepared Bolt is spent by an actual Armor-zero Attack and remembers each Encounter across save and reload',()=>{
+ const g=fixture('Lyra'),hero='Lyra',tile=g.tiles['0,0'];
+ g.equipped[hero].Weapon='EQ128';
+ const enemy=(id,encounterToken)=>({...W.C.get(id),enemyId:id,enemyUid1074:id+encounterToken,encounterToken,conditions:[]});
+ const first=enemy('E002','encounter-a'),armored=enemy('E003','encounter-a'),elsewhere=enemy('E003','encounter-b');
+ tile.enemies.push(first,armored,elsewhere);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,eventId:'armor-zero'};
+ assert.equal(W.encounterPiercingPlan(g,hero,first,attack).armor,0);
+ assert.equal(W.damageEnemy(g,first,0,attack).damage,0);
+ const loaded=JSON.parse(JSON.stringify(g));
+ const original=W.find(loaded,armored.enemyUid1074).en,other=W.find(loaded,elsewhere.enemyUid1074).en;
+ assert.equal(W.encounterPiercingPlan(loaded,hero,original,attack),null);
+ const reset=W.encounterPiercingPlan(loaded,hero,other,attack);
+ assert.equal(reset.armor,2);
+ assert.equal(W.encounterPiercingMath(reset,1,{armor:2,withoutBonus:0,minimum:1}).ignored,1);
+ W.damageEnemy(loaded,other,1,{...attack,eventId:'different-encounter'});
+ assert.equal(W.encounterPiercingPlan(loaded,hero,original,attack),null);
+ assert.equal(Object.keys(W.state(loaded).receipts.encounterPiercing1061[hero].EQ128).length,2);
+});
+
+test('Prepared Bolt ignores hostile Object Armor, while Crushing Weight waits for an Enemy with effective Armor 2',()=>{
+ const g=fixture('Lyra'),hero='Lyra';
+ g.activeEncounter320={id:'EN001',token:'object-encounter'};
+ g.equipped[hero].Weapon='EQ128';
+ const target={...W.C.get('E001'),enemyId:'E001',enemyUid1074:'armored-raider',hp:6,conditions:[],encounterToken:'object-encounter'};
+ g.tiles['0,0'].enemies=[target];
+ const obstacle={id:'hostile-totem',key:'0,0',kind:'Tribal Totem',armor:2,hp:5,hostile:true,destructible:true};
+ W.state(g).pieces.push(obstacle);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true};
+ const struck=W.interact(g,hero,{kind:'attackPiece',id:obstacle.id},{attackValue:()=>4,commandId:'prepared-object'});
+ assert.equal(struck.damage,3);assert.equal(obstacle.hp,2);
+ assert.equal(W.encounterPiercingPlan(g,hero,target,attack),null);
+ g.equipped[hero].Weapon='EQ131';
+ assert.equal(W.encounterPiercingPlan(g,hero,obstacle,attack,{object:true}),null);
+ assert.equal(W.encounterPiercingPlan(g,hero,target,attack),null);
+ target.conditions.push('Guarded');
+ const crushing=W.encounterPiercingPlan(g,hero,target,attack);
+ assert.equal(crushing.armor,2);
+ assert.equal(W.encounterPiercingMath(crushing,2,{armor:1,withoutBonus:2,minimum:1}).ignored,0,'another ignore is not added to the same Armor');
+ b(g,hero).conditions.push('Disarmed');
+ assert.equal(W.encounterPiercingPlan(g,hero,target,attack),null);
+});
+
 test('portable equipment values exactly match the final deployed EQ3280 catalog, including all 144 rows',()=>{
  const src=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
  const start=src.indexOf('const EQ3280=')+'const EQ3280='.length;

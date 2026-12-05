@@ -23,15 +23,15 @@ test.afterAll(async()=>{
 });
 
 
-async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q003',prior=null}={}){
+async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q003',prior=null,actions=3}={}){
  page.on('dialog',dialog=>dialog.accept('1'));
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready?.()&&window.ascQuestTransition33626?.ready?.());
- await page.evaluate(stageBeastEncounter,{id,severity,loot,carried,weapon,quest,prior});
+ await page.evaluate(stageBeastEncounter,{id,severity,loot,carried,weapon,quest,prior,actions});
  await enterBeastEncounter(page,id);
 }
 
-function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false}){
+function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false,actions=3}){
   init(quest,hosted?['Aldric','Lyra']:['Aldric']);
   const forest=g.pool.find(tile=>tile.id==='L001');
   const printed=structuredClone(ENCS.find(card=>card.id===id));
@@ -39,6 +39,7 @@ function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
      g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==2)throw Error('Wrong fresh beast material stock.');
   if(loot.includes('LT085')&&g.lootDeck.filter(card=>card==='LT085').length!==1)throw Error('Expected one printed Beast Heart.');
+  if(loot.includes('LT078')&&g.lootDeck.filter(card=>card==='LT078').length!==1)throw Error('Expected one printed Captain Crest.');
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
    throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
   if(id==='EN025'&&['LT075','LT056','LT065'].some(item=>!g.lootDeck.includes(item)))
@@ -65,7 +66,7 @@ function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior
    addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
    g.equipped.Aldric.Weapon=weapon;
   }
-  g.gold=400;g.actions=3;
+  g.gold=400;g.actions=actions;
   g.campaign.instanceId32537='native-beast-'+id;
   g.adventureStarted32723=true;
   if(!hosted)lobbySetMultiplayerControls('local','LOCAL-BEAST-'+id,'Aldric');
@@ -327,6 +328,43 @@ test('Wolf Pack naturally awards one stocked Wolf Fang after the second actual W
  await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
  expect(await held(page,'LT080')).toBe(1);
  expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084']);
+});
+
+test('LT078 solo defeats the actual Elite Beastmaster and receives one source-matched Captain Crest',async({page},info)=>{
+ await openEncounter(page,'EN025',3,['LT075','LT078'],[],null,{actions:4});
+ let target='Wolf';
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const line=dialog.message().split('\n').find(line=>line.includes(target));
+  const option=line?.match(/^\s*(\d+)/)?.[1];
+  return option?dialog.accept(option):dialog.dismiss();
+ });
+ const read=()=>page.evaluate(()=>{
+  const hunt=Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN025');
+  return {stock:[...g.lootDeck],gold:g.gold,held:g.inventory.Aldric.filter(item=>item.id==='LT078'),
+   enemies:g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.workbookId),
+   actions:g.actions,stage:hunt.stage,reward:hunt.reward,active:g.activeEncounter320?.id??null};
+ });
+ const before=await read();
+ expect(before).toMatchObject({stock:['LT075','LT078'],gold:400,held:[],enemies:['E007','E020'],actions:3,stage:'combat',active:'EN025'});
+ let partial;
+ await defeats(page,2,async left=>{
+  if(left!==1)return;
+  partial=await read();
+  expect(partial).toEqual({...before,enemies:['E007'],actions:before.actions-1});
+  const saved=await page.evaluate(()=>buildSaveFile('The Wolf fell and the Elite Goblin remains'));
+  await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+  expect(await read()).toEqual(partial);
+  target='Goblin Beastmaster';
+ });
+ const expected={stock:['LT075'],gold:435,held:[{id:'LT078',kind:'loot',key:'loot:LT078',qty:1}],enemies:[],
+  stage:'resolved',active:null,actions:before.actions-2,reward:{choice:'loot',gold:35,lootIds:['LT078']}};
+ await expect.poll(read).toEqual(expected);
+ const saved=await page.evaluate(()=>buildSaveFile('Earned the Captain Crest from its matched draw'));
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+ expect(await read()).toEqual(expected);
+ await info.attach('captain-crest-native-encounter',{body:JSON.stringify({before,partial,after:await read()},null,2),contentType:'application/json'});
 });
 
 test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Goblinbane Oil craft',async({page})=>{
