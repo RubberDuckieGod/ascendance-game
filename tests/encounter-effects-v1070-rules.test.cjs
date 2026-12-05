@@ -654,6 +654,29 @@ test('Undertow moves each living Hero for no Actions and separately applies one 
  assert.equal(discard.heroRuntimeStates.Rowan.x,1);
 });
 
+test('EN084 settles blocked movement during paid Legendary Bastion and preserves the separate Hazard damage',()=>{
+ const bastion=require('../public/aldric-legendary-bastion-1061.js'),encounter=card('EN084'),g=fixture(encounter);
+ g.xp={Aldric:13500};
+ g.levels={Aldric:16};
+ Object.assign(g.tiles['0,0'],{id:'L173',revealed:true,visited:true});
+ Object.assign(g.tiles['1,0'],{id:'L185',revealed:true,visited:false});
+ assert.equal(bastion.start(g,'Aldric').cost,1);
+ for(const severity of [1,7]){
+  const result=E.resolve(g,pending(encounter,severity),{'undertow-damage':'Rowan'},env);
+  assert.equal(result.error,undefined,severity);
+  assert.ok(result.game,severity);
+  const settled=result.game;
+  assert.equal(settled.hero.x,0,severity);
+  assert.equal(settled.heroRuntimeStates.Rowan.x,0,severity);
+  assert.equal(settled.actions,2,severity);
+  assert.equal(settled.hp,8,severity);
+  assert.equal(settled.heroRuntimeStates.Rowan.hp,severity===7?4:5,severity);
+  assert.equal(settled.tiles['1,0'].visited,false,severity);
+  assert.equal(E.undertow(settled),null,severity);
+  assert.deepEqual(settled.encDiscard.map(c=>c.id),['EN084']);
+ }
+});
+
 test('Undertow retains Stormgate arrival pressure without crediting a voluntary Move',()=>{
  const encounter=card('EN084'),g=fixture(encounter);
  Object.assign(g.campaign,{currentQuest:'Q055',activeEvent:'WE019',c5Doomtide:6});

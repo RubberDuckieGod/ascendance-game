@@ -608,8 +608,9 @@ function discardRope(g,h){
 }
 function undertowMoves(g,row,choices,log){
  const W=enemyRules(),choice=(key,label,options)=>chooseOption(choices,key,label,options);
+ const bastion=typeof module==='object'&&module.exports?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
  for(const h of row.targets){
-  if(!H.alive(g,h)||S.has(body(g,h),'Immovable'))continue;
+  if(!H.alive(g,h)||S.has(body(g,h),'Immovable')||bastion?.active(g,h))continue;
   const targets=()=>{
    const from=at(pos(g,h));
    return W.edges(g,from).filter(edge=>!edge.blocked&&!edge.fractured&&g.tiles[edge.key]?.revealed!==false&&

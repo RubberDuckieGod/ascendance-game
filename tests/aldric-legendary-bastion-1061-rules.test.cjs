@@ -1,6 +1,8 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
 const R=require('../public/aldric-legendary-bastion-1061.js');
 const W=require('../public/enemy-world-v1074.js');
 const A=require('../public/enemy-hero-attack-v1074.js');
@@ -40,6 +42,28 @@ test('Legendary Bastion pays a general Action and protects living party members 
  assert.equal(R.armor(g,'Lyra'),0);
  assert.match(R.start(g,'Aldric').error,/already been used this Quest/);
  assert.equal(g.actions,2);
+});
+
+test('Legacy forced Move preflight honors paid and saved Legendary Bastion before Iron Dominion',()=>{
+ const script=fs.readFileSync(require.resolve('../public/level-parity-3360.js'),'utf8');
+ for(const source of ['paid','legacy','none']){
+  const g=fixture(),legacy={hero:{Aldric:{used:{},buff:{},round:{}}}};
+  g.lyra.x=0;
+  if(source==='paid')assert.equal(R.start(g,'Aldric').cost,1);
+  if(source==='legacy')Object.assign(legacy.hero.Aldric.buff,{bastion:true,bastionUntilRound:g.round});
+  let prompts=0,lowerCalls=0;
+  const window={ascAldricLegendaryBastion1061:R,
+   ascLevel3360:{state:()=>legacy,level:hero=>g.levels[hero]},
+   enterHeroLocation(hero){lowerCalls++;return !R.active(g,hero);}};
+  vm.runInNewContext(script,{window,g,document:{readyState:'complete'},setTimeout:(callback)=>callback(),
+   heroPos:hero=>hero==='Aldric'?g.hero:g.lyra,isPartyHero:hero=>g.partyHeroes.includes(hero),
+   heroDefeated:()=>false,heroDisplayName:hero=>hero,log(){},
+   confirm(){prompts++;return true;},damageHeroBy(hero,amount){assert.equal(hero,'Aldric');g.hp-=amount;}});
+  assert.equal(window.enterHeroLocation('Lyra',1,0,'Enemy forced Move: shove',{forced:true}),false,source);
+  assert.equal(prompts,source==='none'?1:0,source);
+  assert.equal(g.hp,source==='none'?13:14,source);
+  assert.equal(lowerCalls,0,source);
+ }
 });
 
 test('Legendary Bastion checks the original legal target, Powerful Shot and the exact equipped crossbow',()=>{
