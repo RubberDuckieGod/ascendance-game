@@ -148,7 +148,8 @@ function install(){
  }
  function settleSolo(completedRound){
   if(boundRoom())return [];
-  const prior=g.goldLedger1067,awards=R.settleHazardCombat(g,{completedRound});
+  const prior=g.goldLedger1067,awards=R.settleHazardCombat(g,{completedRound,
+   drawLoot:(game,hero,tile)=>drawLootForHero(hero,{tile,tags:['Exploration']})?.id});
   const paid=awards.find(award=>award.gold>0);
   if(paid)window.ascHotfix1067.ledger(g,prior,{source:'Encounter reward',hero:paid.hero,cardId:paid.cardId,detail:paid.name});
   return awards;
