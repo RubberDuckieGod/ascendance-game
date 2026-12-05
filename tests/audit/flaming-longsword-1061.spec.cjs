@@ -49,8 +49,8 @@ async function open(page){
  return selections;
 }
 
-async function seed(page,{room=false,nextEncounter=false}={}){
- return page.evaluate(({room,nextEncounter,names})=>{
+async function seed(page,{room=false,nextEncounter=false,etched=false}={}){
+ return page.evaluate(({room,nextEncounter,names,etched})=>{
   init('Q003',room?['Aldric','Lyra']:['Aldric']);
   lobbySetMultiplayerControls('local','FLAMINGSWORDFIXTURE','Aldric');lobbyClose();
   g.campaign.instanceId32537='flaming-longsword-native';
@@ -58,10 +58,17 @@ async function seed(page,{room=false,nextEncounter=false}={}){
   g.hero={x:0,y:0};g.conditions=[];g.attackOnlyActions=0;
   g.equipped.Aldric={Weapon:'EQ006',Armor:null,Shield:null,Offhand:null,Accessory:[]};
   g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ006');
-  if(room&&!g.heroHand.some(card=>card.id==='H001-002')){
-   const index=g.heroDeck.findIndex(card=>card.id==='H001-002');
-   if(index<0)throw Error('The starting deck needs Longsword Strike.');
-   g.heroHand.push(g.heroDeck.splice(index,1)[0]);
+  if(room){
+   const strikes=g.heroHand.filter(card=>card.id==='H001-002');
+   if(!strikes.length){
+    const index=g.heroDeck.findIndex(card=>card.id==='H001-002');
+    if(index<0)throw Error('The starting deck needs Longsword Strike.');
+    g.heroHand.push(g.heroDeck.splice(index,1)[0]);
+   }else if(strikes.length>1){
+    const extras=new Set(strikes.slice(1));
+    g.heroHand=g.heroHand.filter(card=>!extras.has(card));
+    g.heroDeck.push(...extras);
+   }
   }
   const token='ACTUAL-FLAMING-FIRST-ENCOUNTER';
   g.activeEncounter320={id:'EN001',name:'Goblin Roadblock',token,severity:1,origin:{x:0,y:0}};
@@ -83,13 +90,33 @@ async function seed(page,{room=false,nextEncounter=false}={}){
   const orbIndex=g.lootDeck.indexOf('LT150');
   if(orbIndex>=0)g.lootDeck.splice(orbIndex,1);
   addInventoryItem('Aldric','LT150','loot',1);
+  if(etched){
+   const enemies=origin.enemies;origin.enemies=[];origin.facilities=['Enchanting Table'];
+   g.gold=50;
+   Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
+    professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
+   for(const [id,qty] of [['LT069',2],['LT064',1]]){
+    for(let copy=0;copy<qty;copy++){
+     const index=g.lootDeck.indexOf(id);
+     if(index<0)throw Error('Expected one available physical etching ingredient '+id);
+     g.lootDeck.splice(index,1);
+    }
+    addInventoryItem('Aldric',id,'loot',qty);
+   }
+   if(ascDowntimeRules33622.act(g,'Aldric','Craft').error)throw Error('Expected an actual Craft activity.');
+   const {targets}=ascDowntimeRules33622.craftState(g,'Aldric','CR183');
+   const order=ascDowntimeRules33622.craft(g,'Aldric','CR183',{targetReference:targets.find(target=>target.slot==='Weapon')?.reference});
+   if(order.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Aldric','EQ006')!==1)throw Error(order.error||'Expected the actual etched Sword.');
+   origin.enemies=enemies;
+   g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+  }
   render();
   if(!room)return;
   g.adventureStarted32723=true;
   g.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
    actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
   const state=serializableGameState();state.adventureStarted32723=true;return state;
- },{room,nextEncounter,names});
+ },{room,nextEncounter,names,etched});
 }
 
 function view(game){
@@ -157,7 +184,8 @@ test('EQ006 solo can Ignite again after entering and resolving a distinct real T
  await expect.poll(()=>read(page)).toMatchObject({encounter,actions:1,enemies:{'Goblin Raider':{hp:1,burning:true,fire:true}}});
 });
 
-test('EQ006 and LT147 room commit both riders, rejoin, and keep their different limits in an extra turn',async({browser})=>{
+for(const etched of [false,true])test(etched?'CR183 and EQ006 room commit the etched Ignite threshold, separate riders and repeated full-strength attacks':
+ 'EQ006 and LT147 room commit both riders, rejoin, and keep their different limits in an extra turn',async({browser})=>{
  test.setTimeout(65000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  try{
@@ -168,15 +196,15 @@ test('EQ006 and LT147 room commit both riders, rejoin, and keep their different 
    socket.on('framereceived',({payload})=>{const packet=JSON.parse(String(payload));if(/^COMBAT_COMMAND_(ACK|REJECTED)$/.test(packet.type))packets.push(packet)});
   });
   const [selections]=await Promise.all([open(owner),open(peer)]);
-  const state=await seed(owner,{room:true}),code='FLAMINGSWORD'+Date.now(),file=path.join(server.dir,code+'.json');
+  const state=await seed(owner,{room:true,etched}),code='FLAMINGSWORD'+Date.now(),file=path.join(server.dir,code+'.json');
   await fs.writeFile(file,JSON.stringify({room:code,state}));
   await join(owner,code,'Aldric');await join(peer,code,'Lyra');
 
   await attack(owner,selections,1);
-  await expect.poll(()=>read(peer)).toMatchObject({actions:2,turn:1,enemies:{[names[0]]:{hp:15,burning:false,fire:true}}});
+  await expect.poll(()=>read(peer)).toMatchObject({actions:2,turn:1,enemies:{[names[0]]:{hp:etched?14:15,burning:etched,fire:true}}});
   selections.push(2);
   await owner.locator('#hand').getByRole('button',{name:/Longsword Strike/}).click();
-  await expect.poll(()=>read(peer)).toMatchObject({actions:1,turn:1,enemies:{[names[1]]:{hp:16,burning:true}}});
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,turn:1,enemies:{[names[1]]:{hp:etched?15:16,burning:!etched}}});
   await owner.reload({waitUntil:'domcontentloaded'});
   await join(owner,code,'Aldric');
   await expect.poll(()=>read(owner)).toEqual(await read(peer));
@@ -186,14 +214,19 @@ test('EQ006 and LT147 room commit both riders, rejoin, and keep their different 
   await orb(owner).click();
   await expect.poll(()=>read(peer)).toMatchObject({actions:3,turn:2,round:3,extra:'LT150'});
   await attack(owner,selections,3);
-  await expect.poll(()=>read(peer)).toMatchObject({actions:2,turn:2,round:3,enemies:{[names[2]]:{hp:15,burning:false,fire:true}}});
+  await expect.poll(()=>read(peer)).toMatchObject({actions:2,turn:2,round:3,enemies:{[names[2]]:{hp:etched?14:15,burning:false,fire:true}}});
   await attack(owner,selections,1);
-  await expect.poll(()=>read(peer)).toMatchObject({actions:1,turn:2,enemies:{[names[0]]:{hp:12,burning:false}}});
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,turn:2,enemies:{[names[0]]:{hp:etched?10:12,burning:etched}}});
 
   const attacks=commands.filter(command=>command.enemyEvents1074?.some(event=>event.attack?.isAttack));
   expect(attacks).toHaveLength(4);
   expect(attacks.map(command=>command.enemyEvents1074[0].attack.dragonfireEmber1061===true)).toEqual([true,false,false,false]);
   expect(attacks[1].enemyEvents1074[0].attack).toMatchObject({equipmentCard1061:'H001-002',equipmentCardUid1061:expect.any(String),weaponAttack:true});
+  if(etched){
+   const proof=attacks.map(command=>command.enemyEvents1074[0].attack.etchedWeapon1061);
+   expect(proof).toHaveLength(4);
+   for(const row of proof)expect(row).toMatchObject({weaponId:'EQ006',instanceId:proof[0].instanceId});
+  }
   for(const command of attacks)
    await expect.poll(()=>packets.find(packet=>packet.data.id===command.id)?.type).toBe('COMBAT_COMMAND_ACK');
   const saved=view(JSON.parse(await fs.readFile(file,'utf8')).state.game);
