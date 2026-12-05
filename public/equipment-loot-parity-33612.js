@@ -74,7 +74,7 @@ function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){
  }
  return out;
 }
-function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...(globalThis.ascEnemyWorld1074?.flamingLongswordCopy(G(),h)?{attackerId:h,isAttack:false,weaponAttack:false}:{}),...(label==='Equipment bonus damage'?{equipmentRider1061:true}:{}),...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
+function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...((globalThis.ascEnemyWorld1074?.flamingLongswordCopy(G(),h)||globalThis.ascEnemyWorld1074?.steelBattleAxe?.(G(),h))?{attackerId:h,isAttack:false,weaponAttack:false}:{}),...(label==='Equipment bonus damage'?{equipmentRider1061:true}:{}),...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
 function equipmentAttackRiders(h,q,mods){
  if(mods?.post)directEnemy(h,q,mods.post,'Equipment bonus damage');
  if(mods?.firebolt)directEnemy(h,q,1,'Equipment bonus damage','Fire');
@@ -87,9 +87,10 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0,previ
 function resolveFreeBasic(h,q,label,finalDamageMod,etched){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
- let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)||q.en.armor||0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
- const weaponAttack=['EQ006','EQ024'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
- if((ctx.whetstoneWeaponId||weaponAttack||etched)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
+ let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)??q.en.armor??0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
+ const weaponAttack=['EQ006','EQ015','EQ024'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
+ const sundering=globalThis.ascEnemyWorld1074?.steelBattleAxe?.(G(),h);
+ if((ctx.whetstoneWeaponId||weaponAttack||etched||sundering)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
  logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
  equipmentAttackRiders(h,q,ctx);let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}

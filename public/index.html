@@ -1079,8 +1079,8 @@ function shadowSignalDefeatDraw(heroName,wasExposed,dead){
 }
 function lyraAttackEnemy(e,label,bonus=0){clearHiddenOnAttack('Lyra');bonus+=lyraQuickDrawBonus()+legacyEquipmentAttackBonus('Lyra');
  triggerLyraOpportunist(e);
- let divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;let exposed=hasCond(e,'Exposed'),av=lyraAttackValue()+bonus+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),dmg=Math.max(1,av-effArmor(e));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);
- log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${effArmor(e)} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
+ let divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;let exposed=hasCond(e,'Exposed'),av=lyraAttackValue()+bonus+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);
+ log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
  if(exposed)consumeExposed(e);
  let dead=e.hp<=0;if(dead){let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);log(`${e.name} is Defeated by Lyra.`)}
  shadowSignalDefeatDraw('Lyra',exposed,dead);
@@ -5264,7 +5264,6 @@ function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags
  return {bonus:b,ignore,post};}
 function equipmentAfterDamage321(hero,e,dmg,dead){if(dmg<=0)return;let ids=eqIds321(hero),st=searchHeroState(hero);
  if(ids.includes('EQ007')){let k='eq007r'+g.round;if(st[k]!==g.round){healHeroBy(hero,1,'Vampiric Longsword');st[k]=g.round}}
- if(ids.includes('EQ015')&&!e.eq015Sundered){e.armor=Math.max(0,(e.armor||0)-1);e.eq015Sundered=true;log(`Sundering Blow: ${e.name} loses 1 Armor for this encounter.`)}
  if(ids.includes('EQ019'))addCond(e,'Bleeding');if(ids.includes('EQ040'))addCond(e,'Poisoned');
  if(dead&&ids.includes('EQ007')){addHeroCondition(hero,'Inspired');log('Blood Hunger: Inspired represents the +1 Attack through the next turn.')}
  if(dead&&ids.includes('EQ101')){g.gold=(g.gold||0)+5;log('Goblin Fang Talisman: +5 Gold.')}}
@@ -6674,8 +6673,8 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
    g.actions-=cost;g.difficultPrepared=false;
    let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;
    let exposed=hasCond(e,'Exposed'),attackValue=aldricBaseAttackValue()+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);
-   let dmg=Math.max(1,attackValue-effArmor(e));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);
-   log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${effArmor(e)} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
+   let armor=effArmor(e),dmg=Math.max(1,attackValue-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);
+   log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
    if(exposed)consumeExposed(e);let dead=e.hp<=0;
    if(card==='Pommel Strike'&&!dead&&dmg>0)addCond(e,'Stunned');
    if(card==='Defensive Slash'){g.armorBuff=Math.max(g.armorBuff||0,1);log('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.')}
@@ -10182,6 +10181,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(dragonfireField&&Object.hasOwn(data,dragonfireField)){
        if(data[dragonfireField])g[dragonfireField]=structuredClone(data[dragonfireField]);
        else delete g[dragonfireField];
+     }
+     const axeField=window.ascEnemyWorld1074?.steelBattleAxeField;
+     if(axeField&&Object.hasOwn(data,axeField)){
+       if(data[axeField])g[axeField]=structuredClone(data[axeField]);
+       else delete g[axeField];
      }
      const quiverField=window.ascEnemyHeroAttack1074?.deepQuiverField;
      if(quiverField&&Object.hasOwn(data,quiverField)){
