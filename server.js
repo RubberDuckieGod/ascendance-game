@@ -886,7 +886,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
  if(!events.length&&!whetstoneClaim)return {changed:false,changes};
  const sourceError=enemyProofSource1074(cmd);if(sourceError)return {error:sourceError};
  const trial=clone3301(g),before=enemyMap3301(trial),beforeHp=new Map([...before].map(([id,q])=>[id,Number(q.enemy.hp||0)])),applied=[],store=enemyStore1074(trial),verifiedAttackers=new Set(),verifiedAttackDamage=[],divineResolve=[];
- const stormwovenReprisals=[],reprisalDefeats=new Map();
+ const stormwovenReprisals=[],reprisalDefeats=new Map(),resolvedHits=new Set();
  const log=message=>{const history=trial.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250)};
  const afterHeroDamage=(game,enemy,wearer,hpBefore,hpAfter)=>{
   if(game.phase!=='Hero Phase'||game.campaign?.downtime||game.campaign?.campaignEnded||
@@ -1008,7 +1008,10 @@ function prepareEnemyCombat1074(g,cmd,hero){
    (trial.adventureLog??=[]).unshift('Deep Quiver: +1 Weapon Bonus on this ranged Attack.');
   }
   if(attack.isAttack)heroAttackValue1074.recordDeepQuiverAttack(trial,attack.attackerId,{eventId,weaponId:quiver?.weaponId??null});
-  const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,{attackerId:attack.attackerId||null,isAttack:!!attack.isAttack,weaponAttack:attack.weaponAttack===true,ranged:!!attack.ranged,melee:!!attack.melee,damageType:String(attack.damageType||''),eventId},{afterHeroDamage,equipmentAttackId}));
+  const hitKey=JSON.stringify([attack.attackerId,id]);
+  const equipmentRider=attack.equipmentRider1061===true&&resolvedHits.has(hitKey);
+  const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,{attackerId:attack.attackerId||null,isAttack:!!attack.isAttack,weaponAttack:attack.weaponAttack===true,ranged:!!attack.ranged,melee:!!attack.melee,damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,eventId},{afterHeroDamage,equipmentAttackId}));
+  if(attack.isAttack&&damage>0&&!attack.equipmentRider1061)resolvedHits.add(hitKey);
   if(result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
   const defeat=attack.aldricDefeat1061;
   if(defeat&&hero==='Aldric'&&attack.isAttack===true&&attack.attackerId===hero&&hp>0&&q.enemy.hp===0&&
@@ -2129,6 +2132,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  mechanics33621.preserveSaintIcon(current,next,{freshAttempt});
  heroAttackValue1074.preserveDeepQuiver(current,next,{freshAttempt});
  enemyWorld1074.preserveStormwoven(current,next,{freshAttempt});
+ enemyWorld1074.preserveTrailwise(current,next,{phaseResult,freshAttempt});
  goblinSignal1061.preserve(current,next,freshAttempt);
  firstVisitCache1061.preserve(current,next,freshAttempt);
  q002Strongbox1061.preserve(current,next,freshAttempt);

@@ -10,8 +10,13 @@ for(const severity of [2,4,6,7])test(`Blight outcome accepts the exact authored 
  const f=fixture(severity),before=structuredClone(f.g),out=stage(f),result=O.validate(f.g,f.p,f.choice,out);assert.equal(result.error,undefined);assert.deepEqual(result.trial,out.game);assert.deepEqual(f.g,before);assert.notEqual(result.trial,out.game);
 });
 test('Blight outcome accepts a consumed equipment Hazard protection with conserved resources',()=>{
- const f=fixture(),out=stage(f,(g,h)=>{g.heroRuntimeStates[h].equipmentLoot33612={eq085Enc:'test-encounter'};return 0});
- assert.equal(O.validate(f.g,f.p,f.choice,out).error,undefined);
+ const f=fixture();f.g.equipped.Rowan={Armor:'EQ085'};
+ const out=stage(f),accepted=O.validate(f.g,f.p,f.choice,out);
+ assert.equal(accepted.error,undefined);
+ assert.equal(accepted.trial.heroRuntimeStates.Rowan.hp,7);
+ assert.equal(accepted.trial.heroRuntimeStates.Rowan.equipmentLoot33612.eq085Enc,R.token(f.g,f.p));
+ delete out.game.heroRuntimeStates.Rowan.equipmentLoot33612.eq085Enc;
+ assert.match(O.validate(f.g,f.p,f.choice,out).error,/Trailwise/);
 });
 test('Blight outcome accepts a damage Reaction with its exact card and Action cost',()=>{
  const f=fixture();f.g.heroRuntimeStates.Rowan.hand=[{id:'H003-008',uid:'reaction-1',name:'Protective Light',cost:1}];
@@ -288,4 +293,22 @@ test('A detached Blight result after reconnect keeps the server’s roster proje
  assert.deepEqual(accepted.trial.campaign.roster,['Rowan','Aldric']);
  assert.deepEqual(accepted.trial.campaignRoster32534,['Rowan','Aldric']);
  assert.deepEqual(accepted.trial.partyHeroes,f.g.partyHeroes);
+});
+
+test('Trailwise stops a lethal EN061 callback before Too Angry to Fall can spend its physical Reaction',()=>{
+ const f=garrukBlight(4),{g,p,choice}=f;
+ g.equipped.Garruk={Armor:'EQ085'};
+ const plan=R.preview(g,p,choice).plan;
+ assert.match(O.canonicalTooAngry(g,plan).error,/automatically prevented/);
+ let callbacks=0;
+ const out=stage(f,()=>{callbacks++;throw Error('No damage callback is legal after Trailwise')});
+ assert.equal(callbacks,0);
+ assert.equal(out.game.heroRuntimeStates.Garruk.hp,1);
+ assert.equal(out.game.heroRuntimeStates.Garruk.equipmentLoot33612.eq085Enc,plan.token);
+ assert.deepEqual(out.game.heroRuntimeStates.Garruk.hand,g.heroRuntimeStates.Garruk.hand);
+ assert.equal(O.validate(g,p,choice,out).error,undefined);
+ g.heroRuntimeStates.Garruk.equipmentLoot33612={eq085Enc:plan.token};
+ const eligible=O.canonicalTooAngry(g,plan);
+ assert.equal(eligible.error,undefined);
+ assert.equal(eligible.receipt.cardUid,physical);
 });

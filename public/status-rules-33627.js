@@ -169,6 +169,22 @@ function killEffects(unit,options={}){
  const blood=conditions(unit).find(c=>name(c)==='Bloodthirsty'),token=String(options.token||'round:'+Number(options.round||0));
  if(blood&&(typeof blood!=='object'||blood.usedToken!==token)){stampCondition(unit,'Bloodthirsty',{usedToken:token});return {heal:1}}return {heal:0};
 }
+function trailwiseReady(g,hero,{encounter,unavoidable=false}={}){
+ const unit=body(g,hero);
+ return !unavoidable&&!!encounter&&g.partyHeroes?.includes(hero)&&unit?.hp>0&&
+  g.equipped?.[hero]?.Armor==='EQ085'&&unit.equipmentLoot33612?.eq085Enc!==encounter&&
+  unit.equipmentLoot33612?.eq085CombatEnc!==encounter;
+}
+function trailwiseDamage(g,hero,amount,{encounter,unavoidable,log}={}){
+ if(!(amount>0)||!trailwiseReady(g,hero,{encounter,unavoidable}))return amount;
+ const spent=body(g,hero).equipmentLoot33612??={},combat=g.activeEncounter320?.token;
+ // A separately resolved Hazard can arrive while a combat encounter stays open.
+ if(combat&&spent.eq085Enc===combat)spent.eq085CombatEnc=combat;
+ else if(!combat||spent.eq085CombatEnc!==combat)delete spent.eq085CombatEnc;
+ spent.eq085Enc=encounter;
+ log?.("Warden's Hide — Trailwise: first Hazard damage ignored.");
+ return 0;
+}
 let damageInterceptor1074=null,heroDamageContext=null;
 function setDamageInterceptor1074(fn){damageInterceptor1074=typeof fn==='function'?fn:null}
 function heroDamage(g,hero,amount,options={},apply){
@@ -463,5 +479,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,afterHeroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,afterHeroDamage,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

@@ -74,7 +74,8 @@ function canonicalTooAngry(g,plan){
  );
  const encounter=g.activeEncounter320?.token||`${g.campaign?.currentQuest||'QUEST'}:${g.campaign?.day??0}:${g.campaign?.questAttempt??g.campaign?.attempt??0}`;
  const immediateProtection=equip(g,hero,'EQ083')&&equipment['eq083:round']!==round||
-  equip(g,hero,'EQ085')&&equipment.eq085Enc!==encounter||equip(g,hero,'EQ137')&&equipment['eq137:round']!==round||
+  Status.trailwiseReady(g,hero,{encounter:plan.token,unavoidable:plan.unavoidable})||
+  equip(g,hero,'EQ137')&&equipment['eq137:round']!==round||
   ['EQ012','EQ050','EQ094'].some(id=>equip(g,hero,id)&&equipment[`${id}death:enc`]!==encounter)||
   equipment.steadfastPrayerRound===round||Number(prior.avatarCardUntilRound33611||0)>=round&&round>0||
   Number(g.levels?.Garruk||1)>=7&&progress.round?.['Garruk::Fury Sustained']!==round||
@@ -209,6 +210,8 @@ function validate(g,p,choice,outcome,{authorizedBystander}={}){
    const oath=h==='Seraphine'&&Number(g.levels?.Seraphine||1)>=12&&out.heroAbilityRuntime3362?.quest?.['Seraphine::Immortal Oath'];
    if(after<floor&&!(oath&&after>=Math.max(0,before-3)))return {error:'Blight dealt damage to an unrelated Hero or exceeded its authored damage.'};
    if(hit?.unavoidable&&after!==Math.max(0,before-1))return {error:'Unavoidable Blight damage cannot be reduced or prevented.'};
+   for(const field of ['eq085Enc','eq085CombatEnc'])
+    if(!same(body(expected,h)?.equipmentLoot33612?.[field],body(out,h)?.equipmentLoot33612?.[field]))return {error:'Trailwise does not match the current Blight damage and Equipment.'};
    if(after>before){
     const fatal=targets.has(h)&&before===1,max=Math.max(1,Number(b?.maxHp||({Aldric:14,Lyra:8,Seraphine:11}[h])||before));
     const phoenix=fatal&&hasItem(g,'LT157')&&!g.campaign?.phoenixHeartSpent33612&&out.campaign?.phoenixHeartSpent33612===true&&after<=max;

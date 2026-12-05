@@ -4,7 +4,7 @@ const {spawn}=require('node:child_process'),{once}=require('node:events');
 
 // Only initial conditions are supplied by the fixture. Drawing, choosing a card,
 // resolving, syncing and reconnecting use the game's real browser/room paths.
-function prepareBlight({emptyHand=false,scope=false,apart=false,armor=null,actorHero='Rowan',reaction=false,reactionId='H012-013',blight=2,fatal=false,severity=4,bystanderGarruk=false,bystanderConditions=[],formula=false}={}){
+function prepareBlight({emptyHand=false,scope=false,apart=false,armor=null,ownWardensHide=false,actorHero='Rowan',reaction=false,reactionId='H012-013',blight=2,fatal=false,severity=4,bystanderGarruk=false,bystanderConditions=[],formula=false}={}){
  g.campaign.c4Blight=blight;g.round=2;
  if(formula)g.partyQuestItems=['LT173'];
  const row=structuredClone(ENCS.find(c=>c.id==='EN061'));if(!row)throw Error('Missing authored EN061');
@@ -17,6 +17,10 @@ function prepareBlight({emptyHand=false,scope=false,apart=false,armor=null,actor
  // five-card opening-hand repair case. All 30 authored cards are conserved.
  actor.hand=emptyHand?[]:cards.slice(0,5);actor.deck=emptyHand?cards.slice(0,-1):cards.slice(5,-1);actor.discard=cards.slice(-1);actor.hp=7;actor.maxHp=9;actor.actions=3;actor.x=actor.y=0;actor.conditions=[];
  if(armor)g.equipped[actorHero].Armor=armor;
+ if(ownWardensHide){
+  const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ085');if(index<0)throw Error('Missing physical Warden’s Hide');
+  deck.splice(index,1);addInventoryItem(actorHero,'EQ085','equipment',1);
+ }
  if(reaction){const shield=cards.find(c=>c.id===reactionId);if(!shield)throw Error('Missing authored '+reactionId);const rest=cards.filter(c=>c.uid!==shield.uid);if(reactionId==='H012-014')rest.sort((a,b)=>Number(a.id==='H012-013')-Number(b.id==='H012-013'));actor.hand=[shield];actor.deck=rest.slice(0,-1);actor.discard=rest.slice(-1);g.equipped[actorHero].Armor='EQ082';g.levels[actorHero]=1;g.xp[actorHero]=0}
  if(fatal){actor.hp=1;g.equipped[actorHero].Armor='EQ082'}
  if(bystanderGarruk){
@@ -461,4 +465,76 @@ test('H012-014 bystander Blight Spores resumes an accepted choice after the init
   expect(after.heroes.Garruk.discard).toContain(intact.blightGarrukOffer1061.receipt.cardUid);
   expect(after).toMatchObject({discard:1,herbCount:1,patches:1});
  }finally{if(room)await room.close();await server.close()}
+});
+
+test('EQ085 native room Trailwise renews in a new Hazard encounter and stops after unequipping the actual Armor',async({browser})=>{
+ test.setTimeout(100000);
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,'online one Hero',{ownWardensHide:true,severity:4});let page=room.pages[0];
+  const inventory=()=>page.locator('#inventoryOverlay');
+  const openGear=async()=>{await page.locator('#inventoryBtn').click();await page.locator('#invTabInventory').click();};
+  const closeGear=()=>inventory().getByRole('button',{name:'Close',exact:true}).click();
+  const read=async()=>{const game=await canonical(page);return {
+   hp:game.heroRuntimeStates.Rowan.hp,round:game.round,armor:game.equipped.Rowan.Armor,
+   receipt:game.heroRuntimeStates.Rowan.equipmentLoot33612?.eq085Enc??null
+  }};
+  const hazard=async()=>{
+   await page.evaluate(()=>startEncounter('Search Card',{x:0,y:0,hero:controlledHero(),fixedSeverity:4}));
+   await page.waitForFunction(()=>pEnc?.card?.id==='EN061'&&pEnc.severity===4);
+   await page.locator('#resolveEnc').click();
+   await page.waitForFunction(()=>!pEnc);
+  };
+  const before=await read();
+  await openGear();
+  await inventory().locator('#inventoryList .invCard').filter({hasText:'EQ085'}).getByRole('button',{name:'Equip',exact:true}).click();
+  await expect.poll(read).toMatchObject({armor:'EQ085',hp:before.hp});
+  await closeGear();
+  await drawAndResolve(page,4);
+  const first=await read();
+  expect(first).toMatchObject({hp:before.hp,round:before.round,armor:'EQ085'});
+  expect(first.receipt).toBeTruthy();
+  page=await rejoin(room,server);
+  await expect.poll(read).toEqual(first);
+  await page.evaluate(()=>{if(!ascRoomTurn33618.state()?.turnHero)ascRoomTurn33618.claim()});
+  await hazard();
+  const second=await read();
+  expect(second).toMatchObject({hp:before.hp,round:before.round,armor:'EQ085'});
+  expect(second.receipt).toBeTruthy();
+  expect(second.receipt).not.toBe(first.receipt);
+  await openGear();
+  await inventory().locator('#equippedList .invCard').filter({hasText:"Warden's Hide"}).getByRole('button',{name:'Unequip',exact:true}).click();
+  await expect.poll(read).toMatchObject({armor:null,hp:before.hp});
+  await closeGear();
+  await hazard();
+  await expect.poll(read).toEqual({...second,armor:null,hp:before.hp-1});
+  expect(room.errors).toEqual([]);
+ }finally{if(room)await room.close();await server.close();}
+});
+
+test('EQ085 Trailwise absorbs lethal Blight before native Too Angry to Fall can spend a card',async({browser})=>{
+ test.setTimeout(90000);
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,'online one Hero',{
+   actorHero:'Garruk',reaction:true,reactionId:'H012-014',fatal:true,ownWardensHide:true,severity:4,
+  });
+  room.acceptReaction=true;
+  const page=room.pages[0];
+  await page.locator('#inventoryBtn').click();
+  await page.locator('#invTabInventory').click();
+  const inventory=page.locator('#inventoryOverlay');
+  await inventory.locator('#inventoryList .invCard').filter({hasText:'EQ085'})
+   .getByRole('button',{name:'Equip',exact:true}).click();
+  await expect.poll(async()=> (await canonical(page)).equipped.Garruk.Armor).toBe('EQ085');
+  await inventory.getByRole('button',{name:'Close',exact:true}).click();
+  const before=(await savedSnapshot(page)).heroes.Garruk;
+  expect(before.hp).toBe(1);
+  await drawAndResolve(page,4);
+  const game=await canonical(page);
+  expect(inspectBlight(game).heroes.Garruk).toEqual(before);
+  expect(game.heroRuntimeStates.Garruk.equipmentLoot33612.eq085Enc).toBeTruthy();
+  expect(room.dialogs).toEqual([]);
+  expect(room.errors).toEqual([]);
+ }finally{if(room)await room.close();await server.close();}
 });

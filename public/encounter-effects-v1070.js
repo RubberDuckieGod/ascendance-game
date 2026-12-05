@@ -215,7 +215,13 @@ function resolve(current,p,choices={},env={}){
  const hero=(key,label,pool=all)=>choose(key,label,pool.map(x=>opt(x)));
  const selected=(key,count,pool=all)=>{const remaining=[...pool],out=[];for(let i=0;i<Math.min(count,pool.length);i++){const h=hero(key+i,'Choose Hero '+(i+1),remaining);if(h){out.push(h);remaining.splice(remaining.indexOf(h),1)}}return out};
  const gold=amount=>{if(amount<0&&Number(g.gold||0)<-amount)throw {error:'The party cannot afford this choice.'};g.gold=Number(g.gold||0)+amount;log((amount>=0?'Gain ':'Pay ')+Math.abs(amount)+' Party Gold.')};
- const damage=(h,n,unavoidable=false)=>{const b=body(g,h);if(!b||b.hp<=0)return;const before=Number(b.hp);if(unavoidable)b.hp=Math.max(0,before-n);else S.damage(b,n);S.markHeroDefeated(g,h);log(h+' suffers '+(before-b.hp)+(unavoidable?' unavoidable':'')+' damage.')};
+ const hazard=/\bHazard\b/i.test(String(p.card.type||''));
+ const damage=(h,n,unavoidable=false)=>{
+  const b=body(g,h);if(!b||b.hp<=0)return;
+  const before=Number(b.hp),amount=hazard?S.trailwiseDamage(g,h,n,{encounter:'ENC1070-'+receipt,unavoidable,log}):n;
+  if(unavoidable)b.hp=Math.max(0,before-amount);else if(amount)S.damage(b,amount);
+  S.markHeroDefeated(g,h);log(h+' suffers '+(before-b.hp)+(unavoidable?' unavoidable':'')+' damage.');
+ };
  const heal=(h,n)=>{if(h&&body(g,h)?.hp>0)H.heal(g,h,n,ctx,actor)};
  const status=(h,name,duration)=>{const b=body(g,h);if(!b||!S.application(b,name,{game:g,hero:h,random:ctx.random}).allowed)return;const prior=S.has(b,name);if(!prior)H.grant(g,h,name,ctx,actor);if(S.has(b,name)){if(duration)S.recordTemporaryApplication(b,name,{source:receipt,wasPresent:prior,round:g.round,duration,token:b.statusActivation33627?.start});else if(!prior)S.recordApplication(b,name,{round:g.round})}};
  const remove=(h,name)=>{if(h&&name&&S.remove(body(g,h),name))log(h+' removes '+name+'.')};

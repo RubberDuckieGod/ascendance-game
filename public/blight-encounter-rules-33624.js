@@ -1,6 +1,10 @@
 // EN061: authored workbook v10.52, Encounter Deck row 62; System Rules row 88.
 // Browser/Node shared transition. Damage reactions belong to the supplied callback.
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ascBlightEncounterRules33624=api;})(typeof globalThis==='object'?globalThis:this,function(){
+(function(root,factory){
+ const node=typeof module==='object'&&module.exports;
+ const api=factory(()=>node?require('./status-rules-33627.js'):root.ascStatusRules33627);
+ if(node)module.exports=api;else root.ascBlightEncounterRules33624=api;
+})(globalThis,function(status){
 'use strict';
 const HERB_ID='LT055'; // Moonleaf is an authored Common herb crafting material.
 const HERB_STACK=10;
@@ -69,7 +73,9 @@ function apply(g,p,choice={},options={}){
  else if(plan.band===0&&!plan.cureIgnored)log('Blight Spores: the active Hero chooses no effect.');
  function damageFrom(index){
   for(;plan.damage&&index<plan.targets.length;index++){
-   const hero=plan.targets[index],hit=options.damage(hero,plan.damage,plan.unavoidable);
+   const hero=plan.targets[index];
+   const amount=status()?.trailwiseDamage(g,hero,plan.damage,{encounter:plan.token,unavoidable:plan.unavoidable,log})??plan.damage;
+   const hit=amount?options.damage(hero,amount,plan.unavoidable):0;
    if(hit&&typeof hit.resume==='function'){
     let resumed=false;
     return {ok:true,plan,pending:true,resume(answer){
