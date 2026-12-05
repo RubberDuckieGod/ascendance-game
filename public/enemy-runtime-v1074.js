@@ -123,7 +123,8 @@ function chooseRecklessAssault(game,en,event){
  const frame=heroAttack,hero=event.attackerId;
  if(!frame?.isAttack||frame.attackerId!==hero||event.attackerKind!=='hero'||!event.isAttack||
     event.equipmentRider1061||recklessAssaultOffered.has(frame)||!W.recklessAssaultReady(game,hero))return false;
- if(boundObjectiveRoom()&&(!online()||!mpJoinReady||!en.roomEnemyId3301||activeGrant||
+ if(boundObjectiveRoom()&&(!online()||!mpJoinReady||!en.roomEnemyId3301||
+    (event.grant&&!W.recklessAssaultOwnGrant(hero,event.grant))||
     immediateWorker||game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero))return false;
  recklessAssaultOffered.add(frame);
  return confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?");

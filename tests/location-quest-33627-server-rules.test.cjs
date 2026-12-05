@@ -217,6 +217,42 @@ test('actual room: Hidden Cache at Q003 Ancient Ruins transfers either printed E
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('actual room: printed Sacred Grove Hidden Cache draws one Ancient Bark from finite stock',{timeout:16000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-ancient-bark-source-')),p=await port(),sockets=[];
+ const options=[
+  {room:'BARK-HIDDEN-GROVE',id:'L022',name:'Hidden Grove',type:'Sacred Grove',traits:['Outdoor','Sacred Grove'],found:'LT045'},
+  {room:'BARK-FOREST-PATH',id:'L001',name:'Forest Path',type:'Trail',traits:['Outdoor','Forest'],found:null},
+ ];
+ let child;
+ try{
+  for(const {room,id,name,type,traits} of options){
+   const g=game(false);
+   g.campaign.currentQuest='Q004';g.campaign.activeEvent='WE002';
+   g.hero={x:1,y:0};g.activeHero='Aldric';g.lootDeck=['LT045','LT045'];
+   g.campaign.ancientBarkStock1061=2;
+   g.tiles['1,0']={id,name,type,terrain:'Forest',traits,edges:{W:1},enemies:[],visited:true,revealResolved:true,searchCount:0,searchLimit:1};
+   g.searchDeck=[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}];
+   fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  }
+  child=await start(dir,p);
+  for(const {room,found} of options){
+   const actor=await client(p,room,'Aldric');sockets.push(actor);
+   await actor.wait(actor.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001']});
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   assert.equal(draw.data.result.pending.card.id,'SD001');
+   const reward=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{canonicalHiddenCache1061:true});
+   assert.equal(reward.type,'EXPLORATION_COMMAND_ACK',reward.data.reason);
+   assert.equal(reward.data.result.hiddenCacheReward.itemId,found);
+   const settled=(await actor.canonical()).data.game;
+   assert.equal(settled.lootDeck.filter(id=>id==='LT045').length,found?1:2);
+   assert.deepEqual(settled.inventory.Aldric,found?[{key:'loot:LT045',id:'LT045',kind:'loot',qty:1}]:[]);
+   assert.equal(settled.tiles['1,0'].searchCount,1);
+  }
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 for(const scenario of [{card:'SD044',name:'Lucky Break',actions:1,hp:14},{card:'SD049',name:'Rotten Floorboards',actions:0,hp:13}])test(
  `actual room: ${scenario.card} resolves Health and Actions on the final paid Search`,{timeout:16000},async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-last-search-room-')),p=await port(),sockets=[];

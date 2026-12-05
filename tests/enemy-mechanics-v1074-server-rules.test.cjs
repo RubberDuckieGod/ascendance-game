@@ -2094,7 +2094,7 @@ test('allowed Zeal roll delegates Ward once and neutral Exhausted does not spend
 
 async function resources(c,edit){const at=c.send('REQUEST_RESOURCE_STATE',{}),data=(await c.wait(at,m=>m.type==='RESOURCE_STATE')).data,after=copy(data.resources);edit(after);const ack=await c.rpc('RESOURCE_COMMAND','',{baseSeq:data.seq,resources:after});assert.equal(ack.type,'RESOURCE_COMMAND_ACK',ack.data.reason)}
 async function aldricTurn(r){assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');assert.equal((await r.b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');return r.b}
-const grantCard=(id,uid)=>({id,uid,name:id==='H001-013'?'Coordinated Strike':'Heroic Charge',cost:id==='H001-013'?2:1,speed:'Action'});
+const grantCard=(id,uid)=>({id,uid,name:id==='H001-013'?'Coordinated Strike':'Heroic Charge',cost:2,speed:'Action'});
 test('A paid Coordinated Strike grants the allied Maul wearer the Earthbreaker choice',async()=>{
  const maul=require('../public/maul-of-the-mountain-1061.js');
  const r=await room('E025',{enemy:{hp:8},setup(g){
@@ -2138,10 +2138,10 @@ test('Coordinated Strike accepts its existing canonical Leyline discount and con
  const r=await room('E015',{setup(g){g.heroHand=[grantCard('H001-013','discounted-coord')];g.leylineDiscount32517=true;g.nextCardDiscount=1}}),c=await aldricTurn(r);assert.equal((await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
  const grant={cardId:'H001-013',cardUid:'discounted-coord',byHero:'Aldric',resolutionId:'DISCOUNT-GRANT'},p=damagePacket((await c.canonical()).data.game,2,{grant}),ack=await c.rpc('COMBAT_COMMAND','',{changes:p.changes,enemyEvents1074:[p.event]});assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);const g=(await c.canonical()).data.game;assert.equal(g.actions,2);assert.equal(g.nextCardDiscount,0);assert.equal(g.leylineDiscount32517,false);assert.equal(Object.values(g.enemyRules1074.grantAttackUses)[0].cost,1);
 });
-test('Heroic Charge authorizes exactly Aldric and one ally using its single card play and single Action payment',{timeout:20000},async()=>{
- const r=await room('E015',{setup(g){g.heroHand=[grantCard('H001-020','charge-card')]}}),c=await aldricTurn(r),grant={cardId:'H001-020',cardUid:'charge-card',byHero:'Aldric',resolutionId:'CHARGE-1'};assert.equal((await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+test('Heroic Charge authorizes Aldric and one ally for the real card’s two Actions',{timeout:20000},async()=>{
+ const r=await room('E015',{setup(g){g.heroHand=[grantCard('H001-020','charge-card')]}}),c=await aldricTurn(r),grant={cardId:'H001-020',cardUid:'charge-card',byHero:'Aldric',resolutionId:'CHARGE-1'};assert.equal((await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
  for(const attackerId of ['Aldric','Lyra']){const p=damagePacket((await c.canonical()).data.game,2,{attackerId,grant}),ack=await c.rpc('COMBAT_COMMAND','',{changes:p.changes,enemyEvents1074:[p.event]});assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason)}
- const g=(await c.canonical()).data.game;assert.equal(one(g).hp,C.get('E015').hp-2);assert.equal(g.actions,2);for(const attackerId of ['Aldric','Lyra']){const p=damagePacket(g,2,{attackerId,grant}),ack=await c.rpc('COMBAT_COMMAND','',{changes:p.changes,enemyEvents1074:[p.event]});assert.equal(ack.type,'COMBAT_COMMAND_REJECTED')}
+ const g=(await c.canonical()).data.game;assert.equal(one(g).hp,C.get('E015').hp-2);assert.equal(g.actions,1);for(const attackerId of ['Aldric','Lyra']){const p=damagePacket(g,2,{attackerId,grant}),ack=await c.rpc('COMBAT_COMMAND','',{changes:p.changes,enemyEvents1074:[p.event]});assert.equal(ack.type,'COMBAT_COMMAND_REJECTED')}
 });
 
 test('canonical Shepherd resolves both voluntary Enemy entry effects once and preserves the ally Action surcharge',{timeout:20000},async()=>{
@@ -4277,4 +4277,82 @@ test('EQ081 prevents the printed Physical Bleeding tick at the actual room Hero 
  const rejoined=(await resumed.canonical()).data.game;
  assert.equal(rejoined.hp,11);
  assert.equal(rejoined.armorDefense1061.rounds.EQ081,1);
+});
+
+test('EQ016 Reckless Assault uses Aldric’s own free Heroic Charge Attack without another Action',async()=>{
+ const card=grantCard('H001-020','greataxe-heroic-charge');
+ const r=await room('E001',{enemy:{hp:20},setup(g){g.heroHand=[card];g.equipped.Aldric.Weapon='EQ016'}});
+ const c=await aldricTurn(r),canonical=async(client=c)=>(await client.canonical()).data.game;
+ const grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'reckless-charge'};
+ const before=await canonical(),packet=damagePacket(before,3,{attackerId:'Aldric',attackerKind:'hero',grant,recklessAssault1061:true});
+ const command={id:'reckless-heroic-charge-attack',changes:packet.changes,enemyEvents1074:[packet.event]};
+ assert.equal(packet.trial.hp,before.hp-1);
+ assert.equal(packet.event.afterDamage,5);
+ assert.match((await c.rpc('COMBAT_COMMAND','',command)).data.reason,/Commit the played card’s Action cost/);
+ assert.equal((await r.a.rpc('COMBAT_COMMAND','',command)).type,'COMBAT_COMMAND_REJECTED');
+ const partial=await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'granted-attack-card-payment'});
+ assert.equal(partial.type,'TURN_COMMAND_ACK',partial.data.reason);
+ assert.match((await c.rpc('COMBAT_COMMAND','',command)).data.reason,/Commit the played card’s Action cost/);
+ const paid=await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'granted-attack-card-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const withCardPayment=await canonical();
+ assert.equal(withCardPayment.actions,before.actions-card.cost);
+ assert.equal(withCardPayment.hp,before.hp);
+ assert.equal(withCardPayment.enemyRules1074.heroActionSpends.Aldric.recklessAssaultPaid1061,undefined);
+ const blocked=path.join(dir,r.name+'.json.tmp');fs.mkdirSync(blocked);
+ try{assert.match((await c.rpc('COMBAT_COMMAND','',command)).data.reason,/Reckless Assault damage could not be saved/)}
+ finally{fs.rmdirSync(blocked)}
+ const rollback=await canonical(r.a);
+ assert.equal(rollback.hp,before.hp);
+ assert.equal(one(rollback).hp,one(before).hp);
+ assert.deepEqual(rollback.enemyRules1074.grantAttackUses,withCardPayment.enemyRules1074.grantAttackUses);
+ const ack=await c.rpc('COMBAT_COMMAND','',command);
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ const after=await canonical(r.a);
+ assert.equal(after.hp,before.hp-1);
+ assert.equal(after.actions,before.actions-card.cost);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.equal(one(after).hp,one(before).hp-5);
+ const [use]=Object.values(after.enemyRules1074.grantAttackUses);
+ assert.equal(use.cost,card.cost);
+ assert.deepEqual(Object.keys(use.attackers),['Aldric']);
+ const healthReceipt=await c.rpc('HERO_COMMAND','',{changes:[{hero:'Aldric',hpDelta:-1}],
+  enemyDamageEvents1074:[{hero:'Aldric',eventId:packet.eventId,hpDelta:-1}]});
+ assert.equal(healthReceipt.type,'HERO_COMMAND_ACK',healthReceipt.data.reason);
+ assert.equal((await canonical()).hp,after.hp);
+ assert.equal((await c.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+ const duplicate=damagePacket(after,3,{attackerId:'Aldric',attackerKind:'hero',grant,recklessAssault1061:true});
+ const replay=await c.rpc('COMBAT_COMMAND','',{changes:duplicate.changes,enemyEvents1074:[duplicate.event]});
+ assert.match(replay.data.reason,/already used its one granted Attack/);
+ const persisted=JSON.parse(fs.readFileSync(path.join(dir,r.name+'.json'),'utf8')).state.game;
+ assert.equal(persisted.hp,after.hp);
+ assert.equal(persisted.actions,after.actions);
+ const disconnected=once(c.ws,'close');c.ws.terminate();await disconnected;
+ const rejoined=await connect(r.name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const joined=await canonical(rejoined);
+ assert.equal(joined.hp,after.hp);
+ assert.equal(one(joined).hp,one(after).hp);
+ assert.deepEqual(joined.enemyRules1074.grantAttackUses,after.enemyRules1074.grantAttackUses);
+});
+
+test('EQ016 refuses a sponsor’s Reckless Assault choice for an allied Heroic Charge Attack',async()=>{
+ const card=grantCard('H001-020','allied-greataxe-heroic-charge');
+ const r=await room('E001',{enemy:{hp:20},setup(g){g.heroHand=[card];g.equipped.Lyra.Weapon='EQ016'}}),c=await aldricTurn(r);
+ const grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'allied-reckless-charge'};
+ const paid=await c.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'granted-attack-card-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const before=(await c.canonical()).data.game;
+ const packet=damagePacket(before,3,{attackerKind:'hero',grant,recklessAssault1061:true});
+ const rejected=await c.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+ assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(rejected.data.reason,/Reckless Assault needs a paid Attack/);
+ const ordinary=damagePacket(before,3,{attackerKind:'hero',grant});
+ const accepted=await c.rpc('COMBAT_COMMAND','',{changes:ordinary.changes,enemyEvents1074:[ordinary.event]});
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const after=(await r.a.canonical()).data.game;
+ assert.equal(after.lyra.hp,before.lyra.hp);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.equal(after.actions,before.actions);
+ assert.equal(one(after).hp,one(before).hp-3);
 });

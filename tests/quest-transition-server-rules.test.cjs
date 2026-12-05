@@ -5,6 +5,7 @@ const clone=x=>structuredClone(x);
 const craftedArtifacts=[
  {recipeId:'CR187',resultId:'Campaign',name:'Restored Chieftain Crown',owner:'Garruk',at:'2026-12-04T12:00:00.000Z'},
  {recipeId:'CR190',resultId:'Campaign',name:'Mounted Ascendant Keystone',owner:'Rowan',at:'2026-12-04T12:01:00.000Z'},
+ {recipeId:'CR194',resultId:'Legendary Treasure',name:'World Tree Reliquary',owner:'Rowan',at:'2026-12-05T16:00:00.000Z'},
 ];
 const craftedRelic={recipeId:'CR200',resultId:'Campaign',name:'Goblin Uprising Commemorative Relic',owner:'Garruk',at:'2026-12-04T12:00:00.000Z'};
 function game(){return {hp:14,actions:3,hero:{x:0,y:0},heroDeck:[],heroHand:[],heroDiscard:[],partyHeroes:['Rowan','Garruk'],activeHero:'Rowan',round:1,phase:'Hero Phase',gold:75,reputation:3,xp:{Rowan:250,Garruk:175},levels:{Rowan:3,Garruk:2},inventory:{Rowan:[],Garruk:[]},equipped:{Rowan:{Weapon:'EQ001',Armor:null,Accessory:[]},Garruk:{Weapon:'EQ130',Armor:'EQ137',Accessory:['EQ140']}},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:[]},heroKills3259:{Rowan:9,Garruk:8},heroRuntimeStates:{Rowan:{hp:0,maxHp:9,actions:0,x:1,y:0,conditions:[],deck:[],hand:[],discard:[]},Garruk:{hp:4,maxHp:12,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]}},tiles:{'0,0':{id:'L000',name:'Stonebrook',enemies:[]},'1,0':{id:'L017',name:'Old board',enemies:[{name:'Old Enemy',type:'Raider',hp:5,attack:1,armor:0}]}},pool:[{id:'L001'}],encDeck:[],encDiscard:[],searchDeck:[],campaign:{currentQuest:'Q001',activeEvent:'WE001',day:2,instanceId32537:'ISOLATED-CAMPAIGN',downtime:true,questStatus:{Q001:'Completed',Q002:'Available'},history:[{quest:'Q001',outcome:'Completed'}],lastQuestOutcome:{quest:'Q001',outcome:'Completed'},heroFates:{Rowan:{status:'Lost'},Garruk:{status:'Active'}},q001:{resolved:true,captainDefeated:true}}}}
@@ -61,7 +62,8 @@ test('older active room saves retain only their canonical crafted Campaign recor
    const initial=await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
    assert.deepEqual(initial.data.game.craftedSpecials,records);
    const forged=clone(initial.data);
-   forged.game.craftedSpecials=[{...craftedArtifacts[0],owner:'Garruk',name:'Forged result'},{...craftedRelic,owner:'Rowan'}];
+   forged.game.craftedSpecials=[{...craftedArtifacts[0],owner:'Garruk',name:'Forged result'},{...craftedRelic,owner:'Rowan'},
+    {...craftedArtifacts[2],owner:'Garruk'}];
    const reply=await socket.wait(socket.send('GAME_PATCH_3322',{baseRevision:initial.revision,state:forged}),m=>m.type==='STATE'||m.type==='GAME_PATCH_REJECTED_3322');
    assert.equal(reply.type,'STATE',reply.data.reason);
    assert.deepEqual(reply.data.game.craftedSpecials,records);

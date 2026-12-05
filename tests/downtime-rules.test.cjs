@@ -142,6 +142,18 @@ test('CR102 needs two real Thick Beast Hides and uses the retained Crystal for o
  assert.deepEqual([g.gold,g.actions],[115,2]);
 });
 
+test('CR102 spends both physical Warg Hides at the Master Workbench and keeps the Crystal',()=>{
+ const g=ironhavenWorkbench([['LT086',2],['LT082',2],['LT068',1],['LT159',1]]);
+ const result=rules.craft(g,'Aldric','CR102');
+ assert.equal(result.error,undefined);
+ assert.equal(result.materialSubstitution,null);
+ assert.equal(result.consumeCrystal,false);
+ assert.deepEqual(g.inventory.Aldric.map(row=>[row.id,row.qty]),[['LT159',1],['EQ085',1]]);
+ assert.deepEqual(g.lootDiscard,['LT086','LT086','LT082','LT082','LT068']);
+ assert.deepEqual(g.equipmentDecks.Epic,[]);
+ assert.deepEqual([g.gold,g.actions],[115,2]);
+});
+
 test('Work grants exactly 25 shared Gold once per Hero and downtime token',()=>{
  const g=game();assert.equal(rules.act(g,'Rowan','Work').gold,25);assert.equal(g.gold,35);
  unchangedAfterError(g,()=>rules.act(g,'Rowan','Work'));
@@ -1651,6 +1663,13 @@ test('CR129 visits only a functioning, unlocked Arcane Forge and transfers its s
   const trial=structuredClone(g);change(trial);
   assert.match(quote(trial).error,error);unchangedAfterError(trial,()=>craft(trial));
  }
+ const fullyStocked=structuredClone(g);
+ fullyStocked.inventory.Rowan.find(item=>item.id==='LT045').qty=2;
+ const direct=craft(fullyStocked);
+ assert.equal(direct.materialSubstitution,null);
+ assert.equal(direct.goldSpent,155);
+ assert.deepEqual(fullyStocked.lootDiscard,['LT045','LT045','LT101','LT067']);
+ assert.deepEqual(fullyStocked.inventory.Rowan.map(item=>item.id),['LT159','EQ066']);
  const before=structuredClone(g),result=craft(g);
  assert.equal(result.goldSpent,155);assert.equal(result.consumeCrystal,false);
  assert.deepEqual(result.materialSubstitution,{id:'LT045',qty:1});
@@ -2294,10 +2313,61 @@ test('CR122 visits a functioning Legendary Forge and grants its one named Artifa
  assert.equal(g.gold,0);
  unchangedAfterError(g,()=>craft(g));
 
+ const fullyStocked=fresh();
+ fullyStocked.inventory.Rowan.find(item=>item.id==='LT045').qty=2;
+ assert.equal(craft(fullyStocked).materialSubstitution,null);
+ assert.deepEqual(fullyStocked.lootDiscard,['LT152','LT045','LT045','LT054','LT054']);
+ assert.deepEqual(fullyStocked.inventory.Rowan.map(item=>item.id),['LT155','LT159','EQ052']);
+
  const explicit=fresh();
  explicit.equipmentDecks['Legendary Artifact']=['EQ052','EQ012'];
  assert.equal(craft(explicit).error,undefined);
  assert.deepEqual(explicit.equipmentDecks['Legendary Artifact'],['EQ012']);
+});
+
+test('CR194 demands the unlocked Legendary Forge and pays exactly for the saved Reliquary record',()=>{
+ const g=legendaryCrafter('CR194'),site={craftSite:'L089'};
+ g.tiles['0,0']={id:'L147',name:'Hollow Grove Edge',revealed:true,enemies:[],facilities:['Legendary Forge']};
+ g.equipmentDecks={Legendary:['EQ120']};
+ g.partyQuestItems=[];
+ const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
+ const inputs=[['LT152',1],['LT045',2],['LT070',1]];
+ const recipe=rules.recipe('CR194');
+ assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),inputs);
+ assert.deepEqual([recipe.tool,recipe.tier,recipe.actions,recipe.gold,recipe.resultId,recipe.unlock],
+  ['Legendary Forge','V',8,0,'Legendary Treasure','Own LT152']);
+ assert.match(rules.craftState(g,'Rowan','CR194').error,/functioning High Forge after completing Q036/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR194'));
+ for(const [mutate,reason] of [
+  [game=>delete game.campaign.questStatus.Q036,/functioning High Forge/],
+  [game=>game.campaign.serviceAccess.L089=false,/functioning High Forge/],
+  [game=>game.campaign.professionMastery3280.Enchanting=9,/Tier V/],
+  [game=>game.inventory.Rowan.shift(),/Own LT152/],
+  [game=>game.inventory.Rowan.find(item=>item.id==='LT045').qty=1,/Ancient Bark: 1\/2/],
+  [game=>game.inventory.Rowan.pop(),/Blessed Silver: 0\/1/],
+ ]){
+  const trial=structuredClone(g);
+  mutate(trial);
+  assert.match(rules.craftState(trial,'Rowan','CR194',null,'L089').error,reason);
+  unchangedAfterError(trial,()=>rules.craft(trial,'Rowan','CR194',site));
+ }
+ g.inventory.Rowan.push(crystal);
+ const before=structuredClone(g);
+ const at='2026-12-05T16:00:00.000Z';
+ const result=rules.craft(g,'Rowan','CR194',{...site,now:at});
+ assert.equal(result.error,undefined);
+ assert.equal(result.goldSpent,0);
+ assert.equal(result.materialSubstitution,null);
+ assert.equal(result.consumeCrystal,false);
+ assert.deepEqual(result.materials.map(({id,qty})=>[id,qty]),inputs);
+ assert.deepEqual(g.inventory.Rowan,[crystal]);
+ assert.deepEqual(g.lootDiscard,['LT152','LT045','LT045','LT070']);
+ assert.deepEqual(g.craftedSpecials,[{recipeId:'CR194',resultId:'Legendary Treasure',name:'World Tree Reliquary',owner:'Rowan',at}]);
+ for(const field of ['actions','heroRuntimeStates','gold','tiles','equipmentDecks','partyQuestItems','lootDeck']){
+  assert.deepEqual(g[field],before[field],field);
+ }
+ const reloaded=JSON.parse(JSON.stringify(g));
+ unchangedAfterError(reloaded,()=>rules.craft(reloaded,'Rowan','CR194',site));
 });
 
 

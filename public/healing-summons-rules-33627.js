@@ -487,7 +487,11 @@ function replyRestoration1061(g,hero,args={},context={}){
  return result;
 }
 function passiveChoices(g,h){return g?.healingPassiveChoices33627?.[h]||[]}
-function hasPending(g,h){return h==='Elara'&&!!currentRestoration1061(g)||g.undertow1070?.round===g.round&&g.undertow1070.actor===h||!!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&(body(g,h)?.rocketBootsMove1068||body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069||perfectFinaleReceipt(g,h)))}
+function hasPending(g,h,{includeUndertow=true}={}){
+ return h==='Elara'&&!!currentRestoration1061(g)||includeUndertow&&g.undertow1070?.round===g.round&&g.undertow1070.actor===h||
+  !!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&(body(g,h)?.rocketBootsMove1068||
+   body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069||perfectFinaleReceipt(g,h)));
+}
 function queueChoice(g,actor,spec){
  const r=runtime(g);if(r.round[spec.key]===g.round)return null;
  const queue=(g.healingPassiveChoices33627??={})[actor]??=[];

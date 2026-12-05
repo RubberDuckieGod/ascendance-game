@@ -9,7 +9,14 @@ const connected=()=>!online()||typeof mpConnected==='function'&&mpConnected()&&t
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
 const waiting=new Map();let busy=false,scheduled=false,installed=false,dialog=null,lastSignature='',currentOffer=null;
 let postponedCourtOffer=null;
-function pending(){const gg=game();return !!((typeof pLoc!=='undefined'&&pLoc)||(typeof pEnc!=='undefined'&&pEnc)||(typeof pSearch!=='undefined'&&pSearch)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||globalThis.ascHealingSummonsRules33627?.hasPending?.(gg,hero())||gg?.autoRoundResolving3259||globalThis.ascRoomPhaseWorker33625?.executing?.())}
+function pending(){
+ const gg=game(),h=hero(),entry=globalThis.ascEncounterEffects1070?.undertow(gg)?.entry;
+ // A paused Undertow is waiting for this very First Visit. Other pending effects still take priority.
+ const pendingHeroEffect=gg&&globalThis.ascHealingSummonsRules33627?.hasPending(gg,h,{includeUndertow:entry?.hero!==h});
+ return !!((typeof pLoc!=='undefined'&&pLoc)||(typeof pEnc!=='undefined'&&pEnc)||(typeof pSearch!=='undefined'&&pSearch)||
+  globalThis.ascPartyResourceExtras1058?.pending?.(gg)||pendingHeroEffect||gg?.autoRoundResolving3259||
+  globalThis.ascRoomPhaseWorker33625?.executing?.());
+}
 function currentTurn(){return online()?globalThis.ascRoomTurn33618?.state?.()?.turnHero||null:hero()}
 function options(){const gg=game();if(!gg||!hero()||gg.phase!=='Hero Phase'&&!gg.campaign?.downtime)return [];return R.offers(gg,hero(),{turnHero:currentTurn(),requireActive:online()})}
 function msg(x){if(typeof log==='function')log(String(x))}

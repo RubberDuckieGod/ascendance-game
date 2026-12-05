@@ -910,7 +910,7 @@ statusRules33627.setRecoveryInterceptor1074((unit,amount)=>{
 });
 function enemyNeedsProof1074(en){return en?.q005WarChief1061===true||(enemyWorld1074.A.contracts[enemyWorld1074.enemyId(en)]?.clauses||[]).some(c=>c.hooks.some(h=>['defense','receivedDamage','enemyDefeat'].includes(h)))}
 function enemyMoveSignature1074(g){return {rules:clone3301(enemyStore1074(g)),enemies:[...enemyMap3301(g)].map(([id,q])=>({id,key:q.tileKey,hp:q.enemy.hp,conditions:q.enemy.conditions||[],state:q.enemy.enemyState1074||{}}))}}
-const enemyGrantedAttacks1074=Object.freeze({'H001-013':{cost:2,distance:2,self:false},'H001-020':{cost:1,distance:0,self:true}});
+const enemyGrantedAttacks1074=Object.freeze({'H001-013':{cost:2,distance:2,self:false},'H001-020':{cost:2,distance:0,self:true}});
 function enemyGrantActivation1074(g,h){return [enemyWorld1074.scope(g),g.round,h,g.roomAuthority3300?.startSeqByHero?.[h]||0].join(':')}
 function volatileReinforcedActive1061(g,hero){
  return hero==='Malachar'&&g.reinforcedVolatile1061?.activation===enemyGrantActivation1074(g,hero);
@@ -1918,15 +1918,17 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
   const reckless=attack.recklessAssault1061;
   if(reckless!==undefined){
    const payment=store.heroActionSpends?.[hero];
-   const basic=!attack.equipmentCard1061||['BASIC','BASIC-EQ'].includes(attack.equipmentCard1061);
+   // A free follow-up uses the card grant already bound and spent by validateEnemyAttackActor1074.
+   const ownGrant=enemyWorld1074.recklessAssaultOwnGrant(hero,attack.grant);
+   const paidAttack=!attack.grant&&payment?.activation===enemyGrantActivation1074(trial,hero)&&payment.recklessAssaultPaid1061>0;
+   const basic=ownGrant||!attack.equipmentCard1061||['BASIC','BASIC-EQ'].includes(attack.equipmentCard1061);
    if(reckless!==true||attack.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||
-      attack.grant||attack.equipmentRider1061||trial.phase!=='Hero Phase'||trial.roomAuthority3300?.turnHero!==hero||
-      !enemyWorld1074.recklessAssaultReady(trial,hero)||payment?.activation!==enemyGrantActivation1074(trial,hero)||
-      !(payment.recklessAssaultPaid1061>0)||basic&&(attack.ranged||
+      attack.equipmentRider1061||trial.phase!=='Hero Phase'||trial.roomAuthority3300?.turnHero!==hero||
+      !enemyWorld1074.recklessAssaultReady(trial,hero)||!(ownGrant||paidAttack)||basic&&(attack.ranged||
        enemyWorld1074.key(statusRules33627.position(trial,hero))!==q.tileKey)){
     return {error:'Reckless Assault needs a paid Attack with the equipped Berserker’s Greataxe.'};
    }
-   payment.recklessAssaultPaid1061--;
+   if(paidAttack)payment.recklessAssaultPaid1061--;
   }
   const finaleReceipt=finale&&healingSummons33627.perfectFinaleReceipt(trial,hero),finaleCard=finaleReceipt?.card;
   const paidFinaleStrike=finaleReceipt&&finaleReceipt.id===finale.id&&attack.attackerId===hero&&attack.isAttack===true&&
@@ -4633,7 +4635,7 @@ function typedDowntime1061(op,type,cmd,token){
  }
 }
 function preserveNamedCraftRecords1061(current,next){
- const isNamedCraft=row=>['CR113','CR122','CR174','CR175','CR177','CR187','CR190','CR195','CR200'].includes(row?.recipeId);
+ const isNamedCraft=row=>['CR113','CR122','CR174','CR175','CR177','CR187','CR190','CR194','CR195','CR200'].includes(row?.recipeId);
  const old=Array.isArray(current.craftedSpecials)?current.craftedSpecials:[];
  const proposed=Array.isArray(next.craftedSpecials)?next.craftedSpecials:[];
  const canonical=old.filter(isNamedCraft);
