@@ -6,6 +6,7 @@ const path = require('node:path');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
+const stonebrookEquipment = require('../stonebrook-equipment-proof-data.cjs');
 
 const sword = { id: 'CR001', name: 'Iron Shortsword', result: 'EQ002', gold: 10,
   materials: [['LT031', 'Iron Ore', 2], ['LT034', 'Coal', 1]] };
@@ -63,7 +64,7 @@ async function ready(page) {
 
 function fixture(page, recipe, hero, party, siteId) {
   return page.evaluate(({ recipe, hero, party, siteId }) => {
-    const quest = siteId === 'L000' ? 'Q001' : 'Q027';
+    const quest = recipe.quest || (siteId === 'L000' ? 'Q001' : 'Q027');
     init(quest, party);
     g.campaign.instanceId32537 = `iron-ore-${recipe.id}`;
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
@@ -78,9 +79,10 @@ function fixture(page, recipe, hero, party, siteId) {
       history: [outcome], afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { [quest]: true },
       serviceAccess: { [siteId]: true },
     });
-    if (recipe.mastery) g.campaign.professionMastery3280 = { Blacksmithing: recipe.mastery };
+    if (recipe.mastery) g.campaign.professionMastery3280 = { [recipe.profession || 'Blacksmithing']: recipe.mastery };
     g.campaign.questStatus[quest] = 'Completed';
     if (quest === 'Q001') g.campaign.q001.resolved = true;
+    if (quest === 'Q003') g.campaign.q003.resolved = true;
     g.campaign.factionReputation3342 = {};
     g.gold = 100;
     g.lootDiscard = [];
@@ -102,8 +104,10 @@ function fixture(page, recipe, hero, party, siteId) {
 }
 
 function inspect(target, game = g) {
-  const { hero, rarity = 'Common' } = typeof target === 'string' ? { hero: target } : target;
-  const quantities = rows => Object.fromEntries(['LT031', 'LT034', 'LT032', 'LT041', 'LT049', 'EQ002', 'EQ021', 'EQ029', 'LT021', 'LT039', 'LT051', 'EQ038'].map(id => [id,
+  const { hero, rarity = 'Common', recipe } = typeof target === 'string' ? { hero: target } : target;
+  const tracked = ['LT031', 'LT034', 'LT032', 'LT041', 'LT049', 'EQ002', 'EQ021', 'EQ029', 'LT021', 'LT039', 'LT051', 'EQ038'];
+  if (recipe) tracked.push(recipe.result, ...recipe.materials.map(([id])=>id));
+  const quantities = rows => Object.fromEntries([...new Set(tracked)].map(id => [id,
     (rows || []).filter(row => row.id === id).reduce((total, row) => total + Number(row.qty), 0),
   ]));
   return {
@@ -113,7 +117,9 @@ function inspect(target, game = g) {
     actions: hero === 'Aldric' ? game.actions : game.lyra.actions,
     day: game.campaign.day, workshop: game.tiles['0,0'].id,
     activity: game.campaign.downtimeActivities3252?.[hero]?.type ?? null,
-    crafted: game.campaign.professionCraftedThisDowntime3280?.Blacksmithing === true,
+    crafted: game.campaign.professionCraftedThisDowntime3280?.[recipe?.profession || 'Blacksmithing'] === true,
+    ...(recipe ? { equipped: game.equipped, resultOwners: Object.fromEntries(game.partyHeroes.map(h =>
+      [h, game.inventory[h].filter(row=>row.kind==='equipment'&&row.id===recipe.result)])) } : {}),
   };
 }
 
@@ -130,7 +136,10 @@ function resultOf(before, recipe) {
     expect(partyDeck).toContain(recipe.result);
     partyDeck.splice(partyDeck.indexOf(recipe.result), 1);
   }
+  const resultOwners = before.resultOwners && Object.fromEntries(Object.entries(before.resultOwners).map(([hero,rows]) =>
+    [hero, hero === recipe.crafter ? [...rows,{key:'equipment:'+recipe.result,kind:'equipment',id:recipe.result,qty:1}] : rows]));
   return { ...before, gold: before.gold - recipe.gold, materials, equipmentStock, partyDeck, crafted: true,
+    ...(resultOwners ? { resultOwners } : {}),
     discard: [...before.discard, ...recipe.materials.flatMap(([id,, quantity]) => Array(quantity).fill(id))] };
 }
 
@@ -155,7 +164,7 @@ async function recipeCard(page, recipe) {
   await page.locator('#invTabCrafting').click();
   await page.locator('#craftSearch').fill(recipe.id);
   const card = page.locator('#craftingList .craftRecipe').filter({ hasText: `${recipe.id} — ${recipe.name}` });
-  await expect(card).toContainText(`${recipe.gold} Gold · Tool: Forge`);
+  await expect(card).toContainText(`${recipe.gold} Gold · Tool: ${recipe.tool || 'Forge'}`);
   for (const [, name, count] of recipe.materials) await expect(card).toContainText(`${name} x${count}`);
   return card;
 }
@@ -261,6 +270,7 @@ const roomForgeProofs = [
   [sword, 'LT031 Iron Ore crafting settles once and persists across room rejoin'],
   [mace, 'CR004 Iron Mace two-client Forge transfers one Common card and preserves its receipt on replay and rejoin'],
   [dagger, 'CR014 Steel Dagger two-client Tier II Forge transfers one Uncommon copy and persists through replay and rejoin'],
+  ...stonebrookEquipment.map(recipe=>[recipe,`${recipe.id} ${recipe.name} settles the printed Stonebrook Equipment craft and persists on rejoin`]),
 ];
 for (const [recipe, title] of roomForgeProofs) roomTest(title, async ({ browser, server }) => {
   test.setTimeout(60000);
@@ -281,15 +291,30 @@ for (const [recipe, title] of roomForgeProofs) roomTest(title, async ({ browser,
     await openDowntime(actor);
     await chooseCraft(actor, 'Lyra');
     const card = await recipeCard(actor, recipe);
-    const source = { hero: 'Lyra', rarity: recipe.rarity };
+    const auditedRecipe = recipe.time != null ? {...recipe,crafter:'Lyra'} : null;
+    const source = { hero: 'Lyra', rarity: recipe.rarity, ...(auditedRecipe ? { recipe:auditedRecipe } : {}) };
     const before = await actor.evaluate(inspect, source);
-    const expected = resultOf(before, recipe);
+    const expected = resultOf(before, auditedRecipe || recipe);
+    await expect(card.getByRole('button', { name: 'Craft', exact: true })).toBeEnabled();
+    const persisted = () => JSON.parse(fs.readFileSync(file, 'utf8')).state.game;
+    if (auditedRecipe) {
+      const token = await actor.evaluate(() => ascDowntimeRules33622.token(g));
+      const failedSaveId = `rollback-${recipe.id}`;
+      fs.mkdirSync(file + '.tmp');
+      try {
+        const refused = await request(actor, { id:failedSaveId, token, hero:'Lyra', type:'CraftRecipe',
+          op:'CRAFT_RECIPE', recipeId:recipe.id });
+        expect(refused.type).toBe('DOWNTIME_COMMAND_REJECTED');
+        expect(refused.data.reason).toMatch(/could not be saved/);
+        for (const page of [actor, peer]) expect(await page.evaluate(inspect, source)).toEqual(before);
+        expect(inspect(source, persisted())).toEqual(before);
+      } finally { fs.rmdirSync(file + '.tmp'); }
+    }
     await card.getByRole('button', { name: 'Craft', exact: true }).click();
     for (const page of [actor, peer]) await expect.poll(() => page.evaluate(inspect, source)).toEqual(expected);
 
-    const [command] = frames;
+    const command = frames.at(-1);
     expect(command).toMatchObject({ hero: 'Lyra', type: 'CraftRecipe', recipeId: recipe.id });
-    const persisted = () => JSON.parse(fs.readFileSync(file, 'utf8')).state.game;
     expect(inspect(source, persisted())).toEqual(expected);
     expect(persisted().downtimeAuthority33622.commands[command.id].result).toMatchObject({
       recipeId: recipe.id, goldSpent: recipe.gold, materials: recipe.materials.map(([id,,qty])=>({id,qty})),

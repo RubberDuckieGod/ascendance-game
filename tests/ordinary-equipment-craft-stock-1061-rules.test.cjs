@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const rules=require('../public/downtime-rules-33622.js');
 const resources=require('../public/downtime-resource-rules-33622.js');
 const firstVisit=require('../public/first-visit-rules-v1061.js');
+const stonebrookEquipment=require('./stonebrook-equipment-proof-data.cjs');
 
 const rarities=['Common','Uncommon','Rare','Epic','Legendary'];
 const stockRarity=row=>resources.equipmentDefinition(row.resultId)?.rarity;
@@ -71,6 +72,56 @@ for(const [group,rows] of [['remaining rows',physical.filter(row=>!bearRecipes.h
   }
  });
 }
+
+for(const spec of stonebrookEquipment)test(`${spec.id} matches the printed Stonebrook cost and returns the physical ${spec.name}`,()=>{
+ const recipe=rules.recipe(spec.id),g=fixture(recipe);
+ const materials=spec.materials.map(([id,,qty])=>[id,qty]);
+ const paidDeck=materials.flatMap(([id,qty])=>Array(qty).fill(id));
+ assert.deepEqual([recipe.name,recipe.resultId,recipe.tier,recipe.tool,recipe.actions,recipe.gold,stockRarity(recipe)],
+  [spec.name,spec.result,spec.tier,spec.tool,spec.time,spec.gold,spec.rarity]);
+ assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),materials);
+ g.gold=spec.gold+13;
+ g.tiles['0,0']={id:'L000',name:'Stonebrook',revealed:true,traits:['Settlement'],enemies:[]};
+ g.partyHeroes.push('Lyra');
+ g.inventory.Lyra=[];
+ g.equipped={Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078'},
+  Lyra:{Weapon:'EQ037',Armor:'EQ082',Offhand:'EQ037',Accessory:['EQ098']}};
+ g.campaign.professionMastery3280={[spec.profession]:spec.mastery};
+ g.equipmentDecks[spec.rarity]=[spec.result];
+ assert.equal(rules.tier(g,spec.profession),spec.tier);
+ const negative=[
+  [trial=>{trial.campaign.facilityChanges={L000:{disabled:[spec.tool]}}},new RegExp(`Requires ${spec.tool}`)],
+  [trial=>{trial.inventory.Lyra.push(equipment(trial.equipmentDecks[spec.rarity].pop()))},
+   spec.id==='CR007'?/party already has the only printed Wooden Buckler/:
+    new RegExp(`available card in the ${spec.rarity} Equipment Deck`)],
+  [trial=>{trial.gold=spec.gold-1},new RegExp(`Gold ${spec.gold-1}/${spec.gold}`)],
+  [trial=>{trial.inventory.Aldric[0].qty--},/Missing/],
+ ];
+ if(spec.mastery>0)negative.push([
+  trial=>{trial.campaign.professionMastery3280[spec.profession]--},new RegExp(`Tier ${spec.tier}`)]);
+ if(spec.quest==='Q003')negative.push([
+  trial=>{trial.campaign.questStatus.Q003='Available'},/Complete Q003 or restore Fallen Watchtower/]);
+ for(const [mutate,reason] of negative){
+  const trial=structuredClone(g);
+  mutate(trial);
+  const before=structuredClone(trial);
+  assert.match(rules.craft(trial,'Aldric',spec.id).error,reason);
+  assert.deepEqual(trial,before);
+ }
+ const before=structuredClone(g);
+ const result=rules.craft(g,'Aldric',spec.id);
+ assert.equal(result.error,undefined);
+ assert.equal(result.goldSpent,spec.gold);
+ assert.deepEqual(result.materials.map(({id,qty})=>[id,qty]),materials);
+ assert.deepEqual(g.inventory.Aldric,[equipment(spec.result)]);
+ assert.deepEqual(g.inventory.Lyra,[]);
+ assert.deepEqual(g.equipped,before.equipped);
+ assert.deepEqual(g.equipmentDecks[spec.rarity],[]);
+ assert.deepEqual(g.lootDeck,before.lootDeck);
+ assert.deepEqual(g.lootDiscard,paidDeck);
+ assert.equal(g.gold,13);
+ assert.equal(g.actions,before.actions);
+});
 
 test('CR061 requires the friendly clear Spirit Court Reflection Offering for a stocked Consecrated Rosary',()=>{
  const g=fixture(rules.recipe('CR061')),tile=g.tiles['0,0'];
