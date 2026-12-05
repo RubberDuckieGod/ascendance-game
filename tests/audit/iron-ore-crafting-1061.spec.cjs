@@ -13,6 +13,8 @@ const mace = { id: 'CR004', name: 'Iron Mace', result: 'EQ021', gold: 12,
   materials: [['LT031', 'Iron Ore', 2], ['LT041', 'Oak Timber', 1]] };
 const spear = { id: 'CR005', name: 'Iron Spear', result: 'EQ029', gold: 10,
   materials: [['LT031', 'Iron Ore', 1], ['LT041', 'Oak Timber', 2]] };
+const dagger = { id: 'CR014', name: 'Steel Dagger', result: 'EQ038', gold: 35, rarity: 'Uncommon', mastery: 2,
+  materials: [['LT039', 'Steel Ingot', 1], ['LT051', 'Fine Leather', 1]] };
 const caltrops = { id: 'CR138', name: 'Caltrops', result: 'LT021', gold: 5,
   materials: [['LT032', 'Copper Ore', 1], ['LT031', 'Iron Ore', 1]] };
 
@@ -76,6 +78,7 @@ function fixture(page, recipe, hero, party, siteId) {
       history: [outcome], afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { [quest]: true },
       serviceAccess: { [siteId]: true },
     });
+    if (recipe.mastery) g.campaign.professionMastery3280 = { Blacksmithing: recipe.mastery };
     g.campaign.questStatus[quest] = 'Completed';
     if (quest === 'Q001') g.campaign.q001.resolved = true;
     g.campaign.factionReputation3342 = {};
@@ -98,13 +101,14 @@ function fixture(page, recipe, hero, party, siteId) {
   }, { recipe, hero, party, siteId });
 }
 
-function inspect(hero, game = g) {
-  const quantities = rows => Object.fromEntries(['LT031', 'LT034', 'LT032', 'LT041', 'LT049', 'EQ002', 'EQ021', 'EQ029', 'LT021'].map(id => [id,
+function inspect(target, game = g) {
+  const { hero, rarity = 'Common' } = typeof target === 'string' ? { hero: target } : target;
+  const quantities = rows => Object.fromEntries(['LT031', 'LT034', 'LT032', 'LT041', 'LT049', 'EQ002', 'EQ021', 'EQ029', 'LT021', 'LT039', 'LT051', 'EQ038'].map(id => [id,
     (rows || []).filter(row => row.id === id).reduce((total, row) => total + Number(row.qty), 0),
   ]));
   return {
     gold: game.gold, materials: quantities(game.inventory[hero]), discard: [...game.lootDiscard],
-    equipmentStock: [...game.equipmentDecks.Common],
+    equipmentStock: [...game.equipmentDecks[rarity]],
     partyDeck: [...game.lootDeck], otherInventory: Object.fromEntries(game.partyHeroes.filter(h => h !== hero).map(h => [h, game.inventory[h]])),
     actions: hero === 'Aldric' ? game.actions : game.lyra.actions,
     day: game.campaign.day, workshop: game.tiles['0,0'].id,
@@ -232,22 +236,29 @@ function request(page, data) {
   }), data);
 }
 
-roomTest('CR004 Iron Mace solo Forge spends the printed inputs and transfers one physical Common card', async ({ page, server }) => {
+for (const recipe of [mace, dagger]) roomTest(recipe === mace ?
+  'CR004 Iron Mace solo Forge spends the printed inputs and transfers one physical Common card' :
+  'CR014 Steel Dagger solo Tier II Forge transfers one real Uncommon copy', async ({ page, server }) => {
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
   await ready(page);
-  await fixture(page, mace, 'Aldric', ['Aldric'], 'L000');
+  await fixture(page, recipe, 'Aldric', ['Aldric'], 'L000');
   await openDowntime(page);
   await chooseCraft(page, 'Aldric');
-  const card = await recipeCard(page, mace);
-  const before = await page.evaluate(inspect, 'Aldric');
-  const expected = resultOf(before, mace);
+  const card = await recipeCard(page, recipe);
+  const source = { hero: 'Aldric', rarity: recipe.rarity };
+  const before = await page.evaluate(inspect, source);
+  const expected = resultOf(before, recipe);
   await card.getByRole('button', { name: 'Craft', exact: true }).click();
-  await expect.poll(() => page.evaluate(inspect, 'Aldric')).toEqual(expected);
-  expect(inspect('Aldric', (await exportSave(page)).state.game)).toEqual(expected);
+  await expect.poll(() => page.evaluate(inspect, source)).toEqual(expected);
+  expect(inspect(source, (await exportSave(page)).state.game)).toEqual(expected);
 });
 
-for(const recipe of [sword,mace])roomTest(recipe===sword?'LT031 Iron Ore crafting settles once and persists across room rejoin':
-  'CR004 Iron Mace two-client Forge transfers one Common card and preserves its receipt on replay and rejoin', async ({ browser, server }) => {
+const roomForgeProofs = [
+  [sword, 'LT031 Iron Ore crafting settles once and persists across room rejoin'],
+  [mace, 'CR004 Iron Mace two-client Forge transfers one Common card and preserves its receipt on replay and rejoin'],
+  [dagger, 'CR014 Steel Dagger two-client Tier II Forge transfers one Uncommon copy and persists through replay and rejoin'],
+];
+for (const [recipe, title] of roomForgeProofs) roomTest(title, async ({ browser, server }) => {
   test.setTimeout(60000);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   try {
@@ -266,15 +277,16 @@ for(const recipe of [sword,mace])roomTest(recipe===sword?'LT031 Iron Ore craftin
     await openDowntime(actor);
     await chooseCraft(actor, 'Lyra');
     const card = await recipeCard(actor, recipe);
-    const before = await actor.evaluate(inspect, 'Lyra');
+    const source = { hero: 'Lyra', rarity: recipe.rarity };
+    const before = await actor.evaluate(inspect, source);
     const expected = resultOf(before, recipe);
     await card.getByRole('button', { name: 'Craft', exact: true }).click();
-    for (const page of [actor, peer]) await expect.poll(() => page.evaluate(inspect, 'Lyra')).toEqual(expected);
+    for (const page of [actor, peer]) await expect.poll(() => page.evaluate(inspect, source)).toEqual(expected);
 
     const [command] = frames;
     expect(command).toMatchObject({ hero: 'Lyra', type: 'CraftRecipe', recipeId: recipe.id });
     const persisted = () => JSON.parse(fs.readFileSync(file, 'utf8')).state.game;
-    expect(inspect('Lyra', persisted())).toEqual(expected);
+    expect(inspect(source, persisted())).toEqual(expected);
     expect(persisted().downtimeAuthority33622.commands[command.id].result).toMatchObject({
       recipeId: recipe.id, goldSpent: recipe.gold, materials: recipe.materials.map(([id,,qty])=>({id,qty})),
     });
@@ -282,17 +294,18 @@ for(const recipe of [sword,mace])roomTest(recipe===sword?'LT031 Iron Ore craftin
     expect((await request(actor, command)).data.duplicate).toBe(true);
     const missing = await request(actor, { ...command, id: `${command.id}-missing` });
     expect(missing.type).toBe('DOWNTIME_COMMAND_REJECTED');
-    expect(missing.data.reason).toBe('Missing Iron Ore: 0/2.');
-    expect(inspect('Lyra', persisted())).toEqual(expected);
+    const [, missingMaterial, quantity] = recipe.materials[0];
+    expect(missing.data.reason).toBe(`Missing ${missingMaterial}: 0/${quantity}.`);
+    expect(inspect(source, persisted())).toEqual(expected);
 
     await actor.evaluate(() => mpSocket.close());
     await actor.waitForFunction(() => !mpConnected());
     await actor.reload({ waitUntil: 'domcontentloaded' });
     await ready(actor);
     await join(actor, code, 'Lyra');
-    await expect.poll(() => actor.evaluate(inspect, 'Lyra')).toEqual(expected);
+    await expect.poll(() => actor.evaluate(inspect, source)).toEqual(expected);
     expect((await request(actor, command)).data.duplicate).toBe(true);
-    expect(inspect('Lyra', persisted())).toEqual(expected);
+    expect(inspect(source, persisted())).toEqual(expected);
   } finally {
     await Promise.allSettled(contexts.map(context => context.close()));
   }

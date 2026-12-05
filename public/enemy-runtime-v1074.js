@@ -692,7 +692,7 @@ function wrapAttack(name,identify){
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    equipmentCard1061:printed?.['Card ID']??info.card?.id,
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:G()?.equipped?.[info.hero]?.Weapon==='EQ024'&&
+   weaponAttack:(G()?.equipped?.[info.hero]?.Weapon==='EQ024'||W.steelDaggerEquipped(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
