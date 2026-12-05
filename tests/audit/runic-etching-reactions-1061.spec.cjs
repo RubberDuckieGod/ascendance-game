@@ -559,6 +559,17 @@ function uncannyArena({etched,online,maul=false,blocked=false,vampiric=false}){
   equipInventoryItem('Lyra','equipment:EQ007');
   if(g.equipped.Lyra.Weapon!=='EQ007')throw Error('Lyra did not equip the physical Vampiric Longsword.');
   Object.assign(g.equipped.Lyra,{Armor:null,Shield:null,Offhand:null,Accessory:[]});
+  const plate=g.equipmentDecks.Epic.indexOf('EQ093');
+  if(plate>=0){
+   g.equipmentDecks.Epic.splice(plate,1);
+   addInventoryItem('Lyra','EQ093','equipment',1);
+  }else if(!heroInventory('Lyra').some(row=>row.id==='EQ093')){
+   if(!removeInventoryEntry('Aldric','equipment:EQ093'))throw Error('Expected the one stocked Fortress Plate.');
+   addInventoryItem('Lyra','EQ093','equipment',1);
+  }
+  equipInventoryItem('Lyra','equipment:EQ093');
+  if(g.equipped.Lyra.Armor!=='EQ093')throw Error('Expected the actual Fortress Plate to protect the counter window.');
+
  }
  else{
   g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
@@ -581,7 +592,7 @@ function uncannyArena({etched,online,maul=false,blocked=false,vampiric=false}){
  const hero=online?'Aldric':'Lyra';
  Object.assign(g,{round:1,phase:'Hero Phase',activeHero:hero,turnHero:hero,hero:{x:2,y:0},actions:3,heroHand:[],
   lyraHand:[card],lyraDeck:online?[]:cards.filter(entry=>entry.uid!==card.uid),lyraDiscard:[]});
- Object.assign(g.lyra,{x:0,y:0,hp:vampiric?5:8,actions:online?0:3,conditions:vampiric?['Protected']:[]});
+ Object.assign(g.lyra,{x:0,y:0,hp:vampiric?5:8,actions:online?0:3,conditions:vampiric?['Protected',{name:'Barrier',remaining:3}]:[]});
  if(online){
   g.adventureStarted32723=true;
   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,started:{Aldric:true,Lyra:false},
