@@ -762,18 +762,29 @@ const stockedForgeRecipes=[
  ['CR047','EQ087','Uncommon','II',40,4,[['LT038',4],['LT049',2]]],
  ['CR048','EQ091','Uncommon','II',55,5,[['LT039',4],['LT050',2]]],
 ];
+const stockedWorkbenchRecipes=[
+ ['CR043','EQ082','Common','I',15,3,[['LT049',3],['LT052',1]]],
+ ['CR046','EQ083','Uncommon','II',32,4,[['LT051',3],['LT038',1]]],
+ ['CR049','EQ098','Common','II',30,3,[['LT051',1],['LT063',1],['LT047',1]]],
+ ['CR051','EQ100','Uncommon','II',35,3,[['LT032',1],['LT051',1],['LT069',1]]],
+ ['CR127','EQ061','Common','I',10,2,[['LT041',2],['LT057',1]]],
+];
+const ordinaryStockRecipes=[
+ ...stockedForgeRecipes.map(row=>['Forge',...row]),...stockedWorkbenchRecipes.map(row=>['Workbench',...row]),
+];
 
-for(const [id,resultId,rarity,rank,gold,actions,inputs] of stockedForgeRecipes)test(id+' transfers one ordinary Forge result from the correct finite Equipment Deck',()=>{
+for(const [tool,id,resultId,rarity,rank,gold,actions,inputs] of ordinaryStockRecipes)test(id+' transfers one ordinary '+tool+' result from the correct finite Equipment Deck',()=>{
  const recipe=rules.recipe(id),card={id:resultId,key:'equipment:'+resultId,kind:'equipment',qty:1};
- assert.deepEqual([recipe.resultId,recipe.tool,recipe.tier,recipe.gold,recipe.actions],[resultId,'Forge',rank,gold,actions]);
+ assert.deepEqual([recipe.resultId,recipe.tool,recipe.tier,recipe.gold,recipe.actions],[resultId,tool,rank,gold,actions]);
  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),inputs);
  const sentinel=rarity==='Common'?'EQ001':'EQ089';
  const ready=stock=>{
   const g=crafter(id);
-  g.campaign.professionMastery3280={Blacksmithing:2};
+  g.campaign.professionMastery3280={Blacksmithing:2,Artificing:2,Enchanting:2};
   g.equipmentDecks={[rarity]:stock,Rare:['EQ103']};
   g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:3}};
-  g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}};
+  g.tiles={'0,0':tool==='Forge'?{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}:
+   {id:'L088',name:'Ironhaven',revealed:true,enemies:[]}};
   g.lootDiscard=['LT015'];
   return g;
  };
@@ -813,6 +824,29 @@ test('Ordinary Forge stock keeps legacy saves without a rarity deck and rejects 
  broken.equipmentDecks={Common:null};
  assert.equal(rules.craftState(broken,'Rowan','CR001').error,'The Common Equipment Deck is unavailable.');
  unchangedAfterError(broken,()=>rules.craft(broken,'Rowan','CR001'));
+});
+
+test('Ordinary Workbench stock preserves older missing-deck behavior and the authored starter loadout',()=>{
+ for(const [id] of stockedWorkbenchRecipes){
+  const g=crafter(id);
+  g.campaign.professionMastery3280={Blacksmithing:2,Artificing:2,Enchanting:2};
+  if(['CR043','CR046','CR049'].includes(id))unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  else assert.equal(rules.craft(g,'Rowan',id).error,undefined);
+ }
+ const salvage=require('../public/masterworks-salvage-1061.js');
+ const prep=require('../public/masterworks-downtime-rules-1061.js');
+ const g=crafter('CR043');
+ g.heroRuntimeStates={Rowan:{hp:10,actions:3,x:0,y:0}};
+ g.lootDeck=['LT049'];g.inventory.Rowan.find(item=>item.id==='LT049').qty=2;
+ g.inventory.Rowan.push({id:'EQ082',key:'equipment:EQ082',kind:'equipment',qty:1});
+ g.equipmentDecks={Common:['EQ082','EQ001']};g.equipped={Rowan:{Armor:'EQ082'}};
+ const [available]=salvage.options(g,'Rowan');
+ assert.equal(available.itemId,'EQ082');
+ assert.equal(salvage.salvage(g,'Rowan',{itemRef:available.itemRef,token:prep.token(g)}).error,undefined);
+ assert.deepEqual(g.equipmentDecks.Common,['EQ082','EQ001','EQ082']);
+ assert.equal(rules.craft(g,'Rowan','CR043').error,undefined);
+ assert.deepEqual(g.equipped,{Rowan:{Armor:'EQ082'}});
+ assert.deepEqual(g.equipmentDecks.Common,['EQ001','EQ082']);
 });
 
 function woodenBucklerCrafter(){
