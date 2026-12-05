@@ -421,8 +421,8 @@ function endActiveStunnedHero33627(r){
  t.actions[hero]=0;setHeroActions3300(g,hero,0);finishHeroStatuses33627(r,hero);
  t.passed[hero]=true;(g.passedHeroes32521??={})[hero]=true;t.turnHero=null;t.activationSeq=Number(t.activationSeq||0)+1;t.seq++;applyTurnAuthorityToGame3300(r);return true;
 }
-function finishHeroStatuses33627(r,hero,reaction=null){
- const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g||!t.started?.[hero])return null;
+function applyHeroEndStatuses33627(g,t,hero,reaction=null){
+ if(!t.started?.[hero])return null;
  const token=lightingLoot1061.roomActivationToken(g,hero,t);
  whetstone1061.expire(g,hero);
  owlbearFletching1061.clear(g,hero);
@@ -432,19 +432,26 @@ function finishHeroStatuses33627(r,hero,reaction=null){
  enemyWorld1074.heroEnd(g,hero,{token});
  firstVisit1061.expireReserved(g,hero);
  if(!out.alive){t.actions[hero]=0;setHeroActions3300(g,hero,0);t.passed[hero]=true;(g.passedHeroes32521??={})[hero]=true;if(t.turnHero===hero)t.turnHero=null}
- if(!out.duplicate){ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1}
+ return out;
+}
+function finishHeroStatuses33627(r,hero,reaction=null){
+ const t=r?.turnAuthority3300,g=gameFromRoom3300(r);
+ const out=t&&g?applyHeroEndStatuses33627(g,t,hero,reaction):null;
+ if(out&&!out.duplicate){ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1}
  return out;
 }
 function offerGarrukStatus1061(r,rn,ws,offer){
  if(ws.role!==garrukStatusReaction1061.hero)return;
  send(ws,{type:'GARRUK_STATUS_OFFER1061',room:rn,from:'SERVER',data:{
-  requestId:offer.requestId,source:offer.sourceId,command:{op:offer.op,id:offer.commandId,hero:ws.role,round:offer.round},
+  requestId:offer.requestId,source:offer.sourceId,extraTurnSource:offer.extraTurnSource,
+  command:{op:offer.op,id:offer.commandId,hero:ws.role,round:offer.round},
  }});
 }
 function currentGarrukStatusOffer1061(r){
  const A=garrukStatusReaction1061,g=gameFromRoom3300(r),t=r.turnAuthority3300,offer=g?.[A.field];
  if(!offer||!t)return null;
- return A.fingerprint(g,t,r.heroSeq3303,r.resourceSeq3310)===offer.fingerprint?offer:null;
+ const fingerprint=offer.extraTurnSource?extraTurnStatusFingerprint1061(g,t):A.fingerprint(g,t,r.heroSeq3303,r.resourceSeq3310);
+ return fingerprint===offer.fingerprint?offer:null;
 }
 function prepareGarrukStatusReaction1061(r,rn,ws,cmd,side){
  if(ws.role!==garrukStatusReaction1061.hero)return {};
@@ -496,17 +503,79 @@ function buildTurnAuthority3300(r,carrySeq=0){
  return {round:Number(g.round||1),phase:String(g.phase||'Hero Phase'),actions,started,startSeqByHero,passed,pendingByHero,turnHero,activationSeq:Number(saved.activationSeq||0),seq:Math.max(Number(carrySeq||0),Number(saved.seq||0)),resolving:false,resolveToken:null,resolverRole:null,resolveRequestedAt:0};
 }
 function extraTurnState33621(g){return g.extraTurns33621||(g.extraTurns33621={used:{},active:{}})}
-function beginExtraTurn33621(r,hero,source){
- const g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r),extra=extraTurnState33621(g);
- const orb=source==='LT150',key=orb?mechanics33621.orbScenarioKey(g):`${hero}:${source}:${mechanics33621.encounter(g)}`;
+function extraTurnStatusFingerprint1061(g,t){
+ return garrukStatusReaction1061.fingerprint(g,{...t,seq:0},0,0);
+}
+function eligibleExtraTurn33621(g,t,hero,source,earnedKey){
+ const orb=source==='LT150',key=earnedKey??(orb?mechanics33621.orbScenarioKey(g):`${hero}:${source}:${mechanics33621.encounter(g)}`);
  if(orb&&!mechanics33621.orbAvailable(g,hero))return {error:'Orb of Ages needs its owner in a normal turn and can only be used once per Scenario.'};
- if(extra.used[key])return {error:'This extra-turn effect was already used.'};
+ if(g.extraTurns33621?.used?.[key])return {error:'This extra-turn effect was already used.'};
  if(t.turnHero!==hero||t.passed[hero]||heroDefeated3300(g,hero)||t.resolving)return {error:'End your own active turn to take an extra turn.'};
- finishHeroStatuses33627(r,hero);
- if(heroDefeated3300(g,hero)){t.seq++;applyTurnAuthorityToGame3300(r);return {extraTurn:null,ended:true,fatal:true}}
+ return {key};
+}
+function stageExtraTurn33621(g,t,hero,source,key){
+ const extra=extraTurnState33621(g);
  extra.used[key]=true;extra.active[hero]=source;t.started[hero]=false;t.passed[hero]=false;
- const st=heroState3300(g,hero);if(st){for(const flag of ['turnAttackBonus','nextAttackBonus','connectedAttackThisTurn','movedTurn'])st[flag]=0}
- const life=startHeroTurn33621(r,hero);t.turnHero=life.canActivate?hero:null;t.activationSeq++;t.seq++;applyTurnAuthorityToGame3300(r);return {extraTurn:source,drawn:life.drawn};
+ const st=heroState3300(g,hero);
+ if(st)for(const flag of ['turnAttackBonus','nextAttackBonus','connectedAttackThisTurn','movedTurn'])st[flag]=0;
+}
+function beginExtraTurn33621(r,hero,source,{earnedKey,reaction,side}={}){
+ const g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r);
+ const eligible=eligibleExtraTurn33621(g,t,hero,source,earnedKey);
+ if(eligible.error)return eligible;
+ finishHeroStatuses33627(r,hero,side==='end'?reaction:null);
+ if(heroDefeated3300(g,hero)){t.seq++;applyTurnAuthorityToGame3300(r);return {extraTurn:null,ended:true,fatal:true}}
+ stageExtraTurn33621(g,t,hero,source,eligible.key);
+ const life=startHeroTurn33621(r,hero,side==='start'?reaction:null);
+ t.turnHero=life.canActivate?hero:null;t.activationSeq++;t.seq++;
+ applyTurnAuthorityToGame3300(r);
+ return {extraTurn:source,drawn:life.drawn};
+}
+function probeGarrukExtraTurn1061(g,t,hero,source,key,id){
+ const A=garrukStatusReaction1061,unit=statusRules33627.body(g,hero);
+ if(hero!==A.hero||tooAngryToFall1061.priorUse(g)||!unit?.hand?.some(card=>card.id==='H012-014')||
+    !['Burning','Bleeding','Poisoned'].some(status=>statusRules33627.has(unit,status)))return null;
+ const trial=clone3301(g),turn=clone3301(t),random=crypto.randomInt(0,0x100000000)/0x100000000;
+ let hit=null;
+ const capture=option=>{hit=option;return null};
+ const endToken=lightingLoot1061.roomActivationToken(trial,hero,turn);
+ applyHeroEndStatuses33627(trial,turn,hero,A.resolution(trial,'end',endToken,capture));
+ if(!hit&&!heroDefeated3300(trial,hero)){
+  stageExtraTurn33621(trial,turn,hero,source,key);
+  const token=prepareHeroTurnStatuses33621(trial,turn,hero);
+  const start=A.resolution(trial,'start',token,capture);
+  statusRules33627.heroStart(trial,hero,{token,random:()=>random,beforeStatusDefeat:start.beforeStatusDefeat});
+ }
+ if(!hit)return null;
+ return {...hit,extraTurnSource:source,extraTurnKey:key,requestId:crypto.randomUUID(),random,round:t.round,
+  op:source==='LT150'?'EXTRA_TURN':'NIGHTSTALKER_EXTRA_TURN_1061',commandId:id};
+}
+function prepareGarrukExtraTurn1061(r,rn,ws,cmd,source){
+ const g=gameFromRoom3300(r),t=r.turnAuthority3300,A=garrukStatusReaction1061;
+ const current=currentGarrukStatusOffer1061(r);
+ if(current?.extraTurnSource===source&&current.commandId===cmd.id){
+  const choice=cmd.garrukStatusChoice1061;
+  if(choice?.requestId!==current.requestId||typeof choice.accept!=='boolean'){
+   offerGarrukStatus1061(r,rn,ws,current);
+   return {waiting:true};
+  }
+  const reaction=A.resolution(g,current.side,current.token,hit=>choice.accept&&A.sameHit(current,hit)?hit.cardUid:null);
+  reaction.random=()=>current.random;
+  return {pending:true,sourceOptions:{earnedKey:current.extraTurnKey,side:current.side,reaction}};
+ }
+ if(source==='EQ044'||cmd.garrukStatusChoice1061)return {error:'This extra-turn damage choice is no longer current.'};
+ const eligible=eligibleExtraTurn33621(g,t,ws.role,source);
+ if(eligible.error)return eligible;
+ const offer=probeGarrukExtraTurn1061(g,t,ws.role,source,eligible.key,cmd.id);
+ if(!offer)return {};
+ const original=g[A.field];
+ g[A.field]={...offer,fingerprint:extraTurnStatusFingerprint1061(g,t)};
+ if(!saveRoomState(rn,r.latestState)){
+  if(original)g[A.field]=original;else delete g[A.field];
+  return {error:'The extra-turn damage Reaction could not be saved. Retry from the current room state.'};
+ }
+ offerGarrukStatus1061(r,rn,ws,g[A.field]);
+ return {waiting:true};
 }
 function normalizeTurnHero3300(r){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g)return false;
@@ -550,6 +619,7 @@ function rememberCommand3300(r,id,result){if(!id)return;if(!r.processedCommands3
 function autoCompleteSpentHero3300(r,settledHero=null){
  const t=ensureTurnAuthority3300(r),g=gameFromRoom3300(r);if(!t||!g||t.phase!=='Hero Phase'||t.resolving||!t.turnHero)return false;
  const h=t.turnHero,roomPending=r.explorePending3305||{};
+ if(currentGarrukStatusOffer1061(r)?.extraTurnSource)return false;
  if(Number(t.actions?.[h]||0)>0||t.pendingByHero?.[h]||roomPending[h]||resourceRollPending1058(g)||firstVisit1061.blocking(g,h)||searchShortcut1061.canMove(g,h)||searchShortcut1061.pathfinderCanMove(g,h)||quickStrike1061.moves(g,h).length||worldTreeBow1061.pending(g,h))return false;
  const nightKey=`${h}:EQ044:${mechanics33621.encounter(g)}`;
  if(h!==settledHero&&mechanics33621.equipped(g,h,'EQ044')&&!extraTurnState33621(g).used[nightKey])return false;
@@ -3753,11 +3823,16 @@ wss.on('connection',ws=>{
     else send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true}});
     return;
    }
+   const nightstalkerContinuation=cmd.op==='NIGHTSTALKER_EXTRA_TURN_1061';
+   const extraTurnSource=nightstalkerContinuation?'EQ044':cmd.op==='EXTRA_TURN'?'LT150':null;
+   const statusOffer=currentGarrukStatusOffer1061(r);
+   const matchesExtraStatus=hero==='Garruk'&&statusOffer?.op===cmd.op&&statusOffer?.commandId===id;
+   if(statusOffer?.extraTurnSource&&!matchesExtraStatus){reject('Finish Garruk’s pending extra-turn damage Reaction.');return}
    if(!chooseArrow&&!fv&&worldTreeBow1061.pending(g,hero)){reject('Choose a Living Arrow mode before taking an Action.');return}
    if(firstVisitReward1061?.cost&&(t.turnHero!==hero||t.passed?.[hero])){reject('Activate the Ancient Portal during your Hero’s turn.');return}
    if(scoutKit1061.owned(r.explorePending3305?.[hero])||r.explorePending3305?.[hero]&&!ancientOakChoice&&!['STANCE','REFRESH'].includes(cmd.op)){reject('Resolve the current prompt before taking another Action.');return}
    if(healingSummons33627.hasPending(g,hero)&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061'].includes(cmd.op)){reject('Resolve the card movement First Visit before another Action.');return}
-   if(!chooseArrow&&!fv&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!finishFinale1061&&!beastRewardClaim&&statusRules33627.has(statusRules33627.body(g,hero),'Knocked Down')&&!['STAND','CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stand before taking another Action.');return}
+   if(!chooseArrow&&!(nightstalkerContinuation&&matchesExtraStatus)&&!fv&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!finishFinale1061&&!beastRewardClaim&&statusRules33627.has(statusRules33627.body(g,hero),'Knocked Down')&&!['STAND','CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stand before taking another Action.');return}
    if(!fv&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!finishFinale1061&&!beastRewardClaim&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
    if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId&&cmd.op!=='FINISH_RAPID'){reject('Finish the pending Rapid Fire action first.');return}
    if(cmd.op==='COMMAND_BONE_SERVANT'&&(resourceRollPending1058(g)||t.pendingByHero?.[hero])){reject('Resolve the current effect before commanding a Servant.');return}
@@ -3773,10 +3848,16 @@ wss.on('connection',ws=>{
    if(beastLore1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before playing Beast Lore.');return}
    if(quickStrikeMove&&(t.pendingByHero?.[hero]||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using Quick Strike.');return}
    const beastCombatActive=encounterEffects1070.beastCombatActive(g);
-   const mechanicsBaseline1061=chooseArrow||bowObjectAttack||prepareFletching||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const extraReaction=extraTurnSource?prepareGarrukExtraTurn1061(r,rn,ws,cmd,extraTurnSource):null;
+   if(extraReaction?.waiting)return;
+   if(extraReaction?.error){reject(extraReaction.error);return}
+   const mechanicsBaseline1061=extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result;
-   if(cmd.op==='EXTRA_TURN')result=beginExtraTurn33621(r,hero,'LT150');
+   if(extraTurnSource){
+    result=beginExtraTurn33621(r,hero,extraTurnSource,extraReaction?.sourceOptions);
+    if(!result.error&&extraReaction?.pending)delete g[garrukStatusReaction1061.field];
+   }
    else if(cmd.op==='FINISH_RAPID'){const ms=mechanics33621.hero(g,hero);if(!ms.rapidPendingId)result={error:'No Rapid Fire action is pending.'};else{delete ms.rapidPendingId;t.pendingByHero[hero]=false;result={finished:true}}}
    else{
     const trial=clone3301(g);setHeroActions3300(trial,hero,t.actions[hero]);
@@ -4118,7 +4199,7 @@ wss.on('connection',ws=>{
    r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.heroSeq3303=Number(r.heroSeq3303||0)+1;r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};r.latestState.game.heroAuthority3303={...r.latestState.heroAuthority3303};r.revision=(r.revision||0)+1;
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
-    const action=chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
+    const action=extraReaction?.pending?'extra-turn damage Reaction':chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
     reject(`The ${action} could not be saved. Retry the same action.`);return;
    }
    const acknowledge=()=>send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});
@@ -4506,6 +4587,7 @@ wss.on('connection',ws=>{
    if(r.processedCombat3301.has(id)){send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,combat:combatPublic3301(r)}});return}
    if(g.campaign?.currentQuest==='Q060'&&pendingEnemyActivation1074(g)?.sourceId==='Q060'){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the Leviathan Heart’s immediate activation before committing another Attack.',combat:combatPublic3301(r)}});return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'A player may only commit their own combat resolution.',combat:combatPublic3301(r)}});return}
+   if(currentGarrukStatusOffer1061(r)?.extraTurnSource){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish Garruk’s pending extra-turn damage Reaction.',combat:combatPublic3301(r)}});return}
    if(worldTreeBow1061.pending(g,hero)||healingSummons33627.passiveChoices(g,hero)[0]?.type==='livingArrowBloom'){
     send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish the current Living Arrow choice first.',combat:combatPublic3301(r)}});return;
    }
@@ -4560,7 +4642,8 @@ wss.on('connection',ws=>{
    const activeBeastEncounter=encounterEffects1070.beastCombatActive(g);
    const deepQuiverClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.deepQuiver1061);
    const livingArrowClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.livingArrow1061!==undefined);
-   const perfectFormBaseline=livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||cmd.weaponAttack33621?.owlbearFletching1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const mayPauseNightstalker=hero==='Garruk'&&cmd.weaponAttack33621&&mechanics33621.equipped(g,hero,'EQ044');
+   const perfectFormBaseline=mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||cmd.weaponAttack33621?.owlbearFletching1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -4665,7 +4748,17 @@ wss.on('connection',ws=>{
      result.changed=true;
     }
    }
-   if(cmd.weaponAttack33621&&result.applied.some(x=>x.hpBefore>0&&x.hpAfter===0&&!proof.reprisalDefeats?.has(x.enemyId))&&mechanics33621.equipped(g,hero,'EQ044')){const extra=beginExtraTurn33621(r,hero,'EQ044');if(!extra.error){broadcastTurn3300(r,rn,{reason:'deaths-dance'});broadcastResources3310(r,rn)}}
+   let nightstalkerOffer=null;
+   if(cmd.weaponAttack33621&&result.applied.some(x=>x.hpBefore>0&&x.hpAfter===0&&!proof.reprisalDefeats?.has(x.enemyId))&&mechanics33621.equipped(g,hero,'EQ044')){
+    const eligible=eligibleExtraTurn33621(g,t,hero,'EQ044');
+    if(!eligible.error){
+     nightstalkerOffer=probeGarrukExtraTurn1061(g,t,hero,'EQ044',eligible.key,crypto.randomUUID());
+     if(!nightstalkerOffer){
+      const extra=beginExtraTurn33621(r,hero,'EQ044');
+      if(!extra.error){broadcastTurn3300(r,rn,{reason:'deaths-dance'});broadcastResources3310(r,rn)}
+     }
+    }
+   }
    // Keep the attack's Encounter identity available to weapon/extra-turn triggers
    // until their resolution is complete, then close only its canonical metadata.
    const encounterClosed33627=encounterCompletion33627.closeDefeated(g,encounterBefore33627,{actor:hero,commandId:id,applied:result.applied});
@@ -4683,6 +4776,7 @@ wss.on('connection',ws=>{
    const q060Changed=q060Before&&['q060Transformation','q060Surge','q060BossDefeated'].some(field=>!isDeepStrictEqual(q060Before[field],g.campaign.c56Quest?.flags?.[field]));
    const kingDefeated=!kingWasDefeated&&!!g[q012Banner1061.defeat];
    const matronDefeated=!matronWasDefeated&&!!g.campaign?.c34Quest?.flags?.q039MatronDefeat;
+   if(nightstalkerOffer)g[garrukStatusReaction1061.field]={...nightstalkerOffer,fingerprint:extraTurnStatusFingerprint1061(g,t)};
    if(q060Changed||kingDefeated||matronDefeated){ensureEnemyIds3301(g,r);r.revision=Number(r.revision||0)+1}
    rememberCombatCommand3301(r,id);
    if(enemyProof1074.entryLootChanged1061)bumpExplore3305(r);
@@ -4690,7 +4784,7 @@ wss.on('connection',ws=>{
     r.combatSeq3301=Number(r.combatSeq3301||0)+1;
     if(!saveRoomState(rn,r.latestState)&&perfectFormBaseline){
      Object.assign(r,perfectFormBaseline);
-     rejectPerfectForm(livingArrowClaim?'The Living Arrow Attack could not be saved. Try it again.':deepQuiverClaim?'The Deep Quiver Attack could not be saved. Try it again.':enemyProof1074.fletchingSpent1061?'The Owlbear Fletching Attack could not be saved. Try it again.':activeHunt?'The Owlbear Hunt combat could not be saved. Try it again.':activeBeastEncounter?'The Encounter combat could not be saved. Try it again.':'The paid Perfect Form Attack could not be saved. Try it again.');return;
+     rejectPerfectForm(nightstalkerOffer?'The Nightstalker Attack could not be saved. Try it again.':livingArrowClaim?'The Living Arrow Attack could not be saved. Try it again.':deepQuiverClaim?'The Deep Quiver Attack could not be saved. Try it again.':enemyProof1074.fletchingSpent1061?'The Owlbear Fletching Attack could not be saved. Try it again.':activeHunt?'The Owlbear Hunt combat could not be saved. Try it again.':activeBeastEncounter?'The Encounter combat could not be saved. Try it again.':'The paid Perfect Form Attack could not be saved. Try it again.');return;
     }
    }
    if(enemyProof1074.fletchingSpent1061)broadcastResources3310(r,rn,{reason:'owlbear-fletching-used',by:hero});
@@ -4700,6 +4794,7 @@ wss.on('connection',ws=>{
    debugEvent('ROOM_COMBAT_COMMAND_3301',{room:rn,hero,id,round,combatSeq:r.combatSeq3301,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
    send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,combatSeq:r.combatSeq3301,combat:combatPublic3301(r),applied:result.applied,...(perfectFormResult?{perfectFormAttack1061:perfectFormResult}:{}),...(cacheAwards.length?{firstVisitCaches1061:cacheAwards}:{}),...(divineResolve.length?{divineResolve}:{})}});
    if(result.changed)broadcastCombat3301(r,rn,{reason:'combat-command',by:hero,locationQuest33627:locationQuest33627.metadata(g)});
+   if(nightstalkerOffer)offerGarrukStatus1061(r,rn,ws,nightstalkerOffer);
    if(beacon?.changed||heart?.changed){
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
     broadcastExploration3305(r,rn,{reason:heart?.changed?'leviathan-heart-released':'beacon-vault-released',by:hero});

@@ -119,15 +119,16 @@ function install(){
  const receive=window.mpHandleMessage,answeredOffers=new Map();
  window.mpHandleMessage=function(message){
   if(message?.type==='GARRUK_STATUS_OFFER1061'&&message.from==='SERVER'&&message.room===mpRoom&&controlledHero()==='Garruk'){
-   const {requestId,source,command}=message.data||{};
+   const {requestId,source,command,extraTurnSource}=message.data||{};
    if(!requestId||!command?.id)return;
+   if(extraTurnSource==='LT150')window.ascMechanics33621?.extraTurnAwaitingReaction1061(command.id);
    queueMicrotask(()=>{
     if(!answeredOffers.has(requestId)){
      const accept=confirm(source+' would reduce Garruk to 0 Health. Play Too Angry to Fall for 1 Action and remain at 1 Health?');
      answeredOffers.set(requestId,accept);
      while(answeredOffers.size>16)answeredOffers.delete(answeredOffers.keys().next().value);
     }
-    mpSend('TURN_COMMAND',{...command,garrukStatusChoice1061:{requestId,accept:answeredOffers.get(requestId)}});
+    mpSend(extraTurnSource?'MECHANICS_COMMAND':'TURN_COMMAND',{...command,garrukStatusChoice1061:{requestId,accept:answeredOffers.get(requestId)}});
    });
    return;
   }
