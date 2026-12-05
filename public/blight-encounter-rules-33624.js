@@ -29,6 +29,63 @@ function spendBloomward(g,cardId){
  questFlags(g,true).firstCureHazard33624=scope(g);
  return true;
 }
+function patchSources(tile){
+ return Array.isArray(tile?.blightPatchSources33624)?tile.blightPatchSources33624.slice(0,patchCount(tile)):[];
+}
+function patchCount(tile){
+ const count=Number(tile?.blightPatches33624);
+ return Number.isSafeInteger(count)&&count>0?count:0;
+}
+function addPatch(tile,source=null){
+ const sources=patchSources(tile);
+ tile.blightPatches33624=patchCount(tile)+1;
+ if(source||sources.some(Boolean))tile.blightPatchSources33624=[...sources,source];
+}
+function removePatch(tile){
+ const sources=patchSources(tile),count=patchCount(tile);
+ if(!count)return false;
+ if(sources.length===count)sources.shift();
+ tile.blightPatches33624=count-1;
+ if(sources.some(Boolean))tile.blightPatchSources33624=sources;
+ else delete tile.blightPatchSources33624;
+ return true;
+}
+function sampleInspect(g,hero,{turnHero=g?.activeHero,log}={}){
+ const at=position(g,hero),tile=at&&g.tiles?.[at.x+','+at.y],st=body(g,hero),current=scope(g);
+ if(g?.campaign?.activeEvent!=='WE014'||g.campaign.downtime||g.phase!=='Hero Phase'||turnHero!==hero||
+    !g.partyHeroes?.includes(hero)||g.passedHeroes32521?.[hero]||Number(st?.hp)<=0||
+    !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!(Number(tile.blightPatches33624)>0))
+  return {error:'Inspect a revealed Blight Patch during your active Hero turn in WE014.'};
+ if(!(g.partyQuestItems||[]).some(item=>(item?.id||item)==='LT174'&&(item?.qty==null||Number(item.qty)>0)))
+  return {error:'The party needs the Blightheart Sample to identify this Patch.'};
+ if(questFlags(g).sampleInspection33624===current)return {error:'The party already used the Blightheart Sample in this Quest.'};
+ const source=patchSources(tile).find(proof=>proof?.origin==='thorned-circle'&&proof.cardId==='EN068');
+ if(!source)return {identified:false,message:'The origin of this Blight Patch is undetermined.'};
+ questFlags(g,true).sampleInspection33624=current;
+ const message='Blightheart Sample: This Patch was created by the Thorned Circle’s Ash Druid Rite.';
+ log?.(message);
+ return {identified:true,origin:source.origin,cardId:source.cardId,message,patchChanged:true};
+}
+function registerRite(g,key,token){
+ (g.blightRites33624??={})[token]={scope:scope(g),key,deadline:Number(g.round||1)+1};
+}
+function finishRites(g,round,log){
+ for(const [token,rite] of Object.entries(g.blightRites33624||{})){
+  if(rite.scope!==scope(g)){delete g.blightRites33624[token];continue;}
+  if(round<rite.deadline)continue;
+  const tile=g.tiles?.[rite.key];
+  if(tile&&Object.values(g.tiles).some(site=>(site.enemies||[]).some(enemy=>enemy.encounterToken===token&&Number(enemy.hp)>0))){
+   const flags=questFlags(g,true);
+   if(g.campaign?.activeEvent==='WE014'&&g.campaign.c4SpiritAnchorsRestored===true&&flags.riteProtection33624!==scope(g)){
+    flags.riteProtection33624=scope(g);log?.('Spirit Anchors Restored prevents the Ash Druid Rite Blight Patch.');
+   }else{
+    addPatch(tile,{origin:'thorned-circle',cardId:'EN068'});
+    log?.('Ash Druid Rite: Place 1 Thorned Circle-created Blight Patch at '+tile.name+'.');
+   }
+  }
+  delete g.blightRites33624[token];
+ }
+}
 function token(g,p){return [g.campaign?.instanceId32537||'',scope(g),String(p?.encounterSerial33621??p?.serial??g.mechanics33621?.encounterSerial??['EN061',g.round||0,origin(g,p)?.x,origin(g,p)?.y].join(':'))].join(':');}
 function ledger(g,create=false){if(create){g.blightEncounters33624??={};g.blightEncounters33624.resolved??={};}return g.blightEncounters33624?.resolved||{};}
 function fail(reason,plan){return {ok:false,error:reason,reason,...(plan?{plan}:{})};}
@@ -91,7 +148,7 @@ function apply(g,p,choice={},options={}){
  }
  function record(hero,hit){const n=Number(hit);dealt.push({hero,damage:Number.isFinite(n)?n:null})}
  function complete(){
-  if(plan.patchEligible){const t=g.tiles[plan.originKey];t.blightPatches33624=Math.max(0,Number(t.blightPatches33624)||0)+1;log(`Blight Spores: place 1 Blight Patch at ${t.name||plan.originKey}.`);}
+  if(plan.patchEligible){const t=g.tiles[plan.originKey];addPatch(t);log(`Blight Spores: place 1 Blight Patch at ${t.name||plan.originKey}.`);}
   gainHerb(g,plan.actor);log(`Blight Spores reward: ${plan.actor} gains 1 Moonleaf (Herb material).`);
   questFlags(g,true).firstSporeHazard33624=plan.quest;
   ledger(g,true)[plan.token]=true;
@@ -100,6 +157,6 @@ function apply(g,p,choice={},options={}){
  return damageFrom(0);
 }
 function reduceHealing(g,h,n){const amount=Math.max(0,Number(n)||0),o=position(g,h),t=o&&g.tiles?.[o.x+','+o.y];if(!amount||!t||g.campaign?.activeEvent!=='WE014'||(Number(t.blightPatches33624)||0)<=0)return amount;const r=String(g.round??0);if(t.blightHealingSuppressedRound33624===r)return amount;t.blightHealingSuppressedRound33624=r;return Math.max(0,amount-1);}
-function cleanse(g,h,options={}){const o=position(g,h),st=body(g,h),t=o&&g.tiles?.[o.x+','+o.y];if(!st||!(g.partyHeroes||[]).includes(h)||Number(st.hp)<=0||!t||(Number(t.blightPatches33624)||0)<=0)return fail('No Blight Patch can be cleansed here.');if((t.enemies||[]).some(e=>Number(e.hp)>0))return fail('Defeat the Enemies here before cleansing a Blight Patch.');if(Number(st.actions||0)-Number(st.attackOnlyActions||0)<1)return fail('Cleansing a Blight Patch costs 1 general Action.');st.actions-=1;t.blightPatches33624=Math.max(0,Number(t.blightPatches33624)-1);if(typeof options.log==='function')options.log(`${h} spends 1 Action to cleanse 1 Blight Patch.`);return {ok:true,hero:h,originKey:o.x+','+o.y,patches:t.blightPatches33624};}
-return {version:'3.36.24',HERB_ID,HERB_STACK,preview,apply,bloomwardAvailable,spendBloomward,hand,heroState:body,body,position,targets,token,reduceHealing,cleanse};
+function cleanse(g,h,options={}){const o=position(g,h),st=body(g,h),t=o&&g.tiles?.[o.x+','+o.y];if(!st||!(g.partyHeroes||[]).includes(h)||Number(st.hp)<=0||!t||(Number(t.blightPatches33624)||0)<=0)return fail('No Blight Patch can be cleansed here.');if((t.enemies||[]).some(e=>Number(e.hp)>0))return fail('Defeat the Enemies here before cleansing a Blight Patch.');if(Number(st.actions||0)-Number(st.attackOnlyActions||0)<1)return fail('Cleansing a Blight Patch costs 1 general Action.');st.actions-=1;removePatch(t);if(typeof options.log==='function')options.log(`${h} spends 1 Action to cleanse 1 Blight Patch.`);return {ok:true,hero:h,originKey:o.x+','+o.y,patches:t.blightPatches33624};}
+return {version:'3.36.24',HERB_ID,HERB_STACK,preview,apply,bloomwardAvailable,spendBloomward,sampleInspect,removePatch,registerRite,finishRites,hand,heroState:body,body,position,targets,token,reduceHealing,cleanse};
 });

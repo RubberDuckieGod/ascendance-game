@@ -30,7 +30,7 @@ async function connect(room,hero){
  clients.push(c);return c;
 }
 async function room(id,extra={}){
- const name='ENEMY1074-'+(++roomSerial),a=await connect(name,extra.owner||'Lyra');let at=a.send('NEW_GAME_JOIN',{game:fixture(id,extra)});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await connect(name,extra.peer||'Aldric');at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');return {a,b,name};
+ const name='ENEMY1074-'+(++roomSerial),a=await connect(name,extra.owner||'Lyra');let at=a.send('NEW_GAME_JOIN',{game:fixture(id,extra)});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await connect(name,extra.peer||'Aldric');at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN',{round:extra.round??1})).type,'TURN_COMMAND_ACK');return {a,b,name};
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 function damagePacket(g,amount,options={}){
@@ -390,6 +390,94 @@ test('Q039 resolved Poisonous Spores uses the party Formula once with rollback a
  assert.equal(S.has(disk.lyra,'Poisoned'),true);
  assert.equal(disk.tiles['0,0'].searchCount,2);
  assert.equal(blight.bloomwardAvailable(disk),false);
+});
+test('Q039 room awards one Blightheart Sample after the paid final Vein, immediate Matron activation and confirmed defeat',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E074',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q039',activeEvent:'WE013',c4Blight:4,questStatus:{Q039:'Available'},
+   c34Quest:{id:'Q039',flags:{},objectives:{}}});
+  Object.assign(g.tiles['0,0'],{id:'L139',name:'Blightheart Den',terrain:'Fungal',enemies:[]});
+  W.q039RevealDen(g,'0,0');
+  const roots=g.campaign.c34Quest.objectives;
+  roots['L139#0'].hp=0;roots['L139#1'].hp=0;roots['L139#2'].hp=1;
+  g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E074').hp=12;
+  g.partyQuestItems=[];g.equipmentDecks={Rare:['EQ024']};
+ }});
+ const complete=snapshot=>{
+  const state=copy(snapshot),c=state.game.campaign;
+  c.c34Quest.resolved=true;c.questStatus.Q039='Completed';
+  c.lastQuestOutcome={quest:'Q039',outcome:'Completed',day:c.day};
+  c.history.push({event:'WE013',...c.lastQuestOutcome});c.day++;c.downtime=true;
+  return state;
+ };
+ const before=(await a.canonical()).data;
+ assert.match((await patch(a,complete(before))).data.reason,/Root Veins/);
+ const damage=(player,extra={})=>player.rpc('MECHANICS_COMMAND','Q039_ROOT_VEIN_1074',{id:'last-root-vein',rootId:'L139#2',...extra});
+ assert.equal((await damage(b)).type,'MECHANICS_COMMAND_REJECTED');
+ const paid=await damage(a);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.cost,paid.data.result.afterHp],[1,0]);
+ let current=(await a.canonical()).data.game;
+ assert.equal(current.lyra.actions,2);
+ assert.deepEqual(current.partyQuestItems,[]);
+ const started=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await a.wait(started,m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ assert.equal(job.effect.sourceId,'Q039');
+ const state=copy(job.state),board=state.game,matron=W.find(board,job.enemyId).en;
+ W.activationStart(board,matron);W.activationEnd(board,matron);
+ W.state(board).pending=W.state(board).pending.filter(effect=>effect.id!==job.effect.id);
+ const resolved=a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state});
+ const resolvedReply=await a.wait(resolved,m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(resolvedReply.type,'ENEMY_ACTIVATION_ACK1074',resolvedReply.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const strike=await hit(a,24);
+ assert.equal(strike.ack.type,'COMBAT_COMMAND_ACK',strike.ack.data.reason);
+ const ready=(await a.canonical()).data;
+ assert.equal(W.q039Victory(ready.game),true);
+ const claim=complete(ready),file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ assert.match((await patch(a,claim)).data.reason,/victory could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual((await b.canonical()).data.game.partyQuestItems,[]);
+ assert.equal((await patch(a,claim)).type,'STATE');
+ current=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(current.partyQuestItems,['LT174']);
+ assert.equal(current.campaign.c4Blight,3);
+ const receipts=Object.values(current.campaign.questRewardReceipts33622);
+ assert.equal(receipts.filter(r=>r.quest==='Q039').length,1);
+ assert.deepEqual(receipts.find(r=>r.quest==='Q039').q039Matron,{uid:matron.enemyUid1074,round:1});
+});
+test('WE014 room Sample inspection records known Rite provenance once and survives room rejoin',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E076',{round:2,setup(g,enemy){
+  const Blight=require('../public/blight-encounter-rules-33624.js');
+  Object.assign(g.campaign,{currentQuest:'Q041',activeEvent:'WE014',questStatus:{Q041:'Available'},c34Quest:{id:'Q041',flags:{}}});
+  Object.assign(g.tiles['0,0'],{id:'L144',name:'Ashen Grove',terrain:'Grove'});
+  g.partyQuestItems=['LT174'];enemy.encounterToken='EN068-recorded';
+  Blight.registerRite(g,'0,0',enemy.encounterToken);
+  g.round=2;
+  W.phaseEnd(g);
+ }});
+ const before=(await a.canonical()).data;
+ assert.deepEqual(before.game.tiles['0,0'].blightPatchSources33624,[{origin:'thorned-circle',cardId:'EN068'}]);
+ const inspect=(player,id='sample-inspection')=>player.rpc('MECHANICS_COMMAND','INSPECT_BLIGHT_SAMPLE_33624',{id,round:2});
+ assert.equal((await inspect(b)).type,'MECHANICS_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ assert.match((await inspect(a)).data.reason,/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.equal((await a.canonical()).data.game.campaign.c34Quest.flags.sampleInspection33624,undefined);
+ const receipt=await inspect(a);
+ assert.equal(receipt.type,'MECHANICS_COMMAND_ACK',receipt.data.reason);
+ assert.deepEqual([receipt.data.result.identified,receipt.data.result.origin,receipt.data.result.cardId],[true,'thorned-circle','EN068']);
+ assert.equal((await inspect(a)).data.duplicate,true);
+ assert.match((await inspect(a,'second-sample-inspection')).data.reason,/already used/);
+ const state=(await b.canonical()).data.game;
+ assert.equal(state.lyra.actions,before.game.lyra.actions);
+ assert.equal(state.tiles['0,0'].blightPatches33624,1);
+ assert.deepEqual(state.partyQuestItems,['LT174']);
+ assert.equal((await patch(b,before)).type,'STATE');
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const observer=await connect(name,'Aldric');await observer.wait(observer.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const persisted=(await observer.canonical()).data.game;
+ assert.match(persisted.campaign.c34Quest.flags.sampleInspection33624,/^Q041:/);
+ assert.deepEqual(persisted.tiles['0,0'].blightPatchSources33624,state.tiles['0,0'].blightPatchSources33624);
 });
 test('Q030 remaining owner choices finish after the relay actor dies without restoring that Hero’s Action authority',{timeout:20000},async()=>{
  const setup=q030Setup(),{a,b}=await room('E060',{setup(g,en){setup(g,en);g.lyra.hp=1;W.apply(g,{type:'piece',kind:'BurningTrail',key:'1,0',entryDamage:1,consumeOnEntry:true,sourceId:'E061',sourceUid:'trail',ability:'E061.BurningTrail'})}});await a.rpc('MECHANICS_COMMAND','Q030_CHAIN_LOCK_1074');let g=(await a.canonical()).data.game;await answerQ030(a,b,W.q030Pending(g).find(e=>e.targetId==='Lyra'),'1,0');g=(await a.canonical()).data.game;assert.equal(g.lyra.hp,0);assert.notEqual(g.roomAuthority3300.turnHero,'Lyra');assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_REJECTED');

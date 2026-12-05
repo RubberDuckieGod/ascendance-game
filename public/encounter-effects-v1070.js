@@ -7,7 +7,7 @@ const supported={
  EN033:[0,1,2,3],EN034:[0,1],EN037:[0,1,2,3],EN038:[0,1,2,3],EN044:[0,1,2,3],
  EN046:[0,1,2,3],EN049:[0,1,2,3],EN050:[0,1,2,3],EN052:[0,1,2,3],EN053:[0,1],EN056:[0,1,2,3],
  EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],
- EN067:[0,2,3],EN070:[0,1,2,3],EN072:[0,1,2,3],EN074:[0,1,2,3],EN075:[0,1,2,3],
+ EN067:[0,2,3],EN068:[0,1,2,3],EN070:[0,1,2,3],EN072:[0,1,2,3],EN074:[0,1,2,3],EN075:[0,1,2,3],
  EN079:[0,1,2,3],EN080:[0],EN083:[0,1,2,3],EN086:[0,1,2,3],EN089:[0,1,2,3],EN090:[0,1,2,3],
  EN094:[0,1,2,3],EN096:[0,1,2,3],EN098:[0,1,2,3],EN101:[0,1,2,3],EN102:[0,1,2,3],EN105:[0,1,2,3]
 };
@@ -207,6 +207,7 @@ function moveHazard(g,h,args={},context={}){
  H.entryPassives(g,[h],to,args,context,h);const entryReceipt=H.makeEntryReceipt(g,h,to,context);
  return {cost,from,to,moved:[h],entryReceipt,patchChanged:true};
 }
+const blightRules=()=>typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;
 function resolve(current,p,choices={},env={}){
  if(!supports(p))return {error:'No explicit shared transition for this branch.'};
  if(!choices||typeof choices!=='object'||Array.isArray(choices))return {error:'Invalid Encounter choices.'};
@@ -259,7 +260,7 @@ function resolve(current,p,choices={},env={}){
  const discardItem=(h,key)=>{const rows=(g.inventory?.[h]||[]).filter(x=>x.kind==='loot'&&LOOT[x.id]?.consumable&&x.qty>0),answer=choose(key,h+': discard one Item or suffer 1 damage',[...rows.map((x,i)=>opt('item:'+i,LOOT[x.id].name)),opt('damage','Suffer 1 damage')]);if(answer==='damage'){damage(h,1);return}const row=rows[Number(answer.split(':')[1])];if(row&&--row.qty===0)g.inventory[h]=g.inventory[h].filter(x=>x!==row);log(h+' discards '+LOOT[row.id].name+'.')};
  const inspect=(deck,count,label)=>log(label+': '+(deck||[]).slice(0,count).map(x=>x.name||x.id||x).join(' / '));
  const patchTiles=()=>Object.entries(g.tiles).filter(([,tile])=>Number(tile.blightPatches33624)>0);
- const removePatch=()=>{const key=choose('blight-patch','Choose a Blight Patch to remove',patchTiles().map(([k,t])=>opt(k,t.name||k)));if(key){const tile=g.tiles[key];tile.blightPatches33624--;if(!tile.blightPatches33624)delete tile.blightPatches33624;log('Removed 1 Blight Patch from '+tile.name+'.')}return !!key};
+ const removePatch=()=>{const key=choose('blight-patch','Choose a Blight Patch to remove',patchTiles().map(([k,t])=>opt(k,t.name||k)));if(key){const tile=g.tiles[key];blightRules()?.removePatch(tile);if(!tile.blightPatches33624)delete tile.blightPatches33624;log('Removed 1 Blight Patch from '+tile.name+'.')}return !!key};
  const marker=(name,fields)=>{const options=Object.entries(g.tiles).flatMap(([key,tile])=>fields.filter(f=>tile[f]).map(f=>opt(key+'|'+f,(tile.name||key)+' — '+f.replace(/^c56/,''))));const value=choose('marker-'+name,'Choose '+name+' marker to remove',options);if(!value)return false;const [key,f]=value.split('|');delete g.tiles[key][f];log('Removed '+name+' marker from '+g.tiles[key].name+'.');return true};
  const penalty=(h,n=1)=>{const b=body(g,h);b.encounterNextActionPenalty1070=Number(b.encounterNextActionPenalty1070||0)+n;log(h+' loses '+n+' Action on their next activation.')};
  const spawn=(enemyId,count=1,targetKey=k)=>{
@@ -304,6 +305,7 @@ function resolve(current,p,choices={},env={}){
    case 'EN060':case 'EN075':case 'EN090':case 'EN105':if(n===1){const pool=id==='EN090'||id==='EN105'?[actor]:all;for(const h of pool)discard(h,'omen-'+h,'No effect')}else if(n===2){for(const h of all){if(!discard(h,'omen-'+h,id==='EN060'?'Suffer 1 damage':'Lose Inspired')){if(id==='EN060')damage(h,1);else remove(h,'Inspired')}}}else if(n===3){all.forEach(h=>remove(h,id==='EN060'?'Inspired':'Guarded'));spawn({EN060:'E063',EN075:'E085',EN090:'E104',EN105:'E118'}[id])}break;
    case 'EN064':if(n===0)heal(hero('spring','Choose one Hero'),2);else if(n===1)selected('spring-',2).forEach(h=>heal(h,2));else {all.forEach(h=>heal(h,n===3?3:2));if(n===3)for(const h of all)if(S.has(body(g,h),'Poisoned')){if(choose('spring-poison-'+h,'Remove Poisoned from '+h+'?',[opt('yes','Remove Poisoned'),opt('no','Keep Poisoned')])==='yes')remove(h,'Poisoned')}}break;
    case 'EN065':case 'EN080':break;
+   case 'EN068':spawn('E076',n===3?2:1);if(n>0)spawn(n===1?'E073':'E075');blightRules()?.registerRite(g,k,'ENC1070-'+receipt);break;
    case 'EN067':if(n===0)inspect(g.pool,2,'Top Locations');else if(n===2){const answer=choose('rootwarden','Remove a Blight Patch or gain 25 Gold',[...(patchTiles().length?[opt('patch','Remove a Blight Patch')]:[]),opt('gold','Gain 25 Gold')]);if(answer==='patch')removePatch();else gold(25)}else{removePatch();const h=hero('rootwarden-hero','Choose a Hero to draw 2, discard 1');cycle(h,2,'rootwarden-discard')}break;
    case 'EN070':case 'EN101':if(n===1)cycle(actor,2,'memory-discard');else if(n===2){let ignored=false;for(const h of all){if(id==='EN101'&&!ignored&&(g.partyQuestItems||[]).includes('LT185')&&choose('mirage-ignore-'+h,'Use LT185 to ignore this cost?',[opt('yes','Ignore'),opt('no','Resolve cost')])==='yes'){ignored=true;continue}if(!discard(h,'memory-'+h,'Suffer 1 damage'))damage(h,1)}}else if(n===3)spawn(id==='EN070'?'E083':'E110');break;
    case 'EN072':if(perkTrack('c4Blight')>=6&&!g.campaign?.c4FirstCureDistilled)damage(actor,1);if(n===0)material(actor,'Common',herb);else if(n===1){material(actor,null,herb);gold(15)}else materialOrGold(n===2?30:50,n===2?'Uncommon':'Rare',alchemy,'herb-cache');break;
