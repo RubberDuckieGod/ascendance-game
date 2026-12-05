@@ -6284,32 +6284,36 @@ test('EQ005 redirects a room Spiderling Attack after one authenticated legacy mo
  assert.deepEqual(Sword.uses(final),[receipt]);
 });
 
-test('Q051 pays the last Bell Lock and resumes one authenticated Bell-Keeper Attack with Hold the Line',async()=>{
+for(const [quest,event,location,label,bossId,bossLabel,op,objectiveField,tileKey] of [
+ ['Q051','WE017','L176','Bell Lock','E097','Bell-Keeper','Q051_FINAL_BELL_LOCK_1074','lockId','0,0'],
+ ['Q063','WE021','L215','Solar Seal','E115','Cinder Seer','Q063_FINAL_SOLAR_SEAL_1074','sealId','1,0'],
+])test(`${quest} pays the last ${label} and resumes one authenticated ${bossLabel} Attack with Hold the Line`,async()=>{
  const Sword=require('../public/knights-longsword-1061.js');
- const name='Q051-BELL-LOCK-ROOM-EXACT',roomFile=path.join(dir,name+'.json');
- const seeded=fixture('E097',{setup(g){
-  Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q051:'Available'},
-   c56Quest:{id:'Q051',resolved:false,counters:{},flags:{revealed:{L176:true}},objectives:{
-    'L176#0':{loc:'L176',hp:0,max:2},'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2},
-   }}});
-  Object.assign(g.tiles['0,0'],{id:'L176',name:'Bell Vault',revealed:true});
-  g.partyHeroes=['Lyra','Rowan'];g.lyra.actions=1;
-  g.heroRuntimeStates={Rowan:{hp:12,maxHp:12,x:0,y:0,actions:1,conditions:[],hand:[],deck:[],discard:[]}};
+ const name=quest+'-FINAL-OBJECTIVE-ROOM-EXACT',roomFile=path.join(dir,name+'.json');
+ const seeded=fixture(bossId,{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},
+   c56Quest:{id:quest,resolved:false,counters:{},flags:{revealed:{[location]:true}},
+    objectives:Object.fromEntries([0,1,2].map(index=>[location+'#'+index,{loc:location,hp:Number(index===2),max:2}]))}});
+  if(quest==='Q063')Object.assign(g.tiles['0,0'],{id:'L214',enemies:[]});
+  Object.assign(g.tiles[tileKey],{id:location,revealed:true,enemies:[enemy]});
+  const [x,y]=tileKey.split(',').map(Number);
+  g.partyHeroes=['Lyra','Rowan'];Object.assign(g.lyra,{x,y,actions:1});
+  g.heroRuntimeStates={Rowan:{hp:12,maxHp:12,x,y,actions:1,conditions:[],hand:[],deck:[],discard:[]}};
   g.equipped.Rowan={Weapon:'EQ005',Accessory:[]};
   g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Rowan:true},actions:{Lyra:1,Rowan:1}};
  }});
  fs.writeFileSync(roomFile,JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
  const actor=await connect(name,'Lyra'),wearer=await connect(name,'Rowan');
  for(const player of [actor,wearer])await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
- const command={id:'Q051-PAY-FINAL-BELL',tileKey:'0,0',lockId:'L176#2'};
- const pay=(player,fields={})=>player.rpc('MECHANICS_COMMAND','Q051_FINAL_BELL_LOCK_1074',{...command,...fields});
+ const finalId=location+'#2',command={id:quest+'-PAY-FINAL-OBJECTIVE',tileKey,[objectiveField]:finalId};
+ const pay=(player,fields={})=>player.rpc('MECHANICS_COMMAND',op,{...command,...fields});
  const monitor=game=>({locks:Object.values(game.campaign.c56Quest.objectives).map(lock=>lock.hp),
   lyra:game.lyra.hp,rowan:S.body(game,'Rowan').hp,lyraActions:game.lyra.actions,rowanActions:S.body(game,'Rowan').actions,
-  paid:W.q051FinalBellReceipt(game),pending:W.state(game).pending.filter(W.isQ051FinalBellAttack),uses:Sword.uses(game)});
+  paid:W.finalObjectiveAttackReceipt(game),pending:W.state(game).pending.filter(W.isFinalObjectiveAttack),uses:Sword.uses(game)});
  const before=monitor((await actor.canonical()).data.game);
  assert.deepEqual(before,{locks:[0,0,1],lyra:8,rowan:12,lyraActions:1,rowanActions:1,paid:undefined,pending:[],uses:[]});
  assert.equal((await pay(wearer)).type,'MECHANICS_COMMAND_REJECTED');
- assert.equal((await pay(actor,{tileKey:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await pay(actor,{tileKey:'2,0'})).type,'MECHANICS_COMMAND_REJECTED');
  fs.mkdirSync(roomFile+'.tmp');
  try{assert.match((await pay(actor)).data.reason,/payment could not be saved/);}
  finally{fs.rmdirSync(roomFile+'.tmp');}
@@ -6323,22 +6327,22 @@ test('Q051 pays the last Bell Lock and resumes one authenticated Bell-Keeper Att
  assert.equal(queued.pending.length,1);
  assert.equal(queued.pending[0].actor,'Lyra');
  const boss=one(stagedGame),enemyId=boss.roomEnemyId3301;
- assert.equal(announcement.data.enemyId,enemyId);assert.equal(W.enemyId(boss),'E097');
+ assert.equal(announcement.data.enemyId,enemyId);assert.equal(W.enemyId(boss),bossId);
  assert.equal((await pay(actor)).data.duplicate,true);
- assert.equal((await pay(actor,{lockId:'L176#1'})).type,'MECHANICS_COMMAND_REJECTED');
- assert.equal((await pay(actor,{id:'OTHER-Q051-COMMAND'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await pay(actor,{[objectiveField]:location+'#1'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await pay(actor,{id:'OTHER-'+quest+'-COMMAND'})).type,'MECHANICS_COMMAND_REJECTED');
  const request=(player,selected=enemyId)=>player.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId:selected,sourceHash1074:C.source.sha256});
  assert.equal((await wearer.wait(request(wearer),m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).type,'ENEMY_ACTIVATION_REJECTED1074');
  assert.equal((await actor.wait(request(actor,'wrong-boss'),m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).type,'ENEMY_ACTIVATION_REJECTED1074');
  const job=(await actor.wait(request(actor),m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
  assert.equal(job.effect.id,queued.pending[0].id);
  const state=job.state,game=state.game,source=one(game),attackId=`${W.phaseToken(game)}:${W.uid(game,source)}:${Number(source.enemyState1074?.activationSerial||0)+1}/1`;
- const hit={sourceId:enemyId,sourceKey:'0,0',victim:'Lyra',hitId:attackId,actions:1,damage:3};
+ const hit={sourceId:enemyId,sourceKey:tileKey,victim:'Lyra',hitId:attackId,actions:1,damage:3};
  const holdRequest=(id,hitId=attackId)=>({id,phaseTxnId:job.token,sourceUid:enemyId,targetId:'Rowan',sourceHash1074:C.source.sha256,
   holdTheLine1061:{...hit,hitId}});
- const extra='Q051-EXTRA-ATTACK';
+ const extra=quest+'-EXTRA-ATTACK';
  assert.match((await actor.wait(actor.send('ENEMY_CHOICE_REQUEST1074',holdRequest(extra,attackId.replace(/1$/,'2'))),m=>m.data?.id===extra)).data.reason,/one Attack/);
- const choice='Q051-HOLD-THE-LINE',ownerAt=wearer.messages.length,workerAt=actor.send('ENEMY_CHOICE_REQUEST1074',holdRequest(choice));
+ const choice=quest+'-HOLD-THE-LINE',ownerAt=wearer.messages.length,workerAt=actor.send('ENEMY_CHOICE_REQUEST1074',holdRequest(choice));
  const offer=(await wearer.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choice)).data;
  assert.equal(offer.responderRole,'Rowan');assert.equal(offer.fallback,false);
  assert.equal((await actor.wait(actor.send('ENEMY_CHOICE_RESPONSE1074',{id:choice,optionId:'redirect'}),m=>m.data?.id===choice)).type,'ENEMY_CHOICE_REJECTED1074');
@@ -6356,9 +6360,9 @@ test('Q051 pays the last Bell Lock and resumes one authenticated Bell-Keeper Att
  W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
  const commit=()=>actor.wait(actor.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,enemyId,
   sourceHash1074:C.source.sha256,state}),m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
- game.campaign.c56Quest.objectives['L176#2'].hp=1;
- assert.match((await commit()).data.reason,/exact paid final Bell Lock/);
- game.campaign.c56Quest.objectives['L176#2'].hp=0;
+ game.campaign.c56Quest.objectives[finalId].hp=1;
+ assert.match((await commit()).data.reason,new RegExp(`exact paid final ${label}`));
+ game.campaign.c56Quest.objectives[finalId].hp=0;
  fs.mkdirSync(roomFile+'.tmp');
  try{assert.match((await commit()).data.reason,/could not be saved/);}
  finally{fs.rmdirSync(roomFile+'.tmp');}

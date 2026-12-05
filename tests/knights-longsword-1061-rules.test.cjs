@@ -196,3 +196,34 @@ test('Q051 final Bell Lock requires the last paid lock, original living boss, cl
  stale.tiles['0,0'].enemies=[];stale.tiles['1,0'].enemies=[source];
  assert.match(W.q051FinalBellPhaseError(g,stale,attack),/does not move/);
 });
+
+test('Q063 queues the Cinder Seer only at the third destroyed Solar Seal and preserves that ordinal in the room',()=>{
+ const {g,source}=namedFixture('E115','Q063','L215');
+ Object.assign(g,{phase:'Hero Phase',activeHero:'Lyra'});
+ source.roomEnemyId3301='room-cinder-seer';
+ const first={loc:'L215',hp:1,max:2},second={loc:'L215',hp:0,max:2},last={loc:'L215',hp:1,max:2};
+ const objectives={'L215#0':first,'L215#1':second,'L215#2':last};
+ Object.assign(g.campaign,{activeEvent:'WE021',c56Quest:{id:'Q063',resolved:false,flags:{revealed:{L215:true}},objectives}});
+ const args={tileKey:'0,0',sealId:'L215#0'},opts={op:'Q063_FINAL_SOLAR_SEAL_1074',commandId:'solar-seal-payment'};
+ const receipt=()=>W.finalObjectiveAttackReceipt(g),pay=()=>W.payFinalObjectiveAttack(g,'Lyra',args,opts);
+ assert.match(pay().error,/final Solar Seal/);
+ assert.equal(g.lyra.actions,1);assert.equal(first.hp,1);assert.equal(receipt()??null,null);
+ last.hp=0;
+ const target=W.finalObjectiveAttackTarget(g,{tileKey:'0,0',objectiveId:args.sealId});
+ assert.equal(target.en,source);
+ const stale=JSON.parse(JSON.stringify(g));
+ delete objectives['L215#2'];assert.match(pay().error,/final Solar Seal/);objectives['L215#2']=last;
+ assert.match(W.payFinalObjectiveAttack(g,'Lyra',args,{...opts,op:'Q051_FINAL_BELL_LOCK_1074'}).error,/current Quest/);
+ assert.match(W.payFinalObjectiveAttack(g,'Aldric',args,opts).error,/active living Hero/);
+ const result=pay(),[attack]=W.state(g).pending;
+ assert.deepEqual([result.sealId,result.beforeHp,result.afterHp,g.lyra.actions],['L215#0',1,0,0]);
+ assert.deepEqual([attack.sourceId,attack.ability,attack.targetUid,attack.actor],['Q063','Q063.FinalSolarSeal','room-cinder-seer','Lyra']);
+ assert.ok(W.isFinalObjectiveAttack(attack));
+ assert.equal(W.isFinalObjectiveAttack({type:'immediateActivation',sourceId:'Q066'}),false);
+ assert.equal(W.q063Victory(g),false);
+ W.preserve(g,stale);
+ assert.equal(stale.campaign.c56Quest.objectives['L215#0'].hp,0);
+ assert.deepEqual(W.finalObjectiveAttackReceipt(stale),receipt());
+ assert.equal(W.finalObjectiveAttackPhaseError(g,stale,attack),null);
+ assert.equal(W.q051FinalBellReceipt(g),null);
+});

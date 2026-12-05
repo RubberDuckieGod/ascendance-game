@@ -3340,3 +3340,38 @@ test('Room: Q051’s last Bell Lock queues one Bell-Keeper Attack and Rowan can 
   await info.attach('q051-bell-keeper-paid-room-attack',{contentType:'application/json',body:JSON.stringify({paid,after},null,2)});
  }finally{await room.close()}
 });
+
+test('Room: Q063’s third Solar Seal authorizes one Cinder Seer Attack and the wearer can rejoin to redirect it',async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q063',party:['Lyra','Rowan'],turnActions:{Lyra:1,Rowan:1},
+  heroes:{Lyra:{hp:30,maxHp:30,key:'1,0'},Rowan:{hp:40,maxHp:40,key:'1,0'}},equipped:{Rowan:{Weapon:'EQ005'}},
+  tiles:{'0,0':{id:'L214',name:'Dune Road',revealed:true},'1,0':{id:'L215',name:'Tomb of Kings',revealed:true}},
+  enemies:[{id:'E115',key:'1,0'}],questState:{activeEvent:'WE021',questStatus:{Q063:'Available'},
+   c56Quest:{id:'Q063',resolved:false,counters:{},flags:{revealed:{L215:true},optional:{}},objectives:{
+    'L215#0':{loc:'L215',hp:0,max:2},'L215#1':{loc:'L215',hp:0,max:2},'L215#2':{loc:'L215',hp:1,max:2},
+   }}}},true);
+ const [actor,owner]=room.pages;
+ const read=page=>page.evaluate(()=>({seals:Object.values(g.campaign.c56Quest.objectives).map(seal=>seal.hp),
+  lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,lyraActions:g.lyra.actions,rowanActions:runtimeHeroState('Rowan').actions,
+  paid:ascEnemyWorld1074.finalObjectiveAttackReceipt(g),pending:ascEnemyWorld1074.state(g).pending.filter(ascEnemyWorld1074.isFinalObjectiveAttack),
+  uses:ascKnightsLongsword1061.uses(g),attacks:g.adventureLog.filter(message=>message.startsWith('ENEMY ATTACK —'))}));
+ try{
+  expect(await read(actor)).toMatchObject({seals:[0,0,1],lyra:30,rowan:40,lyraActions:1,rowanActions:1,uses:[]});
+  await actor.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const redirect=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect Attack · 1 Action',exact:true});
+  await expect(redirect).toBeVisible();
+  await expect(actor.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
+  const paid=await read(owner);
+  expect(paid).toMatchObject({seals:[0,0,0],lyra:30,rowan:40,lyraActions:0,rowanActions:1,uses:[],
+   paid:{hero:'Lyra',result:{cost:1,sealId:'L215#2'}},pending:[expect.objectContaining({sourceId:'Q063',actor:'Lyra'})]});
+  await reload(room,1);
+  await expect(redirect).toBeVisible();
+  await redirect.click();
+  await expect.poll(()=>read(owner)).toMatchObject({seals:[0,0,0],lyra:30,lyraActions:0,rowanActions:0,paid:paid.paid,pending:[],
+   uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',cost:1})],attacks:[expect.stringContaining('Cinder Seer → Rowan')]});
+  const after=await read(owner);
+  expect(after.rowan).toBeLessThan(40);
+  await reload(room,1);
+  expect(await read(owner)).toMatchObject({paid:paid.paid,pending:[],uses:after.uses,rowan:after.rowan});
+  await info.attach('q063-cinder-seer-paid-room-attack',{contentType:'application/json',body:JSON.stringify({paid,after},null,2)});
+ }finally{await room.close()}
+});
