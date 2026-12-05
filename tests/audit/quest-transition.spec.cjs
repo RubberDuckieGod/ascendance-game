@@ -340,6 +340,10 @@ function wardenSignetView(game=g){
   recognized:c.c2WardensUnlocked===true,seal:copies(game.partyQuestItems,'LT166'),otherOwned:game.partyHeroes.reduce((n,h)=>n+copies(game.inventory[h],'LT166'),0),
   deck:copies(game.lootDeck,'LT166'),discard:copies(game.lootDiscard,'LT166'),ward:c.genericQuest.counters.wardHp,
   hp:bosses[0]?.hp??0,actions:game.actions,gold:game.gold,reputation:game.reputation,
+  xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]||0])),
+  legendaryStock:[...(game.equipmentDecks.Legendary||[])],
+  legendaryHeld:game.partyHeroes.flatMap(hero=>(game.inventory[hero]||[]).map(row=>row.id))
+   .filter(id=>['EQ027','EQ035'].includes(id)).sort(),
   history:c.history.filter(row=>row.quest==='Q024'&&row.outcome==='Completed').length,marker:marker??null,
  };
 }
@@ -366,7 +370,11 @@ async function destroyCrownWardAndSovereign(page){
  }
  await expect.poll(read).toMatchObject({status:'Completed',ended:true,recognized:true,seal:1,otherOwned:0,deck:0,
   discard:0,ward:0,hp:0,gold:20,reputation:3,history:1,marker:{quest:'Q024',event:'WE008',source:'sovereign-victory'}});
- return await read();
+ const earned=await read();
+ expect(earned.xp).toEqual(Object.fromEntries(Object.entries(before.xp).map(([hero,xp])=>[hero,xp+300])));
+ expect(earned.legendaryStock).toEqual([]);
+ expect(earned.legendaryHeld).toEqual(before.legendaryStock.sort());
+ return earned;
 }
 
 async function viewWardensRecognition(page){
