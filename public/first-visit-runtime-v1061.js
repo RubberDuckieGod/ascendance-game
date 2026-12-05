@@ -343,7 +343,8 @@ function ritualCirclePanel(gg){
   }finally{busy=false;window.render?.();schedule()}
  };
  if(reveal){
-  box.append(make('div','Unstable Magic — remove one Ritual Token from the revealed Ritual Circle?'));
+  const prompt=make('div','Unstable Magic — remove one Ritual Token from the revealed Ritual Circle?');
+  prompt.dataset.ritualRevealPrompt='';box.append(prompt);
   for(const [text,remove] of [['Remove Ritual Token',true],['Leave Ritual Token',false]]){
    const button=btn(text,()=>void action({action:'unstable-magic',tileKey:reveal,remove}));
    button.disabled=!canUse;box.append(button);

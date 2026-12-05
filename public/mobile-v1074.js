@@ -99,7 +99,39 @@ function openLocation(){
  const rules=[['Terrain',t.terrain||t.type||'—'],['Special rules',t.special||'None.'],['First reveal',t.reveal||'None.'],['Ongoing effect',t.ongoing||'None.']];
  const body=by('phoneMoreBody1074');
  html(body,rules.map(([label,value])=>`<section class="phoneLocationRule1074"><h3>${label}</h3><p>${esc(value)}</p></section>`).join(''));
+ const ritual=document.createElement('section');ritual.id='phoneRitualCircle1061';ritual.className='phoneLocationRule1074';
+ body.prepend(ritual);syncRitualDetails(t);
  window.ascBattlefieldInspector1061?.renderPhoneDetails(body,h);showMore();
+}
+function syncRitualDetails(tile){
+ const host=by('phoneRitualCircle1061');if(!host)return;
+ const rules=window.ascFirstVisit1061;
+ const source=viewedHero?null:by('ritualCircle1061');
+ const count=rules?.ritualCircle(tile)?rules.ritualTokens(tile):null;
+ const reveal=source?.querySelector('[data-ritual-reveal-prompt]')?.textContent||'';
+ const actions=[...source?.querySelectorAll('button')||[]];
+ const state=JSON.stringify([count,reveal,actions.map(button=>[button.textContent,button.disabled])]);
+ if(host.dataset.ritualState===state)return;
+ host.dataset.ritualState=state;
+ host.hidden=count===null&&!reveal;
+ host.replaceChildren();
+ if(host.hidden)return;
+ const heading=document.createElement('h3');heading.textContent='Ritual Circle';host.append(heading);
+ if(count!==null){
+  const tokens=document.createElement('p');tokens.textContent=`Ritual Tokens: ${count}/3`;host.append(tokens);
+ }
+ if(reveal){
+  const prompt=document.createElement('p');prompt.textContent=reveal;host.append(prompt);
+ }
+ for(const original of actions){
+  const button=document.createElement('button');
+  button.type='button';button.textContent=original.textContent;button.disabled=original.disabled;
+  button.onclick=()=>{
+   const current=[...by('ritualCircle1061')?.querySelectorAll('button')||[]].find(control=>control.textContent===button.textContent);
+   if(!viewedHero&&current&&!current.disabled)current.click();
+  };
+  host.append(button);
+ }
 }
 function setView(next){view=next;closeMore();render();if(next==='map')requestAnimationFrame(()=>centerMap())}
 function openMap(){setView('map')}
@@ -177,14 +209,17 @@ function render(){
  text(by('phoneLocation1074'),t.name||'Current Location');text(by('phoneTerrain1074'),[t.terrain||t.type,'CURRENT LOCATION'].filter(Boolean).join(' · '));
  text(by('phoneLocationSub1074'),'Here: '+roster().filter(who=>tileKey(point(who))===tileKey(point(h))).join(' · '));
  text(by('phoneQuestName1074'),game().campaign?.currentQuest||'Objectives');by('phoneQuest1074').title=by('questTitle')?.textContent||'Quest and objectives';
- renderTurn();miniMap(h);renderEnemies(t);renderParty();syncWagonAction();window.ascBattlefieldInspector1061?.renderPhone(h);
+ renderTurn();miniMap(h);renderEnemies(t);renderParty();syncWagonAction();syncRitualDetails(t);window.ascBattlefieldInspector1061?.renderPhone(h);
  const dock=by('ascMobileDock3361'),map=dock?.querySelector('[data-pane="map"]');if(map){map.innerHTML='<span aria-hidden="true">◆</span><br>Location';map.setAttribute('aria-label','Current Location');map.onclick=()=>{viewedHero=null;window.ascMobile3367?.close?.();window.ascMobile3361?.closeDrawers?.();setView('battle')}}
 }
 function install(){
  if(installed)return;installed=true;ensure();window.ascStatusInfo1081?.sync();
  const prior=window.render;if(typeof prior==='function')window.render=function(){const out=prior.apply(this,arguments);window.ascStatusInfo1081?.sync();schedule();return out};
  for(const id of ['board','phase','status','heroSummaryName','questTitle','heroSummaryStatuses']){const el=by(id);if(el)new MutationObserver(schedule).observe(el,{childList:true,subtree:true,characterData:true})}
- const objectives=by('questObjectivePanel');if(objectives)new MutationObserver(schedule).observe(objectives,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','hidden']});
+ for(const id of ['questObjectivePanel','locPanel']){
+  const panel=by(id);
+  if(panel)new MutationObserver(schedule).observe(panel,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','hidden']});
+ }
  new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-asc-adventure-active']});
  const lobby=by('gameLobby');if(lobby){new MutationObserver(schedule).observe(lobby,{attributes:true,attributeFilter:['class','style']});
  // Native selection rebuilds its card rail. Restore the swipe position and

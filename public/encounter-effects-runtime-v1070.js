@@ -5,7 +5,7 @@ let installed=false,busy=false;
 const boundRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
 const online=()=>boundRoom()&&mpConnected();
 function install(){
- const R=window.ascEncounterEffects1070;if(installed)return;
+ const R=window.ascEncounterEffects1070,searchGold=window.ascSearchTravelGold1061;if(installed)return;
  if(!R||!window.ascPartyLoreLive1058||!window.ascBlightEncounter33624||!window.ascHealingSummons33627||!window.ascHotfix1067){setTimeout(install,50);return}installed=true;
  function applyEncounterAck(ack){
   const applying=window.ascApplyingRoom33621;window.ascApplyingRoom33621=true;
@@ -29,8 +29,28 @@ function install(){
   }
   return {error:'Unresolved Encounter choices.'};
  }
+ function recordSearchGold(row,prior){
+  if(row)window.ascHotfix1067.ledger(g,prior,{source:'Search reward',hero:row.hero,cardId:row.searchId,detail:row.encounterName});
+ }
  const before=window.resolveEnc;window.resolveEnc=async function(){
-  const pending=typeof pEnc==='undefined'?null:pEnc;if(!R.supports(pending))return before.apply(this,arguments);
+  const pending=typeof pEnc==='undefined'?null:pEnc;
+  const localSearchGold=!boundRoom()&&searchGold?.linked(g,pending);
+  if(!R.supports(pending)){
+   if(!localSearchGold)return before.apply(this,arguments);
+   const known=new Set(window.ascEnemyWorld1074.all(g,true).map(row=>row.uid));
+   const result=await before.apply(this,arguments);
+   if(pEnc!==pending&&!result?.error&&!result?.cancelled){
+    const spawned=window.ascEnemyWorld1074.all(g).filter(row=>!known.has(row.uid)).map(row=>({roomEnemyId:row.uid}));
+    const prior=g.goldLedger1067||window.ascHotfix1067.ledger(g);
+    const linked=searchGold.bind(g,pending,spawned);
+    recordSearchGold(linked.award,prior);
+    if(linked.registered&&searchGold.wagonFollowUp(pending)){
+     window.startEncounter('Search Card Follow-up',{...pending.origin,fixedSeverity:3,searchRewardFollowUp1061:pending.encounterSerial33621});
+    }
+    render();mpScheduleState();
+   }
+   return result;
+  }
   if(busy)return {pending:true};if(pending.roomAuthority3305&&!online())return {error:'Reconnect before resolving this Encounter.'};
   const h=pending.roomHero3300||pending.hero||pending.origin?.hero||controlledHero();
   if(online()&&(!pending.roomAuthority3305||h!==mpRole))return {error:'Only the owning Hero may resolve this Encounter.'};
@@ -50,9 +70,15 @@ function install(){
     result=ack.result;
    }else{
     const old=g.goldLedger1067||window.ascHotfix1067.ledger(g);window.ascHotfix1067.ledger(preview.game,old,{source:'Encounter reward / cost',hero:h,cardId:p.card.id,detail:p.card.name});
-    Object.assign(g,preview.game);result=preview.result;if(p.firstVisitTileKey)window.ascFirstVisit1061?.finish?.(g,p.firstVisitTileKey);
+    Object.assign(g,preview.game);result=preview.result;
+    if(localSearchGold)recordSearchGold(searchGold.bind(g,p,result.spawned).award,g.goldLedger1067);
+    if(p.firstVisitTileKey)window.ascFirstVisit1061?.finish?.(g,p.firstVisitTileKey);
    }
-   if(pEnc===pending||pEnc?.card?.id===p.card.id)pEnc=null;document.querySelector('#encPanel')?.classList.add('hidden');
+   if(pEnc===pending||pEnc?.card?.id===p.card.id)pEnc=null;
+   if(!pEnc)document.querySelector('#encPanel')?.classList.add('hidden');
+   if(localSearchGold&&searchGold.wagonFollowUp(p)&&!pEnc){
+    window.startEncounter('Search Card Follow-up',{...p.origin,fixedSeverity:3,searchRewardFollowUp1061:p.encounterSerial33621});
+   }
    for(const message of result?.messages||[])log(p.card.name+': '+message);
    log('Encounter resolved: '+p.card.id+' '+p.card.name+'.');render();if(!online())mpScheduleState();
    if(p.card.id==='EN038'&&g.activeMerchant?.sourceCard==='EN038'){window.openInventoryScreen?.('merchant');window.switchInventoryScreen?.('merchant')}
@@ -166,7 +192,7 @@ function install(){
     if(!online()&&!(g.encDeck?.length||g.encDiscard?.length)){
      R.completeHazardFollowUp(g,offer.id);log('Flooded Crossing: no further Travel Encounter remains.');mpScheduleState();return;
     }
-    if(online()||g.campaign?.activeEvent!=='WE004')window.startEncounter('Flooded Crossing Follow-up',{...position,hero,crossingFollowUp1070:offer.id});
+    if(online()||g.campaign?.activeEvent!=='WE004')window.startEncounter('Flooded Crossing Follow-up',{...position,hero,crossingFollowUp1070:offer.id,searchRewardFollowUp1061:offer.serial});
     if(!online()){
      R.completeHazardFollowUp(g,offer.id);mpScheduleState();
     }
@@ -219,6 +245,7 @@ function install(){
    const prior=g.goldLedger1067;
    const award=R.settleBeastRewards(g).find(result=>result.gold>0);
    if(award)window.ascHotfix1067.ledger(g,prior,{source:'Encounter reward',hero:award.hero,cardId:award.cardId,detail:'Beastmaster Hunt'});
+   for(const row of searchGold?.settle(g)||[])recordSearchGold(row,g.goldLedger1067);
   }
   const result=originalRender.apply(this,arguments);hazardUI();beastRewardUI();undertowControl();ownerHazardUI();followCrossing();return result;
  };

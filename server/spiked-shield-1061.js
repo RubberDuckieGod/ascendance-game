@@ -4,6 +4,8 @@ const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const Healing=require('../public/healing-summons-rules-33627.js');
 const Bloodletter=require('./bloodletter-axe-1061.js');
+const {hitFromActivation}=require('./dragonfire-counter-1061.js');
+const {enemyEntryRoute}=require('./dragonfire-overwatch-1061.js');
 
 const points=value=>Number.isSafeInteger(value)&&value>=0;
 const locationKey=value=>typeof value==='string'&&/^-?\d+,-?\d+$/.test(value)&&value.length<=32;
@@ -117,7 +119,17 @@ function verifyReprisal(g,hero,data={},options={}){
   return {error:'Static Reprisal requires an Enemy to actually damage the Hero.'};
  }
  const result=replay(g,hero,data,attacker,'Static Reprisal','Lightning',options);
- return result.error?result:{round,...result.verdict};
+ if(result.error)return result;
+ const {enemyKey,heroKey,hitId,route,enemyHpBefore,enemyHpAfter}=data;
+ if(options.onRetaliation&&enemyHpAfter>0&&enemyHpBefore>enemyHpAfter&&heroKey===enemyKey&&
+    heroKey===World.key(Status.position(g,hero))&&typeof hitId==='string'&&hitId.length<=300&&
+    hitFromActivation(g,attacker,hitId,false)){
+  const origin=route===undefined?(attacker.key===enemyKey?[enemyKey]:null):enemyEntryRoute(g,enemyId,route);
+  const turn=hitId.slice(0,hitId.lastIndexOf('/'));
+  if(origin?.at(-1)===enemyKey&&data.beforeState.activationToken===turn)
+   options.onRetaliation(result.trial,result.enemy,{hpBefore:enemyHpBefore,turn,movedBefore:origin.length-1});
+ }
+ return {round,...result.verdict};
 }
 
 module.exports={verify,verifyReprisal};

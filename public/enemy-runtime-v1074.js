@@ -896,9 +896,10 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  }
  await settleShadowReactions();
  const after=heroCurrentHp(target.id),dealt=Math.max(0,before-after);
- if(dealt>0)queueStormwoven(game,en,target.id,before,after);
+ const tidalReprisal=dealt>0&&queueStormwoven(game,en,target.id,before,after);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
  enemyAfterDamage322(en,p,target,dealt);
+ if(tidalReprisal)await stormwovenReprisal(tidalReprisal);
  if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
  if(enemyAttack?.en===en&&enemyAttack.meta.melee&&S.wearWeapon(game,target.id,'EQ010')){
@@ -1125,19 +1126,27 @@ function renderForcedCountermeasure(){
  host.append(group);
 }
 function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
- if(G()!==game||game.equipped?.[hero]?.Armor!=='EQ090'||heroHpBefore<=heroHpAfter||en.hp<=0||
-    !W.find(game,en)||W.stormwovenUsed(game,hero)||online()&&!equipmentPhaseId())return;
+ const target=G()===game&&W.find(game,en);
+ if(!target||game.equipped?.[hero]?.Armor!=='EQ090'||heroHpBefore<=heroHpAfter||en.hp<=0||
+    W.stormwovenUsed(game,hero)||online()&&!equipmentPhaseId())return;
  W.markStormwoven(game,hero);
- pending.push({type:'stormwovenReprisal1061',game,en,hero,heroHpBefore,heroHpAfter});
+ const active=enemyTurns.at(-1),phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
+ const hitId=window.ascTridentOfTheTides1061?.weapon(game,hero)&&active?.game===game&&active.enemy===en&&
+  enemyAttack?.en===en&&enemyAttack.targetId===hero&&target.key===W.key(S.position(game,hero))&&enemyHitId1061(en,active);
+ const tidalHit=hitId?{hitId,turn:active.id,...(route&&route.token===phaseTxnId?{route:route.keys}:{})}:null;
+ const reprisal={type:'stormwovenReprisal1061',game,en,hero,heroHpBefore,heroHpAfter,tidalHit};
+ if(tidalHit)return reprisal;
+ pending.push(reprisal);
  scheduleDrain();
 }
-async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter}){
+async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHit}){
  const target=G()===game&&W.find(game,en,false);
  if(!target)return;
  const phaseTxnId=equipmentPhaseId(),rolls=online()&&phaseTxnId&&en.roomEnemyId3301?{}:undefined;
  const evidence={enemyId:en.roomEnemyId3301,round:game.round,heroHpBefore,heroHpAfter,
   heroKey:W.key(S.position(game,hero)),enemyKey:target.key,enemyHpBefore:Number(en.hp),
-  beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero)?.conditions||[]),enemyConditions:copy(en.conditions||[])};
+  beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero)?.conditions||[]),enemyConditions:copy(en.conditions||[]),
+  ...(tidalHit?{hitId:tidalHit.hitId,...(tidalHit.route?{route:tidalHit.route}:{})}:{})};
  const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Lightning'},rolls);
  evidence.enemyHpAfter=Number(en.hp);
  if(rolls&&Object.keys(rolls).length)evidence.deepWoundsRolls1061=rolls;
@@ -1146,11 +1155,11 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter}){
   creditKill3259(hero,en,'Stormwoven Mail — Static Reprisal');
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
  }
- if(online()&&phaseTxnId&&evidence.enemyId){
-  const answer=await roomEquipmentDamage(hero,phaseTxnId,'stormwovenReprisal',evidence);
-  if(answer?.reward?.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
- }
+ const answer=online()&&phaseTxnId&&evidence.enemyId?await roomEquipmentDamage(hero,phaseTxnId,'stormwovenReprisal',evidence):null;
+ if(answer?.reward?.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0&&G()===game)q001AfterEnemyDefeat();
+ else if(G()===game&&tidalHit&&(answer?.tidalPullOffered||!boundObjectiveRoom()))
+  await damagedEnemyTidalPull(game,en,hero,{enemyId:evidence.enemyId,hpBefore:evidence.enemyHpBefore,turn:tidalHit.turn},answer?.id);
 }
 async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
  const game=G(),turn=enemyTurns.at(-1);

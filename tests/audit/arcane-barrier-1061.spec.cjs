@@ -27,7 +27,7 @@ async function open(page,wire=[],role='solo',accept=true){
  page.on('websocket',socket=>{
   for(const direction of ['framereceived','framesent'])socket.on(direction,frame=>{
    let packet;try{packet=JSON.parse(frame.payload)}catch{return;}
-   if(packet.data?.arcaneBarrier1061||packet.data?.phaseTidalPull1061||
+   if(packet.data?.arcaneBarrier1061||packet.data?.phaseTidalPull1061||packet.data?.stormwovenReprisal||
       ['H004-007.ArcaneBarrier','EQ034.TidalPull'].includes(packet.data?.ability)||['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type))
     wire.push({...packet,direction,role});
   });
@@ -35,7 +35,7 @@ async function open(page,wire=[],role='solo',accept=true){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascArcaneBarrier1061);
 }
-function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[],tidal=false}){
+function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[],tidal=false,stormwoven=false}){
  init('Q003',room?['Aldric','Vaelis']:['Vaelis']);lobbyClose();
  const hero='Vaelis',stock=g.equipmentDecks.Epic,index=stock.indexOf(weapon);
  if(index<0)throw Error('Expected the single physical weapon.');
@@ -43,6 +43,11 @@ function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[],tidal=false}){
  const caster=ascStatusRules33627.body(g,hero);
  const card=[...caster.hand,...caster.deck,...caster.discard].find(row=>row.id==='H004-007');
  if(!card?.uid||card.cost!==1||g.equipped.Vaelis?.Weapon!==weapon)throw Error('Missing the physical Barrier card or weapon.');
+ if(stormwoven){
+  const mail=stock.indexOf('EQ090');
+  if(mail<0)throw Error('Missing the stocked Stormwoven Mail.');
+  stock.splice(mail,1);addInventoryItem(hero,'EQ090','equipment',1);equipInventoryItem(hero,'equipment:EQ090');
+ }
  const row=LOCS.find(location=>location.id===(arcane?'L068':'L052'));
  if(!row||row.traits.includes('Arcane')!==arcane)throw Error('Expected the printed Arcane or ordinary Location.');
  const enemy={...encounterEnemy320('E001'),enemyUid1074:'barrier-native-original',hp:enemyHp,conditions};
@@ -54,10 +59,10 @@ function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[],tidal=false}){
  }
  g.campaign.instanceId32537='native-arcane-barrier';
  const active=room?'Aldric':hero;
- Object.assign(g,{activeHero:active,turnHero:active,phase:'Hero Phase',round:1,hero:{x:0,y:0},hp:room?5:8,conditions:[],actions:2,
+ Object.assign(g,{activeHero:active,turnHero:active,phase:'Hero Phase',round:1,hero:{x:stormwoven&&room?1:0,y:0},hp:room?5:8,conditions:[],actions:2,
   heroHand:[],heroDeck:[],heroDiscard:[],adventureLog:[]});
- Object.assign(caster,{x:0,y:0,hp:room?6:8,actions:2,conditions:[],hand:[card],
-  deck:caster.deck.filter(row=>row.id!=='H004-007'),discard:[]});
+ Object.assign(caster,{x:0,y:0,hp:stormwoven?8:room?6:8,actions:2,conditions:[],hand:stormwoven?[]:[card],
+  deck:stormwoven?[]:caster.deck.filter(row=>row.id!=='H004-007'),discard:[]});
  if(room){
   g.adventureStarted32723=true;
   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
@@ -184,6 +189,49 @@ test('Arcane Barrier Tidal Pull room saves the named attacker and Vaelis’s exa
  }catch(error){
   const views=await Promise.all([aldric,vaelis].map(page=>page.evaluate(view,uid).catch(()=>null)));
   await info.attach('Arcane Barrier Tidal Pull room',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()));}
+});
+
+test('Stormwoven Tidal Pull solo displaces the surviving Enemy after the Trident wearer takes an actual Attack',async({page})=>{
+ await open(page);
+ const {uid,destination}=await page.evaluate(seed,{room:false,arcane:false,weapon:'EQ034',enemyHp:3,tidal:true,stormwoven:true});
+ await pass(page);
+ const overlay=page.locator('#reactionOverlay');
+ await expect(overlay).toContainText('Tidal Pull');
+ const beforePush=await page.evaluate(view,uid);
+ expect(beforePush.caster).toBeLessThan(8);expect(beforePush.enemies).toMatchObject([{key:'0,0',hp:2}]);
+ await overlay.getByRole('button',{name:`Push to ${destination}`}).click();
+ await expect.poll(()=>page.evaluate(view,uid)).toMatchObject({round:2,kills:0,enemies:[{key:'1,0',hp:2}]});
+});
+test('Stormwoven Tidal Pull room commits the actual retaliation and the owner’s connected Push',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [aldric,vaelis]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ let uid;
+ try{
+  await Promise.all([open(aldric,wire,'Aldric'),open(vaelis,wire,'Vaelis')]);
+  const seeded=await aldric.evaluate(seed,{room:true,arcane:false,weapon:'EQ034',enemyHp:3,tidal:true,stormwoven:true});uid=seeded.uid;
+  const room='STORMWOVENTIDAL'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
+  await join(aldric,room,'Aldric');await join(vaelis,room,'Vaelis');
+  const enemyId=(await aldric.evaluate(view,uid)).enemies[0].id;
+  await pass(aldric);await vaelis.evaluate(()=>ascRoomTurn33618.claim());
+  await vaelis.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');await pass(vaelis);
+  const overlay=vaelis.locator('#reactionOverlay');
+  await expect(overlay).toContainText('Tidal Pull');
+  const attack=wire.find(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.stormwovenReprisal)?.data.stormwovenReprisal;
+  expect(attack).toMatchObject({enemyId,enemyHpBefore:3,enemyHpAfter:2});
+  expect(attack.heroHpAfter).toBeLessThan(attack.heroHpBefore);
+  await overlay.getByRole('button',{name:`Push to ${seeded.destination}`}).click();
+  await expect.poll(()=>wire.find(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.direction==='framereceived')?.type).toBe('ROUND_RESOLVE_ACK');
+  await expect.poll(()=>vaelis.evaluate(view,uid)).toMatchObject({round:2,enemies:[{id:enemyId,key:'1,0',hp:2}]});
+  const receipt=wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.phaseTidalPull1061)?.data;
+  expect(receipt).toMatchObject({answeredBy:'Vaelis',phaseTidalPull1061:{enemyId,destination:'1,0'}});
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(saved.tiles['1,0'].enemies[0]).toMatchObject({roomEnemyId3301:enemyId,hp:2});
+ }catch(error){
+  const views=await Promise.all([aldric,vaelis].map(page=>page.evaluate(view,uid).catch(()=>null)));
+  await info.attach('Stormwoven Tidal Pull room',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()));}
 });

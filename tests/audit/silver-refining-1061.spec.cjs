@@ -173,6 +173,15 @@ const stockedRecipes = [
   {id:'CR144', name:"Scout's Kit", output:'LT027', copies:2, gold:15,
     tool:'Camp Kit', profession:'Artificing', tier:'II', mastery:2, craftTime:2,
     materials:[['LT052','Linen Cloth',1],['LT069','Runic Ink',1],['LT047','Flexible Reed',1]]},
+  {id:'CR139', name:'Hunting Trap', output:'LT022', copies:2, gold:12,
+    tool:'Forge', profession:'Blacksmithing', tier:'II', mastery:2, craftTime:2,
+    materials:[['LT039','Steel Ingot',1],['LT049','Leather Hide',1],['LT047','Flexible Reed',1]]},
+  {id:'CR140', name:'Torch Bundle', outputName:'Torch', output:'LT023', copies:3, gold:2,
+    tool:'Camp Kit', profession:'Artificing', tier:'I', mastery:0, craftTime:1,
+    materials:[['LT042','Pine Lumber',1],['LT048','Resin Clump',1],['LT052','Linen Cloth',1]]},
+  {id:'CR145', name:'Whetstone', output:'LT028', copies:2, gold:3,
+    tool:'Forge', profession:'Blacksmithing', tier:'I', mastery:0, craftTime:1,
+    materials:[['LT040','Obsidian Chunk',1]]},
   {id:'CR050', name:'Amulet of Vigor', output:'EQ097', rarity:'Common', copies:1, gold:35,
     tool:"Jeweler's Bench", profession:'Enchanting', tier:'II', mastery:2, craftTime:3,
     materials:[['LT101','Rough Emerald',1],['LT097','Silver Ingot',1],['LT055','Moonleaf',1]]},
@@ -203,7 +212,7 @@ for (const spec of stockedRecipes) refineTest(`${spec.id} pays the ${spec.tool.r
     if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected Masterworks in this save.');
     const completed={event:'WE001',quest:'Q001',day:1,outcome:'Completed'};
     Object.assign(g.campaign,{day:2,downtime:true,lastQuestOutcome:completed,
-      history:[completed],professionMastery3280:{[spec.profession]:spec.mastery-1},facilityChanges:{},
+      history:[completed],professionMastery3280:{[spec.profession]:Math.max(0,spec.mastery-1)},facilityChanges:{},
       afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q001:true}});
     g.campaign.questStatus.Q001='Completed';
     g.campaign.q001.resolved=true;
@@ -235,13 +244,16 @@ for (const spec of stockedRecipes) refineTest(`${spec.id} pays the ${spec.tool.r
   const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:`${spec.id} — ${spec.name}`});
   const craft=recipe.getByRole('button',{name:'Craft',exact:true});
   await expect(page.locator('#craftLocation')).toContainText('Stonebrook');
-  await expect(recipe.locator('.craftMeta')).toContainText(`Tier ${spec.tier} · ${spec.craftTime} Actions · ${spec.gold} Gold · Tool: ${spec.tool}`);
+  const craftTime=spec.craftTime===1?'1 Action':`${spec.craftTime} Actions`;
+  await expect(recipe.locator('.craftMeta')).toContainText(`Tier ${spec.tier} · ${craftTime} · ${spec.gold} Gold · Tool: ${spec.tool}`);
   for(const [,name,qty] of spec.materials)await expect(recipe).toContainText(`${name} x${qty}`);
-  await expect(recipe).toContainText(`Result: ${spec.name}`);
+  await expect(recipe).toContainText(`Result: ${spec.outputName||spec.name}`);
   const before=await page.evaluate(stockedRecipeState,spec);
   expect(before).toMatchObject({gold:spec.gold+13,stock:1,chosen:'Craft',discard:Array(spec.copies-1).fill(spec.output)});
-  await expect(recipe).toContainText(`${spec.profession} Tier ${spec.tier} required.`);
-  await expect(craft).toBeDisabled();
+  if(spec.mastery>0){
+    await expect(recipe).toContainText(`${spec.profession} Tier ${spec.tier} required.`);
+    await expect(craft).toBeDisabled();
+  }else await expect(craft).toBeEnabled();
   await page.evaluate(({profession,mastery,tool})=>{
     g.campaign.professionMastery3280[profession]=mastery;
     g.campaign.facilityChanges.L000={disabled:[tool]};

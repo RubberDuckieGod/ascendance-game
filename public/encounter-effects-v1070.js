@@ -45,7 +45,8 @@ function settleDragonHoard(g,hero){
  return JSON.parse(JSON.stringify(reward));
 }
 const copy=v=>JSON.parse(JSON.stringify(v)),band=p=>Number(p.severity??p.roll)<=2?0:Number(p.severity??p.roll)<=4?1:Number(p.severity??p.roll)<=6?2:3;
-const supports=p=>!!supported[p?.card?.id]?.includes(band(p));
+const supports=p=>!!supported[p?.card?.id]?.includes(band(p))||
+ p?.card?.id==='EN027'&&band(p)===3&&!!p.searchTravelGold1061;
 const arrowsOfDead=id=>id==='EN040';
 const arrowsRoster=[['E041'],['E041','E041'],['E041','E041','E040'],['E041','E041','E044']];
 // v10.85 prints these as Rare Ruins. Exported Location saves omit the Difficulty column.
@@ -372,6 +373,11 @@ const arrowsEvasiveChoices=(g,cardUid,spent)=>heldEvasive(g,cardUid)?arrowsReact
 const applyArrowsEvasive=(g,cardUid,option,context)=>heldEvasive(g,cardUid)?applyArrowsReaction(g,'Lyra',cardUid,option,context):null;
 
 
+function blocksSearchReward(g,serial){
+ const receipt=R.sourceReceipt(g,'encounter-effect-1070',String(serial));
+ const beast=g[beastRewardKey]?.[receipt],hazard=g[hazardCombatKey]?.[receipt];
+ return !!(beast&&beast.stage!=='resolved'||hazard&&hazard.stage!=='resolved'||String(undertow(g)?.serial)===String(serial));
+}
 const hazardFollowUp=g=>hazardCombatRows(g).find(row=>row.stage==='followup');
 const hazardBlocksFirstVisit=(g,record)=>hazardCombatRows(g).some(row=>row.serial===record.encounterSerial&&
  row.firstVisitTileKey===record.tileKey&&['combat','followup'].includes(row.stage));
@@ -728,7 +734,20 @@ function resolve(current,p,choices={},env={}){
     break;
    }
    case 'EN025':group(...beastmasterPack[n]);break;
-   case 'EN027':if(n===0)gold(10);else {item(actor);if(n===2)gold(20)}break;
+   case 'EN027':
+    if(n===0)gold(10);
+    else if(n<3){item(actor);if(n===2)gold(20)}
+    else{
+     const firstVisit=typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
+     const stock=firstVisit.ordinaryRewardEquipment(g);
+     if(stock.length){
+      const recipient=hero('wreck-equipment-hero','Choose the Hero who receives the random Equipment Card');
+      const reward=firstVisit.drawRewardEquipment(g,recipient,ctx.random,stock);
+      if(reward.error)throw {error:reward.error};
+      log(recipient+' gains '+reward.itemIds[0]+'.');
+     }else log('No eligible Equipment Card remains.');
+    }
+    break;
    case 'EN030':{
     if(n===0)all.forEach(h=>heal(h,1));
     else if(n===1){
@@ -840,5 +859,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
+return {supports,supported,resolve,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
 });

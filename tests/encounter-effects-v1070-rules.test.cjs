@@ -1067,3 +1067,29 @@ test('Smoke Bomb applies Stealth before quoting its optional paid route and leav
  assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[{hero,round:1}]);
  assert.equal(E.applyArrowsReaction(fight,hero,physical.uid,move),null);
 });
+
+test('SD090 waits while the late Flooded Crossing prepares and resolves the exact follow-up',()=>{
+ const search=require('../public/search-travel-gold-1061.js'),crossing=card('EN021'),g=fixture(crossing);
+ g.gold=100;
+ const opened={...pending(crossing,7),kind:'encounter',source:'Search Card',encounterSerial33621:1};
+ assert.equal(search.link(g,opened,'SD090'),true);
+ const outcome=play(g,opened),game=outcome.game,spawned=outcome.result.spawned;
+ assert.equal(search.bind(game,opened,spawned).registered,true);
+ E.settleHazardCombat(game,{completedRound:game.round});
+ game.round++;
+ const snake=game.tiles['0,0'].enemies[0];
+ search.recordDefeats(game,[{enemyId:snake.roomEnemyId3301,hpBefore:snake.hp,hpAfter:0}]);
+ game.tiles['0,0'].enemies=[];
+ assert.deepEqual(search.settle(game),[]);
+ E.settleHazardCombat(game);
+ assert.deepEqual(search.settle(game),[]);
+ const offer=E.hazardFollowUp(game);
+ const follow={kind:'encounter',hero:'Aldric',card:card('EN030'),source:'Flooded Crossing Follow-up',encounterSerial33621:2};
+ assert.equal(search.continueWith(game,offer.serial,follow),true);
+ assert.equal(E.completeHazardFollowUp(game,offer.id),true);
+ assert.deepEqual(search.settle(game),[]);
+ assert.equal(game.gold,100);
+ assert.equal(search.bind(game,follow,[]).award.amount,25);
+ assert.equal(game.gold,125);
+ assert.deepEqual(search.settle(game),[]);
+});
