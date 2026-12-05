@@ -47,14 +47,13 @@
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT037','LT038','LT070','LT093','LT094','LT098','LT100','LT135','LT160']);
- const refinedIronCopies=4;
- function migrateRefinedIronStock(g){
+ const sourcedLoot=new Set(['LT037','LT038','LT039','LT070','LT093','LT094','LT098','LT100','LT135','LT160']);
+ function migrateMaterialStock(g,id,marker,copies){
   const campaign=g?.campaign;
-  if(!campaign||campaign.refinedIronStock1061===refinedIronCopies||!Array.isArray(g.lootDeck)||
+  if(!campaign||campaign[marker]===copies||!Array.isArray(g.lootDeck)||
      g.fixedLootDeck||g.sealedLootDeck||g.scriptedLootDeck)return false;
-  // Count spent and held copies as well as supply. The expansion adds at most
-  // two cards and leaves older inventory intact, including legacy Gather rewards.
+  // Both materials originally had two copies. Count spent and held copies as
+  // well as the deck, leaving older inventories and legacy Gather rewards intact.
   const inventories=Object.values(g.inventory||{});
   const shops=[...Object.values(campaign.merchantStock||{}),...Object.values(g.merchantStock||{}),
    ...Object.values(g.tiles||{}).map(tile=>tile?.merchantStock),...Object.values(g.firstVisitCampaign1063?.returns||{})];
@@ -63,17 +62,19 @@
    ...shops.map(stock=>Array.isArray(stock)?stock:stock?.loot),Array.isArray(stash)?stash.map(entry=>entry?.item):null]);
   let count=0;
   for(const rows of supplies)if(Array.isArray(rows))for(const entry of rows){
-   if(entry==='LT038')count++;
-   else if(entry?.id==='LT038'){
+   if(entry===id)count++;
+   else if(entry?.id===id){
     const quantity=Number(entry.qty??1);
     if(Number.isSafeInteger(quantity)&&quantity>0)count+=quantity;
    }
   }
-  const added=Math.max(0,Math.min(refinedIronCopies-2,refinedIronCopies-count));
-  for(let i=0;i<added;i++)g.lootDeck.push('LT038');
-  campaign.refinedIronStock1061=refinedIronCopies;
+  const added=Math.max(0,Math.min(copies-2,copies-count));
+  for(let i=0;i<added;i++)g.lootDeck.push(id);
+  campaign[marker]=copies;
   return true;
  }
+ const migrateRefinedIronStock=g=>migrateMaterialStock(g,'LT038','refinedIronStock1061',4);
+ const migrateSteelIngotStock=g=>migrateMaterialStock(g,'LT039','steelIngotStock1061',6);
  const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
  function token(g){
   const c=g?.campaign||{},o=c.lastQuestOutcome||{};
@@ -401,5 +402,5 @@
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,migrateRefinedIronStock,validate,act,recipe,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,migrateRefinedIronStock,migrateSteelIngotStock,validate,act,recipe,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });

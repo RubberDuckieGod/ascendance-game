@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT037','LT038','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
+const directlySourcedLoot=['LT037','LT038','LT039','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -94,6 +94,34 @@ test('Refined Iron expansion adds only the missing new cards and preserves prior
  const sealed={...game(),lootDeck:['LT038'],sealedLootDeck:true};
  assert.equal(rules.migrateRefinedIronStock(sealed),false);
  assert.deepEqual(sealed.lootDeck,['LT038']);
+});
+
+test('Steel Ingot expands standard stock once and keeps legacy copies intact',()=>{
+ const g=game(),held={key:'loot:LT039',kind:'loot',id:'LT039',qty:1};
+ g.campaign.refinedIronStock1061=4;
+ g.lootDeck=['LT049'];
+ g.lootDiscard=['LT039'];
+ g.inventory.Rowan=[held];
+ assert.equal(rules.migrateSteelIngotStock(g),true);
+ assert.deepEqual(g.lootDeck,['LT049',...Array(4).fill('LT039')]);
+ assert.deepEqual(g.lootDiscard,['LT039']);
+ assert.deepEqual(g.inventory.Rowan,[held]);
+ assert.equal(g.campaign.steelIngotStock1061,6);
+ assert.equal(g.campaign.refinedIronStock1061,4);
+ const reloaded=structuredClone(g);
+ assert.equal(rules.migrateSteelIngotStock(reloaded),false);
+ assert.deepEqual(reloaded,g);
+
+ const legacy=game();
+ legacy.lootDeck=[];
+ legacy.inventory.Rowan=[{...held,qty:7}];
+ assert.equal(rules.migrateSteelIngotStock(legacy),true);
+ assert.deepEqual(legacy.lootDeck,[]);
+ assert.equal(legacy.inventory.Rowan[0].qty,7);
+ const scripted={...game(),lootDeck:['LT039'],scriptedLootDeck:true};
+ assert.equal(rules.migrateSteelIngotStock(scripted),false);
+ assert.deepEqual(scripted.lootDeck,['LT039']);
+ assert.equal(scripted.campaign.steelIngotStock1061,undefined);
 });
 
 test('Dwarven Steel at High Forge refuses missing or duplicated output stock before spending Mythril',()=>{

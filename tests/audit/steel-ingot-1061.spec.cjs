@@ -29,10 +29,9 @@ const isolated=test.extend({server:async({},use)=>{
 
 isolated.use({acceptDownloads:true});
 
-const expectedCopies=Number(process.env.STEEL_INGOT_EXPECTED_COPIES??2);
-if(!Number.isSafeInteger(expectedCopies)||expectedCopies<1)throw Error('Expected Steel Ingot stock must be a positive integer.');
+const expectedCopies=6;
 
-function arrange({hero,expectedCopies}){
+function arrange({hero,expectedCopies,materials=[['LT049',1],['LT047',1]]}){
  const party=hero==='Aldric'?['Aldric']:['Aldric','Lyra'];
  const quest='Q001',siteId='L000';
  init(quest,party);
@@ -49,7 +48,9 @@ function arrange({hero,expectedCopies}){
  g.campaign.questStatus[quest]='Completed';g.campaign.q001.resolved=true;
  g.gold=120;
  g.lootDiscard=[];
- for(const [id,qty] of [['LT049',1],['LT047',1]]){
+ const stock=g.lootDeck.filter(id=>id==='LT039').length;
+ if(stock!==expectedCopies)throw Error(`Expected ${expectedCopies} Steel Ingots in fresh supply, found ${stock}.`);
+ for(const [id,qty] of materials){
   for(let index=0;index<qty;index++){
    const copy=g.lootDeck.indexOf(id);
    if(copy<0)throw Error(`The starting stock did not contain ${id}.`);
@@ -57,8 +58,6 @@ function arrange({hero,expectedCopies}){
   }
   addInventoryItem(hero,id,'loot',qty);
  }
- const stock=g.lootDeck.filter(id=>id==='LT039').length;
- if(stock!==expectedCopies)throw Error(`Expected ${expectedCopies} Steel Ingots in fresh supply, found ${stock}.`);
  const swordIndex=g.equipmentDecks.Uncommon.indexOf('EQ004');
  if(swordIndex>=0)g.equipmentDecks.Uncommon.splice(swordIndex,1);
  else if(!party.some(h=>g.inventory[h].some(item=>item.id==='EQ004'&&item.qty===1))){
@@ -100,6 +99,7 @@ async function salvage(page,hero){
 }
 
 const huntingTrap={id:'CR139',name:'Hunting Trap',materials:['Steel Ingot x1','Leather Hide x1','Flexible Reed x1']};
+const towerShield={id:'CR016',name:'Tower Shield',materials:['Steel Ingot x3','Hardwood Plank x2']};
 
 async function recipe(page,hero,printed=huntingTrap){
  const activity=activityCard(page,hero);
@@ -114,12 +114,12 @@ async function recipe(page,hero,printed=huntingTrap){
 }
 
 function inspect(hero,game=g){
- const rows=game.inventory[hero]||[],ids=['EQ004','LT039','LT049','LT047','LT022'];
+ const rows=game.inventory[hero]||[],ids=['EQ004','LT039','LT049','LT047','LT022','LT043','EQ079'];
  return {gold:game.gold,actions:hero==='Aldric'?game.actions:game.lyra.actions,
   inventory:Object.fromEntries(ids.map(id=>[id,rows.filter(row=>row.id===id).reduce((qty,row)=>qty+Number(row.qty),0)])),
   otherInventory:Object.fromEntries(game.partyHeroes.filter(h=>h!==hero).map(h=>[h,game.inventory[h]])),
   stock:game.lootDeck.filter(id=>id==='LT039').length,discard:game.lootDiscard,uncommon:game.equipmentDecks.Uncommon,
-  equipped:game.equipped[hero],preparation:game.campaign.masterworksPreparation1061?.receipts??[]};
+  equipped:game.equipped[hero],preparation:game.campaign.masterworksPreparation1061?.receipts??[],stockVersion:game.campaign.steelIngotStock1061};
 }
 
 function expectedSalvage(start,hero){
@@ -128,7 +128,7 @@ function expectedSalvage(start,hero){
 }
 
 function expectedCraft(salvaged){
- return {...salvaged,gold:108,inventory:{EQ004:0,LT039:0,LT049:0,LT047:0,LT022:1},discard:['LT039','LT049','LT047']};
+ return {...salvaged,gold:108,inventory:{...salvaged.inventory,EQ004:0,LT039:0,LT049:0,LT047:0,LT022:1},discard:['LT039','LT049','LT047']};
 }
 
 async function request(page,data){
@@ -142,13 +142,24 @@ async function request(page,data){
  }),data);
 }
 
-const startingInventory={EQ004:1,LT039:0,LT049:1,LT047:1,LT022:0};
+const startingInventory={EQ004:1,LT039:0,LT049:1,LT047:1,LT022:0,LT043:0,EQ079:0};
 
 async function exportSave(page,name){
  page.once('dialog',dialog=>dialog.accept(name));
  const download=page.waitForEvent('download');
  await page.evaluate(()=>saveGameFile());
  return JSON.parse(fs.readFileSync(await (await download).path(),'utf8'));
+}
+
+async function pickSaveFile(page,save){
+ const file=page.waitForEvent('filechooser');
+ await page.getByRole('button',{name:'Load Game',exact:true}).click();
+ await (await file).setFiles({name:'steel-ingot.ascendance.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(save))});
+}
+
+function steelStock(game=g){
+ const count=rows=>(rows||[]).reduce((qty,row)=>qty+(typeof row==='string'?Number(row==='LT039'):row?.id==='LT039'?Number(row.qty??1):0),0);
+ return {available:count(game.lootDeck),carried:count(game.inventory.Aldric),discarded:count(game.lootDiscard),version:game.campaign.steelIngotStock1061};
 }
 
 isolated('Solo Steel Longsword salvage supplies the Steel Ingot for a Stonebrook Hunting Trap',async({page,server})=>{
@@ -158,6 +169,7 @@ isolated('Solo Steel Longsword salvage supplies the Steel Ingot for a Stonebrook
  const before=await page.evaluate(inspect,hero);
  expect(before.inventory).toEqual(startingInventory);
  expect(before.stock).toBe(expectedCopies);
+ expect(before.stockVersion).toBe(expectedCopies);
  expect(Object.values(before.equipped).flat()).not.toContain('EQ004');
  await openActivities(page);await salvage(page,hero);
  const salvaged=expectedSalvage(before,hero);
@@ -191,6 +203,7 @@ isolated('Two-client Steel Ingot salvage and Hunting Trap crafting each settle o
   const before=await actor.evaluate(inspect,hero);
   expect(before.inventory).toEqual(startingInventory);
   expect(before.stock).toBe(expectedCopies);
+  expect(before.stockVersion).toBe(expectedCopies);
   expect(Object.values(before.equipped).flat()).not.toContain('EQ004');
   await openActivities(actor);await salvage(actor,hero);
   const salvaged=expectedSalvage(before,hero);
@@ -218,4 +231,37 @@ isolated('Two-client Steel Ingot salvage and Hunting Trap crafting each settle o
   expect((await request(actor,craftCommand)).data.duplicate).toBe(true);
   expect(inspect(hero,persisted())).toEqual(crafted);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+isolated('Solo Tower Shield uses three of the six printed Steel Ingots at the Stonebrook Forge',async({page,server})=>{
+ const hero='Aldric',materials=[['LT039',3],['LT043',2]];
+ await open(page,server);await page.evaluate(arrange,{hero,expectedCopies,materials});
+ const before=await page.evaluate(inspect,hero);
+ expect(before.inventory).toMatchObject({LT039:3,LT043:2,EQ079:0});
+ expect(before).toMatchObject({stock:3,stockVersion:6,gold:120,discard:[]});
+ await openActivities(page);
+ const craft=await recipe(page,hero,towerShield);
+ await expect(craft).toBeEnabled();await craft.click();
+ await expect.poll(()=>page.evaluate(inspect,hero)).toEqual({...before,gold:75,
+  inventory:{...before.inventory,LT039:0,LT043:0,EQ079:1},discard:['LT039','LT039','LT039','LT043','LT043']});
+ await expect(craft).toBeDisabled();
+});
+
+isolated('Solo older save adds exactly four Steel Ingots to stock once',async({page,server})=>{
+ await open(page,server);
+ const state=await page.evaluate(arrange,{hero:'Aldric',expectedCopies});
+ const legacy=state.game;
+ delete legacy.campaign.steelIngotStock1061;
+ legacy.lootDeck=legacy.lootDeck.filter(id=>id!=='LT039');
+ legacy.inventory.Aldric.push({id:'LT039',kind:'loot',key:'loot:LT039',qty:1});
+ legacy.lootDiscard.push('LT039');
+ expect(steelStock(legacy)).toEqual({available:0,carried:1,discarded:1,version:undefined});
+ await pickSaveFile(page,{format:'ascendance-save',saveFileVersion:1,name:'Legacy Steel Ingot Stock',state});
+ const migrated={available:4,carried:1,discarded:1,version:6};
+ await expect.poll(()=>page.evaluate(steelStock)).toEqual(migrated);
+ const current=await exportSave(page,'Migrated Steel Ingot Stock');
+ expect(steelStock(current.state.game)).toEqual(migrated);
+ await open(page,server);await page.evaluate(()=>lobbyClose());
+ await pickSaveFile(page,current);
+ await expect.poll(()=>page.evaluate(steelStock)).toEqual(migrated);
 });
