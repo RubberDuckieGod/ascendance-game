@@ -277,12 +277,12 @@ function gatheringForAlchemy({quest,party,hero,materials,output,onlyOne}){
   }
   addInventoryItem(hero,id,'loot',quantity);
  }
- if(!g.lootDeck.includes(output))throw Error(`Expected ${output} in the ordinary Loot Deck.`);
+ if(output&&!g.lootDeck.includes(output))throw Error(`Expected ${output} in the ordinary Loot Deck.`);
  if(onlyOne){
   while(g.lootDeck.filter(id=>id===output).length>1)g.lootDiscard.push(g.lootDeck.splice(g.lootDeck.indexOf(output),1)[0]);
  }
  g.activeHero='Aldric';
- lobbyClose();render();
+ closeInventory();lobbyClose();render();
  const save=serializableGameState();
  save.adventureStarted32723=save.game.adventureStarted32723=true;
  return save;
@@ -402,6 +402,27 @@ test('Solo Bloodflower Gathering supplies one stocked Smelling Salts craft',asyn
   await craft.click();
   await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual({...before,herbDeck:before.herbDeck-1,
    output:1,outputDeck:before.outputDeck-1,gold:90,discarded:['LT057','LT058']});
+ }finally{await server.close()}
+});
+
+test('Solo Kingsroot, Sun Blossom and Nightshade Gathering transfer one physical copy each',async({page})=>{
+ const server=await isolatedServer();
+ try{
+  await load(page,server);
+  for(const [id,name,site,quest] of [['LT056','Kingsroot','GS01','Q003'],
+   ['LT059','Sun Blossom','GS08','Q038'],['LT060','Nightshade','GS08','Q038']]){
+   await test.step(name,async()=>{
+    const proof={hero:'Aldric',id,name,site};
+    await page.evaluate(gatheringForAlchemy,{...proof,quest,party:['Aldric'],materials:[]});
+    const before=await page.evaluate(alchemyStock,proof);
+    expect(before).toMatchObject({herbs:0,herbDeck:2,gold:100});
+    await gatherAlchemyMaterial(page,'Aldric',proof);
+    const expected={...before,herbs:1,herbDeck:1};
+    await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual(expected);
+    const saved=await page.evaluate(()=>buildSaveFile('Gathering physical herb stock'));
+    expect(alchemyStock(proof,saved.state.game)).toEqual(expected);
+   });
+  }
  }finally{await server.close()}
 });
 
