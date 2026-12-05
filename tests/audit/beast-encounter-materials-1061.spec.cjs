@@ -40,6 +40,7 @@ function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior
      g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==2)throw Error('Wrong fresh beast material stock.');
   if(loot.includes('LT085')&&g.lootDeck.filter(card=>card==='LT085').length!==1)throw Error('Expected one printed Beast Heart.');
   if(loot.includes('LT078')&&g.lootDeck.filter(card=>card==='LT078').length!==1)throw Error('Expected one printed Captain Crest.');
+  if(loot.includes('LT091')&&g.lootDeck.filter(card=>card==='LT091').length!==1)throw Error('Expected one printed Spider Matriarch Fang.');
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
    throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
   if(id==='EN025'&&['LT075','LT056','LT065'].some(item=>!g.lootDeck.includes(item)))
@@ -268,6 +269,38 @@ test('Spider Webs draws both stocked Venom Sacs after its high-Severity battle a
  expect(await page.evaluate(()=>({gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Epic.filter(id=>id==='EQ040').length,discard:g.lootDiscard.sort()}))).toEqual({
   gold:195,actions:3,stock:0,discard:['LT064','LT084','LT084'],
  });
+});
+
+test('LT091 solo Spider Webs awards the stocked Spider Matriarch Fang for a 30-Gold Stonebrook sale',async({page},info)=>{
+ test.setTimeout(50000);
+ const item={id:'LT091',name:'Spider Matriarch Fang',price:30,encounterId:'EN012'};
+ const unrelated=['LT030','LT037','LT062','LT066','LT103'],stock=[...unrelated,'LT091','LT083'];
+ await openEncounter(page,'EN012',7,stock,[],'EQ008');
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E022','E022','E023']);
+ expect(await held(page,item.id)).toBe(0);
+ const round=await page.evaluate(()=>g.round);
+ await defeats(page,2);
+ expect(await held(page,item.id)).toBe(0);
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
+ await expect.poll(async()=>{
+  const decline=page.locator('#reactionOverlay #declineReaction');
+  if(await decline.isVisible())await decline.click();
+  return page.evaluate(()=>g.phase==='Hero Phase'?g.round:0);
+ }).toBeGreaterThan(round);
+ await defeats(page,1);
+ const earned=await page.evaluate(()=>buildSaveFile('Earned the Spider Matriarch Fang'));
+ const observation=trophyState({game:earned.state.game,item});
+ expect(observation).toMatchObject({owner:1,stock:unrelated,reward:{choice:'loot',gold:0,lootIds:expect.arrayContaining([item.id,'LT083'])}});
+ const sale=await page.evaluate(beastMaterialSaleCheckpoint,earned.state);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},{...earned,state:sale});
+ const before=await page.evaluate(trophyState,{item});
+ await tradeBeastTrophy(page,item);
+ const sold={...before,owner:0,gold:before.gold+item.price};
+ await expect.poll(()=>page.evaluate(trophyState,{item})).toEqual(sold);
+ const saved=await page.evaluate(()=>buildSaveFile('Sold the earned Spider Matriarch Fang'));
+ await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},saved);
+ expect(await page.evaluate(trophyState,{item})).toEqual(sold);
+ await info.attach('matriarch-fang-earned-and-sold',{contentType:'application/json',body:JSON.stringify({observation,before,sold})});
 });
 
 test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate spends it with one Thick Hide',async({page})=>{
