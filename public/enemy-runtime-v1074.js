@@ -214,20 +214,32 @@ async function resolveAttack(en,target,meta={}){
  const mods=W.attackMods(gg,en,h,attack,options());
  let lyraReaction=null,lyraDamage=null;
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
+ const armorFor=(id,baseArmor)=>{
+  const ignoreArmor=enemyArmorIgnore322(en,p);
+  return Tower?.incomingArmor?.(gg,id,{baseArmor,ignoreArmor,ranged,defenseSuppressed:suppressed(id)})??
+   {armor:Math.max(0,baseArmor-ignoreArmor),coverSource:null};
+ };
+ const reportCover=(id,source)=>{if(source)log(`Tower Shield — Cover: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack.`)};
  try{
-   if(d<=effectiveEnemyRange){let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6)),atk=enemyAttackValue322(en,p,target),shieldWall=suppressed(target.id)?0:shieldWallRangedBonus(target.id,en),armor=Math.max(0,heroArmorValue(target.id)+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
+   if(d<=effectiveEnemyRange){
+   let targetTile=g.tiles[key(target.x,target.y)],hasCover=ranged&&locationGrantsCover(targetTile);
+   if(hasCover)log(`COVER: ${target.name} has terrain Cover at ${targetTile.name}.`);
+   const die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6)),atk=enemyAttackValue322(en,p,target);
+   const shieldWall=suppressed(target.id)?0:shieldWallRangedBonus(target.id,en);
+   const {armor,coverSource}=armorFor(target.id,heroArmorValue(target.id)+shieldWall);
+   let dmg=Math.max(1,die+atk-armor);
    if(hasCond(en,'Staggered')){
     removeCond(en,'Staggered');
     await offerMaleficEcho(en,'Staggered');
    }
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
-   if(!suppressed(target.id)&&Tower?.cover(gg,target.id,ranged))log(`Tower Shield — Cover: ${heroDisplayName(target.id)} has Cover against this ranged Attack.`);
+   reportCover(target.id,coverSource);
    if(shieldWall)log(`IRON SHIELD — Shield Wall: ${target.name} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
    if(!suppressed(target.id)&&ironLongswordParryAvailable(target.id,en)){dmg=Math.max(0,dmg-1);g[`parryUsed_${target.id}`]=g.round;log(`IRON LONGSWORD — Parry (equipment ability): ${target.name} automatically reduces melee damage by 1; no Action is spent.`)}
    if(target.id==='Aldric'){
     log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
     const reaction=await aldricDefense(en,die,dmg);
-    if(reaction)dmg=Math.max(1,die+atk-Math.max(0,aldricArmor()+num(reaction.bonus)+shieldWall-enemyAttack.ignore));
+    if(reaction)dmg=Math.max(1,die+atk-armorFor('Aldric',aldricArmor()+num(reaction.bonus)+shieldWall).armor);
     dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',dmg));
     const blocked=await resolvedHeroDamage(en,p,target,dmg);
     dmg=blocked.dealt;
@@ -235,7 +247,7 @@ async function resolveAttack(en,target,meta={}){
     if(reaction?.name==='Brace'&&dmg>2&&en.hp>0)await braceCounter(en,reaction,blocked.before,blocked.after);
    }
    else if(target.id==='Seraphine'){
-    let sArmor=Math.max(0,seraphineArmor()+shieldWall-enemyAttack.ignore);
+    const sArmor=armorFor('Seraphine',seraphineArmor()+shieldWall).armor;
     let sDmg=Math.max(1,die+atk-sArmor);
     if(!suppressed('Seraphine')&&g.seraphine.sanctuaryUntilRound>g.round){sDmg=Math.max(0,sDmg-1);log(`Sanctuary: Seraphine reduces Enemy Attack damage by 1.`)}
     sDmg=(await resolvedHeroDamage(en,p,target,sDmg)).dealt;
@@ -246,12 +258,14 @@ async function resolveAttack(en,target,meta={}){
     lyraReaction=lr;
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
-      let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=Math.max(0,lyraArmor()+(lr.armorBonus||0)+shieldWall-enemyAttack.ignore);
+      const currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=armorFor('Lyra',lyraArmor()+(lr.armorBonus||0)+shieldWall).armor;
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
       let protect=await allyProtectionWindow(en,die,currentAtk,target);
       if(protect){
-        let aArmor=aldricArmor()+protect.bonus,d2=Math.max(1,die+currentAtk-aArmor);
+        const redirected=armorFor('Aldric',aldricArmor()+protect.bonus);
+        reportCover('Aldric',redirected.coverSource);
+        let d2=Math.max(1,die+currentAtk-redirected.armor);
         d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false})).dealt;
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${aldricArmor()}${protect.bonus?` − ${protect.kind} (+${protect.bonus} Armor)`:''} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
@@ -264,12 +278,14 @@ async function resolveAttack(en,target,meta={}){
     }
    }
    else{
-    let a=Math.max(0,heroArmorValue(target.id)+shieldWall-enemyArmorIgnore322(en,p)),d2=Math.max(1,die+atk-a);
+    const base=heroArmorValue(target.id)+shieldWall;
+    let a=armor,d2=Math.max(1,die+atk-a);
     let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange);
     if(xr?.cancel){log(`${en.name}'s Attack against ${heroDisplayName(target.id)} ends before damage.`);d2=0;}else{
       // Armor alone leaves the normal minimum of 1 damage. Explicit prevention
       // applies after that floor and may reduce the Attack to 0.
-      a+=xr?.armor||0;d2=Math.max(0,Math.max(1,die+atk-a)-(xr?.reduce||0));
+      a=armorFor(target.id,base+(xr?.armor||0)).armor;
+      d2=Math.max(0,Math.max(1,die+atk-a)-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
       d2=(await resolvedHeroDamage(en,p,target,d2)).dealt;
