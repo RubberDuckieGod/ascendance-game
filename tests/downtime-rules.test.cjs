@@ -1663,3 +1663,56 @@ test('CR102 and CR181 still require their printed real Thick Beast Hides',()=>{
  assert.equal(rules.recipe('CR102').materials.find(m=>m.id==='LT082').qty,2);
  assert.equal(rules.recipe('CR181').materials.find(m=>m.id==='LT082').qty,1);
 });
+
+test('CR122 visits a functioning Legendary Forge and grants its one named Artifact without making a random card',()=>{
+ const fresh=()=> {
+  const game=legendaryCrafter('CR122');
+  game.inventory.Rowan.find(row=>row.id==='LT045').qty=1;
+  for(const id of ['LT155','LT159'])game.inventory.Rowan.push({key:'loot:'+id,kind:'loot',id,qty:1});
+  game.tiles['0,0']={id:'L147',name:'Hollow Grove Edge',enemies:[],revealed:true,visited:true};
+  game.equipmentDecks={Legendary:['EQ120']};
+  game.gold=0;
+  game.roomAuthority3300={};
+  return game;
+ };
+ const site={craftSite:'L089'};
+ const craft=(game,options=site)=>rules.craft(game,'Rowan','CR122',options);
+ const g=fresh();
+ const recipe=rules.recipe('CR122');
+ assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),[['LT152',1],['LT045',2],['LT054',2]]);
+ assert.deepEqual([recipe.tier,recipe.actions,recipe.gold,recipe.resultId],['V',10,0,'EQ052']);
+ unchangedAfterError(g,()=>craft(g,{}));
+ for(const [mutate,reason] of [
+  [game=>delete game.campaign.questStatus.Q036,/Q036/],
+  [game=>game.campaign.serviceAccess={L089:false},/functioning High Forge/],
+  [game=>game.campaign.professionMastery3280.Enchanting=9,/Tier V/],
+  [game=>game.inventory.Rowan=game.inventory.Rowan.filter(row=>row.id!=='LT155'),/Own LT152 and LT155/],
+  [game=>game.inventory.Rowan.find(row=>row.id==='LT054').qty=1,/Spider Silk: 1\/2/],
+  [game=>game.inventory.Rowan=game.inventory.Rowan.filter(row=>row.id!=='LT159'),/Ancient Bark: 1\/2/],
+  [game=>game.equipmentDecks.Legendary.push('EQ052'),/stock is inconsistent/],
+  [game=>game.equipmentDecks['Legendary Artifact']=[],/available card/],
+  [game=>game.craftedSpecials=[{recipeId:'CR122',resultId:'EQ052'}],/already been crafted/],
+  [game=>game.equipped={Rowan:{Weapon:'EQ052'}},/already has/],
+ ]){
+  const state=fresh();
+  mutate(state);
+  assert.match(rules.craftState(state,'Rowan','CR122',null,'L089').error,reason);
+  unchangedAfterError(state,()=>craft(state));
+ }
+ const result=craft(g);
+ assert.equal(result.goldSpent,0);
+ assert.deepEqual(result.materialSubstitution,{id:'LT045',qty:1});
+ assert.equal(result.consumeCrystal,false);
+ assert.deepEqual(g.inventory.Rowan.map(row=>row.id),['LT155','LT159','EQ052']);
+ assert.deepEqual(g.lootDiscard,['LT152','LT045','LT054','LT054']);
+ assert.deepEqual(g.equipmentDecks,{Legendary:['EQ120']});
+ assert.deepEqual(g.craftedSpecials.map(({recipeId,resultId})=>({recipeId,resultId})),[{recipeId:'CR122',resultId:'EQ052'}]);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.equal(g.gold,0);
+ unchangedAfterError(g,()=>craft(g));
+
+ const explicit=fresh();
+ explicit.equipmentDecks['Legendary Artifact']=['EQ052','EQ012'];
+ assert.equal(craft(explicit).error,undefined);
+ assert.deepEqual(explicit.equipmentDecks['Legendary Artifact'],['EQ012']);
+});

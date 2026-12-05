@@ -662,7 +662,7 @@
    if(event==='encounterEnd'&&piece.duration==='encounter'){del();continue}
    if(event==='phaseStart'&&piece.kind==='TribalTotem'&&num(piece.hp)>0)for(const e of allEnemies(c).filter(e=>tagged(e,/goblin/)&&String(e.key)===String(piece.key)))heal(p,source,'TotemOfTheTribe',e,1);
    if(event==='phaseEnd'){
-    if(piece.kind==='Charge'&&num(c.round)>=num(piece.dueRound,Infinity)){for(const hero of here(c,allHeroes(c),piece.key))damage(p,source,'SetCharge',hero,2);del()}
+    if(piece.kind==='Charge'&&num(c.round)>=num(piece.dueRound,Infinity)){for(const hero of here(c,allHeroes(c),piece.key))damage(p,source,'SetCharge',hero,2,{hazard:piece.structuralHazard===true});del()}
     continue;
    }
    if(event==='roundEnd'&&piece.duration==='round'){del();continue}

@@ -929,3 +929,295 @@ for(const multi of [false,true])for(const allyActions of [0,1])test(`${multi?'Tw
   await evidence(info,room,[{enemy:'E020',clauses:[allyActions?'a real ally movement card charges the affected ally surcharge and consumes Hamstring once':'insufficient ally Actions refuses the entire card before either Hero moves or pays','card-granted ally movement uses the same Enemy rules as ordinary movement',...(multi?['inactive ally Actions and moved positions remain canonical across both owners']:[])]}]);
  }finally{await room.close()}
 });
+
+test('H012-014 Too Angry to Fall waits for Attack mitigation and pays its physical card only once', async ({ browser }) => {
+ const room = await setup(browser, {
+  party: ['Lyra', 'Garruk'], turnActions: { Lyra: 3, Garruk: 2 },
+  heroes: { Lyra: { key: '2,0' }, Garruk: { hp: 1, conditions: ['Protected'] } },
+  cards: { Garruk: ['H012-014'] }, equipped: { Garruk: { Armor: 'EQ082' } },
+  enemies: Array.from({length: 3}, () => ({ id: 'E001', patch: { attack: 0, move: 0, range: 0 } })),
+ });
+ const page = room.pages[0], prompts = [];
+ try {
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   if (dialog.message().includes('Too Angry to Fall')) {
+    prompts.push(dialog.message());
+    return dialog.accept();
+   }
+   return dialog.dismiss();
+  });
+  const result = await page.evaluate(async () => {
+   const garruk=runtimeHeroState('Garruk'), card=garruk.hand.find(card=>card.id==='H012-014');
+   const read=()=>({hp:garruk.hp,actions:garruk.actions,conditions:garruk.conditions.slice(),
+    hand:garruk.hand.map(card=>card.uid),discard:garruk.discard.map(card=>card.uid),
+    receipt:structuredClone(g.tooAngryToFall1061||null)});
+   g.phase='World Phase';
+   Math.random=()=>0;
+   await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
+   const mitigated=read();
+   await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[1]);
+   const saved=read();
+   // Put the same physical copy back on top and draw it through the real Hero Deck.
+   garruk.deck.unshift(garruk.discard.splice(garruk.discard.indexOf(card),1)[0]);
+   drawCardsForHero('Garruk',1);
+   await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[2]);
+   return {uid:card.uid,mitigated,saved,spent:read()};
+  });
+  expect(result.mitigated).toEqual({hp:1,actions:2,conditions:[],hand:[result.uid],discard:[],receipt:null});
+  expect(result.saved).toMatchObject({hp:1,actions:1,hand:[],discard:[result.uid],
+   receipt:{cardId:'H012-014',cardUid:result.uid,before:1,damage:1,health:1,cost:1}});
+  expect(result.spent).toMatchObject({hp:0,discard:[],hand:[result.uid],receipt:result.saved.receipt});
+  expect(prompts).toHaveLength(1);
+ } finally {await room.close()}
+});
+
+for (const condition of ['Bleeding','Poisoned','Burning']) {
+ test(`H012-014 Too Angry to Fall settles a lethal ${condition} tick and keeps its Action payment`, async ({ browser }) => {
+  const room=await setup(browser,{
+   party:['Lyra','Garruk'],turnActions:{Lyra:3,Garruk:3},
+   heroes:{Garruk:{hp:1,conditions:[condition]}},cards:{Garruk:['H012-014']},
+  });
+  const page=room.pages[0],prompts=[];
+  try {
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if (dialog.message().includes('Too Angry to Fall')) {
+     prompts.push(dialog.message());return dialog.accept();
+    }
+    return dialog.dismiss();
+   });
+   const result=await page.evaluate(condition=>{
+    const body=runtimeHeroState('Garruk'),uid=body.hand[0].uid;
+    const start=ascStatus33627.heroStart('Garruk');
+    const end=condition==='Burning'?ascStatus33627.heroEnd('Garruk'):null;
+    return {uid,hp:body.hp,actions:body.actions,discard:body.discard.map(card=>card.uid),
+     receipt:g.tooAngryToFall1061,tick:(end||start)?.events.find(event=>event.status===condition)};
+   },condition);
+   expect(result).toMatchObject({hp:1,actions:2,discard:[result.uid],
+    receipt:{cardId:'H012-014',cardUid:result.uid,sourceId:condition,before:1,damage:1,health:1,cost:1},
+    tick:{status:condition,kind:'damage',amount:0}});
+   expect(prompts).toHaveLength(1);
+  } finally {await room.close()}
+ });
+}
+
+test('H012-014 Too Angry to Fall offers post-mitigation lethal damage only to Garruk’s connected owner', async ({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Garruk'],actor:'Garruk',turnActions:{Lyra:3,Garruk:2},
+  heroes:{Lyra:{key:'2,0'},Garruk:{hp:1,conditions:['Protected']}},
+  cards:{Garruk:['H012-014']},equipped:{Garruk:{Armor:'EQ093'}},
+  enemies:Array.from({length:2},()=>({id:'E001',patch:{attack:0,move:0,range:0}})),
+ },true);
+ const [worker,owner]=room.pages,prompts=[[],[]];
+ try{
+  for(const [i,page] of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(dialog.message().includes('Too Angry to Fall')){
+     prompts[i].push(dialog.message());return i===1?dialog.accept():dialog.dismiss();
+    }
+    return dialog.dismiss();
+   });
+   await page.evaluate(()=>{Math.random=()=>0});
+  }
+  const uid=await owner.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-014').uid);
+  await finishRound(room);
+  const attacks=await worker.evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.hero==='Garruk'));
+  expect(attacks.map(attack=>attack.rawDamage)).toEqual([1,1]);
+  expect(prompts.map(group=>group.length)).toEqual([0,1]);
+  const committed=await canonical(worker),body=committed.heroRuntimeStates.Garruk;
+  expect(body.hp).toBe(1);
+  expect(body.hand.map(card=>card.uid)).not.toContain(uid);
+  expect(body.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+  expect(committed.tooAngryToFall1061).toMatchObject({cardId:'H012-014',cardUid:uid,before:1,damage:1,health:1,cost:1});
+  const exchanges=await worker.evaluate(()=>enemyAudit1074.sent.filter(message=>message.type==='ROUND_RESOLVE_RESULT'));
+  expect(exchanges).toHaveLength(1);
+  await worker.evaluate(packet=>mpSend(packet.type,packet.data),exchanges[0]);
+  await worker.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ROUND_RESOLVE_REJECTED'&&message.data?.reason==='Resolution token is no longer valid.'));
+  expect((await canonical(owner)).tooAngryToFall1061).toEqual(committed.tooAngryToFall1061);
+ }finally{await room.close()}
+});
+
+for(const accept of [true,false]){
+ test(`H012-014 Too Angry to Fall ${accept?'pays':'declines'} only its owner’s immediate Last Stand damage`,async({browser})=>{
+  test.setTimeout(90000);
+  const room=await setup(browser,{
+   party:['Aldric','Garruk'],turnActions:{Aldric:3,Garruk:1},
+   tiles:{'0,0':{id:'L021',name:'Goblin Throne Room'}},
+   heroes:{Aldric:{key:'1,0'},Garruk:{hp:1}},
+   equipped:{Aldric:{Weapon:'EQ045'},Garruk:{Armor:'EQ082'}},
+   cards:{Garruk:['H012-014']},
+   enemies:[{id:'E032',patch:{hp:15,armor:0,attack:0,range:0}}],
+  },true);
+  const [worker,owner]=room.pages,prompts=[[],[]];
+  try{
+   for(const [index,page] of room.pages.entries()){
+    page.removeAllListeners('dialog');
+    page.on('dialog',dialog=>{
+     if(dialog.message().includes('Too Angry to Fall')){
+      prompts[index].push(dialog.message());return index===1&&accept?dialog.accept():dialog.dismiss();
+     }
+     return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+    });
+    await page.evaluate(()=>{Math.random=()=>0});
+   }
+   const uid=await owner.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-014').uid);
+   await worker.locator('#attack').click();
+   await worker.waitForFunction(()=>enemyAudit1074.packets.some(message=>
+    message.type==='ENEMY_ACTIVATION_ACK1074'&&!message.data?.duplicate),null,{timeout:15000});
+   expect(prompts.map(group=>group.length)).toEqual([0,1]);
+   const committed=await canonical(worker),body=committed.heroRuntimeStates.Garruk;
+   expect(body.hp).toBe(accept?1:0);
+   expect(body.hand.some(card=>card.uid===uid)).toBe(!accept);
+   expect(body.discard.filter(card=>card.uid===uid)).toHaveLength(accept?1:0);
+   if(accept){
+    expect(body.actions).toBe(0);
+    expect(committed.tooAngryToFall1061).toMatchObject({cardId:'H012-014',cardUid:uid,before:1,health:1,cost:1});
+   }else expect(committed.tooAngryToFall1061).toBeUndefined();
+   const activation=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.type==='ENEMY_ACTIVATION_RESULT1074'));
+   await worker.evaluate(packet=>mpSend(packet.type,packet.data),activation);
+   await worker.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'&&message.data?.duplicate));
+   expect((await canonical(owner)).tooAngryToFall1061).toEqual(committed.tooAngryToFall1061);
+  }finally{await room.close()}
+ });
+}
+
+for(const spareAction of [0,1]){
+ test(`H012-014 Too Angry to Fall sees only the ${spareAction} saved Action after Feed the Rage payment`,async({browser})=>{
+  const room=await setup(browser,{
+   party:['Garruk','Lyra'],turnActions:{Garruk:1+spareAction,Lyra:3},
+   heroes:{Garruk:{hp:1}},equipped:{Garruk:{Armor:'EQ082'}},
+   cards:{Garruk:['H012-012','H012-014']},deckCards:{Garruk:['H012-001','H012-002']},
+  });
+  const page=room.pages[0],prompts=[];
+  try{
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){
+     prompts.push(dialog.message());return dialog.accept();
+    }
+    if(dialog.type()==='prompt')return dialog.accept(String(dialog.message().match(/\d+\./g)?.length||1));
+    return dialog.dismiss();
+   });
+   const cards=await page.evaluate(()=>Object.fromEntries(runtimeHeroState('Garruk').hand.map(card=>[card.id,card.uid])));
+   const uid=cards['H012-014'],feed=cards['H012-012'];
+   await page.locator('#runtimeHeroHand').getByRole('button',{name:/Feed the Rage/}).click();
+   const result=await page.evaluate(()=>{
+    const body=runtimeHeroState('Garruk');
+    return {hp:body.hp,actions:body.actions,hand:body.hand.map(card=>card.uid),
+     discard:body.discard.map(card=>card.uid),receipt:g.tooAngryToFall1061||null};
+   });
+   expect(prompts).toHaveLength(spareAction);
+   expect(result.hp).toBe(spareAction);
+   expect(result.actions).toBe(0);
+   expect(result.discard).toContain(feed);
+   if(spareAction){
+    expect(result.discard.filter(cardUid=>cardUid===uid)).toHaveLength(1);
+    expect(result.receipt).toMatchObject({cardId:'H012-014',cardUid:uid,sourceId:'Feed the Rage',before:1,damage:1,health:1,cost:1});
+   }else{
+    expect(result.hand).toContain(uid);
+    expect(result.receipt).toBeNull();
+   }
+  }finally{await room.close()}
+ });
+}
+
+for(const scenario of [
+ {status:'Bleeding',operation:'CLAIM_TURN',accept:true},
+ {status:'Poisoned',operation:'CLAIM_TURN',accept:true},
+ {status:'Burning',operation:'PASS',accept:true},
+ {status:'Burning',operation:'PASS',accept:false},
+ {status:'Burning',operation:'PASS',accept:false,protected:true},
+]) test(`H012-014 room status ${scenario.status} ${scenario.protected?'prevents without offering':scenario.accept?'accepts':'declines'} the exact pending ${scenario.operation}`,async({browser})=>{
+ test.setTimeout(90000);
+ const starting=scenario.operation==='CLAIM_TURN';
+ const room=await setup(browser,{
+  party:['Lyra','Garruk'],actor:starting?'Lyra':'Garruk',
+  turnActions:starting?{Lyra:3}:{Garruk:2},
+  heroes:{Garruk:{hp:1,conditions:[scenario.status,...(scenario.protected?['Protected']:[])]}},cards:{Garruk:['H012-014']},
+  deckCards:{Garruk:['H012-001','H012-002']},
+ },true);
+ const [other,owner]=room.pages,prompts=[[],[]];
+ try{
+  for(const [i,page] of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){
+     prompts[i].push(dialog.message());
+     return scenario.accept&&i===1?dialog.accept():dialog.dismiss();
+    }
+    return dialog.dismiss();
+   });
+  }
+  const uid=await owner.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-014').uid);
+  if(starting){
+   await other.evaluate(()=>ascRoomTurn33618.end());
+   await owner.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero);
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+  }else await owner.evaluate(()=>ascRoomTurn33618.end());
+  await owner.waitForFunction(operation=>enemyAudit1074.packets.some(packet=>packet.type==='TURN_COMMAND_ACK'&&packet.data?.op===operation),scenario.operation);
+  const game=await canonical(other),body=game.heroRuntimeStates.Garruk;
+  expect(prompts.map(group=>group.length)).toEqual([0,scenario.protected?0:1]);
+  expect(body.hp).toBe(scenario.accept||scenario.protected?1:0);
+  expect(body.actions).toBe(scenario.protected?2:scenario.accept?(starting?2:1):0);
+  expect(body.hand.some(card=>card.uid===uid)).toBe(!scenario.accept);
+  expect(body.discard.filter(card=>card.uid===uid)).toHaveLength(scenario.accept?1:0);
+  expect(game.garrukStatusOffer1061).toBeUndefined();
+  if(scenario.accept)expect(game.tooAngryToFall1061).toMatchObject({cardUid:uid,sourceId:scenario.status,before:1,damage:1,health:1,cost:1});
+  else expect(game.tooAngryToFall1061).toBeUndefined();
+  if(scenario.protected){
+   expect(body.conditions).not.toContain('Protected');
+   expect(await owner.evaluate(()=>enemyAudit1074.packets.some(packet=>packet.type==='GARRUK_STATUS_OFFER1061'))).toBe(false);
+   return;
+  }
+  const offer=await owner.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='GARRUK_STATUS_OFFER1061').data);
+  await owner.evaluate(offer=>mpSend('TURN_COMMAND',{...offer.command,garrukStatusChoice1061:{requestId:offer.requestId,accept:true}}),offer);
+  await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>packet.type==='TURN_COMMAND_ACK'&&packet.data?.id===id&&packet.data?.duplicate),offer.command.id);
+  const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  expect(disk.tooAngryToFall1061).toEqual(game.tooAngryToFall1061);
+  expect(disk.heroRuntimeStates.Garruk.discard.filter(card=>card.uid===uid)).toHaveLength(scenario.accept?1:0);
+ }finally{await room.close()}
+});
+
+test('H012-014 room status keeps its exact pending Burning choice when Garruk reconnects',async({browser})=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{
+  party:['Lyra','Garruk'],actor:'Garruk',turnActions:{Garruk:2},
+  heroes:{Garruk:{hp:1,conditions:['Burning']}},cards:{Garruk:['H012-014']},
+ },true);
+ const [other,owner]=room.pages,prompts=[];
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){prompts.push(dialog.message());return dialog.accept()}
+   return dialog.dismiss();
+  });
+  await owner.evaluate(()=>{
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(message){if(message.type==='GARRUK_STATUS_OFFER1061'){window.heldGarrukStatus=message.data;return}return receive.apply(this,arguments)};
+   ascRoomTurn33618.end();
+  });
+  await owner.waitForFunction(()=>window.heldGarrukStatus);
+  const offer=await owner.evaluate(()=>window.heldGarrukStatus);
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  const held=disk();
+  expect(held.garrukStatusOffer1061).toMatchObject({requestId:offer.requestId,commandId:offer.command.id,sourceId:'Burning',before:1,damage:1});
+  expect(held.heroRuntimeStates.Garruk).toMatchObject({hp:1,actions:2});
+  expect(held.roomAuthority3300.turnHero).toBe('Garruk');
+  expect(held.tooAngryToFall1061).toBeUndefined();
+  await owner.reload({waitUntil:'domcontentloaded'});
+  await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
+  await observe(owner);
+  await owner.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Garruk');if(!mpConnected())mpConnect()},room.code);
+  await owner.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await owner.evaluate(()=>mpSend('REQUEST_STATE',{}));
+  await expect.poll(()=>disk().tooAngryToFall1061?.lossId).toBe(held.garrukStatusOffer1061.lossId);
+  const saved=await canonical(other);
+  expect(saved.garrukStatusOffer1061).toBeUndefined();
+  expect(saved.heroRuntimeStates.Garruk).toMatchObject({hp:1,actions:1});
+  expect(saved.heroRuntimeStates.Garruk.discard.filter(card=>card.uid===held.garrukStatusOffer1061.cardUid)).toHaveLength(1);
+  expect(prompts).toHaveLength(1);
+ }finally{await room.close()}
+});

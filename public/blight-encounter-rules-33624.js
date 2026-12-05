@@ -1,6 +1,10 @@
 // EN061: authored workbook v10.52, Encounter Deck row 62; System Rules row 88.
 // Browser/Node shared transition. Damage reactions belong to the supplied callback.
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ascBlightEncounterRules33624=api;})(typeof globalThis==='object'?globalThis:this,function(){
+(function(root,factory){
+ const node=typeof module==='object'&&module.exports;
+ const api=factory(()=>node?require('./status-rules-33627.js'):root.ascStatusRules33627);
+ if(node)module.exports=api;else root.ascBlightEncounterRules33624=api;
+})(globalThis,function(status){
 'use strict';
 const HERB_ID='LT055'; // Moonleaf is an authored Common herb crafting material.
 const HERB_STACK=10;
@@ -15,6 +19,16 @@ function origin(g,p){const o=p?.origin||(finite(p?.x)&&finite(p?.y)?p:position(g
 function targets(g,p){const o=origin(g,p);if(!o)return [];return (g.partyHeroes||[]).filter(h=>{const st=body(g,h),v=position(g,h);return st&&Number(st.hp)>0&&!st.lost&&!st.removed&&v&&v.x===o.x&&v.y===o.y;});}
 function questFlags(g,create=false){const q=g.campaign?.c34Quest;if(q&&q.id===g.campaign?.currentQuest){if(create)q.flags??={};return q.flags||{};}if(create)g.blightEncounters33624??={};return g.blightEncounters33624||{};}
 function scope(g){return String(g.campaign?.currentQuest||g.scenario||'standalone')+':'+String(g.campaign?.day||0)+':'+String(g.campaign?.questAttempt||0);}
+function bloomwardAvailable(g){
+ return g?.campaign?.currentQuest==='Q039'&&g.campaign.downtime!==true&&
+  (g.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)==='LT173'&&(typeof item==='string'||item.qty==null||Number(item.qty)>0))&&
+  questFlags(g).firstCureHazard33624!==scope(g);
+}
+function spendBloomward(g,cardId){
+ if(!['EN061','SD048'].includes(cardId)||!bloomwardAvailable(g))return false;
+ questFlags(g,true).firstCureHazard33624=scope(g);
+ return true;
+}
 function token(g,p){return [g.campaign?.instanceId32537||'',scope(g),String(p?.encounterSerial33621??p?.serial??g.mechanics33621?.encounterSerial??['EN061',g.round||0,origin(g,p)?.x,origin(g,p)?.y].join(':'))].join(':');}
 function ledger(g,create=false){if(create){g.blightEncounters33624??={};g.blightEncounters33624.resolved??={};}return g.blightEncounters33624?.resolved||{};}
 function fail(reason,plan){return {ok:false,error:reason,reason,...(plan?{plan}:{})};}
@@ -31,7 +45,7 @@ function preview(g,p,choice){
  const scaled=blight>=3&&blight<=7&&first;
  const band=Math.min(3,rawBand+(scaled?1:0));
  const severity=scaled?[1,3,5,7][band]:raw;
- const cure=String(g.campaign?.currentQuest||'')==='Q039'&&g.campaign?.c4FirstCureDistilled===true&&flags.firstCureHazard33624!==quest;
+ const cure=bloomwardAvailable(g);
  const k=o.x+','+o.y,t=g.tiles[k],hs=targets(g,p);
  // EN061 does not author a terrain restriction or a global/token stacking cap.
  const patchEligible=!!t&&!t.unrevealed&&t.revealed!==false&&!t.blightPatchForbidden;
@@ -53,18 +67,39 @@ function apply(g,p,choice={},options={}){
  if(plan.damage&&typeof options.damage!=='function')return fail('A gameplay damage resolver is required for this Severity.',plan);
  const log=typeof options.log==='function'?options.log:()=>{},dealt=[];
  if(plan.scaled)log('Blight pressure: the first Spore Hazard this Quest resolves one Severity band stronger.');
- if(plan.cureIgnored)log('First Cure Distilled: the first Spore/Poison Hazard in Q039 is ignored.');
+ if(plan.cureIgnored){spendBloomward(g,p.card.id);log('Bloomward Tonic Formula ignores the first Spore/Poison Hazard in Q039.');}
  let discarded=null;
  if(choice.discardUid){const z=zones(g,plan.actor),i=z.hand.findIndex(c=>String(c.uid)===String(choice.discardUid));discarded=z.hand.splice(i,1)[0];z.owner[z.discardKey]??=[];z.owner[z.discardKey].push(discarded);log(`Blight Spores: ${plan.actor} discards ${discarded.name||discarded.id}.`);}
  else if(plan.band===0&&!plan.cureIgnored)log('Blight Spores: the active Hero chooses no effect.');
- if(plan.damage)for(const h of plan.targets){const n=Number(options.damage(h,plan.damage,plan.unavoidable));dealt.push({hero:h,damage:Number.isFinite(n)?n:null});}
- if(plan.patchEligible){const t=g.tiles[plan.originKey];t.blightPatches33624=Math.max(0,Number(t.blightPatches33624)||0)+1;log(`Blight Spores: place 1 Blight Patch at ${t.name||plan.originKey}.`);}
- gainHerb(g,plan.actor);log(`Blight Spores reward: ${plan.actor} gains 1 Moonleaf (Herb material).`);
- const flags=questFlags(g,true);flags.firstSporeHazard33624=plan.quest;if(plan.cureIgnored)flags.firstCureHazard33624=plan.quest;
- ledger(g,true)[plan.token]=true;
- return {ok:true,plan,discarded:discarded?clone(discarded):null,damage:dealt,herbId:HERB_ID,patchPlaced:plan.patchEligible};
+ function damageFrom(index){
+  for(;plan.damage&&index<plan.targets.length;index++){
+   const hero=plan.targets[index];
+   const amount=status()?.trailwiseDamage(g,hero,plan.damage,{encounter:plan.token,unavoidable:plan.unavoidable,log})??plan.damage;
+   const hit=amount?options.damage(hero,amount,plan.unavoidable):0;
+   if(hit&&typeof hit.resume==='function'){
+    let resumed=false;
+    return {ok:true,plan,pending:true,resume(answer){
+     if(resumed)return fail('This Blight choice was already resolved.',plan);
+     resumed=true;
+     record(hero,hit.resume(answer));
+     return damageFrom(index+1);
+    }};
+   }
+   record(hero,hit);
+  }
+  return complete();
+ }
+ function record(hero,hit){const n=Number(hit);dealt.push({hero,damage:Number.isFinite(n)?n:null})}
+ function complete(){
+  if(plan.patchEligible){const t=g.tiles[plan.originKey];t.blightPatches33624=Math.max(0,Number(t.blightPatches33624)||0)+1;log(`Blight Spores: place 1 Blight Patch at ${t.name||plan.originKey}.`);}
+  gainHerb(g,plan.actor);log(`Blight Spores reward: ${plan.actor} gains 1 Moonleaf (Herb material).`);
+  questFlags(g,true).firstSporeHazard33624=plan.quest;
+  ledger(g,true)[plan.token]=true;
+  return {ok:true,plan,discarded:discarded?clone(discarded):null,damage:dealt,herbId:HERB_ID,patchPlaced:plan.patchEligible};
+ }
+ return damageFrom(0);
 }
 function reduceHealing(g,h,n){const amount=Math.max(0,Number(n)||0),o=position(g,h),t=o&&g.tiles?.[o.x+','+o.y];if(!amount||!t||g.campaign?.activeEvent!=='WE014'||(Number(t.blightPatches33624)||0)<=0)return amount;const r=String(g.round??0);if(t.blightHealingSuppressedRound33624===r)return amount;t.blightHealingSuppressedRound33624=r;return Math.max(0,amount-1);}
 function cleanse(g,h,options={}){const o=position(g,h),st=body(g,h),t=o&&g.tiles?.[o.x+','+o.y];if(!st||!(g.partyHeroes||[]).includes(h)||Number(st.hp)<=0||!t||(Number(t.blightPatches33624)||0)<=0)return fail('No Blight Patch can be cleansed here.');if((t.enemies||[]).some(e=>Number(e.hp)>0))return fail('Defeat the Enemies here before cleansing a Blight Patch.');if(Number(st.actions||0)-Number(st.attackOnlyActions||0)<1)return fail('Cleansing a Blight Patch costs 1 general Action.');st.actions-=1;t.blightPatches33624=Math.max(0,Number(t.blightPatches33624)-1);if(typeof options.log==='function')options.log(`${h} spends 1 Action to cleanse 1 Blight Patch.`);return {ok:true,hero:h,originKey:o.x+','+o.y,patches:t.blightPatches33624};}
-return {version:'3.36.24',HERB_ID,HERB_STACK,preview,apply,hand,heroState:body,body,position,targets,token,reduceHealing,cleanse};
+return {version:'3.36.24',HERB_ID,HERB_STACK,preview,apply,bloomwardAvailable,spendBloomward,hand,heroState:body,body,position,targets,token,reduceHealing,cleanse};
 });

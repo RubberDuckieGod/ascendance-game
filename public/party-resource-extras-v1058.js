@@ -88,7 +88,15 @@ function entry(g,actor,from,to,roll,opts={}){const k=at(to),t=g.tiles?.[k];if(!a
 function attack(g,actor,commandId,roll,heavy){const k=at(pos(g,actor)),t=g.tiles?.[k];if(!active(g)||!t)return null;let source,stamp;if(t.id==='L017'&&heavy){source='L017_STRUCTURE';stamp=g.round;}if(t.id==='L018'&&heavy){source='L018_RUBBLE';stamp=g.round;}if(t.id==='L031'&&heavy){source='L031_CHARGES';stamp=g.activeEncounter320?.token||g.mechanics33621?.encounterSerial||'scripted';}if(t.id==='L033'){source='L033_BURST';stamp=commandId;}return source?enqueue(g,actor,source,k,t.id+':'+stamp,roll):null;}
 function attune(g,actor,roll){const t=S.tileAt(g,actor),s=g.campaign?.c34Quest;const targets=Object.entries(s?.objectives||{}).filter(([,o])=>o.loc==='L113'&&Number(o.hp)>0);if(quest(g)!=='Q032'||t?.id!=='L113'||ecount(g,t)||!targets.length||pending(g))return fail('Attune requires an unresolved Tone and a clear Resonance Chamber.');return enqueue(g,actor,'Q032_TONE',at(pos(g,actor)),targets[0][0],roll,{tone:targets[0][0]})||fail('This Tone has already been rolled.');}
 function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p.round!==Number(g.round)||p.scope!==R.scope(g))return fail('No pending authored roll for this Hero.');const t=g.tiles?.[p.tileKey];if(!t)return fail('The hazard Location changed.');const n=p.result,st=body(g,p.victim||actor);let spawned=0,heroChanged=false,combatChanged=false,exploration=false;
- const damage=(h,n,source)=>{if(env.damage)env.damage(g,h,n,source);else{const b=body(g,h);if(b)b.hp=Math.max(0,Number(b.hp||0)-n);}heroChanged=true;};
+ const damage=(h,n,source)=>{
+  const node=typeof module==='object'&&module.exports;
+  const statuses=node?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+  const world=node?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  const amount=p.kind==='hazard'?statuses?.trailwiseDamage(g,h,n,{encounter:world?.encounter(g),log:env.log})??n:n;
+  if(amount&&env.damage)env.damage(g,h,amount,source);
+  else if(amount){const b=body(g,h);if(b)b.hp=Math.max(0,Number(b.hp||0)-amount)}
+  heroChanged=true;
+ };
  const heal=(h,n)=>{if(env.heal)env.heal(g,h,n);else{const b=body(g,h);if(b&&b.hp>0)b.hp=Math.min(Number(b.maxHp||b.hp),b.hp+n);}heroChanged=true;};
  const spawn=(tile,id,count=1)=>{if(typeof env.spawn!=='function')throw Error('Missing authorized Enemy factory');const x=env.spawn(tile,id,count);spawned+=x;combatChanged||=x>0;};
  const allDamage=()=>{for(const h of living(g))if(at(pos(g,h))===p.tileKey)damage(h,1,p.source);for(const e of t.enemies||[])if(Number(e.hp)>0){e.hp=Math.max(0,e.hp-1);combatChanged=true;}};

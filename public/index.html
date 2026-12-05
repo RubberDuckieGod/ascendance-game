@@ -2427,7 +2427,7 @@ function renderCampaignTrophies1061(){
  const panel=$('#campaignTrophies1061'),list=$('#campaignTrophyList1061');
  const records=Array.isArray(g.craftedSpecials)?g.craftedSpecials:[];
  list.replaceChildren();
- for(const id of ['CR175','CR187','CR190','CR200']){
+ for(const id of ['CR175','CR186','CR187','CR190','CR200']){
   const record=records.find(row=>row?.recipeId===id);
   const recipe=window.ascDowntimeRules33622?.recipe(id);
   if(!record||!recipe)continue;
@@ -2500,7 +2500,7 @@ function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
 function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascTomeOffer1061?.())}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
-function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
+function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
 function displayedRequiredConnection(t){if(g.campaign?.currentQuest==='Q003'&&t.id==='L049')return 'Ancient Ruins';return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
 function requiredSatisfied(t,x,y,e,origin){
  const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e);
@@ -2522,7 +2522,7 @@ function touchingLegal(t,x,y,e,exploreDir){
  }
  return true
 }
-function legal(t,origin=activePos()){if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
+function legal(t,origin=activePos()){if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
  if(!originTile.edges[d])return;
  let [dx,dy]=V[d],x=origin.x+dx,y=origin.y+dy;
  if(g.tiles[key(x,y)])return;
@@ -4196,7 +4196,11 @@ function attack(){
  clearHiddenOnAttack(hero);
  if(hero==='Aldric')g.divineBlessing_Aldric=0;else if(hero==='Lyra')g.divineBlessing_Lyra=0;else if(hero==='Seraphine')g.seraphine.blessedAttack=0;
  if(ranged&&locationGrantsCover(t))log(`COVER: ${en.name} has Cover at ${t.name}. No numeric modifier is invented because the current source does not define one here.`);
- let totalIgnore=Math.max(Number(hc.ignore||0),Number(eqm.ignore||0)),dmg=Math.max(1,av-Math.max(0,effArmor(en)-totalIgnore));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(en,dmg);else en.hp=Math.max(0,en.hp-dmg);
+ let totalIgnore=Math.max(Number(hc.ignore||0),Number(eqm.ignore||0));
+ const withoutDeepQuiver=av-Math.max(0,effArmor(en)-totalIgnore);
+ let dmg=Math.max(1,withoutDeepQuiver);
+ if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(en,dmg,{deepQuiverDamage1061:{withoutBonus:withoutDeepQuiver,minimum:1}});
+ else en.hp=Math.max(0,en.hp-dmg);
  {
    const armorNow=Math.max(0,effArmor(en)-totalIgnore);
    const parts=[`Base/Equipment Attack ${activeAttackValue()}`];
@@ -4959,7 +4963,8 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;case'SD037':searchLookExploration(3);break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;case'SD039':searchAddCond(h,'Inspired');break;
  case'SD041':searchLookEncounter(1);break;case'SD042':case'SD066':case'SD081':g.searchNextEncounterMod=-1;break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
- case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;case'SD048':searchAddCond(h,'Poisoned');break;
+ case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;
+ case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;case'SD050':searchDamage(h,1,c.name);trigger={mod:0};break;case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
  case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
@@ -4992,7 +4997,16 @@ const ENEMY_WORKBOOK_320={"E001":{"id":"E001","name":"Goblin Raider","enemyType"
 function encounterEnemy320(id){let d=ENEMY_WORKBOOK_320[id];if(!d)return enemy(id);let atk=Number(String(d.attack).split('/')[0])||1;return {type:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:atk,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,workbookId:id}}
 function encHeroes320(){return partyHeroes().filter(h=>{let s=searchHeroState(h);return s&&s.hp>0})}
 function encHealAll320(n,label){encHeroes320().forEach(h=>searchHeal(h,n,label))}
-function encDamageAll320(n,label){encHeroes320().forEach(h=>{let s=searchHeroState(h);s.hp=Math.max(0,s.hp-n);log(`${label}: ${h} suffers ${n} damage.`);handleHeroZero(h)})}
+function encDamageHero320(hero,amount,label,token){
+ const unit=searchHeroState(hero);if(!unit||unit.hp<=0)return;
+ const encounter=pEnc,serial=encounter?.encounterSerial33621??g.mechanics33621?.encounterSerial;
+ const hazard=/\bHazard\b/i.test(String(encounter?.card?.type||''))&&Number.isSafeInteger(serial)&&serial>0;
+ const receipt=hazard&&(token||'ENC1070-'+window.ascPartyResources1058.sourceReceipt(g,'encounter-effect-1070',String(serial)));
+ const damage=receipt?globalThis.ascStatusRules33627?.trailwiseDamage(g,hero,amount,{encounter:receipt,log})??amount:amount;
+ unit.hp=Math.max(0,unit.hp-damage);
+ log(`${label}: ${hero} suffers ${damage} damage.`);handleHeroZero(hero);
+}
+function encDamageAll320(n,label,token){encHeroes320().forEach(h=>encDamageHero320(h,n,label,token))}
 function encCond320(h,c){searchAddCond(h,c)}
 function encSpawn320(id,count,origin,token,startingDamage=0){let t=g.tiles[key(origin.x,origin.y)],made=0;if(!t){log(`ENCOUNTER SPAWN ERROR: ${id} has no valid origin Location.`);return 0}for(let i=0;i<count;i++){let e=encounterEnemy320(id);if(!e){log(`ENCOUNTER SPAWN ERROR: enemy ${id} is not registered.`);continue}e.encounterToken=token;if(startingDamage>0){e.hp=Math.max(1,Number(e.hp||e.max||1)-startingDamage);log(`${e.name} begins with ${startingDamage} damage.`)}t.enemies.push(e);made++;log(`${e.name} placed in ${t.name}.`)}return made}
 function encParseSpawns320(text,origin,token){let src=String(text||''),re=/(?:(\d+)\s*[xX×]?\s*)?(E\d{3})\b/g,m,total=0,parts=[];while((m=re.exec(src))){let n=m[1]==null?1:Math.max(0,Number(m[1])||0),id=m[2],tail=src.slice(re.lastIndex,re.lastIndex+32),dm=tail.match(/^\s*with\s*(\d+)\s+damage/i),damage=dm?Number(dm[1])||0:0;let made=encSpawn320(id,n,origin,token,damage);total+=made;parts.push(`${n} ${id}${damage?` with ${damage} damage`:''} -> ${made}`)}try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type:'ENCOUNTER_SPAWN_PARSE_3350',detail:{text:src,token,total,parts}})}catch(_){}return total}
@@ -5048,7 +5062,7 @@ resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll
  let combat=/E\d{3}/.test(txt),handled=true;
  switch(c.id){
  case'EN001':encStartCombat320(c,s,txt,o,token);break;
- case'EN002':if(s>=5)encDamageAll320(1,c.name);encStartCombat320(c,s,txt,o,token);break;
+ case'EN002':if(s>=5)encDamageAll320(1,c.name,token);encStartCombat320(c,s,txt,o,token);break;
  case'EN003':encStartCombat320(c,s,txt,o,token);break;
  case'EN004':encStartCombat320(c,s,txt,o,token);break;
  case'EN005':encStartCombat320(c,s,txt,o,token);break;
@@ -5056,7 +5070,7 @@ resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll
  case'EN007':{let fire=s<=2?0:s<=4?1:2;g.encFireTokens=(g.encFireTokens||0)+fire;if(combat)encStartCombat320(c,s,txt,o,token);else{g.gold+=10;log(`${c.name}: +10 Gold.`)}}break;
  case'EN008':if(s<=2)encItem320(h);else if(s<=4){if(confirm('Give 10 Gold to the refugees for +1 Reputation?')&&g.gold>=10){g.gold-=10;g.reputation=(g.reputation||0)+1}}else encStartCombat320(c,s,txt,o,token);break;
  case'EN009':if(s<=2)g.gold+=10;else if(s<=4)encLoot320(h);else if(s<=6){encLoot320(h);encItem320(h)}else{encLoot320(h);encDrawEquipment320(h);encStartCombat320(c,s,txt,o,token)}break;
- case'EN010':if(s<=2)log('Broken Bridge: cross safely.');else if(s<=4){encHeroes320().forEach(x=>{let st=searchHeroState(x);st.nextTurnActionPenalty=(st.nextTurnActionPenalty||0)+1});log('Each Hero must spend 1 extra Action next turn or take 1 damage.')}else if(s<=6){if(confirm('Lose 15 Gold in supplies? Cancel = each Hero suffers 1 damage.'))g.gold=Math.max(0,g.gold-15);else encDamageAll320(1,c.name)}else{encHeroes320().forEach(x=>encCond320(x,'Slowed'));encStartCombat320(c,s,txt,o,token)}break;
+ case'EN010':if(s<=2)log('Broken Bridge: cross safely.');else if(s<=4){encHeroes320().forEach(x=>{let st=searchHeroState(x);st.nextTurnActionPenalty=(st.nextTurnActionPenalty||0)+1});log('Each Hero must spend 1 extra Action next turn or take 1 damage.')}else if(s<=6){if(confirm('Lose 15 Gold in supplies? Cancel = each Hero suffers 1 damage.'))g.gold=Math.max(0,g.gold-15);else encDamageAll320(1,c.name,token)}else{encHeroes320().forEach(x=>encCond320(x,'Slowed'));encStartCombat320(c,s,txt,o,token)}break;
  case'EN011':if(s<=2){g.activeMerchant={name:c.name,locationKey:key(o.x,o.y),rarities:['Common'],discount:10,discountUsed:false,severity:s}}else{encStartCombat320(c,s,txt,o,token);g.pendingMerchant320={rarities:s<=4?['Common','Uncommon']:['Common','Uncommon','Rare'],discount:s<=4?0:s<=6?20:25}}break;
  case'EN012':if(s<=2)log('Spider Webs cleared; no combat.');else{encCond320(h,'Rooted');encStartCombat320(c,s,txt,o,token)}break;
  case'EN013':if(s>=5){let first=encHeroes320()[0];if(first){let st=searchHeroState(first);st.hp=Math.max(0,st.hp-1);handleHeroZero(first)}}encStartCombat320(c,s,txt,o,token);break;
@@ -5067,7 +5081,7 @@ resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll
  case'EN018':if(s<=2)g.gold+=10;else encStartCombat320(c,s,txt,o,token);g.shamanicTotemActive=s>=3;break;
  case'EN019':if(s<=2)g.reputation=(g.reputation||0)+1;else if(s<=4){g.nextQuestActionPenalty=(g.nextQuestActionPenalty||0)+1;g.reputation=(g.reputation||0)+1;g.gold+=10}else encStartCombat320(c,s,txt,o,token);break;
  case'EN020':if(s<=2)encHealAll320(1,c.name);else if(s<=4){let x=encChoiceHero320('Choose a Hero to remove a Condition');if(x)encRemoveCondition320(x)}else{encHealAll320(2,c.name);if(s>=7)encHeroes320().forEach(x=>encCond320(x,'Inspired'))}break;
- case'EN021':if(s<=2)log('Flooded Crossing: cross safely.');else if(s<=4)encHeroes320().forEach(x=>{let r=1+Math.floor(Math.random()*6);log(`${x} rolls ${r}.`);if(r===1){let st=searchHeroState(x);st.hp=Math.max(0,st.hp-1);handleHeroZero(x)}});else if(s<=6){if(confirm('Discard 1 Item total as rope/supplies? Cancel = each Hero suffers 1 damage.'))log('Party discards supplies for the crossing.');else encDamageAll320(1,c.name)}else{encHeroes320().forEach(x=>encCond320(x,'Slowed'));encStartCombat320(c,s,txt,o,token)}break;
+ case'EN021':if(s<=2)log('Flooded Crossing: cross safely.');else if(s<=4)encHeroes320().forEach(x=>{let r=1+Math.floor(Math.random()*6);log(`${x} rolls ${r}.`);if(r===1)encDamageHero320(x,1,c.name,token)});else if(s<=6){if(confirm('Discard 1 Item total as rope/supplies? Cancel = each Hero suffers 1 damage.'))log('Party discards supplies for the crossing.');else encDamageAll320(1,c.name,token)}else{encHeroes320().forEach(x=>encCond320(x,'Slowed'));encStartCombat320(c,s,txt,o,token)}break;
  case'EN022':encStartCombat320(c,s,txt,o,token);break;
  case'EN023':encStartCombat320(c,s,txt,o,token);if(s<=2){let t=g.tiles[key(o.x,o.y)],e=(t.enemies||[]).find(x=>x.encounterToken===token);if(e){e.hp=Math.max(1,e.hp-1);e.max=e.hp}}if(s>=5)g.encounterEnemiesFirst=true;break;
  case'EN024':{let fire=s<=2?0:s<=4?1:2;g.encFireTokens=(g.encFireTokens||0)+fire;encStartCombat320(c,s,txt,o,token)}break;
@@ -5787,7 +5801,21 @@ mpEnsureLocalHero3256=function(){
    if(h!=='Seraphine'&&gained>0&&isPartyHero('Seraphine')){let p=heroPos(h);if(p.x===g.seraphine.x&&p.y===g.seraphine.y)seraphineOathbound()}
    return gained;
  };
- damageHeroBy=function(h,n,label='Effect',damageOptions={}){let st=state32514(h);if(!st)return;const status=globalThis.ascStatusRules33627;if(status)n=status.damage(status.body(g,h),n,damageOptions);else st.hp=Math.max(0,st.hp-n);if(h==='Seraphine')g.seraphine.attackedSinceTurn=true;log(`${label}: ${heroDisplayName(h)} suffers ${n} Damage.`);handleHeroZero(h)};
+ damageHeroBy=function(h,n,label='Effect',damageOptions={}){
+   let st=state32514(h);if(!st)return;
+   const status=globalThis.ascStatusRules33627;
+   if(h==='Garruk'&&!(mpMode==='remote'&&mpRoom)&&!globalThis.ascApplyingRoom33621){
+    const sourceId=String(label||'Effect');
+    damageOptions={...damageOptions,fallbackBeforeDefeat:globalThis.ascTooAngryToFall1061?.soloChoice(g,sourceId)};
+   }
+   const unit=status?.body(g,h),before=Number(st.hp);
+   if(status)status.damage(unit,n,damageOptions);else st.hp=Math.max(0,st.hp-n);
+   const finish=()=>{
+    if(h==='Seraphine')g.seraphine.attackedSinceTurn=true;
+    log(`${label}: ${heroDisplayName(h)} suffers ${before-st.hp} Damage.`);handleHeroZero(h);
+   };
+   if(status)status.afterHeroDamage(unit,finish);else finish();
+ };
  revealHeroArmor=function(h,n){let st=state32514(h);if(!st)return;st.locationArmorBuff=(st.locationArmorBuff||0)+n;st.locationArmorBuffExpiresRound=g.round+1};
 
  // A granted basic Attack must use the chosen Hero's combat engine, not Aldric's legacy fallback.
@@ -6671,7 +6699,7 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
    if(!q?.en)return _runtimeHeroAttackEnemy32532(h,c,q,bonus,ignoreArmor);
    let mark=markedBonus32532(q.en),av=extraAttack(h)+bonus+mark,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);
    clearHiddenOnAttack(h);
-   if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg);else q.en.hp=Math.max(0,q.en.hp-dmg);
+   if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{deepQuiverDamage1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);
    log(`ATTACK: ${heroDisplayName(h)} → ${q.en.name} · Attack ${av}${bonusText32532(extraAttackParts32532(h,bonus,q.en))} − Armor ${arm} = ${dmg} damage.`);
    if(dmg>0){if(/Stunned/i.test(c.rules||''))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules||''))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules||''))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules||''))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules||''))addCond(q.en,'Poisoned')}
    if(q.en.hp<=0){if(typeof creditKill3259==='function')creditKill3259(h,q.en,c?.name||'Attack');q.t.enemies=q.t.enemies.filter(x=>x!==q.en);q001AfterEnemyDefeat();return true}return false;
@@ -8007,7 +8035,7 @@ if(typeof addHeroCondition==='function'){
     case'H016-009':return placeTotem(locKey(h));case'H016-010':{let w=chooseHeroSame(h,c.name);if(!w)return false;healHeroBy(w,2,c.name);return true}case'H016-011':{let w=chooseHeroSame(h,c.name);if(!w)return false;addHeroStatus(w,'Inspired');return true}case'H016-013':if(!moveOne(h,false,c.name))return false;if((S().totem[locKey(h)]||0)>0)drawCardsForHero(h,1);return true;case'H016-014':{let ks=Object.keys(S().totem).filter(k=>S().totem[k]>0&&graphDistance(heroPos(h).x,heroPos(h).y,...k.split(',').map(Number))<=2);if(!ks.length)return false;let k=ks[0];S().totem[k]--;S().totem[locKey(h)]=(S().totem[locKey(h)]||0)+1;return true}case'H016-017':for(const w of partyHeroes()){let k=locKey(w);if(w===h||(S().totem[k]||0)>0)healHeroBy(w,1,c.name)}return true;case'H016-018':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H016-019':if(!placeTotem(locKey(h),true))return false;for(const w of heroesAt(h,true))addHeroStatus(w,'Inspired');return true;case'H016-020':if(usedOnce(c))return false;for(const w of partyHeroes()){let p=heroPos(w),a=heroPos(h);if(graphDistance(a.x,a.y,p.x,p.y)<=1){healHeroBy(w,2,c.name);addHeroStatus(w,'Inspired')}}for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))addEnemyStatus(en,'Weakened');return true;
    }return false;
  }
- const prior=playExtraCard;playExtraCard=function(c){let h=controlledHero(),x=st(h);if(!mine(c)||!x)return prior.apply(this,arguments);if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return false}if(g.phase!=='Hero Phase'||busy()||heroDefeated(h))return false;let cost=extraCardActionCost32611(h,c,x);if(x.actions<cost){log(`${c.name}: ${heroDisplayName(h)} needs ${cost} Actions.`);return false}let ok=resolveAction(h,c);if(!ok)return false;return finish(h,c,cost)};
+ const prior=playExtraCard;playExtraCard=function(c){let h=controlledHero(),x=st(h);if(!mine(c)||!x)return prior.apply(this,arguments);if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return false}if(g.phase!=='Hero Phase'||busy()||heroDefeated(h))return false;let cost=extraCardActionCost32611(h,c,x);if(x.actions<cost){log(`${c.name}: ${heroDisplayName(h)} needs ${cost} Actions.`);return false}const apply=()=>resolveAction(h,c),lethal=globalThis.ascTooAngryToFall1061;let ok=h==='Garruk'&&lethal&&['H012-002','H012-012'].includes(c.id)?lethal.withActionReserved(g,cost,apply):apply();if(!ok)return false;return finish(h,c,cost)};
  // Persistent attack bonuses from Support/Signature cards.
  const atk0=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let x=st(h);if(x){b+=Number(x.turnAttackBonus||0);if(h==='Garruk'&&x.bloodrageBonus)b+=0}return atk0.call(this,h,c,q,b,ig)};
  // Mordren defeat triggers.
@@ -8015,7 +8043,7 @@ if(typeof addHeroCondition==='function'){
  // New-Hero reactions integrate into the existing enemy attack reaction window.
  const rw0=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw0.apply(this,arguments)||{},h=target.id,c,x=st(h);out.armor=out.armor||0;out.reduce=out.reduce||0;if(!x)return out;x.lastEnemyAttacker329=en;function offer(id,msg){let c=extraReactionOffer(h,id,msg);if(c&&spendExtraReaction(h,c))return c;return null}
    if(h==='Malachar'&&(c=offer('H011-014',`${en.name} would damage Malachar.`)))out.reduce+=3;
-   if(h==='Garruk'){if((c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;if(raw-out.reduce>=heroCurrentHp(h)&&(c=offer('H012-014',`${en.name} would reduce Garruk to 0 Health.`))){out.floorOne=true;S().used[`${g.campaign?.currentQuest}:H012-014`]=true}}
+   if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
    if(h==='Veyra'){if((c=offer('H013-014',`${en.name} declares an Attack.`)))addEnemyStatus(en,'Weakened');if((c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2}
    if(h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
    if(h==='Lucien'){if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;if((c=offer('H015-014',`${en.name} targets Lucien. Sidestep?`))){let before={...heroPos(h)};if(moveOne(h,true,'Sidestep')){let ep=findE(en),np=heroPos(h);if(ep&&graphDistance(ep.x,ep.y,np.x,np.y)>enemyRange)out.cancel=true}}if(!out.cancel&&Math.max(0,raw-(out.reduce||0)-(out.armor||0))===0){c=offer('H015-005',`${en.name}'s Attack will deal 0 damage. Riposte?`);if(c)out.counter=true}}
@@ -8025,7 +8053,8 @@ if(typeof addHeroCondition==='function'){
  const rw1=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw1.apply(this,arguments)||{};for(const ally of ['Mordren','Asha']){if(!isPartyHero(ally)||heroDefeated(ally)||ally===target.id)continue;let a=st(ally),tp=heroPos(target.id),ap=heroPos(ally),d=graphDistance(ap.x,ap.y,tp.x,tp.y),c;if(ally==='Mordren'&&(S().bone[key(tp.x,tp.y)]||0)>0){c=extraReactionOffer(ally,'H014-013',`${heroDisplayName(target.id)} would suffer damage where a Bone Servant is present.`);if(c&&spendExtraReaction(ally,c)){removeBone(key(tp.x,tp.y));out.reduce=(out.reduce||0)+3}}if(ally==='Asha'&&d===0){c=extraReactionOffer(ally,'H016-015',`${heroDisplayName(target.id)} would suffer damage in Asha's Location.`);if(c&&spendExtraReaction(ally,c))out.reduce=(out.reduce||0)+2}if(ally==='Asha'&&d<=1){c=extraReactionOffer(ally,'H016-016',`${heroDisplayName(target.id)} is targeted within Spirit Warning range.`);if(c&&spendExtraReaction(ally,c))out.armor=(out.armor||0)+1}}return out};
  // Post-damage reactions and damage-driven innates for the new Heroes.
  const dmg329=damageHeroBy;damageHeroBy=function(h,n,label='Effect'){
-   let before=heroCurrentHp(h);let r=dmg329.apply(this,arguments);let dealt=Math.max(0,before-heroCurrentHp(h));let x=st(h);
+   let before=heroCurrentHp(h);let r=dmg329.apply(this,arguments);let x=st(h);
+   const finish=()=>{let dealt=Math.max(0,before-heroCurrentHp(h));
    if(x&&dealt>0){
      if(h==='Garruk'&&!globalThis.ascHeroRuntime3362&&x.bloodrageRound!==g.round){x.bloodrageRound=g.round;x.bloodrageBonus=2;log('Bloodrage: Garruk’s next Attack this Round gains +2 Attack.')}
      let en=x.lastEnemyAttacker329,ep=en?findE(en):null;
@@ -8033,7 +8062,11 @@ if(typeof addHeroCondition==='function'){
      if(h==='Garruk'&&en&&ep&&ep.x===heroPos(h).x&&ep.y===heroPos(h).y){let c=extraReactionOffer(h,'H012-018',`${en.name} damaged Garruk in his Location.`);if(c&&spendExtraReaction(h,c))extraBasicAttackAgainst(h,{en,t:ep.t,dist:0},'Blood for Blood')}
      if(h==='Lucien'){let c=extraReactionOffer(h,'H015-018',`Lucien suffered ${dealt} damage.`);if(c&&spendExtraReaction(h,c))moveOne(h,true,'Acrobatic Escape')}
    }
-   if(x)x.lastEnemyAttacker329=null;return r;
+   if(x)x.lastEnemyAttacker329=null;
+   };
+   const status=globalThis.ascStatusRules33627;
+   if(status)status.afterHeroDamage(status.body(g,h),finish);else finish();
+   return r;
  };
  // Asha Spirit Guide: first local Status application each Round permits draw 1, discard 1.
  const addES329=addEnemyStatus;addEnemyStatus=function(en,n){let r=addES329(en,n);if(isPartyHero('Asha')&&!heroDefeated('Asha')){let a=st('Asha'),ep=findE(en),ap=heroPos('Asha');if(a&&ep&&ep.x===ap.x&&ep.y===ap.y&&a.spiritGuideRound!==g.round){a.spiritGuideRound=g.round;let who=chooseHeroSame('Asha','Spirit Guide: choose a Hero to draw 1, then discard 1');if(who){drawCardsForHero(who,1);discardOne(who)}}}return r};
@@ -8347,6 +8380,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script src="hero-reference-33628.js"></script>
 <script src="status-reference-33628.js"></script>
 <script src="status-rules-33627.js"></script>
+<script src="too-angry-to-fall-1061.js"></script>
 <script src="tower-shield-1061.js"></script>
 <script src="status-runtime-33627.js"></script>
 </body>
@@ -9921,6 +9955,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(skullcrusher||weaponAttack33621?.whetstone1061?.hero===mpRole)
        window.ascRoomTurn33618?.commitSpent(mpRole,skullcrusher?'skullcrusher-attack-payment':'whetstone-attack-payment');
      else if(quickStrike)window.ascRoomTurn33618?.commitSpent(mpRole,'quick-strike-combat-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.deepQuiver1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'deep-quiver-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
@@ -9951,6 +9987,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
          if(!turn)continue;
          if(offer?.activation===turn.start)turn[quickField]=offer;else delete turn[quickField];
        }
+     }
+     const quiverField=window.ascEnemyHeroAttack1074?.deepQuiverField;
+     if(quiverField&&Object.hasOwn(data,quiverField)){
+       if(data[quiverField])g[quiverField]=structuredClone(data[quiverField]);
+       else delete g[quiverField];
      }
      const whetstoneField=window.ascWhetstone1061?.field;
      if(whetstoneField&&Object.hasOwn(data,whetstoneField)){
@@ -10135,11 +10176,6 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function qitem(id){return !!(g?.partyQuestItems||[]).includes(id)}
  function addQItem(id,msg){g.partyQuestItems=g.partyQuestItems||[];if(g.partyQuestItems.includes(id))return false;g.partyQuestItems.push(id);if(msg)log(msg);diag('QUEST_ITEM_GAINED_3304',{id,quest:g?.campaign?.currentQuest,round:g?.round});return true}
  function removeQItem(id,msg){if(!qitem(id))return false;g.partyQuestItems=g.partyQuestItems.filter(x=>x!==id);if(msg)log(msg);diag('QUEST_ITEM_RETURNED_3304',{id,quest:g?.campaign?.currentQuest,round:g?.round});return true}
- function enemyTags(en){return String([en?.type,en?.enemyType,en?.family,en?.traits,en?.tags,en?.keywords,en?.name,en?.conditions].flat(Infinity).filter(Boolean).join(' ')).toLowerCase()}
- function undeadOrCorrupted(en){return /undead|corrupt/.test(enemyTags(en))}
- function tileForEnemy(en){for(const t of Object.values(g?.tiles||{}))if((t.enemies||[]).includes(en))return t;return null}
- function killAfterRelic(h,en,t,label){if(!en||en.hp>0)return false;try{if(typeof creditKill3259==='function')creditKill3259(h,en,label)}catch(_){};if(t?.enemies?.includes(en))t.enemies=t.enemies.filter(x=>x!==en);try{q001AfterEnemyDefeat()}catch(_){};try{checkQ003Objective()}catch(_){};try{checkGenericQuestObjective()}catch(_){};return true}
- function priestPost(h,en,t,label){if(!hasRelic(h,'LT143')||!en||en.hp<=0||!undeadOrCorrupted(en))return false;en.hp=Math.max(0,Number(en.hp||0)-1);log(`PRIEST'S RELIQUARY: ${heroDisplayName(h)} deals +1 damage to ${en.name} after Armor.`);if(en.hp<=0)killAfterRelic(h,en,t,"Priest's Reliquary");return true}
  function bannerEligible(h){return !!bearerAt(h,'LT142')&&Number(st().bannerUsed[h]||0)!==Number(g.round||0)}
  function consumeBanner(h){st().bannerUsed[h]=Number(g.round||0);log(`BANNER OF UNITY: ${heroDisplayName(h)}'s first Attack this round gains +1 Attack.`)}
 
@@ -10238,12 +10274,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
   if(!tomeDialog1061.open)tomeDialog1061.showModal();
  };
 
- // LT142 / LT143 — Attack hooks for Basic Attack and every Hero-specific attack engine.
- const attack0=window.attack;window.attack=function(){let h=controlledHero(),eligible=bannerEligible(h),captured=null,beforeA=actions(h),oldChoose=window.chooseWeaponTarget,oldAV=window.activeAttackValue;if(typeof oldChoose==='function')window.chooseWeaponTarget=function(){let q=oldChoose.apply(this,arguments);captured=q;return q};if(eligible&&typeof oldAV==='function')window.activeAttackValue=function(){return oldAV.apply(this,arguments)+1};let r;try{r=attack0.apply(this,arguments)}finally{window.chooseWeaponTarget=oldChoose;window.activeAttackValue=oldAV}if(captured&&actions(h)<beforeA&&eligible)consumeBanner(h);if(captured?.en?.hp>0&&actions(h)<beforeA)priestPost(h,captured.en,captured.t,'Basic Attack');return r};
- const rtAtk0=window.runtimeHeroAttackEnemy;window.runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let eligible=bannerEligible(h);if(eligible)bonus+=1;let r=rtAtk0.call(this,h,c,q,bonus,ignoreArmor);if(eligible)consumeBanner(h);if(q?.en?.hp>0&&priestPost(h,q.en,q.t,c?.name||'Attack'))r=q.en.hp<=0;return r};
- const aldAtk0=window.aldricCardAttack;window.aldricCardAttack=function(e,label){let eligible=bannerEligible('Aldric'),old=window.aldricBaseAttackValue,q=typeof findE==='function'?findE(e):null;if(eligible&&typeof old==='function')window.aldricBaseAttackValue=function(){return old.apply(this,arguments)+1};let r;try{r=aldAtk0.apply(this,arguments)}finally{window.aldricBaseAttackValue=old}if(eligible)consumeBanner('Aldric');if(e?.hp>0)priestPost('Aldric',e,q?.t||tileForEnemy(e),label||'Attack');return r};
- const lyAtk0=window.lyraAttackEnemy;window.lyraAttackEnemy=function(e,label,bonus=0){let eligible=bannerEligible('Lyra'),q=typeof findE==='function'?findE(e):null,r=lyAtk0.call(this,e,label,bonus+(eligible?1:0));if(eligible)consumeBanner('Lyra');if(e?.hp>0)priestPost('Lyra',e,q?.t||tileForEnemy(e),label||'Attack');return r};
- const serAtk0=window.seraphineAttackEnemy;window.seraphineAttackEnemy=function(e,label,bonus=0,ignoreArmor=false){let eligible=bannerEligible('Seraphine'),q=typeof findE==='function'?findE(e):null,r=serAtk0.call(this,e,label,bonus+(eligible?1:0),ignoreArmor);if(eligible)consumeBanner('Seraphine');if(e?.hp>0)priestPost('Seraphine',e,q?.t||tileForEnemy(e),label||'Attack');return r};
+ // LT142 — Banner of Unity adds Attack before Armor.
+ const attack0=window.attack;window.attack=function(){let h=controlledHero(),eligible=bannerEligible(h),captured=null,beforeA=actions(h),oldChoose=window.chooseWeaponTarget,oldAV=window.activeAttackValue;if(typeof oldChoose==='function')window.chooseWeaponTarget=function(){let q=oldChoose.apply(this,arguments);captured=q;return q};if(eligible&&typeof oldAV==='function')window.activeAttackValue=function(){return oldAV.apply(this,arguments)+1};let r;try{r=attack0.apply(this,arguments)}finally{window.chooseWeaponTarget=oldChoose;window.activeAttackValue=oldAV}if(captured&&actions(h)<beforeA&&eligible)consumeBanner(h);return r};
+ const rtAtk0=window.runtimeHeroAttackEnemy;window.runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let eligible=bannerEligible(h);if(eligible)bonus+=1;let r=rtAtk0.call(this,h,c,q,bonus,ignoreArmor);if(eligible)consumeBanner(h);return r};
+ const aldAtk0=window.aldricCardAttack;window.aldricCardAttack=function(e,label){let eligible=bannerEligible('Aldric'),old=window.aldricBaseAttackValue;if(eligible&&typeof old==='function')window.aldricBaseAttackValue=function(){return old.apply(this,arguments)+1};let r;try{r=aldAtk0.apply(this,arguments)}finally{window.aldricBaseAttackValue=old}if(eligible)consumeBanner('Aldric');return r};
+ const lyAtk0=window.lyraAttackEnemy;window.lyraAttackEnemy=function(e,label,bonus=0){let eligible=bannerEligible('Lyra'),r=lyAtk0.call(this,e,label,bonus+(eligible?1:0));if(eligible)consumeBanner('Lyra');return r};
+ const serAtk0=window.seraphineAttackEnemy;window.seraphineAttackEnemy=function(e,label,bonus=0,ignoreArmor=false){let eligible=bannerEligible('Seraphine'),r=serAtk0.call(this,e,label,bonus+(eligible?1:0),ignoreArmor);if(eligible)consumeBanner('Seraphine');return r};
 
  // LT139 — Main Quest Reputation bonus.
  const resolve0=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){
@@ -10566,6 +10602,17 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch.card)==='SD001')return resolveHiddenCache();
    const searchId=cardKey(pSearch.card);
    if(searchId==='SD062'||searchId==='SD072')return resolveEncounterSearch1061(searchId);
+   if(searchId==='SD048'&&g.campaign?.currentQuest==='Q039'){
+    const ack=await sendCommand('SEARCH_RESOLVE',{},true);
+    if(!ack||ack.rejected)return false;
+    const result=ack.result?.poisonousSpores;
+    if(!result)return false;
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.exploration)apply(ack.exploration,'poisonous-spores');
+    log(result.ignored?'Bloomward Tonic Formula ignores Poisonous Spores.':result.poisoned?'Poisonous Spores: the searching Hero gains Poisoned.':'Poisonous Spores resolves.');
+    return true;
+   }
    // Commit the Search exactly once in the room BEFORE local reward resolution. This makes
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
    const ack=await sendCommand('SEARCH_RESOLVE',{},true);if(!ack||ack.rejected)return false;

@@ -299,6 +299,102 @@ const MOUNTAIN_HEART_OPENING={quest:'Q036',round:1,phase:'Hero Phase',location:'
 const mountainWard=(index,hp)=>({id:`L124#${index}`,location:'L124',hp,max:2});
 const forgeLord={id:'E067',hp:28,max:28};
 
+function prepareHerbalistCheckpoint(){
+ const party=[...g.partyHeroes];init('Q038',party);
+ const start=g.tiles['0,0'],briar=g.pool.find(tile=>tile.id==='L132'),glade=g.pool.find(tile=>tile.id==='L138');
+ if(start.id!=='L127'||!legal(briar,heroPos(party[0])).length||legal(glade,heroPos(party[0])).length){
+  throw Error('The printed Q038 opening must allow Briar Gate and gate Moonherb Glade.');
+ }
+ const prior={quest:'Q037',event:'WE013',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'bloomward-q038',currentQuest:'Q038',activeEvent:'WE013',day:2,history:[prior],
+  questStatus:{Q037:'Completed',Q038:'Available',Q039:'Available'},lastQuestOutcome:prior,c4Blight:3,downtime:false});
+ const route=['L132','L133','L137','L138'];
+ for(const [index,id] of route.entries()){
+  const position=g.pool.findIndex(tile=>tile.id===id),[tile]=g.pool.splice(position,1);
+  g.tiles[`${index+1},0`]={...tile,visited:true,revealed:true,revealResolved:true,enemies:[]};
+ }
+ const quest=g.campaign.c34Quest;
+ quest.flags.revealed=Object.fromEntries(route.map(id=>[id,true]));
+ if(party.length===1&&Object.keys(quest.objectives).join(',')!=='L138#0')throw Error('Q038 Solo needs one printed ingredient at L138.');
+ if(party.length>1)quest.objectives['L137#0'].hp=0;
+ const actor=runtimeHeroState('Rowan');Object.assign(actor,{x:4,y:0,actions:3,hp:9});
+ g.round=3;g.phase='Hero Phase';g.activeHero='Rowan';render();
+}
+
+function inspectBloomward(game=g){
+ const quest=game.campaign;
+ return {formula:game.partyQuestItems.filter(id=>id==='LT173'),stock:game.lootDeck.filter(id=>id==='LT173'),
+  status:quest.questStatus.Q038,cure:quest.c4FirstCureDistilled===true,saved:quest.c4MasterHerbalistSaved===true,blight:quest.c4Blight,
+  reputation:quest.factionReputation3342?.lanternApothecary||0,
+  receipt:Object.values(quest.questRewardReceipts33622||{}).find(row=>row.quest==='Q038')||null};
+}
+
+test('Bloomward Formula: Q038 pays for the solo Ingredient and the Formula ignores exactly one Q039 hazard',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Rowan']);(0,eval)('('+source+')')();lobbySetMultiplayerControls('local','LOCAL-BLOOMWARD','Rowan');lobbyClose();render()},prepareHerbalistCheckpoint.toString());
+ const actions=page.locator('#questObjectivePanel');
+ await expect(actions.getByRole('button',{name:'Rescue Nemi · 1 Action'})).toBeVisible();
+ await actions.getByRole('button',{name:'Recover Cure Ingredient · 1 Action'}).click({timeout:8000});
+ await expect.poll(()=>page.evaluate(inspectBloomward)).toMatchObject({formula:['LT173'],stock:[],status:'Completed',cure:false,saved:false,blight:3,reputation:0});
+ const proceed=page.locator('#questTransition').getByRole('button',{name:/Proceed to Downtime/i});
+ if(await proceed.isVisible())await proceed.click({timeout:8000});
+ const firstVisit=page.locator('#firstVisitDialog1061[open]');
+ const decline=firstVisit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/});
+ const begin=page.locator('#questTransition').getByRole('button',{name:/^Begin Q039/});
+ await expect(async()=>{
+  if(await decline.isVisible())await decline.click({timeout:1500});
+  await begin.click({timeout:1200});
+ }).toPass({timeout:15000});
+ await page.locator('#questNarrativeBegin3341').click({timeout:8000});
+ await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,phase:g.phase,ended:g.campaign.campaignEnded})),{timeout:9000})
+  .toMatchObject({quest:'Q039',phase:'Hero Phase'});
+ await page.evaluate(()=>{
+  const sd=SEARCH.find(card=>card.id==='SD048'),en=ENCS.find(card=>card.id==='EN061');
+  if(!sd||!en)throw Error('Missing printed Q039 hazards.');
+  g.searchDeck=[structuredClone(sd)];g.encDeck=[{...structuredClone(en),fixedSeverity:7}];g.forceNextEncounterSeverity320=7;
+  const index=g.pool.findIndex(tile=>tile.id==='L137'),[fungal]=g.pool.splice(index,1);
+  const placement=legal(fungal,heroPos('Rowan')).find(option=>option.x===1&&option.y===0);
+  if(!placement)throw Error('Fungal Hollow needs its printed open route.');
+  g.tiles['1,0']={...fungal,edges:placement.edges,enemies:[],enc:true,visited:false,revealed:true,revealResolved:true};
+  g.heroRuntimeStates.Rowan.actions=3;render();
+ });
+ if(await decline.isVisible())await decline.click({timeout:8000});
+ await page.locator('#search').click({timeout:8000});
+ await expect(page.locator('#searchName')).toContainText('Poisonous Spores');
+ await page.locator('#resolveSearch').click({timeout:8000});
+ expect(await page.evaluate(()=>({poison:ascStatusRules33627.has(runtimeHeroState('Rowan'),'Poisoned'),used:g.campaign.c34Quest.flags.firstCureHazard33624,count:g.tiles['0,0'].searchCount})))
+  .toMatchObject({poison:false,used:expect.any(String),count:1});
+ const save=await page.evaluate(()=>buildSaveFile('Bloomward Formula used'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready(),null,{timeout:8000});
+ await page.evaluate(payload=>{lobbySetMultiplayerControls('local','LOCAL-BLOOMWARD','Rowan');lobbyClose();applyLoadedSave(payload)},save);
+ const hp=await page.evaluate(()=>runtimeHeroState('Rowan').hp);
+ await page.locator('.tile[data-key="1,0"] .tname').click({timeout:8000});
+ await expect(page.locator('#encName')).toContainText('Blight Spores');
+ await page.locator('#resolveEnc').click({timeout:8000});
+ await expect.poll(()=>page.evaluate(()=>[runtimeHeroState('Rowan').hp,g.tiles['1,0'].blightPatches33624,g.partyQuestItems.filter(id=>id==='LT173').length])).toEqual([hp-1,1,1]);
+});
+
+test('Bloomward Formula: Q038 room records a paid Nemi rescue separately from the Ingredient reward',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareHerbalistCheckpoint,restoreRound:3});
+ const [host,peer]=connected.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  const actions=host.locator('#questObjectivePanel');
+  await actions.getByRole('button',{name:'Rescue Nemi · 1 Action'}).click();
+  await expect.poll(async()=>{
+   const state=await canonical(host);return [state.campaign.c34Quest.flags.optional?.nemi,state.campaign.c4Blight,state.heroRuntimeStates.Rowan.actions];
+  }).toEqual([true,2,2]);
+  expect(await host.evaluate(inspectBloomward)).toMatchObject({formula:[],status:'Available',cure:false});
+  await actions.getByRole('button',{name:'Recover Cure Ingredient · 1 Action'}).click();
+  const expected={formula:['LT173'],stock:[],status:'Completed',cure:true,saved:true,blight:2,reputation:1,receipt:expect.objectContaining({quest:'Q038',nemiRescued:true,questItems:['LT173']})};
+  await expect.poll(()=>peer.evaluate(inspectBloomward)).toMatchObject(expected);
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,`${connected.code}.json`),'utf8')).state.game;
+  expect(inspectBloomward(saved)).toMatchObject(expected);
+ }finally{await connected.close()}
+});
+
 function prepareIronspineQuest({quest,event,site,enemy=null,items=[]}){
  init(quest,['Aldric','Lyra']);
  const instance='ironspine-loot-'+quest;
@@ -3352,5 +3448,88 @@ test('LT149 room adds the exact sixth opening Hero card without Ascendance Token
   await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
   await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q002');
   await expect.poll(()=>read(peer)).toEqual(expected);
+ }finally{await connected.close()}
+});
+
+function inspectEldergroveContinuation(game=g){
+ const c=game.campaign;
+ const carry={
+  instance:c.instanceId32537,heroes:game.partyHeroes,inventory:game.inventory,equipped:game.equipped,
+  equipmentInstances:game.equippedInstances1061,gold:game.gold,xp:game.xp,levels:game.levels,reputation:game.reputation,
+  factionReputation:c.factionReputation3342,professions:c.professionMastery3280,stash:c.partyStash1061,
+  items:game.partyQuestItems,loot:game.lootDeck,spentLoot:game.lootDiscard,equipmentDecks:game.equipmentDecks,
+  choices:c.c3MountainHeartChoice,victory:c.c3CampaignVictory,title:c.c3HeartwardensUnlocked,
+  instability:c.c3Instability,facilities:c.c3SavedFacilities,history:c.history,finale:c.questRewardReceipts33622,
+  last:c.lastQuestOutcome,standalone:c.c4StandaloneApplied===true,
+ };
+ return {carry,quest:c.currentQuest,event:c.activeEvent,day:c.day,blight:c.c4Blight,ended:c.campaignEnded,
+  downtime:c.downtime,round:game.round,phase:game.phase,tile:game.tiles['0,0']?.id,locations:game.pool.map(tile=>tile.id).sort()};
+}
+function expectEldergrove(after,before){
+ expect(after.carry).toEqual(before.carry);
+ expect(after.carry.standalone).toBe(false);
+ expect(after).toMatchObject({quest:'Q037',event:'WE013',day:1,blight:2,ended:false,downtime:false,round:1,
+  phase:'Hero Phase',tile:'L125',locations:['L126','L127','L129','L132','L133','L134','L135','L136']});
+}
+
+test('Q036 continuation: an earned Mountain Heart save can continue in solo through the World Map without any entry package',async({page})=>{
+ await open(page);await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});
+ const awarded=await earnMountainEmber(page);
+ expect(awarded.inventory.Rowan).toMatchObject({LT155:1,LT159:1});
+ await expect(page.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeEnabled();
+ await expect(page.locator('#questTransition').getByRole('button',{name:'Advance to WE013'})).toHaveCount(0);
+ const before=await page.evaluate(inspectEldergroveContinuation);
+ expect(before).toMatchObject({quest:'Q036',event:'WE012',day:4,ended:true,downtime:true,tile:'L124',carry:{standalone:false}});
+ const save=await page.evaluate(()=>buildSaveFile('Finished Ironhaven before continuation'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},save);
+ await expect(page.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeEnabled();
+ await page.evaluate(()=>openWorldMap3342('verdant'));
+ await page.locator('#wmQuests3342').click();
+ await expect(page.locator('#wmQuestGrid3342 [data-q="Q038"]')).toContainText('Unavailable');
+ await page.locator('#wmQuestGrid3342 [data-q="Q037"]').click();
+ const begin=page.locator('#questNarrativeBegin3341');
+ await expect(begin).toBeVisible();
+ await begin.click();
+ await page.waitForFunction(()=>g.campaign.currentQuest==='Q037');
+ const after=await page.evaluate(inspectEldergroveContinuation);
+ expectEldergrove(after,before);
+ await expect(page.locator('#questTransition [data-continue-to-eldergrove1061]')).toHaveCount(0);
+});
+
+test('Q036 continuation: the host starts Q037 once for both room clients and the same earned party rejoins',async({browser})=>{
+ const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,prepare:prepareMountainHeartDecision,prepareArgs:{kingHp:1,emberCraft:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  const awarded=await earnMountainEmber(host);
+  expect(awarded.inventory.Rowan).toMatchObject({LT155:1,LT159:1});
+  const before=await host.evaluate(inspectEldergroveContinuation,await canonical(host));
+  await expect(host.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeEnabled();
+  await expect(peer.locator('#questTransition [data-continue-to-eldergrove1061]')).toBeDisabled();
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='QUEST_TRANSITION_33626')window.continuationCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await host.locator('#questTransition [data-continue-to-eldergrove1061]').click();
+  await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.receipt?.quest==='Q037'));
+  const after=await host.evaluate(inspectEldergroveContinuation,await canonical(host));
+  expectEldergrove(after,before);
+  await expect.poll(()=>peer.evaluate(inspectEldergroveContinuation)).toEqual(after);
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('QUEST_TRANSITION_33626',continuationCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.duplicate),replayAt);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q037');
+  await expect.poll(()=>peer.evaluate(inspectEldergroveContinuation)).toEqual(after);
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  expectEldergrove(await host.evaluate(inspectEldergroveContinuation,await canonical(host)),before);
  }finally{await connected.close()}
 });
