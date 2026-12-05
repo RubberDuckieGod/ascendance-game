@@ -4014,3 +4014,86 @@ test('EN003 Scout Patrol’s saved escape consequence leaves fixed Severity alon
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  assert.equal(Patrol.rollBonus(saved),0);
 });
+
+test('EQ016 Reckless Assault makes one owned paid Attack persist the Health cost and bonus together',async()=>{
+ const {a,b,name}=await room('E001',{enemy:{hp:20},setup(g){g.equipped.Lyra.Weapon='EQ016'}});
+ const canonical=async(client=a)=>(await client.canonical()).data.game;
+ const before=await canonical();
+ const packet=damagePacket(before,3,{attackerKind:'hero',recklessAssault1061:true});
+ const command={id:'berserker-reckless-owned-attack',changes:packet.changes,enemyEvents1074:[packet.event]};
+ assert.equal(packet.heroDelta,-1);
+ assert.equal(packet.event.afterDamage,5);
+ assert.match((await a.rpc('COMBAT_COMMAND','',command)).data.reason,/Reckless Assault needs a paid Attack/);
+ assert.equal((await b.rpc('COMBAT_COMMAND','',command)).type,'COMBAT_COMMAND_REJECTED');
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'reckless-assault-attack-payment',
+  recklessAssault1061:true,combatPending33621:true});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const afterPay=await canonical();
+ assert.equal(afterPay.lyra.actions,before.lyra.actions-1);
+ assert.equal(afterPay.lyra.hp,before.lyra.hp);
+ assert.equal(one(afterPay).hp,one(before).hp);
+ const blocked=path.join(dir,name+'.json.tmp');
+ fs.mkdirSync(blocked);
+ try{assert.match((await a.rpc('COMBAT_COMMAND','',command)).data.reason,/Reckless Assault damage could not be saved/)}
+ finally{fs.rmdirSync(blocked)}
+ const rollback=await canonical(b);
+ assert.equal(rollback.lyra.hp,before.lyra.hp);
+ assert.equal(one(rollback).hp,one(before).hp);
+ const accept=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(accept.type,'COMBAT_COMMAND_ACK',accept.data.reason);
+ const after=await canonical(b);
+ assert.equal(after.lyra.hp,before.lyra.hp-1);
+ assert.equal(one(after).hp,one(before).hp-5);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+ const costs={changes:[{hero:'Lyra',hpDelta:-1}],enemyDamageEvents1074:[{hero:'Lyra',hpDelta:-1,eventId:packet.eventId}]};
+ const receipt=await a.rpc('HERO_COMMAND','',costs);
+ assert.equal(receipt.type,'HERO_COMMAND_ACK',receipt.data.reason);
+ assert.equal((await canonical()).lyra.hp,after.lyra.hp);
+ const second=damagePacket(after,3,{attackerKind:'hero',recklessAssault1061:true});
+ const unearned=await a.rpc('COMBAT_COMMAND','',{changes:second.changes,enemyEvents1074:[second.event]});
+ assert.match(unearned.data.reason,/Reckless Assault needs a paid Attack/);
+ const persisted=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(persisted.lyra.hp,after.lyra.hp);
+ assert.equal(one(persisted).hp,one(after).hp);
+
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(name,'Lyra');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const saved=await canonical(rejoined);
+ assert.equal(saved.lyra.hp,after.lyra.hp);
+ assert.equal(one(saved).hp,one(after).hp);
+});
+
+test('EQ016 Heavy Weapon prevents authenticated Shield equip until the Greataxe is carried',async()=>{
+ const name='ENEMY1074-GREATAXE-SHIELD',file=path.join(dir,name+'.json'),game=fixture('E001');
+ const outcome={quest:'Q003',day:1,outcome:'Completed'};
+ Object.assign(game.campaign,{currentQuest:'Q003',downtime:true,day:2,questStatus:{Q003:'Completed'},
+  history:[outcome],lastQuestOutcome:outcome,serviceAccess:{L000:true}});
+ game.questTransitionAuthority33626={epoch:4};
+ game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}};
+ const equipment=id=>({id,key:'equipment:'+id,kind:'equipment',qty:1});
+ game.inventory.Lyra=[equipment('EQ078')];
+ game.equipped.Lyra={Weapon:'EQ016',Offhand:null,Armor:null,Shield:null,Accessory:[]};
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const a=await connect(name,'Lyra'),b=await connect(name,'Aldric');
+ for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const snapshot=(await a.wait(a.send('REQUEST_RESOURCE_STATE',{}),packet=>packet.type==='RESOURCE_STATE')).data;
+ const resources=copy(snapshot.resources);
+ for(const field of ['goldLedger1067','lore','evidence','partyResources1058','mechanics33621','extraTurns33621','activeMerchant'])delete resources[field];
+ resources.inventory.Lyra=[];
+ resources.equipped.Lyra.Shield='EQ078';
+ const command={questEpoch33626:4,baseSeq:snapshot.seq,resources};
+ const rejected=await a.rpc('RESOURCE_COMMAND','',command);
+ assert.equal(rejected.type,'RESOURCE_COMMAND_REJECTED');
+ assert.match(rejected.data.reason,/Two-Handed Weapon/);
+ assert.deepEqual(rejected.data.resource.resources.inventory.Lyra,game.inventory.Lyra);
+ resources.inventory.Lyra=[equipment('EQ016')];
+ resources.equipped.Lyra.Weapon=null;
+ const accepted=await a.rpc('RESOURCE_COMMAND','',command);
+ assert.equal(accepted.type,'RESOURCE_COMMAND_ACK',accepted.data.reason);
+ for(const state of [(await b.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(state.equipped.Lyra.Shield,'EQ078');
+  assert.equal(state.equipped.Lyra.Weapon,null);
+  assert.deepEqual(state.inventory.Lyra,resources.inventory.Lyra);
+  assert.equal(state.gold,game.gold);
+ }
+});

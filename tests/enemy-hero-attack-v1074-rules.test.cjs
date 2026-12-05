@@ -162,3 +162,38 @@ test('Goblin Cleaver adds one to a damaging Hero Attack and respects the origina
   assert.equal(enemy.hp,6-expected);
  }
 });
+
+test('EQ016 Reckless Assault pays exactly one actual Health before adding two Damage to the selected Attack',()=>{
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,melee:true,recklessAssault1061:true};
+ function setup({equipped='EQ016',conditions=[],hp=10,enemyConditions=[]}={}){
+  const game=fixture();
+  game.equipped.Aldric.Weapon=equipped;
+  game.hp=hp;
+  game.conditions=conditions;
+  const enemy={workbookId:'E001',hp:12,max:12,conditions:enemyConditions};
+  game.tiles['0,0'].enemies=[enemy];
+  return {game,enemy};
+ }
+ for(const {settings,frame=attack,incoming=2,health=10,damage=2} of [
+  {settings:{},health:9,damage:4},
+  {settings:{},frame:{...attack,recklessAssault1061:undefined}},
+  {settings:{conditions:['Disarmed']}},
+  {settings:{equipped:null}},
+  {settings:{hp:1},health:1},
+  {settings:{conditions:['Protected']}},
+  {settings:{},frame:{...attack,isAttack:false}},
+  {settings:{},frame:{...attack,equipmentRider1061:true}},
+  {settings:{enemyConditions:['Barrier']},health:9,damage:2},
+ ]){
+  const {game,enemy}=setup(settings);
+  assert.equal(W.damageEnemy(game,enemy,incoming,frame).damage,damage);
+  assert.equal(enemy.hp,12-damage);
+  assert.equal(game.hp,health);
+ }
+ const {game,enemy}=setup();
+ game.equipped.Aldric.Accessory=['EQ140'];
+ assert.equal(W.damageEnemy(game,enemy,2,attack).damage,2);
+ assert.equal(game.hp,10);
+ assert.equal(W.damageEnemy(game,enemy,2,attack).damage,4);
+ assert.equal(game.hp,9);
+});

@@ -933,6 +933,9 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
   row.relentlessFuryPaid1061=Number(row.relentlessFuryPaid1061||0)+amount;
   row.relentlessFuryHeld1061=heroCardZones3310(g,h).hand.map(card=>card.uid);
  }
+ if(statusRules33627.wearWeapon(g,h,'EQ016')&&
+    (command.recklessAssault1061===true||command.combatPending33621===true||resolutionId))
+  row.recklessAssaultPaid1061=Number(row.recklessAssaultPaid1061||0)+amount;
  const spell=/^shadow-step-spell:([a-zA-Z0-9:_-]{1,140})$/.exec(String(command.reason||''))?.[1];
  if(spell&&statusRules33627.wearWeapon(g,h,'EQ072')){
   const paid=row.wandSpellPaid1061??={};
@@ -1905,6 +1908,19 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
   }
   if(attack.ranged&&attack.melee)return {error:'An Attack cannot be both ranged and melee.'};const actorError=validateEnemyAttackActor1074(trial,attack,hero,q,cmd.id);if(actorError)return {error:actorError};
   if(attack.isAttack&&statusRules33627.isConcealed(q.enemy))return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
+  const reckless=attack.recklessAssault1061;
+  if(reckless!==undefined){
+   const payment=store.heroActionSpends?.[hero];
+   const basic=!attack.equipmentCard1061||['BASIC','BASIC-EQ'].includes(attack.equipmentCard1061);
+   if(reckless!==true||attack.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||
+      attack.grant||attack.equipmentRider1061||trial.phase!=='Hero Phase'||trial.roomAuthority3300?.turnHero!==hero||
+      !enemyWorld1074.recklessAssaultReady(trial,hero)||payment?.activation!==enemyGrantActivation1074(trial,hero)||
+      !(payment.recklessAssaultPaid1061>0)||basic&&(attack.ranged||
+       enemyWorld1074.key(statusRules33627.position(trial,hero))!==q.tileKey)){
+    return {error:'Reckless Assault needs a paid Attack with the equipped Berserker’s Greataxe.'};
+   }
+   payment.recklessAssaultPaid1061--;
+  }
   const finaleReceipt=finale&&healingSummons33627.perfectFinaleReceipt(trial,hero),finaleCard=finaleReceipt?.card;
   const paidFinaleStrike=finaleReceipt&&finaleReceipt.id===finale.id&&attack.attackerId===hero&&attack.isAttack===true&&
    !attack.grant&&!attack.equipmentRider1061&&attack.equipmentCard1061==='H015-020'&&finaleCard?.id==='H015-020'&&
@@ -2121,7 +2137,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
   }
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
-    damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,eventId},
+    damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,eventId},
    {afterHeroDamage,equipmentAttackId,dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
     concussiveStrike:attack.attackerId===hero||!!attack.grant,sunderingBlow:attack.attackerId===hero||!!attack.grant,concussiveRolls1061:concussiveRolls,
     deepWounds:bloodletterDamage,deepWoundsRolls1061:deepWoundsRolls,
@@ -7940,6 +7956,7 @@ wss.on('connection',ws=>{
    const etchingClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.etchedWeapon1061);
    const titanClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.titanBasic1061);
    const furyCombat=garrukFury1061.qualifies(g,hero);
+   const recklessCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.recklessAssault1061===true);
    const vampiricCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>enemyWorld1074.vampiricLongsword(g,event?.attack?.attackerId));
    const bloodletterCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>enemyWorld1074.bloodletterAxe(g,event?.attack?.attackerId));
    const dragonStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.dragonStrike1061!==undefined);
@@ -7951,7 +7968,7 @@ wss.on('connection',ws=>{
    const chiefAttack=!!chiefBefore&&!chiefBefore.defeat&&Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>
     q004Journal1061.boundChief(g,enemyMap3301(g).get(event.enemyId)?.enemy));
    const searchEncounterCombat=scoutPatrol1061.active(g)||searchTravelGold1061.active(g);
-   const perfectFormBaseline=searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -8179,6 +8196,7 @@ wss.on('connection',ws=>{
      if(dragonStrike){rejectPerfectForm('The Dragon Strike could not be saved. Try it again.');return}
      if(enemyProof1074.sunderingChanged){rejectPerfectForm('The Steel Battle Axe damage could not be saved. Try it again.');return}
      if(enemyProof1074.arcaneMissile1061){rejectPerfectForm('Arcane Missile could not be saved. Try it again.');return}
+     if(recklessCombat){rejectPerfectForm('The Reckless Assault damage could not be saved. Try it again.');return}
      if(vampiricCombat){rejectPerfectForm('The Vampiric Longsword damage could not be saved. Try it again.');return}
      if(bloodletterCombat){rejectPerfectForm('The Bloodletter Axe damage could not be saved. Try it again.');return}
      if(tidalCombat){rejectPerfectForm('The Trident damage could not be saved. Try it again.');return}
