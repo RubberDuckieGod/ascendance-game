@@ -263,6 +263,50 @@ async function sell(page, row) {
   await expect(item).toHaveCount(0);
 }
 
+function hoardCatalog(game = g) {
+  const ids = ['LT153', 'LT114', 'LT069'];
+  const held = id => game.inventory.Aldric.filter(item => item.id === id).reduce((sum, item) => sum + item.qty, 0);
+  return { gold: game.gold, actions: game.actions, materials: ids.map(held),
+    discarded: game.lootDiscard.slice(-3),
+    results: (game.craftedSpecials || []).filter(row => row.recipeId === 'CR196').map(({ owner, name }) => ({ owner, name })) };
+}
+
+test('CR196 uses the naturally found Merchant Ledger in the normal Stonebrook Craft menu', async ({ page }) => {
+  const ledger = cases.find(row => row.id === 'LT114');
+  await open(page);
+  await page.evaluate(prepare, { ...ledger, room: false });
+  await search(page);
+  await expect.poll(() => page.evaluate(inspect, ledger.id)).toMatchObject({ held: 1, stock: 0, actions: 2 });
+  const found = await page.evaluate(() => buildSaveFile('Earned Merchant Ledger'));
+  const town = await page.evaluate(finishForSale, found.state);
+  town.game.campaign.professionMastery3280 = { Artificing: 7 };
+  // Retain the earned Ledger and move the other physical inputs from the saved supply.
+  for (const id of ['LT153', 'LT069']) {
+    const index = town.game.lootDiscard.indexOf(id);
+    if (index < 0) throw Error(`Expected physical stock for ${id}.`);
+    town.game.lootDiscard.splice(index, 1);
+    town.game.inventory.Aldric.push({ key: `loot:${id}`, kind: 'loot', id, qty: 1 });
+  }
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, { ...found, state: town });
+
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabDowntime').click();
+  await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button', { name: 'Craft', exact: true }).click();
+  await page.locator('#invTabCrafting').click();
+  await page.locator('#craftSearch').fill('CR196');
+  const craft = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR196 — Dragonlord Hoard Catalog' })
+    .getByRole('button', { name: 'Craft', exact: true });
+  const before = await page.evaluate(hoardCatalog);
+  expect(before).toMatchObject({ gold: 40, materials: [1, 1, 1], results: [] });
+  await craft.click();
+  const after = { ...before, materials: [0, 0, 0], discarded: ['LT153', 'LT114', 'LT069'],
+    results: [{ owner: 'Aldric', name: 'Cataloged Dragonlord Hoard' }] };
+  await expect.poll(() => page.evaluate(hoardCatalog)).toEqual(after);
+  await expect(craft).toBeDisabled();
+  const saved = await page.evaluate(() => buildSaveFile('Cataloged Dragonlord Hoard'));
+  expect(hoardCatalog(saved.state.game)).toEqual(after);
+});
+
 for (const row of cases) {
   test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook sale transfer its only copy in solo`, async ({ page }, info) => {
     test.setTimeout(65000);
