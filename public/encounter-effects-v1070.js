@@ -46,9 +46,14 @@ function settleDragonHoard(g,hero){
 }
 const copy=v=>JSON.parse(JSON.stringify(v)),band=p=>Number(p.severity??p.roll)<=2?0:Number(p.severity??p.roll)<=4?1:Number(p.severity??p.roll)<=6?2:3;
 const supports=p=>!!supported[p?.card?.id]?.includes(band(p));
+// v10.85 prints these as Rare Ruins. Exported Location saves omit the Difficulty column.
+const rareRuinsCrownSites=new Set(['L011','L024','L082','L152','L184','L210','L218']);
+function forgottenKingCrownSource(tile){
+ return (tile?.id==='L083'&&tile.terrain==='Crypt')||(tile?.terrain==='Ruins'&&rareRuinsCrownSites.has(tile.id));
+}
 function locationLootFilter(tile){
  const tags=new Set(['Any','Exploration',tile.terrain,tile.type,tile.name,...(tile.traits||[])].filter(Boolean).map(value=>String(value).toLowerCase()));
- return def=>!!def&&!def.quest&&!def.rewardOnly&&def.tags.some(tag=>tags.has(String(tag).toLowerCase()));
+ return (def,id)=>!!def&&!def.quest&&!def.rewardOnly&&(def.tags.some(tag=>tags.has(String(tag).toLowerCase()))||id==='LT139'&&forgottenKingCrownSource(tile));
 }
 function dragonHoardEncounterReady(g,p){
  if(p?.card?.id!=='EN009'||!supports(p))return false;
@@ -221,5 +226,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,LOOT,preserve,hazardsAt,tax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady};
+return {supports,supported,resolve,LOOT,forgottenKingCrownSource,preserve,hazardsAt,tax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady};
 });

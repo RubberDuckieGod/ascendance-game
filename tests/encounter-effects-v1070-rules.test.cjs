@@ -66,3 +66,21 @@ test('LT141 increases Quiet Road’s explicit free Rest but leaves its ordinary 
  assert.deepEqual(recovery.game.heroRuntimeStates.Rowan.conditions,['Bleeding','Poisoned']);
  assert.deepEqual(g,before);
 });
+
+test('LT139 Quest stock draws its Crown at the Royal Crypt and exact Rare Ruins, not an Uncommon Ruin',()=>{
+ const discovery=card('EN009'),search=pending(discovery,3);
+ for(const [id,terrain,eligible] of [
+  ['L083','Crypt',true],['L011','Ruins',true],['L024','Ruins',true],['L082','Ruins',true],
+  ['L152','Ruins',true],['L184','Ruins',true],['L210','Ruins',true],['L218','Ruins',true],
+  ['L005','Ruins',false],['L079','Crypt',false],['L082','Forest',false],
+ ]){
+  const g=fixture(discovery);
+  Object.assign(g.tiles['0,0'],{id,terrain});g.lootDeck=['LT139'];
+  const result=play(g,search);
+  assert.equal(E.forgottenKingCrownSource(g.tiles['0,0']),eligible,id);
+  assert.equal(result.error,undefined,id);
+  assert.deepEqual(result.game.lootDeck,eligible?[]:['LT139'],id);
+  assert.equal(result.game.inventory.Aldric.filter(item=>item.id==='LT139').length,Number(eligible),id);
+  assert.ok(E.resolve(result.game,search,{},env).error,id);
+ }
+});

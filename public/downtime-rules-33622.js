@@ -43,14 +43,14 @@
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR150'||id==='CR151';
- const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR052:'Uncommon',CR057:'Rare',CR093:'Epic',CR095:'Epic',CR104:'Legendary',CR129:'Epic'};
+ const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR052:'Uncommon',CR057:'Rare',CR091:'Epic',CR093:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR104:'Legendary',CR129:'Epic'};
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT049','LT051','LT052','LT054','LT070','LT072','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160']);
+ const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT049','LT051','LT052','LT054','LT062','LT067','LT068','LT070','LT072','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160']);
  const stockExpansions={
   LT031:['ironOreStock1061',2,3],
   LT038:['refinedIronStock1061',2,4],
@@ -60,6 +60,9 @@
   LT049:['leatherHideStock1061',2,3],
   LT051:['fineLeatherStock1061',2,3],
   LT052:['linenClothStock1061',2,3],
+  LT062:['manaCrystalStock1061',1,2],
+  LT068:['spiritEssenceStock1061',1,2],
+  LT070:['blessedSilverStock1061',1,2],
   LT072:['goblinToothStock1061',1,3],
   LT073:['goblinBannerScrapStock1061',1,3],
   LT100:['dwarvenSteelStock1061',1,3],
@@ -290,7 +293,7 @@
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||reservedEquipmentRarity[id]||['CR101','CR175','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||!legendary&&reservedEquipmentRarity[id]||['CR101','CR175','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'?null:heroSite;
   if(needsHighForge&&!site)return {error:legendaryForgeRequirement};
@@ -382,8 +385,9 @@
  function refinementStock(g,recipe){
   const {resultId,result,name}=recipe;
   const rules=masterworks(),stock=rules?.lootStock(g)||[];
-  if(resultId==='LT100'){
-   const [, , limit]=stockExpansions[resultId];
+  const expansion=stockExpansions[resultId];
+  if(expansion){
+   const [, , limit]=expansion;
    if(materialSupplyCount(g,resultId)>limit)return {error:`The ${result} stock is inconsistent.`};
    if(!stock.some(entry=>rules.lootCopyCount(entry,resultId)>0))return {error:`${name} requires one available ${result} in the Loot Deck.`};
    return {stock,rules};

@@ -15,12 +15,13 @@ function eligible(tile){
  return terms.includes('Goblin Structure')||terms.includes('Fortress');
 }
 
-function rolledModifier(g,tile){
+function rolledSearchContextModifier(g,tile){
  const world=g.campaign?.activeEvent||'WE001';
  const underground=world==='WE007'&&/Underground|Crypt|Catacomb|Ancient|Buried/i.test([tile?.terrain,tile?.type,...(tile?.traits||[])].join(' '));
  const prior=Number(g.searchNextEncounterMod||0);
- return 1+Number(world==='WE001'||underground)+(Number.isSafeInteger(prior)?prior:0);
+ return Number(world==='WE001'||underground)+(Number.isSafeInteger(prior)?prior:0);
 }
+const rolledModifier=(g,tile)=>1+rolledSearchContextModifier(g,tile);
 
 function stamp(g,search){
  return {scope:scope(g),hero:search.hero,tileKey:search.tileKey,round:Number(g.round||1)};
@@ -87,4 +88,4 @@ function clearSeed(state){
  }
 }
 
-module.exports={searchCardId,pendingKey,tokenKey,discoveryKey,rosterKey,eligible,rolledModifier,stamp,matches,bind,settle,preserve,clearSeed};
+module.exports={searchCardId,pendingKey,tokenKey,discoveryKey,rosterKey,eligible,rolledModifier,rolledSearchContextModifier,stamp,matches,bind,settle,preserve,clearSeed};

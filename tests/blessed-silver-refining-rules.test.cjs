@@ -26,12 +26,12 @@ function crafter(){
 function craft(game){return crafting.craft(game,'Aldric',recipe.id,{craftSite:'L107'})}
 function preview(game){return crafting.craftState(game,'Aldric',recipe.id,null,'L107')}
 
-test('CR151 transfers the only Blessed Silver for the exact printed ingredients and base price',()=>{
+test('CR151 transfers a stocked Blessed Silver for each set of printed ingredients and base price',()=>{
  assert.deepEqual(recipe.materials.map(({id,qty})=>({id,qty})),[{id:'LT097',qty:1},{id:'LT059',qty:1},{id:'LT068',qty:1}]);
  assert.equal(recipe.profession,'Sacred Crafting');assert.equal(recipe.tier,'III');
  assert.equal(recipe.tool,'Sacred Forge');assert.equal(recipe.gold,30);assert.equal(recipe.actions,3);assert.equal(recipe.resultId,result);
- for(const stock of [result,{id:result,qty:'1'}]){
-  const game=crafter();game.lootDeck[1]=stock;
+ for(const stock of [[result,result],[{id:result,qty:'2'}]]){
+  const game=crafter();game.lootDeck.splice(1,1,...stock);
   const before=structuredClone(game),quote=preview(game);
   assert.equal(quote.error,undefined,quote.error);
   assert.deepEqual(game,before);
@@ -40,34 +40,38 @@ test('CR151 transfers the only Blessed Silver for the exact printed ingredients 
   assert.equal(game.gold,25);assert.equal(game.actions,3);
   assert.deepEqual(game.inventory.Aldric,[item('LT031',2),item(result)]);
   assert.deepEqual(game.inventory.Lyra,before.inventory.Lyra);
-  assert.deepEqual(game.lootDeck,['LT039','LT004']);
+  assert.equal(preparation.lootStock(game).reduce((count,row)=>count+preparation.lootCopyCount(row,result),0),1);
   assert.deepEqual(game.lootDiscard,['LT032','LT097','LT059','LT068']);
   const reloaded=JSON.parse(JSON.stringify(game));
   reloaded.inventory.Aldric.push(item('LT097'),item('LT059'),item('LT068'));reloaded.gold=55;
+  assert.equal(craft(reloaded).resultName,'Blessed Silver');
+  assert.deepEqual(reloaded.lootDeck,['LT039','LT004']);
+  assert.deepEqual(reloaded.inventory.Aldric,[item('LT031',2),item(result,2)]);
+  reloaded.inventory.Aldric.push(item('LT097'),item('LT059'),item('LT068'));reloaded.gold=55;
   const after=structuredClone(reloaded);
-  assert.match(craft(reloaded).error,/only printed Blessed Silver/);
+  assert.match(craft(reloaded).error,/available Blessed Silver in the Loot Deck/);
   assert.deepEqual(reloaded,after);
  }
 });
 
 test('CR151 leaves resources and existing copies intact when Blessed Silver supply is unavailable or conflicting',()=>{
  const unavailable=/available Blessed Silver in the Loot Deck/;
- const held=/only printed Blessed Silver/;
+ const inconsistent=/Blessed Silver stock is inconsistent/;
  const cases=[
   [g=>g.lootDeck.splice(1,1),unavailable],
-  [g=>g.lootDeck.push(result),unavailable],
-  [g=>g.lootDeck[1]={id:result,qty:2},unavailable],
+  [g=>g.lootDeck.push(result,result),inconsistent],
+  [g=>g.lootDeck[1]={id:result,qty:3},inconsistent],
   [g=>g.lootDeck[1]={id:result,qty:1,sealed:true},unavailable],
   [g=>g.lootDeck[1]={id:result,qty:1,scripted:true},unavailable],
   [g=>g.lootDeck[1]={id:result,qty:1,fixed:true},unavailable],
   [g=>g.sealedLootDeck=true,unavailable],
   [g=>g.fixedLootDeck=true,unavailable],
   [g=>g.scriptedLootDeck=true,unavailable],
-  [g=>g.lootDiscard.push(result),/Blessed Silver is in the Loot discard/],
-  [g=>g.inventory.Aldric.push(item(result,2)),held],
-  [g=>g.inventory.Lyra.push(item(result)),held],
-  [g=>g.campaign.partyStash1061={items:[{item:item(result)}]},held],
-  [g=>g.partyQuestItems.push(result),held],
+  [g=>{g.lootDeck.splice(1,1);g.lootDiscard.push(result,result)},unavailable],
+  [g=>g.inventory.Aldric.push(item(result,2)),inconsistent],
+  [g=>g.inventory.Lyra.push(item(result,2)),inconsistent],
+  [g=>g.campaign.partyStash1061={items:[{item:item(result,2)}]},inconsistent],
+  [g=>g.partyQuestItems.push(result,result),inconsistent],
  ];
  for(const [mutate,error] of cases){
   const game=crafter();mutate(game);
@@ -79,8 +83,9 @@ test('CR151 leaves resources and existing copies intact when Blessed Silver supp
  }
 });
 
-test('crafting and Consecrated Rosary salvage can each draw the same single Blessed Silver supply',()=>{
+test('crafting and Consecrated Rosary salvage share the same finite Blessed Silver supply',()=>{
  const game=crafter();
+ game.lootDeck.push(result);
  game.inventory.Aldric.push({key:'equipment:EQ105',kind:'equipment',id:'EQ105',qty:1});
  game.equipmentDecks={Rare:[]};
  const refined=structuredClone(game);
@@ -88,11 +93,32 @@ test('crafting and Consecrated Rosary salvage can each draw the same single Bles
  assert.equal(choice?.materialId,result);
  const recovery=salvage.salvage(game,'Aldric',{token:preparation.token(game),itemRef:choice.itemRef});
  assert.equal(recovery.materialId,result);
- const recovered=structuredClone(game);
- assert.match(craft(game).error,/only printed Blessed Silver/);
- assert.deepEqual(game,recovered);
+ assert.equal(craft(game).resultName,'Blessed Silver');
+ assert.deepEqual(game.lootDeck,['LT039','LT004']);
+ assert.deepEqual(game.inventory.Aldric.filter(row=>row.id===result),[item(result,2)]);
 
  assert.equal(craft(refined).resultName,'Blessed Silver');
- assert.equal(salvage.options(refined,'Aldric').some(option=>option.itemId==='EQ105'),false);
+ const other=salvage.options(refined,'Aldric').find(option=>option.itemId==='EQ105');
+ assert.equal(other?.materialId,result);
  assert.deepEqual(refined.inventory.Aldric.filter(row=>row.id===result),[item(result)]);
+});
+
+test('Warden’s Hide and Consecrated Rosary each transfer one still-stocked physical material',()=>{
+ const game=crafter();
+ game.inventory.Aldric=[{key:'equipment:EQ085',kind:'equipment',id:'EQ085',qty:1},
+  {key:'equipment:EQ105',kind:'equipment',id:'EQ105',qty:1}];
+ game.equipmentDecks={Rare:[],Epic:[]};
+ game.lootDeck=[{id:'LT068',qty:2},'LT070','LT070'];
+ for(const [equipmentId,materialId] of [['EQ085','LT068'],['EQ105','LT070']]){
+  const choice=salvage.options(game,'Aldric').find(option=>option.itemId===equipmentId);
+  assert.equal(choice?.materialId,materialId);
+  const output=salvage.salvage(game,'Aldric',{token:preparation.token(game),itemRef:choice.itemRef});
+  assert.equal(output.materialId,materialId);assert.equal(output.quantity,1);
+  assert.deepEqual(salvage.options(game,'Aldric'),[]);
+  // The next completed Quest starts a separate preparation window.
+  game.campaign.lastQuestOutcome={quest:'Q030',day:3,outcome:'Completed'};
+ }
+ assert.deepEqual(game.inventory.Aldric,[item('LT068'),item('LT070')]);
+ assert.equal(preparation.lootStock(game).reduce((qty,row)=>qty+preparation.lootCopyCount(row,'LT068'),0),1);
+ assert.equal(preparation.lootStock(game).reduce((qty,row)=>qty+preparation.lootCopyCount(row,'LT070'),0),1);
 });
