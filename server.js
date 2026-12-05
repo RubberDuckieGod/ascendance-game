@@ -2725,14 +2725,18 @@ function holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  const W=enemyWorld1074,S=statusRules33627,R=knightsLongsword1061,hero=cmd.targetId,proof=cmd.holdTheLine1061;
  const job=equipmentReactionJob1061(r,ws,cmd,g),source=W.find(g,cmd.sourceUid,false);
  const printed=source&&W.C.byId[W.enemyId(source.en)],immediate=job===r.enemyActivation1074,direct=proof?.directEffect;
- const namedSource=direct&&R.directRule(direct)?.sourceId==='E097'&&W.find(g,proof.sourceId,false)?.en===source?.en;
+ const namedRule=direct&&R.directRule(direct);
+ const namedSource=namedRule&&!namedRule.location&&W.find(g,proof.sourceId,false)?.en===source?.en;
+ const legacy=proof?.legacy===true&&R.legacyEnemy(source?.en)&&job===r.phaseTxn3320;
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
- if(!job||!source||!printed||!proof||typeof proof.hitId!=='string'||
-    (direct?!namedSource:proof.sourceId!==cmd.sourceUid||!dragonfireCounter1061.hitFromActivation(g,{enemy:source.en,printed},proof.hitId,immediate))||
+ const attackMatches=legacy?proof.hitId===R.legacyHitId(g,source.en):printed&&typeof proof?.hitId==='string'&&
+  dragonfireCounter1061.hitFromActivation(g,{enemy:source.en,printed},proof.hitId,immediate);
+ if(!job||!source||!proof||typeof proof.hitId!=='string'||
+    (direct?!namedSource:proof.sourceId!==cmd.sourceUid||!attackMatches)||
     immediate&&W.find(g,job.enemyId,false)?.en!==source.en){
   reject('Hold the Line requires the assigned worker and its current Enemy effect.');return;
  }
- const route=proof.route===undefined?null:dragonfireOverwatch1061.enemyEntryRoute(g,cmd.sourceUid,proof.route);
+ const route=proof.route===undefined?null:legacy?R.legacyRoute(g,source,proof.route):dragonfireOverwatch1061.enemyEntryRoute(g,cmd.sourceUid,proof.route);
  if((source.key!==proof.sourceKey||proof.route!==undefined)&&route?.at(-1)!==proof.sourceKey){
   reject('Hold the Line requires the attacker’s legal Location.');return;
  }
@@ -2749,8 +2753,15 @@ function holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  let receipt;
  if(direct){
-  const expected=W.activationStart(trial,row.en,{choices:{[direct.ability]:direct.targetId},activationPlan:plan=>plan}).effects
-   .find(effect=>effect.ability===direct.ability&&effect.type==='damage');
+  const effects=W.activationStart(trial,row.en,{choices:{[direct.ability]:direct.targetId},activationPlan:plan=>plan}).effects;
+  const declared=effects.find(effect=>effect.ability===direct.ability);
+  let expected=declared;
+  if(namedRule.sourceId==='E096'){
+   const choice=r.enemyChoices1074?.get(proof.resonantTollChoiceId);
+   if(choice?.jobToken!==job.token||choice.ability!==direct.ability||choice.sourceUid!==direct.sourceUid||
+      choice.hero!==direct.targetId||choice.result?.optionId!=='damage'||choice.result.answeredBy!==choice.hero){decline();return;}
+   expected=declared?.options?.find(option=>option.id==='damage')?.effects[0];
+  }
   if(!isDeepStrictEqual(expected,direct)||proof.damage!==expected.amount){decline();return;}
   receipt=R.directOffer(trial,hero,expected);
  }else receipt=R.offer(trial,hero,{...proof,range:undefined});
@@ -4443,7 +4454,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   }
   if(!party3300(g).includes(hero)||!Array.isArray(options)||options.length<1||options.length>8||!Array.isArray(hand)||hand.length>100){reject('Invalid Enemy choice Hero, options, or hand.');return}
   if(options.some(o=>!o||typeof o.id!=='string'||!o.id||o.id.length>100||typeof o.label!=='string'||o.label.length>500)||new Set(options.map(o=>o.id)).size!==options.length||hand.some(c=>!c||typeof c.uid!=='string'||!c.uid||c.uid.length>200)||new Set(hand.map(c=>c.uid)).size!==hand.length){reject('Enemy choice options and cards need distinct identifiers.');return}
-  const c={id,hero,ability:String(ability||'Enemy Ability').slice(0,200),prompt:String(prompt||'Choose how to resolve this Enemy Ability.').slice(0,2000),options:options.map(o=>({id:o.id,label:o.label,...(o.requiresCard?{requiresCard:true}:{})})),hand:hand.map(c=>({uid:c.uid,id:String(c.id||''),name:String(c.name||c.id||'Card').slice(0,200)})),jobToken:job?.token||sourceKey,resolverRole:job?.resolverRole||ws.role,canonical,sourceKey,questSource};rememberEnemyChoice1074(r,c);
+  const c={id,hero,ability:String(ability||'Enemy Ability').slice(0,200),prompt:String(prompt||'Choose how to resolve this Enemy Ability.').slice(0,2000),options:options.map(o=>({id:o.id,label:o.label,...(o.requiresCard?{requiresCard:true}:{})})),hand:hand.map(c=>({uid:c.uid,id:String(c.id||''),name:String(c.name||c.id||'Card').slice(0,200)})),jobToken:job?.token||sourceKey,resolverRole:job?.resolverRole||ws.role,canonical,sourceKey,questSource};
+  if(job&&c.ability==='E096.ResonantToll')c.sourceUid=cmd.sourceUid;
+  rememberEnemyChoice1074(r,c);
   if(!offerEnemyChoice1074(r,rn,c)){r.enemyChoices1074.delete(id);reject('No connected Hero can answer this Enemy choice.')}return;
  }
  const c=r.enemyChoices1074.get(id);if(!c||c.cancelled||!c.canonical&&c.jobToken!==job?.token||ws.role!==c.responderRole){reject('Only the assigned Hero owner may answer this current Enemy choice.');return}

@@ -4698,7 +4698,7 @@ async function endTurn(){
     log(`${en.name} is Engaged at ${p.t.name} and cannot voluntarily leave to pursue ${target.name}.`);
     m=0;
   }
-  while(m>0&&d>effectiveEnemyRange){if(enemyEngagedAt(p.x,p.y)){log(`${en.name} is Engaged and cannot voluntarily Move.`);break}if(hasCond(en,'Rooted')){log(`${en.name} is Rooted and cannot Move.`);break}let cost=isDifficult(p.t)?2:1;if(m<cost){log(`${en.name} cannot leave ${p.t.name}; Difficult Terrain requires 2 Movement.`);break}let n=neighbors(p.x,p.y).sort((a,b)=>distance(a.x,a.y,target.x,target.y)-distance(b.x,b.y,target.x,target.y))[0];if(!n)break;m-=cost;p.t.enemies=(p.t.enemies||[]).filter(x=>x!==en);g.tiles[key(n.x,n.y)].enemies=g.tiles[key(n.x,n.y)].enemies||[];g.tiles[key(n.x,n.y)].enemies.push(en);p=findE(en);en.movedThisActivation322=(en.movedThisActivation322||0)+1;log(`${en.name} moves to ${p.t.name}.`);
+  while(m>0&&d>effectiveEnemyRange){if(enemyEngagedAt(p.x,p.y)){log(`${en.name} is Engaged and cannot voluntarily Move.`);break}if(hasCond(en,'Rooted')){log(`${en.name} is Rooted and cannot Move.`);break}let cost=isDifficult(p.t)?2:1;if(m<cost){log(`${en.name} cannot leave ${p.t.name}; Difficult Terrain requires 2 Movement.`);break}let n=neighbors(p.x,p.y).sort((a,b)=>distance(a.x,a.y,target.x,target.y)-distance(b.x,b.y,target.x,target.y))[0];if(!n)break;m-=cost;window.ascEnemyRuntime1074?.legacyHoldTheLineEntry1061?.(en,key(p.x,p.y),key(n.x,n.y));p.t.enemies=(p.t.enemies||[]).filter(x=>x!==en);g.tiles[key(n.x,n.y)].enemies=g.tiles[key(n.x,n.y)].enemies||[];g.tiles[key(n.x,n.y)].enemies.push(en);p=findE(en);en.movedThisActivation322=(en.movedThisActivation322||0)+1;log(`${en.name} moves to ${p.t.name}.`);
     if(window.ascEnemyRuntime1074?.entryLoot(en)?.stopMovement)m=0;
     if(en.hp>0)await extraEnemyEntryReactionWindow(en,p);
     if(en.hp<=0){p=findE(en);if(p)p.t.enemies=p.t.enemies.filter(x=>x!==en);log(`${en.name} is Defeated before completing its activation.`);break}
@@ -4727,6 +4727,14 @@ async function endTurn(){
     const ap=heroPos('Aldric');target={...target,id:'Aldric',name:heroDisplayName('Aldric'),x:ap.x,y:ap.y,hp:g.hp,armor:aldricArmor()};d=distance(p.x,p.y,target.x,target.y);log('PROTECTION: Aldric redirects the Attack using Unyielding Stand.');
   }
   if(d<=effectiveEnemyRange){let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),shieldWall=shieldWallRangedBonus(target.id,en),armor=Math.max(0,(target.id==='Aldric'?aldricArmor():target.id==='Seraphine'?seraphineArmor():lyraArmor())+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
+   const redirect=await window.ascEnemyRuntime1074?.legacyHoldTheLine1061?.(en,target.id,dmg,effectiveEnemyRange);
+   if(redirect){
+    const pos=heroPos(redirect);
+    target={id:redirect,name:heroDisplayName(redirect),x:pos.x,y:pos.y};
+    atk=enemyAttackValue322(en,p,target);shieldWall=shieldWallRangedBonus(redirect,en);
+    armor=Math.max(0,heroArmorValue(redirect)+shieldWall-enemyArmorIgnore322(en,p));
+    dmg=Math.max(1,die+atk-armor);
+   }
    if(hasCond(en,'Staggered')){
     removeCond(en,'Staggered');
     await window.ascEnemyRuntime1074?.offerMaleficEcho(en,'Staggered');

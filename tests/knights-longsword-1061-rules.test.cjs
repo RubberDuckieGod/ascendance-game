@@ -131,3 +131,39 @@ test('EQ005 a saved objective pulse remains answerable after the source dies in 
  assert.deepEqual([saved.hp,saved.lyra.hp,saved.actions],[11,8,1]);
  assert.equal(Sword.acceptQueuedDamage(saved,'Aldric',choice),null);
 });
+
+test('EQ005 Resonant Toll can redirect the selected damage while a chosen discard stays with its Hero',()=>{
+ const {g,source}=namedFixture('E096','Q051','L176');
+ g.campaign.c56Quest={id:'Q051',objectives:{bell:{loc:'L176',kind:'Bell Lock',hp:1}}};
+ g.lyraHand=[{uid:'known-card'}];g.lyraDiscard=[];g.lyra.conditions=['Inspired'];
+ const toll=()=>W.activationStart(g,source,{choices:{'E096.ResonantToll':'Lyra'},activationPlan:plan=>plan}).effects
+  .find(effect=>effect.ability==='E096.ResonantToll');
+ const [discard,damage]=toll().options.map(option=>option.effects[0]);
+ assert.equal(Sword.directOffer(g,'Aldric',discard),null);
+ W.apply(g,discard);
+ assert.deepEqual([g.lyraHand.length,g.lyraDiscard.length,g.actions,Sword.uses(g).length],[0,1,2,0]);
+ g.conditions=['Hidden'];assert.equal(Sword.directOffer(g,'Aldric',damage),null);g.conditions=[];
+ const redirect=Sword.directAccept(g,'Aldric',damage);W.apply(g,redirect.effect);
+ assert.deepEqual([g.hp,g.lyra.hp,g.actions,S.has(g.lyra,'Inspired')],[11,8,1,true]);
+ assert.equal(Sword.uses(g).length,1);
+ g.campaign.c56Quest.objectives.bell.hp=0;
+ assert.equal(toll(),undefined);
+});
+
+test('EQ005 recognizes the real saved Spiderling fallback and a single legal melee entry',()=>{
+ const {g,source}=namedFixture('E023','Q003','L003');
+ W.activationStart(g,source);
+ const saved=JSON.parse(JSON.stringify(g)),row=W.all(saved).find(entry=>entry.en.enemyId==='E023_SPIDERLING');
+ assert.equal(W.enemyId(row.en),'');
+ assert.equal(Sword.legacyEnemy(row.en),true);
+ assert.equal(Sword.legacyEnemy({...row.en,summoned1074:false}),false);
+ assert.equal(Sword.legacyRoute(saved,row,[row.key,'9,0']),null);
+ saved.tiles['0,0'].enemies=[];
+ assert.deepEqual(Sword.legacyRoute(saved,row,[row.key,'0,0']),[row.key,'0,0']);
+ const offer={victim:'Lyra',sourceId:row.uid,hitId:Sword.legacyHitId(saved,row.en),damage:2,range:0};
+ assert.equal(Sword.offer(saved,'Aldric',offer),null);
+ row.t.enemies=row.t.enemies.filter(enemy=>enemy!==row.en);saved.tiles['0,0'].enemies.push(row.en);
+ const receipt=Sword.accept(saved,'Aldric',offer);
+ assert.equal(receipt.cost,1);assert.equal(saved.actions,1);
+ assert.equal(Sword.accept(saved,'Aldric',offer),null);
+});
