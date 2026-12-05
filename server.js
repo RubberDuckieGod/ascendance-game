@@ -3476,10 +3476,11 @@ function mergeCanonicalHeroes3303(r,incoming){
 }
 function applyHeroChanges3303(r,changes,actor){
  const g=gameFromRoom3300(r);if(!g)return {changed:false,applied:[]};ensureHeroStore3303(r);
- const party=new Set(party3300(g));let changed=false,applied=[],explorationChanged=false,fateChanged=false,resultStatusChanged33628=false;
+ const party=new Set(party3300(g));let changed=false,applied=[],explorationChanged=false,fateChanged=false,resultStatusChanged33628=false,pressureApplied=false;
  for(const c of (Array.isArray(changes)?changes:[]).slice(0,40)){
    const h=String(c?.hero||'');if(!party.has(h)){applied.push({hero:h,ignored:'NOT_PARTY'});continue}
    const before=heroSnapshot3303(g,h);if(!before){applied.push({hero:h,ignored:'NO_STATE'});continue}
+   const pressureBefore=statusRules33627.hollowPressureAvailable(g)?statusRules33627.beneficialStatuses(statusRules33627.body(g,h)):null;
    const delta=Number(c.hpDelta||0);
    if(Number.isFinite(delta)&&delta!==0&&Math.abs(delta)<=99){
     let amount=Math.trunc(delta);
@@ -3532,12 +3533,17 @@ function applyHeroChanges3303(r,changes,actor){
      for(const k of HERO_FLAG_KEYS_3303)if(Object.prototype.hasOwnProperty.call(c.flags,k)){if(k==='travelersCharmRound'){const stamp=Number(c.flags[k]);if(Number.isSafeInteger(stamp)&&stamp===Number(g.round)&&stamp>Number(current[k]??-1)&&merchantTerrain33627.equipped(g,h,'EQ098')&&(g.tiles?.[before.x+','+before.y]?.traits||[]).includes('Difficult Terrain')){next[k]=stamp;flagChanged=true}}else if(!!c.flags[k]!==!!current[k]){next[k]=!!c.flags[k];flagChanged=true}}
      if(flagChanged){heroFlagsWrite3303(g,h,next);changed=true}
    }
+   if(pressureBefore)for(const status of statusRules33627.beneficialStatuses(statusUnit)){
+    if(pressureBefore.includes(status))continue;
+    const pressure=statusRules33627.hollowPressure(g,h,status,{log:line=>(g.adventureLog??=[]).unshift(line)});
+    if(pressure){changed=true;resultStatusChanged33628=true;pressureApplied=true;break}
+   }
    const after=heroSnapshot3303(g,h);
    if(before.hp>0&&after.hp<=0){const prior=JSON.stringify(g.campaign?.heroFates?.[h]||null);statusRules33627.markHeroDefeated(g,h);fateChanged=fateChanged||prior!==JSON.stringify(g.campaign?.heroFates?.[h]||null)}
    if(before.hp<=0&&after.hp>0&&['Downed','Lost'].includes(g.campaign?.heroFates?.[h]?.status)){g.campaign.heroFates[h]={status:'Active',quest:g.campaign.currentQuest,day:g.campaign.day};fateChanged=true}
    applied.push({hero:h,hpBefore:before.hp,hpAfter:after.hp,from:{x:before.x,y:before.y},to:{x:after.x,y:after.y},conditions:after.conditions,flags:after.flags});
  }
- return {changed,applied,explorationChanged,fateChanged,statusChanged:resultStatusChanged33628};
+ return {changed,applied,explorationChanged,fateChanged,statusChanged:resultStatusChanged33628,pressureApplied};
 }
 
 
@@ -3750,6 +3756,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  firstVisit1061.preserve(current,next);
  C1058.preserveLostChild(current,next);
  statusRules33627.woundPreserve(current,next);
+ statusRules33627.preserveHollowPressure(current,next,{phaseResult,freshAttempt});
  statusRules33627.preservePerfectForm(current,next);
  worldTreeBow1061.preserve(current,next);
  healingSummons33627.preserveCanonical(current,next,{phaseResult});
@@ -5636,7 +5643,7 @@ wss.on('connection',ws=>{
    const spiritCourtChoice=fv&&cmd.feature==='L129'&&cmd.action==='pick'?
     String(g.firstVisit1061?.entries?.L129?.pending?.choices?.[cmd.indices?.[0]]||''):'';
    const runicFirstVisit=spiritCourtChoice.startsWith('craft-rune:'),rosaryFirstVisit=spiritCourtChoice==='craft:CR061';
-   const mechanicsBaseline1061=captainsOrders1061.record(g)?.stage==='alive'||earthbreakerChoice||rowanOneShot||lucienStorm||kaelBeyond||nightSovereign||garrukAttackAction||drivingAction||reloadExplosiveCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||earthbreakerChoice||rowanOneShot||lucienStorm||kaelBeyond||nightSovereign||garrukAttackAction||drivingAction||reloadExplosiveCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result,titanStatusOffer=null;
    if(extraTurnSource){
@@ -6072,6 +6079,8 @@ wss.on('connection',ws=>{
      if(result.beastReward?.gold)r.goldContext1067={source:'Encounter reward',hero,cardId:result.beastReward.cardId,detail:result.beastReward.name};
      if(firstVisitReward1061?.action==='deposit'&&result.reward.gold)cacheRewardContext1061(r,[{hero,locationId:'L033',reward:result.reward}]);
      if(firstVisitReward1061?.action==='forgotten-runes'&&result.reward.gold)cacheRewardContext1061(r,[{hero,locationId:'L049',reward:result.reward}]);
+     const pressure=statusRules33627.settleHollowPressure(g,trial);
+     if(pressure)result.hollowPressure=pressure;
      recordEnemyCardRecovery1074(trial,heroCardZones3310(g,'Aldric'),heroCardZones3310(trial,'Aldric'));r.latestState.game=trial;
      if(result.search){
       const p=mechanics33621.pos(trial,hero),tileKey=`${p.x},${p.y}`;
@@ -6126,7 +6135,7 @@ wss.on('connection',ws=>{
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
     if(rosaryFirstVisit){reject('The Consecrated Rosary craft could not be saved. Retry the same choice.');return;}
-    const action=result.captainsOrders1061?'Lookout Captain defeat':earthbreakerChoice?'Earthbreaker choice':rowanOneShot?'One Shot, One Legend':nightSovereign?'Night Sovereign activation':lucienStorm?'Storm of Blades':kaelBeyond?'Beyond Motion':drivingAction?'Driving Assault':rampageMove||rampageStrike?'Rampage':titanStart||titanExtra?'Titan Unbound':furyFollowUp?'Relentless Fury':reloadExplosiveCrossbow?'Reload':startReality?'Master of Reality activation':startTimeStop||declineTimeStop?'Time Stop choice':runicFirstVisit?'Spirit Court Equipment etching':extraReaction?.pending?'extra-turn damage Reaction':chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareOil?'Goblinbane Oil preparation':useWargSalve?'Warg-Hunter Salve use':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
+    const action=result.hollowPressure?'Hollow Pressure':result.captainsOrders1061?'Lookout Captain defeat':earthbreakerChoice?'Earthbreaker choice':rowanOneShot?'One Shot, One Legend':nightSovereign?'Night Sovereign activation':lucienStorm?'Storm of Blades':kaelBeyond?'Beyond Motion':drivingAction?'Driving Assault':rampageMove||rampageStrike?'Rampage':titanStart||titanExtra?'Titan Unbound':furyFollowUp?'Relentless Fury':reloadExplosiveCrossbow?'Reload':startReality?'Master of Reality activation':startTimeStop||declineTimeStop?'Time Stop choice':runicFirstVisit?'Spirit Court Equipment etching':extraReaction?.pending?'extra-turn damage Reaction':chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareOil?'Goblinbane Oil preparation':useWargSalve?'Warg-Hunter Salve use':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
     reject(`The ${action} could not be saved. Retry the same action.`);return;
    }
    const acknowledge=()=>send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});
@@ -6520,7 +6529,9 @@ wss.on('connection',ws=>{
    const paidMove=paidSkullcrusherMove1061(g,hero),paidTower=towerMovePayment1061(g,hero);
    const settlesVolatile=typeof cmd.reinforcedVolatile1061==='boolean'&&t?.turnHero===hero&&
     volatileReinforcedActive1061(g,hero)&&!!g.reinforcedVolatile1061.attackId;
-   const armorBaseline=settlesVolatile&&{...scoutRoomBaseline1061(r),processedHero3303:new Map(r.processedHero3303)};
+   const tracksHollowPressure=statusRules33627.hollowPressureAvailable(g);
+   const heroCommandBaseline=(settlesVolatile||tracksHollowPressure)&&
+    {...scoutRoomBaseline1061(r),processedHero3303:new Map(r.processedHero3303)};
    const enemyProof1074=prepareEnemyHero1074(g,cmd,hero);if(enemyProof1074.error){
     if(paidTower||paidMove&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change.hero===hero&&change.to)){
      if(paidTower){
@@ -6568,9 +6579,10 @@ wss.on('connection',ws=>{
     r.heroSeq3303=Number(r.heroSeq3303||0)+1;
     if(result.explorationChanged)bumpExplore3305(r);
     if(runeChapelUnlocked)r.revision=Number(r.revision||0)+1;
-    if(!saveRoomState(rn,r.latestState)&&armorBaseline){
-     Object.assign(r,armorBaseline);
-     send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'The Volatile Magic protection could not be saved.',heroState:heroPublic3303(r)}});
+    if(!saveRoomState(rn,r.latestState)&&heroCommandBaseline&&(settlesVolatile||result.pressureApplied)){
+     Object.assign(r,heroCommandBaseline);
+     const effect=result.pressureApplied?'Hollow Pressure':'The Volatile Magic protection';
+     send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:effect+' could not be saved.',heroState:heroPublic3303(r)}});
      return;
     }
    }

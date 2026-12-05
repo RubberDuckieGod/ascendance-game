@@ -488,6 +488,7 @@ function grant(g,h,status,context={},actor=h){
  if(ben&&alive(g,'Asha')&&Number(g.asc329?.totem?.[kk]||0)>0&&level(g,'Asha')>=7&&r.round[`${stamp('Spirit Chorus')}:${h}`]!==g.round){r.round[`${stamp('Spirit Chorus')}:${h}`]=g.round;r.round[stamp('Spirit Chorus')]=g.round;heal(g,h,1,context,'Asha')}
  if(ben&&alive(g,'Asha')&&Number(g.asc329?.totem?.[kk]||0)>0&&level(g,'Asha')>=9)queueChoice(g,context.actor||actor,{type:'drawDiscard',owner:'Asha',hero:h,tileKey:kk,key:stamp('Spirit Conclave'),label:'Spirit Conclave'});
  if(h==='Seraphine'&&status==='Guarded'&&level(g,h)>=11&&here(g,kk).some(w=>w!==h))queueChoice(g,context.actor||actor,{type:'guardedHero',owner:h,tileKey:kk,key:'Seraphine::Sanctified Vanguard',label:'Sanctified Vanguard'});
+ S?.hollowPressure(g,h,status,{random:context.random,log:context.log});
  return true;
 }
 function heal(g,h,n,context,actor){const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;return status.withRecovery(body(g,h),()=>healCore(g,h,n,context,actor))}

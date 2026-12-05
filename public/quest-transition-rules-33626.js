@@ -204,20 +204,34 @@ function eldergroveAid(c){
  }
  return {swift,sites};
 }
-function thornCourtObjectives(game,quest){
- if(quest!=='Q041'&&quest!=='Q042')return null;
- const ward=quest==='Q042',loc=ward?'L146':'L145',hp=ward?2:1;
- const carriesSigil=ward&&(game.partyQuestItems||[]).some(item=>typeof item==='string'?item==='LT175':
-  item?.id==='LT175'&&(item.qty==null||Number(item.qty)>0));
- const count=(party(game).length===1?2:3)-Number(carriesSigil);
- return Object.fromEntries(Array.from({length:count},(_,index)=>[`${loc}#${index}`,{loc,hp,max:hp}]));
+function partyHoldsQuestItem(game,id){
+ return (game.partyQuestItems||[]).some(item=>typeof item==='string'?item===id:
+  item?.id===id&&(item.qty==null||Number(item.qty)>0));
+}
+const eldergroveObjectiveSetup={
+ Q041:{loc:'L145',hp:1,count:3},
+ Q042:{loc:'L146',hp:2,count:3},
+ Q044:{loc:'L154',hp:2,count:3},
+ Q045:{loc:'L155',hp:1,count:4}
+};
+function eldergroveObjectives(game,quest){
+ const setup=eldergroveObjectiveSetup[quest];
+ if(!setup)return null;
+ const {loc,hp,count}=setup;
+ const solo=party(game).length===1;
+ const wardRemoved=quest==='Q042'&&partyHoldsQuestItem(game,'LT175');
+ const feedingRootDamaged=quest==='Q045'&&partyHoldsQuestItem(game,'LT176');
+ const slots=count-Number(solo)-Number(wardRemoved);
+ return Object.fromEntries(Array.from({length:slots},(_,index)=>[
+  `${loc}#${index}`,{loc,hp,max:hp,...(feedingRootDamaged&&index===0?{heartseedDamage1061:1}:{})}
+ ]));
 }
 function hollowBloomSetup(game){
  const c=game.campaign||{},size=party(game).length;
  const track=Number(c.c4Blight??2),blight=Number.isFinite(track)?Math.max(0,Math.min(8,Math.trunc(track))):2;
  const {swift,sites}=eldergroveAid(c);
  const effectiveBlight=Math.max(0,blight-Number(sites.has('L130')));
- const heartseed=c.c4FreeSpiritsAllied===true||(game.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)==='LT176');
+ const heartseed=c.c4FreeSpiritsAllied===true||partyHoldsQuestItem(game,'LT176');
  const enemyIds=['E086','E085'];
  if(size>1)enemyIds.push('E080');
  if(size===3)enemyIds.push('E085');
@@ -890,9 +904,9 @@ function validate(before,proposed,command={}){
  if(veiledSanctum)preserved.genericQuest=veiledSanctum.quest;
  if(mountainHeart){preserved.c34Quest=mountainHeart.quest;preserved.c3Instability=mountainSetup.instability}
  if(hollowBloom){preserved.c34Quest=hollowBloom.quest;preserved.c4Blight=bloomSetup.blight}
- const thornCourt=thornCourtObjectives(before,quest);
- if(thornCourt)preserved.c34Quest={id:quest,resolved:false,counters:{},
-  flags:{optional:{},transformed:false,revealed:{[startingLocation(quest)]:true}},objectives:thornCourt};
+ const eldergrove=eldergroveObjectives(before,quest);
+ if(eldergrove)preserved.c34Quest={id:quest,resolved:false,counters:{},
+  flags:{optional:{},transformed:false,revealed:{[startingLocation(quest)]:true}},objectives:eldergrove};
  if(breakwater){
   preserved.c56Quest=breakwater.quest;preserved.c5Doomtide=breakwaterPlan.doomtide;
   if(breakwaterPlan.stormgateFlooded)preserved.c5StormgateFlooded=true;
@@ -935,5 +949,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,thornCourtObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

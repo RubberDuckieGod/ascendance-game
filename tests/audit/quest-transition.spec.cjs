@@ -3984,3 +3984,113 @@ test('Thornsigil: the authenticated paid Q041 reward opens Q042 with two intact 
   await expect.poll(()=>host.evaluate(thornsigilState)).toMatchObject(expected);
  }finally{await connected.close()}
 });
+
+function prepareHeartseedWardCheckpoint(){
+ const heroes=[...g.partyHeroes];
+ init('Q044',heroes);
+ g.campaign.instanceId32537='heartseed-ward-checkpoint';g.campaign.c4Blight=7;
+ g.partyQuestItems=[];
+ const sanctuary=LOCS.find(location=>location.id==='L154');
+ const binding=Object.values(g.campaign.c34Quest.objectives);
+ if(!sanctuary||binding.length!==(heroes.length===1?2:3)||binding.some(row=>row.hp!==2)){
+  throw Error('Expected the authored Binding Totems at Rootbound Sanctuary.');
+ }
+ for(const row of binding.slice(0,-1))row.hp=0;
+ binding.at(-1).hp=1;
+ g.tiles['1,0']={...structuredClone(sanctuary),enemies:[],revealed:true,visited:true,revealResolved:true};
+ g.hero={x:1,y:0};g.activeHero=g.turnHero='Aldric';g.actions=3;
+ g.round=3;g.phase='Hero Phase';g.campaign.downtime=false;
+ const tonic=g.lootDeck.indexOf('LT009');
+ if(tonic<0)throw Error('The physical Focus Tonic stock is empty.');
+ g.lootDeck.splice(tonic,1);addInventoryItem('Aldric','LT009','loot',1);
+}
+function heartseedWardView(game=g){
+ const c=game.campaign,q=c.c34Quest,tonic=game.inventory.Aldric.find(row=>row.id==='LT009');
+ return {quest:c.currentQuest,status:c.questStatus[c.currentQuest],downtime:c.downtime,actions:game.actions,
+  ward:game.partyQuestItems.filter(item=>(typeof item==='string'?item:item.id)==='LT176'),
+  roots:Object.values(q?.objectives||{}).map(row=>[row.loc,row.hp,row.heartseedDamage1061||0]),
+  inspired:game.conditions.some(condition=>(typeof condition==='string'?condition:condition.name)==='Inspired'),
+  tonic:tonic?.qty||0,pressure:game.hollowPressure1061};
+}
+async function advanceHeartseedWard(page){
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click({timeout:8000});
+ await page.waitForFunction(()=>g.campaign.downtime);
+ await page.evaluate(()=>startCampaignQuest('Q045'));
+}
+async function drinkHeartseedTonic(page){
+ return page.evaluate(async()=>{
+  const row=g.inventory.Aldric.find(row=>row.id==='LT009');
+  if(!row)throw Error('No physical Focus Tonic is available.');
+  return useConsumable('Aldric',row.key);
+ });
+}
+test('Heartseed Ward: solo paid Binding Totem starts Q045 with the damaged Root and prevents a real low Focus Tonic pressure roll',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{
+  init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbySetMultiplayerControls('local','LOCAL-HEARTSEED','Aldric');lobbyClose();render();
+ },prepareHeartseedWardCheckpoint.toString());
+ expect(await page.evaluate(heartseedWardView)).toMatchObject({quest:'Q044',status:'Available',ward:[],roots:[['L154',0,0],['L154',1,0]]});
+ await page.evaluate(()=>genericQuestAction('primary'));
+ await expect.poll(()=>page.evaluate(heartseedWardView)).toMatchObject({quest:'Q044',status:'Completed',ward:['LT176']});
+ await advanceHeartseedWard(page);
+ await expect.poll(()=>page.evaluate(heartseedWardView)).toMatchObject({quest:'Q045',status:'Available',ward:['LT176'],
+  roots:[['L155',1,1],['L155',1,0],['L155',1,0]],tonic:1,inspired:false});
+ const before=await page.evaluate(heartseedWardView);
+ const result=await page.evaluate(async()=>{
+  const roll=Math.random;
+  try{
+   Math.random=()=>0;
+   const row=g.inventory.Aldric.find(row=>row.id==='LT009');
+   return await useConsumable('Aldric',row.key);
+  }finally{Math.random=roll}
+ });
+ expect(result?.error).toBeUndefined();
+ await expect.poll(()=>page.evaluate(heartseedWardView)).toMatchObject({quest:'Q045',actions:before.actions-1,ward:['LT176'],
+  inspired:true,tonic:0,pressure:{hero:'Aldric',status:'Inspired',roll:1,ward:true,lost:false}});
+ const root=await page.evaluate(()=>{
+  const cathedral=LOCS.find(location=>location.id==='L155');
+  g.tiles['1,0']={...structuredClone(cathedral),revealed:true,visited:true,revealResolved:true,enemies:[]};
+  g.hero={x:1,y:0};genericQuestAction('primary');
+  return g.campaign.c34Quest.objectives['L155#0'].hp;
+ });
+ expect(root).toBe(0);
+ expect((await page.evaluate(heartseedWardView)).actions).toBe(before.actions-2);
+});
+
+test('Heartseed Ward: the authenticated final Binding Totem pays one Ward, damages one Q045 Root, and survives rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',peerHero:'Lyra',prepare:prepareHeartseedWardCheckpoint,fromDisk:true,restoreRound:3});
+ const [host,peer]=connected.pages;
+ const claim=async()=>{
+  await expect.poll(async()=>{
+   await host.evaluate(()=>{const turn=ascRoomTurn33618.state();if(turn&&!turn.turnHero&&!turn.passed.Aldric)ascRoomTurn33618.claim()});
+   return host.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  },{timeout:12000}).toBe('Aldric');
+ };
+ try{
+  await claim();
+  expect(await host.evaluate(heartseedWardView)).toMatchObject({quest:'Q044',status:'Available',ward:[],
+   roots:[['L154',0,0],['L154',0,0],['L154',1,0]]});
+  await host.evaluate(()=>genericQuestAction('primary'));
+  await expect.poll(async()=>{const saved=await canonical(peer);return [saved.campaign.questStatus.Q044,saved.partyQuestItems]})
+   .toEqual(['Completed',['LT176']]);
+  await advanceHeartseedWard(host);
+  const expected={quest:'Q045',status:'Available',ward:['LT176'],roots:[['L155',1,1],['L155',1,0],['L155',1,0],['L155',1,0]]};
+  for(const page of connected.pages)await expect.poll(()=>page.evaluate(heartseedWardView)).toMatchObject(expected);
+  await claim();
+  const before=await host.evaluate(heartseedWardView);
+  const result=await drinkHeartseedTonic(host);
+  expect(result?.error).toBeUndefined();
+  await expect.poll(()=>peer.evaluate(heartseedWardView)).toMatchObject({...expected,actions:before.actions-1,
+   inspired:true,tonic:0,pressure:{hero:'Aldric',status:'Inspired',lost:false}});
+  const after=await canonical(peer),receipt=after.hollowPressure1061;
+  expect(receipt.ward).toBe(receipt.roll<=2);
+  await host.evaluate(()=>mpSocket.close());
+  await host.waitForFunction(()=>!mpConnected());
+  await host.reload({waitUntil:'domcontentloaded'});
+  await host.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await host.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=false;mpConnect()},connected.code);
+  await host.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await expect.poll(()=>host.evaluate(heartseedWardView)).toMatchObject({...expected,inspired:true,tonic:0,pressure:receipt});
+ }finally{await connected.close()}
+});

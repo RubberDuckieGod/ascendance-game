@@ -204,7 +204,9 @@ function apply(g,e,options={}){
   if(!lingering&&!S.application(unit,n,{game:g,hero:e.targetId}).allowed)return false;
   if(!S.has(unit,n))(unit.conditions??=[]).push(n);
   const granted=grant(g,{...e,status:n});S.recordTemporaryApplication(unit,n,{wasPresent,source:'enemy1074:'+effectKey(granted),round:g.round,token:unit.statusActivation33627?.start??null,duration:e.duration==='endNextHeroActivation'?'Until the end of your next activation.':e.duration==='startNextHeroActivation'?'Until the start of your next activation.':'Until removed.'});
-  if(source&&A.afterApply)run(g,source,'afterApply',[e,true],options);log(options,(e.targetId||q?.en.name)+' gains '+n+' ('+e.ability+').');return true;
+  if(source&&A.afterApply)run(g,source,'afterApply',[e,true],options);log(options,(e.targetId||q?.en.name)+' gains '+n+' ('+e.ability+').');
+  if(e.targetId&&!wasPresent&&S.hollowPressure(g,e.targetId,n,{random:options.random,log:options.log})?.lost)retire(g,granted);
+  return true;
  }
  case 'removeStatus':{
   if(!unit)return false;let names=e.statuses||[];if(e.beneficial)names=(unit.conditions||[]).filter(c=>/Beneficial/i.test(S.definitions.byName[S.name(c)]?.Type||S.definitions.byName[S.name(c)]?.Category||'')).slice(0,e.count||99).map(S.name);for(const n of names)S.remove(unit,n);return true;
@@ -504,14 +506,14 @@ function nightglassFade(g,hero,tile,target,{isAttack=false,random,deferNightglas
  const wearer=body(g,hero);
  if(!tile||!target||num(target.hp)!==0||!party(g).includes(hero)||!(num(wearer?.hp)>0)||
     !S.nightglassEquipped(g,hero)||(tile.enemies||[]).some(enemy=>enemy!==target&&num(enemy.hp)>0))return false;
- if(S.pendingEclipseTile(g,hero,'Hidden')){
+ if(S.pendingEclipseTile(g,hero,'Hidden')||S.pendingHollowPressure(g,hero,'Hidden')){
   if(deferNightglassEclipse){deferNightglassEclipse(wearer);return false}
   // Room Attacks still have their previous concealment until the Hero ledger arrives.
   if(isAttack)S.remove(wearer,'Hidden');
  }
  if(S.has(wearer,'Hidden')||!S.application(wearer,'Hidden',{game:g,hero}).allowed)return false;
  (wearer.conditions??=[]).push('Hidden');
- if(!S.eclipseCheck(g,hero,'Hidden',random))return false;
+ if(!S.eclipseCheck(g,hero,'Hidden',random)||S.hollowPressure(g,hero,'Hidden',{random})?.lost)return false;
  S.recordApplication(wearer,'Hidden',{round:g.round});
  return true;
 }
