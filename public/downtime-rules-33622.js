@@ -72,9 +72,9 @@
   return reservedEquipmentRarities[row.id];
  }
  const equipmentDeckRarities=new Set(['Common','Uncommon','Rare','Epic','Legendary']);
- const resourceRules=()=>typeof module==='object'&&module.exports?require('./downtime-resource-rules-33622.js'):root.ascDowntimeResourceRules33622;
+ const equipmentCatalog=()=>typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):root.ascMerchantTerrainRules33627;
  function ordinaryEquipmentRarity(resultId){
-  const rarity=resourceRules()?.equipmentDefinition(resultId)?.rarity;
+  const rarity=equipmentCatalog()?.definition(resultId,'equipment')?.rarity;
   return equipmentDeckRarities.has(rarity)?rarity:null;
  }
  const requiredWorkbenchStock={CR043:'Common',CR046:'Uncommon',CR049:'Common'};
