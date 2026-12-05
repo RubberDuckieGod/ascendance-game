@@ -2126,6 +2126,7 @@ function renderRelentlessFury1061(){
  furyPrompted1061=offer.id;
  queueMicrotask(async()=>{
   if(game!==G()){furyPrompted1061=null;renderRelentlessFury1061();return}
+  if(window.ascMaulOfTheMountain1061?.pending(game).length){furyPrompted1061=null;return}
   if(rules.pending(game,h)?.id!==offer.id)return;
   const targets=rules.targets(game),lines=targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
   const raw=targets.length?prompt('Relentless Fury — choose a different Enemy here for the free Basic Attack.\n0. Decline\n'+lines.join('\n')):null;
@@ -2150,11 +2151,12 @@ function renderTitanFollowUp1061(){
  const titan=window.ascGarrukTitan1061,game=G();
  if(!game)return;
  const offer=titan?.pending(game,controlledHero());
- if(!offer||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
+ if(!offer||window.ascMaulOfTheMountain1061?.pending(game).length||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
     online()&&window.ascRoomTurn33618?.state()?.turnHero!=='Garruk')return;
  titanPrompted1061=offer.id;
  queueMicrotask(async()=>{
   if(game!==G()){titanPrompted1061=null;renderTitanFollowUp1061();return}
+  if(window.ascMaulOfTheMountain1061?.pending(game).length){titanPrompted1061=null;return}
   if(titan.pending(game,'Garruk')?.id!==offer.id)return;
   const targets=titan.targets(game),list=targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
   const raw=targets.length?prompt('Titan Unbound — choose a different Enemy here for the extra Basic Attack.\n0. Decline\n'+list.join('\n')):null;

@@ -33,11 +33,12 @@ async function join(page,room,hero){
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
 const rampageUid='native-rampage-one-copy';
-function setup({local,uid}){
+function setup({local,uid,maul=false}){
  init('Q003',['Garruk','Aldric']);lobbyClose();
  if(local)lobbySetMultiplayerControls('local','LOCAL-RAMPAGE','Garruk');
  Object.assign(g.campaign,{instanceId32537:'native-rampage-with-etched-sword',downtime:false});
  g.activeHero='Garruk';g.round=2;g.adventureStarted32723=true;
+ if(maul){g.xp.Garruk=13500;g.levels.Garruk=16;}
  const origin=g.tiles['0,0'];
  Object.assign(origin,{edges:{E:true,N:true},revealed:true,revealResolved:true,visited:true,enemies:[]});
  const enemy=(name,hp)=>({...encounterEnemy320('E001'),name,hp,max:50,maxHp:50,armor:0});
@@ -51,12 +52,21 @@ function setup({local,uid}){
  if(!card||card.cost!==2)throw Error('The fixture needs the printed two-Action Rampage.');
  Object.assign(body,{x:0,y:0,actions:3,conditions:[],hand:[{...card,uid}],
   deck:body.deck.filter(held=>held.id!==card.id),discard:body.discard.filter(held=>held.id!==card.id)});
- const stock=g.equipmentDecks.Uncommon;
- if(!stock.includes('EQ004'))throw Error('The fixture needs the physical Steel Longsword in its stock.');
- stock.splice(stock.indexOf('EQ004'),1);
- const equipped=g.equipped.Garruk??={};
- if(equipped.Weapon)addInventoryItem('Garruk',equipped.Weapon,'equipment',1);
- Object.assign(equipped,{Weapon:'EQ004',Offhand:null,Shield:null,Accessory:[]});
+ const weapon=maul?'EQ023':'EQ004',stock=g.equipmentDecks[maul?'Rare':'Uncommon'],index=stock.indexOf(weapon);
+ if(index<0)throw Error('The fixture needs the physical Weapon from stock.');
+ stock.splice(index,1);
+ if(maul){
+  addInventoryItem('Garruk',weapon,'equipment',1);
+  equipInventoryItem('Garruk','equipment:'+weapon);
+  if(g.equipped.Garruk.Weapon!==weapon)throw Error('Garruk could not equip the stock Maul.');
+  const emberIndex=g.lootDeck.indexOf('LT147');
+  if(emberIndex<0)throw Error('The fixture needs the one stocked Dragonfire Ember.');
+  g.lootDeck.splice(emberIndex,1);addInventoryItem('Garruk','LT147','loot',1);
+ }else{
+  const equipped=g.equipped.Garruk??={};
+  if(equipped.Weapon)addInventoryItem('Garruk',equipped.Weapon,'equipment',1);
+  Object.assign(equipped,{Weapon:weapon,Offhand:null,Shield:null,Accessory:[]});
+ }
  const base=ascEnemyHeroAttack1074.preview(g,'Garruk',{key:'0,0'}).attackValue;
  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
   professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
@@ -66,9 +76,9 @@ function setup({local,uid}){
  if(work.error)throw Error(work.error);
  const target=ascDowntimeRules33622.craftState(g,'Garruk','CR183').targets?.find(row=>row.slot==='Weapon');
  const mount=ascDowntimeRules33622.craft(g,'Garruk','CR183',{targetReference:target?.reference});
- if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Garruk','EQ004')!==1)throw Error(mount.error||'The sword was not etched.');
+ if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Garruk',weapon)!==1)throw Error(mount.error||'The Weapon was not etched.');
  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
- g.tiles['1,0'].enemies=[enemy('Primary Raider',base+3),enemy('Second Raider',50),enemy('Unchosen Raider',50)];
+ g.tiles['1,0'].enemies=[enemy('Primary Raider',base+3+(maul?5:0)),enemy('Second Raider',50),enemy('Unchosen Raider',50)];
  g.tiles['0,-1'].enemies=[enemy('Other Location Raider',50)];
  render();
  const snapshot=serializableGameState();snapshot.adventureStarted32723=true;
@@ -76,10 +86,16 @@ function setup({local,uid}){
 }
 function state(){
  const garruk=runtimeHeroState('Garruk');
+ const maul=ascMaulOfTheMountain1061.pending(g,'Garruk');
  return {receipt:g.garrukRampage1061,position:[garruk.x,garruk.y],actions:garruk.actions,
   hand:garruk.hand.filter(card=>card.id==='H012-007').map(card=>card.uid),
   discard:garruk.discard.filter(card=>card.id==='H012-007').map(card=>card.uid),
-  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp])))};
+  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
+  locations:Object.fromEntries(Object.entries(g.tiles).flatMap(([tileKey,tile])=>tile.enemies.map(enemy=>[enemy.name,tileKey]))),
+  maul,maulTargets:maul.map(offer=>{
+   const entry=ascEnemyWorld1074.find(g,offer.target);return entry?.en.roomEnemyId3301||entry?.uid;
+  }),titan:g.garrukTitan1061,
+  ember:g.dragonfireEmber1061?.Garruk||null};
 }
 function choose(dialog,name){
  const row=dialog.message().split('\n').find(line=>line.includes(name));
@@ -143,6 +159,82 @@ for(const online of [false,true])test(`Rampage moves and pays once for the etche
    await garruk.waitForFunction(id=>rampagePackets.some(packet=>packet.data?.id===id&&
     (packet.type==='MECHANICS_COMMAND_REJECTED'||packet.type==='MECHANICS_COMMAND_ACK'&&packet.data.duplicate)),replay.id);
    await expect.poll(()=>peer.evaluate(state)).toEqual(accepted);
+  }
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const online of [false,true])test(`An etched Maul keeps Rampage and Titan Unbound ordered in ${online?'two clients':'solo'}`,async({browser})=>{
+ test.setTimeout(90000);
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [garruk,peer]=await Promise.all(contexts.map(context=>context.newPage())),prompts=[],sent=[];
+ try{
+  garruk.on('dialog',dialog=>{
+   const message=dialog.message();prompts.push(message);
+   const name=message.startsWith('Titan Unbound —')?'Unchosen Raider':message.includes('connected revealed Location')?'Forest Path':
+    message.includes('+2 Attack')?'Primary Raider':'Second Raider';
+   return choose(dialog,name);
+  });
+  garruk.on('websocket',socket=>socket.on('framesent',frame=>{
+   const packet=JSON.parse(frame.payload);
+   if(packet.type==='MECHANICS_COMMAND'&&/^(GARRUK_RAMPAGE|TITAN_UNBOUND|MAUL_PUSH)/.test(packet.data.op))sent.push(packet.data);
+  }));
+  await visit(garruk);
+  const {snapshot,base,instance}=await garruk.evaluate(setup,{local:!online,uid:rampageUid,maul:true}),room='MAULRAMPAGETITAN'+Date.now();
+  if(peer){
+   await visit(peer);
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));
+   await join(garruk,room,'Garruk');await join(peer,room,'Aldric');
+   await garruk.evaluate(()=>ascRoomTurn33618.claim());
+   await garruk.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const ability=garruk.locator('#heroAbilities3360 button[data-lv3360="16"]');
+  await expect(ability).toBeEnabled();await ability.click();
+  await expect.poll(async()=>(await garruk.evaluate(state)).titan?.active).toBe(true);
+  expect((await garruk.evaluate(state)).actions).toBe(2);
+  await garruk.locator('#runtimeHeroHand').getByRole('button',{name:/Rampage/}).click();
+  const panel=garruk.getByRole('group',{name:'Earthbreaker choice'});
+  await expect(panel).toContainText('Second Raider');
+  const waiting=await garruk.evaluate(state);
+  expect(waiting).toMatchObject({actions:0,discard:[rampageUid],position:[1,0],hp:{'Second Raider':50-base-7,'Unchosen Raider':50},
+   titan:{offer:{weapon:{id:'EQ023',instanceId:instance}},attacks:[]},receipt:{stage:'finished',attacks:[
+    {damage:base+8,defeated:true,basic:false,weaponId:'EQ023',weaponInstanceId:instance},
+    {damage:base+7,defeated:false,basic:true,weaponId:'EQ023',weaponInstanceId:instance}]},
+   ember:{eventId:waiting.receipt.id+':bonus'}});
+  expect(prompts.some(message=>message.startsWith('Titan Unbound —'))).toBe(false);
+  expect(waiting.maul).toHaveLength(1);
+  expect(waiting.maul[0].weapon).toBe(instance);
+  expect(waiting.maulTargets).toEqual([waiting.receipt.attacks[1].enemyId]);
+  if(peer){
+   await expect.poll(()=>peer.evaluate(state)).toEqual(waiting);
+   await expect(peer.getByRole('group',{name:'Earthbreaker choice'})).toHaveCount(0);
+   const id=await garruk.evaluate(offerId=>{
+    const id=crypto.randomUUID();
+    mpSend('MECHANICS_COMMAND',{id,op:'TITAN_UNBOUND_EXTRA_1061',hero:'Garruk',round:g.round,offerId,targetId:null});return id;
+   },waiting.titan.offer.id);
+   await garruk.waitForFunction(id=>rampagePackets.some(packet=>packet.type==='MECHANICS_COMMAND_REJECTED'&&packet.data.id===id&&/Earthbreaker/.test(packet.data.reason)),id);
+   await visit(garruk);await join(garruk,room,'Garruk');
+   await expect.poll(()=>garruk.evaluate(state)).toEqual(waiting);
+  }
+  const push=panel.getByRole('button',{name:/^Push to /});
+  await expect(push).toHaveCount(1);await push.click();
+  await expect(panel).toContainText('Unchosen Raider');
+  const followUp=await garruk.evaluate(state);
+  expect(followUp).toMatchObject({actions:0,locations:{'Second Raider':'0,0','Unchosen Raider':'1,0'},
+   hp:{'Second Raider':50-base-7,'Unchosen Raider':50-base-6},titan:{offer:null,attacks:[
+    {damage:base+6,etched:true,weapon:{id:'EQ023',instanceId:instance}}]},ember:waiting.ember});
+  expect(followUp.maul).toHaveLength(1);
+  expect(followUp.maul[0].id).not.toBe(waiting.maul[0].id);
+  const extra=prompts.find(message=>message.startsWith('Titan Unbound —'));
+  expect(extra).toContain('Unchosen Raider');expect(extra).not.toContain('Second Raider');
+  await panel.getByRole('button',{name:'Decline Push',exact:true}).click();
+  await expect(panel).toHaveCount(0);
+  const finished=await garruk.evaluate(state);
+  expect(finished).toMatchObject({actions:0,maul:[],hp:followUp.hp,locations:followUp.locations});
+  if(peer){
+   await expect.poll(()=>peer.evaluate(state)).toEqual(finished);
+   expect(sent.filter(packet=>packet.op==='GARRUK_RAMPAGE_MOVE_1061')).toHaveLength(1);
+   expect(sent.filter(packet=>packet.op==='MAUL_PUSH_1061')).toHaveLength(2);
+   expect(sent.filter(packet=>packet.op==='TITAN_UNBOUND_EXTRA_1061'&&packet.targetId)).toHaveLength(1);
   }
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

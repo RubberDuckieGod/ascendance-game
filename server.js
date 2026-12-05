@@ -5380,7 +5380,7 @@ wss.on('connection',ws=>{
    if((startTimeStop||startReality)&&(t.pendingByHero?.[hero]||resourceRollPending1058(g)||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this Spell ability.');return}
    if(lucienStorm1061.pending(g,hero)&&!lucienStorm&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Finish Storm of Blades before starting another action.');return}
    if(kaelBeyond1061.pending(g,hero)&&!kaelBeyond&&!earthbreakerChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Finish Beyond Motion before starting another Action.');return}
-   if(garrukRampage1061.current(g,hero)&&!rampageStrike&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the current Rampage Attack first.');return}
+   if(garrukRampage1061.current(g,hero)&&!rampageStrike&&!earthbreakerChoice&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the current Rampage Attack first.');return}
    if(garrukTitan1061.pending(g,hero)&&!titanExtra&&!furyFollowUp&&!earthbreakerChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the current Titan Unbound follow-up first.');return}
    if(garrukFury1061.pending(g,hero)&&!furyFollowUp&&!earthbreakerChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the Relentless Fury choice first.');return}
    if(fv&&resourceRollPending1058(g)){reject('Resolve the mandatory hazard or Quest roll first.');return}
@@ -5454,7 +5454,7 @@ wss.on('connection',ws=>{
      if(!result.error){
       t.pendingByHero[hero]=maulOfTheMountain1061.pending(trial,hero).length>0||!!kaelBeyond1061.pending(trial,hero)||
        healingSummons33627.hasPending(trial,hero)||
-       !!garrukFury1061.pending(trial,hero)||!!garrukTitan1061.pending(trial,hero)||
+       !!garrukFury1061.pending(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||
        !!r.explorePending3305?.[hero]||!!mechanics33621.hero(trial,hero).rapidPendingId;
       if(result.moved){
        log(`Earthbreaker: ${enemy.en.name} moves to ${trial.tiles[result.tileKey].name}.`);
