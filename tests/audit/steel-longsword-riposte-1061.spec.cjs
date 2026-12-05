@@ -381,3 +381,138 @@ for(const room of [false,true])test(`Steel Longsword Ripostes against Crack the 
   throw error;
  }finally{await Promise.allSettled([ownerContext.close(),peerContext?.close()])}
 });
+
+
+async function seedDuelist(page,{room=false,ranged=false,attackOnly=0}={}){
+ return page.evaluate(({room,ranged,attackOnly})=>{
+  const hero=room?'Lyra':'Aldric',weapon='EQ010';
+  init('Q003',room?['Aldric','Lyra']:['Aldric']);lobbyClose();
+  lobbySetMultiplayerControls('local','LOCAL-DUELIST','Aldric');
+  g.campaign.instanceId32537='native-duelist-riposte';
+  Object.assign(g,{activeHero:'Aldric',turnHero:'Aldric',round:2,phase:'Hero Phase',actions:3,hp:30,maxHp:30,
+   heroHand:[],heroDeck:[],heroDiscard:[],lyraHand:[],lyraDeck:[],lyraDiscard:[],adventureLog:[],adventureStarted32723:true});
+  const origin=g.tiles['0,0'];
+  Object.assign(origin,{edges:{},enc:false,revealResolved:true,visited:true});
+  const enemy=(id,label)=>({...encounterEnemy320(id),enemyUid1074:label,name:label,hp:18,max:18,maxHp:18,attack:0});
+  origin.enemies=[enemy(ranged?'E002':'E001','rapier-attacker'),...(!ranged?[enemy('E001','later-attacker')]:[])];
+  const stock=g.equipmentDecks.Rare.indexOf(weapon);
+  if(stock<0)throw Error("Expected a stocked Duelist's Rapier.");
+  g.equipmentDecks.Rare.splice(stock,1);
+  addInventoryItem(hero,weapon,'equipment',1);
+  equipInventoryItem(hero,'equipment:'+weapon);
+  if(g.equipped[hero].Weapon!==weapon)throw Error('The physical Rapier did not equip.');
+  if(room){
+   g.hero={x:2,y:0};g.lyra.x=0;g.lyra.y=0;g.lyra.actions=3;g.lyra.hp=g.lyra.maxHp=30;
+   g.tiles['2,0']={...structuredClone(origin),id:'L003',enemies:[]};
+   g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',actions:{Aldric:3,Lyra:3},
+    started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+  }else{
+   g.hero={x:0,y:0};g.attackOnlyActions=attackOnly;
+  }
+  render();
+  return serializableGameState();
+ },{room,ranged,attackOnly});
+}
+function duelistView(hero='Aldric'){
+ const enemies=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
+ return {round:g.round,phase:g.phase,hp:ascStatusRules33627.body(g,hero).hp,receipt:g.duelistRapierRiposte1061?.[hero]??null,
+  enemies:Object.fromEntries(enemies.map(enemy=>[enemy.enemyUid1074,enemy.hp])),logs:g.adventureLog,packet:window.riposteDiagnostics};
+}
+
+test('EQ010 Riposte Master spends a saved Action on the first melee attacker in solo and persists across save/load',async({page},info)=>{
+ const prompts=[];
+ page.on('dialog',dialog=>{
+  prompts.push(dialog.message());
+  return /Riposte Master/.test(dialog.message())?dialog.accept():dialog.dismiss();
+ });
+ await open(page);await seedDuelist(page);
+ await pass(page);
+ try{
+  await declineDefenses(page,2);
+  await expect.poll(()=>page.evaluate(duelistView),{timeout:12000}).toMatchObject({round:3,
+   receipt:{round:2,hero:'Aldric',enemyId:'rapier-attacker',heroActionsBefore:3,heroActionsAfter:2,attackOnlyActions:0},
+   enemies:{'later-attacker':18}});
+ }catch(error){
+  await info.attach('Duelist solo evidence',{contentType:'application/json',body:JSON.stringify({prompts,state:await page.evaluate(duelistView)})});
+  throw error;
+ }
+ const resolved=await page.evaluate(duelistView);
+ expect(resolved.receipt.damage).toBeGreaterThan(0);
+ expect(resolved.enemies['rapier-attacker']).toBe(18-resolved.receipt.damage);
+ expect(resolved.logs.filter(line=>line.includes('ENEMY ATTACK —'))).toHaveLength(2);
+ expect(prompts.filter(line=>line.includes('Riposte Master'))).toHaveLength(1);
+ await page.evaluate(()=>applyLoadedSave(JSON.parse(JSON.stringify(buildSaveFile('Riposte Master')))));
+ expect((await page.evaluate(duelistView)).receipt).toEqual(resolved.receipt);
+});
+
+for(const scenario of [{ranged:true,attackOnly:0,reason:'ranged Attack'},{ranged:false,attackOnly:3,reason:'Attack-only Actions'}])
+ test(`EQ010 Riposte Master is unavailable for ${scenario.reason}`,async({page})=>{
+  const prompts=[];
+  page.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  await open(page);await seedDuelist(page,scenario);
+  await pass(page);
+  await declineDefenses(page,scenario.ranged?1:2);
+  await expect.poll(()=>page.evaluate(duelistView),{timeout:12000}).toMatchObject({
+   round:3,receipt:null,enemies:{'rapier-attacker':18}
+  });
+  expect((await page.evaluate(duelistView)).logs.some(line=>line.includes('ENEMY ATTACK — rapier-attacker'))).toBe(true);
+  expect(prompts.filter(line=>line.includes('Riposte Master'))).toEqual([]);
+ });
+
+test('EQ010 Riposte Master requires the Rapier owner and exact melee attacker in a two-client room',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage()));
+ const frames=[];
+ try{
+  for(const [role,page] of [['Aldric',worker],['Lyra',owner]])page.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,frame=>{
+    const packet=JSON.parse(String(frame.payload));
+    if(/^(ENEMY_CHOICE|ROUND_RESOLVE)/.test(packet.type))frames.push({role,direction,...packet});
+   });
+  });
+  await Promise.all([open(worker),open(owner)]);
+  const snapshot=await seedDuelist(worker,{room:true}),room='DUELISTRIPOSTE'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state:snapshot}));
+  await join(worker,room,'Aldric');await join(owner,room,'Lyra');
+  await pass(worker);
+  await owner.evaluate(()=>{if(ascRoomTurn33618.state()?.turnHero!=='Lyra')ascRoomTurn33618.claim()});
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+  await pass(owner);
+  const ownerOffer=()=>frames.find(entry=>entry.role==='Lyra'&&entry.direction==='framereceived'&&entry.type==='ENEMY_CHOICE_OFFER1074'&&entry.data.ability==='EQ010.RiposteMaster');
+  await expect.poll(()=>ownerOffer()?.data,{timeout:15000}).toMatchObject({hero:'Lyra',responderRole:'Lyra',resolverRole:'Aldric'});
+  const request=frames.find(entry=>entry.role==='Aldric'&&entry.direction==='framesent'&&entry.type==='ENEMY_CHOICE_REQUEST1074'&&entry.data.id===ownerOffer().data.id)?.data;
+  expect(request).toBeDefined();
+  await worker.evaluate(({choiceId,request})=>{
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(packet){
+    if(packet.type==='ENEMY_CHOICE_REJECTED1074'&&packet.data.id===choiceId&&packet.data.reason.includes('assigned Hero owner')){
+     mpHandleMessage=receive;
+     return;
+    }
+    return receive.apply(this,arguments);
+   };
+   mpSend('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'riposte'});
+   mpSend('ENEMY_CHOICE_REQUEST1074',{...request,id:'wrong-riposte-source',sourceUid:'wrong-source'});
+  },{choiceId:ownerOffer().data.id,request});
+  const rejected=id=>frames.find(entry=>entry.role==='Aldric'&&entry.direction==='framereceived'&&entry.type==='ENEMY_CHOICE_REJECTED1074'&&entry.data.id===id)?.data.reason;
+  await expect.poll(()=>rejected(ownerOffer().data.id)).toContain('assigned Hero owner');
+  await expect.poll(()=>rejected('wrong-riposte-source')).toContain('original attacker');
+  await owner.locator('#reactionOverlay').getByRole('button',{name:'Riposte Master (1 Action)',exact:true}).click();
+  for(const page of [worker,owner])await expect.poll(()=>page.evaluate(duelistView,'Lyra'),{timeout:18000}).toMatchObject({
+   round:3,receipt:{round:2,hero:'Lyra',enemyId:request.sourceUid,heroActionsBefore:3,heroActionsAfter:2,attackOnlyActions:0},
+   enemies:{'later-attacker':18}
+  });
+  const {receipt,enemies}=await owner.evaluate(duelistView,'Lyra');
+  expect(enemies['rapier-attacker']).toBe(18-receipt.damage);
+  expect(frames.filter(entry=>entry.direction==='framesent'&&entry.data?.duelistRapierRiposte1061&&entry.data.id!=='wrong-riposte-source')).toHaveLength(1);
+  const stored=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(stored.duelistRapierRiposte1061.Lyra).toEqual(receipt);
+  await owner.reload({waitUntil:'domcontentloaded'});
+  await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+  await join(owner,room,'Lyra');
+  await expect.poll(async()=>(await owner.evaluate(duelistView,'Lyra')).receipt).toEqual(receipt);
+ }finally{
+  await info.attach('duelist room frames',{contentType:'application/json',body:JSON.stringify(frames)});
+  await Promise.allSettled(contexts.map(context=>context.close()));
+ }
+});

@@ -527,6 +527,8 @@
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
   if(qid==='Q004'&&!(options.phaseResult?q004Rules()?.chiefPhaseProof(before,after,options.q004ChiefDefeat):q004Rules()?.chiefVictory(before)))
    return {error:'Q004 requires the confirmed defeat of its Goblin War Chief.'};
+  if(qid==='Q013'&&before.roomAuthority3300&&!partyResourceSources()?.caravanAmbushVictory(before))
+   return {error:'Rescue both Survivors with 2 Evidence and defeat their Veiled Agent before claiming the Black Wax Seal.'};
   if(qid==='Q017'&&before.roomAuthority3300&&!partyResourceSources()?.questLedgerVictory(before))
    return {error:'Destroy the Supply Caches, gain the Quiet Crown Ledger, and return to Urban ground.'};
   if(qid==='Q015'&&before.roomAuthority3300&&!partyResourceSources()?.witnessVictory(before))
