@@ -201,7 +201,7 @@ async function canonical(page){
  await page.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(message=>message.type==='ROOM_STATE'),at);
  return page.evaluate(at=>enemyAudit1074.packets.slice(at).find(message=>message.type==='ROOM_STATE').data.game,at);
 }
-async function reload(room,index=0){
+async function reload(room,index=0,{claimTurn=true}={}){
  const page=room.pages[index];
  if(!room.multi){await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});return}
  const hero=room.party[index],resume=await page.evaluate(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
@@ -209,7 +209,7 @@ async function reload(room,index=0){
  await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);if(!mpConnected())mpConnect()},{code:room.code,hero:room.party[index]});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
  await canonical(page);
- if(resume)await claim(room,hero);
+ if(resume&&claimTurn)await claim(room,hero);
 }
 function state(){
  return {round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(hero=>{const body=ascStatusRules33627.body(g,hero);return [hero,{hp:body.hp,conditions:structuredClone(body.conditions||[]),pos:heroPos(hero),actions:heroActionCount(hero)}]})),enemies:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({id:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,key,hp:enemy.hp,conditions:structuredClone(enemy.conditions||[]),state:structuredClone(enemy.enemyState1074||{})}))),rules:structuredClone(g.enemyRules1074||{}),xp:structuredClone(g.xp),gold:g.gold};
@@ -2293,11 +2293,69 @@ test('Two clients: an ordinary E001 gets exactly one activation and one Attack w
  }finally{await room.pages[0].evaluate(()=>enemyAudit1074.enemyGate?.release()).catch(()=>{});await completion?.catch(()=>{});await room.close()}
 });
 
+function coordinatedOverlay(page){return page.locator('#reactionOverlay')}
+async function acceptCoordinatedAttack(page){
+ await coordinatedOverlay(page).getByRole('button',{name:/^Attack /}).click();
+}
+async function declineCoordinatedChoice(page){
+ await coordinatedOverlay(page).getByRole('button',{name:'Decline',exact:true}).click();
+}
+
+for(const multi of [false,true])for(const accepts of [false,true])test(
+ `${multi?'Two clients':'Solo'}: Coordinated Strike ${accepts?'moves the damaged survivor on Aldric’s choice':'spends its exact card when the allied owner declines'}`,
+ async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-013']},
+  enemies:[{id:'E001',patch:{hp:12,max:12}}]},multi);
+ const [sponsor,guest]=room.pages,ally=guest||sponsor;
+ const read=page=>page.evaluate(()=>({
+  actions:heroActionCount('Aldric'),allyActions:heroActionCount('Lyra'),
+  held:g.heroHand.filter(x=>x.id==='H001-013').map(x=>x.uid),discard:g.heroDiscard.filter(x=>x.id==='H001-013').map(x=>x.uid),
+  enemies:Object.entries(g.tiles).flatMap(([key,tile])=>tile.enemies.filter(e=>enemyId322(e)==='E001').map(enemy=>({key,hp:enemy.hp}))),
+  stage:ascCoordinatedStrike1061.current(g)?.stage??null,
+ }));
+ try{
+  const before=await read(sponsor),uid=before.held[0],allyActions=multi?0:3;
+  expect(before).toMatchObject({actions:3,allyActions,discard:[],enemies:[{key:'0,0',hp:12}],stage:null});
+  await sponsor.evaluate(()=>playHandCard(g.heroHand.find(card=>card.id==='H001-013')));
+  await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toBeVisible();
+  if(multi){
+   await expect(coordinatedOverlay(sponsor)).toBeHidden();
+   await reload(room,1);
+   await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toBeVisible();
+  }else{
+   await reload(room);
+   await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toBeVisible();
+  }
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:1,allyActions,held:[],discard:[uid],stage:'ally'});
+  if(accepts){
+   await acceptCoordinatedAttack(ally);
+   await expect(coordinatedOverlay(sponsor).getByRole('button',{name:/^Move .*Enemy rules road 1$/})).toBeVisible();
+   if(multi){
+    await expect(coordinatedOverlay(ally)).toBeHidden();
+    await reload(room,0,{claimTurn:false});
+   }
+   await coordinatedOverlay(sponsor).getByRole('button',{name:/^Move .*Enemy rules road 1$/}).click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:1,allyActions,held:[],discard:[uid],stage:null,enemies:[{key:'1,0',hp:9}]});
+  }else{
+   await declineCoordinatedChoice(ally);
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:1,allyActions,held:[],discard:[uid],stage:null,enemies:[{key:'0,0',hp:12}]});
+   await expect(coordinatedOverlay(sponsor)).toBeHidden();
+  }
+  const result=await read(sponsor);
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await read(page)).toEqual(result);
+  await evidence(info,room,[{card:'H001-013',clauses:['the exact paid card remains in Aldric’s discard through rejoin',
+   accepts?'the allied owner accepts one Basic Attack, then only Aldric chooses a legal Move after positive damage':
+    'the allied owner may decline with no Attack, damage, or forced movement']}]);
+ }finally{await room.close()}
+});
+
 test('Two clients: actual Coordinated Strike grants Lyra one Attack through E015 defense and preserves its spent defense for her later turn',async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-013']},enemies:[{id:'E015'}]},true);
  try{
   const actor=room.pages[0],cost=await actor.evaluate(()=>g.heroHand.find(c=>c.id==='H001-013').cost);
   await actor.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-013')));
+  await acceptCoordinatedAttack(room.pages[1]);
   const read=page=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies.find(e=>enemyId322(e)==='E015').hp,receipt:g.tiles['0,0'].enemies.find(e=>enemyId322(e)==='E015').enemyState1074?.receipts?.VeteranWarrior,aldric:heroActionCount('Aldric'),lyra:heroActionCount('Lyra'),discarded:g.heroDiscard.some(c=>c.id==='H001-013')}));
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({hp:14,receipt:'3',aldric:3-cost,lyra:0,discarded:true});
   const proofs=await actor.evaluate(()=>enemyAudit1074.commands.flatMap(c=>c.message.data.enemyEvents1074||[]).filter(e=>e.attack?.grant?.cardId==='H001-013'));
@@ -2349,12 +2407,18 @@ test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Cha
   const before=await read(actor);
   expect(before).toMatchObject({owner:'Aldric',shots:0,aldric:6,lyra:0,goblin:40,wolf:40,held:[physicalStrike],discarded:[]});
   await play(coordinated);
+  await acceptCoordinatedAttack(ally);
+  await declineCoordinatedChoice(actor);
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>ascCoordinatedStrike1061.current(g))).toBeNull();
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:1,
    blocked:false,aldric:5,lyra:0,held:[],discarded:[physicalStrike]});
   await play(recovery);
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:1,
    blocked:false,aldric:4,lyra:0,held:[physicalStrike],discarded:[veteransResolve]});
   await play(coordinated);
+  await acceptCoordinatedAttack(ally);
+  await declineCoordinatedChoice(actor);
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>ascCoordinatedStrike1061.current(g))).toBeNull();
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({owner:'Aldric',shots:2,
    blocked:true,aldric:2,lyra:0,held:[],discarded:[veteransResolve,physicalStrike]});
   const cap=await read(actor);

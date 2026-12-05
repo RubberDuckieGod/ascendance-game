@@ -47,7 +47,7 @@ function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior
   }
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
    throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
-  if(id==='EN025'&&['LT075','LT056','LT065'].some(item=>!g.lootDeck.includes(item)))
+  if(id==='EN025'&&(g.lootDeck.filter(item=>item==='LT075').length!==1||['LT056','LT065'].some(item=>!g.lootDeck.includes(item))))
    throw Error('Expected physical Raider War Paint, Kingsroot, and Arcane Resin.');
   const placement=legal(source,heroPos('Aldric')).find(option=>option.dir==='E');
   if(!placement)throw Error('The Encounter Location must have a printed route from Stonebrook.');
@@ -440,7 +440,7 @@ test('LT078 solo defeats the actual Elite Beastmaster and receives one source-ma
  await info.attach('captain-crest-native-encounter',{body:JSON.stringify({before,partial,after:await read()},null,2),contentType:'application/json'});
 });
 
-test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Goblinbane Oil craft',async({page})=>{
+test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Goblinbane Oil craft',async({page},info)=>{
  await openEncounter(page,'EN025',1,['LT075','LT074'],[['LT056',1],['LT065',1]]);
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E020','E001']);
  expect(await page.evaluate(()=>g.gold)).toBe(400);
@@ -475,12 +475,42 @@ test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Gobl
  await expect(recipe).toContainText('Tool: Alchemy Kit');
  expect(await page.evaluate(()=>ascDowntimeRules33622.craftState(g,'Aldric','CR176'))).toMatchObject({goldSpent:30});
  await recipe.getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
- await expect.poll(()=>page.evaluate(()=>({
+ const craftState=()=>page.evaluate(()=>({
   gold:g.gold,actions:g.actions,stock:g.lootDeck,spent:g.lootDiscard,
   oil:g.inventory.Aldric.find(item=>item.id==='LT193')
- }))).toMatchObject({gold:405,actions:3,stock:['LT074'],spent:['LT075','LT056','LT065'],
+ }));
+ await expect.poll(craftState).toMatchObject({gold:405,actions:3,stock:['LT074'],spent:['LT075','LT056','LT065'],
   oil:{id:'LT193',kind:'loot',qty:1}});
  for(const id of ['LT075','LT056','LT065'])expect(await held(page,id)).toBe(0);
+ const crafted=await craftState();
+ await page.evaluate(()=>{
+  const {state:{game:crafted}}=buildSaveFile('Crafted from the Beastmaster’s War Paint');
+  closeInventory();init('Q003',['Aldric']);lobbyClose();
+  g.tiles['0,0'].enemies=[{...encounterEnemy320('E001'),hp:35,maxHp:35,armor:0}];
+  g.equipped.Aldric={Weapon:'EQ003',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ003');
+  Object.assign(g,{inventory:crafted.inventory,lootDeck:crafted.lootDeck,lootDiscard:crafted.lootDiscard,gold:crafted.gold,actions:3});
+  render();openInventory();
+ });
+ const combatState=()=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0].hp,actions:g.actions,
+  oil:g.inventory.Aldric.find(item=>item.id==='LT193')?.qty||0,discard:g.lootDiscard,stock:g.lootDeck}));
+ const initial=await combatState();
+ await page.locator('#inventoryList .invCard').filter({hasText:'Goblinbane Oil'}).getByRole('button',{name:'Use',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>!!ascGoblinbaneOil1061.selection(g,'Aldric'))).toBe(true);
+ expect(await combatState()).toEqual(initial);
+ await page.evaluate(()=>closeInventory());
+ const attack=page.locator('#attack');
+ await expect(attack).toBeEnabled();await attack.click();
+ await expect.poll(combatState).toMatchObject({actions:2,oil:0,discard:['LT075','LT056','LT065','LT193'],stock:['LT074']});
+ const paid=await combatState();
+ await expect(attack).toBeEnabled();await attack.click();
+ await expect.poll(combatState).toMatchObject({actions:1,oil:0,discard:paid.discard,stock:paid.stock});
+ const ordinary=await combatState();
+ expect(initial.hp-paid.hp).toBe(paid.hp-ordinary.hp+2);
+ const saved=await page.evaluate(()=>buildSaveFile('Goblinbane Oil spent from the earned Paint'));
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+ expect(await combatState()).toEqual(ordinary);
+ await info.attach('raider-war-paint-source-craft-and-use',{body:JSON.stringify({earned,crafted,initial,paid,ordinary}),contentType:'application/json'});
 });
 
 async function openBear(page){

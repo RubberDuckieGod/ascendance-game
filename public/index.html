@@ -1424,22 +1424,7 @@ function playAldricMultiCard(c){
      grantInspired(h);log(`Rally: ${h} gains Inspired until the start of Aldric’s next turn.`)
    })
  }
- else if(c.name==='Coordinated Strike'){
-   let nearby=alliesAt('Aldric',2),eligible=nearby.filter(h=>!window.ascEnemyWorld1074.wargHunterAttackBlocked(g,h));
-   if(!eligible.length){log(nearby.length?window.ascEnemyWorld1074.wargHunterSlowReload:'Coordinated Strike: no allied Hero is within 2 connected Locations.');return}
-   let h=chooseHeroFromList(eligible,'Coordinated Strike: choose allied Hero');if(!h)return;
-   let p=heroPos(h),t=g.tiles[key(p.x,p.y)],e=chooseEnemyAtTile(t,`Coordinated Strike — ${h}`);if(!e){log(`Coordinated Strike: no Enemy for ${h} to attack.`);return}
-   g.actions-=c.cost;
-   let res=heroBasicAttackFor(h,e,'Coordinated Strike');
-   log(`Coordinated Strike: ${h} completes the granted basic Attack.`);
-   if(res&&res.dmg>0&&!res.dead){
-     let ns=neighbors(p.x,p.y).filter(n=>g.tiles[key(n.x,n.y)]);
-     if(ns.length&&confirm(`Coordinated Strike: ${e.name} took damage. Move it to a connected Location?`)){
-       let raw=prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));let n=parseInt(raw,10)-1;
-       if(ns[n]){let q=findE(e);if(q&&ascEnemyRuntime1074.forceEnemy(e,key(ns[n].x,ns[n].y))){let nt=g.tiles[key(ns[n].x,ns[n].y)];log(`Coordinated Strike: ${e.name} moved to ${nt.name}.`)}}
-     }
-   }
- }
+ else if(c.name==='Coordinated Strike')return window.ascEnemyRuntime1074.playCoordinatedStrike1061(c);
  else if(c.name==='Hold Fast'){
    let chosen=alliesAt('Aldric',1).filter(isPartyHero);if(!chosen.length){log('Hold Fast: no allied Heroes in the current party are in Aldric’s Location or a connected Location.');return}g.actions-=c.cost;g.holdFast=true;g.holdFastHeroes=[...chosen];g.holdFastMoveProtected=Object.fromEntries(chosen.map(h=>[h,true]));g.holdFastInspiredGranted={};chosen.forEach(h=>{let already=h==='Lyra'?!!g.lyra.inspired:h==='Seraphine'?heroHasCondition('Seraphine','Inspired'):!!g.inspired;if(!already)g.holdFastInspiredGranted[h]=true;grantInspired(h)});log(`Hold Fast: ${chosen.join(', ')} gain Inspired and +1 Armor until Aldric’s next turn; each ignores the first enemy-effect movement that would move them.`)
  }
@@ -6707,20 +6692,6 @@ mpEnsureLocalHero3256=function(){
     return {dmg:Math.max(0,before-(e?.hp||0)),dead:(e?.hp||0)<=0};
   };
 
-  // Coordinated Strike — exact workbook resolution.
-  const _multi32521=playAldricMultiCard;
-  playAldricMultiCard=function(c){
-    if(c?.name!=='Coordinated Strike')return _multi32521(c);
-    if(g.phase!=='Hero Phase'||g.actions<c.cost||busy())return;
-    let nearby=alliesAt('Aldric',2),eligible=nearby.filter(h=>!window.ascEnemyWorld1074.wargHunterAttackBlocked(g,h));
-   if(!eligible.length){log(nearby.length?window.ascEnemyWorld1074.wargHunterSlowReload:'Coordinated Strike: no allied Hero is within 2 connected Locations.');return}
-    let h=chooseHeroFromList(eligible,'Coordinated Strike: choose allied Hero');if(!h)return;
-    let p=heroPos(h),t=g.tiles[key(p.x,p.y)],e=chooseEnemyAtTile(t,`Coordinated Strike — ${heroDisplayName(h)}`);if(!e){log(`Coordinated Strike: ${heroDisplayName(h)} has no Enemy in their Location.`);return}
-    g.actions-=c.cost;let res=heroBasicAttackFor(h,e,'Coordinated Strike');
-    if(res.dmg>0&&!res.dead){let q=findE(e);if(q){let ns=neighbors(q.x,q.y);if(ns.length&&confirm(`Coordinated Strike: move ${e.name} to a connected Location?`)){let raw=prompt(ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n&&ascEnemyRuntime1074.forceEnemy(e,key(n.x,n.y))){let nt=g.tiles[key(n.x,n.y)];log(`Coordinated Strike: ${e.name} moved to ${nt.name}.`)}}}}
-    discardHeroCard(c);log('Coordinated Strike resolves and enters Aldric’s discard pile.');render();mpScheduleState();
-  };
-
   function arcaneSources32521(t){return t?(t.arcaneSources32521||(t.arcaneSources32521=[])):[]}
   function addTempArcane32521(t,source){if(!t)return;let a=arcaneSources32521(t);a.push({source,hero:'Vaelis',createdRound:g.round});t.arcaneUntilRound=Math.max(t.arcaneUntilRound||0,g.round+1)}
   function clearVaelisTempArcane32521(){for(const t of Object.values(g.tiles||{})){if(t.arcaneSources32521?.length){t.arcaneSources32521=t.arcaneSources32521.filter(x=>x.hero!=='Vaelis');if(!t.arcaneSources32521.length)delete t.arcaneSources32521}if(t.arcaneUntilRound===g.round)delete t.arcaneUntilRound}}
@@ -11792,6 +11763,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="knights-longsword-1061.js"></script>
 <script src="kael-beyond-motion-1061.js"></script>
 <script src="masters-hunt-rules-1061.js"></script>
+<script src="coordinated-strike-1061.js"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
 <script src="scout-compass-runtime-1061.js"></script>
 <script src="world-tree-bow-runtime-1061.js"></script>
