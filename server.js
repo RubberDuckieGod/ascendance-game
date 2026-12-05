@@ -2531,6 +2531,12 @@ function validateArcaneWardPhase1061(job,before,next){
   const error=equipmentReactionResultError1061(before,next,[{...result,reward:reward||{},reaction:'Arcane Ward'}]);
   if(error)return error;
  }
+ if(result.vampiricDefeat1061&&enemyWorld1074.scope(before)===enemyWorld1074.scope(next)){
+  const {blood}=result.vampiricDefeat1061;
+  const effects=enemyWorld1074.state(next).effects.filter(effect=>enemyWorld1074.effectKey(effect)===enemyWorld1074.effectKey(blood));
+  if(effects.length!==1||!isDeepStrictEqual(effects[0],blood))
+   return 'The phase must retain the approved Blood Hunger from the Arcane Ward defeat.';
+ }
  return null;
 }
 function resolveQ058CrisisWard1061(job,before,next){
@@ -6067,6 +6073,7 @@ wss.on('connection',ws=>{
       if(result.moved){
        const ward=enemy.en.hp>0&&enterRoomArcaneWard1061(trial,enemy.en,enemy.key,result.tileKey,{log});
        if(ward?.divineResolve)result.divineResolve=ward.divineResolve;
+       if(ward?.vampiricDefeat1061)result.vampiricDefeat1061=ward.vampiricDefeat1061;
        log(`Earthbreaker: ${enemy.en.name} moves to ${trial.tiles[result.tileKey].name}.`);
        result.enemyChanged1074=true;
        if(Number(enemy.en.hp)<beforeHp)result.enemyDamage=[{enemyId:enemy.en.roomEnemyId3301,hpBefore:beforeHp,

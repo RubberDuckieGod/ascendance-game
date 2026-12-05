@@ -520,14 +520,74 @@ test('A paid Arcane Ward verifies its Enemy entry, credited defeat, recovery and
  assert.equal((await entry(a,'WARD-STALE-ENTRY',evidence)).type,'ENEMY_CHOICE_REJECTED1074');
 });
 
-test('A typed Earthbreaker Push into an Arcane Ward credits the defeat to Vaelis instead of the mover',async()=>{
+test('A paid Arcane Ward proves the exact owned Vampiric Longsword defeat without Life Drain through phase rollback',async()=>{
+ const Ward=require('../public/arcane-ward-1061.js');
+ const card={id:Ward.cardId,uid:'VAMPIRIC-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'},weapon='vaelis-ward-sword';
+ const {a,b,name}=await room('E040',{owner:'Vaelis',enemy:{hp:2,encounterToken:'ward-only-credit'},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
+  g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Vaelis={Weapon:'EQ007',Accessory:[]};g.inventory.Vaelis=[];
+  g.equippedInstances1061={Vaelis:{Weapon:{id:'EQ007',kind:'equipment',key:'equipment:EQ007',qty:1,instanceId:weapon,attachment:{id:'CR183'}}}};
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+ }});
+ const base=(await a.canonical()).data.game;
+ const cast=await a.rpc('MECHANICS_COMMAND',Ward.op,{id:'VAMPIRIC-WARD',cardUid:card.uid,tileKey:'1,0'});
+ assert.equal(cast.type,'MECHANICS_COMMAND_ACK',cast.data.reason);
+ assert.equal(cast.data.result.cost,2);
+ const armed=(await a.canonical()).data.game;
+ assert.equal(armed.heroRuntimeStates.Vaelis.actions,base.heroRuntimeStates.Vaelis.actions-2);
+ assert.deepEqual(armed.heroRuntimeStates.Vaelis.hand,[]);
+ assert.deepEqual(armed.heroRuntimeStates.Vaelis.discard.map(card=>card.uid),[card.uid]);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemyId=one(prior.game).roomEnemyId3301;
+ const request={phaseTxnId:job.phaseTxnId,targetId:'Vaelis',sourceHash1074:C.source.sha256,
+  arcaneWardEntry1061:{wardId:cast.data.result.ward.id,enemyId,tileKey:'1,0',route:['2,0','1,0'],beforeHp:2}};
+ const entry=(socket,id,changes={})=>socket.wait(socket.send('ENEMY_CHOICE_REQUEST1074',{...request,id,...changes}),m=>m.data?.id===id);
+ assert.equal((await entry(b,'VAMPIRIC-WARD-FOREIGN')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await entry(a,'VAMPIRIC-WARD-WRONG-ENEMY',{arcaneWardEntry1061:{...request.arcaneWardEntry1061,enemyId:'unrelated'}})).data.wardEntry,null);
+ const accepted=(await entry(a,'VAMPIRIC-WARD-ENTRY')).data,ward=accepted.wardEntry,proof=ward.vampiricDefeat1061;
+ assert.deepEqual(proof,{wardId:request.arcaneWardEntry1061.wardId,enemyId,hero:'Vaelis',weapon,blood:proof.blood});
+ assert.equal(ward.credited,true);assert.equal(ward.afterHp,0);assert.equal(accepted.divineResolve,null);
+ assert.deepEqual((await entry(a,'VAMPIRIC-WARD-REPLAY')).data.wardEntry,ward);
+ const state=copy(prior),game=state.game;
+ Object.assign(game,{round:2,phase:'Hero Phase',heroKills3259:{Vaelis:1,Aldric:0}});
+ game.tiles['2,0'].enemies=[];Ward.sync(game,ward.ward);
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/approved Blood Hunger/);
+ W.state(game).effects.push({...proof.blood,amount:2});
+ assert.match((await commit()).data.reason,/approved Blood Hunger/);
+ W.state(game).effects=[proof.blood,proof.blood];
+ assert.match((await commit()).data.reason,/approved Blood Hunger/);
+ W.state(game).effects=[proof.blood];
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Ward could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(rolledBack.heroRuntimeStates.Vaelis.hp,4);assert.equal(Ward.active(rolledBack).triggers,0);
+ assert.equal(one(rolledBack).hp,2);assert.equal(W.buffs(rolledBack,'Vaelis','attack'),0);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(saved.heroRuntimeStates.Vaelis.hp,4);assert.equal(Ward.active(saved).triggers,1);
+ assert.equal(saved.heroKills3259.Vaelis,1);assert.equal(one(saved),undefined);
+ assert.equal(W.state(saved).receipts.lifeDrain1061,undefined);
+ assert.deepEqual(W.state(saved).effects.filter(row=>row.sourceId==='EQ007'),[proof.blood]);
+ assert.equal((await entry(a,'VAMPIRIC-WARD-STALE')).type,'ENEMY_CHOICE_REJECTED1074');
+});
+
+for(const weapon of ['EQ024','EQ007'])test(`A typed Earthbreaker Push into an Arcane Ward credits Vaelis instead of the mover with ${weapon}`,async()=>{
  const Ward=require('../public/arcane-ward-1061.js'),Maul=require('../public/maul-of-the-mountain-1061.js');
  const card={id:Ward.cardId,uid:'PUSH-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
  const {a:vaelis,b:lyra}=await room('E040',{owner:'Vaelis',peer:'Lyra',enemy:{hp:3,encounterToken:'forced-ward-crypt'},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
   g.partyHeroes=['Vaelis','Lyra'];g.activeHero='Vaelis';
   g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
-  g.equipped.Vaelis={Weapon:'EQ024',Accessory:[]};g.inventory.Vaelis=[];g.equipped.Lyra.Weapon='EQ023';
+  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.inventory.Vaelis=[];g.equipped.Lyra.Weapon='EQ023';
  }});
  const armed=await vaelis.rpc('MECHANICS_COMMAND',Ward.op,{cardUid:card.uid,tileKey:'1,0'});
  assert.equal(armed.type,'MECHANICS_COMMAND_ACK',armed.data.reason);
@@ -540,11 +600,17 @@ test('A typed Earthbreaker Push into an Arcane Ward credits the defeat to Vaelis
  const enemy=one(before);assert.ok(offer);assert.equal(enemy.hp,2);
  const push=await lyra.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',{offerId:offer.id,destination:'1,0'});
  assert.equal(push.type,'MECHANICS_COMMAND_ACK',push.data.reason);
- assert.deepEqual(push.data.result.divineResolve,{hero:'Vaelis',enemyId:enemy.roomEnemyId3301,amount:2});
  const complete=(await vaelis.canonical()).data.game;
+ if(weapon==='EQ024')assert.deepEqual(push.data.result.divineResolve,{hero:'Vaelis',enemyId:enemy.roomEnemyId3301,amount:2});
+ else{
+  const proof=push.data.result.vampiricDefeat1061;
+  assert.deepEqual(proof,{wardId:armed.data.result.ward.id,enemyId:enemy.roomEnemyId3301,hero:'Vaelis',weapon:'EQ007',blood:proof.blood});
+  assert.deepEqual(W.state(complete).effects.filter(row=>row.sourceId==='EQ007'),[proof.blood]);
+  assert.equal(W.state(complete).receipts.lifeDrain1061,undefined);
+ }
  assert.equal(one(complete),undefined);
  assert.equal(Ward.active(complete).triggers,1);
- assert.equal(complete.heroRuntimeStates.Vaelis.hp,6);
+ assert.equal(complete.heroRuntimeStates.Vaelis.hp,weapon==='EQ024'?6:4);
  assert.equal(complete.lyra.hp,before.lyra.hp);
  assert.equal(complete.heroKills3259.Vaelis,1);
 });

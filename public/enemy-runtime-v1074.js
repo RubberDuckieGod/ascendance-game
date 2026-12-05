@@ -1186,7 +1186,8 @@ async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false}=
  });
  if(G()!==game||!reply.wardEntry)return null;
  const result=resolveArcaneWard1061(game,enemy,fromKey,toKey);
- if(!result||result.enemyId!==reply.wardEntry.enemyId||result.afterHp!==reply.wardEntry.afterHp||result.credited!==reply.wardEntry.credited)
+ if(!result||result.enemyId!==reply.wardEntry.enemyId||result.afterHp!==reply.wardEntry.afterHp||result.credited!==reply.wardEntry.credited||
+    JSON.stringify(result.vampiricDefeat1061)!==JSON.stringify(reply.wardEntry.vampiricDefeat1061))
   throw Error('The Arcane Ward entry changed during the Enemy phase.');
  applyPhaseDivineResolve1061(game,rules.hero,enemy,reply.divineResolve,{exactHeal:false});
  if(result.killed)window.q001AfterEnemyDefeat?.();

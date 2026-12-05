@@ -107,11 +107,17 @@
   const W=world(),ward=active(g),beforeHp=Number(enemy.hp);
   const next={...ward,triggers:ward.triggers+1,roundTriggered:round};
   sync(g,next.triggers===3?null:next);
-  const result=W.damageEnemy(g,enemy,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId},context);
+  const result=W.damageEnemy(g,enemy,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId},
+   {...context,vampiricLongsword:false});
   const afterHp=Number(enemy.hp),killed=beforeHp>0&&afterHp===0,credited=killed&&!enemy._killOwner32521;
+  const enemyId=enemy.roomEnemyId3301||W.uid(g,enemy);
+  let vampiricDefeat1061;
   if(credited){
    enemy._killOwner32521=enemy._heroKillCredited32519=hero;
    const kills=g.heroKills3259??={};kills[hero]=Number(kills[hero]||0)+1;
+   // Arcane Ward awards defeat credit to Vaelis when its own damage defeats the Enemy.
+   const proof=W.vampiricLongswordDefeatCredit(g,hero,context);
+   if(proof)vampiricDefeat1061={wardId:ward.id,enemyId,hero,...proof};
   }
   if(killed){
    const current=W.find(g,enemy);
@@ -120,7 +126,7 @@
   writeLog(g,`Arcane Ward: ${enemy.name} enters ${g.tiles[toKey].name} and suffers ${result.damage} damage (${next.triggers}/3).`,context);
   if(next.triggers===3)writeLog(g,'Arcane Ward: third trigger resolved; token removed.',context);
   return {ward:next.triggers===3?null:clone(next),wardId:ward.id,hero,tileKey:toKey,round,
-   enemyId:enemy.roomEnemyId3301||W.uid(g,enemy),beforeHp,afterHp,damage:result.damage,credited,killed};
+   enemyId,beforeHp,afterHp,damage:result.damage,credited,killed,...(vampiricDefeat1061?{vampiricDefeat1061}:{})};
  }
  // Q058 Crisis waves arrive at an unresolved Site after the Enemy Phase. Setup figures have no wave source.
  function q058CrisisArrivals(g){
