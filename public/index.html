@@ -4679,7 +4679,7 @@ let questResolutionEpoch3283=0;
 async function endTurn(){
  const roundEpoch3283=questResolutionEpoch3283; // 3.28.4: terminal Quest resolution invalidates the active round even when g is reset in place.
  g.difficultPrepared=false;expireTimedExposed();g.phase='World Phase';render();if(window.ascEnemyRuntime1074?.ready())await ascEnemyRuntime1074.phaseStart();let es=[];Object.values(g.tiles).forEach(t=>livingEnemies(t).forEach(en=>es.push(en)));
- for(let en of es){let p=findE(en);if(!p)continue;
+ for(let en of es){let p=findE(en);if(!p||window.ascEncounterEffects1070?.wolfRiderActivated?.(g,en))continue;
   en.activatedRound=g.round;
   const statusStart33627=window.ascStatus33627.enemyStart(en,p);
   try{

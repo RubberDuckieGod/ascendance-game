@@ -368,3 +368,108 @@ test('Forest Shrine inspires the Hero now and through the real next Quest’s fi
   await info.attach('forest-shrine-native-quest-progression',{body:JSON.stringify({before,earned,opening,expired}),contentType:'application/json'});
  }finally{await context.close();await server.close()}
 });
+
+function seedWolfRiderSweep({hidden,hosted}){
+ const party=hosted?['Aldric','Rowan']:['Aldric'];
+ init('Q003',party);
+ const forest=g.pool.find(tile=>tile.id==='L001'),entrance=legal(forest,heroPos('Aldric')).find(option=>option.dir==='E');
+ const other=g.pool.find(tile=>tile.id==='L003');
+ const card=structuredClone(ENCS.find(row=>row.id==='EN023'));
+ g.tiles['0,0'].enemies=[];
+ g.tiles['1,0']={...forest,edges:{...entrance.edges,E:true},enc:true,visited:false,revealed:true,revealResolved:true,enemies:[]};
+ const unrelated={...encounterEnemy320('E002'),workbookId:'E002'};
+ g.tiles['2,0']={...other,edges:{W:true},enc:false,visited:true,revealed:true,revealResolved:true,enemies:[unrelated]};
+ g.pool=g.pool.filter(tile=>![forest.id,other.id].includes(tile.id));
+ g.encDeck=[{...card,fixedSeverity:hidden?7:5}];g.encDiscard=[];
+ g.gold=100;g.hp=heroMaxHp('Aldric');g.actions=3;g.heroHand=[];
+ g.campaign.activeEvent='WE001';g.campaign.instanceId32537='wolf-rider-sweep-native';
+ if(hosted){
+  const rowan=runtimeHeroState('Rowan');
+  rowan.hand=[];rowan.conditions=hidden?['Hidden']:[];
+ }
+ lobbyClose();render();
+ const state=serializableGameState();
+ state.adventureStarted32723=state.game.adventureStarted32723=true;
+ return state;
+}
+
+function wolfRiderView(){
+ const game=g,E=ascEncounterEffects1070,W=ascEnemyWorld1074;
+ const rows=W.all(game).map(({en})=>({id:W.enemyId(en),serial:en.statusEnemySerial33627||0,
+  round:en.activatedRound||null,swept:E.wolfRiderActivated(game,en)}));
+ return {round:game.round,phase:game.phase,actions:heroActionCount('Aldric'),hp:game.hp,marker:E.pendingWolfRiderSweep(game)?.targetUid||null,
+  rows,hidden:partyHeroes().includes('Rowan')&&heroHasCondition('Rowan','Hidden'),
+  activations:game.adventureLog.filter(message=>message.includes('immediately activates (Wolf Rider Sweep)')),
+  returned:(window.promptPackets||[]).filter(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074').length,
+  errors:(window.promptPackets||[]).filter(packet=>['ENEMY_ACTIVATION_REJECTED1074','ENEMY_ACTIVATION_ERROR1074'].includes(packet.type)).map(packet=>packet.data.reason||packet.data.error)};
+}
+
+async function declineWolfRiderReactions(pages,{beforeFirstVisit=false}={}){
+ for(const page of pages){
+  const decline=page.locator('#reactionOverlay #declineReaction');
+  if(!await decline.isVisible())continue;
+  if(beforeFirstVisit)await expect(page.locator('#firstVisitDialog1061')).toBeHidden();
+  await decline.click({timeout:2000});
+ }
+}
+
+for(const scenario of [
+ {name:'solo without Hidden',hosted:false,hidden:false},
+ {name:'hosted without Hidden',hosted:true,hidden:false},
+ {name:'hosted with a Hidden teammate elsewhere',hosted:true,hidden:true},
+])test(`Wolf Rider Sweep native ${scenario.name} follows the printed first-activation rule`,async({browser},info)=>{
+ const server=await isolatedServer(),ownerContext=await browser.newContext(),owner=await ownerContext.newPage(),errors=[];
+ const peerContext=scenario.hosted?await browser.newContext():null,peer=peerContext?await peerContext.newPage():null;
+ try{
+  await open(owner,server,errors);
+  if(peer)await open(peer,server,errors);
+  await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEncounterEffectsRuntime1070?.ready());
+  const state=await owner.evaluate(seedWolfRiderSweep,scenario);
+  if(scenario.hosted){
+   const room='SWEEPNATIVE'+Date.now();
+   fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(owner,room,'Aldric');await join(peer,room,'Rowan');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  }else await owner.evaluate(()=>{lobbySetMultiplayerControls('local','LOCAL-WOLF-RIDER-SWEEP','Aldric');lobbyClose()});
+  await owner.locator('.tile[data-key="1,0"] .tname').click({timeout:10000});
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN023');
+  await owner.locator('#resolveEnc').click();
+  await owner.waitForFunction(()=>!pEnc);
+  const read=()=>owner.evaluate(wolfRiderView);
+  if(scenario.hidden){
+   const hidden=await read();
+   expect(hidden).toMatchObject({round:1,phase:'Hero Phase',actions:2,hp:state.game.hp,hidden:true,marker:null,returned:0});
+   expect(hidden.rows.map(row=>row.id)).toEqual(['E013','E013','E004','E002']);
+   expect(hidden.rows.every(row=>row.serial===0&&row.swept===false)).toBe(true);
+   expect(hidden.activations).toEqual([]);
+   expect(errors).toEqual([]);
+   await info.attach('wolf-rider-hidden-native',{body:JSON.stringify(hidden),contentType:'application/json'});
+   return;
+  }
+  const pages=peer?[owner,peer]:[owner];
+  await expect.poll(async()=>{await declineWolfRiderReactions(pages,{beforeFirstVisit:true});return read()},{timeout:15000}).toMatchObject({round:1,phase:'Hero Phase',actions:2,marker:null,
+   rows:[{id:'E013',serial:1,round:1,swept:true},{id:'E004',serial:1,round:1,swept:true},{id:'E002',serial:0,round:null,swept:false}],
+   returned:scenario.hosted?2:0});
+  const early=await read();
+  expect(early.activations).toHaveLength(2);
+  expect(early.hp).toBeLessThan(state.game.hp);
+  expect(early.errors).toEqual([]);
+  const arrival=owner.locator('#firstVisitDialog1061');
+  if(await arrival.isVisible())await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
+  await owner.locator('#pass32521').click({timeout:10000});
+  if(scenario.hosted){
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+   await peer.locator('#pass32521').click({timeout:10000});
+  }
+  await expect.poll(async()=>{await declineWolfRiderReactions(pages);return read()},{timeout:15000}).toMatchObject({round:2,phase:'Hero Phase',marker:null});
+  const normal=await read();
+  expect(normal.rows.map(({id,serial,round})=>({id,serial,round}))).toEqual([
+   {id:'E013',serial:1,round:1},{id:'E004',serial:1,round:1},{id:'E002',serial:1,round:1}
+  ]);
+  expect(normal.errors).toEqual([]);
+  expect(errors).toEqual([]);
+  await info.attach('wolf-rider-native-activations',{body:JSON.stringify({early,normal}),contentType:'application/json'});
+ }finally{await ownerContext.close();if(peerContext)await peerContext.close();await server.close()}
+});
