@@ -279,15 +279,16 @@ test('LT091 solo Spider Webs awards the stocked Spider Matriarch Fang for a 30-G
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E022','E022','E023']);
  expect(await held(page,item.id)).toBe(0);
  const round=await page.evaluate(()=>g.round);
- await defeats(page,2);
- expect(await held(page,item.id)).toBe(0);
- expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
- await expect.poll(async()=>{
-  const decline=page.locator('#reactionOverlay #declineReaction');
-  if(await decline.isVisible())await decline.click();
-  return page.evaluate(()=>g.phase==='Hero Phase'?g.round:0);
- }).toBeGreaterThan(round);
- await defeats(page,1);
+ await defeats(page,3,async left=>{
+  if(left!==1)return;
+  expect(await held(page,item.id)).toBe(0);
+  expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
+  await expect.poll(async()=>{
+   const decline=page.locator('#reactionOverlay #declineReaction');
+   if(await decline.isVisible())await decline.click();
+   return page.evaluate(()=>g.phase==='Hero Phase'?g.round:0);
+  }).toBeGreaterThan(round);
+ });
  const earned=await page.evaluate(()=>buildSaveFile('Earned the Spider Matriarch Fang'));
  const observation=trophyState({game:earned.state.game,item});
  expect(observation).toMatchObject({owner:1,stock:unrelated,reward:{choice:'loot',gold:0,lootIds:expect.arrayContaining([item.id,'LT083'])}});
