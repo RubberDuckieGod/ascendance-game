@@ -585,14 +585,16 @@ test('Room: EQ070 chooses a second Enemy after actual Stormwoven Mail retaliatio
  const [owner,peer]=room.pages;
  const panel=page=>page.getByRole('group',{name:'Arc Lightning target'});
  try{
+  await owner.evaluate(()=>{Math.random=()=>0.99});
   const attack=owner.locator('#lyraHand').getByRole('button',{name:/Backstab/}).first();
   await expect(attack).toBeEnabled();
   await attack.evaluate(element=>element.click());
   await expect(panel(owner)).toBeVisible();
   await expect(panel(owner).getByRole('button')).toHaveCount(2);
   await expect(panel(peer)).toHaveCount(0);
-  const pending=(await canonical(peer)).stormwovenArcLightning1061[0];
+  const afterAttack=await canonical(peer),[pending]=afterAttack.stormwovenArcLightning1061;
   expect(pending.hero).toBe('Lyra');
+  expect(afterAttack.lyra.hp).toBe(79);
   await reload(room);
   await expect(panel(owner)).toBeVisible();
   await panel(owner).getByRole('button',{name:'Second Nearby Raider',exact:true}).click();
