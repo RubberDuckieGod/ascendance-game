@@ -163,6 +163,7 @@ body.remoteOwned.remoteSeraphine #seraphineDeckPanel{display:block!important}
 .inventoryScreen.active{display:block}
 .inventoryGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 .inventoryScreenStandalone{max-width:920px;margin:0 auto}
+[data-salvage-yield]{display:none}
 #merchantScreen #merchantList,#craftingScreen #craftingList{display:grid;gap:8px}
 .merchantFilters3351{display:grid;grid-template-columns:minmax(220px,2fr) repeat(4,minmax(120px,1fr)) auto auto;gap:7px;align-items:center;margin-top:10px;padding:9px;border:1px solid var(--line);border-radius:8px;background:#0d131a;position:sticky;top:44px;z-index:3}
 .craftRecipeFilters{grid-template-columns:minmax(165px,2fr) repeat(4,minmax(92px,1fr)) auto auto}
@@ -4978,7 +4979,23 @@ $('#restart').onclick=()=>init(g?.campaign?.currentQuest||'Q003',[...partyHeroes
 // 3.18.0 — Hero Reactions, Defense, Support & Utility audit
 function heroCurrentHp(h){if(h==='Aldric')return g.hp;if(h==='Lyra')return g.lyra.hp;if(h==='Seraphine')return g.seraphine.hp;return runtimeHeroState(h)?.hp||0}
 function extraCardInHand(h,id){let st=runtimeHeroState(h);return st?.hand?.find(c=>c.id===id)}
-function spendExtraReaction(h,c){let st=runtimeHeroState(h);if(!st||!c||st.actions<c.cost)return false;st.actions-=c.cost;discardExtraCard(h,c);log(`${c.name}: ${h} spends ${c.cost} Action${c.cost===1?'':'s'} to React.`);return true}
+function apprenticeStaffReactionDiscount32611(h,c){
+ if(c?.id==='H004-009'&&(!mpConnected()||mpMode!=='remote'))return window.ascApprenticeStaff1061?.discount(g,h);
+}
+function spendExtraReaction(h,c){
+ const st=runtimeHeroState(h),staffEncounter=apprenticeStaffReactionDiscount32611(h,c);
+ const cost=staffEncounter?0:c?.cost;
+ if(!st||!c||st.actions<cost)return false;
+ st.actions-=cost;
+ if(staffEncounter)st[window.ascApprenticeStaff1061.field]=staffEncounter;
+ discardExtraCard(h,c);
+ if(!mpConnected()||mpMode!=='remote'){
+  const wand=window.ascApprenticeWand1061;
+  wand.record(g,h,wand.firstCast(g,h,c));
+ }
+ log(`${c.name}: ${h} spends ${cost} Action${cost===1?'':'s'} to React.`);
+ return true;
+}
 function extraBasicAttackAgainst(h,q,label,overwatchUid){
  if(!q||!q.en||q.en.hp<=0)return;
  const basic={name:label||'Basic Attack',rules:'Make a basic Attack.',keywords:'',traits:'',id:'BASIC'};
@@ -5571,7 +5588,7 @@ function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags
  if(ids.includes('EQ059')&&/(boss|elite)/.test(tags))post+=3;
  if(ids.includes('EQ115')&&currentHeroTile(hero)?.traits?.includes('Consecrated'))post+=1;
  if(ids.includes('EQ106')&&currentHeroTile(hero)?.traits?.includes('Arcane'))b+=1;
- if(ids.includes('EQ113')&&/(Watchtower|Ridge|Cliff|Tower)/i.test([currentHeroTile(hero)?.name,...(currentHeroTile(hero)?.traits||[])].join(' ')))b+=1;
+ b+=globalThis.ascEnemyHeroAttack1074?.watchtowerLongbowBonus(g,hero)||0;
  if(ids.includes('EQ021'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ058'))ignore=99;
  if(ids.includes('EQ114')&&/beast/.test(tags))ignore=Math.max(ignore,1);
@@ -5886,7 +5903,7 @@ function renderDowntimeActivities3252(){
  if(!campaignDowntimeActive()){el.innerHTML='<div class="craftNo">Downtime Activities are only available between Quests.</div>';return}
  let earned=downtimeEarned3252(),masterworks=window.ascDowntime33622?.preparationEnabled()===true;
  let html=!earned?'<div class="craftNo">Downtime Activities are only available between Quest attempts.</div>':`<div class="craftOk">${masterworks?'Each Hero may choose one Downtime activity and one Masterworks preparation. The party can complete each preparation activity once.':'Downtime after a Quest attempt: each Hero may choose one activity.'}</div>`;
- html+='<div style="display:grid;gap:10px;margin-top:10px">';
+ html+='<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:10px">';
  for(const h of partyHeroes()){
    let c=downtimeChoice3252(h);html+=`<div class="invCard"><b>${heroDisplayName(h)}</b>`;
    if(c){html+=`<div class="craftReq">Chosen: <b>${c.type}</b>${c.profession?` · ${c.profession}`:''}${c.gained?` · Gained ${c.gained.join(', ')}`:''}</div>`}
@@ -11645,6 +11662,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 
 <script id="mobilePolish3365Final">(function(){function s(){try{window.ASCENDANCE_BUILD='3.36.12';document.documentElement.dataset.ascendanceBuild='3.36.12';const e=document.querySelector('.frontVersion32714');if(e)e.textContent='v3.36.12'}catch(_){}}s();setTimeout(s,350);setTimeout(s,2200);setTimeout(s,6200);setTimeout(s,7900)})();</script>
 <script src="hero-card-parity-33611.js"></script>
+<script src="apprentice-wand-1061.js"></script>
 <script src="equipment-loot-parity-33612.js"></script>
 
 <script src="equipment-autohit-33613.js"></script>
@@ -11673,6 +11691,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="quest-rewards-runtime-33622.js"></script>
 
 <script src="arcane-ward-1061.js"></script>
+<script src="apprentice-staff-1061.js"></script>
 <script src="arcane-barrier-1061.js"></script>
 <script src="spell-reflection-1061.js"></script>
 <script src="automatic-countermeasure-1061.js"></script>

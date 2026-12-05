@@ -1,9 +1,11 @@
 // H004-009 — Spell Reflection, Ascendance Hero Deck Cards row 72.
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
- const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074);
+ const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074,
+  node?require('./apprentice-staff-1061.js'):root.ascApprenticeStaff1061,
+  node?require('./apprentice-wand-1061.js'):root.ascApprenticeWand1061);
  if(node)module.exports=api;else root.ascSpellReflection1061=api;
-})(globalThis,world=>{
+})(globalThis,(world,staff,wand)=>{
  'use strict';
  const hero='Vaelis',cardId='H004-009',cost=1,proofField='spellReflectionProof1061';
  const rendingClaws='E028.RendingClaws';
@@ -22,8 +24,7 @@
  function offer(game,targets,cardUid){
   const W=world(),S=W.S,caster=S.body(game,hero),origin=W.key(S.position(game,hero));
   if(!game.partyHeroes?.includes(hero)||game.campaign?.downtime||game.campaign?.campaignEnded||
-     !(caster?.hp>0)||S.actionError(caster,{duringTurn:false})||!visible(game.tiles?.[origin])||
-     !(Number(caster.actions)-Number(caster.attackOnlyActions||0)>=cost))return null;
+     !(caster?.hp>0)||S.actionError(caster,{duringTurn:false})||!visible(game.tiles?.[origin]))return null;
   const reachable=targets.some(target=>{
    const key=W.key(S.position(game,target));
    return game.partyHeroes.includes(target)&&Number(S.body(game,target)?.hp)>0&&
@@ -33,14 +34,21 @@
   const cards=(caster.hand||[]).filter(card=>card?.id===cardId&&card.cost===cost&&card.speed==='Reaction'&&
    typeof card.uid==='string'&&card.uid&&(cardUid===undefined||cardUid===card.uid));
   const card=cardUid===undefined?cards[0]:cards.length===1?cards[0]:null;
-  return card?{cardUid:card.uid,targets,arcane:targets.length===1&&W.arcaneMissileOrigin(game,hero)===origin}:null;
+  if(!card)return null;
+  const staffEncounter=staff.discount(game,hero),price=staffEncounter?0:cost;
+  if(price&&!(Number(caster.actions)-Number(caster.attackOnlyActions||0)>=price))return null;
+  return {cardUid:card.uid,targets,arcane:targets.length===1&&W.arcaneMissileOrigin(game,hero)===origin,
+   ...(staffEncounter?{staffEncounter,cost:price}:{})};
  }
  function play(game,proof){
   const matched=offer(game,proof.targets,proof.cardUid);
-  if(!matched||matched.arcane!==proof.arcane)return false;
+  if(!matched||matched.arcane!==proof.arcane||matched.staffEncounter!==proof.staffEncounter||matched.cost!==proof.cost)return false;
   const caster=world().S.body(game,hero),index=caster.hand.findIndex(card=>card.uid===proof.cardUid);
-  caster.actions-=cost;
-  (caster.discard??=[]).push(caster.hand.splice(index,1)[0]);
+  caster.actions-=proof.cost??cost;
+  if(proof.staffEncounter)caster[staff.field]=proof.staffEncounter;
+  const [card]=caster.hand.splice(index,1);
+  (caster.discard??=[]).push(card);
+  wand.record(game,hero,wand.firstCast(game,hero,card));
   return true;
  }
  function retaliate(game,enemy,context={}){

@@ -9,6 +9,7 @@ const mechanics33621=require('./public/mechanics-rules-33621.js');
 const worldTreeBow1061=require('./public/world-tree-bow-1061.js');
 const arcaneWard1061=require('./public/arcane-ward-1061.js');
 const arcaneBarrier1061=require('./public/arcane-barrier-1061.js');
+const apprenticeWand1061=require('./public/apprentice-wand-1061.js');
 const spellReflection1061=require('./public/spell-reflection-1061.js');
 const spellReflectionRoom1061=require('./server/spell-reflection-1061.js');
 const arcaneBarrierRoom1061=require('./server/arcane-barrier-1061.js');
@@ -1374,11 +1375,9 @@ function recordRunicEquipmentCast1061(game,hero,claim,nextCards,weapon){
 }
 function recordApprenticeQuickCast1061(game,hero,claim,nextCards){
  const card=runicResourceCastCard1061(game,hero,claim,nextCards);
- if(!card||card.speed!=='Action'||!/\bSpell\b/i.test(card.traits||'')||
-    !statusRules33627.wearWeapon(game,hero,'EQ069')||game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero||
-    !isDeepStrictEqual(claim,{cardId:card.id,cardUid:card.uid,round:game.round})||
-    enemyStore1074(game).apprenticeWandCasts1061?.[hero]?.round===game.round)return null;
- return {...claim};
+ if(card?.speed!=='Action'||game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero)return null;
+ const receipt=apprenticeWand1061.firstCast(game,hero,card);
+ return isDeepStrictEqual(claim,receipt)?receipt:null;
 }
 function runicSpellweaverScope1061(game,hero,card,claim){
  if(hero!=='Vaelis'||!card||!card.uid||card.speed!=='Action'||!/\bSpell\b/i.test(card.traits||'')||
@@ -3020,7 +3019,8 @@ function arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  if(immediate&&!immediateEnemy){answer({optionId:'decline'});return;}
- const proof=arcaneBarrierRoom1061.offer(g,request,{immediateEnemy,plays:previous});
+ const proof=arcaneBarrierRoom1061.offer(g,request,{immediateEnemy,plays:previous,
+  otherReactions:[...(job.spellReflectionPlays1061?.values()||[])]});
  if(!proof){answer({optionId:'decline'});return;}
  const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
  const choice={id,hero,ability:'H004-007.ArcaneBarrier',prompt:`${enemy.name} attacks ${proof.defender} in Vaelis’s Location. Play Arcane Barrier?`,
@@ -3738,6 +3738,8 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function commitPhaseReactions1061(game,job){
+ const quickCast=job.apprenticeWandCast1061;
+ if(quickCast?.scope===enemyWorld1074.scope(game))apprenticeWand1061.record(game,quickCast.hero,quickCast.receipt);
  for(const proof of phaseArrowsMoves1061(job))if(proof.confirmed)
   encounterEffects1070.recordArrowsMove(game,proof.hero,proof.option.from,proof.option.arrows,proof.round);
  if(job.arcaneWardEntry1061)arcaneWard1061.sync(game,job.arcaneWardEntry1061.result.ward);
@@ -4297,6 +4299,10 @@ function validateTooAngryToFall1061(job,before,next,{immediate=false}={}){
   return 'Too Angry to Fall must discard the approved physical card and pay its general Action.';
  return null;
 }
+function arcaneFocusReactionUsed1061(job,encounter){
+ return !!encounter&&([...(job.spellReflectionPlays1061?.values()||[])].some(play=>play.staffEncounter===encounter)||
+  [...(job.arcaneBarrierPlays1061?.values()||[])].some(({proof})=>proof.staffEncounter===encounter));
+}
 function spellReflectionChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=spellReflection1061,job=equipmentReactionJob1061(r,ws,cmd,g),witness=cmd.spellReflection1061;
  if(!job||cmd.targetId!==rule.hero||!witness){
@@ -4310,13 +4316,14 @@ function spellReflectionChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const immediateEnemy=job===r.enemyActivation1074?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  if(job===r.enemyActivation1074&&!immediateEnemy){decline();return;}
- const proof=spellReflectionRoom1061.offer(g,cmd.sourceUid,witness,{immediateEnemy,prior,withRules:withEnemyRules1074});
+ const proof=spellReflectionRoom1061.offer(g,cmd.sourceUid,witness,{immediateEnemy,prior,withRules:withEnemyRules1074,
+  otherReactions:[...(job.arcaneBarrierPlays1061?.values()||[])].map(entry=>entry.proof)});
  if(!proof){decline();return;}
  const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
  const ability=proof.ability.replace(/^E\d+\./,'').replace(/([a-z])([A-Z])/g,'$1 $2');
  const choice={id,hero:rule.hero,ability:'H004-009.SpellReflection',
   prompt:`${enemy.name} uses ${ability} on ${proof.targets.join(', ')}. Play Spell Reflection?`,
-  options:[{id:'reflect',label:'Play Spell Reflection (1 Action)'},{id:'decline',label:'Decline Reaction'}],hand:[],
+  options:[{id:'reflect',label:`Play Spell Reflection (${proof.cost===0?'0 Actions':'1 Action'})`},{id:'decline',label:'Decline Reaction'}],hand:[],
   jobToken:job.token,resolverRole:job.resolverRole,spellReflection1061:proof};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
@@ -4327,7 +4334,10 @@ function validateSpellReflectionPhase1061(job,before,next,{immediate=false}={}){
  if(!plays.size)return null;
  const zones=heroCardZones3310(next,rule.hero),prior=heroCardZones3310(before,rule.hero);
  const defeats=[],store=enemyWorld1074.state(next);
- for(const {cardUid,enemyId,sourceUid,ability,activationToken,retaliation} of plays.values()){
+ let staffEncounter,totalCost=0;
+ for(const {cardUid,enemyId,sourceUid,ability,activationToken,retaliation,cost=rule.cost,staffEncounter:encounter} of plays.values()){
+  totalCost+=cost;
+  if(encounter)staffEncounter=encounter;
   const card=prior.hand.find(row=>row.uid===cardUid),copies=zones.discard.filter(row=>row.uid===cardUid);
   if(!card||copies.length!==1||!isDeepStrictEqual(copies[0],card)||[...zones.hand,...zones.deck].some(row=>row.uid===cardUid))
    return 'Vaelis must discard the approved physical Spell Reflection.';
@@ -4337,7 +4347,8 @@ function validateSpellReflectionPhase1061(job,before,next,{immediate=false}={}){
   if(retaliation&&after>retaliation.hpAfter)return 'The Enemy job must include the approved Spell Reflection damage.';
   if(retaliation?.credited)defeats.push({hero:rule.hero,enemyId,reaction:'Spell Reflection',reward:{}});
  }
- if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-plays.size*rule.cost)
+ const barrierCost=[...(job.arcaneBarrierPlays1061?.values()||[])].reduce((sum,{proof})=>sum+(proof.cost??1),0);
+ if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-totalCost-barrierCost)
   return 'Vaelis must pay the approved Spell Reflection Actions.';
  const vampiric=[...plays.values()].map(play=>play.retaliation?.vampiric?.effects).filter(Boolean);
  if(vampiric.length&&enemyWorld1074.scope(before)===enemyWorld1074.scope(next)){
@@ -4348,6 +4359,8 @@ function validateSpellReflectionPhase1061(job,before,next,{immediate=false}={}){
  }
  const error=equipmentReactionResultError1061(before,next,defeats);
  if(error)return error;
+ if(staffEncounter&&enemyWorld1074.scope(before)===enemyWorld1074.scope(next))
+  statusRules33627.body(next,rule.hero).apprenticeStaffUsedEncounter32611=staffEncounter;
  delete next[rule.proofField];
  return null;
 }
@@ -4416,6 +4429,12 @@ function validateElaraDefense1061(job,before,next,{immediate=false}={}){
  return null;
 }
 function enemyChoiceKey1074(e){return JSON.stringify([e.sourceUid,e.ability,e.targetId,e.round,e.phaseToken,e.activationToken])}
+function rememberPhaseQuickCast1061(job,game,hero,cardUid){
+ if(job.apprenticeWandCast1061)return;
+ const card=heroCardZones3310(game,hero).hand.find(held=>held.uid===cardUid);
+ const receipt=apprenticeWand1061.firstCast(game,hero,card);
+ if(receipt)job.apprenticeWandCast1061={hero,scope:enemyWorld1074.scope(game),receipt};
+}
 const questEnemyChoice1074=source=>['Q030','Q039','Q054'].includes(source);
 function canonicalChoicePending1074(r){const g=gameFromRoom3300(r);return [...(r.enemyChoices1074?.values()||[])].some(c=>c.canonical&&!c.result&&!c.cancelled)||holdTheLineDamagePending1061(g)||(g?.enemyRules1074?.pending||[]).some(e=>questEnemyChoice1074(e.sourceId)&&e.type==='choice')}
 function questEnemyChoiceResolver1074(store,e){
@@ -4575,7 +4594,11 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(stageJob?.token!==c.jobToken||!plays||[...plays.values()].some(play=>play.cardUid===proof.cardUid)){
    reject('This Spell Reflection was already settled.');return;
   }
+  if(arcaneFocusReactionUsed1061(stageJob,proof.staffEncounter)){
+   reject('Arcane Focus was already used in this Encounter.');return;
+  }
   plays.set(id,proof);
+  rememberPhaseQuickCast1061(stageJob,g,spellReflection1061.hero,proof.cardUid);
   result.spellReflection1061=proof;
  }
  if(c.elaraDefense1061&&option.id===c.elaraDefense1061.option){
@@ -4592,7 +4615,11 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
      [...stageJob.arcaneBarrierPlays1061.values()].some(entry=>entry.proof.cardUid===proof.cardUid||entry.proof.hitId===proof.hitId)){
    reject('This Arcane Barrier was already settled.');return;
   }
+  if(arcaneFocusReactionUsed1061(stageJob,proof.staffEncounter)){
+   reject('Arcane Focus was already used in this Encounter.');return;
+  }
   stageJob.arcaneBarrierPlays1061.set(id,{proof});
+  rememberPhaseQuickCast1061(stageJob,g,arcaneBarrier1061.hero,proof.cardUid);
   result.arcaneBarrier1061={choiceId:id};
  }
  if(c.automaticCountermeasure1061&&option.id==='countermeasure'){
@@ -9329,7 +9356,7 @@ wss.on('connection',ws=>{
    const previousWeapons=new Map(sharpened.map(h=>[h,weaponIdentity(h)]));
    r.goldContext1067={hero,source:downtime33622Active?'Downtime resource transaction':'Hero resource transaction',detail:String(cmd.reason||'sync')};applyResources3310(g,proposedResources1075,hero);rememberResource3310(r,id);r.resourceSeq3310++;
    for(const cast of runicEquipmentCasts)(cast.store[cast.field]??={})[hero]=cast.claim;
-   if(apprenticeQuickCast)(enemyStore1074(g).apprenticeWandCasts1061??={})[hero]=apprenticeQuickCast;
+   apprenticeWand1061.record(g,hero,apprenticeQuickCast);
    if(vaelisCast){
     if(vaelisCast.paid)delete vaelisCast.paid[vaelisCast.card.uid];
     recordRunicVaelisSpell1061(g,hero,vaelisCast.card,{parallel:vaelisCast.parallel});

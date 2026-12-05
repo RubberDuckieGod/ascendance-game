@@ -30,6 +30,15 @@
  const body=(g,h)=>S.body(g,h);
  const pos=(g,h)=>S.position(g,h);
  const key=p=>p?String(p.x)+','+String(p.y):'';
+ const highGroundTraits=new Set(['watchtower','ridge','cliff','tower']);
+ // The live Location cards use names or compound traits for these four sites.
+ const highGroundLocations=new Set(['L017','L037','L074','L176']);
+ function watchtowerLongbowBonus(g,h){
+  if(!S.wearWeapon(g,h,'EQ113'))return 0;
+  const here=g.tiles?.[key(pos(g,h))];
+  return Number(highGroundLocations.has(here?.id)||
+   (here?.traits||[]).some(trait=>highGroundTraits.has(String(trait).trim().toLowerCase())));
+ }
  const level=(g,h)=>Math.max(1,Math.min(16,num(g.levels?.[h],1)));
  const live=(g,h)=>num(body(g,h)?.hp)>0;
  const party=g=>(g.partyHeroes||[]).filter(h=>body(g,h));
@@ -261,6 +270,7 @@
   const weaponId=g.equipped?.[h]?.Weapon;
   values.pending+=num(b.whetstoneBonus);b.whetstoneBonus=0;
   if(ids.includes(weaponId))values.weapon+=Whetstone.bonus(g,h,{weaponId,consume:true});
+  values.weapon+=watchtowerLongbowBonus(g,h);
   // These printed weapon triggers apply to an Attack, without requiring an Enemy.
   values.weapon+=S.takeWornEdge(g,h)+S.takeCleavingEdge(g,h);
   values.weapon+=S.takeIronDaggerQuickDraw(g,h);
@@ -318,5 +328,5 @@
  function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });
