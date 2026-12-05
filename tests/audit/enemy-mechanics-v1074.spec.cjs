@@ -94,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054','EQ111','EQ113'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ045','EQ053','EQ054','EQ111','EQ113','EQ114'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -525,6 +525,69 @@ for(const site of [
   }
   await info.attach('watchtower-longbow-native-attack',{body:JSON.stringify({origin,damage,after},null,2),contentType:'application/json'});
  }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ114 Beast Bolt and Slow Reload govern real Basic Attacks`,async({browser},info)=>{
+ test.setTimeout(75000);
+ const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3,Aldric:3},
+  tiles:{'0,0':{id:'L013'}},heroes:{Aldric:{key:'3,0'}},equipped:{Rowan:{Weapon:'EQ114'}},
+  enemies:[{id:'E020',patch:{hp:40,max:40,armor:4,attack:0,move:0}},
+   {id:'E001',patch:{name:'Goblin Beast Decoy',hp:40,max:40,armor:4,attack:0,move:0}}]},multi);
+ const [owner,peer]=room.pages,button=owner.locator('#attack');
+ const read=page=>page.evaluate(()=>({
+  wolf:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E020')?.hp,
+  goblin:g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001')?.hp,
+  actions:heroActionCount('Rowan'),blocked:ascEnemyWorld1074.wargHunterAttackBlocked(g,'Rowan'),
+ }));
+ let target='Wolf';
+ const chooseTarget=()=>{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const line=dialog.message().split('\n').find(line=>line.includes(target));
+   const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
+   return index?dialog.accept(index):dialog.dismiss();
+  });
+ };
+ const attack=async()=>{
+  await expect(button).toBeEnabled();
+  await button.evaluate(element=>element.click());
+ };
+ try{
+  chooseTarget();
+  const before=await owner.evaluate(()=>({attack:heroAttackValueFor('Rowan'),weapon:g.equipped.Rowan.Weapon,
+   stock:g.equipmentDecks.Rare.filter(id=>id==='EQ114').length,terrain:locationRangedAttackModifier(g.tiles['0,0'],g.tiles['0,0'],'Rowan').mod}));
+  expect(before).toMatchObject({weapon:'EQ114',stock:0,terrain:0});
+  const wolf=40-Math.max(1,before.attack-3),goblin=40-Math.max(1,before.attack-4);
+  await attack();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({wolf,goblin:40,actions:2,blocked:false});
+  target='Goblin Beast Decoy';
+  await attack();
+  const cap={wolf,goblin,actions:1,blocked:true};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(cap);
+  await reload(room,0);
+  chooseTarget();
+  await expect.poll(()=>read(owner)).toEqual(cap);
+  await button.evaluate(element=>element.click());
+  await expect(owner.locator('#log')).toContainText('Slow Reload prevents a third Attack this turn.');
+  expect(await read(owner)).toEqual(cap);
+  if(peer)expect((await canonical(peer)).heroRuntimeStates.Rowan.actions).toBe(1);
+
+  await finishRound(room);
+  if(multi){
+   const active=await owner.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+   if(active&&active!=='Rowan')await (await claim(room,active)).evaluate(()=>ascRoomTurn33618.end());
+  }
+  await claim(room,'Rowan');
+  const fresh=await read(owner);
+  expect(fresh).toMatchObject({wolf,goblin,blocked:false});
+  expect(fresh.actions).toBeGreaterThan(0);
+  target='Wolf';
+  await attack();
+  const final={wolf:wolf-Math.max(1,before.attack-3),goblin,actions:fresh.actions-1,blocked:false};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(final);
+  await info.attach('warg-hunter-crossbow-native-attacks',{body:JSON.stringify({before,cap,fresh,final},null,2),contentType:'application/json'});
+ }finally{await room.close();}
 });
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ054 Heavy Crossbow ignores two Armor and pays Reload between real Basic Attacks`,async({browser},info)=>{

@@ -716,6 +716,8 @@
   if(qid==='Q053'&&before.roomAuthority3300&&!worldRules()?.q053Victory(before))return {error:'Resolve every placed Memory Anchor before claiming the Ghost Fleet Pennant.'};
   if(qid==='Q065'&&before.roomAuthority3300&&!worldRules()?.q065Victory(before))
    return {error:'Commune at every placed Echo Shrine before claiming the Oasis Covenant Seal.'};
+  if(qid==='Q068'&&before.roomAuthority3300&&!worldRules()?.q068Victory(before))
+   return {error:'Restore every placed Dawn Prism before claiming the First Dawn Prism.'};
   if(qid==='Q069'&&before.roomAuthority3300&&!worldRules()?.q069Victory(before)&&
      !(options.phaseResult&&worldRules()?.q069Victory(after,{settled:true})))
    return {error:'Destroy the Eclipse Anchors and defeat the Zenith Colossus before claiming the Black Sun Key.'};
@@ -812,6 +814,13 @@
     after.campaign.c6Sunfall=Math.max(0,Math.min(8,Number(before.campaign.c6Sunfall??2)-1));
    }
    after.campaign.c6OasisCovenant=true;
+  }
+  if(found.quest==='Q068'&&before.roomAuthority3300){
+   after.campaign.c6DawnBeaconRestored=true;
+   if(after.campaign.activeEvent===before.campaign.activeEvent){
+    const alreadyReduced=before.campaign.c56Quest?.flags?.dawnTrackApplied===true;
+    after.campaign.c6Sunfall=Math.max(0,Math.min(8,Number(before.campaign.c6Sunfall??2))-Number(!alreadyReduced));
+   }
   }
   if(found.quest==='Q054')receipt.q054Cathedral=clone(found.last.q054Cathedral);
   if(found.quest==='Q055')receipt.q055Maelstrom=clone(found.last.q055Maelstrom);

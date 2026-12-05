@@ -675,7 +675,7 @@ function action(g,h,op,args={}){
   const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   const lifeStance=equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g);
   const amount=3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+2*Number(lifeStance)+healingRules33627().chaliceRestBonus(g,h);
-  const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round}));
+  const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round,game:g,hero:h}));
   b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
   const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)discardUsedLoot(g,inventory,item);return {heal,draw:Number(regrouped),cost,rations};
  }

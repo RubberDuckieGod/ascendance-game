@@ -74,6 +74,49 @@ test('Fortress Plate blocks the printed Push and Pull effects during direct Enem
  assert.equal(g.hero.x,1);
 });
 
+test('Warg-Hunter Crossbow applies Beast Bolt only to the wearer’s Attack against a printed Beast',()=>{
+ const {g,enemy}=fixture('E029','Q003');
+ g.equipped={Aldric:{Weapon:'EQ114'}};
+ const named={...C.get('E001'),enemyId:'E001',name:'Pretend Beast',traits:'Beast',conditions:[]};
+ const printedTrait={...C.get('E013'),enemyId:'E013',conditions:[]};
+ g.tiles['0,0'].enemies.push(named,printedTrait);
+ for(const target of [enemy,named,printedTrait]){
+  const frame={attackerId:'Aldric',attackerKind:'hero',isAttack:true};
+  const base=W.enemyArmor(g,target,{...frame,isAttack:false});
+  assert.equal(W.enemyArmor(g,target,frame),base-Number(target!==named));
+  assert.equal(W.enemyArmor(g,target,{...frame,equipmentRider1061:true}),base);
+  assert.equal(W.enemyArmor(g,target,{...frame,attackerId:'Lyra'}),base);
+ }
+});
+
+test('Warg-Hunter Crossbow counts resolved Attack frames and resets on the wearer’s actual next turn',()=>{
+ const {g,enemy}=fixture('E029','Q003');
+ g.equipped={Aldric:{Weapon:'EQ114'}};
+ const second={...C.get('E001'),enemyId:'E001',roomEnemyId3301:'secondary',conditions:[]};
+ g.tiles['0,0'].enemies.push(second);
+ const fire=(game,target,frameId,amount=1,extra={})=>W.damageEnemy(game,target,amount,
+  {attackerId:'Aldric',attackerKind:'hero',isAttack:true,...extra},{wargHunterAttackId:frameId});
+ fire(g,enemy,'first');
+ fire(g,second,'first');
+ assert.equal(W.wargHunterAttackBlocked(g,'Aldric'),false);
+ fire(g,enemy,'direct-rider',1,{isAttack:false,equipmentRider1061:true});
+ assert.equal(W.wargHunterAttackBlocked(g,'Aldric'),false);
+ assert.equal(fire(g,enemy,'second',0).damage,0);
+ assert.equal(W.wargHunterAttackBlocked(g,'Aldric'),true);
+ const saved=JSON.parse(JSON.stringify(g)),target=saved.tiles['0,0'].enemies[0];
+ const before=JSON.stringify(saved);
+ assert.equal(fire(saved,target,'third').error,W.wargHunterSlowReload);
+ assert.equal(JSON.stringify(saved),before);
+ saved.activeHero='Lyra';
+ assert.equal(W.wargHunterAttackBlocked(saved,'Aldric'),false);
+ saved.activeHero='Aldric';
+ assert.equal(W.wargHunterAttackBlocked(saved,'Aldric'),true);
+ saved.heroAbilityRuntime3362={counters:{'turn:Aldric':2}};
+ W.S.heroStart(saved,'Aldric',{token:W.S.activationToken(saved,'Aldric')});
+ assert.equal(W.wargHunterAttackBlocked(saved,'Aldric'),false);
+ assert.equal(fire(saved,target,'next-turn').damage,1);
+});
+
 test('campaign defeat receipts count printed Goblins and feed recipe requirements without replay',()=>{
  const {g,enemy}=fixture('E001','Q003');
  const newEnemy=(id,uid,extra={})=>({...C.get(id),enemyId:id,roomEnemyId3301:uid,conditions:[],...extra});

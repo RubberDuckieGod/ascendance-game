@@ -2574,10 +2574,10 @@ function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
 function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.())}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
-function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
+function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
 function displayedRequiredConnection(t){if(g.campaign?.currentQuest==='Q003'&&t.id==='L049')return 'Ancient Ruins';if(g.campaign?.currentQuest==='Q047'&&t.id==='L159')return 'Reveal Briar Descent, Choking Rootway, and Spore Cavern';if(g.campaign?.currentQuest==='Q047'&&t.id==='L160')return 'Reach Bloom Gate, then connect here';return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
 function requiredSatisfied(t,x,y,e,origin){
- const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q027RelayVaultRequiredConnection(g,t,x,y,e)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q071RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e)??rules?.q045RequiredConnection(g,t,x,y,e)??rules?.q047RequiredConnection(g,t,x,y,e)??rules?.crownshardVaultRequiredConnection(g,t,x,y,e);
+ const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q027RelayVaultRequiredConnection(g,t,x,y,e)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q068RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q071RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e)??rules?.q045RequiredConnection(g,t,x,y,e)??rules?.q047RequiredConnection(g,t,x,y,e)??rules?.crownshardVaultRequiredConnection(g,t,x,y,e);
  if(route!=null)return route;
  if(!t.required)return true;
  for(let d of DIR){if(!e[d])continue;let [dx,dy]=V[d],n=g.tiles[key(x+dx,y+dy)];if(n&&(n.name===t.required||envTerms(n).includes(t.required)))return true}
@@ -2596,7 +2596,7 @@ function touchingLegal(t,x,y,e,exploreDir){
  }
  return true
 }
-function legal(t,origin=activePos()){if(window.ascLocationQuestRules33627?.q071LocationAvailable(g,t)===false||window.ascPartyResourceSources1058?.questLedgerLocationAvailable(g,t)===false)return [];if(window.ascQ004ScoutJournal1061?.available(g,t,{legacyAccepted:!!pLoc&&t===pLoc})===false)return [];if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q047LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
+function legal(t,origin=activePos()){if(window.ascLocationQuestRules33627?.q068LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q071LocationAvailable(g,t)===false||window.ascPartyResourceSources1058?.questLedgerLocationAvailable(g,t)===false)return [];if(window.ascQ004ScoutJournal1061?.available(g,t,{legacyAccepted:!!pLoc&&t===pLoc})===false)return [];if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q047LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
  if(!originTile.edges[d])return;
  let [dx,dy]=V[d],x=origin.x+dx,y=origin.y+dy;
  if(g.tiles[key(x,y)])return;
@@ -5179,7 +5179,7 @@ playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)r
 
 // 3.19.0 — Search Deck Mechanics Audit (SD001–SD100)
 function searchHeroState(h){if(h==='Aldric')return {get hp(){return g.hp},set hp(v){g.hp=v},maxHp:heroMaxHp('Aldric'),get actions(){return g.actions},set actions(v){g.actions=v},conditions:g.heroConditions||(g.heroConditions=[])};if(h==='Lyra')return g.lyra;if(h==='Seraphine')return g.seraphine;if(isRuntimeHero(h))return runtimeHeroState(h);return null}
-function searchHeal(h,n,label='Search'){let s=searchHeroState(h);if(!s)return 0;let b=s.hp,cap=s.maxHp??14;s.hp=b+(globalThis.ascStatusRules33627?ascStatusRules33627.withRecovery(ascStatusRules33627.body(g,h),()=>ascStatusRules33627.recoveryAmount(ascStatusRules33627.body(g,h),n,{capacity:cap-b,round:g.round})):Math.max(0,Math.min(n,cap-b)));log(`${label}: ${heroDisplayName(h)} recovers ${s.hp-b} Health.`);return s.hp-b}
+function searchHeal(h,n,label='Search'){let s=searchHeroState(h);if(!s)return 0;let b=s.hp,cap=s.maxHp??14;s.hp=b+(globalThis.ascStatusRules33627?ascStatusRules33627.withRecovery(ascStatusRules33627.body(g,h),()=>ascStatusRules33627.recoveryAmount(ascStatusRules33627.body(g,h),n,{capacity:cap-b,round:g.round,game:g,hero:h,log})):Math.max(0,Math.min(n,cap-b)));log(`${label}: ${heroDisplayName(h)} recovers ${s.hp-b} Health.`);return s.hp-b}
 let reinforcedSearchTargets1061=null;
 function searchDamage(h,n,label='Search'){
  const unit=searchHeroState(h);if(!unit)return;
@@ -5592,7 +5592,6 @@ function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags
  b+=globalThis.ascEnemyHeroAttack1074?.watchtowerLongbowBonus(g,hero)||0;
  if(ids.includes('EQ021'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ058'))ignore=99;
- if(ids.includes('EQ114')&&/beast/.test(tags))ignore=Math.max(ignore,1);
  if(ids.includes('EQ119'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ040')&&hasCond(e,'Poisoned'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ017')&&Number(e?.hp||0)<=Math.ceil(Number(e?.max||e?.maxHp||e?.hp||0)*.25))post+=3;
@@ -6284,7 +6283,7 @@ mpEnsureLocalHero3256=function(){
  const _heal32514=healHeroBy;
  healHeroBy=function(h,n,label='Effect'){
    let st=state32514(h);if(!st)return 0;if(st.noHealUntilTurnEnd||st.noHealUntilRound===g.round){log(`${label}: ${heroDisplayName(h)} cannot recover Health until the end of their turn.`);return 0}
-   let before=st.hp,cap=heroMaxHp(h);st.hp=before+(globalThis.ascStatusRules33627?ascStatusRules33627.recoveryAmount(ascStatusRules33627.body(g,h),n,{capacity:cap-before,round:g.round}):Math.max(0,Math.min(n,cap-before)));let gained=st.hp-before;log(`${label}: ${heroDisplayName(h)} recovers ${gained} Health.`);
+   let before=st.hp,cap=heroMaxHp(h);st.hp=before+(globalThis.ascStatusRules33627?ascStatusRules33627.recoveryAmount(ascStatusRules33627.body(g,h),n,{capacity:cap-before,round:g.round,game:g,hero:h,log}):Math.max(0,Math.min(n,cap-before)));let gained=st.hp-before;log(`${label}: ${heroDisplayName(h)} recovers ${gained} Health.`);
    if(h!=='Seraphine'&&gained>0&&isPartyHero('Seraphine')){let p=heroPos(h);if(p.x===g.seraphine.x&&p.y===g.seraphine.y)seraphineOathbound()}
    return gained;
  };
@@ -9241,7 +9240,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     if(!(typeof isRuntimeHero==='function'&&isRuntimeHero(h)))return priorHeal(h,n,label);
     const st=runtimeHeroState(h); if(!st)return 0;
     const before=Number(st.hp||0), cap=Number(heroMaxHp(h));
-    st.hp=before+(globalThis.ascStatusRules33627?ascStatusRules33627.recoveryAmount(st,Number(n||0),{capacity:cap-before,round:g.round}):Math.max(0,Math.min(Number(n||0),cap-before)));
+    st.hp=before+(globalThis.ascStatusRules33627?ascStatusRules33627.recoveryAmount(st,Number(n||0),{capacity:cap-before,round:g.round,game:g,hero:h,log}):Math.max(0,Math.min(Number(n||0),cap-before)));
     const gained=st.hp-before;
     log(`${label}: ${heroDisplayName(h)} recovers ${gained} Health.`);
     return gained;

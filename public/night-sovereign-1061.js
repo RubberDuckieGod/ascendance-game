@@ -77,7 +77,8 @@
   if(error)return {error};
   const current=weapon(g);
   if(!current)return {error:'Lyra’s equipped Weapon could not be verified.'};
-  const maxTargets=basic().crossbowUnloaded(g,hero)?0:basic().reloadableCrossbow(g,hero,'EQ054')?1:3;
+  const maxTargets=basic().crossbowUnloaded(g,hero)?0:basic().reloadableCrossbow(g,hero,'EQ054')?1:
+   Math.min(3,world().wargHunterAttacksRemaining(g,hero));
   return {weapon:current,maxTargets,targets:maxTargets?candidates(g,current,context.room).map(({enemy,...row})=>({...row,hp:enemy.hp})):[]};
  }
  function resolve(g,h,request={},context={}){
@@ -89,6 +90,7 @@
    return {error:'Choose up to three different legal targets.'};
   if(ids.length&&basic().crossbowUnloaded(g,hero))return {error:basic().reloadError(g,hero)};
   if(ids.length>1&&basic().reloadableCrossbow(g,hero,'EQ054'))return {error:'The Heavy Crossbow can make only one Attack before it needs a Reload.'};
+  if(ids.length>world().wargHunterAttacksRemaining(g,hero))return {error:world().wargHunterSlowReload};
   const targets=candidates(g,current,context.room),legal=new Map(targets.map(target=>[target.id,target]));
   if(ids.some(id=>!legal.has(id)))return {error:'Choose targets within the actual equipped Weapon’s range.'};
   const S=status(),W=world(),body=S.body(g,hero),log=context.log||(()=>{}),beforeStealth=S.has(body,'Stealth')||!!body.stealth;

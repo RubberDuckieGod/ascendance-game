@@ -127,3 +127,21 @@ test('Declining the only Push leaves engagement unchanged, while an immovable En
  assert.equal(heavy.stormPending,false);
  assert.equal(Maul.pending(blocked,hero).length,0);
 });
+
+test('EQ114 Storm of Blades finishes at the second committed Attack, preserving untouched targets and Actions',()=>{
+ const g=setup();
+ g.equipped.Lucien.Weapon='EQ114';
+ W.damageEnemy(g,W.find(g,'third').en,0,{attackerId:'Lucien',isAttack:true,eventId:'previous'});
+ const capped=structuredClone(g);
+ W.damageEnemy(capped,W.find(capped,'third').en,0,{attackerId:'Lucien',isAttack:true,eventId:'second'});
+ const before=structuredClone(capped);
+ assert.match(strike(capped,'first').error,/Slow Reload/);
+ assert.deepEqual(capped,before);
+ const last=strike(g,'first');
+ assert.equal(last.attack.hpAfter,0);
+ assert.equal(last.stormPending,false);
+ assert.equal(Rules.pending(g),null);
+ assert.equal(Rules.receipt(g).attacks.length,1);
+ assert.equal(g.heroRuntimeStates.Lucien.actions,3);
+ assert.equal(W.find(g,'second').en.hp,1);
+});

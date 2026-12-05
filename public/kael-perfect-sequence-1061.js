@@ -1,4 +1,4 @@
-// H009-L15: repeat the Attack with Kael's exact equipped Heavy Crossbow.
+// H009-L15: repeat the Attack with Kael's exact equipped crossbow.
 (function(root,factory){
  const dep=(file,key)=>()=>typeof module==='object'&&module.exports?require(file):root[key];
  const api=factory(dep('./enemy-world-v1074.js','ascEnemyWorld1074'),dep('./enemy-hero-attack-v1074.js','ascEnemyHeroAttack1074'),
@@ -6,7 +6,7 @@
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ascKaelPerfectSequence1061=api;
 })(globalThis,(world,attacks,fletching)=>{
  'use strict';
- const hero='Kael',weaponId='EQ054',field='kaelPerfectSequence1061',historyField='kaelSequenceActions1061',op='KAEL_PERFECT_SEQUENCE_1061';
+ const hero='Kael',heavyId='EQ054',wargId='EQ114',field='kaelPerfectSequence1061',historyField='kaelSequenceActions1061',op='KAEL_PERFECT_SEQUENCE_1061';
  const idOf=row=>String(row.en.roomEnemyId3301||row.uid);
  const visible=tile=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
  const currentLevel=g=>g?.campaign?.levelRuntime3360?.quest===g?.campaign?.currentQuest?g?.campaign?.levelRuntime3360:null;
@@ -29,8 +29,15 @@
   g[historyField]={activation:current,types:[...typesForTurn,type]};
   return true;
  }
+ function crossbow(g,h){
+  if(g.equipped?.[h]?.Weapon!==wargId)return attacks().reloadableCrossbow(g,h,heavyId);
+  if(!world().S.wearWeapon(g,h,wargId))return null;
+  const equipped=g.equippedInstances1061?.[h]?.Weapon;
+  const instance=equipped?.id===wargId&&typeof equipped.instanceId==='string'?equipped.instanceId:null;
+  return {id:wargId,name:'Warg-Hunter Crossbow',copy:instance?wargId+':copy:'+instance:wargId};
+ }
  function offer(g,h,{turnHero=g?.activeHero,passed,pending,room=false,actions=types(g,room)}={}){
-  const W=world(),S=W.S,unit=S.body(g,h),bow=attacks().reloadableCrossbow(g,h,weaponId);
+  const W=world(),S=W.S,unit=S.body(g,h),bow=crossbow(g,h);
   if(!eligibleHero(g,h)||!g?.partyHeroes?.includes(hero))
    return {error:'Perfect Sequence requires Level 15 Kael.'};
   if(turnHero!==hero||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||passed||
@@ -40,26 +47,27 @@
   if(pending)return {error:'Resolve the current effect before using Perfect Sequence.'};
   if(actions.length<3||!actions.includes('Attack'))
    return {error:'Resolve an Attack and two other different Actions this turn before repeating the Attack.'};
-  if(!bow||g.equipped?.[h]?.Weapon!==weaponId)return {error:'Equip the Heavy Crossbow to repeat this Attack.'};
+  if(!bow)return {error:'Equip the Heavy Crossbow or Warg-Hunter Crossbow to repeat this Attack.'};
+  if(W.wargHunterAttackBlocked(g,h))return {error:W.wargHunterSlowReload};
   if(attacks().crossbowUnloaded(g,h))return {error:attacks().reloadError(g,h)};
   const from=W.key(S.position(g,h));
   const targets=visible(g.tiles[from])?W.all(g).filter(({en,t,key})=>visible(t)&&!S.isConcealed(en)&&
-   fletching().rangedAttack(g,h,{tileKey:key,basic:true})?.weaponId===weaponId):[];
-  if(!targets.length)return {error:'Choose a visible Enemy in range of the Heavy Crossbow.'};
-  return {copy:bow.copy,targets};
+   fletching().rangedAttack(g,h,{tileKey:key,basic:true})?.weaponId===bow.id):[];
+  if(!targets.length)return {error:`Choose a visible Enemy in range of the ${bow.name}.`};
+  return {weaponId:bow.id,name:bow.name,copy:bow.copy,targets};
  }
  function resolve(g,h,request={},context={}){
   const available=offer(g,h,context);
   if(available.error)return available;
-  if(request.copy!==available.copy)return {error:'The equipped Heavy Crossbow changed. Choose the Attack again.'};
+  if(request.copy!==available.copy)return {error:`The equipped ${available.name} changed. Choose the Attack again.`};
   const chosen=available.targets.find(row=>idOf(row)===request.targetId);
-  if(!chosen)return {error:'Choose a visible Enemy in range of the Heavy Crossbow.'};
-  const W=world(),S=W.S,A=attacks(),body=S.body(g,h);
+  if(!chosen)return {error:`Choose a visible Enemy in range of the ${available.name}.`};
+  const W=world(),S=W.S,A=attacks(),body=S.body(g,h),weaponId=available.weaponId;
   const attack={attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId,ranged:true,melee:false,
    equipmentCard1061:'BASIC',damageType:'Physical',eventId:context.commandId};
   const redirect=W.A.redirectTarget(W.context(g,chosen.en,{attack,preview:true}),attack).redirectUid;
   const target=redirect?available.targets.find(row=>row.uid===redirect||idOf(row)===redirect):chosen;
-  if(!target)return {error:'The intercepting Enemy is outside the Heavy Crossbow’s legal targets.'};
+  if(!target)return {error:`The intercepting Enemy is outside the ${available.name}’s legal targets.`};
   const etching=A.etchedWeaponAttack(g,h,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   const value=A.resolve(g,h,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;

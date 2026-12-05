@@ -30,14 +30,15 @@
   if(!qualifies(g,h,context.turnHero)||typeof eventId!=='string'||!eventId||typeof enemyId!=='string'||!enemyId||
      !Number.isFinite(hpBefore)||hpBefore<=0||hpAfter!==0)return null;
   const S=status(),unit=body(g),gear=basic().weapon(g),tileKey=tile(g);
-  const present=!S.actionError(unit)&&!attacks().crossbowUnloaded(g,hero)&&gear&&basic().basicTargets(g,enemyId,tileKey).length;
+  const present=!S.actionError(unit)&&!world().wargHunterAttackBlocked(g,hero)&&!attacks().crossbowUnloaded(g,hero)&&
+   gear&&basic().basicTargets(g,enemyId,tileKey).length;
   const offer=present?{id:eventId,enemyId,tileKey,weapon:gear}:null;
   g[field]={scope:scope(g),defeat:{eventId,enemyId},offer};
   return g[field];
  }
  function targets(g){
   const offer=pending(g);
-  if(!offer||offer.tileKey!==tile(g)||attacks().crossbowUnloaded(g,hero))return [];
+  if(!offer||offer.tileKey!==tile(g)||world().wargHunterAttackBlocked(g,hero)||attacks().crossbowUnloaded(g,hero))return [];
   return basic().basicTargets(g,offer.enemyId,offer.tileKey).map(row=>({id:row.en.roomEnemyId3301||row.uid,name:row.en.name,hp:row.en.hp}));
  }
  function resolve(g,h,request={},context={}){
@@ -49,6 +50,7 @@
    state.offer=null;state.declined=true;return {relentlessPending:false,declined:true};
   }
   if(context.pending||healing().hasPending(g,hero))return {error:'Resolve the current effect before Relentless Fury.'};
+  if(world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
   if(!targets(g).some(row=>row.id===request.targetId))
    return {error:'Choose another visible Enemy in Garruk’s Location for Relentless Fury.'};
   const result=basic().resolveExtraBasic(g,h,offer,request.targetId,context,'Relentless Fury');

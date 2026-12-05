@@ -64,3 +64,26 @@ test('Kael Perfect Sequence requires distinct actions, the same active turn, a l
  g.campaign.levelRuntime3360.hero.Kael.used[15]=true;
  assert.equal(Sequence.used(g),true);
 });
+
+test('EQ114 Perfect Sequence uses its exact crossbow at one remaining Attack and leaves a capped use untouched',()=>{
+ const W=require('../public/enemy-world-v1074.js'),{g,enemy}=arena(),hero='Kael';
+ g.equipped.Kael.Weapon='EQ114';
+ g.equippedInstances1061.Kael.Weapon.id='EQ114';
+ g.tiles['1,0'].enemies.push(g.tiles['2,0'].enemies.pop());
+ W.damageEnemy(g,enemy,0,{attackerId:hero,isAttack:true,eventId:'first'});
+ const offer=Sequence.offer(g,hero);
+ assert.equal(offer.copy,'EQ114:copy:sequence-bow');
+ const request={targetId:'bodyguard',copy:offer.copy};
+ const allowed=structuredClone(g);
+ const result=Sequence.resolve(allowed,hero,request,{commandId:'allowed-repeat'});
+ assert.ok(result.perfectSequence.damage>0);
+ assert.equal(result.cost,0);
+ assert.equal(result.perfectSequence.weaponId,'EQ114');
+ assert.equal(W.wargHunterAttackBlocked(allowed,hero),true);
+ W.damageEnemy(g,enemy,0,{attackerId:hero,isAttack:true,eventId:'second'});
+ const before=structuredClone(g);
+ assert.match(Sequence.offer(g,hero).error,/Slow Reload/);
+ assert.match(Sequence.resolve(g,hero,request,{commandId:'third'}).error,/Slow Reload/);
+ assert.deepEqual(g,before);
+ assert.equal(Sequence.used(g),false);
+});

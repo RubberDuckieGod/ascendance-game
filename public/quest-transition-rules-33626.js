@@ -405,6 +405,14 @@ function openingPalaceCarriesCovenant(before,next){
  if(hasQuestItem(before,'LT187'))return ward.hp===0&&ward.removedByLT187===true;
  return ward.hp>0&&ward.hp<=2&&ward.removedByLT187===undefined;
 }
+function openingDawnPrisms(next){
+ const q=next.campaign.c56Quest,sites=party(next).length===1?['L204','L221']:['L204','L221','L226'];
+ return q?.id==='Q068'&&q.resolved===false&&!q.flags?.dawnTrackApplied&&
+  Object.keys(q.objectives||{}).length===sites.length&&sites.every(loc=>{
+   const prism=q.objectives[loc+'#0'];
+   return prism?.loc===loc&&prism.hp===1&&prism.max===1;
+  });
+}
 function eclipseGateSetup(game){
  const size=party(game).length,sunfall=Number(game.campaign?.c6Sunfall??2);
  const anchor=loc=>({loc,hp:2,max:2,kind:'Eclipse Anchor',label:'Eclipse Anchor'});
@@ -950,6 +958,9 @@ function validate(before,proposed,command={}){
  if(drownedTide?.error)return drownedTide;
  if(quest==='Q065'&&!openingOasis(next))return {error:'Q065 must start with every authored Echo Shrine still unresolved.'};
  if(quest==='Q066'&&!openingPalaceCarriesCovenant(before,next))return {error:'Q066’s opening Mirror Ward must match the party’s held Oasis Covenant Seal.'};
+ if(quest==='Q068'&&!openingDawnPrisms(next))return {error:'Q068 must start with every authored Dawn Prism still unrestored.'};
+ if(quest==='Q068'&&!equal(next.pool.map(tile=>tile.id).sort(),['L218','L221','L225','L226','L227']))
+  return {error:'Q068 needs Solar Observatory, Sunforge, Eclipse Stair, and its other authored Locations.'};
  const eclipseGate=quest==='Q069'?openingEclipseGate(before,next):null;
  if(eclipseGate?.error)return eclipseGate;
  const fallenSun=quest==='Q072'?openingFallenSun(before,next):null;

@@ -30,7 +30,7 @@
   return {id,instanceId:item?.id===id?item.instanceId:null};
  }
  function availableTargets(g,state){
-  if(!state?.entry||position(g)!==state.entry||attacks().crossbowUnloaded(g,hero))return [];
+  if(!state?.entry||position(g)!==state.entry||world().wargHunterAttackBlocked(g,hero)||attacks().crossbowUnloaded(g,hero))return [];
   return world().all(g).filter(row=>row.key===state.entry&&!status().isConcealed(row.en)&&
    !state.attacks.some(hit=>hit.enemyId===idOf(row)||hit.targetId===idOf(row)));
  }
@@ -57,7 +57,8 @@
   if(result.error)return result;
   const progress=state||{scope:scope(g),round:g.round,finished:false,entry:null,moves:[],attacks:[]};
   progress.moves.push(request.tileKey);
-  progress.entry=request.tileKey;
+  progress.entry=world().wargHunterAttackBlocked(g,hero)?null:request.tileKey;
+  if(!progress.entry&&progress.moves.length===5)progress.finished=true;
   g[field]=progress;
   const campaign=g.campaign??={};
   const quest=campaign.currentQuest||'NONE';
@@ -67,7 +68,7 @@
   const buff=level.buff??={};
   buff.flowingStorm=Math.min(3,Number(buff.flowingStorm||0)+1);
   if(result.entryReceipt){result.entryReceipt.firstVisit1063=true;g.healingEntries33627[hero].firstVisit1063=true}
-  return {...result,beyondPending:true};
+  return {...result,beyondPending:!progress.finished};
  }
  function settleEnemy(g,target,hpBefore,out,context){
   const W=world(),enemyId=idOf(target),hpAfter=Number(target.en.hp);
@@ -130,7 +131,10 @@
   if(plan.error)return plan;
   const state=pending(g,h);
   if(request.choice==='move')return move(g,state,request,plan,context);
-  if(request.choice==='strike')return strike(g,state,request,plan,context);
+  if(request.choice==='strike'){
+   if(world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
+   return strike(g,state,request,plan,context);
+  }
   if(!state||request.choice!=='finish'&&!(request.choice==='skip'&&state.entry))
    return {error:'There is no current Beyond Motion decision.'};
   state.entry=null;
