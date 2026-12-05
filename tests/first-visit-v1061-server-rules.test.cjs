@@ -913,3 +913,82 @@ test('L024 paid First Visit gives its owner one source-matched Corrupted Totem C
  const peer=await r.join('Aldric'),restored=(await peer.canonical()).data.game;
  for(const field of ['firstVisitCaches1061','lootDeck','inventory'])assert.deepEqual(restored[field],after[field]);
 });
+
+test('Ritual Circle commits Q006 Dark Ritual once per room round and charges the Hero who disrupts it',{timeout:30000},async t=>{
+ const printed=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN018');
+ const stock=['LT095','LT100'];
+ const search={id:'SD002',name:'Forgotten Coin Purse',elig:['Any'],text:'Gain 15 Gold.'};
+ const r=await cacheRoom(t,'L024',[{...printed,fixedSeverity:4}],stock,[],null,g=>{
+  Object.assign(g.campaign,{currentQuest:'Q006',activeEvent:'WE002',questStatus:{Q006:'Available'}});
+  Object.assign(g.tiles['1,0'],{searchCount:0,searchLimit:1});
+  g.searchDeck=[search];
+ });
+ const {rowan,aldric}=r;
+ const pending=await r.enter();
+ assert.equal(pending.card.id,'EN018');
+ const encounterSerial33621=pending.encounterSerial33621;
+ const shaman={tileKey:'1,0',clientSpawnId:'altar-shaman',enemy:{
+  workbookId:'E005',type:'E005',name:'Goblin Shaman',hp:5,max:5,armor:1,conditions:[]
+ }};
+ const resolved=await rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,spawnedEnemies:[shaman]});
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ const finishRound=async round=>{
+  const pass=await rowan.rpc('TURN_COMMAND','PASS',{round});
+  assert.equal(pass.type,'TURN_COMMAND_ACK',pass.data.reason);
+  const peer=await aldric.rpc('TURN_COMMAND','CLAIM_TURN',{round});
+  assert.equal(peer.type,'TURN_COMMAND_ACK',peer.data.reason);
+  const at=rowan.messages.length;
+  assert.equal((await aldric.rpc('TURN_COMMAND','PASS',{round})).type,'TURN_COMMAND_ACK');
+  const job=(await rowan.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
+  const state=structuredClone((await rowan.canonical()).data);
+  Object.assign(state.game,{round:round+1,phase:'Hero Phase',passedHeroes32521:{}});
+  Object.assign(state.game.tiles['1,0'],{ritualTokens:0,ritualRound1061:round});
+  const packet={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+  const resolve=()=>rowan.wait(rowan.send('ROUND_RESOLVE_RESULT',packet),m=>/^ROUND_RESOLVE_(?:ACK|REJECTED)$/.test(m.type));
+  const done=await resolve();
+  assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+  assert.equal((await resolve()).type,'ROUND_RESOLVE_REJECTED');
+  const claim=await rowan.rpc('TURN_COMMAND','CLAIM_TURN',{round:round+1});
+  assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+  return r.read().game.tiles['1,0'];
+ };
+ const first=await finishRound(1);
+ assert.equal(first.ritualTokens,1);
+ assert.equal(first.ritualRound1061,1);
+ assert.equal(first.enemies.filter(enemy=>enemy.workbookId==='E001').length,0);
+ const second=await finishRound(2);
+ assert.equal(second.ritualTokens,2);
+ const third=await finishRound(3);
+ assert.equal(third.ritualTokens,0);
+ assert.equal(third.enemies.filter(enemy=>enemy.workbookId==='E001'&&enemy.hp>0).length,1);
+ assert.equal(third.enemies.filter(enemy=>enemy.workbookId==='E005'&&enemy.hp>0).length,1);
+ const fourth=await finishRound(4);
+ assert.equal(fourth.ritualTokens,1);
+ const blocked=await rowan.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{round:5,tileKey:'1,0',eligibleCardIds:['SD002']});
+ assert.match(blocked.data.reason,/Remove all Ritual Tokens before Searching/);
+ assert.deepEqual(r.read().game.searchDeck,[search]);
+ const altar=await rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{round:5,feature:'L024',action:'altar',option:'loot',encounterSerial33621});
+ assert.equal(altar.type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(r.read().game.lootDeck,stock);
+ const action={round:5,id:'PAID-DISRUPT-RITUAL',feature:'L024',action:'disrupt-ritual'};
+ const disrupt=owner=>owner.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',action);
+ const before=r.read().game.heroRuntimeStates.Rowan.actions;
+ assert.equal((await disrupt(aldric)).type,'MECHANICS_COMMAND_REJECTED');
+ const blocker=r.file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  assert.match((await disrupt(rowan)).data.reason,/The Ritual Circle choice could not be saved/);
+  assert.equal(r.read().game.tiles['1,0'].ritualTokens,1);
+  assert.equal(r.read().game.heroRuntimeStates.Rowan.actions,before);
+ }finally{fs.rmdirSync(blocker)}
+ const paid=await disrupt(rowan);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual(paid.data.result,{resolved:true,cost:1,ritualTokens:0,patchChanged:true});
+ assert.equal(r.read().game.heroRuntimeStates.Rowan.actions,before-1);
+ assert.equal((await disrupt(rowan)).data.duplicate,true);
+ assert.equal(r.read().game.heroRuntimeStates.Rowan.actions,before-1);
+ await r.restart();
+ const peer=await r.join('Aldric'),saved=(await peer.canonical()).data.game;
+ assert.equal(saved.tiles['1,0'].ritualTokens,0);
+ assert.equal(saved.tiles['1,0'].ritualRound1061,4);
+ assert.equal(saved.heroRuntimeStates.Rowan.actions,before-1);
+});
