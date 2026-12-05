@@ -5870,3 +5870,91 @@ test('Quest transition: Q072 hosted paid Ward and actual Fallen Sun combat earn 
   await expect.poll(()=>peer.evaluate(inspectFallenSun)).toEqual(closed);
  }finally{await connected.close()}
 });
+
+function prepareFirstDamageTool({weapon='EQ015',online=false}={}){
+ const party=online?['Aldric','Lyra']:['Aldric'];
+ init('Q003',party);
+ lobbySetMultiplayerControls('local','FIRST-DAMAGE-TOOL','Aldric');lobbyClose();
+ const mark='first-damage-'+weapon;
+ Object.assign(g.campaign,{instanceId32537:mark,activeEvent:'WE001',downtime:false});
+ g.round=2;g.phase='Hero Phase';g.activeHero=g.turnHero='Aldric';g.actions=3;g.hp=heroMaxHp('Aldric');
+ g.equipped.Aldric={Weapon:weapon,Offhand:null,Armor:null,Accessory:[]};
+ const deck=g.equipmentDecks.Uncommon,index=deck.indexOf(weapon);
+ if(index<0)throw Error('Missing the physical Weapon '+weapon);
+ deck.splice(index,1);
+ const token=mark+'-encounter';
+ g.activeEncounter320={id:'EN001',name:'Goblin Roadblock',token,severity:1,origin:{x:0,y:0}};
+ const tile=g.tiles['0,0'];
+ Object.assign(tile,{edges:{},enemies:['First Knife Target','Second Knife Target'].map(name=>
+  ({...encounterEnemy320('E001'),name,hp:12,max:12,maxHp:12,armor:2,encounterToken:token})),revealed:true,visited:true,revealResolved:true,enc:false});
+ g.hero={x:0,y:0};g.lootDiscard=[];
+ for(let i=0;i<2;i++){
+  const stock=g.lootDeck.indexOf('LT019');
+  if(stock<0)throw Error('Missing the physical Throwing Knife.');
+  g.lootDeck.splice(stock,1);
+ }
+ addInventoryItem('Aldric','LT019','loot',2);
+ g.adventureStarted32723=true;
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
+  actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ render();
+}
+
+function inspectFirstDamageTool(){
+ const weapon=g.equipped.Aldric.Weapon;
+ const field=weapon==='EQ015'?'steelBattleAxe1061':'steelWarhammer1061';
+ return {weapon,actions:g.actions,uses:Object.values(g[field]?.uses||{}).map(use=>({hero:use.hero,applied:use.applied})),
+  discard:g.lootDiscard.filter(id=>id==='LT019').length,
+  enemies:(g.tiles['0,0'].enemies||[]).map(enemy=>({hp:enemy.hp,baseArmor:enemy.armor,armor:effArmor(enemy),staggered:hasCond(enemy,'Staggered')}))};
+}
+
+async function throwKnivesWhileWielding(page,weapon){
+ const targets=['First Knife Target','Second Knife Target'];
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const line=targets[0]&&dialog.message().split('\n').find(row=>row.includes(targets[0]));
+  if(!line)return dialog.dismiss();
+  targets.shift();
+  return dialog.accept(line.match(/^\s*(\d+)/)?.[1]||'1');
+ });
+ const read=()=>page.evaluate(inspectFirstDamageTool);
+ await expect.poll(read).toMatchObject({weapon,actions:3,uses:[],discard:0});
+ const inventory=page.locator('#inventoryOverlay');
+ const openInventory=async()=>{
+  if(!await inventory.isVisible())await page.locator('#inventoryBtn').click({timeout:5000});
+  await inventory.locator('#invTabInventory').click({timeout:5000});
+ };
+ const use=inventory.locator('#inventoryList .invCard').filter({hasText:'Throwing Knife'}).getByRole('button',{name:'Use',exact:true});
+ const first={hp:10,baseArmor:2,armor:weapon==='EQ015'?1:2,staggered:weapon==='EQ022'};
+ await openInventory();await use.click({timeout:5000});
+ await expect.poll(read).toMatchObject({actions:2,discard:1,uses:[{hero:'Aldric',applied:true}],enemies:[first,{hp:12,baseArmor:2,armor:2,staggered:false}]});
+ await openInventory();await use.click({timeout:5000});
+ const saved={weapon,actions:1,discard:2,uses:[{hero:'Aldric',applied:true}],enemies:[first,{hp:10,baseArmor:2,armor:2,staggered:false}]};
+ await expect.poll(read).toEqual(saved);
+ return saved;
+}
+
+for(const weapon of ['EQ015','EQ022']){
+ test(`${weapon} settles its first credited Throwing Knife damage in solo and saves the actual result`,async({page})=>{
+  await open(page);await page.evaluate(prepareFirstDamageTool,{weapon});
+  const expected=await throwKnivesWhileWielding(page,weapon);
+  const save=await page.evaluate(()=>buildSaveFile('First damage Equipment proof'));
+  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+  await page.evaluate(file=>{applyLoadedSave(file);lobbyClose()},save);
+  await expect.poll(()=>page.evaluate(inspectFirstDamageTool)).toEqual(expected);
+ });
+ test(`${weapon} settles the first inventory Throwing Knife in the authenticated room across rejoin`,async({browser})=>{
+  const connected=await room(browser,2,{hostHero:'Aldric',peerHero:'Lyra',fromDisk:true,orderedJoin:true,restoreRound:2,
+   prepare:prepareFirstDamageTool,prepareArgs:{weapon,online:true}});
+  const [host,peer]=connected.pages;
+  try{
+   const expected=await throwKnivesWhileWielding(host,weapon);
+   await expect.poll(()=>peer.evaluate(inspectFirstDamageTool)).toEqual(expected);
+   await peer.reload({waitUntil:'domcontentloaded'});await peer.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+   await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpFreshNewGame32529=false;mpConnect()},connected.code);
+   await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1');
+   await expect.poll(()=>peer.evaluate(inspectFirstDamageTool)).toEqual(expected);
+  }finally{await connected.close()}
+ });
+}
