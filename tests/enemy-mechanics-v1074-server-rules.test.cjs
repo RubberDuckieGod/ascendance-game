@@ -325,6 +325,36 @@ test('Glass Body retaliation commits in COMBAT and its Hero ledger credit preven
  const retry=await a.rpc('HERO_COMMAND','',data);assert.equal(retry.type,'HERO_COMMAND_REJECTED');assert.equal((await a.canonical()).data.game.lyra.hp,7);
 });
 
+test('Stormwoven Mail answers Glass Body once during the Hero Phase and preserves the room defeat credit',{timeout:20000},async()=>{
+ const {a,b}=await room('E116',{enemy:{hp:6},setup(g,enemy){
+  g.equipped.Lyra.Armor='EQ090';
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-glass-body'});
+ }});
+ const first=await hit(a,5);
+ assert.equal(first.ack.type,'COMBAT_COMMAND_ACK',first.ack.data.reason);
+ assert.equal(first.heroDelta,-1);
+ let game=(await b.canonical()).data.game;
+ assert.equal(one(game).enemyUid1074,'second-glass-body');
+ assert.equal(game.heroKills3259.Lyra,1);
+ assert.equal(game.lyra.hp,7);
+ assert.equal(W.stormwovenUsed(game,'Lyra'),true);
+ const heroReceipt=await a.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',hpDelta:-1}],
+  enemyDamageEvents1074:[{eventId:first.eventId,hero:'Lyra',hpDelta:-1}]});
+ assert.equal(heroReceipt.type,'HERO_COMMAND_ACK',heroReceipt.data.reason);
+ assert.equal((await a.canonical()).data.game.lyra.hp,7);
+
+ const stale=copy((await b.canonical()).data);
+ delete stale.game.stormwovenReprisal1061;
+ assert.equal((await patch(b,stale)).type,'STATE');
+ const second=await hit(a,5);
+ assert.equal(second.ack.type,'COMBAT_COMMAND_ACK',second.ack.data.reason);
+ game=(await b.canonical()).data.game;
+ assert.equal(one(game).hp,1);
+ assert.equal(game.heroKills3259.Lyra,1);
+ assert.equal(game.lyra.hp,6);
+ assert.equal(W.stormwovenUsed(game,'Lyra'),true);
+});
+
 test('a mixed heal and Move batch subtracts verified Fire entry damage while retaining the bounded healing delta',{timeout:20000},async()=>{
  const {a,b}=await room('E001',{setup(g){g.lyra.hp=6;W.state(g).pieces.push({id:'mixed-fire',kind:'Fire',key:'1,0',sourceId:'E014',sourceUid:'fire-source',ability:'E014.FireBomb',active:true})}});
  const receipt={hero:'Lyra',fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:-2};
