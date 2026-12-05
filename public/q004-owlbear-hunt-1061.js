@@ -1,4 +1,4 @@
-// One optional Q004 fight. Only the Owlbear placed by this hunt can yield its feathers.
+// One optional Q004 fight. Its registered Owlbear can yield the stocked rewards.
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./status-rules-33627.js'):root.ascStatusRules33627,
@@ -7,7 +7,7 @@
 })(globalThis,function(status,materials){
  'use strict';
  const field='owlbearHunt1061',victoryField='owlbearHuntVictory1061';
- const enemyId='E028',lootId='LT089',tileId='L022';
+ const enemyId='E028',featherId='LT089',talonId='LT090',tileId='L022';
  const clone=value=>JSON.parse(JSON.stringify(value));
  const instance=g=>String(g?.campaign?.instanceId32537||g?.campaign?.playerScaling32761?.current?.instance||'legacy');
  const scope=g=>JSON.stringify([instance(g),g?.campaign?.currentQuest,g?.campaign?.questAttempt||null,
@@ -55,25 +55,36 @@
   return true;
  }
 
- function settle(g){
-  const entry=record(g);
-  if(entry?.stage!=='defeated'||victory(g)||alive(g,entry))return null;
-  const stock=materials()?.lootStock(g)||[],q=stock.reduce((n,item)=>n+materials().lootCopyCount(item,lootId),0);
-  const quantity=Math.min(q,3);
+ function recoverLoot(g,rules,claimants,id,quantity){
   if(!quantity)return null;
-  const claimants=[...new Set([entry.defeatedBy,entry.hero,...(g.partyHeroes||[])])].filter(hero=>liveHero(g,hero));
   for(const hero of claimants){
-   const plan=materials().planMaterial(g,hero,lootId,quantity);
+   const plan=rules.planMaterial(g,hero,id,quantity);
    if(plan.error)continue;
    g.lootDeck=plan.lootDeck;
    (g.inventory??={})[hero]=plan.inventory;
-   const receipt={instance:instance(g),uid:entry.uid,tileKey:entry.tileKey,hero,round:entry.defeatedRound,itemId:lootId,quantity};
-   g.campaign[victoryField]=receipt;
-   entry.stage='won';
-   addLog(g,`${hero} recovered ${quantity} Owlbear Feather${quantity===1?'':'s'} from the Hidden Grove hunt.`);
-   return receipt;
+   return {hero,itemId:id,quantity};
   }
   return null;
+ }
+ function settle(g){
+  const entry=record(g);
+  if(entry?.stage!=='defeated'||victory(g)||alive(g,entry))return null;
+  const claimants=[...new Set([entry.defeatedBy,entry.hero,...(g.partyHeroes||[])])].filter(hero=>liveHero(g,hero));
+  const rules=materials(),stock=rules?.lootStock(g)||[];
+  const available=(id,limit)=>Math.min(limit,stock.reduce((total,item)=>total+rules.lootCopyCount(item,id),0));
+  const featherCount=available(featherId,3);
+  const feathers=recoverLoot(g,rules,claimants,featherId,featherCount);
+  // Keep the existing pending Feather reward until a living Hero can take it.
+  if(featherCount&&!feathers)return null;
+  const talon=recoverLoot(g,rules,claimants,talonId,available(talonId,1));
+  if(!feathers&&!talon)return null;
+  const receipt={instance:instance(g),uid:entry.uid,tileKey:entry.tileKey,hero:feathers?.hero??talon.hero,
+   round:entry.defeatedRound,itemId:featherId,quantity:feathers?.quantity??0,...(talon?{talon}:{})};
+  g.campaign[victoryField]=receipt;
+  entry.stage='won';
+  if(feathers)addLog(g,`${feathers.hero} recovered ${feathers.quantity} Owlbear Feather${feathers.quantity===1?'':'s'} from the Hidden Grove hunt.`);
+  if(talon)addLog(g,`${talon.hero} recovered 1 Owlbear Talon from the Hidden Grove hunt.`);
+  return receipt;
  }
 
  function phaseProof(before,after){

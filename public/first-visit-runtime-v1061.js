@@ -279,11 +279,15 @@ function owlbearPanel(gg){
  if(!gg.tiles[tileKey].visited&&!entry&&!receipt)return;
  const box=make('section');box.id='owlbearHunt1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
  box.append(make('strong','Owlbear Hunt'));
- if(receipt)box.append(make('div',`Hunt complete. ${receipt.quantity} Owlbear Feather${receipt.quantity===1?'':'s'} recovered.`));
+ if(receipt){
+  box.append(make('div','Hunt complete.'));
+  if(receipt.quantity)box.append(make('div',`${receipt.quantity} Owlbear Feather${receipt.quantity===1?'':'s'} recovered.`));
+  if(receipt.talon)box.append(make('div','1 Owlbear Talon recovered.'));
+ }
  else if(entry?.stage==='hunting')box.append(make('div','Defeat the Owlbear from this hunt.'));
- else if(entry?.stage==='defeated')box.append(make('div','The Owlbear is defeated. The reward requires available feather stock and space in Inventory.'));
+ else if(entry?.stage==='defeated')box.append(make('div','The Owlbear is defeated. The reward requires available Loot stock and space in Inventory.'));
  else{
-  box.append(make('div','Optional: Defeat the Owlbear to recover the stocked Owlbear Feathers.'));
+  box.append(make('div','Optional: Defeat the Owlbear to recover the stocked Owlbear Feathers and Owlbear Talon.'));
   const error=hunt().eligibility(gg,h,tileKey,{turnHero:currentTurn(),pending:pending()||R.blocking(gg,h)||!!dialog?.open});
   const button=btn('Begin Owlbear Hunt',()=>void startOwlbearHunt(tileKey));button.disabled=busy||!connected()||!!error;box.append(button);
  }

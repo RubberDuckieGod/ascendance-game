@@ -101,6 +101,43 @@ for(const choice of ['keep','bottom'])test('Scout Patrol authenticates the owner
  assert.match(patrol.choose(g,'Aldric',data).error,/current Scout Patrol/);assert.equal(g.gold,110);
 });
 
+test('LT076 moves the one stocked Map after all bound Scouts fall and leaves the victory Gold tied to encounter completion',()=>{
+ const g=prepared(5),[first,last,raider]=g.tiles['0,0'].enemies;
+ g.lootDeck=['LT066','LT076'];
+ const claimed=g=>g.inventory?.Aldric?.filter(item=>item.id==='LT076')||[];
+ defeat(g,first);
+ assert.deepEqual(patrol.settle(g),[]);
+ assert.deepEqual(g.lootDeck,['LT066','LT076']);
+ defeat(g,last);
+ assert.deepEqual(patrol.settle(g),[{cardId:'EN003',name:'Scout Patrol',hero:'Aldric',gold:0,lootIds:['LT076']}]);
+ assert.deepEqual(g.lootDeck,['LT066']);
+ assert.deepEqual(claimed(g),[{id:'LT076',key:'loot:LT076',kind:'loot',qty:1}]);
+ assert.equal(g.gold,100);
+ const saved=structuredClone(g);
+ assert.deepEqual(patrol.settle(saved),[]);
+ defeat(g,raider);
+ assert.equal(patrol.settle(g)[0].gold,10);
+ assert.equal(g.gold,110);
+ assert.equal(patrol.offer(g,'Aldric').top,'Quiet Road');
+ assert.deepEqual(claimed(g),claimed(saved));
+});
+
+test('LT076 stays finite through escape, a different patrol, exhausted stock and sealed stock',()=>{
+ for(const [id,scenario] of [['EN003','escape'],['EN026','other patrol'],['EN003','exhausted'],['EN003','sealed']]){
+  const g=prepared(3,id),[first,last]=g.tiles['0,0'].enemies;
+  g.lootDeck=scenario==='exhausted'?['LT066']:['LT076'];
+  if(scenario==='sealed')g.sealedLootDeck=true;
+  if(scenario==='escape')g.tiles['0,0'].enemies=[last];
+  else defeat(g,first);
+  patrol.settle(g);
+  defeat(g,last);
+  const awards=patrol.settle(g);
+  assert.equal(awards.some(award=>award.lootIds?.includes('LT076')),false,scenario);
+  assert.deepEqual(g.inventory?.Aldric||[],[],scenario);
+  assert.deepEqual(g.lootDeck,scenario==='exhausted'?['LT066']:['LT076'],scenario);
+ }
+});
+
 test('Scout Patrol adds one Severity modifier for its own non-defeat removal and consumes it once',()=>{
  const game=prepared(),[removed,kept]=game.tiles['0,0'].enemies;
  game.tiles['0,0'].enemies=[kept];

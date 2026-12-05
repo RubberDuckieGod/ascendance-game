@@ -1,9 +1,10 @@
 /* Scoped Encounter rosters, bound defeats, and consequences. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
- const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074);
+ const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074,
+  ()=>node?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061);
  if(node)module.exports=api;else root.ascScoutPatrol1061=api;
-})(globalThis,world=>{
+})(globalThis,(world,materials)=>{
 'use strict';
 
 const field='scoutPatrol1061';
@@ -104,6 +105,20 @@ function failLostChildRescues(g,before=g){
  // A failed attempt can already be reset to a newly prepared deck.
  return lostChildRescues(before).map(row=>lostChildResult(g,row,-1,g===before));
 }
+function claimTrackingMap(g,row){
+ if(row.trackingMapResolved1061||!row.scoutIds.length||row.escapedIds.length||
+    !row.scoutIds.every(id=>row.defeatedIds.includes(id)))return null;
+ row.trackingMapResolved1061=true;
+ const item='LT076';
+ if(!g.partyHeroes?.includes(row.hero))return null;
+ const plan=materials()?.planMaterial(g,row.hero,item,1);
+ if(!plan||plan.error)return null;
+ g.lootDeck=plan.lootDeck;
+ (g.inventory??={})[row.hero]=plan.inventory;
+ const name=encounterRules.EN003.name;
+ note(g,name,'The party recovers the Scout Tracking Map.');
+ return {cardId:'EN003',name,hero:row.hero,gold:0,lootIds:[item]};
+}
 function settle(g){
  if(closed(g))return [];
  const open=rows(g).filter(row=>row.stage==='combat');
@@ -118,6 +133,10 @@ function settle(g){
    note(g,rule.name,'A Scout leaves play without being defeated. The next rolled Travel Encounter gains +1 Severity.');
   }
   row.escapedIds.push(...escaped);
+  if(id==='EN003'){
+   const mapAward=claimTrackingMap(g,row);
+   if(mapAward)results.push(mapAward);
+  }
   if(row.enemyIds.some(id=>Number(found(id)?.hp)>0))continue;
   const allDefeated=row.enemyIds.every(id=>row.defeatedIds.includes(id));
   if(id==='EN019'){

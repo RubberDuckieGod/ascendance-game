@@ -308,6 +308,27 @@ test('LT091 solo Spider Webs awards the stocked Spider Matriarch Fang for a 30-G
  await info.attach('matriarch-fang-earned-and-sold',{contentType:'application/json',body:JSON.stringify({observation,before,sold})});
 });
 
+test('LT076 solo Scout Patrol awards its stocked Map through the normal Encounter and saves the copy',async({page},info)=>{
+ const stock=['LT066','LT076'];
+ await openEncounter(page,'EN003',3,stock,[],'EQ008');
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E004']);
+ expect(await held(page,'LT076')).toBe(0);
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
+ await defeats(page,1);
+ const read=()=>page.evaluate(()=>({held:countInventoryItem('Aldric','LT076'),stock:g.lootDeck,
+  gold:g.gold,discard:g.encDiscard.map(card=>card.id),lines:g.adventureLog.filter(line=>line.startsWith('Scout Patrol: The party recovers the Scout Tracking Map.'))}));
+ const won=await read();
+ expect(won).toMatchObject({held:1,stock:['LT066'],gold:410,discard:['EN003'],
+  lines:[expect.stringContaining('Scout Patrol: The party recovers the Scout Tracking Map.')]});
+ const saved=await page.evaluate(()=>buildSaveFile('Earned the Scout Tracking Map'));
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+ expect(await read()).toEqual(won);
+ await page.locator('#inventoryBtn').click();
+ await expect(page.locator('#materialsList .invCard').filter({hasText:'Scout Tracking Map'})
+  .getByRole('button',{name:'Explore with Scout Tracking Map',exact:true})).toBeVisible();
+ await info.attach('scout-patrol-earned-map',{contentType:'application/json',body:JSON.stringify(won)});
+});
+
 test('LT077 solo Burning Cart awards the stocked Archer Bowstring for a 5-Gold Stonebrook sale',async({page},info)=>{
  const item={id:'LT077',name:'Archer Bowstring',price:5,encounterId:'EN007'},stock=['LT066','LT077'];
  await openEncounter(page,'EN007',7,stock,[],'EQ008',{quest:'Q001',actions:5});
