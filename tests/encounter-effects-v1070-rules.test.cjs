@@ -8,7 +8,7 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
@@ -652,6 +652,29 @@ test('Undertow moves each living Hero for no Actions and separately applies one 
  const discard=E.resolve(g,pending(encounter,3),{'undertow-discard':'1:a2'},env).game;
  assert.deepEqual(discard.heroDiscard.map(card=>card.uid),['a2']);
  assert.equal(discard.heroRuntimeStates.Rowan.x,1);
+});
+
+test('EN084 settles blocked movement during paid Legendary Bastion and preserves the separate Hazard damage',()=>{
+ const bastion=require('../public/aldric-legendary-bastion-1061.js'),encounter=card('EN084'),g=fixture(encounter);
+ g.xp={Aldric:13500};
+ g.levels={Aldric:16};
+ Object.assign(g.tiles['0,0'],{id:'L173',revealed:true,visited:true});
+ Object.assign(g.tiles['1,0'],{id:'L185',revealed:true,visited:false});
+ assert.equal(bastion.start(g,'Aldric').cost,1);
+ for(const severity of [1,7]){
+  const result=E.resolve(g,pending(encounter,severity),{'undertow-damage':'Rowan'},env);
+  assert.equal(result.error,undefined,severity);
+  assert.ok(result.game,severity);
+  const settled=result.game;
+  assert.equal(settled.hero.x,0,severity);
+  assert.equal(settled.heroRuntimeStates.Rowan.x,0,severity);
+  assert.equal(settled.actions,2,severity);
+  assert.equal(settled.hp,8,severity);
+  assert.equal(settled.heroRuntimeStates.Rowan.hp,severity===7?4:5,severity);
+  assert.equal(settled.tiles['1,0'].visited,false,severity);
+  assert.equal(E.undertow(settled),null,severity);
+  assert.deepEqual(settled.encDiscard.map(c=>c.id),['EN084']);
+ }
 });
 
 test('Undertow retains Stormgate arrival pressure without crediting a voluntary Move',()=>{

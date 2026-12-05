@@ -968,7 +968,36 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
     melee:true,attackResolved:true,heroHpBefore:before,heroHpAfter:after,...(commander?{command:order.proof}:{})};
   }
  }
+ if(dealt>0)await legendaryBastionRetaliation1061(game,en,target.id,{before,after,p});
  return {before,after,dealt};
+}
+async function legendaryBastionRetaliation1061(game,en,hero,{before,after,p}){
+ const rules=window.ascAldricLegendaryBastion1061;
+ if(!rules?.receipt(game)?.active)return;
+ const hit={hitId:enemyHitId1061(en),heroHpBefore:before,heroHpAfter:after};
+ if(!rules.eligible(game,hero,hit))return;
+ const source=W.find(game,en,true),sourceId=en.roomEnemyId3301||source?.uid||W.uid(game,en);
+ let accepted;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId();
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301)return;
+  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+  const recorded=enemyEntryRoutes1074.get(en),route=recorded?.token===phaseTxnId?recorded.keys:undefined;
+  const proof={...hit,enemyHp:num(en.hp),heroKey:W.key(S.position(game,hero)),enemyKey:source?.key||W.key(p),
+   heroConditions:copy(S.body(game,hero).conditions||[]),enemyConditions:copy(en.conditions||[]),route};
+  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:sourceId,targetId:hero,sourceHash1074:C.source.sha256,
+   legendaryBastion1061:proof});
+  accepted=(await wait).legendaryBastion1061;
+  if(!accepted||G()!==game)return;
+ }
+ const plan=rules.plan(game,hero,sourceId,hit);
+ const strike=accepted?!!accepted.attack:!!plan&&confirm(`Legendary Bastion: ${heroDisplayName(hero)} may make a free Basic Attack against ${en.name}.`);
+ const result=rules.resolve(game,hero,sourceId,hit,strike,{log,credit:target=>{
+  if(typeof recordKill32521==='function')recordKill32521(hero,target,'Legendary Bastion');
+  else window.creditKill3259?.(hero,target,'Legendary Bastion');
+ }});
+ if(accepted&&JSON.stringify(result)!==JSON.stringify(accepted))throw Error('Legendary Bastion did not match the approved Attack.');
+ if(result?.attack?.defeated)window.q001AfterEnemyDefeat?.();
 }
 async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
  const rule=window.ascGarrukRageBeyondDeath1061,hero=rule.hero;
@@ -2713,7 +2742,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
@@ -2930,6 +2959,9 @@ function install(){
   if(source.freeMoveAction&&!forced&&window.heroMayMoveFree33621?.(h)===false)return false;
   const heavyMove=source.freeMoveAction&&!forced&&S.heavyMoveError(G(),h,1+Number(source.shortcutTerrain||0));
   if(heavyMove){log(heavyMove);return false}
+  if(forced&&window.ascAldricLegendaryBastion1061?.active(G(),h)){
+   log('Legendary Bastion prevents the forced movement.');return false;
+  }
   if(forced&&Tower?.protectsPush(G(),h,source.forcedKind||label)){log('Tower Shield — Fortress prevents the Push.');return false}
   const moveAction=!moving&&source.freeMoveAction===true;
   const arrowsMove=!specialMove1061&&(!boundObjectiveRoom()||G().phase==='Hero Phase'&&!window.ascEnemyImmediateWorker1074);

@@ -666,7 +666,11 @@ function heroStart(g,h,options={}){
  if(renewal){opts.regeneratingAmount=2;if(!opts.reduceHealing){const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;if(blight)opts.reduceHealing=n=>blight.reduceHealing(g,h,n)}}
  const out=start(b,opts);
  if(!out.duplicate&&b){
-  if(h==='Aldric')delete g[defensiveSlashField1061];
+  if(h==='Aldric'){
+   delete g[defensiveSlashField1061];
+   const bastion=typeof module==='object'&&module.exports?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
+   bastion?.heroStart(g,h,opts.token);
+  }
   if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}
   b.statusActivation33627.voluntaryMove1061=false;
   b.statusActivation33627.moveActions1061=0;

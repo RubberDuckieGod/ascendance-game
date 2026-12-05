@@ -12,6 +12,7 @@
 const clone=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
 const originalDamage=S.damage,body=S.body,pos=S.position;
 const owlbearHunt=()=>typeof module==='object'&&module.exports?require('./q004-owlbear-hunt-1061.js'):globalThis.ascQ004OwlbearHunt1061;
+const legendaryBastion=()=>typeof module==='object'&&module.exports?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
 const titanUnbound=()=>typeof module==='object'&&module.exports?require('./garruk-titan-unbound-1061.js'):globalThis.ascGarrukTitan1061;
 const towerShield=()=>typeof module==='object'&&module.exports?require('./tower-shield-1061.js'):globalThis.ascTowerShield1061;
 const q005Rules=()=>typeof module==='object'&&module.exports?require('./q005-supply-rules-1061.js'):globalThis.ascQ005Supply1061;
@@ -144,7 +145,7 @@ function arcaneMissileTarget(g,origin,enemy){
   (target.key===origin||openRevealedConnection(g,origin,target.key));
 }
 function party(g){return (g.partyHeroes||['Aldric','Lyra','Seraphine']).filter(h=>body(g,h))}
-function buffs(g,target,stat,versusHeroId){const byName=new Map();for(const e of state(g).effects){if(e.type!=='buff'||e.stat!==stat||e.targetId!==target&&e.targetUid!==target||e.versusHeroId&&e.versusHeroId!==versusHeroId)continue;byName.set(e.stackingKey||e.ability,num(e.amount))}return [...byName.values()].reduce((a,b)=>a+b,0)}
+function buffs(g,target,stat,versusHeroId){const byName=new Map();for(const e of state(g).effects){if(e.type!=='buff'||e.stat!==stat||e.targetId!==target&&e.targetUid!==target||e.versusHeroId&&e.versusHeroId!==versusHeroId)continue;byName.set(e.stackingKey||e.ability,num(e.amount))}return [...byName.values()].reduce((a,b)=>a+b,stat==='armor'?legendaryBastion()?.armor(g,target)||0:0)}
 function heroEffects(g,h,type){return state(g).effects.filter(e=>e.targetId===h&&(!type||e.type===type))}
 function edges(g,k){const t=g.tiles[k],[x,y]=k.split(',').map(Number),out=[];for(const [d,[dx,dy,op]] of Object.entries(directions)){const to=(x+dx)+','+(y+dy),dest=g.tiles[to];if(!dest)continue;const left=t.edges?.[d],right=dest.edges?.[op];const blocked=!left||!right||left?.blocked||right?.blocked;out.push({key:to,blocked:!!blocked,fractured:!!(left?.fractured||right?.fractured),flooded:!!(dest.c56Flood||left?.flooded),mirage:!!(dest.c56Mirage||left?.mirage)});}return out}
 function steelDaggerEquipped(g,hero){
@@ -480,7 +481,7 @@ function moveCost(g,h,toKey,{forced=false,free=false,moveAction=false,arrowsMove
  return {allowed:true,cost:penalties+barricade+markers.cost+tower+(arrows?.cost||0),penalties,barricade,markers,tower,...(arrows?{arrows}:{})}}
 function moveUnit(g,e,options={}){
  const from=e.type==='moveHero'?key(pos(g,e.targetId)):find(g,e.targetUid)?.key,to=String(e.toKey||'');if(!from||!g.tiles?.[to]||from===to||!edges(g,from).some(x=>x.key===to&&!x.blocked&&!x.fractured))return false;
- if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||e.forced&&(towerShield()?.protectsPush(g,e.targetId,e.ability)||e.targetId==='Garruk'&&titanUnbound()?.active(g)))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
+ if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||e.forced&&(towerShield()?.protectsPush(g,e.targetId,e.ability)||e.targetId==='Garruk'&&titanUnbound()?.active(g)||legendaryBastion()?.active(g,e.targetId)))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
  const q=find(g,e.targetUid);if(!q||num(q.en.hp)<=0)return false;
  const ctx=context(g,q.en,options),breakwater=e.breakwaterSection&&ctx.quest.id==='Q052';
  const engaged=breakwater?B.engagedAt(ctx,from):ctx.heroes.some(h=>h.hp>0&&h.key===from)||ctx.blockers.some(b=>b.key===from);
