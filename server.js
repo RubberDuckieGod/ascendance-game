@@ -2203,7 +2203,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
     ...(heavyCrossbowAttack?{weaponId:'EQ054'}:{}),
     damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,eventId},
-   {afterHeroDamage:recordHeroDamage,equipmentAttackId,wargHunterAttackId:frameId?equipmentAttackId:eventId,dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
+   {afterHeroDamage:recordHeroDamage,equipmentAttackId,
+    wargHunterAttackId:paidFinaleStrike?healingSummons33627.perfectFinaleAttackFrame(finale.id):frameId?equipmentAttackId:eventId,
+    dragonfireAttack:dragonfire,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
     ...(rotCloudEvent?
      {holdTheLineDamage:(effect,context)=>context.rotCloudDefeat?.attacker===hero&&context.rotCloudDefeat.eventId===eventId?
       rotCloudChoice(trial,effect,context):null}:{}),

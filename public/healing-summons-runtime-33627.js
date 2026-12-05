@@ -80,7 +80,7 @@ function markers(){
   }
   if(finaleControls.dataset.snapshot!==snapshot){
    finaleControls.dataset.snapshot=snapshot;finaleControls.replaceChildren();
-   const label=document.createElement('span');label.textContent='Perfect Finale · '+finale.steps+'/2 Moves · '+finale.attacked.length+'/3 Attacks';
+   const label=document.createElement('span');label.textContent='Perfect Finale · '+finale.steps+'/2 Moves · '+finale.attacked.length+'/3 Targets';
    finaleControls.appendChild(label);
    const button=(text,handler)=>{
     const el=document.createElement('button');el.type='button';el.textContent=text;el.disabled=blocked;el.onclick=handler;finaleControls.appendChild(el);return el;

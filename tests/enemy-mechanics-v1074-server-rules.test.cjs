@@ -808,6 +808,120 @@ test('EQ114 Rampage closes its lethal second Attack before a third Attack or bon
  assert.deepEqual((await b.canonical()).data.game,settled);
 });
 
+async function wargCardRoom(hero,card){
+ const name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
+ const game=fixture('E001',{enemy:{hp:30,max:30},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Lyra'];g.activeHero=hero;
+  if(hero==='Aldric'){g.actions=6;g.heroHand=[card];}
+  else g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:6,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ114',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[enemy,...[1,2].map(i=>({...copy(enemy),enemyUid1074:'warg-card-target-'+i}))];
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,
+   actions:{[hero]:6,Lyra:0},passed:{},started:{[hero]:true,Lyra:false},startSeqByHero:{[hero]:1,Lyra:0},activationSeq:1,seq:1};
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game}}));
+ const a=await connect(name,hero),b=await connect(name,'Lyra');
+ for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const read=async (client=b)=>(await client.canonical()).data.game;
+ const combat=async(enemyId,attack,weaponAttack33621,actor=a)=>{
+  const target=W.find(await read(),enemyId).en;
+  return actor.rpc('COMBAT_COMMAND','',{changes:[{enemyId,hpDelta:-3}],weaponAttack33621,enemyEvents1074:[{
+   enemyId,incoming:3,afterDamage:3,beforeState:target.enemyState1074||{},attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
+    weaponAttack:true,eventId:'warg-special-'+(++eventSerial),damageType:'Physical',...attack},
+  }]});
+ };
+ const ids=(await read()).tiles['1,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const ordinary=async()=>{
+  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'})).type,'TURN_COMMAND_ACK');
+  const reply=await combat(ids[0],{ranged:true,melee:false,weaponId:'EQ114'});
+  assert.equal(reply.type,'COMBAT_COMMAND_ACK',reply.data.reason);
+ };
+ return {a,combat,file,ids,name,ordinary,read};
+}
+
+test('EQ114 Driving Assault denies a capped paid Move and still offers the secondary Enemy move after a legal second Attack',async()=>{
+ const card={id:'H001-005',uid:'warg-driving-owned',name:'Driving Assault',cost:2,speed:'Action'};
+ for(const count of [2,1]){
+  const {a,combat,ids,ordinary,read}=await wargCardRoom('Aldric',card);
+  for(let i=0;i<count;i++)await ordinary();
+  const before=await read(),move=await a.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_MOVE_1061',{tileKey:'1,0',cardUid:card.uid});
+  if(count===2){
+   assert.equal(move.type,'MECHANICS_COMMAND_REJECTED');
+   assert.match(move.data.reason,/Slow Reload prevents a third Attack/);
+   assert.deepEqual(await read(),before);
+   continue;
+  }
+  assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+  const moveId=move.data.result.drivingAssault.id,hit=await combat(ids[1],{melee:true,equipmentCard1061:card.id,drivingAssault1061:{moveId}});
+  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+  const attacked=await read();
+  assert.equal(attacked.drivingAssault1061.stage,'enemyMove');
+  assert.equal(attacked.actions,before.actions-2);
+  assert.equal(attacked.enemyRules1074.receipts.wargHunter1061.Aldric.attacks.length,2);
+  const done=await a.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_CHOICE_1061',{moveId,tileKey:'2,0'});
+  assert.equal(done.type,'MECHANICS_COMMAND_ACK',done.data.reason);
+  const final=await read();
+  assert.equal(W.find(final,ids[1]).key,'2,0');
+  assert.equal(final.actions,attacked.actions);
+ }
+});
+
+test('EQ114 Perfect Finale shares one authenticated Attack across three authorized targets and preserves standalone Moves at the cap',async()=>{
+ const hero='Lucien',Finale=require('../public/healing-summons-rules-33627.js');
+ const card={id:'H015-020',uid:'warg-finale-owned',name:'Perfect Finale',cost:3,speed:'Action',category:'Signature'};
+ for(const count of [1,2]){
+  const {a,combat,file,ids,name,ordinary,read}=await wargCardRoom(hero,card);
+  for(let i=0;i<count;i++)await ordinary();
+  const before=await read(),finaleId=`WARG-FINALE-${count}`;
+  const move=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:finaleId,cardId:card.id,cardUid:card.uid,tileKey:'1,0'});
+  assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+  const moved=await read();let owner=a;
+  const strike=enemyId=>combat(enemyId,{melee:true,equipmentCard1061:card.id},
+   {enemyId,perfectFinale1061:{finaleId,enemyId}},owner);
+  assert.equal(moved.heroRuntimeStates[hero].actions,before.heroRuntimeStates[hero].actions-3);
+  assert.equal(moved.heroRuntimeStates[hero].x,1);
+  if(count===1){
+   const first=await strike(ids[0]);
+   assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
+   const staged=await read();
+   assert.deepEqual(Finale.perfectFinaleReceipt(staged,hero).attacked,ids.slice(0,1));
+   const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+   const ended=once(a.ws,'close');a.ws.terminate();await ended;
+   owner=await connect(name,hero);
+   await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+   assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const resumed=await read(owner);
+   assert.deepEqual(Finale.perfectFinaleReceipt(resumed,hero).attacked,ids.slice(0,1));
+   assert.deepEqual(resumed.enemyRules1074.receipts.wargHunter1061[hero],staged.enemyRules1074.receipts.wargHunter1061[hero]);
+   for(const id of ids.slice(1)){
+    assert.ok(Finale.perfectFinaleTargets(await read(),hero).some(target=>target.id===id));
+    const hit=await strike(id);
+    assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+   }
+   const attacked=await read();
+   assert.deepEqual(Finale.perfectFinaleReceipt(attacked,hero).attacked,ids);
+   assert.deepEqual(attacked.enemyRules1074.receipts.wargHunter1061[hero].attacks.slice(1),[Finale.perfectFinaleAttackFrame(finaleId)]);
+   assert.deepEqual(ids.map(id=>W.find(attacked,id).en.hp),[24,27,27]);
+   assert.equal((await strike(ids[0])).type,'COMBAT_COMMAND_REJECTED');
+   assert.deepEqual(await read(),attacked);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   for(const game of [saved,await read(owner)]){
+    assert.deepEqual(Finale.perfectFinaleReceipt(game,hero).attacked,ids);
+    assert.deepEqual(game.enemyRules1074.receipts.wargHunter1061[hero],attacked.enemyRules1074.receipts.wargHunter1061[hero]);
+   }
+  }else{
+   assert.deepEqual(Finale.perfectFinaleTargets(moved,hero),[]);
+   assert.equal((await strike(ids[0])).type,'COMBAT_COMMAND_REJECTED');
+   assert.deepEqual(await read(),moved);
+   const done=await a.rpc('MECHANICS_COMMAND','PERFECT_FINALE_CONTINUE_1061',{finaleId,tileKey:null});
+   assert.equal(done.type,'MECHANICS_COMMAND_ACK',done.data.reason);
+   assert.equal(Finale.perfectFinaleReceipt(await read(),hero),null);
+  }
+ }
+});
+
 test('Earthbreaker holds the last paid Attack, binds the owner to the legal Push, and resumes on rejoin',async()=>{
  const maul=require('../public/maul-of-the-mountain-1061.js');
  const {a,b,name}=await room('E025',{enemy:{hp:8},setup(g){g.equipped.Lyra.Weapon='EQ023';}});

@@ -2457,7 +2457,13 @@ function wrapAttack(name,identify){
   }
   const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};
   deepQuiverFrames.set(frame,source);
-  if(S.wearWeapon(G(),info.hero,'EQ114'))wargHunterFrames.set(frame,crypto.randomUUID());
+  const finaleRules=globalThis.ascHealingSummonsRules33627;
+  const finale=info.card?.id==='H015-020'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack()&&
+   finaleRules?.perfectFinaleReceipt(G(),info.hero);
+  if(S.wearWeapon(G(),info.hero,'EQ114')){
+   const frameId=finale&&info.card.uid===finale.card?.uid?finaleRules.perfectFinaleAttackFrame(finale.id):crypto.randomUUID();
+   wargHunterFrames.set(frame,frameId);
+  }
   const inherited=prior?.attackerId===info.hero?livingArrowFrames.get(prior):null;
   livingArrowFrames.set(frame,info.card||source.basic||!inherited?source:inherited);
   const inheritedOil=prior?.attackerId===info.hero?goblinbaneSources.get(prior):null;
@@ -2468,8 +2474,6 @@ function wrapAttack(name,identify){
   const equippedCard=info.card||(playedCard?.id===printed?.['Card ID']&&playedCard?.uid?playedCard:null);
   const namedBasic=['Basic Attack','Heroic Charge — Aldric basic Attack','Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label);
   const priorEtching=prior?.attackerId===info.hero?etchedWeaponFrames.get(prior):null;
-  const finale=info.card?.id==='H015-020'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack()&&
-   globalThis.ascHealingSummonsRules33627?.perfectFinaleReceipt(G(),info.hero);
   const equippedWeapon=G()?.equipped?.[info.hero]?.Weapon;
   const cardKey=etchingCardKey(info.hero,equippedCard);
   const hasUnverifiedCardCost=unverifiedEtchingCardCosts.has(cardKey);
