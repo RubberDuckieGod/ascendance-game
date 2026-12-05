@@ -78,6 +78,9 @@ function markers(){
    else button('Finish Perfect Finale',()=>continuePerfectFinale(null)).id='finishPerfectFinale1061';
   }
  }
+ if(choice?.key==='Rowan::Last Arrow discard'){
+  for(const id of ['pass32521','end','attack']){const control=document.getElementById(id);if(control)control.disabled=true}
+ }
  if(panel&&choice){const button=document.createElement('button');button.id='resolveHealingPassive33627';button.textContent='Resolve '+choice.label;button.disabled=pending||!permitted(h);button.onclick=async()=>{pending=true;try{await resolvePassives(h);await processEntry(g.healingEntries33627?.[h])}finally{pending=false;render()}};panel.appendChild(button)}
 }
 async function rallyingPresence(h=controlledHero()){
@@ -223,6 +226,15 @@ function attackPerfectFinale(enemyId){
 async function play(card){
  const h=controlledHero();if(pending||!permitted(h)){const error='Start your own living Hero’s turn without a pending prompt before playing this card.';log(error);return {error}}
  const args={cardId:card.id,cardUid:card.uid||null};
+ if(card.id==='H005-007'){
+  const targets=R.rowanMarkTargets(g);
+  if(!targets.length){const error='Predator’s Mark needs a visible Enemy within three connections.';log(error);return {error}}
+  const target=choose(targets,'Predator’s Mark: choose an Enemy',row=>row.en.name+' — '+row.t.name,true);
+  if(!target)return {cancelled:true};
+  pending=true;
+  try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid},h)}
+  finally{pending=false;render()}
+ }
  if(card.id==='H009-020'){
   pending=true;
   try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',args,h)}

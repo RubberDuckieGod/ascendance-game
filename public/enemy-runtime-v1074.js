@@ -73,14 +73,26 @@ function incoming(en,amount,opts={}){
  }
  const quiver=globalThis.ascEnemyHeroAttack1074,baseAmount=amount,quiverDamage=event.deepQuiverDamage1061;
  delete event.deepQuiverDamage1061;
+ let rowanAttack=null;
  if(event.isAttack&&event.attackerId){
   const source=deepQuiverFrames.get(heroAttack),target=W.find(gg,en);
   const plan=quiverDamage&&source&&quiver?.deepQuiverPlan(gg,event.attackerId,{...source,tileKey:target?.key});
   if(plan){
    const boosted=quiver.deepQuiverDamage(amount,quiverDamage.minimum,quiverDamage.withoutBonus);
    if(boosted!==null){
-    amount=boosted;event.deepQuiver1061={...plan,...quiverDamage};
+    amount=boosted;event.deepQuiver1061={...plan,withoutBonus:quiverDamage.withoutBonus,minimum:quiverDamage.minimum};
     log('Deep Quiver: +1 Weapon Bonus on this ranged Attack.');
+   }
+  }
+  const shared=globalThis.ascHealingSummonsRules33627;
+  const rowanBasic=source?.basic&&(!heroAttack?.equipmentCard1061||heroAttack.equipmentCard1061==='BASIC');
+  const rowanCard=source?.card?.id?.startsWith('H005-')&&source.card.category==='Attack'&&source.card.speed==='Action';
+  if(event.attackerId==='Rowan'&&gg.phase==='Hero Phase'&&!event.grant&&(rowanBasic||rowanCard)){
+   rowanAttack=shared?.rowanAttackQuote(gg,'Rowan',en,quiverDamage);
+   if(rowanAttack){
+    const {enemyId,minimum,withoutBonus,armor}=rowanAttack;
+    event.rowanQuarry1061={enemyId,withoutBonus,minimum,armor,basic:rowanBasic===true,...(rowanCard?{cardUid:source.card.uid}:{})};
+    amount=Math.max(minimum,withoutBonus+rowanAttack.adjustment+Number(!!event.deepQuiver1061));
    }
   }
   quiver?.recordDeepQuiverAttack(gg,event.attackerId,{eventId:event.eventId,weaponId:event.deepQuiver1061?.weaponId??null,overwatchUid:source?.overwatchUid});
@@ -116,6 +128,8 @@ function incoming(en,amount,opts={}){
  }:undefined;
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online()}))}finally{damageDepth--}
  if(!online()&&bowHit)bow.settle(gg,event.attackerId,bowHit,{tileKey:bowTarget.key,enemy:en,eventId:event.eventId,log});
+ if(rowanAttack&&!online())
+  globalThis.ascHealingSummonsRules33627?.settleRowanAttack(gg,rowanAttack,{eventId:event.eventId,defeated:result.defeated},{log});
  const defeat=heroAttack?.aldricDefeat1061;
  delete event.aldricDefeat1061;
  if(defeat&&result.defeated&&event.isAttack&&heroAttack.targetUid===W.uid(gg,en)&&en.roomEnemyId3301&&!en.noXp1074&&!en.noLoot1074){
