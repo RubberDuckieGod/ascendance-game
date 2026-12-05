@@ -11,20 +11,34 @@ const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
 let braceStrike=null,overwatchStrike=null,postDamageStrike=null,enemyReactionPrompt=null,immediateJobId=null,explosiveBoltAttempt=null;
-const enemyEntryRoutes1074=new WeakMap();
+const enemyEntryRoutes1074=new WeakMap(),commandedAttacks1061=new WeakMap();
 const dragonfirePhaseHits1061=new WeakMap();
 let uncannyStrike=null;
 const questEnemyChoice=source=>['Q030','Q039','Q054'].includes(source);
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
-const enemyTurns=[];
+const enemyTurns=[],enemyTurnHistory1061=new WeakMap();
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
-function options(extra={}){return {heroStats,filterEffects,move:true,defer:e=>pending.push(e),log:message=>window.log?.(message),
+function options(extra={}){return {heroStats,filterEffects,move:true,defer:deferEnemyEffect1061,log:message=>window.log?.(message),
  concussiveStrike:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
  sunderingBlow:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
  damageHero:(h,n,label,opts)=>S.heroDamage(G(),h,n,{...opts,log},amount=>window.damageHeroBy(h,amount,label,opts)),
  afterHeroDamage:queueStormwoven,afterEnemyHeal:queueDragonfireRecovery1061,
  spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
+function deferEnemyEffect1061(effect){
+ pending.push(effect);
+ if(effect.type!=='immediateAttack'||effect.sourceUid===effect.attackerUid)return;
+ const game=G(),source=W.find(game,effect.sourceUid,false),attacker=W.find(game,effect.attackerUid,false);
+ if(!source||!attacker)return;
+ const token=equipmentPhaseId(),route=en=>{
+  const mark=enemyEntryRoutes1074.get(en);
+  return token&&mark?.token===token?mark.keys:undefined;
+ };
+ commandedAttacks1061.set(effect,{game,source:source.en,activationToken:effect.activationToken,proof:{
+  ability:effect.ability,sourceId:source.en.roomEnemyId3301||source.uid,sourceKey:source.key,attackerFrom:attacker.key,
+  sourceRoute:route(source.en),attackerRoute:route(attacker.en),
+ }});
+}
 function context(en,extra={}){return W.context(G(),en,options(extra))}
 function handles(en){return !!C.byId[W.enemyId(en)]}
 function patchCatalog(){if(typeof ENEMY_WORKBOOK_320==='undefined')return;for(const r of C.rows){const row=ENEMY_WORKBOOK_320[r.id]??={};Object.assign(row,{...copy(r),attackText:String(r.attack),attack:num(String(r.attack).split('/')[0]),enemyType:r.type,behavior:r.profile,hp:r.hp});}if(typeof WORKBOOK_DATABASE!=='undefined')WORKBOOK_DATABASE.Enemies=C.rows.map(r=>({'Card ID':r.id,'Enemy Name':r.name,'Enemy Type':r.type,'Role':r.role,'Behavior Profile':r.profile,'Difficulty':r.difficulty,'Traits':r.traits,'Keywords':r.keywords,'Health':r.hp,'Attack':r.attack,'Armor':r.armor,'Range':r.rangeText,'Movement':r.move,'Abilities':r.abilities,'Behavior':r.behaviorText}));}
@@ -410,7 +424,9 @@ async function begin(en,{immediate=false}={}){
   groups=await elaraProtection(en,'activationStart',plan);
   return W.applyPlan(game,en,plan,aegisEffectOptions(game,groups));
  }}));
- enemyTurns.push({game,enemy:en,id:en.enemyState1074.activationToken,immediate,shieldWearers:new Set()});
+ const turn={game,enemy:en,id:en.enemyState1074.activationToken,immediate,shieldWearers:new Set()};
+ enemyTurns.push(turn);
+ enemyTurnHistory1061.set(en,turn);
  await drain(groups);finishAegisGroups(game,groups);
 }
 async function finish(en){
@@ -680,18 +696,21 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
 }
 function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}
 async function steelLongswordRiposte1061(game,en,hero,before,after){
- const turn=enemyTurns.findLast(turn=>turn.game===game&&turn.enemy===en);
- if(G()!==game||before!==after||enemyAttack?.meta.melee!==true||!turn||
-    !W.steelLongswordRiposteReady(game,hero,en,turn))return;
- const phaseTxnId=equipmentPhaseId(),bound=boundObjectiveRoom(),target=W.find(game,en,false),hitId=enemyHitId1061(en);
- const hit={hitId,melee:true,heroHpBefore:before,heroHpAfter:after};
+ if(G()!==game||before!==after||enemyAttack?.meta.melee!==true)return;
+ const order=enemyAttack.meta.riposteOrder1061,commander=order?.game===game?order.source:null;
+ // Activation-start orders can be deferred while another queued effect drains.
+ // An exact recorded commander turn still identifies the order after that turn closes.
+ const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(turn=>turn.enemy===en);
+ if(turn?.game!==game||commander&&turn.id!==order.activationToken||!W.steelLongswordRiposteReady(game,hero,en,turn))return;
+ const phaseTxnId=equipmentPhaseId(),bound=boundObjectiveRoom(),target=W.find(game,en,false),hitId=enemyHitId1061(en,turn);
+ const hit={hitId,melee:true,heroHpBefore:before,heroHpAfter:after,...(commander?{command:order.proof}:{})};
  let expectation;
  if(bound){
   if(!online()||!phaseTxnId||!en.roomEnemyId3301||!hitId)return;
   const route=enemyEntryRoutes1074.get(en);
   const evidence={...hit,enemyId:en.roomEnemyId3301,enemyKey:target.key,enemyHpBefore:num(en.hp),
    beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero).conditions||[]),enemyConditions:copy(en.conditions||[]),
-   ...(route?.token===phaseTxnId?{route:route.keys}:{})};
+   ...(!commander&&route?.token===phaseTxnId?{route:route.keys}:{})};
   const reply=await roomEquipmentDamage(hero,phaseTxnId,'steelLongswordRiposte1061',evidence);
   expectation=reply.riposte;
   if(!expectation||G()!==game)return;
@@ -838,7 +857,10 @@ async function drain(elaraGroups){
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
   else if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
   else if(e.type==='dragonfireRecovery1061'&&e.game===gg)await settleDragonfireRecovery1061(e);
-  else if(e.type==='immediateAttack'){const en=W.find(gg,e.attackerUid)?.en;if(en)await resolveAttack(en,heroTarget(e.targetId),{...e,...elaraGroups?.get(e.ability)})}
+  else if(e.type==='immediateAttack'){
+   const en=W.find(gg,e.attackerUid)?.en;
+   if(en)await resolveAttack(en,heroTarget(e.targetId),{...e,...elaraGroups?.get(e.ability),riposteOrder1061:commandedAttacks1061.get(e)});
+  }
   else if(e.type==='immediateActivation'){
    if(online()&&gg.phase==='Hero Phase'&&!gg.enemyImmediateWorker1074)continue;
    if(e.sourceId==='Q030')W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
@@ -1027,10 +1049,9 @@ const postDamageCounters1061={
  Garruk:{id:'H012-018',label:'Blood for Blood',cost:1,requiresDamage:true},
  Lucien:{id:'H015-005',label:'Riposte',cost:1,requiresDamage:false},
 };
-function enemyHitId1061(en){
+function enemyHitId1061(en,turn=enemyTurns.findLast(entry=>entry.enemy===en)){
  const active=enemyAttack?.en===en?enemyAttack:null;
  if(active?.hitId)return active.hitId;
- const turn=enemyTurns.findLast(entry=>entry.enemy===en);
  if(!turn)return boundObjectiveRoom()?null:crypto.randomUUID();
  turn.attackOrdinal=(turn.attackOrdinal||0)+1;
  const hitId=turn.id+'/'+turn.attackOrdinal;
