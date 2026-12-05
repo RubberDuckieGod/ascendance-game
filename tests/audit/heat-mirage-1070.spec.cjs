@@ -165,20 +165,26 @@ function routeAidView(){
   objectives:Object.values(g.campaign.c56Quest?.objectives||{}).map(row=>row.hp),
   marker:g.tiles['0,0'].c56Mirage===true,prevented:g.enemyRules1074?.markerReceipts?.routeAid};
 }
-function prepareLastRouteItemAction({quest,site}){
- init(quest,['Aldric']);
+function prepareLastRouteItemAction({quest,site,online=false}){
+ init(quest,online?['Aldric','Lyra']:['Aldric']);
  lobbySetMultiplayerControls('local','ROUTEAID','Aldric');lobbyClose();
  g.campaign.instanceId32537='route-aid-native-'+quest;
  g.campaign.questStatus[quest]='Available';
  g.partyQuestItems=[];
  const target=LOCS.find(tile=>tile.id===site),existing=g.campaign.c56Quest;
  const slots=Object.values(existing.objectives);
- if(slots.length!==2)throw Error('Solo recovery needs one supply token and one route item.');
+ if(!online&&slots.length!==2)throw Error('Solo recovery needs one supply token and one route item.');
  if(!target||!slots.some(row=>row.loc===site&&row.hp===1))throw Error('The authored recovery is missing.');
  for(const row of slots)if(row.loc!==site)row.hp=0;
  g.tiles['1,0']={...structuredClone(target),revealed:true,visited:true,revealResolved:true,enemies:[]};
  g.hero={x:1,y:0};g.turnHero=g.activeHero='Aldric';g.actions=3;
  render();
+ if(online){
+  g.adventureStarted32723=true;
+  const state=serializableGameState();
+  state.adventureStarted32723=true;
+  return state;
+ }
 }
 for(const [quest,site,item,follow] of [
  ['Q050','L174','LT179','Q051'],['Q062','L213','LT185','Q063']
@@ -262,3 +268,52 @@ gameTest('Q063 Wayglass prevents the first native Heat Mirage marker in an authe
   expect(await actor.evaluate(routeAidView)).toMatchObject({held:['LT185'],prevented:{item:'LT185',kind:'Mirage'}});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+async function canonicalRouteAid(page){
+ const from=await page.evaluate(()=>{const from=wardenPackets.length;mpSend('REQUEST_STATE',{});return from});
+ await page.waitForFunction(from=>wardenPackets.slice(from).some(m=>m.type==='ROOM_STATE'),from);
+ return page.evaluate(from=>{
+  const gg=wardenPackets.slice(from).find(m=>m.type==='ROOM_STATE').data.game,c=gg.campaign;
+  return {quest:c.currentQuest,status:c.questStatus[c.currentQuest],held:gg.partyQuestItems,downtime:c.downtime,
+   actions:gg.actions,objectives:Object.values(c.c56Quest.objectives).map(row=>row.hp),
+   stateEpoch:gg.questTransitionAuthority33626?.epoch};
+ },from);
+}
+
+for(const [quest,site,item,follow] of [
+ ['Q050','L174','LT179','Q051'],['Q062','L213','LT185','Q063']
+]){
+ gameTest(quest+' paid '+item+' recovery and '+follow+' objective aid persist through an authenticated campaign transition',async({browser,server})=>{
+  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+  const [host,peer]=await Promise.all(contexts.map(context=>context.newPage())),code='ROUTEAID-'+quest+'-'+Date.now();
+  try{
+   await Promise.all([open(host,server),open(peer,server)]);
+   for(const p of [host,peer])p.on('dialog',dialog=>dialog.dismiss());
+   const checkpoint=await host.evaluate(prepareLastRouteItemAction,{quest,site,online:true});
+   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:checkpoint}));
+   await connectHeat(host,code,'Aldric');await connectHeat(peer,code,'Lyra');
+   await expect.poll(async()=>{
+    await host.evaluate(()=>{const turn=ascRoomTurn33618.state();if(turn&&!turn.turnHero&&!turn.passed.Aldric)ascRoomTurn33618.claim()});
+    return host.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+   },{timeout:18000}).toBe('Aldric');
+   const before=await canonicalRouteAid(host);
+   expect(before).toMatchObject({quest,status:'Available',held:[],downtime:false});
+   expect(before.actions).toBeGreaterThan(0);
+   await host.evaluate(()=>genericQuestAction('primary'));
+   await expect.poll(()=>canonicalRouteAid(peer),{timeout:12000}).toMatchObject({quest,status:'Completed',held:[item]});
+   await host.waitForFunction(()=>g.campaign.afterQuestExplore32920?.active||g.campaign.downtime);
+   if(!await host.evaluate(()=>g.campaign.downtime)){
+    await host.getByRole('button',{name:/^Proceed to Downtime/}).click({timeout:10000});
+   }
+   await expect.poll(()=>canonicalRouteAid(peer),{timeout:12000}).toMatchObject({quest,status:'Completed',held:[item],downtime:true});
+   await host.waitForFunction(()=>g.campaign.downtime&&g.partyQuestItems.length===1);
+   await host.evaluate(follow=>startCampaignQuest(follow),follow);
+   const expected={quest:follow,status:'Available',held:[item],downtime:false,objectives:[1,2,2],stateEpoch:1};
+   await expect.poll(()=>canonicalRouteAid(peer),{timeout:12000}).toMatchObject(expected);
+   await host.evaluate(()=>mpSocket.close());
+   await host.waitForFunction(()=>!mpConnected());
+   await open(host,server);await connectHeat(host,code,'Aldric');
+   expect(await canonicalRouteAid(host)).toMatchObject(expected);
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}
