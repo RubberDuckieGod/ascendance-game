@@ -1,0 +1,139 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs'),net=require('node:net'),os=require('node:os'),path=require('node:path');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+let server;
+test.beforeAll(async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-native-owlbear-'));
+ const listener=net.createServer().listen(0,'127.0.0.1');await once(listener,'listening');
+ const port=listener.address().port,url=`http://127.0.0.1:${port}/`;
+ await new Promise(resolve=>listener.close(resolve));
+ const child=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let log='';for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{log=(log+data).slice(-10000)});
+ server={dir,url,child};
+ await expect.poll(async()=>{if(child.exitCode!==null)throw Error(log);try{return(await fetch(url+'health')).ok}catch{return false}},{timeout:15000}).toBe(true);
+});
+test.afterAll(async()=>{
+ if(!server)return;
+ const {child,dir}=server;
+ if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}
+ fs.rmSync(dir,{recursive:true,force:true});
+});
+
+async function open(page){
+ page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQ004OwlbearHunt1061&&window.ascRoomTurn33618&&window.ascFirstVisitRuntime1061&&window.ascQuestTransition33626?.ready?.());
+}
+function fixture({online}){
+ closeInventory();init('Q004',online?['Aldric','Lyra']:['Aldric']);
+ g.campaign.instanceId32537='native-q004-owlbear';
+ const tile=g.pool.find(tile=>tile.id==='L022');
+ if(!tile||g.lootDeck.filter(id=>id==='LT089').length!==3)throw Error('Expected fresh Q004 Hidden Grove and three printed physical feathers.');
+ // Resume at the cleared Grove after its ordinary First Visit, using a prepared strong weapon.
+ g.tiles['1,0']={...tile,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ g.pool=g.pool.filter(tile=>tile.id!=='L022');
+ Object.assign(g.hero,{x:1,y:0});g.actions=3;g.round=5;g.gold=150;
+ g.equipped.Aldric={Weapon:'EQ008',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ g.equipmentDecks.Legendary=g.equipmentDecks.Legendary.filter(id=>id!=='EQ008');
+ if(g.equipmentDecks.Rare.filter(id=>id==='EQ048').length!==1)throw Error('Expected one printed Rare Recurve Bow.');
+ if(online)Object.assign(g.lyra,{x:0,y:0,actions:0});
+ g.activeHero=g.turnHero='Aldric';g.phase='Hero Phase';
+ const quest=genericQuestState();quest.counters.trails=3;quest.flags.startingScouts3304=true;quest.revealed.L022=true;
+ if(!online){lobbySetMultiplayerControls('local','LOCAL-OWLBEAR-HUNT','Aldric');lobbyClose();render()}
+ const state=serializableGameState();state.adventureStarted32723=state.game.adventureStarted32723=true;
+ if(online)state.game.roomAuthority3300={version:'3.36.21',round:5,phase:'Hero Phase',turnHero:'Aldric',
+  started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ return state;
+}
+function inspect(game=g){
+ const entry=game.owlbearHunt1061,enemy=Object.values(game.tiles).flatMap(tile=>tile.enemies||[])
+  .find(enemy=>entry&&enemy.enemyUid1074===entry.uid&&enemy.hp>0);
+ const qty=id=>game.inventory.Aldric.filter(item=>item.id===id).reduce((sum,row)=>sum+Number(row.qty),0);
+ return {feathers:qty('LT089'),stock:game.lootDeck.filter(id=>id==='LT089').length,stage:entry?.stage??null,
+  hp:enemy?.hp??0,armor:enemy?.armor??0,actions:game.roomAuthority3300?.actions?.Aldric??game.actions,
+  q004:game.campaign.questStatus?.Q004??'Available',trail:game.campaign.genericQuest?.counters?.trails,
+  receipt:game.campaign.owlbearHuntVictory1061??null,discard:game.lootDiscard.filter(id=>id==='LT089'),gold:game.gold,
+  bow:qty('EQ048'),bowStock:game.equipmentDecks.Rare.filter(id=>id==='EQ048').length};
+}
+async function act(button){await expect(button).toBeEnabled({timeout:12000});await button.evaluate(element=>element.click())}
+const huntButton=page=>page.locator('#owlbearHunt1061').getByRole('button',{name:'Begin Owlbear Hunt'});
+async function join(page,code,hero){
+ await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+}
+async function win(owner,observer=owner){
+ await act(huntButton(owner));
+ await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({hp:18,armor:2,actions:3,stock:3,stage:'hunting',q004:'Available',trail:3});
+ await expect(huntButton(owner)).toHaveCount(0);
+ for(let attempt=0;attempt<3;attempt++){
+  const before=await observer.evaluate(inspect);if(before.hp===0)break;
+  await act(owner.locator('#attack'));
+  await expect.poll(async()=>(await observer.evaluate(inspect)).hp).toBeLessThan(before.hp);
+ }
+ await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,hp:0,stage:'won',q004:'Available',trail:3,
+  receipt:{hero:'Aldric',tileKey:'1,0',itemId:'LT089',quantity:3}});
+ const result=await observer.evaluate(inspect);
+ await expect(owner.locator('#owlbearHunt1061')).toContainText('3 Owlbear Feathers recovered');
+ return result;
+}
+function prepareStonebrook(){
+ const save=buildSaveFile('Owlbear Feathers from Hidden Grove'),game=save.state.game,c=game.campaign;
+ game.tiles={'0,0':game.tiles['0,0']};
+ for(const body of [game.hero,game.heroRuntimeStates?.Aldric])if(body)Object.assign(body,{x:0,y:0});
+ const end={quest:'Q004',event:'WE002',day:1,outcome:'Completed'};
+ Object.assign(c,{day:2,downtime:true,lastQuestOutcome:end,history:[end],afterQuestExplore32920:{active:false},
+  afterQuestExploreDismissed32920:{Q004:true},serviceAccess:{L000:true},professionMastery3280:{Blacksmithing:5}});
+ c.questStatus.Q004='Completed';
+ for(const [id,qty] of [['LT043',2],['LT054',1]]){
+  for(let i=0;i<qty;i++){
+   const index=game.lootDeck.indexOf(id);if(index<0)throw Error('Missing supporting material '+id);
+   game.lootDeck.splice(index,1);
+  }
+  game.inventory.Aldric.push({key:`loot:${id}`,kind:'loot',id,qty});
+ }
+ closeInventory();lobbyClose();applyLoadedSave(save);
+}
+
+test('Solo Hidden Grove hunt gives three stocked feathers and native Recurve Bow crafting uses two',async({page})=>{
+ test.setTimeout(55000);await open(page);await page.evaluate(fixture,{online:false});
+ const won=await win(page);
+ await page.evaluate(prepareStonebrook);
+ const beforeCraft=await page.evaluate(inspect);
+ await act(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await act(page.locator('#invTabDowntime'));
+ await act(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
+ await expect.poll(()=>page.evaluate(()=>ascDowntimeRules33622.state(g).activities.Aldric?.type)).toBe('Craft');
+ await act(page.locator('#invTabCrafting'));
+ await page.locator('#craftSearch').fill('CR030');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR030 — Recurve Bow'});
+ await expect(recipe).toContainText('65 Gold');await expect(recipe).toContainText('Bowyer Bench');
+ await act(recipe.getByRole('button',{name:'Craft',exact:true}));
+ await expect.poll(()=>page.evaluate(inspect)).toMatchObject({feathers:1,stock:0,actions:beforeCraft.actions,gold:beforeCraft.gold-65,
+  receipt:won.receipt,bow:1,bowStock:0,discard:['LT089','LT089']});
+ const saved=await page.evaluate(()=>buildSaveFile('Recurve Bow'));
+ await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},saved);
+ await expect.poll(()=>page.evaluate(inspect)).toMatchObject({feathers:1,stock:0,receipt:won.receipt,bow:1,bowStock:0});
+});
+
+test('Room Hidden Grove hunt only starts on the owner’s turn and the actual Owlbear reward survives rejoin',async({browser})=>{
+ test.setTimeout(70000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));await Promise.all([open(owner),open(peer)]);
+  const state=await owner.evaluate(fixture,{online:true}),code=`Q004OWLBEAR${Date.now()}`,file=path.join(server.dir,`${code}.json`);
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  await expect(huntButton(peer)).toHaveCount(0);
+  fs.mkdirSync(file+'.tmp');
+  await act(huntButton(owner));
+  await expect.poll(()=>owner.evaluate(()=>g.adventureLog.some(line=>String(line).includes('The Owlbear Hunt could not be saved')))).toBe(true);
+  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({stage:null,feathers:0,stock:3,actions:3});
+  fs.rmdirSync(file+'.tmp');
+  const won=await win(owner,peer);
+  const persisted=await owner.evaluate(inspect);
+  expect(persisted.receipt).toEqual(won.receipt);
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.campaign.owlbearHuntVictory1061).toEqual(won.receipt);
+  await open(peer);await join(peer,code,'Lyra');
+  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,hp:0,stage:'won',receipt:won.receipt});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
