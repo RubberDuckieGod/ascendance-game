@@ -44,7 +44,9 @@
  function settleLocalEntry(h,from,to){
   const gg=game();
   if(!gg||remote()||!from||!to)return;
-  S.migrate(gg);S.witnessStart(gg,h,from,to,die);C.entry(gg,h,from,to,die);C.escortArrival(gg,h);show();
+  S.migrate(gg);S.witnessStart(gg,h,from,to,die);C.entry(gg,h,from,to,die);C.escortArrival(gg,h);
+  if(S.questLedgerEscape(gg,h,from,to))window.checkGenericQuestObjective?.();
+  show();
  }
  const enemyFactory=id=>{const e=typeof encounterEnemy320==='function'?encounterEnemy320(id):null;return e?copy(e):null;};
  const rollEnv={roll:die,spawn:(t,id,n)=>{const es=Array.from({length:n},()=>enemyFactory(id)).filter(Boolean);(t.enemies??=[]).push(...es);return es.length;}};

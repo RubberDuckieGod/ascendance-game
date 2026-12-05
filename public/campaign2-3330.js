@@ -116,16 +116,16 @@ function c2searchResolved(tileId){
  if(!c2active())return;let q=c2q(),qid=c2qid();
  if(['Q013','Q014'].includes(qid)&&!c2resourceRemote1058()){const S=globalThis.ascPartyResourceSources1058;S?.migrate(g);S?.search(g,c2tile(tileId)||{id:tileId});S?.exposeKiller(g);}
 
- if(qid==='Q017'&&tileId==='L075'){q.flags.cellarSearched=true;c2log('Hidden cellar found. Use Quest Interaction at Guildhall.')}
+ if(qid==='Q017'&&tileId==='L075'&&!c2resourceRemote1058()){const h=controlledHero(),p=heroPos(h);globalThis.ascPartyResourceSources1058?.questLedgerSearch(g,h,key(p.x,p.y));}
  c2check();
 }
 function c2reveal(t){
  if(!c2active()||!t)return;let q=c2q(),qid=c2qid(),n=c2partySize();
  if(qid==='Q013'&&t.id==='L055'&&!q.flags.coachSetup){q.flags.coachSetup=true;c2spawnList(t,n===1?[['E033',1],['E034',1]]:n===2?[['E033',2],['E034',1]]:n===3?[['E033',3],['E034',1]]:[['E033',3],['E034',2]]);c2log('Abandoned Coach House: 2 Survivors found.')}
  if(qid==='Q015'&&!c2resourceRemote1058())globalThis.ascPartyResourceSources1058?.onRevealQuest(g,t);
- if(qid==='Q017'&&['L076','L077','L078','L084'].includes(t.id)&&q.flags.cellarUnlocked&&q.flags.cacheLocs.length<q.counters.cacheTarget){q.flags.cacheLocs.push(t.id);t.c2SupplyCache=true;c2log('Supply Cache discovered at '+t.name+'.')}
+ if(qid==='Q017'&&!c2resourceRemote1058()){const at=c2entry(t.id);if(at)globalThis.ascPartyResourceSources1058?.questLedgerReveal(g,key(at.x,at.y));}
  if(qid==='Q018'&&t.id==='L085'&&!q.flags.ritualSetup){q.flags.ritualSetup=true;c2spawnList(t,n===1?[['E035',1],['E037',1]]:n===2?[['E035',2],['E037',1]]:n===3?[['E035',3],['E037',1]]:[['E035',3],['E037',2]]);c2log('Sealed Archive ritual begins.')}
- if(qid==='Q021'&&t.id==='L086'&&!q.flags.cathedralSetup){q.flags.cathedralSetup=true;c2spawnList(t,[['E048',1],['E035',c2hasItem('LT163')?1:2],['E044',1]]);if(n===3)c2spawn(t,'E040',1);if(n>=4){c2spawn(t,'E040',1);c2spawn(t,'E041',1)}c2protectBosses();c2log('Black Cathedral: Ysara + 3 Ritual Foci active.')}
+ if(qid==='Q021'&&t.id==='L086'&&!c2resourceRemote1058()){const at=c2entry(t.id),S=globalThis.ascPartyResourceSources1058;S?.migrateQuietNetwork(g);if(at&&S?.quietCathedralReveal(g,key(at.x,at.y),encounterEnemy320))c2protectBosses();}
  if(qid==='Q023'){
   if(['L079','L080','L081','L082','L083','L084'].includes(t.id)){q.flags.buriedReveals=(q.flags.buriedReveals||0)+1;if(q.flags.buriedReveals>=3)c2addPool('L085',true)}
   if(t.id==='L085'){q.flags.l085Reached=true;c2addPool('L086',true)}
@@ -159,13 +159,30 @@ function c2damageWard(q){
   c2log('Last Crown Ward destroyed: all Veilspawn suffer 3 damage.');
  }else c2log('Crown Ward damaged: '+counters.wards+' wards with '+counters.wardHp+' total HP remain.');
 }
+async function c2supplyAction1061(q,h,t,tileKey){
+ const S=globalThis.ascPartyResourceSources1058;
+ let args={tileKey,action:'cache'};
+ if(t.id==='L075'&&q.flags.cellarSearched&&!q.flags.cellarUnlocked){
+  const draw=prompt('Choose an Underground entrance:\n1. Sewer Junction\n2. Smuggler Tunnel','1');
+  if(draw===null)return;
+  const entranceId={'1':'L076','2':'L078'}[draw.trim()];
+  if(!entranceId){c2log('Choose Sewer Junction or Smuggler Tunnel.');return;}
+  args={tileKey,action:'cellar',entranceId};
+ }
+ const result=c2resourceRemote1058()?
+  await window.ascMechanics33621?.command('Q017_SUPPLY_NETWORK_1061',args,h):
+  S?.useQuestLedgerAction(g,h,args,{pending:!!(pLoc||pSearch||pEnc),makeEnemy:encounterEnemy320});
+ if(!result||result.error){c2log(result?.error||'The Q017 interaction is unavailable.');return;}
+ if(!c2resourceRemote1058()&&result.ledger)globalThis.ascPartyResourceExtras1058?.ledgerGain(g,[]);
+ c2check();render();
+ if(!c2resourceRemote1058())mpScheduleState();
+}
 function c2action(){
  let q=c2q(),qid=c2qid(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!q||!t)return;if(heroActionCount(h)<1){c2log(heroDisplayName(h)+' needs 1 Action.');return}
  let spent=false;
  if(qid==='Q013'&&t.id==='L055'&&(q.counters.survivorsFreed||0)<2){if((globalThis.ascPartyResources1058?.balances(g).evidence||q.counters.evidence||0)<2){c2log('Collect 2 Evidence before freeing the Survivors.');return}spent=c2spend(h,1)!==false;q.counters.survivorsFreed++;q.flags.survivorCarriers=q.flags.survivorCarriers||[];q.flags.survivorCarriers.push(h);c2log('Survivor freed '+q.counters.survivorsFreed+'/2.');if(q.counters.survivorsFreed===2){c2spawn(c2firstConnectedTile(t),'E036',1);c2log('E036 Veiled Agent appears.')}}
  else if(qid==='Q016'){if(c2resourceRemote1058()){window.ascPartyResourceCommand1058?.('QUESTION_SUSPECT');return}const S=globalThis.ascPartyResourceSources1058;S?.migrate(g);const result=S?.question(g,h);if(!result||result.error){c2log(result?.error||'No eligible suspect here.');return}spent=c2spend(h,1)!==false;}
- else if(qid==='Q017'&&t.id==='L075'&&q.flags.cellarSearched&&!q.flags.cellarUnlocked){spent=c2spend(h,1)!==false;q.flags.cellarUnlocked=true;c2log('Guildhall cellar opened.')}
- else if(qid==='Q017'&&t.c2SupplyCache){spent=c2spend(h,1)!==false;t.c2SupplyCache=false;q.counters.caches++;q.counters.roundsSinceCache=0;let rt=c2firstConnectedTile(t);c2spawn(rt,q.counters.caches%2?'E035':'E039',1);if(c2partySize()===3&&q.counters.caches===2)c2spawn(rt,'E035',1);if(c2partySize()>=4&&q.counters.caches===3)c2spawn(rt,'E037',1);c2log('Supply Cache destroyed '+q.counters.caches+'/'+q.counters.cacheTarget+'.');if(q.counters.caches>=q.counters.cacheTarget)c2gainItem('LT163')}
+ else if(qid==='Q017')return c2supplyAction1061(q,h,t,key(p.x,p.y));
  else if(qid==='Q018'&&t.id==='L085'&&(q.counters.ritualists||0)>0&&c2living(t).length===0){spent=c2spend(h,1)!==false;q.counters.ritualists--;c2log('Ritualist removed; '+q.counters.ritualists+' remain.');if(q.counters.ritualists<=0&&!q.flags.sealBroken)c2breakSeal()}
  else if(qid==='Q019'&&Object.prototype.hasOwnProperty.call(q.flags.waystones||{},t.id)&&!q.flags.waystones[t.id]&&c2living(t).length===0){spent=c2spend(h,1)!==false;q.flags.waystones[t.id]=true;q.counters.waystones++;let sid=['E040','E041','E042'][q.counters.waystones-1],rt=c2firstConnectedTile(t);if(!(c2partySize()===1&&q.counters.waystones===2))c2spawn(rt,sid,1);if(c2partySize()>=3&&q.counters.waystones===1)c2spawn(rt,'E040',1);if(c2partySize()>=4&&q.counters.waystones===3)c2spawn(rt,'E040',1);c2log('Waystone activated '+q.counters.waystones+'/3.')}
  else if(qid==='Q020'&&t.id==='L083'&&(q.counters.locks||0)>0&&c2living(t).filter(e=>c2enemyId(e)!=='E044').length===0){spent=c2spend(h,1)!==false;let target=c2partySize()===1?2:3,removed=target-q.counters.locks+1;q.counters.locks--;if(removed===1)c2spawn(c2firstConnectedTile(t),'E040',1);else if(removed===2)c2spawn(c2firstConnectedTile(t),'E042',1);c2log('Royal Tomb seal removed; '+q.counters.locks+' remain.')}
@@ -187,7 +204,7 @@ function c2endPhase(){
  if(qid==='Q013'){q.flags.survivorLost=q.flags.survivorLost||{};(q.flags.survivorCarriers||[]).forEach((h,i)=>{if(q.flags.survivorLost[i])return;let p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(heroDefeated(h)&&t&&c2living(t).length){q.flags.survivorLost[i]=true;q.counters.survivorsLost=(q.counters.survivorsLost||0)+1;c2log('A rescued Survivor is lost ('+q.counters.survivorsLost+'/2).')}});if((q.counters.survivorsLost||0)>=2)return c2resolve('Failed','Q013 FAILED: both Survivors are lost.')}
  if(qid==='Q015'){let carrier=q.flags.witnessCarrier;if(carrier&&heroDefeated(carrier)&&!partyHeroes().some(h=>h!==carrier&&!heroDefeated(h)&&heroPos(h).x===heroPos(carrier).x&&heroPos(h).y===heroPos(carrier).y)){q.counters.harm=(q.counters.harm||0)+1;c2log('Witness Harm '+q.counters.harm+'/'+(c2partySize()===1?4:3)+'.');if(q.counters.harm>=(c2partySize()===1?4:3))return c2resolve('Failed','Q015 FAILED: Witness Harm limit reached.')}}
  if(qid==='Q014'&&(q.counters.evidence||0)<3){q.counters.murder++;if([2,4].includes(q.counters.murder))c2spawn(c2farthestRevealed(),'E033',1);if(q.counters.murder>=6)return c2resolve('Failed','Q014 FAILED: Murder Track reaches 6.')}
- if(qid==='Q017'&&(q.counters.caches||0)>0&&(q.counters.caches||0)<q.counters.cacheTarget){q.counters.roundsSinceCache++;if(q.counters.roundsSinceCache>=4)return c2resolve('Failed','Q017 FAILED: 4 rounds without a Cache.')}
+ if(qid==='Q017'&&globalThis.ascPartyResourceSources1058?.questLedgerEndPhase(g))return c2resolve('Failed','Q017 FAILED: 4 rounds without a Cache.');
  if(qid==='Q018'&&q.flags.ritualSetup&&!q.flags.sealBroken&&(q.counters.ritualists||0)>0){q.counters.seal=Math.max(0,q.counters.seal-1);c2log('Seal Track '+q.counters.seal+'/4.');if(q.counters.seal<=0)c2breakSeal()}
  if(qid==='Q022'){q.counters.crisis++;if([2,4,6].includes(q.counters.crisis)){let unresolved=Object.keys(q.flags.districts).find(id=>!q.flags.saved[id]),t=c2tile(unresolved);if(t){let sid=q.counters.crisis===2?'E033':q.counters.crisis===4?'E045':'E046';c2spawn(t,sid,1);if(c2partySize()===3&&q.counters.crisis===2)c2spawn(t,'E033',1);if(c2partySize()>=4&&q.counters.crisis===4)c2spawn(t,'E045',1)}}if(q.counters.crisis>=7&&(q.counters.saved||0)<q.counters.need)return c2resolve('Failed','Q022 FAILED: Crisis reaches 7.')}
  if(qid==='Q023'){q.counters.collapse++;if([2,4,6].includes(q.counters.collapse)){let t=c2farthestRevealed();if(t&&t.id!=='L086'){t.c2Collapsed=true;q.flags.collapsed.push(t.id);c2log(t.name+' collapses.')}}if(q.counters.collapse>=8&&!c2tile('L086'))return c2resolve('Failed','Q023 FAILED: Collapse reaches 8 before L086.')}
@@ -206,7 +223,10 @@ function c2check(){
  if(qid==='Q014'&&q.flags.bossSpawned&&(q.counters.evidence||0)>=3&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E047')))return c2resolve('Completed','Q014 COMPLETE.');
  if(qid==='Q015'&&globalThis.ascPartyResourceSources1058?.witnessVictory(g)){c2gainItem('LT162');return c2resolve('Completed','Q015 COMPLETE.')}
  if(qid==='Q016'){let lim=c2partySize()===1?7:6;if((q.counters.suspicion||0)>=lim&&(q.counters.evidence||0)<3)return c2resolve('Failed','Q016 FAILED: Suspicion limit.');if((q.counters.evidence||0)>=3&&globalThis.ascPartyResourceSources1058?.suspectCount(g)>=3&&c2anyHeroAt('L064'))return c2resolve('Completed','Q016 COMPLETE.')}
- if(qid==='Q017'&&(q.counters.caches||0)>=q.counters.cacheTarget&&partyHeroes().some(h=>{let t=g.tiles[key(heroPos(h).x,heroPos(h).y)];return t&&/Urban|District|Surface/i.test(`${t.terrain} ${t.type} ${(t.traits||[]).join(' ')}`)}))return c2resolve('Completed','Q017 COMPLETE.');
+ if(qid==='Q017'&&!c2resourceRemote1058()&&globalThis.ascPartyResourceSources1058?.questLedgerVictory(g)){
+  globalThis.ascPartyResourceSources1058.rememberQuietNetwork(g);
+  return c2resolve('Completed','Q017 COMPLETE — Quiet Crown Supply Network Destroyed.');
+ }
  if(qid==='Q018'&&q.flags.sealBroken&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E045'))&&(c2anyHeroAt('L072')||c2anyHeroAt('L068')))return c2resolve('Completed','Q018 COMPLETE.');
  if(qid==='Q019'&&(q.counters.waystones||0)>=3&&(c2anyHeroAt('L082')||c2anyHeroAt('L085')))return c2resolve('Completed','Q019 COMPLETE.');
  if(qid==='Q020'&&(q.counters.locks||0)<=0&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E044'))){c2gainItem('LT164');return c2resolve('Completed','Q020 COMPLETE.')}

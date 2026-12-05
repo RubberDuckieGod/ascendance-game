@@ -2597,7 +2597,7 @@ function touchingLegal(t,x,y,e,exploreDir){
  }
  return true
 }
-function legal(t,origin=activePos()){if(window.ascQ004ScoutJournal1061?.available(g,t,{legacyAccepted:!!pLoc&&t===pLoc})===false)return [];if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q047LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
+function legal(t,origin=activePos()){if(window.ascPartyResourceSources1058?.questLedgerLocationAvailable(g,t)===false)return [];if(window.ascQ004ScoutJournal1061?.available(g,t,{legacyAccepted:!!pLoc&&t===pLoc})===false)return [];if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q047LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
  if(!originTile.edges[d])return;
  let [dx,dy]=V[d],x=origin.x+dx,y=origin.y+dy;
  if(g.tiles[key(x,y)])return;
@@ -2608,7 +2608,7 @@ function legal(t,origin=activePos()){if(window.ascQ004ScoutJournal1061?.availabl
    if(!requiredSatisfied(t,x,y,e,origin))continue;
    if(window.ascLocationQuestRules33627?.caveEntranceReservedIssue(g,t,x,y,e))continue;
    if(window.ascLocationQuestRules33627?.q060RoutePlacementIssue(g,null,t,x,y,e,origin))continue;
-   if(window.ascLocationQuestRules33627?.q034PerchPlacementIssue(g,t,x,y,e)||!touchingLegal(t,x,y,e,d))continue;
+   if(window.ascLocationQuestRules33627?.q034PerchPlacementIssue(g,t,x,y,e)||window.ascPartyResourceSources1058?.questLedgerPlacementIssue(g,t,x,y,e)||!touchingLegal(t,x,y,e,d))continue;
    a.push({dir:d,x,y,r:n,edges:e})
  }
 });return a}

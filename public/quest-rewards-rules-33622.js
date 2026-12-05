@@ -527,6 +527,8 @@
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
   if(qid==='Q004'&&!(options.phaseResult?q004Rules()?.chiefPhaseProof(before,after,options.q004ChiefDefeat):q004Rules()?.chiefVictory(before)))
    return {error:'Q004 requires the confirmed defeat of its Goblin War Chief.'};
+  if(qid==='Q017'&&before.roomAuthority3300&&!partyResourceSources()?.questLedgerVictory(before))
+   return {error:'Destroy the Supply Caches, gain the Quiet Crown Ledger, and return to Urban ground.'};
   if(qid==='Q015'&&before.roomAuthority3300&&!partyResourceSources()?.witnessVictory(before))
    return {error:'Escort the living Witness to the unlocked Watch Barracks and resolve the current Hunters roll.'};
   if(qid==='Q036'&&(!mountainHeartChoices.includes(options.mountainHeartChoice)||!mountainHeartReady(before)))return {error:'Resolve the Mountain Heart choice before completing Q036.'};
