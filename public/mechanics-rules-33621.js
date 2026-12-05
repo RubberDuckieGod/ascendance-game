@@ -25,10 +25,10 @@ function discardUsedLoot(g,inventory,index){
  if(--row.qty===0)inventory.splice(index,1);
  (g.lootDiscard??=[]).push(row.id);
 }
-const ropeHealing1061=()=>typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+const healingRules33627=()=>typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
 const ropeWorld1061=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
 function ropeMoves1061(g,h,itemKey){
- const b=body(g,h),origin=pos(g,h),from=tile(g,h),H=ropeHealing1061(),W=ropeWorld1061();
+ const b=body(g,h),origin=pos(g,h),from=tile(g,h),H=healingRules33627(),W=ropeWorld1061();
  if(!H.alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h]||!from)return {error:'Use Rope & Grapnel during your own living Hero turn.'};
  if(H.hasPending(g,h))return {error:'Resolve the current movement or passive choice first.'};
  const movement=H.moveError(g,h)||(b.partyMoveBlocked1058?.round===g.round?'Your movement has ended for this turn.':null);
@@ -58,7 +58,7 @@ function useRope1061(g,h,args){
  const check=ropeMoves1061(g,h,args.itemKey);if(check.error)return check;
  const chosen=check.moves.find(move=>move.tileKey===args.tileKey);
  if(!chosen)return {error:'Choose a legal connected revealed Location for Rope & Grapnel.'};
- const H=ropeHealing1061(),W=ropeWorld1061(),{fromKey,free,index}=check,b=body(g,h),to=chosen.tileKey,[x,y]=to.split(',').map(Number);
+ const H=healingRules33627(),W=ropeWorld1061(),{fromKey,free,index}=check,b=body(g,h),to=chosen.tileKey,[x,y]=to.split(',').map(Number);
  b.actions-=chosen.cost;if(free)b.freeConsumable32526=false;
  discardUsedLoot(g,g.inventory[h],index);Object.assign(pos(g,h),{x,y});
  W.heroMoved(g,h,fromKey);
@@ -408,7 +408,7 @@ function placeBoardLoot1061(g,h,itemId,itemKey,{turnHero,firstVisit=false}={}){
 }
 function action(g,h,op,args={}){
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
- if(op==='RALLYING_PRESENCE')return ropeHealing1061().rallyingPresence(g,h,{...args,actor:h});
+ if(op==='RALLYING_PRESENCE')return healingRules33627().rallyingPresence(g,h,{...args,actor:h});
  if(op==='RECOVERY_CONSUMABLE')return useRecoveryLoot(g,h,args);
  if(op==='REST'&&g?.campaign?.downtime){
   const capability=typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):globalThis.ascMasterworksDowntimeCapability1061;
@@ -498,7 +498,10 @@ function action(g,h,op,args={}){
   const max=Number(hpRules.woundActive(g,h)?hpRules.maxHp(g,h):(args.maxHp||hpRules.maxHp(g,h))),regrouped=cond.some(c=>(typeof c==='string'?c:c?.name)==='Regrouped');
   if(b.hp>=max&&!cond.some(c=>['Bleeding','Shaken','Mana Burn'].includes(typeof c==='string'?c:c?.name)))return {error:'No recovery is needed.'};
   const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
-  const heal=status.withRecovery(b,()=>status.recoveryAmount(b,3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+((equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g))?2:0),{capacity:max-b.hp,round:g.round}));b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
+  const lifeStance=equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g);
+  const amount=3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+2*Number(lifeStance)+healingRules33627().chaliceRestBonus(g,h);
+  const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round}));
+  b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
   const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)discardUsedLoot(g,inventory,item);return {heal,draw:Number(regrouped),cost,rations};
  }
  if(op==='RELOAD'){

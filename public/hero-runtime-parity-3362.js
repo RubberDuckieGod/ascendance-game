@@ -234,7 +234,7 @@ function afterAttack(h,en,dead,c){let L=lvl(h),r=root();
  if(h==='Garruk'&&dead){if(L>=2&&!usedR(h,'Reckless Momentum')){markR(h,'Reckless Momentum');if(confirm('Reckless Momentum: free Move?'))freeMove(h,1,'Reckless Momentum',true)}if(L>=9&&!usedR(h,'Relentless Fury')&&half(h)){markR(h,'Relentless Fury');let q=chooseEnemy(enemyOpts(h,0),'Relentless Fury: choose another Enemy');if(q)basic(h,q,'Relentless Fury')}if(L>=11&&!usedR(h,'Warpath Eternal')){markR(h,'Warpath Eternal');healHeroBy(h,1,'Warpath Eternal');r.buffs[k(h,'Warpath Attack')]=1}}
  if(h==='Veyra'&&dead&&L>=3&&(en?.conditions||[]).some(globalThis.ascStatusRules33627.isHarmful)&&!usedR(h,'Soul Siphon')){markR(h,'Soul Siphon');if(confirm('Soul Siphon: OK = recover 1 Health; Cancel = draw 1 card'))healHeroBy(h,1,'Soul Siphon');else drawCardsForHero(h,1)}
  if(h==='Lucien'){
-  if(L>=2&&!usedR(h,'Fancy Footwork')&&confirm("Fancy Footwork: free Move after dealing damage?")){markR(h,'Fancy Footwork');freeMove(h,1,'Fancy Footwork',true)}
+  if(L>=2&&!window.ascHealingSummons33627?.playingPerfectFinaleAttack?.()&&!usedR(h,'Fancy Footwork')&&confirm("Fancy Footwork: free Move after dealing damage?")){markR(h,'Fancy Footwork');freeMove(h,1,'Fancy Footwork',true)}
   if(r.buffs[k(h,'Uncatchable Legend')]===G().round)freeMove(h,1,'Uncatchable Legend',true);
   if(r.buffs[k(h,'One Against the World')]===G().round)freeMove(h,1,'One Against the World',true)
  }

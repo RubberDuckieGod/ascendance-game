@@ -999,6 +999,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <section class="inventoryScreen inventoryScreenStandalone" id="craftingScreen">
 <div class="panel"><h2 style="margin-top:0">Crafting</h2>
 <div class="muted" id="craftLocation"></div>
+<button type="button" id="arcaneForgeVisit1061" hidden>Visit Arcane Forge</button>
 <button type="button" id="legendaryForgeVisit1061" hidden>Visit Legendary Forge</button>
 <button type="button" id="sacredForgeVisit1061" hidden>Visit Sacred Forge</button>
 <form class="merchantFilters3351 craftRecipeFilters" aria-label="Filter crafting recipes" oninput="renderCrafting()" onreset="setTimeout(()=>renderCrafting(),0)" onsubmit="event.preventDefault()">
@@ -2174,20 +2175,22 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  const highForgeTools=['Forge','Master Forge','Arcane Forge','Legendary Forge'];
  const spiritLoom="Enchanter's Loom";
  const facilities=locationFacilities(tile).filter(tool=>tool!=='Arcane Forge'&&tool!==spiritLoom&&(tile?.id!=='L089'||!highForgeTools.includes(tool)));
- const downtime=window.ascDowntime33622,site=downtime?.craftSite?.(hero);
- const forgeVisit=site==='L089',visitButton=$('#legendaryForgeVisit1061');
- const canVisit=rules?.availableTool?.(g,hero,'Legendary Forge','L089')&&mpCanControl(hero);
- visitButton.hidden=!canVisit||heroTile?.id==='L089'&&!forgeVisit;
- visitButton.textContent=forgeVisit?'Return from Legendary Forge':'Visit Legendary Forge';
- visitButton.onclick=()=>downtime?.toggleLegendaryForgeVisit?.(hero);
- const shrineVisit=site==='L107',shrineButton=$('#sacredForgeVisit1061');
- shrineButton.hidden=!rules?.availableTool?.(g,hero,'Sacred Forge','L107')||!mpCanControl(hero);
- shrineButton.textContent=shrineVisit?'Return from Sacred Forge':'Visit Sacred Forge';
- shrineButton.onclick=()=>downtime?.toggleForgeVisit?.(hero,'L107');
+ const downtime=window.ascDowntime33622,visitedTool=downtime?.craftVisitTool?.(hero);
+ for(const [tool,site,id] of [
+  ['Arcane Forge','L089','#arcaneForgeVisit1061'],
+  ['Legendary Forge','L089','#legendaryForgeVisit1061'],
+  ['Sacred Forge','L107','#sacredForgeVisit1061'],
+ ]){
+  const button=$(id),visiting=visitedTool===tool;
+  const canVisit=rules?.availableTool?.(g,hero,tool,site)&&mpCanControl(hero);
+  button.hidden=!canVisit||site==='L089'&&heroTile?.id===site&&!visiting;
+  button.textContent=`${visiting?'Return from':'Visit'} ${tool}`;
+  button.onclick=()=>downtime?.toggleForgeVisit?.(hero,tool);
+ }
  if(tile?.id==='L089')facilities.push(...highForgeTools.filter(tool=>rules?.availableTool?.(g,hero,tool)));
  if(heroTile?.id==='L107'&&rules?.availableTool?.(g,hero,'Sacred Forge')&&!facilities.includes('Sacred Forge'))facilities.push('Sacred Forge');
  if(rules?.availableTool?.(g,hero,spiritLoom))facilities.push(spiritLoom);
- const visitLabel=forgeVisit?'High Forge · Legendary Forge':shrineVisit?'Forge-Shrine · Sacred Forge':'';
+ const visitLabel=visitedTool?`${visitedTool==='Sacred Forge'?'Forge-Shrine':'High Forge'} · ${visitedTool}`:'';
  $('#craftLocation').textContent=visitLabel?`${hero} · ${visitLabel}`:`${hero} · Current Location: ${tile?.name||'Unknown'} · Facilities: ${facilities.length?facilities.join(', '):'None'}`;
  const forgeUnlockQuest={'Arcane Forge':rules?.arcaneForgeUnlocked?.(g)===false?'Q025':null,'Legendary Forge':rules?.legendaryForgeUnlocked?.(g)===false?'Q036':null};
  const catalog=CRAFTING_RECIPES.map(printed=>{
@@ -2200,8 +2203,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  const selectedProfession=professionsSelect.value,selectedType=typesSelect.value,selectedTier=$('#craftTier').value;
  const query=$('#craftSearch').value.trim().toLowerCase();
  let matching=catalog.filter(({recipe,profession,type})=>{
-  if(forgeVisit&&recipe.tool!=='Legendary Forge')return false;
-  if(shrineVisit&&recipe.tool!=='Sacred Forge')return false;
+  if(visitedTool&&recipe.tool!==visitedTool)return false;
   if(selectedProfession&&profession!==selectedProfession||selectedTier&&recipe.tier!==selectedTier||selectedType&&type!==selectedType)return false;
   if(!query)return true;
   const terms=[recipe.id,recipe.name,recipe.result,recipe.resultId,recipe.profession,profession,type,...recipe.materials.map(material=>material.name),recipe.ironwoodAlternative?.name];
@@ -5547,7 +5549,7 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
   // Automatic Hero Phase completion. Only the first party Hero's connected client resolves the shared Enemy/World phase,
   // preventing every multiplayer client from independently running endTurn(). Single-player/local games resolve normally.
   function canAutoResolve3259(){
-    if(mpMode==='remote'&&mpConnected())return false; // The room alone schedules shared phases.
+    if(mpMode==='remote'&&mpRoom)return false; // A disconnected room still owns shared phases.
     if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy())return false;
     // Never run round automation while the Main Menu / game lobby is visible.
     const lobby=document.getElementById('gameLobby');
@@ -7592,7 +7594,7 @@ if(typeof addHeroCondition==='function'){
 (function(){
  const V='3.27.48';
  let resolvingRound=null;
- function authority(){return !(typeof mpConnected==='function'&&mpConnected()&&mpMode==='remote')}
+ function authority(){return !(mpMode==='remote'&&mpRoom)}
  function ensure(){if(!g)return;g.passedHeroes32521=g.passedHeroes32521||{};g.passRound32748=g.passRound32748||g.round;if(g.passRound32748!==g.round){g.passedHeroes32521={};g.passRound32748=g.round}}
  function ready(){
    if(!g||g.phase!=='Hero Phase'||busy()||!authority())return false;ensure();
@@ -9669,8 +9671,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  const endBefore3300=endTurn;
  endTurn=async function(marker){
-   if(mpMode==='remote'&&mpConnected()){
-     const legal=!!(marker&&marker.__roomAuthority3300===true&&resolve3300&&marker.token===resolve3300.token);
+   if(mpMode==='remote'&&mpRoom){
+     const legal=!!(mpConnected()&&marker&&marker.__roomAuthority3300===true&&resolve3300&&marker.token===resolve3300.token);
      if(!legal){diag3300('CLIENT_END_TURN_BLOCKED_3300',{round:g?.round,phase:g?.phase,roomPhase:roomTurn3300?.phase,resolver:roomTurn3300?.resolverRole});return false}
    }
    return endBefore3300.apply(this,arguments);
@@ -10069,11 +10071,6 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const aldAtk0=window.aldricCardAttack;window.aldricCardAttack=function(e,label){let eligible=bannerEligible('Aldric'),old=window.aldricBaseAttackValue,q=typeof findE==='function'?findE(e):null;if(eligible&&typeof old==='function')window.aldricBaseAttackValue=function(){return old.apply(this,arguments)+1};let r;try{r=aldAtk0.apply(this,arguments)}finally{window.aldricBaseAttackValue=old}if(eligible)consumeBanner('Aldric');if(e?.hp>0)priestPost('Aldric',e,q?.t||tileForEnemy(e),label||'Attack');return r};
  const lyAtk0=window.lyraAttackEnemy;window.lyraAttackEnemy=function(e,label,bonus=0){let eligible=bannerEligible('Lyra'),q=typeof findE==='function'?findE(e):null,r=lyAtk0.call(this,e,label,bonus+(eligible?1:0));if(eligible)consumeBanner('Lyra');if(e?.hp>0)priestPost('Lyra',e,q?.t||tileForEnemy(e),label||'Attack');return r};
  const serAtk0=window.seraphineAttackEnemy;window.seraphineAttackEnemy=function(e,label,bonus=0,ignoreArmor=false){let eligible=bannerEligible('Seraphine'),q=typeof findE==='function'?findE(e):null,r=serAtk0.call(this,e,label,bonus+(eligible?1:0),ignoreArmor);if(eligible)consumeBanner('Seraphine');if(e?.hp>0)priestPost('Seraphine',e,q?.t||tileForEnemy(e),label||'Attack');return r};
-
- // LT141 — Chalice of Renewal. Current executable Rest is Quiet Road severity 3–4;
- // the healHeroBy hook also covers future explicit Rest actions without inventing a new Rest rule.
- const searchHeal0=window.searchHeal;window.searchHeal=function(h,n,label='Search'){let rest=String(label)==='Quiet Road'&&pEnc?.card?.id==='EN030'&&Number(pEnc?.severity ?? pEnc?.roll ?? 0)>=3&&Number(pEnc?.severity ?? pEnc?.roll ?? 0)<=4;if(rest&&bearerAt(h,'LT141')){n+=1;log(`CHALICE OF RENEWAL: ${heroDisplayName(h)} recovers 1 additional Health while Resting.`)}return searchHeal0.call(this,h,n,label)};
- const heal0=window.healHeroBy;window.healHeroBy=function(h,n,label='Effect'){if(/\bRest\b/i.test(String(label))&&bearerAt(h,'LT141')){n+=1;log(`CHALICE OF RENEWAL: ${heroDisplayName(h)} recovers 1 additional Health while Resting.`)}return heal0.call(this,h,n,label)};
 
  // LT144 — replace the older quest-only key with a true per-Scenario key.
  const useRelic0=window.useRelic321;window.useRelic321=function(hero,id){if(id!=='LT144')return useRelic0.apply(this,arguments);let sk=scenarioKey();if(st().saintUsed[sk]){log(`RELIC: Saint's Icon has already been used this Scenario.`);return}let neg=negativeHeroConditions(),here=partyHeroes().filter(h=>!heroDefeated(h)&&sameLoc(hero,h)&&neg.some(c=>heroHasCondition(h,c)));if(!here.length){log(`SAINT'S ICON: no Hero at ${currentHeroTile(hero)?.name||'this Location'} has a negative Condition.`);return}let target=chooseHeroFromList(here,"Saint's Icon — choose Hero");if(!target)return;neg.forEach(c=>removeHeroCondition(target,c));st().saintUsed[sk]=true;log(`SAINT'S ICON: removed all negative Conditions from ${heroDisplayName(target)}.`);renderInventory();render();mpScheduleState()};

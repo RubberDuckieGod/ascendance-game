@@ -38,3 +38,43 @@ test('paid Unlock and Interact cost Actions; Lockpick resolves the same interact
 test('canonical public scripts exist and compile without duplicate root files',()=>{const fs=require('node:fs'),vm=require('node:vm');for(const name of ['index.html','hero-card-parity-33611.js','equipment-loot-parity-33612.js','hero-runtime-parity-3362.js','level-progression-3360.js','mechanics-rules-33621.js','mechanics-runtime-33621.js','stability-33621.js','sw-3365.js','sw-3361.js','status-rules-33627.js','status-runtime-33627.js','merchant-terrain-rules-33627.js','merchant-terrain-runtime-33627.js','location-quest-rules-33627.js','location-quest-runtime-33627.js','world-event-chain-rules-33627.js','world-event-chain-runtime-33627.js','healing-summons-rules-33627.js','healing-summons-runtime-33627.js']){assert.equal(fs.existsSync(name),false,name+' must have one canonical home');assert.ok(fs.existsSync('public/'+name),name)};for(const file of fs.readdirSync('public').filter(x=>x.endsWith('.js')))new vm.Script(fs.readFileSync('public/'+file,'utf8'),{filename:file});const html=fs.readFileSync('public/index.html','utf8');for(const [i,m]of [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].entries())if(m[1].trim())new vm.Script(m[1],{filename:'index.html inline '+i})});
 test('explicit non-consumption text never consumes the Crystal',()=>{const recipe={rules:'Do not consume the Crystal of Creation.',materials:[{id:'rare',qty:1}]};assert.equal(R.craftPlan(recipe,[],()=>({rarity:'Rare'}),true).consumeCrystal,false);recipe.rules='Consume the Crystal of Creation.';assert.equal(R.craftPlan(recipe,[],()=>({rarity:'Rare'}),true).consumeCrystal,true)});
 test('an explicitly consumed party-held Crystal is removed exactly once',()=>{const g=game('Aldric');g.partyQuestItems=['LT159'];assert.equal(R.consume(g,'Aldric','LT159'),true);assert.equal(R.owns(g,'Aldric','LT159'),false);assert.equal(R.consume(g,'Aldric','LT159'),false)});
+
+test('LT141 paid Rest adds one Health for a living co-located carrier, including the resting Hero',()=>{
+ const chalice={key:'loot:LT141',kind:'loot',id:'LT141',qty:1};
+ for(const [carrier,placement,expected] of [
+  ['Aldric',{},4],
+  ['Lyra',{},4],
+  ['Lyra',{x:1},3],
+  ['Lyra',{hp:0},3],
+  ['Lyra',{lost:true},3],
+ ]){
+  const g=game('Aldric');g.partyHeroes=['Aldric','Lyra'];g.hp=4;
+  g.inventory={Aldric:[],Lyra:[],[carrier]:[{...chalice}]};
+  Object.assign(g.lyra,placement);
+  const result=R.action(g,'Aldric','REST',{maxHp:12});
+  assert.deepEqual(result,{heal:expected,draw:0,cost:2,rations:false});
+  assert.equal(g.hp,4+expected);assert.equal(g.actions,1);assert.deepEqual(g.inventory[carrier],[chalice]);
+ }
+});
+
+test('LT141 uses the existing Rest cap, Health restrictions and activation receipt without stacking',()=>{
+ const chalice={key:'loot:LT141',kind:'loot',id:'LT141',qty:1};
+ const initial=game('Aldric');initial.partyHeroes=['Aldric','Lyra'];initial.actions=4;
+ initial.inventory={Aldric:[{...chalice}],Lyra:[{...chalice}]};
+ const g=structuredClone(initial),first=R.action(g,'Aldric','REST',{maxHp:12});
+ assert.equal(first.heal,4);assert.equal(g.hp,5);assert.equal(g.actions,2);
+ const settled=structuredClone(g);
+ assert.equal(R.action(g,'Aldric','REST',{maxHp:12}).error,'Already Rested this turn.');
+ assert.deepEqual(g,settled);
+ g.round++;assert.equal(R.action(g,'Aldric','REST',{maxHp:12}).heal,4);
+ const cap=structuredClone(initial);cap.hp=10;
+ assert.equal(R.action(cap,'Aldric','REST',{maxHp:12}).heal,2);assert.equal(cap.hp,12);
+ const blocked=structuredClone(initial);blocked.noHealUntilTurnEnd=true;
+ assert.equal(R.action(blocked,'Aldric','REST',{maxHp:12}).heal,0);assert.equal(blocked.hp,initial.hp);
+ const withered=structuredClone(initial);withered.conditions=['Withered'];
+ assert.equal(R.action(withered,'Aldric','REST',{maxHp:12}).heal,1);
+ const rations=structuredClone(initial);rations.conditions=['Regrouped'];rations.inventory.Aldric.push({id:'LT012',qty:1});
+ const combined=R.action(rations,'Aldric','REST',{maxHp:12});
+ assert.deepEqual(combined,{heal:6,draw:1,cost:2,rations:true});assert.deepEqual(rations.lootDiscard,['LT012']);
+ assert.deepEqual(rations.inventory.Aldric,[chalice]);
+});
