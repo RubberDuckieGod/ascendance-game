@@ -4341,6 +4341,84 @@ for(const condition of ['Bleeding',null])test(
  assert.equal(Ambush.blocked(stored),!condition);
 });
 
+for(const scenario of [
+ {site:'Ancient Ruins',id:'L005',terrain:'Ruins',hp:5,expectedHp:6,recovered:1},
+ {site:'Ancient Ruins at maximum Health',id:'L005',terrain:'Ruins',hp:8,expectedHp:8,recovered:0},
+ {site:'Ancient Crypt under Deathly Silence',id:'L032',terrain:'Crypt',hp:5,expectedHp:5,recovered:0},
+ {site:'Forgotten Forge by its Ancient keyword',id:'L035',terrain:'Forge',hp:6,expectedHp:7,recovered:1},
+])test(`SD095 settles its physical owned draw and recovery at ${scenario.site}`,{timeout:20000},async()=>{
+ const name='ENEMY1074-'+(++roomSerial),card=(id,uid)=>({id,uid,name:uid});
+ const game=fixture('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:scenario.id,name:scenario.site,terrain:scenario.terrain,keywords:['Ancient'],
+   searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  g.lyra.hp=scenario.hp;
+  g.hp=9;
+  g.hero.x=1;
+  g.heroDeck=[card('H001-001','inscription-aldric')];
+  g.lyraDeck=[card('H002-003','inscription-turn-one'),card('H002-004','inscription-turn-two'),
+   card('H002-001','inscription-reward'),card('H002-002','inscription-next')];
+  g.searchDeck=[{id:'SD095',name:'Old Kingdom Inscription',elig:['Ruins','Crypt','Ancient']}];
+ }});
+ const file=path.join(dir,name+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const join=async(hero,token)=>{
+  const client=await connect(name,hero);
+  await client.wait(client.send('JOIN',token?{rejoinToken3321:token}:{}),m=>m.type==='ROOM_STATE');
+  return client;
+ };
+ const owner=await join('Lyra'),ally=await join('Aldric');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const draw=await owner.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD095']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.id,'SD095');
+ const before=(await ally.canonical()).data;
+ assert.equal(before.game.lyra.actions,0);
+ assert.equal(before.game.lyra.hp,scenario.hp);
+ assert.deepEqual(before.game.lyraHand.map(c=>c.uid),['inscription-turn-one','inscription-turn-two']);
+ assert.equal((await ally.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ const resolve=()=>owner.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:`KINGDOM-INSCRIPTION-${scenario.id}`});
+ if(scenario.recovered){
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejection=await resolve();
+   assert.equal(rejection.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(rejection.data.reason,/could not be saved/);
+   const unsaved=(await ally.canonical()).data;
+   assert.equal(unsaved.explorationAuthority3305.pendingByHero.Lyra.card.id,'SD095');
+   assert.equal(unsaved.game.lyra.hp,before.game.lyra.hp);
+   assert.deepEqual(unsaved.game.lyraHand,before.game.lyraHand);
+   assert.deepEqual(unsaved.game.lyraDeck,before.game.lyraDeck);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const resolved=await resolve();
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ const assertCanonical=state=>{
+  assert.equal(state.lyra.hp,scenario.expectedHp);
+  assert.equal(state.hp,9);
+  assert.deepEqual(state.lyraHand.map(c=>c.uid),['inscription-turn-one','inscription-turn-two','inscription-reward']);
+  assert.deepEqual(state.lyraDeck.map(c=>c.uid),['inscription-next']);
+  assert.deepEqual(state.heroHand,[]);
+  assert.deepEqual(state.heroDeck.map(c=>c.uid),['inscription-aldric']);
+  assert.equal(state.lyra.actions,0);
+  assert.equal(state.tiles['0,0'].searchCount,1);
+ };
+ assertCanonical((await ally.canonical()).data.game);
+ assert.deepEqual(resolved.data.result.oldKingdomInscription1061,{drawn:1,recovered:scenario.recovered});
+ assert.ok(resolved.data.heroState?.heroes?.Lyra);
+ assert.equal((await resolve()).data.duplicate,true);
+ assertCanonical(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const restored=await ally.canonical();
+ const stale=copy(restored.data);
+ for(const key of ['lyraDeck','lyraHand','lyra'])stale.game[key]=copy(before.game[key]);
+ assert.ok(await patch(ally,stale));
+ assertCanonical((await owner.canonical()).data.game);
+ const token=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.close();await closed;
+ assertCanonical((await (await join('Lyra',token)).canonical()).data.game);
+});
+
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
  const {a,b,name}=await room('E004',{setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});

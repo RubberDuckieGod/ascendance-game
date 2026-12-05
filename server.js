@@ -6297,6 +6297,15 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const ambushSearch=!cancel&&!manifest&&searchId==='SD062';
  const warPartySearch=!cancel&&!manifest&&searchId==='SD072';
  const directTravelSearch=!cancel&&!manifest&&Object.hasOwn(directTravelSearchModifier,searchId);
+ const inscription=!cancel&&!manifest&&searchId==='SD095';
+ if(inscription){
+  const position=statusRules33627.position(g,hero);
+  if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
+     !C1058.eligible({elig:C1058.oldKingdomInscriptionTerrain},searchSite)||tile.revealed===false||tile.unrevealed||tile.faceDown||
+     !p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)){
+   return {error:'Resolve Old Kingdom Inscription at its eligible Ruins, Crypt, or Ancient Location.'};
+  }
+ }
  const unnaturalSilence=directTravelSearch&&searchId==='SD071';
  if(unnaturalSilence&&(!C1058.eligible({elig:['Forest','Ruins','Cave']},searchSite)||
   tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))){
@@ -6410,12 +6419,15 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  }
  if(moveCard==='SD033')searchShortcut1061.grant(g,hero);
  if(moveCard==='SD022'&&(!mechanics33621.equipped(g,hero,'EQ025')||verifiedAttackTurn1061(g,hero)))holdSearchMove1061(g,hero,moveCard);
+ const inscriptionReward=inscription?withEnemyRules1074(g,()=>
+  C1058.oldKingdomInscription(g,hero,tile,()=>crypto.randomInt(0,0x100000000)/0x100000000)):null;
  const silenceDraws=unnaturalSilence&&searchEncounter?.pending?C1058.unnaturalSilence(g,()=>crypto.randomInt(0,0x100000000)/0x100000000):null;
  const travelSearch=searchEncounter?{pending:searchEncounter.pending,...(directTravelSearch?{directTravelSearch:searchId}:
   {[warPartySearch?'goblinWarPartySearch1061':'ambushSearch1061']:true})}:{};
  return {
   changed:true,cancelled:cancel,...travelSearch,
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
+  ...(inscriptionReward?{oldKingdomInscription1061:inscriptionReward,heroChanged:true,fullStateChanged:true}:{}),
   ...(preparedAmbush&&searchEncounter?.pending&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
@@ -9270,7 +9282,7 @@ wss.on('connection',ws=>{
    const debrisTransaction=op==='SEARCH_DRAW'&&scatteredDebris1061.applies(g.tiles?.[cmd.tileKey],cmd.consumeSearch)||
     (op==='SEARCH_RESOLVE'||op==='SEARCH_CANCEL')&&!!pending?.scatteredDebris1061;
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
-    ['SD004','SD080'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD080','SD095'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
     oneDamageSearch1061.has(exploreCardKey3305(pending.card))&&party3300(g).some(h=>statusRules33627.armorDefenseReady1061(g,h,'EQ083'))||

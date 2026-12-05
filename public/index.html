@@ -5238,7 +5238,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;case'SD087':if(q001Active())g.gold+=20;else searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));break;
  case'SD088':drawSearchLootForHero(h,t);searchAddCond(h,'Inspired');break;case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
  case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
- case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':searchDrawHero(h,1);searchHeal(h,1,c.name);break;
+ case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(g.campaign?.currentQuest==='Q003'){g.q003BeaconDiscountRound=g.round;log('Beacon Instructions: Fallen Watchtower Beacon costs 1 fewer Action this round.')}else searchDrawHero(h,1);break;
  case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;case'SD100':partyHeroes().filter(x=>!heroDefeated(x)).forEach(x=>{searchHeal(x,2,c.name);searchRemoveNegative(x)});break;
  default:log(`${c.id} ${c.name}: ${c.text}`)
@@ -11189,6 +11189,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.exploration)apply(ack.exploration,'lost-merchant');
     window.ascMerchantTerrain33627?.showLostMerchant(ack.result.lostMerchant1061,searchingHero);
     return true;
+   }
+   if(ack.result?.oldKingdomInscription1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    return apply(ack.exploration,'old-kingdom-inscription');
    }
    if(ack.result?.searchStats1061){
     const {name,damage,actions}=ack.result.searchStats1061;
