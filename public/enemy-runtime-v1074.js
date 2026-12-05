@@ -252,12 +252,13 @@ function incoming(en,amount,opts={}){
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const beforeHitHp=num(en.hp);
  const flamingLongswordRolls={},concussiveRolls={};
+ const vampiricStrike=counter?.vampiric?counter:phaseStrike;
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
-  vampiricLongsword:!(roomBound&&phaseStrike?.vampiric),
-  ...(phaseStrike?.vampiric?{vampiricTurn:before.activationToken}:{}),
+  vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
+  ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
   suppressQ004Journal:online()&&!equipmentPhaseId(),
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
@@ -332,6 +333,7 @@ function incoming(en,amount,opts={}){
  if(counter)counter.receipt={...counterBefore,enemyStatusSerial,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
   sourceConditions:counter.sourceConditions,payment:counter.payment,enemyHpAfter:num(en.hp),incoming:num(amount),
   afterDamage:result.damage,beforeState:before,flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),
+  ...(counter.vampiric?{vampiricWeapon1061:counter.vampiric,vampiricTurn1061:counter.vampiricTurn}:{}),
   attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType,
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
@@ -965,9 +967,11 @@ function roomBraceChoice(en,braceStage,details){
 function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand}){
  const phaseTxnId=equipmentPhaseId();
  if(!online()||!phaseTxnId||!enemy.roomEnemyId3301)return {optionId:'decline'};
+ const vampiricTurn=lyraStage==='declare'&&G().equipped?.Lyra?.Weapon==='EQ007'?enemyTurns.findLast(entry=>entry.enemy===enemy)?.id:undefined;
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:enemy.roomEnemyId3301,sourceHash1074:C.source.sha256,
-  lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid}))});
+  lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid})),
+  ...(vampiricTurn?{vampiricTurn1061:vampiricTurn}:{})});
  return wait;
 }
 function applyPhaseMaulChoice1061(game,hero,enemyId,result){
@@ -993,9 +997,11 @@ async function chooseLocalPhaseMaul1061(game,hero){
 async function uncannyReflexesStrike(enemy,reaction){
  const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false),bound=boundObjectiveRoom();
  if(bound&&(!online()||!phaseTxnId||!reaction.choiceId||!source?.en.roomEnemyId3301))return;
+ const vampiricTurn=enemyTurns.findLast(entry=>entry.enemy===enemy)?.id;
  const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source?.key,
-  sourceConditions:copy(enemy.conditions||[]),payment:reaction.payment,receipt:null};
- if(bound||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra'))uncannyStrike=exchange;
+  sourceConditions:copy(enemy.conditions||[]),payment:reaction.payment,receipt:null,
+  vampiricTurn,vampiric:vampiricTurn?W.vampiricSwordCopy(game,'Lyra'):null};
+ if(bound||exchange.vampiric||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra'))uncannyStrike=exchange;
  try{lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack')}finally{uncannyStrike=null}
  if(!bound){await chooseLocalPhaseMaul1061(game,'Lyra');return;}
  if(!exchange.receipt||G()!==game)return;
@@ -1007,8 +1013,8 @@ async function uncannyReflexesStrike(enemy,reaction){
  if(G()===game&&game.lyraTimingReceipts1061?.[reaction.choiceId]){
   game.lyraTimingReceipts1061[reaction.choiceId].strike=result.strike;
   if(result.wandCurseHex1061)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
-  const target=result.dragonfire&&W.find(game,result.dragonfire.targetId,false)?.en;
-  if(target)applyPhaseDragonfire(game,target,result.dragonfire,exchange.receipt);
+  applyPhaseDragonfire(game,exchange.target,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
+  if(exchange.vampiric)applyPhaseVampiricCounter(game,'Lyra',exchange.target,exchange.receipt,result.vampiricUncanny);
   applyPhaseMaulChoice1061(game,'Lyra',exchange.receipt.enemyId,result);
   applyPhaseDivineResolve1061(game,'Lyra',exchange.target,result.divineResolve);
  }
@@ -1090,7 +1096,8 @@ function applyPhaseDragonfire(game,en,proof,strike,overrides={}){
 function applyPhaseVampiricCounter(game,hero,en,strike,proof){
  const unit=S.body(game,hero),receipts=(game[W.vampiricBraceField]??={});
  if(!proof||G()!==game||proof.hero!==hero||proof.enemyId!==en.roomEnemyId3301||proof.eventId!==strike.attack.eventId||
-    proof.weapon!==W.vampiricSwordCopy(game,hero)||proof.turn!==strike.beforeState.activationToken||
+    proof.weapon!==W.vampiricSwordCopy(game,hero)||proof.turn!==(strike.vampiricTurn1061??strike.beforeState.activationToken)||
+    proof.sourceEnemyId!==strike.sourceEnemyId||
     proof.heroHpBefore!==unit.hp||proof.enemyHpBefore!==strike.enemyHpBefore||proof.enemyHpAfter!==en.hp||receipts[proof.eventId])
   throw Error('Vampiric Longsword requires the approved counterattack.');
  const effects=W.vampiricLongswordFollowThrough(game,en,hero,proof.enemyHpBefore-en.hp,strike.attack,options({vampiricTurn:proof.turn}));

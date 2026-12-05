@@ -5741,7 +5741,11 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
   const _runtimeHeroAttackEnemy3259=runtimeHeroAttackEnemy;
   runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let alive=!!q?.en&&q.en.hp>0,r=_runtimeHeroAttackEnemy3259(h,c,q,bonus,ignoreArmor);if(alive&&q.en.hp<=0)creditKill3259(h,q.en,c?.name);return r};
   const _lyraAttackEnemy3259=lyraAttackEnemy;
-  lyraAttackEnemy=function(e,label,bonus=0){let alive=e?.hp>0,r=_lyraAttackEnemy3259(e,label,bonus);if(alive&&e.hp<=0)creditKill3259('Lyra',e,label);return r};
+  lyraAttackEnemy=function(e,label,bonus=0){
+    const alive=e?.hp>0,r=_lyraAttackEnemy3259(e,label,bonus);
+    if(alive&&e.hp<=0)(window.creditKill3259||creditKill3259)('Lyra',e,label);
+    return r;
+  };
   const _seraphineAttackEnemy3259=seraphineAttackEnemy;
   seraphineAttackEnemy=function(e,label,bonus=0,ignoreArmor=false){let alive=e?.hp>0,r=_seraphineAttackEnemy3259(e,label,bonus,ignoreArmor);if(alive&&e.hp<=0)creditKill3259('Seraphine',e,label);return r};
   const _aldricCardAttack3259=aldricCardAttack;

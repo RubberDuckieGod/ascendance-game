@@ -2847,13 +2847,15 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
 }
 function phaseVampiricCounterUses1061(job){
- return [job?.bracePlays,job?.postDamageCounterPlays1061].flatMap(plays=>[...(plays?.values()||[])])
-  .map(play=>play.settled?.vampiricBrace||play.settled?.vampiricCounter).filter(Boolean);
+ return [job?.bracePlays,job?.postDamageCounterPlays1061,job?.lyraPlays1061].flatMap(plays=>[...(plays?.values()||[])])
+  .map(play=>play.settled?.vampiricBrace||play.settled?.vampiricCounter||play.settled?.vampiricUncanny).filter(Boolean);
 }
 function validatePhaseVampiricCounter1061(job,before,next){
  const plays=[...(job?.bracePlays?.values()||[]),...(job?.postDamageCounterPlays1061?.values()||[])];
  if(plays.some(play=>(play.counter?.vampiricWeapon||play.vampiricCounterRequired)&&!play.settled))
   return 'The Enemy job must settle the approved Vampiric Longsword counterattack.';
+ if([...(job?.lyraPlays1061?.values()||[])].some(play=>play.vampiricProofRejected))
+  return 'The Enemy job must replay Lyra’s counterattack with the approved Vampiric Longsword proof.';
  const proofs=phaseVampiricCounterUses1061(job),field=enemyWorld1074.vampiricBraceField;
  const expected=Object.fromEntries(proofs.map(proof=>[proof.eventId,proof]));
  if(!isDeepStrictEqual(next[field]||{},expected))return 'The Enemy job must record the approved Vampiric Longsword effects.';
@@ -2906,13 +2908,15 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   }
   const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
   const result=uncannyReflexes1061.settle(g,play,cmd.strike,{withRules:withEnemyRules1074,immediate,allowDragonfire,
-   flamingLongswordUses:phaseFlamingLongswordUses1061(job),
+   flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job),
    divineResolve:(trial,hero,enemy)=>stagePhaseDivineResolve1061(g,job,trial,hero,enemy)});
   if(result.error){
    if(cmd.strike?.maulWeapon1061!==undefined||maulOfTheMountain1061.weapon(g,hero))play.maulProofRejected=true;
+   if(play.vampiricTurn||cmd.strike?.vampiricWeapon1061!==undefined)play.vampiricProofRejected=true;
    reject(result.error);return;
   }
   delete play.maulProofRejected;
+  delete play.vampiricProofRejected;
   if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
   play.strike=clone3301(cmd.strike);play.settled=result;
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
@@ -2922,6 +2926,10 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  const card=zones.hand.find(entry=>entry.uid===cmd.cardUid&&entry.id===cardId&&entry.cost===1&&entry.speed==='Reaction');
  const available=Number(body?.actions||0)-Number(body?.attackOnlyActions||0)-plays.size;
  if(!source||!card||available<1||Number(body?.hp||0)<=0||plays.has(card.uid)||statusRules33627.actionError(body,{duringTurn:false})){answer();return}
+ const vampiricTurn=stage==='declare'?cmd.vampiricTurn1061:undefined;
+ if(vampiricTurn!==undefined&&!uncannyReflexes1061.activeVampiricTurn(g,source,vampiricTurn,immediate)){
+  reject('The Vampiric Longsword requires Lyra’s original declaring Enemy activation.');return;
+ }
  let options=[],hand=[],prompt;
  if(stage==='declare'){
   options=[{id:'stealth',label:'Gain Stealth'},{id:'counter',label:'After this Attack, make a basic Attack against the attacker if legal'}];
@@ -2943,7 +2951,8 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!options.length){answer();return}
  options.push({id:'decline',label:'Decline Reaction'});
  const choice={id,hero,ability:cardId,prompt,options,hand,jobToken:job.token,resolverRole:job.resolverRole,
-  lyraStage:stage,lyraCardUid:card.uid,lyraEnemy:cmd.sourceUid,lyraActionsBefore:Number(body.actions||0)-plays.size,...(stage==='declare'?{lyraUncannyCard:clone3301(card)}:{})};
+  lyraStage:stage,lyraCardUid:card.uid,lyraEnemy:cmd.sourceUid,lyraActionsBefore:Number(body.actions||0)-plays.size,
+  ...(stage==='declare'?{lyraUncannyCard:clone3301(card),vampiricTurn}:{})};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function validateLyraTiming1061(job,next,{immediate=false}={}){
@@ -3218,7 +3227,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(c.lyraStage&&['stealth','counter','expose','discard'].includes(option.id)){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,plays=stageJob?.lyraPlays1061;
   if(!plays||stageJob.token!==c.jobToken||plays.has(c.lyraCardUid)){reject('This Lyra Reaction has already been settled.');return}
-  plays.set(c.lyraCardUid,{id,enemyId:c.lyraEnemy,actionsBefore:c.lyraActionsBefore,uncannyCard:c.lyraUncannyCard,receipt:{cardUid:c.lyraCardUid,optionId:option.id,discardUid:cardUid}});
+  plays.set(c.lyraCardUid,{id,enemyId:c.lyraEnemy,actionsBefore:c.lyraActionsBefore,uncannyCard:c.lyraUncannyCard,
+   ...(option.id==='counter'&&c.vampiricTurn?{vampiricTurn:c.vampiricTurn}:{}),
+   receipt:{cardUid:c.lyraCardUid,optionId:option.id,discardUid:cardUid}});
  }
  if(c.maleficEcho1061&&option.id==='echo'){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,plays=stageJob?.maleficEchoPlays1061,receipt=c.maleficEcho1061;
