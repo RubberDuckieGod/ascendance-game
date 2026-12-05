@@ -1,0 +1,51 @@
+/* Workbook Search Deck rows 3, 8, 12, 14, 24, 29, and 98. */
+(function(root,factory){
+ const node=typeof module==='object'&&module.exports;
+ const api=factory(()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627);
+ if(node)module.exports=api;else root.ascSearchGoldRewards1061=api;
+})(globalThis,locationRules=>{
+'use strict';
+const cards=Object.freeze({
+ SD002:{name:'Forgotten Coin Purse',gold:15,loot:0,eligible:['Any']},
+ SD007:{name:'Buried Strongbox',gold:30,loot:1,eligible:['Ruins','Road','Battlefield']},
+ SD011:{name:'Collapsed Cart',gold:10,loot:1,eligible:['Road','River','Marsh']},
+ SD013:{name:'Ancient Coin',gold:25,loot:0,eligible:['Ruins','Crypt','Shrine']},
+ SD023:{name:'Crumbling Wall Niche',gold:15,loot:0,eligible:['Ruins','Fortress','Crypt']},
+ SD028:{name:'Sealed Coffer',gold:25,loot:2,eligible:['Fortress','Vault','Ruins']},
+ SD097:{name:"Merchant's Ledger",gold:15,loot:0,eligible:['Road','Settlement','Goblin Camp']},
+});
+// Retain the printed tags for saves and early tile templates that omit Location Keywords.
+const ancientOrRuins=new Set('L005 L011 L017 L032 L035 L039 L060 L063 L072 L082 L084 L085 L086 L087 L092 L098 L100 L101 L102 L104 L147 L152 L189 L196 L210 L219'.split(' '));
+const sacred=new Set('L014 L059 L067 L079 L083 L107 L113 L123 L129 L142 L145 L153 L154 L155 L166 L188 L204'.split(' '));
+const handles=id=>Object.hasOwn(cards,id);
+const words=(...fields)=>new Set(fields.flat().filter(Boolean).flatMap(field=>String(field).split(';')).map(word=>word.trim().toLowerCase()));
+function eligible(id,tile){
+ if(!handles(id)||!tile)return false;
+ const traits=words(tile.terrain,tile.type,tile.traits,tile.keywords,tile.poi,tile.resources);
+ return cards[id].eligible.some(term=>term==='Any'||traits.has(term.toLowerCase()));
+}
+function plan(g,id,tile){
+ if(!handles(id)||!tile)return null;
+ const {name}=cards[id];
+ let {gold,loot}=cards[id];
+ const tags=words(tile.traits,tile.keywords);
+ const ancient=ancientOrRuins.has(tile.id)||tags.has('ancient')||tags.has('ruins');
+ if(id==='SD013'&&(ancient||sacred.has(tile.id)||tags.has('sacred')))gold+=10;
+ if(id==='SD023'){
+  const locationTypes=words(tile.terrain,tile.type);
+  if(ancient||locationTypes.has('ancient')||locationTypes.has('ruins'))loot++;
+ }
+ if(id==='SD097'&&locationRules().q002Active(g))gold+=10;
+ return {cardId:id,name,gold,loot};
+}
+function award(g,id,tile,drawLoot,recordGold){
+ const result=plan(g,id,tile);
+ if(!result)return null;
+ g.gold=Number(g.gold||0)+result.gold;
+ recordGold?.(result);
+ const loot=[];
+ for(let n=0;n<result.loot;n++)loot.push(drawLoot()?.itemId??null);
+ return {...result,loot};
+}
+return {handles,eligible,plan,award};
+});

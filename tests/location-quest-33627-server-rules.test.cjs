@@ -951,3 +951,100 @@ test('Q003 room places the restored Ancient Portal and pays one Action for the p
   assert.equal(read().firstVisitCaches1061.entries.L049.stage,'resolved');
  }finally{for(const socket of sockets)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('room Gold Search cards pay their printed clauses and physical stock before the final Action closes',{timeout:35000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-gold-room-')),p=await port(),sockets=[];
+ const stock=['LT133','LT033','LT002','LT002'];
+ const rows=[
+  ['SD002','L001','Forest',[],15,0],
+  ['SD007','L005','Ruins',['Ruins'],30,1],
+  ['SD011','L038','Marsh',[],10,1],
+  ['SD013','L011','Ruins',['Sacred Site'],35,0],
+  ['SD013','L024','Ruins',['Ritual Site'],25,0],
+  ['SD023','L005','Ruins',['Ruins'],15,1],
+  ['SD023','L020','Fortress',['Fortress'],15,0],
+  ['SD028','L017','Ruins',['Ruins'],25,2],
+  ['SD028','L017','Ruins',['Ruins'],25,1,{limited:true}],
+  ['SD097','L047','Road',['Caravan'],25,0,{quest:'Q002'}],
+  ['SD097','L047','Road',['Caravan'],15,0],
+  ['SD097','L047','Road',['Caravan'],0,0,{quest:'Q002',manifest:true}],
+ ];
+ const fixtures=rows.map(([id,location,terrain,traits,gold,draws,{quest='Q003',manifest=false,limited=false}={}],index)=>{
+  const room='GOLD-SEARCH-'+index,filename=path.join(dir,room+'.json'),g=game(false);
+  g.activeHero='Aldric';g.gold=25;g.hero={x:1,y:0};g.searchDeck=[{id}];
+  g.lootDeck=limited?['LT133',{id:'LT002',qty:1},{id:'LT002',qty:2,sealed:true}]:stock;
+  g.tiles['1,0']={id:location,name:location,terrain,type:terrain,traits,edges:{W:true},visited:true,revealed:true,
+   enemies:[],searchLimit:1,searchCount:0};
+  if(quest==='Q002')g.campaign={currentQuest:quest,activeEvent:'WE001',day:1,instanceId32537:room,
+   questStatus:{Q002:'Available'},history:[],downtime:false,q002:{caravanRevealed:true,manifestClaimed:!manifest}};
+  fs.writeFileSync(filename,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  return {room,filename,id,gold,draws,manifest,limited};
+ });
+ async function join(room,hero,token){
+  const socket=await client(p,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  const credential=await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL');
+  return {socket,token:credential.data.token};
+ }
+ let child,rejoin;
+ try{
+  child=await start(dir,p);
+  for(const row of fixtures){
+   const {room,filename,id,gold,draws,manifest,limited}=row;
+   const {socket:actor,token}=await join(room,'Aldric'),{socket:peer}=await join(room,'Rowan');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK',room);
+   assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK',room);
+   const search=()=>actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:[id]});
+   const resolve={id:`earned-${room}`};
+   const pending=await search();
+   assert.equal(pending.type,'EXPLORATION_COMMAND_ACK',pending.data.reason);
+   assert.equal(pending.data.result.pending.card.id,id);
+   assert.equal(pending.data.turn.actions.Aldric,0);
+   if(room==='GOLD-SEARCH-7'){
+    assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL')).data.turn.actions.Aldric,1);
+    const unchanged=(await peer.canonical()).data.game;
+    assert.equal(unchanged.gold,25);assert.deepEqual(unchanged.lootDeck,stock);
+    assert.equal((await search()).data.turn.actions.Aldric,0);
+    fs.mkdirSync(filename+'.tmp');
+    const failed=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+    assert.match(failed.data.reason,/could not be saved/);
+    assert.equal((await peer.canonical()).data.game.gold,25);
+    fs.rmdirSync(filename+'.tmp');
+   }
+   const settled=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+   assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+   assert.equal(settled.data.turn.actions.Aldric,0);
+   assert.equal(settled.data.exploration.pendingByHero.Aldric,undefined);
+   assert.equal(settled.data.resource.resources.gold,25+gold);
+   if(manifest)assert.equal(settled.data.result.q002ManifestAward1061,true);
+   else assert.deepEqual(settled.data.result.searchGoldReward.loot,[
+    ...Array(draws).fill('LT002'),...(limited?[null]:[]),
+   ],room);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve)).data.duplicate,true);
+   const canonical=(await peer.canonical()).data.game;
+   const persisted=JSON.parse(fs.readFileSync(filename,'utf8')).state.game;
+   for(const state of [canonical,persisted]){
+    assert.equal(state.gold,25+gold);
+    assert.equal(state.tiles['1,0'].searchCount,1);
+    assert.deepEqual(state.partyQuestItems,manifest?['LT123']:[]);
+    assert.deepEqual(state.lootDeck,limited?['LT133',{id:'LT002',qty:2,sealed:true}]:
+     ['LT133','LT033',...Array(2-draws).fill('LT002')]);
+    assert.deepEqual(state.inventory.Aldric,draws?[{id:'LT002',kind:'loot',key:'loot:LT002',qty:draws}]:[]);
+    if(gold){
+     const ledger=state.goldLedger1067.entries.at(-1);
+     assert.deepEqual([ledger.cardId,ledger.hero,ledger.source,ledger.delta],[id,'Aldric','Search reward',gold]);
+    }
+   }
+   if(room==='GOLD-SEARCH-7')rejoin={room,token,resolve};
+   actor.close();peer.close();
+  }
+  await stop(child);child=await start(dir,p);
+  const {socket:rejoined}=await join(rejoin.room,'Aldric',rejoin.token);
+  const actual=(await rejoined.canonical()).data.game;
+  assert.equal(actual.gold,50);assert.deepEqual(actual.lootDeck,['LT133','LT033']);
+  const replay=await rejoined.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',rejoin.resolve);
+  assert.ok(replay.data.duplicate||replay.type==='EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await rejoined.canonical()).data.game.gold,50);
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
