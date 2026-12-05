@@ -723,8 +723,11 @@ for(const online of [false,true])signalTest(`SD064 waits for the printed Warg Hu
  }finally{await actorContext.close();if(peerContext)await peerContext.close()}
 });
 
-for(const online of [false,true])for(const choice of ['keep','bottom'])signalTest(
- `EN003 Scout Patrol pays and lets its owner ${choice} the real top card in ${online?'two clients':'solo'}`,
+for(const {online,choice,phone} of [
+ {online:false,choice:'keep'}, {online:false,choice:'bottom'}, {online:true,choice:'keep'}, {online:true,choice:'bottom'},
+ {online:false,choice:'keep',phone:true},
+])signalTest(
+ `EN003 Scout Patrol pays and lets its owner ${choice} the real top card in ${phone?'the phone Actions menu':online?'two clients':'solo'}`,
  async({browser,server},info)=>{
   const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
   const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
@@ -762,7 +765,14 @@ for(const online of [false,true])for(const choice of ['keep','bottom'])signalTes
    const panel=actor.locator('[data-scout-patrol-choice]');
    await expect(panel).toContainText('Quiet Road');
    if(peer)await expect(peer.locator('[data-scout-patrol-choice]')).toBeHidden();
-   await panel.getByRole('button',{name:choice==='keep'?'Keep on top':'Put on bottom',exact:true}).click();
+   let selector=panel;
+   if(phone){
+    await actor.setViewportSize({width:390,height:844});
+    await actor.locator('#ascPhone1074 [data-phone-command="more"]').click();
+    selector=actor.locator('#phoneMore1074');
+    await expect(selector).toContainText('Scout Patrol · top Encounter: Quiet Road');
+   }
+   await selector.getByRole('button',{name:choice==='keep'?'Keep on top':'Put on bottom',exact:true}).click();
    await expect.poll(read).toEqual({...offered,gold:135,deck:choice==='keep'?['EN030','EN020']:['EN020','EN030']});
    await expect(panel).toBeHidden();
    expect(errors).toEqual([]);
