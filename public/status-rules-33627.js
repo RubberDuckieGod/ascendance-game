@@ -259,6 +259,32 @@ function takeOpeningCut(g,h){
  delete activation.openingCutReady1061;
  return nightglassEquipped(g,h)?3:0;
 }
+function activeHeroActivation(g,h){
+ const activation=body(g,h)?.statusActivation33627;
+ const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ return g.phase==='Hero Phase'&&owner===h&&!g.passedHeroes32521?.[h]&&activation?.start&&activation.start!==activation.end?activation:null;
+}
+function recordEquipmentMove(g,h){
+ const activation=activeHeroActivation(g,h);
+ if(!activation||activation.voluntaryMove1061===true)return false;
+ activation.voluntaryMove1061=true;
+ return true;
+}
+function movedThisActivation(g,h){
+ return activeHeroActivation(g,h)?.voluntaryMove1061??(body(g,h)?.equipmentLoot33612?.moveRound===g.round);
+}
+function deadlyAim(g,h){
+ return g.equipped?.[h]?.Weapon==='EQ046'&&!has(body(g,h),'Disarmed')&&!movedThisActivation(g,h)?1:0;
+}
+function takeFirstAttackWeaponBonus(g,h){
+ const activation=activeHeroActivation(g,h),unit=body(g,h);
+ if(!activation?.firstAttack1061)return 0;
+ delete activation.firstAttack1061;
+ if(has(unit,'Disarmed'))return 0;
+ const weapon=g.equipped?.[h]?.Weapon;
+ if(weapon==='EQ127')return movedThisActivation(g,h)?0:1;
+ return weapon==='EQ130'&&Number(unit.hp)<=maxHp(g,h)/2?1:0;
+}
 function heroStart(g,h,options={}){
  const b=body(g,h),opts=heroOptions(g,h,options),p=position(g,h),thorn=position(g,'Thorne'),stamp=`Thorne::Nature Renewal:${h}`;
  const beganHidden=has(b,'Hidden');
@@ -266,6 +292,8 @@ function heroStart(g,h,options={}){
  if(renewal){opts.regeneratingAmount=2;if(!opts.reduceHealing){const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;if(blight)opts.reduceHealing=n=>blight.reduceHealing(g,h,n)}}
  const out=start(b,opts);
  if(!out.duplicate&&b){
+  b.statusActivation33627.voluntaryMove1061=false;
+  b.statusActivation33627.firstAttack1061=true;
   if(beganHidden)b.statusActivation33627.openingCutReady1061=true;
   else delete b.statusActivation33627.openingCutReady1061;
  }
@@ -312,5 +340,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,markHeroDefeated,movementError,actionError};
 });

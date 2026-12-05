@@ -6,7 +6,7 @@ Reference: `Ascendance_v10.52_Location_Ongoing_Effect_Clarification.xlsx`, Git b
 
 - Bleeding deals 1 damage at activation start and remains until removed.
 - Garruk Attack stays 2; Lucien Attack stays 3.
-- Lyra's Thieves' Tools retains Hero-deck inspection. Feint and Uncanny Reflexes retain the documented 1-damage triggers. Card text uses those rules.
+- Lyra’s Thieves’ Tools retains Hero-deck inspection. Feint triggers after an Enemy Attack deals 0 damage. Uncanny Reflexes triggers when Lyra is targeted, and its counterattack waits until the Enemy Attack resolves.
 
 ## Repairs
 

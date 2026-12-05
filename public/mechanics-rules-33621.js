@@ -433,6 +433,22 @@ function action(g,h,op,args={}){
  const b=body(g,h),t=tile(g,h);if(!b||b.hp<=0)return {error:'A living Hero is required.'};if(g.phase!=='Hero Phase')return {error:'Use this action during Hero Phase.'};
  const pendingRules=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
  if(pendingRules?.hasPending(g,h))return {error:'Resolve the current card entry or passive choice before another Action.'};
+ if(op==='BEAST_LORE_1061'){
+  const statuses=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+  if(h!=='Rowan'||!g.partyHeroes?.includes(h)||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h])return {error:'Play Beast Lore during Rowan’s Hero turn.'};
+  const blocked=statuses.actionError(b);if(blocked)return {error:blocked};
+  if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Beast Lore requires one general Action.'};
+  const index=b.hand?.findIndex(card=>card.id==='H005-011'&&card.uid===args.cardUid&&card.cost===1)??-1;
+  if(index<0)return {error:'Beast Lore must be in Rowan’s hand.'};
+  const enemy=(t?.enemies||[]).find(target=>Number(target.hp)>0&&!statuses.isConcealed(target)&&
+   (args.enemyId?target.roomEnemyId3301===args.enemyId:target===args.localEnemy));
+  if(!enemy)return {error:'Choose an Enemy in Rowan’s Location.'};
+  b.actions--;(b.discard??=[]).push(b.hand.splice(index,1)[0]);
+  enemy.beastLoreUntilRound=g.round;
+  const message=`Beast Lore: allied Heroes gain +1 Attack against ${enemy.name} until the end of the round.`;
+  (g.adventureLog??=[]).unshift(message);
+  return {cost:1,enemyChanged1074:true,message};
+ }
  if(op==='PLACE_SNARE'){
   const traps=typeof module==='object'&&module.exports?require('./snare-rules-33622.js'):globalThis.ascSnareRules33622;
   if(!traps)return {error:'Snare rules are unavailable.'};
@@ -568,8 +584,9 @@ function applyCooldowns(g,data,actor){
 function craftPlan(recipe,inventory,lookup,crystal){
  const materials=(recipe.materials||[]).map(m=>({...m}));let substitution=null;
  if(crystal)for(const material of materials){
-  // Gold Ingot, Dwarven Steel Bar and Moonstone are Trade Goods.
-  if(['LT098','LT100','LT105'].includes(material.id)||!/^(Rare|Epic)$/i.test(lookup(material.id)?.rarity||''))continue;
+  const loot=lookup(material.id);
+  if(loot?.crafting===false||loot?.quest||loot?.category==='Trade Good'||
+     ['LT098','LT100','LT105'].includes(material.id)||!/^(Rare|Epic)$/i.test(loot?.rarity||''))continue;
   const held=inventory.filter(item=>item.id===material.id).reduce((total,item)=>total+Number(item.qty||0),0);
   if(held<material.qty){
    material.qty--;

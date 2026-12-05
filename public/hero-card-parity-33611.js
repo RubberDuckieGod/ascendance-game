@@ -156,6 +156,7 @@ function install(){
   };
  }
  // Basic Attack parity hooks are called directly by the core Basic Attack path so later wrappers cannot bypass them.
+ globalThis.ascBeastLoreBonus1061=beastLoreBonus;
  globalThis.heroCardChooseBasicTarget33611=function(h){let s=st(h);if(h==='Kael'&&s?.connectedAttackThisTurn)return chooseEnemyWithin(h,1,'Crane Stance: choose Enemy in your Location or a connected Location');return undefined};
  globalThis.heroCardBasicAttackMods33611=function(h,en,q){let s=st(h),bonus=0,ignore=0;if(!s||!en)return{bonus,ignore};
   let savedNext=Number(s.nextAttackBonus||0),marked=enemyMarkedBonus(en)?1:0,beast=beastLoreBonus(en)?1:0;if(savedNext){bonus+=savedNext;s.nextAttackBonus=0}
@@ -183,6 +184,13 @@ function install(){
  if(typeof globalThis.playExtraCard==='function'){
   const old=globalThis.playExtraCard;
   globalThis.playExtraCard=function(c){let h=globalThis.controlledHero?.(),s=st(h),id=c?.id;if(!c||!s)return old.apply(this,arguments);
+   if(id==='H005-011'){
+    const target=globalThis.chooseExtraEnemy?.(h,c);if(!target)return {cancelled:true};
+    const enemy=target.en;
+    return globalThis.ascMechanics33621?.command('BEAST_LORE_1061',{
+     cardUid:c.uid,...(enemy.roomEnemyId3301?{enemyId:enemy.roomEnemyId3301}:{localEnemy:enemy}),
+    },h);
+   }
    if(['H004-021','H007-016','H009-020','H011-007','H011-020','H013-006','H014-005','H014-006','H014-009','H014-014','H014-019','H014-020','H015-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
    if(id==='H010-013'&&c.speed==='Action'){
     if(!canManual(h,c))return;let who=globalThis.choosePartyHero?.((globalThis.heroesAt?.(h,true)||[]),`${c.name}: choose Hero`);if(!who)return false;let ts=st(who);if(!ts)return false;if(!finishManual(h,c))return false;ts.nextAttackBonus=(Number(ts.nextAttackBonus||0)+2);logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);return true;

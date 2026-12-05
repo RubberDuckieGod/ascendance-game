@@ -67,7 +67,7 @@
   if(eq('EQ001')&&es.eq001Enc!==enc(g)){values.weapon++;es.eq001Enc=enc(g)}
   if(eq('EQ014')&&es.cleavingReadyRound===R){values.weapon++;delete es.cleavingReadyRound}
   if(eq('EQ037')&&R===1&&mark('eq037','enc'))values.weapon+=2;
-  if(eq('EQ046')&&!moved)values.weapon++;
+  values.weapon+=S.deadlyAim(g,h);
   if(eq('EQ056')&&!moved)values.weapon+=2;
   if(eq('EQ064')&&es.chargedFocusRound===R){values.weapon++;delete es.chargedFocusRound}
   if(eq('EQ104')&&ranged&&mark('eq104'))values.weapon++;
@@ -75,8 +75,7 @@
   values.weapon+=S.takeOpeningCut(g,h);
   if(eq('EQ124')&&!moved&&!ranged&&mark('eq124'))values.weapon++;
   if(eq('EQ126')&&moved&&mark('eq126'))values.weapon++;
-  if(eq('EQ127')&&!moved&&mark('eq127'))values.weapon++;
-  if(eq('EQ130')&&num(b.hp)<=S.maxHp(g,h)/2&&mark('eq130'))values.weapon++;
+  values.weapon+=S.takeFirstAttackWeaponBonus(g,h);
   if(eq('EQ143')&&es.tempoRound===R&&!ranged){values.weapon++;delete es.tempoRound}
   if(eq('EQ119')){const ember=g.equipmentAutoHit33613?.lastEmber?.[h];if(ember&&R<=num(ember.expiresRound)){values.weapon+=3;delete g.equipmentAutoHit33613.lastEmber[h]}}
   if(eq('EQ044')){const m=M.hero(g,h),encounter=M.encounter(g);if(m.nightFirstEncounter!==encounter){values.weapon+=2;m.nightFirstEncounter=encounter}}
