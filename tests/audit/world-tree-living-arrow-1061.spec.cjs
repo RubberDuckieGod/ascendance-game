@@ -203,10 +203,21 @@ test('EQ052 room Thorn and Vine follow the authenticated paid Bow card across bo
    await Promise.all([open(owner),open(peer)]);
    const code='WORLDTREECARD'+mode.toUpperCase()+Date.now(),file=path.join(server.dir,code+'.json');
    const state=await owner.evaluate(arena,{online:true,party:['Rowan','Lyra'],distance:1,cardId:'H005-001'});
+   const knockedDown=mode==='vine';
+   if(knockedDown)state.game.heroRuntimeStates.Rowan.conditions=['Knocked Down'];
    fs.writeFileSync(file,JSON.stringify({room:code,state}));
    await join(owner,code,'Rowan');await join(peer,code,'Lyra');
    await owner.evaluate(()=>ascRoomTurn33618.claim());
    await click(owner,`[data-living-arrow="${mode}"]`);
+   if(knockedDown){
+    const stand=owner.getByRole('button',{name:'Stand · 1 Action',exact:true});
+    await expect(stand).toBeEnabled();await stand.evaluate(node=>node.click());
+    await expect.poll(()=>peer.evaluate(()=>({
+     down:ascStatusRules33627.has(runtimeHeroState('Rowan'),'Knocked Down'),
+     actions:runtimeHeroState('Rowan').actions,
+     mode:runtimeHeroState('Rowan').statusActivation33627?.livingArrow1061?.mode
+    }))).toEqual({down:false,actions:2,mode:'vine'});
+   }
    const shot=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Hunter.s Shot/}).first();
    await expect(shot).toBeEnabled();await shot.evaluate(node=>node.click());
    const findCommand=()=>commands.find(c=>c.enemyEvents1074.some(e=>e.attack?.livingArrow1061?.mode===mode));
@@ -217,7 +228,7 @@ test('EQ052 room Thorn and Vine follow the authenticated paid Bow card across bo
    await expect.poll(()=>peer.evaluate(()=>({
     hp:g.tiles['1,0'].enemies[0]?.hp,rooted:ascStatusRules33627.has(g.tiles['1,0'].enemies[0],'Rooted'),
     actions:runtimeHeroState('Rowan').actions
-   }))).toEqual({hp:75-event.incoming-(mode==='thorn'?2:0),rooted:mode==='vine',actions:2});
+   }))).toEqual({hp:75-event.incoming-(mode==='thorn'?2:0),rooted:mode==='vine',actions:knockedDown?1:2});
   }
  }finally{await Promise.all([ctx.close(),other.close()])}
 });
