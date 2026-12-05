@@ -36,7 +36,7 @@ function takeAldricDefeatPayment1061(){
 function noteWhetstone(h,en,weaponId){
  if(heroAttack?.attackerId===h)whetstoneFrames.set(heroAttack,{en,weaponId});
 }
-const fletchingFrames=new WeakMap(),deepQuiverFrames=new WeakMap();
+const fletchingFrames=new WeakMap(),deepQuiverFrames=new WeakMap(),livingArrowFrames=new WeakMap();
 const pendingFletching=new Set();
 function noteOwlbearFletching(h,en,card){
  const game=G(),rules=globalThis.ascOwlbearFletching1061,location=W.find(game,en);
@@ -84,6 +84,11 @@ function incoming(en,amount,opts={}){
   }
   quiver?.recordDeepQuiverAttack(gg,event.attackerId,{eventId:event.eventId,weaponId:event.deepQuiver1061?.weaponId??null,overwatchUid:source?.overwatchUid});
  }
+ const bow=globalThis.ascWorldTreeBow1061,bowTarget=W.find(gg,en);
+ const bowSource=heroAttack&&livingArrowFrames.get(heroAttack);
+ const bowHit=event.isAttack&&event.attackerId&&bowSource&&!event.grant&&!event.equipmentRider1061?
+  bow?.attack(gg,event.attackerId,{...bowSource,tileKey:bowTarget?.key}):null;
+ if(bowHit){amount=bow.damage(amount,bowHit);event.livingArrow1061=bowHit}
  const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.weaponAttack&&!braceStrike.receipt;
  const enemyHpBefore=braceHit?num(en.hp):0,heroConditions=braceHit?copy(gg.conditions||[]):null;
  const deferNightglassEclipse=online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301?wearer=>{
@@ -92,6 +97,7 @@ function incoming(en,amount,opts={}){
   if(event.isAttack&&heroAttack?.beganHidden&&!S.has(wearer,'Hidden'))(wearer.conditions??=[]).push('Hidden');
  }:undefined;
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online()}))}finally{damageDepth--}
+ if(!online()&&bowHit)bow.settle(gg,event.attackerId,bowHit,{tileKey:bowTarget.key,enemy:en,eventId:event.eventId,log});
  const defeat=heroAttack?.aldricDefeat1061;
  delete event.aldricDefeat1061;
  if(defeat&&result.defeated&&event.isAttack&&heroAttack.targetUid===W.uid(gg,en)&&en.roomEnemyId3301&&!en.noXp1074&&!en.noLoot1074){
@@ -590,7 +596,10 @@ function wrapAttack(name,identify){
    frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
    frame.equipmentMelee1061=frame.equipmentBasic1061==='EQ124'||S.meleeAttackSource(printed??info.card,frame.ranged);
   }
-  deepQuiverFrames.set(frame,{basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061});
+  const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};
+  deepQuiverFrames.set(frame,source);
+  const inherited=prior?.attackerId===info.hero?livingArrowFrames.get(prior):null;
+  livingArrowFrames.set(frame,info.card||source.basic||!inherited?source:inherited);
   heroAttack=frame;attackDepth++;
   try{return before.apply(this,args)}finally{attackDepth--;heroAttack=prior;if(!attackDepth)scheduleDrain()}
  };

@@ -99,6 +99,8 @@
   const R=num(g.round),L=level(g,h),ids=equippedIds(g,h),eq=id=>ids.includes(id),p=pos(g,h),here=g.tiles?.[key(p)]||{},to=g.tiles?.[piece?.key]||here;
   const ranged=ids.some(id=>id===g.equipped?.[h]?.Weapon&&/ranged|long range/i.test(equipment[id].range||''));
   const values={base:num(printed.attack),equipment:ids.reduce((sum,id)=>sum+num(equipment[id].attack),0),conditions:0,pending:0,progression:0,weapon:0,location:0,enemyEffects:0,relic:0};
+  const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+  values.equipment+=bow?.wisdom(g,h)||0;
   // Snapshot passive status values before attackEffects consumes conditions.
   values.conditions=Number(inspired(g,h))-Number(S.has(b,'Weakened'))+num(S.attackModifier(b));
   const wasStaggered=S.has(b,'Staggered');

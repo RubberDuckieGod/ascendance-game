@@ -21,7 +21,8 @@ function weapon(g,h){
  const id=g.equipped?.[h]?.Weapon,equipment=gear()?.equipment?.[id];
  if(!equipment?.weapon||!/ranged|long range/i.test(equipment.range)||!status().wearWeapon(g,h,id))return null;
  const held=instances()?.equippedAt(g,h,'Weapon');
- return {id,name:weaponName(id)||id,range:/long range/i.test(equipment.range)?2:1,
+ const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+ return {id,name:weaponName(id)||id,range:(/long range/i.test(equipment.range)?2:1)+(bow?.wisdom(g,h)||0),
   instanceId:held?.id===id?held.instanceId??null:null};
 }
 function copyIndex(g,h,key){

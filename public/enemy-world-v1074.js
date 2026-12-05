@@ -486,7 +486,7 @@ function caltropsEntry(g,en,options={}){
  const location=find(g,en,false)?.t,count=entryTokenCount1061(location,'caltrops');
  return count?caltropsDamage1061(g,en,location,count,options):null;
 }
-function huntingTrap1061(g,en,options){
+function applyRooted1061(g,en,source,options={}){
  const status='Rooted',rolls={};
  const roll=kind=>{
   const supplied=options.trapRolls?.[kind];
@@ -504,7 +504,7 @@ function huntingTrap1061(g,en,options){
  if(!existing)(en.conditions??=[]).push(status);
  delete en.rootedUntilActivation33627;
  const activation=en.statusActivation33627,token=activation?.start!==activation?.end?activation?.start||'':'';
- S.recordTemporaryApplication(en,status,{source:'LT022',wasPresent,round:g.round,token,duration:'Until the end of its activation.'});
+ S.recordTemporaryApplication(en,status,{source,wasPresent,round:g.round,token,duration:'Until the end of its activation.'});
  return {status,applied:true,rolls};
 }
 function entryLoot1061(g,en,options={}){
@@ -515,7 +515,7 @@ function entryLoot1061(g,en,options={}){
  const defeated=Number(en.hp)<=0;
  let trap=null;
  if(trapCount){
-  trap=defeated||!find(g,en,false)?{status:'Rooted',applied:false,rolls:{}}:huntingTrap1061(g,en,options);
+  trap=defeated||!find(g,en,false)?{status:'Rooted',applied:false,rolls:{}}:applyRooted1061(g,en,'LT022',options);
   log(options,trap.applied?`HUNTING TRAP: ${en.name} gains Rooted until the end of its activation entering ${location.name}.`:`HUNTING TRAP: the token at ${location.name} is spent.`);
  }
  return {caltrops,trap,defeated,stopMovement:!!(caltrops||trap?.applied)};
@@ -2136,7 +2136,18 @@ function q030ResolveChoice(g,e,optionId,options={}){const store=state(g),live=st
 function interactionOptions(g,h){const here=key(pos(g,h)),out=(M?.removalOptions(g,h,state(g).pieces)||[]).map(p=>({...p,id:p.pieceId,kind:'removeTerrain'}));for(const p of state(g).pieces.filter(p=>p.key===here&&p.active!==false)){if(p.destructible&&p.hostile&&num(p.hp)>0)out.push({id:p.id,kind:'attackPiece',label:'Attack '+(p.name||p.kind)+' ('+p.hp+' Health, '+num(p.armor)+' Armor)'});if(['Barricade','Web Zone','WebZone','Web'].includes(p.kind))out.push({id:p.id,kind:'removePiece',label:'Remove '+p.kind+' — 1 Action'})}for(const e of state(g).effects){if(e.type==='status'&&e.targetId===h&&num(e.removalActionCost)>0)out.push({id:effectKey(e),kind:'removeStatus',label:'Remove '+e.status+' — '+e.removalActionCost+' Action'});if(e.type==='tether'&&key(pos(g,e.targetId))===here)out.push({id:effectKey(e),kind:'releaseTether',label:'Free '+e.targetId+' from Constrict — 1 Action'})}return out}
 function interact(g,h,args={},options={}){
  const b=body(g,h);if(!b||num(b.hp)<=0||g.phase!=='Hero Phase'||g.campaign?.downtime||g.passedHeroes32521?.[h]||(options.turnHero??g.activeHero)!==h)return {error:'Use this interaction during your active Hero turn.'};const error=S.actionError(b);if(error)return {error};const choice=interactionOptions(g,h).find(o=>o.id===args.id&&o.kind===args.kind);if(!choice)return {error:'That Enemy interaction is no longer available here.'};if(choice.allowed===false)return {error:choice.reason||'This marker cannot be removed while an Enemy is present.'};const e=state(g).effects.find(x=>effectKey(x)===args.id),cost=num(choice.cost??e?.removalActionCost,1);if(num(b.actions)-num(b.attackOnlyActions)<cost)return {error:'This interaction needs '+cost+' general Action.'};
- if(args.kind==='attackPiece'){const p=state(g).pieces.find(p=>p.id===args.id);const value=options.attackValue?.(h,p);if(!Number.isFinite(value))return {error:'The current Hero Attack value is unavailable.'};b.actions-=cost;S.breakConcealment(b);const damage=Math.max(0,value-num(p.armor));p.hp=Math.max(0,num(p.hp)-damage);if(!p.hp)state(g).pieces=state(g).pieces.filter(x=>x!==p);return {cost,damage,defeated:!p.hp,pieceId:p.id}}
+ if(args.kind==='attackPiece'){
+  const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+  if(bow?.pending(g,h))return {error:'Choose a Living Arrow mode before taking an Action.'};
+  const p=state(g).pieces.find(p=>p.id===args.id),value=options.attackValue?.(h,p);
+  if(!Number.isFinite(value))return {error:'The current Hero Attack value is unavailable.'};
+  const arrow=bow?.attack(g,h,{tileKey:p.key,basic:true});
+  const base=Math.max(0,value-num(p.armor)),damage=arrow?bow.damage(base,arrow):base;
+  b.actions-=cost;S.breakConcealment(b);p.hp=Math.max(0,num(p.hp)-damage);
+  if(!p.hp)state(g).pieces=state(g).pieces.filter(x=>x!==p);
+  if(arrow)bow.settle(g,h,arrow,{tileKey:p.key,eventId:options.commandId||globalThis.crypto?.randomUUID?.(),log:options.log});
+  return {cost,damage,defeated:!p.hp,pieceId:p.id,...(arrow?{livingArrow:arrow.mode}:{})};
+ }
  b.actions-=cost;if(args.kind==='removePiece'||args.kind==='removeTerrain')removePieces(g,p=>p.id===args.id);else if(args.kind==='removeStatus')retire(g,e);else if(args.kind==='releaseTether'){state(g).effects=state(g).effects.filter(x=>x!==e);releaseTether(g,e)}return {cost,removed:args.id};
 }
 function encounterEnd(g,options={}){pieceEvent(g,'encounterEnd',null,options);for(const q of all(g,true))run(g,q.en,'encounterEnd',[],options);expire(g,'encounterEnd');removePieces(g,p=>p.duration==='encounter');for(const t of Object.values(g.tiles||{}))t.enemies=(t.enemies||[]).filter(e=>!(e.summoned1074&&e.summonDuration1074==='encounter'));reconcileTethers(g)}
@@ -2214,5 +2225,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });
