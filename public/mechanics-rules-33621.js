@@ -93,6 +93,58 @@ function scenarioUseKey(g,itemId){
  const campaign=g.campaign||{},epoch=g.partyResourceEpoch1058??g.questTransitionAuthority33626?.epoch??0;
  return itemId+':'+JSON.stringify([campaign.instanceId32537||'',campaign.currentQuest||'',epoch,campaign.questAttempt??'']);
 }
+const saintIconId='LT144',saintIconField='saintIconUse1061';
+const saintIconScope=g=>scenarioUseKey(g,saintIconId);
+function saintIconReceipt(g){return g&&g[saintIconField]?.scope===saintIconScope(g)?g[saintIconField]:null}
+function saintIconUsed(g){
+ if(!g?.campaign)return false;
+ if(saintIconReceipt(g))return true;
+ const c=g.campaign,quest=c.currentQuest,scale=c.playerScaling32761?.current;
+ const instance=scale?.id===quest?(scale.instance??''):'';
+ const days=c.afterQuestExplore32920?.active&&c.afterQuestExplore32920.quest===quest?[c.day,Number(c.day)-1]:[c.day];
+ return days.some(day=>g.relicQuest3304?.saintUsed?.[`${c.activeEvent||''}|${quest||g.scenario||''}|${day||''}|${instance}`]===true)||
+  g.relicUses321?.[`${quest||'Q'}:${saintIconId}`]===true;
+}
+function preserveSaintIcon(before,after,{freshAttempt=false}={}){
+ if(!after)return;
+ const quest=before?.campaign?.currentQuest;
+ if(!freshAttempt&&quest&&quest===after.campaign?.currentQuest&&saintIconUsed(before)){
+  after[saintIconField]={...JSON.parse(JSON.stringify(saintIconReceipt(before)||{})),scope:saintIconScope(after)};
+ }else delete after[saintIconField];
+ if(after.relicQuest3304)delete after.relicQuest3304.saintUsed;
+ for(const key of Object.keys(after.relicUses321||{}))if(key.endsWith(':LT144'))delete after.relicUses321[key];
+}
+const saintStatus=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+function saintIconOptions(g,h,itemKey,{turnHero}={}){
+ const H=healingRules33627(),S=saintStatus(),owner=turnHero??(g?.roomAuthority3300?g.roomAuthority3300.turnHero:g?.activeHero);
+ const site=g&&tile(g,h),origin=g&&pos(g,h);
+ if(!g||!H.alive(g,h)||owner!==h||g.phase!=='Hero Phase'||!g.campaign?.currentQuest||g.campaign.downtime||g.campaign.campaignEnded||
+    g.passedHeroes32521?.[h]||!site||site.revealed===false||site.unrevealed||site.faceDown)return {error:'Use Saint’s Icon during your own living Hero turn.'};
+ const blocked=S.actionError(body(g,h));if(blocked)return {error:blocked};
+ if(H.hasPending(g,h))return {error:'Resolve the current effect before using Saint’s Icon.'};
+ if(itemKey!==`loot:${saintIconId}`||!(g.inventory?.[h]||[]).some(row=>row.key===itemKey&&row.kind==='loot'&&row.id===saintIconId&&
+    Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0))return {error:'Saint’s Icon must be in your Inventory.'};
+ if(saintIconUsed(g))return {error:'Saint’s Icon has already been used this Scenario.',used:true};
+ const targets=g.partyHeroes.flatMap(hero=>{
+  if(!H.alive(g,hero))return [];
+  const position=pos(g,hero);
+  if(position?.x!==origin.x||position?.y!==origin.y)return [];
+  const conditions=[...new Set(S.conditions(body(g,hero)).map(S.name).filter(S.isHarmful))];
+  return conditions.length?[{hero,conditions}]:[];
+ });
+ return targets.length?{targets}:{error:'No living Hero here has a negative Condition.'};
+}
+function useSaintIcon(g,h,{itemKey,targetHero,turnHero,commandId}={}){
+ const quote=saintIconOptions(g,h,itemKey,{turnHero});if(quote.error)return quote;
+ const target=quote.targets.find(row=>row.hero===targetHero);
+ if(!target)return {error:'Choose one living Hero here with a negative Condition.'};
+ for(const condition of target.conditions)saintStatus().remove(body(g,target.hero),condition);
+ const result={itemId:saintIconId,hero:target.hero,removed:target.conditions,cost:0,patchChanged:true,
+  message:`Saint’s Icon removes ${target.conditions.join(', ')} from ${target.hero}.`};
+ g[saintIconField]={scope:saintIconScope(g),actor:h,target:target.hero,commandId:commandId??null,result};
+ const log=g.adventureLog??=[];log.unshift(result.message);log.length=Math.min(log.length,250);
+ return result;
+}
 function orbScenarioKey(g){return scenarioUseKey(g,'LT150')}
 const worldrootId='LT148';
 const worldrootField='worldrootSeedUse1061';
@@ -447,6 +499,7 @@ function placeBoardLoot1061(g,h,itemId,itemKey,{turnHero,firstVisit=false}={}){
 function action(g,h,op,args={}){
  if(op==='HEALING_POTION_1082')return useHealingPotion1082(g,h,args);
  if(op==='USE_WORLDROOT_SEED_1061')return useWorldrootSeed(g,h,args);
+ if(op==='USE_SAINT_ICON_1061')return useSaintIcon(g,h,args);
  if(op==='RALLYING_PRESENCE')return healingRules33627().rallyingPresence(g,h,{...args,actor:h});
  if(op==='RECOVERY_CONSUMABLE')return useRecoveryLoot(g,h,args);
  if(op==='REST'&&g?.campaign?.downtime){
@@ -642,5 +695,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

@@ -1971,6 +1971,8 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  // Quest receipts/epochs are server-owned even when an ordinary rules worker
  // returns a snapshot that predates this metadata. Never disable replay guards.
  if(current.questTransitionAuthority33626)next.questTransitionAuthority33626=clone3301(current.questTransitionAuthority33626);else delete next.questTransitionAuthority33626;
+ // Only an authenticated board reset can refresh the Scenario’s one use.
+ mechanics33621.preserveSaintIcon(current,next,{freshAttempt});
  enemyWorld1074.preserveStormwoven(current,next,{freshAttempt});
  goblinSignal1061.preserve(current,next,freshAttempt);
  firstVisitCache1061.preserve(current,next,freshAttempt);
@@ -2342,6 +2344,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  const state=mergeCanonicalDowntime33622(r,prepared.state,{startingQ005:prepared.quest==='Q005'}),next=state.game;
  healingSummons33627.preserveRallyingPresence(null,next,{freshAttempt:true});
  healingSummons33627.preserveDivineResolve(null,next,{freshAttempt:true});
+ mechanics33621.preserveSaintIcon(null,next,{freshAttempt:true});
  delete next[q012Banner1061.ledger];delete next[q012Banner1061.defeat];q012Banner1061.init(next);
  firstVisitCache1061.preserve(null,next,true);
  if(prepared.quest==='Q005'||prepared.quest==='Q010')clearFreshSabotage1061(next,g);
@@ -3109,6 +3112,7 @@ wss.on('connection',ws=>{
      delete m.data.game[encounterEffects1070.beastRewardKey];
      firstVisitCache1061.clearSeed(m.data);owlbearHunt1061.clearSeed(m.data.game);
      q002Strongbox1061.clearSeed(m.data.game);
+     mechanics33621.preserveSaintIcon(null,m.data.game,{freshAttempt:true});
      q012Banner1061.clearSeed(m.data.game);q012Banner1061.init(m.data.game);
      healingSummons33627.preserveRallyingPresence(null,m.data.game,{freshAttempt:true});
      healingSummons33627.preserveDivineResolve(null,m.data.game,{freshAttempt:true});
@@ -3373,6 +3377,7 @@ wss.on('connection',ws=>{
    const smokeBomb1061=cmd.op==='SMOKE_BOMB_1061',useLighting=cmd.op==='USE_LIGHTING_LOOT_1061',damageConsumable1089=cmd.op==='DAMAGE_CONSUMABLE_1089',heartseedRecovery=cmd.op==='Q048_HEARTSEED_RECOVER_1074';
    const useWhetstone1061=cmd.op==='USE_WHETSTONE_1061';
    const worldrootSeed1061=cmd.op==='USE_WORLDROOT_SEED_1061';
+   const saintIcon1061=cmd.op==='USE_SAINT_ICON_1061';
    const quickStrikeMove=cmd.op==='QUICK_STRIKE_1061';
    const beastLore1061=cmd.op==='BEAST_LORE_1061';
    const beastRewardClaim=cmd.op==='CLAIM_BEAST_ENCOUNTER_1061';
@@ -3402,6 +3407,13 @@ wss.on('connection',ws=>{
    if(savedHunt?.commandId===id){
     if(savedHunt.hero!==hero||savedHunt.tileKey!==cmd.tileKey){reject('This Hunt choice belongs to another Hero or Location.');return}
     send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,turn:turnPublic3300(r)}});return;
+   }
+   const saintReceipt=saintIcon1061&&mechanics33621.saintIconReceipt(g);
+   if(saintReceipt?.commandId===id){
+    if(saintReceipt.actor!==hero||saintReceipt.target!==cmd.targetHero||cmd.itemKey!=='loot:LT144'){
+     reject('That Saint’s Icon command id belongs to a different choice.');return;
+    }
+    send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,result:clone3301(saintReceipt.result),turn:turnPublic3300(r)}});return;
    }
    const rallyReceipt=rallyingPresence&&healingSummons33627.rallyingPresenceUses(g).find(receipt=>receipt.commandId===id);
    if(rallyReceipt?.commandId===id){
@@ -3441,11 +3453,13 @@ wss.on('connection',ws=>{
    if((startFinale1061||continueFinale1061)&&(resourceRollPending1058(g)||startFinale1061&&t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using Perfect Finale.');return}
    if(rallyingPresence&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using Rallying Presence.');return}
    if(strongboxOpen1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before opening the Strongbox.');return}
-   if(worldrootSeed1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using Worldroot Seed.');return}
+   if((worldrootSeed1061||saintIcon1061)&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){
+    reject(saintIcon1061?'Resolve the current effect before using Saint’s Icon.':'Resolve the current effect before using Worldroot Seed.');return;
+   }
    if(beastLore1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before playing Beast Lore.');return}
    if(quickStrikeMove&&(t.pendingByHero?.[hero]||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using Quick Strike.');return}
    const beastCombatActive=encounterEffects1070.beastCombatActive(g);
-   const mechanicsBaseline1061=quickStrikeMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074?
+   const mechanicsBaseline1061=saintIcon1061||quickStrikeMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||q033ForgeNode1074||q035Lift1074?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result;
    if(cmd.op==='EXTRA_TURN')result=beginExtraTurn33621(r,hero,'LT150');
@@ -3695,7 +3709,7 @@ wss.on('connection',ws=>{
      result=trial.campaign?.downtime?{error:'Cleansing requires an active adventure.'}:blightRules33624.cleanse(trial,hero);
      if(!result.error)result.patchChanged=true;
     }else{
-     const hpBefore=heroHpRead3303(trial,hero);result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,String(cmd.op||''),{stance:cmd.stance,key:cmd.key,kind:cmd.kind,tileKey:cmd.tileKey,cardUid:cmd.cardUid,trapId:id,...(worldrootSeed1061?{itemKey:cmd.itemKey,turnHero:t.turnHero}: {})}));
+     const hpBefore=heroHpRead3303(trial,hero);result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,String(cmd.op||''),{stance:cmd.stance,key:cmd.key,kind:cmd.kind,tileKey:cmd.tileKey,cardUid:cmd.cardUid,trapId:id,...(worldrootSeed1061?{itemKey:cmd.itemKey,turnHero:t.turnHero}: {}),...(saintIcon1061?{itemKey:cmd.itemKey,targetHero:cmd.targetHero,turnHero:t.turnHero,commandId:id}: {})}));
      if(!result.error&&cmd.op==='REST'&&result.heal>0){const actual=heroHpRead3303(trial,hero)-hpBefore,heal=blightRules33624.reduceHealing(trial,hero,actual);if(heal!==actual){heroHpWrite3303(trial,hero,hpBefore+heal);result.heal=heal;result.patchChanged=true}}
     }
     if(!result.error)result=canonicalEnemyEntry1074(g,trial,hero,result);
@@ -3756,7 +3770,7 @@ wss.on('connection',ws=>{
    r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.heroSeq3303=Number(r.heroSeq3303||0)+1;r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};r.latestState.game.heroAuthority3303={...r.latestState.heroAuthority3303};r.revision=(r.revision||0)+1;
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
-    const action=quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':'Strongbox opening';
+    const action=saintIcon1061?'Saint’s Icon use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':'Strongbox opening';
     reject(`The ${action} could not be saved. Retry the same action.`);return;
    }
    const acknowledge=()=>send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});
@@ -3780,7 +3794,7 @@ wss.on('connection',ws=>{
     const openingGame=gameFromRoom3300(r),q002=openingGame?.campaign?.q002;
     const strongboxProtected=openingGame?.campaign?.currentQuest==='Q002'||q002?.strongboxKeyClaimed||q002?.strongboxOpened;
     const cacheProtected=Object.keys(firstVisitCache1061.entries(openingGame)).length>0||Object.values(r.explorePending3305||{}).some(p=>firstVisitCache1061.identify(openingGame,p));
-    if(submitted&&r.adventureStarted&&(strongboxProtected||cacheProtected||openingGame?.[encounterEffects1070.beastRewardKey]||owlbearHunt1061.record(openingGame)||owlbearHunt1061.victory(openingGame)||['Q005','Q010'].includes(openingGame?.campaign?.currentQuest)||r.exploreScoutReceipts1061?.length||Object.values(r.explorePending3305||{}).some(p=>scoutKit1061.owned(p)||p?.[goblinSignal1061.pendingKey]||p?.[goblinSignal1061.tokenKey])||openingGame?.[goblinSignal1061.rosterKey]||openingGame?.campaign?.[goblinSignal1061.discoveryKey])){
+    if(submitted&&r.adventureStarted&&(strongboxProtected||cacheProtected||mechanics33621.saintIconUsed(openingGame)||openingGame?.[encounterEffects1070.beastRewardKey]||owlbearHunt1061.record(openingGame)||owlbearHunt1061.victory(openingGame)||['Q005','Q010'].includes(openingGame?.campaign?.currentQuest)||r.exploreScoutReceipts1061?.length||Object.values(r.explorePending3305||{}).some(p=>scoutKit1061.owned(p)||p?.[goblinSignal1061.pendingKey]||p?.[goblinSignal1061.tokenKey])||openingGame?.[goblinSignal1061.rosterKey]||openingGame?.campaign?.[goblinSignal1061.discoveryKey])){
      send(ws,{type:'START_DENIED',room:rn,from:'SERVER',data:{reason:'This room’s adventure is already active.'}});return;
     }
     if(submitted&&typeof submitted==='object'&&submitted.game&&typeof submitted.game==='object'&&
@@ -3791,6 +3805,7 @@ wss.on('connection',ws=>{
       delete snap.game[encounterEffects1070.beastRewardKey];
       firstVisitCache1061.clearSeed(snap);owlbearHunt1061.clearSeed(snap.game);
       q002Strongbox1061.clearSeed(snap.game);
+      mechanics33621.preserveSaintIcon(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       q012Banner1061.clearSeed(snap.game);q012Banner1061.init(snap.game);
       healingSummons33627.preserveRallyingPresence(openingGame,snap.game,{freshAttempt:!r.adventureStarted});
       healingSummons33627.preserveDivineResolve(openingGame,snap.game,{freshAttempt:!r.adventureStarted});

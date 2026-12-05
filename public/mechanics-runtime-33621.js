@@ -113,6 +113,17 @@ async function useDamageConsumable1089(h,key,itemId){
  if(!result?.error&&typeof renderInventory==='function')renderInventory();
  return result;
 }
+async function useSaintIcon(h,itemKey){
+ if(busy()||requests.size||window.ascFirstVisit1061?.blocking(G(),h)||window.ascPartyResourceExtras1058?.pending(G()))
+  return fail('Resolve the current effect before using Saint’s Icon.');
+ const quote=R.saintIconOptions(G(),h,itemKey);
+ if(quote.error)return fail(quote.error);
+ const choices=quote.targets.map(row=>row.hero),targetHero=choices.length===1?choices[0]:chooseHeroFromList(choices,'Saint’s Icon — choose Hero');
+ if(!targetHero)return {cancelled:true};
+ const result=await command('USE_SAINT_ICON_1061',{itemKey,targetHero},h);
+ if(!result?.error)renderInventory();
+ return result;
+}
 async function useWorldrootSeed(h,itemKey){
  if(busy()||requests.size||window.ascFirstVisit1061?.blocking(G(),h)||window.ascPartyResourceExtras1058?.pending(G()))
   return fail('Resolve the current effect before using Worldroot Seed.');
@@ -143,7 +154,7 @@ async function command(op,args={},h=controlledHero()){
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(!['QUICK_STRIKE_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(!['QUICK_STRIKE_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source){
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
@@ -284,7 +295,7 @@ function install(){
  window.commandBoneServant1059=commandBone1059;
  window.restHero33621=h=>command('REST',{},h||controlledHero());window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
- window.ascMechanics33621={commandPending:()=>requests.size>0,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
+ window.ascMechanics33621={commandPending:()=>requests.size>0,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};
  const use=window.useConsumable;
  window.useConsumable=function(h,key){

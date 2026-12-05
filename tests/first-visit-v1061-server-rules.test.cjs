@@ -704,3 +704,59 @@ for(const [feature,option,mover] of [['L052',0,'Rowan'],['L207',0,'Rowan'],['L21
   }
  });
 }
+
+
+test('Saint’s Icon room use is owner-bound, rolls back failed saves, and replays the same receipt after restart',{timeout:20000},async t=>{
+ const room=await cacheRoom(t,'L059',[],['LT153'],[loot('LT144',1)],null,g=>{
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.tiles['1,0']={id:'L059',name:'Roadside Shrine',terrain:'Meadow',traits:['Sacred'],revealed:true,visited:true,edges:{W:true},enemies:[]};
+  g.hero={x:1,y:0};
+  g.conditions=['Poisoned','Weakened','Blessed'];
+  g.heroRuntimeStates.Rowan.conditions=['Inspired'];
+ });
+ const choose={id:'USE-SAINT-ICON',itemKey:'loot:LT144',targetHero:'Aldric'};
+ const peerDenied=await room.aldric.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+ assert.equal(peerDenied.type,'MECHANICS_COMMAND_REJECTED');
+ const offsite=await room.rowan.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+ assert.equal(offsite.type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal(room.read().game.saintIconUse1061,undefined);
+ assert.equal((await room.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ const relocated=await room.rowan.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:1,y:0}}]});
+ assert.equal(relocated.type,'HERO_COMMAND_ACK',relocated.data.reason);
+ await room.rowan.canonical();
+ const before=room.read().game;
+ assert.deepEqual(before.conditions,['Poisoned','Weakened','Blessed']);
+ const tempSave=room.file+'.tmp';fs.mkdirSync(tempSave);
+ try{
+  const unsaved=await room.rowan.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+  assert.equal(unsaved.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(unsaved.data.reason,/could not be saved/);
+  const canonical=(await room.aldric.canonical()).data.game;
+  assert.deepEqual(canonical.conditions,before.conditions);
+  assert.equal(canonical.saintIconUse1061,undefined);
+ }finally{fs.rmdirSync(tempSave)}
+ const used=await room.rowan.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+ assert.equal(used.type,'MECHANICS_COMMAND_ACK',used.data.reason);
+ assert.deepEqual(used.data.result.removed,['Poisoned','Weakened']);
+ assert.equal(used.data.result.cost,0);
+ const after=room.read().game;
+ assert.deepEqual(after.conditions,['Blessed']);
+ assert.deepEqual(after.inventory.Rowan,before.inventory.Rowan);
+ assert.deepEqual(after.lootDeck,before.lootDeck);
+ assert.equal(after.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ const exact=await room.aldric.canonical(),stale=structuredClone(exact.data);
+ delete stale.game.saintIconUse1061;
+ stale.game.conditions=before.conditions;
+ await room.aldric.wait(room.aldric.send('GAME_PATCH_3322',{baseRevision:exact.revision,state:stale}),m=>m.type==='STATE');
+ assert.deepEqual(room.read().game.saintIconUse1061,after.saintIconUse1061);
+ assert.deepEqual(room.read().game.conditions,['Blessed']);
+ await room.restart();
+ const owner=await room.join('Rowan');
+ const replay=await owner.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',choose);
+ assert.equal(replay.type,'MECHANICS_COMMAND_ACK',replay.data.reason);
+ assert.equal(replay.data.duplicate,true);
+ assert.deepEqual(replay.data.result,used.data.result);
+ const different=await owner.rpc('MECHANICS_COMMAND','USE_SAINT_ICON_1061',{...choose,targetHero:'Rowan'});
+ assert.equal(different.type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(room.read().game.saintIconUse1061,after.saintIconUse1061);
+});
