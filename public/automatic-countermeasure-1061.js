@@ -28,7 +28,10 @@
   (W.state(game).receipts.miraCounterEntries1061??={})[receipt.enemyId]=receipt.key;
   const hpBefore=Number(enemy.hp),heroHpBefore=Number(actor.hp);
   const frame={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId};
-  const result=W.damageEnemy(game,enemy,2,frame,{...context,vampiricLongsword:false});
+  const concussiveRolls={};
+  const result=W.damageEnemy(game,enemy,2,frame,{...context,vampiricLongsword:false,
+   recordConcussiveRoll1061:(kind,face)=>{concussiveRolls[kind]=face;context.recordConcussiveRoll1061?.(kind,face)}});
+  const {concussiveStrike,sunderingBlow}=result;
   const weapon=W.vampiricSwordCopy(game,hero);
   const effects=weapon&&W.vampiricLongswordFollowThrough(game,enemy,hero,result.damage,frame,
    context.entryId?context:{...context,vampiricTurn:turn});
@@ -40,7 +43,8 @@
   if(hpAfter===0)entry.t.enemies=entry.t.enemies.filter(unit=>unit!==enemy);
   context.log?.(`Automatic Countermeasure: ${enemy.name} suffers ${result.damage} damage before continuing.`);
   return {...receipt,hpBefore,hpAfter,damage:result.damage,credited,heroHpBefore,heroHpAfter:Number(actor.hp),
-   ...(effects?{vampiric:{weapon,effects}}:{})};
+   ...(effects?{vampiric:{weapon,effects}}:{}),
+   ...(concussiveStrike?{concussiveStrike,concussiveRolls}:{}),...(sunderingBlow?{sunderingBlow}:{})};
  }
  function pendingForced(game){
   const pending=game?.[forcedField];

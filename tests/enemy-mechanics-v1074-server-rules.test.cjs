@@ -2844,3 +2844,73 @@ test('Spirit Wolf can be defeated by a legal Enemy Reach Attack and stays remove
  assert.deepEqual(pieces(recovered),[]);
  assert.equal(recovered.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
 });
+
+for(const [weapon,field,rider] of [
+ ['EQ015',W.steelBattleAxeField,'sunderingBlow'],['EQ022',W.steelWarhammerField,'concussiveStrike'],
+])test(`Mira’s authorized Countermeasure credits the first ${weapon} damage and saves across rejoin`,async()=>{
+ const Rule=require('../public/automatic-countermeasure-1061.js');
+ const card={id:Rule.cardId,uid:`mira-first-${weapon}`,name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:6,armor:3},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.equipped.Mira={Weapon:weapon,Accessory:[]};g.inventory.Mira=[];
+  g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,message=>message.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,state=copy(prior),g=state.game,enemy=one(g),route=['0,0','1,0'];
+ g.phase='World Phase';
+ W.activationStart(g,enemy);
+ const turn=enemy.enemyState1074.activationToken,enemyId=enemy.roomEnemyId3301;
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:enemyId,toKey:'1,0'}),true);
+ const local=Rule.offer(g,enemy,route,turn,card.uid),choiceId=`MIRA-STEEL-${weapon}`;
+ const observed=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{id:choiceId,targetId:'Mira',phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,
+  automaticCountermeasure1061:{...local,route,enemyHp:6,heroHp:8}});
+ assert.equal((await b.wait(observed,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===choiceId)).data.fallback,false);
+ const acceptedAt=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'countermeasure'});
+ const accepted=(await a.wait(acceptedAt,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===choiceId)).data.automaticCountermeasure1061;
+ assert.deepEqual([accepted.hpBefore,accepted.hpAfter,accepted.damage,accepted.credited],[6,4,2,false]);
+ const {encounter,...receipt}=accepted[rider];
+ assert.deepEqual(receipt,{hero:'Mira',enemyId,eventId:null,applied:true});
+ assert.deepEqual(Rule.play(g,enemy,route,turn,card.uid,{concussiveStrike:true,sunderingBlow:true,
+  concussiveRolls1061:accepted.concussiveRolls}),accepted);
+ assert.equal(W.enemyArmor(g,enemy),weapon==='EQ015'?-1:0);
+ assert.equal(S.has(enemy,'Staggered'),weapon==='EQ022');
+ assert.equal(enemy.armor,3);
+
+ g[Rule.proofField]={[choiceId]:accepted};
+ Object.assign(g,{round:2,phase:'Hero Phase'});
+ const commit=result=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state:result}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ const stripped=copy(state);delete stripped.game[field];
+ assert.match((await commit(stripped)).data.reason,/retain the approved Countermeasure’s Steel weapon effects/);
+ if(weapon==='EQ022'){
+  const noStatus=copy(state);S.remove(one(noStatus.game),'Staggered');
+  assert.match((await commit(noStatus)).data.reason,/keep Staggered until its next Attack/);
+ }
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit(state)).data.reason,/Automatic Countermeasure could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game[field],undefined);
+ const settled=await commit(state);
+ assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
+ assert.match((await commit(state)).data.reason,/resolution token/i);
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,'Mira');
+ await rejoined.wait(rejoined.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ for(const stable of [(await rejoined.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(stable[field].uses[encounter],receipt);
+  assert.equal(stable[Rule.proofField],undefined);
+  assert.equal(one(stable).hp,4);
+  assert.equal(one(stable).armor,3);
+  assert.equal(S.has(one(stable),'Staggered'),weapon==='EQ022');
+  assert.equal(W.enemyArmor(stable,one(stable)),weapon==='EQ015'?-1:0);
+  assert.deepEqual(stable.heroRuntimeStates.Mira.discard,[card]);
+ }
+});

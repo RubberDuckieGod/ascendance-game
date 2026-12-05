@@ -75,3 +75,50 @@ test('Mira’s forced-entry Reaction follows the acting Hero’s turn and is opt
  assert.equal(actor.hand[0].uid,'mira-third-card');assert.equal(enemy.hp,2);
  assert.equal(Rule.pendingForced(g),null);
 });
+
+test('Countermeasure triggers each first-damage effect only after positive damage',()=>{
+ for(const [weapon,field,rider] of [
+  ['EQ015',W.steelBattleAxeField,'sunderingBlow'],['EQ022',W.steelWarhammerField,'concussiveStrike'],
+ ]){
+  const setup=fixture(5),{g,enemy,actor,card,route,turn}=setup;
+  g.equipped.Mira.Weapon=weapon;
+  g.roomAuthority3300={};
+  enter(setup);
+  const baseline=structuredClone(g);
+  enemy.conditions=['Barrier'];
+  const options={concussiveStrike:true,sunderingBlow:true};
+  const blocked=Rule.play(g,enemy,route,turn,card.uid,options);
+  assert.equal(blocked.damage,0);
+  assert.equal(blocked[rider],undefined);
+  assert.equal(g[field],undefined);
+
+  const hit=W.find(baseline,enemy.enemyUid1074,false).en;
+  const proof=Rule.play(baseline,hit,route,turn,card.uid,options);
+  assert.equal(proof.damage,2);
+  assert.equal(proof[rider].applied,true);
+  const {encounter,...receipt}=proof[rider];
+  assert.deepEqual(baseline[field].uses[encounter],receipt);
+  assert.equal(W.enemyArmor(baseline,hit),weapon==='EQ015'?-1:0);
+  assert.equal(W.S.has(hit,'Staggered'),weapon==='EQ022');
+  assert.equal(hit.armor,enemy.armor);
+  assert.equal(actor.actions,0);
+  assert.equal('vampiric' in proof,false);
+ }
+});
+
+test('Countermeasure replays the Warhammer resistance roll from the approved room proof',()=>{
+ const setup=fixture(5),{g,enemy,card,turn,route}=setup;
+ Object.assign(enemy,W.C.get('E109'),{enemyId:'E109',hp:5});
+ g.equipped.Mira.Weapon='EQ022';
+ g.roomAuthority3300={};
+ enter(setup);
+ const client=structuredClone(g),clientEnemy=W.find(client,enemy.enemyUid1074,false).en;
+ const proof=Rule.play(g,enemy,route,turn,card.uid,{concussiveStrike:true,random:()=>0.99});
+ assert.equal(proof.damage,2);
+ assert.equal(proof.concussiveStrike.applied,false);
+ assert.deepEqual(proof.concussiveRolls,{zeal:6});
+ assert.equal(W.S.has(enemy,'Staggered'),false);
+ assert.deepEqual(Rule.play(client,clientEnemy,route,turn,card.uid,{concussiveStrike:true,
+  random:()=>0.01,concussiveRolls1061:proof.concussiveRolls}),proof);
+ assert.deepEqual(client[W.steelWarhammerField],g[W.steelWarhammerField]);
+});

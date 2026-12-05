@@ -994,7 +994,10 @@ async function automaticCountermeasure(en,route){
  if(G()!==game)return;
  let result;
  damageDepth++;
- try{result=rule.play(game,en,route,turn,offer.cardUid,options());}finally{damageDepth--;}
+ try{
+  const steel=approved?{concussiveStrike:true,sunderingBlow:true,concussiveRolls1061:approved.automaticCountermeasure1061.concussiveRolls}:{};
+  result=rule.play(game,en,route,turn,offer.cardUid,options(steel));
+ }finally{damageDepth--;}
  if(approved){
   if(JSON.stringify(approved.automaticCountermeasure1061)!==JSON.stringify(result))
    throw Error('Automatic Countermeasure no longer matches its approved Enemy entry.');

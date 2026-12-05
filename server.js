@@ -2630,8 +2630,10 @@ function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
   if(index<0){decline();return;}
   caster.hand.splice(index,1);
   if(proof.vampiric)enemyWorld1074.rememberVampiricBrace(trial,{hero,effects:proof.vampiric.effects});
+  enemyWorld1074.rememberSteelDamage(trial,proof);
  }
- const proof=withEnemyRules1074(trial,()=>rule.play(trial,enemy,route,request.turn,request.cardUid));
+ const proof=withEnemyRules1074(trial,()=>rule.play(trial,enemy,route,request.turn,request.cardUid,
+  {concussiveStrike:true,sunderingBlow:true}));
  if(!proof||proof.from!==request.from||proof.to!==request.to||proof.key!==request.key){decline();return;}
  const choice={id,hero,ability:'H010-018.AutomaticCountermeasure',prompt:`${enemy.name} enters Mira’s Location. Play Automatic Countermeasure?`,
   options:[{id:'countermeasure',label:'Play Automatic Countermeasure (0 Actions)'},{id:'decline',label:'Decline Reaction'}],hand:[],
@@ -2658,6 +2660,22 @@ function validateAutomaticCountermeasurePhase1061(job,before,next){
   drain=proof.vampiric?.effects?.lifeDrain||drain;
  }
  if(keepsScope){
+  const steelFields=[enemyWorld1074.steelWarhammerField,enemyWorld1074.steelBattleAxeField];
+  const expected={...before};
+  for(const field of steelFields)delete expected[field];
+  for(const proof of plays.values()){
+   enemyWorld1074.rememberSteelDamage(expected,proof);
+   const entrant=enemies.get(proof.enemyId)?.enemy;
+   if(proof.concussiveStrike?.applied&&entrant?.enemyState1074?.activationToken===proof.turn&&
+      !entrant.enemyState1074.attackCount&&!statusRules33627.has(entrant,'Staggered'))
+    return 'The entering Enemy must keep Staggered until its next Attack.';
+  }
+  for(const field of steelFields){
+   const approved=expected[field],actual=next[field];
+   if(approved&&(actual?.scope!==approved.scope||Object.entries(approved.uses).some(
+    ([encounter,receipt])=>!isDeepStrictEqual(actual.uses?.[encounter],receipt))))
+    return 'The Enemy job must retain the approved Countermeasure’s Steel weapon effects.';
+  }
   const effects=blood&&enemyWorld1074.state(next).effects.filter(effect=>enemyWorld1074.effectKey(effect)===enemyWorld1074.effectKey(blood));
   if([...latestByEnemy].some(([id,key])=>receipts.miraCounterEntries1061?.[id]!==key)||
      blood&&(effects.length!==1||!isDeepStrictEqual(effects[0],blood))||drain&&receipts.lifeDrain1061?.[rule.hero]!==drain.turn)
@@ -3183,6 +3201,8 @@ function commitPhaseReactions1061(game,job){
  if(uses.length)(game.divineResolve1061??=[]).push(...uses);
  for(const play of job.stormwovenReprisals1061?.values()||[])enemyWorld1074.markStormwoven(game,play.hero,play.round);
  for(const use of phaseDragonfireReceipts1061(job))(game[enemyWorld1074.dragonfireField]??={})[use.hero]=clone3301(use.receipt);
+ if(job.automaticCountermeasureScope1061===enemyWorld1074.scope(game))
+  for(const proof of job.automaticCountermeasurePlays1061.values())enemyWorld1074.rememberSteelDamage(game,proof);
  if(job.flamingLongswordScope1061===enemyWorld1074.scope(game))
   for(const proof of phaseFlamingLongswordUses1061(job))enemyWorld1074.rememberFlamingLongsword(game,proof);
 }
@@ -3820,7 +3840,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
      [...job.automaticCountermeasurePlays1061.values()].some(entry=>entry.cardUid===proof.cardUid||entry.key===proof.key)){
    reject('This Automatic Countermeasure was already resolved.');return;
   }
-  job.automaticCountermeasurePlays1061.set(id,proof);result.automaticCountermeasure1061=proof;
+  job.automaticCountermeasurePlays1061.set(id,proof);
+  job.automaticCountermeasureScope1061=enemyWorld1074.scope(g);
+  result.automaticCountermeasure1061=proof;
  }
  if(c.phaseWandCurse1061){
   const {entry,result:counter}=c.phaseWandCurse1061;
