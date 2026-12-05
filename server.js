@@ -6999,7 +6999,8 @@ wss.on('connection',ws=>{
    const furyCombat=garrukFury1061.qualifies(g,hero);
    const vampiricCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>enemyWorld1074.vampiricLongsword(g,event?.attack?.attackerId));
    const dragonStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.dragonStrike1061!==undefined);
-   const firstDamageEquipment=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>enemyWorld1074.steelWarhammer(g,h)||enemyWorld1074.steelBattleAxe(g,h));
+   const firstDamageEquipment=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>
+    enemyWorld1074.steelWarhammer(g,h)||enemyWorld1074.steelBattleAxe(g,h)||enemyWorld1074.defenderSwordGrip(g,h)==='two-handed');
    const journalAttack=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>q004Journal1061.isOpeningScout(g,enemyMap3301(g).get(event.enemyId)?.enemy));
    const chiefBefore=g[q004Journal1061.chiefField];
    const chiefAttack=!!chiefBefore&&!chiefBefore.defeat&&Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>

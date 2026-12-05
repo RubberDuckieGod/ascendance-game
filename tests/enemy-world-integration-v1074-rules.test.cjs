@@ -327,3 +327,27 @@ test('card-granted movement respects Suppressing Bolt and triggers Burning Trail
  const args={cardId:'H010-015',cardUid:'grapple',tileKey:'1,0'};assert.match(R.playCard(g,'Mira',args).error,/prevents a free Move/);assert.equal(g.heroRuntimeStates.Mira.actions,3);
  W.state(g).effects=[];W.apply(g,{type:'piece',kind:'BurningTrail',key:'1,0',entryDamage:1,consumeOnEntry:true,sourceId:'E061',sourceUid:'flame',ability:'E061.BurningTrail',duration:'round'});const out=R.playCard(g,'Mira',args);assert.equal(out.error,undefined);assert.equal(g.heroRuntimeStates.Mira.hp,7);assert.equal(W.state(g).pieces.length,0);assert.equal(out.enemyEntries1074.length,1);
 });
+
+test('Versatile Grip adds one to the same two-handed melee damage before defenses',()=>{
+ const hit={attackerId:'Aldric',isAttack:true,weaponAttack:true,melee:true};
+ for(const {hands={Weapon:'EQ009'},attack=hit,conditions=[],remote=false,bonus=0,grip=null} of [
+  {bonus:1,grip:'two-handed'},
+  {hands:{Weapon:'EQ009',Shield:'EQ078'},grip:'shield'},
+  {hands:{Weapon:'EQ009',Offhand:'EQ037'}},
+  {hands:{Weapon:'EQ009'},attack:{...hit,ranged:true},grip:'two-handed'},
+  {hands:{Weapon:'EQ009'},attack:{...hit,weaponAttack:false},grip:'two-handed'},
+  {hands:{Weapon:'EQ009'},attack:{...hit,equipmentRider1061:true},grip:'two-handed'},
+  {hands:{Weapon:'EQ009'},remote:true,grip:'two-handed'},
+  {hands:{Weapon:'EQ009'},conditions:['Disarmed']},
+ ]){
+  const {g,enemy}=fixture('E001','Q003');
+  g.equipped={Aldric:hands};
+  g.conditions=conditions;
+  enemy.conditions=[{name:'Barrier',remaining:2}];
+  if(remote){g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies.push(enemy)}
+  assert.equal(W.defenderSwordGrip(g,'Aldric'),grip);
+  const result=W.damageEnemy(g,enemy,2,attack);
+  assert.equal(result.incoming,2+bonus);
+  assert.equal(result.damage,bonus);
+ }
+});
