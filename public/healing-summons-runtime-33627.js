@@ -3,7 +3,7 @@
 'use strict';
 const R=globalThis.ascHealingSummonsRules33627;
 if(!R)return;
-let pending=false;
+let pending=false,finaleInFlight=null,finaleAttackActive=false;
 const entryInFlight=new Set();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 const creditKill=(...args)=>(window.recordKill32521||window.creditKill3259)?.(...args);
@@ -24,15 +24,21 @@ function markers(){
   const text=el.textContent;el.textContent='';
   const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 32 28');icon.setAttribute('width','24');icon.setAttribute('height','22');icon.setAttribute('aria-hidden','true');
   const path=document.createElementNS(icon.namespaceURI,'path');path.setAttribute('d','M5 2 12 7h8l7-5-1 15-5 9H11l-5-9Zm6 10 3 3m7-3-3 3m-5 5h6l-3 3Z');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2');icon.appendChild(path);el.appendChild(icon);
+  for(const id of ['pass32521','end']){const control=document.getElementById(id);if(control)control.disabled=true}
   const label=document.createElement('span');label.textContent=text.replace(/^🐺\s*/,'');el.appendChild(label);
   el.style.color='#d3eaf8';el.style.display='flex';el.style.alignItems='center';el.style.justifyContent='center';el.style.gap='3px';
   el.setAttribute('role','img');el.setAttribute('aria-label',text);el.title='Spirit Wolf remains at this Location until Defeated or the encounter ends.';
  }
  const h=controlledHero(),turret=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='turret'&&p.owner===h),wolf=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='wolf'&&p.owner===h),choice=R.passiveChoices(g,h)[0],rocket=R.body(g,h)?.rocketBootsMove1068,grand=R.grandReceipt(g,h);
- const crown=g?.equipped?.[h]?.Accessory?.includes('EQ109'),hasActions=wolf||turret||choice||rocket||grand||crown;
+ const finale=R.perfectFinaleReceipt(g,h),crown=g?.equipped?.[h]?.Accessory?.includes('EQ109');
+ const hasActions=wolf||turret||choice||rocket||grand||crown||finale;
  let panel=document.getElementById('healingSummonActions33627');
  if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
- if(panel){panel.replaceChildren();panel.hidden=!hasActions;panel.style.display=hasActions?'flex':'none'}
+ let finaleControls=finale&&panel?.querySelector('#perfectFinaleControls1061');
+ if(panel){
+  for(const child of Array.from(panel.children))if(child!==finaleControls)child.remove();
+  panel.hidden=!hasActions;panel.style.display=hasActions?'flex':'none';
+ }
  if(panel&&crown&&R.rallyingPresenceState){
   const quote=R.rallyingPresenceState(g,h),button=document.createElement('button');
   button.type='button';button.id='rallyingPresence1061';button.textContent=quote.used?'Rallying Presence · Used':'Rallying Presence';
@@ -44,6 +50,35 @@ function markers(){
  if(panel&&wolf){const button=document.createElement('button');button.id='defeatSpiritWolf33627';button.textContent='Remove Defeated Spirit Wolf';button.disabled=pending||!permitted(h);button.onclick=()=>defeat(wolf.id,h);panel.appendChild(button)}
  if(panel&&grand){const button=document.createElement('button');button.id='grandInventionResolve1068';button.textContent='Resolve '+(grand.card?.name||'Mira')+' Attack';button.disabled=pending||!permitted(h)||grandInFlight===grand.id;button.onclick=()=>resolveGrand();panel.appendChild(button)}
  if(panel&&rocket){const button=document.createElement('button');button.id='rocketBootsContinue1068';button.textContent='Rocket Boots: second Move or Stop';button.disabled=pending||!permitted(h)||!!g.healingEntries33627?.[h]||!!choice;button.onclick=()=>continueRocketBoots();panel.appendChild(button)}
+ if(panel&&finale){
+  const blocked=pending||!!finaleInFlight||!permitted(h)||!!g.healingEntries33627?.[h]||!!choice;
+  for(const id of ['pass32521','end']){const control=document.getElementById(id);if(control)control.disabled=true}
+  const targets=finale.footwork?[]:R.perfectFinaleTargets(g,h)
+   .filter(target=>R.perfectFinaleAttack(g,h,{finaleId:finale.id,enemyId:target.id}));
+  const moves=finale.footwork?R.perfectFinaleFootworkMoves(g,h):finale.steps<2?R.perfectFinaleMoves(g,h):[];
+  const snapshot=JSON.stringify([finale.id,finale.steps,finale.attacked.length,finale.footwork?.id,blocked,
+   targets.map(target=>[target.id,target.en.name]),moves.map(move=>[move.key,move.t.name,move.cost])]);
+  if(!finaleControls){
+   finaleControls=document.createElement('div');finaleControls.id='perfectFinaleControls1061';
+   finaleControls.style.display='contents';panel.appendChild(finaleControls);
+  }
+  if(finaleControls.dataset.snapshot!==snapshot){
+   finaleControls.dataset.snapshot=snapshot;finaleControls.replaceChildren();
+   const label=document.createElement('span');label.textContent='Perfect Finale · '+finale.steps+'/2 Moves · '+finale.attacked.length+'/3 Attacks';
+   finaleControls.appendChild(label);
+   const button=(text,handler)=>{
+    const el=document.createElement('button');el.type='button';el.textContent=text;el.disabled=blocked;el.onclick=handler;finaleControls.appendChild(el);return el;
+   };
+   for(const target of targets)button('Attack '+target.en.name,()=>attackPerfectFinale(target.id)).dataset.perfectFinaleEnemy=target.id;
+   for(const move of moves){
+    const cost=move.cost?' · '+move.cost+' extra Action'+(move.cost===1?'':'s'):'';
+    if(finale.footwork)button('Fancy Footwork: move to '+move.t.name+cost,()=>continuePerfectFinale(move.key,finale.footwork.id)).dataset.perfectFinaleFootwork=move.key;
+    else button('Move to '+move.t.name+cost,()=>continuePerfectFinale(move.key)).dataset.perfectFinaleMove=move.key;
+   }
+   if(finale.footwork)button('Decline Fancy Footwork',()=>continuePerfectFinale(null,finale.footwork.id)).id='declinePerfectFinaleFootwork1061';
+   else button('Finish Perfect Finale',()=>continuePerfectFinale(null)).id='finishPerfectFinale1061';
+  }
+ }
  if(panel&&choice){const button=document.createElement('button');button.id='resolveHealingPassive33627';button.textContent='Resolve '+choice.label;button.disabled=pending||!permitted(h);button.onclick=async()=>{pending=true;try{await resolvePassives(h);await processEntry(g.healingEntries33627?.[h])}finally{pending=false;render()}};panel.appendChild(button)}
 }
 async function rallyingPresence(h=controlledHero()){
@@ -131,9 +166,76 @@ async function continueRocketBoots(){
  if(choice.key){const t=g.tiles[choice.key],entry=args.entryChoices[h];if(t.id==='L043'){entry.fog=choose(['Hidden','Armor'],'Foggy Meadow: choose Hidden Movement benefit',x=>x==='Hidden'?'Gain Hidden':'Gain +1 Armor',true);if(!entry.fog)return {cancelled:true}}if(R.alive(g,'Thorne')&&`${R.position(g,'Thorne').x},${R.position(g,'Thorne').y}`===choice.key&&g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)entry.wildGrowth=confirm('Wild Growth: give Mira Regenerating?')}
  pending=true;try{const result=await globalThis.ascMechanics33621.command('ROCKET_BOOTS_CONTINUE',args,h);if(!result?.error){await resolvePassives(h);if(result.entryReceipt)await processEntry(result.entryReceipt)}return result}finally{pending=false;render()}
 }
+function perfectFinaleEntryChoices(h,tileKey){
+ const entry={},t=g.tiles[tileKey];
+ if(t.id==='L043'&&t.hiddenMovementByHero33627?.[h]!==g.round){
+  entry.fog=choose(['Hidden','Armor'],'Foggy Meadow: choose Hidden Movement benefit',x=>x==='Hidden'?'Gain Hidden':'Gain +1 Armor',true);
+  if(!entry.fog)return null;
+ }
+ if(R.alive(g,'Thorne')&&`${R.position(g,'Thorne').x},${R.position(g,'Thorne').y}`===tileKey&&g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)
+  entry.wildGrowth=confirm('Wild Growth: give Lucien Regenerating?');
+ return {[h]:entry};
+}
+async function movePerfectFinale(op,args,h){
+ pending=true;
+ try{
+  const result=await globalThis.ascMechanics33621.command(op,args,h);
+  if(!result?.error&&result.moved?.includes(h)){
+   if(!remote()){
+    const {fromKey,toKey}=result.enemyEntries1074[0];
+    const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number);
+    window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
+   }
+   await resolvePassives(h);
+   if(result.entryReceipt)await processEntry(result.entryReceipt);
+  }
+  return result;
+ }finally{pending=false;render()}
+}
+async function continuePerfectFinale(tileKey,footworkId){
+ const h=controlledHero(),receipt=R.perfectFinaleReceipt(g,h);
+ if(!receipt||pending||finaleInFlight||!permitted(h))return {error:'Perfect Finale cannot continue now.'};
+ const entryChoices=tileKey===null?{}:g.tiles[tileKey]&&perfectFinaleEntryChoices(h,tileKey);
+ if(!entryChoices)return {cancelled:true};
+ const args={finaleId:receipt.id,tileKey,entryChoices};
+ if(footworkId)args.footworkId=footworkId;
+ return movePerfectFinale('PERFECT_FINALE_CONTINUE_1061',args,h);
+}
+function attackPerfectFinale(enemyId){
+ const h=controlledHero(),receipt=R.perfectFinaleReceipt(g,h);
+ if(!receipt||pending||finaleInFlight||!permitted(h))return;
+ const command={finaleId:receipt.id,enemyId},target=R.perfectFinaleAttack(g,h,command);
+ if(!target)return;
+ const {chosen,actual}=target,[x,y]=chosen.tileKey.split(',').map(Number);
+ const prior=window.ascApplyingRoom33621,healthBefore=Number(actual.en.hp);
+ window.ascApplyingRoom33621=true;finaleAttackActive=true;
+ try{
+  window.runtimeHeroAttackEnemy(h,receipt.card,{en:chosen.en,t:chosen.t,x,y,d:0,dist:0},3,0);
+  if(remote()){
+   finaleInFlight={id:receipt.id,enemyId};
+   g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,perfectFinale1061:command};
+  }else R.recordPerfectFinaleAttack(g,h,receipt.id,[enemyId,actual.id],{damage:healthBefore-Number(actual.en.hp)});
+ }finally{window.ascApplyingRoom33621=prior;finaleAttackActive=false}
+ if(remote()&&!window.ascCombat33621?.flush('perfect-finale-1061')){
+  finaleInFlight=null;mpSend('REQUEST_STATE',{});
+ }
+ render();mpScheduleState();
+}
 async function play(card){
  const h=controlledHero();if(pending||!permitted(h)){const error='Start your own living Hero’s turn without a pending prompt before playing this card.';log(error);return {error}}
- const args={cardId:card.id,cardUid:card.uid||null},options=R.choices(g,h,card.id);
+ const args={cardId:card.id,cardUid:card.uid||null};
+ if(card.id==='H015-020'){
+  if(R.perfectFinaleUsed(g)){log('Perfect Finale has already been used this Quest.');return {error:'Perfect Finale has already been used this Quest.'}}
+  const cost=Math.max(0,3-Math.max(0,Number(R.body(g,h)?.nextCardDiscount)||0));
+  const destinations=R.perfectFinaleMoves(g,h,cost);
+  if(!destinations.length){log('Perfect Finale needs a legal connected revealed Location and enough Actions to enter it.');return {error:'No eligible Perfect Finale Move.'}}
+  const first=choose(destinations,'Perfect Finale: choose the first connected revealed Location (Cancel keeps the card)',entry=>entry.t.name+(entry.cost?' · '+entry.cost+' extra Action'+(entry.cost===1?'':'s'):''),true);
+  if(!first)return {cancelled:true};
+  args.tileKey=first.key;args.entryChoices=perfectFinaleEntryChoices(h,first.key);
+  if(!args.entryChoices)return {cancelled:true};
+  return movePerfectFinale('PLAY_HEAL_SUMMON',args,h);
+ }
+ const options=R.choices(g,h,card.id);
  if(R.MIRA_ATTACKS[card.id]){
  const spec=R.MIRA_ATTACKS[card.id],targets=R.miraTargets(g,h,card.id);
  if(!targets.length)return {error:'No eligible Enemy within range.'};
@@ -218,15 +320,33 @@ function install(){
   if(op==='PLAY_HEAL_SUMMON')return R.playCard(game,h,args,game===g?{log,kill:creditKill}:{});
   if(op==='CARD_ENTRY_COMPLETE')return R.completeEntry(game,h,args);
   if(op==='ROCKET_BOOTS_CONTINUE')return R.continueRocketBoots(game,h,args,game===g?{log}:{});
+  if(op==='PERFECT_FINALE_CONTINUE_1061')return R.continuePerfectFinale(game,h,args,game===g?{log}:{});
   if(op==='RESOLVE_HEAL_PASSIVE')return R.resolveChoice(game,h,args,game===g?{log}:{});
   if(op==='FIRE_TURRET')return R.fireTurret(game,h,args,game===g?{log,kill:creditKill}:{});
   if(op==='DEFEAT_SPIRIT_WOLF')return R.defeat(game,h,args);
   return actionBefore.apply(this,arguments);
  };
- const receiveBefore=window.mpHandleMessage;window.mpHandleMessage=function(message){if(message?.room===mpRoom&&message.type==='COMBAT_COMMAND_REJECTED'&&grandInFlight){grandInFlight=null;setTimeout(()=>{if(remote())mpSend('REQUEST_STATE',{})},0)}return receiveBefore.apply(this,arguments)};
+ const busyBefore=window.busy;
+ window.busy=function(){return !!R.perfectFinaleReceipt(g,controlledHero())||busyBefore.apply(this,arguments)};
+ const passBefore=window.passHero32521;
+ window.passHero32521=function(){
+  if(R.perfectFinaleReceipt(g,controlledHero())){log('Finish Perfect Finale before ending this Hero’s turn.');return}
+  return passBefore.apply(this,arguments);
+ };
+ const receiveBefore=window.mpHandleMessage;window.mpHandleMessage=function(message){
+  if(message?.room===mpRoom&&message.type==='COMBAT_COMMAND_REJECTED'&&(grandInFlight||finaleInFlight)){
+   grandInFlight=null;finaleInFlight=null;setTimeout(()=>{if(remote())mpSend('REQUEST_STATE',{})},0);
+  }
+  const out=receiveBefore.apply(this,arguments);
+  if(finaleInFlight&&message?.room===mpRoom&&['STATE','ADVENTURE_RESUME'].includes(message.type)){
+   const receipt=R.perfectFinaleReceipt(g,controlledHero());
+   if(message.type==='ADVENTURE_RESUME'||receipt?.id!==finaleInFlight.id||receipt.attacked.includes(finaleInFlight.enemyId)){finaleInFlight=null;markers()}
+  }
+  return out;
+ };
  const playBefore=window.playExtraCard;window.playExtraCard=function(card){if(R.CARDS[card?.id])return play(card);return playBefore.apply(this,arguments)};
  const renderBefore=window.render;window.render=function(){if(g)R.reconcile(g);const out=renderBefore.apply(this,arguments);markers();const entry=g?.healingEntries33627?.[controlledHero()];if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);return out};
- globalThis.ascHealingSummons33627={play,defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
+ globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,160),{once:true});else install();
 })();

@@ -23,7 +23,7 @@ test.afterAll(async()=>{
  fs.rmSync(dir,{recursive:true,force:true});
 });
 
-function prepare({online=false,branch,ironwoodRecipe}){
+function prepare({online=false,branch,ironwoodRecipe,fullStock=false}){
  closeInventory();init('Q004',online?['Aldric','Lyra']:['Aldric']);
  g.campaign.instanceId32537=`ancient-oak-${online?'room':'solo'}-${branch}`;
  const base=['L001','L002','L003','L006','L007','L010','L019','L022','L043'];
@@ -57,8 +57,11 @@ function prepare({online=false,branch,ironwoodRecipe}){
   }
  }
  const reward=ironwoodRecipe?'LT046':branch==='loot'?'LT044':'LT045';
- g.lootDeck=g.lootDeck.filter(id=>id==='LT039'||id===reward);
- g.lootDiscard=[];g.equipmentDecks={Common:[],Uncommon:[],Rare:['EQ047'],Epic:[],Legendary:[]};
+ if(!fullStock){
+  g.lootDeck=g.lootDeck.filter(id=>id==='LT039'||(branch==='loot'?id==='LT044':id==='LT045'));
+  g.equipmentDecks={Common:[],Uncommon:[],Rare:['EQ047'],Epic:[],Legendary:[]};
+ }
+ g.lootDiscard=[];
  if(ironwoodRecipe)g.equipmentDecks.Uncommon.push(ironwoodRecipe.result);
  g.hp=6;g.gold=100;g.actions=3;g.activeHero='Aldric';lobbyClose();render();
  if(online)g.conditions=['Vulnerable'];
@@ -297,4 +300,216 @@ test('Two-client Ancient Oak Ironwood Loot pays for Tower Shield once at Stonebr
   await open(peer);await join(peer,atForge,'Lyra');
   await expect.poll(()=>peer.evaluate(ironwoodState,ironwoodShield)).toEqual(after);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+
+function prepareStaffRoute({prior,quest}){
+ const c=prior.campaign,priorQuest=quest==='Q025'?'Q004':'Q035';
+ init(quest,prior.partyHeroes);
+ for(const field of ['gold','reputation','inventory','lootDeck','lootDiscard','equipmentDecks'])g[field]=structuredClone(prior[field]);
+ const day=quest==='Q025'?1:3,event=quest==='Q025'?'WE009':'WE012';
+ const history=structuredClone(c.history||[]);
+ if(quest==='Q036')history.push({quest:'Q035',event,day:day-1,outcome:'Completed'});
+ Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,day,downtime:false,campaignEnded:false,
+  instanceId32537:c.instanceId32537,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:c.instanceId32537,
+  history,questStatus:{...c.questStatus,[quest]:'Available',...(quest==='Q036'?{Q035:'Completed'}:{})},
+  afterQuestExplore32920:{active:false,quest:priorQuest},afterQuestExploreDismissed32920:{[priorQuest]:true},
+  professionMastery3280:{Enchanting:7},factionReputation3342:{},
+  questRewardReceipts33622:structuredClone(c.questRewardReceipts33622||{})});
+ // Keep the chosen First Visit proof when preparing a later published scenario.
+ for(const field of ['firstVisitCacheSolo1061','firstVisitCaches1061'])if(prior[field])g[field]=structuredClone(prior[field]);
+ g.round=10;g.activeHero='Aldric';g.phase='Hero Phase';g.hp=10;g.actions=3;
+ if(quest==='Q025'){
+  const shaft=g.pool.find(tile=>tile.id==='L096');
+  if(!shaft)throw Error('The Q025 location pool must include Split Shaft.');
+  g.tiles={'0,0':{...shaft,revealed:true,revealResolved:true,visited:true,enemies:[]}};
+  g.hero={x:0,y:0};
+  g.campaign.c34Quest={id:quest,resolved:false,counters:{collapse:1},flags:{optional:{},revealed:{L096:true}},
+   objectives:{'L095#0':{loc:'L095',hp:0,max:1},'L096#1':{loc:'L096',hp:1,max:1},'L097#2':{loc:'L097',hp:1,max:1}}};
+ }else{
+  for(const id of ['LT101','LT067']){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error(`The Loot Deck must still hold one ${id}.`);
+   g.lootDeck.splice(index,1);addInventoryItem('Aldric',id,'loot',1);
+  }
+  if(g.lootDeck.filter(id=>id==='LT159').length!==1||g.equipmentDecks.Epic.filter(id=>id==='EQ066').length!==1){
+   throw Error('The real prepared deck must still contain one Crystal and one Epic Staff.');
+  }
+  const wards=prior.partyHeroes.length===1?2:3;
+  g.campaign.c3SavedFacilities={L089:true};
+  g.campaign.c34Quest={id:quest,resolved:false,counters:{},flags:{transformed:true,heartforgedSurge:true,optional:{},revealed:{L124:true}},
+   objectives:Object.fromEntries(Array.from({length:wards},(_,index)=>[`L124#${index}`,{loc:'L124',hp:0,max:2}]))};
+  const king=encounterEnemy320('E068');Object.assign(king,{enemyId:'E068',hp:1,armor:0});
+  g.tiles['0,0'].enemies=[king];
+ }
+ lobbyClose();render();
+ const snapshot=serializableGameState();
+ snapshot.adventureStarted32723=snapshot.game.adventureStarted32723=true;
+ return snapshot;
+}
+
+function inspectStaffRoute(game=g){
+ const c=game.campaign;
+ const count=(rows,id)=>(rows||[]).reduce((sum,row)=>sum+(typeof row==='string'?Number(row===id):row.id===id?Number(row.qty??1):0),0);
+ const ids=['LT045','LT067','LT101','LT159','EQ066'];
+ return {gold:game.gold,actions:game.actions,position:game.hero,location:game.tiles['0,0'].id,
+  stock:{bark:count(game.lootDeck,'LT045'),crystal:count(game.lootDeck,'LT159'),staff:count(game.equipmentDecks.Epic,'EQ066')},
+  inventory:Object.fromEntries(game.partyHeroes.map(hero=>[hero,Object.fromEntries(ids.map(id=>[id,count(game.inventory[hero],id)]))])),
+  discard:game.lootDiscard,ended:c.campaignEnded,firstCollapse:c.questStatus.Q025,mountain:c.questStatus.Q036,
+  rewards:Object.values(c.questRewardReceipts33622||{}).filter(row=>['Q025','Q036'].includes(row.quest)),
+  tree:game.firstVisitCacheSolo1061?.entries?.L045?.reward??game.firstVisitCaches1061?.entries?.L045?.reward};
+}
+
+async function earnBark(page){
+ await encounter(page,{blessingAction:'Decline'});
+ await activate(page.locator('[data-ancient-oak-reward="bark"]'));
+ await expect.poll(()=>page.evaluate(inspectStaffRoute)).toMatchObject({stock:{bark:0,crystal:1,staff:1},
+  inventory:{Aldric:{LT045:1,LT159:0}},tree:{name:'Roots of Ages',choice:'bark',itemIds:['LT045']}});
+}
+
+async function finishFirstCollapse(page){
+ await expect.poll(()=>page.evaluate(()=>ascDowntimeRules33622.arcaneForgeUnlocked(g))).toBe(false);
+ await activate(page.locator('#questObjectiveStatus').getByRole('button',{name:'Quest Interaction · 1 Action',exact:true}));
+ await expect.poll(()=>page.evaluate(inspectStaffRoute)).toMatchObject({firstCollapse:'Completed',
+  rewards:[{quest:'Q025',event:'WE009'}],inventory:{Aldric:{LT045:1,LT159:0}}});
+ await expect.poll(()=>page.evaluate(()=>ascDowntimeRules33622.arcaneForgeUnlocked(g))).toBe(true);
+}
+
+async function finishMountainHeart(page,room){
+ const choice=page.getByRole('group',{name:'Mountain Heart choice'}).getByRole('button',{name:'Harmonize the Mountain Heart',exact:true});
+ await expect(choice).toHaveCount(0);
+ await activate(page.locator('#attack'));
+ let afterAttack;
+ if(room){
+  await expect.poll(()=>room.persisted().campaign.c34Quest.flags.heartforgedDefeated,{timeout:10000}).toBe(true);
+  afterAttack=await page.evaluate(()=>{const at=staffRoutePackets.length;mpSend('REQUEST_STATE',{});return at});
+  await page.waitForFunction(at=>staffRoutePackets.slice(at).some(packet=>packet.type==='ROOM_STATE'),afterAttack,{timeout:8000});
+ }
+ await activate(choice);
+ if(room){
+  const response=await page.waitForFunction(at=>staffRoutePackets.slice(at).find(packet=>
+   ['Q036_MOUNTAIN_HEART_CHOICE_ACK','Q036_MOUNTAIN_HEART_CHOICE_REJECTED'].includes(packet.type)),afterAttack,{timeout:8000});
+  const packet=await response.jsonValue();
+  expect(packet.type,packet.data?.reason||packet.data?.error).toBe('Q036_MOUNTAIN_HEART_CHOICE_ACK');
+ }
+ const proof={stock:{bark:0,crystal:0,staff:1},inventory:{Aldric:{LT045:1,LT067:1,LT101:1,LT159:1,EQ066:0}},
+  location:'L124',ended:true,firstCollapse:'Completed',mountain:'Completed',
+  rewards:[{quest:'Q025',event:'WE009'},{quest:'Q036',event:'WE012',mountainHeartChoice:'Harmonize',
+   mountainHeartCrystal1061:{itemId:'LT159',status:'awarded',hero:'Aldric'}}]};
+ await expect.poll(()=>page.evaluate(inspectStaffRoute)).toMatchObject(proof);
+}
+
+async function craftAncientGroveStaff(page){
+ await activate(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await activate(page.locator('#invTabDowntime'));
+ const downtimer=page.locator('[data-downtime-hero33622="Aldric"]');
+ await activate(downtimer.getByRole('button',{name:'Craft',exact:true}));
+ await expect(downtimer).toContainText('Chosen: Craft');
+ await activate(page.locator('#invTabCrafting'));
+ await page.locator('#craftSearch').fill('CR129');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR129 — Staff of the Ancient Grove'});
+ const button=recipe.getByRole('button',{name:'Craft',exact:true});
+ await expect(button).toBeDisabled();
+ await expect(recipe).toContainText('Requires Arcane Forge');
+ await activate(page.getByRole('button',{name:'Visit Legendary Forge',exact:true}));
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · High Forge · Legendary Forge');
+ await expect(recipe).toHaveCount(0);
+ await activate(page.getByRole('button',{name:'Visit Arcane Forge',exact:true}));
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · High Forge · Arcane Forge');
+ for(const requirement of ['Ancient Bark x2','Rough Emerald x1','Aether Bloom x1','Crystal of Creation covers one Ancient Bark.']){
+  await expect(recipe).toContainText(requirement);
+ }
+ const quote=await page.evaluate(()=>recipeState(ascDowntimeRules33622.recipe('CR129'),'Aldric').downtimeCraft33622);
+ expect(quote).toMatchObject({goldSpent:155,materialSubstitution:{id:'LT045',qty:1},consumeCrystal:false});
+ expect(quote.materials.map(({id,qty})=>[id,qty])).toEqual([['LT045',1],['LT101',1],['LT067',1]]);
+ const before=await page.evaluate(inspectStaffRoute);
+ const crafted={...before,gold:before.gold-155,stock:{...before.stock,staff:0},discard:[...before.discard,'LT045','LT101','LT067'],
+  inventory:{...before.inventory,Aldric:{LT045:0,LT067:0,LT101:0,LT159:1,EQ066:1}}};
+ await activate(button);
+ await expect.poll(()=>page.evaluate(inspectStaffRoute)).toEqual(crafted);
+ await expect(button).toBeDisabled();
+ return crafted;
+}
+
+test('The stocked Ancient Oak Bark and earned Mountain Heart Crystal fund the Arcane Forge staff in solo',async({page})=>{
+ test.setTimeout(85000);
+ await open(page);
+ await page.evaluate(prepare,{branch:'bark',fullStock:true});
+ await earnBark(page);
+ await page.evaluate(({source,quest})=>(0,eval)('('+source+')')({prior:structuredClone(g),quest}),{source:prepareStaffRoute.toString(),quest:'Q025'});
+ await finishFirstCollapse(page);
+ await page.evaluate(({source,quest})=>(0,eval)('('+source+')')({prior:structuredClone(g),quest}),{source:prepareStaffRoute.toString(),quest:'Q036'});
+ await finishMountainHeart(page);
+ const crafted=await craftAncientGroveStaff(page),saved=await page.evaluate(()=>buildSaveFile('Staff of the Ancient Grove'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(save=>{lobbyClose();applyLoadedSave(save)},saved);
+ expect(await page.evaluate(inspectStaffRoute)).toEqual(crafted);
+});
+
+async function staffRouteRoom(browser,quest,prior){
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const close=()=>Promise.allSettled(contexts.map(context=>context.close()));
+ try{
+  const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([open(actor),open(peer)]);
+  const state=quest==='Q004'?await actor.evaluate(prepare,{online:true,branch:'bark',fullStock:true}):
+   await actor.evaluate(prepareStaffRoute,{prior,quest});
+  const code=`BARK${quest}${Date.now()}`,file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(actor,code,'Aldric');await join(peer,code,'Lyra');
+  await actor.evaluate(()=>ascRoomTurn33618.claim());
+  await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  return {actor,peer,code,close,persisted:()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game};
+ }catch(error){await close();throw error}
+}
+
+test('The stocked Ancient Oak Bark and earned Mountain Heart Crystal fund the Arcane Forge staff in a room',async({browser})=>{
+ test.setTimeout(190000);
+ let bark,collapse;
+ const oak=await staffRouteRoom(browser,'Q004');
+ try{
+  await earnBark(oak.actor);
+  await expect.poll(()=>oak.peer.evaluate(inspectStaffRoute)).toMatchObject({inventory:{Aldric:{LT045:1},Lyra:{LT045:0}}});
+  bark=oak.persisted();
+  expect(inspectStaffRoute(bark)).toMatchObject({stock:{bark:0},inventory:{Aldric:{LT045:1}}});
+ }finally{await oak.close()}
+ const ironhaven=await staffRouteRoom(browser,'Q025',bark);
+ try{
+  await finishFirstCollapse(ironhaven.actor);
+  await expect.poll(()=>ironhaven.peer.evaluate(inspectStaffRoute)).toMatchObject({firstCollapse:'Completed',rewards:[{quest:'Q025',event:'WE009'}]});
+  collapse=ironhaven.persisted();
+ }finally{await ironhaven.close()}
+ const mountain=await staffRouteRoom(browser,'Q036',collapse);
+ const {actor,peer,code}=mountain;
+ try{
+  await actor.evaluate(()=>{
+   window.staffRoutePackets=[];const receive=mpHandleMessage,send=mpSend;
+   mpHandleMessage=function(packet){staffRoutePackets.push(packet);return receive.apply(this,arguments)};
+   mpSend=function(type,data){
+    if(type==='STATE'||type==='GAME_PATCH_3322')return false;
+    if(type==='DOWNTIME_COMMAND'&&data.recipeId==='CR129')window.staffRouteCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await peer.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type){return type==='STATE'||type==='GAME_PATCH_3322'?false:send.apply(this,arguments)};
+  });
+  await finishMountainHeart(actor,mountain);
+  await expect.poll(()=>peer.evaluate(inspectStaffRoute)).toMatchObject({inventory:{Aldric:{LT045:1,LT159:1},Lyra:{LT159:0}}});
+  const crafted=await craftAncientGroveStaff(actor);
+  const command=await actor.evaluate(()=>staffRouteCommand);
+  expect(command).toMatchObject({hero:'Aldric',op:'CRAFT_RECIPE',recipeId:'CR129',craftSite:'L089'});
+  const accepted=await actor.evaluate(id=>staffRoutePackets.find(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data.id===id)?.data.result,command.id);
+  expect(accepted).toMatchObject({goldSpent:155,materialSubstitution:{id:'LT045',qty:1},consumeCrystal:false});
+  await actor.evaluate(()=>mpSend('DOWNTIME_COMMAND',staffRouteCommand));
+  await actor.waitForFunction(id=>staffRoutePackets.some(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data.id===id&&packet.data.duplicate),command.id);
+  await expect.poll(()=>peer.evaluate(inspectStaffRoute)).toEqual(crafted);
+  expect(inspectStaffRoute(mountain.persisted())).toEqual(crafted);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await join(peer,code,'Lyra');
+  await expect.poll(()=>peer.evaluate(inspectStaffRoute)).toEqual(crafted);
+ }finally{await mountain.close()}
 });

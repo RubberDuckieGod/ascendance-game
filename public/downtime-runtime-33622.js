@@ -22,19 +22,23 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 const currentRoom=()=>typeof mpRoom==='undefined'?'':String(mpRoom||'');
 const remoteMode=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!currentRoom();
 const connected=()=>remoteMode()&&typeof mpConnected==='function'&&mpConnected()&&!!mpJoinReady&&typeof mpSocket!=='undefined'&&mpSocket?.readyState===1;
-const forgeVisitTools={L089:'Legendary Forge',L107:'Sacred Forge'};
-const forgeVisitKey=(hero,site)=>JSON.stringify([currentRoom(),G()?.campaign?.instanceId32537,R().token(G()),hero,site]);
-function craftSite(hero,tool){
+const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107'};
+const forgeVisitKey=(hero,tool)=>JSON.stringify([currentRoom(),G()?.campaign?.instanceId32537,R().token(G()),hero,tool]);
+function craftVisitTool(hero){
  if(forgeVisit===null)return null;
- return Object.keys(forgeVisitTools).find(site=>forgeVisit===forgeVisitKey(hero,site)&&
-  (!tool||forgeVisitTools[site]===tool)&&R()?.availableTool?.(G(),hero,forgeVisitTools[site],site))||null;
+ return Object.keys(forgeVisitSites).find(tool=>forgeVisit===forgeVisitKey(hero,tool)&&
+  R()?.availableTool?.(G(),hero,tool,forgeVisitSites[tool]))||null;
 }
-function toggleForgeVisit(hero,site){
- if(!Object.hasOwn(forgeVisitTools,site)||!R()?.availableTool?.(G(),hero,forgeVisitTools[site],site)||typeof mpCanControl==='function'&&!mpCanControl(hero))return;
- forgeVisit=craftSite(hero)===site?null:forgeVisitKey(hero,site);
+function craftSite(hero,tool){
+ const selected=craftVisitTool(hero);
+ return selected&&(!tool||selected===tool)?forgeVisitSites[selected]:null;
+}
+function toggleForgeVisit(hero,tool){
+ const site=forgeVisitSites[tool];
+ if(!site||!R()?.availableTool?.(G(),hero,tool,site)||typeof mpCanControl==='function'&&!mpCanControl(hero))return;
+ forgeVisit=craftVisitTool(hero)===tool?null:forgeVisitKey(hero,tool);
  redraw();
 }
-const toggleLegendaryForgeVisit=hero=>toggleForgeVisit(hero,'L089');
 const inventoryPending=state=>!!(state?.inFlight||state?.queued);
 const name=hero=>typeof heroDisplayName==='function'?heroDisplayName(hero):hero;
 function notice(title,message){if(typeof showLootNotice==='function')showLootNotice(title,message)}
@@ -628,7 +632,7 @@ function install(){
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};
  };
- window.ascDowntime33622={choose,craft,craftSite,toggleLegendaryForgeVisit,toggleForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
+ window.ascDowntime33622={choose,craft,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
  renderPending();
 }
 install();

@@ -934,6 +934,53 @@ test('Arcane Forge upgrades preserve all six printed Equipment ingredients',()=>
  }
 });
 
+test('CR129 visits only a functioning, unlocked Arcane Forge and transfers its sole stocked Staff',()=>{
+ const g=mountainHeartCrafter('CR129'),site={craftSite:'L089'};
+ g.roomAuthority3300={};g.equipmentDecks={Epic:['EQ066','EQ033']};
+ g.inventory.Rowan.find(item=>item.id==='LT045').qty=1;
+ g.inventory.Rowan.push({key:'loot:LT159',kind:'loot',id:'LT159',qty:1});
+ const craft=game=>rules.craft(game,'Rowan','CR129',site);
+ const quote=(game,location='L089')=>rules.craftState(game,'Rowan','CR129',null,location);
+ assert.equal(rules.availableTool(g,'Rowan','Legendary Forge','L089')?.id,'L089');
+ unchangedAfterError(g,()=>craft(g));
+ g.campaign.questStatus.Q025='Completed';
+ unchangedAfterError(g,()=>craft(g));
+ const instance=g.campaign.instanceId32537,key=`${instance}|WE009|Q025|1|Completed`;
+ g.campaign.questRewardReceipts33622[key]={key,quest:'Q025',event:'WE009',instance,day:1};
+ const ordinaryDowntime=structuredClone(g);
+ ordinaryDowntime.campaign.campaignEnded=false;ordinaryDowntime.campaign.questStatus.Q036='Available';
+ assert.equal(rules.availableTool(ordinaryDowntime,'Rowan','Arcane Forge','L089')?.id,'L089');
+ assert.equal(rules.availableTool(ordinaryDowntime,'Rowan','Legendary Forge','L089'),null);
+ assert.match(quote(g,null).error,/Requires Arcane Forge/);
+ assert.match(quote(g,'L107').error,/Choose a valid crafting site/);
+ const conditions=[
+  [game=>game.campaign.c3CampaignVictory=false,/Requires Arcane Forge/],
+  [game=>game.campaign.c3SavedFacilities.L089=false,/Requires Arcane Forge/],
+  [game=>game.campaign.facilityChanges={L089:{disabled:['Arcane Forge']}},/Requires Arcane Forge/],
+  [game=>game.tiles['1,0']={id:'L089',revealed:true,enemies:[{hp:1}]},/Requires Arcane Forge/],
+  [game=>game.campaign.downtime=false,/Craft during Campaign Downtime/],
+  [game=>game.inventory.Rowan=game.inventory.Rowan.filter(item=>item.id!=='LT159'),/Missing Ancient Bark: 1\/2/],
+  [game=>game.inventory.Rowan=game.inventory.Rowan.filter(item=>item.id!=='LT067'),/Missing Aether Bloom: 0\/1/],
+  [game=>game.equipmentDecks.Epic=['EQ033'],/one available card/],
+  [game=>game.equipmentDecks.Epic.push('EQ066'),/stock is inconsistent/],
+  [game=>game.inventory.Lyra=[{id:'EQ066',kind:'equipment',qty:1}],/party already has/],
+ ];
+ for(const [change,error] of conditions){
+  const trial=structuredClone(g);change(trial);
+  assert.match(quote(trial).error,error);unchangedAfterError(trial,()=>craft(trial));
+ }
+ const before=structuredClone(g),result=craft(g);
+ assert.equal(result.goldSpent,155);assert.equal(result.consumeCrystal,false);
+ assert.deepEqual(result.materialSubstitution,{id:'LT045',qty:1});
+ assert.deepEqual(g.lootDiscard,['LT045','LT101','LT067']);
+ assert.deepEqual(g.equipmentDecks.Epic,['EQ033']);
+ assert.equal(rules.ingredientQuantity(g,'Rowan','LT159','CR129'),1);
+ assert.equal(g.inventory.Rowan.filter(item=>item.id==='EQ066').length,1);
+ assert.deepEqual(g.tiles,before.tiles);assert.deepEqual(g.heroRuntimeStates,before.heroRuntimeStates);
+ const reload=JSON.parse(JSON.stringify(g));
+ unchangedAfterError(reload,()=>craft(reload));
+});
+
 test('Downtime respects a closed crafting service until the campaign restores it',()=>{
  const g=crafter();
  g.tiles={'0,0':{id:'L000',name:'Stonebrook'}};

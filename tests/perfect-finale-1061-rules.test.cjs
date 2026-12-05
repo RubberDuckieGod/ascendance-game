@@ -1,0 +1,138 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const R=require('../public/healing-summons-rules-33627.js');
+const W=require('../public/enemy-world-v1074.js');
+
+const hero='Lucien';
+const card={id:'H015-020',uid:'real-finale',name:'Perfect Finale',cost:3};
+const use=(game,args={})=>R.playCard(game,hero,{cardId:card.id,cardUid:card.uid,tileKey:'1,0',...args},{commandId:'paid-finale'});
+const step=(game,tileKey)=>R.continuePerfectFinale(game,hero,{finaleId:'paid-finale',tileKey});
+const enemy=(id,name)=>({id,roomEnemyId3301:name,enemyUid1074:name,hp:12,maxHp:12,conditions:[]});
+function setup(){
+ const t=(name,edges)=>({name,id:'L002',edges,visited:true,enemies:[],traits:[]});
+ const game={partyHeroes:[hero],activeHero:hero,round:2,phase:'Hero Phase',
+  campaign:{instanceId32537:'same-campaign',currentQuest:'Q003',questAttempt:1,downtime:false},
+  heroRuntimeStates:{[hero]:{hp:9,x:0,y:0,actions:3,conditions:[],hand:[{...card}],discard:[]}},
+  tiles:{'0,0':t('Start',{E:true}),'1,0':t('First',{E:true,W:true}),
+   '2,0':t('Second',{E:true,W:true}),'3,0':t('Third',{W:true})}};
+ W.state(game);
+ return game;
+}
+
+test('Perfect Finale leaves Actions and the held card intact when its first Move cannot be committed',()=>{
+ const game=setup(),b=R.body(game,hero);
+ assert.match(use(game,{tileKey:null}).error,/legal connected/);
+ assert.match(use(game,{cardUid:'different-copy'}).error,/acting Hero’s hand/);
+ game.tiles['0,0'].traits.push('Difficult Terrain');
+ assert.match(use(game).error,/entry cost/);
+ assert.equal(b.actions,3);
+ assert.deepEqual(b.hand,[card]);
+ assert.equal(R.perfectFinaleUsed(game),false);
+ assert.equal(R.perfectFinaleReceipt(game,hero),null);
+ b.actions++;
+ assert.equal(use(game).cost,4);
+ assert.equal(b.actions,0);
+ assert.deepEqual(b.discard,[card]);
+ assert.equal(R.perfectFinaleUsed(game),true);
+});
+
+test('Perfect Finale once-per-Quest receipt survives a stale snapshot and rejects a second paid play',()=>{
+ const game=setup(),stale=structuredClone(game),b=R.body(game,hero);
+ const first=use(game);
+ assert.equal(first.cost,3);
+ assert.equal(first.moved[0],hero);
+ const forged=structuredClone(game);
+ R.preservePerfectFinale(stale,forged);
+ assert.equal(R.perfectFinaleUsed(forged),false);
+ assert.equal(R.perfectFinaleReceipt(forged,hero),null);
+ R.preservePerfectFinale(game,stale);
+ assert.equal(R.perfectFinaleUsed(stale),true);
+ assert.deepEqual(R.perfectFinaleReceipt(stale,hero),R.perfectFinaleReceipt(game,hero));
+ assert.equal(step(game,null).finished,true);
+ b.actions=3;
+ b.hand.push(b.discard.pop());
+ assert.match(use(game,{tileKey:'2,0'}).error,/already been used this Quest/);
+ assert.equal(b.actions,3);
+ assert.deepEqual(b.hand,[card]);
+ const fresh=structuredClone(game);
+ fresh.campaign.questAttempt=2;
+ R.preservePerfectFinale(game,fresh,{freshAttempt:true});
+ assert.equal(R.perfectFinaleUsed(fresh),false);
+ assert.equal(R.perfectFinaleReceipt(fresh,hero),null);
+});
+
+test('Perfect Finale continuation binds the two actual Moves and three different Enemies to its owner',()=>{
+ const game=setup(),first=game.tiles['1,0'],second=game.tiles['2,0'];
+ first.enemies=[enemy('E001','first')];
+ second.enemies=[enemy('E002','second'),enemy('E003','third'),enemy('E004','fourth')];
+ use(game);
+ const attack=enemyId=>R.perfectFinaleAttack(game,hero,{finaleId:'paid-finale',enemyId});
+ assert.match(step(game,'2,0').error,/connected revealed/);
+ assert.equal(attack('second'),null);
+ assert.equal(R.perfectFinaleAttack(game,'Aldric',{finaleId:'paid-finale',enemyId:'first'}),null);
+ assert.ok(attack('first'));
+ R.recordPerfectFinaleAttack(game,hero,'paid-finale',['first','first']);
+ assert.equal(attack('first'),null);
+ first.enemies[0].hp=0;
+ assert.equal(step(game,'2,0').tileKey,'2,0');
+ for(const id of ['second','third']){
+  assert.ok(attack(id));
+  R.recordPerfectFinaleAttack(game,hero,'paid-finale',[id,id]);
+ }
+ assert.equal(attack('fourth'),null);
+ assert.match(step(game,'3,0').error,/second Move/);
+ assert.equal(step(game,null).finished,true);
+ assert.equal(R.perfectFinaleUsed(game),true);
+});
+
+test('Fancy Footwork needs actual damage, a free connected departure and no other engaging Enemy',()=>{
+ const game=setup(),b=R.body(game,hero),tile=game.tiles['1,0'];
+ game.levels={Lucien:2};
+ tile.enemies=[enemy('E001','target'),enemy('E002','another')];
+ use(game);
+ R.recordPerfectFinaleAttack(game,hero,'paid-finale',['target','target'],{damage:2});
+ assert.equal(b.perfectFinale1061.footwork,undefined);
+ tile.enemies[0].hp=0;
+ R.recordPerfectFinaleAttack(game,hero,'paid-finale',['another','another'],{damage:0});
+ assert.equal(b.perfectFinale1061.footwork,undefined);
+ tile.enemies.push(enemy('E003','next'));tile.enemies[1].hp=0;
+ R.recordPerfectFinaleAttack(game,hero,'paid-finale',['next','next'],{damage:2});
+ const offer=b.perfectFinale1061.footwork;
+ assert.ok(offer);
+ assert.match(step(game,'2,0').error,/Fancy Footwork/);
+ assert.match(R.continuePerfectFinale(game,hero,{finaleId:'paid-finale',footworkId:offer.id,tileKey:'3,0'}).error,/legal connected/);
+ assert.equal(b.actions,0);
+ assert.equal(b.x,1);
+ assert.equal(b.perfectFinale1061.footwork.id,offer.id);
+ const move=R.continuePerfectFinale(game,hero,{finaleId:'paid-finale',footworkId:offer.id,tileKey:'2,0'});
+ assert.equal(move.tileKey,'2,0');
+ assert.equal(b.actions,0);
+ assert.equal(b.perfectFinale1061.steps,1);
+ assert.equal(b.perfectFinale1061.entered,'1,0');
+ assert.equal(game.heroAbilityRuntime3362.round['Lucien::Fancy Footwork'],game.round);
+ assert.equal(R.perfectFinaleTargets(game,hero).length,0);
+ assert.match(R.continuePerfectFinale(game,hero,{finaleId:'paid-finale',footworkId:offer.id,tileKey:'3,0'}).error,/current Fancy Footwork/);
+});
+
+test('Only an unspent equipped Halberd can claim one damage to a different visible Enemy here',()=>{
+ const game=setup(),tile=game.tiles['1,0'];
+ const primary=enemy('E001','target'),eligible=enemy('E002','neighbor'),hidden=enemy('E003','hidden');
+ hidden.conditions.push('Hidden');
+ tile.enemies=[primary,eligible,hidden];game.tiles['2,0'].enemies=[enemy('E004','distant')];
+ game.equipped={Lucien:{Weapon:'EQ032'}};
+ const target={id:'target',t:tile};
+ const event={enemyId:'neighbor',incoming:1,attack:{attackerId:hero,isAttack:false,damageType:'Physical',finaleEquipment1061:'EQ032'}};
+ const check=variant=>R.permitPerfectFinaleSweep(game,hero,target,{...event,...variant});
+ assert.equal(check(),true);
+ for(const variant of [
+  {enemyId:'target'},{enemyId:'distant'},{enemyId:'hidden'},{incoming:2},
+  {attack:{...event.attack,isAttack:true}},{attack:{...event.attack,finaleEquipment1061:'EQ018'}}
+ ])assert.equal(check(variant),false);
+ game.equipped.Lucien.Weapon='EQ018';
+ assert.equal(check(),false);
+ game.equipped.Lucien.Weapon='EQ032';
+ R.markPerfectFinaleSweep(game,hero);
+ assert.equal(check(),false);
+});

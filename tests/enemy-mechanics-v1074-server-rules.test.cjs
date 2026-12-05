@@ -582,3 +582,37 @@ test('damage and Hero receipt replay guards survive an actual room-server proces
  const heroReplay=await resumed.rpc('HERO_COMMAND','',{...heroData,id:heroAck.data.id});assert.equal(heroReplay.data.duplicate,true);
  const now=(await resumed.canonical()).data.game;assert.equal(now.lyra.hp,expected.lyra.hp);assert.equal(one(now).hp,one(expected).hp);assert.deepEqual(one(now).enemyState1074,one(expected).enemyState1074);
 });
+
+test('LT141 room applies co-located Chalice to paid and explicit free Rest with one durable recovery each',{timeout:20000},async()=>{
+ const deck=require('../public/encounter-deck-rules-33624.js');
+ const quietRoad=deck.catalog({}).find(card=>card.id==='EN030'),chalice={key:'loot:LT141',kind:'loot',id:'LT141',qty:1};
+ assert.ok(quietRoad);
+ const prepared=g=>{
+  g.tiles['0,0'].enemies=[];g.lyra.hp=2;
+  g.inventory.Aldric=[{...chalice}];g.encDeck=[structuredClone(quietRoad)];
+ };
+ const {a:lyra,b:aldric}=await room('E001',{setup:prepared});
+ const rest={id:'rest-with-chalice'};
+ const first=await lyra.rpc('MECHANICS_COMMAND','REST',rest);
+ assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+ assert.deepEqual(first.data.result,{heal:4,draw:0,cost:2,rations:false});
+ assert.equal((await lyra.rpc('MECHANICS_COMMAND','REST',rest)).data.duplicate,true);
+ const paid=(await aldric.canonical()).data.game;
+ assert.equal(paid.lyra.hp,6);assert.equal(paid.lyra.actions,1);
+ assert.deepEqual(paid.inventory.Aldric,[chalice]);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,lyra.room+'.json'),'utf8')).state.game.lyra.hp,6);
+
+ const {a:traveler,b:observer}=await room('E001',{setup:prepared});
+ const draw=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Search Card',origin:{x:0,y:0,hero:'Lyra'},fixedSeverity:3});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.id,'EN030');
+ const resolve={id:'quiet-road-chalice-rest',encounterSerial33621:draw.data.result.pending.encounterSerial33621,encounterChoices1070:{rest:'Lyra'}};
+ const result=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve);
+ assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+ assert.equal((await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve)).data.duplicate,true);
+ const free=(await observer.canonical()).data.game;
+ assert.equal(free.lyra.hp,6);assert.equal(free.lyra.actions,3);
+ assert.deepEqual(free.inventory.Aldric,[chalice]);
+ assert.equal(free.encDiscard.filter(card=>card.id==='EN030').length,1);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,traveler.room+'.json'),'utf8')).state.game.lyra.hp,6);
+});

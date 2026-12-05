@@ -48,3 +48,21 @@ test('EN046 cave-in damage and movement marker, clear costs one general Action',
 test('EN052 final Fracture reward once, invalid choice and missing Actions leave state unchanged',()=>{const c=card('EN052'),g=play(fixture(c),pending(c,1)).game,token=E.hazardsAt(g,'0,0')[0];assert.equal(token.kind,'fracture');const before=JSON.stringify(g);assert.ok(E.clearHazard(g,'Aldric',{tokenId:token.id}).error);assert.equal(JSON.stringify(g),before);assert.deepEqual(E.clearHazard(g,'Aldric',{tokenId:token.id,reward:'gold'}).reward,{gold:20});assert.equal(g.gold,120);assert.ok(E.clearHazard(g,'Aldric',{tokenId:token.id,reward:'gold'}).error);assert.equal(g.gold,120)});
 
 test('Watch Checkpoint, Flooded Passage and Fractured Causeway spawn their printed enemies using the actual server registry',()=>{for(const [id,severity,expected] of [['EN033',5,['E038']],['EN033',7,['E036','E038','E038']],['EN037',7,['E039']]]){const c=card(id),out=play(fixture(c),pending(c,severity));assert.ok(!out.error,out.error);assert.deepEqual(Object.values(out.game.tiles).flatMap(t=>t.enemies.map(e=>e.workbookId)).sort(),expected);}const c=card('EN052'),out=play(fixture(c),pending(c,5));assert.ok(!out.error,out.error);assert.ok(out.result.spawned.length>0);});
+
+test('LT141 increases Quiet Road’s explicit free Rest but leaves its ordinary healing bands unchanged',()=>{
+ const c=card('EN030'),g=fixture(c),rowan=g.heroRuntimeStates.Rowan;
+ g.inventory.Aldric.push({key:'loot:LT141',kind:'loot',id:'LT141',qty:1});
+ rowan.hp=3;rowan.conditions=['Bleeding','Poisoned'];
+ const before=structuredClone(g);
+ const free=play(g,pending(c,3),{rest:'Rowan'});
+ assert.equal(free.error,undefined);
+ assert.equal(free.game.heroRuntimeStates.Rowan.hp,7);
+ assert.equal(free.game.heroRuntimeStates.Rowan.actions,3);
+ assert.deepEqual(free.game.heroRuntimeStates.Rowan.conditions,['Poisoned']);
+ assert.deepEqual(free.game.inventory.Aldric,g.inventory.Aldric);
+ assert.ok(E.resolve(free.game,pending(c,3),{rest:'Rowan'},env).error);
+ const recovery=play(g,pending(c,1));
+ assert.equal(recovery.game.heroRuntimeStates.Rowan.hp,4);
+ assert.deepEqual(recovery.game.heroRuntimeStates.Rowan.conditions,['Bleeding','Poisoned']);
+ assert.deepEqual(g,before);
+});

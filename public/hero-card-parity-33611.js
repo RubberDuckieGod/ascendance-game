@@ -9,7 +9,7 @@ const PATCHED=new Set([
 'H011-007','H011-009','H011-011','H011-012','H011-014','H011-015','H011-016','H011-020',
 'H012-011','H012-013','H012-014','H012-015','H012-017','H012-018','H012-020',
 'H013-006','H013-008','H013-015','H013-018','H014-005','H014-006','H014-009','H014-012','H014-013','H014-014','H014-019','H014-020',
-'H015-015','H015-016','H015-019','H015-020','H016-007','H016-009','H016-014','H016-015','H016-019'
+'H015-015','H015-016','H015-019','H016-007','H016-009','H016-014','H016-015','H016-019'
 ]);
 let installed=false;
 function G(){try{return globalThis.__ascGetGame?.()||globalThis.g}catch(_){return globalThis.g}}
@@ -109,27 +109,6 @@ function manualCard(h,c){
  if(id==='H014-009'){if(!placePiece('bone',locationKey(pos(h).x,pos(h).y),boneMax(),c.name))return true;finishManual(h,c);return true}
  if(id==='H014-014'){let pc=choosePiece('bone',h,2,c.name);if(!pc){logx(`${c.name}: no Bone Servant within 2 connections.`);return true}if(!globalThis.ascBattlefieldSupport1071.move(G(),pc.k,locationKey(pos(h).x,pos(h).y)))return true;finishManual(h,c);return true}
  if(id==='H014-019'){let p=pos(h),ks=[locationKey(p.x,p.y),...neighborRefs(p.x,p.y).map(x=>x.k)],before=pieceTotal('bone');for(const k of ks){if(pieceTotal('bone')>=boneMax())break;placePiece('bone',k,boneMax(),c.name)}if(pieceTotal('bone')===before){logx(`${c.name}: no Bone Servant could be placed.`);return true}finishManual(h,c);return true}
- if(id==='H015-020'){
-   const once=`${G().campaign?.currentQuest||'quest'}:${id}`;
-   if(G().asc329?.used?.[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}
-   const attacked=new Set();
-   for(let step=0;step<2;step++){
-     const p=pos(h),d=choose(neighborRefs(p.x,p.y),`${c.name}: move ${step+1} of up to 2`,step>0);
-     if(!d){if(step===0)return false;break}
-     globalThis.enterHeroLocation?.(h,d.x,d.y,c.name);
-     const reached=pos(h);
-     if(reached.x!==d.x||reached.y!==d.y){if(step===0)return false;break}
-     while(attacked.size<3){
-       const q=choose(enemyRefsIn(d.t).filter(x=>!attacked.has(x.en)),`${c.name}: choose Enemy to Attack (${attacked.size}/3 used)`,true);
-       if(!q)break;
-       attacked.add(q.en);attack(h,c,q,3,0);
-     }
-   }
-   if(!attacked.size)logx(`${c.name}: movement resolved with no Attack targets.`);
-   const uses=(G().asc329??={}).used??={};
-   uses[once]=true;
-   return finishManual(h,c);
- }
  if(id==='H016-009'){if(!placePiece('totem',locationKey(pos(h).x,pos(h).y),totemMax(),c.name))return true;finishManual(h,c);return true}
  if(id==='H016-014'){let pc=choosePiece('totem',h,2,c.name);if(!pc){logx(`${c.name}: no Spirit Totem within 2 connections.`);return true}removePiece('totem',pc.k);pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]=Number(pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]||0)+1;finishManual(h,c);return true}
  if(id==='H016-019'){if(!placePiece('totem',locationKey(pos(h).x,pos(h).y),totemMax()+1,c.name))return true;for(const who of (globalThis.partyHeroes?.()||[]).filter(x=>sameLoc(x,h)))globalThis.addHeroCondition?.(who,'Inspired');finishManual(h,c);return true}
@@ -191,7 +170,7 @@ function install(){
      cardUid:c.uid,...(enemy.roomEnemyId3301?{enemyId:enemy.roomEnemyId3301}:{localEnemy:enemy}),
     },h);
    }
-   if(['H004-021','H007-016','H009-020','H011-007','H011-020','H013-006','H014-005','H014-006','H014-009','H014-014','H014-019','H014-020','H015-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
+   if(['H004-021','H007-016','H009-020','H011-007','H011-020','H013-006','H014-005','H014-006','H014-009','H014-014','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
    if(id==='H010-013'&&c.speed==='Action'){
     if(!canManual(h,c))return;let who=globalThis.choosePartyHero?.((globalThis.heroesAt?.(h,true)||[]),`${c.name}: choose Hero`);if(!who)return false;let ts=st(who);if(!ts)return false;if(!finishManual(h,c))return false;ts.nextAttackBonus=(Number(ts.nextAttackBonus||0)+2);logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);return true;
    }

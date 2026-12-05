@@ -43,7 +43,7 @@
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR150'||id==='CR151';
- const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR057:'Rare',CR093:'Epic',CR095:'Epic',CR104:'Legendary'};
+ const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR057:'Rare',CR093:'Epic',CR095:'Epic',CR104:'Legendary',CR129:'Epic'};
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
@@ -226,7 +226,7 @@
  const mountainHeartChoices=['Seal','Harmonize','Shatter'];
  const highForgeLegendaryRecipes=new Set(['CR104','CR187','CR190','CR195','CR200']);
  const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
- const forgeVisitSites={'Legendary Forge':'L089','Sacred Forge':'L107'};
+ const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107'};
  const sacredForgeRequirement='Discover Forge-Shrine, then visit its functioning Sacred Forge during Downtime.';
  const enchantersLoom="Enchanter's Loom";
  function legendaryForgeUnlocked(g){
@@ -241,7 +241,7 @@
  }
  function craftingToolAt(g,hero,tool,craftSite=null){
   const c=g?.campaign;
-  if(!c||(tool==='Arcane Forge'||tool===enchantersLoom||forgeVisitSites[tool])&&c.downtime!==true)return null;
+  if(!c||(tool===enchantersLoom||forgeVisitSites[tool])&&c.downtime!==true)return null;
   const visiting=craftSite!=null&&craftSite===forgeVisitSites[tool]&&g.partyHeroes?.includes(hero);
   if(craftSite!=null&&!visiting)return null;
   const pos=mechanics?.pos(g,hero),position=pos&&`${pos.x},${pos.y}`;
@@ -249,16 +249,18 @@
    [craftSite,{id:craftSite,name:craftSite==='L089'?'High Forge':'Forge-Shrine',revealed:true,enemies:[]}]) : [position,g.tiles?.[position]];
   if(!tile?.id||tile.revealed===false||tile.unrevealed||tile.faceDown||c.craftingPermitted===false||tile.craftingPermitted===false)return null;
   const changes=c.facilityChanges?.[tile.id],disabled=Array.isArray(changes?.disabled)?changes.disabled:[];
+  const arcane=tool==='Arcane Forge';
   const legendary=tool==='Legendary Forge'&&tile.id==='L089';
   const sacred=tool==='Sacred Forge';
   if(disabled.includes(tool)||legendary&&!legendaryForgeUnlocked(g))return null;
   if(sacred&&(tile.id!=='L107'||!firstVisitRules()?.sacredForgeDiscovered(g)))return null;
+  if(arcane&&(tile.id!=='L089'||!arcaneForgeUnlocked(g)||
+   c.campaignEnded&&(c.c3CampaignVictory!==true||!legendaryForgeUnlocked(g))))return null;
   // Apply ordinary service checks during Downtime after a campaign finale, too.
-  const serviceGame=legendary||sacred?{...g,campaign:{...c,campaignEnded:false},
+  const serviceGame=arcane||legendary||sacred?{...g,campaign:{...c,campaignEnded:false},
    tiles:visiting&&!g.tiles?.[key]?{...g.tiles,[key]:tile}:g.tiles}:g;
   if(firstVisitRules()?.serviceAvailable(serviceGame,{id:tile.id,key,hero})!==true)return null;
-  if(legendary||sacred)return tile;
-  if(tool==='Arcane Forge')return tile.id==='L089'&&arcaneForgeUnlocked(g)?tile:null;
+  if(arcane||legendary||sacred)return tile;
   const printed=(tile.id==='L000'&&['Forge','Stonebrook'].includes(tool))||
    (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
    (tile.id==='L089'&&(tool==='Master Forge'||tool==='Forge'&&!disabled.includes('Master Forge')))||

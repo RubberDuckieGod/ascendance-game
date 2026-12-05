@@ -12,7 +12,8 @@ const CARDS={
  'H003-013':{hero:'Elara',name:'Prayer of Restoration',cost:1},'H003-014':{hero:'Elara',name:'Divine Communion',cost:2},
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
  'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1},
- 'H016-012':{hero:'Asha',name:'Cleansing Smoke',cost:1}
+ 'H016-012':{hero:'Asha',name:'Cleansing Smoke',cost:1},
+ 'H015-020':{hero:'Lucien',name:'Perfect Finale',cost:3}
 };
 const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null);
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g?.heroRuntimeStates?.[h]||g?.extraHeroes?.[h];
@@ -29,6 +30,12 @@ function neighbors(g,h){const p=position(g,h),from=g.tiles?.[key(p)];if(!p||!fro
 }
 const HARMFUL=(typeof module==='object'&&module.exports?require('./status-reference-33628.js'):globalThis.ascStatusDefinitions33628).rows.filter(row=>row.Type==='Harmful').map(row=>row.Name).concat('Poison');
 const here=(g,k)=>(g.partyHeroes||[]).filter(w=>alive(g,w)&&key(position(g,w))===k);
+function chaliceRestBonus(g,hero){
+ const location=key(position(g,hero));
+ if(!g.tiles?.[location])return 0;
+ return Number(here(g,location).some(bearer=>(g.inventory?.[bearer]||[]).some(item=>
+  item.id==='LT141'&&(item.kind===undefined||item.kind==='loot')&&Number(item.qty)>0)));
+}
 const harmful=(g,h)=>conditions(g,h).map(conditionName).filter(n=>HARMFUL.includes(n));
 const removable=(g,h)=>conditions(g,h).map(conditionName).filter(n=>typeof n==='string'&&n);
 const specificCures=new Set(['Crippled','Frozen','Cursed','Diseased','Infected']);
@@ -83,11 +90,20 @@ function previewBase(g,h,args={}){
  if(named(conditions(g,h),'Knocked Down'))return {error:'Stand before playing another card.'};
  if(named(conditions(g,h),'Stunned'))return {error:'Stunned Heroes cannot play cards.'};
  if(hasPending(g,h))return {error:'Resolve the current card entry or passive choice before playing another card.'};
- if(args.cardId==='H016-012'&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact Cleansing Smoke card in Asha’s hand.'};
+ if(['H016-012','H015-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
  const hand=Array.isArray(b.hand)?b.hand:[],index=hand.findIndex(c=>c?.id===args.cardId&&(!args.cardUid||String(c.uid||'')===String(args.cardUid)));
  if(index<0)return {error:'The card must be in the acting Hero’s hand.'};
  const cost=Math.max(0,authored.cost-Math.max(0,Number(b.nextCardDiscount)||0));
  if(Number(b.actions||0)-(args.cardId==='H010-020'||MIRA_ATTACKS[args.cardId]?0:Number(b.attackOnlyActions||0))<cost)return {error:`${authored.name} requires ${cost} general Action${cost===1?'':'s'}.`};
+ if(args.cardId==='H015-020'){
+  if(g.campaign?.campaignEnded)return {error:'Perfect Finale needs an active Quest.'};
+  const turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+  if(turnHero!==h||g.passedHeroes32521?.[h])return {error:'Play Perfect Finale during Lucien’s turn.'};
+  if(perfectFinaleUsed(g))return {error:'Perfect Finale has already been used this Quest.'};
+  const move=perfectFinaleMoves(g,h,cost).find(row=>row.key===args.tileKey);
+  if(!move)return {error:'Choose a legal connected revealed Location and have enough Actions for its entry cost.'};
+  return {card:hand[index],index,cost,move};
+ }
  if(args.cardId==='H016-012'){
   const turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
   if((turnHero&&turnHero!==h)||g.passedHeroes32521?.[h])return {error:'Play Cleansing Smoke during Asha’s turn.'};
@@ -186,7 +202,7 @@ function draw(g,h,n=1,context={}){
  if(drawn)log(g,`${h} draws ${drawn} card${drawn===1?'':'s'}.`,context);return drawn;
 }
 function passiveChoices(g,h){return g?.healingPassiveChoices33627?.[h]||[]}
-function hasPending(g,h){return !!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&(body(g,h)?.rocketBootsMove1068||body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069))}
+function hasPending(g,h){return !!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&(body(g,h)?.rocketBootsMove1068||body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069||perfectFinaleReceipt(g,h)))}
 function queueChoice(g,actor,spec){
  const r=runtime(g);if(r.round[spec.key]===g.round)return null;
  const queue=(g.healingPassiveChoices33627??={})[actor]??=[];
@@ -483,6 +499,146 @@ function continueRocketBoots(g,h,args={},context={}){
  context={...context,actor:h,enemyEntries1074:[]};delete b.rocketBootsMove1068;const entryReceipt=tileKey!==null?rocketHop(g,h,tileKey,args,context):null;
  return {cardId:'H010-016',cost:0,stopped:tileKey===null,moved:tileKey===null?[]:[h],tileKey,entryReceipt,enemyEntries1074:context.enemyEntries1074,pendingChoices:passiveChoices(g,h).length>0};
 }
+const perfectFinaleKey=g=>String(g.campaign?.currentQuest||'quest')+':H015-020';
+const perfectFinaleScope=g=>JSON.stringify([g.campaign?.instanceId32537??null,g.campaign?.currentQuest??null,g.campaign?.questAttempt??null]);
+function perfectFinaleUsed(g){return g.asc329?.used?.[perfectFinaleKey(g)]===true}
+function perfectFinaleReceipt(g,h){
+ const receipt=h==='Lucien'&&g?body(g,h)?.perfectFinale1061:null;
+ return receipt&&receipt.scope===perfectFinaleScope(g)&&receipt.round===g.round&&receipt.token===rocketToken(g,h)?receipt:null;
+}
+function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId}={}){
+ const footwork=typeof damagedEnemyId==='string';
+ if(!alive(g,h)||moveError(g,h,footwork))return [];
+ const W=enemyRules1074(),b=body(g,h),from=key(position(g,h)),origin=g.tiles?.[from];
+ if(!origin||b.partyMoveBlocked1058?.round===g.round)return [];
+ if(footwork&&(origin.enemies||[]).some(en=>Number(en.hp)>0&&finaleEnemyId(g,en)!==damagedEnemyId))return [];
+ const FV=typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
+ if(origin.id==='L029'&&FV?.gateNeeded?.(origin))return [];
+ const M=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
+ const E=typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
+ const edges=new Set(W.edges(g,from).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
+ const difficult=(origin.id==='L038'||origin.traits?.includes('Difficult Terrain'))&&!b.difficultPrepared;
+ const sureFooting=difficult&&M.terrainFree(g,h,origin,false);
+ const available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-cardCost;
+ return neighbors(g,h).flatMap(row=>{
+  if(!edges.has(row.key)||row.t.faceDown)return [];
+  const enemy=W.moveCost(g,h,row.key,{free:footwork}),hazards=E.tax(g,from,row.key);
+  const cost=enemy.cost+hazards.cost+Number(difficult&&!sureFooting);
+  return enemy.allowed&&available>=cost?[{...row,cost,sureFooting,hazards:hazards.tokens}]:[];
+ });
+}
+function finaleEnemyId(g,en){return String(en.roomEnemyId3301||enemyRules1074().uid(g,en))}
+function perfectFinaleTargets(g,h){
+ const receipt=perfectFinaleReceipt(g,h),tileKey=key(position(g,h)),t=g.tiles?.[tileKey];
+ if(!t||!alive(g,h)||!receipt||receipt.attacked.length>=3||receipt.entered!==tileKey)return [];
+ const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const identity=en=>finaleEnemyId(g,en);
+ return (t.enemies||[]).flatMap(en=>Number(en.hp)>0&&!S.isConcealed(en)&&!receipt.attacked.includes(identity(en))&&!receipt.redirected?.includes(identity(en))?[{en,t,tileKey,id:identity(en)}]:[]);
+}
+function perfectFinaleHop(g,h,receipt,move,args,context,{footwork=false}={}){
+ const W=enemyRules1074(),b=body(g,h),fromKey=key(position(g,h)),tileKey=move.key,[x,y]=tileKey.split(',').map(Number);
+ const M=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
+ if(move.sureFooting)M.terrainFree(g,h,g.tiles[fromKey]);
+ b.actions-=move.cost;
+ for(const token of move.hazards.filter(piece=>piece.kind==='flood-exit')){
+  const hazard=g.encounterHazards1070[token.receipt];
+  hazard.tokens=hazard.tokens.filter(piece=>piece.id!==token.id);
+  if(!hazard.tokens.length)hazard.cleared=true;
+ }
+ Object.assign(position(g,h),{x,y});
+ W.heroMoved(g,h,fromKey);
+ if(!footwork){receipt.steps++;receipt.entered=tileKey}
+ log(g,(footwork?'Fancy Footwork':'Perfect Finale')+': Lucien moves to '+g.tiles[tileKey].name+'.',context);
+ entryPassives(g,[h],tileKey,args,context,h);
+ return {moved:[h],tileKey,entryReceipt:makeEntryReceipt(g,h,tileKey,context),
+  enemyEntries1074:[{hero:h,fromKey,toKey:tileKey}],pendingChoices:passiveChoices(g,h).length>0};
+}
+const fancyFootworkKey='Lucien::Fancy Footwork';
+function perfectFinaleFootworkMoves(g,h,offer=perfectFinaleReceipt(g,h)?.footwork){
+ if(!offer||key(position(g,h))!==offer.tileKey||g.heroAbilityRuntime3362?.round?.[fancyFootworkKey]===g.round)return [];
+ return perfectFinaleMoves(g,h,0,{damagedEnemyId:offer.enemyId});
+}
+function continuePerfectFinale(g,h,args={},context={}){
+ const b=body(g,h),receipt=perfectFinaleReceipt(g,h);
+ if(!receipt||args.finaleId!==receipt.id||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime)return {error:'No current Perfect Finale action is available.'};
+ if(g.healingEntries33627?.[h]||passiveChoices(g,h).length)return {error:'Resolve the current Location before continuing Perfect Finale.'};
+ if(receipt.footwork||Object.hasOwn(args,'footworkId')){
+  if(!receipt.footwork||args.footworkId!==receipt.footwork.id)return {error:'Resolve the current Fancy Footwork choice before continuing Perfect Finale.'};
+  if(args.tileKey===null){delete receipt.footwork;return {footworkDeclined:true}}
+  const move=perfectFinaleFootworkMoves(g,h).find(row=>row.key===args.tileKey);
+  if(!move)return {error:'Fancy Footwork requires a legal connected revealed Location without another Enemy engaging Lucien.'};
+  delete receipt.footwork;
+  runtime(g).round[fancyFootworkKey]=g.round;
+  return perfectFinaleHop(g,h,receipt,move,args,context,{footwork:true});
+ }
+ if(args.tileKey===null){delete b.perfectFinale1061;return {finished:true}}
+ const move=receipt.steps<2&&perfectFinaleMoves(g,h).find(row=>row.key===args.tileKey);
+ if(!move)return {error:'Choose an affordable connected revealed Location for the second Move.'};
+ return perfectFinaleHop(g,h,receipt,move,args,context);
+}
+function perfectFinaleAttack(g,h,{finaleId,enemyId}={}){
+ const receipt=perfectFinaleReceipt(g,h);
+ const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ if(!receipt||receipt.id!==finaleId||receipt.footwork||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    S.actionError(body(g,h))||g.healingEntries33627?.[h]||passiveChoices(g,h).length)return null;
+ const chosen=perfectFinaleTargets(g,h).find(q=>q.id===enemyId);
+ if(!chosen)return null;
+ const W=enemyRules1074(),context=W.context(g,chosen.en);
+ const redirect=W.A.redirectTarget(context,{attackerId:h,isAttack:true,ranged:false,melee:true}).redirectUid;
+ const target=redirect?W.find(g,redirect,false):null;
+ if(!target)return {chosen,actual:chosen};
+ const actual=perfectFinaleTargets(g,h).find(q=>q.en===target.en);
+ return actual?{chosen,actual}:null;
+}
+function recordPerfectFinaleAttack(g,h,id,enemyIds,{damage=0}={}){
+ const receipt=perfectFinaleReceipt(g,h);
+ if(!receipt||receipt.id!==id||receipt.attacked.length>=3)return false;
+ body(g,h).nextAttackBonus=0;
+ receipt.attacked.push(enemyIds[0]);
+ if(enemyIds[1]!==enemyIds[0])(receipt.redirected??=[]).push(enemyIds[1]);
+ const offer={id:id+':footwork:'+receipt.attacked.length,tileKey:receipt.entered,enemyId:enemyIds[1]};
+ if(damage>0&&level(g,h)>=2&&perfectFinaleFootworkMoves(g,h,offer).length)receipt.footwork=offer;
+ return true;
+}
+function perfectFinaleSweepAvailable(g,h){
+ const b=body(g,h),es=b?.equipmentLoot33612;
+ return g.equipped?.[h]?.Weapon==='EQ032'&&!named(conditions(g,h),'Disarmed')&&!perfectFinaleReceipt(g,h)?.sweepUsed&&
+  es?.perfectFinaleSweepTurn1061!==rocketToken(g,h)&&es?.['eq032:round']!==g.round;
+}
+function markPerfectFinaleSweep(g,h){
+ const es=body(g,h).equipmentLoot33612??={};
+ es.perfectFinaleSweepTurn1061=rocketToken(g,h);
+ es['eq032:round']=g.round;
+ const receipt=perfectFinaleReceipt(g,h);
+ if(receipt)receipt.sweepUsed=true;
+}
+function permitPerfectFinaleSweep(g,h,target,event){
+ const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ if(!perfectFinaleSweepAvailable(g,h)||event?.attack?.finaleEquipment1061!=='EQ032'||
+    event.attack.isAttack!==false||event.attack.attackerId!==h||event.attack.grant||event.incoming!==1||
+    event.enemyId===target.id||String(event.attack.damageType).toLowerCase()!=='physical'||
+    event.kind!==undefined&&event.kind!=='damage')return false;
+ return target.t.enemies.some(en=>Number(en.hp)>0&&finaleEnemyId(g,en)===event.enemyId&&!S.isConcealed(en));
+}
+function preservePerfectFinale(current,incoming,{freshAttempt=false}={}){
+ const same=!freshAttempt&&perfectFinaleScope(current)===perfectFinaleScope(incoming);
+ const old=body(current,'Lucien'),next=body(incoming,'Lucien');
+ if(next){
+  const previousSweep=old?.equipmentLoot33612?.perfectFinaleSweepTurn1061;
+  if(same&&previousSweep===rocketToken(current,'Lucien')){
+   const equipment=next.equipmentLoot33612??={};
+   equipment.perfectFinaleSweepTurn1061=previousSweep;
+   equipment['eq032:round']=old.equipmentLoot33612['eq032:round'];
+  }
+  if(same&&old?.perfectFinale1061)next.perfectFinale1061=JSON.parse(JSON.stringify(old.perfectFinale1061));
+  else delete next.perfectFinale1061;
+ }
+ const active=current.heroAbilityRuntime3362?.round?.[fancyFootworkKey];
+ if(same&&active===current.round&&current.round===incoming.round)runtime(incoming).round[fancyFootworkKey]=active;
+ const marker=perfectFinaleKey(incoming);
+ if(same&&perfectFinaleUsed(current))((incoming.asc329??={}).used??={})[marker]=true;
+ else if(incoming.asc329?.used)delete incoming.asc329.used[marker];
+}
 function placeTurret(g,h,originKey,cardId,context={}){
  g.heroCreatedPieces3294??=[];g.healingSummonSequence33627=Number(g.healingSummonSequence33627||0)+1;
  const id=context.commandId?'HCP-'+context.commandId:'HCP-TURRET-'+g.healingSummonSequence33627;
@@ -506,6 +662,14 @@ function playCard(g,h,args={},context={}){
  context={...context,actor:h,enemyEntries1074:[]};
  const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
  const finish=result=>{(b.discard??=[]).push(card);return {...result,enemyEntries1074:context.enemyEntries1074}};
+ if(args.cardId==='H015-020'){
+  ((g.asc329??={}).used??={})[perfectFinaleKey(g)]=true;
+  const receipt=b.perfectFinale1061={id:context.commandId||'FINALE-'+g.round+'-'+card.uid,scope:perfectFinaleScope(g),
+   token:rocketToken(g,h),round:g.round,card:{...card},steps:0,attacked:[]};
+  const moved=perfectFinaleHop(g,h,receipt,plan.move,args,context);
+  context.enemyEntries1074=moved.enemyEntries1074;
+  return finish({...moved,cardId:args.cardId,cost:plan.cost+plan.move.cost});
+ }
  if(args.cardId==='H016-012'){
   const {enemyChanged}=enemyRules1074().removeHeroStatus(g,plan.targetHero,plan.condition);
   log(g,`Cleansing Smoke: ${plan.targetHero} removes ${plan.condition}.`,context);
@@ -678,5 +842,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {CARDS,HARMFUL,body,position,alive,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });
