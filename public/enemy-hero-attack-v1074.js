@@ -207,9 +207,14 @@
   if(Object.keys(saved).length)after[deepQuiverField]=saved;
   else delete after[deepQuiverField];
  }
- function breakdown(g,h,piece){
+ function breakdown(g,h,piece,{primaryWeaponOnly=false}={}){
   const b=body(g,h),printed=H.get(h,level(g,h));if(!b||!printed)return {attackValue:NaN,breakdown:{},error:'Unknown Hero state.'};
-  const R=num(g.round),L=level(g,h),ids=equippedIds(g,h),eq=id=>ids.includes(id),p=pos(g,h),here=g.tiles?.[key(p)]||{},to=g.tiles?.[piece?.key]||here;
+  const R=num(g.round),L=level(g,h),ids=equippedIds(g,h),slots=g.equipped?.[h]||{},p=pos(g,h),here=g.tiles?.[key(p)]||{},to=g.tiles?.[piece?.key]||here;
+  if(primaryWeaponOnly&&equipment[slots.Offhand]?.weapon){
+   const index=ids.lastIndexOf(slots.Offhand);
+   if(index!==-1)ids.splice(index,1);
+  }
+  const eq=id=>ids.includes(id);
   const ranged=ids.some(id=>id===g.equipped?.[h]?.Weapon&&/ranged|long range/i.test(equipment[id].range||''));
   const values={base:num(printed.attack),equipment:ids.reduce((sum,id)=>sum+num(equipment[id].attack),0),conditions:0,pending:0,progression:0,weapon:0,location:0,enemyEffects:0,relic:0};
   const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
@@ -285,7 +290,7 @@
   if(bannerBearer&&num(g.relicQuest3304?.bannerUsed?.[h],-1)!==R){values.relic++;g.relicQuest3304??={};g.relicQuest3304.bannerUsed??={};g.relicQuest3304.bannerUsed[h]=R}
   return {attackValue:Math.max(0,Object.values(values).reduce((sum,x)=>sum+x,0)),breakdown:values,ranged};
  }
- function resolve(g,h,piece){return breakdown(g,h,piece)}
+ function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
  return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});

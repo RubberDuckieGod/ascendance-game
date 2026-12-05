@@ -49,6 +49,9 @@ function root(){if(!g)return{};g.campaign=g.campaign||{};let z=g.campaign.levelR
 function hs(h){let r=root();return r.hero[h]||(r.hero[h]={used:{},round:{},buff:{},turnStart:null})}
 function worldAuthority3360(){return typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected()}
 function used(h,k){
+ if(h==='Rowan'&&k===16&&window.ascRowanOneShot1061?.used(g))return true;
+ if(h==='Lucien'&&k===15&&window.ascLucienStorm1061?.used(g))
+  return !window.ascLucienStorm1061.pending(g,h);
  if(h==='Garruk'&&k===16&&window.ascGarrukTitan1061?.used(g))return true;
  if(h==='Vaelis'&&k===16&&worldAuthority3360())return !!g.campaign?.runicMasterRealityUses1061?.[qid()];
  return !!hs(h).used[k];
@@ -93,16 +96,84 @@ function onKill(h,q,label){
  if(h==='Mordren'&&lvl(h)>=14&&!enemyBoss(q.en)&&onceRound(h,'deathEconomy')){let k=Object.entries(g.tiles||{}).find(([k,t])=>t===q.t)?.[0],bones=g.asc329?.bone||{};if(k&&Number(bones[k]||0)>0){if(confirm('Death Economy: OK = recover 1 discarded card; Cancel = create a Bone Servant here (subject to cap).')){let s=runtimeHeroState('Mordren');if(s?.discard?.length){let c=s.discard.pop();s.hand.push(c);logL(`Death Economy: Mordren recovers ${c.name}.`)}}else{bones[k]=(bones[k]||0)+1;logL('Death Economy: a Bone Servant is created.')}}}
 }
 
+async function nightSovereign(){
+ const rules=window.ascNightSovereign1061,h='Lyra';
+ const room=mpMode==='remote'&&!!mpRoom;
+ const turn=room?window.ascRoomTurn33618?.state():null;
+ if(!rules||controlledHero()!==h||!mpCanControl(h))return;
+ if(room&&(!turn||turn.resolving||mpSocket?.readyState!==1))return logL('Reconnect to the room before using Night Sovereign.');
+ const context={room,turnHero:turn?.turnHero??g.activeHero,passed:turn?.passed?.[h],
+  pending:busy()||window.ascFirstVisit1061?.blocking(g,h)||window.ascPartyResourceExtras1058?.pending(g)};
+ const offer=rules.options(g,h,context);
+ if(offer.error)return logL(offer.error);
+ const targets=[...offer.targets],targetIds=[];
+ while(targets.length&&targetIds.length<3){
+  const lines=targets.map((target,index)=>`${index+1}. ${target.name} — ${target.location} (${target.hp} Health)`);
+  const selected=prompt(`Night Sovereign — choose target ${targetIds.length+1} of up to three.
+0. Finish and activate
+`+lines.join('\n'));
+  if(selected===null)return;
+  if(selected.trim()==='0')break;
+  const index=Number(selected)-1;
+  if(!Number.isInteger(index)||index<0||index>=targets.length)return logL('Night Sovereign: choose a listed target or finish with 0.');
+  targetIds.push(targets.splice(index,1)[0].id);
+ }
+ if(!offer.targets.length&&!confirm('Activate Night Sovereign for Stealth without making an Attack?'))return;
+ const request={weapon:offer.weapon,targetIds};
+ if(room){
+  await window.ascMechanics33621?.command('NIGHT_SOVEREIGN_1061',request,h);
+  return;
+ }
+ const result=rules.resolve(g,h,request,{...context,log:logL,credit:enemy=>creditKill3259(h,enemy,'Night Sovereign')});
+ if(result.error)return logL(result.error);
+ for(const check of [window.checkQ001Objective,window.checkQ002Objective,window.checkQ003Objective,window.checkGenericQuestObjective])
+  if(result.enemyDamage.some(hit=>hit.removed))check?.();
+ sync();
+}
+async function stormBlades1061(){
+ const rules=window.ascLucienStorm1061,h='Lucien';
+ if(!rules||controlledHero()!==h||!mpCanControl(h))return;
+ const connected=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+ const turn=connected?window.ascRoomTurn33618?.state():null;
+ if(connected&&(!turn||turn.resolving||mpSocket?.readyState!==1))return logL('Reconnect before using Storm of Blades.');
+ const offer=rules.options(g,h,{turnHero:turn?.turnHero??g.activeHero,passed:turn?.passed?.[h],prompts:busy()});
+ if(offer.error)return logL(offer.error);
+ if(!offer.targets.length&&!offer.continuing)return logL('Storm of Blades: no legal Enemy is available.');
+ const choices=offer.targets.map((target,index)=>`${index+1}. ${target.name} — ${target.location} (${target.hp} Health)`);
+ const raw=prompt('Storm of Blades — choose an Enemy\n'+choices.join('\n')+
+  (offer.continuing?'\n0. Finish Storm of Blades':''));
+ if(raw===null)return;
+ const choice=raw.trim()==='0'&&offer.continuing?'finish':'strike';
+ const target=offer.targets[Number(raw)-1];
+ if(choice==='strike'&&!target)return logL('Choose an eligible Enemy for Storm of Blades.');
+ const request={choice,targetId:target?.id,weapon:offer.weapon};
+ if(connected)return window.ascMechanics33621?.command('LUCIEN_STORM_1061',request,h);
+ const result=window.ascEnemyRuntime1074?.localLucienStorm1061(request);
+ if(result?.error)logL(result.error);
+ return result;
+}
 function useAbility(h,L){
  if(lvl(h)<L)return;let x=hs(h),q;
  if(L===13||L===14){if(h==='Rowan'&&L===14){if(x.round.deathmark===g.round){logL('Deathmark already chosen this Round.');return}q=chooseEnemy(h,'Deathmark — choose Quarry',1);if(!q)return;x.round.deathmark=g.round;x.buff.quarry=q.en;addCond(q.en,'Marked');logL(`Deathmark: ${q.en.name} is Rowan's Quarry this turn.`);sync();return}if(h==='Asha'&&L===13){if(x.round.spiritRoad===g.round)return;q=totemKeys().filter(k=>{let [tx,ty]=k.split(',').map(Number),p=pos(h);return graphDistance(p.x,p.y,tx,ty)<=1});if(!q.length)return logL('Spirit Road: no Totem in Asha\'s or a connected Location.');x.round.spiritRoad=g.round;triggerTotem(q[0],'Spirit Road');sync();return}if(h==='Seraphine'&&L===13){if(x.round.banner===g.round)return;let allies=partyHeroes().filter(a=>a!==h&&!heroDefeated(a)&&same(a,h)),a=chooseHero(allies,'Banner of Oaths — choose ally');if(!a)return;x.round.banner=g.round;if(heroHasCondition(a,'Frightened'))removeHeroCondition(a,'Frightened');else if(heroHasCondition(a,'Marked'))removeHeroCondition(a,'Marked');else addHeroCondition(a,'Guarded');logL('Banner of Oaths resolves.');sync();return}logL(`${AB[h][L][0]} is a passive/triggered ability and is active automatically.`);return}
  if(used(h,L))return logL(`${AB[h][L][0]} was already used this Quest.`);
  switch(h){
   case'Aldric': if(L===15){return logL('Aegis Eternal triggers when the same effect damages 2 or more Heroes; the game will prompt at that moment.')}else{if(!spend(h,1))return;use(h,L);x.buff.bastionUntilRound=g.round+1;x.buff.bastion=true;for(const a of partyHeroes().filter(a=>!heroDefeated(a)))addHeroCondition(a,'Guarded');logL('Legendary Bastion: all living Heroes gain +2 Armor and forced-move immunity until Aldric\'s next turn.')}break;
-  case'Lyra': if(L===15){return logL('No Witnesses triggers automatically after Lyra defeats an Enemy.')}else{use(h,L);addHeroCondition(h,'Stealth');let seen=new Set();for(let i=0;i<3;i++){q=chooseEnemy(h,`Night Sovereign — target ${i+1} of up to 3`,equipmentRange?.(h)||1,z=>!seen.has(z.en));if(!q)break;seen.add(q.en);directAttack(h,q,'Night Sovereign',3,0)} }break;
+  case'Lyra': if(L===15)return logL('No Witnesses triggers automatically after Lyra defeats an Enemy.');return nightSovereign();
   case'Elara': if(L===15){return logL('Miracle Weaver triggers automatically when a Hero would be Defeated.')}else{if(!spend(h,1))return;use(h,L);for(const a of partyHeroes().filter(a=>!heroDefeated(a))){healHeroBy(a,5,'Saint of Dawn');removeHarm(a);addHeroCondition(a,'Inspired')}logL('Saint of Dawn resolves.')}break;
   case'Vaelis': if(L===16&&worldAuthority3360())return window.ascMechanics33621.command('RUNIC_MASTER_REALITY_1061',{},h);if(L===15){let a=chooseHero(partyHeroes().filter(a=>!heroDefeated(a)),'Chronarch — choose Hero');if(!a)return;use(h,L);let p=x.turnStart?.[a]||root().roundStart?.[a];if(p)enterHeroLocation(a,p.x,p.y,'Chronarch');let s=st(a);if(s)s.actions=Math.min(3,Number(s.actions||0)+1);logL(`Chronarch: ${heroDisplayName(a)} returns to the recorded turn-start Location and restores 1 Action.`)}else{if(!spend(h,1))return;use(h,L);x.buff.masterRealityRound=g.round;x.buff.masterRealityCopies=0;logL('Master of Reality: first three non-Reaction Spells this round generate free echo cards.')}break;
-  case'Rowan': if(L===15){return logL('Apex Hunter triggers automatically when Rowan\'s Quarry activates.')}else{q=x.buff.quarry&&findE?.(x.buff.quarry);if(!q)return logL('One Shot, One Legend requires a current Quarry. Use Deathmark first.');use(h,L);directAttack(h,q,'One Shot, One Legend',7,99)}break;
+  case'Rowan': {
+   if(L===15)return logL('Apex Hunter triggers automatically when Rowan’s Quarry activates.');
+   const remote=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
+   const turn=remote?window.ascRoomTurn33618?.state():null;
+   const pick=window.ascRowanOneShot1061?.options(g,h,{turnHero:turn?.turnHero??g.activeHero,
+    passed:turn?.passed?.[h],pending:busy()||turn?.pendingByHero?.[h]});
+   if(!pick||pick.error)return logL(pick?.error||'The Quarry Attack is unavailable.');
+   if(!confirm(`One Shot, One Legend: attack ${pick.name}?`))return;
+   if(remote)return window.ascMechanics33621.command('ROWAN_ONE_SHOT_1061',{enemyId:pick.enemyId,weapon:pick.weapon},h);
+   const result=window.ascEnemyRuntime1074?.localRowanOneShot1061(pick);
+   if(result?.error)logL(result.error);
+   return result;
+  }
   case'Seraphine': if(L===15){return logL('Sacred Dominion is a passive ability and is active automatically.')}else{if(!spend(h,1))return;use(h,L);x.buff.oathRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a)&&same(a,h))){addHeroCondition(a,'Guarded');addHeroCondition(a,'Inspired')}logL('Oath Incarnate is active through end of round.')}break;
   case'Thorne': if(L===15){use(h,L);x.buff.avatarUntilRound=g.round+1;logL('Primal Avatar: +3 Attack, +2 Armor, +1 Move through end of Thorne\'s next turn.')}else{use(h,L);let p=pos(h),ks=[key(p.x,p.y),...neighbors(p.x,p.y).map(n=>key(n.x,n.y))].filter(k=>g.tiles[k]);for(let i=0;i<3&&ks.length;i++){let raw=prompt('Worldroot Eternal: choose Location '+(i+1)+' of up to 3\n'+ks.map((k,j)=>`${j+1}. ${g.tiles[k].name}`).join('\n')+(i?'\n0. Done':''));if(Number(raw)===0||raw===null)break;let k=ks.splice(Number(raw)-1,1)[0];if(k)markNature(k,'Worldroot')}logL('Worldroot Eternal markers placed.')}break;
   case'Cassian': if(L===15){let a=chooseHero(partyHeroes().filter(a=>a!==h&&!heroDefeated(a)),'Legendary Performance — choose Hero');if(!a)return;use(h,L);let s=st(a);s.actions=Math.min(3,Number(s.actions||0)+1);logL(`${heroDisplayName(a)} gains 1 additional Action.`)}else{if(!spend(h,1))return;use(h,L);x.buff.songRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a))){addHeroCondition(a,'Inspired');drawCardsForHero(a,2);hs(a).buff.songReturnRound=g.round;hs(a).buff.songReturned=false}logL('Song That Remains: all living Heroes Inspired, draw 2, and their first Hero card this round returns to hand.')}break;
@@ -119,7 +190,7 @@ function useAbility(h,L){
   }
   case'Veyra': if(L===15){let all=allEnemies();if(!all.length)return;let locs=[...new Set(all.map(q=>q.t))],t=locs.length===1?locs[0]:locs[Math.max(0,(Number(prompt('Queen of Malisons — choose Location\n'+locs.map((t,i)=>`${i+1}. ${t.name}`).join('\n')))||1)-1)];if(!t)return;use(h,L);let list=livingEnemies(t).slice(0,3),status=prompt('Choose harmful Status: Weakened, Marked, Rooted, Stunned, Burning, Poisoned','Weakened')||'Weakened';for(const en of list)addCond(en,status);logL(`Queen of Malisons: ${list.length} Enemies gain ${status}.`)}else{return logL('Last Word triggers automatically after a Boss/Elite activation.')}break;
   case'Mordren': if(L===15){use(h,L);g.asc329=g.asc329||{bone:{},totem:{},used:{},turn:{},round:{}};let p=pos(h),ks=[key(p.x,p.y),...neighbors(p.x,p.y).map(n=>key(n.x,n.y))].filter(k=>g.tiles[k]);for(let i=0;i<2;i++){let k=ks[i%ks.length];g.asc329.bone[k]=(g.asc329.bone[k]||0)+1}logL('Army Without End: up to 2 Bone Servants recreated in Mordren\'s/connected Locations.')}else{if(!spend(h,1))return;use(h,L);x.buff.graveEmperorRound=g.round;logL('Grave Emperor active: Bone Servants gain +2 Attack/+1 Armor and may activate twice this round.')}break;
-  case'Lucien': if(L===15){use(h,L);let seen=new Set();for(let i=0;i<3;i++){const canMove=globalThis.ascMechanicsRules33621?.freeMoveAllowed(g,h)!==false;q=chooseEnemy(h,`Storm of Blades — target ${i+1} of up to 3`,1,z=>!seen.has(z.en)&&(z.d===0||canMove));if(!q)break;if(q.d===1){enterHeroLocation(h,q.x,q.y,'Storm of Blades',{freeMoveAction:true});if(pos(h).x!==q.x||pos(h).y!==q.y)break}seen.add(q.en);directAttack(h,q,'Storm of Blades')}}else{use(h,L);x.buff.untouchableRound=g.round;logL('Untouchable Legend active until end of Lucien\'s turn: ignore Engagement, +4 Attack vs isolated targets, free Move after Attacks.')}break;
+  case'Lucien': if(L===15)return stormBlades1061();else{use(h,L);x.buff.untouchableRound=g.round;logL('Untouchable Legend active until end of Lucien\'s turn: ignore Engagement, +4 Attack vs isolated targets, free Move after Attacks.')}break;
   case'Asha': if(L===15){use(h,L);for(const k of totemKeys())triggerTotem(k,'Conclave Eternal');let p=pos(h),allowed=[key(p.x,p.y),...neighbors(p.x,p.y).map(n=>key(n.x,n.y))].filter(k=>g.tiles[k]);g.asc329=g.asc329||{bone:{},totem:{},used:{},turn:{},round:{}};let counts={};for(const old of totemKeys()){let n=g.asc329.totem[old]||0;delete g.asc329.totem[old];for(let i=0;i<n;i++){let raw=prompt('Conclave Eternal — relocate Totem\n'+allowed.map((k,j)=>`${j+1}. ${g.tiles[k].name}`).join('\n'));let k=allowed[Number(raw)-1]||allowed[0];counts[k]=(counts[k]||0)+1}}Object.assign(g.asc329.totem,counts);logL('Conclave Eternal resolves.')}else{if(!spend(h,1))return;use(h,L);x.buff.voiceRound=g.round;logL('Voice Beyond Veil active through end of round. Totems trigger at Hero-turn boundaries.')}break;
  }
  sync();
@@ -231,7 +302,7 @@ function abilityState(h,L){
  if(m.kind==='passive')return{...m,status,ready:false,used:false,type:'PASSIVE'};
  if(m.kind==='quest-choice')return{...m,status:x.buff?.blueprint?'PASSIVE':'READY',ready:!x.buff?.blueprint,used:!!x.buff?.blueprint,type:'QUEST CHOICE'};
  if(m.kind.endsWith('-round')){usedNow=x.round?.[m.roundKey]===g.round;status=usedNow?'USED THIS ROUND':'READY';ready=!usedNow;return{...m,status,ready,used:usedNow,type:m.kind.startsWith('active')?'ACTIVATED':'TRIGGERED'}}
- if(m.kind.endsWith('-quest')){usedNow=used(h,m.usedKey??L);status=usedNow?'USED THIS QUEST':'READY';ready=!usedNow;return{...m,status,ready,used:usedNow,type:m.kind.startsWith('active')?'ACTIVATED':'TRIGGERED'}}
+ if(m.kind.endsWith('-quest')){usedNow=h==='Lyra'&&L===16?window.ascNightSovereign1061?.used(g)??false:used(h,m.usedKey??L);status=usedNow?'USED THIS QUEST':'READY';ready=!usedNow;return{...m,status,ready,used:usedNow,type:m.kind.startsWith('active')?'ACTIVATED':'TRIGGERED'}}
  return{...m,status:'PASSIVE',ready:false,used:false,type:'PASSIVE'}
 }
 function statusStyle(st){

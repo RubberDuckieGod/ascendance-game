@@ -1931,7 +1931,32 @@ function renderTitanFollowUp1061(){
   if(!result?.error){if(!online())window.ascMechanics33621?.localPendingExtra('Garruk');window.checkGenericQuestObjective?.();render();mpScheduleState()}
  });
 }
-window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+function localRowanOneShot1061(pick){
+ const gg=G();
+ if(!gg||online()||controlledHero()!=='Rowan')return {error:'Start Rowan’s own Hero turn.'};
+ const armed=globalThis.ascRowanOneShot1061;
+ damageDepth++;
+ try{
+  const result=armed.resolve(gg,'Rowan',pick,{turnHero:'Rowan',pending:busy(),
+   log,credit:enemy=>window.creditKill3259?.('Rowan',enemy,'One Shot, One Legend')});
+  if(!result.error){window.checkQ001Objective?.();window.checkGenericQuestObjective?.();render();mpScheduleState()}
+  return result;
+ }finally{damageDepth--;scheduleDrain()}
+}
+function localLucienStorm1061(request){
+ const gg=G();
+ if(!gg||online()||controlledHero()!=='Lucien')return {error:'Start Lucien’s own Hero turn.'};
+ damageDepth++;
+ try{
+  const result=window.ascLucienStorm1061.resolve(gg,'Lucien',request,{turnHero:'Lucien',prompts:busy(),
+   log,credit:enemy=>recordKill32521('Lucien',enemy,'Storm of Blades')});
+  if(!result.error){if(result.enemyDamage?.some(hit=>hit.removed)){
+   window.checkQ001Objective?.();window.checkGenericQuestObjective?.();
+  }render();mpScheduleState()}
+  return result;
+ }finally{damageDepth--;scheduleDrain()}
+}
+window.ascEnemyRuntime1074={localRowanOneShot1061,localLucienStorm1061,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};

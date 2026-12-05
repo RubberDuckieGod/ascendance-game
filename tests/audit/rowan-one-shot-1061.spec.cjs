@@ -1,0 +1,121 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs/promises'),os=require('node:os'),net=require('node:net'),path=require('node:path');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+let server;
+test.beforeAll(async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-one-shot-'));
+ const socket=net.createServer().listen(0,'127.0.0.1');await once(socket,'listening');
+ const port=socket.address().port;await new Promise(resolve=>socket.close(resolve));
+ const child=spawn(process.execPath,['--preserve-symlinks','server.js'],{cwd:path.join(__dirname,'../..'),
+  env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let logs='';
+ for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>logs=(logs+chunk).slice(-8000));
+ server={dir,child,url:`http://127.0.0.1:${port}/`};
+ await expect.poll(async()=>{if(child.exitCode!==null)throw Error(logs);try{return (await fetch(server.url+'health')).ok}catch(_){return false}}).toBe(true);
+});
+test.afterAll(async()=>{
+ if(!server)return;
+ if(server.child.exitCode===null&&server.child.signalCode===null){const done=once(server.child,'exit');server.child.kill();await done}
+ await fs.rm(server.dir,{recursive:true,force:true});
+});
+async function visit(page){
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascRowanOneShot1061&&window.ascEnemyRuntime1074?.ready());
+ await page.evaluate(()=>{
+  window.oneShotPackets=[];
+  const before=mpHandleMessage;
+  mpHandleMessage=function(packet){oneShotPackets.push(packet);return before.apply(this,arguments)};
+ });
+}
+async function join(page,room,hero){
+ await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+}
+function setup(local){
+ init('Q003',['Rowan','Aldric']);lobbyClose();
+ if(local)lobbySetMultiplayerControls('local','LOCAL','Rowan');
+ Object.assign(g.campaign,{instanceId32537:'native-quarry-one-shot',downtime:false});
+ g.xp.Rowan=13500;g.levels.Rowan=16;g.activeHero='Rowan';g.round=2;g.adventureStarted32723=true;
+ const tile=g.tiles['0,0'],body=runtimeHeroState('Rowan');
+ Object.assign(tile,{name:'Quarry Approach',id:'L001',enemies:[],edges:{E:true},revealed:true,visited:true});
+ g.tiles['1,0']={...structuredClone(tile),name:'Guard Position',id:'L003',edges:{W:true},enemies:[
+  {...encounterEnemy320('E015'),hp:50,max:50,maxHp:50,armor:99}]};
+ const mark=HERO_RUNTIME_CARDS.Rowan.find(card=>card.id==='H005-007');
+ Object.assign(body,{x:0,y:0,actions:3,conditions:[],hand:[{...mark,uid:'one-shot-native-mark'}]});
+ Object.assign(g.equipped.Rowan,{Weapon:'EQ046',Offhand:null,Shield:null,Accessory:[]});
+ for(const deck of Object.values(g.equipmentDecks)){
+  const index=deck.indexOf('EQ046');if(index>=0)deck.splice(index,1);
+ }
+ Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
+  professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
+ tile.facilities=['Enchanting Table'];g.gold=50;
+ g.inventory.Rowan.push({key:'loot:LT069',id:'LT069',kind:'loot',qty:2},{key:'loot:LT064',id:'LT064',kind:'loot',qty:1});
+ if(ascDowntimeRules33622.act(g,'Rowan','Craft').error)throw Error('The etched bow requires Rowan’s actual Craft activity.');
+ const target=ascDowntimeRules33622.craftState(g,'Rowan','CR183').targets?.find(row=>row.slot==='Weapon');
+ const mount=ascDowntimeRules33622.craft(g,'Rowan','CR183',{targetReference:target?.reference});
+ if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Rowan','EQ046')!==1)throw Error(mount.error||'The bow was not etched.');
+ g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+ render();
+ const state=serializableGameState();state.adventureStarted32723=true;
+ return state;
+}
+function state(){
+ const body=runtimeHeroState('Rowan');
+ return {quarry:g.rowanQuarry1061,shot:g.rowanOneShot1061,instance:g.equippedInstances1061.Rowan.Weapon.instanceId,actions:body.actions,hp:g.tiles['1,0'].enemies[0]?.hp,discard:body.discard.map(card=>card.uid)};
+}
+for(const online of [false,true])test(`CR183 adds one to the exact Bow on Rowan’s One Shot, One Legend against his paid Quarry in ${online?'two clients':'solo'}`,async({browser})=>{
+ test.setTimeout(90000);
+ const rooms=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [rowan,peer]=await Promise.all(rooms.map(context=>context.newPage())),sent=[];
+ try{
+  rowan.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.accept());
+  rowan.on('websocket',socket=>socket.on('framesent',frame=>{
+   try{const packet=JSON.parse(frame.payload);if(packet.type==='MECHANICS_COMMAND')sent.push(packet.data)}catch(_){}
+  }));
+  await visit(rowan);
+  const seed=await rowan.evaluate(setup,!online);
+  const room='ONESHOT'+Date.now();
+  if(peer){
+   await visit(peer);
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:seed}));
+   await join(rowan,room,'Rowan');await join(peer,room,'Aldric');
+   await rowan.evaluate(()=>ascRoomTurn33618.claim());
+   await rowan.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  }
+  const original=await rowan.evaluate(state);
+  await rowan.locator('#runtimeHeroHand').getByRole('button',{name:/Predator.s Mark/}).click();
+  await expect.poll(async()=>(await rowan.evaluate(state)).quarry?.enemyId).toBeTruthy();
+  const marked=await rowan.evaluate(state),oracle=await rowan.evaluate(()=>{
+   const quarry=ascEnemyWorld1074.find(g,g.rowanQuarry1061.enemyId,false);
+   const attack={attackerId:'Rowan',isAttack:true,weaponAttack:true,ranged:true,melee:false,equipmentCard1061:'H005-L16'};
+   const base=ascEnemyHeroAttack1074.preview(g,'Rowan',{key:quarry.key}).attackValue;
+   const empowered=base+7-ascEnemyWorld1074.enemyAttackPenalty(g,quarry.en,attack);
+   return empowered+ascHealingSummonsRules33627.rowanAttackQuote(g,'Rowan',quarry.en,{withoutBonus:empowered,minimum:1,armor:0}).adjustment+1;
+  });
+  expect(marked.actions).toBe(original.actions-1);
+  const button=rowan.locator('#heroAbilities3360 button[data-lv3360="16"]');
+  await expect(button).toBeEnabled();await button.click();
+  await expect.poll(async()=>(await rowan.evaluate(state)).shot?.damage).toBe(oracle);
+  const accepted=await rowan.evaluate(state);
+  const canonicalId=await rowan.evaluate(uid=>{
+   const target=ascEnemyWorld1074.find(g,uid,false);
+   return target.en.roomEnemyId3301||target.uid;
+  },marked.quarry.enemyId);
+  expect(accepted.shot).toMatchObject({quarryId:canonicalId,weapon:{id:'EQ046',instanceId:original.instance},etched:true,
+   hpBefore:50,hpAfter:50-oracle,damage:oracle,round:2});
+  expect(accepted.actions).toBe(marked.actions);
+  expect(accepted.discard).toContain('one-shot-native-mark');
+  await expect(button).toBeDisabled();
+  if(peer){
+   await expect.poll(()=>peer.evaluate(state)).toEqual(accepted);
+   const command=sent.find(cmd=>cmd.op==='ROWAN_ONE_SHOT_1061');
+   expect(command.enemyId).toBe(canonicalId);
+   await visit(rowan);await join(rowan,room,'Rowan');
+   await expect.poll(()=>rowan.evaluate(state)).toEqual(accepted);
+   await rowan.evaluate(command=>mpSend('MECHANICS_COMMAND',command),command);
+   await rowan.waitForFunction(id=>oneShotPackets.some(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.data.id===id&&packet.data.duplicate),command.id);
+   await expect.poll(()=>peer.evaluate(state)).toEqual(accepted);
+  }
+ }finally{await Promise.allSettled(rooms.map(context=>context.close()))}
+});

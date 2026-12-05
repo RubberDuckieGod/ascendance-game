@@ -230,12 +230,10 @@ function rowanMarkTargets(g){
 function applyPredatorsMark(g,plan,context){
  const W=enemyRules1074(),S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
  const {en,uid}=plan.target,present=S.has(en,'Marked');
- if(!W.lingeringWandCurse(g,en,'Rowan','Marked')){
-  const enemyContext=W.context(g,en,{statusHarmful:S.isHarmful('Marked'),randomRoll:1+Math.floor((context.random||Math.random)()*6)});
-  const protection=W.A.statusApplication(enemyContext,enemyContext.enemy,'Marked');
-  W.applyPlan(g,en,protection,context);
-  if(!protection.allowed||!S.application(en,'Marked').allowed)return {marked:false,enemyChanged1074:true};
- }
+ const enemyContext=W.context(g,en,{statusHarmful:S.isHarmful('Marked'),randomRoll:1+Math.floor((context.random||Math.random)()*6)});
+ const protection=W.A.statusApplication(enemyContext,enemyContext.enemy,'Marked');
+ W.applyPlan(g,en,protection,context);
+ if(!protection.allowed||!S.application(en,'Marked').allowed)return {marked:false,enemyChanged1074:true};
  if(!present)(en.conditions??=[]).push('Marked');
  S.recordTemporaryApplication(en,'Marked',{source:'H005-007',duration:'Until the end of the round.',round:g.round,wasPresent:present});
  en.markedUntilRound=Number(g.round);
@@ -665,11 +663,12 @@ function perfectFinaleReceipt(g,h){
  const receipt=h==='Lucien'&&g?body(g,h)?.perfectFinale1061:null;
  return receipt&&receipt.scope===perfectFinaleScope(g)&&receipt.round===g.round&&receipt.token===rocketToken(g,h)?receipt:null;
 }
-function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId}={}){
+function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false}={}){
  const footwork=typeof damagedEnemyId==='string';
  if(!alive(g,h)||moveError(g,h,footwork))return [];
  const W=enemyRules1074(),b=body(g,h),from=key(position(g,h)),origin=g.tiles?.[from];
- if(!origin||b.partyMoveBlocked1058?.round===g.round)return [];
+ const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
+ if(!origin||b.partyMoveBlocked1058?.round===g.round||freeAbilityMove&&mechanics.freeMoveAllowed(g,h)===false)return [];
  if(footwork&&(origin.enemies||[]).some(en=>Number(en.hp)>0&&finaleEnemyId(g,en)!==damagedEnemyId))return [];
  const FV=typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
  if(origin.id==='L029'&&FV?.gateNeeded?.(origin))return [];
@@ -681,9 +680,11 @@ function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId}={}){
  const available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-cardCost;
  return neighbors(g,h).flatMap(row=>{
   if(!edges.has(row.key)||row.t.faceDown)return [];
-  const enemy=W.moveCost(g,h,row.key,{free:footwork}),hazards=E.tax(g,from,row.key);
-  const cost=enemy.cost+hazards.cost+Number(difficult&&!sureFooting);
-  return enemy.allowed&&available>=cost?[{...row,cost,sureFooting,hazards:hazards.tokens}]:[];
+  const enemy=W.moveCost(g,h,row.key,{free:footwork||freeAbilityMove,moveAction:freeAbilityMove}),hazards=E.tax(g,from,row.key);
+  const terrainCost=Number(difficult&&!sureFooting),cost=enemy.cost+hazards.cost+terrainCost;
+  const moveActions=1+terrainCost;
+  if(freeAbilityMove&&W.S.heavyMoveError(g,h,moveActions))return [];
+  return enemy.allowed&&available>=cost?[{...row,cost,sureFooting,hazards:hazards.tokens,...(freeAbilityMove?{moveActions}:{})}]:[];
  });
 }
 function finaleEnemyId(g,en){return String(en.roomEnemyId3301||enemyRules1074().uid(g,en))}
@@ -694,10 +695,16 @@ function perfectFinaleTargets(g,h){
  const identity=en=>finaleEnemyId(g,en);
  return (t.enemies||[]).flatMap(en=>Number(en.hp)>0&&!S.isConcealed(en)&&!receipt.attacked.includes(identity(en))&&!receipt.redirected?.includes(identity(en))?[{en,t,tileKey,id:identity(en)}]:[]);
 }
-function perfectFinaleHop(g,h,receipt,move,args,context,{footwork=false}={}){
+function perfectFinaleHop(g,h,receipt,move,args,context,{footwork=false,ability}={}){
  const W=enemyRules1074(),b=body(g,h),fromKey=key(position(g,h)),tileKey=move.key,[x,y]=tileKey.split(',').map(Number);
  const M=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
  if(move.sureFooting)M.terrainFree(g,h,g.tiles[fromKey]);
+ if(move.moveActions){
+  const tower=typeof module==='object'&&module.exports?require('./tower-shield-1061.js'):globalThis.ascTowerShield1061;
+  tower.record(g,h);
+  W.S.recordMoveActions(g,h,move.moveActions);
+  b.difficultPrepared=false;
+ }
  b.actions-=move.cost;
  for(const token of move.hazards.filter(piece=>piece.kind==='flood-exit')){
   const hazard=g.encounterHazards1070[token.receipt];
@@ -706,11 +713,17 @@ function perfectFinaleHop(g,h,receipt,move,args,context,{footwork=false}={}){
  }
  Object.assign(position(g,h),{x,y});
  W.heroMoved(g,h,fromKey);
- if(!footwork){receipt.steps++;receipt.entered=tileKey}
- log(g,(footwork?'Fancy Footwork':'Perfect Finale')+': Lucien moves to '+g.tiles[tileKey].name+'.',context);
+ if(!footwork&&receipt){receipt.steps++;receipt.entered=tileKey}
+ log(g,(ability||(footwork?'Fancy Footwork':'Perfect Finale'))+': Lucien moves to '+g.tiles[tileKey].name+'.',context);
  entryPassives(g,[h],tileKey,args,context,h);
  return {moved:[h],tileKey,entryReceipt:makeEntryReceipt(g,h,tileKey,context),
   enemyEntries1074:[{hero:h,fromKey,toKey:tileKey}],pendingChoices:passiveChoices(g,h).length>0};
+}
+function stormBladesMoves(g,h){return perfectFinaleMoves(g,h,0,{freeAbilityMove:true})}
+function stormBladesAdvance(g,h,tileKey,context={}){
+ const move=stormBladesMoves(g,h).find(row=>row.key===tileKey);
+ if(!move)return {error:'Storm of Blades needs a legal connected Move.'};
+ return {...perfectFinaleHop(g,h,null,move,{},context,{ability:'Storm of Blades'}),cost:move.cost};
 }
 const fancyFootworkKey='Lucien::Fancy Footwork';
 function perfectFinaleFootworkMoves(g,h,offer=perfectFinaleReceipt(g,h)?.footwork){
@@ -1014,5 +1027,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

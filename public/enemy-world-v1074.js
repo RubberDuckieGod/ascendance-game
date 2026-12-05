@@ -702,7 +702,8 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(q060Stage)r.minimumHp=Math.max(num(r.minimumHp),q060BossHealthFloor(g,en));
  const goblinKing=q012GoblinKing(g,en);
  if(goblinKing?.remaining>=2)r.minimumHp=num(en.hp);
- const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-num(r.damageReduction)),before=num(en.hp);const actual=originalDamage(en,Math.min(adjusted,Math.max(0,before-num(r.minimumHp))),{...attack,enemyRules1074:true});const damage=Math.max(0,before-num(en.hp));
+ const reduction=options.ignoreDamageReduction===true?0:num(r.damageReduction);
+ const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-reduction),before=num(en.hp);const actual=originalDamage(en,Math.min(adjusted,Math.max(0,before-num(r.minimumHp))),{...attack,enemyRules1074:true});const damage=Math.max(0,before-num(en.hp));
  run(g,en,'receivedDamage',[{...attack,amount:incoming,afterDamage:damage}],options);
  darkHex(g,hero,q,damage,attack,options);
  const curseHex=wandCurseHex(g,q,damage,attack,options);
