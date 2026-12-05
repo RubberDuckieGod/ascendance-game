@@ -235,3 +235,102 @@ test("H005-001 Hunter's Shot shares the exact selected-target draw across two ro
     await Promise.all(contexts.map(context => context.close()));
   }
 });
+
+function prepareIronMace() {
+  const hero = 'Elara';
+  if (g.equipped[hero].Weapon !== 'EQ021') throw Error('Missing Elara’s authored starting Iron Mace.');
+  g.equipped[hero] = { Weapon: 'EQ021', Armor: null, Shield: null, Offhand: null, Accessory: [] };
+  const unit = runtimeHeroState(hero);
+  const cards = [...unit.hand, ...unit.deck, ...unit.discard];
+  const strikes = cards.filter(card => card.id === 'H003-001');
+  if (strikes.length !== 2) throw Error('Expected both physical Radiant Strikes.');
+  const others = cards.filter(card => card.id !== 'H003-001');
+  Object.assign(unit, { x: 0, y: 0, actions: 3, conditions: [], hand: [...strikes, ...others.slice(0, 3)], deck: others.slice(3), discard: [] });
+  const tile = g.tiles['0,0'];
+  Object.assign(tile, { traits: [], special: 'None.', ongoing: 'None.', visited: true, enc: false,
+    enemies: [Object.assign(encounterEnemy320('E001'), { name: 'Mace armored target', armor: 2, hp: 30, max: 30 }),
+      Object.assign(encounterEnemy320('E002'), { name: 'Mace unarmored target', armor: 0, hp: 30, max: 30 })] });
+  render();
+}
+function maceOutcome(game = g) {
+  const unit = game.heroRuntimeStates.Elara;
+  return { weapon: game.equipped.Elara.Weapon, actions: unit.actions,
+    hp: game.tiles['0,0'].enemies.map(enemy => enemy.hp),
+    played: unit.discard.filter(card => card.id === 'H003-001').map(card => card.uid) };
+}
+async function joinMace(page, code, hero) {
+  await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero});
+  await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(player=>player.hero===mpRole));
+}
+
+for (const online of [false, true]) for (const paidCard of [false, true]) {
+  test(`EQ021 Iron Mace ${paidCard ? 'Radiant Strike' : 'Basic Attack'} ignores one Armor only against an armored Enemy in ${online ? 'two clients' : 'solo'}`, async ({ browser }, info) => {
+    test.setTimeout(90000);
+    const contexts = await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+    const [actor, peer] = await Promise.all(contexts.map(context=>context.newPage()));
+    const commands = [], replies = [], errors = [];
+    let target = 'Mace armored target';
+    try {
+      for(const page of [actor,peer].filter(Boolean)){
+        page.on('pageerror',error=>errors.push(error.message));
+        await open(page);
+      }
+      actor.removeAllListeners('dialog');
+      actor.on('dialog',dialog=>{
+        const line=dialog.message().split('\n').find(line=>line.includes(target));
+        return dialog.type()==='prompt'&&line?dialog.accept(line.match(/^\s*(\d+)/)?.[1]||'1'):dialog.dismiss();
+      });
+      if(peer){
+        actor.on('websocket',socket=>{
+          socket.on('framesent',({payload})=>{const p=JSON.parse(String(payload));if(p.type==='COMBAT_COMMAND')commands.push(p.data)});
+          socket.on('framereceived',({payload})=>{const p=JSON.parse(String(payload));if(p.type==='COMBAT_COMMAND_ACK')replies.push(p.data)});
+        });
+        const code=`IRONMACE${randomUUID()}`;
+        await actor.evaluate(({code,source})=>{
+          const initGame=init;
+          init=function(){const result=initGame.apply(this,arguments);(0,eval)(`(${source})`)();return result};
+          init('Q003',['Elara']);lobbySetMultiplayerControls('remote',code,'Elara');mpFreshNewGame32529=true;mpConnect();
+        },{code,source:prepareIronMace.toString()});
+        await actor.waitForFunction(()=>mpJoinReady&&mpConnected());
+        await joinMace(peer,code,'Aldric');
+        for(const page of [actor,peer])await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+        await expect.poll(()=>actor.evaluate(()=>ascendancePartyLobby32759().players.filter(player=>player.ready).length)).toBe(2);
+        await actor.evaluate(()=>partyStart32716());
+        for(const page of [actor,peer])await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
+        await actor.evaluate(()=>ascRoomTurn33618.claim());
+        await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Elara');
+      }else{
+        await actor.evaluate(source=>{
+          init('Q003',['Elara']);lobbySetMultiplayerControls('local','IRON-MACE','Elara');lobbyClose();
+          (0,eval)(`(${source})`)();
+        },prepareIronMace.toString());
+      }
+      const base=await actor.evaluate(()=>heroAttackValueFor('Elara'));
+      expect(base).toBeGreaterThan(1);
+      const read=page=>page.evaluate(maceOutcome);
+      const same=async expected=>{
+        for(const page of [actor,peer].filter(Boolean))await expect.poll(()=>read(page)).toEqual(expected);
+      };
+      const strikeIds=await actor.evaluate(()=>runtimeHeroState('Elara').hand.filter(card=>card.id==='H003-001').map(card=>card.uid));
+      expect(strikeIds).toHaveLength(2);
+      await same({weapon:'EQ021',actions:3,hp:[30,30],played:[]});
+      const attack=()=>paidCard?
+        actor.locator('#runtimeHeroHand').getByRole('button',{name:/^Radiant Strike/}).first().click():actor.locator('#attack').click();
+      await attack();
+      await same({weapon:'EQ021',actions:2,hp:[31-base,30],played:paidCard?[strikeIds[0]]:[]});
+      target='Mace unarmored target';
+      await attack();
+      const final={weapon:'EQ021',actions:1,hp:[31-base,30-base],played:paidCard?strikeIds:[]};
+      await same(final);
+      if(peer){
+        const committed=commands.filter(command=>replies.some(reply=>reply.id===command.id&&reply.applied?.length));
+        expect(committed).toHaveLength(2);
+        await actor.evaluate(command=>mpSend('COMBAT_COMMAND',command),committed[1]);
+        await expect.poll(()=>replies.some(reply=>reply.id===committed[1].id&&reply.duplicate)).toBe(true);
+        await same(final);
+      }
+      expect(errors).toEqual([]);
+      await info.attach('iron-mace-signed-damage',{body:JSON.stringify({base,armoredDamage:base-1,unarmoredDamage:base,final,commands,replies}),contentType:'application/json'});
+    } finally { await Promise.all(contexts.map(context=>context.close())); }
+  });
+}
