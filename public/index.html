@@ -11502,11 +11502,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const runicWandCast1061=window.ascEnemyRuntime1074?.etchedWandCastClaim?.(mpRole,now.cards?.[mpRole]);
    const runicSpellweaver1061=window.ascEnemyRuntime1074?.spellweaverCastClaim?.(mpRole,now.cards?.[mpRole]);
    const runicApprenticeCast1061=window.ascEnemyRuntime1074?.apprenticeCastClaim?.(mpRole,now.cards?.[mpRole]);
+   const apprenticeQuickCast1061=window.ascEnemyRuntime1074?.apprenticeQuickCastClaim?.(mpRole,now.cards?.[mpRole]);
    const runicTimeStop1061=window.ascEnemyRuntime1074?.timeStopUtilityClaim1061?.(mpRole,now.cards?.[mpRole]);
    const runicVaelisSpell1061=window.ascEnemyRuntime1074?.runicVaelisSpellClaim1061?.(mpRole,now.cards?.[mpRole]);
    const runicRealityEcho1061=window.ascEnemyRuntime1074?.realityUtilityClaim1061?.(mpRole,now.cards?.[mpRole]);
    const data={id:id(),hero:mpRole,round:Number(g.round||0),baseSeq:resourceSeq,clientVersion:V,reason,resources:now,
-    ...(wandSpell1061?{wandSpell1061}:{}),...protection,...(runicWandCast1061?{runicWandCast1061}:{}),...(runicSpellweaver1061?{runicSpellweaver1061}:{}),...(runicApprenticeCast1061?{runicApprenticeCast1061}:{}),...(runicTimeStop1061?{runicTimeStop1061}:{}),...(runicVaelisSpell1061?{runicVaelisSpell1061}:{}),...(runicRealityEcho1061?{runicRealityEcho1061}:{})};inFlight={id:data.id,sent:clone(now)};baseline=txt;raw('RESOURCE_COMMAND',data);diag('RESOURCE_COMMAND_SENT_3310',{id:data.id,baseSeq:resourceSeq,reason});return true;
+    ...(wandSpell1061?{wandSpell1061}:{}),...protection,...(runicWandCast1061?{runicWandCast1061}:{}),...(runicSpellweaver1061?{runicSpellweaver1061}:{}),...(runicApprenticeCast1061?{runicApprenticeCast1061}:{}),...(apprenticeQuickCast1061?{apprenticeQuickCast1061}:{}),...(runicTimeStop1061?{runicTimeStop1061}:{}),...(runicVaelisSpell1061?{runicVaelisSpell1061}:{}),...(runicRealityEcho1061?{runicRealityEcho1061}:{})};inFlight={id:data.id,sent:clone(now)};baseline=txt;raw('RESOURCE_COMMAND',data);diag('RESOURCE_COMMAND_SENT_3310',{id:data.id,baseSeq:resourceSeq,reason});return true;
  }
  mpSend=function(type,data={}){if(type==='STATE'&&remote()){flush('before-state');try{if(data&&typeof data==='object')data.patchOnly3312=true}catch(_){}}return sendBefore.apply(this,arguments)};
  const scheduleBefore=mpScheduleState;mpScheduleState=function(){if(remote())flush('schedule-state');return scheduleBefore.apply(this,arguments)};
