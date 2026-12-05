@@ -10,7 +10,7 @@ function prepare({ingredient,donor,support,supportQuantity,site='L088',quest='Q0
  init(quest,['Aldric']);
  g.campaign.instanceId32537='native-textile-'+ingredient;
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Campaign needs fresh Downtime opt-in');
- const place=LOCS.find(row=>row.id===site);
+ const place=site==='L000'?g.tiles['0,0']:LOCS.find(row=>row.id===site);
  if(!place)throw Error('Missing authored site '+site);
  g.tiles={'0,0':{...place,revealed:true,revealResolved:true,visited:true,enemies:[]}};
  Object.assign(g.hero,{x:0,y:0});g.actions=2;g.gold=130;
