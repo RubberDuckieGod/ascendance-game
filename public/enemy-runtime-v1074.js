@@ -787,7 +787,8 @@ async function finishArcaneBarrier1061(game,en,proof,resolved){
  if(live){
   const vampiricTurn=proof.hitId.includes('/')?proof.hitId.slice(0,proof.hitId.lastIndexOf('/')):undefined;
   damageDepth++;
-  try{retaliation=rule.retaliate(game,en,proof,options({vampiricTurn,deepWounds:!approved}));}finally{damageDepth--;}
+  try{retaliation=rule.retaliate(game,en,proof,options({vampiricTurn,deepWounds:true,
+   deepWoundsRolls1061:approved?.retaliation?.deepWounds?.rolls}));}finally{damageDepth--;}
  }
  if(approved){
   const receipt={cardUid:proof.cardUid,defender:proof.defender,enemyId:proof.enemyId,hitId:proof.hitId,resolved,retaliation};

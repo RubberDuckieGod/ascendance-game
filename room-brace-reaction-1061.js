@@ -191,6 +191,7 @@ function settle(g,approved,strike,uses=[],options={}){
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,
   damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon?{eventId:frame.eventId}:{})};
  let missingRoll=false;
+ const hadWard=Status.has(enemy,'Ward');
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
  const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{
   dragonfireAttack:false,maulAttack:!!maulWeapon,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
@@ -219,6 +220,8 @@ function settle(g,approved,strike,uses=[],options={}){
    moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),
   ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:current.enemyId,
   baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:{})};
+ if(Object.hasOwn(damage.flamingLongsword||{},'ignite'))options.onIgniteProtection?.({enemyId:current.enemyId,
+  wardSpent:hadWard&&!Status.has(enemy,'Ward'),zeal:enemy.enemyState1074?.receipts?.Zeal});
  if(!current.qualifies||enemy.hp!==0)return result;
 
  const encounter=options.encounter?options.encounter(g,target.enemy):Healing.divineResolveEncounter(g,target.enemy);
