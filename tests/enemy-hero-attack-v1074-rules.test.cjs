@@ -70,9 +70,44 @@ test('first-Attack weapon bonuses retain the existing equipment receipts through
  assert.equal(A.resolve(g,'Aldric',piece).attackValue,3);const saved=JSON.parse(JSON.stringify(g));assert.equal(A.resolve(saved,'Aldric',piece).attackValue,2);
  saved.activeEncounter320={token:'new-encounter'};assert.equal(A.resolve(saved,'Aldric',piece).attackValue,3);
 });
-test('Nightglass snapshots Hidden before the shared reveal consumer runs',()=>{
+test('EQ118 Opening Cut spends only a qualifying turn’s first Attack across save and a same-Round extra turn',()=>{
  const g=fixture('Lyra');g.equipped.Lyra.Weapon='EQ118';g.lyra.conditions=['Hidden'];
- assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,3);assert.equal(S.isConcealed(g.lyra),false);assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ S.heroStart(g,'Lyra',{token:'nightglass-first'});
+ S.remove(g.lyra,'Hidden');
+ const saved=JSON.parse(JSON.stringify(g)),before=structuredClone(saved);
+ assert.equal(A.preview(saved,'Lyra',piece).breakdown.weapon,3);
+ assert.deepEqual(saved,before);
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,3);
+ saved.lyra.conditions.push('Hidden');
+ assert.equal(S.heroStart(saved,'Lyra',{token:'nightglass-first'}).duplicate,true);
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ assert.equal(S.isConcealed(saved.lyra),false);
+ S.heroEnd(saved,'Lyra',{token:'nightglass-first'});
+ saved.lyra.conditions.push('Hidden');
+ S.heroStart(saved,'Lyra',{token:'nightglass-extra'});
+ assert.equal(saved.round,g.round);
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,3);
+});
+test('EQ118 Opening Cut rejects an Attack when Hidden was gained after the turn started',()=>{
+ const g=fixture('Lyra');g.equipped.Lyra.Weapon='EQ118';
+ S.heroStart(g,'Lyra',{token:'nightglass-visible'});
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ g.lyra.conditions.push('Hidden');
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ g.lyra.conditions.push('Hidden');
+ delete g.lyra.statusActivation33627;
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0,'old saves cannot infer start-of-turn Hidden from current state');
+});
+test('EQ118 Opening Cut does not count a reaction outside its Hero’s turn or grant a second swing after re-equipping',()=>{
+ const g=fixture('Lyra');g.equipped.Lyra.Weapon='EQ118';g.lyra.conditions=['Hidden'];
+ S.heroStart(g,'Lyra',{token:'nightglass-reaction'});
+ g.roomAuthority3300={turnHero:'Aldric'};
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ g.roomAuthority3300.turnHero='Lyra';
+ g.equipped.Lyra.Weapon='EQ037';
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ g.equipped.Lyra.Weapon='EQ118';
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
 });
 test('Garruk Bloodrage and Pain into Power use existing source receipts and do not repeat',()=>{
  const g=fixture('Garruk');g.levels.Garruk=3;g.heroRuntimeStates.Garruk.hp=6;g.heroAbilityRuntime3362={buffs:{'Garruk::Bloodrage':3}};

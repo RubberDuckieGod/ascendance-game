@@ -70,11 +70,15 @@ function goldIngotFixture() {
  return game;
 }
 
-const materialStockVersions = {refinedIronStock1061: 4, steelIngotStock1061: 6, obsidianStock1061: 3, dwarvenSteelStock1061: 2};
+const materialStockVersions = {
+ refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
+ leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:2,
+};
 for (const [material, itemId, stockField, extraCopies, otherId, otherField] of [
  ['Refined Iron', 'LT038', 'refinedIronStock1061', 2, 'LT039', 'steelIngotStock1061'],
  ['Steel Ingot', 'LT039', 'steelIngotStock1061', 4, 'LT038', 'refinedIronStock1061'],
  ['Obsidian Chunk', 'LT040', 'obsidianStock1061', 1, 'LT039', 'steelIngotStock1061'],
+ ['Hardwood Plank', 'LT043', 'hardwoodStock1061', 1, 'LT039', 'steelIngotStock1061'],
  ['Dwarven Steel Bar', 'LT100', 'dwarvenSteelStock1061', 1, 'LT038', 'refinedIronStock1061'],
 ]) test(`${material} stock migrates a serialized legacy room once and survives compatibility sync and restart`, {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-refining-stock-room-'));
@@ -1365,6 +1369,43 @@ async function connect(port, hero, rejoinToken3321) {
   throw error;
  }
 }
+
+test('LT113 Royal Seal is protected from the ordinary room sale command', {timeout:20000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-royal-seal-room-'));
+ let host,aldric;
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
+  game.tiles['0,0']={id:'L000',name:'Stonebrook',traits:['Settlement'],enemies:[]};
+  game.inventory.Aldric=[item('LT113',1),item('LT099',1)];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  aldric=await connect(port,'Aldric');
+  const snapshot=(await aldric.wait(aldric.send('REQUEST_RESOURCE_STATE',{}),packet=>packet.type==='RESOURCE_STATE')).data;
+  const sale=async(itemId,gold)=>{
+   const resources=structuredClone(snapshot.resources);
+   for(const field of ['goldLedger1067','lore','evidence','partyResources1058','mechanics33621','extraTurns33621','activeMerchant'])delete resources[field];
+   resources.inventory.Aldric=resources.inventory.Aldric.filter(row=>row.id!==itemId);
+   resources.gold+=gold;
+   const id=`sale-${itemId}`;
+   return aldric.wait(aldric.send('RESOURCE_COMMAND',{id,hero:'Aldric',round:game.round,questEpoch33626:epoch,baseSeq:snapshot.seq,resources}),
+    packet=>/^RESOURCE_COMMAND_(ACK|REJECTED)$/.test(packet.type)&&packet.data.id===id);
+  };
+  const rejected=await sale('LT113',50);
+  assert.equal(rejected.type,'RESOURCE_COMMAND_REJECTED');
+  assert.match(rejected.data.reason,/Royal Seal cannot be sold without an explicit rule/);
+  assert.deepEqual(rejected.data.resource.resources.inventory.Aldric,game.inventory.Aldric);
+  assert.equal(rejected.data.resource.resources.gold,game.gold);
+  const accepted=await sale('LT099',30);
+  assert.equal(accepted.type,'RESOURCE_COMMAND_ACK',accepted.data.reason);
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  assert.deepEqual(saved.inventory.Aldric,[item('LT113',1)]);
+  assert.equal(saved.gold,game.gold+30);
+ }finally{
+  aldric?.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
 
 test('native Stonebrook Village Services affect only the connected on-site Hero and persist independently of preparation', {timeout:20000}, async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ascendance-village-services-'));

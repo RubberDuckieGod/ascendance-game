@@ -45,7 +45,7 @@
   const values={base:num(printed.attack),equipment:ids.reduce((sum,id)=>sum+num(equipment[id].attack),0),conditions:0,pending:0,progression:0,weapon:0,location:0,enemyEffects:0,relic:0};
   // Snapshot passive status values before attackEffects consumes conditions.
   values.conditions=Number(inspired(g,h))-Number(S.has(b,'Weakened'))+num(S.attackModifier(b));
-  const wasHidden=S.has(b,'Hidden'),wasStaggered=S.has(b,'Staggered');
+  const wasStaggered=S.has(b,'Staggered');
   const allyHere=party(g).some(x=>x!==h&&live(g,x)&&same(g,x,h));
   const token=b.statusActivation33627?.start||M.turn(g,h);
   const status=S.attackEffects(b,{round:R,token,alliedHere:allyHere,targetTraits:''});
@@ -72,7 +72,7 @@
   if(eq('EQ064')&&es.chargedFocusRound===R){values.weapon++;delete es.chargedFocusRound}
   if(eq('EQ104')&&ranged&&mark('eq104'))values.weapon++;
   if(eq('EQ107')&&es.vanguardRound===R){values.weapon+=2;delete es.vanguardRound}
-  if(eq('EQ118')&&wasHidden&&mark('eq118'))values.weapon+=3;
+  values.weapon+=S.takeOpeningCut(g,h);
   if(eq('EQ124')&&!moved&&!ranged&&mark('eq124'))values.weapon++;
   if(eq('EQ126')&&moved&&mark('eq126'))values.weapon++;
   if(eq('EQ127')&&!moved&&mark('eq127'))values.weapon++;

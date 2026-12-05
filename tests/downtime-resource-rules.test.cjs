@@ -20,6 +20,19 @@ test('positive Gold requires one owned sale at the authored Reputation price',()
  next.equipped.Aldric.Weapon=null;next.gold=220;assert.equal(R.validate(g,next,'Aldric',current),null);
  next.gold=240;assert.ok(R.validate(g,next,'Aldric',current));
 });
+test('LT113 Royal Seal cannot be sold for ordinary Gold but may transfer to another Hero',()=>{
+ const {g,current,next}=setup();
+ const seal=loot('LT113');
+ current.inventory.Aldric=[seal];
+ next.gold+=50;
+ assert.equal(require('../public/merchant-terrain-rules-33627.js').canSell({id:'LT113',quest:false,value:100}),false);
+ assert.equal(R.salePrice(g,{id:'LT113',quest:false,value:100}),null);
+ assert.match(R.validate(g,next,'Aldric',current),/Royal Seal cannot be sold without an explicit rule/);
+ assert.deepEqual(current.inventory.Aldric,[seal]);
+ next.gold=current.gold;
+ next.inventory.Lyra=[seal];
+ assert.equal(R.inspect(g,next,'Aldric',current).kind,'trade');
+});
 test('carried material stacks lose precisely one item when sold',()=>{
  const {g,current,next}=setup();current.inventory.Aldric=[loot('LT031',3)];next.inventory.Aldric=[loot('LT031',2)];
  const source=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');const catalog=JSON.parse(source.match(/const LOOT_CARDS=(\[[^\n]+\]);/)[1]);const def=catalog.find(x=>x.id==='LT031');

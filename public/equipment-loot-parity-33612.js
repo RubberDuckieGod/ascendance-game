@@ -218,7 +218,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ104')&&ranged&&markOnce(h,'eq104','round'))bonus+=1
  if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
  if(eq(h,'EQ111')&&s.braceEnemy===en&&s.braceRound===G().round){bonus+=1;delete s.braceEnemy;delete s.braceRound}
- if(eq(h,'EQ118')&&globalThis.heroHasCondition?.(h,'Hidden')&&markOnce(h,'eq118','round'))bonus+=3
+ const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;
+ if(openingCut){bonus+=openingCut;notes.push('Opening Cut +3')}
  if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&markCardOnce1085(h,c,'eq121'))post+=1
  if(eq(h,'EQ123')&&harmfulEnemy(en)&&markOnce(h,'eq123','round'))bonus+=1
  if(eq(h,'EQ124')&&!moved&&melee&&markOnce(h,'eq124','round'))bonus+=1

@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT037','LT038','LT039','LT040','LT041','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160'];
+const directlySourcedLoot=['LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -169,6 +169,24 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
   assert.deepEqual(g.inventory.Rowan,[{...bar,qty:existing==='inventory'?2:1}]);
   assert.deepEqual(g.lootDiscard,[...before.lootDiscard,'LT039','LT039','LT037','LT064']);
  }
+});
+
+test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
+ const g=game(),materials=['LT043','LT049','LT051','LT052'];
+ Object.assign(g.campaign,{refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:2});
+ g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
+ g.lootDeck=['LT049','LT051','LT052'];
+ g.lootDiscard=['LT049','LT051','LT052'];
+ rules.migrateExpandedMaterialStock(g);
+ assert.deepEqual(g.lootDeck,['LT049','LT051','LT052',...materials]);
+ assert.deepEqual(g.lootDiscard,['LT049','LT051','LT052']);
+ assert.equal(g.inventory.Rowan[0].qty,2);
+ for(const marker of ['hardwoodStock1061','leatherHideStock1061','fineLeatherStock1061','linenClothStock1061']){
+  assert.equal(g.campaign[marker],3);
+ }
+ const migrated=structuredClone(g);
+ rules.migrateExpandedMaterialStock(g);
+ assert.deepEqual(g,migrated);
 });
 
 test('Dwarven Steel refuses unavailable or excess physical output stock before spending Mythril',()=>{
@@ -340,6 +358,23 @@ test('Wooden Buckler requires an actual Forge and available Equipment stock with
    return result;
   });
  }
+});
+
+test('Militia Spear transfers the stocked Common card after spending one Iron Ore and two Pine Lumber',()=>{
+ const g=crafter('CR009');
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:2}};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true}};
+ g.equipmentDecks={Common:['EQ001']};
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR009'));
+ g.equipmentDecks.Common.push('EQ111');
+
+ const gold=g.gold,result=rules.craft(g,'Rowan','CR009');
+ assert.equal(result.resultName,'Militia Spear');
+ assert.equal(g.gold,gold-8);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.lootDiscard,['LT031','LT042','LT042']);
+ assert.deepEqual(g.equipmentDecks.Common,['EQ001']);
+ assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ111',kind:'equipment',id:'EQ111',qty:1}]);
 });
 
 test('Craft failure for materials, Gold, unknown recipe, no Craft choice, or changed downtime never spends',()=>{
