@@ -8,6 +8,7 @@ const workbook = require('../audit/workbook-reference-v10.52.json');
 const recipes = workbook.sheets['Crafting Recipes'].filter(row => row['Required Materials'].includes('LT034'));
 const highForgeTools = new Set(['Master Forge', 'Arcane Forge']);
 const ingots = {CR148: 'LT097', CR149: 'LT098'};
+const stockedConsumables = new Set(['CR075', 'CR076', 'CR141']);
 
 function fixture(recipe) {
  const highForge = highForgeTools.has(recipe.tool);
@@ -29,7 +30,7 @@ function fixture(recipe) {
    '0,1': {id: 'L031', name: 'Goblin Mines', enemies: []},
   },
   inventory: {Aldric: inventory}, partyQuestItems: [], lootDiscard: ['LT015'],
-  lootDeck: ingots[recipe.id] ? ['LT004', ingots[recipe.id]] : ['LT004'],
+  lootDeck: ['LT004', ...(ingots[recipe.id] || stockedConsumables.has(recipe.id) ? [recipe.resultId] : [])],
  };
  assert.equal(crafting.act(g, 'Aldric', 'Craft').error, undefined);
  return g;

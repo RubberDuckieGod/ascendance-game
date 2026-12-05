@@ -616,7 +616,7 @@ test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed 
   for (const state of [restored.data, saved]) {
    assert.equal(state.game.gold, initial.data.game.gold - 5);
    assert.equal(state.game.actions, initial.data.game.actions);
-   assert.deepEqual(state.game.lootDeck, initial.data.game.lootDeck);
+   assert.deepEqual(state.game.lootDeck, ['LT042']);
    assert.deepEqual(state.game.lootDiscard, ['LT015', 'LT032', 'LT033']);
    assert.deepEqual(state.game.inventory.Aldric, [item('LT032', 1), item('LT033', 1), item('LT031', 1), item('LT021', 2)]);
    assert.deepEqual(state.game.inventory.Lyra, initial.data.game.inventory.Lyra);

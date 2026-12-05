@@ -50,6 +50,12 @@
  const forgeRefinements=new Set(['CR148','CR149','CR150','CR151']);
  const runicRefinements=new Map([['CR152',2],['CR153',2],['CR154',1]]);
  const isStockRefinement=id=>forgeRefinements.has(id);
+ // LT001–LT030 are the printed ordinary consumables, including the utility
+ // supplies. Named quest items and special consumables have their own rules.
+ function isOrdinaryConsumableResult(resultId){
+  const index=Number(resultId.slice(2));
+  return /^LT\d{3}$/.test(resultId)&&index>=1&&index<=30;
+ }
  const runicEquipmentStock={CR059:'Rare',CR082:'Rare',CR084:'Uncommon',CR089:'Rare'};
  const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR091:'Epic',CR092:'Epic',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR125:'Legendary',CR129:'Epic',...runicEquipmentStock};
  const requiredWorkbenchStock={CR043:'Common',CR046:'Uncommon',CR049:'Common'};
@@ -66,7 +72,7 @@
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const owlbearHunt=()=>typeof module==='object'&&module.exports?require('./q004-owlbear-hunt-1061.js'):root.ascQ004OwlbearHunt1061;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT049','LT051','LT052','LT054','LT062','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT105','LT106','LT135','LT155','LT160','LT191']);
+ const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT049','LT051','LT052','LT054','LT055','LT058','LT062','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT105','LT106','LT135','LT155','LT160','LT191']);
  const stockExpansions={
   LT031:['ironOreStock1061',2,3],
   LT038:['refinedIronStock1061',2,4],
@@ -383,6 +389,9 @@
   if(/^EQ\d+$/i.test(row.resultId)&&!EQUIPMENT_IDS.includes(row.resultId))return {error:'The recipe Equipment result is unavailable.'};
   if(/^LT\d+$/i.test(row.resultId)&&!LOOT_META[row.resultId])return {error:'The recipe Loot result is unavailable.'};
   if(isStockRefinement(id)||runicRefinements.has(id)){const stock=refinementStock(g,row);if(stock.error)return stock;}
+  if(isOrdinaryConsumableResult(row.resultId)){
+   const stock=consumableResultStock(g,row);if(stock.error)return stock;
+  }
   if(reservedEquipmentRarity[id]||ordinaryEquipmentStock[id]||id===worldTreeBowRecipe){
    const stock=equipmentResultStock(g,row);if(stock.error)return stock;
   }
@@ -490,6 +499,13 @@
   const qty=Number(entry.qty??1);
   return Number.isSafeInteger(qty)&&qty>0?qty:0;
  }
+ function consumableResultStock(g,{resultId,result}){
+  const rules=masterworks(),stock=rules.lootStock(g);
+  if(!stock.some(entry=>rules.lootCopyCount(entry,resultId)>0)){
+   return {error:`${result} requires one available card in the Loot Deck.`};
+  }
+  return {rules,stock};
+ }
  function refinementStock(g,recipe){
   const {resultId,result,name}=recipe;
   const rules=masterworks(),stock=rules?.lootStock(g)||[];
@@ -567,6 +583,7 @@
   trial.inventory=trial.inventory||{};trial.inventory[hero]=rows;trial.partyQuestItems=trial.partyQuestItems||[];
   const rid=String(row.resultId||''),at=typeof options.now==='function'?options.now():options.now||new Date().toISOString();
   const stockRefinement=isStockRefinement(id)||runicRefinements.has(id);
+  const stockedConsumable=isOrdinaryConsumableResult(rid);
   const reservesEquipment=!!reservedEquipmentRarity[id]||id===worldTreeBowRecipe;
   let strongbox,equipmentStockMoved=false;
   if(id==='CR173'){
@@ -584,8 +601,8 @@
    }
    addResult(rows,rid,'equipment');
   }
-  else if(stockRefinement){
-   const {stock,rules,error}=refinementStock(trial,row);
+  else if(stockRefinement||stockedConsumable){
+   const {stock,rules,error}=stockRefinement?refinementStock(trial,row):consumableResultStock(trial,row);
    if(error)return {error};
    trial.lootDeck=rules.takeLootCopies(stock,rid,1);
    addResult(rows,rid,'loot');
@@ -600,7 +617,7 @@
   // The complete validated result commits together; previews and failures never spend.
   for(const field of ['gold','inventory','partyQuestItems','craftedSpecials','lootDiscard'])if(Object.prototype.hasOwnProperty.call(trial,field))g[field]=trial[field];
   for(const field of ['researchPrep3252','professionCraftedThisDowntime3280','repPerks3360'])if(Object.prototype.hasOwnProperty.call(trial.campaign,field))g.campaign[field]=trial.campaign[field];
-  if(strongbox||stockRefinement)g.lootDeck=trial.lootDeck;
+  if(strongbox||stockRefinement||stockedConsumable)g.lootDeck=trial.lootDeck;
   if(reservesEquipment||equipmentStockMoved)g.equipmentDecks=trial.equipmentDecks;
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   if(attachment){
