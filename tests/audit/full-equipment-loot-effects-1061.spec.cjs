@@ -1,6 +1,53 @@
 const {test, expect}=require('@playwright/test');
 const {room}=require('./room-helpers.cjs');
 
+test('EQ062 Firebolt is Fire damage and Kindling Flame affects a paid Fire Bolt only with the Staff',async({page})=>{
+ page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ await page.goto('/',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>ascEnemyRuntime1074?.ready());
+ const prepare=({fireproof=false,staff=true,hero='Aldric'}={})=>{
+  init('Q003',[hero]);lobbySetMultiplayerControls('local','STAFF-OF-EMBERS',hero);lobbyClose();
+  const body=ascStatusRules33627.body(g,hero);
+  body.actions=3;g.activeHero=g.turnHero=hero;
+  const target={...encounterEnemy320('E001'),name:'Staff target',hp:40,maxHp:40,armor:0,conditions:fireproof?['Fireproof']:[]};
+  Object.assign(g.tiles['0,0'],{revealed:true,visited:true,enemies:[target]});
+  g.equipped[hero]={Weapon:staff?'EQ062':'EQ002',Armor:null,Offhand:null,Shield:null,Accessory:[]};
+  const spell={Malachar:'H011-001',Vaelis:'H004-006'}[hero];
+  if(spell){
+   const cards=[...body.deck,...body.hand],card=cards.find(row=>row.id===spell);
+   if(!card?.uid)throw Error('Missing the actual spell '+spell);
+   body.deck=cards.filter(row=>row.uid!==card.uid);body.hand=[card];
+  }
+  render();
+ };
+ const view=()=>{
+  const enemy=g.tiles['0,0'].enemies[0];
+  return {damage:40-enemy.hp,burning:ascStatusRules33627.has(enemy,'Burning'),
+   fire:enemy.enemyState1074?.fireSinceActivation===true,actions:heroActionCount(controlledHero())};
+ };
+ const basicDamage=[];
+ for(const fireproof of [false,true]){
+  await page.evaluate(prepare,{fireproof});
+  await page.locator('#attack').click();
+  await expect.poll(()=>page.evaluate(view)).toMatchObject({actions:2,burning:false,fire:!fireproof});
+  basicDamage.push((await page.evaluate(view)).damage);
+ }
+ expect(basicDamage[0]-basicDamage[1]).toBe(1);
+ for(const scenario of [{staff:true,fireproof:false},{staff:false,fireproof:false},{staff:true,fireproof:true}]){
+  await page.evaluate(prepare,{...scenario,hero:'Malachar'});
+  await page.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).first().click();
+  await expect.poll(()=>page.evaluate(view)).toMatchObject({actions:2,burning:scenario.staff&&!scenario.fireproof,fire:true});
+ }
+ const meteorDamage=[];
+ for(const staff of [false,true]){
+  await page.evaluate(prepare,{staff,hero:'Vaelis'});
+  await page.locator('#runtimeHeroHand').getByRole('button',{name:/Meteor Shard/}).first().click();
+  await expect.poll(async()=> (await page.evaluate(view)).damage).toBeGreaterThan(0);
+  meteorDamage.push((await page.evaluate(view)).damage);
+ }
+ expect(meteorDamage[1]-meteorDamage[0]).toBe(1);
+});
+
 test('EQ103 prevents Hidden Trail from closing before a kept roll and resets for the next Travel Encounter', async ({browser})=>{
  test.setTimeout(90000);
  const r=await room(browser,()=>{

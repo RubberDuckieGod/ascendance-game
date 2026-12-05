@@ -74,6 +74,10 @@ function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){
  return out;
 }
 function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...(label==='Equipment bonus damage'?{equipmentRider1061:true}:{}),...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
+function equipmentAttackRiders(h,q,mods){
+ if(mods?.post)directEnemy(h,q,mods.post,'Equipment bonus damage');
+ if(mods?.firebolt)directEnemy(h,q,1,'Equipment bonus damage','Fire');
+}
 function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  if(!q?.en||q.en.hp<=0)return false;
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
@@ -83,8 +87,8 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  if((ctx.whetstoneWeaponId||weaponAttack)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
  logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
- if(ctx.post&&q.en.hp>0)directEnemy(h,q,ctx.post,'Equipment bonus damage');let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}
- try{globalThis.equipmentAfterDamage321?.(h,q.en,Math.max(0,before-Number(q.en.hp||0)),dead)}catch(_){};afterExtraAttack(h,fake,q,Math.max(0,before-Number(q.en.hp||0)),dead,{...ctx,post:0},true);return dead;
+ equipmentAttackRiders(h,q,ctx);let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}
+ try{globalThis.equipmentAfterDamage321?.(h,q.en,Math.max(0,before-Number(q.en.hp||0)),dead)}catch(_){};afterExtraAttack(h,fake,q,Math.max(0,before-Number(q.en.hp||0)),dead,{...ctx,post:0,firebolt:false},true);return dead;
 }
 function moveEnemy(h,q,label){if(!q?.en||q.en.hp<=0)return false;let r=tileRef(q.t);if(!r)return false;let ns=(globalThis.neighbors?.(r.x,r.y)||[]).filter(n=>G()?.tiles?.[kxy(n.x,n.y)]);if(!ns.length)return false;let n=choose(ns,`${label}: choose connected Location for ${q.en.name}`,x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return false;const destination=kxy(n.x,n.y);if(!globalThis.ascEnemyRuntime1074?.forceEnemy(q.en,destination,h))return false;logx(`${label}: ${q.en.name} moves to ${G().tiles[destination].name}.`);return true}
 function freeMove(h,label,max=1){if(globalThis.heroMayMoveFree33621?.(h)===false)return false;let p=pos(h),steps=0;while(steps<max){let ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G()?.tiles?.[kxy(n.x,n.y)]);if(!ns.length)return;let n=choose(ns,`${label}: choose connected Location${steps?' (Cancel to stop)':''}`,x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return;globalThis.enterHeroLocation?.(h,n.x,n.y,label,{freeMoveAction:true});p=pos(h);steps++;if(max>1&&!confirm(`${label}: move one more Location?`))break}}
@@ -218,7 +222,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const equipmentSource=globalThis.ascEnemyRuntime1074?.equipmentAttackSource?.();
  if(eq(h,'EQ056')&&!moved&&markOnce(h,'eq056ignore','round'))ignore=Math.max(ignore,2);
  if(eq(h,'EQ060'))ignore=99
- if(eq(h,'EQ062')&&forBasic)post+=1
+ const firebolt=eq(h,'EQ062')&&(forBasic||c?.id==='BASIC-EQ'||c?.category==='Attack'&&
+  /\b(?:make|suffers?) (?:a |one |1 )?basic Attack\b/i.test(c.rules||''));
  if(eq(h,'EQ064')&&s.chargedFocusRound===G().round){bonus+=1;delete s.chargedFocusRound}
  if(eq(h,'EQ069')&&!forBasic&&/spell|arcane/i.test(tags(c))&&markOnce(h,'eq069','round'))bonus+=1
  if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
@@ -241,11 +246,11 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ141')&&s.spiritMarkTarget===en&&s.spiritMarkRound===G().round){bonus+=1;delete s.spiritMarkTarget;delete s.spiritMarkRound}
  if(eq(h,'EQ143')&&s.tempoRound===G().round&&melee){bonus+=1;delete s.tempoRound}
  const added=globalThis.ascMechanics33621?.attackMods(h,c,q);if(added){bonus+=added.bonus;post+=added.post}
- return{bonus,ignore,post,notes,melee,ranged,before:en.hp,whetstoneWeaponId:added?.whetstoneWeaponId};
+ return{bonus,ignore,post,firebolt,notes,melee,ranged,before:en.hp,whetstoneWeaponId:added?.whetstoneWeaponId};
 }
 function secondEnemy(q,exclude){let a=(globalThis.livingEnemies?.(q.t)||[]).filter(x=>x!==exclude);return a.length===1?a[0]:choose(a,'Choose another Enemy',x=>`${x.name} — ${x.hp} HP`)}
 function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=es(h);if(!en)return;globalThis.ascMechanics33621?.afterAttack(h,c,q,damage,dead);let et=enemyTags(en),enc=encKey();
- if(ctx?.post&&en.hp>0)directEnemy(h,q,ctx.post,'Equipment bonus damage');
+ equipmentAttackRiders(h,q,ctx);
  if(damage>0&&eq(h,'EQ006')&&damage>=4&&s.eq006IgniteEnc!==enc){s.eq006IgniteEnc=enc;if(en.hp>0)globalThis.addCond?.(en,'Burning')}
  if(dead&&!en.enemyState1074?.defeatProcessed)globalThis.ascStatusRules33627?.armCleavingEdge(G(),h,globalThis.ascEnemyRuntime1074?.equipmentAttackId?.());
  if(damage>0&&eq(h,'EQ018')&&markOnce(h,'eq018chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning')}
@@ -312,11 +317,11 @@ function installAttackPipeline(){
   if(!rec||rec.en!==en)return;
   delete q.equipmentBasicAttack33612;
   const damage=Math.max(0,rec.before-Number(en.hp||0));
-  if(rec.ctx.post&&en.hp>0)directEnemy(h,q,rec.ctx.post,'Equipment bonus damage');
+  equipmentAttackRiders(h,q,rec.ctx);
   try{globalThis.equipmentAfterDamage321?.(h,en,Math.max(0,rec.before-Number(en.hp||0)),Number(en.hp||0)<=0)}catch(_){}
-  afterExtraAttack(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,damage,Number(en.hp||0)<=0,{...rec.ctx,post:0},true);
+  afterExtraAttack(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,damage,Number(en.hp||0)<=0,{...rec.ctx,post:0,firebolt:false},true);
  };
- if(typeof globalThis.runtimeHeroAttackEnemy==='function'){const old=globalThis.runtimeHeroAttackEnemy;globalThis.runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let ctx=baseExtraAttackMods(h,c,q,false),before=Number(q?.en?.hp||0),r=old.call(this,h,c,q,Number(b||0)+ctx.bonus,Math.max(Number(ig||0),ctx.ignore)),damage=Math.max(0,before-Number(q?.en?.hp||0));if(ctx.post&&q?.en?.hp>0)directEnemy(h,q,ctx.post,'Equipment bonus damage');afterExtraAttack(h,c,q,damage,Number(q?.en?.hp||0)<=0,{...ctx,post:0},false);return Number(q?.en?.hp||0)<=0||r};}
+ if(typeof globalThis.runtimeHeroAttackEnemy==='function'){const old=globalThis.runtimeHeroAttackEnemy;globalThis.runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let ctx=baseExtraAttackMods(h,c,q,false),before=Number(q?.en?.hp||0),r=old.call(this,h,c,q,Number(b||0)+ctx.bonus,Math.max(Number(ig||0),ctx.ignore)),damage=Math.max(0,before-Number(q?.en?.hp||0));equipmentAttackRiders(h,q,ctx);afterExtraAttack(h,c,q,damage,Number(q?.en?.hp||0)<=0,{...ctx,post:0,firebolt:false},false);return Number(q?.en?.hp||0)<=0||r};}
  // Effective enemy Armor honors temporary equipment debuffs.
  if(typeof globalThis.effArmor==='function'){const old=globalThis.effArmor;globalThis.effArmor=function(en){let n=Number(old.apply(this,arguments)||0),r=Number(G()?.round||0);if(en?.eq072ArmorPenaltyRound33612===r)n-=Number(en.eq072ArmorPenalty33612||0);if(en?.eq073PenaltyRound33612===r)n-=Number(en.eq073ArmorPenalty33612||0);return Math.max(0,n)}}
  // Track enemy activation / entry for cards that key off those events.
