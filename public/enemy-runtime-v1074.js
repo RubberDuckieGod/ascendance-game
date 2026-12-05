@@ -893,10 +893,10 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
     (game[padding.usedField]??={})[receipt.instanceId]=receipt;
    }:undefined}):undefined;
  S.heroDamage(game,target.id,damage,{
-  damageType,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
+  damageType,isAttack:true,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
   armorSuppressed:suppressed(target.id),log,deferDefeat,wargSalve,bearHidePadding,
   minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,target.id,enemyAttack?.meta.aegis),
- },amount=>damageHero(target,amount));
+ },amount=>damageHero(target,amount,{typedAttack:true}));
  if(pendingDefeat){
   const {loss,settle,card}=pendingDefeat,lossId=crypto.randomUUID();
   const wait=new Promise((resolve,reject)=>choiceWaiters.set(lossId,{resolve,reject}));

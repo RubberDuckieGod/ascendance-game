@@ -4097,3 +4097,48 @@ test('EQ016 Heavy Weapon prevents authenticated Shield equip until the Greataxe 
   assert.equal(state.gold,game.gold);
  }
 });
+
+test('EQ077 Quick Block saves its first Attack reduction through phase rollback and room rejoin',async()=>{
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.lyra.x=2;
+  g.equipped.Aldric.Shield='EQ077';
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game;
+ game.phase='World Phase';
+ const enemy=one(game);
+ W.activationStart(game,enemy);
+ const context=W.context(game,enemy),plan=W.A.actionPlan(context,W.B.chooseTarget(context));
+ assert.ok(plan.attacks.some(attack=>attack.targetId==='Aldric'));
+ assert.equal(S.heroDamage(game,'Aldric',2,{label:'Attack-shaped hazard'}),2);
+ assert.equal(S.heroDamage(game,'Aldric',1,{isAttack:true,meleeAttack:true}),0);
+ assert.equal(S.heroDamage(game,'Aldric',3,{isAttack:true,meleeAttack:true}),3);
+ assert.equal(game.armorDefense1061.rounds.EQ077,1);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Wooden Buckler could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(rolledBack.hp,12);
+ assert.equal(rolledBack.armorDefense1061,undefined);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(saved.hp,7);
+ assert.equal(saved.armorDefense1061.rounds.EQ077,1);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.hp,7);
+ assert.equal(joined.armorDefense1061.rounds.EQ077,1);
+ assert.equal(S.heroDamage(joined,'Aldric',2,{isAttack:true,rangedAttack:true}),1);
+ assert.equal(joined.armorDefense1061.rounds.EQ077,2);
+});
