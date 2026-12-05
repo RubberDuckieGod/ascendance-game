@@ -26,6 +26,7 @@ function patchCatalog(){if(typeof ENEMY_WORKBOOK_320==='undefined')return;for(co
 function currentHeroAttack(en,opts={}){const frame=heroAttack||{};const h=opts.attackerId||frame.attackerId,q=W.find(G(),en),p=h&&W.key(S.position(G(),h)),ranged=opts.ranged??frame.ranged??(p&&q?p!==q.key:false);return {...frame,...opts,attackerId:h,attackerKind:opts.attackerKind||'hero',isAttack:opts.isAttack??!!frame.isAttack,ranged:!!ranged,melee:!ranged,damageType:opts.damageType||frame.damageType||'Physical',eventId:frame.eventId||'ED1074-'+(++sequence)}}
 const whetstoneFrames=new WeakMap();
 const weaponHitFrames=new WeakSet();
+const lavaAttackFrames=new WeakMap();
 const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
 let aldricDefeatPayment1061=null;
 function takeAldricDefeatPayment1061(){
@@ -124,6 +125,17 @@ function incoming(en,amount,opts={}){
  if(braceHit)braceStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType}};
  if(event.isAttack&&event.attackerId)globalThis.ascMechanicsRules33621?.markAttack(gg,event.attackerId);
+ const extras=globalThis.ascPartyResourceExtras1058;
+ if(event.isAttack&&!event.equipmentRider1061&&heroAttack&&extras?.volcanicVent(gg,event.attackerId)){
+  let attackId=lavaAttackFrames.get(heroAttack);
+  if(!attackId){
+   attackId=event.eventId;
+   lavaAttackFrames.set(heroAttack,attackId);
+   if(gg.phase!=='Hero Phase'||immediateWorker)pending.push({type:'lavaHeroBurst1061',game:gg,hero:event.attackerId});
+   else if(!online())extras.volcanicAttack(gg,event.attackerId,attackId,sides=>1+Math.floor(Math.random()*sides));
+  }
+  if(online()&&gg.phase==='Hero Phase'&&!immediateWorker)event.lavaAttack1061=attackId;
+ }
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  if(result.defeated&&W.q039IsMatron(gg,en)&&!boundObjectiveRoom())queueMicrotask(()=>{
   if(G()===gg&&W.q039Victory(gg))window.checkGenericQuestObjective?.();
@@ -225,10 +237,29 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
  if(!extra&&G()===gg&&en.hp>0&&A.extraActivations(context(en))>1)await activate(en,{extra:true});
  render();
 }
+function lavaVentAfterEnemyAttack(game,en){
+ if(G()!==game)return;
+ const result=W.lavaVentEnemyBurst(game,en,options());
+ if(result?.defeated){
+  window.encounterCompletion320?.();
+  window.q001AfterEnemyDefeat?.();
+ }
+}
 async function resolveAttack(en,target,meta={}){
  const gg=G();let p=findE(en);if(!p||num(en.hp)<=0||!target)return;const range=Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(meta.range));let d=distance(p.x,p.y,target.x,target.y);
  if(d>range)return;
- if(target.boneServant1071){S.breakConcealment(en);const die=1+Math.floor(Math.random()*6),mods=W.attackMods(gg,en,{id:target.id,key:p.x+','+p.y,kind:'boneServant'},{...meta,melee:true},options()),atk=Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),out=ascBattlefieldSupport1071.damage(gg,target.id,Math.max(1,die+atk));if(!out.error)log(en.name+' attacks Bone Servant: '+out.damage+' damage'+(out.defeated?' — defeated.':'.'));return}
+ if(target.boneServant1071){
+  S.breakConcealment(en);
+  const die=1+Math.floor(Math.random()*6);
+  const mods=W.attackMods(gg,en,{id:target.id,key:p.x+','+p.y,kind:'boneServant'},{...meta,melee:true},options());
+  const atk=Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus));
+  const out=ascBattlefieldSupport1071.damage(gg,target.id,Math.max(1,die+atk));
+  if(!out.error){
+   log(en.name+' attacks Bone Servant: '+out.damage+' damage'+(out.defeated?' — defeated.':'.'));
+   lavaVentAfterEnemyAttack(gg,en);
+  }
+  return;
+ }
  if(!heroCanBeEnemyTarget(target.id))return;
  const ctx=context(en),from=key(p.x,p.y),inRange=(target,d)=>d<=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
  if(!inRange(target,d))return;
@@ -238,7 +269,7 @@ async function resolveAttack(en,target,meta={}){
  const keywords=String(C.byId[W.enemyId(en)]?.keywords||'').split(/[;,]/).map(value=>value.trim());
  const attack={...meta,isAttack:true,ranged,melee:!ranged,damageType:meta.damageType??(keywords.includes('Lightning')?'Lightning':undefined)};
  const mods=W.attackMods(gg,en,h,attack,options());
- let lyraReaction=null,lyraDamage=null;
+ let lyraReaction=null,lyraDamage=null,resolvedAttack=false;
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
  const armorFor=(id,baseArmor)=>{
   const ignoreArmor=enemyArmorIgnore322(en,p);
@@ -268,6 +299,7 @@ async function resolveAttack(en,target,meta={}){
     if(reaction)dmg=Math.max(1,die+atk-armorFor('Aldric',aldricArmor()+num(reaction.bonus)+shieldWall).armor);
     dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',dmg));
     const blocked=await resolvedHeroDamage(en,p,target,dmg);
+    resolvedAttack=true;
     dmg=blocked.dealt;
     log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);
     if(reaction?.name==='Brace'&&dmg>2&&en.hp>0)await braceCounter(en,reaction,blocked.before,blocked.after);
@@ -277,6 +309,7 @@ async function resolveAttack(en,target,meta={}){
     let sDmg=Math.max(1,die+atk-sArmor);
     if(!suppressed('Seraphine')&&g.seraphine.sanctuaryUntilRound>g.round){sDmg=Math.max(0,sDmg-1);log(`Sanctuary: Seraphine reduces Enemy Attack damage by 1.`)}
     sDmg=(await resolvedHeroDamage(en,p,target,sDmg)).dealt;
+    resolvedAttack=true;
     log(`${en.name}: ${die} + Attack ${atk} − Seraphine Armor ${sArmor} = ${sDmg} damage to Seraphine.`);
    }
    else if(target.id==='Lyra'){
@@ -284,6 +317,7 @@ async function resolveAttack(en,target,meta={}){
     lyraReaction=lr;
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
+      resolvedAttack=true;
       const currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=armorFor('Lyra',lyraArmor()+(lr.armorBonus||0)+shieldWall).armor;
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
@@ -315,6 +349,7 @@ async function resolveAttack(en,target,meta={}){
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
       d2=(await resolvedHeroDamage(en,p,target,d2)).dealt;
+      resolvedAttack=true;
       if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
       if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
       log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);
@@ -328,6 +363,7 @@ async function resolveAttack(en,target,meta={}){
  if(G()===gg){
   if(lyraDamage)await lyraFeintAfterAttack1061(en,lyraDamage);
   lyraUncannyAfter1061(en,lyraReaction);
+  if(resolvedAttack)lavaVentAfterEnemyAttack(gg,en);
  }
 }
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
@@ -460,7 +496,8 @@ function questEffect(e){const gg=G();if(e.kind&&e.key&&gg.tiles[e.key])gg.tiles[
 function cardHand(h){return (h==='Aldric'?G().heroHand:h==='Lyra'?G().lyraHand:h==='Seraphine'?G().seraphineHand:S.body(G(),h)?.hand)||[]}
 async function drain(){
  if(draining)return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
-  if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
+  if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
+  else if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
   else if(e.type==='immediateAttack'){const en=W.find(gg,e.attackerUid)?.en;if(en)await resolveAttack(en,heroTarget(e.targetId),e)}
   else if(e.type==='immediateActivation'){
    if(online()&&gg.phase==='Hero Phase'&&!gg.enemyImmediateWorker1074)continue;

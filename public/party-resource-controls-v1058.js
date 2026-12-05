@@ -114,7 +114,7 @@
   const loreNote=make('div','All five Lore abilities available · once per party per Quest · Lore costs no Hero Actions. Roll abilities activate only before the eligible result resolves.');
   loreNote.style.cssText='font-size:11px;opacity:.85;margin:5px 0';
   panel.replaceChildren(row,detail,loreNote,controls);
-  if(hazard?.actor===hero()){const keep=make('button','Keep '+hazard.source.replaceAll('_',' ')+' roll: '+hazard.result);keep.disabled=busy||!ready();keep.onclick=()=>useAbility('HAZARD_KEEP');panel.append(keep);}
+  if(hazard?.actor===hero()){const label=hazard.source==='L033_BURST'?'Volcanic Burst':hazard.source.replaceAll('_',' ');const keep=make('button','Keep '+label+' roll: '+hazard.result);keep.disabled=busy||!ready();keep.onclick=()=>useAbility('HAZARD_KEEP');panel.append(keep);}
   const add=(label,fn)=>{const b=make('button',label);b.disabled=busy||!ready();b.onclick=fn;panel.append(b);};
   const extra=gg.partyResourceSources1058?.extra1058||{},search=remote()?lastExploration?.pendingByHero?.[hero()]:localSearch;
   const actor=hero(),turn=remote()?window.ascRoomTurn33618?.state?.():null;
