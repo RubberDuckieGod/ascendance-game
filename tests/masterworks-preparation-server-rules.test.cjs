@@ -2756,3 +2756,106 @@ for(const mode of ['progression','parallel','echo'])test(mode==='echo'?'Runic Va
   await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+for(const useCard of [false,true])test(`Relentless Fury authenticates the last-Action ${useCard?'Savage Chop':'Basic Attack'} defeat, exact Rune, and saved free choice`,{timeout:25000},async()=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'asc-relentless-fury-room-'));
+ const players=[];
+ let host;
+ try{
+  const game=fixture(),port=await reservePort(),file=path.join(directory,`${room}.json`);
+  const W=require('../public/enemy-world-v1074.js');
+  const A=require('../public/enemy-hero-attack-v1074.js');
+  const Fury=require('../public/garruk-relentless-fury-1061.js');
+  const hero='Garruk';
+  const card={id:'H012-001',uid:'held-savage-chop',name:'Savage Chop',rules:'Make an Attack with +2 Attack against one Enemy in your Location.',traits:'Martial; Axe',
+   category:'Attack',speed:'Action',cost:1,range:'Your Location'};
+  game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;game.actions=2;game.hero={x:1,y:0};game.xp.Garruk=4400;
+  game.levels={Garruk:9,Aldric:1};game.gold=50;
+  game.heroRuntimeStates={Garruk:{hp:6,maxHp:12,x:0,y:0,actions:1,conditions:[],hand:useCard?[card]:[],deck:[],discard:[]}};
+  game.inventory={Garruk:[item('LT069',2),item('LT064',1)],Aldric:[]};
+  game.equipped={Garruk:{Weapon:'EQ004',Accessory:[]},Aldric:{Accessory:[]}};
+  game.campaign.professionMastery3280={Enchanting:4};
+  game.tiles['0,0'].facilities=['Enchanting Table'];game.tiles['0,0'].revealed=true;
+  assert.equal(legacy.act(game,hero,'Craft').error,undefined);
+  const selected=legacy.craftState(game,hero,'CR183').targets.find(target=>target.slot==='Weapon');
+  const craft=legacy.craft(game,hero,'CR183',{targetReference:selected.reference,commandId:'room-garruk-fury-rune'});
+  assert.equal(craft.error,undefined);
+  game.campaign.downtime=false;delete game.campaign.lastQuestOutcome;
+  game.campaign.questStatus={Q025:'Available'};
+  game.roomAuthority3300={version:'3.36.21',round:game.round,phase:'Hero Phase',turnHero:hero,seq:4,activationSeq:1,
+   actions:{Garruk:1,Aldric:2},started:{Garruk:true,Aldric:false},passed:{Garruk:false,Aldric:false},startSeqByHero:{Garruk:1,Aldric:0}};
+  const enemy=(name,hp)=>({id:'E029',name,hp,max:hp,armor:0,conditions:[]});
+  game.tiles['0,0'].enemies=[enemy('Trigger target',2),enemy('Fury target',30)];
+  game.tiles['1,0'].enemies=[enemy('Distant enemy',30)];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(directory,port);
+  let owner=await connect(port,hero);
+  const peer=await connect(port,'Aldric');
+  players.push(owner,peer);
+  const send=(type,data,actor=owner)=>actor.wait(actor.send(type,{hero,round:game.round,questEpoch33626:epoch,...data}),packet=>
+   (packet.type===type+'_ACK'||packet.type===type+'_REJECTED')&&packet.data.id===data.id);
+  const current=async()=>(await owner.state()).data.game;
+  const baseline=await current();
+  const [first,other]=baseline.tiles['0,0'].enemies;
+  const remote=baseline.tiles['1,0'].enemies[0];
+  assert.equal(Fury.qualifies(baseline,hero),true);
+  const exact=A.etchedWeaponAttack(baseline,hero,{tileKey:'0,0',basic:!useCard,...(useCard?{card}:{})});
+  assert.ok(exact);
+  const follow={id:'resolve-fury',op:'GARRUK_RELENTLESS_FURY_1061',offerId:'garruk-hit',targetId:other.roomEnemyId3301};
+  assert.equal((await send('MECHANICS_COMMAND',follow)).type,'MECHANICS_COMMAND_REJECTED');
+  const paid=await send('TURN_COMMAND',{id:'fury-primary-payment',op:'ADJUST_ACTIONS',delta:-1,
+   reason:'relentless-fury-attack-payment',combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const waiting=await current();
+  assert.equal(waiting.roomAuthority3300.turnHero,hero);
+  assert.equal(waiting.roomAuthority3300.actions.Garruk,0);
+  const original={id:'fury-primary',changes:[{enemyId:first.roomEnemyId3301,hpDelta:-2}],
+   weaponAttack33621:{enemyId:first.roomEnemyId3301},sourceHash1074:W.C.source.sha256,enemyEvents1074:[
+    {enemyId:first.roomEnemyId3301,incoming:1,afterDamage:2,beforeState:first.enemyState1074||{},sourceHash1074:W.C.source.sha256,
+     attack:{attackerId:hero,isAttack:true,melee:true,weaponAttack:true,eventId:'garruk-hit',etchedWeapon1061:exact,relentlessFuryAttack1061:true,
+      ...(useCard?{equipmentCard1061:card.id,relentlessFuryCard1061:card.uid}:{})}}
+   ]};
+  const defeated=await send('COMBAT_COMMAND',original);
+  assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+  const pending=await current(),proof=Fury.pending(pending);
+  assert.equal(proof.id,'garruk-hit');
+  assert.equal(proof.enemyId,first.roomEnemyId3301);
+  assert.equal(proof.weapon.instanceId,craft.attachment.targetId);
+  assert.equal(pending.roomAuthority3300.actions.Garruk,0);
+  assert.equal(pending.roomAuthority3300.turnHero,hero);
+  assert.equal((await send('TURN_COMMAND',{id:'skip-fury-turn',op:'PASS'})).type,'TURN_COMMAND_REJECTED');
+  assert.equal((await send('MECHANICS_COMMAND',{...follow,id:'remote-fury',targetId:remote.roomEnemyId3301})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await send('MECHANICS_COMMAND',{...follow,id:'other-hero-fury'},peer)).type,'MECHANICS_COMMAND_REJECTED');
+
+  owner.socket.terminate();
+  owner=await connect(port,hero,owner.token);players.push(owner);
+  assert.deepEqual(Fury.pending(await current()),proof);
+  await fs.mkdir(file+'.tmp');
+  const failed=await send('MECHANICS_COMMAND',follow);
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(Fury.pending(await current()),proof);
+  assert.equal((await current()).tiles['0,0'].enemies[0].hp,30);
+  await fs.rmdir(file+'.tmp');
+
+  // Compare to the exact same physical Basic before the extra one point.
+  const baseDamage=A.preview(pending,hero,{key:'0,0'}).attackValue;
+  const freed=await send('MECHANICS_COMMAND',follow);
+  assert.equal(freed.type,'MECHANICS_COMMAND_ACK',freed.data.reason);
+  const done=(await peer.state()).data.game;
+  assert.equal(done.roomAuthority3300.actions.Garruk,0);
+  assert.equal(Fury.pending(done),null);
+  assert.equal(Fury.receipt(done).attack.damage,baseDamage+1);
+  assert.equal(Fury.receipt(done).attack.etched,true);
+  assert.equal(done.tiles['0,0'].enemies[0].hp,30-baseDamage-1);
+  assert.equal(done.tiles['1,0'].enemies[0].hp,30);
+  const duplicate=await send('MECHANICS_COMMAND',follow);
+  assert.ok(duplicate.data.duplicate===true||duplicate.type==='MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(Fury.receipt((await peer.state()).data.game),Fury.receipt(done));
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  assert.deepEqual(Fury.receipt(saved),Fury.receipt(done));
+ }finally{
+  for(const client of players)client.socket.terminate();
+  await stopHost(host);
+  await fs.rm(directory,{recursive:true,force:true});
+ }
+});

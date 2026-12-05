@@ -285,7 +285,8 @@ const keyOf=(g,h)=>{const p=status().position(g,h);return p?String(p.x)+','+Stri
 const here=(g,k)=>(g?.partyHeroes||[]).filter(h=>live(g,h)&&keyOf(g,h)===k);
 const clear=t=>!!t&&!(t.enemies||[]).some(e=>Number(e.hp)>0);
 const scope=g=>resource().scope(g);
-const cacheNames={L005:'Forgotten Cache',L010:'Loot the Camp',L018:'Miner’s Cache'};
+const battlefieldRelics='Forgotten Relics';
+const cacheNames={L005:'Forgotten Cache',L010:'Loot the Camp',L018:'Miner’s Cache',L039:battlefieldRelics};
 function cacheName(tile){return Object.hasOwn(cacheNames,tile?.id)?cacheNames[tile.id]:null}
 function cacheLootFits(g,hero,id,stack){
  const count=(g.inventory?.[hero]||[]).reduce((sum,row)=>sum+(row.kind==='loot'&&row.id===id?Number(row.qty||0):0),0);
@@ -293,6 +294,7 @@ function cacheLootFits(g,hero,id,stack){
 }
 function cacheReward(g,tile,hero,{drawLoot,random=Math.random,lootRandom=Math.random}){
  const name=cacheName(tile);if(!name)return null;
+ if(tile.id==='L039')return battlefieldReward(g,tile,hero,random,lootRandom);
  if(tile.id==='L010'){
   if(!clear(tile))return null;
   const remaining=siteRewardLoot(g,tile,hero).reduce((n,row)=>n+Math.min(row.stock,row.room),0);
@@ -308,7 +310,12 @@ function cacheReward(g,tile,hero,{drawLoot,random=Math.random,lootRandom=Math.ra
  if(gold)g.gold=Number(g.gold||0)+gold;
  return {name,roll,lootId,gold};
 }
-function cacheRewardLog({name,roll,lootId,gold,itemIds}){
+function cacheRewardLog({name,roll,lootId,gold,itemIds,kind}){
+ if(name===battlefieldRelics){
+  const id=itemIds[0],label=id&&(merchant().definition(id,kind)?.name||id);
+  const outcome=gold?`+${gold} Gold`:label?`gained ${label}`:`no eligible ${kind==='equipment'?'Equipment':'Loot'} remains`;
+  return `${name} — rolled ${roll}: ${outcome}.`;
+ }
  if(itemIds){
   const loot=itemIds.map(id=>merchant().definition(id,'loot')?.name||id).join(', ');
   return `${name} — ${loot||'no eligible Loot remains'}, +${gold} Gold.`;
@@ -459,6 +466,23 @@ function drawRewardLoot(g,tile,hero,count,exactId,random,unavailable){
  g.lootDeck=deck;
  (g.inventory??={})[hero]=trial.inventory[hero];
  return {itemIds};
+}
+function battlefieldReward(g,tile,hero,random,drawRandom){
+ if(g.phase==='Defeat'||g.campaign?.downtime||g.campaign?.campaignEnded)return null;
+ const roll=1+pickRewardIndex(6,random);
+ if(!roll)return null;
+ if(roll<=2){
+  const gold=25;
+  g.gold=Number(g.gold||0)+gold;
+  return {name:battlefieldRelics,roll,kind:'gold',itemIds:[],gold};
+ }
+ const kind=roll<=4?'loot':'equipment';
+ const recipient=live(g,hero)?hero:g.partyHeroes?.find(candidate=>live(g,candidate));
+ const result=recipient&&(kind==='loot'?
+  drawRewardLoot(g,tile,recipient,1,null,drawRandom,'No eligible Loot remains.'):
+  drawRewardEquipment(g,recipient,drawRandom));
+ const itemIds=result?.itemIds||[];
+ return {name:battlefieldRelics,roll,kind,itemIds,...(itemIds.length?{recipient}:{})};
 }
 function workshopRewardLog({name,itemIds}){return `${name} — gained ${itemIds.join(', ')}.`;}
 function depositOptions(g,tile,hero){

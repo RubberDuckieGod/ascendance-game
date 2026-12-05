@@ -3,9 +3,9 @@
  const dep=(file,key)=>()=>typeof module==='object'&&module.exports?require(file):root[key];
  const api=factory(dep('./enemy-world-v1074.js','ascEnemyWorld1074'),dep('./status-rules-33627.js','ascStatusRules33627'),
   dep('./healing-summons-rules-33627.js','ascHealingSummonsRules33627'),dep('./enemy-hero-attack-v1074.js','ascEnemyHeroAttack1074'),
-  dep('./equipment-instances-1061.js','ascEquipmentInstances1061'));
+  dep('./equipment-instances-1061.js','ascEquipmentInstances1061'),dep('./maul-of-the-mountain-1061.js','ascMaulOfTheMountain1061'));
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ascKaelBeyondMotion1061=api;
-})(globalThis,(world,status,healing,attacks,instances)=>{
+})(globalThis,(world,status,healing,attacks,instances,maul)=>{
  'use strict';
  const hero='Kael',field='kaelBeyondMotion1061',ability='Beyond Motion';
  const scope=g=>JSON.stringify([g?.campaign?.instanceId32537??null,g?.campaign?.currentQuest||g?.scenario||null,
@@ -41,6 +41,7 @@
   if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||Number(b?.hp)<=0||passed||
     (turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero]||status().actionError(b))
    return {error:'Beyond Motion requires Kael’s current Hero turn.'};
+  if(maul().pending(g,hero).length)return {error:'Resolve the Earthbreaker choice before continuing Beyond Motion.'};
   if(pendingEffect||healing().hasPending(g,hero))return {error:'Resolve the current effect before continuing Beyond Motion.'};
   if(used(g)&&!state)return {error:'Beyond Motion has already been used this Quest.'};
   const moves=!state?.entry&&(state?.moves.length??0)<5?healing().abilityMoves(g,h).filter(row=>
@@ -105,7 +106,7 @@
   const hpBefore=Number(target.en.hp);
   const damage=Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked));
   S.breakConcealment(b);
-  const out=W.damageEnemy(g,target.en,damage,hit,context);
+  const out=W.damageEnemy(g,target.en,damage,hit,{...context,maulAttack:currentWeapon.id===maul().id});
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const primary=settleEnemy(g,target,hpBefore,out,context),enemyDamage=[primary];
   if(bolt){

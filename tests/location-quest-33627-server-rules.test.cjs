@@ -1009,6 +1009,66 @@ test('LT139 actual Q021 room Search transfers one Crown and the completion recei
  }finally{for(const client of clients)client.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('LT151 paid Royal Catacombs Search transfers one Crown and adds two Reputation across rollback, replay and rejoin',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-first-king-crown-')),p=await port();
+ const room='LT151-CROWN',file=path.join(dir,room+'.json'),clients=[];
+ let proc;
+ try{
+  const initial=game(false);
+  initial.activeHero='Aldric';initial.hero={x:0,y:0};initial.reputation=1;
+  initial.campaign={currentQuest:'Q021',activeEvent:'WE007',day:1,instanceId32537:'first-king-crown',questStatus:{Q021:'Available'},history:[],downtime:false};
+  initial.tiles['0,0']={id:'L083',name:'Royal Catacombs',terrain:'Crypt',edges:{E:1},visited:true,revealed:true,searchLimit:2,searchCount:0,enemies:[]};
+  initial.lootDeck=[{id:'LT151',qty:1},'LT031'];
+  initial.searchDeck=[1,2].map(()=>({id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}));
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const join=async(hero,token)=>{
+   const socket=await client(p,room,hero);clients.push(socket);
+   const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+   await socket.wait(at,m=>m.type==='ROOM_STATE');
+   const credential=await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL');
+   return {socket,token:credential.data.token};
+  };
+  const {socket:actor,token}=await join('Aldric'),{socket:peer}=await join('Rowan');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const current=async()=>(await peer.canonical()).data.game;
+  const draw=()=>actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD001'],free:false,source:'Search'});
+  const unchanged=async(actions,count)=>{
+   const g=await current();
+   assert.equal(g.reputation,1);assert.equal(g.actions,actions);assert.equal(g.tiles['0,0'].searchCount,count);
+   assert.deepEqual(g.lootDeck,initial.lootDeck);assert.deepEqual(g.inventory.Aldric,[]);
+   assert.equal(g.firstKingCrown1061,undefined);
+  };
+  assert.equal((await draw()).data.result.pending.card.id,'SD001');
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_ACK');
+  await unchanged(3,0);
+  assert.equal((await draw()).data.result.pending.card.id,'SD001');
+  const waiting=await current();
+  const claim={id:'first-king-hidden-cache',canonicalHiddenCache1061:true};
+  fs.mkdirSync(file+'.tmp');
+  const rollback=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim);
+  assert.equal(rollback.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(rollback.data.reason,/could not be saved/);
+  await unchanged(2,waiting.tiles['0,0'].searchCount);
+  fs.rmdirSync(file+'.tmp');
+  const award=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim);
+  assert.equal(award.type,'EXPLORATION_COMMAND_ACK',award.data.reason);
+  const receipt={hero:'Aldric',locationId:'L083',quest:'Q021',reputation:2};
+  assert.deepEqual(award.data.result.hiddenCacheReward,{kind:'loot',itemId:'LT151',firstKingCrown1061:receipt});
+  assert.equal(award.data.resource.resources.reputation,3);
+  assert.deepEqual(award.data.resource.resources.firstKingCrown1061,receipt);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim)).data.duplicate,true);
+  const closed=once(actor.ws,'close');actor.ws.terminate();await closed;
+  const {socket:resumed}=await join('Aldric',token);
+  for(const g of [await current(),(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+   assert.equal(g.actions,2);assert.equal(g.tiles['0,0'].searchCount,1);assert.equal(g.reputation,3);
+   assert.deepEqual(g.inventory.Aldric,[{id:'LT151',kind:'loot',key:'loot:LT151',qty:1}]);
+   assert.deepEqual(g.lootDeck,['LT031']);assert.deepEqual(g.firstKingCrown1061,receipt);
+   assert.equal(g.lootAcquired321.LT151,true);
+  }
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('Q003 room places the restored Ancient Portal and pays one Action for the physical Orb after its Encounter',{timeout:15000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q003-portal-room-')),p=await port(),room='Q003-PORTAL',sockets=[];
  const file=path.join(dir,room+'.json'),g=game(false);

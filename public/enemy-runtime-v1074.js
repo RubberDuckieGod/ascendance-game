@@ -227,6 +227,7 @@ function incoming(en,amount,opts={}){
   return W.wandCurseStats[Number(pick)-1]||'attack';
  }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
+ const beforeHitHp=num(en.hp);
  const flamingLongswordRolls={};
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
@@ -281,6 +282,20 @@ function incoming(en,amount,opts={}){
   afterDamage:result.damage,beforeState:before,flamingLongswordRolls1061:event.flamingLongswordRolls1061,attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType,
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
+ const fury=globalThis.ascGarrukRelentlessFury1061;
+ if(fury?.qualifies(gg,event.attackerId)&&!immediateWorker&&event.isAttack&&!event.equipmentRider1061&&!event.grant){
+  const basic=!event.equipmentCard1061||event.equipmentCard1061==='BASIC';
+  const card=heroAttack?.relentlessFuryCard1061;
+  if(basic||card){
+   event.relentlessFuryAttack1061=true;
+   if(card)event.relentlessFuryCard1061=card;
+   if(!roomBound&&result.defeated){
+    const enemy=W.find(gg,en,true);
+    if(enemy)fury.noteDefeat(gg,event.attackerId,{eventId:event.eventId,enemyId:en.roomEnemyId3301||enemy.uid,
+     hpBefore:beforeHitHp,hpAfter:num(en.hp)});
+   }
+  }
+ }
  if(event.isAttack&&event.attackerId)globalThis.ascMechanicsRules33621?.markAttack(gg,event.attackerId);
  const extras=globalThis.ascPartyResourceExtras1058;
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack&&extras?.volcanicVent(gg,event.attackerId)){
@@ -328,11 +343,46 @@ function heroTarget(h){const p=window.heroPos(h);return {id:h,name:window.heroDi
 function choose(en,persist=false){const ctx=context(en),target=B.chooseTarget(ctx);if(persist&&target&&B.strategies[W.enemyId(en)]?.focus)(en.enemyState1074??={}).behaviorTargetId=target.id;return target?{...target,...heroTarget(target.id)}:null}
 function suppressed(h){return W.heroEffects(G(),h,'suppressDefense').length>0}
 function sourceEffects(en,hook,args=[],extra={}){return W.run(G(),en,hook,args,options(extra))}
+async function sanctuaryProtection(en,hook,plan){
+ const game=G(),H=window.ascHealingSummonsRules33627,protectedGroups=new Map();
+ for(const group of H.sanctuaryGroups(game,plan)){
+  const card=H.sanctuaryCard(game);
+  if(!card)break;
+  const route=enemyEntryRoutes1074.get(en),enemyKey=W.find(game,en)?.key;
+  const proof={...group,hook,cardUid:card.uid,enemyKey,activationToken:en.enemyState1074?.activationToken,
+   ...(hook==='actionPlan'&&route&&route.token===equipmentPhaseId()&&route.keys.at(-1)===enemyKey?{route:route.keys}:{})};
+  const id=crypto.randomUUID();
+  if(online()){
+   const phaseTxnId=equipmentPhaseId();
+   if(!phaseTxnId||!en.roomEnemyId3301)return protectedGroups;
+   const wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Elara',sourceUid:en.roomEnemyId3301,
+    sourceHash1074:C.source.sha256,sanctuary1061:proof});
+   if((await wait).optionId!=='shelter')continue;
+  }else{
+   if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom)return protectedGroups;
+   const answer=await showEnemyReactionChoice({id,prompt:`${en.name} would affect at least two allies at Elara’s Location. Play Sanctuary?`,
+    options:[{id:'shelter',label:'Play Sanctuary (1 Action)'},{id:'decline',label:'Decline Reaction'}]});
+   if(answer?.optionId!=='shelter')continue;
+  }
+  if(G()!==game||!H.sanctuaryPlay(game,proof,{commandId:id,log}))continue;
+  if(online()){
+   const tile=game.tiles[proof.tileKey];
+   (game.sanctuaryProof1061??={})[id]={cardUid:card.uid,ground:copy(tile.consecratedAuthority33627),
+    rosary:copy(S.body(game,'Elara').prayerOfShelter1061)||null};
+  }
+  protectedGroups.set(group.ability,group);
+ }
+ return protectedGroups;
+}
 async function begin(en){
  if(!handles(en)||openActivations.has(en))return;
  ensure();openActivations.add(en);
  const game=G();
- W.activationStart(game,en,options());
+ await W.activationStart(game,en,options({activationPlan:async plan=>{
+  await sanctuaryProtection(en,'activationStart',plan);
+  return W.applyPlan(game,en,plan,options());
+ }}));
  enemyTurns.push({game,enemy:en,id:en.enemyState1074.activationToken,shieldWearers:new Set()});
  await drain();
 }
@@ -393,8 +443,9 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
   const p=findE(en);if(!p||en.hp<=0)return;const bone=ascBattlefieldSupport1071.target(gg,p.x,p.y);
   if(bone)await resolveAttack(en,bone,{});else if(!section||!W.q052AttackSection(gg,en,options())){
    const ctx=context(en),chosen=target?ctx.heroes.find(h=>h.id===target.id):null,plan=A.actionPlan(ctx,chosen);
+   const protectedGroups=await sanctuaryProtection(en,'actionPlan',plan);
    W.applyPlan(gg,en,plan,options());await drain();
-   for(const attack of plan.attacks||[]){if(G()!==gg||en.hp<=0)break;const attacker=W.find(gg,attack.attackerUid)?.en||en;await resolveAttack(attacker,heroTarget(attack.targetId),attack);await drain()}
+   for(const attack of plan.attacks||[]){if(G()!==gg||en.hp<=0)break;const attacker=W.find(gg,attack.attackerUid)?.en||en;await resolveAttack(attacker,heroTarget(attack.targetId),{...attack,sanctuary:protectedGroups.get(attack.ability)});await drain()}
   }
  }finally{await finish(en);delete en.enemyMovementEnded1074;if(ownStatus)ascStatus33627.enemyEnd(en,findE(en))}
  if(!extra&&G()===gg&&en.hp>0&&A.extraActivations(context(en))>1)await activate(en,{extra:true});
@@ -439,7 +490,8 @@ async function resolveAttack(en,target,meta={}){
   const defenseSuppressed=suppressed(id);
   const runeArmor=defenseSuppressed?0:globalThis.ascEquipmentInstances1061?.protectiveRuneArmor?.(gg,id)||0;
   const shieldWall=S.shieldWallArmor1061(gg,id,{rangedAttack:ranged,armorSuppressed:defenseSuppressed});
-  const attackArmor=baseArmor+runeArmor+shieldWall;
+  const sanctuary=defenseSuppressed?0:window.ascHealingSummonsRules33627.sanctuaryArmor(gg,id,meta.sanctuary);
+  const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary;
   const result=Tower?.incomingArmor?.(gg,id,{baseArmor:attackArmor,ignoreArmor,ranged,defenseSuppressed})||
    {armor:Math.max(0,attackArmor-ignoreArmor),coverSource:null};
   return {...result,shieldWall};
@@ -1166,6 +1218,7 @@ function wrapAttack(name,identify){
    equipmentCard1061:printedId,
    ...(sword?{equipmentCardUid1061:cardUid}:{}),
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
+   ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
    weaponAttack:(['EQ006','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
@@ -1647,7 +1700,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability==='H005-017.Overwatch')?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H005-017.Overwatch'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
@@ -1683,7 +1736,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return !!maulChoice()||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -1885,7 +1938,7 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderMaulChoice();renderTimeStop1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderMaulChoice();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
@@ -1970,12 +2023,41 @@ function renderRampage1061(){
   }finally{rampageBusy1061=false;rampagePrompted1061=null;render();mpScheduleState()}
  });
 }
+let furyPrompted1061=null;
+function renderRelentlessFury1061(){
+ const rules=window.ascGarrukRelentlessFury1061,game=G(),h=controlledHero(),offer=rules?.pending(game,h);
+ if(!offer||window.ascMaulOfTheMountain1061?.pending(game).length||furyPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
+    online()&&window.ascRoomTurn33618?.state()?.turnHero!==h||
+    window.ascHealingSummonsRules33627?.hasPending(game,h))return;
+ furyPrompted1061=offer.id;
+ queueMicrotask(async()=>{
+  if(game!==G()){furyPrompted1061=null;renderRelentlessFury1061();return}
+  if(rules.pending(game,h)?.id!==offer.id)return;
+  const targets=rules.targets(game),lines=targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
+  const raw=targets.length?prompt('Relentless Fury — choose a different Enemy here for the free Basic Attack.\n0. Decline\n'+lines.join('\n')):null;
+  const request={offerId:offer.id,targetId:targets[Number(raw)-1]?.id??null};
+  let result;
+  if(online())result=await window.ascMechanics33621?.command('GARRUK_RELENTLESS_FURY_1061',request,h);
+  else{
+   damageDepth++;
+   try{result=rules.resolve(game,h,request,options({turnHero:h,credit:enemy=>window.creditKill3259(h,enemy,'Relentless Fury')}))}
+   finally{damageDepth--;scheduleDrain()}
+   if(result?.error)log(result.error);
+  }
+  if(result?.error&&rules.pending(game,h)?.id===offer.id)furyPrompted1061=null;
+  if(!result?.error){
+   if(!online())window.ascMechanics33621?.localPendingExtra(h);
+   window.checkGenericQuestObjective?.();render();mpScheduleState();
+  }
+ });
+}
 let titanPrompted1061=null;
 function renderTitanFollowUp1061(){
  const titan=window.ascGarrukTitan1061,game=G();
  if(!game)return;
  const offer=titan?.pending(game,controlledHero());
- if(!offer||titanPrompted1061===offer.id||online()&&window.ascRoomTurn33618?.state()?.turnHero!=='Garruk')return;
+ if(!offer||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
+    online()&&window.ascRoomTurn33618?.state()?.turnHero!=='Garruk')return;
  titanPrompted1061=offer.id;
  queueMicrotask(async()=>{
   if(game!==G()){titanPrompted1061=null;renderTitanFollowUp1061();return}

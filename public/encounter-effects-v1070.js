@@ -48,8 +48,46 @@ const copy=v=>JSON.parse(JSON.stringify(v)),band=p=>Number(p.severity??p.roll)<=
 const supports=p=>!!supported[p?.card?.id]?.includes(band(p));
 // v10.85 prints these as Rare Ruins. Exported Location saves omit the Difficulty column.
 const rareRuinsCrownSites=new Set(['L011','L024','L082','L152','L184','L210','L218']);
+const firstKingCrownId='LT151',firstKingCrownField='firstKingCrown1061';
+const firstKingCrownStock=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):globalThis.ascMasterworksDowntime1061;
+const royalCrypt=tile=>tile?.id==='L083'&&tile.terrain==='Crypt';
 function forgottenKingCrownSource(tile){
- return (tile?.id==='L083'&&tile.terrain==='Crypt')||(tile?.terrain==='Ruins'&&rareRuinsCrownSites.has(tile.id));
+ return royalCrypt(tile)||(tile?.terrain==='Ruins'&&rareRuinsCrownSites.has(tile.id));
+}
+function availableFirstKingCrown(g,hero,tile){
+ if(!g||!royalCrypt(tile)||tile.revealed===false||tile.unrevealed||tile.faceDown||g.campaign?.downtime||g.campaign?.campaignEnded||
+    !g.partyHeroes?.includes(hero)||!(Number(S.body(g,hero)?.hp)>0)||g[firstKingCrownField]||g.lootAcquired321?.[firstKingCrownId])return false;
+ if(!Object.values(g.tiles||{}).includes(tile))return false;
+ const partyStock=Object.values(g.inventory||{}).flat();
+ const stashed=g.campaign?.partyStash1061?.items;
+ if([...partyStock,...(Array.isArray(stashed)?stashed:[])].some(item=>item===firstKingCrownId||item?.id===firstKingCrownId))return false;
+ const stock=firstKingCrownStock();
+ return !!stock&&stock.lootStock(g).reduce((total,row)=>total+stock.lootCopyCount(row,firstKingCrownId),0)===1;
+}
+function takeFirstKingCrown(g,hero,tile){
+ if(!availableFirstKingCrown(g,hero,tile))return null;
+ const stock=firstKingCrownStock();
+ const deck=stock.takeLootCopies(g.lootDeck,firstKingCrownId,1);
+ const before=Math.max(-5,Math.min(6,Number(g.reputation)||0));
+ const reputation=Math.min(6,before+2);
+ g.lootDeck=deck;
+ const inventory=g.inventory??={};
+ (inventory[hero]??=[]).push({key:`loot:${firstKingCrownId}`,kind:'loot',id:firstKingCrownId,qty:1});
+ g.reputation=reputation;
+ (g.lootAcquired321??={})[firstKingCrownId]=true;
+ const reward={hero,locationId:tile.id,quest:g.campaign?.currentQuest||null,reputation:reputation-before};
+ g[firstKingCrownField]=reward;
+ const messages=g.adventureLog??=[];
+ messages.unshift(`Crown of the First King — ${hero} gains the Crown. Party Reputation ${before} → ${reputation}.`);
+ messages.length=Math.min(1000,messages.length);
+ return {...reward};
+}
+function preserveFirstKingCrown(before,next){
+ const same=before&&String(before.campaign?.instanceId32537||'')===String(next.campaign?.instanceId32537||'');
+ if(same&&before[firstKingCrownField])next[firstKingCrownField]=copy(before[firstKingCrownField]);
+ else delete next[firstKingCrownField];
+ if(same&&(before[firstKingCrownField]||before.lootAcquired321?.[firstKingCrownId]))(next.lootAcquired321??={})[firstKingCrownId]=true;
+ else if(next.lootAcquired321)delete next.lootAcquired321[firstKingCrownId];
 }
 function locationLootFilter(tile,sourceTags=[]){
  const tags=new Set(['Any','Exploration',tile.terrain,tile.type,tile.name,...(tile.traits||[]),...sourceTags].filter(Boolean).map(value=>String(value).toLowerCase()));
@@ -678,5 +716,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,forgottenKingCrownSource,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
+return {supports,supported,resolve,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,settleHazardCombat,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,LOOT,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs};
 });

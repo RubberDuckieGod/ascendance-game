@@ -30,7 +30,10 @@ test('actual room: a final-Action defeat closes its Encounter metadata without r
  }finally{for(const c of clients)c.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-test('actual room commits Warg Hunt and Spider Webs after their own battles and preserves finite rewards on restart',{timeout:25000},async()=>{
+for(const [material,title] of [
+ ['LT087','actual room commits Warg Hunt and Spider Webs after their own battles and preserves finite rewards on restart'],
+ ['LT085','actual room transfers a stocked Beast Heart only after Warg Hunt and keeps it through restart'],
+])test(title,{timeout:25000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-beast-rewards-')),port=await freePort(),room='BEAST-ENCOUNTERS',clients=[];
  const cards=require('../public/encounter-deck-rules-33624.js').catalog({});
  const save=fixture();
@@ -38,7 +41,7 @@ test('actual room commits Warg Hunt and Spider Webs after their own battles and 
  save.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],edges:{N:1,E:1,S:1,W:1},enemies:[]};
  save.encDeck=[actual('EN005',3),actual('EN012',5)];
  save.encDiscard=[];save.activeEncounter320=null;save.actions=3;save.lyra.actions=3;
- save.lootDeck=['LT087','LT084','LT084'];save.lootDiscard=[];save.inventory.Aldric=[];save.inventory.Lyra=[];
+ save.lootDeck=[material,'LT084','LT084'];save.lootDiscard=[];save.inventory.Aldric=[];save.inventory.Lyra=[];
  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:save,adventureStarted32723:true}}));
  let child;
  const join=async hero=>{
@@ -73,7 +76,7 @@ test('actual room commits Warg Hunt and Spider Webs after their own battles and 
   assert.equal((await claim(peer,'gold')).type,'MECHANICS_COMMAND_REJECTED');
   const won=await claim(actor,'loot');
   assert.equal(won.type,'MECHANICS_COMMAND_ACK',won.data.reason);
-  assert.deepEqual(won.data.result.beastReward.lootIds,['LT087']);
+  assert.deepEqual(won.data.result.beastReward.lootIds,[material]);
   assert.equal((await claim(actor,'gold')).type,'MECHANICS_COMMAND_REJECTED');
   assert.equal((await game(peer)).gold,37);
 
@@ -98,7 +101,7 @@ test('actual room commits Warg Hunt and Spider Webs after their own battles and 
   await stop(child);child=await start(dir,port);
   const restored=await join('Aldric');g=await game(restored);
   assert.deepEqual(g.lootDeck,[]);
-  assert.equal(g.inventory.Aldric.find(row=>row.id==='LT087').qty,1);
+  assert.equal(g.inventory.Aldric.find(row=>row.id===material).qty,1);
   assert.equal(g.inventory.Aldric.find(row=>row.id==='LT084').qty,2);
   assert.equal(g.beastEncounterRewards1061[wargReward.id].stage,'resolved');
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}

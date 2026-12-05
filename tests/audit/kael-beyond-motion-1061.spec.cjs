@@ -32,7 +32,7 @@ async function join(page,room,hero){
  await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-function setup(local){
+function setup({local,maul=false,immovable=false}){
  init('Q003',['Kael','Aldric']);lobbyClose();
  if(local)lobbySetMultiplayerControls('local','LOCAL-BEYOND-MOTION','Kael');
  Object.assign(g.campaign,{instanceId32537:'native-beyond-motion',downtime:false});
@@ -54,12 +54,19 @@ function setup(local){
  }
  g.pool=g.pool.filter(tile=>!fixtures.some(row=>row[1]===tile.id));
  Object.assign(runtimeHeroState('Kael'),{x:0,y:0,actions:3,conditions:[]});
- const deck=g.equipmentDecks.Uncommon;
- if(!deck.includes('EQ004'))throw Error('The fixture needs the available Steel Longsword.');
- deck.splice(deck.indexOf('EQ004'),1);
- const equipped=g.equipped.Kael??={};
- if(equipped.Weapon)addInventoryItem('Kael',equipped.Weapon,'equipment',1);
- Object.assign(equipped,{Weapon:'EQ004',Offhand:null,Shield:null,Accessory:[]});
+ const weapon=maul?'EQ023':'EQ004',deck=g.equipmentDecks[maul?'Rare':'Uncommon'];
+ const index=deck.indexOf(weapon);
+ if(index<0)throw Error('The fixture needs one stocked physical Weapon.');
+ deck.splice(index,1);
+ if(maul){
+  addInventoryItem('Kael',weapon,'equipment',1);
+  equipInventoryItem('Kael','equipment:'+weapon);
+  if(g.equipped.Kael.Weapon!==weapon)throw Error('Kael could not equip the stocked Maul.');
+ }else{
+  const equipped=g.equipped.Kael??={};
+  if(equipped.Weapon)addInventoryItem('Kael',equipped.Weapon,'equipment',1);
+  Object.assign(equipped,{Weapon:weapon,Offhand:null,Shield:null,Accessory:[]});
+ }
  const base=ascEnemyHeroAttack1074.preview(g,'Kael',{key:'0,0'}).attackValue;
  const origin=g.tiles['0,0'],originEnemies=origin.enemies;
  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
@@ -70,10 +77,12 @@ function setup(local){
  if(work.error)throw Error(work.error);
  const target=ascDowntimeRules33622.craftState(g,'Kael','CR183').targets?.find(row=>row.slot==='Weapon');
  const mount=ascDowntimeRules33622.craft(g,'Kael','CR183',{targetReference:target?.reference});
- if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Kael','EQ004')!==1)throw Error(mount.error||'The sword was not etched.');
+ if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Kael',weapon)!==1)throw Error(mount.error||'The Weapon was not etched.');
  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;origin.enemies=originEnemies;
  // Movement adds the normal +1, Flowing Storm adds +1, and the exact rune adds +1.
- g.tiles['1,0'].enemies[0].hp=base+3;
+ const first=g.tiles['1,0'].enemies[0];
+ first.hp=maul?50:base+3;
+ if(immovable)first.conditions=['Immovable'];
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
  return {state,base,instance:g.equippedInstances1061.Kael.Weapon.instanceId};
@@ -83,6 +92,8 @@ function state(){
  return {beyond:g.kaelBeyondMotion1061,kills:Number(g.heroKills3259?.Kael||0),actions:body.actions,position:[body.x,body.y],weapon:g.equipped.Kael.Weapon,
   instance:g.equippedInstances1061.Kael.Weapon.instanceId,moveActions:ascStatusRules33627.moveActionsUsed(g,'Kael'),
   flow:Number(g.campaign?.levelRuntime3360?.hero?.Kael?.buff?.flowingStorm||0),
+  maul:window.ascMaulOfTheMountain1061.pending(g,'Kael'),
+  foes:Object.fromEntries(Object.entries(g.tiles).flatMap(([tileKey,tile])=>tile.enemies.map(enemy=>[enemy.name,{tileKey,hp:enemy.hp}]))),
   hp:Object.fromEntries(Object.entries(g.tiles).map(([key,tile])=>[key,tile.enemies.find(enemy=>enemy.workbookId==='E001')?.hp||0]))};
 }
 async function choose(page,button,name,absent=[]){
@@ -110,7 +121,7 @@ for(const online of [false,true])test(`Beyond Motion uses the exact Rune after a
    if(packet.type==='MECHANICS_COMMAND'&&packet.data.op==='KAEL_BEYOND_MOTION_1061')sent.push(packet.data);
   }));
   await visit(kael);
-  const {state:seed,base,instance}=await kael.evaluate(setup,!online),room='BEYONDMOTION'+Date.now();
+  const {state:seed,base,instance}=await kael.evaluate(setup,{local:!online}),room='BEYONDMOTION'+Date.now();
   if(peer){
    await visit(peer);
    await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:seed}));
@@ -161,3 +172,86 @@ for(const online of [false,true])test(`Beyond Motion uses the exact Rune after a
   throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+async function rejectMechanics(page,command,reason){
+ const id=await page.evaluate(payload=>{
+  const id=crypto.randomUUID();
+  mpSend('MECHANICS_COMMAND',{...payload,id,round:g.round});
+  return id;
+ },command);
+ const response=await page.waitForFunction(id=>beyondPackets.find(packet=>packet.type==='MECHANICS_COMMAND_REJECTED'&&packet.data?.id===id),id);
+ expect((await response.jsonValue()).data.reason).toMatch(reason);
+}
+
+for(const [online,immovable] of [[false,false],[true,false],[true,true]]){
+ const mode=immovable?'Heavy Impact against an Immovable Enemy in two clients':`owned Earthbreaker choices in ${online?'two clients':'solo'}`;
+ test(`Beyond Motion’s exact etched Maul resolves ${mode}`,async({browser},info)=>{
+  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+  const [kael,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  try{
+   await visit(kael);
+   const {state:seed,base,instance}=await kael.evaluate(setup,{local:!online,maul:true,immovable});
+   const room='BEYONDMAUL'+Date.now();
+   if(peer){
+    await visit(peer);
+    await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:seed}));
+    await join(kael,room,'Kael');await join(peer,room,'Aldric');
+    await kael.evaluate(()=>ascRoomTurn33618.claim());
+    await kael.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Kael');
+   }
+   const button=kael.locator('#heroAbilities3360 button[data-lv3360="16"]');
+   const choice=kael.getByRole('group',{name:'Earthbreaker choice'});
+   const [first,second]=await kael.evaluate(()=>[g.tiles['1,0'].name,g.tiles['2,0'].name]);
+   const before=await kael.evaluate(state);
+   await choose(kael,button,first);
+   await expect.poll(async()=>(await kael.evaluate(state)).beyond?.entry).toBe('1,0');
+   await choose(kael,button,'First Raider');
+   await expect.poll(async()=>(await kael.evaluate(state)).beyond?.attacks.length).toBe(1);
+   const hit=await kael.evaluate(state),damage=base+3+Number(immovable);
+   expect(hit).toMatchObject({weapon:'EQ023',instance,actions:before.actions,position:[1,0],kills:before.kills,
+    foes:{'First Raider':{tileKey:'1,0',hp:50-damage}},beyond:{entry:null,attacks:[
+     {weaponId:'EQ023',weaponInstanceId:instance,etched:true,hpBefore:50,hpAfter:50-damage,damage}]}});
+   if(immovable){
+    await expect(choice).toHaveCount(0);
+    expect(hit.maul).toEqual([]);
+    await choose(kael,button,'Finish Beyond Motion');
+    await expect.poll(async()=>(await peer.evaluate(state)).beyond?.finished).toBe(true);
+    expect(await peer.evaluate(state)).toMatchObject({actions:before.actions,foes:hit.foes});
+    return;
+   }
+   await expect(choice.getByRole('button',{name:`Push to ${second}`,exact:true})).toBeEnabled();
+   expect(hit.maul).toHaveLength(1);
+   expect(hit.maul[0]).toMatchObject({hero:'Kael',from:'1,0',weapon:instance});
+   if(peer){
+    await expect.poll(()=>peer.evaluate(state)).toEqual(hit);
+    await expect(peer.getByRole('group',{name:'Earthbreaker choice'})).toHaveCount(0);
+    await rejectMechanics(peer,{op:'MAUL_PUSH_1061',hero:'Aldric',offerId:hit.maul[0].id,destination:'2,0'},/expired/);
+    await rejectMechanics(kael,{op:'KAEL_BEYOND_MOTION_1061',hero:'Kael',choice:'finish'},/Resolve the Earthbreaker choice/);
+    await visit(kael);await join(kael,room,'Kael');
+    await expect.poll(()=>kael.evaluate(state)).toEqual(hit);
+   }
+   await choice.getByRole('button',{name:`Push to ${second}`,exact:true}).click();
+   await expect.poll(async()=>(await kael.evaluate(state)).foes['First Raider'].tileKey).toBe('2,0');
+   await choose(kael,button,second);
+   await expect.poll(async()=>(await kael.evaluate(state)).beyond?.entry).toBe('2,0');
+   await choose(kael,button,'Second Raider',['First Raider']);
+   await expect.poll(async()=>(await kael.evaluate(state)).beyond?.attacks.length).toBe(2);
+   const secondHit=await kael.evaluate(state);
+   expect(secondHit.maul).toHaveLength(1);
+   expect(secondHit.maul[0].id).not.toBe(hit.maul[0].id);
+   expect(secondHit.beyond.attacks[1]).toMatchObject({weaponId:'EQ023',weaponInstanceId:instance,etched:true});
+   expect(secondHit.foes['First Raider']).toEqual({tileKey:'2,0',hp:50-damage});
+   await choice.getByRole('button',{name:'Decline Push',exact:true}).click();
+   await expect(choice).toHaveCount(0);
+   await choose(kael,button,'Finish Beyond Motion');
+   await expect(button).toBeDisabled();
+   const finished=await kael.evaluate(state);
+   expect(finished).toMatchObject({actions:before.actions,position:[2,0],foes:secondHit.foes,maul:[],beyond:{finished:true}});
+   if(peer)await expect.poll(()=>peer.evaluate(state)).toEqual(finished);
+  }catch(error){
+   const snapshot=await kael.evaluate(()=>({log:g.adventureLog.slice(0,12),beyond:g.kaelBeyondMotion1061,maul:g.maulOfTheMountain1061})).catch(()=>null);
+   await info.attach('Maul and Beyond Motion diagnostics',{contentType:'application/json',body:JSON.stringify(snapshot)});
+   throw error;
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}

@@ -85,20 +85,30 @@
    state.offer=null;state.attacks.push({primaryId:current.id,declined:true});
    return {declined:true,titanPending:false};
   }
+  const result=resolveExtraBasic(g,h,current,request.targetId,context,'Titan Unbound');
+  if(result.error)return result;
+  state.offer=null;state.attacks.push(result.attack);
+  return {titanPending:false,...result};
+ }
+ function resolveExtraBasic(g,h,current,targetId,context,ability){
   const W=world(),S=status(),A=attacks(),H=healing(),gear=weapon(g),log=context.log||(()=>{});
   if(!gear||gear.id!==current.weapon.id||gear.instanceId!==current.weapon.instanceId)
    return {error:'Garruk’s Weapon changed. Decline this follow-up before continuing.'};
-  if(W.key(W.pos(g,hero))!==current.tileKey||!targets(g).some(target=>target.id===request.targetId))
+  if(W.key(W.pos(g,hero))!==current.tileKey||!basicTargets(g,current.enemyId,current.tileKey).some(row=>(row.en.roomEnemyId3301||row.uid)===targetId))
    return {error:'Choose a different visible Enemy in Garruk’s Location.'};
-  const selected=W.find(g,request.targetId,false);
-  const physical=!!gear.id&&!S.has(S.body(g,hero),'Disarmed');
+  const selected=W.find(g,targetId,false);
+  if(A.crossbowUnloaded(g,hero))return {error:A.crossbowError};
+  const body=S.body(g,hero),physical=!!gear.id&&!S.has(body,'Disarmed');
   const ranged=physical&&/ranged|long range/i.test(A.equipment[gear.id]?.range||'');
-  const attack={attackerId:hero,isAttack:true,weaponAttack:physical,ranged,melee:!ranged,equipmentCard1061:'BASIC'};
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:physical,ranged,melee:!ranged,
+   equipmentCard1061:'BASIC',eventId:ability+':'+current.id};
   const redirect=W.A.redirectTarget(W.context(g,selected.en,{attack,preview:true}),attack);
   const guard=redirect.redirectUid&&W.find(g,redirect.redirectUid,false);
   const target=guard&&guard.key===selected.key&&!S.isConcealed(guard.en)?guard:selected;
   const enemyId=target.en.roomEnemyId3301||target.uid;
   if(enemyId===current.enemyId)return {error:'That Enemy already received the original Basic Attack.'};
+  const bolt=A.explosiveBoltPlan(g,hero,{tileKey:target.key,enemy:target.en});
+  if(physical&&gear.id==='EQ057'&&!bolt)return {error:'The Explosive Crossbow requires a legal shot.'};
   const exposed=S.has(target.en,'Exposed'),shadow=exposed&&g.shadowSignal;
   const value=A.resolve(g,h,{key:target.key},{primaryWeaponOnly:true}).attackValue;
   const armor=Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,attack));
@@ -107,30 +117,42 @@
   if(etching)attack.etchedWeapon1061=etching;
   const hpBefore=Number(target.en.hp);
   const amount=Math.max(1,value+Number(exposed)+Number(!!shadow)+marked-armor-W.enemyAttackPenalty(g,target.en,attack));
-  const result=W.damageEnemy(g,target.en,amount,attack,{log});
+  S.breakConcealment(body);
+  const result=W.damageEnemy(g,target.en,amount,attack,{...context,log});
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const hpAfter=Number(target.en.hp);
-  state.offer=null;
   const hit={primaryId:current.id,enemyId,hpBefore,hpAfter,damage:result.damage,weapon:current.weapon,...(etching?{etched:true}:{})};
-  state.attacks.push(hit);
+  const primary=creditHit(g,h,target,hpBefore,result,context);
+  const enemyDamage=[primary];
+  if(result.defeated&&shadow&&!g.shadowSignalDefeatDrawUsed){g.shadowSignalDefeatDrawUsed=true;H.draw(g,h,1,context)}
+  if(bolt){
+   const splash=A.resolveExplosiveBolt(g,hero,bolt,target.en,(enemy,extra,source)=>{
+    const row=W.find(g,enemy),before=Number(enemy.hp),blast=W.damageEnemy(g,enemy,extra,source,{...context,log});
+    log(`Explosive Bolt: ${enemy.name} suffers ${blast.damage} Fire damage.`);
+    return creditHit(g,h,row,before,blast,context);
+   });
+   enemyDamage.push(...splash);
+  }
+  log(`${ability}: Garruk’s extra Basic Attack deals ${result.damage} damage to ${target.en.name}.`);
+  return {attack:{...hit},enemyChanged1074:true,enemyDamage};
+ }
+ function creditHit(g,h,target,hpBefore,result,context){
+  const W=world(),hpAfter=Number(target.en.hp),enemyId=target.en.roomEnemyId3301||target.uid;
   if(result.defeated){
    if(context.credit)context.credit(target.en);
    else if(!target.en._killOwner32521&&!target.en.noXp1074&&!target.en.noLoot1074){
-    target.en._killOwner32521=target.en._heroKillCredited32519=hero;
-    const counts=g.heroKills3259??={};counts[hero]=Number(counts[hero]||0)+1;
+    target.en._killOwner32521=target.en._heroKillCredited32519=h;
+    const counts=g.heroKills3259??={};counts[h]=Number(counts[h]||0)+1;
    }
    const still=W.find(g,target.en);
    if(still)still.t.enemies=still.t.enemies.filter(en=>en!==target.en);
-   if(shadow&&!g.shadowSignalDefeatDrawUsed){g.shadowSignalDefeatDrawUsed=true;H.draw(g,h,1,context)}
   }
-  log(`Titan Unbound: Garruk’s extra Basic Attack deals ${result.damage} damage to ${target.en.name}.`);
-  return {titanPending:false,attack:{...hit},enemyChanged1074:true,enemyDamage:[
-   {enemyId,hpBefore,hpAfter,tileBefore:target.key,tileAfter:W.find(g,target.en)?.key||target.key,removed:result.defeated}]};
+  return {enemyId,hpBefore,hpAfter,tileBefore:target.key,tileAfter:W.find(g,target.en)?.key||target.key,removed:result.defeated};
  }
  function preserve(before,after,{freshAttempt=false}={}){
   const state=receipt(before);
   if(!freshAttempt&&state?.scope===scope(after))after[field]=JSON.parse(JSON.stringify(state));
   else delete after[field];
  }
- return Object.freeze({receipt,pending,used,active,eligible,start,heroStart,heroEnd,offer,targets,resolve,preserve});
+ return Object.freeze({receipt,pending,used,active,eligible,start,heroStart,heroEnd,weapon,basicTargets,resolveExtraBasic,offer,targets,resolve,preserve});
 });

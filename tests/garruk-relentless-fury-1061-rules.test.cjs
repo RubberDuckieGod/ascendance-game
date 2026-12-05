@@ -1,0 +1,90 @@
+'use strict';
+
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const Fury=require('../public/garruk-relentless-fury-1061.js');
+const W=require('../public/enemy-world-v1074.js');
+const A=require('../public/enemy-hero-attack-v1074.js');
+const D=require('../public/downtime-rules-33622.js');
+
+const hero='Garruk',context={turnHero:hero};
+const enemy=(id,hp)=>({id:'E001',roomEnemyId3301:id,name:id,hp,max:hp,armor:0,conditions:[]});
+function fixture({hp=6,maxHp=12,weapon='EQ004'}={}){
+ const loot=(id,qty)=>({key:'loot:'+id,id,kind:'loot',qty});
+ const g={partyHeroes:[hero],activeHero:hero,round:3,phase:'Hero Phase',gold:50,
+  campaign:{instanceId32537:'fury-l9',currentQuest:'Q003',day:2,downtime:true,professionMastery3280:{Enchanting:4},
+   lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'}},
+  xp:{Garruk:4400},levels:{Garruk:9},equipped:{Garruk:{Weapon:weapon,Accessory:[]}},
+  heroRuntimeStates:{Garruk:{hp,maxHp,x:0,y:0,actions:0,conditions:[]}},
+  inventory:{Garruk:[loot('LT069',2),loot('LT064',1)]},lootDiscard:[],
+  tiles:{'0,0':{id:'L001',name:'Road',revealed:true,visited:true,facilities:['Enchanting Table'],enemies:[],edges:{E:true}},
+   '1,0':{id:'L003',name:'Woodland Clearing',revealed:true,visited:true,enemies:[enemy('distant',30)],edges:{W:true}}}};
+ assert.equal(D.act(g,hero,'Craft').error,undefined);
+ const target=D.craftState(g,hero,'CR183').targets.find(row=>row.slot==='Weapon');
+ const craft=D.craft(g,hero,'CR183',{targetReference:target.reference});
+ assert.equal(craft.error,undefined);
+ g.campaign.downtime=false;g.tiles['0,0'].enemies=[enemy('original',2),enemy('extra',30)];
+ return {g,copy:craft.attachment.targetId};
+}
+function defeat(g,eventId='original-hit'){
+ const row=W.find(g,'original');
+ const before=row.en.hp;
+ const result=W.damageEnemy(g,row.en,before,{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true});
+ assert.equal(result.defeated,true);
+ return Fury.noteDefeat(g,hero,{eventId,enemyId:'original',hpBefore:before,hpAfter:row.en.hp},context);
+}
+test('Relentless Fury triggers only on the first actual low-Health defeat and applies the exact Rune for zero Actions',()=>{
+ const {g,copy}=fixture();
+ assert.equal(Fury.noteDefeat(g,hero,{enemyId:'original',eventId:'reported',hpBefore:2,hpAfter:1}),null);
+ const first=defeat(g);
+ assert.equal(first.offer.weapon.instanceId,copy);
+ assert.deepEqual(Fury.targets(g).map(row=>row.id),['extra']);
+ const quote={offerId:'original-hit',targetId:'extra'};
+ const preview=A.preview(g,hero,{key:'0,0'}).attackValue;
+ assert.match(Fury.resolve(g,'Aldric',quote,context).error,/actual defeat/);
+ assert.match(Fury.resolve(g,hero,{...quote,targetId:'distant'},context).error,/Garruk’s Location/);
+ const follow=Fury.resolve(g,hero,quote,context);
+ assert.equal(follow.attack.etched,true);
+ assert.equal(follow.attack.damage,preview+1);
+ assert.equal(g.heroRuntimeStates.Garruk.actions,0);
+ assert.equal(W.find(g,'distant').en.hp,30);
+ assert.equal(Fury.pending(g),null);
+ assert.match(Fury.resolve(g,hero,quote,context).error,/actual defeat/);
+ assert.equal(Fury.qualifies(g,hero),false);
+});
+test('Relentless Fury uses exact half Health, preserves decline on rejoin and resets on a new Round',()=>{
+ const odd=fixture({hp:7,maxHp:13}).g;
+ assert.equal(Fury.qualifies(odd,hero),false);
+ odd.heroRuntimeStates.Garruk.hp=6;
+ assert.equal(Fury.qualifies(odd,hero),true);
+ const {g}=fixture();
+ const first=defeat(g);
+ const restored=structuredClone(g);
+ delete restored[Fury.field];
+ Fury.preserve(g,restored);
+ assert.deepEqual(Fury.pending(restored),first.offer);
+ assert.equal(Fury.resolve(restored,hero,{offerId:first.offer.id,targetId:null},context).declined,true);
+ assert.equal(Fury.qualifies(restored,hero),false);
+ restored.round++;
+ assert.equal(Fury.qualifies(restored,hero),true);
+ assert.equal(Fury.pending(restored),null);
+});
+test('The first qualifying defeat without an eligible follow-up still uses that Round’s opportunity',()=>{
+ const {g}=fixture();
+ g.tiles['0,0'].enemies[1].conditions=['Hidden'];
+ const first=defeat(g);
+ assert.equal(first.offer,null);
+ g.tiles['0,0'].enemies[1].conditions=[];
+ assert.equal(Fury.pending(g),null);
+ assert.equal(Fury.qualifies(g,hero),false);
+});
+test('A loaded etched Crossbow keeps the additional Fire damage separate during Relentless Fury',()=>{
+ const {g}=fixture({weapon:'EQ057'});
+ g.tiles['0,0'].enemies.push(enemy('splash',30));
+ const first=defeat(g);
+ const result=Fury.resolve(g,hero,{offerId:first.offer.id,targetId:'extra'},context);
+ assert.equal(result.attack.etched,true);
+ assert.equal(W.find(g,'splash').en.hp,28);
+ assert.equal(A.crossbowUnloaded(g,hero),true);
+ assert.equal(result.enemyDamage.filter(row=>row.enemyId==='splash').length,1);
+});

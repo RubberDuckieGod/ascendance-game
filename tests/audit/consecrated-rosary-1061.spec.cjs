@@ -276,3 +276,132 @@ test('EQ105 room Beacon of Hope creates sacred ground and recovers exactly 1 Hea
     await Promise.all([owner.close(), peer.close()]);
   }
 });
+
+function prepareSanctuary({ room, allies, enemyId }) {
+  init('Q003', allies === 2 ? ['Aldric', 'Elara', 'Lyra'] : ['Aldric', 'Elara']);
+  const location = LOCS.find(tile => tile.id === 'L003');
+  const enemy = encounterEnemy320(enemyId);
+  g.tiles = { '0,0': { ...location, edges: {}, revealed: true, visited: true, revealResolved: true, enemies: [enemy] } };
+  g.pool = g.pool.filter(tile => tile.id !== location.id);
+  Object.assign(g, { activeHero: 'Aldric', hero: { x: 0, y: 0 }, hp: 12, actions: 3, heroHand: [], heroDeck: [], heroDiscard: [] });
+  Object.assign(g.lyra, { x: 0, y: 0, hp: 10, actions: 3, conditions: [] });
+  Object.assign(g, { lyraHand: [], lyraDeck: [], lyraDiscard: [] });
+  const actor = ascStatusRules33627.body(g, 'Elara');
+  const cards = [...actor.hand, ...actor.deck], card = cards.find(row => row.id === 'H003-009');
+  if (!card?.uid) throw Error('Expected a physical Sanctuary in the printed Elara deck.');
+  Object.assign(actor, { x: 0, y: 0, hp: 9, actions: 1, conditions: [], hand: [card],
+    deck: cards.filter(row => row.category === 'Attack').slice(0, 8), discard: [] });
+  lobbySetMultiplayerControls('local', 'SANCTUARY-PROOF', 'Aldric');
+  lobbyClose();
+  render();
+  const state = serializableGameState();
+  if (room) state.adventureStarted32723 = state.game.adventureStarted32723 = true;
+  return state;
+}
+
+function sanctuaryState(game = g) {
+  const actor = game.heroRuntimeStates.Elara;
+  return { round: game.round, hp: actor.hp, otherHp: [game.hp, game.lyra.hp],
+    held: actor.hand.filter(card => card.id === 'H003-009').map(card => card.uid),
+    discard: actor.discard.filter(card => card.id === 'H003-009').map(card => card.uid),
+    prayer: actor.prayerOfShelter1061?.round ?? null,
+    consecration: game.tiles['0,0'].consecratedAuthority33627 || null,
+    proof: game.sanctuaryProof1061 || null };
+}
+
+for (const allies of [1, 2]) {
+  test(`H003-009 solo Sanctuary ${allies === 2 ? 'answers real Nature’s Wrath and creates Consecration' : 'is unavailable against two hits on one Hero'}`, async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.stack));
+    await open(page);
+    await page.evaluate(prepareSanctuary, { room: false, allies, enemyId: allies === 2 ? 'E031' : 'E030' });
+    page.on('dialog', dialog => dialog.dismiss());
+    const before = await page.evaluate(sanctuaryState);
+    for (const hero of (allies === 2 ? ['Aldric', 'Lyra', 'Elara'] : ['Aldric', 'Elara'])) {
+      await page.evaluate(hero => {
+        if (controlledHero() !== hero) switchHero(hero);
+        passHero32521();
+      }, hero);
+    }
+    if (allies === 2) {
+      const offer = page.locator('#reactionOverlay').getByRole('button', { name: 'Play Sanctuary (1 Action)' });
+      try { await expect(offer).toBeVisible(); } catch (error) {
+        throw Error(`${error.message}\nBrowser errors: ${pageErrors.join('\n')}`);
+      }
+      await offer.click();
+    }
+    await expect.poll(() => page.evaluate(() => g.round), { timeout: 12000 }).toBe(before.round + 1);
+    const after = await page.evaluate(sanctuaryState);
+    if (allies === 2) {
+      expect(after).toMatchObject({ hp: before.hp - 2, otherHp: before.otherHp.map(hp => hp - 3), prayer: before.round,
+        held: [], consecration: { cardId: 'H003-009', active: true } });
+      expect(after.discard).toEqual(before.held);
+    } else {
+      expect(after).toMatchObject({ prayer: null, consecration: null, discard: [], held: before.held });
+    }
+  });
+}
+
+test('H003-009 room Sanctuary is an owner-only Reaction against real Sweeping Heads and survives rejoin', async ({ browser }) => {
+  const [host, owner, ally] = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()]);
+  const clients = [[host, 'Aldric'], [owner, 'Elara'], [ally, 'Lyra']];
+  const room = `SANC${randomUUID()}`.toUpperCase(), file = join(server.directory, `${room}.json`);
+  const offers = [], packets = [], pageErrors = [];
+  try {
+    for (const [page, role] of clients) {
+      page.on('dialog', dialog => dialog.dismiss());
+      page.on('pageerror', error => pageErrors.push(`${role}: ${error.stack}`));
+      page.on('websocket', socket => {
+        for (const direction of ['framesent', 'framereceived']) socket.on(direction, ({ payload }) => {
+          const message = JSON.parse(String(payload));
+          if (message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.ability === 'H003-009.Sanctuary') offers.push({ role, ...message.data });
+          if (/^(ROUND_RESOLVE|ENEMY_CHOICE)/.test(message.type)) {
+            const { id, reason, error, optionId } = message.data || {};
+            packets.push({ role, direction, type: message.type, id, reason, error, optionId });
+          }
+        });
+      });
+      await open(page);
+    }
+    const state = await host.evaluate(prepareSanctuary, { room: true, allies: 2, enemyId: 'E030' });
+    writeFileSync(file, JSON.stringify({ room, state }));
+    for (const [page, role] of clients) await connect(page, room, role);
+    const before = sanctuaryState(JSON.parse(readFileSync(file, 'utf8')).state.game);
+    const armor = await host.evaluate(() => Object.fromEntries(partyHeroes().map(hero => [hero, heroArmorValue(hero)])));
+    for (const [page, role] of clients) {
+      await page.evaluate(() => ascRoomTurn33618.claim());
+      await page.waitForFunction(role => ascRoomTurn33618.state()?.turnHero === role, role);
+      await page.evaluate(() => ascRoomTurn33618.end());
+    }
+    const accept = owner.locator('#reactionOverlay').getByRole('button', { name: 'Play Sanctuary (1 Action)' });
+    await expect(accept).toBeVisible();
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toMatchObject({ hero: 'Elara', role: 'Elara', responderRole: 'Elara' });
+    const [other, otherRole] = clients.find(([page, role]) => page !== owner && role !== offers[0].resolverRole);
+    await other.evaluate(id => mpSend('ENEMY_CHOICE_RESPONSE1074', { id, optionId: 'shelter' }), offers[0].id);
+    await expect.poll(() => packets.some(packet => packet.role === otherRole && packet.type === 'ENEMY_CHOICE_REJECTED1074')).toBe(true);
+    await accept.click();
+    const defending = clients.find(([, role]) => role === offers[0].resolverRole)[0];
+    await expect(defending.locator('#reactionText')).toContainText('is attacking Aldric');
+    await defending.locator('#declineReaction').click();
+    try {
+      await expect.poll(() => packets.filter(packet => ['ROUND_RESOLVE_ACK', 'ROUND_RESOLVE_REJECTED'].includes(packet.type)).at(-1)?.type).toBe('ROUND_RESOLVE_ACK');
+    } catch (error) {
+      const states = await Promise.all(clients.map(([page]) => page.evaluate(() => ({ round: g.round, phase: g.phase,
+        log: g.adventureLog?.slice(0, 6), reaction: document.querySelector('#reactionText').textContent }))));
+      throw Error(`${error.message}\n${JSON.stringify(packets)}\n${JSON.stringify(states)}\n${pageErrors.join('\n')}`);
+    }
+    const saved = JSON.parse(readFileSync(file, 'utf8')).state.game;
+    expect(sanctuaryState(saved)).toMatchObject({ round: before.round + 1, prayer: before.round, discard: before.held,
+      held: [], consecration: { cardId: 'H003-009', active: true }, proof: null });
+    for (const hero of ['Aldric', 'Lyra', 'Elara']) {
+      const attack = saved.adventureLog.find(line => line.includes('ENEMY ATTACK — Forest Hydra') && line.includes(hero));
+      expect(Number(attack?.match(/Effective Armor (\d+)/)?.[1])).toBe(armor[hero] + Number(hero !== 'Elara'));
+    }
+    await owner.reload({ waitUntil: 'domcontentloaded' });
+    await connect(owner, room, 'Elara');
+    expect(await owner.evaluate(sanctuaryState)).toEqual(sanctuaryState(saved));
+  } finally {
+    await Promise.all(clients.map(([page]) => page.close()));
+  }
+});

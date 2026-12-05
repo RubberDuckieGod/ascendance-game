@@ -8,7 +8,7 @@ const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
 const downtimeResources=require('../public/downtime-resource-rules-33622.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT086','LT087','LT088','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT085','LT086','LT087','LT088','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -2092,4 +2092,35 @@ test('CR122 visits a functioning Legendary Forge and grants its one named Artifa
  explicit.equipmentDecks['Legendary Artifact']=['EQ052','EQ012'];
  assert.equal(craft(explicit).error,undefined);
  assert.deepEqual(explicit.equipmentDecks['Legendary Artifact'],['EQ012']);
+});
+
+
+test('Beast Heart remains a one-copy sourced material and CR177 requires a Warg defeat before paid crafting',()=>{
+ const row=rules.recipe('CR177');
+ assert.deepEqual([row.profession,row.tier,row.tool,row.actions,row.gold,row.unlock,row.resultId],
+  ['Alchemy','III','Alchemy Kit',3,30,'Defeat a Warg','Consumable']);
+ assert.deepEqual(row.materials.map(({id,qty})=>[id,qty]),[['LT087',1],['LT055',1],['LT085',1]]);
+ const g=game();
+ g.campaign.professionMastery3280={Alchemy:10,Blacksmithing:10};
+ for(const profession of ['Blacksmithing','Alchemy'])assert.equal(rules.gatherPool(g,profession).includes('LT085'),false);
+ const hero=g.partyHeroes[0];
+ g.inventory[hero]=row.materials.map(m=>({id:m.id,kind:'loot',key:'loot:'+m.id,qty:m.qty}));
+ g.gold=60;g.lootDeck=[];g.lootDiscard=[];
+ assert.equal(rules.act(g,hero,'Craft').error,undefined);
+ g.campaign.defeatedEnemyNames=['Wolf'];
+ const before=structuredClone(g);
+ assert.match(rules.craft(g,hero,row.id).error,/Defeat a Warg/);
+ assert.deepEqual(g,before);
+ g.campaign.defeatedEnemyNames.push('Warg');
+ const result=rules.craft(g,hero,row.id);
+ assert.equal(result.error,undefined,result.error);
+ assert.equal(result.goldSpent,30);
+ assert.equal(g.gold,30);
+ assert.deepEqual(g.lootDiscard,['LT087','LT055','LT085']);
+ assert.deepEqual(g.inventory[hero],[]);
+ assert.deepEqual(g.craftedSpecials.map(({recipeId,resultId,name,owner})=>({recipeId,resultId,name,owner})),
+  [{recipeId:'CR177',resultId:'Consumable',name:'Warg-Hunter Salve',owner:hero}]);
+ const spent=structuredClone(g);
+ assert.match(rules.craft(g,hero,row.id).error,/Missing Warg Fang/);
+ assert.deepEqual(g,spent);
 });

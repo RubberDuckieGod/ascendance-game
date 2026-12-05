@@ -34,6 +34,7 @@ async function openEncounter(page,id,severity,loot,carried){
   if(!forest||!printed)throw Error('Expected the printed Forest Path and Encounter.');
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
      g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==1)throw Error('Wrong fresh beast material stock.');
+  if(loot.includes('LT085')&&g.lootDeck.filter(card=>card==='LT085').length!==1)throw Error('Expected one printed Beast Heart.');
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
    throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
   if(id==='EN025'&&['LT075','LT056','LT065'].some(item=>!g.lootDeck.includes(item)))
@@ -91,7 +92,7 @@ async function forge(page,profession,recipe,tool,gold){
   c.questRewardReceipts33622={[c.instanceId32537+':WE009:Q025:1']:{quest:'Q025',event:'WE009',day:1,outcome:'Completed'}};
   closeInventory();lobbyClose();applyLoadedSave(save);
  },profession);
- await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).evaluate(button=>button.click());
+ await page.locator('#questTransition').getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
  await page.locator('#invTabDowntime').evaluate(button=>button.click());
  await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
  await page.waitForFunction(()=>ascDowntimeRules33622.state(g).activities.Aldric?.type==='Craft');
@@ -123,6 +124,32 @@ test('Warg Hunt choice earns its physical Fang and opens Warg-Hunter Crossbow at
  expect(await page.evaluate(()=>({gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Rare.filter(id=>id==='EQ114').length,discard:g.lootDiscard.sort()}))).toEqual({
   gold:315,actions:3,stock:0,discard:['LT039','LT039','LT086','LT087','LT087'],
  });
+});
+
+test('Warg Hunt earns the single physical Beast Heart and pays the Greataxe or Warg-Hunter Salve recipe',async({page},info)=>{
+ await openEncounter(page,'EN005',3,['LT085','LT084'],[['LT039',4],['LT050',1],['LT087',1],['LT055',1]]);
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
+ expect(await held(page,'LT085')).toBe(0);
+ await expect(page.locator('#beastEncounterReward1061')).toBeHidden();
+ await defeats(page,1);
+ const dialog=page.locator('#firstVisitDialog1061');
+ if(await dialog.isVisible())await dialog.getByRole('button',{name:'Decline this feature'}).click();
+ await page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'}).click();
+ await expect.poll(()=>held(page,'LT085')).toBe(1);
+ const earned=await page.evaluate(()=>buildSaveFile('Earned Beast Heart'));
+ expect(earned.state.game).toMatchObject({gold:400,lootDeck:['LT084'],campaign:{defeatedEnemyNames:['Warg']}});
+ await forge(page,'Blacksmithing','CR022','Master Forge',80);
+ await expect.poll(()=>held(page,'EQ016')).toBe(1);
+ const axe=await page.evaluate(()=>({gold:g.gold,actions:g.actions,rare:g.equipmentDecks.Rare.includes('EQ016'),discard:g.lootDiscard}));
+ expect(axe).toEqual({gold:320,actions:3,rare:false,discard:['LT039','LT039','LT039','LT039','LT085','LT050']});
+ expect(await held(page,'LT085')).toBe(0);
+ await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},earned);
+ await forge(page,'Alchemy','CR177','Alchemy Kit',30);
+ await expect.poll(()=>page.evaluate(()=>g.craftedSpecials?.some(row=>row.recipeId==='CR177'&&row.name==='Warg-Hunter Salve'))).toBe(true);
+ const salve=await page.evaluate(()=>({gold:g.gold,actions:g.actions,discard:g.lootDiscard,record:g.craftedSpecials.find(row=>row.recipeId==='CR177')}));
+ expect(salve).toMatchObject({gold:370,actions:3,discard:['LT087','LT055','LT085'],record:{owner:'Aldric',resultId:'Consumable'}});
+ expect(await held(page,'LT085')).toBe(0);
+ await info.attach('beast-heart-source-and-recipe-payments',{contentType:'application/json',body:JSON.stringify({source:earned.state.game.beastEncounterRewards1061,axe,salve})});
 });
 
 test('Spider Webs draws both stocked Venom Sacs after its high-Severity battle and crafts Venomfang',async({page})=>{

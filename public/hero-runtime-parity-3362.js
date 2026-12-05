@@ -232,10 +232,15 @@ function maestroAfter(h){
  if(!isPartyHero('Cassian')||heroDefeated('Cassian')||lvl('Cassian')<5||!same(h,'Cassian')||!heroHasCondition(h,'Inspired')||usedR('Cassian','Maestro Draw'))return;
  if(confirm(`Maestro: ${display(h)} resolved an Attack or ability while Inspired. Cassian may draw 1 card. Resolve?`)){markR('Cassian','Maestro Draw');drawCardsForHero('Cassian',1)}
 }
+function typedRelentlessFury1061(h,card){
+ const rules=globalThis.ascGarrukRelentlessFury1061,g=G();
+ return rules?.activeTurn(g,h)&&(!!rules.receipt(g)||card?.id==='BASIC'||
+  card?.uid&&card.id?.startsWith('H012-')&&card.category==='Attack'&&card.speed==='Action');
+}
 function afterAttack(h,en,dead,c){let L=lvl(h),r=root();
  maestroAfter(h);
  if(h==='Rowan'&&quarry()===en&&L>=7&&!usedR(h,'Relentless Hunter')&&en.hp<=(en.maxHp||999)){markR(h,'Relentless Hunter');if(confirm('Relentless Hunter: move 1 connection without spending an Action?'))freeMove(h,1,'Relentless Hunter',true)}
- if(h==='Garruk'&&dead){if(L>=2&&!usedR(h,'Reckless Momentum')){markR(h,'Reckless Momentum');if(confirm('Reckless Momentum: free Move?'))freeMove(h,1,'Reckless Momentum',true)}if(L>=9&&!usedR(h,'Relentless Fury')&&half(h)){markR(h,'Relentless Fury');let q=chooseEnemy(enemyOpts(h,0),'Relentless Fury: choose another Enemy');if(q)basic(h,q,'Relentless Fury')}if(L>=11&&!usedR(h,'Warpath Eternal')){markR(h,'Warpath Eternal');healHeroBy(h,1,'Warpath Eternal');r.buffs[k(h,'Warpath Attack')]=1}}
+ if(h==='Garruk'&&dead){if(L>=2&&!usedR(h,'Reckless Momentum')){markR(h,'Reckless Momentum');if(confirm('Reckless Momentum: free Move?'))freeMove(h,1,'Reckless Momentum',true)}if(L>=9&&!typedRelentlessFury1061(h,c)&&!usedR(h,'Relentless Fury')&&half(h)){markR(h,'Relentless Fury');let q=chooseEnemy(enemyOpts(h,0),'Relentless Fury: choose another Enemy');if(q)basic(h,q,'Relentless Fury')}if(L>=11&&!usedR(h,'Warpath Eternal')){markR(h,'Warpath Eternal');healHeroBy(h,1,'Warpath Eternal');r.buffs[k(h,'Warpath Attack')]=1}}
  if(h==='Veyra'&&dead&&L>=3&&(en?.conditions||[]).some(globalThis.ascStatusRules33627.isHarmful)&&!usedR(h,'Soul Siphon')){markR(h,'Soul Siphon');if(confirm('Soul Siphon: OK = recover 1 Health; Cancel = draw 1 card'))healHeroBy(h,1,'Soul Siphon');else drawCardsForHero(h,1)}
  if(h==='Lucien'){
   if(L>=2&&!window.ascHealingSummons33627?.playingPerfectFinaleAttack?.()&&!usedR(h,'Fancy Footwork')&&confirm("Fancy Footwork: free Move after dealing damage?")){markR(h,'Fancy Footwork');freeMove(h,1,'Fancy Footwork',true)}

@@ -146,6 +146,31 @@ test('Warg Hunt gates the real Gold or Loot choice on the roster and matches War
  assert.deepEqual(E.beastRewardOffers(wolfOnly,'Aldric').map(offer=>offer.loot),[false]);
 });
 
+test('Beast Heart can come from an actual stocked Warg but never from the wolf-only Hunt',()=>{
+ const cardDef=card('EN005'),game=fixture(cardDef),sealed={id:'LT085',qty:1,sealed:true};
+ game.lootDeck=['LT084','LT085',sealed];
+ for(const severity of [2,3]){
+  const state=play(game,pending(cardDef,severity)).game;
+  const [enemy]=state.tiles['0,0'].enemies;
+  assert.equal(enemy.workbookId,severity===2?'E020':'E029');
+  assert.deepEqual(E.beastRewardOffers(state,'Aldric'),[]);
+  enemy.hp=0;
+  E.settleBeastRewards(state);
+  const [offer]=E.beastRewardOffers(state,'Aldric');
+  assert.equal(offer.loot,severity===3);
+  const award=E.claimBeastReward(state,'Aldric',{receipt:offer.id,choice:'loot'},{random:()=>0});
+  if(severity===2){
+   assert.match(award.error,/No eligible Loot/);
+   assert.deepEqual(state.lootDeck,game.lootDeck);
+  }else{
+   assert.deepEqual(award.beastReward.lootIds,['LT085']);
+   assert.deepEqual(state.lootDeck,['LT084',sealed]);
+   assert.deepEqual(state.inventory.Aldric,[...game.inventory.Aldric,{id:'LT085',kind:'loot',key:'loot:LT085',qty:1}]);
+   assert.ok(E.claimBeastReward(state,'Aldric',{receipt:offer.id,choice:'loot'}).error);
+  }
+ }
+});
+
 test('Bear Territory uses all four printed bands and pays exactly one post-combat reward',()=>{
  const c=card('EN014'),bear=env.makeEnemy('E025'),wolf=env.makeEnemy('E020');
  assert.deepEqual([c.a,c.b,c.c,c.d],[

@@ -173,7 +173,7 @@ function project(game){
   }
   const consecration=tile.consecratedAuthority33627;
   if(consecration?.active===true&&publicRecord(consecration)&&consecration.id&&consecration.owner==='Elara'){
-   const sources={'H003-004':'Consecrated Blow','H003-006':'Beacon of Hope','H003-017':'Wings of Mercy'};
+   const sources={'H003-004':'Consecrated Blow','H003-006':'Beacon of Hope','H003-009':'Sanctuary','H003-017':'Wings of Mercy'};
    const source=Object.hasOwn(sources,consecration.cardId)?consecration.cardId:'H003-017';
    add(key,{id:`consecration:${consecration.id}`,definition:source,name:'Consecrated Ground',
     source:`${sources[source]} · ${source}`,owner:consecration.owner,quantity:1,
