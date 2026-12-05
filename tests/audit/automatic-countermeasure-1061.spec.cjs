@@ -23,15 +23,16 @@ async function open(page,wire=[],role='solo',accept=true){
  page.on('websocket',socket=>{
   for(const direction of ['framereceived','framesent'])socket.on(direction,frame=>{
    let packet;try{packet=JSON.parse(frame.payload)}catch{return;}
-   if(packet.data?.automaticCountermeasure1061||packet.data?.ability==='H010-018.AutomaticCountermeasure'||packet.type==='ROUND_RESOLVE_REJECTED')
+   if(packet.data?.automaticCountermeasure1061||packet.data?.ability==='H010-018.AutomaticCountermeasure'||packet.type==='ROUND_RESOLVE_REJECTED'||
+      packet.data?.op==='AUTOMATIC_COUNTERMEASURE_ENTRY_1061'||packet.data?.result?.countermeasure)
     wire.push({...packet,direction,role});
   });
  });
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascAutomaticCountermeasure1061);
 }
-function seed({room=false,enemyHp=2}={}){
- init('Q003',room?['Aldric','Mira']:['Mira']);lobbyClose();
+function seed({room=false,enemyHp=2,earthbreaker=false}={}){
+ init('Q003',room||earthbreaker?['Aldric','Mira']:['Mira']);lobbyClose();
  const hero='Mira',sword='EQ007',stock=g.equipmentDecks.Epic,index=stock.indexOf(sword);
  if(index<0)throw Error('Missing the one stocked Vampiric Longsword.');
  stock.splice(index,1);addInventoryItem(hero,sword,'equipment',1);equipInventoryItem(hero,'equipment:'+sword);
@@ -41,25 +42,31 @@ function seed({room=false,enemyHp=2}={}){
  const ids=['L068','L052','L053'],edges=[{E:true},{W:true,E:true},{W:true}];
  const tiles=ids.map(id=>LOCS.find(tile=>tile.id===id));
  if(tiles.some(tile=>!tile))throw Error('Missing a printed Location.');
- const original={...encounterEnemy320('E001'),enemyUid1074:'native-countermeasure-entrant',hp:enemyHp};
+ const original={...encounterEnemy320(earthbreaker?'E025':'E001'),enemyUid1074:'native-countermeasure-entrant',hp:enemyHp};
  g.tiles=Object.fromEntries(tiles.map((tile,index)=>[`${index},0`,{...tile,edges:edges[index],enc:false,revealed:true,visited:true,
   revealResolved:true,enemies:index===0?[original]:[]} ]));
  g.campaign.instanceId32537='native-automatic-countermeasure';
- const active=room?'Aldric':hero;
- Object.assign(g,{activeHero:active,turnHero:active,phase:'Hero Phase',round:1,hero:{x:2,y:0},hp:9,conditions:[],actions:2,
+ const active=room||earthbreaker?'Aldric':hero;
+ Object.assign(g,{activeHero:active,turnHero:active,phase:'Hero Phase',round:1,hero:{x:earthbreaker?0:2,y:0},hp:9,conditions:[],actions:2,
   heroHand:[],heroDeck:[],heroDiscard:[],adventureLog:[]});
  Object.assign(actor,{x:1,y:0,hp:4,actions:2,conditions:[],hand:[card],deck:cards.filter(row=>row.id!=='H010-018'&&row.speed!=='Reaction'),discard:[]});
+ if(earthbreaker){
+  const rare=g.equipmentDecks.Rare,maul=rare.indexOf('EQ023');
+  if(maul<0)throw Error('Expected one physical Maul of the Mountain.');
+  rare.splice(maul,1);
+  g.equipped.Aldric={Weapon:'EQ023',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ }
  if(room){
   g.adventureStarted32723=true;
   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
    started:{Aldric:true,Mira:false},actions:{Aldric:2,Mira:2},startSeqByHero:{Aldric:1,Mira:0},
    passed:{Aldric:false,Mira:false},activationSeq:1,seq:4};
  }else{
-  lobbySetMultiplayerControls('local','AUTOMATIC-COUNTERMEASURE-SOLO',hero);
+  lobbySetMultiplayerControls('local','AUTOMATIC-COUNTERMEASURE-SOLO',active);
   Math.random=()=>0.01;
  }
  render();const state=serializableGameState();if(room)state.adventureStarted32723=true;
- return {uid:card.uid,state};
+ return {uid:card.uid,destination:g.tiles['1,0'].name,state};
 }
 function view(uid){
  const actor=ascStatusRules33627.body(g,'Mira');
@@ -128,6 +135,52 @@ test('Automatic Countermeasure room binds zero-Action entry retaliation to Mira 
  }catch(error){
   const views=await Promise.all([aldric,mira].map(page=>page.evaluate(view,uid).catch(()=>null)));
   await info.attach('Automatic Countermeasure room',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()));}
+});
+
+async function pushToMira(page,destination){
+ await page.locator('#attack').click();
+ const push=page.getByRole('group',{name:'Earthbreaker choice'}).getByRole('button',{name:`Push to ${destination}`,exact:true});
+ await push.click();
+}
+test('Automatic Countermeasure solo reacts to the actual Hero-phase Earthbreaker Push before the next Action',async({page})=>{
+ await open(page);
+ const {uid,destination}=await page.evaluate(seed,{earthbreaker:true,enemyHp:6});
+ await pushToMira(page,destination);
+ await expect.poll(()=>page.evaluate(view,uid)).toMatchObject({round:1,hp:5,kills:1,discard:1,held:false,enemies:[]});
+ await expect(page.locator('#attack')).toBeDisabled();
+});
+test('Automatic Countermeasure room awaits Mira’s forced-entry choice across reconnect before Aldric can continue',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [aldric,mira]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ let uid;
+ try{
+  await Promise.all([open(aldric,wire,'Aldric'),open(mira,wire,'Mira')]);
+  const seeded=await aldric.evaluate(seed,{room:true,earthbreaker:true,enemyHp:6});uid=seeded.uid;
+  const room='AUTOMATICFORCEDCOUNTER'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
+  await join(aldric,room,'Aldric');await join(mira,room,'Mira');
+  await pushToMira(aldric,seeded.destination);
+  const choice=mira.getByRole('group',{name:'Automatic Countermeasure'});
+  const button=choice.getByRole('button',{name:'Play Automatic Countermeasure (0 Actions)'});
+  await expect(button).toBeVisible();
+  await expect(aldric.getByRole('group',{name:'Automatic Countermeasure'})).toContainText('Waiting for Mira');
+  expect((await aldric.evaluate(view,uid)).enemies[0]).toMatchObject({key:'1,0',hp:2});
+  await mira.reload({waitUntil:'domcontentloaded'});await join(mira,room,'Mira');
+  await button.click();
+  await expect.poll(()=>wire.find(packet=>packet.type==='MECHANICS_COMMAND'&&packet.direction==='framesent'&&packet.role==='Mira')?.data)
+   .toMatchObject({op:'AUTOMATIC_COUNTERMEASURE_ENTRY_1061',hero:'Mira',accept:true});
+  const sent=wire.find(packet=>packet.type==='MECHANICS_COMMAND'&&packet.direction==='framesent'&&packet.role==='Mira');
+  await expect.poll(()=>wire.find(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.direction==='framereceived'&&packet.data?.id===sent.data.id)?.data.result?.countermeasure)
+   .toMatchObject({damage:2,hpBefore:2,hpAfter:0,cardUid:uid});
+  await expect.poll(()=>aldric.evaluate(view,uid)).toMatchObject({round:1,hp:5,kills:1,discard:1,held:false,enemies:[]});
+  await expect(choice).toBeHidden();
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(saved.heroRuntimeStates.Mira.discard.some(card=>card.uid===uid)).toBe(true);
+ }catch(error){
+  const views=await Promise.all([aldric,mira].map(page=>page.evaluate(view,uid).catch(()=>null)));
+  await info.attach('Automatic Countermeasure Hero entry',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()));}
 });

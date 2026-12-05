@@ -39,3 +39,39 @@ test('A surviving Enemy cannot retrigger the same entry, and prevented damage gi
  assert.equal(Rule.play(g,enemy,route,turn,'mira-second-card'),null);
  assert.equal(actor.hand[0].uid,'mira-second-card');assert.equal(enemy.hp,4);
 });
+
+test('Mira’s forced-entry Reaction follows the acting Hero’s turn and is optional for each actual entry',()=>{
+ const setup=fixture(6),{g,card,actor,enemy}=setup;
+ g.phase='Hero Phase';g.activeHero='Aldric';g.partyHeroes.push('Aldric');g.hero={x:0,y:0};g.hp=10;
+ actor.hand.push({...card,uid:'mira-second-card'});
+ const move=(toKey)=>W.moveUnit(g,{type:'moveEnemy',targetUid:enemy.enemyUid1074,toKey,forced:true});
+ const entry={sourceHero:'Aldric',from:'0,0',to:'1,0'};
+ assert.equal(Rule.recordForced(g,enemy,{...entry,entryId:'push-1'}),null);
+ assert.equal(move('1,0'),true);
+ const first=Rule.recordForced(g,enemy,{...entry,entryId:'push-1'});
+ assert.equal(first.cardUid,card.uid);
+ const submitted=structuredClone(g);
+ Rule.preserveForced(null,submitted);
+ assert.equal(Rule.pendingForced(submitted),null);
+ Rule.preserveForced(g,submitted);
+ assert.deepEqual(Rule.pendingForced(submitted),first);
+ assert.equal(Rule.recordForced(g,enemy,{...entry,entryId:'push-2'}),null);
+ assert.ok(Rule.resolveForced(g,'Aldric',{entryId:first.entryId,accept:true}).error);
+ assert.equal(Rule.resolveForced(g,'Mira',{entryId:first.entryId,accept:true}).countermeasure.damage,2);
+ assert.equal(actor.hp,5);assert.equal(actor.actions,0);assert.equal(enemy.hp,4);
+ assert.equal(Rule.pendingForced(g),null);
+ assert.equal(Rule.recordForced(g,enemy,{...entry,entryId:'push-1'}),null);
+ assert.equal(move('0,0'),true);assert.equal(move('1,0'),true);
+ const second=Rule.recordForced(g,enemy,{...entry,entryId:'push-2'});
+ assert.equal(second.cardUid,'mira-second-card');
+ const outcome=Rule.resolveForced(g,'Mira',{entryId:second.entryId,accept:true});
+ assert.equal(outcome.countermeasure.damage,2);assert.equal(actor.hp,5);assert.equal(enemy.hp,2);
+ assert.equal(Rule.pendingForced(g),null);
+
+ assert.equal(move('0,0'),true);assert.equal(move('1,0'),true);
+ actor.hand.push({...card,uid:'mira-third-card'});
+ assert.ok(Rule.recordForced(g,enemy,{...entry,entryId:'push-3'}));
+ assert.equal(Rule.resolveForced(g,'Mira',{entryId:'push-3',accept:false}).declined,true);
+ assert.equal(actor.hand[0].uid,'mira-third-card');assert.equal(enemy.hp,2);
+ assert.equal(Rule.pendingForced(g),null);
+});

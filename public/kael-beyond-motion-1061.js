@@ -100,7 +100,7 @@
   const bolt=A.explosiveBoltPlan(g,hero,{tileKey:target.key,enemy:target.en});
   if(currentWeapon.id==='EQ057'&&!bolt)return {error:'The Explosive Crossbow requires a legal shot.'};
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
-  const value=A.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true}).attackValue;
+  const value=A.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
   const ignore=Number(!(b.conditions||[]).some(S.isHarmful));
   const armor=Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit)-ignore);
   const hpBefore=Number(target.en.hp);

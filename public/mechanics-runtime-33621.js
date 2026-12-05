@@ -189,10 +189,14 @@ async function command(op,args={},h=controlledHero()){
  }
 
  const earthbreaker=op==='MAUL_PUSH_1061';
- if(!earthbreaker&&op!=='CHOOSE_LIVING_ARROW_1061'&&window.ascWorldTreeBow1061?.pending(G(),h))
+ const countermeasure=window.ascAutomaticCountermeasure1061,entryReaction=op===countermeasure?.forcedChoice;
+ if(!earthbreaker&&!entryReaction&&op!=='CHOOSE_LIVING_ARROW_1061'&&window.ascWorldTreeBow1061?.pending(G(),h))
   return fail('Choose a Living Arrow mode before taking an Action.');
  if(boundRoom()&&!roomReady())return fail('Reconnect to the room before using this action.');
- if(earthbreaker){
+ if(entryReaction){
+  if(!remote()||h!==countermeasure.hero||!mpCanControl(h)||countermeasure.pendingForced(G())?.entryId!==args.entryId)
+   return fail('That Automatic Countermeasure entry has expired.');
+ }else if(earthbreaker){
   if(!remote()||!mpCanControl(h)||!window.ascMaulOfTheMountain1061?.pending(G(),h).some(offer=>offer.id===args.offerId))
    return fail('That Earthbreaker choice has expired.');
  }else if(op==='MERCHANT_BUY'||op==='CLAIM_BEAST_ENCOUNTER_1061'){const t=remote()?ascRoomTurn33618.state():null;if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail(`A living controlled Hero must be available during Hero Phase to ${op==='MERCHANT_BUY'?'shop':'claim the Warg Hunt reward'}.`);}
@@ -204,7 +208,7 @@ async function command(op,args={},h=controlledHero()){
   if(!t||t.resolving||t.passed?.[h]||h!==controlledHero()||heroDefeated(h)||!mpCanControl(h)||G()?.phase!=='Hero Phase'||
      !window.ascEnemyWorld1074?.q058NeedsChoice(G()))return fail('The living solo Hero must choose the Sites before the city defense begins.');
  }else if(!canAct(h))return fail('Start your own living Hero’s turn before using this action.');
- if(!earthbreaker&&(pLoc||pSearch||pEnc)&&!['STANCE','REFRESH'].includes(op))return fail('Resolve the current prompt before taking another Action.');
+ if(!earthbreaker&&!entryReaction&&(pLoc||pSearch||pEnc)&&!['STANCE','REFRESH'].includes(op))return fail('Resolve the current prompt before taking another Action.');
  if(op==='COMMAND_BONE_SERVANT'&&(bonePending1059(h)||boundRoom()&&(!roomReady()||typeof mpSocket==='undefined'||mpSocket?.readyState!==1)))return fail('Resolve the pending effect or reconnect before commanding a Servant.');
  if(remote()){if(op==='LOCKPICK')args={...args,eligibleCardIds:g.searchDeck.filter(c=>valid(c,R.tile(g,h))).map(c=>String(c.id||c.uid||c.name))};const ack=await rpc('MECHANICS_COMMAND',op,args);if(ack.error)return ack.code==='STALE_MERCHANT_RESOURCE'?ack:fail(ack.error);render();return ack.result||ack}
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}

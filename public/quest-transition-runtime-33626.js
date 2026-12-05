@@ -10,6 +10,7 @@
   Q036:{name:'Mountain Heart',type:'Q036_MOUNTAIN_HEART_CHOICE',key:'c3MountainHeartChoice',ready:'mountainHeartReady',finish:'finishMountainHeart'},
   Q048:{name:'Hollow Bloom',type:'Q048_HOLLOW_BLOOM_CHOICE',key:'c4HollowBloomChoice',ready:'hollowBloomReady',finish:'finishHollowBloom'},
   Q060:{name:'Leviathan Heart',type:'Q060_DROWNED_TIDE_CHOICE',key:'c5LeviathanOutcome',ready:'drownedTideReady',finish:'finishDrownedTide'},
+  Q072:{name:'Fallen Crown',type:'Q072_FALLEN_CROWN_CHOICE',key:'c6CrownOutcome',ready:'fallenSunReady',finish:'finishFallenSun'},
  };
  let soloQuestAward=null;
  let reconPending=null,reconOffer=null,reconError='',reconScope='',reconDelegate=null;
@@ -538,6 +539,7 @@
   chooseMountainHeart:choice=>chooseFinale('Q036',choice),mountainHeartPending:()=>finalePending('Q036'),
   chooseHollowBloom:choice=>chooseFinale('Q048',choice),hollowBloomPending:()=>finalePending('Q048'),
   chooseDrownedTide:choice=>chooseFinale('Q060',choice),drownedTidePending:()=>finalePending('Q060'),
+  chooseFallenSun:choice=>chooseFinale('Q072',choice),fallenSunPending:()=>finalePending('Q072'),
   suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type),
   captureQuestXP(quest,heroes){
    if(soloQuestAward?.quest===quest&&soloQuestAward.campaignId===g.campaign.instanceId32537){

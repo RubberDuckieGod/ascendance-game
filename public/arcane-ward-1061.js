@@ -108,7 +108,7 @@
   const next={...ward,triggers:ward.triggers+1,roundTriggered:round};
   sync(g,next.triggers===3?null:next);
   const result=W.damageEnemy(g,enemy,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId},
-   {...context,vampiricLongsword:false});
+   {...context,vampiricLongsword:false,deepWounds:false});
   const afterHp=Number(enemy.hp),killed=beforeHp>0&&afterHp===0,credited=killed&&!enemy._killOwner32521;
   const enemyId=enemy.roomEnemyId3301||W.uid(g,enemy);
   let vampiricDefeat1061;

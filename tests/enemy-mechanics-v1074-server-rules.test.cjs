@@ -508,6 +508,54 @@ test('Mira’s zero-Action Countermeasure authorizes one real entering Enemy and
  assert.equal(saved[Rule.proofField],undefined);
 });
 
+test('Mira may interrupt Earthbreaker’s forced entry on another Hero’s turn through rejoin and rollback',async()=>{
+ const Rule=require('../public/automatic-countermeasure-1061.js'),maul=require('../public/maul-of-the-mountain-1061.js');
+ const card={id:Rule.cardId,uid:'mira-earthbreaker-card',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{peer:'Mira',enemy:{hp:6},setup(g){
+  g.partyHeroes=['Lyra','Mira'];g.equipped.Lyra.Weapon='EQ023';g.equipped.Mira={Weapon:'EQ007',Accessory:[]};g.inventory.Mira=[];
+  g.heroRuntimeStates={Mira:{hp:4,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'maul-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const attack=await hit(a,4,{weaponAttack:true,maulAttack1061:{weapon:'EQ023'}});
+ assert.equal(attack.ack.type,'COMBAT_COMMAND_ACK',attack.ack.data.reason);
+ const hitState=(await a.canonical()).data.game,[offer]=maul.pending(hitState,'Lyra');
+ const enemyId=one(hitState).roomEnemyId3301;
+ assert.equal(one(hitState).hp,2);assert.ok(offer);
+ assert.equal(Rule.pendingForced(hitState),null);
+ const push={id:'mira-earthbreaker-push',offerId:offer.id,destination:'1,0'};
+ const pushed=await a.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',push);
+ assert.equal(pushed.type,'MECHANICS_COMMAND_ACK',pushed.data.reason);
+ assert.equal(pushed.data.result.countermeasurePending,true);
+ const afterPush=(await b.canonical()).data.game,entry=Rule.pendingForced(afterPush);
+ assert.equal(entry.enemyId,enemyId);assert.equal(entry.cardUid,card.uid);
+ assert.equal(afterPush.tiles['1,0'].enemies[0].hp,2);
+ assert.equal(afterPush.heroRuntimeStates.Mira.hand[0].uid,card.uid);
+ assert.equal(afterPush.roomAuthority3300.turnHero,'Lyra');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+ assert.equal((await a.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',push)).data.duplicate,true);
+ const answer={id:'mira-earthbreaker-answer',entryId:entry.entryId,accept:true};
+ assert.equal((await a.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer)).type,'MECHANICS_COMMAND_REJECTED');
+ b.ws.terminate();await pause(40);
+ const resumed=await connect(name,'Mira');
+ await resumed.wait(resumed.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(Rule.pendingForced((await resumed.canonical()).data.game),entry);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await resumed.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer)).data.reason,/Automatic Countermeasure could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await a.canonical()).data.game;
+ assert.deepEqual(Rule.pendingForced(rolledBack),entry);assert.equal(one(rolledBack).hp,2);
+ assert.equal(rolledBack.heroRuntimeStates.Mira.hp,4);
+ const accepted=await resumed.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.countermeasure.damage,2);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(one(saved),undefined);assert.equal(saved.heroKills3259.Mira,1);
+ assert.equal(saved.heroRuntimeStates.Mira.hp,5);assert.equal(saved.heroRuntimeStates.Mira.actions,0);
+ assert.deepEqual(saved.heroRuntimeStates.Mira.discard,[card]);assert.equal(W.buffs(saved,'Mira','attack'),1);
+ assert.equal(Rule.pendingForced(saved),null);
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer)).data.duplicate,true);
+});
+
 test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original attacker through room rollback and rejoin',async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js');
  const card={id:Barrier.cardId,uid:'paid-barrier-room-card',name:'Arcane Barrier',cost:1,speed:'Reaction'};
@@ -1810,6 +1858,59 @@ test('Steel Battle Axe commits one target-specific Sundering use across replay, 
  assert.equal(W.enemyArmor(state,state.tiles['0,0'].enemies[1]),0);
 });
 
+test('Bloodletter Axe settles the authored Bleeding rider on the authenticated direct damage owner and saves once',async()=>{
+ const {a,b,name}=await room('E040',{enemy:{hp:12,conditions:['Guarded']},setup(g){g.equipped.Lyra.Weapon='EQ019';}});
+ const damage=async()=>damagePacket((await a.canonical()).data.game,2,{attackerKind:'hero',isAttack:false,weaponAttack:false});
+ const environment=damagePacket((await a.canonical()).data.game,2,{attackerKind:'environment',isAttack:false});
+ assert.equal((await a.rpc('COMBAT_COMMAND','',{changes:environment.changes,enemyEvents1074:[environment.event]})).type,'COMBAT_COMMAND_ACK');
+ const initial=one((await a.canonical()).data.game);
+ assert.deepEqual(initial.conditions,['Guarded']);
+ const packet=await damage();
+ const command={id:'bloodletter-credited-hit',changes:packet.changes,enemyEvents1074:[packet.event]};
+ assert.equal((await b.rpc('COMBAT_COMMAND','',command)).type,'COMBAT_COMMAND_REJECTED');
+
+ const saved=path.join(dir,name+'.json'),blocked=saved+'.tmp';
+ fs.mkdirSync(blocked);
+ try{assert.match((await a.rpc('COMBAT_COMMAND','',command)).data.reason,/Bloodletter Axe damage could not be saved/)}
+ finally{fs.rmdirSync(blocked)}
+ assert.deepEqual(one((await b.canonical()).data.game),initial);
+ const accepted=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const state=(await b.canonical()).data.game;
+ assert.equal(one(state).hp,initial.hp-2);
+ assert.deepEqual(one(state).conditions,['Guarded','Bleeding']);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+ const later=await damage();
+ assert.equal((await a.rpc('COMBAT_COMMAND','',{changes:later.changes,enemyEvents1074:[later.event]})).type,'COMBAT_COMMAND_ACK');
+ const persisted=JSON.parse(fs.readFileSync(saved,'utf8')).state.game;
+ assert.equal(one(persisted).hp,initial.hp-4);
+ assert.deepEqual(one(persisted).conditions,['Guarded','Bleeding']);
+
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(name,'Lyra');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(one((await rejoined.canonical()).data.game),one(persisted));
+});
+
+test('Bloodletter Axe replays the exact protected Condition roll and rejects a resisted Bleeding claim',async()=>{
+ const {a,b}=await room('E109',{enemy:{conditions:['Sanctified']},setup(g){g.equipped.Lyra.Weapon='EQ019';}});
+ const initial=(await a.canonical()).data.game,enemy=one(initial);
+ const packet=damagePacket(initial,1,{attackerKind:'hero'});
+ const strike=(rolls,add=true)=>({changes:[{...packet.changes[0],...(add?{addConditions:['Bleeding']}:{})}],
+  enemyEvents1074:[{...packet.event,attack:{...packet.event.attack,deepWoundsRolls1061:rolls}}]});
+ for(const bad of [undefined,{zeal:3},{zeal:3,sanctified:6},{zeal:5,sanctified:2},{zeal:8}]){
+  assert.equal((await a.rpc('COMBAT_COMMAND','',strike(bad))).type,'COMBAT_COMMAND_REJECTED');
+  assert.deepEqual(one((await b.canonical()).data.game),enemy);
+ }
+ const resisted=await a.rpc('COMBAT_COMMAND','',strike({zeal:3,sanctified:6},false));
+ assert.equal(resisted.type,'COMBAT_COMMAND_ACK',resisted.data.reason);
+ assert.equal(one((await b.canonical()).data.game).hp,enemy.hp-1);
+ assert.deepEqual(one((await b.canonical()).data.game).conditions,['Sanctified']);
+ const next=damagePacket((await a.canonical()).data.game,1,{attackerKind:'hero',deepWoundsRolls1061:{sanctified:1}});
+ const accepted=await a.rpc('COMBAT_COMMAND','',{changes:next.changes,enemyEvents1074:[next.event]});
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(one((await b.canonical()).data.game).conditions,['Sanctified','Bleeding']);
+});
+
 test('Steel Longsword Riposte replays an authenticated Enemy-phase block once and keeps its exact attacker and kill credit',{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{enemy:{hp:1},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
@@ -2459,4 +2560,165 @@ test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns o
  assert.deepEqual(recovered.partyQuestItems,['LT166']);
  assert.equal(recovered.xp.Lyra,300);
  assert.equal(recovered.campaign.history.filter(row=>row.quest==='Q024'&&row.outcome==='Completed').length,1);
+});
+
+test('Q072 room pays the last Solar Crown Ward, defeats the bound Fallen Sun and saves one hosted ending across restart',async()=>{
+ const R=require('../public/quest-rewards-rules-33622.js'),T=require('../public/quest-transition-rules-33626.js');
+ const name='DAWNBEARER-FALLEN-SUN-EXACT';
+ const seeded=fixture('E125',{enemy:{hp:24,armor:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q072',activeEvent:'WE024',day:4,c6Sunfall:6,c6SavedSites:['L202','L203'],
+   factionReputation3342:{concord:2},questStatus:{Q071:'Completed',Q072:'Available'},
+   history:[{quest:'Q071',event:'WE024',outcome:'Completed',day:3}]});
+  g.campaign.c56Quest=T.fallenSunSetup(g).quest;
+  Object.assign(g.campaign.c56Quest.flags,{transformed:true,phase2Immediate:true});
+  for(const [id,ward] of Object.entries(g.campaign.c56Quest.objectives))ward.hp=id==='L235#2'?1:0;
+  Object.assign(g.tiles['0,0'],{id:'L235',name:'Zenith Throne',terrain:'Solar',revealed:true});
+  g.lyra.x=2;g.activeHero='Aldric';g.partyHeroes=['Aldric','Lyra'];
+  g.lootDeck=['LT190','LT031'];g.partyQuestItems=['LT189'];g.equipmentDecks={Mythic:['EQ076'],Legendary:['EQ027']};
+  W.apply(g,{type:'spawn',enemyId:'E121',key:'1,0',sourceId:'Q072',sourceUid:'proof-defender',count:1});
+  g.tiles['1,0'].enemies[0].hp=3;
+ }});
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const host=await connect(name,'Aldric'),peer=await connect(name,'Lyra');
+ for(const player of [host,peer])await player.wait(player.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const opening=await host.canonical();
+ assert.deepEqual(opening.data.game.lootDeck,['LT031']);
+ assert.deepEqual(W.q072WardHealth(opening.data.game),[0,0,1]);
+ const choose=(player,cmd)=>player.wait(player.send('Q072_FALLEN_CROWN_CHOICE',cmd),m=>m.data?.id===cmd.id&&/_(ACK|REJECTED)$/.test(m.type));
+ const command=(snapshot,id,choice='Bear')=>({id,choice,baseRevision:snapshot.revision,
+  campaignId:snapshot.data.game.campaign.instanceId32537,questEpoch33626:snapshot.data.game.questTransitionAuthority33626?.epoch??0});
+ assert.match((await choose(host,command(opening,'too-early'))).data.reason,/Solar Crown Wards/);
+ const ward={id:'paid-last-solar-crown-ward',tileKey:'0,0',wardId:'L235#2'};
+ const damageWard=(p,args)=>p.rpc('MECHANICS_COMMAND','Q072_DAMAGE_WARD_1074',args);
+ assert.equal((await damageWard(peer,ward)).type,'MECHANICS_COMMAND_REJECTED');
+ const blocker=path.join(dir,name+'.json.tmp');fs.mkdirSync(blocker);
+ try{assert.match((await damageWard(host,ward)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ assert.deepEqual(W.q072WardHealth((await peer.canonical()).data.game),[0,0,1]);
+ const paid=await damageWard(host,ward);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);assert.equal(paid.data.result.lastWard,true);
+ assert.equal(paid.data.result.enemyDamage[0].enemyCardId,'E121');
+ assert.equal((await damageWard(host,ward)).data.duplicate,true);
+ const cleared=(await peer.canonical()).data.game;
+ assert.deepEqual(W.q072WardHealth(cleared),[0,0,0]);
+ assert.equal(cleared.actions,opening.data.game.actions-1);
+ assert.equal(cleared.hp,opening.data.game.hp-1);assert.equal(cleared.tiles['1,0'].enemies.length,0);
+ assert.equal(R.fallenSunReady(cleared),false);
+
+ const strike=damagePacket(cleared,70,{attackerId:'Aldric'});
+ assert.equal(strike.event.afterDamage,24);
+ const defeat=await host.rpc('COMBAT_COMMAND','',{changes:strike.changes,enemyEvents1074:[strike.event]});
+ assert.equal(defeat.type,'COMBAT_COMMAND_ACK',defeat.data.reason);
+ const ready=await host.canonical();
+ assert.equal(R.fallenSunReady(ready.data.game),true);
+ assert.equal(R.recognizedDawnbearers(ready.data.game),false);
+ assert.deepEqual(ready.data.game.partyQuestItems,['LT189']);
+ const ending=command(ready,'earned-fallen-crown');
+ assert.match((await choose(peer,ending)).data.reason,/room host/);
+ assert.match((await choose(host,{...ending,baseRevision:ending.baseRevision-1})).data.reason,/room changed/);
+ fs.mkdirSync(blocker);
+ try{assert.match((await choose(host,ending)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ assert.equal(R.fallenSunReady((await host.canonical()).data.game),true);
+ const accepted=await choose(host,ending);
+ assert.equal(accepted.type,'Q072_FALLEN_CROWN_CHOICE_ACK',accepted.data.reason);
+ const completed=(await peer.canonical()).data.game;
+ assert.equal(R.recognizedDawnbearers(completed),true);
+ assert.deepEqual(completed.partyQuestItems,['LT189','LT190']);
+ assert.equal(completed.campaign.c6CrownOutcome,'Bear');assert.equal(completed.reputation,3);
+ assert.deepEqual(completed.xp,{Aldric:550,Lyra:550});
+ assert.deepEqual(completed.equipmentDecks,{Mythic:[],Legendary:['EQ027']});
+ assert.deepEqual(accepted.data.receipt.equipment,[{hero:'Aldric',id:'EQ076',rarity:'Mythic'}]);
+ assert.equal(accepted.data.receipt.pendingEquipment[0].hero,'Lyra');
+ assert.equal((await choose(host,ending)).data.duplicate,true);
+ assert.match((await choose(host,{...ending,id:'another-ending',choice:'Restore'})).data.reason,/already recorded/);
+
+ for(const player of [host,peer])player.ws.terminate();
+ const stopped=once(processHandle,'exit');processHandle.kill('SIGTERM');await stopped;await startServer();
+ const rejoined=await connect(name,'Aldric');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const saved=(await rejoined.canonical()).data.game;
+ assert.deepEqual(saved.partyQuestItems,completed.partyQuestItems);
+ assert.deepEqual(saved.campaign.c6FinaleState,completed.campaign.c6FinaleState);
+ assert.equal(R.recognizedDawnbearers(saved),true);
+ assert.equal((await choose(rejoined,ending)).data.duplicate,true);
+});
+
+test('Spirit Wolf can be defeated by a legal Enemy Reach Attack and stays removed after rejoin',{timeout:20000},async()=>{
+ const card={id:'H007-006',uid:'THORNE-SPIRIT-WOLF-CARD',name:'Spirit Wolf',cost:2,category:'Attack',speed:'Action'};
+ const {a:thorne,b:aldric,name}=await room('E001',{owner:'Thorne',enemy:{hp:2},setup(g){
+  g.partyHeroes=['Thorne','Aldric'];g.activeHero='Thorne';
+  g.heroRuntimeStates={Thorne:{hp:8,maxHp:10,actions:0,x:0,y:0,conditions:['Hidden'],deck:[],hand:[card],discard:[]}};
+  g.conditions=['Hidden'];g.equipped.Thorne={Accessory:[]};g.inventory.Thorne=[];g.levels.Thorne=1;g.xp.Thorne=0;
+  const spearman=C.get('E003');
+  g.tiles['1,0'].enemies.push({...copy(spearman),enemyId:spearman.id,enemyUid1074:'wolf-spearman',conditions:[]});
+ }});
+ const pieces=g=>(g.heroCreatedPieces3294||[]).filter(piece=>piece.type==='wolf');
+ const opening=(await thorne.canonical()).data.game,raider=one(opening);
+ const summon=await thorne.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:card.id,cardUid:card.uid,enemyIndex:0,enemyId:raider.roomEnemyId3301});
+ assert.equal(summon.type,'MECHANICS_COMMAND_ACK',summon.data.reason);
+ assert.equal(summon.data.result.cost,2);
+ assert.equal(summon.data.result.damage,2);
+ assert.equal(summon.data.result.killed,true);
+ const afterSummon=(await aldric.canonical()).data.game,[wolf]=pieces(afterSummon);
+ assert.equal(pieces(afterSummon).length,1);
+ assert.equal(wolf.id,summon.data.result.pieceId);
+ assert.equal(wolf.locationKey,'0,0');
+ assert.equal(wolf.hp,3);
+ assert.equal(wolf.armor,0);
+ assert.equal(afterSummon.heroRuntimeStates.Thorne.discard[0].uid,card.uid);
+ assert.ok(afterSummon.partyHeroes.every(hero=>!S.canEnemyTarget(afterSummon,hero)));
+
+ assert.equal((await thorne.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=thorne.messages.length;
+ assert.equal((await aldric.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await thorne.wait(jobAt,message=>message.type==='ROUND_RESOLVE')).data;
+ const prior=(await thorne.canonical()).data,state=copy(prior),g=state.game,spearman=one(g);
+ assert.equal(spearman.enemyId,'E003');
+ assert.equal(W.find(g,spearman).key,'1,0');
+ g.phase='Enemy Phase';
+ W.activationStart(g,spearman);
+ const hit=W.resolveSpiritWolfAttack(g,spearman,wolf.id,1);
+ assert.equal(hit?.after,0,hit?.error);
+ assert.equal(hit.wolfId,wolf.id);
+ assert.equal(hit.enemyKey,'1,0');
+ assert.deepEqual(g.spiritWolfHits1061,{round:job.round,hits:[hit]});
+ assert.deepEqual(pieces(g),[]);
+ assert.equal(g.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
+ W.activationEnd(g,spearman);
+ Object.assign(g,{phase:'Hero Phase',round:job.round+1});
+ const submit=(player,result)=>player.wait(player.send('ROUND_RESOLVE_RESULT',{
+  token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state:result,
+ }),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ const foreign=await submit(aldric,state);
+ assert.equal(foreign.type,'ROUND_RESOLVE_REJECTED');
+ assert.match(foreign.data.reason,/resolution token/i);
+ const invalid=copy(state);
+ invalid.game.spiritWolfHits1061.hits[0].wolfId='not-the-summoned-wolf';
+ const denied=await submit(thorne,invalid);
+ assert.equal(denied.type,'ROUND_RESOLVE_REJECTED');
+ assert.match(denied.data.reason,/Spirit Wolf/i);
+ assert.deepEqual(pieces((await aldric.canonical()).data.game),[wolf]);
+
+ const committed=await submit(thorne,state);
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const replay=await submit(thorne,state);
+ assert.equal(replay.type,'ROUND_RESOLVE_REJECTED');
+ assert.match(replay.data.reason,/resolution token/i);
+ const stable=(await aldric.canonical()).data.game;
+ assert.equal(stable.round,job.round+1);
+ assert.equal(W.find(stable,one(stable)).key,'1,0');
+ assert.equal(stable.hp,prior.game.hp);
+ assert.equal(stable.heroRuntimeStates.Thorne.hp,prior.game.heroRuntimeStates.Thorne.hp);
+ for(const game of [stable,JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game]){
+  assert.deepEqual(pieces(game),[]);
+  assert.equal(game.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
+  assert.equal(game.spiritWolfHits1061,undefined);
+ }
+ const closed=once(aldric.ws,'close');aldric.ws.terminate();await closed;
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const recovered=(await rejoined.canonical()).data.game;
+ assert.deepEqual(pieces(recovered),[]);
+ assert.equal(recovered.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
 });

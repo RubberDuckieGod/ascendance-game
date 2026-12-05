@@ -90,7 +90,7 @@
   const actual=guard&&guard.key===target.key&&!S.isConcealed(guard.en)?guard:target;
   if(state.attacks.some(hit=>hit.enemyId===idOf(actual)))return {error:'Storm of Blades already attacked that Enemy.'};
   const exposed=S.has(actual.en,'Exposed'),shadow=exposed&&g.shadowSignal;
-  const value=A.resolve(g,h,{key:actual.key},{primaryWeaponOnly:true}).attackValue;
+  const value=A.resolve(g,h,{key:actual.key},{primaryWeaponOnly:true,enemy:actual.en}).attackValue;
   const penalty=W.enemyAttackPenalty(g,actual.en,attack);
   const armor=Math.max(0,Number(actual.en.armor||0)+Number(S.has(actual.en,'Guarded'))+W.enemyArmor(g,actual.en,attack));
   const marked=Number(S.has(actual.en,'Marked')&&Number(actual.en.markedUntilRound||0)>=g.round);

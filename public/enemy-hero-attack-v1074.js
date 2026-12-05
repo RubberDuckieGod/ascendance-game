@@ -207,7 +207,7 @@
   if(Object.keys(saved).length)after[deepQuiverField]=saved;
   else delete after[deepQuiverField];
  }
- function breakdown(g,h,piece,{primaryWeaponOnly=false}={}){
+ function breakdown(g,h,piece,{primaryWeaponOnly=false,enemy}={}){
   const b=body(g,h),printed=H.get(h,level(g,h));if(!b||!printed)return {attackValue:NaN,breakdown:{},error:'Unknown Hero state.'};
   const R=num(g.round),L=level(g,h),ids=equippedIds(g,h),slots=g.equipped?.[h]||{},p=pos(g,h),here=g.tiles?.[key(p)]||{},to=g.tiles?.[piece?.key]||here;
   if(primaryWeaponOnly&&equipment[slots.Offhand]?.weapon){
@@ -287,6 +287,8 @@
   const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
   if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
   const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  // Typed Hero Attacks pass an actual Enemy. Destructible terrain does not receive Blood Frenzy.
+  values.weapon+=world.bloodFrenzy(g,h,enemy);
   values.relic+=world.bannerAttackBonus(g,h);
   world.recordBannerAttack(g,h);
   return {attackValue:Math.max(0,Object.values(values).reduce((sum,x)=>sum+x,0)),breakdown:values,ranged};

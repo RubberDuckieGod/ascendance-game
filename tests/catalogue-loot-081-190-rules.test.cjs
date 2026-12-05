@@ -29,7 +29,7 @@ for (const [quest, event, id] of [
  ['Q038', 'WE013', 'LT173'], ['Q039', 'WE013', 'LT174'], ['Q041', 'WE014', 'LT175'],
  ['Q044', 'WE015', 'LT176'], ['Q045', 'WE015', 'LT177'], ['Q050', 'WE017', 'LT179'], ['Q051', 'WE017', 'LT180'],
  ['Q062', 'WE021', 'LT185'], ['Q063', 'WE021', 'LT186'], ['Q065', 'WE022', 'LT187'],
- ['Q068', 'WE023', 'LT188'], ['Q069', 'WE023', 'LT189'], ['Q072', 'WE024', 'LT190'],
+ ['Q068', 'WE023', 'LT188'], ['Q069', 'WE023', 'LT189'],
 ]) test(`${id} ${quest} reward settlement records one party item without changing ordinary Loot stock`, () => {
  const {g, proposed} = attempt(quest, event);
  const result = rewards.awardTransition(g, proposed, {actor: 'Aldric'});
@@ -43,6 +43,13 @@ for (const [quest, event, id] of [
  const settled = structuredClone(g);
  assert.equal(rewards.awardTransition(g, proposed, {actor: 'Aldric'}).duplicate, true);
  assert.deepEqual(g, settled);
+});
+
+test('LT190 rejects a claimed Q072 outcome without the verified Fallen Sun and Crown choice',()=>{
+ const {g,proposed}=attempt('Q072','WE024'),before=structuredClone(g);
+ const result=rewards.awardTransition(g,proposed,{actor:'Aldric'});
+ assert.match(result.error,/Resolve the Fallen Crown choice after every Solar Crown Ward and the confirmed Fallen Sun defeat/);
+ assert.deepEqual(g,before);
 });
 
 test('Q051 authenticates the single Bellbreaker Key after the paid Locks and Morcant, and Q054 uses only held stock',()=>{

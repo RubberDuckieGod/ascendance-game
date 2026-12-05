@@ -282,11 +282,21 @@
    if(list.length&&use(name)){replace();for(const th of list.slice(0,2))a(th,-1,name)}
   }
   if(id==='E102'&&!h&&!here(c,heroes(c)).length){const th=firstTarget(c,1);if(th){replace();a(th,-1,'Reach',{range:1})}}
-  if(!p.replaceBasic&&h)a(h);
+  if(!p.replaceBasic){
+   const wolf=c.spiritWolf&&inRange(c,c.spiritWolf)?c.spiritWolf:null;
+   const visibleInRange=hero=>(c.allowInvisibleTargets||!has(hero,'Invisible'))&&inRange(c,hero);
+   // Printed Hero priorities and replacement abilities are resolved first.
+   // A reachable, visible Wolf also means an Invisible Hero is not alone.
+   const basic=wolf&&(!h||!visibleInRange(h))?heroes(c).filter(visibleInRange).sort((a,b)=>
+    distance(c,c.enemy.key,a.key)-distance(c,c.enemy.key,b.key)||order(a,b))[0]:h;
+   if(basic)a(basic);
+   else if(wolf)a(wolf,0,'BasicAttack',{targetKind:'spiritWolf'});
+  }
   return p;
  }
  function attackMods(c,target){
   const p=plan(c),id=eid(c.enemy),en=c.enemy,s=p.state,local=others(c).filter(e=>same(e,en)),moved=num(s.moved??en.movedThisActivation),first=num(s.attackCount)===0;
+  const targetIsHero=target&&target.kind!=='spiritWolf';
   p.attackBonus=0;p.ignoreArmor=0;p.damageBonus=0;
   const add=(n,a)=>{p.attackBonus+=n;(p.abilities||(p.abilities=[])).push(id+'.'+a)};
   if(id==='E001'&&!local.length)add(1,'RecklessAssault');
@@ -297,25 +307,25 @@
   if(id==='E020'&&others(c).some(e=>tagged(e,/beast/)&&near(c,en,e)))add(1,'PackHunter');
   if(id==='E024'&&moved>=2)add(2,'BoarCharge');
   if(id==='E025'&&num(en.hp)<=10)add(2,'TerritorialFury');
-  if(id==='E033'){if(local.some(e=>tagged(e,/criminal|cult/)))add(1,'MobTactics');if(target&&isAlone(c,target)&&!used(c,'CheapShot',activation(c))){add(1,'CheapShot');receipt(p,'CheapShot',activation(c))}}
+  if(id==='E033'){if(local.some(e=>tagged(e,/criminal|cult/)))add(1,'MobTactics');if(targetIsHero&&isAlone(c,target)&&!used(c,'CheapShot',activation(c))){add(1,'CheapShot');receipt(p,'CheapShot',activation(c))}}
   if(id==='E034'&&!moved)add(1,'TakeTheShot');
-  if(id==='E036'&&target&&!allEnemies(c).some(e=>uid(e)!==uid(en)&&same(e,target))&&!used(c,'HiddenBlade',encounter(c))){add(2,'HiddenBlade');receipt(p,'HiddenBlade',encounter(c))}
+  if(id==='E036'&&targetIsHero&&!allEnemies(c).some(e=>uid(e)!==uid(en)&&same(e,target))&&!used(c,'HiddenBlade',encounter(c))){add(2,'HiddenBlade');receipt(p,'HiddenBlade',encounter(c))}
   if(id==='E037'&&has(target,'Guarded'))p.ignoreArmor+=1;
   if(id==='E039'&&first&&s.beganUnderground&&s.beganUnengaged)add(1,'FromBelow');
-  if(id==='E041'&&target&&terrain(c,target.key,/open ground/))add(1,'Deadeye');
+  if(id==='E041'&&targetIsHero&&terrain(c,target.key,/open ground/))add(1,'Deadeye');
   if(id==='E044'&&s.challengeTargetId===target?.id)add(1,'HollowChallenge');
   if(id==='E047'){
    if(s.markedTargetId===target?.id)add(2,'ChooseTheVictim');
-   if(target&&isAlone(c,target)&&!used(c,'ExecutionersOpening',round(c))){p.ignoreArmor+=1;receipt(p,'ExecutionersOpening',round(c))}
+   if(targetIsHero&&isAlone(c,target)&&!used(c,'ExecutionersOpening',round(c))){p.ignoreArmor+=1;receipt(p,'ExecutionersOpening',round(c))}
   }
   if(id==='E051'&&local.some(e=>eid(e)==='E051'))add(1,'PackHunger');
   if(id==='E052'&&moved>0)add(1,'CrushingLunge');
-  if(id==='E057'&&target&&allPieces(c).some(x=>String(x.key)===String(target.key)&&/cave.?in|fracture/i.test(x.kind)))add(1,'MiningSwing');
+  if(id==='E057'&&targetIsHero&&allPieces(c).some(x=>String(x.key)===String(target.key)&&/cave.?in|fracture/i.test(x.kind)))add(1,'MiningSwing');
   if(id==='E058'&&!used(c,'FromTheDark',encounter(c))){if(s.beganUnengaged)add(1,'FromTheDark');receipt(p,'FromTheDark',encounter(c))}
   if(id==='E065'&&target&&(target.discardedThisRound===true||String(target.discardedRound)===round(c)))add(1,'EchoOfFailure');
   if(id==='E069'&&local.some(e=>eid(e)==='E069'))add(1,'Swarm');
   if(id==='E070'){if(first&&local.some(e=>tagged(e,/beast|blighted/)))add(1,'Rotfang');if(moved>=2)p.ignoreArmor+=1}
-  if(id==='E073'&&target&&isAlone(c,target)&&!used(c,'BriarShot',encounter(c))){p.ignoreArmor+=1;receipt(p,'BriarShot',encounter(c))}
+  if(id==='E073'&&targetIsHero&&isAlone(c,target)&&!used(c,'BriarShot',encounter(c))){p.ignoreArmor+=1;receipt(p,'BriarShot',encounter(c))}
   if(id==='E078'&&moved>0)add(1,'AntlerRend');
   if(id==='E088'&&local.some(e=>tagged(e,/drowned/)))add(1,'Swarm');
   if(id==='E089'&&moved>=2)add(1,'ReefLeap');
@@ -342,7 +352,7 @@
   }
   for(const value of auraTotals.values())p.attackBonus+=value;
   if(tagged(en,/goblin/)&&pieces(c,en.key,'TribalTotem').some(x=>num(x.hp)>0))p.attackBonus+=1;
-  if(id==='E029'&&target)for(const e of others(c).filter(e=>tagged(e,/beast/)&&near(c,en,e)))enemyBuff(p,c,'CoordinatedHunt',e,'attack',1,'phase',{versusHeroId:target.id,stackingKey:'E029.CoordinatedHunt.'+target.id});
+  if(id==='E029'&&targetIsHero)for(const e of others(c).filter(e=>tagged(e,/beast/)&&near(c,en,e)))enemyBuff(p,c,'CoordinatedHunt',e,'attack',1,'phase',{versusHeroId:target.id,stackingKey:'E029.CoordinatedHunt.'+target.id});
   if(id==='E004')emit(p,c,'ScoutAhead','removeStatus',{targetUid:uid(en),statuses:['Hidden']});
   if(c.preview){p.state=clone(c.enemy.state||{});p.effects=[]}
   return p;

@@ -234,6 +234,8 @@
     if(!el)return true;
     const id=String(el.id||'').toLowerCase(),txt=String(el.textContent||'').toLowerCase();
     if(el.closest?.('#reactionOverlay'))return true;
+    const countermeasure=window.ascAutomaticCountermeasure1061;
+    if(el.closest?.('#automaticCountermeasureChoice1061')&&me()===countermeasure?.hero&&countermeasure.pendingForced(g))return true;
     if(el.closest?.('.enemy,.enemy32920'))return true; // inspection only
     if(id==='startturn33618'||id==='pass32521')return true;
     if(/sound|log|debug|inventory|merchant|crafting|profile|close|mute|volume|tab|help|save|leave|kick/.test(id+' '+txt))return true;

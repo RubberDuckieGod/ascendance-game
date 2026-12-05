@@ -43,10 +43,10 @@ const craftTest = test.extend({
 });
 
 async function seed(page, server, { completed = true, equipped = false, smelt = false, disabled = false,
-  stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false, arcaneBallista = false } = {}) {
+  stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false, arcaneBallista = false, bloodletter = false } = {}) {
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.ascDowntime33622 && window.ascFirstVisitRuntime1061?.ready?.());
-  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista }) => {
+  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista, bloodletter }) => {
     init('Q025', online ? ['Aldric', 'Lyra'] : ['Aldric']);
     g.campaign.instanceId32537 = 'coal-arcane-forge-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
@@ -71,6 +71,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     g.lootDiscard = [];
     // The fixture starts with materials already carried into Downtime.
     const materials = flamingSword ? [['LT039', 3], ['LT103', 1], ['LT065', 1], ['LT034', 2]]
+      : bloodletter ? [['LT039', 3], ['LT084', 1], ['LT085', 1], ['LT060', 1]]
       : arcaneBallista ? [['LT062', 2], ['LT069', 2]]
       : stormwoven ? [['LT062', 1], ['LT064', 2], ['LT102', 1]]
       : smelt ? [['LT031', 2], ['LT034', 2]]
@@ -83,7 +84,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       }
       addInventoryItem('Aldric', id, 'loot', count);
     }
-    if (!smelt && !flamingSword) {
+    if (!smelt && !flamingSword && !bloodletter) {
       const copies = g.equipmentDecks.Uncommon;
       const base = stormwoven ? 'EQ087' : 'EQ054';
       const index = copies.indexOf(base);
@@ -93,7 +94,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       else addInventoryItem('Aldric', base, 'equipment', 1);
     }
     if (!smelt) {
-      const result = flamingSword ? 'EQ006' : arcaneBallista ? 'EQ058' : stormwoven ? 'EQ090' : 'EQ057';
+      const result = flamingSword ? 'EQ006' : bloodletter ? 'EQ019' : arcaneBallista ? 'EQ058' : stormwoven ? 'EQ090' : 'EQ057';
       const deck = g.equipmentDecks.Epic;
       const startingGearIndex = g.inventory.Aldric.findIndex(row => row.id === result);
       // Advanced starts draw one random Epic card. If it is the test result,
@@ -117,7 +118,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     const state = serializableGameState();
     state.adventureStarted32723 = true;
     return state;
-  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista });
+  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista, bloodletter });
 }
 
 async function openRecipe(page, id, name) {
@@ -180,6 +181,35 @@ craftTest('CR035 spends the printed materials for a stocked Flaming Longsword', 
   await expect(depleted).toContainText('requires its one available card in the Epic Equipment Deck');
   await expect(depleted.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
   expect(await inspectSword()).toEqual(unavailable);
+});
+
+craftTest('CR038 transfers the physical Epic Bloodletter Axe at the unlocked High Forge Arcane Forge', async ({ page, server }) => {
+  const ingredients = ['LT039', 'LT084', 'LT085', 'LT060'];
+  const inspectAxe = () => page.evaluate(ids => ({
+    gold: g.gold, actions: g.actions, stock: g.equipmentDecks.Epic.filter(id => id === 'EQ019').length,
+    axe: g.inventory.Aldric.filter(row => row.id === 'EQ019').reduce((sum, row) => sum + row.qty, 0),
+    materials: Object.fromEntries(ids.map(id => [id, countInventoryItem('Aldric', id)])), discard: g.lootDiscard,
+  }), ingredients);
+  await seed(page, server, { bloodletter: true });
+  const card = await openRecipe(page, 'CR038', 'Bloodletter Axe');
+  await expect(card.locator('.craftMeta')).toContainText('Tier IV · Downtime · 155 Gold · Tool: Arcane Forge');
+  for (const material of ['Steel Ingot x3', 'Venom Sac x1', 'Beast Heart x1', 'Nightshade x1']) {
+    await expect(card).toContainText(material);
+  }
+  expect(await inspectAxe()).toMatchObject({ gold: 300, actions: 3, stock: 1, axe: 0 });
+  await card.getByRole('button', { name: 'Craft', exact: true }).click();
+  const crafted = { gold: 150, actions: 3, axe: 1, stock: 0,
+    materials: { LT039: 0, LT084: 0, LT085: 0, LT060: 0 },
+    discard: ['LT039', 'LT039', 'LT039', 'LT084', 'LT085', 'LT060'] };
+  await expect.poll(inspectAxe).toEqual(crafted);
+  await page.evaluate(() => { const save = buildSaveFile('Bloodletter Axe'); applyLoadedSave(save); lobbyClose(); });
+  expect(await inspectAxe()).toEqual(crafted);
+
+  await seed(page, server, { bloodletter: true, stock: false });
+  const depleted = await openRecipe(page, 'CR038', 'Bloodletter Axe');
+  const before = await inspectAxe();
+  await expect(depleted.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
+  expect(await inspectAxe()).toEqual(before);
 });
 
 craftTest('CR124 transfers the Arcane Ballista and spends its specific Heavy Crossbow and runic materials', async ({ page, server }) => {

@@ -1123,8 +1123,13 @@ function reconcile(g){
  // Under System 028, Spirit Wolf is encounter-bound. The Turret remains in
  // the adventure, including in saves written with a legacy encounter token.
  for(const p of g.heroCreatedPieces3294)if(p.type==='wolf'&&!p.data?.encounterToken&&g.activeEncounter320?.token)(p.data??={}).encounterToken=g.activeEncounter320.token;
- const expired=new Set(g.heroCreatedPieces3294.filter(p=>p.type==='wolf'&&p.data?.encounterToken&&g.activeEncounter320?.token!==p.data.encounterToken).map(p=>p.id));
- if(expired.size){g.heroCreatedPieces3294=g.heroCreatedPieces3294.filter(p=>!expired.has(p.id));const thorne=body(g,'Thorne');if(expired.has(thorne?.spiritWolf32526?.pieceId33627))delete thorne.spiritWolf32526}
+ const expired=new Set(g.heroCreatedPieces3294.filter(p=>p.type==='wolf'&&(Number(p.hp)<=0||
+  p.data?.encounterToken&&g.activeEncounter320?.token!==p.data.encounterToken)).map(p=>p.id));
+ if(expired.size){
+  g.heroCreatedPieces3294=g.heroCreatedPieces3294.filter(p=>!expired.has(p.id));
+  const thorne=body(g,'Thorne');
+  if(thorne&&!g.heroCreatedPieces3294.some(p=>p.type==='wolf'&&p.owner==='Thorne'))delete thorne.spiritWolf32526;
+ }
  const b=body(g,'Thorne'),legacy=b?.spiritWolf32526;if(!legacy)return;
  g.heroCreatedPieces3294??=[];
  let p=g.heroCreatedPieces3294.find(p=>p.type==='wolf'&&p.owner==='Thorne');
@@ -1138,7 +1143,7 @@ function defeat(g,h,args={}){
 }
 // Once a Wolf is created by an atomic room command, ordinary compatibility
 // snapshots cannot delete it, restore a defeated one, or alter its owner/location.
-function preserveCanonical(current,incoming,{phaseResult=false}={}){
+function preserveCanonical(current,incoming,{phaseResult=false,spiritWolf=null}={}){
  if(!incoming)return incoming;
  for(const field of [restorationField1061,restorationReceipts1061]){
   if(current?.[field]&&restorationScope1061(current)===restorationScope1061(incoming))incoming[field]=structuredClone(current[field]);
@@ -1152,6 +1157,9 @@ function preserveCanonical(current,incoming,{phaseResult=false}={}){
  if(scope(current)!==scope(incoming))return incoming;
  reconcile(current);
  const canonical=JSON.parse(JSON.stringify((current.heroCreatedPieces3294||[]).filter(p=>['wolf','turret'].includes(p.type))));
+ const attackedWolf=phaseResult&&spiritWolf&&canonical.find(piece=>piece.type==='wolf'&&piece.id===spiritWolf.id&&
+  Number(piece.hp)===spiritWolf.before);
+ if(attackedWolf)attackedWolf.hp=spiritWolf.after;
  const scorching=incoming.enemyRules1074?.receipts?.lavaVent1061;
  const damagedWolf=phaseResult&&scorching?.round===Number(current.round)&&scorching.wolf;
  const wolf=damagedWolf&&canonical.find(piece=>piece.type==='wolf'&&piece.id===damagedWolf.id&&
@@ -1162,7 +1170,7 @@ function preserveCanonical(current,incoming,{phaseResult=false}={}){
  if(nextMira)for(const field of ['rocketBootsMove1068','rocketBootsBonus1068','grandInvention1068','miraAttack1069']){if(oldMira?.[field])nextMira[field]=JSON.parse(JSON.stringify(oldMira[field]));else delete nextMira[field]}
  const old=body(current,'Thorne'),next=body(incoming,'Thorne');
  if(next){if(old?.spiritWolf32526)next.spiritWolf32526=JSON.parse(JSON.stringify(old.spiritWolf32526));else delete next.spiritWolf32526}
- if(wolf)reconcile(incoming);
+ if(wolf||attackedWolf)reconcile(incoming);
  if(current.healingSummonSequence33627!==undefined)incoming.healingSummonSequence33627=current.healingSummonSequence33627;
  if(current.healingEntries33627)incoming.healingEntries33627=JSON.parse(JSON.stringify(current.healingEntries33627));else delete incoming.healingEntries33627;
  if(current.healingEntrySequence33627!==undefined)incoming.healingEntrySequence33627=current.healingEntrySequence33627;
