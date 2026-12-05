@@ -2637,8 +2637,14 @@ function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
   if(proof.vampiric)enemyWorld1074.rememberVampiricBrace(trial,{hero,effects:proof.vampiric.effects});
   enemyWorld1074.rememberSteelDamage(trial,proof);
  }
+ for(const wound of phaseCounterWounds1061(job)){
+  if(wound.enemyId!==request.enemyId)continue;
+  if(wound.wardSpent)statusRules33627.remove(enemy,'Ward');
+  if(wound.zeal)((enemy.enemyState1074??={}).receipts??={}).Zeal=wound.zeal;
+  if(wound.applied&&!statusRules33627.has(enemy,'Bleeding'))(enemy.conditions??=[]).push('Bleeding');
+ }
  const proof=withEnemyRules1074(trial,()=>rule.play(trial,enemy,route,request.turn,request.cardUid,
-  {concussiveStrike:true,sunderingBlow:true}));
+  {concussiveStrike:true,sunderingBlow:true,deepWounds:true,random:()=>crypto.randomInt(6)/6}));
  if(!proof||proof.from!==request.from||proof.to!==request.to||proof.key!==request.key){decline();return;}
  const choice={id,hero,ability:'H010-018.AutomaticCountermeasure',prompt:`${enemy.name} enters Mira’s Location. Play Automatic Countermeasure?`,
   options:[{id:'countermeasure',label:'Play Automatic Countermeasure (0 Actions)'},{id:'decline',label:'Decline Reaction'}],hand:[],
@@ -3010,8 +3016,11 @@ function phaseBloodletterCounters1061(job){
  return [job?.bracePlays,job?.lyraPlays1061,job?.postDamageCounterPlays1061].flatMap(plays=>[...(plays?.values()||[])]);
 }
 function phaseCounterWounds1061(job){
- return [...phaseBloodletterCounters1061(job).map(play=>play.settled),...phaseEquipmentReactions1061(job)]
-  .map(play=>play?.deepWounds).filter(Boolean);
+ return [
+  ...phaseBloodletterCounters1061(job).map(play=>play.settled),
+  ...phaseEquipmentReactions1061(job),
+  ...(job?.automaticCountermeasurePlays1061?.values()||[]),
+ ].map(play=>play?.deepWounds).filter(Boolean);
 }
 function validatePhaseBloodletter1061(job,before,next){
  if(phaseBloodletterCounters1061(job).some(play=>play.bloodletterCounterRejected1061||

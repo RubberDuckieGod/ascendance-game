@@ -39,7 +39,7 @@ async function open(page,wire=[],role='solo',accept=true){
 function seed({room=false,enemyHp=2,earthbreaker=false,drivingAssault=false,trident=false,weapon='EQ007',miraHp=4,enemyArmor}={}){
  const aldricActing=room||earthbreaker||drivingAssault||trident;
  init('Q003',aldricActing?['Aldric','Mira']:['Mira']);lobbyClose();
- const hero='Mira',stock=g.equipmentDecks[weapon==='EQ007'?'Epic':'Uncommon'],index=stock.indexOf(weapon);
+ const hero='Mira',stock=g.equipmentDecks[['EQ007','EQ019'].includes(weapon)?'Epic':'Uncommon'],index=stock.indexOf(weapon);
  if(index<0)throw Error('Missing the stocked '+weapon+'.');
  stock.splice(index,1);addInventoryItem(hero,weapon,'equipment',1);equipInventoryItem(hero,'equipment:'+weapon);
  const actor=ascStatusRules33627.body(g,hero),cards=[...actor.hand,...actor.deck,...actor.discard];
@@ -432,6 +432,48 @@ test('EQ034 Flowing Armor room survives an actual Enemy Attack and rejoins until
  }catch(error){
   const views=await Promise.all([aldric,mira].map(page=>page.evaluate(flowingArmorView).catch(()=>null)));
   await info.attach('Flowing Armor',{contentType:'application/json',body:JSON.stringify({views,server:server.output()})});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()));}
+});
+
+
+for(const forced of [false,true])test(`EQ019 room Countermeasure applies lasting Bleeding after ${forced?'the real Earthbreaker Push':'the actual Enemy activation entry'}`,async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [aldric,mira]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ let uid;
+ try{
+  await Promise.all([open(aldric,wire,'Aldric'),open(mira,wire,'Mira')]);
+  const seeded=await aldric.evaluate(seed,{room:true,earthbreaker:forced,enemyHp:forced?8:6,miraHp:9,weapon:'EQ019'});
+  uid=seeded.uid;
+  const room='BLOODCOUNTER'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
+  await join(aldric,room,'Aldric');await join(mira,room,'Mira');
+  const initial=await aldric.evaluate(view,uid),enemyId=initial.enemies[0].id;
+  if(forced){
+   await pushToMira(aldric,seeded.destination);
+   await expect(aldric.getByRole('group',{name:'Automatic Countermeasure'})).toContainText('Waiting for Mira');
+   await mira.getByRole('group',{name:'Automatic Countermeasure'}).getByRole('button',{name:'Play Automatic Countermeasure (0 Actions)'}).click();
+  }else{
+   await pass(aldric);await mira.evaluate(()=>ascRoomTurn33618.claim());
+   await mira.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mira');await pass(mira);
+   await expect(aldric.locator('#reactionOverlay')).toBeHidden();
+   await mira.locator('#reactionOverlay').getByRole('button',{name:'Play Automatic Countermeasure (0 Actions)'}).click();
+  }
+  const findProof=()=>forced?wire.find(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.result?.countermeasure)?.data.result.countermeasure:
+   wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.automaticCountermeasure1061)?.data.automaticCountermeasure1061;
+  await expect.poll(findProof).toMatchObject({cardUid:uid,enemyId,hpBefore:forced?4:6,hpAfter:forced?2:4,
+   damage:2,credited:false,deepWounds:{enemyId,applied:true,wardSpent:false,rolls:{}}});
+  const expected={round:forced?1:2,held:false,discard:1,kills:0,enemies:[{key:'1,0',id:enemyId,hp:forced?2:4}]};
+  await expect.poll(()=>aldric.evaluate(view,uid)).toMatchObject(expected);
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(saved.tiles['1,0'].enemies[0].statusDurations33628.Bleeding.duration).toBe('Until removed.');
+  expect(saved.heroRuntimeStates.Mira.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+  await mira.reload({waitUntil:'domcontentloaded'});await join(mira,room,'Mira');
+  await expect.poll(()=>mira.evaluate(view,uid)).toMatchObject(expected);
+  expect(await mira.evaluate(()=>g.tiles['1,0'].enemies[0].conditions)).toEqual(['Bleeding']);
+ }catch(error){
+  const views=await Promise.all([aldric,mira].map(page=>page.evaluate(view,uid).catch(()=>null)));
+  await info.attach('Bloodletter Countermeasure',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()));}
 });

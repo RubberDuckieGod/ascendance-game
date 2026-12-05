@@ -1000,8 +1000,10 @@ async function automaticCountermeasure(en,route){
  let result;
  damageDepth++;
  try{
-  const steel=approved?{concussiveStrike:true,sunderingBlow:true,concussiveRolls1061:approved.automaticCountermeasure1061.concussiveRolls}:{};
-  result=rule.play(game,en,route,turn,offer.cardUid,options(steel));
+  const receipt=approved?.automaticCountermeasure1061;
+  const equipment=receipt?{concussiveStrike:true,sunderingBlow:true,concussiveRolls1061:receipt.concussiveRolls,
+   deepWounds:true,deepWoundsRolls1061:receipt.deepWounds?.rolls}:{};
+  result=rule.play(game,en,route,turn,offer.cardUid,options(equipment));
  }finally{damageDepth--;}
  if(approved){
   if(JSON.stringify(approved.automaticCountermeasure1061)!==JSON.stringify(result))

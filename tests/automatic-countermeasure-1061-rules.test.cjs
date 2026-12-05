@@ -122,3 +122,24 @@ test('Countermeasure replays the Warhammer resistance roll from the approved roo
   random:()=>0.01,concussiveRolls1061:proof.concussiveRolls}),proof);
  assert.deepEqual(client[W.steelWarhammerField],g[W.steelWarhammerField]);
 });
+
+test('Countermeasure authorizes Mira’s Bloodletter Axe on actual surviving damage and replays its protection roll',()=>{
+ for(const guard of ['None','Ward','Zeal','Barrier']){
+  const setup=fixture(6),{g,enemy,actor,card,turn,route}=setup;
+  g.equipped.Mira.Weapon='EQ019';g.roomAuthority3300={};
+  if(guard==='Zeal')Object.assign(enemy,W.C.get('E109'),{enemyId:'E109',hp:6});
+  else if(guard!=='None')enemy.conditions=[guard];
+  enter(setup);
+  const client=structuredClone(g),remote=W.find(client,enemy.enemyUid1074,false).en;
+  const proof=Rule.play(g,enemy,route,turn,card.uid,{deepWounds:true,random:()=>0.99});
+  assert.equal(proof.damage,guard==='Barrier'?0:2);
+  assert.equal(proof.deepWounds?.applied,guard==='Barrier'?undefined:guard==='None');
+  assert.equal(proof.deepWounds?.wardSpent,guard==='Barrier'?undefined:guard==='Ward');
+  assert.deepEqual(proof.deepWounds?.rolls,guard==='Barrier'?undefined:guard==='Zeal'?{zeal:6}:{});
+  assert.deepEqual(Rule.play(client,remote,route,turn,card.uid,{deepWounds:true,random:()=>0.01,
+   deepWoundsRolls1061:proof.deepWounds?.rolls}),proof);
+  assert.equal(W.S.has(remote,'Bleeding'),guard==='None');
+  assert.equal(W.S.has(remote,'Ward'),false);
+  assert.equal(actor.actions,0);
+ }
+});

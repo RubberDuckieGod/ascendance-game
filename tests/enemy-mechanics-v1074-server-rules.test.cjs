@@ -674,6 +674,75 @@ test('Mira’s zero-Action Countermeasure authorizes one real entering Enemy and
  assert.equal(saved[Rule.proofField],undefined);
 });
 
+for(const guarded of [false,true])test(`Mira’s authenticated Bloodletter Countermeasure preserves ${guarded?'consumed Ward':'lasting Bleeding'} across rollback`,async()=>{
+ const Rule=require('../public/automatic-countermeasure-1061.js');
+ const card={id:Rule.cardId,uid:'owned-countermeasure-room-card',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:6,conditions:guarded?['Ward']:[]},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.equipped.Mira={Weapon:'EQ019',Accessory:[]};g.inventory.Mira=[];
+  g.heroRuntimeStates={Mira:{hp:4,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,trial=copy(prior.game),enemy=one(trial),route=['0,0','1,0'];
+ W.activationStart(trial,enemy);
+ const turn=enemy.enemyState1074.activationToken,enemyId=enemy.roomEnemyId3301;
+ assert.equal(W.moveUnit(trial,{type:'moveEnemy',targetUid:enemyId,toKey:'1,0'}),true);
+ const local=Rule.offer(trial,enemy,route,turn,card.uid);
+ const evidence={...local,route,enemyHp:6,heroHp:4},choiceId='MIRA-ENTRANT-EXACT';
+ const send=(socket,id,proof)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Mira',phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,automaticCountermeasure1061:proof});
+ const result=(socket,id,proof)=>socket.wait(send(socket,id,proof),m=>m.data?.id===id);
+ assert.equal((await result(b,'MIRA-WRONG-RESOLVER',evidence)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await result(a,'MIRA-WRONG-EDGE',{...evidence,route:['0,0','2,0']})).data.optionId,'decline');
+ assert.equal((await result(a,'MIRA-WRONG-HEALTH',{...evidence,enemyHp:7})).data.optionId,'decline');
+ const observed=b.messages.length;send(a,choiceId,evidence);
+ const offer=(await b.wait(observed,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data;
+ assert.equal(offer.hero,'Mira');assert.equal(offer.fallback,false);
+ const select={id:choiceId,optionId:'countermeasure'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const acceptedAt=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',select);
+ const response=(await a.wait(acceptedAt,m=>m.data?.id===choiceId&&m.type==='ENEMY_CHOICE_RESULT1074')).data;
+ const receipt=response.automaticCountermeasure1061;
+ assert.equal(receipt.enemyId,enemyId);assert.equal(receipt.damage,2);assert.equal(receipt.credited,false);
+ assert.deepEqual(receipt.deepWounds,{enemyId,applied:!guarded,wardSpent:guarded,rolls:{}});
+ assert.equal((await result(a,'MIRA-REPEAT-ENTRY',evidence)).data.optionId,'decline');
+ const state=copy(prior);state.game=trial;
+ assert.deepEqual(Rule.play(trial,enemy,route,turn,card.uid,{deepWounds:true,deepWoundsRolls1061:receipt.deepWounds.rolls}),receipt);
+ const actions=trial.heroRuntimeStates.Mira.actions;
+ Object.assign(trial,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/exact approved Automatic Countermeasure/);
+ trial[Rule.proofField]={[choiceId]:receipt};
+ enemy.conditions=guarded?['Ward']:[];
+ assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+ enemy.conditions=guarded?[]:['Bleeding'];
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Bloodletter Axe could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(one(rolledBack).hp,6);assert.equal(rolledBack.heroRuntimeStates.Mira.hp,4);
+ assert.equal(rolledBack.heroRuntimeStates.Mira.hand[0].uid,card.uid);
+ assert.equal((await commit()).type,'ROUND_RESOLVE_ACK');
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(one(saved).hp,4);assert.equal(saved.heroRuntimeStates.Mira.hp,4);
+ assert.deepEqual(one(saved).conditions,guarded?[]:['Bleeding']);
+ assert.equal(one(saved).statusDurations33628?.Bleeding?.duration,guarded?undefined:'Until removed.');
+ assert.equal(saved.heroRuntimeStates.Mira.discard[0].uid,card.uid);
+ assert.equal(actions,prior.game.heroRuntimeStates.Mira.actions);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Mira');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(one((await resumed.canonical()).data.game).conditions,one(saved).conditions);
+ assert.equal(saved[Rule.proofField],undefined);
+});
+
 test('Mira may interrupt Earthbreaker’s forced entry on another Hero’s turn through rejoin and rollback',async()=>{
  const Rule=require('../public/automatic-countermeasure-1061.js'),maul=require('../public/maul-of-the-mountain-1061.js');
  const card={id:Rule.cardId,uid:'mira-earthbreaker-card',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
