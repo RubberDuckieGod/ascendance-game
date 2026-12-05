@@ -142,7 +142,7 @@ isolated('Four stocked Shrine Search awards pay for the Ashen Wardblade after th
  expect(await page.evaluate(inspect)).toEqual(expected);
 });
 
-function prepareRitualCircle(){
+function prepareRitualCircle(shaman=false){
  init('Q006',['Aldric']);
  const path=g.pool.find(tile=>tile.id==='L006'),altar=g.pool.find(tile=>tile.id==='L024');
  const east=legal(path,heroPos('Aldric')).find(row=>row.dir==='E');
@@ -159,7 +159,14 @@ function prepareRitualCircle(){
  const core=g.lootDeck.indexOf('LT095');
  if(core<0||g.lootDeck.filter(id=>id==='LT095').length!==1)throw Error('Expected the one physical Core in the Loot Deck.');
  g.lootDeck.unshift(...g.lootDeck.splice(core,1));
- g.encDeck=[{...structuredClone(ENCS.find(card=>card.id==='EN030')),fixedSeverity:4}];g.encDiscard=[];
+ const encounter=shaman?'EN018':'EN030';
+ g.encDeck=[{...structuredClone(ENCS.find(card=>card.id===encounter)),fixedSeverity:4}];g.encDiscard=[];
+ if(shaman){
+  const swords=g.equipmentDecks.Legendary,at=swords.indexOf('EQ008');
+  if(at<0)throw Error('Expected a physical Dragonsteel Longsword for the Q006 combat checkpoint.');
+  swords.splice(at,1);
+  g.equipped.Aldric.Weapon='EQ008';
+ }
  lobbySetMultiplayerControls('local','DESECRATED-ALTAR','Aldric');lobbyClose();render();
  return {altarKey,position:{x:atAltar.x,y:atAltar.y}};
 }
@@ -243,4 +250,72 @@ isolated('CR188 Sacred Forge uses the naturally earned Ritual Circle Core for th
  await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},save);
  expect(await page.evaluate(inspectVessel)).toEqual(paid);
  await info.attach('cr188-earned-core',{body:JSON.stringify({earned,before,paid}),contentType:'application/json'});
+});
+
+isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search and the Altar until paid token removal',async({page,serverURL},info)=>{
+ test.setTimeout(75000);
+ page.on('dialog',dialog=>dialog.dismiss());
+ await open(page,serverURL);
+ const {altarKey,position}=await page.evaluate(prepareRitualCircle,true);
+ const location=page.locator('#ritualCircle1061'),disrupt=location.getByRole('button',{name:'Disrupt Ritual · 1 Action'});
+ const reward=page.locator('#desecratedAltar1061').getByRole('button',{name:'Draw 1 source-matched Loot card',exact:true});
+ const inspect=()=>page.evaluate(key=>{
+  const tile=g.tiles[key];
+  return {round:g.round,position:g.hero,actions:g.actions,tokens:tile.ritualTokens||0,processed:tile.ritualRound1061,
+   enemies:tile.enemies.map(enemy=>({id:enemy.workbookId,hp:enemy.hp})),stock:g.lootDeck.filter(id=>id==='LT095').length};
+ },altarKey);
+ const finishRound=async round=>{
+  await activate(page.locator('#pass32521'));
+  await expect.poll(async()=>{
+   const decline=page.locator('#reactionOverlay #declineReaction');
+   if(await decline.isVisible())await decline.click();
+   return page.evaluate(()=>g.round);
+  },{timeout:10000}).toBe(round);
+ };
+ await page.locator(`#board .tile[data-key="${altarKey}"] .tname`).click();
+ await page.waitForFunction(({x,y})=>g.hero.x===x&&g.hero.y===y&&pEnc?.source==='First Visit'&&pEnc.card?.id==='EN018',position);
+ await expect(page.locator('#severity')).toContainText('4 (Fixed');
+ await activate(page.locator('#resolveEnc'));
+ await page.waitForFunction(()=>!pEnc);
+ const chalk=page.locator('#firstVisitDialog1061');
+ if(await chalk.isVisible())await chalk.getByRole('button',{name:'Decline this feature'}).click();
+ const entered=await inspect();
+ expect(entered).toMatchObject({round:3,position,tokens:0,enemies:[{id:'E005',hp:5}]});
+ await finishRound(4);
+ await expect(location).toContainText('Ritual Tokens: 1/3');
+ const first=await inspect();
+ expect(first).toMatchObject({round:4,tokens:1,processed:3});
+ await finishRound(5);
+ await expect(location).toContainText('Ritual Tokens: 2/3');
+ const second=await inspect();
+ expect(second).toMatchObject({round:5,tokens:2,processed:4});
+ await expect(page.locator('#search')).toBeDisabled();
+ await activate(disrupt);
+ const partial=await inspect();
+ expect(partial).toMatchObject({round:5,tokens:1,actions:second.actions-1});
+
+ await page.evaluate(()=>{window.altarRandom=Math.random;Math.random=()=>0.999});
+ try{
+  await activate(page.locator('#attack'));
+  await expect.poll(async()=>(await inspect()).enemies.some(enemy=>enemy.id==='E005'&&enemy.hp>0)).toBe(false);
+ }finally{await page.evaluate(()=>{Math.random=window.altarRandom;delete window.altarRandom})}
+ await expect(reward).toBeDisabled();
+ await expect(page.locator('#search')).toBeDisabled();
+ const clearedEncounter=await inspect();
+ await activate(disrupt);
+ const clearedTokens=await inspect();
+ expect(clearedTokens).toMatchObject({round:5,tokens:0,actions:clearedEncounter.actions-1});
+ await expect(reward).toBeEnabled();
+ // Spending the last general Action already starts the next solo round.
+ await expect.poll(()=>page.evaluate(()=>g.round)).toBe(6);
+ const unblocked=await inspect();
+ expect(unblocked).toMatchObject({round:6,tokens:0,processed:4});
+ await expect(page.locator('#search')).toBeEnabled();
+ await page.evaluate(()=>{window.altarRandom=Math.random;Math.random=()=>0});
+ try{await activate(reward)}
+ finally{await page.evaluate(()=>{Math.random=window.altarRandom;delete window.altarRandom})}
+ await expect(page.locator('#desecratedAltar1061')).toContainText('Reward claimed.');
+ const earned=await inspect();
+ expect(earned).toMatchObject({round:6,tokens:0,actions:unblocked.actions,stock:0});
+ await info.attach('ritual-circle-native',{body:JSON.stringify({entered,first,second,partial,clearedEncounter,clearedTokens,unblocked,earned}),contentType:'application/json'});
 });

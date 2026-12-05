@@ -75,6 +75,11 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Epic Weapon.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Armor==='EQ092'){
+   const stock=g.equipmentDecks[equipmentById('EQ092').rarity],index=stock.indexOf('EQ092');
+   if(index<0)throw Error('Missing the physical Knight’s Plate.');
+   stock.splice(index,1);
+  }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
   if(options.emberOwner===hero){
    const index=g.lootDeck.indexOf('LT147');
@@ -166,6 +171,35 @@ function state(){
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Knight’s Plate protects another Hero once per round at the same Location`,async({browser},info)=>{
+ for(const sameLocation of [true,false]){
+  const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
+   heroes:{Lyra:{hp:30},Aldric:{key:sameLocation?'0,0':'1,0'}},equipped:{Aldric:{Armor:'EQ092'}},
+   enemies:[{id:'E001',patch:{attack:5}},{id:'E001',patch:{attack:6}}]},multi);
+  try{
+   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.25;});
+   const owner=room.pages[0],before=await owner.evaluate(()=>g.lyra.hp);
+   await finishRound(room);
+   const actual=await owner.evaluate(()=>({hp:g.lyra.hp,use:g.armorDefense1061?.rounds?.EQ092??null,
+    attacks:g.adventureLog.filter(line=>/ENEMY ATTACK.*Lyra.*Pre-Reaction Damage/.test(line)).slice(0,2)}));
+   expect(actual.attacks).toHaveLength(2);
+   const nominal=actual.attacks.map(line=>Number(line.match(/Pre-Reaction Damage (\d+)/)[1]));
+   expect(nominal.every(value=>value>0)).toBe(true);
+   const expected={hp:before-nominal.reduce((total,current)=>total+current,0)+(sameLocation?1:0),use:sameLocation?3:null};
+   expect(actual).toMatchObject(expected);
+   if(multi){
+    const read=(game)=>({hp:game.lyra.hp,use:game.armorDefense1061?.rounds?.EQ092??null});
+    expect(read(await canonical(room.pages[1]))).toEqual(expected);
+    expect(read(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+   }
+   const rejoined=multi?1:0;
+   await reload(room,rejoined);
+   expect(await room.pages[rejoined].evaluate(()=>({hp:g.lyra.hp,use:g.armorDefense1061?.rounds?.EQ092??null}))).toEqual(expected);
+   await evidence(info,room,{sameLocation,before,nominal,expected});
+  }finally{await room.close()}
+ }
+});
 
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E013 flanking chooses the isolated lower-Armor Hero instead of the nearest Hero`,async({browser},info)=>{
  const room=await setup(browser,{heroes:{Mira:{key:'-1,0'},Lyra:{key:'2,0'}},enemies:[{id:'E013',key:'0,0'}]},multi);
@@ -1967,4 +2001,54 @@ for(const scenario of [
    expect(burned.heroRuntimeStates.Garruk).toMatchObject({hp:4,armorDefense1061:{rounds:{EQ083:3}}});
   }
  }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Reflection cancels Crude Hex and the Bloodletter Axe wounds its source`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:2},
+  heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
+   traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
+  cards:{Vaelis:['H004-009']},equipped:{Vaelis:{Weapon:'EQ019'}},enemies:[{id:'E005',patch:{hp:6,max:6}}]},multi);
+ try{
+  const offers=[];
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(dialog.type()==='confirm'&&dialog.message().includes('Spell Reflection')){
+     offers.push(dialog.message());
+     return multi?dialog.dismiss():dialog.accept();
+    }
+    return dialog.dismiss();
+   });
+  }
+  const round=finishRound(room);
+  if(multi){
+   const owner=room.pages[1],choice=owner.locator('#reactionOverlay');
+   await expect(choice).toContainText('Crude Hex on Aldric');
+   await expect(room.pages[0].locator('#reactionOverlay')).toBeHidden();
+   await choice.getByRole('button',{name:'Play Spell Reflection (1 Action)'}).click();
+  }
+  await round;
+  const view=page=>page.evaluate(()=>{
+   const enemy=g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E005');
+   return {hp:enemy?.hp,bleeding:ascStatusRules33627.has(enemy,'Bleeding'),
+    duration:enemy?.statusDurations33628?.Bleeding?.duration,weakened:heroHasCondition('Aldric','Weakened')};
+  });
+  const expected={hp:4,bleeding:true,duration:'Until removed.',weakened:false};
+  for(const page of room.pages)expect(await view(page)).toEqual(expected);
+  if(multi){
+   const result=await room.pages[0].evaluate(()=>enemyAudit1074.packets.find(
+    packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.spellReflection1061)?.data.spellReflection1061);
+   expect(result).toMatchObject({targets:['Aldric'],arcane:true,ability:'E005.CrudeHex',
+    retaliation:{hpBefore:6,hpAfter:4,damage:2,deepWounds:{applied:true}}});
+   expect(offers).toHaveLength(0);
+  }else{
+   expect(offers).toHaveLength(1);expect(offers[0]).toContain('Crude Hex');
+   const paid=await room.pages[0].evaluate(()=>enemyAudit1074.reactions.filter(reaction=>reaction.id==='H004-009'));
+   expect(paid).toEqual([{hero:'Vaelis',id:'H004-009',accepted:true,before:2,after:1,inHand:false,inDiscard:true}]);
+  }
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await view(page)).toEqual(expected);
+  await evidence(info,room,[{enemy:'E005',clauses:['Spell Reflection cancels the single Hero-targeting Crude Hex',
+   'Vaelis deals 2 untyped damage to the original source','Bloodletter applies Bleeding until removed and survives save or rejoin']}]);
+ }finally{await room.close();}
 });

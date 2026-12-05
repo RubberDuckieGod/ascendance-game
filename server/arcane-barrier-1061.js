@@ -32,7 +32,7 @@ function offer(game,witness,{immediateEnemy,plays=[]}={}){
  return {...result,enemyId,enemyKey,hitId};
 }
 
-function settle(game,play,witness,{immediate=false,prior=[],ignitions=[],withRules=(_,apply)=>apply(),random=()=>randomInt(6)/6}={}){
+function settle(game,play,witness,{immediate=false,prior=[],ignitions=[],withRules=(_,apply)=>apply(),random=()=>randomInt(6)/6,onRetaliation}={}){
  const {resolved,enemyHp,heroHp}=witness,source=World.find(game,play.enemyId,false);
  if(!source||witness.hitId!==play.hitId||typeof resolved!=='boolean'||!points(heroHp)||
     heroHp>Math.max(World.S.maxHp(game,Barrier.hero),Number(World.S.body(game,Barrier.hero)?.hp)||0)||
@@ -57,6 +57,7 @@ function settle(game,play,witness,{immediate=false,prior=[],ignitions=[],withRul
    if(applied&&!World.S.has(entry.en,'Bleeding'))(entry.en.conditions??=[]).push('Bleeding');
   }
   retaliation=withRules(trial,()=>Barrier.retaliate(trial,entry.en,play,{vampiricTurn,deepWounds:true,random}));
+  if(retaliation?.damage>0&&retaliation.hpAfter>0)onRetaliation?.(trial,entry.en,retaliation,vampiricTurn);
  }
  const receipt={cardUid:play.cardUid,defender:play.defender,enemyId:play.enemyId,hitId:play.hitId,resolved,retaliation};
  return {receipt,requiresAbsent:resolved&&play.arcane&&enemyHp===null};

@@ -303,3 +303,49 @@ test('L024 Desecrated Altar offers each printed outcome after its Encounter and 
  assert.deepEqual(cleansing.lyra.conditions,['Guarded']);
  assert.deepEqual(cleansing.lootDeck,['LT095','LT068']);
 });
+
+test('L024 Dark Ritual counts living co-located Spellcasters once per round and respects Q006’s actual Raider supply',()=>{
+ const game=fresh('L024'),tile=game.tiles['0,0'];
+ game.campaign.currentQuest='Q006';tile.revealed=true;
+ const other=game.tiles['1,0']={id:'L001',revealed:true,enemies:[{enemyId:'E019',hp:18}]};
+ tile.enemies=[{enemyId:'E005',hp:5},{enemyId:'E017',hp:8},{enemyId:'E001',hp:6}];
+ assert.deepEqual(F.ritualRoundEnd(game,1),[{tileKey:'0,0',tokens:1,spawned:false}]);
+ assert.deepEqual(F.ritualRoundEnd(game,1),[]);
+ assert.equal(F.ritualSearchBlocked(tile),true);
+ assert.deepEqual(F.ritualRoundEnd(game,2),[{tileKey:'0,0',tokens:2,spawned:false}]);
+ assert.deepEqual(F.ritualRoundEnd(game,3),[{tileKey:'0,0',tokens:0,spawned:true}]);
+ assert.equal(tile.enemies.filter(enemy=>enemy.enemyId==='E001').length,2);
+ assert.equal(F.ritualSearchBlocked(tile),false);
+ assert.equal(F.ritualRoundEnd(game,4)[0].tokens,1);
+ tile.enemies[0].hp=0;tile.enemies[1].hp=0;
+ assert.deepEqual(F.ritualRoundEnd(game,5),[],'the living High Shaman is at another Location');
+ tile.enemies[0].hp=5;tile.ritualTokens=2;
+ other.enemies.push({enemyId:'E001',hp:6},{enemyId:'E001',hp:6});
+ assert.deepEqual(F.ritualRoundEnd(game,6),[{tileKey:'0,0',tokens:0,spawned:false}]);
+ other.enemies[1].hp=0;tile.ritualTokens=2;
+ assert.deepEqual(F.ritualRoundEnd(game,7),[{tileKey:'0,0',tokens:0,spawned:true}]);
+});
+
+test('L024 pays exactly one general Action for Disrupt Ritual and one optional revealing-Hero token removal',()=>{
+ const game=fresh('L024'),tile=game.tiles['0,0'];game.campaign.currentQuest='Q006';tile.revealed=true;tile.ritualTokens=2;
+ assert.equal(F.ritualReveal(game,'0,0','Lyra'),true);
+ assert.match(run(game,'unstable-magic',{tileKey:'0,0',remove:true}).error,/revealing Hero/);
+ assert.deepEqual(run(game,'unstable-magic',{tileKey:'0,0',remove:true},'Lyra'),{resolved:true,ritualTokens:1});
+ assert.match(run(game,'unstable-magic',{tileKey:'0,0',remove:true},'Lyra').error,/revealing Hero/);
+ assert.equal(game.lyra.actions,3);
+ game.attackOnlyActions=3;
+ assert.match(run(game,'disrupt-ritual').error,/1 general Action/);
+ assert.equal(tile.ritualTokens,1);
+ assert.equal(game.actions,3);
+ game.attackOnlyActions=0;tile.enemies=[{enemyId:'E005',hp:5}];
+ assert.deepEqual(run(game,'disrupt-ritual'),{resolved:true,cost:1,ritualTokens:0});
+ assert.equal(game.actions,2);
+ assert.equal(F.ritualSearchBlocked(tile),false);
+ assert.match(run(game,'disrupt-ritual').error,/with a Ritual Token/);
+ const stale=structuredClone(game);stale.tiles['0,0'].ritualTokens=2;
+ F.preserveRitualCircle(game,stale);
+ assert.equal(F.ritualTokens(stale.tiles['0,0']),0,'a stale snapshot cannot restore spent tokens');
+ stale.tiles['0,0'].ritualTokens=2;
+ F.preserveRitualCircle(game,stale,{freshAttempt:true});
+ assert.equal(Object.hasOwn(stale.tiles['0,0'],'ritualTokens'),false);
+});

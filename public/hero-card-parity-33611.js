@@ -339,9 +339,17 @@ function install(){
   const old=globalThis.endTurn;globalThis.endTurn=async function(){let before=Number(G()?.round||0),r=await old.apply(this,arguments);if(Number(G()?.round||0)!==before){for(const h of (globalThis.partyHeroes?.()||[])){let s=st(h);if(!s)continue;s.noHealEnemyTurn33611=false;s.manaBurnRestrictedActions33611=0;if(s.hiddenUntilTurn32526&&Number(s.hiddenUntilTurn32526)<=Number(G().round||0)){try{globalThis.removeHeroCondition?.(h,'Hidden')}catch(_){};s.hiddenUntilTurn32526=0}let z=s.temporalStasis33611;if(z&&Number(z.returnRound)<=Number(G().round||0)){setPos(h,z.x,z.y);if(globalThis.heroCurrentHp?.(h)<=0){if(h==='Aldric')G().hp=1;else s.hp=1}else if(h==='Aldric')G().hp=1;else s.hp=1;if(z.draw)globalThis.drawCardsForHero?.(h,1);delete s.temporalStasis33611;logx(`Temporal Stasis: ${display(h)} returns with 1 Health${z.draw?' and draws 1 card':''}.`)}}}return r};
  }
  // Non-Attack enemy ability hook used by scripted enemy effects. Existing attacks stay on runtimeHeroReactionWindow.
- globalThis.heroEnemyAbilityWindow33611=function(source,targets=[],label='Enemy ability'){
+ globalThis.heroEnemyAbilityWindow33611=function(source,targets=[],label='Enemy ability',{skipVaelis=false}={}){
   let canceled=false,src=source||currentEnemySource(),sp=src?globalThis.findE?.(src):null;
-  for(const h of targets){if(globalThis.isPartyHero?.('Vaelis')&&!globalThis.heroDefeated?.('Vaelis')&&dist(pos('Vaelis'),pos(h))<=1&&spendReaction('Vaelis','H004-009',`${label} targets ${display(h)}.`)){canceled=true;if(targets.length===1&&globalThis.extraArcaneHere?.('Vaelis')&&src&&sp)directDamage({en:src,t:sp.t},2,'Spell Reflection','Vaelis');break}}
+  if(!skipVaelis&&globalThis.isPartyHero?.('Vaelis')&&!globalThis.heroDefeated?.('Vaelis')){
+   for(const h of targets){
+    if(dist(pos('Vaelis'),pos(h))>1||!spendReaction('Vaelis','H004-009',`${label} targets ${display(h)}.`))continue;
+    canceled=true;
+    if(targets.length===1&&globalThis.extraArcaneHere?.('Vaelis')&&src&&sp&&!globalThis.spellReflectionRetaliation1061?.(src))
+     directDamage({en:src,t:sp.t},2,'Spell Reflection','Vaelis');
+    break;
+   }
+  }
   if(!canceled&&src&&sp&&globalThis.isPartyHero?.('Cassian')&&!globalThis.heroDefeated?.('Cassian')){let cp=pos('Cassian');if(cp.x===sp.x&&cp.y===sp.y&&spendReaction('Cassian','H008-017',`${label} triggers from ${src.name} in Cassian's Location.`))canceled=true}
   if(canceled)logx(`${label}: canceled by a Hero reaction.`);return{canceled};
  };

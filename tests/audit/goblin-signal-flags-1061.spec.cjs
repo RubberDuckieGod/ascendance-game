@@ -57,8 +57,8 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed } = {}) {
-  return page.evaluate(({ search, encounter, online, reward, location, fixed }) => {
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3 } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions }) => {
     init('Q003', online ? ['Garruk', 'Rowan'] : ['Garruk']);
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
@@ -69,7 +69,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     g.round = 10;
     g.phase = 'Hero Phase';
     g.activeHero = g.turnHero = 'Garruk';
-    Object.assign(runtimeHeroState('Garruk'), { x: 0, y: 0, hp: heroMaxHp('Garruk') - 2, actions: 3 });
+    Object.assign(runtimeHeroState('Garruk'), { x: 0, y: 0, hp: heroMaxHp('Garruk') - 2, actions });
     if (online) runtimeHeroState('Rowan').actions = 0;
     g.gold = 100;
     g.encDeck = [structuredClone(ENCS.find(card => card.id === encounter))];
@@ -89,13 +89,13 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     if (online) {
       save.game.roomAuthority3300 = {
         version: '3.36.21', round: 10, phase: 'Hero Phase', turnHero: 'Garruk',
-        started: { Garruk: true, Rowan: false }, actions: { Garruk: 3, Rowan: 0 },
+        started: { Garruk: true, Rowan: false }, actions: { Garruk: actions, Rowan: 0 },
         startSeqByHero: { Garruk: 1, Rowan: 0 }, passed: { Garruk: false, Rowan: false }, activationSeq: 1, seq: 4,
       };
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward, location, fixed });
+  }, { search, encounter, online, reward, location, fixed, actions });
 }
 
 async function join(page, hero) {
@@ -532,4 +532,36 @@ signalTest('SD069 room pays one stocked Loot only after its last real Scout fall
     await info.attach('sd069-room-last-enemy',{body:JSON.stringify(measured),contentType:'application/json'});
     await Promise.all([actorContext.close(),peerContext.close()]);
   }
+});
+
+for(const online of [false,true])signalTest(`SD048 Poisonous Spores settles final Action at Forest Path in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
+ const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+ const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+ const errors=[];
+ try{
+  await open(actor,server.url,errors);
+  if(peer)await open(peer,server.url,errors);
+  const state=await seed(actor,{search:'SD048',location:'L001',encounter:'EN030',online,fixed:1,actions:1});
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+   await join(actor,'Garruk');await join(peer,'Rowan');
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const read=async()=>{
+   const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+   const body=game.heroRuntimeStates.Garruk;
+   return {searches:game.tiles['0,0'].searchCount,actions:body.actions,
+    poisoned:(body.conditions||[]).some(c=>(typeof c==='string'?c:c.name)==='Poisoned'),
+    deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+  };
+  expect(await read()).toEqual({searches:0,actions:1,poisoned:false,deck:['EN030'],discard:[]});
+  await drawSearch(actor,'SD048','Poisonous Spores');
+  expect(await read()).toEqual({searches:0,actions:0,poisoned:false,deck:['EN030'],discard:[]});
+  await actor.locator('#resolveSearch').click();
+  await expect.poll(read).toMatchObject({searches:1,poisoned:true,deck:['EN030'],discard:[]});
+  expect(errors).toEqual([]);
+  await info.attach('ordinary-poisonous-spores',{body:JSON.stringify(await read()),contentType:'application/json'});
+ }finally{
+  await actorContext.close();if(peerContext)await peerContext.close();
+ }
 });

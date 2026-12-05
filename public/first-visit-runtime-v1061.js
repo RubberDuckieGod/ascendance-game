@@ -326,6 +326,39 @@ function oakPanel(gg){
  }
  host.append(box);
 }
+function ritualCirclePanel(gg){
+ document.getElementById('ritualCircle1061')?.remove();
+ const player=hero(),at=window.ascStatusRules33627?.position(gg,player);
+ const tile=at&&gg.tiles?.[`${at.x},${at.y}`],reveal=R.ritualRevealChoice(gg,player);
+ if(!reveal&&!R.ritualCircle(tile))return;
+ const host=document.getElementById('locPanel');if(!host)return;
+ const box=make('section');box.id='ritualCircle1061';
+ const canUse=!busy&&connected()&&!pending()&&currentTurn()===player;
+ const action=async args=>{
+  if(busy)return;
+  busy=true;
+  try{
+   const result=await send({feature:'L024',...args});
+   if(result.error)msg(result.error);
+  }finally{busy=false;window.render?.();schedule()}
+ };
+ if(reveal){
+  box.append(make('div','Unstable Magic — remove one Ritual Token from the revealed Ritual Circle?'));
+  for(const [text,remove] of [['Remove Ritual Token',true],['Leave Ritual Token',false]]){
+   const button=btn(text,()=>void action({action:'unstable-magic',tileKey:reveal,remove}));
+   button.disabled=!canUse;box.append(button);
+  }
+ }
+ if(R.ritualCircle(tile)){
+  box.append(make('div',`Ritual Tokens: ${R.ritualTokens(tile)}/3`));
+  if(R.ritualSearchBlocked(tile)){
+   const button=btn('Disrupt Ritual · 1 Action',()=>void action({action:'disrupt-ritual'}));
+   button.disabled=!canUse||R.blocking(gg,player)||!!R.ritualDisruptError(gg,player,currentTurn());box.append(button);
+   const search=document.getElementById('search');if(search)search.disabled=true;
+  }
+ }
+ host.append(box);
+}
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
  if(!online()){
@@ -333,7 +366,7 @@ function tick(){
   if(settleLocalCaches(gg)||huntReward){window.render?.();window.mpScheduleState?.()}
   R.reconcile(gg);
  }
- panel(gg);oakPanel(gg);owlbearPanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
+ panel(gg);oakPanel(gg);owlbearPanel(gg);ritualCirclePanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
  const available=options();
  const craftChosen=globalThis.ascDowntimeRules33622?.state(gg)?.activities?.[hero()]?.type==='Craft';
  const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035'&&
