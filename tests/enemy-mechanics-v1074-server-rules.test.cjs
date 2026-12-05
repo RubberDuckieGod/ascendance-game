@@ -1599,6 +1599,45 @@ test('Last Citadel gives the damaged ally an owner-only saved Action Reaction af
  assert.equal(one(saved).hp,one(before).hp-hit.attack.damage);
 });
 
+test('EQ114 Last Citadel settles the authenticated Broken Bridge damage without offering a third Attack or spending its saved Action',async()=>{
+ const R=require('../public/aldric-legendary-bastion-1061.js').lastCitadel;
+ const bridge=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN010');
+ const {a,b,name}=await room('E018',{owner:'Aldric',peer:'Lyra',enemy:{hp:40,max:40},setup(g){
+  g.activeHero='Aldric';g.xp.Aldric=7700;g.levels.Aldric=12;g.equipped.Lyra.Weapon='EQ114';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.encDeck=[{...bridge,fixedSeverity:5}];
+ }});
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.op)).type,'MECHANICS_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ for(let i=0;i<2;i++){
+  assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'})).type,'TURN_COMMAND_ACK');
+  const shot=await hit(b,3,{weaponId:'EQ114',weaponAttack:true});
+  assert.equal(shot.ack.type,'COMBAT_COMMAND_ACK',shot.ack.data.reason);
+ }
+ const before=(await b.canonical()).data.game;
+ assert.equal(before.lyra.actions,1);
+ const draw=await b.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const {card,severity,encounterSerial33621}=draw.data.result.pending;
+ assert.deepEqual([card.id,severity],['EN010',5]);
+ const crossed=await b.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,encounterChoices1070:{'bridge-supplies':'damage'}});
+ assert.equal(crossed.type,'EXPLORATION_COMMAND_ACK',crossed.data.reason);
+ const after=(await b.canonical()).data.game;
+ const recorded=R.receipt(after).hits.Lyra;
+ assert.equal(after.lyra.hp,before.lyra.hp-1);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.equal(one(after).hp,one(before).hp);
+ assert.equal(R.pending(after,'Lyra'),null);
+ assert.equal(recorded.cost,0);
+ assert.equal(recorded.attack,undefined);
+ const replay=await b.rpc('MECHANICS_COMMAND',R.damageOp,{hitId:recorded.hitId,targetId:one(after).roomEnemyId3301});
+ assert.equal(replay.type,'MECHANICS_COMMAND_REJECTED');
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(R.receipt(saved).hits.Lyra,recorded);
+ assert.deepEqual(saved.enemyRules1074.receipts.wargHunter1061,before.enemyRules1074.receipts.wargHunter1061);
+});
+
 test('Last Citadel atomically pays Aldric once and lets the damaged ally spend one Action on another legal Enemy',async()=>{
  const op='ALDRIC_LAST_CITADEL_1061';
  const Attack=require('../public/enemy-hero-attack-v1074.js');

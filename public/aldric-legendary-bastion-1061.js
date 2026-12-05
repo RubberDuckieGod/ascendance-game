@@ -71,7 +71,9 @@
   return basicAttackPlan(g,h,enemyId);
  }
  function basicAttackPlan(g,h,enemyId){
-  const W=world(),enemy=W.find(g,enemyId,false),attack=attackSource(g,h,enemy);
+  const W=world();
+  if(W.wargHunterAttackBlocked(g,h))return null;
+  const enemy=W.find(g,enemyId,false),attack=attackSource(g,h,enemy);
   if(!attack)return null;
   const redirect=W.A.redirectTarget(W.context(g,enemy.en,{attack,preview:true}),attack);
   const guard=redirect.redirectUid&&W.find(g,redirect.redirectUid,false);
