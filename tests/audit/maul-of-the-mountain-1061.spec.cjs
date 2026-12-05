@@ -25,7 +25,7 @@ async function open(page){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascMaulOfTheMountain1061);
 }
-function arena({online=false,blocked=false,ember=false}={}){
+function arena({online=false,blocked=false,ember=false,etched=false}={}){
  init('Q003',online?['Aldric','Lyra']:['Aldric']);
  lobbySetMultiplayerControls('local','EARTHBREAKER-FIXTURE','Aldric');lobbyClose();
  Object.assign(g.campaign,{instanceId32537:'maul-native',downtime:false});
@@ -40,6 +40,28 @@ function arena({online=false,blocked=false,ember=false}={}){
  if(index<0)throw Error('Expected one physical Maul of the Mountain.');
  rare.splice(index,1);
  g.equipped.Aldric={Weapon:'EQ023',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ if(etched){
+  origin.enemies=[];
+  origin.facilities=['Enchanting Table'];
+  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
+   professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
+  g.gold=50;
+  for(const [id,qty] of [['LT069',2],['LT064',1]]){
+   for(let copy=0;copy<qty;copy++){
+    const stock=g.lootDeck.indexOf(id);
+    if(stock<0)throw Error(`Missing physical etching ingredient ${id}.`);
+    g.lootDeck.splice(stock,1);
+   }
+   addInventoryItem('Aldric',id,'loot',qty);
+  }
+  if(ascDowntimeRules33622.act(g,'Aldric','Craft').error)throw Error('Expected an actual Craft activity.');
+  const {targets}=ascDowntimeRules33622.craftState(g,'Aldric','CR183');
+  const order=ascDowntimeRules33622.craft(g,'Aldric','CR183',{targetReference:targets.find(target=>target.slot==='Weapon')?.reference});
+  if(order.error)throw Error(order.error);
+  origin.enemies=[bear];
+  g.campaign.downtime=false;
+  delete g.campaign.lastQuestOutcome;
+ }
  if(ember){
   const index=g.lootDeck.indexOf('LT147');
   if(index<0)throw Error('Expected one physical Dragonfire Ember.');
@@ -96,6 +118,25 @@ test('EQ023 Heavy Impact and the carried LT147 each add one point while the reli
  await expect.poll(()=>page.evaluate(observe)).toEqual({hp:7,location:'0,0',actions:1});
  expect(await page.evaluate(()=>g.dragonfireEmber1061)).toEqual(first);
  expect(await page.evaluate(()=>g.inventory.Aldric.find(row=>row.id==='LT147').qty)).toBe(1);
+});
+
+test('EQ023 authenticated etched Heavy Impact and Ember share one final Action',async({browser})=>{
+ const [owner,peer]=await Promise.all([browser.newPage(),browser.newPage()]);
+ const room='ETCHEDMAUL'+Date.now(),file=path.join(server.dir,room+'.json');
+ try{
+  await Promise.all([open(owner),open(peer)]);
+  const state=await owner.evaluate(arena,{online:true,blocked:true,ember:true,etched:true});
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+  await owner.locator('#attack').click();
+  const after={hp:11,location:'0,0',actions:0};
+  await expect.poll(()=>peer.evaluate(observe)).toEqual(after);
+  const canonical=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(observe(canonical)).toEqual(after);
+  expect(canonical.equippedInstances1061.Aldric.Weapon.attachment.id).toBe('CR183');
+  expect(canonical.dragonfireEmber1061.Aldric.round).toBe(1);
+  await expect(menu(owner)).toBeHidden();
+ }finally{await Promise.allSettled([owner.close(),peer.close()]);}
 });
 
 test('EQ023 authenticated last-Action native Push remains owner-only and resumes after reload',async({browser})=>{

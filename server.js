@@ -868,7 +868,8 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
   row.explosiveBoltPaid1061=Number(row.explosiveBoltPaid1061||0)+amount;
  if(command.combatPending33621===true||['runic-weapon-attack-payment','dragonfire-attack-payment','titan-basic-attack-payment','explosive-crossbow-attack-payment','rowan-quarry-attack-payment',
     'deep-quiver-attack-payment','living-arrow-attack-payment','goblinbane-oil-attack-payment','whetstone-attack-payment',
-    'skullcrusher-attack-payment','quick-strike-combat-payment','volcanic-burst-attack-payment','flaming-longsword-combat-payment'].includes(command.reason)||
+    'skullcrusher-attack-payment','quick-strike-combat-payment','volcanic-burst-attack-payment','flaming-longsword-combat-payment',
+    'maul-attack-payment','consecrating-attack-payment'].includes(command.reason)||
     String(command.reason||'').startsWith('owlbear-fletching-payment:'))
   row.etchedWeaponPaid1061=Number(row.etchedWeaponPaid1061||0)+amount;
  if(h==='Garruk'&&garrukTitan1061.active(g)&&(command.combatPending33621===true||command.reason==='titan-basic-attack-payment'))
