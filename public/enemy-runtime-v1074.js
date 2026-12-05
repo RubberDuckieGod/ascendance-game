@@ -931,7 +931,8 @@ function scriptedHoldTheLine1061(en,victim,damage,range){
 }
 async function resolveFinalObjectiveAttack(en,effect){
  const game=G(),row=W.find(game,en,false),receipt=W.finalObjectiveAttackReceipt(game),spec=W.finalObjectiveAttackSpec(game);
- if(!spec||!receipt||row?.key!==effect.key||row.en.roomEnemyId3301!==receipt.result.enemyId||receipt.hero!==effect.actor)
+ if(!spec||!receipt||row?.key!==effect.key||effect.key!==(receipt.result.attackTileKey||receipt.result.tileKey)||
+    row.en.roomEnemyId3301!==receipt.result.enemyId||receipt.hero!==effect.actor)
   throw Error('The immediate Attack must match the paid final room objective.');
  const [x,y]=row.key.split(',').map(Number);
  const target=window.ascBattlefieldSupport1071.target(game,x,y)||chooseEnemyTarget(en,x,y);
@@ -2992,7 +2993,7 @@ function installRoom(){
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
-   immediatePending=true;queueMicrotask(()=>{if(!['EN023','Q030','Q039','Q051','Q057','Q060','Q063','Q072'].includes(data.sourceId)){window.ascCombat33621?.flush('before-immediate-enemy');mpSend('STATE',serializableGameState())}mpSend('ENEMY_ACTIVATION_REQUEST1074',{enemyId:data.enemyId,sourceHash1074:C.source.sha256})});return;
+   immediatePending=true;queueMicrotask(()=>{if(!['EN023','Q030','Q039','Q051','Q057','Q060','Q063','Q066','Q072'].includes(data.sourceId)){window.ascCombat33621?.flush('before-immediate-enemy');mpSend('STATE',serializableGameState())}mpSend('ENEMY_ACTIVATION_REQUEST1074',{enemyId:data.enemyId,sourceHash1074:C.source.sha256})});return;
   }
   if(message.type==='ENEMY_ACTIVATION_RESOLVE1074'){
    immediatePending=true;queueMicrotask(async()=>{

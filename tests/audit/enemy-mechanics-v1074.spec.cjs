@@ -50,7 +50,7 @@ function fixture(options={}){
  const base=g.tiles['0,0'];Object.assign(base,{id:'L003',name:'Enemy rules road',terrain:'Road',enemies:[],visited:true,firstVisitUsed:true,firstVisitTriggered:true,enc:false,traits:[],special:'None.',ongoing:'None.',reveal:'None.'});
  g.tiles={};
  for(let x=-2;x<=3;x++)g.tiles[x+',0']={...structuredClone(base),name:'Enemy rules road '+x,edges:{W:x>-2,E:x<3}};
- for(const [key,patch]of Object.entries(options.tiles||{}))Object.assign(g.tiles[key],patch);
+ for(const [key,patch]of Object.entries(options.tiles||{}))Object.assign(g.tiles[key]??=structuredClone(base),patch);
  if(options.searchLocation){
   const tile=LOCS.find(location=>location.id===options.searchLocation);
   if(!tile)throw new Error('Expected authored Search Location '+options.searchLocation);
@@ -3373,5 +3373,45 @@ test('Room: Q063’s third Solar Seal authorizes one Cinder Seer Attack and the 
   await reload(room,1);
   expect(await read(owner)).toMatchObject({paid:paid.paid,pending:[],uses:after.uses,rowan:after.rowan});
   await info.attach('q063-cinder-seer-paid-room-attack',{contentType:'application/json',body:JSON.stringify({paid,after},null,2)});
+ }finally{await room.close()}
+});
+
+test('Room: Q066’s paid Hall Ward triggers one Vizier Attack from the Palace without moving either Hero',async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q066',party:['Lyra','Rowan'],turnActions:{Lyra:1,Rowan:1},
+  heroes:{Lyra:{hp:30,maxHp:30,key:'0,2'},Rowan:{hp:40,maxHp:40,key:'0,2'}},equipped:{Rowan:{Weapon:'EQ005'}},
+  tiles:{'0,0':{id:'L219',name:'Sunken Ziggurat',edges:{S:1},revealed:true},
+   '0,1':{id:'L223',name:'Palace of Noon',edges:{N:1,S:1},revealed:true},
+   '0,2':{id:'L224',name:'Hall of Mirrors',edges:{N:1},revealed:true}},
+  enemies:[{id:'E120',key:'0,1'}],questState:{activeEvent:'WE022',questStatus:{Q066:'Available'},
+   c56Quest:{id:'Q066',resolved:false,counters:{},flags:{revealed:{L223:true,L224:true},optional:{}},objectives:{
+    'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},'L224#0':{loc:'L224',hp:1,max:2},
+   }}}},true);
+ const [actor,owner]=room.pages;
+ const read=page=>page.evaluate(()=>({wards:Object.values(g.campaign.c56Quest.objectives).map(ward=>ward.hp),
+  lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,lyraActions:g.lyra.actions,rowanActions:runtimeHeroState('Rowan').actions,
+  positions:['Lyra','Rowan'].map(hero=>heroPos(hero)),boss:g.tiles['0,1'].enemies.map(enemy=>enemyId322(enemy)),
+  paid:ascEnemyWorld1074.finalObjectiveAttackReceipt(g),pending:ascEnemyWorld1074.state(g).pending.filter(ascEnemyWorld1074.isFinalObjectiveAttack),
+  uses:ascKnightsLongsword1061.uses(g),attacks:g.adventureLog.filter(message=>message.startsWith('ENEMY ATTACK —'))}));
+ try{
+  expect(await read(actor)).toMatchObject({wards:[0,0,1],lyra:30,rowan:40,lyraActions:1,rowanActions:1,uses:[],boss:['E120']});
+  await actor.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const redirect=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect Attack · 1 Action',exact:true});
+  await expect(redirect).toBeVisible();
+  await expect(actor.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
+  const paid=await read(owner);
+  expect(paid).toMatchObject({wards:[0,0,0],lyra:30,rowan:40,lyraActions:0,rowanActions:1,uses:[],boss:['E120'],
+   paid:{hero:'Lyra',result:{cost:1,tileKey:'0,2',attackTileKey:'0,1',wardId:'L224#0'}},
+   pending:[expect.objectContaining({sourceId:'Q066',actor:'Lyra',key:'0,1'})]});
+  await reload(room,1);
+  await expect(redirect).toBeVisible();
+  await redirect.click();
+  await expect.poll(()=>read(owner)).toMatchObject({wards:[0,0,0],lyra:30,lyraActions:0,rowanActions:0,paid:paid.paid,pending:[],boss:['E120'],
+   positions:[{x:0,y:2},{x:0,y:2}],uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',cost:1})],
+   attacks:[expect.stringContaining('Vizier Sahmet, Crown-Bound → Rowan')]});
+  const after=await read(owner);
+  expect(after.rowan).toBeLessThan(40);
+  await reload(room,1);
+  expect(await read(owner)).toMatchObject({paid:paid.paid,pending:[],uses:after.uses,rowan:after.rowan});
+  await info.attach('q066-vizier-paid-room-attack',{contentType:'application/json',body:JSON.stringify({paid,after},null,2)});
  }finally{await room.close()}
 });

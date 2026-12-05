@@ -6287,15 +6287,27 @@ test('EQ005 redirects a room Spiderling Attack after one authenticated legacy mo
 for(const [quest,event,location,label,bossId,bossLabel,op,objectiveField,tileKey] of [
  ['Q051','WE017','L176','Bell Lock','E097','Bell-Keeper','Q051_FINAL_BELL_LOCK_1074','lockId','0,0'],
  ['Q063','WE021','L215','Solar Seal','E115','Cinder Seer','Q063_FINAL_SOLAR_SEAL_1074','sealId','1,0'],
+ ['Q066','WE022','L224','Mirror Ward','E120','Vizier','Q066_FINAL_MIRROR_WARD_1074','wardId','0,2'],
 ])test(`${quest} pays the last ${label} and resumes one authenticated ${bossLabel} Attack with Hold the Line`,async()=>{
  const Sword=require('../public/knights-longsword-1061.js');
  const name=quest+'-FINAL-OBJECTIVE-ROOM-EXACT',roomFile=path.join(dir,name+'.json');
+ const palace=quest==='Q066',sourceKey=palace?'0,1':tileKey;
+ const objectiveIds=palace?['L223#0','L223#1','L224#0']:[0,1,2].map(index=>location+'#'+index);
  const seeded=fixture(bossId,{setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},
-   c56Quest:{id:quest,resolved:false,counters:{},flags:{revealed:{[location]:true}},
-    objectives:Object.fromEntries([0,1,2].map(index=>[location+'#'+index,{loc:location,hp:Number(index===2),max:2}]))}});
-  if(quest==='Q063')Object.assign(g.tiles['0,0'],{id:'L214',enemies:[]});
-  Object.assign(g.tiles[tileKey],{id:location,revealed:true,enemies:[enemy]});
+   c56Quest:{id:quest,resolved:false,counters:{},flags:{revealed:{[location]:true,...(palace?{L223:true}:{})}},
+    objectives:Object.fromEntries(objectiveIds.map((id,index)=>[id,{loc:id.split('#')[0],hp:Number(index===2),max:2}]))}});
+  if(palace){
+   const [start,throne,hall]=Object.values(g.tiles);
+   g.tiles={
+    '0,0':{...start,id:'L219',edges:{S:1},enemies:[]},
+    '0,1':{...throne,id:'L223',edges:{N:1,S:1},revealed:true,enemies:[enemy]},
+    '0,2':{...hall,id:'L224',edges:{N:1},revealed:true,enemies:[]},
+   };
+  }else{
+   if(quest==='Q063')Object.assign(g.tiles['0,0'],{id:'L214',enemies:[]});
+   Object.assign(g.tiles[tileKey],{id:location,revealed:true,enemies:[enemy]});
+  }
   const [x,y]=tileKey.split(',').map(Number);
   g.partyHeroes=['Lyra','Rowan'];Object.assign(g.lyra,{x,y,actions:1});
   g.heroRuntimeStates={Rowan:{hp:12,maxHp:12,x,y,actions:1,conditions:[],hand:[],deck:[],discard:[]}};
@@ -6305,7 +6317,7 @@ for(const [quest,event,location,label,bossId,bossLabel,op,objectiveField,tileKey
  fs.writeFileSync(roomFile,JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
  const actor=await connect(name,'Lyra'),wearer=await connect(name,'Rowan');
  for(const player of [actor,wearer])await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
- const finalId=location+'#2',command={id:quest+'-PAY-FINAL-OBJECTIVE',tileKey,[objectiveField]:finalId};
+ const finalId=objectiveIds[2],command={id:quest+'-PAY-FINAL-OBJECTIVE',tileKey,[objectiveField]:finalId};
  const pay=(player,fields={})=>player.rpc('MECHANICS_COMMAND',op,{...command,...fields});
  const monitor=game=>({locks:Object.values(game.campaign.c56Quest.objectives).map(lock=>lock.hp),
   lyra:game.lyra.hp,rowan:S.body(game,'Rowan').hp,lyraActions:game.lyra.actions,rowanActions:S.body(game,'Rowan').actions,
@@ -6326,10 +6338,12 @@ for(const [quest,event,location,label,bossId,bossLabel,op,objectiveField,tileKey
  assert.deepEqual(queued.paid.result,paid.data.result);
  assert.equal(queued.pending.length,1);
  assert.equal(queued.pending[0].actor,'Lyra');
+ assert.equal(queued.pending[0].key,sourceKey);
+ assert.equal(queued.paid.result.attackTileKey,palace?sourceKey:undefined);
  const boss=one(stagedGame),enemyId=boss.roomEnemyId3301;
  assert.equal(announcement.data.enemyId,enemyId);assert.equal(W.enemyId(boss),bossId);
  assert.equal((await pay(actor)).data.duplicate,true);
- assert.equal((await pay(actor,{[objectiveField]:location+'#1'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await pay(actor,{[objectiveField]:objectiveIds[1]})).type,'MECHANICS_COMMAND_REJECTED');
  assert.equal((await pay(actor,{id:'OTHER-'+quest+'-COMMAND'})).type,'MECHANICS_COMMAND_REJECTED');
  const request=(player,selected=enemyId)=>player.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId:selected,sourceHash1074:C.source.sha256});
  assert.equal((await wearer.wait(request(wearer),m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).type,'ENEMY_ACTIVATION_REJECTED1074');
@@ -6337,7 +6351,7 @@ for(const [quest,event,location,label,bossId,bossLabel,op,objectiveField,tileKey
  const job=(await actor.wait(request(actor),m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
  assert.equal(job.effect.id,queued.pending[0].id);
  const state=job.state,game=state.game,source=one(game),attackId=`${W.phaseToken(game)}:${W.uid(game,source)}:${Number(source.enemyState1074?.activationSerial||0)+1}/1`;
- const hit={sourceId:enemyId,sourceKey:tileKey,victim:'Lyra',hitId:attackId,actions:1,damage:3};
+ const hit={sourceId:enemyId,sourceKey,victim:'Lyra',hitId:attackId,actions:1,damage:3};
  const holdRequest=(id,hitId=attackId)=>({id,phaseTxnId:job.token,sourceUid:enemyId,targetId:'Rowan',sourceHash1074:C.source.sha256,
   holdTheLine1061:{...hit,hitId}});
  const extra=quest+'-EXTRA-ATTACK';
@@ -6374,4 +6388,28 @@ for(const [quest,event,location,label,bossId,bossLabel,op,objectiveField,tileKey
  assert.deepEqual(monitor(durable),{...queued,rowan:11,rowanActions:0,pending:[],uses:[approved]});
  assert.equal(W.all(durable).length,1);
  assert.equal(one(durable).activatedRound,durable.round);
+ assert.equal(W.find(durable,enemyId,false).key,sourceKey);
+});
+
+test('Q066 rejects a Vizier Attack when LT187 removed one of the three Mirror Wards',async()=>{
+ const {a,b}=await room('E120',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q066',activeEvent:'WE022',questStatus:{Q066:'Available'},
+   c56Quest:{id:'Q066',resolved:false,counters:{},flags:{revealed:{L223:true,L224:true}},objectives:{
+    'L223#0':{loc:'L223',hp:2,max:2},'L223#1':{loc:'L223',hp:0,max:2},'L224#0':{loc:'L224',hp:1,max:2},
+   }}});
+  Object.assign(g.tiles['0,0'],{id:'L223',revealed:true});
+  Object.assign(g.tiles['1,0'],{id:'L224',revealed:true});
+  g.lyra.x=1;g.partyQuestItems=['LT187'];
+  assert.equal(W.q066WardAid(g),true);
+ }});
+ const before=(await a.canonical()).data.game;
+ assert.equal(W.q066WardRemoved(before),true);
+ const attempt=await a.rpc('MECHANICS_COMMAND','Q066_FINAL_MIRROR_WARD_1074',{id:'Q066-SEAL-CANNOT-TRIGGER',tileKey:'1,0',wardId:'L224#0'});
+ assert.equal(attempt.type,'MECHANICS_COMMAND_REJECTED');assert.match(attempt.data.reason,/final Mirror Ward/);
+ const after=(await b.canonical()).data.game;
+ assert.deepEqual(after.campaign.c56Quest.objectives,before.campaign.c56Quest.objectives);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.equal(W.state(after).pending.some(W.isFinalObjectiveAttack),false);
+ const requested=a.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId:one(after).roomEnemyId3301,sourceHash1074:C.source.sha256});
+ assert.match((await a.wait(requested,m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).data.reason,/No immediate Enemy activation/);
 });

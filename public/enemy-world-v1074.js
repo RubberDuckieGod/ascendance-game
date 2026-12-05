@@ -2848,6 +2848,9 @@ const finalObjectiveAttackSpecs={
   objectiveField:'lockId',label:'Bell Lock',site:'Bell Vault',attacker:'Bell-Keeper'},
  Q063:{...bossRewardSpecs.Q063,op:'Q063_FINAL_SOLAR_SEAL_1074',ability:'Q063.FinalSolarSeal',field:'q063FinalSeal1061',
   objectiveField:'sealId',label:'Solar Seal',site:'Tomb of Kings',attacker:'Cinder Seer'},
+ Q066:{event:'WE022',location:'L223',boss:'E120',op:'Q066_FINAL_MIRROR_WARD_1074',ability:'Q066.FinalMirrorWard',field:'q066FinalWard1061',
+  objectiveField:'wardId',label:'Mirror Ward',site:'Palace of Noon or Hall of Mirrors',attacker:'Vizier',
+  objectives:{'L223#0':'L223','L223#1':'L223','L224#0':'L224'}},
 };
 function finalObjectiveAttackSpec(g){return finalObjectiveAttackSpecs[g?.campaign?.currentQuest]||null}
 function isFinalObjectiveAttack(effect){
@@ -2857,13 +2860,18 @@ function isFinalObjectiveAttack(effect){
 function finalObjectiveAttackTarget(g,{tileKey,objectiveId}={}){
  const campaign=g?.campaign,quest=campaign?.c56Quest,spec=finalObjectiveAttackSpec(g),id=campaign?.currentQuest;
  if(!spec||campaign.activeEvent!==spec.event||quest?.id!==id||quest.resolved||
-    campaign.downtime||campaign.campaignEnded||(campaign.questStatus?.[id]??'Available')!=='Available'||
-    !quest.flags?.revealed?.[spec.location]||!tileKey||tileKey!==revealedLocationKey(g,spec.location))return null;
- const objectives=quest.objectives,ids=[0,1,2].map(index=>spec.location+'#'+index);
- if(!ids.includes(objectiveId)||Object.keys(objectives||{}).length!==3||
-    !ids.every(id=>objectives[id]?.loc===spec.location&&objectives[id].max===2&&objectives[id].hp===(id===objectiveId?1:0)))return null;
- const live=all(g).filter(row=>row.key===tileKey);
- return live.length===1&&isRewardBoss(spec,live[0].en)?live[0]:null;
+    campaign.downtime||campaign.campaignEnded||(campaign.questStatus?.[id]??'Available')!=='Available')return null;
+ const objectives=quest.objectives,authored=spec.objectives||Object.fromEntries([0,1,2].map(index=>[spec.location+'#'+index,spec.location]));
+ const bossKey=revealedLocationKey(g,spec.location),objectiveLocation=authored[objectiveId];
+ if(!Object.hasOwn(authored,objectiveId)||!quest.flags?.revealed?.[spec.location]||!bossKey||
+    !quest.flags?.revealed?.[objectiveLocation]||!tileKey||tileKey!==revealedLocationKey(g,objectiveLocation)||
+    Object.keys(objectives||{}).length!==3||!Object.entries(authored).every(([key,location])=>
+     objectives[key]?.loc===location&&objectives[key].max===2&&objectives[key].hp===(key===objectiveId?1:0)))return null;
+ // The legacy ordinal counts paid Wards. Project removal for an older save with the aid still on a standing first Ward.
+ if(id==='Q066'&&(q066WardRemoved(g)||objectiveId==='L223#0'&&
+    (objectives[objectiveId].removedByLT187===true||hasQuestItem(g,'LT187'))))return null;
+ const live=all(g),bosses=live.filter(row=>row.key===bossKey&&isRewardBoss(spec,row.en));
+ return bosses.length===1&&live.every(row=>row.key!==tileKey||row===bosses[0])?bosses[0]:null;
 }
 function finalObjectiveAttackReceipt(g){
  const spec=finalObjectiveAttackSpec(g),store=g?.enemyRules1074;
@@ -2882,12 +2890,13 @@ function payFinalObjectiveAttack(g,hero,args={},{commandId,op,turnHero=g.activeH
   return {error:`Choose the final ${spec.label} at the revealed ${spec.site} with the living ${spec.attacker}.`};
  if(num(bodyHero.actions)-num(bodyHero.attackOnlyActions)<1)return {error:`Damaging the final ${spec.label} needs 1 general Action.`};
  const store=state(g),enemyId=target.en.roomEnemyId3301;
- const result={cost:1,tileKey,[spec.objectiveField]:objectiveId,beforeHp:1,afterHp:0,enemyId,patchChanged:true};
+ const result={cost:1,tileKey,[spec.objectiveField]:objectiveId,beforeHp:1,afterHp:0,enemyId,patchChanged:true,
+  ...(target.key!==tileKey?{attackTileKey:target.key}:{})};
  bodyHero.actions--;
  g.campaign.c56Quest.objectives[objectiveId].hp=0;
  store[spec.field]={commandId,hero,round:g.round,result:clone(result)};
  store.pending.push({id:spec.ability+':'+enemyId,type:'immediateActivation',sourceId:g.campaign.currentQuest,ability:spec.ability,
-  sourceUid:enemyId,targetUid:enemyId,key:tileKey,round:g.round,actor:hero});
+  sourceUid:enemyId,targetUid:enemyId,key:target.key,round:g.round,actor:hero});
  logger?.(`${hero} spends 1 Action to destroy the final ${spec.label}. ${target.en.name} attacks immediately.`);
  return result;
 }

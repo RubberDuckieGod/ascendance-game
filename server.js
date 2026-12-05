@@ -2799,7 +2799,7 @@ function holdTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function holdTheLineDamagePending1061(g){return (g?.enemyRules1074?.pending||[]).some(knightsLongsword1061.isDamageChoice)}
-const finalObjectivePaymentOp1074=op=>op==='Q051_FINAL_BELL_LOCK_1074'||op==='Q063_FINAL_SOLAR_SEAL_1074';
+const finalObjectivePaymentOp1074=op=>['Q051_FINAL_BELL_LOCK_1074','Q063_FINAL_SOLAR_SEAL_1074','Q066_FINAL_MIRROR_WARD_1074'].includes(op);
 function replayFinalObjectivePayment1074(r,rn,ws,cmd){
  const g=gameFromRoom3300(r),spec=enemyWorld1074.finalObjectiveAttackSpec(g),receipt=enemyWorld1074.finalObjectiveAttackReceipt(g);
  if(!receipt||receipt.commandId!==cmd.id)return false;
@@ -7292,7 +7292,7 @@ wss.on('connection',ws=>{
    send(ws,{type:'ENEMY_ACTIVATION_ACK1074',room:rn,from:'SERVER',data:{token:job.token,enemyId:job.enemyId}});announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'immediate-enemy-activation');return;
   }
   if(m.type==='MECHANICS_COMMAND'&&finalObjectivePaymentOp1074(m.data?.op)&&replayFinalObjectivePayment1074(r,rn,ws,m.data))return;
-  if((r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>['Q030','Q039','Q051','Q063','Q072'].includes(e.sourceId)&&e.type==='immediateActivation')||
+  if((r.enemyActivation1074||canonicalChoicePending1074(r)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>['Q030','Q039','Q051','Q063','Q066','Q072'].includes(e.sourceId)&&e.type==='immediateActivation')||
       encounterEffects1070.pendingWolfRiderSweep(gameFromRoom3300(r)))&&new Set(['TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','PARTY_LORE_COMMAND','EXPLORATION_COMMAND','DOWNTIME_COMMAND','RECONNAISSANCE_1061','MECHANICS_COMMAND','GAME_PATCH_3322','STATE','LEAVE_PARTY','SET_AWAY','KICK_PLAYER','WORLD_EVENT_ADVANCE_33627','QUEST_TRANSITION_33626','MASTERWORK_SELECT_1066','ROUND_RESOLVE_RESULT']).has(m.type)){
    send(ws,{type:m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED',room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Resolve the pending Enemy activation or choice before another game mutation.'}});return;
   }
