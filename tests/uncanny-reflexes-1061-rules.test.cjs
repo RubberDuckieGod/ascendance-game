@@ -89,3 +89,11 @@ test('H002-010 permits an Enemy whose legacy Stealth broke when it declared the 
  game.tiles['0,0'].enemies[0].stealth=true;
  assert.equal(Rules.settle(game,play,strike).strike?.damage,2);
 });
+
+test('H002-010 can counter with the loaded crossbow but cannot fire its unloaded copy',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ057';
+ assert.equal(Rules.settle(game,play,strike).strike?.damage,2);
+ game.explosiveCrossbow1061={EQ057:true};
+ assert.match(Rules.settle(game,play,strike).error,/legal Basic Attack target/);
+});

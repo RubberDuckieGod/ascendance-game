@@ -386,6 +386,11 @@ function renderControls(){
  if(owned(h,'LT026')&&R.restriction(R.tile(g,h)))add('Use Lockpick Set',()=>command('LOCKPICK',{},h));
  if(S(h).rapidPendingId)add('Finish Rapid Fire',()=>command('FINISH_RAPID'));
  if(eq(h,'EQ055')){add('Rapid Fire · 1 Action',()=>window.rapidFire33621(h));add('Reload · 1 Action',()=>command('RELOAD',{},h))}
+ const crossbow=window.ascEnemyHeroAttack1074;
+ if(crossbow?.crossbowCopy(g,h)){
+  if(crossbow.crossbowUnloaded(g,h))add('Reload Explosive Crossbow · 1 Action',()=>command('RELOAD_EXPLOSIVE_CROSSBOW_1061',{},h));
+  else add('Explosive Bolt · 1 Action',()=>window.ascEnemyRuntime1074?.fireExplosiveBolt());
+ }
  if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>{const stance=prompt('Flame, Frost, Storm, or Life?','Flame');return stance?command('STANCE',{stance}):null},true);add('Worldheart’s Gift',refreshWorldheart,true)}
  if(eq(h,'EQ103')&&pEnc?.severityMode==='rolled'&&!pEnc.ancientWisdom1061&&(!pEnc.truePaths33621||pEnc.truePaths33621.chosen===null))add(pEnc.truePaths33621?'Choose True Paths Roll':'True Paths · Reroll',truePaths,true);
  if(R.orbAvailable(g,h))add('End turn / Orb of Ages',()=>window.extraTurn33621(h));

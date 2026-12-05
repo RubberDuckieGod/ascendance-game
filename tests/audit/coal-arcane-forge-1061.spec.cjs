@@ -43,10 +43,10 @@ const craftTest = test.extend({
 });
 
 async function seed(page, server, { completed = true, equipped = false, smelt = false, disabled = false,
-  stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false } = {}) {
+  stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false, arcaneBallista = false } = {}) {
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.ascDowntime33622 && window.ascFirstVisitRuntime1061?.ready?.());
-  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword }) => {
+  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista }) => {
     init('Q025', online ? ['Aldric', 'Lyra'] : ['Aldric']);
     g.campaign.instanceId32537 = 'coal-arcane-forge-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
@@ -60,7 +60,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     Object.assign(g.campaign, {
       day: 2, downtime: true, lastQuestOutcome: outcome, history: [outcome],
       afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { Q025: true },
-      professionMastery3280: stormwoven ? { Enchanting: 7 } : { Blacksmithing: 7 }, factionReputation3342: {},
+      professionMastery3280: stormwoven || arcaneBallista ? { Enchanting: 7 } : { Blacksmithing: 7 }, factionReputation3342: {},
     });
     g.campaign.questStatus.Q025 = completed ? 'Completed' : 'Available';
     if (disabled) g.campaign.facilityChanges = { L089: { disabled: stormwoven ? ['Arcane Forge'] : ['Forge', 'Master Forge'] } };
@@ -71,6 +71,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     g.lootDiscard = [];
     // The fixture starts with materials already carried into Downtime.
     const materials = flamingSword ? [['LT039', 3], ['LT103', 1], ['LT065', 1], ['LT034', 2]]
+      : arcaneBallista ? [['LT062', 2], ['LT069', 2]]
       : stormwoven ? [['LT062', 1], ['LT064', 2], ['LT102', 1]]
       : smelt ? [['LT031', 2], ['LT034', 2]]
       : [['LT039', 1], ...(earnResin ? [] : [['LT065', 2]]), ['LT034', 2], ['LT049', 1]];
@@ -91,9 +92,22 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       if (equipped) g.equipped.Aldric[stormwoven ? 'Armor' : 'Weapon'] = base;
       else addInventoryItem('Aldric', base, 'equipment', 1);
     }
-    if (!stock && (stormwoven || flamingSword)) {
-      const result = stormwoven ? 'EQ090' : 'EQ006';
-      g.equipmentDecks.Epic = g.equipmentDecks.Epic.filter(id => id !== result);
+    if (!smelt) {
+      const result = flamingSword ? 'EQ006' : arcaneBallista ? 'EQ058' : stormwoven ? 'EQ090' : 'EQ057';
+      const deck = g.equipmentDecks.Epic;
+      const startingGearIndex = g.inventory.Aldric.findIndex(row => row.id === result);
+      // Advanced starts draw one random Epic card. If it is the test result,
+      // return that physical copy to its deck before opening the Forge.
+      if (startingGearIndex >= 0) {
+        if (deck.includes(result) || g.inventory.Aldric[startingGearIndex].qty !== 1) {
+          throw Error('Unexpected duplicate starting Equipment: ' + result);
+        }
+        g.inventory.Aldric.splice(startingGearIndex, 1);
+        deck.push(result);
+      }
+      const index = deck.indexOf(result);
+      if (index < 0) throw Error('Missing printed Epic Equipment: ' + result);
+      if (!stock) deck.splice(index, 1);
     }
     lobbySetMultiplayerControls('local', 'LOCAL-COAL-ARCANE-FORGE', 'Aldric');
     lobbyClose();
@@ -103,7 +117,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     const state = serializableGameState();
     state.adventureStarted32723 = true;
     return state;
-  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword });
+  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista });
 }
 
 async function openRecipe(page, id, name) {
@@ -166,6 +180,24 @@ craftTest('CR035 spends the printed materials for a stocked Flaming Longsword', 
   await expect(depleted).toContainText('requires its one available card in the Epic Equipment Deck');
   await expect(depleted.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
   expect(await inspectSword()).toEqual(unavailable);
+});
+
+craftTest('CR124 transfers the Arcane Ballista and spends its specific Heavy Crossbow and runic materials', async ({ page, server }) => {
+  await seed(page, server, { arcaneBallista: true });
+  const card = await openRecipe(page, 'CR124', 'Arcane Ballista');
+  await expect(card.locator('.craftMeta')).toContainText('Tier IV · Downtime · 180 Gold · Tool: Arcane Forge');
+  for (const ingredient of ['Heavy Crossbow x1', 'Mana Crystal x2', 'Runic Ink x2']) await expect(card).toContainText(ingredient);
+  const state = () => page.evaluate(() => ({
+    gold: g.gold, actions: g.actions, items: g.inventory.Aldric, lootDiscard: g.lootDiscard, epic: g.equipmentDecks.Epic,
+  }));
+  const before = await state();
+  expect(before.epic.filter(id => id === 'EQ058')).toHaveLength(1);
+  await card.getByRole('button', { name: 'Craft', exact: true }).click();
+  const spent = new Set(['EQ054', 'LT062', 'LT069']);
+  await expect.poll(state).toEqual({
+    gold: 120, actions: 3, epic: before.epic.filter(id => id !== 'EQ058'), lootDiscard: ['LT062', 'LT062', 'LT069', 'LT069'],
+    items: [...before.items.filter(row => !spent.has(row.id)), { key: 'equipment:EQ058', kind: 'equipment', id: 'EQ058', qty: 1 }],
+  });
 });
 
 craftTest('CR123 spends both stocked Arcane Resin copies earned at Crystal Fault', async ({page,server})=>{

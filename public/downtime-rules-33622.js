@@ -57,7 +57,12 @@
   return /^LT\d{3}$/.test(resultId)&&index>=1&&index<=30;
  }
  const runicEquipmentStock={CR059:'Rare',CR082:'Rare',CR084:'Uncommon',CR089:'Rare'};
- const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR035:'Epic',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR090:'Epic',CR091:'Epic',CR092:'Epic',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR110:'Epic',CR114:'Epic',CR115:'Epic',CR123:'Epic',CR125:'Legendary',CR129:'Epic',...runicEquipmentStock};
+ const reservedEquipmentRarities={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR015:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR030:'Rare',CR033:'Rare',CR052:'Uncommon',CR053:'Rare',CR057:'Rare',CR060:'Rare',CR093:'Epic',CR094:'Epic',CR095:'Epic',CR098:'Legendary',CR099:'Legendary',CR101:'Rare',CR102:'Epic',CR103:'Legendary',CR104:'Legendary',CR106:'Legendary',CR115:'Epic',CR125:'Legendary',...runicEquipmentStock};
+ function reservedEquipmentRarity(row){
+  // Each printed Arcane Forge Equipment result is one Epic card.
+  if(row.tool==='Arcane Forge'&&row.resultId.startsWith('EQ'))return 'Epic';
+  return reservedEquipmentRarities[row.id];
+ }
  const requiredWorkbenchStock={CR043:'Common',CR046:'Uncommon',CR049:'Common'};
  // An owned ordinary copy or another copy returned to the deck stays valid.
  const ordinaryEquipmentStock={CR001:'Common',CR003:'Common',CR004:'Common',CR005:'Common',
@@ -342,10 +347,11 @@
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
-  const stockedSiteRequired=reservedEquipmentRarity[id]&&!legendary&&id!=='CR030'&&!runicEquipmentStock[id];
+  const reservedRarity=reservedEquipmentRarity(row);
+  const stockedSiteRequired=reservedRarity&&!legendary&&id!=='CR030'&&!runicEquipmentStock[id];
   const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||['CR101','CR171','CR175','CR179','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
-  const site=legendary&&heroSite?.id!=='L089'&&!reservedEquipmentRarity[id]?null:heroSite;
+  const site=legendary&&heroSite?.id!=='L089'&&!reservedRarity?null:heroSite;
   if(needsHighForge&&site?.id!=='L089')return {error:legendaryForgeRequirement};
   if(sacred&&!site)return {error:sacredForgeRequirement};
   if(id==='CR175'&&site?.id!=='L000')return {error:'Travel to Stonebrook.'};
@@ -393,7 +399,7 @@
   if(isOrdinaryConsumableResult(row.resultId)){
    const stock=consumableResultStock(g,row);if(stock.error)return stock;
   }
-  if(reservedEquipmentRarity[id]||ordinaryEquipmentStock[id]||id===worldTreeBowRecipe){
+  if(reservedRarity||ordinaryEquipmentStock[id]||id===worldTreeBowRecipe){
    const stock=equipmentResultStock(g,row);if(stock.error)return stock;
   }
   const attachment=upgrade?attachmentForge()?.craftedQuote(g,hero,id):null;
@@ -543,7 +549,7 @@
    if(index<0)return {error:`${result} requires an available card in the ${ordinaryRarity} Equipment Deck.`};
    return {deck,index};
   }
-  const rarity=named?worldTreeBowRarity:reservedEquipmentRarity[recipe.id];
+  const rarity=named?worldTreeBowRarity:reservedEquipmentRarity(recipe);
   if(named&&g.craftedSpecials?.some?.(record=>record?.recipeId===worldTreeBowRecipe&&record.resultId===worldTreeBowId))
    return {error:`The only printed ${result} has already been crafted.`};
   const matches=row=>row===id||row?.id===id||row?.key===`equipment:${id}`;
@@ -585,7 +591,7 @@
   const rid=String(row.resultId||''),at=typeof options.now==='function'?options.now():options.now||new Date().toISOString();
   const stockRefinement=isStockRefinement(id)||runicRefinements.has(id);
   const stockedConsumable=isOrdinaryConsumableResult(rid);
-  const reservesEquipment=!!reservedEquipmentRarity[id]||id===worldTreeBowRecipe;
+  const reservesEquipment=!!reservedEquipmentRarity(row)||id===worldTreeBowRecipe;
   let strongbox,equipmentStockMoved=false;
   if(id==='CR173'){
    strongbox=locationQuestRules().settleQ002StrongboxRepair(trial,hero,options);

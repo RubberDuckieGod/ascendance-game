@@ -4,7 +4,7 @@ const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const Lighting=require('../public/lighting-loot-rules-1061.js');
 const Bow=require('../public/world-tree-bow-1061.js');
-const {equipment}=require('../public/enemy-hero-attack-v1074.js');
+const {equipment,crossbowUnloaded}=require('../public/enemy-hero-attack-v1074.js');
 
 const hero='Lyra';
 const cardId='H002-010';
@@ -21,7 +21,7 @@ function placeEnemy(game,entry,to){
 
 function targetInRange(game,enemy,from,to){
  const origin=game.tiles[from],destination=game.tiles[to];
- if(!visible(origin)||!visible(destination)||Status.isConcealed(enemy))return false;
+ if(!visible(origin)||!visible(destination)||Status.isConcealed(enemy)||crossbowUnloaded(game,hero))return false;
  if(World.equipmentMeleeReachWeapon(game,hero))return World.equipmentMeleeReachTarget(game,hero,to);
  const id=game.equipped?.[hero]?.Weapon;
  const range=Status.wearWeapon(game,hero,id)?String(equipment[id]?.range||''):'';
