@@ -118,7 +118,8 @@ async function encounter(page,options){
  await arriveAtOak(page,options);
  const panel=page.locator('#ancientOakRootsOfAges1061');
  await expect(panel.getByText('Finish the First Visit Encounter to unlock the reward.')).toBeVisible();
- await page.waitForFunction(()=>pEnc?.card?.id==='EN017'&&(!remote()||pEnc.roomAuthority3305&&pEnc.roomHero3300===mpRole));
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN017'&&
+  (!(mpMode==='remote'&&mpConnected())||pEnc.roomAuthority3305&&pEnc.roomHero3300===mpRole));
  await activate(page.locator('#resolveEnc'));
  const ordinary=page.locator('#firstVisitDialog1061');
  await expect(ordinary.getByRole('heading',{name:'Rest Beneath the Old Branches'})).toBeVisible();
