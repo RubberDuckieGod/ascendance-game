@@ -82,8 +82,9 @@
  const ordinaryEquipmentStock={CR001:'Common',CR003:'Common',CR004:'Common',CR005:'Common',
   CR010:'Uncommon',CR012:'Uncommon',CR014:'Uncommon',CR047:'Uncommon',CR048:'Uncommon',
   ...requiredWorkbenchStock,CR051:'Uncommon',CR127:'Common'};
- // This named Legendary Artifact is supplied by its printed recipe, outside random Equipment decks.
- const worldTreeBowRecipe='CR122',worldTreeBowId='EQ052',worldTreeBowRarity='Legendary Artifact';
+ // These Legendary Artifacts are supplied by their printed recipes, outside random Equipment decks.
+ const worldTreeBowRecipe='CR122',craftedArtifacts={CR113:'EQ036',[worldTreeBowRecipe]:'EQ052'};
+ const craftedArtifactRarity='Legendary Artifact';
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
@@ -288,7 +289,7 @@
    Array.isArray(c.history)&&c.history.some(entry=>completed(entry)&&entry.outcome==='Completed');
  }
  const mountainHeartChoices=['Seal','Harmonize','Shatter'];
- const highForgeLegendaryRecipes=new Set(['CR104','CR108','CR112','CR117','CR121',worldTreeBowRecipe,
+ const highForgeLegendaryRecipes=new Set(['CR104','CR108','CR112','CR113','CR117','CR121',worldTreeBowRecipe,
   'CR130','CR133','CR187','CR190','CR195','CR200']);
  const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
  const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107','Master Workbench':'L088'};
@@ -558,8 +559,8 @@
   return {stock,rules};
  }
  function equipmentResultStock(g,recipe){
-  const {resultId:id,result}=recipe,named=recipe.id===worldTreeBowRecipe;
-  const rarity=named?worldTreeBowRarity:reservedEquipmentRarity(recipe);
+  const {resultId:id,result}=recipe,named=Object.hasOwn(craftedArtifacts,recipe.id)&&craftedArtifacts[recipe.id]===id;
+  const rarity=named?craftedArtifactRarity:reservedEquipmentRarity(recipe);
   const legacyRarity=ordinaryEquipmentStock[recipe.id];
   const ordinaryRarity=legacyRarity||(!rarity?ordinaryEquipmentRarity(id):null);
   if(ordinaryRarity){
@@ -573,7 +574,7 @@
    return {deck,index};
   }
   if(!rarity)return {};
-  if(named&&g.craftedSpecials?.some?.(record=>record?.recipeId===worldTreeBowRecipe&&record.resultId===worldTreeBowId))
+  if(named&&g.craftedSpecials?.some?.(record=>record?.recipeId===recipe.id&&record.resultId===id))
    return {error:`The only printed ${result} has already been crafted.`};
   const matches=row=>row===id||row?.id===id||row?.key===`equipment:${id}`;
   const carried=Object.values(g.inventory||{}).flat();
@@ -614,7 +615,7 @@
   const rid=String(row.resultId||''),at=typeof options.now==='function'?options.now():options.now||new Date().toISOString();
   const stockRefinement=isStockRefinement(id)||runicRefinements.has(id);
   const stockedConsumable=isOrdinaryConsumableResult(rid);
-  const reservesEquipment=!!reservedEquipmentRarity(row)||id===worldTreeBowRecipe;
+  const reservesEquipment=!!reservedEquipmentRarity(row)||craftedArtifacts[id]===rid;
   let strongbox,equipmentStockMoved=false;
   if(id==='CR173'){
    strongbox=locationQuestRules().settleQ002StrongboxRepair(trial,hero,options);
