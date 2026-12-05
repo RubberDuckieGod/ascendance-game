@@ -2796,19 +2796,31 @@ test('Enemy-turn Tidal Pull follows Vaelis’s owner-approved Arcane Barrier dam
  assert.deepEqual(saved.heroRuntimeStates.Vaelis.discard,[card]);
 });
 
-test('EQ070 authenticates the physical Static Reprisal payment and exact secondary damage',async()=>{
+for(const [weapon,usedBefore] of [['EQ070',false],['EQ122',false],['EQ122',true]])test(
+ `${weapon} authenticates the physical Static Reprisal payment${usedBefore?' after the Round’s Static Focus was used':' and exact secondary damage'}`,async()=>{
  const hero='Malachar',card={id:'H011-018',uid:'wand-static-reprisal-copy',name:'Static Reprisal',cost:1,speed:'Reaction',traits:'Arcane; Lightning; Spell'};
+ const lance={id:'H011-002',uid:'paid-lightning-lance',name:'Lightning Lance',cost:2,speed:'Action',traits:'Arcane; Lightning; Spell; Evocation'};
  const {a,b,name}=await room('E093',{owner:'Aldric',peer:hero,enemy:{hp:20,max:20},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
-  g.equipped[hero]={Weapon:'EQ070',Accessory:[]};g.inventory[hero]=[];
-  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:1,conditions:[],deck:[],hand:usedBefore?[card,lance]:[card],discard:[]}};
   const raider=C.get('E001');
   for(const [uid,hp] of [['wand-reprisal-first',10],['wand-reprisal-second',8]])
    g.tiles['0,0'].enemies.push({...copy(raider),enemyUid1074:uid,enemyId:'E001',hp,max:hp,conditions:[],enemyState1074:{}});
  }});
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ if(usedBefore){
+  const paid=await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'card-action-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const board=(await a.canonical()).data.game,other=board.tiles['0,0'].enemies[2];
+  const lanceHit=damagePacket(board,3,{attackerId:hero,damageType:'Lightning',equipmentCard1061:lance.id,
+   arcLightningCardUid1061:lance.uid,arcLightningTarget1061:other.roomEnemyId3301});
+  const used=await b.rpc('COMBAT_COMMAND','',{id:'EQ122-ROUND-LIGHTNING-LANCE',changes:lanceHit.changes,enemyEvents1074:[lanceHit.event]});
+  assert.equal(used.type,'COMBAT_COMMAND_ACK',used.data.reason);
+  assert.equal(W.staticFocusUsed((await a.canonical()).data.game,hero),true);
+ }
  const started=a.messages.length;
  assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
@@ -2830,43 +2842,57 @@ test('EQ070 authenticates the physical Static Reprisal payment and exact seconda
  const badId='WAND-STATIC-NO-DAMAGE';
  assert.match((await a.wait(request(badId,'settle',{}),m=>m.data?.id===badId)).data.reason,/direct Lightning damage receipt/);
  const attack={attackerId:hero,isAttack:false,weaponAttack:false,ranged:false,damageType:'Lightning',eventId:'WAND-AUTHENTICATED-LIGHTNING'};
- const strike={enemyId,enemyHpBefore:20,enemyHpAfter:18,incoming:2,afterDamage:2,beforeState:copy(enemy.enemyState1074),heroConditions:[],enemyConditions:[],attack};
+ const hpBefore=usedBefore?17:20;
+ const strike={enemyId,enemyHpBefore:hpBefore,enemyHpAfter:hpBefore-2,incoming:2,afterDamage:2,beforeState:copy(enemy.enemyState1074),heroConditions:[],enemyConditions:[],attack};
  const settleId='WAND-STATIC-CANONICAL-DAMAGE',beforeChoice=b.messages.length;
  const at=request(settleId,'settle',{strike,arcLightningRoutes1061:{}});
- const targetOffer=(await b.wait(beforeChoice,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===settleId)).data;
- assert.equal(targetOffer.ability,'EQ070.ArcLightning');
- assert.deepEqual(targetOffer.options.map(option=>option.id),[first.roomEnemyId3301,second.roomEnemyId3301]);
- const refused=a.send('ENEMY_CHOICE_RESPONSE1074',{id:settleId,optionId:first.roomEnemyId3301});
- assert.equal((await a.wait(refused,m=>m.data.id===settleId)).type,'ENEMY_CHOICE_REJECTED1074');
- b.send('ENEMY_CHOICE_RESPONSE1074',{id:settleId,optionId:second.roomEnemyId3301});
- const settled=(await a.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===settleId)).data;
- assert.equal(settled.damage,2);assert.equal(settled.answeredBy,hero);
- const winner=settled.phaseArcLightning1061;
- assert.deepEqual(winner,{enemyId:second.roomEnemyId3301,tileKey:'0,0',hpBefore:8,hpAfter:7,damage:1,defeated:false});
+ if(!usedBefore){
+  const targetOffer=(await b.wait(beforeChoice,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===settleId)).data;
+  assert.equal(targetOffer.ability,weapon==='EQ122'?'EQ122.StaticFocus':'EQ070.ArcLightning');
+  assert.deepEqual(targetOffer.options.map(option=>option.id),[first.roomEnemyId3301,second.roomEnemyId3301]);
+  const refused=a.send('ENEMY_CHOICE_RESPONSE1074',{id:settleId,optionId:first.roomEnemyId3301});
+  assert.equal((await a.wait(refused,m=>m.data.id===settleId)).type,'ENEMY_CHOICE_REJECTED1074');
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id:settleId,optionId:second.roomEnemyId3301});
+  const settled=(await a.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===settleId)).data;
+  assert.equal(settled.damage,2);assert.equal(settled.answeredBy,hero);
+  const winner=settled.phaseArcLightning1061;
+  assert.deepEqual(winner,{enemyId:second.roomEnemyId3301,tileKey:'0,0',hpBefore:8,hpAfter:7,damage:1,defeated:false});
+  const applied=W.resolveArcLightning(game,'0,0',enemy,{...attack,attackerKind:'hero',eventId:settleId,
+   arcLightningCardUid1061:card.uid},2,winner.enemyId);
+  assert.deepEqual(applied,winner);
+  game[W.arcLightningPhaseField]={[settleId]:winner};
+ }else{
+  const settled=(await a.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===settleId)).data;
+  assert.equal(settled.damage,2);
+  assert.equal(settled.phaseArcLightning1061,undefined);
+  assert.equal(b.messages.slice(beforeChoice).some(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===settleId),false);
+ }
  const body=game.heroRuntimeStates[hero];
  body.hp=9;body.actions--;
  assert.equal(W.damageEnemy(game,enemy,2,{...attack,attackerKind:'hero'}).damage,2);
- assert.deepEqual(W.resolveArcLightning(game,'0,0',enemy,{...attack,attackerKind:'hero',eventId:settleId},2,winner.enemyId),winner);
- game[W.arcLightningPhaseField]={[settleId]:winner};
  Object.assign(game,{round:2,phase:'Hero Phase'});
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  assert.match((await commit()).data.reason,/discard the approved counterattack Reaction/);
- body.discard.push(body.hand.pop());
+ body.discard.push(...body.hand.splice(body.hand.findIndex(held=>held.uid===card.uid),1));
  const file=path.join(dir,name+'.json');
  fs.mkdirSync(file+'.tmp');
  try{
   assert.match((await commit()).data.reason,/Static Reprisal could not be saved/);
   const unchanged=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
-  assert.deepEqual(unchanged.tiles['0,0'].enemies.map(foe=>foe.hp),[20,10,8]);
+  assert.deepEqual(unchanged.tiles['0,0'].enemies.map(foe=>foe.hp),[hpBefore,10,usedBefore?7:8]);
   assert.equal(unchanged.heroRuntimeStates[hero].hand[0].uid,card.uid);
  }finally{fs.rmdirSync(file+'.tmp')}
  const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
- assert.deepEqual(saved.tiles['0,0'].enemies.map(foe=>foe.hp),[18,10,7]);
+ assert.deepEqual(saved.tiles['0,0'].enemies.map(foe=>foe.hp),[hpBefore-2,10,7]);
  assert.equal(saved.heroRuntimeStates[hero].hp,9);
  assert.equal(saved.heroRuntimeStates[hero].discard.filter(held=>held.uid===card.uid).length,1);
  assert.equal(saved[W.arcLightningPhaseField],undefined);
+ if(weapon==='EQ122'){
+  assert.deepEqual(saved.enemyRules1074.receipts.staticFocus1061,{round:1,heroes:['Malachar']});
+  assert.equal(W.staticFocusUsed(saved,hero),false);
+ }
 });
 
 test('Enemy-turn EQ070 binds verified Stormwoven damage and the selected nearby Enemy to its wearer across rejoin',async()=>{

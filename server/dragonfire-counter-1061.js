@@ -16,7 +16,7 @@ const counters={
  Malachar:{id:'H011-018',name:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
 const rule=hero=>Object.hasOwn(counters,hero)?counters[hero]:null;
-const reprisalWeapon=(game,hero)=>World.bloodletterAxe(game,hero)||Apprentice.apprenticeWeapon(game,hero)||Status.wearWeapon(game,hero,'EQ070');
+const reprisalWeapon=(game,hero)=>World.bloodletterAxe(game,hero)||Apprentice.apprenticeWeapon(game,hero)||World.secondaryLightningWeapon(game,hero);
 const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=300;
 const coordinate=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+$/.test(value);
 const points=value=>Number.isSafeInteger(value)&&value>=0;

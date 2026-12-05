@@ -2669,6 +2669,9 @@ function enemyPhaseSource1074(before,next,failedReset=false){
  enemyWorld1074.preserveBannerAttacks(before,next);
  encounterEffects1070.preserveShamanicTotemAttack(before,next);
  encounterEffects1070.preserveWolfRiderActivations(before,next);
+ const staticFocus=prior.receipts?.staticFocus1061;
+ if(prior.scope===store.scope&&staticFocus)(store.receipts??={}).staticFocus1061=clone3301(staticFocus);
+ else if(store.receipts)delete store.receipts.staticFocus1061;
  const flamingLongsword=prior.receipts?.flamingLongsword1061;
  if(prior.scope===store.scope&&flamingLongsword)(store.receipts??={}).flamingLongsword1061=clone3301(flamingLongsword);
  else if(store.receipts)delete store.receipts.flamingLongsword1061;
@@ -3490,10 +3493,13 @@ function shieldBashChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!play.options.length){choice.result={id,hero,optionId:'decline',reward:play.reward};answer(play.reward);return}
  offerEnemyChoice1074(r,rn,choice);
 }
-function phaseArcLightningOffer1061(g,trial,source,job,hero,id,damage,data){
+function phaseArcLightningOffer1061(g,trial,source,job,hero,id,damage,data,cardUid){
  const W=enemyWorld1074,tileKey=data.enemyKey;
- const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:id};
- if(!statusRules33627.wearWeapon(trial,hero,'EQ070')||!heroHpRead3303(trial,hero))return null;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:id,
+  arcLightningCardUid1061:cardUid};
+ const ability=W.secondaryLightningAbility(trial,attack);
+ if(!ability||!heroHpRead3303(trial,hero)||ability==='Static Focus'&&
+    [...(job.phaseArcLightning1061?.values()||[])].some(play=>play.hero===hero&&play.ability===ability&&play.result))return null;
  const routes=data.arcLightningRoutes1061??{};
  if(!routes||typeof routes!=='object'||Array.isArray(routes)||Object.keys(routes).length>200)
   return {error:'Arc Lightning requires the current Enemy locations.'};
@@ -3522,15 +3528,15 @@ function phaseArcLightningOffer1061(g,trial,source,job,hero,id,damage,data){
   return {id:targetId,label:enemy.name+' — '+enemy.hp+' HP',receipt:hit,
    credited:!!hit?.defeated&&!enemy.noXp1074&&!enemy.noLoot1074};
  });
- return options.length?{options}:null;
+ return options.length?{options,ability}:null;
 }
 function phaseArcLightningResult1061(play,option){
- play.result={...option.receipt,hero:play.hero,credited:option.credited,reaction:'Arc Lightning',reward:{used:false}};
+ play.result={...option.receipt,hero:play.hero,credited:option.credited,reaction:play.ability,reward:{used:false}};
  return option.receipt;
 }
 function offerPhaseArcLightningChoice1061(r,rn,job,id,play){
  (job.phaseArcLightning1061??=new Map()).set(id,play);
- const choice={id,hero:play.hero,ability:'EQ070.ArcLightning',
+ const choice={id,hero:play.hero,ability:play.ability==='Static Focus'?'EQ122.StaticFocus':'EQ070.ArcLightning',
   prompt:'Choose another Enemy in the same Location to suffer 1 Lightning Damage.',
   options:play.options.map(({id,label})=>({id,label})),hand:[],jobToken:job.token,resolverRole:job.resolverRole,
   phaseArcLightning1061:true};
@@ -3584,7 +3590,7 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  plays.set(hero,{...play,reaction:'Static Reprisal',round:job.round});
  if(tidalOffer)(job.phaseTidalPulls1061??=new Map()).set(id,tidalOffer);
  if(!arcOffer){answer(play,!!tidalOffer);return}
- const arcPlay={hero,reward:play.reward,options:arcOffer.options,tidalPullOffered:!!tidalOffer};
+ const arcPlay={hero,reward:play.reward,options:arcOffer.options,ability:arcOffer.ability,tidalPullOffered:!!tidalOffer};
  const choice=offerPhaseArcLightningChoice1061(r,rn,job,id,arcPlay);
  if(arcPlay.options.length===1){answer(play,!!tidalOffer,phaseArcLightningResult1061(arcPlay,arcPlay.options[0]));return}
  offerEnemyChoice1074(r,rn,choice);
@@ -4020,7 +4026,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
    const routes={...request.arcLightningRoutes1061};
    if(play.hit.enemyRoute)routes[play.enemyId]=play.hit.enemyRoute;
    arcOffer=phaseArcLightningOffer1061(g,trial,enemy,job,hero,id,damage,
-    {enemyId:play.enemyId,enemyKey:play.hit.enemyKey,arcLightningRoutes1061:routes});
+    {enemyId:play.enemyId,enemyKey:play.hit.enemyKey,arcLightningRoutes1061:routes},play.cardUid);
   }:undefined;
   const result=request.strike==null?{}:dragonfireCounter1061.settle(projectPhaseHeavyCrossbow1061(g,job),play,request.strike,{
    onLightning,withRules:withEnemyRules1074,allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
@@ -4049,7 +4055,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   play.strike=clone3301(request.strike??null);play.settled=result||{};
   if(arcOffer){
    play.arcLightningSource1061=id;
-   const arc={hero,options:arcOffer.options,counter:result},choice=offerPhaseArcLightningChoice1061(r,rn,job,id,arc);
+   const arc={hero,options:arcOffer.options,ability:arcOffer.ability,counter:result},choice=offerPhaseArcLightningChoice1061(r,rn,job,id,arc);
    if(arc.options.length===1){
     const phaseArcLightning1061=phaseArcLightningResult1061(arc,arc.options[0]);
     choice.result={id,...result,phaseArcLightning1061};
@@ -4076,7 +4082,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  const cost=proof.apprentice?.cost??rule.cost;
  if(Number(unit?.actions||0)-Number(unit?.attackOnlyActions||0)<alreadyPaid+cost){answer({optionId:'decline'});return}
  if(enemyWorld1074.bloodletterAxe(g,hero))proof.bloodletterCounterRequired1061=true;
- if(rule.direct&&statusRules33627.wearWeapon(g,hero,'EQ070'))proof.arcLightning1061=true;
+ if(rule.direct&&enemyWorld1074.secondaryLightningWeapon(g,hero))proof.arcLightning1061=true;
  const damage=proof.hit.heroHpBefore-proof.hit.heroHpAfter;
  const prompt=rule.direct?`${proof.enemyName} damaged ${hero}. Deal 2 Lightning damage to it?`:
   `${proof.enemyName} dealt ${damage} damage. Make a Basic Attack against it?`;
@@ -4120,6 +4126,8 @@ function commitPhaseReactions1061(game,job){
  const uses=phaseDivineResolveUses1061(job);
  if(uses.length)(game.divineResolve1061??=[]).push(...uses);
  for(const play of job.stormwovenReprisals1061?.values()||[])enemyWorld1074.markStormwoven(game,play.hero,play.round);
+ for(const play of job.phaseArcLightning1061?.values()||[])
+  if(play.ability==='Static Focus'&&play.result)enemyWorld1074.markStaticFocus(game,play.hero,job.round);
  for(const use of phaseDragonfireReceipts1061(job))(game[enemyWorld1074.dragonfireField]??={})[use.hero]=clone3301(use.receipt);
  const crossbowField=heroAttackValue1074.explosiveCrossbowField,crossbowLoads=phaseHeavyCrossbowLoads1061(job);
  if(Object.keys(crossbowLoads).length)Object.assign(game[crossbowField]??={},crossbowLoads);

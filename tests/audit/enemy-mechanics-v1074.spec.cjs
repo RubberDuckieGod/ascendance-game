@@ -95,7 +95,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ111','EQ113','EQ114'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -814,10 +814,11 @@ test('Room: EQ070 chooses a second Enemy after actual Stormwoven Mail retaliatio
  }finally{await room.close()}
 });
 
-test('Room: EQ070 pays Malachar’s Static Reprisal and gives him the Arc Lightning choice',async({browser},info)=>{
+for(const [weapon,ability] of [['EQ070','Arc Lightning'],['EQ122','Static Focus']])
+ test(`Room: ${weapon} pays Malachar’s Static Reprisal and gives him the ${ability} choice`,async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Malachar'],actor:'Malachar',turnActions:{Aldric:3,Malachar:1},
-  heroes:{Aldric:{key:'3,0'},Malachar:{key:'0,0'}},equipped:{Malachar:{Weapon:'EQ070'}},cards:{Malachar:['H011-018']},
+  heroes:{Aldric:{key:'3,0'},Malachar:{key:'0,0'}},equipped:{Malachar:{Weapon:weapon}},cards:{Malachar:['H011-018']},
   enemies:[{id:'E093',key:'-1,0',patch:{hp:20,max:20,move:0,attack:8}},
    {id:'E001',key:'-1,0',patch:{name:'First Reprisal Raider',hp:10,max:10,move:0,attack:0,conditions:['Rooted']}},
    {id:'E001',key:'-1,0',patch:{name:'Second Reprisal Raider',hp:8,max:8,move:0,attack:0,conditions:['Rooted']}},
@@ -832,9 +833,9 @@ test('Room: EQ070 pays Malachar’s Static Reprisal and gives him the Arc Lightn
   await expect(reaction).toContainText('Deal 2 Lightning damage');
   await expect(worker.locator('#reactionOverlay')).toBeHidden();
   await reaction.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
-  const targets=owner.getByRole('group',{name:'Arc Lightning targets'});
+  const targets=owner.getByRole('group',{name:ability+' targets'});
   await expect(targets.getByRole('button')).toHaveCount(2);
-  await expect(worker.getByRole('group',{name:'Arc Lightning targets'})).toHaveCount(0);
+  await expect(worker.getByRole('group',{name:ability+' targets'})).toHaveCount(0);
   await targets.getByRole('button',{name:/Second Reprisal Raider/}).click();
   await phase;
   const final=await canonical(worker),remaining=enemyHealth(final),body=final.heroRuntimeStates.Malachar;
@@ -842,6 +843,7 @@ test('Room: EQ070 pays Malachar’s Static Reprisal and gives him the Arc Lightn
   expect(body.hp).toBeLessThan(malachar.hp);
   expect(body.discard.filter(held=>held.uid===card.uid)).toHaveLength(1);
   expect(final.enemyRules1074.apprenticeWandCasts1061?.Malachar).toBeUndefined();
+  if(weapon==='EQ122')expect(final.enemyRules1074.receipts.staticFocus1061).toEqual({round:initial.round,heroes:['Malachar']});
   const paid=await worker.evaluate(()=>enemyAudit1074.reactions.filter(entry=>entry.id==='H011-018'));
   expect(paid).toEqual([expect.objectContaining({hero:'Malachar',accepted:true,before:1,after:0})]);
   await reload(room,1);
