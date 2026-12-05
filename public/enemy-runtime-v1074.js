@@ -310,6 +310,15 @@ function incoming(en,amount,opts={}){
    else if(S.recordDefensiveSlash1061(gg,localCard.uid,event.eventId))log('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.');
   }
  }
+ const driving=heroAttack?.drivingAssaultCard1061;
+ delete event.drivingAssaultCard1061;
+ if(driving&&event.isAttack&&event.attackerId==='Aldric'&&heroAttack.targetUid===W.uid(gg,en)){
+  if(online()&&en.roomEnemyId3301){
+   event.drivingAssault1061={moveId:driving.id};
+   aldricLocalStrikePending1061={game:gg,eventId:event.eventId,id:null,enemy:en};
+  }else if(!boundObjectiveRoom())globalThis.ascAldricDrivingAssault1061.finishAttack(gg,'Aldric',{
+   id:driving.id,enemyId:en.roomEnemyId3301||W.uid(gg,en),eventId:event.eventId,damage:result.damage});
+ }
  if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
@@ -1381,6 +1390,7 @@ function wrapAttack(name,identify){
    frame.aldricDefeat1061={cardId:info.card.id,cardUid:String(info.card.uid),resolutionId:crypto.randomUUID()};
   }
   if(name==='playCard'&&aldricLocalStrikeClaims1061[info.card?.id]&&info.card.uid)frame.aldricLocalCard1061=info.card;
+  if(name==='playCard'&&info.card?.id==='H001-005')frame.drivingAssaultCard1061=globalThis.ascAldricDrivingAssault1061?.current(G());
   if(info.enemy){
    const en=redirect(info.enemy,frame);if(!en)return false;
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
@@ -1893,7 +1903,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -2095,12 +2105,103 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderMaulChoice();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderDrivingAssault1061();renderMaulChoice();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
+let drivingAssaultBusy1061=false;
+function drivingAssaultContext1061(){
+ const game=G(),h='Aldric';
+ return {turnHero:online()?window.ascRoomTurn33618?.state()?.turnHero:controlledHero(),
+  pending:!!(pLoc||pSearch||pEnc||immediatePending||maulChoice()||window.ascHealingSummonsRules33627?.hasPending(game,h))};
+}
+function drivingAttackReady1061(enemy,cardUid){
+ const game=G(),rules=globalThis.ascAldricDrivingAssault1061,stage=rules?.current(game);
+ if(!stage||stage.cardUid!==cardUid||controlledHero()!=='Aldric'||boundObjectiveRoom()&&!online()||
+    aldricLocalStrikePending1061?.game===game)return false;
+ return !!rules.attack(game,'Aldric',{id:stage.id,enemyId:enemy.roomEnemyId3301||W.uid(game,enemy)},drivingAssaultContext1061());
+}
+async function beginDrivingAssault1061(card){
+ const game=G(),rules=globalThis.ascAldricDrivingAssault1061,hero='Aldric';
+ if(!game||!rules||drivingAssaultBusy1061||boundObjectiveRoom()&&!online()||busy())return false;
+ const context=drivingAssaultContext1061(),choices=rules.moves(game,hero,card.uid,context);
+ if(!choices.length){log('Driving Assault needs 2 Actions, any movement costs, and a connected Location with a visible Enemy.');return false}
+ const answer=prompt('Driving Assault — choose a connected Location\n'+
+  choices.map((row,i)=>`${i+1}. ${row.t.name}${row.cost?` (+${row.cost} Actions)`:''}`).join('\n'));
+ const selected=answer===null?null:choices[Number(answer)-1];
+ if(!selected)return false;
+ const entry={},tileKey=selected.key,tile=selected.t;
+ if(tile.id==='L043'&&tile.hiddenMovementByHero33627?.[hero]!==game.round){
+  const fog=prompt('Foggy Meadow: choose Hidden Movement benefit\n1. Gain Hidden\n2. Gain +1 Armor');
+  entry.fog=fog==='1'?'Hidden':fog==='2'?'Armor':null;
+  if(!entry.fog)return false;
+ }
+ if(S.body(game,'Thorne')?.hp>0&&W.key(S.position(game,'Thorne'))===tileKey&&
+    game.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==game.round)entry.wildGrowth=confirm('Wild Growth: give Aldric Regenerating?');
+ const request={cardUid:card.uid,tileKey,entryChoices:{[hero]:entry}};
+ drivingAssaultBusy1061=true;
+ try{
+  const result=online()?await window.ascMechanics33621?.command('DRIVING_ASSAULT_MOVE_1061',request,hero):
+   rules.move(game,hero,request,options({...context,commandId:crypto.randomUUID()}));
+  if(!result||result.error){if(result?.error&&!boundObjectiveRoom())log(result.error);return false}
+  if(!online()){
+   const [movement]=result.enemyEntries1074;
+   const [x,y]=movement.fromKey.split(',').map(Number),[tx,ty]=tileKey.split(',').map(Number);
+   window.ascPartyResourceEntry1058?.(hero,{x,y},{x:tx,y:ty});
+  }
+  if(result?.entryReceipt){
+   await window.ascHealingSummons33627?.resolvePassives(hero);
+   await window.ascHealingSummons33627?.processEntry(result.entryReceipt);
+  }
+  return result;
+ }finally{drivingAssaultBusy1061=false;render();mpScheduleState()}
+}
+async function chooseDrivingAssault1061(tileKey){
+ const game=G(),rules=globalThis.ascAldricDrivingAssault1061,stage=rules?.current(game);
+ if(!stage||drivingAssaultBusy1061||boundObjectiveRoom()&&!online())return false;
+ const request={moveId:stage.id,tileKey};
+ drivingAssaultBusy1061=true;
+ try{
+  let result;
+  if(online())result=await window.ascMechanics33621?.command('DRIVING_ASSAULT_CHOICE_1061',request,'Aldric');
+  else{
+   result=rules.choose(game,'Aldric',request,options(drivingAssaultContext1061()));
+   if(result?.error)log(result.error);else await drain();
+  }
+  return result;
+ }finally{drivingAssaultBusy1061=false;render();mpScheduleState()}
+}
+function renderDrivingAssault1061(){
+ const game=G(),rules=globalThis.ascAldricDrivingAssault1061,old=document.getElementById('drivingAssault1061');
+ const stage=controlledHero()==='Aldric'&&rules?.current(game);
+ if(!stage){old?.remove();return}
+ const panel=old||document.createElement('div');
+ panel.id='drivingAssault1061';panel.className='panel';
+ panel.setAttribute('role','group');panel.setAttribute('aria-label','Driving Assault');
+ if(!old)document.getElementById('questObjectiveStatus')?.after(panel);
+ panel.replaceChildren();
+ const context=drivingAssaultContext1061(),disabled=drivingAssaultBusy1061||aldricLocalStrikePending1061?.game===game||
+  boundObjectiveRoom()&&(!online()||context.turnHero!=='Aldric')||context.pending;
+ const button=(label,fn)=>{
+  const element=document.createElement('button');element.type='button';element.textContent=label;element.disabled=disabled;
+  element.onclick=fn;panel.append(element);
+ };
+ if(stage.stage==='attack'){
+  const targets=rules.targets(game,'Aldric');
+  if(!targets.length){button('Finish Driving Assault',()=>chooseDrivingAssault1061(null));return}
+  button('Choose Driving Assault target',()=>{
+   const target=targets.length===1?targets[0]:targets[Number(prompt('Driving Assault — choose an Enemy here\n'+
+    targets.map((row,i)=>`${i+1}. ${row.en.name} (${row.en.hp} Health)`).join('\n')))-1];
+   if(target)window.playCard('Driving Assault',target.en,{id:rules.cardId,uid:stage.cardUid,name:'Driving Assault',cost:0});
+  });
+ }else{
+  for(const edge of rules.destinations(game,'Aldric'))button('Move Enemy to '+game.tiles[edge.key].name,()=>chooseDrivingAssault1061(edge.key));
+  button('Leave Enemy in place',()=>chooseDrivingAssault1061(null));
+ }
+}
+
 let rampageBusy1061=false,rampagePrompted1061=null,rampageManual1061=null;
 async function playGarrukRampage1061(card){
  const game=G(),rules=window.ascGarrukRampage1061,hero='Garruk';
@@ -2292,6 +2393,6 @@ async function kaelBeyondMotion1061(request){
 window.ascEnemyRuntime1074={kaelBeyondMotion1061,localRowanOneShot1061,localLucienStorm1061,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
- interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+ interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

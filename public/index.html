@@ -1410,7 +1410,8 @@ function heroAttackValueFor(hero){if(typeof isRuntimeHero==='function'&&isRuntim
 function heroBasicAttackFor(hero,e,label){if(hero==='Lyra')return lyraAttackEnemy(e,label);if(hero==='Seraphine')return seraphineAttackEnemy(e,label);return {dmg:aldricCardAttack(e,label),dead:e.hp<=0}}
 function playAldricMultiCard(c){
  if(g.phase!=='Hero Phase'||g.actions<c.cost||busy())return;
- if(c.name==='Driving Assault'||c.name==='Shield Charge'){
+ if(c.id==='H001-005')return window.ascEnemyRuntime1074?.beginDrivingAssault1061(c);
+ if(c.name==='Shield Charge'){
    let d=chooseAldricDestination(c.name);if(!d)return;let t=g.tiles[key(d.x,d.y)],e=chooseEnemyAtTile(t,c.name);if(!e){log(`${c.name}: destination must contain an Enemy.`);return}
    g.actions-=c.cost;g.difficultPrepared=false;enterHeroLocation('Aldric',d.x,d.y,c.name);
    let dmg=aldricCardAttack(e,c.name),dead=e.hp<=0;
@@ -6699,8 +6700,11 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
  // Replace the real legacy Aldric attack-card resolver. This path is used by Longsword Strike,
  // Shield Bash, Defensive Slash and Pommel Strike and historically updated only g.kills.
  playCard=function(card,e,handCard){
-   let cost=handCard?handCard.cost:1;if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;
-   const localStrike=['H001-003','H001-004'].includes(handCard?.id),roomStrike=localStrike&&mpMode==='remote'&&!!mpRoom;
+   const driving=handCard?.id==='H001-005';
+   if(driving&&!window.ascEnemyRuntime1074?.drivingAttackReady1061(e,handCard.uid))return;
+   const cost=driving?0:handCard?handCard.cost:1;
+   if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;
+   const localStrike=['H001-003','H001-004'].includes(handCard?.id),roomStrike=(localStrike||driving)&&mpMode==='remote'&&!!mpRoom;
    if(localStrike&&(!g.heroHand.some(held=>held.id===handCard.id&&held.uid===handCard.uid)||busy()||
       roomStrike&&(!mpConnected()||!mpJoinReady||!e.roomEnemyId3301||window.ascRoomTurn33618?.state()?.turnHero!=='Aldric')))return;
    if(!roomStrike)g.actions-=cost;
@@ -6720,7 +6724,7 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
    render();
    if(card==='Shield Bash'&&!dead&&dmg>0)optionalShieldBashPush(e);
    if(card==='Longsword Strike'&&dead)optionalHeroMove('Longsword Strike');
-   if(handCard&&!roomStrike){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`)}
+   if(handCard&&!roomStrike&&!driving){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`)}
    if(roomStrike)window.ascCombat33621?.flush('aldric-attack-card');
    render();mpScheduleState();
  };
@@ -10175,7 +10179,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
      if(weaponAttack33621?.mastersHunt1061)window.ascHeroCardParity33611?.reserveMastersHuntCombat?.(data.id,weaponAttack33621.mastersHunt1061);
-     const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061);
+     const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||event.attack?.drivingAssault1061);
      if(localStrike)window.ascEnemyRuntime1074?.reserveAldricLocalStrike1061(data.id,localStrike.attack.eventId);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
@@ -11341,6 +11345,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="garruk-titan-unbound-1061.js"></script>
 <script src="garruk-relentless-fury-1061.js"></script>
 <script src="garruk-rampage-1061.js"></script>
+<script src="aldric-driving-assault-1061.js"></script>
 <script src="rowan-one-shot-1061.js"></script>
 <script src="lucien-storm-blades-1061.js"></script>
 <script src="kael-beyond-motion-1061.js"></script>
