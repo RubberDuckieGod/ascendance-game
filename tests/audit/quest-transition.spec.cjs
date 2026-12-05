@@ -5151,9 +5151,14 @@ async function rescueFromCoachHouse(page){
 }
 
 async function continueCaravanToQ014(page){
+ await declineDeepheartVisit(page);
  const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
  if(await proceed.isVisible())await proceed.click({timeout:5000});
- await page.locator('#questTransition').getByRole('button',{name:/^Begin Q014/}).click({timeout:5000});
+ const begin=page.locator('#questTransition').getByRole('button',{name:/^Begin Q014/});
+ await expect(async()=>{
+  await declineDeepheartVisit(page);
+  await begin.click({timeout:2000});
+ }).toPass({timeout:10000});
  const narrative=page.locator('#questNarrativeBegin3341');
  if(await narrative.isVisible())await narrative.click({timeout:5000});
  await expect.poll(()=>page.evaluate(inspectBlackWaxSeal),{timeout:10000}).toMatchObject({quest:'Q014',award:['LT161']});
