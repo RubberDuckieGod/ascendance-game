@@ -287,7 +287,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Kael’s Perfect S
   questState:{levelRuntime3360:{quest:'Q003',round,hero:{Kael:{used:{},round:{actionTypes:['Attack','Move','Search']},buff:{}}}}},
   tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'},'2,0':{id:'L001'}},equipped:{Kael:{Weapon:'EQ054'}},
   enemies:[{id:'E018',key:'2,0',patch:{hp:40,max:40}}]},multi);
- const [owner]=room.pages,sequence=owner.locator('[data-lv3360="15"]');
+ const [owner]=room.pages,sequence=owner.locator('#heroAbilities3360 [data-lv3360="15"]');
  const read=page=>page.evaluate(()=>({hp:g.tiles['2,0'].enemies[0].hp,actions:heroActionCount('Kael'),
   copy:ascEnemyHeroAttack1074.reloadableCrossbow(g,'Kael')?.copy,
   unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Kael')}));
