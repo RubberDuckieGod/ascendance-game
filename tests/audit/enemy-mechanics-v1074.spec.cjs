@@ -1047,6 +1047,45 @@ for(const flow of ['decline','lethal','vanish'])test(`Room: H001-008 settles ${f
  }finally{await room.close()}
 });
 
+test('Solo: H001-008 pays for the strike before a surviving Shield Bash target moves',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric'],cards:{Aldric:['H001-008','H001-001']},
+  equipped:{Aldric:{Weapon:'EQ003'}},enemies:[{id:'E001',key:'0,0',patch:{name:'Solo departing Enemy',hp:25,max:25}}]});
+ const [owner]=room.pages;
+ const read=()=>owner.evaluate(()=>{
+  const enemy=ascEnemyWorld1074.all(g).find(({en})=>en.name==='Solo departing Enemy');
+  return {actions:heroActionCount('Aldric'),health:enemy?.en.hp??0,tile:enemy?.key??null,
+   pending:ascEnemyWorld1074.pendingHoldLineDeparture(g),
+   discarded:g.heroDiscard.filter(card=>['H001-008','H001-001'].includes(card.id)).map(card=>({id:card.id,uid:card.uid})),
+  };
+ });
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()==='confirm')return /Move Solo departing Enemy/.test(dialog.message())?dialog.accept():dialog.dismiss();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const line=dialog.message().split('\n').find(option=>option.includes('Enemy rules road 1'));
+  return dialog.accept(line?.match(/^\s*(\d+)/)?.[1]||'1');
+ });
+ try{
+  const opening=await read();
+  expect(opening).toMatchObject({actions:3,health:25,tile:'0,0',pending:null,discarded:[]});
+  await owner.locator('#hand').getByRole('button',{name:/^Hold the Line/}).click();
+  await owner.locator('#hand').getByRole('button',{name:/^Shield Bash/}).click();
+  const choice=owner.getByRole('group',{name:'Hold the Line departure'});
+  await expect(choice).toBeVisible();
+  const waiting=await read();
+  expect(waiting).toMatchObject({actions:1,health:23,tile:'0,0',pending:{fromKey:'0,0',toKey:'1,0'},
+   discarded:[{id:'H001-008',uid:expect.any(String)},{id:'H001-001',uid:expect.any(String)}],
+  });
+  await reload(room);
+  await expect(choice).toBeVisible();await expect.poll(read).toEqual(waiting);
+  await choice.getByRole('button',{name:'Strike (1 Action)',exact:true}).click();
+  const settled={actions:0,health:21,tile:'1,0',pending:null,discarded:waiting.discarded};
+  await expect.poll(read).toEqual(settled);
+  await reload(room);await expect.poll(read).toEqual(settled);
+  await info.attach('solo-hold-line-departure-proof',{body:JSON.stringify({opening,waiting,settled},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focus follows Malachar’s first damaging Fire Hero card`,async({browser},info)=>{
  const hero='Malachar',cards=multi?['H011-001','H011-001']:['H011-003','H011-001'];
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},

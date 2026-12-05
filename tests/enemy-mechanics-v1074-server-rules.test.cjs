@@ -1770,6 +1770,49 @@ test('EQ116 Channel recognizes the physical Driving Assault card already paid an
  assert.equal((await read()).actions,after.actions);
 });
 
+test('H001-008 pauses the typed Driving Assault departure and spends the retained Hasted Action from the exact owner',async()=>{
+ const R=require('../public/battlefield-support-v1071.js'),hero='Aldric';
+ const stance={id:'H001-008',uid:'hold-line-for-driving',name:'Hold the Line',cost:1,speed:'Action'};
+ const driving={id:'H001-005',uid:'driving-while-holding',name:'Driving Assault',cost:2,speed:'Action'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:25,max:25},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Lyra'];g.heroDeck=[stance,driving];
+  g.conditions=['Hasted'];g.equipped.Aldric={Weapon:'EQ003',Accessory:[]};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ assert.equal((await read(a)).actions,4);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.holdLineOp,{cardUid:stance.uid})).type,'MECHANICS_COMMAND_ACK');
+ const move=await a.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_MOVE_1061',{tileKey:'1,0',cardUid:driving.uid});
+ assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+ const moved=await read(b),enemy=one(moved),enemyId=enemy.roomEnemyId3301,moveId=move.data.result.drivingAssault.id;
+ const eventId='driving-hold-line-attack';
+ const hit=await a.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-3}],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:3,beforeState:enemy.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
+   equipmentCard1061:driving.id,eventId,ranged:false,melee:true,damageType:'Physical',drivingAssault1061:{moveId}},
+ }]});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const opened=await a.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_CHOICE_1061',{moveId,tileKey:'2,0'});
+ assert.equal(opened.type,'MECHANICS_COMMAND_ACK',opened.data.reason);
+ const waiting=await read(b),pending=W.pendingHoldLineDeparture(waiting);
+ assert.deepEqual(waiting.heroDiscard.map(card=>card.uid),[stance.uid,driving.uid]);
+ assert.equal(waiting.actions,1);assert.equal(W.find(waiting,enemyId).key,'1,0');assert.equal(one(waiting).hp,22);
+ assert.equal(pending.move.ability,driving.id);
+ assert.deepEqual({enemyId:pending.enemyId,from:pending.fromKey,to:pending.toKey},{enemyId,from:'1,0',to:'2,0'});
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.deepEqual(W.pendingHoldLineDeparture(await read(resumed)),pending);
+ const accepted=await resumed.rpc('MECHANICS_COMMAND',W.holdLineChoiceOp,{offerId:pending.id,accept:true});
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ const after=await read(b);
+ assert.deepEqual(accepted.data.result.holdLineDeparture,{id:pending.id,accepted:true,moved:true});
+ assert.equal(after.actions,0);assert.equal(W.find(after,enemyId).key,'2,0');assert.ok(one(after).hp<22);
+ assert.equal(W.pendingHoldLineDeparture(after),null);
+});
+
 test('EQ114 Driving Assault denies a capped paid Move and still offers the secondary Enemy move after a legal second Attack',async()=>{
  const card={id:'H001-005',uid:'warg-driving-owned',name:'Driving Assault',cost:2,speed:'Action'};
  for(const count of [2,1]){
