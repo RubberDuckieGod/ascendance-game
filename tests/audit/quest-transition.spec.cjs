@@ -2750,7 +2750,7 @@ test('Oasis Covenant Seal: solo paid Echo Shrines earn one Seal and remove one P
 });
 
 test('Oasis Covenant Seal: hosted earned Seal removes one Ward and waives one real Eclipse Anchor reinforcement',async({browser})=>{
- test.setTimeout(65000);
+ test.setTimeout(85000);
  const party=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,
   prepare:prepareOasisCovenant,prepareArgs:{oneResolved:true}});
  const [host,peer]=party.pages;
@@ -2759,8 +2759,22 @@ test('Oasis Covenant Seal: hosted earned Seal removes one Ward and waives one re
   await claimBreakwaterTurn(host,'Aldric');
   const read=async page=>page.evaluate(inspectOasis,await canonical(page));
   expect(await read(host)).toMatchObject({sunfall:3,shrines:[0,1,1],items:[]});
+  const packetStart=await host.evaluate(()=>questPackets.length);
   await oasisShrine(host,'L220#1').click({timeout:5000});
-  await expect.poll(()=>read(host)).toMatchObject({sunfall:3,shrines:[0,0,1],enemies:['E116'],items:[]});
+  const actionReply=await host.waitForFunction(start=>questPackets.slice(start).find(message=>
+   message.type==='MECHANICS_COMMAND_REJECTED'||
+   message.type==='MECHANICS_COMMAND_ACK'&&message.data?.result?.objectiveId==='L220#1'),packetStart,{timeout:16000})
+   .then(handle=>handle.jsonValue()).catch(async error=>{
+    const trace=await host.evaluate(start=>({turn:ascRoomTurn33618.state(),log:g.adventureLog.slice(0,10),
+     replies:questPackets.slice(start).map(message=>[message.type,message.data?.reason,message.data?.result?.objectiveId])}),packetStart);
+    throw new Error('Second Shrine acknowledgment missing '+JSON.stringify(trace),{cause:error});
+   });
+  expect(actionReply.type,actionReply.data?.reason).toBe('MECHANICS_COMMAND_ACK');
+  expect(actionReply.data.result).toMatchObject({objectiveId:'L220#1',ordinal:2,afterHp:0,completed:false});
+  expect(actionReply.data.result.pacified).toBeTruthy();
+  const restoredSecond={sunfall:3,shrines:[0,0,1],enemies:['E116'],items:[]};
+  await expect.poll(()=>host.evaluate(inspectOasis),{timeout:12000}).toMatchObject(restoredSecond);
+  expect(await read(host)).toMatchObject(restoredSecond);
   await oasisShrine(host,'L220#2').click({timeout:5000});
   const victory={status:'Completed',sunfall:2,restored:true,items:['LT187'],history:['Completed'],rewards:[['LT187']]};
   await expect.poll(()=>read(host),{timeout:12000}).toMatchObject(victory).catch(async error=>{
