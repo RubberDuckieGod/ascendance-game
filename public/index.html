@@ -4404,10 +4404,11 @@ function resolveHeroAttack(e){
 async function reactionWindow(enemy,die,rawDamage,calculation){
  return new Promise(resolve=>{
   let ov=$('#reactionOverlay'),use=$('#useReaction'),decline=$('#declineReaction');
-  let rs=findHandCard('Raise Shield'),br=findHandCard('Brace');
+  const generalActions=g.actions-Number(g.attackOnlyActions||0);
+  let rs=calculation?.deferRaiseShield?calculation.shieldCard:findHandCard('Raise Shield'),br=calculation?.shieldOnly?null:findHandCard('Brace');
   let choices=[];
-  if(rs&&g.actions>=1)choices.push({card:rs,name:'Raise Shield',cost:1,bonus:2});
-  if(br&&g.actions>=2)choices.push({card:br,name:'Brace',cost:2,bonus:3});
+  if(rs&&generalActions>=1)choices.push({card:rs,name:'Raise Shield',cost:1,bonus:2,discardAfterAttack:!!calculation?.deferRaiseShield});
+  if(br&&generalActions>=2)choices.push({card:br,name:'Brace',cost:2,bonus:3});
   $('#reactionText').innerHTML=`<b>${enemy.name}</b> is attacking Aldric.<br><br>Roll ${die} + Attack ${calculation?.attack??effAttack(enemy)} − Armor ${calculation?.armor??aldricArmor()} = <b>${rawDamage} damage</b>.<br><br>${choices.length?'Available: '+choices.map(x=>`<b>${x.name}</b> (${x.cost} Action${x.cost>1?'s':''}, +${x.bonus} Armor)`).join('<br>'):'No playable defensive Reaction is in hand.'}<br><br>Aldric has <b>${g.actions} Action(s)</b> remaining.`;
   use.textContent=choices.length===1?`Use ${choices[0].name} — ${choices[0].cost} Action${choices[0].cost>1?'s':''}`:choices.length>1?'Choose Defensive Reaction':'No Reaction Available';
   use.disabled=!choices.length;ov.classList.remove('hidden');
@@ -4416,7 +4417,9 @@ async function reactionWindow(enemy,die,rawDamage,calculation){
    if(!choices.length)return;
    let pick=choices[0];
    if(choices.length>1){let n=parseInt(prompt(choices.map((x,i)=>`${i+1}. ${x.name} — ${x.cost} Action${x.cost>1?'s':''}, +${x.bonus} Armor`).join('\n')),10)-1;if(!choices[n])return;pick=choices[n]}
-   g.actions-=pick.cost;g.reactionsUsed++;discardHeroCard(pick.card);log(`REACTION: Aldric plays ${pick.name}, spends ${pick.cost} saved Action${pick.cost>1?'s':''}, then discards it.`);render();finish(pick);
+   g.actions-=pick.cost;g.reactionsUsed++;
+   if(!pick.discardAfterAttack)discardHeroCard(pick.card);
+   log(`REACTION: Aldric plays ${pick.name}, spends ${pick.cost} saved Action${pick.cost>1?'s':''}${pick.discardAfterAttack?'':', then discards it'}.`);render();finish(pick);
   };
   decline.onclick=()=>{log('REACTION: Aldric declines a defensive Reaction.');finish(null)};
  })

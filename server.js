@@ -2674,8 +2674,10 @@ function validatePhaseWandCurse1061(job,before,next){
 function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,{...cmd,targetId:'Aldric'},g),stage=cmd.braceStage;
  const immediate=job&&job===r.enemyActivation1074;
- if(!job||immediate&&enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301!==cmd.sourceUid){
-  reject('Brace requires the current Enemy job and its original attacker.');return;
+ const immediateEnemyId=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
+ if(!job||immediate&&(!immediateEnemyId||immediateEnemyId!==cmd.sourceUid&&
+    (stage!=='play'||cmd.attack?.command?.sourceId!==immediateEnemyId))){
+  reject('Aldric’s defensive Reaction requires the current Enemy job and its original attacker.');return;
  }
  const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,...data}});
  const plays=job.bracePlays??=new Map();
@@ -2685,22 +2687,25 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
  };
  if(stage==='play'){
-  if(plays.has(cmd.cardUid)||[...r.enemyChoices1074.values()].some(c=>c.jobToken===job.token&&c.braceStage==='play'&&!c.result)){answer({optionId:'decline'});return}
-  const held=roomBrace1061.play(g,cmd.sourceUid,cmd.cardUid);
-  const play=immediate&&!held.error?roomBrace1061.immediatePlay(g,held,cmd.immediate):held;
-  const heldActions=Number(r.turnAuthority3300.actions.Aldric||0)-Number(job.braceActionsSpent||0);
-  if(play.error||heldActions-Number(g.attackOnlyActions||0)<2||!Number.isSafeInteger(cmd.generalActions)||cmd.generalActions<2){answer({optionId:'decline'});return}
-  if(immediate){
-   const hits=job.braceImmediateHits1061??=new Set();
-   if(hits.has(play.immediate.hitId)){answer({optionId:'decline'});return}
-   hits.add(play.immediate.hitId);
-  }
-  const options=[{id:'brace',label:'Use Brace — 2 Actions'}];
-  if(g.heroHand.some(card=>card.id==='H001-007'&&card.uid===cmd.shieldUid)&&!job.braceShieldCards?.has(cmd.shieldUid)){
-   play.shieldUid=cmd.shieldUid;options.unshift({id:'raise-shield',label:'Use Raise Shield — 1 Action'});
-  }
+  const heldActions=Number(r.turnAuthority3300.actions.Aldric||0)-Number(job.braceActionsSpent||0)-Number(g.attackOnlyActions||0);
+  const generalActions=Number.isSafeInteger(cmd.generalActions)?Math.min(heldActions,cmd.generalActions):0;
+  if(generalActions<1||[...r.enemyChoices1074.values()].some(c=>c.jobToken===job.token&&c.braceStage==='play'&&!c.result)){answer({optionId:'decline'});return}
+  const held=generalActions>=2&&cmd.cardUid&&!plays.has(cmd.cardUid)&&(!immediate||immediateEnemyId===cmd.sourceUid)?roomBrace1061.play(g,cmd.sourceUid,cmd.cardUid):null;
+  const brace=held&&!held.error&&(immediate?roomBrace1061.immediatePlay(g,held,cmd.immediate):held);
+  const canBrace=brace&&!brace.error;
+  const shield=cmd.shieldUid&&!job.braceShieldCards?.has(cmd.shieldUid)&&roomBrace1061.raiseShield(g,cmd.sourceUid,cmd.shieldUid,cmd.attack,{immediateEnemyId});
+  if(!canBrace&&!shield){answer({optionId:'decline'});return}
+  const hitId=shield?.hitId??brace?.immediate?.hitId;
+  const hits=job.aldricDefenseHits1061??=new Set();
+  if(hitId&&hits.has(hitId)){answer({optionId:'decline'});return}
+  if(hitId)hits.add(hitId);
+  const options=[];
+  if(shield)options.push({id:'raise-shield',label:'Use Raise Shield — 1 Action'});
+  if(canBrace)options.push({id:'brace',label:'Use Brace — 2 Actions'});
+  const play={...(canBrace?brace:shield),...(shield?{shieldUid:shield.shieldUid}:{})};
   const damage=Number.isSafeInteger(cmd.damage)&&cmd.damage>=0&&cmd.damage<=100?` It would deal ${cmd.damage} damage before Reactions.`:'';
-  offer(play,options,`${play.enemyName} targets Aldric.${damage} Brace adds 3 Armor against this Attack.`, 'H001-010.Brace');
+  const protection=[...(shield?['Raise Shield adds 2 Armor']:[]),...(canBrace?['Brace adds 3 Armor']:[])].join(' and ');
+  offer(play,options,`${play.enemyName} targets Aldric.${damage} ${protection} against this Attack.`,canBrace?'H001-010.Brace':'H001-007.RaiseShield');
   return;
  }
  const play=plays.get(cmd.cardUid);
@@ -7453,6 +7458,8 @@ wss.on('connection',ws=>{
    const failedQuestReset3302=failedQuestResetResolution3302(state,t,m.data?.fromRound);
    const priorGame=gameFromRoom3300(r);
    const bracePlays=failedQuestReset3302?[]:[...(r.phaseTxn3320.bracePlays?.values()||[])];
+   const shieldError=!failedQuestReset3302&&roomBrace1061.shieldDiscardError(resolvedGame,r.phaseTxn3320.braceShieldCards);
+   if(shieldError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:shieldError,turn:turnPublic3300(r)}});return}
    if(!resolvedGame.campaign?.downtime&&bracePlays.some(play=>
       !Array.isArray(resolvedGame.heroDiscard)||!resolvedGame.heroDiscard.some(card=>card?.uid===play.cardUid&&card.id==='H001-010')||
       resolvedGame.heroHand?.some(card=>card?.uid===play.cardUid))){

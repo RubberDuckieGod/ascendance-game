@@ -49,7 +49,7 @@ function commandedAttack(game,trial,attacker,hero,hit,immediateEnemyId){
  for(const effect of plan.effects.slice(0,plan.effects.findIndex(isOrder))){
   if(effect.type==='moveEnemy'&&effect.targetUid===trialAttacker.uid&&effect.ability===ability&&!World.apply(trial,effect))return false;
  }
- return World.find(trial,trialAttacker.enemy,false)?.key===hit.enemyKey;
+ return World.find(trial,trialAttacker.enemy,false)?.key===hit.enemyKey&&plan.effects.find(isOrder);
 }
 
 function commandedAttackerCheckpoint(game,target,state,immediate){
@@ -103,4 +103,4 @@ function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=nul
  return {...result,credited:result.defeated&&!source.enemy.noXp1074&&!source.enemy.noLoot1074&&!source.enemy._killOwner32521};
 }
 
-module.exports={verify};
+module.exports={verify,commandedAttack};
