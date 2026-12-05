@@ -17,7 +17,7 @@
  const attachmentIds = {
   XR013: ['Weapon'], XR014: ['Accessory', 'Staff'], XR015: ['Armor', 'Accessory'],
   XR016: ['Weapon'], XR017: ['Armor', 'Shield'], XR018: ['Accessory'], XR019: ['Weapon'],
-  CR183: ['Weapon'], CR184: ['Armor'],
+  CR181: ['Armor'], CR183: ['Weapon'], CR184: ['Armor'],
  };
  const copyFields = new Set(['key', 'kind', 'id', 'qty', 'instanceId', 'attachment']);
  const instanceFields = ['instanceId', 'attached', 'enhanced', 'enhancement', 'enhancementId', 'attachment', 'attachments', 'enhancements', 'sockets'];
@@ -206,5 +206,5 @@
   return row;
  }
 
- return {field, isMarked, isProtected:protectedItem, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, eternalSteelArmor, protectiveRuneArmor, weaponEtchingDamage, storeEquipped, removeEquipped, clearHero};
+ return {field, isMarked, isProtected:protectedItem, validCopy, collect, validateTransition, snapshot, apply, equippedAt, activeMountReceipt, hasCraftedAttachment, eternalSteelArmor, protectiveRuneArmor, weaponEtchingDamage, storeEquipped, removeEquipped, clearHero};
 });

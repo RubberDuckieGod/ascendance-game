@@ -646,9 +646,15 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
   pendingDefeat={loss,settle,card};
   return true;
  }:undefined;
+ const padding=window.ascBearHidePadding1061;
+ const bearHidePadding=padding&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&enemyAttack.meta.melee
+  ?amount=>padding.reduce(game,target.id,en,amount,{melee:true,armorSuppressed:suppressed(target.id),log,
+   record:online()&&equipmentPhaseId()?receipt=>{
+    (game[padding.usedField]??={})[receipt.instanceId]=receipt;
+   }:undefined}):undefined;
  S.heroDamage(game,target.id,damage,{
   damageType,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
-  armorSuppressed:suppressed(target.id),log,deferDefeat,wargSalve,
+  armorSuppressed:suppressed(target.id),log,deferDefeat,wargSalve,bearHidePadding,
   minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,target.id,enemyAttack?.meta.aegis),
  },amount=>damageHero(target,amount));
  if(pendingDefeat){

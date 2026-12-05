@@ -297,7 +297,7 @@
  const visitSiteNames={L088:'Ironhaven',L089:'High Forge',L107:'Forge-Shrine'};
  const sacredForgeRequirement='Discover Forge-Shrine, then visit its functioning Sacred Forge during Downtime.';
  const attachmentForge=()=>typeof module==='object'&&module.exports?require('./masterworks-forge-1061.js'):root.ascMasterworksForge1061;
- const isRunicEquipmentUpgrade=id=>id==='CR183'||id==='CR184';
+ const isRunicEquipmentUpgrade=id=>['CR181','CR183','CR184'].includes(id);
  const enchantersLoom="Enchanter's Loom";
  const masterWorkbench='Master Workbench';
  const masterWorkbenchRequirement='Requires a functioning Master Workbench at Ironhaven after completing Q025.';

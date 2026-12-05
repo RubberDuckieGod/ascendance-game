@@ -287,9 +287,9 @@ async function craft(recipeId,{useIronwood=false,targetReference}={}){
 function stripCrafted(hero,targetId){
  resetRoom();
  if(!forge()||!G()||!mpCanControl(hero))return fail('Choose Equipment owned by your Hero.');
- if(!forge().craftedStripChoices(G(),hero).some(target=>target.targetId===targetId))return fail('The selected rune is not available to strip.');
+ if(!forge().craftedStripChoices(G(),hero).some(target=>target.targetId===targetId))return fail('The selected enhancement is not available to strip.');
  if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
- if(remoteMode())return connected()?request(hero,'MasterworksStrip','',{op:'STRIP_CRAFTED_UPGRADE',targetId}):fail('Reconnect before stripping the rune.');
+ if(remoteMode())return connected()?request(hero,'MasterworksStrip','',{op:'STRIP_CRAFTED_UPGRADE',targetId}):fail('Reconnect before stripping the enhancement.');
  const result=forge().stripCrafted(G(),hero,{targetId,commandId:`strip-${Date.now().toString(36)}-${(++sequence).toString(36)}`});
  if(result.error)return fail(result.error);
  announce(hero,'MasterworksStrip','',result);redraw();
