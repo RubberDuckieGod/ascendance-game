@@ -1318,6 +1318,10 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(before>0&&en.hp===0){
   recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en);owlbearHunt()?.recordDefeat(g,en,hero);
   const hit={enemyId:en.roomEnemyId3301||q.uid,hpBefore:before,hpAfter:0};
+  if(g.preparedAmbush1061){
+   const ambush=typeof module==='object'&&module.exports?require('./search-prepared-ambush-1061.js'):globalThis.ascSearchPreparedAmbush1061;
+   ambush?.recordDefeats(g,[hit]);
+  }
   if(g.searchTravelGold1061){
    const searchGold=typeof module==='object'&&module.exports?require('./search-travel-gold-1061.js'):globalThis.ascSearchTravelGold1061;
    searchGold?.recordDefeats(g,[hit]);

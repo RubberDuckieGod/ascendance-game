@@ -4067,7 +4067,8 @@ for(const scenario of [
  assert.deepEqual(receipts.map(row=>[row.searchId,row.amount,row.status]),scenario.award?[[scenario.search,scenario.award,'awarded']]:[]);
 });
 
-test('SD071 draws each Hero’s own next card and folds one printed modifier into its authorized Encounter',{timeout:20000},async()=>{
+for(const fixedSeverity of [null,2])test(
+ `SD071 draws each Hero’s own next card and applies one printed modifier to its ${fixedSeverity?'fixed':'rolled'} Encounter`,{timeout:20000},async()=>{
  const name='ENEMY1074-'+(++roomSerial),card=(id,uid)=>({id,uid,name:uid});
  const g=fixture('E001',{setup(game){
   Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
@@ -4083,7 +4084,7 @@ test('SD071 draws each Hero’s own next card and folds one printed modifier int
   game.inventory.Rowan=[];game.equipped.Rowan={Accessory:[]};
   game.searchDeck=[{id:'SD071',name:'Unnatural Silence',elig:['Forest','Ruins','Cave']}];
   game.encDeck=[
-   {id:'EN020',name:'Forest Shrine',type:'Respite',a:'Recover 1 Health each',b:'Remove one Condition'},
+   {id:'EN020',name:'Forest Shrine',type:'Respite',a:'Recover 1 Health each',b:'Remove one Condition',fixedSeverity},
    {id:'EN030',name:'Quiet Road',type:'Respite',a:'Recover 1 Health each',b:'One Hero may Rest'},
   ];
  }});
@@ -4127,10 +4128,15 @@ test('SD071 draws each Hero’s own next card and folds one printed modifier int
  const pending=result.pending;
  assert.equal(pending.card.id,'EN020');
  assert.equal(pending.source,'Search Card');
- assert.equal(pending.severityMode,'rolled');
- assert.ok(pending.baseRoll>=1&&pending.baseRoll<=6);
- assert.equal(pending.worldModifier,2);
- assert.equal(pending.severity,pending.baseRoll+2);
+ if(fixedSeverity){
+  assert.equal(pending.severityMode,'fixed');
+  assert.deepEqual([pending.fixedSeverity,pending.baseRoll,pending.worldModifier,pending.severity],[2,null,0,3]);
+ }else{
+  assert.equal(pending.severityMode,'rolled');
+  assert.ok(pending.baseRoll>=1&&pending.baseRoll<=6);
+  assert.equal(pending.worldModifier,2);
+  assert.equal(pending.severity,pending.baseRoll+2);
+ }
  assert.equal((await resolve()).data.duplicate,true);
  const assertDraws=state=>{
   assert.deepEqual(state.heroHand.map(c=>c.uid),['silence-aldric-first']);
@@ -4171,6 +4177,168 @@ test('SD071 draws each Hero’s own next card and folds one printed modifier int
  assert.equal(ordinary.data.result.pending.card.id,'EN030');
  assert.equal(ordinary.data.result.pending.worldModifier,1);
  assert.equal(ordinary.data.result.pending.severity,ordinary.data.result.pending.baseRoll+1);
+});
+
+test('SD075 blocks a voluntary room Retreat after its peaceful Encounter until a real Enemy defeat',{timeout:25000},async()=>{
+ const Ambush=require('../public/search-prepared-ambush-1061.js');
+ const name='ENEMY1074-'+(++roomSerial),game=fixture('E001',{enemy:{hp:2,max:2},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'},
+   masterworksDowntime1061:true,masterworksDowntimeAuthority1061:g.campaign.instanceId32537});
+  const site=g.tiles['0,0'],road=g.tiles['1,0'];
+  road.enemies=site.enemies.splice(0);
+  Object.assign(site,{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],searchLimit:2,searchCount:0,revealed:true});
+  Object.assign(road,{id:'L003',name:'Dirt Road',terrain:'Road',revealed:true});
+  g.searchDeck=[{id:'SD075',name:'Prepared Ambush',elig:['Forest','Road','Ruins']}];
+  g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',a:'Recover 1 Health each',b:'One Hero may Rest'}];
+ }});
+ const file=path.join(dir,name+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const join=async(hero,token)=>{
+  const client=await connect(name,hero);
+  await client.wait(client.send('JOIN',token?{rejoinToken3321:token}:{}),m=>m.type==='ROOM_STATE');
+  return client;
+ };
+ const a=await join('Lyra'),b=await join('Aldric');
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const read=client=>client.canonical();
+ const retreat=async(client,id)=>{
+  const state=await read(client),c=state.data.game.campaign;
+  const at=client.send('QUEST_RETREAT_1061',{id,baseRevision:state.revision,campaignId:c.instanceId32537,
+   event:c.activeEvent,quest:c.currentQuest,day:c.day,questEpoch33626:0});
+  return client.wait(at,m=>m.data?.id===id&&/^QUEST_RETREAT_1061_(ACK|REJECTED)$/.test(m.type));
+ };
+ const initial=(await read(a)).data;
+ assert.equal(Ambush.blocked(initial.game),false);
+ const drawn=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD075']});
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ assert.equal(drawn.data.result.pending.card.id,'SD075');
+ assert.equal((await read(a)).data.game.lyra.actions,initial.game.lyra.actions-1);
+ const resolveSearch=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'PREPARED-AMBUSH-SEARCH'});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const rejected=await resolveSearch();
+  assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(rejected.data.reason,/could not be saved/);
+  const state=(await read(b)).data;
+  assert.equal(Ambush.blocked(state.game),false);
+  assert.equal(state.explorationAuthority3305.pendingByHero.Lyra.card.id,'SD075');
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const resolved=await resolveSearch();
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ const {result}=resolved.data,pending=result.pending;
+ assert.equal(result.directTravelSearch,'SD075');
+ assert.equal(result.preparedAmbush1061,true);
+ assert.equal(pending.card.id,'EN030');
+ assert.equal(pending.worldModifier,2);
+ assert.equal(pending.severity,pending.baseRoll+2);
+ assert.equal((await resolveSearch()).data.duplicate,true);
+ const quiet=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621,
+  encounterChoices1070:{rest:'decline'}});
+ assert.equal(quiet.type,'EXPLORATION_COMMAND_ACK',quiet.data.reason);
+ const afterSearch=(await read(b)).data;
+ assert.equal(Ambush.blocked(afterSearch.game),true);
+ assert.deepEqual(afterSearch.game.encDiscard.map(c=>c.id),['EN030']);
+ assert.equal(afterSearch.game.tiles['0,0'].enemies.length,0);
+ assert.match((await retreat(a,'AFTER-PEACEFUL-SEARCH')).data.reason,/Prepared Ambush/);
+ assert.match((await retreat(b,'ALLY-RETREAT-BLOCKED')).data.reason,/Prepared Ambush/);
+ const forged=copy(afterSearch);
+ delete forged.game[Ambush.field];
+ forged.game.heroKills3259={Lyra:5};
+ forged.game.tiles['1,0'].enemies=[];
+ assert.ok(await patch(b,forged));
+ assert.equal(Ambush.blocked((await read(a)).data.game),true);
+ const token=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.close();await closed;
+ const peer=await join('Aldric',token);
+ assert.equal(Ambush.blocked((await read(peer)).data.game),true);
+ const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',to:{x:1,y:0}}]});
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ const current=(await read(a)).data.game;
+ assert.equal(current.lyra.x,1);
+ assert.equal(one(current).hp,2);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const newHit=(damage,id)=>a.rpc('COMBAT_COMMAND','',{id,changes:damage.changes,enemyEvents1074:[damage.event]});
+ const chip=damagePacket((await read(a)).data.game,1);
+ const partial=await newHit(chip,'PREPARED-AMBUSH-PARTIAL-HIT');
+ assert.equal(partial.type,'COMBAT_COMMAND_ACK',partial.data.reason);
+ assert.equal(Ambush.blocked((await read(a)).data.game),true);
+ const lethal=damagePacket((await read(a)).data.game,1);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const rejected=await newHit(lethal,'PREPARED-AMBUSH-LETHAL-HIT');
+  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(rejected.data.reason,/could not be saved/);
+  assert.equal(Ambush.blocked((await read(peer)).data.game),true);
+  assert.equal(one((await read(peer)).data.game).hp,1);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const defeated=await newHit(lethal,'PREPARED-AMBUSH-LETHAL-HIT');
+ assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+ assert.equal(defeated.data.applied[0].hpAfter,0);
+ assert.equal(Ambush.blocked((await read(peer)).data.game),false);
+ assert.equal(Ambush.blocked(JSON.parse(fs.readFileSync(file,'utf8')).state.game),false);
+ assert.ok(await patch(peer,afterSearch));
+ assert.equal(Ambush.blocked((await read(a)).data.game),false);
+ const accepted=await retreat(a,'AFTER-REAL-DEFEAT');
+ assert.equal(accepted.type,'QUEST_RETREAT_1061_ACK',accepted.data.reason);
+ const withdrawn=(await read(peer)).data.game;
+ assert.equal(withdrawn.campaign.downtime,true);
+ assert.deepEqual(withdrawn.campaign.lastQuestOutcome,{quest:'Q003',outcome:'Retreated',day:1});
+});
+
+for(const condition of ['Bleeding',null])test(
+ `SD075 ${condition?'clears from canonical Bleeding':'stays locked after an unproven disappearance'} during an authenticated round`,async()=>{
+ const Ambush=require('../public/search-prepared-ambush-1061.js');
+ const {a,b,name}=await room('E004',{enemy:{hp:1,max:1,conditions:condition?[condition]:[]},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  const origin=g.tiles['0,0'];
+  Object.assign(origin,{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],searchLimit:2,searchCount:0,revealed:true});
+  g.tiles['1,0'].enemies=origin.enemies.splice(0);
+  g.searchDeck=[{id:'SD075',name:'Prepared Ambush',elig:['Forest','Road','Ruins']}];
+  g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',a:'Recover 1 Health each',b:'One Hero may Rest',fixedSeverity:2}];
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD075']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ const pending=search.data.result.pending;
+ assert.deepEqual([pending.fixedSeverity,pending.baseRoll,pending.severity,pending.worldModifier],[2,null,3,0]);
+ const encounter=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:{rest:'decline'}});
+ assert.equal(encounter.type,'EXPLORATION_COMMAND_ACK',encounter.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),g=state.game;
+ assert.equal(Ambush.blocked(g),true);
+ const target=one(g),id=target.roomEnemyId3301;
+ if(condition){
+  const ticks=S.start(target,{token:'prepared-ambush-native-status-phase',round:g.round,maxHp:1,random:()=>0.5});
+  assert.equal(ticks.alive,false);
+  assert.equal(target.hp,0);
+  assert.ok(ticks.events.some(event=>event.status==='Bleeding'&&event.amount===1));
+ }
+ g.tiles['1,0'].enemies=[];
+ delete g[Ambush.field];
+ Object.assign(g,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/Prepared Ambush phase could not be saved/);
+  const kept=(await b.canonical()).data.game;
+  assert.equal(Ambush.blocked(kept),true);
+  assert.equal(one(kept).roomEnemyId3301,id);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const reply=await commit();
+ assert.equal(reply.type,'ROUND_RESOLVE_ACK',reply.data.reason);
+ const stored=(await b.canonical()).data.game;
+ assert.equal(stored.round,2);
+ assert.equal(stored.tiles['1,0'].enemies.length,0);
+ assert.equal(Ambush.blocked(stored),!condition);
 });
 
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
