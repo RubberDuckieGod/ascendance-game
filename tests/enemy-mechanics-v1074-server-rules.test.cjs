@@ -41,6 +41,33 @@ function damagePacket(g,amount,options={}){
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
 
+test('Light Crossbow reduces real Armor in the owner-only Night Sovereign Attack and after room rejoin',async()=>{
+ const Night=require('../public/night-sovereign-1061.js');
+ const {a,b,name}=await room('E018',{enemy:{hp:40,max:40},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.xp.Lyra=13500;g.levels.Lyra=16;g.equipped.Lyra.Weapon='EQ053';
+ }});
+ const before=(await a.canonical()).data.game;
+ const command={id:'LIGHT-CROSSBOW-NIGHT-SOVEREIGN',weapon:Night.weapon(before),targetIds:[one(before).roomEnemyId3301]};
+ assert.equal(command.weapon.id,'EQ053');
+ assert.equal((await b.rpc('MECHANICS_COMMAND','NIGHT_SOVEREIGN_1061',command)).type,'MECHANICS_COMMAND_REJECTED');
+ const reply=await a.rpc('MECHANICS_COMMAND','NIGHT_SOVEREIGN_1061',command);
+ assert.equal(reply.type,'MECHANICS_COMMAND_ACK',reply.data.reason);
+ const [hit]=reply.data.result.attacks;
+ assert.equal(hit.armor,2);
+ assert.equal(hit.damage,hit.attackValue-2);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','NIGHT_SOVEREIGN_1061',command)).data.duplicate,true);
+ const after=(await b.canonical()).data.game;
+ assert.equal(one(after).hp,one(before).hp-hit.damage);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ a.ws.terminate();
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const resumed=(await owner.canonical()).data.game;
+ assert.equal(one(resumed).hp,one(after).hp);
+ assert.deepEqual(resumed.nightSovereign1061,after.nightSovereign1061);
+});
+
 test('Night Sovereign settles Divine Resolve on the first Undead defeat of each actual Encounter',async()=>{
  const Night=require('../public/night-sovereign-1061.js');
  const {a,b,name}=await room('E040',{enemy:{hp:1,encounterToken:'native-night-crypt'},setup(g){

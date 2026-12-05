@@ -5379,7 +5379,7 @@ function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags
  if(ids.includes('EQ115')&&currentHeroTile(hero)?.traits?.includes('Consecrated'))post+=1;
  if(ids.includes('EQ106')&&currentHeroTile(hero)?.traits?.includes('Arcane'))b+=1;
  if(ids.includes('EQ113')&&/(Watchtower|Ridge|Cliff|Tower)/i.test([currentHeroTile(hero)?.name,...(currentHeroTile(hero)?.traits||[])].join(' ')))b+=1;
- if(ids.includes('EQ021')||ids.includes('EQ053'))ignore=Math.max(ignore,1);
+ if(ids.includes('EQ021'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ054'))ignore=Math.max(ignore,2);
  if(ids.includes('EQ058'))ignore=99;
  if(ids.includes('EQ114')&&/beast/.test(tags))ignore=Math.max(ignore,1);

@@ -91,9 +91,10 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
   }
-  if(g.equipped[hero].Weapon==='EQ045'){
-   const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ045');
-   if(index<0)throw Error('Expected a stocked Hunting Bow.');
+  const commonWeapon=g.equipped[hero].Weapon;
+  if(['EQ045','EQ053'].includes(commonWeapon)){
+   const stock=g.equipmentDecks.Common,index=stock.indexOf(commonWeapon);
+   if(index<0)throw Error('Missing the physical Common Weapon '+commonWeapon);
    stock.splice(index,1);
   }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
@@ -187,6 +188,48 @@ function state(){
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossbow combines its 1 Armor bypass with the independent Armor Piercer card`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},cards:{Rowan:['H005-005']},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},equipped:{Rowan:{Weapon:'EQ053'}},
+  enemies:[{id:'E018',key:'1,0',patch:{hp:40,max:40}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({hp:g.tiles['1,0'].enemies[0].hp,actions:heroActionCount('Rowan'),
+  discarded:runtimeHeroState('Rowan').discard.filter(card=>card.id==='H005-005').length}));
+ try{
+  const {value,terrain}=await owner.evaluate(()=>({value:heroAttackValueFor('Rowan'),
+   terrain:locationRangedAttackModifier(g.tiles['0,0'],g.tiles['1,0'],'Rowan').mod}));
+  expect(terrain).toBe(0);
+  await expect.poll(()=>read(owner)).toEqual({hp:40,actions:3,discarded:0});
+  const basic=owner.locator('#attack');
+  await expect(basic).toBeEnabled();
+  await basic.evaluate(element=>element.click());
+  const afterBasic={hp:40-(value-2),actions:2,discarded:0};
+  await expect.poll(()=>read(owner)).toEqual(afterBasic);
+  await expect(owner.locator('#log')).toContainText(`Enemy Armor 2 · Damage ${value-2}`);
+  const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Armor Piercer/}).first();
+  await expect(card).toBeEnabled();
+  await card.evaluate(element=>element.click());
+  const expected={hp:afterBasic.hp-(value+2),actions:0,discarded:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const checkCommands=()=>owner.evaluate(()=>{
+   const sent=enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND'&&
+    row.message.data?.enemyEvents1074?.some(event=>event.attack?.attackerId==='Rowan'));
+   return sent.map(row=>({weaponAttack:row.message.data.enemyEvents1074[0].attack.isAttack,
+    damage:row.message.data.enemyEvents1074[0].afterDamage,
+    acknowledged:enemyAudit1074.packets.some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===row.message.data.id)}));
+  });
+  if(peer){
+   await expect.poll(checkCommands).toEqual([{weaponAttack:true,damage:value-2,acknowledged:true},{weaponAttack:true,damage:value+2,acknowledged:true}]);
+   expect((await canonical(owner)).tiles['1,0'].enemies[0]?.hp).toBe(expected.hp);
+  }
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await read(page)).toEqual(expected);
+  await info.attach('light-crossbow-armor-deltas',{body:JSON.stringify({value,afterBasic,expected,commands:await checkCommands()},null,2),contentType:'application/json'});
+  await evidence(info,room,[{equipment:'EQ053',clauses:['a paid ranged Basic Attack ignores exactly one Armor',
+   'the independent H005-005 Hero card adds its own two points of Armor bypass and +2 Attack','the resulting damage and Action payment persist on save or rejoin']}]);
+ }finally{await room.close()}
+});
 
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Knight’s Plate protects another Hero once per round at the same Location`,async({browser},info)=>{
  for(const sameLocation of [true,false]){

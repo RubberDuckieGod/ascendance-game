@@ -89,6 +89,12 @@ function withEtchedEquipmentAttack(h,label,en,previous,resolve){
  const gg=G(),rules=globalThis.ascEnemyHeroAttack1074,spec=rules?.etchedEquipmentAttack(label);
  const q=gg&&W.find(gg,en);
  const plan=spec&&q&&rules.etchedWeaponAttack(gg,h,{basic:true,tileKey:q.key});
+ if(q&&S.wearWeapon(gg,h,'EQ053')){
+  const prior=heroAttack;
+  heroAttack={...(prior?.attackerId===h?prior:{}),attackerId:h,isAttack:true,weaponId:'EQ053',equipmentCard1061:'BASIC-EQ',targetUid:q.uid,
+   beganHidden:S.has(S.body(gg,h),'Hidden'),eventId:'HA1074-'+(++sequence),...(activeGrant?{grant:copy(activeGrant)}:{})};
+  try{return resolve(false)}finally{heroAttack=prior}
+ }
  if(!spec||plan?.weaponId!==spec.weaponId)return resolve(false);
  const priorStrike=previous&&etchedWeaponHits.get(previous);
  const lastHit=priorStrike?.game===gg&&priorStrike.hero===h&&priorStrike.round===gg.round&&priorStrike.instanceId===plan.instanceId;
@@ -1976,6 +1982,7 @@ function wrapAttack(name,identify){
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
+   ...(S.wearWeapon(G(),info.hero,'EQ053')?{weaponId:'EQ053'}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printedId,

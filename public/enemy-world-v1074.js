@@ -497,7 +497,11 @@ function partyHoldsQuestItem(g,id){
 function enemyArmor(g,en,attack={},options={}){
  const ctx=context(g,en,{...options,attack});
  const namesOfEmberdeep=ctx.enemy.id==='E065'&&ctx.tiles[ctx.enemy.key]?.id==='L108'&&!partyHoldsQuestItem(g,'LT169')?-1:0;
- return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep-sunderingArmorLoss(g,en);
+ const hero=attack.attackerId;
+ const armorPiercer=attack.isAttack&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
+  (attack.weaponId==='EQ053'||attack.weaponId==null&&attack.weaponAttack===true)&&
+  S.wearWeapon(g,hero,'EQ053')&&party(g).includes(hero)&&num(body(g,hero)?.hp)>0?1:0;
+ return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep-sunderingArmorLoss(g,en)-armorPiercer;
 }
 function enemyAttackPenalty(g,en,attack={},options={}){return num(A.attackPenalty?.(context(g,en,{...options,attack}),attack))}
 const elementalEnemyKeywords1061=new Set(['Arcane','Cold','Fire','Lightning','Nature','Poison','Radiant','Shadow']);
