@@ -2674,6 +2674,96 @@ test('Two clients: Heroic Charge gives the Hexwood Wand owner a Basic Shadow Att
  }finally{await room.close()}
 });
 
+for(const firstCardId of ['H001-013','H001-020']){
+ const coordinated='H001-013',charge='H001-020',holder='Lyra';
+ const cardName=firstCardId===coordinated?'Coordinated Strike':'Heroic Charge';
+ test(`Two clients: LT147 ${cardName} spends one Dragonfire Ember shared with the later allied grant in the same Round`,async({browser},info)=>{
+  const firstLocation=firstCardId===coordinated?'0,0':'1,0';
+  const order=[firstCardId,firstCardId===coordinated?charge:coordinated];
+  const room=await setup(browser,{party:['Aldric',holder],emberOwner:holder,turnActions:{Aldric:5},
+   cards:{Aldric:order},enemies:[{id:'E001',key:firstLocation,patch:{hp:40,max:40,armor:0}}]},true);
+  const [sponsor,ally]=room.pages;
+  const read=async(page=sponsor)=>{
+   const game=await canonical(page);
+   const [enemy]=Object.values(game.tiles).flatMap(tile=>tile.enemies||[]);
+   const key=Object.entries(game.tiles).find(([,tile])=>(tile.enemies||[]).includes(enemy))?.[0];
+   const copies=hero=>(game.inventory[hero]||[]).filter(row=>row.id==='LT147').reduce((total,row)=>total+row.qty,0);
+   return {round:game.round,hp:enemy.hp,enemyKey:key,enemyUid:enemy.enemyUid1074||enemy.roomEnemyId3301,
+    enemyRoomId:enemy.roomEnemyId3301,aldricActions:game.actions,lyraActions:game.lyra.actions,
+    ember:game.dragonfireEmber1061||{},lyraCopies:copies(holder),aldricCopies:copies('Aldric'),
+    stock:game.lootDeck.filter(id=>id==='LT147').length,
+    cast:game.heroDiscard.filter(row=>order.includes(row.id)).map(({id,uid})=>({id,uid})),
+    coordination:game.enemyRules1074?.coordinatedStrike1061?.stage??null,
+    charge:game.enemyRules1074?.heroicCharge1061?.stage??null};
+  };
+  const sent=(page,cardId)=>page.evaluate(({holder,cardId})=>enemyAudit1074.commands
+   .filter(({message})=>message.type==='COMBAT_COMMAND')
+   .flatMap(({message})=>message.data.enemyEvents1074||[])
+   .filter(event=>event.attack?.isAttack&&event.attack.attackerId===holder&&event.attack.grant?.cardId===cardId),
+  {holder,cardId});
+  try{
+   const cards=await sponsor.evaluate(ids=>Object.fromEntries(g.heroHand.filter(card=>ids.includes(card.id))
+    .map(card=>[card.id,{id:card.id,uid:card.uid}])),order);
+   const before=await read();
+   expect(before).toMatchObject({hp:40,enemyKey:firstLocation,aldricActions:5,lyraActions:0,
+    ember:{},lyraCopies:1,aldricCopies:0,stock:0,cast:[]});
+   sponsor.removeAllListeners('dialog');
+   sponsor.on('dialog',dialog=>{
+    if(dialog.type()==='confirm'&&dialog.message().includes('choose Lyra for the charge?'))return dialog.accept();
+    if(dialog.type()!=='prompt')return dialog.dismiss();
+    const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1'));
+    const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
+    return dialog.accept(index||'1');
+   });
+   const grant=async(cardId,first)=>{
+    await sponsor.evaluate(id=>playHandCard(g.heroHand.find(card=>card.id===id)),cardId);
+    if(cardId===charge){
+     await expect(coordinatedOverlay(ally)).toBeHidden();
+     await declineCoordinatedChoice(sponsor);
+    }
+    await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toBeVisible();
+    await expect(coordinatedOverlay(sponsor)).toBeHidden();
+    await acceptCoordinatedAttack(ally);
+    if(cardId===coordinated){
+     if(first)await coordinatedOverlay(sponsor).getByRole('button',{name:/^Move .*Enemy rules road 1$/}).click();
+     else await declineCoordinatedChoice(sponsor);
+    }
+    await expect.poll(read).toMatchObject({round:before.round,enemyKey:'1,0',aldricActions:first?3:1,
+     lyraActions:0,coordination:null,charge:null});
+    const events=await sent(sponsor,cardId);
+    expect(events).toHaveLength(1);
+    expect(await sent(ally,cardId)).toEqual([]);
+    expect(events[0]).toMatchObject({enemyId:before.enemyRoomId,attack:{attackerId:holder,
+     grant:{cardId,cardUid:cards[cardId].uid,byHero:'Aldric',resolutionId:expect.any(String)}}});
+    return events[0];
+   };
+   const opening=await grant(order[0],true),firstState=await read();
+   expect(opening.incoming).toBeGreaterThan(0);
+   expect(opening.attack.dragonfireEmber1061).toBe(true);
+   expect(opening.afterDamage).toBe(opening.incoming+1);
+   expect(firstState).toMatchObject({hp:before.hp-opening.incoming-1,cast:[cards[order[0]]],
+    ember:{[holder]:{round:before.round,enemyUid:before.enemyUid,eventId:opening.attack.eventId}},
+    lyraCopies:1,aldricCopies:0,stock:0});
+   expect(firstState.hp).toBeGreaterThan(0);
+   expect(Object.keys(firstState.ember)).toEqual([holder]);
+   await reload(room,1);
+   expect(await read(ally)).toEqual(firstState);
+   const repeat=await grant(order[1],false),final=await read();
+   expect(repeat.incoming).toBeGreaterThan(0);
+   expect(repeat.attack.grant.resolutionId).not.toBe(opening.attack.grant.resolutionId);
+   expect(repeat.attack.dragonfireEmber1061).toBeUndefined();
+   expect(repeat.afterDamage).toBe(repeat.incoming);
+   expect(final).toEqual({...firstState,hp:firstState.hp-repeat.incoming,aldricActions:1,cast:order.map(id=>cards[id])});
+   expect(await read(ally)).toEqual(final);
+   for(const page of room.pages)expect(await page.evaluate(()=>enemyAudit1074.packets
+    .filter(message=>message.type==='COMBAT_COMMAND_REJECTED'))).toEqual([]);
+   await info.attach('lt147-shared-round-allied-grant-receipts',{
+    body:JSON.stringify({before,opening,firstState,repeat,final},null,2),contentType:'application/json',
+   });
+  }finally{await room.close()}
+ });
+}
+
 test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Charge movement after rejoin',async({browser},info)=>{
  test.setTimeout(75000);
  const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:6},aldricLeylineDiscount:true,

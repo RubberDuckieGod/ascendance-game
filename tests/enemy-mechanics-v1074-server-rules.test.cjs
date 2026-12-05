@@ -4742,6 +4742,87 @@ async function savedChargeRoom(card,setup){
  return {sponsor,lyra,seraphine,file};
 }
 
+for(const first of ['Coordinated Strike','Heroic Charge'])test(`LT147 Dragonfire Ember settles ${first} and shares its Round use across grants and trade`,{timeout:20000},async()=>{
+ const coordinated=grantCard('H001-013','granted-ember-coordinated');
+ const charge=grantCard('H001-020','granted-ember-charge');
+ const ember={key:'loot:LT147',id:'LT147',kind:'loot',qty:1};
+ const coordinatedFirst=first==='Coordinated Strike';
+ const {sponsor,lyra,seraphine,file}=await savedChargeRoom(charge,(game,enemy)=>{
+  game.actions=5;game.roomAuthority3300.actions.Aldric=5;game.heroHand=[charge,coordinated];
+  game.inventory.Lyra=[ember];game.inventory.Seraphine=[];
+  const raider=(uid,hp)=>({...copy(C.byId.E001),enemyId:'E001',enemyUid1074:uid,hp,max:hp,conditions:[],enemyState1074:{}});
+  if(coordinatedFirst)game.tiles['0,0'].enemies=[raider('ember-charge-origin',4)];
+  Object.assign(enemy,raider('ember-charge-destination',coordinatedFirst?2:6));
+  game.tiles['2,0'].enemies=[raider('ember-after-transfer',20)];
+ });
+ const chargePlay=async ally=>{
+  const grant=chargeGrant(charge.uid,'EMBER-CHARGE');
+  const paid=await payCharge(sponsor,grant,['Lyra','Seraphine']);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  await chooseCharge(sponsor,HeroicCharge.selfAttackAbility,'decline');
+  await chooseCharge(sponsor,HeroicCharge.chooseAllyAbility,'Lyra');
+  await chooseCharge(ally,HeroicCharge.allyAttackAbility);
+  return grant;
+ };
+ const coordinatedPlay=ally=>authorizeCoordinated(sponsor,ally,coordinated.uid,'EMBER-COORDINATED');
+ const attack=(grant,dragonfireEmber1061,attackerId='Lyra')=>({
+  grant,dragonfireEmber1061,attackerId,attackerKind:'hero',equipmentCard1061:'BASIC'});
+ const firstGrant=await (coordinatedFirst?coordinatedPlay(lyra):chargePlay(lyra));
+ const denied=await hit(sponsor,3,attack(firstGrant,true,'Aldric'));
+ assert.equal(denied.ack.type,'COMBAT_COMMAND_REJECTED');
+ const used=await hit(sponsor,3,attack(firstGrant,true));
+ assert.equal(used.ack.type,'COMBAT_COMMAND_ACK',used.ack.data.reason);
+ assert.equal(used.event.afterDamage,4,'The valid Basic Attack deals three, then the surviving target takes one separate damage.');
+ const afterFirst=await readCoordinated(lyra),receipt=afterFirst[W.dragonfireField].Lyra;
+ assert.equal(receipt.eventId,used.eventId);assert.equal(receipt.round,1);
+ assert.deepEqual(Object.keys(afterFirst[W.dragonfireField]),['Lyra']);
+ assert.equal(afterFirst.lyra.actions,0);assert.deepEqual(afterFirst.inventory.Lyra,[ember]);
+ assert.equal(afterFirst.actions,3);assert.deepEqual(afterFirst.heroDiscard.map(c=>c.uid),[firstGrant.cardUid]);
+ assert.equal(coordinatedChoice(afterFirst,Coordinated.moveAbility),undefined);
+ const restored=await rejoinCharge(lyra);
+ assert.deepEqual((await readCoordinated(restored))[W.dragonfireField].Lyra,receipt);
+ const secondGrant=await (coordinatedFirst?chargePlay(restored):coordinatedPlay(restored));
+ const duplicateUse=await hit(sponsor,2,attack(secondGrant,true));
+ assert.equal(duplicateUse.ack.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(duplicateUse.ack.data.reason,/carried relic and a successful paid or granted Attack/);
+ const second=await hit(sponsor,2,attack(secondGrant,false));
+ assert.equal(second.ack.type,'COMBAT_COMMAND_ACK',second.ack.data.reason);
+ assert.equal(second.event.afterDamage,2);
+ const afterSecond=await readCoordinated(sponsor);
+ assert.equal(afterSecond.actions,1);assert.equal(afterSecond.lyra.actions,0);
+ assert.deepEqual(afterSecond.heroDiscard.map(c=>c.uid),[firstGrant.cardUid,secondGrant.cardUid]);
+ assert.deepEqual(afterSecond[W.dragonfireField],{Lyra:receipt});
+ assert.equal(afterSecond.tiles['1,0'].enemies.length,0);
+ assert.equal(Coordinated.current(afterSecond),null);assert.equal(HeroicCharge.current(afterSecond),null);
+ assert.equal((await sponsor.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await restored.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ await resources(restored,res=>{
+  const [relic]=res.inventory.Lyra.splice(res.inventory.Lyra.findIndex(row=>row.id==='LT147'),1);
+  res.inventory.Seraphine.push(relic);
+ });
+ const traded=await readCoordinated(seraphine);
+ assert.deepEqual(traded.inventory.Seraphine,[ember]);assert.deepEqual(traded.inventory.Lyra,[]);
+ assert.equal(traded.round,receipt.round);
+ assert.deepEqual(traded[W.dragonfireField],{Lyra:receipt});
+ assert.equal(W.dragonfireAvailable(traded,'Seraphine'),false);
+ assert.equal((await restored.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await seraphine.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await seraphine.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move-payment'})).type,'TURN_COMMAND_ACK');
+ const move=await seraphine.rpc('HERO_COMMAND','',{changes:[{hero:'Seraphine',to:{x:2,y:0}}]});
+ assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+ assert.equal((await seraphine.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const ordinary=await hit(seraphine,2,{attackerId:'Seraphine',attackerKind:'hero',equipmentCard1061:'BASIC'});
+ assert.equal(ordinary.ack.type,'COMBAT_COMMAND_ACK',ordinary.ack.data.reason);
+ assert.equal(ordinary.event.afterDamage,2);
+ const finished=await readCoordinated(seraphine),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ for(const game of [finished,saved]){
+  assert.equal(one(game).hp,18);
+  assert.deepEqual(game[W.dragonfireField],{Lyra:receipt});
+  assert.deepEqual(game.inventory.Seraphine,[ember]);
+  assert.equal(game.round,1);
+ }
+});
+
 test('EQ114 caps the third allied Attack while Heroic Charge still moves and Inspires both Heroes',async()=>{
  const name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
  const cards=[grantCard('H001-013','eq114-first-order'),grantCard('H001-013','eq114-second-order'),
