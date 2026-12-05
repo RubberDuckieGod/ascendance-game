@@ -116,10 +116,14 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  }
 
  const flamingSword=World.flamingLongswordCopy(trial,hero);
- const maulAttack=hero==='Kael'&&!!Maul.weapon(trial,hero);
- if(maulAttack&&(attack.weaponAttack!==true||strike.maulWeapon1061!==Maul.weapon(trial,hero))||
-    !maulAttack&&strike.maulWeapon1061!==undefined)
-  return {error:'Counter Strike needs the actual equipped Maul and its Basic Weapon Attack.'};
+ const maulWeapon=Maul.weapon(trial,hero);
+ if(maulWeapon?(attack.weaponAttack!==true||strike.maulWeapon1061!==maulWeapon):strike.maulWeapon1061!==undefined)
+  return {error:`${rule(hero).name} needs the actual equipped Maul and its Basic Weapon Attack.`};
+ if(maulWeapon){
+  if(!Array.isArray(strike.enemyConditions))return {error:'The Maul counterattack needs the original Enemy’s current Conditions.'};
+  enemy.conditions=structuredClone(strike.enemyConditions);
+  if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal Maul target.'};
+ }
  if(flamingSword){
   if(!Array.isArray(strike.enemyConditions)||attack.weaponAttack!==true)return {error:'The Flaming Longsword counterattack needs its exact Weapon and current Conditions.'};
   enemy.conditions=structuredClone(strike.enemyConditions);
@@ -130,7 +134,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ranged:false,melee:true,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061};
  let missingRoll=false;
  const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
- const base=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false,maulAttack,
+ const base=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false,maulAttack:!!maulWeapon,
   flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(game):null,
   flamingLongswordRolls:rolls,recordFlamingLongswordRolls:(kind,roll)=>{if(rolls?.[kind]!==roll)missingRoll=true},
  }));
@@ -140,7 +144,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,base.primaryDamage??base.damage,attack.eventId));
  const dragonfire=ember?{hero,targetId:enemyId,receipt:trial[World.dragonfireField][hero],
   baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}:null;
- const maulOffer=maulAttack&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
+ const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,...(dragonfire?{dragonfire}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{activation:Number(enemy.enemyState1074?.activationSerial||0),
    moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),

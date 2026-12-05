@@ -1029,13 +1029,15 @@ test('Priest’s Reliquary resolves one lethal canonical Attack and persists acr
  assert.deepEqual(fresh.inventory.Lyra,[carry]);
 });
 
-test('An invalid claimed Maul Counter Strike cannot be adopted as the Enemy phase result',async()=>{
- const card={id:'H009-018',uid:'maul-counter-card',name:'Counter Strike',cost:0,speed:'Reaction'};
- const {a,b}=await room('E025',{owner:'Aldric',peer:'Kael',setup(g){
-  g.partyHeroes=['Aldric','Kael'];g.activeHero='Aldric';
+for(const [hero,id,name,cost,heroHpAfter] of [
+ ['Kael','H009-018','Counter Strike',0,9],['Garruk','H012-018','Blood for Blood',1,7],['Lucien','H015-005','Riposte',1,9],
+])test(`An invalid claimed Maul ${name} cannot be adopted as the Enemy phase result`,async()=>{
+ const card={id,uid:'maul-counter-card',name,cost,speed:'Reaction'};
+ const {a,b}=await room('E025',{owner:'Aldric',peer:hero,setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';
   g.campaign.currentQuest='Q003';
-  g.heroRuntimeStates={Kael:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
-  g.equipped.Kael={Weapon:'EQ023',Armor:null,Accessory:[]};g.inventory.Kael=[];
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:cost,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ023',Armor:null,Accessory:[]};g.inventory[hero]=[];
  }});
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
@@ -1043,27 +1045,27 @@ test('An invalid claimed Maul Counter Strike cannot be adopted as the Enemy phas
  assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
  const before=(await a.canonical()).data,enemy=one(before.game),sourceUid=enemy.roomEnemyId3301;
- const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:'Kael'};
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:hero};
  const hitId=`${W.phaseToken(before.game)}:${enemy.enemyUid1074}:1/1`,choiceId='MAUL-PHASE-COUNTER';
  const ownerAt=b.messages.length;
  a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,
-  hit:{heroHpBefore:9,heroHpAfter:9,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
- assert.equal((await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,'Kael');
+  hit:{heroHpBefore:9,heroHpAfter,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
+ assert.equal((await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,hero);
  const acceptedAt=a.messages.length;
  b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'counter'});
  await a.wait(acceptedAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
  const strike={enemyId:sourceUid,enemyHpBefore:18,enemyHpAfter:15,incoming:3,afterDamage:3,
-  beforeState:{},heroConditions:[],maulWeapon1061:'another-copy',attack:{attackerId:'Kael',isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId:'bad-maul-counter'}};
+  beforeState:{},heroConditions:[],enemyConditions:[],maulWeapon1061:'another-copy',attack:{attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId:'bad-maul-counter'}};
  const invalid=a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'BAD-MAUL-PHASE-RECEIPT',postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike}});
  assert.match((await a.wait(invalid,m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.reason,/actual equipped Maul/);
- const state=copy(before),kael=state.game.heroRuntimeStates.Kael;
- kael.discard.push(kael.hand.splice(0)[0]);
+ const state=copy(before),counterHero=state.game.heroRuntimeStates[hero];
+ counterHero.discard.push(counterHero.hand.splice(0)[0]);
  Object.assign(state.game,{round:before.game.round+1,phase:'Hero Phase'});
  const forged=a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state});
  assert.match((await a.wait(forged,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/rejected Maul counterattack/);
  const unchanged=(await b.canonical()).data.game;
  assert.equal(unchanged.round,before.game.round);
- assert.equal(unchanged.heroRuntimeStates.Kael.hand.find(row=>row.uid===card.uid)?.id,card.id);
+ assert.equal(unchanged.heroRuntimeStates[hero].hand.find(row=>row.uid===card.uid)?.id,card.id);
  assert.equal(one(unchanged).hp,18);
 });
 

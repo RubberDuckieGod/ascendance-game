@@ -2436,8 +2436,8 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
    flamingLongswordUses:phaseFlamingLongswordUses1061(job),
   });
   if(result?.error){
-   if(hero==='Kael'&&(request.strike?.maulWeapon1061!==undefined||
-      maulOfTheMountain1061.weapon(g,hero)&&request.strike?.attack?.weaponAttack===true)){
+   if(request.strike?.maulWeapon1061!==undefined||
+      maulOfTheMountain1061.weapon(g,hero)&&request.strike?.attack?.weaponAttack===true){
     play.maulProofRejected=true;reject(result.error);return;
    }
    answer({reason:result.error});return;
