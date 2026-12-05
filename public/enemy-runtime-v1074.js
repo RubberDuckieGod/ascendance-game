@@ -46,6 +46,7 @@ function patchCatalog(){if(typeof ENEMY_WORKBOOK_320==='undefined')return;for(co
 function currentHeroAttack(en,opts={}){const frame=heroAttack||{};const h=opts.attackerId||frame.attackerId,q=W.find(G(),en),p=h&&W.key(S.position(G(),h)),ranged=opts.ranged??frame.ranged??(p&&q?p!==q.key:false);return {...frame,...opts,attackerId:h,attackerKind:opts.attackerKind||'hero',isAttack:opts.isAttack??!!frame.isAttack,ranged:!!ranged,melee:!ranged,damageType:opts.damageType||frame.damageType||'Physical',eventId:frame.eventId||'ED1074-'+(++sequence)}}
 const whetstoneFrames=new WeakMap();
 const weaponHitFrames=new WeakSet();
+const dragonStrikeFrames=new WeakMap();
 const bannerAttackValues=new WeakMap();
 const lavaAttackFrames=new WeakMap();
 const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
@@ -59,6 +60,19 @@ function takeAldricDefeatPayment1061(){
  const payment=aldricDefeatPayment1061;
  aldricDefeatPayment1061=null;
  return payment&&payment.game===G()?payment.resolutionId:null;
+}
+function dragonsteelWindow(hero,enemy){
+ const game=G(),frame=heroAttack;
+ const bound=boundObjectiveRoom();
+ if(frame?.attackerId===hero&&frame.weaponAttack!==true)return null;
+ if(bound&&(!online()||frame?.attackerId!==hero||!frame.weaponAttack||immediateWorker||
+    game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero||!enemy.roomEnemyId3301||
+    frame.grant||['H001-003','H001-004','H001-005'].includes(frame.equipmentCard1061)))return null;
+ return W.dragonsteelEncounter(game,hero,enemy);
+}
+function selectDragonStrike(hero,enemy,encounter){
+ if(boundObjectiveRoom())dragonStrikeFrames.set(heroAttack,{enemy,encounter});
+ else W.recordDragonStrike(G(),encounter);
 }
 function noteWhetstone(h,en,weaponId){
  if(heroAttack?.attackerId===h)whetstoneFrames.set(heroAttack,{en,weaponId});
@@ -116,6 +130,12 @@ function incoming(en,amount,opts={}){
   event.weaponAttack=event.isAttack&&(!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))&&!weaponHitFrames.has(heroAttack);
   if(event.ranged&&gg.equipped?.[event.attackerId]?.Weapon==='EQ006')event.weaponAttack=false;
   if(event.weaponAttack)weaponHitFrames.add(heroAttack);
+ }
+ const dragonStrike=heroAttack&&dragonStrikeFrames.get(heroAttack);
+ if(event.weaponAttack&&dragonStrike?.enemy===en){
+  event.dragonStrike1061=dragonStrike.encounter;
+  dragonStrikeFrames.delete(heroAttack);
+  W.recordDragonStrike(gg,dragonStrike.encounter);
  }
  const whetstone=heroAttack&&whetstoneFrames.get(heroAttack);
  if(event.isAttack&&whetstone?.en===en&&event.attackerId===heroAttack.attackerId){event.whetstoneWeaponId=whetstone.weaponId;whetstoneFrames.delete(heroAttack)}
@@ -1486,20 +1506,20 @@ function wrapAttack(name,identify){
    log(gear.crossbowError);return false;
   }
   const prior=heroAttack,printed=printedHeroAttackCard(info.hero,info.card,info.label);
-  const sword=G()?.equipped?.[info.hero]?.Weapon==='EQ006';
+  const trackedSword=['EQ006','EQ008'].includes(G()?.equipped?.[info.hero]?.Weapon);
   const printedId=printed?.['Card ID']??info.card?.id;
-  const held=sword&&printedId?cardHand(info.hero).filter(card=>card.id===printedId):[];
+  const held=trackedSword&&printedId?cardHand(info.hero).filter(card=>card.id===printedId):[];
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printedId,
-   ...(sword?{equipmentCardUid1061:cardUid}:{}),
+   ...(trackedSword?{equipmentCardUid1061:cardUid}:{}),
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:(['EQ006','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
+   weaponAttack:(['EQ006','EQ008','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
     W.vampiricLongsword(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
    eventId:'HA1074-'+(++sequence),damageType:/\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':prior?.damageType||'Physical',
@@ -2525,7 +2545,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={kaelBeyondMotion1061,localRowanOneShot1061,localLucienStorm1061,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={kaelBeyondMotion1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};

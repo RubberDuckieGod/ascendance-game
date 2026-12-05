@@ -874,6 +874,11 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(statusRules33627.wearWeapon(g,h,'EQ006')&&(command.combatPending33621===true||resolutionId||
     ['flaming-longsword-combat-payment','whetstone-attack-payment','goblinbane-oil-attack-payment'].includes(command.reason)))
   row.flamingLongswordPaid1061=Number(row.flamingLongswordPaid1061||0)+amount;
+ if(enemyWorld1074.dragonsteelLongsword(g,h)&&(command.combatPending33621===true||[
+    'dragonsteel-attack-payment','whetstone-attack-payment','goblinbane-oil-attack-payment','runic-weapon-attack-payment',
+    'dragonfire-attack-payment'
+   ].includes(command.reason)))
+  row.dragonsteelPaid1061=Number(row.dragonsteelPaid1061||0)+amount;
  if(command.combatPending33621===true||['deep-quiver-attack-payment','living-arrow-attack-payment'].includes(command.reason))row.deepQuiverPaid1061=Number(row.deepQuiverPaid1061||0)+amount;
  const bow=worldTreeBow1061.current(g,h);
  if(bow?.mode&&(command.combatPending33621===true||command.reason==='living-arrow-attack-payment'||command.reason==='deep-quiver-attack-payment'||
@@ -1121,12 +1126,12 @@ function preserveDivineResolveEnemyScopes1061(current,next,freshAttempt){
   }
  }
 }
-function verifyFlamingLongswordAttack1074(g,attack,hero,target,payment){
+function verifyPaidSwordAttack1074(g,attack,hero,target,payment,{weapon='EQ006',paid='flamingLongswordPaid1061',allowGrant=true}={}){
  const wearer=attack.attackerId;
- if(!statusRules33627.wearWeapon(g,wearer,'EQ006')||attack.isAttack!==true||attack.weaponAttack!==true||attack.equipmentRider1061)return false;
- if(attack.grant)return true; // The granted Attack owner, paid card, distance and replay guard are already verified.
+ if(!statusRules33627.wearWeapon(g,wearer,weapon)||attack.isAttack!==true||attack.weaponAttack!==true||attack.equipmentRider1061)return false;
+ if(attack.grant)return allowGrant; // The granted Attack owner, paid card, distance and replay guard are already verified.
  if(wearer!==hero||g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||
-    payment?.activation!==enemyGrantActivation1074(g,hero)||!(payment.flamingLongswordPaid1061>=1))return false;
+    payment?.activation!==enemyGrantActivation1074(g,hero)||!(payment[paid]>=1))return false;
  if(attack.ranged||enemyWorld1074.key(statusRules33627.position(g,hero))!==target.tileKey)return false;
  const id=attack.equipmentCard1061,basic=!id||id==='BASIC'||id==='BASIC-EQ';
  if(!basic){
@@ -1136,7 +1141,7 @@ function verifyFlamingLongswordAttack1074(g,attack,hero,target,payment){
   if(!card||tags.some(trait=>['spell','shield','bow','monk'].includes(trait))||
     !tags.includes('martial')&&!/\bmake (?:a |one |1 )?(?:basic|weapon) attacks?\b/i.test(card.rules||''))return false;
  }
- payment.flamingLongswordPaid1061--;
+ payment[paid]--;
  return true;
 }
 function authorizeEtchedEquipmentAttack1061(g,q,attack,actor,claim,confirmed){
@@ -1910,8 +1915,17 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
   const chooseWandCurseHex=curseActor?()=>curseClaim?.stat:undefined;
   let weaponAttack=attack.weaponAttack===true;
   if(weaponAttack&&statusRules33627.wearWeapon(trial,attack.attackerId,'EQ006')){
-   weaponAttack=verifyFlamingLongswordAttack1074(trial,attack,hero,q,store.heroActionSpends?.[attack.attackerId]);
+   weaponAttack=verifyPaidSwordAttack1074(trial,attack,hero,q,store.heroActionSpends?.[attack.attackerId]);
    if(!weaponAttack)return {error:'Ignite needs the equipped Flaming Longsword and its current paid Weapon Attack.'};
+  }
+  if(attack.dragonStrike1061!==undefined){
+   const current=enemyWorld1074.dragonsteelEncounter(trial,hero,q.enemy);
+   if(typeof attack.dragonStrike1061!=='string'||!current||attack.dragonStrike1061!==current||
+      !verifyPaidSwordAttack1074(trial,attack,hero,q,store.heroActionSpends?.[hero],{
+       weapon:'EQ008',paid:'dragonsteelPaid1061',allowGrant:false
+      }))return {error:'Dragon Strike needs an unused Encounter and a paid Attack with the equipped Dragonsteel Longsword.'};
+   enemyWorld1074.recordDragonStrike(trial,current);
+   log('Dragonsteel Longsword — Dragon Strike: +3 Attack and ignore all Armor.');
   }
   const flamingLongswordRolls=attack.flamingLongswordRolls1061;
   if(flamingLongswordRolls!==undefined&&(!flamingLongswordRolls||typeof flamingLongswordRolls!=='object'||
@@ -3427,7 +3441,7 @@ function combatPublic3301(r){
  const tiles={};for(const [k,t] of Object.entries(g.tiles||{}))tiles[k]=(t?.enemies||[]).map(clone3301);
  const heroes=party3300(g);
  const quickStrike=Object.fromEntries(heroes.map(h=>[h,statusRules33627.body(g,h)?.statusActivation33627?.[quickStrike1061.field]||null]));
- return {quickStrike1061:clone3301(quickStrike),maulOfTheMountain1061:clone3301(g[maulOfTheMountain1061.field]||null),version:ROOM_COMBAT_VERSION_3301,seq:Number(r.combatSeq3301||0),round:Number(g.round||1),tiles,heroKills3259:{Aldric:Number(g.heroKills3259?.Aldric||0)},verifiedAttackTurns1061:Object.fromEntries(heroes.map(h=>[h,verifiedAttackTurn1061(g,h)])),staggerTurns1061:Object.fromEntries(heroes.map(h=>[h,g.mechanics33621?.heroes?.[h]?.staggerTurn||null])),[whetstone1061.field]:clone3301(g[whetstone1061.field]||null),[heroAttackValue1074.deepQuiverField]:clone3301(g[heroAttackValue1074.deepQuiverField]||null),[heroAttackValue1074.explosiveCrossbowField]:clone3301(g[heroAttackValue1074.explosiveCrossbowField]||null),[enemyWorld1074.dragonfireField]:clone3301(g[enemyWorld1074.dragonfireField]||null),[enemyWorld1074.steelBattleAxeField]:clone3301(g[enemyWorld1074.steelBattleAxeField]||null),...enemyMetadata1074(g)};
+ return {dragonsteelLongsword1061:clone3301(g[enemyWorld1074.dragonsteelField]||null),quickStrike1061:clone3301(quickStrike),maulOfTheMountain1061:clone3301(g[maulOfTheMountain1061.field]||null),version:ROOM_COMBAT_VERSION_3301,seq:Number(r.combatSeq3301||0),round:Number(g.round||1),tiles,heroKills3259:{Aldric:Number(g.heroKills3259?.Aldric||0)},verifiedAttackTurns1061:Object.fromEntries(heroes.map(h=>[h,verifiedAttackTurn1061(g,h)])),staggerTurns1061:Object.fromEntries(heroes.map(h=>[h,g.mechanics33621?.heroes?.[h]?.staggerTurn||null])),[whetstone1061.field]:clone3301(g[whetstone1061.field]||null),[heroAttackValue1074.deepQuiverField]:clone3301(g[heroAttackValue1074.deepQuiverField]||null),[heroAttackValue1074.explosiveCrossbowField]:clone3301(g[heroAttackValue1074.explosiveCrossbowField]||null),[enemyWorld1074.dragonfireField]:clone3301(g[enemyWorld1074.dragonfireField]||null),[enemyWorld1074.steelBattleAxeField]:clone3301(g[enemyWorld1074.steelBattleAxeField]||null),...enemyMetadata1074(g)};
 }
 function broadcastCombat3301(r,rn,extra={}){
  const combat=combatPublic3301(r);if(!combat)return;
@@ -3943,6 +3957,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  enemyWorld1074.preserveDragonfire(current,next,{freshAttempt});
  enemyWorld1074.preserveSteelWarhammer(current,next,{freshAttempt});
  enemyWorld1074.preserveSteelBattleAxe(current,next,{freshAttempt});
+ enemyWorld1074.preserveDragonsteel(current,next,{freshAttempt});
  enemyWorld1074.preserveSteelLongswordRiposte(current,next,{freshAttempt});
  statusRules33627.preserveArmorDefense1061(current,next,{phaseResult,freshAttempt});
  if(!freshAttempt&&current.reinforcedVolatile1061?.activation===enemyGrantActivation1074(next,'Malachar'))
@@ -4343,6 +4358,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  enemyWorld1074.preserveDragonfire(null,next,{freshAttempt:true});
  enemyWorld1074.preserveSteelWarhammer(null,next,{freshAttempt:true});
  enemyWorld1074.preserveSteelBattleAxe(null,next,{freshAttempt:true});
+ enemyWorld1074.preserveDragonsteel(null,next,{freshAttempt:true});
  enemyWorld1074.preserveSteelLongswordRiposte(null,next,{freshAttempt:true});
  nightSovereign1061.preserve(null,next,{freshAttempt:true});
  maulOfTheMountain1061.preserve(g,next);
@@ -5341,6 +5357,7 @@ wss.on('connection',ws=>{
      enemyWorld1074.preserveDragonfire(null,m.data.game,{freshAttempt:true});
      enemyWorld1074.preserveSteelWarhammer(null,m.data.game,{freshAttempt:true});
      enemyWorld1074.preserveSteelBattleAxe(null,m.data.game,{freshAttempt:true});
+     enemyWorld1074.preserveDragonsteel(null,m.data.game,{freshAttempt:true});
      enemyWorld1074.preserveSteelLongswordRiposte(null,m.data.game,{freshAttempt:true});
      nightSovereign1061.preserve(null,m.data.game,{freshAttempt:true});
      maulOfTheMountain1061.preserve(null,m.data.game);
@@ -6363,6 +6380,7 @@ wss.on('connection',ws=>{
       enemyWorld1074.preserveDragonfire(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       enemyWorld1074.preserveSteelWarhammer(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       enemyWorld1074.preserveSteelBattleAxe(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
+      enemyWorld1074.preserveDragonsteel(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       enemyWorld1074.preserveSteelLongswordRiposte(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       nightSovereign1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       maulOfTheMountain1061.preserve(r.adventureStarted?openingGame:null,snap.game);
@@ -6901,12 +6919,13 @@ wss.on('connection',ws=>{
    const titanClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.titanBasic1061);
    const furyCombat=garrukFury1061.qualifies(g,hero);
    const vampiricCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>enemyWorld1074.vampiricLongsword(g,event?.attack?.attackerId));
+   const dragonStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.dragonStrike1061!==undefined);
    const firstDamageEquipment=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>enemyWorld1074.steelWarhammer(g,h)||enemyWorld1074.steelBattleAxe(g,h));
    const journalAttack=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>q004Journal1061.isOpeningScout(g,enemyMap3301(g).get(event.enemyId)?.enemy));
    const chiefBefore=g[q004Journal1061.chiefField];
    const chiefAttack=!!chiefBefore&&!chiefBefore.defeat&&Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>
     q004Journal1061.boundChief(g,enemyMap3301(g).get(event.enemyId)?.enemy));
-   const perfectFormBaseline=drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||vampiricCombat||furyCombat||maulCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||dragonStrike||vampiricCombat||furyCombat||maulCombat||titanClaim||explosiveBoltClaim||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -7127,6 +7146,7 @@ wss.on('connection',ws=>{
      if(localStrike){rejectPerfectForm(`${localStrike.cardName} could not be saved. Try it again.`);return}
      if(drivingAttack){rejectPerfectForm('Driving Assault could not be saved. Try it again.');return}
      if(consecratingAttack){rejectPerfectForm('The Consecrating Attack could not be saved. Try it again.');return}
+     if(dragonStrike){rejectPerfectForm('The Dragon Strike could not be saved. Try it again.');return}
      if(enemyProof1074.sunderingChanged){rejectPerfectForm('The Steel Battle Axe damage could not be saved. Try it again.');return}
      if(vampiricCombat){rejectPerfectForm('The Vampiric Longsword damage could not be saved. Try it again.');return}
      if(journalAttack){rejectPerfectForm('The Goblin Scout’s defeat could not be saved. Try it again.');return}

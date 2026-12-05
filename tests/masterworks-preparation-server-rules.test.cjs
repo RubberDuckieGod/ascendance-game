@@ -200,12 +200,13 @@ test('CR061 room Reflection Offering transfers the stocked Rosary once and rolls
 });
 
 const materialStockVersions = {
- ironOreStock1061:3, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
+ ironOreStock1061:3, mythrilOreStock1061:2, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
  leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,
  arcaneResinStock1061:2,
 };
 for (const [material, itemId, stockField, extraCopies, otherId, otherField, priorVersion] of [
+ ['Mythril Ore', 'LT037', 'mythrilOreStock1061', 1, 'LT038', 'refinedIronStock1061'],
  ['Iron Ore', 'LT031', 'ironOreStock1061', 1, 'LT038', 'refinedIronStock1061'],
  ['Refined Iron', 'LT038', 'refinedIronStock1061', 2, 'LT039', 'steelIngotStock1061'],
  ['Steel Ingot', 'LT039', 'steelIngotStock1061', 4, 'LT038', 'refinedIronStock1061'],
