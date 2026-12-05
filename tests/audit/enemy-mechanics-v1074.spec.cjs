@@ -2980,7 +2980,8 @@ for(const {weapon,origin,destination,cost,endsAttack} of [
   expect(proof.damage-proof.reduced).toBe(2);
   const verify=game=>{
    const unit=game.heroRuntimeStates.Vaelis;
-   expect([unit.x,unit.y,unit.hp]).toEqual([destination,0,6-(endsAttack?0:proof.reduced)]);
+   const remainingHealth=endsAttack?6:Math.max(0,6-proof.reduced);
+   expect([unit.x,unit.y,unit.hp]).toEqual([destination,0,remainingHealth]);
    expect(unit.discard.filter(card=>card.uid===uid)).toHaveLength(1);
    expect(unit.apprenticeStaffUsedEncounter32611).toBe(weapon==='EQ061'?encounter:undefined);
    expect(game.enemyRules1074.apprenticeWandCasts1061?.Vaelis).toEqual(weapon==='EQ069'?{cardId:'H004-010',cardUid:uid,round:3}:undefined);
