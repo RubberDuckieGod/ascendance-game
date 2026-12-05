@@ -210,18 +210,22 @@ async function command(op,args={},h=controlledHero()){
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
  if(!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
-function localExtra(h,source){
+function localExtra(h,source,encounter=R.encounter(g)){
  if(window.ascWorldTreeBow1061?.pending(G(),h)||window.ascHealingSummonsRules33627?.passiveChoices(G(),h)[0]?.type==='livingArrowBloom')
   return fail('Finish the current Living Arrow choice before ending this turn.');
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
- const orb=source==='LT150',key=orb?R.orbScenarioKey(g):`${h}:${source}:${R.encounter(g)}`;
+ const orb=source==='LT150',key=orb?R.orbScenarioKey(g):`${h}:${source}:${encounter}`;
  if(orb?!R.orbAvailable(g,h):extra.used[key])return fail('This extra turn is not available.');
  window.ascStatus33627?.heroEnd(h);if(heroDefeated(h)){render();return {ended:true,fatal:true}}
  extra.used[key]=true;extra.active[h]=source;const b=R.body(g,h);b.actions=3;b.difficultPrepared=false;for(const n of ['turnAttackBonus','nextAttackBonus','movedTurn','connectedAttackThisTurn'])b[n]=0;
  const root=window.ascHeroRuntime3362?.root()||(g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}});if(root){root.counters['turn:'+h]=Math.max(1,Number(root.counters['turn:'+h]||0))+1;for(const key of Object.keys(root.turn))if(key.startsWith(h+'::'))delete root.turn[key]}
  window.ascStatus33627?.heroStart(h,{extra:true});if(!heroDefeated(h))drawCardsForHero(h,2);if(!heroDefeated(h)&&!heroHasCondition(h,'Stunned'))delete g.passedHeroes32521?.[h];log(`${heroDisplayName(h)} starts a full extra turn from ${source}: 3 Actions and 2 cards.`);render();return {extraTurn:source};
 }
-function localPendingExtra(h){if(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRelentlessFury1061?.pending(g,h))return;if(S(h).pendingNight){delete S(h).pendingNight;localExtra(h,'EQ044')}}
+function localPendingExtra(h){
+ if(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRelentlessFury1061?.pending(g,h))return;
+ const pending=S(h).pendingNight;if(!pending)return;
+ delete S(h).pendingNight;localExtra(h,'EQ044',typeof pending==='string'?pending:undefined);
+}
 function attackMods(h,c,q){
  const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0},enemyId=q.en?.roomEnemyId3301,traits=String(c?.traits||'');
  const priorWhetstone=g.pendingWeaponAttack33621?.whetstone1061,priorFletching=g.pendingWeaponAttack33621?.owlbearFletching1061,priorOil=g.pendingWeaponAttack33621?.goblinbaneOil1061;
@@ -246,7 +250,7 @@ function attackMods(h,c,q){
  }
  return mods;
 }
-function afterAttack(h,c,q,damage,dead){
+function afterAttack(h,c,q,damage,dead,attackEncounter){
  R.markAttack(g,h);
  if(dead&&globalThis.ascStatusRules33627){const rules=ascStatusRules33627,effect=rules.killEffects(rules.body(g,h),{round:g.round,token:rules.body(g,h)?.statusActivation33627?.start||R.turn(g,h)});if(effect.heal)healHeroBy(h,effect.heal,'Bloodthirsty')}
  if(damage<=0)return;const s=S(h),enc=R.encounter(g);
@@ -258,7 +262,7 @@ function afterAttack(h,c,q,damage,dead){
   if(s.stance==='Frost'&&/cold|frost|ice/i.test([c?.traits,c?.rules].join(' '))&&q.en.hp>0){addCond(q.en,'Slowed');q.en.slowedUntilActivation=true}
   if(s.stance==='Storm'&&/lightning|storm|thunder/i.test([c?.traits,c?.rules].join(' '))){const other=(q.t.enemies||[]).find(en=>en!==q.en&&en.hp>0);if(other){other.hp=Math.max(0,other.hp-1);log(`Worldheart Storm: ${other.name} suffers 1 Lightning chain damage.`);if(!other.hp){q.t.enemies=q.t.enemies.filter(en=>en!==other);recordKill32521?.(h,other,'Worldheart Storm')}}}
  }
- if(dead&&eq(h,'EQ044')&&!remote()&&!g.extraTurns33621?.used?.[`${h}:EQ044:${enc}`])s.pendingNight=true;
+ if(dead&&eq(h,'EQ044')&&!remote()&&!g.extraTurns33621?.used?.[`${h}:EQ044:${attackEncounter}`])s.pendingNight=attackEncounter;
 }
 function freeMoveAllowed(h){const allowed=R.freeMoveAllowed(g,h);if(!allowed)log('Skullcrusher — Heavy Swing: make an Attack before taking a free Move.');return allowed}
 async function rapidFire(h=controlledHero()){
@@ -445,11 +449,11 @@ function install(){
   const old=window[name];if(typeof old!=='function')continue;window[name]=function(){
    if(legacyDepth)return old.apply(this,arguments);const args=[...arguments],en=name==='playCard'?args[1]:args[0],ref=en&&findE(en);if(!ref||en.hp<=0)return old.apply(this,arguments);
    if(name==='playCard'&&(g.phase!=='Hero Phase'||g.actions<(args[2]?.cost??1)||!livingEnemies(cur()).includes(en)))return old.apply(this,arguments);
-   const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t},mods=attackMods(h,card,q),before=en.hp,base=window.aldricBaseAttackValue;
+   const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t},attackEncounter=R.encounter(g),mods=attackMods(h,card,q),before=en.hp,base=window.aldricBaseAttackValue;
    if(bonusIndex!==null)args[bonusIndex]=Number(args[bonusIndex]||0)+mods.bonus;else window.aldricBaseAttackValue=function(){return base.apply(this,arguments)+mods.bonus};
    legacyDepth++;let out;try{out=old.apply(this,args)}finally{legacyDepth--;if(bonusIndex===null)window.aldricBaseAttackValue=base}
    if(mods.post&&en.hp>0){en.hp=Math.max(0,en.hp-mods.post);if(!en.hp){q.t.enemies=q.t.enemies.filter(e=>e!==en);recordKill32521?.(h,en,'Weapon damage');q001AfterEnemyDefeat?.()}}
-   afterAttack(h,card,q,Math.max(0,before-en.hp),en.hp<=0);return out;
+   afterAttack(h,card,q,Math.max(0,before-en.hp),en.hp<=0,attackEncounter);return out;
   };
  }
  const end=window.endTurn;window.endTurn=function(){if(!boundRoom()&&g?.extraTurns33621)g.extraTurns33621.active={};return end.apply(this,arguments)};

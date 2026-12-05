@@ -1260,10 +1260,11 @@ for(const [recipeId,trophy,otherTrophy,cost,resultName] of [
  }
 });
 
-for(const [recipeId,resultId,materials] of [
- ['CR113','EQ036',[['LT151',1],['LT100',2],['LT070',2]]],
- ['CR195','Legendary Treasure',[['LT151',1],['LT098',1],['LT105',1]]],
-]) test(`${recipeId} room settles the named Crown craft once at the High Forge across save failure, replay and restart`,{timeout:20000},async()=>{
+for(const [recipeId,resultId,materials,expectedName,goldCost] of [
+ ['CR113','EQ036',[['LT151',1],['LT100',2],['LT070',2]],'Spear of the First King',0],
+ ['CR195','Legendary Treasure',[['LT151',1],['LT098',1],['LT105',1]],'Restored Crown of the First King',0],
+ ['CR118','EQ044',[['LT066',1],['LT104',1],['LT155',1]],"Night's Whisper",270],
+]) test(`${recipeId} room settles the named ${recipeId==='CR118'?'Artifact':'Crown'} craft once at the High Forge across save failure, replay and restart`,{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),`asc-first-king-${recipeId}-`)),players=[];
  let host;
  try{
@@ -1275,8 +1276,12 @@ for(const [recipeId,resultId,materials] of [
    questRewardReceipts33622:{forge:{...completed,instance,source:'mountain-heart-choice',mountainHeartChoice:'Harmonize'}}});
   game.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,visited:true,enemies:[]}};
   game.lyra.x=0;game.reputation=2;
-  game.lootAcquired321={LT151:true};
-  game.firstKingCrown1061={hero:'Aldric',locationId:'L083',quest:'Q020',reputation:2};
+  if(recipeId==='CR118'){
+   game.gold=400;game.campaign.factionReputation3342={};
+  }else{
+   game.lootAcquired321={LT151:true};
+   game.firstKingCrown1061={hero:'Aldric',locationId:'L083',quest:'Q020',reputation:2};
+  }
   game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
   if(recipeId==='CR113')game.inventory.Lyra.push(item('LT155',1));
   game.equipmentDecks={Legendary:['EQ043']};
@@ -1288,7 +1293,7 @@ for(const [recipeId,resultId,materials] of [
   const command={id:`first-king-${recipeId}`,op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(before),recipeId,craftSite:'L089'};
   const noVisit=await actor.command({...command,id:command.id+'-no-visit',craftSite:undefined});
   assert.equal(noVisit.type,'DOWNTIME_COMMAND_REJECTED');
-  assert.match(noVisit.data.reason,/functioning High Forge/);
+  assert.match(noVisit.data.reason,/functioning High Forge|Requires Legendary Forge/);
   await fs.mkdir(file+'.tmp');
   const failed=await actor.command(command);
   assert.equal(failed.type,'DOWNTIME_COMMAND_REJECTED');
@@ -1298,11 +1303,10 @@ for(const [recipeId,resultId,materials] of [
   const accepted=await actor.command(command);
   assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
   assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),materials);
-  assert.equal(accepted.data.result.goldSpent,0);
-  const expectedName=recipeId==='CR113'?'Spear of the First King':'Restored Crown of the First King';
+  assert.equal(accepted.data.result.goldSpent,goldCost);
   const verify=state=>{
-   assert.deepEqual([state.gold,state.actions,state.reputation],[before.gold,before.actions,before.reputation]);
-   assert.deepEqual(state.inventory.Aldric,recipeId==='CR113'?[{key:'equipment:EQ036',kind:'equipment',id:'EQ036',qty:1}]:[]);
+   assert.deepEqual([state.gold,state.actions,state.reputation],[before.gold-goldCost,before.actions,before.reputation]);
+   assert.deepEqual(state.inventory.Aldric,resultId.startsWith('EQ')?[{key:'equipment:'+resultId,kind:'equipment',id:resultId,qty:1}]:[]);
    assert.deepEqual(state.inventory.Lyra,before.inventory.Lyra);
    assert.deepEqual(state.lootDeck,before.lootDeck);
    assert.deepEqual(state.lootDiscard,materials.flatMap(([id,qty])=>Array(qty).fill(id)));
