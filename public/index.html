@@ -5351,7 +5351,6 @@ function enemyTags321(e){return String([e?.type,e?.family,e?.traits,e?.name].fla
 function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags321(e),b=0,ignore=0,post=0;
  if(ids.includes('EQ045')&&/beast/.test(tags))post+=1;
  if(ids.includes('EQ059')&&/(boss|elite)/.test(tags))post+=3;
- if(ids.includes('EQ112')&&/goblin/.test(tags))post+=1;
  if(ids.includes('EQ115')&&currentHeroTile(hero)?.traits?.includes('Consecrated'))post+=1;
  if(ids.includes('EQ106')&&currentHeroTile(hero)?.traits?.includes('Arcane'))b+=1;
  if(ids.includes('EQ113')&&/(Watchtower|Ridge|Cliff|Tower)/i.test([currentHeroTile(hero)?.name,...(currentHeroTile(hero)?.traits||[])].join(' ')))b+=1;

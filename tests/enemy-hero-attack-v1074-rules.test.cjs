@@ -6,6 +6,7 @@ const path=require('node:path');
 const A=require('../public/enemy-hero-attack-v1074.js');
 const H=require('../public/hero-reference-33628.js');
 const S=require('../public/status-rules-33627.js');
+const W=require('../public/enemy-world-v1074.js');
 const piece={id:'totem',kind:'TribalTotem',key:'0,0',hp:5,armor:0,hostile:true,destructible:true};
 function fixture(hero='Aldric'){
  const g={round:2,phase:'Hero Phase',activeHero:hero,partyHeroes:[hero],hero:{x:0,y:0},hp:12,maxHp:12,actions:3,conditions:[],levels:{},equipped:{},heroRuntimeStates:{},tiles:{'0,0':{id:'L001',name:'Clearing',terrain:'Forest',enemies:[],edges:{}}},campaign:{currentQuest:'Q003',day:1}};
@@ -135,4 +136,29 @@ test('Enemy-only target marks never increase damage against a hostile Object',()
 test('a validated Totem attack uses actual permanent stats, not client-supplied cached baseAttack',()=>{
  const g=fixture('Aldric');g.baseAttack=999;g.cachedAttack=999;g.equipped.Aldric.Weapon='EQ003';
  assert.equal(A.resolve(g,'Aldric',piece).attackValue,3);
+});
+
+test('Goblin Cleaver adds one to a damaging Hero Attack and respects the original damage defenses',()=>{
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Slashing'};
+ for(const {id,conditions=[],equipped='EQ112',heroConditions=[],frame=attack,damage=2,expected} of [
+  {id:'E001',expected:3},
+  {id:'E001',conditions:['Protected'],expected:2},
+  {id:'E001',conditions:['Barrier'],expected:0},
+  {id:'E001',damage:0,expected:0},
+  {id:'E001',equipped:null,expected:2},
+  {id:'E001',heroConditions:['Disarmed'],expected:2},
+  {id:'E001',frame:{...attack,isAttack:false},expected:2},
+  {id:'E013',frame:{...attack,weaponAttack:false},expected:3},
+  {id:'E015',expected:0},
+  {id:'E020',expected:2},
+ ]){
+  const game=fixture();
+  game.equipped.Aldric.Weapon=equipped;
+  game.conditions=heroConditions;
+  const enemy={workbookId:id,name:W.C.byId[id].name,hp:6,max:6,conditions};
+  game.tiles['0,0'].enemies=[enemy];
+  const result=W.damageEnemy(game,enemy,damage,frame);
+  assert.equal(result.damage,expected);
+  assert.equal(enemy.hp,6-expected);
+ }
 });
