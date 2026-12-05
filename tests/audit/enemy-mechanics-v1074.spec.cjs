@@ -3760,6 +3760,79 @@ for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCar
  });
 }
 
+const halfHealthAttackCards=[
+ {hero:'Garruk',id:'H012-005',name:'Bloodied Strike',subject:'Hero',cost:1,baseBonus:0,halfBonus:3,
+  maxHealth:12,rules:'Make an Attack. If Garruk is at half his Maximum Health or less, this Attack gains +3 Attack.'},
+ {hero:'Garruk',id:'H012-006',name:"Executioner's Swing",subject:'Enemy',cost:2,baseBonus:3,halfBonus:2,
+  maxHealth:12,rules:'Make an Attack with +3 Attack. If the target is at half its Maximum Health or less, gain an additional +2 Attack.'},
+ {hero:'Lucien',id:'H015-010',name:'Finishing Thrust',subject:'Enemy',cost:2,baseBonus:2,halfBonus:2,
+  maxHealth:9,rules:'Make an Attack with +2 Attack. If the target is at half its Maximum Health or less, gain +2 additional Attack.'},
+];
+
+for(const multi of [false,true])for(const card of halfHealthAttackCards)for(const atHalf of [false,true]){
+ test(`${multi?'Room':'Solo'}: printed half-Health Attack for ${card.name} ${atHalf?'at half':'just above half'}`,async({browser},info)=>{
+  test.setTimeout(55000);
+  const {hero,id,name,subject,cost,baseBonus,halfBonus,maxHealth,rules}=card;
+  const heroHp=subject==='Hero'?maxHealth/2+Number(!atHalf):maxHealth;
+  const enemyHp=subject==='Enemy'?20+Number(!atHalf):40;
+  const maximumFields=subject==='Enemy'&&atHalf?{max:undefined,maxHp:40}:{max:40};
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:cost,Aldric:3},
+   heroes:{[hero]:{hp:heroHp,maxHp:maxHealth},Aldric:{key:'-2,0'}},cards:{[hero]:[id]},
+   enemies:[{id:'E001',patch:{hp:enemyHp,...maximumFields,armor:1}},
+    {id:'E020',key:'1,0',patch:{hp:40,max:40,armor:1}}]},multi);
+  const [actor,peer]=room.pages;
+  const read=page=>page.evaluate(h=>{
+   const body=runtimeHeroState(h),target=g.tiles['0,0'].enemies[0];
+   return {health:heroCurrentHp(h),maximum:heroMaxHp(h),actions:heroActionCount(h),position:heroPos(h),
+    hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    enemy:{hp:target.hp,max:target.max||target.maxHp,armor:effArmor(target)},decoy:g.tiles['1,0'].enemies[0].hp};
+  },hero);
+  try{
+   const {held,targets,maximumField}=await actor.evaluate(({hero,id})=>{
+    const hand=runtimeHeroState(hero).hand;
+    return {held:hand.map(({id,uid,name,cost,rules,range,target,category,speed})=>
+      ({id,uid,name,cost,rules,range,target,category,speed})),
+     targets:extraLegalEnemyTargets(hero,hand.find(held=>held.id===id)).map(({x,y,dist})=>({key:`${x},${y}`,distance:dist})),
+     maximumField:g.tiles['0,0'].enemies[0].max?'max':'maxHp'};
+   },{hero,id});
+   expect(held).toHaveLength(1);
+   expect(held[0]).toMatchObject({id,name,cost,rules,range:'Your Location',target:'One Enemy',category:'Attack',speed:'Action'});
+   expect(targets).toEqual([{key:'0,0',distance:0}]);
+   expect(maximumField).toBe(subject==='Enemy'&&atHalf?'maxHp':'max');
+   const [{uid}]=held;
+   const before=await read(actor);
+   expect(before).toEqual({health:heroHp,maximum:maxHealth,actions:cost,position:{x:0,y:0},
+    hand:[uid],discard:[],enemy:{hp:enemyHp,max:40,armor:1},decoy:40});
+   const base=await actor.evaluate(h=>extraAttack(h),hero);
+   const bonus=baseBonus+(atHalf?halfBonus:0);
+   const damage=base+bonus-before.enemy.armor;
+   expect(damage).toBeGreaterThan(0);
+   expect(damage).toBeLessThan(enemyHp);
+   const button=actor.locator('#runtimeHeroHand button').filter({hasText:name});
+   await expect(button).toBeEnabled();
+   await button.click();
+   const expected={...before,actions:0,hand:[],discard:[uid],enemy:{...before.enemy,hp:enemyHp-damage}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+   let attacks=[];
+   if(peer){
+    const game=await canonical(peer),body=game.heroRuntimeStates[hero],target=game.tiles['0,0'].enemies[0];
+    expect({actions:body.actions,health:body.hp,discard:body.discard.map(card=>card.uid)}).toEqual({actions:0,health:heroHp,discard:[uid]});
+    expect({hp:target.hp,max:target.max||target.maxHp,armor:target.armor}).toEqual(expected.enemy);
+    expect(game.tiles['1,0'].enemies[0].hp).toBe(40);
+    attacks=await actor.evaluate(cardId=>enemyAudit1074.commands.flatMap(({message})=>(message.data.enemyEvents1074||[])
+     .filter(event=>event.attack?.equipmentCard1061===cardId)
+     .map(event=>({command:message.data.id,target:event.enemyId,actor:event.attack.attackerId,damage:event.afterDamage,
+      acknowledged:enemyAudit1074.packets.some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===message.data.id)}))),id);
+    expect(attacks).toEqual([{command:expect.any(String),target:target.roomEnemyId3301,actor:hero,damage,acknowledged:true}]);
+   }
+   await reload(room,multi?1:0);
+   for(const page of room.pages)expect(await read(page)).toEqual(expected);
+   await info.attach('printed-half-health-attacks',{body:JSON.stringify({card,held,maximumField,atHalf,before,base,
+    bonus,damage,expected,attacks},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ });
+}
+
 const localAreaAttackCards=[
  {hero:'Thorne',id:'H007-004',name:"Nature's Wrath",rules:"Make an Attack with +1 Attack against each Enemy in Thorne's Location."},
  {hero:'Cassian',id:'H008-004',name:'Crescendo',rules:"Make an Attack with +1 Attack against each Enemy in Cassian's Location."},
