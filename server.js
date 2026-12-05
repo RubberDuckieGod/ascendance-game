@@ -2442,7 +2442,7 @@ function prepareEnemyMoves1074(g,cmd,actor){
   const ordinary=!ev.forced&&(ev.ordinaryPaid1061===true||ev.heavySwingFree1061===true||planned);
   const route=trial.campaign?.currentQuest==='Q047'&&enemyWorld1074.M.movementCost(trial,h,from,to,enemyStore1074(trial).pieces);
   const special=['Teleport','Blink','Dimension Door'].includes(ev.specialMove1061)&&!ordinary;
-  const cost=enemyWorld1074.moveCost(trial,h,to,{forced:!!ev.forced,free:!!ev.free||!!shortcut,moveAction:ordinary,arrowsMove:!special});if(!cost.allowed)return {error:cost.error};
+  const cost=enemyWorld1074.moveCost(trial,h,to,{forced:!!ev.forced,forcedKind:ev.forcedKind1061,free:!!ev.free||!!shortcut,moveAction:ordinary,arrowsMove:!special});if(!cost.allowed)return {error:cost.error};
   if(cost.arrows||ev.arrowsMove1061){
    if(!explicit.length||!isDeepStrictEqual(ev.arrowsMove1061,cost.arrows)||!enemyWorld1074.openRevealedConnection(trial,from,to))
     return {error:'The first voluntary Move during Arrows of the Dead needs its exact encounter cost.'};

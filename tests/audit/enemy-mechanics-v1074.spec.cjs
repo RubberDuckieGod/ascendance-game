@@ -72,7 +72,7 @@ function fixture(options={}){
   const startingWeapon=g.equipped[hero]?.Weapon;
   g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
-   if(!['EQ073','EQ019','EQ034','EQ090'].includes(item))continue;
+   if(!['EQ073','EQ019','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
@@ -2214,6 +2214,96 @@ async function trackIncomingArmor(room,hero){
   };
  },hero);
 }
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ093 Fortress reduces the live Spearman Attack with two engaged Enemies`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const results=[];
+ for(const secondKey of ['1,0','0,0']){
+  const room=await setup(browser,{
+   party:['Mira','Lyra'],actor:'Mira',turnActions:{Mira:3,Lyra:3},
+   heroes:{Mira:{key:'0,0'},Lyra:{key:'3,0',stealth:true,vanishUntargetable:true}},
+   equipped:{Mira:{Armor:'EQ093'}},
+   enemies:[{id:'E003',patch:{attack:11,move:0}},{id:'E020',key:secondKey,patch:{attack:0,move:0}}],
+  },multi);
+  const [host,peer]=room.pages;
+  try{
+   await trackIncomingArmor(room,'Mira');
+   const before=await host.evaluate(()=>({armor:heroArmorValue('Mira'),hp:heroCurrentHp('Mira'),name:heroDisplayName('Mira'),
+    stock:g.equipmentDecks.Epic.filter(item=>item==='EQ093').length,worn:g.equipped.Mira.Armor,
+    engaged:g.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).length}));
+   expect(before).toMatchObject({stock:0,worn:'EQ093',engaged:secondKey==='0,0'?2:1});
+   await finishRound(room);
+   const measured=await host.evaluate(()=>({
+    attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy==='E003'&&hit.hero==='Mira'),
+    damage:enemyAudit1074.armorHits,hp:heroCurrentHp('Mira'),
+    log:g.adventureLog.filter(line=>typeof line==='string'&&line.includes('Goblin Spearman')&&line.includes(`damage to ${heroDisplayName('Mira')}.`)),
+   }));
+   expect(measured.attacks).toHaveLength(1);
+   const {die,attackValue,rawDamage}=measured.attacks[0];
+   expect(die+attackValue-before.armor).toBeGreaterThan(1);
+   expect(rawDamage).toBe(die+attackValue-before.armor);
+   expect(measured.log).toContain(`Goblin Spearman: ${die} + Attack ${attackValue} − ${before.name} Armor ${before.armor} = ${rawDamage} damage to ${before.name}.`);
+   expect(measured.hp).toBe(before.hp-measured.damage.reduce((total,hit)=>total+hit.dealt,0));
+   if(multi){
+    const saved=await canonical(peer);
+    expect(saved.heroRuntimeStates.Mira.hp).toBe(measured.hp);
+    expect(saved.equipped.Mira.Armor).toBe('EQ093');
+    await reload(room,0);
+    expect((await canonical(host)).heroRuntimeStates.Mira.hp).toBe(measured.hp);
+   }
+   results.push({secondKey,before,die,attackValue,rawDamage,measured});
+  }finally{await room.close();}
+ }
+ const [nearby,engaged]=results;
+ expect(engaged.die).toBe(nearby.die);
+ expect(engaged.attackValue).toBe(nearby.attackValue);
+ expect(engaged.before.armor).toBe(nearby.before.armor+1);
+ expect(engaged.rawDamage).toBe(nearby.rawDamage-1);
+ await info.attach('fortress-plate-comparison',{body:JSON.stringify(results,null,2),contentType:'application/json'});
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ093 Immovable stops the War Chief Push and Dorga Pull`,async({browser},info)=>{
+ test.setTimeout(100000);
+ const results=[];
+ for(const {id,key} of [{id:'E010',key:'0,0'},{id:'E060',key:'1,0'}]){
+  for(const wearsPlate of [false,true]){
+   const room=await setup(browser,{
+    party:['Mira','Lyra'],actor:'Mira',turnActions:{Mira:3,Lyra:3},
+    heroes:{Mira:{key:'0,0'},Lyra:{key:'3,0',stealth:true,vanishUntargetable:true}},
+    equipped:{Mira:{Armor:wearsPlate?'EQ093':null}},
+    tiles:{'0,0':{edges:{E:1}},'1,0':{edges:{W:1}}},
+    enemies:[{id,key,patch:{attack:11,move:0}}],
+   },multi);
+   const [host,peer]=room.pages;
+   try{
+    await trackIncomingArmor(room,'Mira');
+    const hpBefore=await host.evaluate(()=>heroCurrentHp('Mira'));
+    await finishRound(room);
+    const after=await host.evaluate(id=>({
+     hp:heroCurrentHp('Mira'),position:heroPos('Mira'),
+     attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy===id&&hit.hero==='Mira'),
+     activations:enemyAudit1074.activations.filter(activation=>activation.enemy===id),
+     blocks:g.adventureLog.filter(line=>typeof line==='string'&&line.includes('Fortress Plate — Immovable prevents the Push or Pull.')),
+    }),id);
+    expect(after.activations).toHaveLength(1);
+    expect(after.position).toEqual({x:wearsPlate?0:1,y:0});
+    expect(after.blocks).toHaveLength(wearsPlate?1:0);
+    if(id==='E010'){
+     expect(after.attacks).toHaveLength(1);
+     expect(after.hp).toBeLessThan(hpBefore);
+    }
+    if(multi){
+     const saved=await canonical(peer);
+     expect(saved.heroRuntimeStates.Mira).toMatchObject({x:after.position.x,y:0,hp:after.hp});
+     await reload(room,0);
+     expect((await canonical(host)).heroRuntimeStates.Mira).toMatchObject({x:after.position.x,y:0,hp:after.hp});
+    }
+    results.push({id,wearsPlate,hpBefore,after});
+   }finally{await room.close();}
+  }
+ }
+ await info.attach('fortress-plate-forced-movement',{body:JSON.stringify(results,null,2),contentType:'application/json'});
+});
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ087 Overlapping Plates saves the first ranged reduction after Reach and melee`,async({browser})=>{
  test.setTimeout(90000);

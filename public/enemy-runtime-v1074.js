@@ -3220,7 +3220,8 @@ function install(){
   if(forced&&Tower?.protectsPush(G(),h,source.forcedKind||label)){log('Tower Shield — Fortress prevents the Push.');return false}
   const moveAction=!moving&&source.freeMoveAction===true;
   const arrowsMove=!specialMove1061&&(!boundObjectiveRoom()||G().phase==='Hero Phase'&&!window.ascEnemyImmediateWorker1074);
-  const cost=W.moveCost(G(),h,x+','+y,{forced,free:!moving,moveAction,arrowsMove});
+  const forcedKind=source.forcedKind||label;
+  const cost=W.moveCost(G(),h,x+','+y,{forced,forcedKind,free:!moving,moveAction,arrowsMove});
   if(!cost.allowed){log(cost.error);return false}
   if(!moving&&!forced&&availableMovementActions(G(),h,cost)<cost.cost){log('This Move needs '+cost.cost+' additional Action.');return false}
   if(moving)return entry.apply(this,arguments);

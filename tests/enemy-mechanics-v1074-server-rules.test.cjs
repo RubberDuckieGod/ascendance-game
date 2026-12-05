@@ -152,6 +152,94 @@ function damagePacket(g,amount,options={}){
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
 
+test('Fortress Plate rejects the printed Push and Pull movement receipts in authenticated rooms',async()=>{
+ for(const {id,ability} of [{id:'E010',ability:'CrushingBlow'},{id:'E060',ability:'ReelIn'}]){
+  for(const equipped of [true,false]){
+   const {a,b,name}=await room(id,{setup(g,en){
+    g.equipped.Lyra.Armor=equipped?'EQ093':null;
+    g.lyra.baseArmor=equipped?5:0;
+    if(id==='E060'){
+     g.hero.x=1;
+     g.tiles['0,0'].enemies.pop();
+     g.tiles['1,0'].enemies.push(en);
+    }
+    const guard={...copy(C.get('E003')),enemyId:'E003',enemyUid1074:'plate-test-second-enemy',hp:1,conditions:[],enemyState1074:{}};
+    g.tiles['0,0'].enemies.unshift(guard);
+   }});
+   const read=async()=>((await b.canonical()).data.game);
+   const g=await read(),source=W.all(g).find(row=>W.enemyId(row.en)===id).en;
+   if(equipped){
+    const armorNow=W.normalHero(g,'Lyra').armor;
+    assert.equal(armorNow,id==='E010'?6:5);
+   }
+   const ctx=W.context(g,source),lyra=ctx.heroes.find(hero=>hero.id==='Lyra');
+   const plan=id==='E010'?W.A.afterDamage(ctx,lyra,1):W.A.activationStart(ctx);
+   const effect=plan.effects.find(effect=>effect.type==='moveHero'&&effect.ability===`${id}.${ability}`);
+   assert.equal(effect?.targetId,'Lyra');
+   assert.equal(effect.toKey,'1,0');
+   const receipt={hero:'Lyra',fromKey:effect.fromKey,toKey:effect.toKey,forced:effect.forced,
+    forcedKind1061:effect.ability,surcharge:0,entryHpDelta:0};
+   const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',to:{x:1,y:0}}],enemyMoves1074:[receipt]});
+   assert.equal(moved.type,equipped?'HERO_COMMAND_REJECTED':'HERO_COMMAND_ACK',moved.data.reason);
+   if(equipped){
+    assert.match(moved.data.reason,/Fortress Plate.*Immovable/);
+    assert.equal((await read()).lyra.x,0);
+    if(id==='E010'){
+     const defeated=await hit(a,1);
+     assert.equal(defeated.ack.type,'COMBAT_COMMAND_ACK',defeated.ack.data.reason);
+     const after=await read();
+     assert.equal(after.tiles['0,0'].enemies.length,1);
+     assert.equal(W.normalHero(after,'Lyra').armor,5);
+    }
+    const closed=once(a.ws,'close');a.ws.terminate();await closed;
+    const owner=await connect(name,'Lyra');
+    await owner.wait(owner.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+    const rejoined=(await owner.canonical()).data.game;
+    assert.equal(rejoined.lyra.x,0);
+    assert.equal(W.normalHero(rejoined,'Lyra').armor,5);
+   }else assert.equal((await read()).lyra.x,1);
+  }
+ }
+});
+
+test('Fortress Plate keeps the printed Push and Pull out of authenticated Enemy Phase resolution',async()=>{
+ for(const {id,ability} of [{id:'E010',ability:'CrushingBlow'},{id:'E060',ability:'ReelIn'}]){
+  const {a,b,name}=await room(id,{setup(g,en){
+   g.equipped.Lyra.Armor='EQ093';
+   if(id==='E060'){
+    g.hero.x=1;
+    g.tiles['0,0'].enemies.pop();
+    g.tiles['1,0'].enemies.push(en);
+   }
+  }});
+  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const at=a.messages.length;
+  assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  const job=(await a.wait(at,message=>message.type==='ROUND_RESOLVE')).data;
+  const state=(await a.canonical()).data,g=state.game,source=one(g),logs=[];
+  g.phase='Enemy Phase';
+  const options={log(line){logs.push(line);(g.adventureLog??=[]).unshift(line)}};
+  let plan;
+  if(id==='E010'){
+   const lyra=W.normalHero(g,'Lyra');
+   const hit={type:'damage',targetId:'Lyra',sourceId:id,sourceUid:W.uid(g,source),amount:1,ability:`${id}.${ability}`};
+   assert.equal(W.apply(g,hit,options),true);
+   plan=W.run(g,source,'afterDamage',[lyra,1],options);
+  }else plan=W.activationStart(g,source,options);
+  assert.ok(plan.effects.some(effect=>effect.type==='moveHero'&&effect.ability===`${id}.${ability}`&&effect.toKey==='1,0'));
+  assert.ok(logs.some(line=>line.includes('Fortress Plate — Immovable')));
+  Object.assign(g,{round:job.round+1,phase:'Hero Phase'});
+  const result={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+  const committed=await a.wait(a.send('ROUND_RESOLVE_RESULT',result),packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type));
+  assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+  assert.equal(saved.lyra.x,0);
+  assert.equal(saved.lyra.hp,id==='E010'?7:8);
+  assert.equal(saved.equipped.Lyra.Armor,'EQ093');
+ }
+});
+
 test('Light Crossbow reduces real Armor in the owner-only Night Sovereign Attack and after room rejoin',async()=>{
  const Night=require('../public/night-sovereign-1061.js');
  const {a,b,name}=await room('E018',{enemy:{hp:40,max:40},setup(g){
