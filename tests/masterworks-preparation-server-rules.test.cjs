@@ -252,7 +252,7 @@ test('CR061 room Reflection Offering transfers the stocked Rosary once and rolls
 const materialStockVersions = {
  ironOreStock1061:3, mythrilOreStock1061:2, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
  leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
- manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,
+ ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:3,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,
  arcaneResinStock1061:2,
 };
 for (const [material, itemId, stockField, extraCopies, otherId, otherField, priorVersion] of [
@@ -269,7 +269,11 @@ for (const [material, itemId, stockField, extraCopies, otherId, otherField, prio
  ['Arcane Resin', 'LT065', 'arcaneResinStock1061', 1, 'LT062', 'manaCrystalStock1061'],
  ['Moonstone', 'LT105', 'moonstoneStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
  ['Spirit Essence', 'LT068', 'spiritEssenceStock1061', 1, 'LT070', 'blessedSilverStock1061'],
- ['Blessed Silver', 'LT070', 'blessedSilverStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
+ ['Blessed Silver from a one-copy save', 'LT070', 'blessedSilverStock1061', 2, 'LT068', 'spiritEssenceStock1061'],
+ ['Blessed Silver from a two-copy save', 'LT070', 'blessedSilverStock1061', 1, 'LT068', 'spiritEssenceStock1061', 2],
+ ['Ancient Bark', 'LT045', 'ancientBarkStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
+ ['Aether Bloom', 'LT067', 'aetherBloomStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
+ ['Warg Hide', 'LT086', 'wargHideStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
  ['Goblin Tooth', 'LT072', 'goblinToothStock1061', 2, 'LT038', 'refinedIronStock1061'],
  ['Goblin Banner Scrap', 'LT073', 'goblinBannerScrapStock1061', 2, 'LT038', 'refinedIronStock1061'],
 ]) test(`${material} stock migrates a serialized legacy room once and survives compatibility sync and restart`, {timeout: 20000}, async () => {
@@ -283,6 +287,7 @@ for (const [material, itemId, stockField, extraCopies, otherId, otherField, prio
   game.inventory.Aldric = [item(otherId, 1)];
   if (itemId === 'LT100') game.lootDiscard = [itemId];
   else game.inventory.Aldric.push(item(itemId, 1));
+  if (itemId === 'LT070' && priorVersion === 2) game.lootDiscard = [itemId];
   if (itemId === 'LT031') {
    game.lootDeck = game.lootDeck.filter(id => id !== itemId);
    game.inventory.Lyra = [];
@@ -343,8 +348,9 @@ test('CR151 room discovers Forge-Shrine through paid Explore, then refines stock
    edges:{N:1,E:1,S:0,W:1},revealed:true,visited:true,enemies:[]}};
   game.pool=[shrine];game.round=1;game.lyra.x=0;
   game.inventory.Aldric=[item('LT097',1),item('LT059',1),item('LT068',1)];
-  game.lootDeck=['LT039','LT070','LT015','LT068','LT070'];game.lootDiscard=[];
-  Object.assign(game.campaign,{spiritEssenceStock1061:2,blessedSilverStock1061:2});
+  game.lootDeck=['LT039','LT070','LT015','LT068','LT070','LT070'];game.lootDiscard=[];
+  Object.assign(game.campaign,{spiritEssenceStock1061:2,blessedSilverStock1061:3,
+   ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2});
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host = await startHost(dir,port);
   const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
@@ -412,9 +418,9 @@ test('CR151 room discovers Forge-Shrine through paid Explore, then refines stock
   const after=(await rejoined.state()).data.game;
   assert.equal(after.gold,beforeCraft.data.game.gold-30);
   assert.equal(after.actions,beforeCraft.data.game.actions);
-  assert.deepEqual(after.lootDeck,['LT039','LT015','LT068','LT070']);
+  assert.deepEqual(after.lootDeck,['LT039','LT015','LT068','LT070','LT070']);
   assert.equal(after.campaign.spiritEssenceStock1061,2);
-  assert.equal(after.campaign.blessedSilverStock1061,2);
+  assert.equal(after.campaign.blessedSilverStock1061,3);
   assert.deepEqual(after.lootDiscard,['LT097','LT059','LT068']);
   assert.deepEqual(after.inventory.Aldric,[item('LT070',1)]);
   assert.equal(firstVisit.sacredForgeDiscovered(after),true);
@@ -1064,7 +1070,8 @@ test('CR098 at the earned Legendary Forge settles the finite Wardblade once and 
   game.gold=300;
   game.inventory.Aldric=[item('LT070',2),item('LT095',1),item('LT068',2),item('LT100',1)];
   game.lootDeck=['LT159','LT155'];game.equipmentDecks={Legendary:['EQ008','EQ027','EQ119']};
-  Object.assign(game.campaign,{spiritEssenceStock1061:2,blessedSilverStock1061:2});
+  Object.assign(game.campaign,{spiritEssenceStock1061:2,blessedSilverStock1061:3,
+   ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2});
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
   const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');players.push(aldric,lyra);

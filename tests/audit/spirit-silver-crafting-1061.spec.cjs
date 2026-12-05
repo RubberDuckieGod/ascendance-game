@@ -23,7 +23,7 @@ const isolated=test.extend({serverURL:async({},use)=>{
 
 function inspect(game=g){
  const count=(rows,id)=>(rows||[]).reduce((sum,row)=>sum+(typeof row==='string'?Number(row===id):row?.id===id?Number(row.qty??1):0),0);
- const inputs=['LT068','LT070','LT095','LT100','LT155','LT159','EQ119'];
+ const inputs=['LT068','LT070','LT095','LT100','LT155','LT159','EQ119','EQ060'];
  const c=game.campaign,at=game.hero,tile=game.tiles[`${at.x},${at.y}`];
  return {quest:c.currentQuest,location:tile?.id,position:at,actions:game.actions,searches:tile?.searchCount||0,gold:game.gold,
   inventory:Object.fromEntries(inputs.map(id=>[id,count(game.inventory.Aldric,id)])),
@@ -32,14 +32,14 @@ function inspect(game=g){
   awards:Object.values(c.questRewardReceipts33622||{}).filter(row=>row.quest==='Q036')};
 }
 
-function prepare({prior,quest,material}){
+function prepare({prior,quest,material,judgment=false}){
  closeInventory();init(quest,['Aldric']);
  if(prior){
   for(const field of ['gold','reputation','inventory','lootDeck','lootDiscard','equipmentDecks','partyQuestItems'])g[field]=structuredClone(prior[field]);
  }else{
   g.gold=300;g.lootDiscard=[];
-  if(g.lootDeck.filter(id=>id==='LT068').length!==2||g.lootDeck.filter(id=>id==='LT070').length!==2){
-   throw Error('A new campaign must stock two Spirit Essence and two Blessed Silver.');
+  if(g.lootDeck.filter(id=>id==='LT068').length!==2||g.lootDeck.filter(id=>id==='LT070').length!==3){
+   throw Error('A new campaign must stock two Spirit Essence and three Blessed Silver.');
   }
  }
  const c=g.campaign,previous=prior?.campaign,instance='spirit-silver-native';
@@ -62,12 +62,15 @@ function prepare({prior,quest,material}){
   g.searchDeck=[card];
   g.lootDeck=[...g.lootDeck.filter(id=>id===material),...g.lootDeck.filter(id=>id!==material)];
  }else{
-  for(const id of ['LT095','LT100']){
+  for(const id of judgment?['LT068','LT068']:['LT095','LT100']){
    const index=g.lootDeck.indexOf(id);if(index<0)throw Error(`Missing physical supporting material ${id}.`);
    g.lootDeck.splice(index,1);addInventoryItem('Aldric',id,'loot',1);
   }
-  if(g.equipmentDecks.Legendary.filter(id=>id==='EQ119').length!==1)throw Error('The ordinary Legendary deck must hold the sole Wardblade.');
-  g.equipmentDecks.Legendary.sort((first,second)=>Number(first==='EQ119')-Number(second==='EQ119'));
+  if(!judgment){
+   const result='EQ119';
+   if(g.equipmentDecks.Legendary.filter(id=>id===result).length!==1)throw Error(`Expected the one Legendary ${result}.`);
+   g.equipmentDecks.Legendary.sort((first,second)=>Number(first===result)-Number(second===result));
+  }
   c.c3SavedFacilities={L089:true};
   c.c34Quest={id:quest,resolved:false,counters:{},flags:{transformed:true,heartforgedSurge:true,optional:{},revealed:{L124:true}},
    objectives:{'L124#0':{loc:'L124',hp:0,max:2},'L124#1':{loc:'L124',hp:0,max:2}}};
@@ -107,13 +110,13 @@ isolated('Four stocked Shrine Search awards pay for the Ashen Wardblade after th
    {source:prepare.toString(),quest,material});
   await paidCache(page);
   await expect.poll(()=>page.evaluate(inspect)).toMatchObject({quest,location:'L107',actions:2,searches:1,
-   inventory:{LT068:spirits,LT070:silver},spiritStock:2-spirits,silverStock:2-silver});
+   inventory:{LT068:spirits,LT070:silver},spiritStock:2-spirits,silverStock:3-silver});
  }
  await page.evaluate(source=>(0,eval)('('+source+')')({quest:'Q036',prior:structuredClone(g)}),prepare.toString());
  const choice=page.getByRole('group',{name:'Mountain Heart choice'}).getByRole('button',{name:'Harmonize the Mountain Heart',exact:true});
  await expect(choice).toHaveCount(0);
  await activate(page.locator('#attack'));await activate(choice);
- await expect.poll(()=>page.evaluate(inspect)).toMatchObject({mountain:'Completed',ended:true,location:'L124',spiritStock:0,silverStock:0,wardbladeStock:1,
+ await expect.poll(()=>page.evaluate(inspect)).toMatchObject({mountain:'Completed',ended:true,location:'L124',spiritStock:0,silverStock:1,wardbladeStock:1,
   inventory:{LT068:2,LT070:2,LT095:1,LT100:1,LT155:1,LT159:1,EQ119:0},awards:[{quest:'Q036',event:'WE012',
    mountainHeartEmber1061:{itemId:'LT155',status:'awarded',hero:'Aldric'},mountainHeartCrystal1061:{itemId:'LT159',status:'awarded',hero:'Aldric'}}]});
  const before=await page.evaluate(inspect);
@@ -133,13 +136,51 @@ isolated('Four stocked Shrine Search awards pay for the Ashen Wardblade after th
  expect(quote).toMatchObject({goldSpent:250,materialSubstitution:null,consumeCrystal:false});
  const craft=row.getByRole('button',{name:'Craft',exact:true});
  await activate(craft);
- const expected={...before,gold:before.gold-250,wardbladeStock:0,inventory:{LT068:0,LT070:0,LT095:0,LT100:0,LT155:1,LT159:1,EQ119:1},
+ const expected={...before,gold:before.gold-250,wardbladeStock:0,inventory:{...before.inventory,LT068:0,LT070:0,LT095:0,LT100:0,LT155:1,LT159:1,EQ119:1},
   discard:[...before.discard,'LT070','LT070','LT095','LT068','LT068','LT100']};
  await expect.poll(()=>page.evaluate(inspect)).toEqual(expected);await expect(craft).toBeDisabled();
  const saved=await page.evaluate(()=>buildSaveFile('Earned Ashen Wardblade'));
  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
  expect(await page.evaluate(inspect)).toEqual(expected);
+});
+
+isolated('Three Forge-Shrine Searches supply Heaven’s Judgment without substituting Blessed Silver',async({page,serverURL})=>{
+ test.setTimeout(90000);
+ await open(page,serverURL);
+ for(const [index,quest] of ['Q028','Q029','Q032'].entries()){
+  if(index===0)await page.evaluate(prepare,{quest,material:'LT070'});
+  else await page.evaluate(({source,quest})=>(0,eval)('('+source+')')({quest,material:'LT070',prior:structuredClone(g)}),
+   {source:prepare.toString(),quest});
+  await paidCache(page);
+  await expect.poll(()=>page.evaluate(inspect)).toMatchObject({quest,location:'L107',actions:2,searches:1,
+   inventory:{LT070:index+1},silverStock:2-index});
+ }
+ await page.evaluate(source=>(0,eval)('('+source+')')({quest:'Q036',judgment:true,prior:structuredClone(g)}),prepare.toString());
+ const choice=page.getByRole('group',{name:'Mountain Heart choice'}).getByRole('button',{name:'Harmonize the Mountain Heart',exact:true});
+ await activate(page.locator('#attack'));
+ await activate(choice);
+ await expect.poll(()=>page.evaluate(inspect)).toMatchObject({mountain:'Completed',ended:true,silverStock:0,spiritStock:0,
+  inventory:{LT068:2,LT070:3,LT155:1,LT159:1,EQ060:0}});
+ const before=await page.evaluate(inspect);
+ await activate(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await activate(page.locator('#invTabDowntime'));
+ const activity=page.locator('[data-downtime-hero33622="Aldric"]');
+ await activate(activity.getByRole('button',{name:'Craft',exact:true}));
+ await activate(page.locator('#invTabCrafting'));
+ await activate(page.getByRole('button',{name:'Visit Legendary Forge',exact:true}));
+ await page.locator('#craftSearch').fill('CR126');
+ const row=page.locator('#craftingList .craftRecipe').filter({hasText:'CR126 —'});
+ await expect(row).toContainText('Blessed Silver x3');
+ const quote=await page.evaluate(()=>recipeState(ascDowntimeRules33622.recipe('CR126'),'Aldric').downtimeCraft33622);
+ expect(quote).toMatchObject({goldSpent:280,materialSubstitution:null,consumeCrystal:false});
+ await activate(row.getByRole('button',{name:'Craft',exact:true}));
+ const paid={...before,gold:before.gold-280,inventory:{...before.inventory,LT070:0,LT068:0,LT155:0,EQ060:1},
+  discard:[...before.discard,'LT070','LT070','LT070','LT068','LT068','LT155']};
+ await expect.poll(()=>page.evaluate(inspect)).toEqual(paid);
+ const saved=await page.evaluate(()=>buildSaveFile('Heaven’s Judgment paid with three physical Silver'));
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await page.evaluate(inspect)).toEqual(paid);
 });
 
 function prepareRitualCircle(shaman=false){

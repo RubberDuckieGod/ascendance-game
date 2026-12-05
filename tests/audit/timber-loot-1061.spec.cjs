@@ -15,7 +15,7 @@ const cases=[
   recipe:{id:'CR011',name:'Steel Battle Axe',result:'EQ015',stockRarity:'Uncommon',tool:'Forge',gold:32,ingredients:[['LT039','Steel Ingot',2],['LT043','Hardwood Plank',1]]}},
  {material:'LT044',name:'Yew Branch',copies:2,quantity:1,salvage:['EQ047','Elven Longbow','Rare'],
   recipe:{id:'CR137',name:'Longbow',result:'EQ046',tool:'Bowyer Bench',gold:15,ingredients:[['LT044','Yew Branch',1],['LT054','Spider Silk',1]]}},
- {material:'LT045',name:'Ancient Bark',copies:1,quantity:1,salvage:['EQ066','Staff of the Ancient Grove','Epic']},
+ {material:'LT045',name:'Ancient Bark',copies:2,quantity:1,salvage:['EQ066','Staff of the Ancient Grove','Epic']},
  {material:'LT047',name:'Flexible Reed',copies:2,quantity:1,salvage:['EQ069',"Apprentice's Wand",'Common'],
   recipe:{id:'CR139',name:'Hunting Trap',result:'LT022',tool:'Forge',gold:12,ingredients:[['LT039','Steel Ingot',1],['LT049','Leather Hide',1],['LT047','Flexible Reed',1]]}},
 ];

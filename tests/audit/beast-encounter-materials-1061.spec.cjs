@@ -23,17 +23,17 @@ test.afterAll(async()=>{
 });
 
 
-async function openEncounter(page,id,severity,loot,carried,weapon=null){
+async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q003',prior=null}={}){
  page.on('dialog',dialog=>dialog.accept('1'));
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready?.()&&window.ascQuestTransition33626?.ready?.());
- await page.evaluate(({id,severity,loot,carried,weapon})=>{
-  init('Q003',['Aldric']);
+ await page.evaluate(({id,severity,loot,carried,weapon,quest,prior})=>{
+  init(quest,['Aldric']);
   const forest=g.pool.find(tile=>tile.id==='L001');
   const printed=structuredClone(ENCS.find(card=>card.id===id));
   if(!forest||!printed)throw Error('Expected the printed Forest Path and Encounter.');
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
-     g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==1)throw Error('Wrong fresh beast material stock.');
+     g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==2)throw Error('Wrong fresh beast material stock.');
   if(loot.includes('LT085')&&g.lootDeck.filter(card=>card==='LT085').length!==1)throw Error('Expected one printed Beast Heart.');
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
    throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
@@ -44,8 +44,8 @@ async function openEncounter(page,id,severity,loot,carried,weapon=null){
   g.tiles['1,0']={...forest,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
   g.pool=g.pool.filter(tile=>tile!==forest);
   g.encDeck=[{...printed,fixedSeverity:severity}];g.encDiscard=[];
-  g.lootDeck=loot;g.lootDiscard=[];
-  g.inventory.Aldric=carried.map(([item,qty])=>{
+  g.lootDeck=prior?.stock??loot;g.lootDiscard=[];
+  g.inventory.Aldric=prior?.items??carried.map(([item,qty])=>{
    const kind=item.startsWith('EQ')?'equipment':'loot';
    if(kind==='equipment'){
     const deck=Object.values(g.equipmentDecks).find(deck=>deck.includes(item));
@@ -65,7 +65,7 @@ async function openEncounter(page,id,severity,loot,carried,weapon=null){
   g.campaign.instanceId32537='native-beast-'+id;
   g.adventureStarted32723=true;
   lobbySetMultiplayerControls('local','LOCAL-BEAST-'+id,'Aldric');lobbyClose();render();
- },{id,severity,loot,carried,weapon});
+ },{id,severity,loot,carried,weapon,quest,prior});
  await page.locator('.tile[data-key="1,0"] .tname').click();
  await page.waitForFunction(id=>pEnc?.card?.id===id,id);
  await page.locator('#resolveEnc').click();
@@ -177,6 +177,34 @@ test('Warg Hunt choice earns its physical Fang and opens Warg-Hunter Crossbow at
  expect(await page.evaluate(()=>({gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Rare.filter(id=>id==='EQ114').length,discard:g.lootDiscard.sort()}))).toEqual({
   gold:315,actions:3,stock:0,discard:['LT039','LT039','LT086','LT087','LT087'],
  });
+});
+
+test('Two real Warg Hunts transfer one stocked Warg Hide each on their own defeat',async({page})=>{
+ const read=()=>page.evaluate(()=>({stock:g.lootDeck,items:g.inventory.Aldric,
+  marker:g.campaign.wargHideStock1061,quest:g.campaign.currentQuest}));
+ let prior=null;
+ for(const [index,quest] of ['Q003','Q004'].entries()){
+  page.removeAllListeners('dialog');
+  await openEncounter(page,'EN005',3,['LT086','LT086','LT084'],[],null,{quest,prior});
+  const stockAtStart=await read();
+  expect(stockAtStart.marker).toBe(2);
+  expect(stockAtStart.stock.filter(id=>id==='LT086')).toHaveLength(2-index);
+  expect(await held(page,'LT086')).toBe(index);
+  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
+  await expect(page.locator('#beastEncounterReward1061')).toBeHidden();
+  await defeats(page,1);
+  const dialog=page.locator('#firstVisitDialog1061');
+  if(await dialog.isVisible())await dialog.getByRole('button',{name:'Decline this feature'}).click();
+  await page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'}).click();
+  await expect.poll(()=>held(page,'LT086')).toBe(index+1);
+  prior=await read();
+  expect(prior.quest).toBe(quest);
+  expect(prior.stock.filter(id=>id==='LT086')).toHaveLength(1-index);
+ }
+ expect(prior.stock).toEqual(['LT084']);
+ const saved=await page.evaluate(()=>buildSaveFile('Two Warg Hides from two hunts'));
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await read()).toEqual(prior);
 });
 
 test('Warg Hunt earns the single physical Beast Heart and pays the Greataxe or Warg-Hunter Salve recipe',async({page},info)=>{

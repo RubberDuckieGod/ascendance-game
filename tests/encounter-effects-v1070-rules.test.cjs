@@ -270,7 +270,7 @@ test('legacy beast stock migration adds only one new copy of each approved mater
  stock.migrateExpandedMaterialStock(fixed);
  assert.deepEqual(fixed.lootDeck,g.lootDeck);
  for(let attempt=0;attempt<2;attempt++)stock.migrateExpandedMaterialStock(g);
- assert.deepEqual(g.lootDeck.filter(id=>['LT082','LT084','LT086','LT087'].includes(id)).sort(),['LT082','LT084','LT086','LT087','LT087']);
+ assert.deepEqual(g.lootDeck.filter(id=>['LT082','LT084','LT086','LT087'].includes(id)).sort(),['LT082','LT084','LT086','LT086','LT087','LT087']);
  assert.deepEqual(g.lootDiscard,['LT084']);
  assert.equal(g.inventory.Aldric[0].qty,1);
  assert.equal(g.campaign.thickBeastHideStock1061,2);

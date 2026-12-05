@@ -80,6 +80,11 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Knight’s Plate.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Shield==='EQ077'){
+   const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ077');
+   if(index<0)throw Error('Expected the stocked Wooden Buckler.');
+   stock.splice(index,1);
+  }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
   if(options.emberOwner===hero){
    const index=g.lootDeck.indexOf('LT147');
@@ -2123,5 +2128,63 @@ test(`${multi?'Two clients':'Solo'}: Spell Reflection cancels Rending Claws but 
   await evidence(info,room,[{enemy:'E028',clauses:['the Owlbear Attack deals positive damage to Aldric before Rending Claws',
    'the accepted Spell Reflection cancels the Bleeding rider, and the Attack Health loss persists',
    'Vaelis deals 2 untyped damage and applies lasting Bloodletter Bleeding to the original Owlbear']}]);
+ }finally{await room.close();}
+});
+
+async function trackQuickBlock(room){
+ for(const page of room.pages)await page.evaluate(()=>{
+  enemyAudit1074.quickBlockHits=[];
+  if(enemyAudit1074.tracksQuickBlock)return;
+  enemyAudit1074.tracksQuickBlock=true;
+  const overlay=document.querySelector('#reactionOverlay');
+  new MutationObserver(()=>{
+   if(!overlay.classList.contains('hidden'))overlay.querySelector('#declineReaction').click();
+  }).observe(overlay,{attributes:true,attributeFilter:['class']});
+  const rules=ascStatusRules33627,resolve=rules.heroDamage;
+  rules.heroDamage=function(game,hero,amount,options){
+   const hpBefore=heroCurrentHp(hero),actionsBefore=heroActionCount(hero),result=resolve.apply(this,arguments);
+   if(hero==='Aldric')enemyAudit1074.quickBlockHits.push({attack:options?.isAttack===true,melee:options?.meleeAttack===true,
+    incoming:amount,dealt:hpBefore-heroCurrentHp(hero),round:game.armorDefense1061?.rounds?.EQ077??null,
+    spentActions:actionsBefore-heroActionCount(hero)});
+   return result;
+  };
+ });
+}
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ077 Quick Block spends on the first Attack and resets after save`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Aldric',turnActions:{Lyra:3,Aldric:3},
+  heroes:{Lyra:{key:'3,0',stealth:true,vanishUntargetable:true}},equipped:{Aldric:{Shield:'EQ077',Armor:'EQ086'}},
+  enemies:[{id:'E031',key:'-1,0',patch:{move:0}},
+   {id:'E001',patch:{attack:multi?0:10,move:0}},{id:'E093',key:'1,0',patch:{attack:0,move:0}}]},multi);
+ const [host,peer]=room.pages,owner=peer||host;
+ const view=page=>page.evaluate(()=>({hp:heroCurrentHp('Aldric'),spent:g.armorDefense1061?.rounds?.EQ077,shield:g.equipped.Aldric.Shield}));
+ try{
+  const check=async(round,previousRound)=>{
+   const hits=await host.evaluate(()=>enemyAudit1074.quickBlockHits);
+   const [quiet,melee,ranged]=hits;
+   expect(hits).toHaveLength(3);
+   expect(quiet).toEqual({attack:false,melee:false,incoming:3,dealt:3,round:previousRound,spentActions:0});
+   expect(melee).toEqual({attack:true,melee:true,incoming:melee.incoming,dealt:melee.incoming-1,round,spentActions:0});
+   if(multi)expect(melee).toMatchObject({incoming:1,dealt:0});
+   else expect(melee.dealt).toBeGreaterThan(0);
+   expect(ranged).toEqual({attack:true,melee:false,incoming:ranged.incoming,dealt:ranged.incoming,round,spentActions:0});
+   await info.attach(`quick-block-round-${round}`,{body:JSON.stringify(hits,null,2),contentType:'application/json'});
+  };
+  await trackQuickBlock(room);
+  await finishRound(room);
+  await check(3,null);
+  const saved=await view(owner);
+  expect(saved).toMatchObject({spent:3,shield:'EQ077'});
+  if(multi)expect((await canonical(host)).armorDefense1061?.rounds).toEqual({EQ077:3});
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await view(page)).toEqual(saved);
+  await trackQuickBlock(room);
+  await finishRound(room);
+  await check(4,3);
+  expect(await view(owner)).toMatchObject({spent:4,shield:'EQ077'});
+  await evidence(info,room,[{equipment:'EQ077',clauses:['non-Attack Nature damage does not spend Quick Block',
+   'a real melee Attack is reduced by one without spending an Action','a later ranged Attack in that Round gets no reduction',
+   'the saved receipt survives reload and the next Round grants a new use']}]);
  }finally{await room.close();}
 });

@@ -459,6 +459,7 @@ function preserveFlowingArmor(before,next){
 }
 function reconcileTethers(g){for(const e of [...state(g).effects])if(e.type==='tether'){const q=find(g,e.targetUid),b=body(g,e.targetId);if(!q||num(q.en.hp)<=0||num(b?.hp)<=0||q.key!==key(pos(g,e.targetId))||!S.has(b,'Restrained')){state(g).effects=state(g).effects.filter(x=>x!==e);releaseTether(g,e)}}}
 const encounterEffects=()=>typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
+const scoutCompass=()=>typeof module==='object'&&module.exports?require('./scout-compass-1061.js'):globalThis.ascScoutCompass1061;
 function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);wandShadows()?.forfeit(g,h);
  if(!forced&&options.arrowsMove)encounterEffects()?.settleArrowsMove(g,h,fromKey,to,options.arrowsMove);
  if(g.campaign?.currentQuest==='Q035'&&g.campaign.c34Quest?.id==='Q035'&&g.tiles?.[to]?.id==='L122'){
@@ -471,6 +472,7 @@ function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,
  }
  for(const q of all(g)){const hero=normalHero(g,h,options);run(g,q.en,'unitMoved',[hero,fromKey],options);if(q.key===to)run(g,q.en,'heroEntry',[hero],options)}
  healingRules()?.prayerOfShelter(g,h,to,options);
+ if(options.scoutCompass!==false&&openRevealedConnection(g,fromKey,to))scoutCompass()?.record(g,h,fromKey,to);
  reconcileTethers(g);return true}
 function moveCost(g,h,toKey,{forced=false,free=false,moveAction=false,arrowsMove=true,fromKey=key(pos(g,h))}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced)return {allowed:true,cost:0};if(heroEffects(g,h,'endMovement').length)return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,fromKey,toKey,state(g).pieces)||{cost:0,reasons:[]};const tower=moveAction?towerShield()?.cost(g,h)||0:0;
  const arrows=arrowsMove&&encounterEffects()?.arrowsMove(g,fromKey,toKey);

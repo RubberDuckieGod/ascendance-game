@@ -344,7 +344,6 @@ function installAttackPipeline(){
 function installDefenseHealing(){
  // Apply Equipment protections to every damage source routed through the shared damage function.
  if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions){n=Number(n||0);let s=es(h),txt=String(label||''),round=Number(G()?.round||0),hp=heroHp(h);
-   if(n>0&&eq(h,'EQ077')&&/attack/i.test(txt)&&markOnce(h,'eq077','round')){n=Math.max(0,n-1);logx('Wooden Buckler — Quick Block: damage reduced by 1.')}
    if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
    if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    if(n>0&&eq(h,'EQ135')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.")}
@@ -411,10 +410,11 @@ function installCompatibilityHooks(){
  // This is what lets Equipment/Relic prevention, defeat prevention, and Hero-card damage reactions see the hit.
  if(typeof globalThis.damageHero==='function'&&typeof globalThis.damageHeroBy==='function'){
   const old=globalThis.damageHero;
-  globalThis.damageHero=function(q,d){
-   let h=q?.id;
+  globalThis.damageHero=function(q,d,{typedAttack=false}={}){
+   const h=q?.id;
+   if(h&&!typedAttack)d=globalThis.ascStatusRules33627?.woodenBuckler1061(G(),h,d,{isAttack:true,log:logx})??d;
    if(h&&['Aldric','Lyra','Seraphine'].includes(h))return globalThis.damageHeroBy(h,d,'ENEMY ATTACK');
-   return old.apply(this,arguments);
+   return old.call(this,q,d);
   };
  }
  // Guarded is the shared condition name; Aldric's oldest armor calculator still reads the legacy "Guard" name.
