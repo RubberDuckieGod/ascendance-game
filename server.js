@@ -2447,7 +2447,7 @@ function mergeCanonicalExploration3305(r,incoming){
 function firstNValidPool3305(g,valid,n=2){const out=[];for(const t of (g.pool||[])){if(valid.has(exploreCardKey3305(t))){out.push(t);if(out.length>=n)break}}return out}
 function drawLocation3305(r,hero,cmd){
  const g=gameFromRoom3300(r);ensureExploreStore3305(r);if(r.explorePending3305[hero])return {error:'This Hero already has a room-owned prompt pending.'};
- const valid=new Set((Array.isArray(cmd.validTileIds)?cmd.validTileIds:[]).map(String).filter(id=>locationQuest33627.q056BeaconVaultAvailable(g,id)&&locationQuest33627.q059LocationAvailable(g,id)&&locationQuest33627.q063LocationAvailable(g,id)));
+ const valid=new Set((Array.isArray(cmd.validTileIds)?cmd.validTileIds:[]).map(String).filter(id=>locationQuest33627.q056BeaconVaultAvailable(g,id)&&locationQuest33627.q059LocationAvailable(g,id)&&locationQuest33627.q063LocationAvailable(g,id)&&locationQuest33627.q034PerchAvailable(g,id)));
  if(!valid.size)return {error:'No legal Location IDs were supplied.'};
  const preferred=String(cmd.preferredTileId||''),firstTwo=firstNValidPool3305(g,valid,2),preferredOkay=preferred&&firstTwo.some(t=>exploreCardKey3305(t)===preferred);
  let chosen=null,skipped=[];
@@ -2500,7 +2500,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  }
  const issue=locationQuest33627.placementIssue(g,tile,k)||locationQuest33627.q055RoutePlacementIssue(g,hero,tile,x,y,placedEdges)||
   locationQuest33627.q059RoutePlacementIssue(g,hero,tile,x,y,placedEdges)||locationQuest33627.q060RoutePlacementIssue(g,hero,tile,x,y,placedEdges)||
-  locationQuest33627.q063RoutePlacementIssue(g,tile,x,y,placedEdges);
+  locationQuest33627.q063RoutePlacementIssue(g,tile,x,y,placedEdges)||locationQuest33627.q034PerchPlacementIssue(g,tile,x,y,placedEdges);
  if(issue)return {error:issue};
  if(!locationQuest33627.q056BeaconVaultAvailable(g,tile))return {error:'Search or clear the Broken Lighthouse before placing Beacon Vault.'};
  if(direct){

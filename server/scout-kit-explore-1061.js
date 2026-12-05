@@ -31,7 +31,7 @@ function legalPlacements(g,h,tile,chosenDirection,origin=status.position(g,h)){
     const [nx,ny]=offsets[j],adjacent=g.tiles?.[`${x+nx},${y+ny}`];
     return open(edges[direction])&&revealed(adjacent)&&(adjacent.name===tile.required||terms(adjacent).includes(tile.required));
    }))continue;
-   if(locations.q060RoutePlacementIssue(g,h,tile,x,y,edges,origin)||locations.q063RoutePlacementIssue(g,tile,x,y,edges))continue;
+   if(locations.q060RoutePlacementIssue(g,h,tile,x,y,edges,origin)||locations.q063RoutePlacementIssue(g,tile,x,y,edges)||locations.q034PerchPlacementIssue(g,tile,x,y,edges))continue;
    result.push({x,y,edges});
   }
  }
