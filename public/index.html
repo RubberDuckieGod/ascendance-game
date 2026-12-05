@@ -5177,6 +5177,9 @@ function searchStartEncounter(state,c,mod=0,after=null){
  }
  g.searchEncounterAfter=after;
  startEncounter('Search Card',origin);
+ if(c.id==='SD074'&&pEnc?.card&&!(mpMode==='remote'&&mpRoom)){
+  pEnc.enemyScouts1061={owner:state.hero,decision:null};
+ }
  if(c.id==='SD071'&&pEnc?.card&&!(mpMode==='remote'&&mpRoom)){
   window.ascPartyResourceExtras1058?.unnaturalSilence(g);
   render();
@@ -10890,11 +10893,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(p.kind==='search'&&(!pSearch||p.scatteredDebris1061||p.packChoice1061||pSearch.packChoice1061)){
        let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058,packChoice1061:p.packChoice1061,scatteredDebris1061:p.scatteredDebris1061};skipSearch=clone(p.skipped||[]);
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
-     }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||pEnc.forewarned1058!==!!p.forewarned1058||!!pEnc.ancientWisdom1061!==!!p.ancientWisdom1061||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
+     }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||JSON.stringify(pEnc.enemyScouts1061??null)!==JSON.stringify(p.enemyScouts1061??null)||pEnc.forewarned1058!==!!p.forewarned1058||!!pEnc.ancientWisdom1061!==!!p.ancientWisdom1061||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
        const regionalPressureLabel=window.ascEncounterEffects1070?.pressureLabel(p)||'';
        if(p.source==='First Visit Follow-up')delete g.forceNextEncounterSeverity320;
        g.mechanics33621??={heroes:{}};if(p.encounterSerial33621)g.mechanics33621.encounterSerial=p.encounterSerial33621;
-       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,regionalPressure1070:window.ascEncounterEffects1070?.pressureModifier(p),fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),searchTravelGold1061:clone(p.searchTravelGold1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
+       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,regionalPressure1070:window.ascEncounterEffects1070?.pressureModifier(p),fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),searchTravelGold1061:clone(p.searchTravelGold1061||null),enemyScouts1061:clone(p.enemyScouts1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
        $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=(p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`)+ambushSeverityLabel1061(p.ambush1061)+(regionalPressureLabel?' ·'+regionalPressureLabel:'');$('#encEffect').textContent=p.text||'';
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''}${regionalPressureLabel} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
@@ -11165,7 +11168,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      return true;
     }finally{resolvingSearchGold1061=false}
    }
-   if(['SD060','SD061','SD062','SD063','SD066','SD067','SD071','SD072','SD075'].includes(searchId)||window.ascSearchTravelGold1061?.handles(searchId))return resolveEncounterSearch1061(searchId);
+   if(['SD060','SD061','SD062','SD063','SD066','SD067','SD071','SD072','SD074','SD075'].includes(searchId)||window.ascSearchTravelGold1061?.handles(searchId))return resolveEncounterSearch1061(searchId);
    if(searchId==='SD048'&&(g.campaign?.currentQuest==='Q039'||heroActionCount(pSearch.hero)===0)){
     const ack=await sendCommand('SEARCH_RESOLVE',{},true);
     if(!ack||ack.rejected)return false;

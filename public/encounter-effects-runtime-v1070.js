@@ -33,7 +33,38 @@ function install(){
   if(row&&!row.wagonWreck)window.ascHotfix1067.ledger(g,prior,{source:'Search reward',hero:row.hero,cardId:row.searchId,detail:row.encounterName});
  }
  const before=window.resolveEnc;window.resolveEnc=async function(){
-  const pending=typeof pEnc==='undefined'?null:pEnc;
+  let pending=typeof pEnc==='undefined'?null:pEnc;
+  const scouting=window.ascPartyResourceExtras1058,offer=scouting?.enemyScoutsOffer(g,pending);
+  if(offer){
+   if(busy)return {pending:true};
+   if(boundRoom()&&(!online()||pending.roomAuthority3305!==true||offer.owner!==mpRole)){
+    log('Reconnect as the searching Hero before choosing the Enemy Scouts draw.');return {pending:true};
+   }
+   if(pending.truePaths33621?.chosen===null){
+    log('Choose which True Paths roll to keep before settling Enemy Scouts.');return {pending:true};
+   }
+   const options=[null,...offer.heroes];
+   const answer=prompt('Enemy Scouts — one Hero may draw 1 Hero card before setup.\n'+
+    options.map((hero,index)=>`${index+1}. ${hero?heroDisplayName(hero):'Decline the draw'}`).join('\n'),'1');
+   if(answer===null)return {pending:true};
+   const index=Number(answer)-1;
+   if(!Number.isInteger(index)||index<0||index>=options.length){log('Choose one listed Hero or decline.');return {pending:true}}
+   const recipient=options[index];
+   busy=true;
+   try{
+    if(online()){
+     const ack=await window.ascExplorationCommand33615(scouting.enemyScoutsOp,{
+      encounterSerial33621:pending.encounterSerial33621,recipient},true);
+     if(!ack||ack.rejected){log(ack?.reason||'The room did not save the Enemy Scouts choice.');return {pending:true}}
+     applyEncounterAck(ack);
+     pending=pEnc;
+     if(!pending)return {pending:true};
+    }else{
+     const choice=scouting.chooseEnemyScouts(g,pending,offer.owner,recipient,'solo-enemy-scouts');
+     if(choice.error){log(choice.error);return {pending:true}}
+    }
+   }finally{busy=false}
+  }
   const localSearchGold=!boundRoom()&&searchGold?.linked(g,pending);
   if(!R.supports(pending)){
    if(!localSearchGold)return before.apply(this,arguments);

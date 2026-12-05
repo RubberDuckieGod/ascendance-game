@@ -868,7 +868,7 @@ function wisdomAvailable(g,h,pending){
  const origin=pending?.origin,tileKey=keyOf(g,h),roll=Number(pending?.baseRoll);
  return live(g,h)&&g.phase==='Hero Phase'&&openOak(g,tileKey)&&`${origin?.x},${origin?.y}`===tileKey&&
   (!pending?.kind||pending.kind==='encounter')&&pending?.severityMode==='rolled'&&Number.isInteger(roll)&&roll>=1&&roll<=6&&!pending.truePaths33621&&!pending.forewarned1058&&
-  !pending.ancientWisdom1061&&!oakState(g).wisdom;
+  !pending.ancientWisdom1061&&!pending.enemyScouts1061?.decision&&!oakState(g).wisdom;
 }
 function rerollOakWisdom(g,h,pending,{random=Math.random}={}){
  if(!wisdomAvailable(g,h,pending))return {error:'Ancient Wisdom needs an unresolved die rolled here and can be used once per Quest.'};

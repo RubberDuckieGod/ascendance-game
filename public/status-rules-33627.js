@@ -387,6 +387,13 @@ function afterHeroDamage(unit,callback){
   heroDamageContext.deferred.push(callback);
  }else callback();
 }
+function lastCitadelHealthLoss1061(g,hero,before,after,source){
+ if(!g?.aldricLastCitadel1061?.active||after>=before)return;
+ const common=typeof module==='object'&&module.exports;
+ if(!common&&typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&mpRoom)return;
+ const rules=common?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
+ rules?.lastCitadel?.damage(g,hero,before,after,source||'Effect damage');
+}
 function deferLethalDamage(context,offer,loss){
  const callbacks=[];
  let settled=false;
@@ -450,16 +457,21 @@ function damage(unit,amount,options={}){
  if(after===0&&options.unavoidable!==true){
   const loss={unit,before,damage:value};
   if(beforeDefeat?.(loss)===true)after=1;
-  else if(heroDamageContext?.unit===unit&&options.deferDefeat&&deferLethalDamage(heroDamageContext,options.deferDefeat,{...loss,witness}))return 0;
+  else if(heroDamageContext?.unit===unit&&options.deferDefeat&&deferLethalDamage(heroDamageContext,options.deferDefeat,{...loss,witness})){
+   if(!options.isAttack)afterHeroDamage(unit,()=>lastCitadelHealthLoss1061(options.game,options.hero,before,Number(unit.hp),options.damageSource1061));
+   return 0;
+  }
  }
- unit.hp=after;return before-after;
+ unit.hp=after;
+ if(!options.isAttack)lastCitadelHealthLoss1061(options.game,options.hero,before,after,options.damageSource1061);
+ return before-after;
 }
 const periodicDamageTypes1061=new Set(['Physical','Poison','Fire']);
 function tickDamage(unit,status,options,events){
  if(!has(unit,status)||Number(unit.hp)<=0)return;
  const keywords=definitions.byName[status]?.Keywords?.split(';').map(word=>word.trim())||[];
  const damageType=keywords.find(word=>periodicDamageTypes1061.has(word));
- const amount=damage(unit,1,{game:options.game,hero:options.hero,log:options.log,damageType,
+ const amount=damage(unit,1,{game:options.game,hero:options.hero,log:options.log,damageType,damageSource1061:status,
   beforeDefeat:options.beforeStatusDefeat?(loss)=>options.beforeStatusDefeat(status,loss,result(unit,options,[]).actions):undefined});
  events.push({status,kind:'damage',amount});
  if(unit.hp===0)options.onDefeat?.(unit,status);
@@ -797,5 +809,5 @@ function canGainArmorRelic(game,hero,id){
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,lastCitadelHealthLoss1061,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

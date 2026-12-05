@@ -8,6 +8,9 @@
 })(globalThis,(status,world,attacks,fletching,healing)=>{
  'use strict';
  const hero='Aldric',field='aldricLegendaryBastion1061',op='ALDRIC_LEGENDARY_BASTION_1061';
+ const citadelField='aldricLastCitadel1061',citadelOp='ALDRIC_LAST_CITADEL_1061',citadelName='Last Citadel';
+ const citadelDamageOp='ALDRIC_LAST_CITADEL_REACTION_1061';
+ const citadelLegacyKey=`${hero}::${citadelName}`;
  const scope=g=>JSON.stringify([g?.campaign?.instanceId32537??null,g?.campaign?.currentQuest??null,
   g?.questTransitionAuthority33626?.epoch??g?.campaign?.questAttempt??0]);
  const receipt=g=>g?.[field]?.scope===scope(g)?g[field]:null;
@@ -21,24 +24,33 @@
   const legacy=g?.campaign?.levelRuntime3360;
   return !!receipt(g)||legacy?.quest===g?.campaign?.currentQuest&&legacy?.hero?.[hero]?.used?.[16]===true;
  }
- function start(g,h,{turnHero,passed,pending,log}={}){
+ function activationError(g,h,{name,level,xp,used},{turnHero,passed,pending}){
   const S=status(),body=S.body(g,h);
-  if(h!==hero||Number(g?.xp?.[hero]||0)<13500)return {error:'Legendary Bastion requires Level 16 Aldric.'};
+  if(h!==hero||Number(g?.xp?.[hero]||0)<xp)return `${name} requires Level ${level} Aldric.`;
   if(!live(g,hero)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
      (turnHero??g.activeHero)!==hero||passed||g.passedHeroes32521?.[hero]||S.actionError(body))
-   return {error:'Use Legendary Bastion during Aldric’s current Hero turn.'};
-  if(pending||healing()?.hasPending(g,hero))return {error:'Resolve the current effect before using Legendary Bastion.'};
-  if(used(g))return {error:'Legendary Bastion has already been used this Quest.'};
-  if(Number(body.actions||0)-Number(body.attackOnlyActions||0)<1)return {error:'Legendary Bastion costs one general Action.'};
+   return `Use ${name} during Aldric’s current Hero turn.`;
+  if(pending||healing()?.hasPending(g,hero))return `Resolve the current effect before using ${name}.`;
+  if(used(g))return `${name} has already been used this Quest.`;
+  if(Number(body.actions||0)-Number(body.attackOnlyActions||0)<1)return `${name} costs one general Action.`;
+  return null;
+ }
+ const bastionActivation={name:'Legendary Bastion',level:16,xp:13500,used};
+ function start(g,h,options={}){
+  const error=activationError(g,h,bastionActivation,options);
+  if(error)return {error};
+  const body=status().body(g,h);
   body.actions--;
   g[field]={scope:scope(g),active:true,heroes:g.partyHeroes.filter(who=>live(g,who)),hits:{},
    activation:body.statusActivation33627?.start??null};
-  log?.('Legendary Bastion: living Heroes gain +2 Armor, ignore forced movement and may retaliate until Aldric starts his next turn.');
+  options.log?.('Legendary Bastion: living Heroes gain +2 Armor, ignore forced movement and may retaliate until Aldric starts his next turn.');
   return {cost:1,active:true,patchChanged:true};
  }
  function heroStart(g,h,token){
-  const value=receipt(g);
-  if(h===hero&&value?.active&&token!==value.activation)value.active=false;
+  if(h!==hero)return;
+  for(const value of [receipt(g),citadelReceipt(g)]){
+   if(value?.active&&token!==value.activation)value.active=false;
+  }
  }
  function eligible(g,h,{hitId,heroHpBefore,heroHpAfter}={}){
   return beneficiary(g,h)&&!receipt(g).hits[h]&&typeof hitId==='string'&&!!hitId&&
@@ -56,6 +68,9 @@
  }
  function plan(g,h,enemyId,hit){
   if(!eligible(g,h,hit)||!live(g,h)||hit.heroHpAfter<=0)return null;
+  return basicAttackPlan(g,h,enemyId);
+ }
+ function basicAttackPlan(g,h,enemyId){
   const W=world(),enemy=W.find(g,enemyId,false),attack=attackSource(g,h,enemy);
   if(!attack)return null;
   const redirect=W.A.redirectTarget(W.context(g,enemy.en,{attack,preview:true}),attack);
@@ -66,9 +81,12 @@
   if(!eligible(g,h,hit))return null;
   const ready=accept?plan(g,h,enemyId,hit):null;
   const hitReceipt=receipt(g).hits[h]={enemyId,hitId:hit.hitId,before:hit.heroHpBefore,after:hit.heroHpAfter};
-  if(!ready)return hitReceipt;
+  if(ready)hitReceipt.attack=settleBasicAttack(g,h,ready,hit.hitId,bastionActivation.name,{log,credit});
+  return hitReceipt;
+ }
+ function settleBasicAttack(g,h,ready,eventId,name,{log,credit}){
   const {target,attack}=ready,W=world(),S=status(),A=attacks();
-  attack.eventId=hit.hitId;
+  attack.eventId=eventId;
   const bow=A.reloadableCrossbow(g,h,'EQ054'),body=S.body(g,h);
   const value=A.resolve(g,h,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
@@ -84,12 +102,12 @@
    credit?.(target.en);
    target.t.enemies=target.t.enemies.filter(unit=>unit!==target.en);
   }
-  hitReceipt.attack={enemyId:id(target),attackValue,armor,before,after:Number(target.en.hp),damage:result.damage,
+  log?.(`${name}: ${h} deals ${result.damage} damage to ${target.en.name}.`);
+  return {enemyId:id(target),attackValue,armor,before,after:Number(target.en.hp),damage:result.damage,
    ...(attack.weaponId?{weaponId:attack.weaponId}:{}),...(bow?{copy:bow.copy}:{}),...(result.defeated?{defeated:true}:{})};
-  log?.(`Legendary Bastion: ${h} deals ${result.damage} damage to ${target.en.name}.`);
-  return hitReceipt;
  }
  function preserve(before,next,{freshAttempt=false}={}){
+  preserveCitadel(before,next,{freshAttempt});
   const value=freshAttempt?null:receipt(before);
   if(value&&value.scope===scope(next))next[field]=JSON.parse(JSON.stringify(value));
   else delete next[field];
@@ -102,5 +120,85 @@
    else if(outgoing[group])delete outgoing[group][key];
   }
  }
- return {hero,field,op,scope,receipt,used,active,armor,start,heroStart,eligible,plan,resolve,preserve};
+ function citadelReceipt(g){return g?.[citadelField]?.scope===scope(g)?g[citadelField]:null;}
+ function citadelUsed(g){return !!citadelReceipt(g)||g?.heroAbilityRuntime3362?.quest?.[citadelLegacyKey]===true;}
+ function citadelBeneficiary(g,h){
+  if(!citadelReceipt(g)?.active||h===hero||!g.partyHeroes?.includes(h))return false;
+  const S=status(),aldric=S.position(g,hero),ally=S.position(g,h);
+  return !!aldric&&!!ally&&aldric.x===ally.x&&aldric.y===ally.y;
+ }
+ function citadelActive(g,h){return citadelBeneficiary(g,h)&&live(g,h);}
+ const citadelActivation={name:citadelName,level:12,xp:7700,used:citadelUsed};
+ function citadelError(g,h,options={}){return activationError(g,h,citadelActivation,options);}
+ function citadelStart(g,h,options={}){
+  const error=citadelError(g,h,options);
+  if(error)return {error};
+  const body=status().body(g,h);
+  body.actions--;
+  g[citadelField]={scope:scope(g),active:true,hits:{},activation:body.statusActivation33627?.start??null};
+  options.log?.('Last Citadel: until Aldric’s next turn, allies in his Location gain +3 Armor against Enemy Attacks and ignore movement by Enemy effects.');
+  return {cost:1,active:true,patchChanged:true};
+ }
+ function citadelEligible(g,h,{hitId,heroHpBefore,heroHpAfter}={}){
+  return citadelBeneficiary(g,h)&&!citadelReceipt(g).hits[h]&&typeof hitId==='string'&&!!hitId&&
+   Number.isSafeInteger(heroHpBefore)&&Number.isSafeInteger(heroHpAfter)&&heroHpBefore>heroHpAfter&&heroHpAfter>=0;
+ }
+ function citadelCanAttack(g,h,hit){
+  const body=status().body(g,h);
+  return live(g,h)&&hit.heroHpAfter>0&&Number(body.actions||0)-Number(body.attackOnlyActions||0)>=1;
+ }
+ function citadelOptions(g,h,hit){
+  if(!citadelEligible(g,h,hit)||!citadelCanAttack(g,h,hit))return [];
+  return world().all(g).filter(row=>basicAttackPlan(g,h,id(row))).map(row=>({id:id(row),label:row.en.name||id(row)}));
+ }
+ function citadelResolve(g,h,sourceId,hit,targetId,{log,credit}={}){
+  if(!citadelEligible(g,h,hit))return null;
+  const ready=targetId&&citadelCanAttack(g,h,hit)?basicAttackPlan(g,h,targetId):null;
+  if(targetId&&!ready)return null;
+  const receipt=citadelReceipt(g).hits[h]={sourceId,hitId:hit.hitId,before:hit.heroHpBefore,after:hit.heroHpAfter,cost:0};
+  if(ready){
+   const body=status().body(g,h);
+   receipt.cost=1;
+   receipt.actionsBefore=body.actions--;
+   receipt.actionsAfter=body.actions;
+   receipt.targetId=targetId;
+   receipt.attack=settleBasicAttack(g,h,ready,hit.hitId,citadelName,{log,credit});
+  }
+  return receipt;
+ }
+ function citadelDamage(g,h,before,after,sourceId){
+  const value=citadelReceipt(g);
+  if(g.phase!=='Hero Phase'||!value?.active||value.pending?.[h])return null;
+  const hit={hitId:`citadel:${value.activation??g.round}:${h}`,heroHpBefore:before,heroHpAfter:after};
+  if(!citadelEligible(g,h,hit))return null;
+  const options=citadelOptions(g,h,hit);
+  if(!options.length)return citadelResolve(g,h,sourceId,hit,null);
+  return ((value.pending??={})[h]={hit,sourceId,options});
+ }
+ function citadelPending(g,h){
+  const value=citadelReceipt(g);
+  return value?.active?value.pending?.[h]??null:null;
+ }
+ function citadelAnswer(g,h,hitId,targetId,options={}){
+  const value=citadelReceipt(g),pending=citadelPending(g,h);
+  if(!pending||pending.hit.hitId!==hitId||targetId&&!pending.options.some(option=>option.id===targetId))return null;
+  const settled=citadelResolve(g,h,pending.sourceId,pending.hit,targetId,options);
+  if(!settled)return null;
+  delete value.pending[h];
+  if(!Object.keys(value.pending).length)delete value.pending;
+  return settled;
+ }
+ function preserveCitadel(before,next,{freshAttempt=false}={}){
+  const value=freshAttempt?null:citadelReceipt(before),sameAttempt=!freshAttempt&&scope(before)===scope(next);
+  if(value&&sameAttempt)next[citadelField]=JSON.parse(JSON.stringify(value));
+  else delete next[citadelField];
+  const legacy=before?.heroAbilityRuntime3362?.quest?.[citadelLegacyKey];
+  if(sameAttempt&&legacy===true)((next.heroAbilityRuntime3362??={}).quest??={})[citadelLegacyKey]=true;
+  else if(next.heroAbilityRuntime3362?.quest)delete next.heroAbilityRuntime3362.quest[citadelLegacyKey];
+ }
+ const lastCitadel={name:citadelName,field:citadelField,op:citadelOp,receipt:citadelReceipt,used:citadelUsed,
+  active:citadelActive,armor:(g,h)=>citadelActive(g,h)?3:0,error:citadelError,start:citadelStart,
+  eligible:citadelEligible,options:citadelOptions,resolve:citadelResolve,preserve:preserveCitadel,
+  damageOp:citadelDamageOp,damage:citadelDamage,pending:citadelPending,answer:citadelAnswer};
+ return {name:bastionActivation.name,hero,field,op,scope,receipt,used,active,armor,start,heroStart,eligible,plan,resolve,preserve,lastCitadel};
 });

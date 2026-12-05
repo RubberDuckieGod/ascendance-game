@@ -601,6 +601,11 @@ async function begin(en,{immediate=false}={}){
   if(toll){
    const redirected=await drowningTollHoldTheLine1061(game,en,toll,{minimumHealth:opts.healthFloor?.(toll)});
    if(redirected)effects[effects.indexOf(toll)]=redirected;
+   const hero=(redirected||toll).targetId,before=heroCurrentHp(hero);
+   const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
+   const after=heroCurrentHp(hero);
+   if(after<before)await lastCitadelReaction1061(game,en,hero,{before,after,directEffect:toll});
+   return result;
   }
   return W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
  }}));
@@ -739,7 +744,8 @@ async function resolveAttack(en,target,meta={}){
   const runeArmor=defenseSuppressed?0:globalThis.ascEquipmentInstances1061?.protectiveRuneArmor?.(gg,id)||0;
   const shieldWall=S.shieldWallArmor1061(gg,id,{rangedAttack:ranged,armorSuppressed:defenseSuppressed});
   const sanctuary=defenseSuppressed?0:window.ascHealingSummonsRules33627.sanctuaryArmor(gg,id,meta.sanctuary);
-  const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary+
+  const citadel=defenseSuppressed?0:window.ascAldricLegendaryBastion1061?.lastCitadel?.armor(gg,id)||0;
+  const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary+citadel+
    (barrier?.defender===id?window.ascArcaneBarrier1061.armor:0);
   const result=Tower?.incomingArmor?.(gg,id,{baseArmor:attackArmor,ignoreArmor,ranged,defenseSuppressed})||
    {armor:Math.max(0,attackArmor-ignoreArmor),coverSource:null};
@@ -1061,7 +1067,10 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
     melee:true,attackResolved:true,heroHpBefore:before,heroHpAfter:after,...(commander?{command:order.proof}:{})};
   }
  }
- if(dealt>0)await legendaryBastionRetaliation1061(game,en,target.id,{before,after,p});
+ if(dealt>0){
+  await legendaryBastionRetaliation1061(game,en,target.id,{before,after,p});
+  await lastCitadelReaction1061(game,en,target.id,{before,after});
+ }
  return {before,after,dealt};
 }
 async function legendaryBastionRetaliation1061(game,en,hero,{before,after,p}){
@@ -1091,6 +1100,77 @@ async function legendaryBastionRetaliation1061(game,en,hero,{before,after,p}){
  }});
  if(accepted&&JSON.stringify(result)!==JSON.stringify(accepted))throw Error('Legendary Bastion did not match the approved Attack.');
  if(result?.attack?.defeated)window.q001AfterEnemyDefeat?.();
+}
+async function lastCitadelReaction1061(game,en,hero,{before,after,directEffect}){
+ const rules=window.ascAldricLegendaryBastion1061?.lastCitadel;
+ if(!rules?.receipt(game)?.active)return;
+ const hit={hitId:directEffect?window.ascKnightsLongsword1061?.directHitId(directEffect):enemyHitId1061(en),heroHpBefore:before,heroHpAfter:after};
+ if(!rules.eligible(game,hero,hit))return;
+ const sourceId=en.roomEnemyId3301||W.uid(game,en),options=rules.options(game,hero,hit);
+ let approved,targetId;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId();
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301)return;
+  const targets=options.slice(0,40).map(option=>{
+   const row=W.find(game,option.id,false),route=enemyEntryRoutes1074.get(row.en);
+   return {id:option.id,key:row.key,hp:num(row.en.hp),conditions:copy(row.en.conditions||[]),
+    ...(route?.token===phaseTxnId?{route:route.keys}:{})};
+  });
+  const requestId=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(requestId,{resolve,reject}));
+  const body=S.body(game,hero),proof={...hit,heroKey:W.key(S.position(game,hero)),
+   actions:num(body.actions),heroConditions:copy(body.conditions||[]),targets};
+  if(directEffect){
+   const route=enemyEntryRoutes1074.get(en);
+   Object.assign(proof,{directEffect,sourceKey:W.find(game,en,true)?.key,sourceRoute:route?.token===phaseTxnId?route.keys:undefined});
+  }
+  mpSend('ENEMY_CHOICE_REQUEST1074',{id:requestId,phaseTxnId,sourceUid:sourceId,targetId:hero,sourceHash1074:C.source.sha256,lastCitadel1061:proof});
+  approved=(await wait).lastCitadel1061;
+  if(!approved||G()!==game)return;
+  targetId=approved.targetId;
+ }else if(options.length){
+  const answer=await showEnemyReactionChoice({id:crypto.randomUUID(),ability:rules.name,
+   prompt:`${heroDisplayName(hero)} took damage. Spend one saved Action on a Basic Attack?`,
+   options:[...options.map(option=>({...option,label:`Attack ${option.label} · 1 Action`})),{id:'decline',label:'Decline Reaction'}]});
+  if(answer?.optionId!=='decline')targetId=answer?.optionId;
+ }
+ const result=rules.resolve(game,hero,sourceId,hit,targetId,{log,credit:target=>{
+  if(typeof recordKill32521==='function')recordKill32521(hero,target,rules.name);
+  else window.creditKill3259?.(hero,target,rules.name);
+ }});
+ if(approved&&JSON.stringify(result)!==JSON.stringify(approved))throw Error('Last Citadel did not match the approved Attack.');
+ if(result?.attack?.defeated)window.q001AfterEnemyDefeat?.();
+}
+let lastCitadelDamagePrompt1061=null;
+function renderLastCitadelDamage1061(){
+ const rules=window.ascAldricLegendaryBastion1061?.lastCitadel,game=G();
+ if(!rules||!game||enemyReactionPrompt||lastCitadelDamagePrompt1061||game.phase!=='Hero Phase')return;
+ const remote=boundObjectiveRoom();
+ const hero=remote?(online()?mpRole:null):game.partyHeroes?.find(h=>rules.pending(game,h));
+ const offer=hero&&rules.pending(game,hero);
+ if(!offer)return;
+ lastCitadelDamagePrompt1061=offer.hit.hitId;
+ queueMicrotask(async()=>{
+  try{
+   if(G()!==game||!rules.pending(game,hero)||enemyReactionPrompt)return;
+   const current=rules.options(game,hero,offer.hit),options=offer.options.filter(option=>current.some(candidate=>candidate.id===option.id));
+   const answer=options.length?await showEnemyReactionChoice({id:offer.hit.hitId,ability:rules.name,
+    prompt:`${heroDisplayName(hero)} took damage. Spend one saved Action on a Basic Attack?`,
+    options:[...options.map(option=>({...option,label:`Attack ${option.label} · 1 Action`})),{id:'decline',label:'Decline Reaction'}]}):null;
+   const targetId=answer?.optionId&&answer.optionId!=='decline'?answer.optionId:null;
+   if(remote)await ascMechanics33621.command(rules.damageOp,{hitId:offer.hit.hitId,targetId},hero);
+   else if(G()===game){
+    const result=rules.answer(game,hero,offer.hit.hitId,targetId,{log,credit:enemy=>{
+     if(typeof recordKill32521==='function')recordKill32521(hero,enemy,rules.name);
+     else window.creditKill3259?.(hero,enemy,rules.name);
+    }});
+    if(result?.attack?.defeated)window.q001AfterEnemyDefeat?.();
+    if(result){render();mpScheduleState()}
+   }
+  }finally{
+   lastCitadelDamagePrompt1061=null;
+   if(G()&&!rules.pending(G(),hero))render();
+  }
+ });
 }
 async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
  const rule=window.ascGarrukRageBeyondDeath1061,hero=rule.hero;
@@ -1466,7 +1546,8 @@ async function drain(elaraGroups){
    const from=W.key(S.position(gg,e.targetId));
    if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){
     const [x,y]=e.toKey.split(',').map(Number);
-    enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced,forcedKind:e.ability});
+    enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced,forcedKind:e.ability,
+     enemyEffect1061:!!(e.sourceUid&&W.find(gg,e.sourceUid,true))});
     if(['Enemy Phase','World Phase'].includes(gg.phase)&&e.forced&&e.ability===window.ascScoutCompass1061?.reelIn&&
        W.key(S.position(gg,e.targetId))===e.toKey&&window.ascScoutCompass1061.phaseCard(gg,e.targetId))
      pending.push({type:'pathfinderReelIn1061',game:gg,entry:e});
@@ -1505,7 +1586,8 @@ function showEnemyReactionChoice(data){
  promptState.answer=new Promise(resolve=>{
   const overlay=document.getElementById('reactionOverlay'),use=document.getElementById('useReaction'),decline=document.getElementById('declineReaction');
   const choices=data.options.filter(option=>option.id!=='decline');
-  const tidal=data.ability==='EQ034.TidalPull',braceReckless=choices.some(choice=>choice.id==='reckless-counter');
+  const tidal=data.ability==='EQ034.TidalPull',lastCitadel=data.ability==='Last Citadel';
+  const braceReckless=choices.some(choice=>choice.id==='reckless-counter');
   const previousUseHidden=use.hidden;
   const pathfinder=data.ability===window.ascScoutCompass1061?.phaseAbility,previousDecline=decline.textContent;
   let destinations;
@@ -1518,9 +1600,9 @@ function showEnemyReactionChoice(data){
   use.disabled=false;overlay.classList.remove('hidden');
   const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;use.hidden=previousUseHidden;decline.onclick=null;decline.hidden=false;decline.textContent=previousDecline;heading.textContent=previousHeading;text.style.whiteSpace=priorWhitespace;destinations?.remove();enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
   promptState.finish=finish;
-  if(tidal||braceReckless){
+  if(tidal||braceReckless||lastCitadel){
    destinations=document.createElement('div');destinations.setAttribute('role','group');
-   destinations.setAttribute('aria-label',tidal?'Tidal Pull destinations':'Brace counterattack choices');
+   destinations.setAttribute('aria-label',lastCitadel?'Last Citadel attack targets':tidal?'Tidal Pull destinations':'Brace counterattack choices');
    destinations.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
    for(const choice of choices){
     const button=document.createElement('button');button.type='button';button.textContent=choice.label;
@@ -2842,7 +2924,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
@@ -3062,6 +3144,9 @@ function install(){
   if(forced&&window.ascAldricLegendaryBastion1061?.active(G(),h)){
    log('Legendary Bastion prevents the forced movement.');return false;
   }
+  if(forced&&(source.enemyEffect1061??/^CRUSHING COMMAND\b/i.test(label))&&window.ascAldricLegendaryBastion1061?.lastCitadel?.active(G(),h)){
+   log('Last Citadel prevents movement by the Enemy effect.');return false;
+  }
   if(forced&&Tower?.protectsPush(G(),h,source.forcedKind||label)){log('Tower Shield — Fortress prevents the Push.');return false}
   const moveAction=!moving&&source.freeMoveAction===true;
   const arrowsMove=!specialMove1061&&(!boundObjectiveRoom()||G().phase==='Hero Phase'&&!window.ascEnemyImmediateWorker1074);
@@ -3113,7 +3198,7 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderDrivingAssault1061();renderMaulChoice();renderTidalPull();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderMaulChoice();renderTidalPull();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};

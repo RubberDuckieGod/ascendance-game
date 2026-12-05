@@ -583,6 +583,79 @@ for(const online of [false,true])for(const scenario of [
  });
 }
 
+for(const scenario of [
+ {online:false,recipient:'Garruk',encounter:'EN003',name:'Scout Patrol',scouts:1},
+ {online:true,recipient:'Rowan',encounter:'EN003',name:'Scout Patrol',scouts:1},
+ {online:true,recipient:null,encounter:'EN003',name:'Scout Patrol',scouts:1},
+ {online:false,recipient:null,encounter:'EN030',name:'Quiet Road',scouts:0},
+]){
+ signalTest(`SD074 chooses before setup in ${scenario.online?'a room':'solo'} with ${scenario.recipient|| (scenario.scouts?'decline':'no Scouts')}`,
+ async({page,browser,server},info)=>{
+  const errors=[],prompts=[],acks=[];
+  page.on('websocket',socket=>socket.on('framereceived',frame=>{
+   const message=JSON.parse(String(frame.payload));
+   if(message.type==='EXPLORATION_COMMAND_ACK')acks.push(message.data);
+  }));
+  await open(page,server.url,errors);
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   const text=dialog.message();
+   if(dialog.type()==='alert'){errors.push(text);return dialog.dismiss()}
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   if(!text.startsWith('Enemy Scouts'))return dialog.accept('1');
+   prompts.push(text);
+   const index=scenario.recipient?text.split('\n').find(line=>line.includes(scenario.recipient))?.match(/^([0-9]+)\./)?.[1]:'1';
+   return index?dialog.accept(index):dialog.dismiss();
+  });
+  const initial=await seed(page,{search:'SD074',encounter:scenario.encounter,online:scenario.online,location:'L001',actions:1,fixed:1});
+  const peer=scenario.online?await browser.newPage():null;
+  const state=(game=g)=>{
+   const cards=Object.fromEntries(game.partyHeroes.map(hero=>{
+    const unit=game.heroRuntimeStates[hero];
+    return [hero,{hand:unit.hand.map(c=>c.uid),deck:unit.deck.map(c=>c.uid)}];
+   }));
+   return {cards,total:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).length,
+    scouts:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0&&ascEnemyWorld1074.enemyId(enemy)==='E004').length,
+    searches:game.tiles['0,0'].searchCount,actions:game.heroRuntimeStates.Garruk.actions};
+  };
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD074','Enemy Scouts');
+   await page.locator('#resolveSearch').click();
+   await encounterPending(page,scenario.encounter,scenario.name);
+   const before=await page.evaluate(state);
+   expect(before).toMatchObject({scouts:0,actions:0,searches:1,total:0});
+   const expectedCards=structuredClone(before.cards);
+   if(scenario.recipient){
+    const zones=expectedCards[scenario.recipient];
+    expect(zones.deck.length).toBeGreaterThan(0);
+    zones.hand.push(zones.deck.shift());
+   }
+   await page.locator('#resolveEnc').click();
+   await page.waitForFunction(()=>!pEnc);
+   const expected={cards:expectedCards,scouts:scenario.scouts,total:scenario.scouts,actions:0,searches:1};
+   await expect.poll(()=>page.evaluate(state)).toMatchObject(expected);
+   if(peer)await expect.poll(async()=>peer.evaluate(state,(await canonical(peer)).game)).toMatchObject(expected);
+   expect(prompts).toHaveLength(scenario.scouts?1:0);
+   const choice=acks.findIndex(packet=>packet.op==='ENEMY_SCOUTS_CHOOSE_1061');
+   if(scenario.online&&scenario.scouts){
+    expect(choice).toBeGreaterThan(-1);
+    expect(acks[choice].result).toMatchObject({recipient:scenario.recipient,drawn:Number(!!scenario.recipient),scouts:1});
+    expect(acks.findIndex(packet=>packet.op==='ENCOUNTER_RESOLVE')).toBeGreaterThan(choice);
+   }
+   await info.attach('enemy-scouts-native', {contentType:'application/json',
+    body:JSON.stringify({scenario,prompted:prompts.length,after:await page.evaluate(state)})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}
+
 signalTest('SD069 room pays one stocked Loot only after its last real Scout falls on the final Action', async ({ browser, server }, info) => {
   const errors = [];
   const actorContext = await browser.newContext(), peerContext = await browser.newContext();
