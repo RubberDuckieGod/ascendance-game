@@ -314,7 +314,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(dead&&eq(h,'EQ117')){let allies=hereHeroes(h,false);let ally=choose(allies,"Captain's Warblade — choose ally to Move",x=>globalThis.heroDisplayName?.(x)||x);if(ally)freeMove(ally,'Commanding Strike',1)}
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.nightglassFade(G(),h,q.t,en))logx('Nightglass Daggers — Fade: gains Hidden.');
  if(damage>0&&eq(h,'EQ121')&&!forBasic&&fireCard(c)){/* +1 was folded into post damage before this hook */}
- if(damage>0&&eq(h,'EQ122')&&!forBasic&&lightningCard(c)&&markOnce(h,'eq122','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Storm Wand — Static Focus','Lightning')}
  if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}
  if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)&&markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
  if(damage>0&&eq(h,'EQ115')&&markOnce(h,'eq115','round')&&globalThis.hasCond?.(en,'Guarded')){try{let a=en.conditions||[],i=a.findIndex(x=>cname(x)==='Guarded');if(i>=0)a.splice(i,1)}catch(_){};logx('Sunhammer — Radiant Impact removes Guarded.')}

@@ -118,7 +118,7 @@ function fixture(options={}){
   zones[0].push(...cards);
   // A real non-Reaction card prevents the production empty-deck repair from
   // replacing the deliberately controlled hand with a random opening hand.
-  const deckCards=(options.deckCards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id);if(!card)throw Error('Missing printed deck card '+id);return card});
+  const deckCards=(options.deckCards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id&&!cards.includes(c));if(!card)throw Error('Missing separate printed deck card '+id);return card});
   const control=source.find(card=>card.speed!=='Reaction'&&card.category!=='Reaction'&&!cards.includes(card));
   zones[1].push(...(deckCards.length?deckCards:control?[control]:[]));
   for(const id of options.discardCards?.[hero]||[]){
@@ -703,6 +703,80 @@ for(const scenario of [
    expect(choices[1]).toContain('First Other Raider');
   }
   await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,final:await read(owner),choices,firstTyped},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Room: EQ122 buys the physical Storm Wand and saves Static Focus until the next Round',async({browser},info)=>{
+ test.setTimeout(70000);
+ const weapon='EQ122',hero='Mira',room=await setup(browser,{party:[hero,'Aldric'],turnActions:{Mira:5},
+  heroes:{Aldric:{key:'3,0'}},gold:100,searchCard:'SD080',activeEncounterToken:'native-storm-wand-stock',
+  cards:{Mira:['H010-003']},deckCards:{Mira:['H010-003']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest'],searchCount:0,searchLimit:1,revealed:true},
+   '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest'}},
+  enemies:[{id:'E001',key:'1,0',patch:{name:'Focus Primary Raider',hp:35,max:35,conditions:['Rooted']}},
+   {id:'E001',key:'1,0',patch:{name:'Focus First Raider',hp:35,max:35,conditions:['Rooted']}},
+   {id:'E001',key:'1,0',patch:{name:'Focus Selected Raider',hp:35,max:35,conditions:['Rooted']}},
+   {id:'E001',key:'2,0',patch:{name:'Focus Distant Raider',hp:35,max:35,conditions:['Rooted']}}]},true);
+ const [owner,peer]=room.pages,choices=[];
+ const health=async()=>Object.fromEntries(Object.values((await canonical(peer)).tiles).flatMap(tile=>tile.enemies||[])
+  .map(enemy=>[enemy.enemyUid1074,enemy.hp]));
+ const talk=()=>{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',d=>{
+   if(d.type()!=='prompt')return d.dismiss();
+   if(!d.message().startsWith('Storm Wand'))return d.accept('1');
+   const choice=d.message().split('\n').find(line=>line.includes('Focus Selected Raider'));
+   choices.push(choice||'');
+   return d.accept(choice?.split('.')[0]||'1');
+  });
+ };
+ try{
+  const before=await canonical(owner);
+  expect(before.equipmentDecks.Common.filter(id=>id===weapon)).toHaveLength(1);
+  await owner.locator('#search').click();await owner.waitForFunction(()=>pSearch?.card?.id==='SD080');
+  await owner.locator('#resolveSearch').click();await owner.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
+  await owner.locator('#merchantSearch3351').fill(weapon);
+  await owner.locator('#merchantList .invCard').filter({hasText:weapon}).getByRole('button',{name:'Buy 40',exact:true}).click();
+  await expect.poll(async()=>{
+   const game=await canonical(peer);
+   return {gold:game.gold,stock:game.equipmentDecks.Common.filter(id=>id===weapon).length,
+    held:game.inventory.Mira.filter(item=>item.id===weapon).length};
+  }).toEqual({gold:60,stock:0,held:1});
+  await owner.evaluate(()=>openInventoryScreen('inventory'));
+  const inventory=owner.locator('#inventoryOverlay');
+  await inventory.locator('#inventoryList .invCard').filter({hasText:'Storm Wand'}).getByRole('button',{name:'Equip',exact:true}).click();
+  await expect.poll(async()=>(await canonical(peer)).equipped.Mira.Weapon).toBe(weapon);
+  await inventory.getByRole('button',{name:'Close',exact:true}).click();
+  const primary='fixture-E001-0',first='fixture-E001-1',selected='fixture-E001-2',distant='fixture-E001-3';
+  const shock=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Shock Cartridge/}).first(),basic=owner.locator('#attack');
+  talk();
+  await expect(shock).toBeEnabled();
+  await shock.evaluate(button=>button.click());
+  await expect.poll(async()=>(await health())[selected]).toBe(34);
+  const firstCast=await health();
+  expect(firstCast[primary]).toBeLessThan(35);
+  expect([firstCast[first],firstCast[distant]]).toEqual([35,35]);
+  expect(choices[0]).toContain('Focus Selected Raider');
+  await reload(room,0);
+  talk();
+  await claim(room,hero);
+  expect(await owner.evaluate(()=>ascEnemyWorld1074.staticFocusUsed(g,'Mira'))).toBe(true);
+  await expect(basic).toBeEnabled();
+  await basic.evaluate(button=>button.click());
+  await expect.poll(async()=>(await health())[primary]).toBeLessThan(firstCast[primary]);
+  const normal=await health();
+  expect([normal[first],normal[selected],normal[distant]]).toEqual([35,34,35]);
+  expect(choices).toHaveLength(1);
+  await finishRound(room);
+  await claim(room,hero);
+  expect(await owner.evaluate(()=>ascEnemyWorld1074.staticFocusUsed(g,'Mira'))).toBe(false);
+  await expect(shock).toBeEnabled();
+  await shock.evaluate(button=>button.click());
+  await expect.poll(async()=>(await health())[selected]).toBe(33);
+  const final=await health();
+  expect([final[first],final[distant]]).toEqual([35,35]);
+  expect(choices[1]).toContain('Focus Selected Raider');
+  await info.attach('storm-wand-native',{body:JSON.stringify({listedPrice:50,price:40,firstCast,normal,final,choices},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

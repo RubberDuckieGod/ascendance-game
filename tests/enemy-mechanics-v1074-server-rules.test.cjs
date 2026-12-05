@@ -890,6 +890,60 @@ test('EQ070 verifies the owner’s exact Lightning Hero Card before settling the
  assert.deepEqual((await b.canonical()).data.game.tiles['1,0'].enemies.map(enemy=>enemy.hp),[17,19]);
 });
 
+test('EQ122 Static Focus settles only the first paid Lightning Hero Card across rejoin and rollback',async()=>{
+ const owned={id:'H010-003',uid:'native-focus-shock-cartridge',name:'Shock Cartridge',category:'Attack',
+  speed:'Action',cost:1,traits:'Engineering; Artificer',keywords:'Lightning; Shocked'};
+ const secondCopy={...owned,uid:'native-focus-second-shock-cartridge'};
+ const {a,b,name}=await room('E001',{owner:'Mira',enemy:{hp:20,max:20},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mira','Aldric'];g.activeHero='Mira';
+  g.heroRuntimeStates={Mira:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[owned,secondCopy],discard:[]}};
+  g.equipped.Mira={Weapon:'EQ122',Accessory:[]};
+  const main=g.tiles['1,0'];g.tiles['0,0'].enemies=[];
+  Object.assign(main,{id:'L007',name:'Abandoned Campsite',terrain:'Forest',revealed:true});
+  main.enemies=[en,{...copy(en),name:'Second Raider',enemyUid1074:'sparks-card-second'}];
+ }});
+ const pay=async client=>{
+  const paid=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ };
+ const fire=(client,game,uid,id)=>{
+  const hit=damagePacket(game,3,{attackerId:'Mira',ranged:true,melee:false,damageType:'Lightning',
+   equipmentCard1061:'H010-003',arcLightningCardUid1061:uid});
+  return client.rpc('COMBAT_COMMAND','',{id,changes:hit.changes,enemyEvents1074:[hit.event]});
+ };
+ const health=game=>game.tiles['1,0'].enemies.map(enemy=>enemy.hp);
+ await pay(a);
+ const before=(await a.canonical()).data.game;
+ assert.match((await fire(a,before,'wrong-physical-copy','FAKE-STORM-WAND-CARD')).data.reason,/actual Lightning Attack source/);
+ const commit=()=>fire(a,before,owned.uid,'STORM-WAND-SHOCK-CARTRIDGE');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/Static Focus could not be saved/);
+  const unchanged=(await b.canonical()).data.game;
+  assert.deepEqual(health(unchanged),[20,20]);
+  assert.equal(W.staticFocusUsed(unchanged,'Mira'),false);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const card=await commit();
+ assert.equal(card.type,'COMBAT_COMMAND_ACK',card.data.reason);
+ assert.equal((await commit()).data.duplicate,true);
+ const canonical=(await b.canonical()).data.game;
+ assert.deepEqual(health(canonical),[17,19]);
+ assert.equal(W.staticFocusUsed(canonical,'Mira'),true);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.close();await ended;
+ const owner=await connect(name,'Mira');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ await pay(owner);
+ const resumed=(await owner.canonical()).data.game;
+ assert.equal(W.staticFocusUsed(resumed,'Mira'),true);
+ const again=await fire(owner,resumed,secondCopy.uid,'STORM-WAND-SECOND-LIGHTNING');
+ assert.equal(again.type,'COMBAT_COMMAND_ACK',again.data.reason);
+ assert.deepEqual(health((await b.canonical()).data.game),[14,19]);
+});
+
 test('EQ113 adds exactly one High Ground Weapon Bonus to Rowan’s server-resolved One Shot',async()=>{
  const Shot=require('../public/rowan-one-shot-1061.js');
  const sites=[

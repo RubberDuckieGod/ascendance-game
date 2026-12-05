@@ -159,7 +159,8 @@ function noteOwlbearFletching(h,en,card){
 function settleWandArcLightning(gg,en,tileKey,event,damage){
  const targets=W.arcLightningTargets(gg,tileKey,en,event,damage);
  if(!targets.length)return;
- const choice=targets.length===1?1:Number(prompt('Wand of Sparks — choose another Enemy in this Location:\n'+
+ const ability=W.secondaryLightningAbility(gg,event),item=ability==='Static Focus'?'Storm Wand':'Wand of Sparks';
+ const choice=targets.length===1?1:Number(prompt(item+' — choose another Enemy in this Location:\n'+
   targets.map((enemy,index)=>`${index+1}. ${enemy.name} — ${enemy.hp} HP`).join('\n'),'1'));
  const selected=targets[choice-1]||targets[0],targetId=W.arcLightningTargetId(gg,selected);
  damageDepth++;
@@ -169,7 +170,7 @@ function settleWandArcLightning(gg,en,tileKey,event,damage){
  if(!arc||arc.error)return;
  event.arcLightningTarget1061=targetId;
  if(arc.defeated){
-  if(!online())window.recordKill32521?.(event.attackerId,selected,'Wand of Sparks — Arc Lightning');
+  if(!online())window.recordKill32521?.(event.attackerId,selected,item+' — '+ability);
   gg.tiles[tileKey].enemies=gg.tiles[tileKey].enemies.filter(enemy=>enemy!==selected);
   if(!online())window.q001AfterEnemyDefeat?.();
  }
@@ -2504,7 +2505,7 @@ function wrapAttack(name,identify){
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const primaryWeapon=G()?.equipped?.[info.hero]?.Weapon;
-  const wandBasic=primaryWeapon==='EQ070'&&S.wearWeapon(G(),info.hero,'EQ070')&&
+  const wandBasic=['EQ070','EQ122'].includes(primaryWeapon)&&S.wearWeapon(G(),info.hero,primaryWeapon)&&
    (name==='attack'||info.owlbearBasic1061===true||info.card?.id==='BASIC'||info.label==='Basic Attack');
   const lightningCard=W.lightningHeroCard(info.card)||W.lightningHeroCard(printed);
   const piercingWeapon=primaryWeapon==='EQ053'||primaryWeapon==='EQ054'&&
@@ -2515,7 +2516,7 @@ function wrapAttack(name,identify){
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printedId??(wandBasic?'BASIC':undefined),
-   ...(primaryWeapon==='EQ070'&&lightningCard&&cardUid?{arcLightningCardUid1061:cardUid}:{}),
+   ...(['EQ070','EQ122'].includes(primaryWeapon)&&lightningCard&&cardUid?{arcLightningCardUid1061:cardUid}:{}),
    ...(trackedSword?{equipmentCardUid1061:cardUid}:{}),
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),

@@ -200,6 +200,28 @@ test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and canno
  assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,1),[]);
 });
 
+test('EQ122 Static Focus needs a Lightning card and resets at the next Round after a saved result',()=>{
+ const g=fixture('Aldric');
+ g.equipped.Aldric.Weapon='EQ122';
+ const primary={...W.C.get('E001'),enemyId:'E001',enemyUid1074:'static-primary',hp:10,conditions:[],enemyState1074:{}};
+ const secondary={...primary,enemyUid1074:'static-neighbor',conditions:[],enemyState1074:{}};
+ g.tiles['0,0'].enemies=[primary];
+ const lightning={attackerId:'Aldric',attackerKind:'hero',isAttack:true,damageType:'Lightning'};
+ const card={...lightning,arcLightningCardUid1061:'static-lightning-card'};
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,card,2),null);
+ assert.equal(W.staticFocusUsed(g,'Aldric'),false);
+ g.tiles['0,0'].enemies.push(secondary);
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,lightning,2),null);
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,card,0),null);
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,card,2).hpAfter,9);
+ const saved=JSON.parse(JSON.stringify(g)),[attacker,nearby]=saved.tiles['0,0'].enemies;
+ assert.equal(W.staticFocusUsed(saved,'Aldric'),true);
+ assert.equal(W.resolveArcLightning(saved,'0,0',attacker,card,2),null);
+ assert.equal(nearby.hp,9);
+ saved.round++;
+ assert.equal(W.resolveArcLightning(saved,'0,0',attacker,card,2).hpAfter,8);
+});
+
 test('EQ113 High Ground counts one Weapon Bonus from the equipped Longbow and the attacking Location',()=>{
  const g=fixture('Rowan');
  g.equipped.Rowan.Weapon='EQ113';
