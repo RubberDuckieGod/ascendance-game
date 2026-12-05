@@ -1579,11 +1579,12 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
 function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),stage=cmd.lyraStage,hero='Lyra';
+ const immediate=job===r.enemyActivation1074;
  if(!job||cmd.targetId!==hero||!['declare','feint','feint-discard','settle-counter'].includes(stage)){reject('Lyra’s Reaction requires the active rules worker and Attack window.');return}
  const answer=(result={optionId:'decline'})=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...result}});
  const source=enemyWorld1074.find(g,cmd.sourceUid)?.en;
  const zones=heroCardZones3310(g,hero),body=statusRules33627.body(g,hero),plays=job.lyraPlays1061??=new Map();
- if((stage==='declare'||stage==='settle-counter')&&job===r.enemyActivation1074&&source!==enemyWorld1074.find(g,job.enemyId)?.en){
+ if((stage==='declare'||stage==='settle-counter')&&immediate&&source!==enemyWorld1074.find(g,job.enemyId)?.en){
   reject('Uncanny Reflexes requires the declared Enemy Attack in this activation.');return;
  }
  if(stage==='settle-counter'){
@@ -1594,7 +1595,7 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
    else reject('This Uncanny Reflexes counterattack was already settled.');
    return;
   }
-  const result=uncannyReflexes1061.settle(g,play,cmd.strike,{withRules:withEnemyRules1074});
+  const result=uncannyReflexes1061.settle(g,play,cmd.strike,{withRules:withEnemyRules1074,immediate});
   if(result.error){reject(result.error);return}
   play.strike=clone3301(cmd.strike);play.settled=result;
   answer(result);return;

@@ -71,3 +71,21 @@ test('H002-010 resolves only inside the current weapon range across a revealed c
  game.tiles['1,0'].edges.W=false;
  assert.match(Rules.settle(game,play,strike).error,/legal Basic Attack target/);
 });
+
+
+test('H002-010 replays Thick Hide in the ordinary World Phase job',()=>{
+ const {game,play,strike}=fixture();
+ game.phase='Hero Phase';
+ game.tiles['0,0'].enemies[0].id='E024';
+ Object.assign(strike,{enemyHpAfter:7,afterDamage:1});
+ assert.equal(Rules.settle(game,play,strike).strike?.damage,1);
+ assert.match(Rules.settle(game,play,strike,{immediate:true}).error,/Enemy’s defenses/);
+ Object.assign(strike,{enemyHpAfter:6,afterDamage:2});
+ assert.equal(Rules.settle(game,play,strike,{immediate:true}).strike?.damage,2);
+});
+
+test('H002-010 permits an Enemy whose legacy Stealth broke when it declared the Attack',()=>{
+ const {game,play,strike}=fixture();
+ game.tiles['0,0'].enemies[0].stealth=true;
+ assert.equal(Rules.settle(game,play,strike).strike?.damage,2);
+});

@@ -30,7 +30,7 @@ function targetInRange(game,enemy,from,to){
  return World.B.distance(World.context(game,enemy),from,to)<=Lighting.attackRange(game,hero,max,origin,destination);
 }
 
-function settle(game,play,strike,{withRules=(_,apply)=>apply()}={}){
+function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false}={}){
  if(!identifier(play?.id)||play?.receipt?.optionId!=='counter'||!identifier(play.receipt.cardUid)||
     !identifier(strike?.sourceEnemyId)||strike.sourceEnemyId!==play.enemyId){
   return invalid('Uncanny Reflexes requires Lyra’s accepted counterattack against the declaring Enemy.');
@@ -60,10 +60,13 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply()}={}){
  }
  // The active phase worker already owns movement and rolls. Reconstruct its strike on a detached copy to verify the shared defenses.
  const trial=structuredClone(game),worker=Status.body(trial,hero);
+ if(!immediate)trial.phase='World Phase';
  const sourceEntry=World.find(trial,play.enemyId,false),targetEntry=World.find(trial,enemyId,false);
  const [x,y]=heroKey.split(',').map(Number);
+ Status.breakConcealment(worker);
  Object.assign(worker,{x,y,hp:heroHp,conditions:structuredClone(heroConditions)});
  placeEnemy(trial,sourceEntry,sourceKey);
+ Status.breakConcealment(sourceEntry.en);
  sourceEntry.en.conditions=structuredClone(sourceConditions);
  placeEnemy(trial,targetEntry,enemyKey);
  const actual=targetEntry.en;

@@ -13,11 +13,11 @@ async function open(page, choose = () => null) {
   return prompts;
 }
 
-function seedLyra({ cardId, prevented, distant = false, openingHand = false }) {
+function seedLyra({ cardId, prevented, distant = false, openingHand = false, thickHide = false }) {
   const origin = g.tiles['0,0'];
   Object.assign(origin, { special: 'None.', ongoing: 'None.', traits: [], enemies: [],
     edges: { N: false, S: false, E: true, W: false }, visited: true, enc: false });
-  const enemy = encounterEnemy320('E001');
+  const enemy = encounterEnemy320(thickHide ? 'E024' : 'E001');
   Object.assign(enemy, { name: 'Lyra timing attacker', attack: 0, range: distant ? 1 : 0, move: 0,
     hp: 20, max: 20, armor: 0, conditions: [] });
   if (distant) g.tiles['1,0'] = { ...structuredClone(origin), id: 'L001', name: 'Connected target',
@@ -110,19 +110,26 @@ for (const scenario of [
   { cardId: 'H002-009', name: 'Feint', prevented: true, stage: 'feint', finalStage: 'feint-discard' },
   { cardId: 'H002-009', name: 'Feint cancellation', prevented: true, stage: 'feint', finalStage: 'feint-discard', cancelDiscard: true },
   { cardId: 'H002-010', name: 'Uncanny Reflexes', prevented: false, stage: 'declare' },
+  { cardId: 'H002-010', name: 'Uncanny Reflexes replays Thick Hide', prevented: false, stage: 'declare', thickHide: true },
 ]) test(`${scenario.cardId} ${scenario.name} is chosen by Lyra while Aldric resolves the room Attack`, async ({ browser }, info) => {
   test.setTimeout(120000);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   const [worker, owner] = await Promise.all(contexts.map(context => context.newPage()));
-  const offers = [], strikes = [];
+  const offers = [], strikes = [], submissions = [];
   const room = `LYRA-${randomUUID()}`;
   try {
     for (const [page, recipient] of [[worker, 'Aldric'], [owner, 'Lyra']]) {
-      page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
-        const message = JSON.parse(String(payload));
-        if (message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.lyraStage) offers.push({ recipient, ...message.data });
-        if (message.type === 'ENEMY_CHOICE_RESULT1074' && message.data.strike) strikes.push({ recipient, ...message.data.strike });
-      }));
+      page.on('websocket', socket => {
+        socket.on('framereceived', ({ payload }) => {
+          const message = JSON.parse(String(payload));
+          if (message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.lyraStage) offers.push({ recipient, ...message.data });
+          if (message.type === 'ENEMY_CHOICE_RESULT1074' && message.data.strike) strikes.push({ recipient, ...message.data.strike });
+        });
+        if(scenario.thickHide)socket.on('framesent', ({ payload }) => {
+          const message=JSON.parse(String(payload));
+          if(message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data.lyraStage==='settle-counter')submissions.push(message.data.strike);
+        });
+      });
     }
     await Promise.all([open(worker), open(owner, prompt => {
       if (prompt.startsWith('Feint: choose a card to discard')) return scenario.cancelDiscard ? null : '8';
@@ -176,8 +183,12 @@ for (const scenario of [
       expect(strikes).toEqual([expect.objectContaining({recipient:'Aldric',hero:'Lyra',cardUid:'reaction-card',
         beforeHp:20,afterHp:committed.enemyHp,damage:20-committed.enemyHp})]);
       expect(strikes[0].sourceEnemyId).toBe(strikes[0].targetId);
+      if(scenario.thickHide){
+        expect(submissions).toHaveLength(1);
+        expect(strikes[0].damage).toBe(submissions[0].incoming-1);
+      }
     } else expect(strikes).toEqual([]);
-    await info.attach('room-reaction', { body: JSON.stringify({ offers, strikes, committed }), contentType: 'application/json' });
+    await info.attach('room-reaction', { body: JSON.stringify({ offers, strikes, submissions, committed }), contentType: 'application/json' });
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }
