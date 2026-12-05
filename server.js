@@ -5425,7 +5425,8 @@ wss.on('connection',ws=>{
       craftSite==='L088'&&downtime33622.recipe(recipeId)?.tool!=='Master Workbench')){reject('Choose an authorized crafting site.');return}
    if(useIronwood!==undefined&&(op!=='CRAFT_RECIPE'||typeof useIronwood!=='boolean')){reject('Choose a valid crafting material option.');return}
    const runeCraft=op==='CRAFT_RECIPE'&&downtime33622.isRunicEquipmentUpgrade(recipeId),runeStrip=op==='STRIP_CRAFTED_UPGRADE';
-   if(runeCraft?(typeof targetReference!=='string'||!targetReference||targetReference.length>2500):targetReference!==undefined){
+   const masterworksInstall=op==='MASTERWORKS_INSTALL'&&type==='MasterworksInstall';
+   if((runeCraft||masterworksInstall)?(typeof targetReference!=='string'||!targetReference||targetReference.length>2500):targetReference!==undefined){
     reject('Choose the exact Equipment to enhance.');return;
    }
    if(runeStrip&&(typeof targetId!=='string'||!targetId||targetId.length>120)){
