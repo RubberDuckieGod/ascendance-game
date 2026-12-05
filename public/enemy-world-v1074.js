@@ -220,7 +220,8 @@ function apply(g,e,options={}){
  }
  case 'damage':{
   if(!unit||num(unit.hp)<=0)return false;
-  const before=num(unit.hp),amount=num(e.amount),damageOptions={damageType:e.damageType,unavoidable:!!e.unavoidable};
+  const before=num(unit.hp),amount=num(e.amount),damageOptions={damageType:e.damageType,unavoidable:!!e.unavoidable,
+   minimumHealth:options.healthFloor?.(e)};
   if(e.deferHeroFate)damageOptions.deferHeroFate=true;
   if(e.targetId){
    const pending=e.hazard===true?S.trailwiseDamage(g,e.targetId,amount,{encounter:encounter(g),...damageOptions,log:options.log}):amount;

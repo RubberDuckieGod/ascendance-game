@@ -216,7 +216,11 @@ for(const severity of [1,2,3,5])test('actual two-client room: EN009 severity '+s
  }finally{await r.close()}
 });
 
-test('actual room: Sanctuary verifies a grouped Enemy declaration and only Elara can authorize her physical Reaction',{timeout:20000},async()=>{
+for(const aegis of [false,true]){
+const spell=aegis?'Aegis of the Dawn':'Sanctuary',cardId=aegis?'H003-011':'H003-009';
+const ability=aegis?'H003-011.Aegis':'H003-009.Sanctuary',optionId=aegis?'aegis':'shelter',cost=aegis?2:1;
+const requestField=aegis?'aegisOfDawn1061':'sanctuary1061',proofField=aegis?'aegisOfDawnProof1061':'sanctuaryProof1061';
+test(`actual room: ${spell} verifies a grouped Enemy declaration and only Elara can authorize her physical Reaction`,{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-sanctuary-socket-')),p=await port(),name='SANCTUARY-SOCKET',clients=[];
  const W=require('../public/enemy-world-v1074.js');let host;
  try{
@@ -224,7 +228,7 @@ test('actual room: Sanctuary verifies a grouped Enemy declaration and only Elara
   const game=fixture({consecrating:true});
   game.partyHeroes=['Aldric','Elara','Lyra'];
   game.lyra={x:0,y:0,hp:10,actions:3,conditions:[]};
-  game.heroRuntimeStates.Elara.hand=[{id:'H003-009',uid:'physical-sanctuary',name:'Sanctuary',cost:1,speed:'Reaction'}];
+  game.heroRuntimeStates.Elara.hand=[{id:cardId,uid:'physical-sanctuary',name:spell,cost,speed:'Reaction'}];
   game.tiles['0,0'].enemies=[{id:'E030',name:'Forest Hydra',hp:24,max:24,range:0,armor:2,conditions:[]}];
   game.tiles['1,0'].enemies=[];
   for(const hero of game.partyHeroes){
@@ -245,20 +249,20 @@ test('actual room: Sanctuary verifies a grouped Enemy declaration and only Elara
   const resolver=clients[resolverIndex],job=waiting[resolverIndex].data,g=(await resolver.canonical()).data.game;
   const enemy=g.tiles['0,0'].enemies[0],uid=W.uid(g,enemy);
   const request={id:'VALID-SANCTUARY',phaseTxnId:job.phaseTxnId,targetId:'Elara',sourceUid:enemy.roomEnemyId3301,sourceHash1074:W.C.source.sha256,
-   sanctuary1061:{ability:'E030.SweepingHeads',tileKey:'0,0',enemyKey:'0,0',hook:'actionPlan',cardUid:'physical-sanctuary',targets:['Aldric','Lyra'],
-    activationToken:`${W.phaseToken(g)}:${uid}:${Number(enemy.enemyState1074?.activationSerial||0)+1}`}};
-  const invalid=resolver.send('ENEMY_CHOICE_REQUEST1074',{...request,id:'INVALID-GROUP',sanctuary1061:{...request.sanctuary1061,targets:['Aldric','Aldric']}});
+   [requestField]:{ability:'E030.SweepingHeads',tileKey:'0,0',enemyKey:'0,0',hook:'actionPlan',cardUid:'physical-sanctuary',targets:['Aldric','Lyra'],
+    ...(aegis?{allies:['Aldric','Lyra']}:{}),activationToken:`${W.phaseToken(g)}:${uid}:${Number(enemy.enemyState1074?.activationSerial||0)+1}`}};
+  const invalid=resolver.send('ENEMY_CHOICE_REQUEST1074',{...request,id:'INVALID-GROUP',[requestField]:{...request[requestField],targets:['Aldric','Aldric']}});
   assert.equal((await resolver.wait(invalid,message=>message.type==='ENEMY_CHOICE_RESULT1074')).data.optionId,'decline');
   const ownerAt=owner.messages.length;
   resolver.send('ENEMY_CHOICE_REQUEST1074',request);
   const offer=await owner.wait(ownerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074');
-  assert.equal(offer.data.ability,'H003-009.Sanctuary');
+  assert.equal(offer.data.ability,ability);
   assert.equal(offer.data.responderRole,'Elara');
-  const wrong=ally.send('ENEMY_CHOICE_RESPONSE1074',{id:request.id,optionId:'shelter'});
+  const wrong=ally.send('ENEMY_CHOICE_RESPONSE1074',{id:request.id,optionId});
   assert.match((await ally.wait(wrong,message=>message.type==='ENEMY_CHOICE_REJECTED1074')).data.reason,/assigned Hero owner/);
   const at=resolver.messages.length;
-  owner.send('ENEMY_CHOICE_RESPONSE1074',{id:request.id,optionId:'shelter'});
-  assert.equal((await resolver.wait(at,message=>message.type==='ENEMY_CHOICE_RESULT1074')).data.optionId,'shelter');
+  owner.send('ENEMY_CHOICE_RESPONSE1074',{id:request.id,optionId});
+  assert.equal((await resolver.wait(at,message=>message.type==='ENEMY_CHOICE_RESULT1074')).data.optionId,optionId);
   const state=(await resolver.canonical()).data,canonical=state.game;
   assert.equal(canonical.tiles['0,0'].consecratedAuthority33627,undefined);
   assert.equal(canonical.heroRuntimeStates.Elara.hand.filter(card=>card.uid==='physical-sanctuary').length,1);
@@ -266,21 +270,22 @@ test('actual room: Sanctuary verifies a grouped Enemy declaration and only Elara
    fromRound:job.round,questEpoch33626:g.questTransitionAuthority33626?.epoch||0,state});
   const forgery=clone(state);forgery.game.round++;
   const missing=phaseResult(forgery);
-  assert.match((await resolver.wait(missing,message=>message.type==='ROUND_RESOLVE_REJECTED')).data.reason,/must settle exactly the approved Sanctuary/);
+  assert.match((await resolver.wait(missing,message=>message.type==='ROUND_RESOLVE_REJECTED')).data.reason,new RegExp(`must settle exactly the approved ${spell}`));
   const H=require('../public/healing-summons-rules-33627.js');
   const actor=canonical.heroRuntimeStates.Elara;
-  assert.equal(H.sanctuaryPlay(canonical,request.sanctuary1061,{commandId:request.id}),true);
+  assert.equal(H.elaraDefensePlay(canonical,cardId,request[requestField],{commandId:request.id}),true);
   const ground=canonical.tiles['0,0'].consecratedAuthority33627;
-  canonical.sanctuaryProof1061={[request.id]:{cardUid:'physical-sanctuary',ground,rosary:actor.prayerOfShelter1061}};
+  canonical[proofField]={[request.id]:{cardUid:'physical-sanctuary',ground,rosary:actor.prayerOfShelter1061}};
   canonical.round++;
   const adopted=phaseResult(state);
   const result=await resolver.wait(adopted,message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
   assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
   const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
   assert.deepEqual(saved.tiles['0,0'].consecratedAuthority33627,ground);
-  assert.equal(saved.sanctuaryProof1061,undefined);
+  assert.equal(saved[proofField],undefined);
   assert.equal(saved.heroRuntimeStates.Elara.hp,actor.hp);
   assert.equal(saved.heroRuntimeStates.Elara.prayerOfShelter1061.round,job.round);
   assert.deepEqual(saved.heroRuntimeStates.Elara.discard.map(card=>card.uid),['physical-sanctuary']);
  }finally{for(const p of clients)p.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}
 });
+}

@@ -2156,7 +2156,7 @@ function rememberEnemyChoice1074(r,choice){
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
  if((c.phaseWandCurse1061||c.phaseMaulCounter1061)&&!owner)return true;
- if((c.braceStage||c.shieldBash1061||c.lyraStage||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.sanctuary1061)&&!owner){
+ if((c.braceStage||c.shieldBash1061||c.lyraStage||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.elaraDefense1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{})};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
   return true;
@@ -2413,7 +2413,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
 }
 function commitPhaseReactions1061(game,job){
  if(job.tooAngryToFall1061)game[tooAngryToFall1061.field]={...job.tooAngryToFall1061};
- for(const proof of job.sanctuaryPlays1061?.values()||[]){
+ for(const proof of job.elaraDefensePlays1061?.values()||[]){
   const tile=game.tiles?.[proof.tileKey],actor=statusRules33627.body(game,'Elara');
   if(!tile||tile.id!==proof.locationId||!actor)continue;
   Object.assign(tile,proof.terrain);
@@ -2712,14 +2712,15 @@ function validateTooAngryToFall1061(job,before,next,{immediate=false}={}){
   return 'Too Angry to Fall must discard the approved physical card and pay its general Action.';
  return null;
 }
-function sanctuaryChoice1061(r,rn,ws,id,cmd,g,reject){
- const job=equipmentReactionJob1061(r,ws,cmd,g),witness=cmd.sanctuary1061;
+function elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,cardId){
+ const H=healingSummons33627,rule=H.elaraDefenses[cardId],aegis=cardId==='H003-011';
+ const job=equipmentReactionJob1061(r,ws,cmd,g),witness=aegis?cmd.aegisOfDawn1061:cmd.sanctuary1061;
  if(!job||cmd.targetId!=='Elara'||!witness||!['actionPlan','activationStart'].includes(witness.hook)||
     typeof witness.activationToken!=='string'||witness.activationToken.length>300){
-  reject('Sanctuary requires Elara’s choice during the current Enemy job.');return;
+  reject(`${rule.name} requires Elara’s choice during the current Enemy job.`);return;
  }
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:'Elara',optionId:'decline'}});
- const trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false),H=healingSummons33627;
+ const trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false);
  if(!source||statusRules33627.has(source.en,'Stunned')||statusRules33627.has(source.en,'Knocked Down')||
     r.enemyActivation1074===job&&job.enemyId!==cmd.sourceUid||
     witness.activationToken!==`${enemyWorld1074.phaseToken(trial)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`){decline();return;}
@@ -2730,43 +2731,49 @@ function sanctuaryChoice1061(r,rn,ws,id,cmd,g,reject){
   (trial.tiles[witness.enemyKey].enemies??=[]).push(source.en);
  }
  (source.en.enemyState1074??={}).activationToken=witness.activationToken;
- const plays=job.sanctuaryPlays1061??=new Map();
- const fingerprint=JSON.stringify([cmd.sourceUid,witness.activationToken,witness.ability]);
+ const plays=job.elaraDefensePlays1061??=new Map();
+ const fingerprint=JSON.stringify([cardId,cmd.sourceUid,witness.activationToken,witness.ability]);
  if([...plays.values()].some(proof=>proof.fingerprint===fingerprint)||
-    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.sanctuary1061?.fingerprint===fingerprint&&!choice.result)){
+    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.elaraDefense1061?.fingerprint===fingerprint&&!choice.result)){
   decline();return;
  }
- for(const accepted of plays.values())H.sanctuaryPlay(trial,{tileKey:accepted.tileKey,cardUid:accepted.result.cardUid},{commandId:accepted.id});
+ for(const accepted of plays.values())H.elaraDefensePlay(trial,accepted.cardId,{tileKey:accepted.tileKey,cardUid:accepted.result.cardUid},{commandId:accepted.id});
  const context=enemyWorld1074.context(trial,source.en);
  const plan=witness.hook==='actionPlan'?
   enemyWorld1074.A.actionPlan(context,enemyWorld1074.B.chooseTarget(context)):
   enemyWorld1074.A.activationStart(context);
- const group=H.sanctuaryGroups(trial,plan).find(group=>group.ability===witness.ability);
+ const group=H.elaraDefenseGroups(trial,plan,cardId).find(group=>group.ability===witness.ability);
  if(!group||group.tileKey!==witness.tileKey||!isDeepStrictEqual(group.targets,witness.targets)||
-    !H.sanctuaryPlay(trial,{tileKey:group.tileKey,cardUid:witness.cardUid},{commandId:id})){decline();return;}
+    (aegis&&!isDeepStrictEqual(group.allies,witness.allies))||
+    !H.elaraDefensePlay(trial,cardId,{tileKey:group.tileKey,cardUid:witness.cardUid},{commandId:id})){decline();return;}
  const tile=trial.tiles[group.tileKey],actor=statusRules33627.body(trial,'Elara');
  const terrain={consecratedAuthority33627:tile.consecratedAuthority33627,consecratedUntilRound:tile.consecratedUntilRound,consecratedBy:tile.consecratedBy};
- const proof={id,fingerprint,tileKey:group.tileKey,locationId:tile.id,terrain,sequence:trial.healingConsecrationSequence33627,
+ const proof={id,cardId,cost:rule.cost,option:rule.option,fingerprint,tileKey:group.tileKey,locationId:tile.id,terrain,sequence:trial.healingConsecrationSequence33627,
   result:{cardUid:witness.cardUid,ground:tile.consecratedAuthority33627,rosary:actor.prayerOfShelter1061||null}};
- const choice={id,hero:'Elara',ability:'H003-009.Sanctuary',prompt:`${source.en.name} would affect at least two allies at Elara’s Location. Play Sanctuary?`,
-  options:[{id:'shelter',label:'Play Sanctuary (1 Action)'},{id:'decline',label:'Decline Reaction'}],hand:[],
-  jobToken:job.token,resolverRole:job.resolverRole,sanctuary1061:proof};
+ const targets=aegis?'an ally':'at least two allies',actions=rule.cost===1?'Action':'Actions';
+ const choice={id,hero:'Elara',ability:aegis?'H003-011.Aegis':'H003-009.Sanctuary',
+  prompt:`${source.en.name} would affect ${targets} at Elara’s Location. Play ${rule.name}?`,
+  options:[{id:rule.option,label:`Play ${rule.name} (${rule.cost} ${actions})`},{id:'decline',label:'Decline Reaction'}],hand:[],
+  jobToken:job.token,resolverRole:job.resolverRole,elaraDefense1061:proof};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
-function validateSanctuary1061(job,before,next,{immediate=false}={}){
- const plays=job?.sanctuaryPlays1061||new Map();
- const expected=Object.fromEntries([...plays].map(([id,proof])=>[id,proof.result]));
- if(!isDeepStrictEqual(next.sanctuaryProof1061||{},expected))return 'The Enemy job must settle exactly the approved Sanctuary reactions.';
+function validateElaraDefense1061(job,before,next,{immediate=false}={}){
+ const plays=job?.elaraDefensePlays1061||new Map();
+ for(const [cardId,field] of [['H003-009','sanctuaryProof1061'],['H003-011','aegisOfDawnProof1061']]){
+  const expected=Object.fromEntries([...plays].filter(([,proof])=>proof.cardId===cardId).map(([id,proof])=>[id,proof.result]));
+  if(!isDeepStrictEqual(next[field]||{},expected))return `The Enemy job must settle exactly the approved ${healingSummons33627.elaraDefenses[cardId].name} reactions.`;
+ }
  if(!plays.size)return null;
  const prior=heroCardZones3310(before,'Elara'),zones=heroCardZones3310(next,'Elara');
  for(const proof of plays.values()){
   const {cardUid}=proof.result,card=prior.hand.find(card=>card.uid===cardUid),used=zones.discard.filter(card=>card.uid===cardUid);
   if(!card||used.length!==1||!isDeepStrictEqual(card,used[0])||[...zones.hand,...zones.deck].some(card=>card.uid===cardUid))
-   return 'Sanctuary must discard its exact approved Hero card.';
+   return 'Elara must discard the exact approved protection card.';
  }
  const actor=statusRules33627.body(next,'Elara');
- if(immediate&&Number(actor?.actions||0)>getHeroActions3300(before,'Elara')-plays.size)
-  return 'Sanctuary must spend one general Action per approved Reaction.';
+ const cost=[...plays.values()].reduce((total,proof)=>total+proof.cost,0);
+ if(immediate&&Number(actor?.actions||0)>getHeroActions3300(before,'Elara')-cost)
+  return 'Elara must pay the printed general Actions for the approved protection cards.';
  return null;
 }
 function enemyChoiceKey1074(e){return JSON.stringify([e.sourceUid,e.ability,e.targetId,e.round,e.phaseToken,e.activationToken])}
@@ -2807,7 +2814,8 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'maleficEcho1061')){maleficEchoChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'wandReaction1061')){wandReactionChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'tooAngryToFall1061')){tooAngryToFallChoice1061(r,rn,ws,id,cmd,g,reject);return}
-  if(Object.hasOwn(cmd,'sanctuary1061')){sanctuaryChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'sanctuary1061')){elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,'H003-009');return}
+  if(Object.hasOwn(cmd,'aegisOfDawn1061')){elaraDefenseChoice1061(r,rn,ws,id,cmd,g,reject,'H003-011');return}
   let hero=String(cmd.targetId||cmd.hero||''),options=cmd.options,hand=cmd.hand||[],canonical=false,sourceKey=null,ability=cmd.ability,prompt=cmd.prompt,questSource=null;
   if(job){if(ws.role!==job.resolverRole){reject('Only the current rules worker may request this Enemy choice.');return}}
   else {
@@ -2858,13 +2866,13 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(stageJob?.token!==c.jobToken||stageJob.tooAngryToFall1061){reject('Too Angry to Fall was already settled.');return}
   stageJob.tooAngryToFall1061=c.tooAngryToFall1061;
  }
- if(c.sanctuary1061&&option.id==='shelter'){
-  const stageJob=r.enemyActivation1074||r.phaseTxn3320,proof=c.sanctuary1061;
-  if(stageJob?.token!==c.jobToken||!stageJob.sanctuaryPlays1061||
-     [...stageJob.sanctuaryPlays1061.values()].some(play=>play.result.cardUid===proof.result.cardUid)){
-   reject('This Sanctuary card was already settled.');return;
+ if(c.elaraDefense1061&&option.id===c.elaraDefense1061.option){
+  const stageJob=r.enemyActivation1074||r.phaseTxn3320,proof=c.elaraDefense1061;
+  if(stageJob?.token!==c.jobToken||!stageJob.elaraDefensePlays1061||
+     [...stageJob.elaraDefensePlays1061.values()].some(play=>play.result.cardUid===proof.result.cardUid)){
+   reject('This Elara Reaction card was already settled.');return;
   }
-  stageJob.sanctuaryPlays1061.set(id,proof);
+  stageJob.elaraDefensePlays1061.set(id,proof);
  }
  if(c.phaseWandCurse1061){
   const {entry,result:counter}=c.phaseWandCurse1061;
@@ -5006,11 +5014,11 @@ wss.on('connection',ws=>{
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited);
    const reactionError=equipmentReactionResultError1061(prior,next,reactionDefeats);
    if(reactionError){reject(reactionError);return}
-   const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateSanctuary1061(job,prior,next,{immediate:true});
+   const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
    const reactionSource=job.stormwovenReprisals1061?.size?'Static Reprisal':
     phaseDragonfireReceipts1061(job).length?'Dragonfire Ember':reactionDefeats[0]?.reaction||
-    (job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null)||(job.tooAngryToFall1061?'Too Angry to Fall':null)||(job.sanctuaryPlays1061?.size?'Sanctuary':null);
+    (job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null)||(job.tooAngryToFall1061?'Too Angry to Fall':null)||(job.elaraDefensePlays1061?.size?'Elara’s Reaction':null);
    const reactionBaseline=reactionSource?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
    const t=ensureTurnAuthority3300(r);for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
    next.enemyRules1074.activationJobs={...(prior.enemyRules1074?.activationJobs||{}),[job.token]:{enemyId:job.enemyId,round:job.round,beforeDigest:job.beforeDigest}};const keys=Object.keys(next.enemyRules1074.activationJobs);for(const key of keys.slice(0,-100))delete next.enemyRules1074.activationJobs[key];
@@ -7034,7 +7042,7 @@ wss.on('connection',ws=>{
    }
    const phaseJob=r.phaseTxn3320,phaseReactions=failedQuestReset3302?null:phaseJob;
    const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame)||validateWandReaction1061(phaseReactions,resolvedGame)||
-    (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)||validatePhaseWandCurse1061(phaseReactions,priorGame,resolvedGame)||validateSanctuary1061(phaseReactions,priorGame,resolvedGame)));
+    (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)||validatePhaseWandCurse1061(phaseReactions,priorGame,resolvedGame)||validateElaraDefense1061(phaseReactions,priorGame,resolvedGame)));
    if(lyraError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:lyraError,turn:turnPublic3300(r)}});return}
    const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited);
    const reactionError=equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards);
@@ -7075,7 +7083,7 @@ wss.on('connection',ws=>{
    const riteDue=Object.values(priorGame.blightRites33624||{}).some(rite=>rite.deadline<=priorGame.round);
    const lavaPhase=!failedQuestReset3302&&enemyWorld1074.lavaVentRoundApplied(priorGame,resolvedGame);
    const phaseSaveSource=lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
-    reactionDefeats[0]?.reaction||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.sanctuaryPlays1061?.size?'Sanctuary':null);
+    reactionDefeats[0]?.reaction||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null);
    const phaseSaveBaseline=phaseSaveSource?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}

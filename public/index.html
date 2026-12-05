@@ -4865,7 +4865,6 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
  if(h==='Elara'){
   c=extraReactionOffer(h,'H003-007',`${en.name} targets Elara.`);if(c&&spendExtraReaction(h,c)){out.armor+=2;out.healIfZero=true;out.name=c.name}
   c=extraReactionOffer(h,'H003-008',`${en.name}'s Attack would deal damage.`);if(c&&spendExtraReaction(h,c)){out.reduce+=2;out.name=c.name}
-  c=extraReactionOffer(h,'H003-011',`${en.name}'s Attack would affect Elara.`);if(c&&spendExtraReaction(h,c)){out.floorOne=true;out.name=c.name;runtimeHeroState(h).consecratedUntilRound=g.round+1}
  }
  if(h==='Vaelis'){
   c=extraReactionOffer(h,'H004-008',`${en.name} targets Vaelis. Blink may move him before the Attack resolves.`);if(c&&spendExtraReaction(h,c)){let st=runtimeHeroState(h),ns=neighbors(st.x,st.y);if(ns.length){let raw=prompt('Blink: choose connected Location\n'+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n){enterHeroLocation(h,n.x,n.y,'Blink');let p=heroPos(h),ep=findE(en);if(ep&&distance(ep.x,ep.y,p.x,p.y)>enemyRange)out.cancel=true}}out.name=c.name}

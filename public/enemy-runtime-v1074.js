@@ -343,48 +343,67 @@ function heroTarget(h){const p=window.heroPos(h);return {id:h,name:window.heroDi
 function choose(en,persist=false){const ctx=context(en),target=B.chooseTarget(ctx);if(persist&&target&&B.strategies[W.enemyId(en)]?.focus)(en.enemyState1074??={}).behaviorTargetId=target.id;return target?{...target,...heroTarget(target.id)}:null}
 function suppressed(h){return W.heroEffects(G(),h,'suppressDefense').length>0}
 function sourceEffects(en,hook,args=[],extra={}){return W.run(G(),en,hook,args,options(extra))}
-async function sanctuaryProtection(en,hook,plan){
- const game=G(),H=window.ascHealingSummonsRules33627,protectedGroups=new Map();
- for(const group of H.sanctuaryGroups(game,plan)){
-  const card=H.sanctuaryCard(game);
-  if(!card)break;
-  const route=enemyEntryRoutes1074.get(en),enemyKey=W.find(game,en)?.key;
-  const proof={...group,hook,cardUid:card.uid,enemyKey,activationToken:en.enemyState1074?.activationToken,
-   ...(hook==='actionPlan'&&route&&route.token===equipmentPhaseId()&&route.keys.at(-1)===enemyKey?{route:route.keys}:{})};
-  const id=crypto.randomUUID();
-  if(online()){
-   const phaseTxnId=equipmentPhaseId();
-   if(!phaseTxnId||!en.roomEnemyId3301)return protectedGroups;
-   const wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
-   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Elara',sourceUid:en.roomEnemyId3301,
-    sourceHash1074:C.source.sha256,sanctuary1061:proof});
-   if((await wait).optionId!=='shelter')continue;
-  }else{
-   if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom)return protectedGroups;
-   const answer=await showEnemyReactionChoice({id,prompt:`${en.name} would affect at least two allies at Elara’s Location. Play Sanctuary?`,
-    options:[{id:'shelter',label:'Play Sanctuary (1 Action)'},{id:'decline',label:'Decline Reaction'}]});
-   if(answer?.optionId!=='shelter')continue;
+async function elaraProtection(en,hook,plan){
+ const game=G(),H=window.ascHealingSummonsRules33627,groups=new Map();
+ for(const [cardId,rule] of Object.entries(H.elaraDefenses)){
+  const aegis=cardId==='H003-011',kind=aegis?'aegis':'sanctuary';
+  const requestField=aegis?'aegisOfDawn1061':'sanctuary1061';
+  const resultField=aegis?'aegisOfDawnProof1061':'sanctuaryProof1061';
+  for(const group of H.elaraDefenseGroups(game,plan,cardId)){
+   const card=H.elaraDefenseCard(game,cardId);
+   if(!card)break;
+   const route=enemyEntryRoutes1074.get(en),enemyKey=W.find(game,en)?.key;
+   const proof={...group,hook,cardUid:card.uid,enemyKey,activationToken:en.enemyState1074?.activationToken,
+    ...(hook==='actionPlan'&&route&&route.token===equipmentPhaseId()&&route.keys.at(-1)===enemyKey?{route:route.keys}:{})};
+   const id=crypto.randomUUID();
+   const options=[{id:rule.option,label:`Play ${rule.name} (${rule.cost} Action${rule.cost===1?'':'s'})`},{id:'decline',label:'Decline Reaction'}];
+   if(online()){
+    const phaseTxnId=equipmentPhaseId();
+    if(!phaseTxnId||!en.roomEnemyId3301)return groups;
+    const wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+    mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Elara',sourceUid:en.roomEnemyId3301,
+     sourceHash1074:C.source.sha256,[requestField]:proof});
+    if((await wait).optionId!==rule.option)continue;
+   }else{
+    if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom)return groups;
+    const targets=aegis?'an ally':'at least two allies';
+    const answer=await showEnemyReactionChoice({id,prompt:`${en.name} would affect ${targets} at Elara’s Location. Play ${rule.name}?`,options});
+    if(answer?.optionId!==rule.option)continue;
+   }
+   if(G()!==game||!H.elaraDefensePlay(game,cardId,proof,{commandId:id,log}))continue;
+   if(online()){
+    const tile=game.tiles[proof.tileKey];
+    (game[resultField]??={})[id]={cardUid:card.uid,ground:copy(tile.consecratedAuthority33627),
+     rosary:copy(S.body(game,'Elara').prayerOfShelter1061)||null};
+   }
+   const active=groups.get(group.ability)||{};
+   active[kind]=group;groups.set(group.ability,active);
   }
-  if(G()!==game||!H.sanctuaryPlay(game,proof,{commandId:id,log}))continue;
-  if(online()){
-   const tile=game.tiles[proof.tileKey];
-   (game.sanctuaryProof1061??={})[id]={cardUid:card.uid,ground:copy(tile.consecratedAuthority33627),
-    rosary:copy(S.body(game,'Elara').prayerOfShelter1061)||null};
-  }
-  protectedGroups.set(group.ability,group);
  }
- return protectedGroups;
+ return groups;
+}
+function aegisEffectOptions(game,groups){
+ const H=window.ascHealingSummonsRules33627;
+ return options({healthFloor:effect=>H.aegisFloor(game,effect.targetId,groups?.get(effect.ability)?.aegis)});
+}
+function finishAegisGroups(game,groups,ability){
+ const H=window.ascHealingSummonsRules33627;
+ if(G()!==game)return;
+ for(const [name,active] of groups){
+  if(!active.aegis||ability&&ability!==name)continue;
+  H.finishAegis(game,active.aegis,{log});delete active.aegis;
+ }
 }
 async function begin(en){
  if(!handles(en)||openActivations.has(en))return;
  ensure();openActivations.add(en);
- const game=G();
+ const game=G();let groups=new Map();
  await W.activationStart(game,en,options({activationPlan:async plan=>{
-  await sanctuaryProtection(en,'activationStart',plan);
-  return W.applyPlan(game,en,plan,options());
+  groups=await elaraProtection(en,'activationStart',plan);
+  return W.applyPlan(game,en,plan,aegisEffectOptions(game,groups));
  }}));
  enemyTurns.push({game,enemy:en,id:en.enemyState1074.activationToken,shieldWearers:new Set()});
- await drain();
+ await drain(groups);finishAegisGroups(game,groups);
 }
 async function finish(en){
  if(!openActivations.has(en))return;
@@ -443,9 +462,16 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
   const p=findE(en);if(!p||en.hp<=0)return;const bone=ascBattlefieldSupport1071.target(gg,p.x,p.y);
   if(bone)await resolveAttack(en,bone,{});else if(!section||!W.q052AttackSection(gg,en,options())){
    const ctx=context(en),chosen=target?ctx.heroes.find(h=>h.id===target.id):null,plan=A.actionPlan(ctx,chosen);
-   const protectedGroups=await sanctuaryProtection(en,'actionPlan',plan);
-   W.applyPlan(gg,en,plan,options());await drain();
-   for(const attack of plan.attacks||[]){if(G()!==gg||en.hp<=0)break;const attacker=W.find(gg,attack.attackerUid)?.en||en;await resolveAttack(attacker,heroTarget(attack.targetId),{...attack,sanctuary:protectedGroups.get(attack.ability)});await drain()}
+   const groups=await elaraProtection(en,'actionPlan',plan),attacks=plan.attacks||[];
+   W.applyPlan(gg,en,plan,aegisEffectOptions(gg,groups));await drain(groups);
+   for(const ability of groups.keys())if(!attacks.some(attack=>attack.ability===ability))finishAegisGroups(gg,groups,ability);
+   for(const [index,attack] of attacks.entries()){
+    if(G()!==gg||en.hp<=0)break;
+    const attacker=W.find(gg,attack.attackerUid)?.en||en;
+    await resolveAttack(attacker,heroTarget(attack.targetId),{...attack,...groups.get(attack.ability)});await drain(groups);
+    if(!attacks.slice(index+1).some(next=>next.ability===attack.ability))finishAegisGroups(gg,groups,attack.ability);
+   }
+   finishAegisGroups(gg,groups);
   }
  }finally{await finish(en);delete en.enemyMovementEnded1074;if(ownStatus)ascStatus33627.enemyEnd(en,findE(en))}
  if(!extra&&G()===gg&&en.hp>0&&A.extraActivations(context(en))>1)await activate(en,{extra:true});
@@ -610,6 +636,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  S.heroDamage(game,target.id,damage,{
   damageType,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
   armorSuppressed:suppressed(target.id),log,deferDefeat,
+  minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,target.id,enemyAttack?.meta.aegis),
  },amount=>damageHero(target,amount));
  if(pendingDefeat){
   const {loss,settle,card}=pendingDefeat,lossId=crypto.randomUUID();
@@ -759,12 +786,12 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
 }
 function questEffect(e){const gg=G();if(e.kind&&e.key&&gg.tiles[e.key])gg.tiles[e.key]['enemy'+e.kind+'1074']=true;}
 function cardHand(h){return (h==='Aldric'?G().heroHand:h==='Lyra'?G().lyraHand:h==='Seraphine'?G().seraphineHand:S.body(G(),h)?.hand)||[]}
-async function drain(){
+async function drain(elaraGroups){
  if(draining)return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
   else if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
   else if(e.type==='dragonfireRecovery1061'&&e.game===gg)await settleDragonfireRecovery1061(e);
-  else if(e.type==='immediateAttack'){const en=W.find(gg,e.attackerUid)?.en;if(en)await resolveAttack(en,heroTarget(e.targetId),e)}
+  else if(e.type==='immediateAttack'){const en=W.find(gg,e.attackerUid)?.en;if(en)await resolveAttack(en,heroTarget(e.targetId),{...e,...elaraGroups?.get(e.ability)})}
   else if(e.type==='immediateActivation'){
    if(online()&&gg.phase==='Hero Phase'&&!gg.enemyImmediateWorker1074)continue;
    if(e.sourceId==='Q030')W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
@@ -785,7 +812,7 @@ async function drain(){
     const result=resolve(G(),e,choice.optionId,options({cardUid:choice.cardUid}));
     questChoicesQueued.delete(W.scope(G())+'|'+e.id);if(result.error)throw Error(result.error);continue;
    }
-   for(const effect of selected.effects){const hand=cardHand(e.targetId),discardIndex=choice.cardUid?hand.findIndex(c=>c.uid===choice.cardUid):0;if(effect.type==='discard'&&discardIndex<0)throw Error('The selected discard card is no longer in hand.');W.apply(G(),effect,options({discardIndex}))}
+   for(const effect of selected.effects){const hand=cardHand(e.targetId),discardIndex=choice.cardUid?hand.findIndex(c=>c.uid===choice.cardUid):0;if(effect.type==='discard'&&discardIndex<0)throw Error('The selected discard card is no longer in hand.');W.apply(G(),effect,{...aegisEffectOptions(G(),elaraGroups),discardIndex})}
   }else if(e.type==='pendingStatusRoll'){const en=W.find(gg,e.targetUid)?.en;if(en)addCond(en,e.status)}
  }await settleShadowReactions()}finally{draining=false}if(G())render();
 }
@@ -1700,7 +1727,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H005-017.Overwatch'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||['H003-009.Sanctuary','H003-011.Aegis','H005-017.Overwatch'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){

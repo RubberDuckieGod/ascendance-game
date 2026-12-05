@@ -371,7 +371,7 @@ function damage(unit,amount,options={}){
   const condition=conditions(unit).find(c=>name(c)==='Barrier'),remaining=Math.max(0,Math.min(2,Number(typeof condition==='object'?condition.remaining??2:2))),blocked=Math.min(value,remaining),left=remaining-blocked;value-=blocked;
   if(left===0)remove(unit,'Barrier');else unit.conditions=conditions(unit).map(c=>name(c)==='Barrier'?{name:'Barrier',remaining:left}:c);
  }
- const before=Number(unit.hp);let after=Math.max(0,before-value);
+ const before=Number(unit.hp);let after=Math.max(options.minimumHealth===1?1:0,before-value);
  if(after===0&&has(unit,'Resolute')){after=1;remove(unit,'Resolute')}
  const beforeDefeat=options.beforeDefeat??options.fallbackBeforeDefeat;
  if(after===0&&options.unavoidable!==true){
