@@ -478,12 +478,12 @@ function useDamageConsumable1089(g,h,args={}){
  const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
  if(!world)return {error:'Enemy rules are unavailable.'};
  const origin=world.key(p),statusOnly=item.slowed||item.stunned;
- if(!origin||!g.tiles?.[origin]||!args.enemyId&&!(statusOnly&&args.localEnemy))return {error:'Choose a living Enemy within this consumable’s range.'};
+ if(!origin||!g.tiles?.[origin]||!args.enemyId&&!args.localEnemy)return {error:'Choose a living Enemy within this consumable’s range.'};
  const locations=[origin];
  if(item.connected)locations.push(...world.edges(g,origin).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
  let targetKey,en;
  for(const location of locations){
-  en=g.tiles?.[location]?.enemies?.find(enemy=>Number(enemy.hp)>0&&(args.enemyId?enemy.roomEnemyId3301===args.enemyId:statusOnly&&enemy===args.localEnemy));
+  en=g.tiles?.[location]?.enemies?.find(enemy=>Number(enemy.hp)>0&&(args.localEnemy?enemy===args.localEnemy:enemy.roomEnemyId3301===args.enemyId));
   if(en){targetKey=location;break}
  }
  if(!en)return {error:'Choose a living Enemy within this consumable’s range.'};
@@ -492,16 +492,18 @@ function useDamageConsumable1089(g,h,args={}){
  if(--inventory[index].qty===0)inventory.splice(index,1);
  (g.lootDiscard??=[]).push(itemId);
  const attack={attackerId:h,attackerKind:'hero',isAttack:false,ranged:targetKey!==origin,melee:targetKey===origin,damageType:item.burning?'Fire':'Physical',eventId:args.commandId};
- const {damage,defeated:killed}=statusOnly?{damage:0,defeated:false}:world.damageEnemy(g,en,item.amount,attack);
+ const {damage,defeated:killed}=statusOnly?{damage:0,defeated:false}:world.damageEnemy(g,en,item.amount,attack,{log:args.log});
  const currentTarget=world.find(g,en);
  const condition=item.slowed?'Slowed':item.stunned?'Stunned':item.burning?'Burning':null;
  let applied=false;
  if(killed){
+  args.creditDefeat?.(en);
   if(!en._killOwner32521){
    en._killOwner32521=h;en._heroKillCredited32519=h;g.heroKills3259??={};
    g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1;
   }
   if(currentTarget)currentTarget.t.enemies=currentTarget.t.enemies.filter(enemy=>enemy!==en);
+  args.afterDefeat?.();
  }else if(condition&&currentTarget){
   const random=args.random||Math.random,context=world.context(g,en,{randomRoll:1+Math.floor(random()*6),statusHarmful:true});
   const rule=world.A.statusApplication(context,context.enemy,condition);

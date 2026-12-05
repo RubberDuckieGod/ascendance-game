@@ -112,9 +112,10 @@ async function useDamageConsumable1089(h,key,itemId){
  const item=lootById(itemId),target=chooseItemEnemy(h,item.name,itemId!=='LT018'&&itemId!=='LT020');
  if(!target)return {cancelled:true};
  const enemyId=target.en.roomEnemyId3301;
- const localTarget=!boundRoom()&&['LT017','LT018'].includes(itemId);
+ const localTarget=!boundRoom();
  if(!enemyId&&!localTarget)return fail('Wait for the room to synchronize this Enemy before using the Consumable.');
- const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId,...(localTarget?{localEnemy:target.en}:{})},h);
+ const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId,...(localTarget?{localEnemy:target.en,
+  log,creditDefeat:enemy=>window.creditKill3259?.(h,enemy,item.name),afterDefeat:()=>window.q001AfterEnemyDefeat?.()}:{})},h);
  if(!result?.error&&typeof renderInventory==='function')renderInventory();
  return result;
 }
@@ -438,6 +439,7 @@ function install(){
   if(row?.id==='LT192')return useOwlbearFletching(h,key);
   if(row?.id==='LT028')return useWhetstone(h,key);
   if(['LT017','LT018'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
+ if(row?.id==='LT019'&&!boundRoom())return useDamageConsumable1089(h,key,row.id);
   if(boundRoom()&&window.ascRoomTurn33618?.state()?.damageConsumables1089===true&&['LT016','LT019','LT020'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});
   if(row?.id==='LT025')return useRope1061(h,key);
