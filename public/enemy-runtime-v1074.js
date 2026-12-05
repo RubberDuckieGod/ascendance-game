@@ -665,7 +665,7 @@ function wrapAttack(name,identify){
    const en=redirect(info.enemy,frame);if(!en)return false;
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
    frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
-   frame.equipmentMelee1061=frame.equipmentBasic1061==='EQ124'||S.meleeAttackSource(printed??info.card,frame.ranged);
+   frame.equipmentMelee1061=!!frame.equipmentBasic1061||S.meleeAttackSource(printed??info.card,frame.ranged);
   }
   const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};
   deepQuiverFrames.set(frame,source);
@@ -1131,7 +1131,7 @@ function install(){
 
  for(const name of ['enemiesInWeaponRange','extraLegalEnemyTargets','itemEnemyTargets']){const old=window[name];if(old)window[name]=function(){return (old.apply(this,arguments)||[]).filter(q=>!S.isConcealed(q.en||q.enemy||q))}};
  for(const name of ['chooseEnemyAtTile','chooseEnemyForCard','chooseExtraEnemy','chooseItemEnemy']){const old=window[name];if(old)window[name]=function(){const living=window.livingEnemies;window.livingEnemies=function(){return (living.apply(this,arguments)||[]).filter(en=>!S.isConcealed(en))};try{return old.apply(this,arguments)}finally{window.livingEnemies=living}}};
- const chooseWeapon=window.chooseWeaponTarget;window.chooseWeaponTarget=function(h){let q=chooseWeapon.apply(this,arguments);if(q&&heroAttack){const en=redirect(q.en,heroAttack);if(!en)return null;q={...q,en,t:findE(en)?.t};heroAttack.targetUid=W.uid(G(),en);heroAttack.ranged=heroAttack.equipmentBasic1061==='EQ124'?false:W.key(heroPos(h))!==W.find(G(),en)?.key;heroAttack.melee=!heroAttack.ranged;heroAttack.equipmentMelee1061=heroAttack.melee}return q};
+ const chooseWeapon=window.chooseWeaponTarget;window.chooseWeaponTarget=function(h){let q=chooseWeapon.apply(this,arguments);if(q&&heroAttack){const en=redirect(q.en,heroAttack);if(!en)return null;q={...q,en,t:findE(en)?.t};heroAttack.targetUid=W.uid(G(),en);heroAttack.ranged=heroAttack.equipmentBasic1061?false:W.key(heroPos(h))!==W.find(G(),en)?.key;heroAttack.melee=!heroAttack.ranged;heroAttack.equipmentMelee1061=heroAttack.melee}return q};
  const shield=window.shieldWallRangedBonus;window.shieldWallRangedBonus=function(h,en){if(enemyAttack?.en===en&&!enemyAttack.meta.ranged)return 0;return shield.apply(this,arguments)};
  const parry=window.ironLongswordParryAvailable;window.ironLongswordParryAvailable=function(h,en){if(enemyAttack?.en===en)return enemyAttack.meta.melee&&heroHasEquipped(h,'EQ003')&&G()['parryUsed_'+h]!==G().round;return parry.apply(this,arguments)};
 
@@ -1143,8 +1143,8 @@ function install(){
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],weaponAttack:true,replace:e=>{a[1]=e}}));
  wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],label:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
  wrapAttack('attack',()=>{
-  const hero=controlledHero(),weapon=G()?.equipped?.[hero]?.Weapon;
-  return {hero,weaponAttack:true,owlbearBasic1061:true,equipmentBasic:weapon==='EQ124'&&S.wearWeapon(G(),hero,weapon)?weapon:undefined};
+  const hero=controlledHero();
+  return {hero,weaponAttack:true,owlbearBasic1061:true,equipmentBasic:W.equipmentMeleeReachWeapon(G(),hero)||undefined};
  });
  for(const [name,hero] of [['lyraAttackEnemy','Lyra'],['aldricCardAttack','Aldric'],['seraphineAttackEnemy','Seraphine']])wrapAttack(name,a=>({hero,label:a[1],enemy:a[0],replace:e=>{a[0]=e}}));
  wrapAttack('runtimeHeroAttackEnemy',a=>({hero:a[0],card:a[1],enemy:a[2]?.en,replace:e=>{Object.assign(a[2],{en:e,t:findE(e)?.t})}}));

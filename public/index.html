@@ -1483,7 +1483,7 @@ function equipmentRange(hero){
  if(r.includes('ranged'))return 1;
  return 0
 }
-function equipmentRangeLabel(hero){let n=equipmentRange(hero);return n===0?'Melee':n===1?'Ranged':'Long Range'}
+function equipmentRangeLabel(hero){if(window.ascEnemyWorld1074?.equipmentMeleeReachWeapon(g,hero)==='EQ029')return 'Melee · Reach 1';let n=equipmentRange(hero);return n===0?'Melee':n===1?'Ranged':'Long Range'}
 function equippedAbilityText(hero){
  return equippedDefinitions(hero).flatMap(e=>[e.ability1,e.ability2].filter(Boolean).map(x=>`${e.name}: ${x}`))
 }
@@ -1507,12 +1507,11 @@ function locationRangedAttackRange(hero,range,from,to){
 }
 function enemiesInWeaponRange(hero){
  let p=heroPos(hero),from=g.tiles[key(p.x,p.y)],max=rangedHeroMaxRange(hero,from),out=[];
+ const enemyWorld=window.ascEnemyWorld1074,reach=enemyWorld?.equipmentMeleeReachWeapon(g,hero);
  for(let [k,t] of Object.entries(g.tiles)){
   let [x,y]=k.split(',').map(Number),d=distance(p.x,p.y,x,y);
-  const enemyWorld=window.ascEnemyWorld1074,weapon=heroWeaponDef(hero)?.id;
-  const oakReach=weapon==='EQ124'&&enemyWorld?.oakQuarterstaffTarget(g,hero,k);
-  if(d>locationRangedAttackRange(hero,max,from,t)&&!oakReach)continue;
-  livingEnemies(t).forEach(en=>out.push({en,t,x,y,d,...(oakReach?{oakReach1061:true}:{})}));
+  if(reach?!enemyWorld.equipmentMeleeReachTarget(g,hero,k):d>locationRangedAttackRange(hero,max,from,t))continue;
+  livingEnemies(t).forEach(en=>out.push({en,t,x,y,d,...(reach?{equipmentReach1061:true}:{})}));
  }
  return out
 }
@@ -4196,7 +4195,7 @@ function attack(){
  globalThis.ascQuickStrike1061?.forfeit(g,hero);
  spendActiveAction(1);
  if(hero==='Aldric')g.difficultPrepared=false;else if(hero==='Lyra')g.lyra.difficultPrepared=false;else if(hero==='Seraphine')g.seraphine.difficultPrepared=false;else if(isRuntimeHero(hero))runtimeHeroState(hero).difficultPrepared=false;
- let ranged=!q.oakReach1061&&(q.d>0||isRangedHeroAttack(hero)),loc=ranged?locationRangedAttackModifier(from,t,hero):{mod:0,notes:[]};
+ let ranged=!q.equipmentReach1061&&(q.d>0||isRangedHeroAttack(hero)),loc=ranged?locationRangedAttackModifier(from,t,hero):{mod:0,notes:[]};
  let blessing=hero==='Aldric'?(g.divineBlessing_Aldric||0):hero==='Lyra'?(g.divineBlessing_Lyra||0):hero==='Seraphine'?(g.seraphine.blessedAttack||0):0;
  const actor=window.ascStatusRules33627?.body(g,hero),savedTimeStop=Number(Number(actor?.whetstoneBonus)>0);
  if(savedTimeStop)delete actor.whetstoneBonus;

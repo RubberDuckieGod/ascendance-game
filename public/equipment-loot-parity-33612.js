@@ -92,7 +92,7 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
 }
 function moveEnemy(h,q,label){if(!q?.en||q.en.hp<=0)return false;let r=tileRef(q.t);if(!r)return false;let ns=(globalThis.neighbors?.(r.x,r.y)||[]).filter(n=>G()?.tiles?.[kxy(n.x,n.y)]);if(!ns.length)return false;let n=choose(ns,`${label}: choose connected Location for ${q.en.name}`,x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return false;const destination=kxy(n.x,n.y);if(!globalThis.ascEnemyRuntime1074?.forceEnemy(q.en,destination,h))return false;logx(`${label}: ${q.en.name} moves to ${G().tiles[destination].name}.`);return true}
 function freeMove(h,label,max=1){if(globalThis.heroMayMoveFree33621?.(h)===false)return false;let p=pos(h),steps=0;while(steps<max){let ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G()?.tiles?.[kxy(n.x,n.y)]);if(!ns.length)return;let n=choose(ns,`${label}: choose connected Location${steps?' (Cancel to stop)':''}`,x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return;globalThis.enterHeroLocation?.(h,n.x,n.y,label,{freeMoveAction:true});p=pos(h);steps++;if(max>1&&!confirm(`${label}: move one more Location?`))break}}
-function attackIsMelee(h,c,q){let cr=String(c?.range||'').toLowerCase();if(cr)return !/ranged|connected|\d/.test(cr);return Number(q?.dist??q?.d??0)===0&&Number(globalThis.equipmentRange?.(h)||0)===0}
+function attackIsMelee(h,c,q){let cr=String(c?.range||'').toLowerCase();if(cr)return !/ranged|connected|\d/.test(cr);return !!q?.equipmentReach1061||Number(q?.dist??q?.d??0)===0&&Number(globalThis.equipmentRange?.(h)||0)===0}
 function attackIsRanged(h,c,q){return !attackIsMelee(h,c,q)}
 function fireCard(c){return /fire|flame|ember|burn/i.test(tags(c))}
 function lightningCard(c){return /lightning|storm|spark|thunder/i.test(tags(c))}
@@ -174,7 +174,7 @@ function installConsumables(){
 
 // ---- Movement / range / static auras ----
 function installMovementAndStats(){
- if(typeof globalThis.equipmentRange==='function'){const old=globalThis.equipmentRange;globalThis.equipmentRange=function(h){let n=Number(old.apply(this,arguments)||0);if(eq(h,'EQ029'))n=Math.max(n,1);n+=globalThis.ascWorldTreeBow1061?.wisdom(G(),h)||0;return n}}
+ if(typeof globalThis.equipmentRange==='function'){const old=globalThis.equipmentRange;globalThis.equipmentRange=function(h){let n=Number(old.apply(this,arguments)||0);n+=globalThis.ascWorldTreeBow1061?.wisdom(G(),h)||0;return n}}
  if(typeof globalThis.equipmentAttack==='function'){const old=globalThis.equipmentAttack;globalThis.equipmentAttack=function(h){let n=Number(old.apply(this,arguments)||0);n+=globalThis.ascWorldTreeBow1061?.wisdom(G(),h)||0;for(const ally of (globalThis.partyHeroes?.()||[])){if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ036')&&!es(ally).exhausted)n+=1}return n}}
  if(typeof globalThis.equipmentArmor==='function'){
   const old=globalThis.equipmentArmor;

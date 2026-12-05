@@ -823,7 +823,7 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
   row.rowanQuarryPaid1061=Number(row.rowanQuarryPaid1061||0)+amount;
  if(command.reason==='skullcrusher-move-payment')row.heavySwingMovePaid1061=Number(row.heavySwingMovePaid1061||0)+amount;
  if(command.reason==='tower-shield-move-payment'&&towerShield1061.equipped(g,h))row.towerShieldMovePaid1061=Number(row.towerShieldMovePaid1061||0)+amount;
- if(command.reason==='equipment-basic-attack-payment'&&amount===1&&g.equipped?.[h]?.Weapon==='EQ124')row.equipmentBasicPaid1061=Number(row.equipmentBasicPaid1061||0)+amount;
+ if(command.reason==='equipment-basic-attack-payment'&&amount===1&&enemyWorld1074.equipmentMeleeReachWeapon(g,h))row.equipmentBasicPaid1061=Number(row.equipmentBasicPaid1061||0)+amount;
  const selectedFletching=owlbearFletching1061.selection(g,h);
  if(selectedFletching&&command.reason===`owlbear-fletching-payment:${selectedFletching.id}`)
   row.owlbearFletchingPaid1061={id:selectedFletching.id,amount};
@@ -1082,7 +1082,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
   const paidWeapon=attack.equipmentBasic1061;
   if(paidWeapon!==undefined){
    const currentHero=attack.attackerId,spend=store.heroActionSpends?.[currentHero];
-   const validTarget=paidWeapon==='EQ124'&&attack.melee===true&&enemyWorld1074.oakQuarterstaffTarget(trial,currentHero,q.tileKey);
+   const validTarget=paidWeapon===enemyWorld1074.equipmentMeleeReachWeapon(trial,currentHero)&&attack.melee===true&&enemyWorld1074.equipmentMeleeReachTarget(trial,currentHero,q.tileKey);
    if(!validTarget||attack.isAttack!==true||currentHero!==hero||attack.grant||spend?.activation!==enemyGrantActivation1074(trial,currentHero)||!spend.equipmentBasicPaid1061)return {error:'This weapon Attack needs one committed Action and a legal target.'};
    spend.equipmentBasicPaid1061--;
   }
@@ -1102,7 +1102,7 @@ function prepareEnemyCombat1074(g,cmd,hero){
    const zones=attack.equipmentCard1061?heroCardZones3310(trial,attacker):null;
    const attackCard=zones&&[...zones.hand,...zones.discard].find(row=>row.id===attack.equipmentCard1061);
    const local=enemyWorld1074.key(statusRules33627.position(trial,attacker))===q.tileKey;
-   const melee=paidWeapon==='EQ124'||(attackCard?statusRules33627.meleeAttackSource(attackCard,!local):attack.melee===true&&local);
+   const melee=!!paidWeapon||(attackCard?statusRules33627.meleeAttackSource(attackCard,!local):attack.melee===true&&local);
    statusRules33627.takeRootedStance(trial,attacker,melee);
    statusRules33627.takeWornEdge(trial,attack.attackerId);
    statusRules33627.takeCleavingEdge(trial,attack.attackerId,equipmentAttackId);
