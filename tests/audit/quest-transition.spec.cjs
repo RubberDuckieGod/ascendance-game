@@ -1239,7 +1239,7 @@ function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crysta
   g.campaign.questStatus.Q025='Completed';
   if(g.equipmentDecks.Epic.filter(id=>id==='EQ085').length!==1)throw Error('Expected the one Epic Warden’s Hide.');
   for(const [id,quantity] of [['LT082',2],['LT086',1]]){
-   if(g.lootDeck.filter(card=>card===id).length!==quantity)throw Error('Incorrect printed stock for '+id);
+   if(g.lootDeck.filter(card=>card===id).length!==2)throw Error('Incorrect printed stock for '+id);
    for(let copy=0;copy<quantity;copy++)g.lootDeck.splice(g.lootDeck.indexOf(id),1);
    addInventoryItem('Rowan',id,'loot',quantity);
   }
@@ -1380,7 +1380,11 @@ async function earnMountainEmber(page,crystalCraft=false){
  await page.locator('#attack').click();
  await expect(option).toBeEnabled({timeout:12000});
  await option.click();
- await expect.poll(()=>page.evaluate(()=>g.campaign.c3MountainHeartChoice)).toBe('Harmonize');
+ await expect.poll(()=>page.evaluate(()=>g.campaign.c3MountainHeartChoice)).toBe('Harmonize').catch(async error=>{
+  const replies=await page.evaluate(()=>questPackets.filter(packet=>packet.type.startsWith('Q036_MOUNTAIN_HEART_CHOICE'))
+   .map(packet=>({type:packet.type,reason:packet.data?.reason})));
+  throw new Error(`The Mountain Heart choice did not settle. Replies: ${JSON.stringify(replies)}`,{cause:error});
+ });
  await expect(page.locator('#lootNotice')).toContainText('Eternal Forge Ember and Crystal of Creation');
  await expect(page.locator('#lootNotice')).toContainText('Rowan Greenward received these for completing Heart of the Mountain.');
  const awarded=await page.evaluate(inspectEmberForge);
@@ -1743,6 +1747,7 @@ function inspectIronhavenVisit(game=g){
  const available=(rows,id)=>(rows||[]).reduce((sum,row)=>sum+(typeof row==='string'?Number(row===id):row?.id===id?Number(row.qty??1):0),0);
  const items=game.inventory.Rowan;
  return {held:Object.fromEntries(['LT068','LT082','LT086','LT159','EQ085'].map(id=>[id,available(items,id)])),
+  hideStock:{thick:available(game.lootDeck,'LT082'),warg:available(game.lootDeck,'LT086')},
   crystalStock:available(game.lootDeck,'LT159'),armorStock:available(game.equipmentDecks.Epic,'EQ085'),
   gold:game.gold,discard:game.lootDiscard,actions:game.heroRuntimeStates.Rowan.actions,
   tiles:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>[key,tile.id])),
@@ -1754,7 +1759,8 @@ function inspectIronhavenVisit(game=g){
 
 async function craftWardenAtVisitedIronhaven(page){
  const before=await page.evaluate(inspectIronhavenVisit);
- expect(before).toMatchObject({held:{LT068:1,LT082:2,LT086:1,LT159:1,EQ085:0},crystalStock:0,armorStock:1,tiles:{'0,0':'L124'}});
+ expect(before).toMatchObject({held:{LT068:1,LT082:2,LT086:1,LT159:1,EQ085:0},
+  hideStock:{thick:0,warg:1},crystalStock:0,armorStock:1,tiles:{'0,0':'L124'}});
  expect(Object.values(before.tiles)).not.toContain('L088');
  await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
  await page.locator('#invTabDowntime').click();
