@@ -1692,20 +1692,26 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
   }
   if(attack.ranged&&attack.melee)return {error:'An Attack cannot be both ranged and melee.'};const actorError=validateEnemyAttackActor1074(trial,attack,hero,q,cmd.id);if(actorError)return {error:actorError};
   if(attack.isAttack&&statusRules33627.isConcealed(q.enemy))return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
+  const finaleReceipt=finale&&healingSummons33627.perfectFinaleReceipt(trial,hero),finaleCard=finaleReceipt?.card;
+  const paidFinaleStrike=finaleReceipt&&finaleReceipt.id===finale.id&&attack.attackerId===hero&&attack.isAttack===true&&
+   !attack.grant&&!attack.equipmentRider1061&&attack.equipmentCard1061==='H015-020'&&finaleCard?.id==='H015-020'&&
+   q.enemy.roomEnemyId3301===finale.enemyId;
   const maulClaim=attack.maulAttack1061;
   if(maulClaim!==undefined){
    const attacker=attack.attackerId,basic=!attack.equipmentCard1061||['BASIC','BASIC-EQ'].includes(attack.equipmentCard1061);
-   const zones=basic?null:heroCardZones3310(trial,attacker);
-   const card=zones&&[...zones.hand,...zones.discard].find(row=>row.id===attack.equipmentCard1061&&row.uid===maulClaim?.cardUid);
+   const finaleStrike=paidFinaleStrike&&finaleCard.uid&&finaleCard.uid===maulClaim?.cardUid;
+   const zones=basic||finaleStrike?null:heroCardZones3310(trial,attacker);
+   const card=finaleStrike?finaleCard:zones&&[...zones.hand,...zones.discard].find(row=>row.id===attack.equipmentCard1061&&row.uid===maulClaim?.cardUid);
    const currentWeapon=maulOfTheMountain1061.weapon(trial,attacker);
    const paid=store.heroActionSpends?.[attacker],body=statusRules33627.body(trial,attacker);
    const cost=basic?1:Math.max(1,Number(card?.cost||1)-Math.max(0,Number(body?.nextCardDiscount||0)));
+   const needsPayment=!finaleStrike&&!attack.grant&&(!card?.uid||!maulPaidCards.has(card.uid));
    if(!currentWeapon||maulClaim?.weapon!==currentWeapon||attack.isAttack!==true||attack.weaponAttack!==true||attack.equipmentRider1061||
       enemyWorld1074.key(statusRules33627.position(trial,attacker))!==q.tileKey||(!basic&&!maulOfTheMountain1061.weaponCard(card))||basic&&maulClaim.cardUid||
-      !attack.grant&&(!card?.uid||!maulPaidCards.has(card.uid))&&(paid?.activation!==enemyGrantActivation1074(trial,attacker)||Number(paid?.maulAttackPaid1061||0)<cost)){
+      needsPayment&&(paid?.activation!==enemyGrantActivation1074(trial,attacker)||Number(paid?.maulAttackPaid1061||0)<cost)){
     return {error:'Earthbreaker needs an actual paid or authorized granted Attack with the equipped Maul.'};
    }
-   if(!attack.grant&&(!card?.uid||!maulPaidCards.has(card.uid))){
+   if(needsPayment){
     paid.maulAttackPaid1061-=cost;delete paid.maulAttackWaiting1061;if(card?.uid)maulPaidCards.add(card.uid);
    }
   }
@@ -1845,7 +1851,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale}={}){
   const dragonfire=attack.dragonfireEmber1061===true,emberHero=attack.attackerId,emberPayment=store.heroActionSpends?.[emberHero];
   const paidEmber=emberPayment?.activation===enemyGrantActivation1074(trial,emberHero)&&emberPayment.dragonfirePaid1061>0;
   const freeSpell=timeStopCard||realityCard;
-  const authorizedAlternate=emberHero===hero&&(freeSpell&&freeSpell.id===attack.equipmentCard1061||
+  const authorizedAlternate=emberHero===hero&&(paidFinaleStrike||freeSpell&&freeSpell.id===attack.equipmentCard1061||
    etching&&attack.etchedWeapon1061?.cardUid&&etchedPaidCards.has(attack.etchedWeapon1061.cardUid));
   if(dragonfire&&(attack.isAttack!==true||attack.equipmentRider1061||!enemyWorld1074.dragonfireAvailable(trial,emberHero)||
      !attack.grant&&(emberHero!==hero||trial.roomAuthority3300?.turnHero!==emberHero||!paidEmber&&!authorizedAlternate)))
@@ -5460,7 +5466,8 @@ wss.on('connection',ws=>{
    if(firstVisitReward1061?.cost&&(t.turnHero!==hero||t.passed?.[hero])){reject('Activate the Ancient Portal during your Hero’s turn.');return}
    if(scoutKit1061.owned(r.explorePending3305?.[hero])||r.explorePending3305?.[hero]&&!ancientOakChoice&&!['STANCE','REFRESH'].includes(cmd.op)){reject('Resolve the current prompt before taking another Action.');return}
    const resolvingUndertowEntry=fv&&encounterEffects1070.undertow(g)?.entry?.hero===hero;
-   if(healingSummons33627.hasPending(g,hero)&&!resolvingUndertowEntry&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061'].includes(cmd.op)){reject('Resolve the card movement First Visit before another Action.');return}
+   const resolvingFinaleMaul=earthbreakerChoice&&healingSummons33627.perfectFinaleReceipt(g,hero);
+   if(healingSummons33627.hasPending(g,hero)&&!resolvingUndertowEntry&&!resolvingFinaleMaul&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061'].includes(cmd.op)){reject('Resolve the card movement First Visit before another Action.');return}
    if(!earthbreakerChoice&&!chooseArrow&&!(nightstalkerContinuation&&matchesExtraStatus)&&!fv&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!finishFinale1061&&!beastRewardClaim&&statusRules33627.has(statusRules33627.body(g,hero),'Knocked Down')&&!['STAND','CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stand before taking another Action.');return}
    if(!earthbreakerChoice&&!fv&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!finishFinale1061&&!beastRewardClaim&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
    if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId&&cmd.op!=='FINISH_RAPID'){reject('Finish the pending Rapid Fire action first.');return}

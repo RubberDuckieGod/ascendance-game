@@ -50,7 +50,7 @@ function markers(){
  if(panel&&grand){const button=document.createElement('button');button.id='grandInventionResolve1068';button.textContent='Resolve '+(grand.card?.name||'Mira')+' Attack';button.disabled=pending||!permitted(h)||grandInFlight===grand.id;button.onclick=()=>resolveGrand();panel.appendChild(button)}
  if(panel&&rocket){const button=document.createElement('button');button.id='rocketBootsContinue1068';button.textContent='Rocket Boots: second Move or Stop';button.disabled=pending||!permitted(h)||!!g.healingEntries33627?.[h]||!!choice;button.onclick=()=>continueRocketBoots();panel.appendChild(button)}
  if(panel&&finale){
-  const blocked=pending||!!finaleInFlight||!permitted(h)||!!g.healingEntries33627?.[h]||!!choice;
+  const blocked=pending||!!finaleInFlight||!permitted(h)||!!g.healingEntries33627?.[h]||!!choice||finaleEarthbreakerPending(h);
   for(const id of ['pass32521','end']){const control=document.getElementById(id);if(control)control.disabled=true}
   const targets=finale.footwork?[]:R.perfectFinaleTargets(g,h)
    .filter(target=>R.perfectFinaleAttack(g,h,{finaleId:finale.id,enemyId:target.id}));
@@ -200,9 +200,10 @@ async function movePerfectFinale(op,args,h){
   return result;
  }finally{pending=false;render()}
 }
+function finaleEarthbreakerPending(hero){return !!globalThis.ascMaulOfTheMountain1061?.pending(g,hero).length}
 async function continuePerfectFinale(tileKey,footworkId){
  const h=controlledHero(),receipt=R.perfectFinaleReceipt(g,h);
- if(!receipt||pending||finaleInFlight||!permitted(h))return {error:'Perfect Finale cannot continue now.'};
+ if(!receipt||pending||finaleInFlight||!permitted(h)||finaleEarthbreakerPending(h))return {error:'Perfect Finale cannot continue now.'};
  const entryChoices=tileKey===null?{}:g.tiles[tileKey]&&perfectFinaleEntryChoices(h,tileKey);
  if(!entryChoices)return {cancelled:true};
  const args={finaleId:receipt.id,tileKey,entryChoices};
@@ -211,7 +212,7 @@ async function continuePerfectFinale(tileKey,footworkId){
 }
 function attackPerfectFinale(enemyId){
  const h=controlledHero(),receipt=R.perfectFinaleReceipt(g,h);
- if(!receipt||pending||finaleInFlight||!permitted(h))return;
+ if(!receipt||pending||finaleInFlight||!permitted(h)||finaleEarthbreakerPending(h))return;
  const command={finaleId:receipt.id,enemyId},target=R.perfectFinaleAttack(g,h,command);
  if(!target)return;
  const {chosen,actual}=target,[x,y]=chosen.tileKey.split(',').map(Number);
