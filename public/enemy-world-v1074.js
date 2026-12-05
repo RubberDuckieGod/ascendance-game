@@ -412,7 +412,9 @@ function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,
  if(g.campaign?.currentQuest==='Q035'&&g.campaign.c34Quest?.id==='Q035'&&g.tiles?.[to]?.id==='L122'){
   (g.campaign.c34Quest.flags??={}).q035CoreReached=to;
  }
- if(g.tiles?.[to]?.id==='L045')firstVisitRules()?.oakEntry(g,h,fromKey,{forced});if(!forced){S.recordEquipmentMove(g,h);movementRules()?.recordVoluntaryMove(g,h);for(const e of [...heroEffects(g,h,'movePenalty')])if(e.nextMoveOnly)retire(g,e)}pieceEvent(g,'heroEntry',h,options);for(const effect of M?.entry(g,h,fromKey,to,state(g).pieces,{forced})||[])apply(g,effect,options);for(const q of all(g)){const hero=normalHero(g,h,options);run(g,q.en,'unitMoved',[hero,fromKey],options);if(q.key===to)run(g,q.en,'heroEntry',[hero],options)}reconcileTethers(g);return true}
+ if(g.tiles?.[to]?.id==='L045')firstVisitRules()?.oakEntry(g,h,fromKey,{forced});if(!forced){S.recordEquipmentMove(g,h);movementRules()?.recordVoluntaryMove(g,h);for(const e of [...heroEffects(g,h,'movePenalty')])if(e.nextMoveOnly)retire(g,e)}pieceEvent(g,'heroEntry',h,options);for(const effect of M?.entry(g,h,fromKey,to,state(g).pieces,{forced})||[])apply(g,effect,options);for(const q of all(g)){const hero=normalHero(g,h,options);run(g,q.en,'unitMoved',[hero,fromKey],options);if(q.key===to)run(g,q.en,'heroEntry',[hero],options)}
+ healingRules()?.prayerOfShelter(g,h,to,options);
+ reconcileTethers(g);return true}
 function moveCost(g,h,toKey,{forced=false,free=false,moveAction=false}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced)return {allowed:true,cost:0};if(heroEffects(g,h,'endMovement').length)return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,key(pos(g,h)),toKey,state(g).pieces)||{cost:0,reasons:[]};const tower=moveAction?towerShield()?.cost(g,h)||0:0;return {allowed:true,cost:penalties+barricade+markers.cost+tower,penalties,barricade,markers,tower}}
 function moveUnit(g,e,options={}){
  const from=e.type==='moveHero'?key(pos(g,e.targetId)):find(g,e.targetUid)?.key,to=String(e.toKey||'');if(!from||!g.tiles?.[to]||from===to||!edges(g,from).some(x=>x.key===to&&!x.blocked&&!x.fractured))return false;
@@ -728,11 +730,14 @@ function damageEnemy(g,en,amount,attack={},options={}){
   reconcileTethers(g);
   if(before>0&&options.recordQuickStrike!==false&&attack.attackerKind!=='enemy')quickStrikeRules()?.arm(g,hero,en.roomEnemyId3301||q.uid);
  }
+ const consecrated=damage>0&&attack.isAttack&&hero==='Elara'&&options.consecrationCard33627&&
+  healingRules()?.createConsecratedGround(g,hero,key(pos(g,hero)),options.consecrationCard33627,options);
  const flamingLongsword=flamingLongswordFollowThrough(g,q,hero,damage,attack,options);
  const ember=attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind)&&
   options.dragonfireAttack!==false?resolveDragonfire(g,en,hero,damage,attack.eventId,options):null;
  return {damage:damage+num(flamingLongsword.blazingDamage)+(ember?.damage||0),defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074),
   ...(curseHex?{curseHex}:{}),...(ember?{dragonfire:{damage:ember.damage}}:{}),
+  ...(consecrated?{consecrated:true}:{}),
   ...(Object.keys(flamingLongsword).length?{primaryDamage:damage,flamingLongsword}:{})};
 }
 const entryTokenCount1061=(location,field)=>{

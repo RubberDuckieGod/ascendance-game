@@ -4975,7 +4975,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(drawHuntersShot)drawCardsForHero(h,1);
  if(id==='H003-002'&&primary?.damage>0){let pp=heroPos(h),tp=tileXY(primary.q.t),heroes=partyHeroes().filter(z=>!heroDefeated(z)).filter(z=>{let zq=heroPos(z);return (zq.x===pp.x&&zq.y===pp.y)||(zq.x===tp[0]&&zq.y===tp[1])});let who=choosePartyHero(heroes,'Sacred Flame: choose Hero to recover 1 Health');if(who)healHeroBy(who,1,'Sacred Flame')}
  if(id==='H003-003'&&primary?.damage>0){let who=choosePartyHero(heroesAt(h,false),'Purifying Smite: choose allied Hero to remove one Condition');if(who)removeOneHarmful(who)}
- if(['H003-004','H003-006'].includes(id)&&hit.length){here.arcaneUntilRound=here.arcaneUntilRound||0;here.consecratedUntilRound=g.round+1;log(`${c.name}: ${here.name} is Consecrated until the start of ${h}'s next turn.`)}
+ if(['H003-004','H003-006'].includes(id)&&hit.length){here.arcaneUntilRound=here.arcaneUntilRound||0;log(`${c.name}: ${here.name} is Consecrated until the start of ${h}'s next turn.`)}
  if(id==='H003-005'&&hit.length){let who=choosePartyHero(heroesAt(h,false),'Judgment of the Faithful: choose allied Hero to gain Inspired');if(who)addHeroCondition(who,'Inspired');if(extraEnemyTrait(primary.q.en,/undead|cursed/i))drawHeroRuntimeCards(h,1)}
  if(id==='H003-006'&&hit.length){let pool=heroesAt(h,false),chosen=[];for(let i=0;i<2&&pool.length;i++){let raw=prompt(`Beacon of Hope: choose allied Hero ${i+1} to recover 1 Health (0 = Done)\n`+pool.map((x,j)=>`${j+1}. ${heroDisplayName(x)}`).join('\n'));if(raw===null||parseInt(raw,10)===0)break;let z=pool[parseInt(raw,10)-1];if(!z)break;chosen.push(z);pool=pool.filter(x=>x!==z)}for(const z of chosen)healHeroBy(z,1,'Beacon of Hope')}
  if(id==='H004-002'&&extraArcaneHere(h)){let others=extraLegalEnemyTargets(h,c).filter(x=>x.en.hp>0&&x.en!==primary.q.en);let z=extraChooseFrom(others,'Arcane Missile: choose another Enemy for 1 damage',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Missile')}
@@ -10105,6 +10105,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(window.ascStatusRules33627?.wearWeapon(g,mpRole,'EQ006')&&enemyEvents1074.some(event=>
        event.attack?.attackerId===mpRole&&!event.attack.grant))
        window.ascRoomTurn33618?.commitSpent(mpRole,'flaming-longsword-combat-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.consecrationClaim33627&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'consecrating-attack-payment');
      else if(quickStrike)window.ascRoomTurn33618?.commitSpent(mpRole,'quick-strike-combat-payment');
      else if(enemyEvents1074.some(event=>event.attack?.livingArrow1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'living-arrow-attack-payment');

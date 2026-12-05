@@ -218,8 +218,9 @@ function incoming(en,amount,opts={}){
   const pick=prompt('Wand of Curses — Hex: 1 = −2 Attack, 2 = −2 Armor, 3 = −2 Movement','1');
   return W.wandCurseStats[Number(pick)-1]||'attack';
  }:undefined;
+ const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const flamingLongswordRolls={};
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),dragonfireAttack,chooseWandCurseHex,
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
  if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
  if(result.dragonfire)event.dragonfireEmber1061=true;
@@ -1131,6 +1132,7 @@ function wrapAttack(name,identify){
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printedId,
    ...(sword?{equipmentCardUid1061:cardUid}:{}),
+   consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
    weaponAttack:(['EQ006','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),

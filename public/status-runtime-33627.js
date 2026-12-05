@@ -23,6 +23,7 @@ function applyRoomMetadata(message){
   globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
   R.preserveSmoke?.(source,gg);
   R.preserveArmorDefense1061(source,gg);
+  globalThis.ascHealingSummonsRules33627?.preservePrayerOfShelter(source,gg);
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
    const target=R.body(gg,h),from=R.body(source,h);if(!target||!from)continue;
