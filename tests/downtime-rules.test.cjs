@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT037','LT038','LT039','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
+const directlySourcedLoot=['LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -124,6 +124,21 @@ test('Steel Ingot expands standard stock once and keeps legacy copies intact',()
  assert.equal(scripted.campaign.steelIngotStock1061,undefined);
 });
 
+test('Obsidian stock expands once and preserves spent and held Obsidian in an older save',()=>{
+ const g=game(),obsidian={key:'loot:LT040',kind:'loot',id:'LT040',qty:1};
+ g.lootDeck=['LT041'];
+ g.lootDiscard=['LT040'];
+ g.inventory.Rowan=[obsidian];
+ assert.equal(rules.migrateObsidianStock(g),true);
+ assert.deepEqual(g.lootDeck,['LT041','LT040']);
+ assert.deepEqual(g.lootDiscard,['LT040']);
+ assert.deepEqual(g.inventory.Rowan,[obsidian]);
+ assert.equal(g.campaign.obsidianStock1061,3);
+ const reloaded=structuredClone(g);
+ assert.equal(rules.migrateObsidianStock(reloaded),false);
+ assert.deepEqual(reloaded,g);
+});
+
 function highForgeCrafter(recipeId){
  const g=crafter(recipeId);
  g.actions=2;
@@ -154,6 +169,24 @@ test('Dwarven Steel transfers exactly one card from bounded physical High Forge 
   assert.deepEqual(g.inventory.Rowan,[{...bar,qty:existing==='inventory'?2:1}]);
   assert.deepEqual(g.lootDiscard,[...before.lootDiscard,'LT039','LT039','LT037','LT064']);
  }
+});
+
+test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
+ const g=game(),materials=['LT043','LT049','LT051','LT052'];
+ Object.assign(g.campaign,{refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:2});
+ g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
+ g.lootDeck=['LT049','LT051','LT052'];
+ g.lootDiscard=['LT049','LT051','LT052'];
+ rules.migrateExpandedMaterialStock(g);
+ assert.deepEqual(g.lootDeck,['LT049','LT051','LT052',...materials]);
+ assert.deepEqual(g.lootDiscard,['LT049','LT051','LT052']);
+ assert.equal(g.inventory.Rowan[0].qty,2);
+ for(const marker of ['hardwoodStock1061','leatherHideStock1061','fineLeatherStock1061','linenClothStock1061']){
+  assert.equal(g.campaign[marker],3);
+ }
+ const migrated=structuredClone(g);
+ rules.migrateExpandedMaterialStock(g);
+ assert.deepEqual(g,migrated);
 });
 
 test('Dwarven Steel refuses unavailable or excess physical output stock before spending Mythril',()=>{
@@ -275,6 +308,73 @@ test('Actual Craft spends materials and Gold atomically and creates the authored
  assert.deepEqual(g.campaign.downtimeActivities3252.Rowan,choice);
  assert.equal(g.campaign.professionMastery3280,undefined);
  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR001'));
+});
+
+function woodenBucklerCrafter(){
+ const g=crafter('CR007');
+ g.actions=2;
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:2}};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true}};
+ g.equipmentDecks={Common:['EQ001','EQ077','EQ078']};
+ return g;
+}
+
+test('Wooden Buckler spends the printed ingredients and Gold and transfers one Common Equipment copy',()=>{
+ const g=woodenBucklerCrafter();
+ assert.deepEqual(g.inventory.Rowan.map(({id,qty})=>[id,qty]),[['LT041',2],['LT049',1]]);
+ g.inventory.Rowan.find(item=>item.id==='LT049').qty=2;
+ const before=structuredClone(g),preview=rules.craftState(g,'Rowan','CR007');
+ assert.equal(preview.goldSpent,8);
+ assert.deepEqual(g,before);
+
+ const result=rules.craft(g,'Rowan','CR007');
+ assert.equal(result.resultName,'Wooden Buckler');
+ assert.equal(g.gold,before.gold-8);
+ assert.equal(g.actions,2);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.inventory.Rowan,[
+  {key:'loot:LT049',kind:'loot',id:'LT049',qty:1},
+  {key:'equipment:EQ077',kind:'equipment',id:'EQ077',qty:1},
+ ]);
+ assert.deepEqual(g.equipmentDecks.Common,['EQ001','EQ078']);
+ assert.deepEqual(g.lootDiscard,['LT041','LT041','LT049']);
+});
+
+test('Wooden Buckler requires an actual Forge and available Equipment stock without spending on rejection',()=>{
+ const buckler={key:'equipment:EQ077',kind:'equipment',id:'EQ077',qty:1};
+ for(const [configure,error] of [
+  [g=>{g.tiles['0,0']={id:'L002',name:'Dense Woods',revealed:true};},/Requires Forge/],
+  [g=>{g.equipmentDecks.Common.splice(1,1);},/one available card in the Common Equipment Deck/],
+  [g=>{g.inventory.Lyra=[buckler];},/already has the only printed Wooden Buckler/],
+  [g=>{g.equipped={Lyra:{Shield:'EQ077'}};},/already has the only printed Wooden Buckler/],
+  [g=>{g.campaign.partyStash1061={items:[{item:buckler}]};},/already has the only printed Wooden Buckler/],
+ ]){
+  const g=woodenBucklerCrafter();
+  configure(g);
+  assert.match(rules.craftState(g,'Rowan','CR007').error,error);
+  unchangedAfterError(g,()=>{
+   const result=rules.craft(g,'Rowan','CR007');
+   assert.match(result.error,error);
+   return result;
+  });
+ }
+});
+
+test('Militia Spear transfers the stocked Common card after spending one Iron Ore and two Pine Lumber',()=>{
+ const g=crafter('CR009');
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:2}};
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true}};
+ g.equipmentDecks={Common:['EQ001']};
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR009'));
+ g.equipmentDecks.Common.push('EQ111');
+
+ const gold=g.gold,result=rules.craft(g,'Rowan','CR009');
+ assert.equal(result.resultName,'Militia Spear');
+ assert.equal(g.gold,gold-8);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.lootDiscard,['LT031','LT042','LT042']);
+ assert.deepEqual(g.equipmentDecks.Common,['EQ001']);
+ assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ111',kind:'equipment',id:'EQ111',qty:1}]);
 });
 
 test('Craft failure for materials, Gold, unknown recipe, no Craft choice, or changed downtime never spends',()=>{
@@ -399,6 +499,37 @@ test('Q036 victory unlocks a High Forge visit for all four Gold Ingot recipes at
   }
   else assert.deepEqual(g.craftedSpecials,[{recipeId:id,resultId:recipe.resultId,name:recipe.result,owner:'Rowan',at}]);
  }
+});
+
+test('Worldsplitter at the earned Legendary Forge spends three Obsidian and the other printed ingredients',()=>{
+ const g=mountainHeartCrafter('CR107');
+ g.roomAuthority3300={};
+ g.heroRuntimeStates.Rowan.actions=2;
+ const forge={craftSite:'L089'};
+
+ const noVictoryReceipt=structuredClone(g);
+ delete noVictoryReceipt.campaign.questRewardReceipts33622;
+ assert.match(rules.craftState(noVictoryReceipt,'Rowan','CR107',null,forge.craftSite).error,/after completing Q036/);
+ unchangedAfterError(noVictoryReceipt,()=>rules.craft(noVictoryReceipt,'Rowan','CR107',forge));
+
+ const twoObsidian=structuredClone(g);
+ twoObsidian.inventory.Rowan.find(item=>item.id==='LT040').qty=2;
+ assert.match(rules.craftState(twoObsidian,'Rowan','CR107',null,forge.craftSite).error,/Missing Obsidian Chunk: 2\/3/);
+ unchangedAfterError(twoObsidian,()=>rules.craft(twoObsidian,'Rowan','CR107',forge));
+
+ const before=structuredClone(g);
+ const result=rules.craft(g,'Rowan','CR107',forge);
+ assert.equal(result.error,undefined);
+ assert.equal(result.resultName,'Worldsplitter');
+ assert.equal(result.forgeDiscount,5);
+ assert.equal(result.goldSpent,295);
+ assert.equal(result.materialSubstitution,null);
+ assert.equal(g.gold,before.gold-295);
+ assert.deepEqual(g.lootDiscard,['LT100','LT100','LT040','LT040','LT040','LT155']);
+ assert.deepEqual(g.inventory.Rowan,[{key:'equipment:EQ020',kind:'equipment',id:'EQ020',qty:1}]);
+ assert.deepEqual(g.heroRuntimeStates,before.heroRuntimeStates);
+ assert.deepEqual(g.tiles,before.tiles);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR107',forge));
 });
 
 test('CR104 refuses unavailable, duplicate or already-owned crowns without changing older saves',()=>{

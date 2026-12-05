@@ -20,7 +20,7 @@ async function roomState(page){
 async function expectBoth(pages,state){
  for(const page of pages)await expect.poll(()=>roomState(page)).toMatchObject(state);
 }
-async function setup(browser,{weapon='EQ044',targets,orb=false,priorEncounter=false,supplies=0}){
+async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,orb=false,priorEncounter=false,supplies=0}){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
  const [owner,peer]=pages,code=`NATIVE-NIGHT${Date.now()}-${Math.random().toString(36).slice(2,7)}`,errors=[],frames=[];
  const close=()=>Promise.race([Promise.allSettled(contexts.map(c=>c.close())),new Promise(resolve=>setTimeout(resolve,1000))]);
@@ -37,11 +37,12 @@ async function setup(browser,{weapon='EQ044',targets,orb=false,priorEncounter=fa
    page.on('pageerror',error=>errors.push(error.message));
    await open(page);
   }
-  await owner.evaluate(({code,weapon,targets,orb,priorEncounter,supplies})=>{
+  await owner.evaluate(({code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies})=>{
    const initGame=init;
    init=function(){
     const out=initGame.apply(this,arguments);
     g.equipped.Aldric={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+    if(beganHidden)(g.conditions??=[]).push('Hidden');
     if(orb)addInventoryItem('Aldric','LT150');
     if(supplies)addInventoryItem('Aldric','LT029','loot',supplies);
     if(priorEncounter){
@@ -50,18 +51,22 @@ async function setup(browser,{weapon='EQ044',targets,orb=false,priorEncounter=fa
      g.extraTurns33621={used:{['Aldric:EQ044:'+mechanics.encounter(g)]:true},active:{}};
      state.encounterSerial=2;
     }
-    g.tiles['0,0'].enemies=targets.map(hp=>Object.assign(encounterEnemy320('E001'),{hp,max:hp,armor:0}));
+    g.tiles['0,0'].enemies=targets.map(hp=>Object.assign(encounterEnemy320('E001'),{hp,max:hp,armor}));
     return out;
    };
    init('Q003',['Aldric']);lobbySetMultiplayerControls('remote',code,'Aldric');mpFreshNewGame32529=true;mpConnect();
-  },{code,weapon,targets,orb,priorEncounter,supplies});
+  },{code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies});
   await owner.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===mpRole));
   await join(peer,code,'Lyra');
   for(const page of pages)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
   await expect.poll(()=>owner.evaluate(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).length)).toBe(2);
   await owner.evaluate(()=>partyStart32716());
   for(const page of pages)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
-  await owner.evaluate(()=>ascRoomTurn33618.claim());
+  await expect.poll(()=>owner.evaluate(()=>{
+   const turn=ascRoomTurn33618.state();
+   if(turn?.phase==='Hero Phase'&&!turn.turnHero&&!turn.started.Aldric)ascRoomTurn33618.claim();
+   return turn?.turnHero;
+  }),{timeout:15000}).toBe('Aldric');
   await expectBoth(pages,{owner:'Aldric',start:1,actions:3,localActions:3,enemyHp:targets});
   for(const page of pages)await expect(page.locator('#reactionOverlay')).toBeHidden();
   return {owner,peer,pages,code,frames,errors,close};
@@ -158,6 +163,42 @@ test('actual game clients: ordinary lethal Basic Attack and Orb of Ages keep the
   const {used}=await roomState(owner);
   expect(await owner.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
   await expectBoth(pages,{owner:null,start:2,actions:3,localActions:3,hand:hand+2,activeExtra:null,used});
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+for(const beganHidden of [false,true])test(`EQ118 room Opening Cut checks an armored Enemy on a turn begun ${beganHidden?'Hidden':'visible'}`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ118',targets:[20],armor:3,beganHidden});
+ try{
+  const {owner,pages,frames}=room;
+  await expect.poll(()=>owner.evaluate(()=>!!g.statusActivation33627?.openingCutReady1061)).toBe(beganHidden);
+  const firstAttack=frames.length;
+  await basicAttack(owner);
+  const afterFirst=beganHidden?15:18;
+  await expectBoth(pages,{actions:2,enemyHp:[afterFirst]});
+  const receipt=await owner.evaluate(()=>new Promise(resolve=>{
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(message){
+    if(message.type==='ROOM_STATE'){
+     mpHandleMessage=receive;
+     resolve(message.data.game.statusActivation33627);
+    }
+    return receive.apply(this,arguments);
+   };
+   mpSend('REQUEST_STATE',{});
+  }));
+  expect(receipt.start).toBeTruthy();
+  expect(receipt.openingCutReady1061).toBeUndefined();
+
+  // Apply Hidden again through the normal Hero status synchronization during the same activation.
+  await owner.evaluate(()=>{addHeroCondition('Aldric','Hidden');ascHeroLedger33621.flush('equipment-audit-hidden');});
+  for(const page of pages)await expect.poll(()=>page.evaluate(()=>heroHasCondition('Aldric','Hidden'))).toBe(true);
+  await basicAttack(owner);
+  await expectBoth(pages,{actions:1,enemyHp:[afterFirst-2]});
+  const attacks=frames.slice(firstAttack).filter(frame=>frame.type==='COMBAT_COMMAND'&&frame.dir==='sent'&&frame.data.enemyEvents1074?.some(event=>event.attack?.isAttack));
+  expect(attacks).toHaveLength(2);
+  for(const attack of attacks)await expect.poll(()=>frames.find(frame=>frame.data?.id===attack.data.id&&/^COMBAT_COMMAND_(ACK|REJECTED)$/.test(frame.type))?.type).toBe('COMBAT_COMMAND_ACK');
   expect(room.errors).toEqual([]);
  }finally{await attach(room,info)}
 });
