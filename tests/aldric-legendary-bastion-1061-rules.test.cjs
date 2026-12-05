@@ -6,6 +6,7 @@ const vm=require('node:vm');
 const R=require('../public/aldric-legendary-bastion-1061.js');
 const W=require('../public/enemy-world-v1074.js');
 const A=require('../public/enemy-hero-attack-v1074.js');
+const S=require('../public/status-rules-33627.js');
 
 function fixture(){
  const enemy={enemyId:'E018',enemyUid1074:'BODYGUARD',name:'Goblin Chieftain’s Bodyguard',hp:40,max:40,armor:3,conditions:[]};
@@ -20,6 +21,55 @@ function fixture(){
    '2,0':{id:'L004',edges:{W:true},revealed:true,enemies:[]}}};
 }
 const firstHit={hitId:'typed-attack/1',heroHpBefore:14,heroHpAfter:12};
+
+test('Last Citadel pays one general Action, protects current other allies from Enemy movement and expires at Aldric’s next start',()=>{
+ const C=R.lastCitadel,g=fixture();
+ g.xp.Aldric=7699;
+ assert.match(C.start(g,'Aldric').error,/Level 12/);
+ g.xp.Aldric=7700;
+ g.attackOnlyActions=3;
+ assert.match(C.start(g,'Aldric').error,/general Action/);
+ delete g.attackOnlyActions;
+ assert.equal(C.start(g,'Aldric').cost,1);
+ assert.equal(g.actions,2);
+ assert.equal(C.armor(g,'Aldric'),0);
+ assert.equal(C.armor(g,'Lyra'),0);
+ g.lyra.x=0;
+ assert.equal(C.armor(g,'Lyra'),3);
+ assert.equal(C.armor(g,'Rowan'),0);
+ assert.equal(W.buffs(g,'Lyra','armor'),0);
+ const push={type:'moveHero',targetId:'Lyra',toKey:'1,0',forced:true};
+ assert.equal(W.apply(g,{...push,sourceUid:W.uid(g,g.tiles['0,0'].enemies[0])}),false);
+ assert.equal(W.apply(g,{...push,ability:'Undertow'}),true);
+ assert.equal(g.lyra.x,1);
+ assert.equal(C.armor(g,'Lyra'),0);
+ g.hero.x=1;
+ g.round++;
+ S.heroStart(g,'Lyra',{token:'lyra-start'});
+ assert.equal(C.armor(g,'Lyra'),3);
+ S.heroStart(g,'Aldric',{token:'new-aldric-start'});
+ assert.equal(C.armor(g,'Lyra'),0);
+ assert.match(C.start(g,'Aldric').error,/already been used this Quest/);
+});
+
+test('Last Citadel records the first Poisoned Health loss, and the ally can decline without spending an Action',()=>{
+ const C=R.lastCitadel,g=fixture();
+ g.lyra.x=0;
+ g.lyra.actions=2;
+ g.lyra.conditions=['Poisoned'];
+ assert.equal(C.start(g,'Aldric').cost,1);
+ assert.equal(C.pending(g,'Lyra'),null);
+ S.heroStart(g,'Lyra',{token:'lyra-poisoned-start'});
+ assert.equal(g.lyra.hp,6);
+ const pending=C.pending(g,'Lyra');
+ assert.equal(pending.sourceId,'Poisoned');
+ assert.deepEqual(pending.options.map(option=>option.id),['BODYGUARD']);
+ assert.equal(C.answer(g,'Lyra',pending.hit.hitId,null).cost,0);
+ assert.equal(g.lyra.actions,2);
+ S.heroDamage(g,'Lyra',1,{damageSource1061:'Later Hazard'});
+ assert.equal(C.pending(g,'Lyra'),null);
+ assert.equal(C.receipt(g).hits.Lyra.sourceId,'Poisoned');
+});
 
 test('Legendary Bastion pays a general Action and protects living party members until Aldric actually starts',()=>{
  const g=fixture();

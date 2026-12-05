@@ -181,6 +181,14 @@ async function useWorldrootSeed(h,itemKey){
  return result;
 }
 async function command(op,args={},h=controlledHero()){
+ const citadel=window.ascAldricLegendaryBastion1061?.lastCitadel;
+ if(op===citadel?.damageOp){
+  if(!remote()||!roomReady()||!mpCanControl(h)||citadel.pending(G(),h)?.hit.hitId!==args.hitId)
+   return fail('That Last Citadel Reaction has expired.');
+  const ack=await rpc('MECHANICS_COMMAND',op,args);
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
  if(['BEGIN_RESTORATION_1061','ANSWER_RESTORATION_1061','CANCEL_RESTORATION_1061'].includes(op)){
   if(!remote()||!roomReady()||h!==controlledHero()||!mpCanControl(h))return fail('Reconnect as your Hero to resolve Restoration.');
   const ack=await rpc('MECHANICS_COMMAND',op,args);

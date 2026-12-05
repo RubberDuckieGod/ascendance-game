@@ -679,7 +679,8 @@ function continueUndertow(current,actor,{serial,choices={}}={},env={}){
 function dealEncounterDamage(g,h,n,{encounter,unavoidable=false,log,hasLivingAlly}){
  const b=body(g,h);if(!b||b.hp<=0)return;
  const before=Number(b.hp),amount=encounter?S.trailwiseDamage(g,h,n,{encounter,unavoidable,log}):n;
- if(unavoidable)b.hp=Math.max(0,before-amount);else if(amount)S.heroDamage(g,h,amount,{log});
+ if(unavoidable){b.hp=Math.max(0,before-amount);S.lastCitadelHealthLoss1061(g,h,before,b.hp,encounter||'Encounter damage')}
+ else if(amount)S.heroDamage(g,h,amount,{log,damageSource1061:encounter||'Encounter damage'});
  S.markHeroDefeated(g,h,{hasLivingAlly});log(h+' suffers '+(before-b.hp)+(unavoidable?' unavoidable':'')+' damage.');
 }
 const blightRules=()=>typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;

@@ -656,6 +656,169 @@ test('Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack o
  assert.equal(Attack.crossbowUnloaded(saved,hero),true);
 });
 
+test('Last Citadel offers Drowning Toll only to the actual Hold the Line recipient at the remaining Action count',async()=>{
+ const R=require('../public/aldric-legendary-bastion-1061.js').lastCitadel,Sword=require('../public/knights-longsword-1061.js');
+ const {a,b}=await room('E097',{owner:'Aldric',peer:'Lyra',setup(g){
+  g.activeHero='Aldric';g.xp.Aldric=7700;g.levels.Aldric=12;g.equipped.Lyra.Weapon='EQ005';
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'}});
+ }});
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.op)).type,'MECHANICS_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,source=one(game),sourceId=source.roomEnemyId3301;
+ const effect=W.activationStart(game,source,{choices:{'E097.DrowningToll':'Aldric'},activationPlan:plan=>plan}).effects
+  .find(candidate=>candidate.ability==='E097.DrowningToll');
+ assert.equal(effect.targetId,'Aldric');
+ const request=(id,kind,proof,hero='Lyra')=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:hero,
+  sourceUid:sourceId,sourceHash1074:C.source.sha256,[kind]:proof});
+ const ownerChoice=async(id,kind,proof,choice)=>{
+  const offerAt=b.messages.length,responseAt=request(id,kind,proof);
+  await b.wait(offerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:choice});
+  return (await a.wait(responseAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id)).data;
+ };
+ const before=game.lyra.actions,hitId=Sword.directHitId(effect);
+ const guard=(await ownerChoice('CITADEL-DROWNING-REDIRECT','holdTheLine1061',{sourceId:effect.sourceUid,sourceKey:'0,0',hitId,
+  directEffect:effect,actions:before,damage:effect.amount},'redirect')).holdTheLine;
+ assert.equal(guard.hero,'Lyra');
+ const redirected=Sword.directAccept(game,'Lyra',effect);
+ assert.deepEqual(redirected.receipt,guard);
+ const victimHp=game.hp,beforeHp=game.lyra.hp;
+ game.phase='Enemy Phase';
+ W.apply(game,redirected.effect);
+ const proof={hitId,heroHpBefore:beforeHp,heroHpAfter:game.lyra.hp,heroKey:'0,0',heroConditions:[],actions:game.lyra.actions,
+  directEffect:effect,sourceKey:'0,0',targets:[{id:sourceId,key:'0,0',hp:source.hp,conditions:[]}]};
+ assert.equal(game.hp,victimHp);
+ assert.equal(proof.actions,before-1);
+ const forged='CITADEL-DROWNING-UNPAID';
+ const denied=await a.wait(request(forged,'lastCitadel1061',{...proof,actions:before}),m=>m.data?.id===forged);
+ assert.equal(denied.type,'ENEMY_CHOICE_REJECTED1074');
+ assert.match(denied.data.reason,/available Actions/);
+ const paid=(await ownerChoice('CITADEL-DROWNING-ATTACK','lastCitadel1061',proof,sourceId)).lastCitadel1061;
+ assert.equal(paid.cost,1);
+ assert.equal(paid.actionsAfter,before-2);
+ assert.deepEqual(R.resolve(game,'Lyra',sourceId,proof,sourceId),paid);
+ Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+ const commit=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(commit.type,'ROUND_RESOLVE_ACK',commit.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.hp,victimHp);
+ assert.equal(saved.lyra.hp,beforeHp-1);
+ assert.deepEqual(Sword.uses(saved),[guard]);
+ assert.deepEqual(R.receipt(saved).hits.Lyra,paid);
+});
+
+test('Last Citadel gives the damaged ally an owner-only saved Action Reaction after the real Broken Bridge Hazard',async()=>{
+ const R=require('../public/aldric-legendary-bastion-1061.js').lastCitadel;
+ const bridge=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN010');
+ const {a,b,name}=await room('E018',{owner:'Aldric',peer:'Lyra',enemy:{hp:40,max:40},setup(g){
+  g.activeHero='Aldric';g.xp.Aldric=7700;g.levels.Aldric=12;g.equipped.Lyra.Weapon='EQ054';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.encDeck=[{...bridge,fixedSeverity:5}];
+ }});
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.op)).type,'MECHANICS_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const before=(await b.canonical()).data.game;
+ const draw=await b.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;
+ assert.equal(pending.card.id,'EN010');
+ assert.equal(pending.severity,5);
+ const encounter=await b.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621,
+  encounterChoices1070:{'bridge-supplies':'damage'}});
+ assert.equal(encounter.type,'EXPLORATION_COMMAND_ACK',encounter.data.reason);
+ const after=(await b.canonical()).data.game,offered=R.pending(after,'Lyra');
+ assert.equal(after.lyra.hp,before.lyra.hp-1);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.ok(offered);
+ assert.match(offered.sourceId,/^ENC1070-/);
+ assert.equal(R.pending(after,'Aldric'),null);
+ const args={hitId:offered.hit.hitId,targetId:one(after).roomEnemyId3301};
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.damageOp,{...args,hero:'Lyra'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await b.rpc('TURN_COMMAND','PASS')).data.reason,/must answer Last Citadel/);
+ const approved=await b.rpc('MECHANICS_COMMAND',R.damageOp,args);
+ assert.equal(approved.type,'MECHANICS_COMMAND_ACK',approved.data.reason);
+ const hit=approved.data.result.lastCitadel;
+ assert.equal(hit.cost,1);
+ assert.equal(hit.actionsAfter,before.lyra.actions-1);
+ assert.equal(hit.attack.armor,1);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.lyra.actions,before.lyra.actions-1);
+ assert.equal(R.pending(saved,'Lyra'),null);
+ assert.deepEqual(R.receipt(saved).hits.Lyra,hit);
+ assert.equal(one(saved).hp,one(before).hp-hit.attack.damage);
+});
+
+test('Last Citadel atomically pays Aldric once and lets the damaged ally spend one Action on another legal Enemy',async()=>{
+ const op='ALDRIC_LAST_CITADEL_1061';
+ const Attack=require('../public/enemy-hero-attack-v1074.js');
+ const {a,b,name}=await room('E018',{owner:'Aldric',peer:'Lyra',enemy:{hp:40,max:40},setup(g){
+  g.activeHero='Aldric';g.xp.Aldric=7700;g.levels.Aldric=12;g.equipped.Lyra.Weapon='EQ054';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  const printed=C.get('E018');
+  g.tiles['0,0'].enemies.push({...printed,enemyId:'E018',enemyUid1074:'citadel-other-enemy',hp:35,max:35,conditions:[]});
+ }});
+ const before=(await a.canonical()).data.game;
+ assert.equal((await b.rpc('MECHANICS_COMMAND',op)).type,'MECHANICS_COMMAND_REJECTED');
+ const paid=await a.rpc('MECHANICS_COMMAND',op,{id:'LAST-CITADEL-ACTIVATE'});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);
+ const settled=(await b.canonical()).data.game;
+ const R=require('../public/aldric-legendary-bastion-1061.js').lastCitadel;
+ assert.equal(settled.actions,before.actions-1);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',op,{id:'LAST-CITADEL-ACTIVATE'})).data.duplicate,true);
+ assert.match((await a.rpc('MECHANICS_COMMAND',op)).data.reason,/already been used this Quest/);
+ assert.equal(R.armor(settled,'Aldric'),0);
+ assert.equal(R.armor(settled,'Lyra'),3);
+ assert.equal(W.apply(settled,{type:'moveHero',targetId:'Lyra',toKey:'1,0',forced:true,ability:'Shove',
+  sourceUid:W.uid(settled,one(settled))}),false);
+ const save=()=>JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(R.receipt(save()),R.receipt(settled));
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,[attacker,target]=game.tiles['0,0'].enemies;
+ const hit={hitId:`${W.phaseToken(game)}:${attacker.enemyUid1074}:1/1`,heroHpBefore:game.lyra.hp,heroHpAfter:game.lyra.hp-1,
+  heroKey:'0,0',actions:game.lyra.actions,heroConditions:[],targets:[attacker,target].map(en=>({
+   id:en.roomEnemyId3301,key:'0,0',hp:en.hp,conditions:[]
+  }))};
+ assert.ok(hit.actions>0);
+ const request={id:'LAST-CITADEL-FIRST-HIT',phaseTxnId:job.phaseTxnId,sourceUid:attacker.roomEnemyId3301,targetId:'Lyra',
+  sourceHash1074:C.source.sha256,lastCitadel1061:hit};
+ const offerAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',request);
+ const offered=(await b.wait(offerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===request.id)).data;
+ assert.ok(offered.options.some(pick=>pick.id===target.roomEnemyId3301));
+ const choice={id:request.id,optionId:target.roomEnemyId3301};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',choice),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,request.id);
+ const responseAt=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',choice);
+ const approved=(await a.wait(responseAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===request.id)).data.lastCitadel1061;
+ assert.equal(approved.attack.enemyId,target.roomEnemyId3301);
+ assert.equal(approved.sourceId,attacker.roomEnemyId3301);
+ assert.equal(approved.cost,1);
+ assert.equal(approved.actionsAfter,hit.actions-1);
+ assert.equal(approved.attack.copy,Attack.reloadableCrossbow(game,'Lyra','EQ054').copy);
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...request,id:'LAST-CITADEL-REPEAT'}),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,'LAST-CITADEL-REPEAT');
+ game.lyra.hp=hit.heroHpAfter;
+ const locallySettled=R.resolve(game,'Lyra',attacker.roomEnemyId3301,hit,target.roomEnemyId3301);
+ assert.deepEqual(locallySettled,approved);
+ Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+ const completed=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(completed.type,'ROUND_RESOLVE_ACK',completed.data.reason);
+ assert.deepEqual(R.receipt(save()).hits.Lyra,approved);
+ assert.equal(Attack.crossbowUnloaded(save(),'Lyra'),true);
+ assert.equal(one(save()).hp,attacker.hp);
+});
+
 test('Legendary Bastion atomically pays Aldric and lets the damaged owner choose the first Heavy Crossbow retaliation',async()=>{
  const R=require('../public/aldric-legendary-bastion-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');
  const {a,b,name}=await room('E018',{owner:'Aldric',peer:'Lyra',enemy:{hp:40,max:40},setup(g){

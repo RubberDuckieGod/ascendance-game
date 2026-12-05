@@ -69,7 +69,7 @@ const ACT={
  'Aldric':{
   'Living Bulwark':()=>timedDefense('Aldric','Living Bulwark',1,{enemyReduce:2,noForced:true},'nextTurn'),
   'Unbreakable Line':()=>timedDefense('Aldric','Unbreakable Line',1,{armor:2,noForced:true,floorOnce:true},'nextTurn'),
-  'Last Citadel':()=>timedDefense('Aldric','Last Citadel',1,{allyArmor:3,noForced:true,lastCitadel:true},'nextTurn')
+  'Last Citadel':()=>startLastCitadel()
  },
  'Elara':{
   'Radiant Salvation':()=>{if(!consumeQuestAction('Elara','Radiant Salvation',1))return false;let hs=party().filter(h=>same(h,'Elara')).slice(0,2);for(const h of hs){healHeroBy(h,3,'Radiant Salvation');removeHarm(h,false)}logA('Elara','Radiant Salvation',`${hs.map(display).join(', ')} are restored.`);sync();return true},
@@ -139,6 +139,15 @@ const ACT={
 };
 function consumeQuestAction(h,n,cost){if(usedQ(h,n))return false;if(cost&&!spend(h,cost))return false;markQ(h,n);return true}
 function timedDefense(h,n,cost,data){if(!consumeQuestAction(h,n,cost))return false;root().buffs[k(h,n)]={...data,round:G().round,active:true};logA(h,n,'active until the start of the next turn.');sync();return true}
+function startLastCitadel(){
+ const hero='Aldric',rules=globalThis.ascAldricLegendaryBastion1061?.lastCitadel;
+ if(!rules||controlledHero()!==hero||!mpCanControl(hero))return false;
+ if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom)return globalThis.ascMechanics33621?.command(rules.op,{},hero);
+ const game=G(),result=rules.start(game,hero,{turnHero:game.activeHero,
+  pending:busy()||globalThis.ascFirstVisit1061?.blocking(game,hero)||globalThis.ascPartyResourceExtras1058?.pending(game),log});
+ if(result.error){log(result.error);return false}
+ return result;
+}
 function tempMoves(h,n,steps){if(usedQ(h,n)||!freeMove(h,steps,n,true))return false;markQ(h,n);sync();return true}
 function natureDominion(){if(usedQ('Thorne',"Nature's Dominion"))return false;markQ('Thorne',"Nature's Dominion");for(const kk of connectedKeys('Thorne')){let t=G().tiles[kk];t.vineTerrain32526=true;for(const e of livingEnemies(t))enemyStatus(e,'Rooted');for(const h of heroesAtKey(kk))addStatus(h,'Regenerating')}logA('Thorne',"Nature's Dominion",'Nature surges through Thorne and connected Locations.');sync();return true}
 function worldrootBurst(){if(usedQ('Thorne','Worldroot'))return false;markQ('Thorne','Worldroot');for(const kk of connectedKeys('Thorne').slice(0,3)){G().tiles[kk].vineTerrain32526=true;for(const h of heroesAtKey(kk))addStatus(h,'Regenerating')}logA('Thorne','Worldroot','places Vine Terrain in up to three Locations.');sync();return true}
@@ -165,7 +174,7 @@ function incomingDamage(h,n,label){let amount=Number(n||0),L=lvl(h),enemy=isEnem
  }
  // Aldric defensive actives / Last Bastion
  if(enemy&&same(h,'Aldric')){
-  for(const nme of ['Living Bulwark','Unbreakable Line','Last Citadel']){let b=r.buffs[k('Aldric',nme)];if(b?.active){amount=Math.max(0,amount-Number(b.enemyReduce||0))}}
+  for(const nme of ['Living Bulwark','Unbreakable Line']){let b=r.buffs[k('Aldric',nme)];if(b?.active){amount=Math.max(0,amount-Number(b.enemyReduce||0))}}
   if(L>=6&&!usedQ('Aldric','Last Bastion')&&heroCurrentHp(h)-amount<=0&&confirm(`Last Bastion: keep ${display(h)} at 1 Health?`)){markQ('Aldric','Last Bastion');amount=Math.max(0,heroCurrentHp(h)-1);logA('Aldric','Last Bastion',`${display(h)} remains at 1 Health.`);if(L>=7){let x=chooseHero(party().filter(x=>x!==h&&same(x,'Aldric')),'Fortress Commander: choose Hero to gain Guarded');if(x){addStatus(x,'Guarded');markR('Aldric','Fortress Commander')}}}
  }
  // Elara Miracle
@@ -400,11 +409,12 @@ function install(){
  window.ASCENDANCE_BUILD=V;try{let e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}catch(_){}
  try{log('3.36.2 HERO RUNTIME PARITY: Level 1–12 progression trigger layer loaded.')}catch(_){}
 }
-function canUse(h,n){if(!ACT[h]?.[n])return false;if(usedQ(h,n))return false;let text=abilityText(h,n);let cost=/spend 1 Action/i.test(text)?1:0;return !heroDefeated(h)&&G()?.phase==='Hero Phase'&&heroActionCount(h)>=cost}
+function canUse(h,n){if(!ACT[h]?.[n])return false;if(h==='Aldric'&&n==='Last Citadel'){const rules=globalThis.ascAldricLegendaryBastion1061?.lastCitadel;return !!rules&&!rules.error(G(),h)}if(usedQ(h,n))return false;let text=abilityText(h,n);let cost=/spend 1 Action/i.test(text)?1:0;return !heroDefeated(h)&&G()?.phase==='Hero Phase'&&heroActionCount(h)>=cost}
 function use(h,n){if(!ACT[h]?.[n]){logA(h,n,'this ability is trigger/passive and resolves at its printed timing.');return false}if(!canUse(h,n)){logA(h,n,'is not currently available.');return false}let out=ACT[h][n]();if(out!==false)maestroAfter(h);sync();return out}
 function abilityText(h,n){try{let L=Math.min(12,lvl(h)),rows=globalThis.ascHeroAbilityPanel3360?.legacy?.(h)||[];return rows.find(a=>a.name===n)?.text||''}catch(_){return''}}
 function status(h,n){
  const quarryState=h==='Rowan'&&globalThis.ascHealingSummonsRules33627?.rowanQuarry(G());
+ if(h==='Aldric'&&n==='Last Citadel'&&globalThis.ascAldricLegendaryBastion1061?.lastCitadel?.used(G()))return{status:'USED THIS QUEST',used:true,ready:false};
  if(quarryState&&(['Perfect Quarry','Legendary Quarry'].includes(n)||n==='The Last Arrow'&&quarryState.lastArrow))return{status:'USED THIS QUEST',used:true,ready:false};
  if(usedQ(h,n))return{status:'USED THIS QUEST',used:true,ready:false};if(usedR(h,n))return{status:'USED THIS ROUND',used:true,ready:false};if(ACT[h]?.[n])return{status:canUse(h,n)?'READY':'NOT READY',used:false,ready:canUse(h,n)};return null}
 function coverage(){let out={};for(const h of Object.keys(ACT))out[h]=Object.keys(ACT[h]);return out}

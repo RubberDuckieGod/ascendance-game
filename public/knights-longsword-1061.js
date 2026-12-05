@@ -80,11 +80,14 @@
   const rule=directDamage[effect?.ability];
   return rule&&effect.type==='damage'&&effect.sourceId===rule.sourceId&&effect.amount===1&&!effect.unavoidable?rule:null;
  }
+ function directHitId(effect){
+  return JSON.stringify([effect.ability,effect.sourceUid,Number(effect.round),effect.activationToken||null,effect.targetId]);
+ }
  function directOffer(g,hero,effect,damageOptions={}){
   const rule=directRule(effect),W=world(),S=status();
   if(!rule)return null;
   const victim=effect.targetId,sourceId=effect.sourceUid;
-  const hitId=JSON.stringify([effect.ability,sourceId,Number(effect.round),effect.activationToken||null,victim]);
+  const hitId=directHitId(effect);
   const plan=reaction(g,hero,{victim,sourceId,hitId,damage:effect.amount});
   if(!plan)return null;
   const {source,receipt}=plan,tile=g.tiles[receipt.tile];
@@ -130,5 +133,5 @@
   // A last objective can defeat the source after its pulse was already emitted.
   return {receipt:pay(g,receipt),effect:{...effect,targetId:hero}};
  }
- return {field,ability,cost,armor,offer,accept,uses,append,preserve,directRule,directOffer,directAccept,isDamageChoice,queueDamage,acceptQueuedDamage};
+ return {field,ability,cost,armor,offer,accept,uses,append,preserve,directRule,directHitId,directOffer,directAccept,isDamageChoice,queueDamage,acceptQueuedDamage};
 });
