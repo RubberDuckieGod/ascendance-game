@@ -711,7 +711,7 @@ function healCore(g,h,n,context,actor){
 }
 function tempestPressureDamage(g,h,context){
  const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
- const damage=status?.damageArmor1061?.(g,h,1,{log:message=>log(g,message,context)})??1;
+ const damage=status?.directHeroDamage1061?.(g,h,1,{log:message=>log(g,message,context)})??1;
  const unit=body(g,h);unit.hp=Math.max(0,Number(unit.hp)-damage);
  if(unit.hp===0)status?.markHeroDefeated(g,h);
  return damage;

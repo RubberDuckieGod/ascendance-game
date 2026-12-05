@@ -155,6 +155,15 @@ refineTest('LT035 Refined Silver cannot be crafted with missing stock, a previou
 });
 
 const stockedRecipes = [
+  {id:'CR074', name:'Purifying Herbs', output:'LT014', copies:2, gold:10,
+    tool:'Alchemy Kit', profession:'Alchemy', tier:'II', mastery:2, craftTime:2,
+    materials:[['LT056','Kingsroot',1],['LT059','Sun Blossom',1]]},
+  {id:'CR075', name:'Smoke Bomb', output:'LT015', copies:2, gold:12,
+    tool:'Alchemy Kit', profession:'Alchemy', tier:'II', mastery:2, craftTime:2,
+    materials:[['LT034','Coal',1],['LT048','Resin Clump',1],['LT052','Linen Cloth',1]]},
+  {id:'CR077', name:'Frost Flask', output:'LT017', copies:2, gold:15,
+    tool:'Alchemy Kit', profession:'Alchemy', tier:'II', mastery:2, craftTime:2,
+    materials:[['LT057','Glow Moss',1],['LT061','Crystal Shard',1],['LT067','Aether Bloom',1]]},
   {id:'CR076', name:'Fire Flask', output:'LT016', copies:2, gold:15,
     tool:'Alchemy Kit', profession:'Alchemy', tier:'II', mastery:2, craftTime:2,
     materials:[['LT034','Coal',1],['LT048','Resin Clump',1],['LT065','Arcane Resin',1]]},

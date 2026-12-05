@@ -5128,7 +5128,7 @@ function searchDamage(h,n,label='Search'){
  const unit=searchHeroState(h);if(!unit)return;
  const reserved=n===1&&reinforcedSearchTargets1061?.has(h);
  if(reserved)log('Studded Leather — Reinforced: prevented 1 damage.');
- const damage=reserved?0:window.ascStatusRules33627?.damageArmor1061(g,h,n,{log})??n;
+ const damage=reserved?0:window.ascStatusRules33627?.directHeroDamage1061(g,h,n,{log})??n;
  unit.hp=Math.max(0,unit.hp-damage);
  log(`${label}: ${heroDisplayName(h)} suffers ${damage} damage ignoring Armor.`);
 }

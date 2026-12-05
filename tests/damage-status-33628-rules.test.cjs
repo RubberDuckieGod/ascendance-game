@@ -16,3 +16,28 @@ test('typed elemental protections and Electrified follow their printed triggers'
  const e={hp:6,conditions:['Electrified']};assert.equal(R.damage(e,1,{damageType:'Physical'}),1);assert.equal(R.has(e,'Electrified'),true);assert.equal(R.damage(e,1,{damageType:'Lightning'}),2);assert.equal(R.has(e,'Electrified'),false);
  const fire={hp:6,conditions:['Burning','Fireproof']};R.end(fire,{token:'one'});assert.equal(fire.hp,6);assert.equal(R.has(fire,'Burning'),true);
 });
+
+
+test('Knight’s Plate reduces one allied damage event per round after prevention and persists the exact use',()=>{
+ const game={partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:18,conditions:['Barrier'],round:4,
+  lyra:{x:0,y:0,hp:8,conditions:[]},equipped:{Lyra:{Armor:'EQ092'}},campaign:{instanceId32537:'protector',currentQuest:'Q003'}};
+ const options={game,hero:'Aldric'};
+ assert.equal(R.damage(game,2,options),0);
+ assert.equal(R.armorDefenseReady1061(game,'Lyra','EQ092'),true);
+ assert.equal(R.damage(game,3,options),2);
+ assert.equal(game.hp,16);
+ assert.equal(game.lyra.armorDefense1061.rounds.EQ092,4);
+ assert.equal(R.damage(game,2,options),2);
+ const saved=structuredClone(game);
+ R.preserveArmorDefense1061(game,saved);
+ assert.equal(R.damage(saved,2,{game:saved,hero:'Aldric'}),2);
+ saved.round++;
+ assert.equal(R.damage(saved,2,{game:saved,hero:'Aldric',unavoidable:true}),2);
+ assert.equal(R.armorDefenseReady1061(saved,'Lyra','EQ092'),true);
+ saved.lyra.x=1;
+ assert.equal(R.damage(saved,2,{game:saved,hero:'Aldric'}),2);
+ saved.lyra.x=0;
+ assert.equal(R.damage(saved.lyra,2,{game:saved,hero:'Lyra'}),2);
+ assert.equal(R.directHeroDamage1061(saved,'Aldric',2),1);
+ assert.equal(saved.lyra.armorDefense1061.rounds.EQ092,5);
+});

@@ -75,6 +75,11 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Epic Weapon.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Armor==='EQ092'){
+   const stock=g.equipmentDecks[equipmentById('EQ092').rarity],index=stock.indexOf('EQ092');
+   if(index<0)throw Error('Missing the physical Knight’s Plate.');
+   stock.splice(index,1);
+  }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
   if(options.emberOwner===hero){
    const index=g.lootDeck.indexOf('LT147');
@@ -166,6 +171,35 @@ function state(){
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Knight’s Plate protects another Hero once per round at the same Location`,async({browser},info)=>{
+ for(const sameLocation of [true,false]){
+  const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
+   heroes:{Lyra:{hp:30},Aldric:{key:sameLocation?'0,0':'1,0'}},equipped:{Aldric:{Armor:'EQ092'}},
+   enemies:[{id:'E001',patch:{attack:5}},{id:'E001',patch:{attack:6}}]},multi);
+  try{
+   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.25;});
+   const owner=room.pages[0],before=await owner.evaluate(()=>g.lyra.hp);
+   await finishRound(room);
+   const actual=await owner.evaluate(()=>({hp:g.lyra.hp,use:g.armorDefense1061?.rounds?.EQ092??null,
+    attacks:g.adventureLog.filter(line=>/ENEMY ATTACK.*Lyra.*Pre-Reaction Damage/.test(line)).slice(0,2)}));
+   expect(actual.attacks).toHaveLength(2);
+   const nominal=actual.attacks.map(line=>Number(line.match(/Pre-Reaction Damage (\d+)/)[1]));
+   expect(nominal.every(value=>value>0)).toBe(true);
+   const expected={hp:before-nominal.reduce((total,current)=>total+current,0)+(sameLocation?1:0),use:sameLocation?3:null};
+   expect(actual).toMatchObject(expected);
+   if(multi){
+    const read=(game)=>({hp:game.lyra.hp,use:game.armorDefense1061?.rounds?.EQ092??null});
+    expect(read(await canonical(room.pages[1]))).toEqual(expected);
+    expect(read(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+   }
+   const rejoined=multi?1:0;
+   await reload(room,rejoined);
+   expect(await room.pages[rejoined].evaluate(()=>({hp:g.lyra.hp,use:g.armorDefense1061?.rounds?.EQ092??null}))).toEqual(expected);
+   await evidence(info,room,{sameLocation,before,nominal,expected});
+  }finally{await room.close()}
+ }
+});
 
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E013 flanking chooses the isolated lower-Armor Hero instead of the nearest Hero`,async({browser},info)=>{
  const room=await setup(browser,{heroes:{Mira:{key:'-1,0'},Lyra:{key:'2,0'}},enemies:[{id:'E013',key:'0,0'}]},multi);

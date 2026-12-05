@@ -112,7 +112,7 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
   const amount=p.kind==='hazard'?statuses?.trailwiseDamage(g,h,n,{encounter:world?.encounter(g),log:env.log})??n:n;
   if(amount&&env.damage)env.damage(g,h,amount,source);
   else if(amount){
-   const b=body(g,h),pending=statuses?.damageArmor1061(g,h,amount,{log:env.log})??amount;
+   const b=body(g,h),pending=statuses?.directHeroDamage1061(g,h,amount,{log:env.log})??amount;
    if(b)b.hp=Math.max(0,Number(b.hp||0)-pending);
   }
   heroChanged=true;

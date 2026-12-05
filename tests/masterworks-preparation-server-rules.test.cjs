@@ -3141,6 +3141,12 @@ test('CR108 room visits the unlocked Legendary Forge and transfers the physical 
 });
 
 for(const spec of [
+ {id:'CR074',result:'LT014',copies:2,tool:'Alchemy Kit',profession:'Alchemy',mastery:2,tier:'II',time:2,gold:10,
+  materials:[['LT056',1],['LT059',1]]},
+ {id:'CR075',result:'LT015',copies:2,tool:'Alchemy Kit',profession:'Alchemy',mastery:2,tier:'II',time:2,gold:12,
+  materials:[['LT034',1],['LT048',1],['LT052',1]]},
+ {id:'CR077',result:'LT017',copies:2,tool:'Alchemy Kit',profession:'Alchemy',mastery:2,tier:'II',time:2,gold:15,
+  materials:[['LT057',1],['LT061',1],['LT067',1]]},
  {id:'CR076',result:'LT016',copies:2,tool:'Alchemy Kit',profession:'Alchemy',mastery:2,tier:'II',time:2,gold:15,
   materials:[['LT034',1],['LT048',1],['LT065',1]]},
  {id:'CR078',result:'LT018',copies:1,tool:'Alchemy Kit',profession:'Alchemy',mastery:4,tier:'III',time:3,gold:30,
@@ -3161,7 +3167,7 @@ for(const spec of [
   game.gold=2*spec.gold+13;
   const ingredients=spec.materials.map(([id,qty])=>item(id,qty));
   game.inventory={Aldric:structuredClone(ingredients),Lyra:structuredClone(ingredients)};
-  game.lootDeck=['LT039',spec.result,'LT015'];
+  game.lootDeck=['LT039',spec.result,'LT031'];
   game.lootDiscard.push(...Array(spec.copies-1).fill(spec.result));
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
