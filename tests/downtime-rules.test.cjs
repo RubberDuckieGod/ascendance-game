@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT070','LT093','LT094','LT098','LT135','LT160'];
+const directlySourcedLoot=['LT037','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -65,6 +65,21 @@ test('legacy Gather cannot create the named campaign rewards or finite refinemen
   const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
   assert.equal(result.materialIds.length,2);assert.equal(result.materialIds.some(id=>directlySourcedLoot.includes(id)),false);
   assert.deepEqual(g.lootDeck,directlySourcedLoot);assert.equal(g.inventory.Rowan.some(row=>directlySourcedLoot.includes(row.id)),false);
+ }
+});
+
+test('Dwarven Steel at High Forge refuses missing or duplicated output stock before spending Mythril',()=>{
+ for(const lootDeck of [[],['LT100','LT100']]){
+  const g={...game(),partyHeroes:['Aldric'],hero:{x:0,y:0},actions:0,gold:120,lootDeck,lootDiscard:[],
+   tiles:{'0,0':{id:'L089',name:'High Forge',revealed:true}},
+   inventory:{Aldric:[['LT039',2],['LT037',1],['LT064',1]].map(([id,qty])=>({key:`loot:${id}`,kind:'loot',id,qty}))}};
+  Object.assign(g.campaign,{currentQuest:'Q027',serviceAccess:{L089:true},professionMastery3280:{Blacksmithing:7}});
+  assert.equal(rules.act(g,'Aldric','Craft').error,undefined);
+  unchangedAfterError(g,()=>{
+   const result=rules.craft(g,'Aldric','CR150');
+   assert.match(result.error,/one available Dwarven Steel Bar in the Loot Deck/);
+   return result;
+  });
  }
 });
 

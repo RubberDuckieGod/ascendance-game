@@ -2209,7 +2209,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
   const resultKey=window.ascCraftingTreeRules1061?.resultKey(r)||r.resultId;
   const discipline=professions?`<b>${profession}</b> · ${r.profession} discipline`:r.profession;
   const availability=eligibility.ok?'<span class="craftOk">Ready to craft</span>':`<span class="craftNo">${eligibility.reasons.join(' · ')}</span>`;
-  const timing=['CR101','CR148','CR149','CR168','CR169','CR173','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge','Sacred Forge'].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
+  const timing=window.ascDowntimeRules33622?.isStockRefinement(r.id)||['CR101','CR168','CR169','CR173','CR199','CR201'].includes(r.id)||['Arcane Forge','Legendary Forge','Sacred Forge'].includes(r.tool)?'Downtime':`${r.actions} Action${r.actions===1?'':'s'}`;
   const unlockQuest=forgeUnlockQuest[r.tool];
   const tool=unlockQuest?`${r.tool} (complete ${unlockQuest} to unlock at High Forge)`:r.tool;
   card.innerHTML=`<b class="craftingRecipeName1061"></b><div class="craftMeta">${discipline} · ${type} · Tier ${r.tier} · ${timing} · ${r.gold} Gold · Tool: ${tool}</div><div class="craftReq craftingIngredients1061">Materials: </div><div class="craftReq craftingResult1061">Result: <b></b></div><div class="craftReq">${availability}</div>`;

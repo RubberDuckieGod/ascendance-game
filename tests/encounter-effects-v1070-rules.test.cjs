@@ -10,6 +10,23 @@ test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
 for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card),old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('Ironspine Ore rewards draw the available Mythril card once and respect the Common restriction',()=>{
+ for(const id of ['EN046','EN049']){
+  const encounter=card(id),g=fixture(encounter),draw=pending(encounter,3);
+  g.lootDeck=['LT001','LT037','LT031'];
+  const result=play(g,draw);
+  assert.equal(result.error,undefined,id);
+  assert.deepEqual(result.game.lootDeck,['LT001','LT031'],id);
+  assert.equal(result.game.inventory.Aldric.find(row=>row.id==='LT037')?.qty,1,id);
+  assert.ok(E.resolve(result.game,draw,{},env).error,`${id} cannot award the card twice`);
+ }
+ const encounter=card('EN049'),g=fixture(encounter);
+ g.lootDeck=['LT037','LT031'];
+ const result=play(g,pending(encounter,1));
+ assert.equal(result.error,undefined);
+ assert.deepEqual(result.game.lootDeck,['LT037']);
+ assert.equal(result.game.inventory.Aldric.find(row=>row.id==='LT031')?.qty,1);
+});
 test('ordinary Loot leaves the named Q012 trophies in the supply',()=>{
  const encounter=card('EN009'),g=fixture(encounter);
  g.tiles['0,0'].traits=['Q012 Goblin King Victory'];
