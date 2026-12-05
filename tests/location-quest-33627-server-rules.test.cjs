@@ -1048,3 +1048,45 @@ test('room Gold Search cards pay their printed clauses and physical stock before
   assert.equal((await rejoined.canonical()).data.game.gold,50);
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('Broken Barricade retries the same paid Search after a failed room save',{timeout:15000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-barricade-room-')),p=await port(),room='BARRICADE';
+ const filename=path.join(dir,room+'.json'),g=game(false),sockets=[];
+ g.activeHero='Aldric';g.hero={x:1,y:0};
+ g.tiles['1,0']={id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Goblin Structure'],edges:{W:true},
+  visited:true,revealed:true,enemies:[],searchLimit:1,searchCount:0};
+ g.searchDeck=[{id:'SD066'}];g.encDeck=[{id:'EN030',fixedSeverity:5}];
+ fs.writeFileSync(filename,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ let child;
+ try{
+  child=await start(dir,p);
+  for(const hero of ['Aldric','Rowan']){
+   const socket=await client(p,room,hero);sockets.push(socket);
+   await socket.wait(socket.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  }
+  const [actor,peer]=sockets;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD066']});
+  assert.equal(draw.data.turn.actions.Aldric,0);
+  const command={id:'barricade-retry'};
+  fs.mkdirSync(filename+'.tmp');
+  const failed=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  const rejected=(await peer.canonical()).data;
+  assert.equal(rejected.explorationAuthority3305.pendingByHero.Aldric.card.id,'SD066');
+  assert.equal(rejected.game.tiles['1,0'].searchCount,0);
+  assert.equal(rejected.game.encDeck[0].id,'EN030');
+  fs.rmdirSync(filename+'.tmp');
+  const accepted=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.pending.severity,4);
+  assert.equal(accepted.data.turn.actions.Aldric,0);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const saved=JSON.parse(fs.readFileSync(filename,'utf8')).state;
+  assert.equal(saved.game.tiles['1,0'].searchCount,1);
+  assert.equal(saved.game.encDeck.length,0);
+  assert.equal(saved.explorationAuthority3305.pendingByHero.Aldric.card.id,'EN030');
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

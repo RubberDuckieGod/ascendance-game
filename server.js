@@ -5152,7 +5152,8 @@ wss.on('connection',ws=>{
    const cacheTransaction=cacheResolve||cacheDraw;
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     exploreCardKey3305(pending.card)==='SD004'||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
-    searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||locationQuest33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey]));
+    searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
+    locationQuest33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey]));
    const hoardTransaction=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.dragonHoardEncounterReady(g,pending);
    const beastTransaction=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.beastEncounter(pending?.card?.id);
    const compassTransaction=op==='EXPLORE_REPLACE'&&cmd.discardOld===true;
