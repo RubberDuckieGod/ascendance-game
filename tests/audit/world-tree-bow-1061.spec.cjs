@@ -112,7 +112,7 @@ function reliquaryEvidence(game=g){
 }
 async function craftWorldTreeBow(page){
  const before=await page.evaluate(inventoryEvidence);
- expect(before).toMatchObject({heart:1,heartStock:0,bow:0,crystal:1,ember:1,bark:1,silk:2,spent:[]});
+ expect(before).toMatchObject({heart:1,heartStock:0,bow:0,crystal:1,ember:1,bark:1,silk:2,spent:['LT045']});
  await click(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
  await click(page.locator('#invTabDowntime'));
  await click(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
@@ -126,7 +126,7 @@ async function craftWorldTreeBow(page){
  await expect(recipe).toContainText('Crystal of Creation covers one Ancient Bark');
  await click(recipe.getByRole('button',{name:'Craft',exact:true}));
  await expect.poll(()=>page.evaluate(inventoryEvidence)).toMatchObject({bow:1,heart:0,crystal:1,ember:1,bark:0,silk:0,
-  actions:before.actions,gold:before.gold,spent:['LT152','LT045','LT054','LT054'],
+  actions:before.actions,gold:before.gold,spent:[...before.spent,'LT152','LT045','LT054','LT054'],
   craft:{recipeId:'CR122',resultId:'EQ052',owner:'Aldric'}});
  await expect(recipe.getByRole('button',{name:'Craft',exact:true})).toBeDisabled();
  return page.evaluate(inventoryEvidence);
