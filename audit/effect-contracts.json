@@ -1781,6 +1781,97 @@
           ]
         }
       ]
+    },
+    {
+      "id": "EQ001",
+      "sheet": "Equipment",
+      "rules": "Worn Edge — first attack each encounter gains +1 attack.",
+      "clauses": [
+        {
+          "text": "Rusted Shortsword grants exactly +1 Attack on the first Attack in each encounter. Later Attacks in that encounter, including a same-Round extra turn, receive no bonus. Starting a different encounter supplies a new qualifying Attack. Previews do not spend the receipt, and restored saved or legacy receipts remain spent.",
+          "browser": [
+            "native-night.spec.cjs :: EQ001 room Worn Edge applies once across same-encounter Attacks and an extra turn",
+            "native-night.spec.cjs :: EQ001 solo Worn Edge reactivates for the next actual Travel Encounter"
+          ],
+          "native": [
+            "EQ001 Worn Edge uses a saved, encounter-scoped first Attack receipt"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ014",
+      "sheet": "Equipment",
+      "rules": "Cleaving Edge — if you defeat an enemy, next attack this turn gains +1 Attack.",
+      "clauses": [
+        {
+          "text": "Iron Hand Axe arms Cleaving Edge when its wearer defeats an Enemy during that Hero’s turn. It grants exactly +1 Attack to the next distinct Attack during that turn and is then spent. A distinct same-Round activation cannot carry that grant but can arm it again with a new defeat. Previewing, replaying a defeated target or continuing the triggering Attack does not spend or re-arm the next-Attack bonus. Two distinct Attacks in one card can trigger and then spend the receipt in the same combat command.",
+          "browser": [
+            "native-night.spec.cjs :: EQ014 room Cleaving Edge buffs the next Attack in the same turn and then expires",
+            "native-night.spec.cjs :: EQ014 room Cleaving Edge cannot carry a defeat receipt into an extra turn",
+            "native-night.spec.cjs :: EQ014 room Twin Blades spends Cleaving Edge on the second distinct Attack in one card"
+          ],
+          "native": [
+            "EQ014 Cleaving Edge is armed by a real defeat and spent on the next distinct Attack this turn"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT046",
+      "sheet": "Loot Deck",
+      "rules": "Counts as both Wood and Reinforcement for appropriate crafting recipes. For CR013 Steel Spear or CR016 Tower Shield, you may spend one Ironwood Log in place of one of the two required Hardwood Planks. Pay the other Hardwood Plank, all Steel Ingots, and the listed Gold at the normal Forge.",
+      "clauses": [
+        {
+          "text": "Transfer the physical Ironwood from the Ancient Oak source. It may replace exactly one Hardwood Plank for Steel Spear or Tower Shield. Preserve the second Hardwood Plank, all Steel Ingots, the listed Gold, and normal Forge requirements.",
+          "browser": [
+            "ancient-oak-1061.spec.cjs :: Solo Ancient Oak Ironwood Loot pays for Steel Spear and reopens without duplicating stock",
+            "ancient-oak-1061.spec.cjs :: Two-client Ancient Oak Ironwood Loot pays for Tower Shield once at Stonebrook Forge"
+          ],
+          "native": [
+            "Steel Spear and Tower Shield transfer one Uncommon result for their original ingredients or one physical Ironwood alternative",
+            "Ironwood cannot stand in for any other material or bypass the real stock, Forge, or Tier",
+            "Ironwood is an optional single Hardwood replacement in two ordered Forge recipes"
+          ]
+        },
+        {
+          "text": "The alternative transfers one available Equipment card from the same stock as the standard recipe. Save failure rolls back the alternative, and a replay or rejoin cannot repeat payment or award.",
+          "browser": [
+            "ancient-oak-1061.spec.cjs :: Two-client Ancient Oak Ironwood Loot pays for Tower Shield once at Stonebrook Forge"
+          ],
+          "native": [
+            "The room commits one Ironwood alternative with exact materials and preserves its signature across failed save and restart"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT136",
+      "sheet": "Loot Deck",
+      "rules": "Relic. Once per round after you draw a valid Exploration card, you may discard it and draw the next valid Exploration card instead.",
+      "clauses": [
+        {
+          "text": "After drawing a valid Exploration card, a Hero carrying the Explorer’s Compass may discard that card and draw the next valid card in the actual Location pool.",
+          "browser": [
+            "explorers-compass-1061.spec.cjs :: LT136 solo Hidden Cache supplies the Compass and ordinary Explore uses its next legal draw once per Round",
+            "explorers-compass-1061.spec.cjs :: LT136 room Hidden Cache and ordinary Explore keep a single replacement through retry and rejoin"
+          ],
+          "native": [
+            "LT136 replaces a valid draw with the first legal candidate and shares the Scout’s Kit Round limit",
+            "LT136 invalid replacements preserve the pending draw, pool, stock and Round use"
+          ]
+        },
+        {
+          "text": "The Hero can use the Compass once per round. A later legal draw in the same round has no second use, and a new round renews the choice.",
+          "browser": [
+            "explorers-compass-1061.spec.cjs :: LT136 solo Hidden Cache supplies the Compass and ordinary Explore uses its next legal draw once per Round",
+            "explorers-compass-1061.spec.cjs :: LT136 room Hidden Cache and ordinary Explore keep a single replacement through retry and rejoin"
+          ],
+          "native": [
+            "LT136 replaces a valid draw with the first legal candidate and shares the Scout’s Kit Round limit"
+          ]
+        }
+      ]
     }
   ]
 }

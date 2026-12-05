@@ -10,7 +10,8 @@ const verify=E.evidenceVerifier(evidence,contracts);
 const sheets=['Hero Deck Cards','Equipment','Loot Deck'];
 const rows=sheets.flatMap(sheet=>reference.sheets[sheet].map(c=>{
  const id=c['Card ID'],record=reviewed.get(sheet+' :: '+id);
- const rules=reference.userOverrides?.HeroCardRules?.[id]||c['Rules Text']||c.Effect||[c['Ability 1'],c['Ability 2']].filter(Boolean).join('\n');
+ const overrides=sheet==='Loot Deck'?reference.userOverrides?.LootRules:reference.userOverrides?.HeroCardRules;
+ const rules=overrides?.[id]||c['Rules Text']||c.Effect||[c['Ability 1'],c['Ability 2']].filter(Boolean).join('\n');
  const problem=!record?'No reviewed complete-effect contract.':record.rules!==rules?'Reviewed printed rules differ from the current workbook and overrides.':verify(record);
  return {id,kind:sheet,name:c.Name,status:problem?'UNVERIFIED':'VERIFIED',note:problem||'All reviewed printed clauses have passing oracles for the current source fingerprint.',...(problem?{}:{sourceFingerprint:evidence.sourceFingerprint,clauses:record.clauses})};
 }));

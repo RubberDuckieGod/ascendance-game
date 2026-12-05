@@ -7,6 +7,9 @@
     "Bleeding": "Suffer 1 damage at the start of your activation.",
     "GarrukAttack": 2,
     "LucienAttack": 3,
+    "LootRules": {
+      "LT046": "Counts as both Wood and Reinforcement for appropriate crafting recipes. For CR013 Steel Spear or CR016 Tower Shield, you may spend one Ironwood Log in place of one of the two required Hardwood Planks. Pay the other Hardwood Plank, all Steel Ingots, and the listed Gold at the normal Forge."
+    },
     "HeroCardRules": {
       "H002-009": "Play after an Enemy Attack against you deals 0 damage. Choose one: 1) Draw 2 cards, then discard 1 card. 2) The attacking Enemy gains Exposed.",
       "H002-010": "Play when you are targeted by an Enemy Attack. Choose one: 1) Gain Stealth. 2) After that Attack resolves, immediately make a basic Attack against the attacking Enemy if it is a valid target.",

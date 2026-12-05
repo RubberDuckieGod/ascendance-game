@@ -70,6 +70,13 @@
      sameItem: materialId === outputKey});
    }
    const materials = [...materialsById.values()];
+   const alternate = row.ironwoodAlternative;
+   const replaced = alternate && materialsById.get(itemKey(alternate.replaces));
+   const ironwood = replaced ? {
+    id: itemKey(alternate.id), name: itemName(alternate.id, alternate.name), qty: alternate.qty,
+    replaces: replaced.id, replacesName: replaced.name,
+   } : null;
+   if (ironwood) remember(ironwood.id, ironwood.name);
    const retained = [...new Set((row.retained || []).map(itemKey).filter(Boolean))]
     .map(key => ({id: key, name: itemName(key)}));
    const blueprint = row.blueprint;
@@ -84,11 +91,12 @@
     id, name: row.name || id, resultId: row.resultId || outputKey, result, outputKey,
     profession: row.profession || '', tier: row.tier || '', tool: row.tool || '',
     gold: Number(row.gold) || 0, actions: Number(row.actions ?? row.craftActions) || 0,
-    unlock, materials, retained, masterwork, notes,
+    unlock, materials, retained, masterwork, notes, ...(ironwood && {ironwood}),
    };
    recipesById.set(id, recipe);
    addTo(producers, outputKey, recipe);
    for (const material of materials) addTo(consumers, material.id, {recipe, qty: material.qty, retained: false});
+   if (ironwood) addTo(consumers, ironwood.id, {recipe, qty: ironwood.qty, replaces: ironwood.replaces, replacesName: ironwood.replacesName});
    for (const material of retained) addTo(consumers, material.id, {recipe, qty: 1, retained: true});
   }
 

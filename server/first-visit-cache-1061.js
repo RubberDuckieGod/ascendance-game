@@ -89,6 +89,7 @@ function chooseReward(g,hero,cmd,options){
 }
 
 function preserve(before,next,freshAttempt=false){
+ firstVisit.preserveOak(freshAttempt?null:before,next);
  if(!freshAttempt&&before?.[ledger])next[ledger]=structuredClone(before[ledger]);
  else delete next[ledger];
  delete next.firstVisitCacheSolo1061;

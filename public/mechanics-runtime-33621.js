@@ -196,7 +196,7 @@ async function rapidFire(h=controlledHero()){
 function craftPlan(recipe,h){return R.craftPlan(recipe,heroInventory(h),lootById,owned(h,'LT159'))}
 function encounterUI(p){if(!pEnc)return;Object.assign(pEnc,p);pEnc.roll=p.severity;pEnc.roomAuthority3305=remote();document.querySelector('#severity').textContent=`${p.severity} (d6 ${p.baseRoll})`;document.querySelector('#encEffect').textContent=p.text||''}
 async function truePaths(){
- const h=controlledHero();if(!canAct(h)||!eq(h,'EQ103')||!pEnc||pEnc.severityMode!=='rolled')return fail('True Paths needs a rolled Travel Encounter.');
+ const h=controlledHero();if(!canAct(h)||!eq(h,'EQ103')||!pEnc||pEnc.severityMode!=='rolled'||pEnc.ancientWisdom1061)return fail('True Paths needs an eligible rolled Travel Encounter.');
  let offer=pEnc.truePaths33621;
  if(offer&&offer.chosen!==null)return fail('True Paths was already used for this Encounter.');
  if(offer){}
@@ -246,7 +246,7 @@ function renderControls(){
  if(S(h).rapidPendingId)add('Finish Rapid Fire',()=>command('FINISH_RAPID'));
  if(eq(h,'EQ055')){add('Rapid Fire · 1 Action',()=>window.rapidFire33621(h));add('Reload · 1 Action',()=>command('RELOAD',{},h))}
  if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>{const stance=prompt('Flame, Frost, Storm, or Life?','Flame');return stance?command('STANCE',{stance}):null},true);add('Worldheart’s Gift',refreshWorldheart,true)}
- if(eq(h,'EQ103')&&pEnc?.severityMode==='rolled'&&(!pEnc.truePaths33621||pEnc.truePaths33621.chosen===null))add(pEnc.truePaths33621?'Choose True Paths Roll':'True Paths · Reroll',truePaths,true);
+ if(eq(h,'EQ103')&&pEnc?.severityMode==='rolled'&&!pEnc.ancientWisdom1061&&(!pEnc.truePaths33621||pEnc.truePaths33621.chosen===null))add(pEnc.truePaths33621?'Choose True Paths Roll':'True Paths · Reroll',truePaths,true);
  if(R.orbAvailable(g,h))add('End turn / Orb of Ages',()=>window.extraTurn33621(h));
  globalThis.ascBlightPatch33624?.render?.();
 }

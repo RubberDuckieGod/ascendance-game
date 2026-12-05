@@ -90,3 +90,16 @@ test('Mapped Gathering shows authored sites and does not invent a site for Gold 
   [['L094', 'Stonegate Pass'], ['L211', 'Ember Wells']]);
  assert.deepEqual(gathering.mappedGatherSources('LT036'), []);
 });
+
+test('Ironwood is an optional single Hardwood replacement in two ordered Forge recipes',()=>{
+ const ironwood=view.item('LT046');
+ assert.deepEqual(ironwood.sources,['Deep Forest','Ancient Oak']);
+ assert.deepEqual(ironwood.recipes,[]);
+ assert.deepEqual(ironwood.uses.map(({recipe,qty,replaces})=>[recipe.id,recipe.outputKey,qty,replaces]),
+  [['CR013','EQ030',1,'LT043'],['CR016','EQ079',1,'LT043']]);
+ for(const {recipe} of ironwood.uses){
+  assert.equal(recipe.materials.find(row=>row.id==='LT043').qty,2);
+  assert.equal(recipe.materials.some(row=>row.id==='LT046'),false);
+  assert.deepEqual(recipe.ironwood,{id:'LT046',name:'Ironwood Log',qty:1,replaces:'LT043',replacesName:'Hardwood Plank'});
+ }
+});

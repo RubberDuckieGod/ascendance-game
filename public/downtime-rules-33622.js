@@ -30,24 +30,27 @@
   CR116:['EQ040','Venomfang'],CR119:['EQ047','Elven Longbow'],
   CR123:['EQ054','Heavy Crossbow'],CR124:['EQ054','Heavy Crossbow'],
  };
+ const ironwoodRecipes=new Set(['CR013','CR016']);
+ const ironwoodAlternative={id:'LT046',name:'Ironwood Log',qty:1,replaces:'LT043'};
  const requiresGoblinKingVictory=id=>id==='CR187'||id==='CR190';
  const goblinKingUnlock='Complete Q012 by defeating E032 The Goblin King.';
  for(const recipe of CRAFT_RECIPES){
   const input=upgradeEquipmentInputs[recipe.id];
   if(input)recipe.materials.unshift({id:input[0],name:input[1],qty:1});
   if(recipe.id==='CR025')recipe.materials.find(material=>material.id==='LT070').qty=1;
+  if(ironwoodRecipes.has(recipe.id))recipe.ironwoodAlternative=ironwoodAlternative;
   if(requiresGoblinKingVictory(recipe.id))recipe.unlock=goblinKingUnlock;
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
  const isStockRefinement=id=>id==='CR148'||id==='CR149'||id==='CR150'||id==='CR151';
- const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR025:'Rare',CR057:'Rare',CR093:'Epic',CR095:'Epic',CR104:'Legendary'};
+ const reservedEquipmentRarity={CR007:'Common',CR009:'Common',CR011:'Uncommon',CR013:'Uncommon',CR016:'Uncommon',CR025:'Rare',CR057:'Rare',CR093:'Epic',CR095:'Epic',CR104:'Legendary'};
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
  const capability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):root.ascMasterworksDowntimeCapability1061;
  const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061;
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT070','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160']);
+ const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT049','LT051','LT052','LT070','LT073','LT093','LT094','LT098','LT100','LT106','LT135','LT155','LT160']);
  const stockExpansions={
   LT031:['ironOreStock1061',2,3],
   LT038:['refinedIronStock1061',2,4],
@@ -57,6 +60,7 @@
   LT049:['leatherHideStock1061',2,3],
   LT051:['fineLeatherStock1061',2,3],
   LT052:['linenClothStock1061',2,3],
+  LT073:['goblinBannerScrapStock1061',1,3],
   LT100:['dwarvenSteelStock1061',1,3],
   LT106:['fineSilkStock1061',1,3],
  };
@@ -165,6 +169,7 @@
   result.choice=clone(row);return result;
  }
  function recipe(id){return clone(CRAFT_RECIPES.find(row=>row.id===id)||null)}
+ const ironwoodOption=id=>ironwoodRecipes.has(id)?clone(ironwoodAlternative):null;
  function coreProfession(row){
   const disciplines={Blacksmithing:['Blacksmithing','Leatherworking','Tailoring','Woodworking'],Alchemy:['Alchemy'],Enchanting:['Enchanting','Sacred Crafting','Artifact Restoration','Legendary Crafting','Jewelry'],Artificing:['Campcraft','Tinkering','Settlement Crafting','Trophy Crafting']};
   return Object.entries(disciplines).find(([,values])=>values.includes(row.profession))?.[0]||'Artificing';
@@ -254,7 +259,7 @@
   if(firstVisitRules()?.serviceAvailable(serviceGame,{id:tile.id,key,hero})!==true)return null;
   if(legendary||sacred)return tile;
   if(tool==='Arcane Forge')return tile.id==='L089'&&arcaneForgeUnlocked(g)?tile:null;
-  const printed=(tile.id==='L000'&&tool==='Forge')||
+  const printed=(tile.id==='L000'&&['Forge','Stonebrook'].includes(tool))||
    (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
    (tile.id==='L089'&&(tool==='Master Forge'||tool==='Forge'&&!disabled.includes('Master Forge')))||
    (tile.id==='L129'&&tool===enchantersLoom);
@@ -270,7 +275,8 @@
   if(region==='sunscar'&&Number(scores.glasswrights||0)>=1&&/artific|enchant/.test(p)&&!used.glassFriendly){discount+=5;marks.push('glassFriendly')}
   return {discount,marks,key};
  }
- function craftState(g,hero,id,firstVisit=null,craftSite=null){
+ function craftState(g,hero,id,firstVisit=null,craftSite=null,{useIronwood=false}={}){
+  if(typeof useIronwood!=='boolean'||useIronwood&&!ironwoodRecipes.has(id))return {error:'Ironwood can only replace one Hardwood Plank in Steel Spear or Tower Shield.'};
   if(!g?.campaign||g.campaign.downtime!==true)return {error:'Craft during Campaign Downtime.'};
   if(!HEROES.includes(hero)||!g.partyHeroes?.includes(hero))return {error:'Choose a Hero in the current party.'};
   if(state(g).activities[hero]?.type!=='Craft')return {error:'Choose Craft as this Hero\'s Downtime Activity.'};
@@ -281,11 +287,12 @@
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
   const repairingStrongbox=id==='CR173';
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||reservedEquipmentRarity[id]||id==='CR101'||id==='CR201'||row.tool==='Arcane Forge'||row.tool===enchantersLoom||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isStockRefinement(id)||reservedEquipmentRarity[id]||['CR101','CR175','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'?null:heroSite;
   if(needsHighForge&&!site)return {error:legendaryForgeRequirement};
   if(sacred&&!site)return {error:sacredForgeRequirement};
+  if(id==='CR175'&&site?.id!=='L000')return {error:'Travel to Stonebrook.'};
   if(row.tool===enchantersLoom&&!site)return {error:"Requires Enchanter's Loom at a functioning, friendly Spirit Court."};
   if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
   const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
@@ -293,11 +300,18 @@
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');
   const required=repairingStrongbox?{...row,materials:row.materials.filter(material=>material.id!=='LT119')}:row;
+  if(useIronwood){
+   if(materialSupplyCount(g,ironwoodAlternative.id)>1)return {error:'The Ironwood Log stock is inconsistent.'};
+   const plank=required.materials.find(material=>material.id===ironwoodAlternative.replaces);
+   plank.qty-=ironwoodAlternative.qty;
+   const {id,name,qty}=ironwoodAlternative;
+   required.materials.push({id,name,qty});
+  }
   const plan=mechanics.craftPlan(required,inventory,material=>{
    // Campaign Restoration uses the physical Quest Item and Unique trophies.
    const crownFragment=material==='LT094'&&(id==='CR187'||id==='CR200');
    const signet=id==='CR200'&&material==='LT093';
-   return crownFragment||signet||isPartyQuestIngredient(id,material)?null:LOOT_META[material];
+   return crownFragment||signet||isPartyQuestIngredient(id,material)||useIronwood&&material===ironwoodAlternative.id?null:LOOT_META[material];
   },!repairingStrongbox&&hasCrystal);
   for(const material of plan.materials){
    const count=ingredientQuantity(g,hero,material.id,id);
@@ -310,7 +324,7 @@
   if(/^LT\d+$/i.test(row.resultId)&&!LOOT_META[row.resultId])return {error:'The recipe Loot result is unavailable.'};
   if(isStockRefinement(id)){const stock=refinementStock(g,row);if(stock.error)return stock;}
   if(reservedEquipmentRarity[id]){const stock=equipmentResultStock(g,row);if(stock.error)return stock;}
-  return {recipeId:id,profession,resultName:row.result,goldSpent,researchDiscount,regionalDiscount:regional.discount,...(forgeDiscount?{forgeDiscount}:{}),materials:clone(plan.materials),materialSubstitution:clone(plan.substitution),consumeCrystal:plan.consumeCrystal,discountMarks:regional.marks,discountKey:regional.key};
+  return {recipeId:id,profession,resultName:row.result,goldSpent,researchDiscount,regionalDiscount:regional.discount,...(forgeDiscount?{forgeDiscount}:{}),materials:clone(plan.materials),...(useIronwood?{ironwood:clone(ironwoodAlternative)}:{}),materialSubstitution:clone(plan.substitution),consumeCrystal:plan.consumeCrystal,discountMarks:regional.marks,discountKey:regional.key};
  }
  function firstVisitFacility(g,hero,row,site,authorizedTile){
   const pos=mechanics?.pos(g,hero),t=authorizedTile||(g.campaign?.downtime?g.tiles?.['0,0']:pos&&g.tiles?.[pos.x+','+pos.y]),req=String(row.tool||'None');
@@ -319,8 +333,18 @@
   if(!req||req==='None')return null;const facilities=new Set([...(site==='L088'?['Forge','Workbench']:['Enchanting Table','Sacred Bench']),...(t.facilities||[]),...(g.campaign?.facilityChanges?.[site]?.added||[])]);for(const name of g.campaign?.facilityChanges?.[site]?.disabled||[])facilities.delete(name);
   return facilities.has(req)||req===t.name?null:'Requires '+req;
  }
- function firstVisitRecipes(g,hero,site){if(!['L088','L129'].includes(site))return [];const discount=site==='L088'?5:10;return CRAFT_RECIPES.map(row=>craftState(g,hero,row.id,{site,discount})).filter(q=>!q.error)}
- function firstVisitCraft(g,hero,id,site){if(!firstVisitRecipes(g,hero,site).some(q=>q.recipeId===id))return {error:'The printed crafting service is not currently legal.'};return craft(g,hero,id,{firstVisit:{site,discount:site==='L088'?5:10}})}
+ function firstVisitRecipes(g,hero,site){
+  if(!['L088','L129'].includes(site))return [];
+  const service={site,discount:site==='L088'?5:10};
+  return CRAFT_RECIPES.flatMap(row=>[
+   craftState(g,hero,row.id,service),
+   ...(row.ironwoodAlternative?[craftState(g,hero,row.id,service,null,{useIronwood:true})]:[]),
+  ]).filter(quote=>!quote.error);
+ }
+ function firstVisitCraft(g,hero,id,site,{useIronwood=false}={}){
+  if(!firstVisitRecipes(g,hero,site).some(q=>q.recipeId===id&&!!q.ironwood===useIronwood))return {error:'The printed crafting service is not currently legal.'};
+  return craft(g,hero,id,{firstVisit:{site,discount:site==='L088'?5:10},useIronwood});
+ }
  const isEquipmentMaterial=id=>/^EQ\d+$/.test(id);
  function materialQuantity(row,id){
   const quantity=Number(row?.qty);
@@ -392,7 +416,7 @@
   return {deck,index};
  }
  function craft(g,hero,id,options={}){
-  const plan=craftState(g,hero,id,options.firstVisit||null,options.craftSite);if(plan.error)return plan;
+  const plan=craftState(g,hero,id,options.firstVisit||null,options.craftSite,options);if(plan.error)return plan;
   const row=recipe(id),trial=clone(g),rows=trial.inventory?.[hero]||[];
   if(trial.lootDiscard!=null&&!Array.isArray(trial.lootDiscard))return {error:'The Loot discard is unavailable.'};
   for(const material of plan.materials){
@@ -437,5 +461,5 @@
   if(strongbox)g.campaign.q002=trial.campaign.q002;
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,ironwoodOption,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });

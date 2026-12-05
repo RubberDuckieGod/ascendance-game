@@ -356,6 +356,95 @@ test('Roots of Ages Equipment and Bark are mutually exclusive stock rewards and 
  }
 });
 
+test('Ancient Oak Blessing belongs to the revealing Hero, and Guardian belongs to the first actual entrant each Round',()=>{
+ const rules=require('../public/first-visit-rules-v1061.js'),g=game(false),S=require('../public/status-rules-33627.js');
+ g.tiles['1,0']={id:'L045',name:'Ancient Oak',terrain:'Forest',edges:{W:true},enemies:[]};
+ g.hp=7;g.hero={x:0,y:0};g.heroRuntimeStates.Rowan.x=0;
+ const tileKey='1,0',choose=(hero,kind,action,extra={})=>rules.chooseOak(g,hero,{kind,action,tileKey,round:g.round,...extra});
+ assert.equal(rules.oakReveal(g,tileKey,'Aldric'),true);
+ assert.ok(choose('Rowan','blessing','recover',{target:'Rowan'}).error);
+ assert.equal(choose('Aldric','blessing','recover',{target:'Aldric'}).ancientOak.healed,2);
+ assert.equal(g.hp,9);
+ assert.ok(choose('Aldric','blessing','recover',{target:'Aldric'}).error);
+
+ g.heroRuntimeStates.Rowan.conditions=['Poisoned','Blessed'];
+ const W=require('../public/enemy-world-v1074.js');
+ assert.equal(W.moveUnit(g,{type:'moveHero',targetId:'Rowan',toKey:'1,0',forced:true}),true);
+ assert.equal(g.heroRuntimeStates.Rowan.x,1);
+ assert.equal(g.ancientOak1061.guardian.forced,true);
+ g.hero.x=1;
+ S.body(g,'Aldric').conditions=['Bleeding'];
+ assert.equal(rules.oakEntry(g,'Aldric','0,0'),false);
+ assert.ok(choose('Aldric','guardian','cleanse',{target:'Aldric',condition:'Bleeding'}).error);
+ assert.ok(choose('Rowan','guardian','cleanse',{target:'Rowan',condition:'Blessed'}).error);
+ assert.equal(choose('Rowan','guardian','cleanse',{target:'Aldric',condition:'Bleeding'}).ancientOak.condition,'Bleeding');
+ assert.equal(S.has(S.body(g,'Aldric'),'Bleeding'),false);
+ assert.equal(S.has(S.body(g,'Rowan'),'Poisoned'),true);
+ g.round++;
+ assert.equal(rules.oakEntry(g,'Aldric','0,0'),true);
+ assert.equal(choose('Aldric','guardian','cleanse',{target:'Rowan',condition:'Poisoned'}).ancientOak.condition,'Poisoned');
+ const stale=structuredClone(g);stale.ancientOak1061.guardian.forced=true;
+ rules.preserveOak(g,stale);
+ assert.equal(stale.ancientOak1061.guardian.forced,false);
+});
+
+test('The room books the paid Move after Guardian opens, and the condition removal adds no Actions',{timeout:12000},async t=>{
+ const r=await cacheRoom(t,'L045',[cacheCombat],[],[],null,game=>{game.heroRuntimeStates.Rowan.conditions=['Vulnerable']});
+ const move=await r.rowan.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:1,y:0}}]});
+ assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+ assert.equal(r.read().game.ancientOak1061.guardian.hero,'Rowan');
+ const pay=await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const data={feature:'L045',action:'oak-choice',choice:{kind:'guardian',action:'cleanse',target:'Rowan',condition:'Vulnerable',tileKey:'1,0',round:1}};
+ assert.equal((await r.aldric.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',data)).type,'MECHANICS_COMMAND_REJECTED');
+ const applied=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',data);
+ assert.equal(applied.type,'MECHANICS_COMMAND_ACK',applied.data.reason);
+ const saved=r.read().game;
+ assert.ok(!saved.heroRuntimeStates.Rowan.conditions.includes('Vulnerable'));
+ assert.equal(saved.heroRuntimeStates.Rowan.actions,2);
+ assert.equal(saved.ancientOak1061.guardian.choice.action,'cleanse');
+});
+
+test('Ancient Wisdom replaces one actual local Severity die for the party and rejects fixed, remote, second, and old Quest use',()=>{
+ const rules=require('../public/first-visit-rules-v1061.js'),g=game(false);
+ g.tiles['1,0']={id:'L045',name:'Ancient Oak',terrain:'Forest',enemies:[]};
+ const p={kind:'encounter',hero:'Rowan',origin:{x:1,y:0},baseRoll:2,severityMode:'rolled',worldModifier:1,ambush1061:{modifier:1},card:{a:'low',b:'middle',c:'high',d:'extreme'}};
+ assert.ok(rules.rerollOakWisdom(g,'Rowan',{...p,severityMode:'fixed'}).error);
+ assert.ok(rules.rerollOakWisdom(g,'Rowan',{...p,origin:{x:0,y:0}}).error);
+ assert.ok(rules.rerollOakWisdom(g,'Rowan',{...p,kind:'attack',severityMode:undefined}).error);
+ const result=rules.rerollOakWisdom(g,'Rowan',p,{random:()=>0.8});
+ assert.deepEqual(result.ancientWisdom,{hero:'Rowan',original:2,rolled:5,round:1,tileKey:'1,0'});
+ assert.equal(p.baseRoll,5);assert.equal(p.severity,7);assert.equal(p.text,'extreme');
+ assert.ok(rules.rerollOakWisdom(g,'Aldric',{...p,hero:'Aldric',ancientWisdom1061:undefined}).error);
+ g.round++;
+ assert.equal(rules.wisdomAvailable(g,'Rowan',{...p,ancientWisdom1061:undefined}),false);
+ g.questTransitionAuthority33626={epoch:2};
+ assert.equal(rules.wisdomAvailable(g,'Rowan',{...p,ancientWisdom1061:undefined}),true);
+});
+
+test('Ancient Wisdom consumes a room-owned rolled Encounter die once and survives restart',{timeout:20000},async t=>{
+ const encounter={id:'EN017',name:'Saboteur’s Cache',type:'Story',a:'Gain 10 Gold',b:'Gain 20 Gold',c:'Gain 30 Gold',d:'Gain 40 Gold'};
+ const r=await cacheRoom(t,'L045',[encounter],['LT045']);
+ const pending=await r.enter();
+ assert.equal(pending.severityMode,'rolled');
+ const choice={id:'ANCIENT-WISDOM-ONE',encounterSerial33621:pending.encounterSerial33621};
+ assert.equal((await r.aldric.rpc('EXPLORATION_COMMAND','ANCIENT_WISDOM_1061',choice)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await r.rowan.rpc('EXPLORATION_COMMAND','ANCIENT_WISDOM_1061',{...choice,encounterSerial33621:0})).type,'EXPLORATION_COMMAND_REJECTED');
+ const rolled=await r.rowan.rpc('EXPLORATION_COMMAND','ANCIENT_WISDOM_1061',choice);
+ assert.equal(rolled.type,'EXPLORATION_COMMAND_ACK',rolled.data.reason);
+ const {ancientWisdom:stamp,pending:after}=rolled.data.result;
+ assert.equal(stamp.hero,'Rowan');
+ assert.equal(stamp.original,pending.baseRoll);
+ assert.equal(stamp.rolled,after.baseRoll);
+ assert.equal(after.severity,Math.max(1,stamp.rolled+pending.worldModifier));
+ assert.equal(r.read().game.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(r.read().game.ancientOak1061.wisdom,stamp);
+ await r.restart();
+ const rowan=await r.join('Rowan');
+ assert.deepEqual(r.read().game.ancientOak1061.wisdom,stamp);
+ assert.equal((await rowan.rpc('EXPLORATION_COMMAND','ANCIENT_WISDOM_1061',{...choice,id:'ANCIENT-WISDOM-TWO'})).type,'EXPLORATION_COMMAND_REJECTED');
+});
+
 test('Ancient Ruins room cache waits for its actual combat and grants only one matching physical Loot copy',{timeout:20000},async t=>{
  const stock=['LT044','LT120',{id:'LT036',qty:'1'}];
  const r=await cacheRoom(t,'L005',[cacheCombat],stock);

@@ -97,3 +97,46 @@ test('EQ127 Steady Aim uses only the first Attack during each unmoved Hero activ
  assert.equal(bonus(game),1);
  assert.equal(bonus(game),0);
 });
+
+test('EQ001 Worn Edge uses a saved, encounter-scoped first Attack receipt',()=>{
+ const game=fixture('EQ001');
+ game.activeEncounter320={token:'real-first'};
+ assert.equal(A.preview(game,'Aldric',target).breakdown.weapon,1);
+ assert.equal(bonus(game),1);
+ const resumed=JSON.parse(JSON.stringify(game));
+ assert.equal(bonus(resumed),0);
+ resumed.round++;
+ S.heroStart(resumed,'Aldric',{token:'different-turn'});
+ assert.equal(bonus(resumed),0);
+ resumed.activeEncounter320={token:'real-second'};
+ assert.equal(bonus(resumed),1);
+ assert.equal(bonus(resumed),0);
+ const legacy=fixture('EQ001');
+ legacy.activeEncounter320={token:'old-room-encounter'};
+ legacy.equipmentLoot33612={eq001Enc:'old-room-encounter'};
+ assert.equal(bonus(legacy),0);
+ legacy.activeEncounter320={token:'new-room-encounter'};
+ assert.equal(bonus(legacy),1);
+});
+
+test('EQ014 Cleaving Edge is armed by a real defeat and spent on the next distinct Attack this turn',()=>{
+ const game=fixture('EQ014');
+ const enemy=()=>({...structuredClone(W.C.get('E001')),enemyId:'E001',hp:1,conditions:[]});
+ const defeated=enemy(),later=enemy();
+ game.tiles['0,0'].enemies=[defeated,later];
+ S.heroStart(game,'Aldric',{token:'first-activation'});
+ assert.equal(bonus(game),0);
+ assert.equal(W.damageEnemy(game,defeated,3,{attackerId:'Aldric',isAttack:true},{equipmentAttackId:'first-hit'}).defeated,true);
+ assert.equal(S.takeCleavingEdge(game,'Aldric','first-hit'),0,'continuing the same Attack does not spend the next-Attack bonus');
+ assert.equal(A.preview(game,'Aldric',target).breakdown.weapon,1);
+ assert.equal(bonus(JSON.parse(JSON.stringify(game))),1);
+ assert.equal(bonus(game),1);
+ assert.equal(bonus(game),0);
+ assert.equal(W.damageEnemy(game,later,3,{attackerId:'Aldric',isAttack:true},{equipmentAttackId:'later-hit'}).defeated,true);
+ S.heroEnd(game,'Aldric',{token:'first-activation'});
+ S.heroStart(game,'Aldric',{token:'same-round-extra'});
+ assert.equal(game.round,2);
+ assert.equal(bonus(game),0);
+ assert.equal(W.damageEnemy(game,later,3,{attackerId:'Aldric',isAttack:true}).defeated,false);
+ assert.equal(bonus(game),0);
+});

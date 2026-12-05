@@ -64,8 +64,7 @@
   values.pending+=num(b.whetstoneBonus);b.whetstoneBonus=0;
   if(ids.includes(weaponId))values.weapon+=Whetstone.bonus(g,h,{weaponId,consume:true});
   // These printed weapon triggers apply to an Attack, without requiring an Enemy.
-  if(eq('EQ001')&&es.eq001Enc!==enc(g)){values.weapon++;es.eq001Enc=enc(g)}
-  if(eq('EQ014')&&es.cleavingReadyRound===R){values.weapon++;delete es.cleavingReadyRound}
+  values.weapon+=S.takeWornEdge(g,h)+S.takeCleavingEdge(g,h);
   if(eq('EQ037')&&R===1&&mark('eq037','enc'))values.weapon+=2;
   values.weapon+=S.deadlyAim(g,h);
   if(eq('EQ056')&&!moved)values.weapon+=2;
