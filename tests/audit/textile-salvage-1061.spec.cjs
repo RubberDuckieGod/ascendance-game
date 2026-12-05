@@ -3,22 +3,22 @@ const {test,expect}=require('@playwright/test');
 const cases=[
  {ingredient:'LT049',spent:3,name:'Leather Hide',donor:'EQ101',result:'EQ082',rarity:'Common',recipe:'CR043',cost:15,support:'LT052',supportQuantity:1},
  {ingredient:'LT051',spent:3,name:'Fine Leather',donor:'EQ084',result:'EQ083',rarity:'Uncommon',recipe:'CR046',cost:32,support:'LT038',supportQuantity:1},
- {ingredient:'LT052',spent:1,name:'Linen Cloth',donor:'EQ081',result:'EQ082',rarity:'Common',recipe:'CR043',cost:15,support:'LT049',supportQuantity:3}
+ {ingredient:'LT052',spent:1,name:'Linen Cloth',donor:'EQ081',result:'EQ082',rarity:'Common',recipe:'CR043',cost:15,support:'LT049',supportQuantity:3},
+ {ingredient:'LT052',spent:3,name:'Linen Cloth',donor:'EQ081',result:'EQ095',rarity:'Common',recipe:'CR045',cost:18,support:'LT057',supportQuantity:1,site:'L000',quest:'Q001'}
 ];
-function prepare({ingredient,donor,support,supportQuantity}){
- const site='L088';
- init('Q025',['Aldric']);
+function prepare({ingredient,donor,support,supportQuantity,site='L088',quest='Q025'}){
+ init(quest,['Aldric']);
  g.campaign.instanceId32537='native-textile-'+ingredient;
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Campaign needs fresh Downtime opt-in');
  const place=LOCS.find(row=>row.id===site);
  if(!place)throw Error('Missing authored site '+site);
  g.tiles={'0,0':{...place,revealed:true,revealResolved:true,visited:true,enemies:[]}};
  Object.assign(g.hero,{x:0,y:0});g.actions=2;g.gold=130;
- const completed={quest:'Q025',event:'WE009',day:1,outcome:'Completed'};
+ const completed={quest,event:g.campaign.activeEvent,day:1,outcome:'Completed'};
  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:completed,history:[completed],
-  afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q025:true},
+  afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{[quest]:true},
   serviceAccess:{[site]:true},professionMastery3280:{Blacksmithing:5}});
- g.campaign.questStatus.Q025='Completed';
+ g.campaign.questStatus[quest]='Completed';
  for(const [id,count] of [[ingredient,2],[support,supportQuantity]]){
   for(let i=0;i<count;i++){
    const index=g.lootDeck.indexOf(id);if(index<0)throw Error('Missing physical card '+id);
@@ -32,9 +32,10 @@ function prepare({ingredient,donor,support,supportQuantity}){
  g.inventory.Aldric.push({key:'equipment:'+donor,kind:'equipment',id:donor,qty:1});
  lobbySetMultiplayerControls('local','TEXTILE-SALVAGE','Aldric');lobbyClose();render();
 }
-function inspect({ingredient,donor,result,rarity}){
+function inspect({ingredient,donor,result,rarity,support}){
  const quantity=id=>g.inventory.Aldric.filter(row=>row.id===id).reduce((total,row)=>total+Number(row.qty),0);
- return {ingredient:quantity(ingredient),donor:quantity(donor),result:quantity(result),
+ return {ingredient:quantity(ingredient),support:quantity(support),donor:quantity(donor),result:quantity(result),
+  supportDiscard:g.lootDiscard.filter(id=>id===support),
   ingredientStock:g.lootDeck.filter(id=>id===ingredient).length,
   resultStock:g.equipmentDecks[rarity].filter(id=>id===result).length,
   discard:g.lootDiscard.filter(id=>id===ingredient),gold:g.gold,actions:g.actions,
@@ -47,7 +48,7 @@ for(const fixture of cases)test(fixture.name+' salvage and native '+fixture.reci
  await page.waitForFunction(()=>window.ascMasterworksSalvage1061&&window.ascDowntimeRules33622&&window.ascQuestTransition33626?.ready());
  await page.evaluate(prepare,fixture);
  const starting=await page.evaluate(inspect,fixture);
- expect(starting).toMatchObject({ingredient:2,ingredientStock:1,donor:1,result:0,resultStock:1});
+ expect(starting).toMatchObject({ingredient:2,support:fixture.supportQuantity,ingredientStock:1,donor:1,result:0,resultStock:1});
  await click(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
  await click(page.locator('#invTabDowntime'));
  const hero=page.locator('[data-downtime-hero33622="Aldric"]'),options=hero.locator('[data-salvage-control=item]');
@@ -66,7 +67,8 @@ for(const fixture of cases)test(fixture.name+' salvage and native '+fixture.reci
  expect(quote.error,await recipe.innerText()).toBeUndefined();
  await click(recipe.getByRole('button',{name:'Craft',exact:true}));
  await expect.poll(()=>page.evaluate(inspect,fixture)).toMatchObject({
-  ingredient:3-fixture.spent,ingredientStock:0,donor:0,result:1,resultStock:0,
+  ingredient:3-fixture.spent,support:0,supportDiscard:Array(fixture.supportQuantity).fill(fixture.support),
+  ingredientStock:0,donor:0,result:1,resultStock:0,
   gold:130-fixture.cost,actions:2,discard:Array(fixture.spent).fill(fixture.ingredient)
  });
  const crafted=await page.evaluate(inspect,fixture);
