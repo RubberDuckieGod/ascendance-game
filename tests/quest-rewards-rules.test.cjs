@@ -221,7 +221,8 @@ function mountainHeart(){
 
 test('each Mountain Heart decision records the same authored victory rewards once and survives replay',()=>{
  for(const choice of ['Seal','Harmonize','Shatter']){
-  const g=mountainHeart(),initial=structuredClone(g),request={id:'heart-choice',actor:'Lyra',now:'2026-12-01T00:00:00Z'};
+  const g=mountainHeart();g.lootDeck=['LT038','LT155','LT040'];
+  const initial=structuredClone(g),request={id:'heart-choice',actor:'Lyra',now:'2026-12-01T00:00:00Z'};
   const result=rewards.finishMountainHeart(g,choice,request);
   assert.equal(result.error,undefined);assert.deepEqual(g,initial);
   const settled=result.game,c=settled.campaign;
@@ -232,6 +233,9 @@ test('each Mountain Heart decision records the same authored victory rewards onc
   assert.equal(c.day,2);assert.deepEqual(settled.xp,{Aldric:350,Lyra:350});assert.equal(settled.reputation,3);
   assert.deepEqual(settled.partyQuestItems,['LT172']);assert.deepEqual(settled.equipmentDecks.Legendary,[]);
   assert.equal(settled.inventory.Aldric[0].id,g.equipmentDecks.Legendary[0]);
+  assert.deepEqual(settled.inventory.Lyra,[{key:'loot:LT155',kind:'loot',id:'LT155',qty:1}]);
+  assert.deepEqual(settled.lootDeck,['LT038','LT040']);
+  assert.deepEqual(result.receipt.mountainHeartEmber1061,{itemId:'LT155',status:'awarded',hero:'Lyra'});
   assert.equal(c.questRewardEquipmentOwed33622[0].hero,'Lyra');
   assert.equal(rewards.mountainHeartReady(settled),false);
   const restored=JSON.parse(JSON.stringify(settled)),beforeReplay=structuredClone(restored);
@@ -239,6 +243,73 @@ test('each Mountain Heart decision records the same authored victory rewards onc
   assert.match(rewards.finishMountainHeart(restored,choice,{...request,id:'new'}).error,/already recorded/);
   assert.deepEqual(restored,beforeReplay);
  }
+});
+
+test('Mountain Heart Ember preserves physical stock and falls back from a Downed completing Hero',()=>{
+ const ember={key:'loot:LT155',kind:'loot',id:'LT155',qty:1};
+ const fallback=mountainHeart();fallback.lyra.hp=0;fallback.lootDeck=['LT155'];
+ const downed=rewards.finishMountainHeart(fallback,'Seal',{id:'heart-choice',actor:'Lyra'});
+ assert.deepEqual(downed.receipt.mountainHeartEmber1061,{itemId:'LT155',status:'awarded',hero:'Aldric'});
+ assert.deepEqual(downed.game.inventory.Aldric.filter(item=>item.id==='LT155'),[ember]);
+
+ for(const [configure,status] of [
+  [g=>{g.lootDeck=[];},'unavailable'],
+  [g=>{g.lootDeck.push('LT155');},'unavailable'],
+  [g=>{g.fixedLootDeck=true;},'unavailable'],
+  [g=>{g.sealedLootDeck=true;},'unavailable'],
+  [g=>{g.scriptedLootDeck=true;},'unavailable'],
+  [g=>{g.lootDeck=[{id:'LT155',qty:1,sealed:true}];},'unavailable'],
+  [g=>{g.inventory.Aldric.push(ember);},'held'],
+  [g=>{g.campaign.partyStash1061={items:[{id:'stashed-ember',item:ember}]};},'held'],
+  [g=>{g.lootDiscard=['LT155'];},'spent'],
+  [g=>{g.craftedSpecials=[{recipeId:'CR198'}];},'spent'],
+ ]){
+  const g=mountainHeart();g.lootDeck=['LT155'];configure(g);
+  const before=structuredClone(g),result=rewards.finishMountainHeart(g,'Shatter',{id:'heart-choice',actor:'Lyra'});
+  assert.equal(result.error,undefined);
+  assert.deepEqual(g,before);
+  assert.equal(result.receipt.mountainHeartEmber1061.status,status);
+  assert.deepEqual(result.game.lootDeck,before.lootDeck);
+  assert.deepEqual(result.game.inventory.Lyra,[]);
+  assert.deepEqual(result.game.partyQuestItems,['LT172']);
+  assert.equal(rewards.restoreMountainHeartEmber(result.game),null);
+ }
+});
+
+test('A legacy Ember reward requires the matching canonical Mountain Heart receipt and restores it once',()=>{
+ const g=mountainHeart(),victory=rewards.finishMountainHeart(g,'Harmonize',{id:'earlier-choice',actor:'Lyra'});
+ const old=JSON.parse(JSON.stringify(victory.game)),key=victory.receipt.key;
+ const oldReceipt=old.campaign.questRewardReceipts33622[key];
+ delete oldReceipt.mountainHeartEmber1061;
+ old.lootDeck=['LT155','LT040'];
+
+ for(const change of [
+  g=>{delete g.campaign.questRewardReceipts33622;},
+  g=>{g.campaign.instanceId32537='different-campaign';},
+  g=>{g.campaign.questRewardReceipts33622[key].event='WE011';},
+  g=>{g.campaign.questRewardReceipts33622[key].source='compatibility-transition';},
+  g=>{g.campaign.history[0].mountainHeartChoice='Seal';},
+  g=>{g.campaign.c3MountainHeartChoice='Seal';},
+ ]){
+  const invalid=structuredClone(old);change(invalid);const before=structuredClone(invalid);
+  assert.equal(rewards.restoreMountainHeartEmber(invalid),null);
+  assert.deepEqual(invalid,before);
+ }
+
+ assert.deepEqual(rewards.restoreMountainHeartEmber(old),{itemId:'LT155',status:'awarded',hero:'Lyra'});
+ assert.deepEqual(old.inventory.Lyra,[{key:'loot:LT155',kind:'loot',id:'LT155',qty:1}]);
+ assert.deepEqual(old.lootDeck,['LT040']);
+ const reloaded=JSON.parse(JSON.stringify(old)),afterRestore=structuredClone(reloaded);
+ assert.equal(rewards.restoreMountainHeartEmber(reloaded),null);
+ assert.deepEqual(reloaded,afterRestore);
+ delete reloaded.campaign.questRewardReceipts33622[key].mountainHeartEmber1061;
+ rewards.preserve(old,reloaded);
+ assert.deepEqual(reloaded.campaign.questRewardReceipts33622[key].mountainHeartEmber1061,oldReceipt.mountainHeartEmber1061);
+ reloaded.inventory.Lyra=[];
+ reloaded.lootDiscard=['LT155'];
+ const afterSpend=structuredClone(reloaded);
+ assert.equal(rewards.restoreMountainHeartEmber(reloaded),null);
+ assert.deepEqual(reloaded,afterSpend);
 });
 
 test('Q036 victory requires destroyed Wards, defeat evidence and the explicit decision',()=>{

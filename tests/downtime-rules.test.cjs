@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT037','LT038','LT039','LT040','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
+const directlySourcedLoot=['LT037','LT038','LT039','LT040','LT070','LT093','LT094','LT098','LT100','LT135','LT155','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};

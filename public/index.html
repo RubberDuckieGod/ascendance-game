@@ -2741,6 +2741,7 @@ function applySerializedGameState(payload){
    window.ascDowntimeRules33622?.migrateSteelIngotStock(g);
    window.ascDowntimeRules33622?.migrateObsidianStock(g);
    window.ascDowntimeRules33622?.migrateDwarvenSteelStock(g);
+   window.ascQuestRewardRules33622?.restoreMountainHeartEmber?.(g);
  }
  scoutKitLocal1061=null;
  if(!scoutKitRoomMode1061()&&!savedScoutPlacement&&payload.pending?.scoutKitChoice1061){
