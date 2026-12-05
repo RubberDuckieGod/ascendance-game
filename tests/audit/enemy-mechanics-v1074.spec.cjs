@@ -313,7 +313,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Lucien'],heroes:{Aldric:{key:'2,0'}},heroLevels:{Lucien:14},heroXp:{Lucien:10400},
   tiles:{'0,0':{id:'L001'}},equipped:{Lucien:{Weapon:'EQ054',Armor:'EQ092'}},
-  enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40}}]},multi);
+  // The authenticated phase rolls its own d6. Any roll here must qualify for Perfect Riposte.
+  enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1}}]},multi);
  const [owner]=room.pages;
  const read=page=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0]?.hp,Lucien:ascStatusRules33627.body(g,'Lucien').hp,
   unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lucien'),riposte:g.perfectRiposte1061}));
