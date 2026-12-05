@@ -2607,9 +2607,11 @@ function validatePhaseWandCurse1061(job,before,next){
  return null;
 }
 function braceChoice1074(r,rn,ws,id,cmd,g,reject){
- const job=r.phaseTxn3320,stage=cmd.braceStage;
- if(!job||cmd.phaseTxnId!==job.id||job.resolverRole!==ws.role||job.token!==r.turnAuthority3300?.resolveToken||
-    cmd.sourceHash1074!==enemyWorld1074.C.source.sha256){reject('Brace requires the current room phase worker.');return}
+ const job=equipmentReactionJob1061(r,ws,{...cmd,targetId:'Aldric'},g),stage=cmd.braceStage;
+ const immediate=job&&job===r.enemyActivation1074;
+ if(!job||immediate&&enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301!==cmd.sourceUid){
+  reject('Brace requires the current Enemy job and its original attacker.');return;
+ }
  const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,...data}});
  const plays=job.bracePlays??=new Map();
  const declines={id:'decline',label:'Decline Reaction'};
@@ -2619,9 +2621,15 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  };
  if(stage==='play'){
   if(plays.has(cmd.cardUid)||[...r.enemyChoices1074.values()].some(c=>c.jobToken===job.token&&c.braceStage==='play'&&!c.result)){answer({optionId:'decline'});return}
-  const play=roomBrace1061.play(g,cmd.sourceUid,cmd.cardUid);
+  const held=roomBrace1061.play(g,cmd.sourceUid,cmd.cardUid);
+  const play=immediate&&!held.error?roomBrace1061.immediatePlay(g,held,cmd.immediate):held;
   const heldActions=Number(r.turnAuthority3300.actions.Aldric||0)-Number(job.braceActionsSpent||0);
   if(play.error||heldActions-Number(g.attackOnlyActions||0)<2||!Number.isSafeInteger(cmd.generalActions)||cmd.generalActions<2){answer({optionId:'decline'});return}
+  if(immediate){
+   const hits=job.braceImmediateHits1061??=new Set();
+   if(hits.has(play.immediate.hitId)){answer({optionId:'decline'});return}
+   hits.add(play.immediate.hitId);
+  }
   const options=[{id:'brace',label:'Use Brace — 2 Actions'}];
   if(g.heroHand.some(card=>card.id==='H001-007'&&card.uid===cmd.shieldUid)&&!job.braceShieldCards?.has(cmd.shieldUid)){
    play.shieldUid=cmd.shieldUid;options.unshift({id:'raise-shield',label:'Use Raise Shield — 1 Action'});
@@ -2660,6 +2668,23 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
  play.strike=clone3301(cmd.strike);play.settled=result;
  if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
+}
+function validateImmediateBrace1061(job,before,next){
+ if(!job.braceActionsSpent)return null;
+ const paid=[...Array.from(job.bracePlays?.keys()||[],uid=>({uid,id:'H001-010'})),
+  ...Array.from(job.braceShieldCards||[],uid=>({uid,id:'H001-007'}))];
+ const zones=heroCardZones3310(next,'Aldric');
+ if(getHeroActions3300(next,'Aldric')>getHeroActions3300(before,'Aldric')-job.braceActionsSpent||
+    paid.some(({uid,id})=>zones.discard.filter(card=>card.uid===uid&&card.id===id).length!==1||
+     [...zones.hand,...zones.deck].some(card=>card.uid===uid)))return 'Aldric must pay and discard the approved defensive Reaction.';
+ const enemies=enemyMap3301(next);
+ for(const play of job.bracePlays?.values()||[]){
+  const enemy=enemies.get(play.enemyId)?.enemy,health=play.settled?.maulAfterHp;
+  if(health!=null&&Number(enemy?.hp||0)>health)return 'The Enemy job must apply the approved Maul Brace damage.';
+  if(play.settled?.used&&(!next.divineResolve1061?.includes(play.settled.encounter)||Number(enemy?.hp||0)>0))
+   return 'The Enemy job must include Aldric’s resolved Brace counterattack.';
+ }
+ return null;
 }
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
 function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
@@ -3043,8 +3068,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   plays.set(proof.cardUid,proof);
  }
  if(c.shieldBash1061)result.reward=c.shieldBash1061.reward;
- if(c.braceStage&&r.phaseTxn3320?.token===c.jobToken){
-  const phase=r.phaseTxn3320,plays=phase.bracePlays;
+ const braceJob=r.enemyActivation1074||r.phaseTxn3320;
+ if(c.braceStage&&braceJob?.token===c.jobToken){
+  const phase=braceJob,plays=phase.bracePlays;
   if(option.id==='brace')plays.set(c.braceProof.cardUid,c.braceProof);
   if(option.id==='raise-shield')(phase.braceShieldCards??=new Set()).add(c.braceProof.shieldUid);
   if(option.id==='counter')plays.get(c.braceProof.cardUid).counter=c.braceProof;
@@ -5186,14 +5212,16 @@ wss.on('connection',ws=>{
    if((next.enemyRules1074.pending||[]).some(e=>e.type==='immediateActivation'&&(e.targetUid||e.sourceUid)===job.enemyId&&e.ability===job.effect.ability)){reject('Resolve the pending immediate Enemy activation before returning its state.');return}
    const bonesError=battlefield1071.validatePhaseBones(prior,next);if(bonesError){reject(bonesError);return}
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(job));
-   const reactionError=equipmentReactionResultError1061(prior,next,reactionDefeats)||validatePhaseSteelLongswordRiposte1061(job,prior,next);
+   const reactionError=equipmentReactionResultError1061(prior,next,reactionDefeats)||validatePhaseSteelLongswordRiposte1061(job,prior,next)||
+    validateImmediateBrace1061(job,prior,next);
    if(reactionError){reject(reactionError);return}
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
    const reactionSource=enemyWorld1074.M.routeAidUsed(prior,next)||(!isDeepStrictEqual(prior[bearHidePadding1061.field],next[bearHidePadding1061.field])?'Bear-Hide Padding':prior[wargHunterSalve1061.field]?'Warg-Hunter Salve':job.stormwovenReprisals1061?.size?'Static Reprisal':
     phaseDragonfireReceipts1061(job).length?'Dragonfire Ember':reactionDefeats[0]?.reaction||
     (job.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||
-    (job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null)||(job.tooAngryToFall1061?'Too Angry to Fall':null)||(job.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
+    (job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null)||(job.tooAngryToFall1061?'Too Angry to Fall':null)||
+    (job.elaraDefensePlays1061?.size?'Elara’s Reaction':null)||(job.braceActionsSpent?'Brace':null));
    const reactionBaseline=reactionSource||captainsOrders1061.phaseProof(prior,next)?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
    const t=ensureTurnAuthority3300(r);for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
    next.enemyRules1074.activationJobs={...(prior.enemyRules1074?.activationJobs||{}),[job.token]:{enemyId:job.enemyId,round:job.round,beforeDigest:job.beforeDigest}};const keys=Object.keys(next.enemyRules1074.activationJobs);for(const key of keys.slice(0,-100))delete next.enemyRules1074.activationJobs[key];

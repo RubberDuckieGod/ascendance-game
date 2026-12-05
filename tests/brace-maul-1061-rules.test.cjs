@@ -3,6 +3,7 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const Brace=require('../room-brace-reaction-1061.js');
+const W=require('../public/enemy-world-v1074.js');
 
 function fixture(){
  const enemy={id:'E001',roomEnemyId3301:'original-raider',name:'Goblin Raider',hp:10,max:10,conditions:[]};
@@ -70,4 +71,22 @@ test('An Enemy Attack that disarms Aldric leaves an ordinary unarmed Brace count
  assert.deepEqual(Brace.settle(game,approved,unarmed),{used:false,heal:0,encounter:null});
  assert.match(Brace.settle(game,approved,{...unarmed,maulWeapon1061}).error,/actual equipped Maul/);
  assert.match(Brace.settle(game,approved,{...unarmed,attack:strike.attack}).error,/Disarmed Aldric/);
+});
+
+test('Immediate Brace binds the paid Maul counter to the original Enemy, activation and survived Attack',()=>{
+ const {game,played,hit,strike}=fixture(),enemy=game.tiles['0,0'].enemies[0];
+ const activationToken=W.phaseToken(game)+':'+enemy.roomEnemyId3301+':1';
+ const source={heroKey:'0,0',enemyKey:'0,0',hitId:activationToken+'/1'};
+ const accepted=Brace.immediatePlay(game,played,source);
+ assert.equal(accepted.immediate.hitId,source.hitId);
+ assert.match(Brace.immediatePlay(game,played,{...source,hitId:activationToken.replace('original-raider','wrong-enemy')+'/1'}).error,/original Enemy/);
+ assert.match(Brace.immediatePlay(game,played,{...source,enemyKey:'1,0'}).error,/original Enemy/);
+ assert.match(Brace.counter(game,accepted,{...hit,hitId:source.hitId,attackResolved:false}).error,/same resolved/);
+ assert.match(Brace.counter(game,accepted,{...hit,hitId:source.hitId,attackResolved:true,heroHpAfter:9}).error,/more than two/);
+ const approved=Brace.counter(game,accepted,{...hit,hitId:source.hitId,attackResolved:true});
+ assert.match(Brace.settle(game,approved,strike).error,/current activation/);
+ const result=Brace.settle(game,approved,{...strike,beforeState:{activationToken,activationSerial:1}});
+ assert.equal(result.maulAfterHp,8);
+ assert.equal(result.maulOffer.scope,JSON.stringify([W.scope(game),2,'Hero Phase']));
+ assert.deepEqual(result.maulOffer.moves.map(move=>move.tileKey),['1,0']);
 });

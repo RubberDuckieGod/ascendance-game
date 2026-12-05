@@ -10,7 +10,7 @@ const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFini
 const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
-let braceStrike=null,overwatchStrike=null,postDamageStrike=null,enemyReactionPrompt=null,immediateJobId=null,explosiveBoltAttempt=null;
+let braceStrike=null,overwatchStrike=null,postDamageStrike=null,enemyReactionPrompt=null,immediateJobId=null,immediateJobEnemy=null,explosiveBoltAttempt=null;
 const enemyEntryRoutes1074=new WeakMap(),commandedAttacks1061=new WeakMap();
 const dragonfirePhaseHits1061=new WeakMap();
 let uncannyStrike=null;
@@ -933,7 +933,7 @@ function showEnemyReactionChoice(data){
 }
 function roomBraceChoice(en,braceStage,details){
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
- mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:window.ascRoomPhaseWorker33625.id(),sourceUid:en.roomEnemyId3301,sourceHash1074:C.source.sha256,braceStage,...details});
+ mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:equipmentPhaseId(),sourceUid:en.roomEnemyId3301,sourceHash1074:C.source.sha256,braceStage,...details});
  return wait;
 }
 function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand}){
@@ -990,14 +990,19 @@ async function uncannyReflexesStrike(enemy,reaction){
 async function aldricDefense(en,die,damage,calculation){
  const brace=findHandCard('Brace');
  const game=G(),generalActions=num(game.actions)-num(game.attackOnlyActions);
- if(!online()||!window.ascRoomPhaseWorker33625?.executing?.()||!en.roomEnemyId3301||!brace?.uid||generalActions<2){
+ const immediate=immediateWorker&&immediateJobEnemy===en;
+ if(!online()||!immediate&&!window.ascRoomPhaseWorker33625?.executing?.()||!en.roomEnemyId3301||!brace?.uid||generalActions<2){
   return reactionWindow(en,die,damage,calculation);
  }
  if(S.actionError(game,{duringTurn:false}))return null;
  const shield=findHandCard('Raise Shield');
- const answer=await roomBraceChoice(en,'play',{cardUid:brace.uid,shieldUid:shield?.uid,generalActions,damage});
+ const route=immediate&&enemyEntryRoutes1074.get(en);
+ const hit=immediate?{hitId:enemyHitId1061(en),heroKey:W.key(S.position(game,'Aldric')),enemyKey:W.find(game,en)?.key,
+  ...(route?.token===equipmentPhaseId()?{route:route.keys}:{})}:null;
+ const answer=await roomBraceChoice(en,'play',{cardUid:brace.uid,shieldUid:shield?.uid,generalActions,damage,...(hit?{immediate:hit}:{})});
  if(!['brace','raise-shield'].includes(answer.optionId))return null;
  const pick=answer.optionId==='brace'?{card:brace,name:'Brace',cost:2,bonus:3,room:true}:{card:shield,name:'Raise Shield',cost:1,bonus:2};
+ if(hit)pick.hitId=hit.hitId;
  game.actions-=pick.cost;
  game.reactionsUsed=num(game.reactionsUsed)+1;
  discardHeroCard(pick.card);
@@ -1056,7 +1061,8 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const enemyKey=W.find(game,en)?.key,heroKey=W.key(S.position(game,'Aldric'));
  if(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||!enemiesInWeaponRange('Aldric').some(target=>target.en===en))return;
  const cardUid=reaction.card.uid;
- const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey}});
+ const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,
+  ...(reaction.hitId?{hitId:reaction.hitId,attackResolved:true}:{})}});
  if(answer.optionId!=='counter'||G()!==game||en.hp<=0)return;
  const exchange={enemy:en,receipt:null,wandCurse:S.wearWeapon(game,'Aldric','EQ073')};
  braceStrike=exchange;
@@ -1859,7 +1865,7 @@ function installRoom(){
     try{
      if(data.sourceHash1074!==C.source.sha256)throw Error('The room Enemy rules version differs; refresh the game.');
      window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}
-     immediateWorker=true;immediateJobId=data.token;window.ascEnemyImmediateWorker1074=true;document.body.classList.add('roomResolving3300');G().enemyImmediateWorker1074=true;Math.random=random;ensure();const en=W.find(G(),data.enemyId)?.en;if(!en)throw Error('The immediate Enemy is no longer in play.');W.state(G()).pending=W.state(G()).pending.filter(e=>!(e.type==='immediateActivation'&&[W.uid(G(),en),String(en.roomEnemyId3301),String(en.enemyUid1074)].includes(String(e.targetUid))));
+     immediateWorker=true;immediateJobId=data.token;window.ascEnemyImmediateWorker1074=true;document.body.classList.add('roomResolving3300');G().enemyImmediateWorker1074=true;Math.random=random;ensure();const en=W.find(G(),data.enemyId)?.en;if(!en)throw Error('The immediate Enemy is no longer in play.');immediateJobEnemy=en;W.state(G()).pending=W.state(G()).pending.filter(e=>!(e.type==='immediateActivation'&&[W.uid(G(),en),String(en.roomEnemyId3301),String(en.enemyUid1074)].includes(String(e.targetUid))));
      await activate(en,{extra:true,immediate:true});await drain();delete G().enemyImmediateWorker1074;delete G().pendingEnemyEvents1074;delete G().pendingEnemyMoves1074;delete G().pendingEnemyHeroEffects1074;
      // This snapshot carries the entire activation. Keep ordinary ledger diffs
      // from sending its damage, movement, or reactions again after unlocking.
@@ -1867,7 +1873,7 @@ function installRoom(){
      window.ascHeroLedger33621?.rebase('immediate-enemy-result');
      window.ascResourceLedger33621?.rebase();
      mpSend('ENEMY_ACTIVATION_RESULT1074',{token:data.token,beforeDigest:data.beforeDigest,enemyId:data.enemyId,sourceHash1074:C.source.sha256,state:serializableGameState()});
-    }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateWorker=false;immediateJobId=null;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
+    }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateWorker=false;immediateJobId=null;immediateJobEnemy=null;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
    });return;
   }
   if(['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074','ENEMY_ACTIVATION_ERROR1074'].includes(message.type)){immediatePending=false;document.body.classList.remove('roomResolving3300');const out=receive.apply(this,arguments);if(data.state){window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}}ensure();render();return out}
