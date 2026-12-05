@@ -162,16 +162,16 @@ function noteOwlbearFletching(h,en,card){
  fletchingFrames.set(heroAttack,{en,plan});
  return true;
 }
-function settleWandArcLightning(gg,en,tileKey,event,damage){
+function settleSecondaryLightning(gg,en,tileKey,event,damage,recordStormcleaverRoll1061){
  const targets=W.arcLightningTargets(gg,tileKey,en,event,damage);
  if(!targets.length)return;
- const ability=W.secondaryLightningAbility(gg,event),item=ability==='Static Focus'?'Storm Wand':'Wand of Sparks';
+ const ability=W.secondaryLightningAbility(gg,event),item=W.secondaryLightningItem(ability);
  const choice=targets.length===1?1:Number(prompt(item+' — choose another Enemy in this Location:\n'+
   targets.map((enemy,index)=>`${index+1}. ${enemy.name} — ${enemy.hp} HP`).join('\n'),'1'));
  const selected=targets[choice-1]||targets[0],targetId=W.arcLightningTargetId(gg,selected);
  damageDepth++;
  let arc;
- try{arc=W.resolveArcLightning(gg,tileKey,en,event,damage,targetId,options())}
+ try{arc=W.resolveArcLightning(gg,tileKey,en,event,damage,targetId,options({recordStormcleaverRoll1061}))}
  finally{damageDepth--}
  if(!arc||arc.error)return;
  event.arcLightningTarget1061=targetId;
@@ -406,6 +406,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  const roomRotCloud=roomBound&&online()&&gg.phase==='Hero Phase'&&!immediateWorker&&event.isAttack===true&&
   event.attackerKind==='hero'&&event.attackerId===controlledHero()&&W.enemyId(en)==='E069'&&!!en.roomEnemyId3301;
  const flamingLongswordRolls={},concussiveRolls={},deepWoundsRolls=phaseBloodletterRolls??{};
+ const stormcleaverRolls={};
+ const recordStormcleaverRoll1061=(enemyId,kind,roll)=>{(stormcleaverRolls[enemyId]??={})[kind]=roll};
  const vampiricStrike=counter?.vampiric?counter:phaseStrike;
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
@@ -419,6 +421,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
   deepWounds:committedHeroDamage||paidBloodletterCounter||!!phaseBloodletterRolls,
   recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
+  recordStormcleaverRoll1061,
   recordDeepWoundsRoll1061:(kind,roll)=>{deepWoundsRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
  if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
@@ -526,7 +529,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   }
   if(online()&&gg.phase==='Hero Phase'&&!immediateWorker)event.lavaAttack1061=attackId;
  }
- if(!opts.authoritativePhaseArc1061)settleWandArcLightning(gg,en,bowTarget?.key,event,result.primaryDamage??result.damage);
+ if(!opts.authoritativePhaseArc1061)settleSecondaryLightning(gg,en,bowTarget?.key,event,result.primaryDamage??result.damage,recordStormcleaverRoll1061);
+ if(Object.keys(stormcleaverRolls).length)event.stormcleaverRolls1061=stormcleaverRolls;
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike&&!opts.authoritativePhaseArc1061){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  // The Health change can flush Combat while the card is still finishing its local play.
  if(online()&&event.recklessAssault1061&&/^H\d{3}-\d{3}$/.test(event.equipmentCard1061||''))queueMicrotask(()=>{

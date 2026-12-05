@@ -927,6 +927,118 @@ test('EQ111 Brace survives authentic Enemy entry, Round changes, rejoin, and one
  assert.equal((await read(owner)).data.game[W.militiaSpearField],undefined);
 });
 
+test('Stormcleaver Chain Lightning has one physical follow-up per turn across save failure and rejoin',async()=>{
+ const hero='Lyra',tile='0,0';
+ const {a,b,name}=await room('E001',{enemy:{hp:25,max:25},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.equipped[hero]={Weapon:'EQ018',Accessory:[]};
+  g.inventory[hero]=[{id:'LT150',key:'loot:LT150',kind:'loot',qty:1}];
+  g.tiles[tile].enemies=[en,{...copy(en),name:'Second Raider',enemyUid1074:'stormcleaver-second'}];
+  g.tiles['1,0'].enemies=[{...copy(en),name:'Distant Raider',enemyUid1074:'stormcleaver-distant'}];
+ }});
+ const canonical=async client=>(await client.canonical()).data.game;
+ const health=state=>[...state.tiles[tile].enemies,...state.tiles['1,0'].enemies].map(enemy=>enemy.hp);
+ const receipt=state=>state.enemyRules1074.receipts.stormcleaverChain1061;
+ const pay=async client=>{
+  const action=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'});
+  assert.equal(action.type,'TURN_COMMAND_ACK',action.data.reason);
+ };
+ const hit=(client,state,id,secondary)=>{
+  const struck=damagePacket(state,3,{attackerKind:'hero',weaponAttack:true,weaponId:'EQ018',equipmentCard1061:'BASIC',
+   ranged:false,melee:true,damageType:'Slashing',arcLightningTarget1061:secondary});
+  return client.rpc('COMBAT_COMMAND','',{id,changes:struck.changes,enemyEvents1074:[struck.event]});
+ };
+ await pay(a);
+ const before=await canonical(a),secondary=before.tiles[tile].enemies[1].roomEnemyId3301,distant=before.tiles['1,0'].enemies[0].roomEnemyId3301;
+ assert.match((await hit(a,before,'CHAIN-WRONG-LOCATION',distant)).data.reason,/different living Enemy/);
+ const file=path.join(dir,name+'.json');
+ const strike=()=>hit(a,before,'CHAIN-LIGHTNING-FIRST',secondary);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await strike()).data.reason,/Chain Lightning could not be saved/);
+  const unchanged=await canonical(b);
+  assert.deepEqual(health(unchanged),[25,25,25]);
+  assert.equal(receipt(unchanged),undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const first=await strike();
+ assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
+ const spent=await canonical(b);
+ assert.deepEqual(health(spent),[22,24,25]);
+ assert.ok(receipt(spent));
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.close();await ended;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ await pay(owner);
+ const loaded=await canonical(owner);
+ assert.equal(receipt(loaded),receipt(spent));
+ assert.match((await hit(owner,loaded,'CHAIN-ALREADY-SPENT',secondary)).data.reason,/different living Enemy/);
+ const ordinary=await hit(owner,loaded,'CHAIN-SECOND-BASIC');
+ assert.equal(ordinary.type,'COMBAT_COMMAND_ACK',ordinary.data.reason);
+ assert.deepEqual(health(await canonical(b)),[19,24,25]);
+ const extra=await owner.rpc('MECHANICS_COMMAND','EXTRA_TURN');
+ assert.equal(extra.type,'MECHANICS_COMMAND_ACK',extra.data.reason);
+ await pay(owner);
+ const nextTurn=await canonical(owner);
+ assert.equal(nextTurn.round,spent.round);
+ const next=await hit(owner,nextTurn,'CHAIN-NEXT-TURN',secondary);
+ assert.equal(next.type,'COMBAT_COMMAND_ACK',next.data.reason);
+ const settled=await canonical(b);
+ assert.deepEqual(health(settled),[16,23,25]);
+ assert.notEqual(receipt(settled),receipt(spent));
+});
+
+test('Stormcleaver Thunder Crash Staggers Enemies in the defeated Enemy’s Location once per Encounter',async()=>{
+ const hero='Lyra';
+ const {a,b,name}=await room('E001',{enemy:{hp:3,max:25},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.equipped[hero]={Weapon:'EQ018',Accessory:[]};
+  g.tiles['0,0'].enemies=[en,{...copy(en),hp:25,name:'Second Raider',enemyUid1074:'thunder-second'},
+   {...copy(en),hp:25,conditions:['Ward'],name:'Warded Raider',enemyUid1074:'thunder-warded'}];
+  g.tiles['1,0'].enemies=[{...copy(en),hp:25,name:'Distant Raider',enemyUid1074:'thunder-distant'}];
+ }});
+ const canonical=async client=>(await client.canonical()).data.game;
+ const effects=state=>[...state.tiles['0,0'].enemies,...state.tiles['1,0'].enemies].map(enemy=>({
+  hp:enemy.hp,staggered:S.has(enemy,'Staggered'),warded:S.has(enemy,'Ward'),
+ }));
+ const pay=async()=>{
+  const action=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'});
+  assert.equal(action.type,'TURN_COMMAND_ACK',action.data.reason);
+ };
+ const hit=(state,amount,id,secondary)=>{
+  const struck=damagePacket(state,amount,{attackerKind:'hero',weaponAttack:true,weaponId:'EQ018',equipmentCard1061:'BASIC',
+   damageType:'Slashing',arcLightningTarget1061:secondary});
+  return a.rpc('COMBAT_COMMAND','',{id,changes:struck.changes,enemyEvents1074:[struck.event]});
+ };
+ await pay();
+ const before=await canonical(a),secondary=before.tiles['0,0'].enemies[1].roomEnemyId3301;
+ const strike=()=>hit(before,3,'THUNDER-CRASH-FIRST',secondary);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await strike()).data.reason,/Chain Lightning could not be saved/);
+  const unchanged=await canonical(b);
+  assert.deepEqual(effects(unchanged),effects(before));
+  assert.equal(unchanged.enemyRules1074.receipts.stormcleaverCrash1061,undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const first=await strike();
+ assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
+ const after=await canonical(b);
+ assert.deepEqual(effects(after),[
+  {hp:24,staggered:true,warded:false},{hp:25,staggered:false,warded:false},{hp:25,staggered:false,warded:false},
+ ]);
+ const receipt=after.enemyRules1074.receipts.stormcleaverCrash1061;
+ assert.equal(receipt.length,1);
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.enemyRules1074.receipts.stormcleaverCrash1061,receipt);
+ await pay();
+ const recent=await canonical(a),last=await hit(recent,24,'THUNDER-CRASH-ALREADY-SPENT');
+ assert.equal(last.type,'COMBAT_COMMAND_ACK',last.data.reason);
+ const settled=await canonical(b);
+ assert.deepEqual(effects(settled),[{hp:25,staggered:false,warded:false},{hp:25,staggered:false,warded:false}]);
+ assert.deepEqual(settled.enemyRules1074.receipts.stormcleaverCrash1061,receipt);
+});
+
 test('EQ070 arcs a paid Lightning Basic Attack to one other Enemy in its Location',async()=>{
  const {a,b,name}=await room('E001',{enemy:{hp:20,max:20},setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});

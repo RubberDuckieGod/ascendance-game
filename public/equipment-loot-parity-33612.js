@@ -283,8 +283,15 @@ function secondEnemy(q,exclude){let a=(globalThis.livingEnemies?.(q.t)||[]).filt
 function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=es(h);if(!en)return;globalThis.ascMechanics33621?.afterAttack(h,c,q,damage,dead,ctx?.nightEncounter);let et=enemyTags(en),enc=encKey();
  equipmentAttackRiders(h,q,ctx);
  if(dead&&!en.enemyState1074?.defeatProcessed)globalThis.ascStatusRules33627?.armCleavingEdge(G(),h,globalThis.ascEnemyRuntime1074?.equipmentAttackId?.());
- if(damage>0&&eq(h,'EQ018')&&markOnce(h,'eq018chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning')}
- if(dead&&eq(h,'EQ018')&&s.eq018CrashEnc!==enc){s.eq018CrashEnc=enc;for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');logx('Stormcleaver — Thunder Crash: nearby Enemies gain Staggered (-1 Attack on their next Attack).')}
+ if(damage>0&&eq(h,'EQ018')&&(G().phase!=='Hero Phase'||!globalThis.ascEnemyRuntime1074?.handles(en))){
+  const other=secondEnemy(q,en);
+  if(other&&markOnce(h,'eq018chain','round'))directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning');
+ }
+ if(dead&&eq(h,'EQ018')&&(G().phase!=='Hero Phase'||!globalThis.ascEnemyRuntime1074?.handles(en))&&s.eq018CrashEnc!==enc){
+  s.eq018CrashEnc=enc;
+  for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');
+  logx('Stormcleaver — Thunder Crash: living Enemies in the defeated Enemy’s Location become Staggered.');
+ }
  if(damage>0&&eq(h,'EQ032')){
   if(h==='Lucien'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack?.()){
    const rules=globalThis.ascHealingSummonsRules33627;

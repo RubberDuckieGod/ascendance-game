@@ -783,6 +783,55 @@ for(const scenario of [
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Stormcleaver chains once and Staggers only the defeated Enemy’s Location`,async({browser},info)=>{
+ const hero='Garruk',weapon='EQ018';
+ const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],
+  turnActions:{[hero]:4},equipped:{[hero]:{Weapon:weapon}},activeEncounterToken:'native-stormcleaver-encounter',
+  enemies:[
+   {id:'E001',key:'0,0',patch:{name:'Stormcleaver First Raider',hp:1,max:25}},
+   {id:'E001',key:'0,0',patch:{name:'Stormcleaver Second Raider',hp:25,max:25}},
+   {id:'E001',key:'0,0',patch:{name:'Stormcleaver Warded Raider',hp:25,max:25,conditions:['Ward']}},
+   {id:'E001',key:'1,0',patch:{name:'Stormcleaver Distant Raider',hp:25,max:25}},
+  ],
+ },multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const labels=['First','Second','Warded','Distant'];
+  const enemies=ascEnemyWorld1074.all(g,true),receipts=g.enemyRules1074?.receipts||{};
+  return {actions:runtimeHeroState('Garruk').actions,weapon:g.equipped.Garruk.Weapon,
+   hp:labels.map(label=>enemies.find(({en})=>en.name===`Stormcleaver ${label} Raider`)?.en.hp||0),
+   staggered:labels.map(label=>ascStatusRules33627.has(enemies.find(({en})=>en.name===`Stormcleaver ${label} Raider`)?.en,'Staggered')),
+   ward:ascStatusRules33627.has(enemies.find(({en})=>en.name==='Stormcleaver Warded Raider')?.en,'Ward'),
+   chain:receipts.stormcleaverChain1061??null,crash:receipts.stormcleaverCrash1061??[],
+  };
+ });
+ let primary='First';
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const target=/Stormcleaver — choose another Enemy/.test(dialog.message())?'Second':primary;
+  const line=dialog.message().split(/\n|\\n/).find(option=>option.includes(`Stormcleaver ${target} Raider`));
+  return dialog.accept(line?.split('.')[0]||'1');
+ });
+ try{
+  expect(await read(owner)).toMatchObject({actions:4,weapon,hp:[1,25,25,25],chain:null,crash:[],ward:true});
+  await owner.locator('#attack').evaluate(button=>button.click());
+  await expect.poll(()=>read(owner)).toMatchObject({actions:3,hp:[0,24,25,25],
+   staggered:[false,true,false,false],ward:false,chain:expect.any(String),crash:[expect.any(String)]});
+  const first=await read(owner);
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({...first,actions:3});
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(first);
+  primary='Second';
+  await owner.locator('#attack').evaluate(button=>button.click());
+  await expect.poll(async()=>{
+   const next=await read(owner);
+   return {actions:next.actions,damaged:next.hp[1]<24,hp:next.hp.slice(2),chain:next.chain,crash:next.crash};
+  }).toEqual({actions:2,damaged:true,hp:[25,25],chain:first.chain,crash:first.crash});
+  await evidence(info,room,[{equipment:weapon,clauses:['one Action before the physical defeat','one Lightning damage to a different local Enemy','local Staggered and Ward protection','same-turn and encounter receipts survive reload or rejoin']}]);
+ }finally{await room.close()}
+});
+
 for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ116 Channel adds the printed Attack at the caster’s current Location`,async({browser},info)=>{
  const hero='Vaelis',weapon='EQ116',channel=multi?2:1;
  const room=await setup(browser,{quest:multi?'Q014':'Q003',party:multi?[hero,'Aldric']:[hero],
