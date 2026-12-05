@@ -10,7 +10,7 @@ const { once } = require('node:events');
 const sword = { id: 'CR001', name: 'Iron Shortsword', result: 'EQ002', gold: 10,
   materials: [['LT031', 'Iron Ore', 2], ['LT034', 'Coal', 1]] };
 const spear = { id: 'CR005', name: 'Iron Spear', result: 'EQ029', gold: 10,
-  materials: [['LT031', 'Iron Ore', 1], ['LT041', 'Softwood Plank', 2]] };
+  materials: [['LT031', 'Iron Ore', 1], ['LT041', 'Oak Timber', 2]] };
 const caltrops = { id: 'CR138', name: 'Caltrops', result: 'LT021', gold: 5,
   materials: [['LT032', 'Copper Ore', 1], ['LT031', 'Iron Ore', 1]] };
 
@@ -163,7 +163,7 @@ roomTest('EQ029 Iron Spear uses physical CR005 Forge stock and survives a solo f
   await ready(page);
   await fixture(page,spear,'Aldric',['Aldric'],'L088');
   await openDowntime(page);
-  await chooseCraft(page,'Aldric');
+  await chooseCraft(page,'Aldric',true);
   const before=await page.evaluate(inspect,'Aldric');
   const card=await recipeCard(page,spear);
   await card.getByRole('button',{name:'Craft',exact:true}).click();
