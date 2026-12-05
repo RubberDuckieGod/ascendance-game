@@ -122,7 +122,7 @@ async function useWorldrootSeed(h,itemKey){
 }
 async function command(op,args={},h=controlledHero()){
  if(boundRoom()&&!roomReady())return fail('Reconnect to the room before using this action.');
- if(op==='MERCHANT_BUY'){const t=remote()?ascRoomTurn33618.state():null;if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail('A living controlled Hero must be available during Hero Phase to shop.');}
+ if(op==='MERCHANT_BUY'||op==='CLAIM_BEAST_ENCOUNTER_1061'){const t=remote()?ascRoomTurn33618.state():null;if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail(`A living controlled Hero must be available during Hero Phase to ${op==='MERCHANT_BUY'?'shop':'claim the Warg Hunt reward'}.`);}
  else if(op==='Q048_HEARTSEED_RECOVER_1074'){
   const t=remote()?ascRoomTurn33618.state():null;
   if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail('A living controlled Hero must be available during Hero Phase to use the Heartseed Core.');
