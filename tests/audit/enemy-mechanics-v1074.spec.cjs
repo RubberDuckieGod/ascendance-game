@@ -265,6 +265,77 @@ for(const [weapon,price,moveFirst] of [['EQ128',40,false],['EQ131',35,true]])
   }finally{await room.close();}
  });
 
+for(const [weapon,price,printedDamage,moveFirst] of [['EQ128',40,5,false],['EQ131',35,4,true]])
+ test(`${weapon} native solo stocked purchase, paid Attack Armor and save reload`,async({browser},info)=>{
+  const hero='Lyra',encounter=`solo-armor-pierce-${weapon}`;
+  const room=await setup(browser,{quest:'Q003',party:[hero],actor:hero,turnActions:{Lyra:5},gold:100,
+   heroes:{Lyra:{key:'0,0'}},searchCard:'SD080',activeEncounterToken:encounter,
+   tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest'],searchCount:0,searchLimit:1,revealed:true}},
+   enemies:[{id:'E025',key:'1,0',patch:{hp:35,max:35,move:0}}]});
+  const [page]=room.pages;
+  const read=()=>page.evaluate(weapon=>({
+   connected:mpConnected(),gold:g.gold,stock:g.equipmentDecks.Common.filter(id=>id===weapon).length,
+   held:g.inventory.Lyra.filter(row=>row.id===weapon).length,equipped:g.equipped.Lyra.Weapon,
+   actions:heroActionCount('Lyra'),hp:g.tiles['1,0'].enemies[0].hp,encounter:g.activeEncounter320.token,
+   uses:g.enemyRules1074?.receipts?.encounterPiercing1061?.Lyra?.[weapon]??{},
+  }),weapon);
+  const watchHits=()=>page.evaluate(()=>{
+   const world=ascEnemyWorld1074,damageEnemy=world.damageEnemy;
+   enemyAudit1074.soloPiercingAttacks=[];
+   world.damageEnemy=function(game,enemy,amount,attack){
+    const result=damageEnemy.apply(this,arguments);
+    if(attack.attackerId==='Lyra'&&attack.isAttack===true&&enemyId322(enemy)==='E025'){
+     enemyAudit1074.soloPiercingAttacks.push({amount,damage:result.damage,eventId:attack.eventId,quote:attack.encounterPiercing1061});
+    }
+    return result;
+   };
+  });
+  const hits=()=>page.evaluate(()=>enemyAudit1074.soloPiercingAttacks);
+  try{
+   expect(await read()).toMatchObject({connected:false,gold:100,stock:1,held:0,encounter});
+   await page.locator('#search').click();await page.waitForFunction(()=>pSearch?.card?.id==='SD080');
+   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>g.activeMerchant?.sourceCard==='SD080');
+   await page.locator('#merchantSearch3351').fill(weapon);
+   await page.locator('#merchantList .invCard').filter({hasText:weapon}).getByRole('button',{name:`Buy ${price}`,exact:true}).click();
+   await expect.poll(read).toMatchObject({gold:100-price,stock:0,held:1});
+   await page.evaluate(()=>openInventoryScreen('inventory'));
+   const inventory=page.locator('#inventoryOverlay');
+   const weaponName=await page.evaluate(id=>equipmentById(id).name,weapon);
+   await inventory.locator('#inventoryList .invCard').filter({hasText:weaponName}).getByRole('button',{name:'Equip',exact:true}).click();
+   await expect.poll(read).toMatchObject({equipped:weapon});
+   await inventory.getByRole('button',{name:'Close',exact:true}).click();
+   if(moveFirst)await page.evaluate(()=>moveLyra(1,0));
+   const before=await read();
+   await watchHits();await page.locator('#attack').click();
+   await expect.poll(hits).toHaveLength(1);
+   const [first]=await hits(),spent=await read();
+   expect(first).toMatchObject({amount:printedDamage+1,damage:printedDamage+1,
+    quote:{weapon,armor:2,remainingArmor:2,ignored:1,minimum:1,withoutBonus:printedDamage}});
+   expect(spent).toMatchObject({hp:before.hp-first.damage,actions:before.actions-1,encounter});
+   expect(spent.uses).toEqual({[first.quote.encounter]:{eventId:first.eventId}});
+
+   const downloaded=page.waitForEvent('download');
+   await page.evaluate(()=>saveGameFile());
+   const file=await downloaded,filePath=await file.path();
+   expect(JSON.parse(fs.readFileSync(filePath,'utf8'))).toMatchObject({format:'ascendance-save',room:null});
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
+   await observe(page);
+   const chooser=page.waitForEvent('filechooser');
+   await page.evaluate(hero=>{lobbySetMultiplayerControls('local','LOCALENEMIES1074',hero);lobbyClose();loadGameFile()},hero);
+   await (await chooser).setFiles(filePath);
+   await expect.poll(read).toEqual(spent);
+
+   await watchHits();await page.locator('#attack').click();
+   await expect.poll(hits).toHaveLength(1);
+   const [second]=await hits(),after=await read();
+   expect(second).toMatchObject({amount:printedDamage,damage:printedDamage});
+   expect(second.quote).toBeUndefined();
+   expect(after).toEqual({...spent,hp:spent.hp-printedDamage,actions:spent.actions-1});
+   await info.attach('solo-stock-and-armor-save',{body:JSON.stringify({price,before,first,spent,second,after},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ });
+
 test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on rejoin, and resets on the next Encounter',async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:6},equipped:{Vaelis:{Weapon:'EQ061'}},
@@ -4180,14 +4251,22 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: LT187 waives one p
  const view=page=>page.evaluate(()=>({position:g.lyra.x,actions:g.lyra.actions,marker:g.tiles['1,0'].c56Mirage,
   items:g.partyQuestItems,receipt:g.enemyRules1074?.markerReceipts?.oasisCovenantRoute||null}));
  try{
+  const arrival=actor.locator('#firstVisitDialog1061');
+  const startingFeature=arrival.getByRole('heading',{name:'Cut Dead Weight',exact:true});
+  await expect(startingFeature).toBeVisible({timeout:5000});
+  const continueArrival=arrival.getByRole('button',{name:'No eligible option — continue',exact:true});
+  const prompts=[{title:await startingFeature.textContent(),choice:await continueArrival.textContent({timeout:5000})}];
+  await continueArrival.click({timeout:5000});
+  await expect(arrival).toBeHidden({timeout:5000});
   const before=await view(actor);expect(before).toMatchObject({position:0,actions:3,marker:true,items:['LT187'],receipt:null});
   expect(await actor.evaluate(()=>ascEnemyWorld1074.moveCost(g,'Lyra','1,0',{moveAction:true}).markers.oasisWaiver)).toMatchObject({
    item:'LT187',hero:'Lyra',from:'0,0',to:'1,0',tax:{kind:'Mirage',direction:'enter',amount:1}});
   await actor.locator('.tile[data-key="1,0"] .tname').click({timeout:5000});
   await expect.poll(()=>view(peer)).toMatchObject({position:1,actions:2,marker:true,items:['LT187'],receipt:{item:'LT187',hero:'Lyra',tax:{kind:'Mirage'}}});
+  if(await arrival.isVisible())prompts.push({title:await arrival.getByRole('heading').textContent()});
   const after=await view(peer);await reload(room,multi?1:0);
   expect(await view(peer)).toEqual(after);
   expect(await peer.evaluate(()=>ascEnemyWorld1074.moveCost(g,'Rowan','1,0',{moveAction:true}).cost)).toBe(1);
-  await info.attach('lt187-q071-waiver',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
+  await info.attach('lt187-q071-waiver',{contentType:'application/json',body:JSON.stringify({prompts,before,after},null,2)});
  }finally{await room.close()}
 });
