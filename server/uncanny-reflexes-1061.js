@@ -1,0 +1,89 @@
+'use strict';
+
+const World=require('../public/enemy-world-v1074.js');
+const Status=require('../public/status-rules-33627.js');
+const Lighting=require('../public/lighting-loot-rules-1061.js');
+const Bow=require('../public/world-tree-bow-1061.js');
+const {equipment}=require('../public/enemy-hero-attack-v1074.js');
+
+const hero='Lyra';
+const cardId='H002-010';
+const points=value=>Number.isSafeInteger(value)&&value>=0;
+const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=200;
+const visible=tile=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
+const invalid=error=>({error});
+
+function placeEnemy(game,entry,to){
+ if(entry.key===to)return;
+ entry.t.enemies=entry.t.enemies.filter(enemy=>enemy!==entry.en);
+ (game.tiles[to].enemies??=[]).push(entry.en);
+}
+
+function targetInRange(game,enemy,from,to){
+ const origin=game.tiles[from],destination=game.tiles[to];
+ if(!visible(origin)||!visible(destination)||Status.isConcealed(enemy))return false;
+ if(World.equipmentMeleeReachWeapon(game,hero))return World.equipmentMeleeReachTarget(game,hero,to);
+ const id=game.equipped?.[hero]?.Weapon;
+ const range=Status.wearWeapon(game,hero,id)?String(equipment[id]?.range||''):'';
+ const weaponRange=(/long range/i.test(range)?2:Number(/ranged/i.test(range)))+Bow.wisdom(game,hero);
+ const max=weaponRange+Number(weaponRange>0&&origin.id==='L017');
+ return World.B.distance(World.context(game,enemy),from,to)<=Lighting.attackRange(game,hero,max,origin,destination);
+}
+
+function settle(game,play,strike,{withRules=(_,apply)=>apply()}={}){
+ if(!identifier(play?.id)||play?.receipt?.optionId!=='counter'||!identifier(play.receipt.cardUid)||
+    !identifier(strike?.sourceEnemyId)||strike.sourceEnemyId!==play.enemyId){
+  return invalid('Uncanny Reflexes requires Lyra’s accepted counterattack against the declaring Enemy.');
+ }
+ const cardUid=play.receipt.cardUid,held=(game.lyraHand||[]).filter(card=>card.uid===cardUid);
+ const {payment,attack,heroKey,heroHp,heroConditions,sourceKey,sourceConditions,enemyId,enemyKey,enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState}=strike;
+ if(held.length!==1||held[0].id!==cardId||held[0].cost!==1||held[0].speed!=='Reaction'||
+    payment?.cardUid!==cardUid||payment.discarded!==true||!points(payment.before)||!points(payment.after)||!points(payment.attackOnly)||
+    payment.before-payment.after!==1||payment.before-payment.attackOnly<1||!points(play.actionsBefore)||payment.before>play.actionsBefore){
+  return invalid('Uncanny Reflexes requires its exact Reaction card and one saved general Action.');
+ }
+ const lyra=Status.body(game,hero),source=World.find(game,play.enemyId,false),target=World.find(game,enemyId,false);
+ if(!World.party(game).includes(hero)||!source||source.en.roomEnemyId3301!==play.enemyId||!target||target.en.roomEnemyId3301!==enemyId||
+    !visible(game.tiles?.[heroKey])||!visible(game.tiles?.[sourceKey])||enemyKey!==sourceKey||
+    !points(heroHp)||heroHp===0||heroHp>Math.max(Number(lyra.hp),Status.maxHp(game,hero))||
+    !Array.isArray(heroConditions)||!Array.isArray(sourceConditions)){
+  return invalid('Uncanny Reflexes requires Lyra and the original attacking Enemy in revealed Locations.');
+ }
+ const enemy=target.en,printed=World.C.byId[World.enemyId(enemy)];
+ const max=Math.max(Number(enemy.hp),Number(enemy.max||0),Number(enemy.maxHp||0),printed?.maxHp||0);
+ if(attack?.attackerId!==hero||attack.isAttack!==true||!identifier(attack.eventId)||attack.damageType!=='Physical'||
+    attack.ranged!==(heroKey!==enemyKey)||typeof attack.weaponAttack!=='boolean'||
+    !points(incoming)||incoming<1||incoming>9999||!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>max||
+    !points(enemyHpAfter)||!points(afterDamage)||enemyHpBefore-enemyHpAfter!==afterDamage||
+    !beforeState||typeof beforeState!=='object'||Array.isArray(beforeState)||!Array.isArray(strike.enemyConditions)){
+  return invalid('The Uncanny Reflexes strike does not match the reported Attack and Health change.');
+ }
+ // The active phase worker already owns movement and rolls. Reconstruct its strike on a detached copy to verify the shared defenses.
+ const trial=structuredClone(game),worker=Status.body(trial,hero);
+ const sourceEntry=World.find(trial,play.enemyId,false),targetEntry=World.find(trial,enemyId,false);
+ const [x,y]=heroKey.split(',').map(Number);
+ Object.assign(worker,{x,y,hp:heroHp,conditions:structuredClone(heroConditions)});
+ placeEnemy(trial,sourceEntry,sourceKey);
+ sourceEntry.en.conditions=structuredClone(sourceConditions);
+ placeEnemy(trial,targetEntry,enemyKey);
+ const actual=targetEntry.en;
+ Object.assign(actual,{hp:enemyHpBefore,conditions:structuredClone(strike.enemyConditions),enemyState1074:structuredClone(beforeState)});
+ if(Status.actionError(worker,{duringTurn:false})||!targetInRange(trial,sourceEntry.en,heroKey,sourceKey)){
+  return invalid('The original attacking Enemy must still be a legal Basic Attack target.');
+ }
+ const weaponAttack=(trial.equipped?.[hero]?.Weapon==='EQ024'||World.steelDaggerEquipped(trial,hero));
+ if(attack.weaponAttack!==weaponAttack)return invalid('The Basic Attack must use Lyra’s current weapon.');
+ const frame={...attack,attackerKind:'hero',melee:!attack.ranged};
+ const redirected=World.A.redirectTarget(World.context(trial,sourceEntry.en),frame).redirectUid;
+ if((redirected||sourceEntry.uid)!==targetEntry.uid){
+  return invalid('Uncanny Reflexes must strike the original attacker or its legal defender.');
+ }
+ const result=withRules(trial,()=>World.damageEnemy(trial,actual,incoming,frame));
+ if(result.damage!==afterDamage||Number(actual.hp)!==enemyHpAfter){
+  return invalid('The Uncanny Reflexes strike does not match the Enemy’s defenses.');
+ }
+ return {strike:{hero,cardUid,eventId:attack.eventId,sourceEnemyId:play.enemyId,targetId:enemyId,
+  beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage}};
+}
+
+module.exports={settle};

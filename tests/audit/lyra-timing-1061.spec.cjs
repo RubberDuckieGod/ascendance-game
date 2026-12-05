@@ -114,13 +114,14 @@ for (const scenario of [
   test.setTimeout(120000);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   const [worker, owner] = await Promise.all(contexts.map(context => context.newPage()));
-  const offers = [];
+  const offers = [], strikes = [];
   const room = `LYRA-${randomUUID()}`;
   try {
     for (const [page, recipient] of [[worker, 'Aldric'], [owner, 'Lyra']]) {
       page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
         const message = JSON.parse(String(payload));
         if (message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.lyraStage) offers.push({ recipient, ...message.data });
+        if (message.type === 'ENEMY_CHOICE_RESULT1074' && message.data.strike) strikes.push({ recipient, ...message.data.strike });
       }));
     }
     await Promise.all([open(worker), open(owner, prompt => {
@@ -170,8 +171,13 @@ for (const scenario of [
     if (scenario.prevented && !scenario.cancelDiscard) {
       expect(committed).toMatchObject({ hp: 8, enemyHp: 20, deck: ['left-in-deck'], discard: ['draw-b', 'reaction-card'] });
       expect(committed.hand).toContain('draw-a');
-    } else if (!scenario.prevented) expect(committed.enemyHp).toBeLessThan(20);
-    await info.attach('room-reaction', { body: JSON.stringify({ offers, committed }), contentType: 'application/json' });
+    } else if (!scenario.prevented) {
+      expect(committed.enemyHp).toBeLessThan(20);
+      expect(strikes).toEqual([expect.objectContaining({recipient:'Aldric',hero:'Lyra',cardUid:'reaction-card',
+        beforeHp:20,afterHp:committed.enemyHp,damage:20-committed.enemyHp})]);
+      expect(strikes[0].sourceEnemyId).toBe(strikes[0].targetId);
+    } else expect(strikes).toEqual([]);
+    await info.attach('room-reaction', { body: JSON.stringify({ offers, strikes, committed }), contentType: 'application/json' });
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }

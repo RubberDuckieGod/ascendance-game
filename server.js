@@ -52,6 +52,7 @@ const firstVisitCache1061=require('./server/first-visit-cache-1061.js');
 const worldEventChain33627=require('./public/world-event-chain-rules-33627.js');
 const healingSummons33627=require('./public/healing-summons-rules-33627.js');
 const roomBrace1061=require('./room-brace-reaction-1061.js');
+const uncannyReflexes1061=require('./server/uncanny-reflexes-1061.js');
 const spikedShield1061=require('./server/spiked-shield-1061.js');
 const encounterCompletion33627=require('./server/encounter-completion-rules-33627.js');
 const encounterGold1065=require('./server/encounter-gold-1065.js');
@@ -1578,10 +1579,26 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
 function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),stage=cmd.lyraStage,hero='Lyra';
- if(!job||cmd.targetId!==hero||!['declare','feint','feint-discard'].includes(stage)){reject('Lyra’s Reaction requires the active rules worker and Attack window.');return}
- const answer=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
+ if(!job||cmd.targetId!==hero||!['declare','feint','feint-discard','settle-counter'].includes(stage)){reject('Lyra’s Reaction requires the active rules worker and Attack window.');return}
+ const answer=(result={optionId:'decline'})=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...result}});
  const source=enemyWorld1074.find(g,cmd.sourceUid)?.en;
  const zones=heroCardZones3310(g,hero),body=statusRules33627.body(g,hero),plays=job.lyraPlays1061??=new Map();
+ if((stage==='declare'||stage==='settle-counter')&&job===r.enemyActivation1074&&source!==enemyWorld1074.find(g,job.enemyId)?.en){
+  reject('Uncanny Reflexes requires the declared Enemy Attack in this activation.');return;
+ }
+ if(stage==='settle-counter'){
+  const play=plays.get(cmd.cardUid);
+  if(!play||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid){reject('Lyra must accept this exact counterattack first.');return}
+  if(play.settled){
+   if(isDeepStrictEqual(play.strike,cmd.strike))answer(play.settled);
+   else reject('This Uncanny Reflexes counterattack was already settled.');
+   return;
+  }
+  const result=uncannyReflexes1061.settle(g,play,cmd.strike,{withRules:withEnemyRules1074});
+  if(result.error){reject(result.error);return}
+  play.strike=clone3301(cmd.strike);play.settled=result;
+  answer(result);return;
+ }
  const cardId=stage==='declare'?'H002-010':'H002-009';
  const card=zones.hand.find(entry=>entry.uid===cmd.cardUid&&entry.id===cardId&&entry.cost===1&&entry.speed==='Reaction');
  const available=Number(body?.actions||0)-Number(body?.attackOnlyActions||0)-plays.size;
@@ -1607,12 +1624,21 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!options.length){answer();return}
  options.push({id:'decline',label:'Decline Reaction'});
  const choice={id,hero,ability:cardId,prompt,options,hand,jobToken:job.token,resolverRole:job.resolverRole,
-  lyraStage:stage,lyraCardUid:card.uid,lyraEnemy:cmd.sourceUid};
+  lyraStage:stage,lyraCardUid:card.uid,lyraEnemy:cmd.sourceUid,lyraActionsBefore:Number(body.actions||0)-plays.size,...(stage==='declare'?{lyraUncannyCard:clone3301(card)}:{})};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
-function validateLyraTiming1061(job,next){
+function validateLyraTiming1061(job,next,{immediate=false}={}){
  for(const play of job?.lyraPlays1061?.values()||[]){
-  if(!isDeepStrictEqual(next.lyraTimingReceipts1061?.[play.id],play.receipt))return 'The result did not settle Lyra’s selected Reaction.';
+  const expected=play.settled?{...play.receipt,strike:play.settled.strike}:play.receipt;
+  if(!isDeepStrictEqual(next.lyraTimingReceipts1061?.[play.id],expected))return 'The result did not settle Lyra’s selected Reaction.';
+  if(play.uncannyCard){
+   const zones=heroCardZones3310(next,'Lyra');
+   const matches=[...zones.hand,...zones.discard,...zones.deck].filter(card=>card.uid===play.uncannyCard.uid);
+   if(matches.length!==1||!isDeepStrictEqual(matches[0],play.uncannyCard)||
+      immediate&&Number(statusRules33627.body(next,'Lyra')?.actions||0)>play.actionsBefore-1){
+    return 'Uncanny Reflexes must pay one saved Action and settle the approved physical card.';
+   }
+  }
  }
  delete next.lyraTimingReceipts1061;
  return null;
@@ -1801,7 +1827,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(c.lyraStage&&['stealth','counter','expose','discard'].includes(option.id)){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,plays=stageJob?.lyraPlays1061;
   if(!plays||stageJob.token!==c.jobToken||plays.has(c.lyraCardUid)){reject('This Lyra Reaction has already been settled.');return}
-  plays.set(c.lyraCardUid,{id,receipt:{cardUid:c.lyraCardUid,optionId:option.id,discardUid:cardUid}});
+  plays.set(c.lyraCardUid,{id,enemyId:c.lyraEnemy,actionsBefore:c.lyraActionsBefore,uncannyCard:c.lyraUncannyCard,receipt:{cardUid:c.lyraCardUid,optionId:option.id,discardUid:cardUid}});
  }
  if(c.maleficEcho1061&&option.id==='echo'){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,plays=stageJob?.maleficEchoPlays1061,receipt=c.maleficEcho1061;
@@ -3869,7 +3895,7 @@ wss.on('connection',ws=>{
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited);
    const reactionError=equipmentReactionResultError1061(prior,next,reactionDefeats);
    if(reactionError){reject(reactionError);return}
-   const reactionChoiceError=validateLyraTiming1061(job,next)||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true});
+   const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
    const reactionSource=job.stormwovenReprisals1061?.size?'Static Reprisal':reactionDefeats[0]?.reaction||(job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null)||(job.tooAngryToFall1061?'Too Angry to Fall':null);
    const reactionBaseline=reactionSource?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
