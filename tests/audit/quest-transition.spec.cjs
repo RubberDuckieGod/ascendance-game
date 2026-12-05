@@ -4741,7 +4741,7 @@ function expectEldergrove(after,before){
   phase:'Hero Phase',tile:'L125',locations:['L126','L127','L129','L132','L133','L134','L135','L136']});
 }
 
-function prepareGoblinKingForContinuation({solo=false,prepareKeystone=false}={}){
+function prepareGoblinKingForContinuation({solo=false,prepareKeystone=false,priorSignet=null}={}){
  const roster=solo?['Aldric']:['Aldric','Lyra'];
  init('Q012',roster);
  g.campaign.instanceId32537='q012-ironhaven-actual-victory';
@@ -4760,7 +4760,7 @@ function prepareGoblinKingForContinuation({solo=false,prepareKeystone=false}={})
  q3231().flags.q012Setup=false;q012Setup3231(throne);q3231().counters.banners=1;
  const king=throne.enemies.find(enemy=>enemyId322(enemy)==='E032');
  Object.assign(king,{hp:1,armor:0});throne.enemies=[king];
- if(!solo){
+ if(!solo&&!priorSignet){
   g.equipped.Lyra={Weapon:'EQ057',Offhand:null,Shield:null,Armor:g.equipped.Lyra.Armor,Accessory:[]};
   g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ057');
   g.explosiveCrossbow1061={EQ057:true};
@@ -4776,6 +4776,20 @@ function prepareGoblinKingForContinuation({solo=false,prepareKeystone=false}={})
   }
  }
  g.gold=320;g.xp.Aldric=250;
+ if(priorSignet){
+  const c=priorSignet.campaign,carry=ascQuestTransitionRules33626.canonicalResources(priorSignet,'Q012');
+  if(carry.error)throw Error(carry.error);
+  Object.assign(g,carry.values);
+  // Resume the late-Q012 battlefield with the authenticated Q005 save's
+  // campaign and physical cards. The intervening quest outcomes are fixture records.
+  const intervening=[['Q007','WE003',1],['Q008','WE003',2],['Q010','WE004',1],['Q011','WE004',2]]
+   .map(([quest,event,day])=>({quest,event,day,outcome:'Completed'}));
+  Object.assign(g.campaign,{instanceId32537:c.instanceId32537,masterworksDowntimeAuthority1061:c.instanceId32537,
+   questStatus:{...c.questStatus,...Object.fromEntries(intervening.map(({quest})=>[quest,'Completed'])),Q012:'Available'},
+   lastQuestOutcome:intervening.at(-1),history:[...c.history,...intervening],
+   q005WarChiefSignet1061:c.q005WarChiefSignet1061,questRewardReceipts33622:c.questRewardReceipts33622,
+   professionMastery3280:c.professionMastery3280});
+ }
  render();
 }
 function goblinContinuationView(game=g){
@@ -4790,9 +4804,9 @@ function goblinContinuationView(game=g){
  };
 }
 
-async function hostedGoblinKingContinuation(browser,{prepareKeystone=false}={}){
+async function hostedGoblinKingContinuation(browser,{prepareKeystone=false,priorSignet=null}={}){
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,
-  restoreRound:3,prepare:prepareGoblinKingForContinuation,prepareArgs:{prepareKeystone}});
+  restoreRound:3,prepare:prepareGoblinKingForContinuation,prepareArgs:{prepareKeystone,priorSignet}});
  const [host,peer]=connected.pages;
  const ironhaven=page=>page.locator('#questTransition [data-continue-to-ironhaven1061]');
  try{
@@ -4802,6 +4816,8 @@ async function hostedGoblinKingContinuation(browser,{prepareKeystone=false}={}){
   expect(original.inventory.Aldric.some(item=>item.id==='LT094')).toBe(false);
   expect(original.lootDeck.filter(id=>id==='LT160')).toEqual(['LT160']);
   expect(original.partyHeroes.flatMap(hero=>original.inventory[hero]).filter(item=>item.id==='LT160')).toEqual([]);
+  if(priorSignet)expect(inspectGoblinRelic(original)).toMatchObject({signet:priorSignet.campaign.q005WarChiefSignet1061,
+   held:{LT093:1,LT094:0,LT070:1},writ:null,writCount:0});
   await host.evaluate(()=>ascRoomTurn33618.claim());
   await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   await host.locator('#questObjectiveStatus').getByRole('button',{name:'Destroy Banner · 1 Action',exact:true}).click();
@@ -4846,7 +4862,7 @@ async function hostedGoblinKingContinuation(browser,{prepareKeystone=false}={}){
   expect(before.proof.items.LT160).toEqual({status:'awarded',hero:'Aldric'});
   expect(before.carry.inventory.Aldric.filter(item=>item.id==='LT160')).toEqual([{key:'loot:LT160',kind:'loot',id:'LT160',qty:1}]);
   expect(before.carry.lootDeck).not.toContain('LT160');
-  expect(before.carry.explosiveCrossbow1061).toEqual({EQ057:true});
+  if(!priorSignet)expect(before.carry.explosiveCrossbow1061).toEqual({EQ057:true});
   await expect(ironhaven(host)).toBeEnabled().catch(async error=>{
    const state=await host.evaluate(()=>({downtime:g.campaign.downtime,ended:g.campaign.campaignEnded,
     proof:g.campaign.q012Trophies1061,opening:ascQuestTransitionRules33626.chapterContinuation(g),
@@ -4872,6 +4888,9 @@ async function hostedGoblinKingContinuation(browser,{prepareKeystone=false}={}){
   expect(after).toMatchObject({quest:'Q025',event:'WE009',day:1,round:1,phase:'Hero Phase',location:'L088',
    instability:2,ended:false,downtime:false,standalone:false,instance:before.instance,proof:before.proof,history:before.history});
   expect(after.carry).toEqual(before.carry);
+  if(priorSignet)expect(inspectGoblinRelic(await canonical(host))).toMatchObject({
+   signet:priorSignet.campaign.q005WarChiefSignet1061,writ:{quest:'Q012',source:'Q012-victory',status:'awarded'},
+   held:{LT093:1,LT094:1,LT070:1},writCount:1});
   await expect.poll(()=>peer.evaluate(goblinContinuationView)).toEqual(after);
   const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('QUEST_TRANSITION_33626',ironhavenContinuation);return at});
   await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data?.duplicate),replayAt);
@@ -5611,6 +5630,134 @@ test('LT160 hosted Goblin King reward survives the Q025 continuation, Mounting a
   await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q036');
   expect(await peer.evaluate(inspectKeystoneCraft)).toEqual(result);
   expect(inspectKeystoneCraft(JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game)).toEqual(result);
+ }finally{await connected.close()}
+});
+
+function prepareRelicWarCamp(){
+ init('Q005',['Aldric','Lyra']);
+ const camp=structuredClone(g.pool.find(tile=>tile.id==='L019'));
+ if(!camp)throw Error('Expected the authored War Camp.');
+ const history=[['Q001','WE001',1],['Q002','WE001',2],['Q004','WE002',1]]
+  .map(([quest,event,day])=>({quest,event,day,outcome:'Completed'}));
+ const instance='hosted-goblin-relic';
+ g.campaign.instanceId32537=instance;
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected Masterworks.');
+ Object.assign(g.campaign,{instanceId32537:instance,activeEvent:'WE002',day:2,history,
+  questStatus:{Q001:'Completed',Q002:'Completed',Q004:'Completed',Q005:'Available'},
+  professionMastery3280:{Enchanting:10},lastQuestOutcome:history.at(-1)});
+ g.tiles={'0,0':{...camp,visited:true,revealed:true,revealResolved:true,enemies:[]}};
+ g.pool=g.pool.filter(tile=>tile.id!==camp.id);
+ g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0});
+ const rule=ascQ005Supply1061,options={makeEnemy:encounterEnemy320};
+ if(!rule.revealQ005Camp(g,'0,0',options).changed)throw Error('Expected the authored crates.');
+ for(let i=0;i<3;i++){
+  g.actions=3;
+  const out=rule.resolveQ005Crates(g,'Aldric',{tileKey:'0,0'},options);
+  if(out.error)throw Error(out.error);
+ }
+ const chief=g.tiles['0,0'].enemies.find(enemy=>enemy.q005WarChief1061);
+ chief.hp=1;chief.armor=0;g.tiles['0,0'].enemies=[chief];
+ g.activeHero=g.turnHero='Aldric';g.round=2;g.actions=3;g.phase='Hero Phase';
+ g.equipped.Aldric.Weapon='EQ008';
+ g.equipmentDecks.Legendary=g.equipmentDecks.Legendary.filter(id=>id!=='EQ008');
+ const silver=g.lootDeck.indexOf('LT070');
+ if(silver<0||g.lootDeck.filter(id=>id==='LT093').length!==1)throw Error('Expected physical Silver and Signet copies.');
+ g.lootDeck.splice(silver,1);addInventoryItem('Aldric','LT070','loot',1);
+}
+
+function inspectGoblinRelic(game=g){
+ const c=game.campaign,ids=['LT093','LT094','LT070'];
+ const count=(rows,id)=>rows.filter(row=>(typeof row==='string'?row:row.id)===id)
+  .reduce((sum,row)=>sum+Number(row.qty??1),0);
+ return {quest:c.currentQuest,instance:c.instanceId32537,signet:c.q005WarChiefSignet1061??null,
+  writ:c.q012HeroWrit1061??null,crown:c.q012Trophies1061?.items.LT094??null,
+  held:Object.fromEntries(ids.map(id=>[id,count(game.inventory.Aldric,id)])),
+  writCount:count(game.partyQuestItems,'LT135'),questItems:game.partyQuestItems,
+  gold:game.gold,actions:game.actions,discard:game.lootDiscard,
+  result:(game.craftedSpecials||[]).filter(row=>row.recipeId==='CR200')};
+}
+
+async function hostEarnedRelicSignet(browser){
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,
+  restoreRound:2,prepare:prepareRelicWarCamp});
+ const [host,peer]=connected.pages;
+ try{
+  const original=await canonical(host);
+  expect(inspectGoblinRelic(original)).toMatchObject({signet:null,held:{LT093:0,LT094:0,LT070:1}});
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await host.locator('#attack').click();
+  await host.waitForFunction(()=>g.q005WarChiefDefeat1061?.uid);
+  expect(inspectGoblinRelic(await canonical(host)).signet).toBeNull();
+  await host.getByRole('button',{name:'Destroy Supply Crate · 1 Action',exact:true}).first().click();
+  await expect.poll(()=>peer.evaluate(inspectGoblinRelic)).toMatchObject({
+   signet:{quest:'Q005',event:'WE002',status:'awarded',hero:'Aldric'},held:{LT093:1,LT094:0,LT070:1}});
+  const earned=await canonical(host);
+  expect(earned.lootDeck).not.toContain('LT093');
+  const afterVictory=host.getByRole('button',{name:/^Proceed to Downtime/});
+  if(await afterVictory.isVisible())await afterVictory.click();
+  await host.waitForFunction(()=>g.campaign.downtime===true);
+  await host.getByRole('button',{name:/^Advance to WE003/}).click();
+  await host.waitForFunction(()=>g.campaign.activeEvent==='WE003');
+  const arrived=await canonical(host);
+  expect(arrived.campaign.activeEvent).toBe('WE003');
+  expect(inspectGoblinRelic(arrived)).toMatchObject({signet:earned.campaign.q005WarChiefSignet1061,held:{LT093:1}});
+  return arrived;
+ }finally{await connected.close()}
+}
+
+test('CR200 spends exact earned Q005 and Q012 trophies in hosted High Forge and opens the saved relic',async({browser})=>{
+ test.setTimeout(120000);
+ const signet=await hostEarnedRelicSignet(browser);
+ const prior=await hostedGoblinKingContinuation(browser,{priorSignet:signet});
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,
+  prepare:prepareKeystoneMountain,prepareArgs:{prior,source:prepareMountainHeartDecision.toString()}});
+ const [host,peer]=connected.pages;
+ const name='Goblin Uprising Commemorative Relic';
+ try{
+  const start=inspectGoblinRelic(await canonical(host));
+  expect(start).toMatchObject({instance:signet.campaign.instanceId32537,quest:'Q036',signet:signet.campaign.q005WarChiefSignet1061,
+   writ:{quest:'Q012',source:'Q012-victory',status:'awarded'},crown:{status:'awarded',hero:'Aldric'},
+   held:{LT093:1,LT094:1,LT070:1},writCount:1,result:[]});
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await earnKeystoneForge(host);
+  const before=inspectGoblinRelic(await canonical(host));
+  await host.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+  await host.locator('#invTabDowntime').click();
+  await host.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).click();
+  await host.locator('#invTabCrafting').click();
+  await host.locator('#craftSearch').fill('CR200');
+  const recipe=host.locator('#craftingList .craftRecipe').filter({hasText:'CR200 — Goblin Uprising Campaign Relic'});
+  for(const line of ["Hero's Writ x1 (Party Quest Item)","War Chief's Signet x1","Chieftain's Crown Fragment x1",'Blessed Silver x1','0 Gold'])
+   await expect(recipe).toContainText(line);
+  const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+  await expect(craft).toBeDisabled();
+  await host.locator('#legendaryForgeVisit1061').click();
+  await craft.click();
+  const spent={...before,held:{LT093:0,LT094:0,LT070:0},writCount:0,
+   questItems:before.questItems.filter(id=>id!=='LT135'),discard:[...before.discard,'LT093','LT094','LT070'],
+   result:[{recipeId:'CR200',resultId:'Campaign',name,owner:'Aldric'}]};
+  await expect.poll(()=>peer.evaluate(inspectGoblinRelic)).toMatchObject(spent);
+  await expect(craft).toBeDisabled();
+  const exact=inspectGoblinRelic(await canonical(host));
+  expect(exact).toMatchObject(spent);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q036');
+  expect(await peer.evaluate(inspectGoblinRelic)).toEqual(exact);
+  await peer.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+  await peer.locator('#invTabInventory').click();
+  await peer.locator('#campaignTrophyList1061').getByRole('button',{name,exact:true}).click();
+  const dialog=peer.locator('#craftingTreeDialog1061');
+  await expect(dialog.getByRole('heading',{name,exact:true})).toBeVisible();
+  const branch=dialog.locator('[data-crafting-tree-branch="CR200"][data-crafting-tree-preferred="true"]');
+  for(const line of ['Legendary Forge','0 Gold listed','10 Actions printed Craft Time',
+   'Complete all nine Goblin Uprising main quests through Q012.','Records the Goblin Uprising Commemorative Relic in Campaign Trophies.'])
+   await expect(branch).toContainText(line);
+  for(const id of ['LT135','LT093','LT094','LT070'])
+   await expect(branch.locator(`:scope > ul > [data-crafting-tree-ingredient="${id}"]`)).toHaveAttribute('data-quantity','1');
  }finally{await connected.close()}
 });
 
