@@ -3322,7 +3322,8 @@ wss.on('connection',ws=>{
    if(!g||!r.adventureStarted){reject('Adventure is not active.');return}
    if(!id||id.length>200||['__proto__','constructor','prototype'].includes(id)){reject('A valid Downtime command id is required.');return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only choose their own connected Hero’s Downtime Activity.');return}
-   if(craftSite!==undefined&&(op!=='CRAFT_RECIPE'||!['L088','L089','L107'].includes(craftSite))){reject('Choose an authorized crafting site.');return}
+   if(craftSite!==undefined&&(op!=='CRAFT_RECIPE'||!['L088','L089','L107'].includes(craftSite)||
+      craftSite==='L088'&&downtime33622.recipe(recipeId)?.tool!=='Master Workbench')){reject('Choose an authorized crafting site.');return}
    if(useIronwood!==undefined&&(op!=='CRAFT_RECIPE'||typeof useIronwood!=='boolean')){reject('Choose a valid crafting material option.');return}
    const legacy=op==='ACTIVITY'||op==='CRAFT_RECIPE',modern=masterworksDowntimeCapability1061.enabled(g);
    const typed=legacy||!modern?null:typedDowntime1061(op,type,cmd,token);
