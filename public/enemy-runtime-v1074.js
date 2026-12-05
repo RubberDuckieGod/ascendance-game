@@ -29,6 +29,7 @@ function patchCatalog(){if(typeof ENEMY_WORKBOOK_320==='undefined')return;for(co
 function currentHeroAttack(en,opts={}){const frame=heroAttack||{};const h=opts.attackerId||frame.attackerId,q=W.find(G(),en),p=h&&W.key(S.position(G(),h)),ranged=opts.ranged??frame.ranged??(p&&q?p!==q.key:false);return {...frame,...opts,attackerId:h,attackerKind:opts.attackerKind||'hero',isAttack:opts.isAttack??!!frame.isAttack,ranged:!!ranged,melee:!ranged,damageType:opts.damageType||frame.damageType||'Physical',eventId:frame.eventId||'ED1074-'+(++sequence)}}
 const whetstoneFrames=new WeakMap();
 const weaponHitFrames=new WeakSet();
+const bannerAttackValues=new WeakMap();
 const lavaAttackFrames=new WeakMap();
 const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
 let aldricDefeatPayment1061=null;
@@ -227,6 +228,9 @@ function incoming(en,amount,opts={}){
  }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const flamingLongswordRolls={};
+ if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
+    bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
+  log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
  if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
@@ -1134,6 +1138,11 @@ function weaponCard(hero,card,label){
  if(traits.some(trait=>['Spell','Shield','Bow','Monk'].includes(trait)))return false;
  return traits.includes('Martial')||/\bmake (?:a |one |1 )?(?:basic|weapon) attacks?\b/i.test(printed?.['Rules Text']||card?.rules||'');
 }
+function attackBannerBonus(hero){
+ if(heroAttack?.attackerId!==hero)return 0;
+ if(!bannerAttackValues.has(heroAttack))bannerAttackValues.set(heroAttack,W.bannerAttackBonus(G(),hero));
+ return bannerAttackValues.get(heroAttack);
+}
 function wrapAttack(name,identify){
  const before=window[name];if(typeof before!=='function')return;
  window[name]=function(...args){
@@ -1683,7 +1692,7 @@ function install(){
  // Capture each leaf before wrapping: context reads cannot recurse through their own modifiers.
  const aldricAt=window.aldricBaseAttackValue;baseAttack.Aldric=()=>aldricAt()+(S.has(S.body(G(),'Aldric'),'Inspired')||G()?.inspired?1:0);const extraAr=window.extraArmor,extraAt=window.extraAttack;for(const h of Object.keys(baseArmor))if(!['Aldric','Lyra','Seraphine'].includes(h)){baseArmor[h]=()=>extraAr(h);baseAttack[h]=()=>extraAt(h)}
  for(const [name,who]of [['aldricArmor','Aldric'],['lyraArmor','Lyra'],['seraphineArmor','Seraphine'],['extraArmor',null]]){const old=window[name];window[name]=function(h){h=who||h;let n=num(old.apply(this,arguments));if(enemyAttack&&suppressed(h)){const base=ascHeroStats33628?.get(h,num(G().levels?.[h],1))?.armor||0;n=S.armorValue(S.body(G(),h),base+num(equipmentArmor(h)))}return Math.max(0,n+W.buffs(G(),h,'armor')+(W.state(G()).pieces.some(p=>p.key===W.key(heroPos(h))&&p.kind==='WebZone')?-1:0))}}
- for(const [name,who]of [['aldricBaseAttackValue','Aldric'],['lyraAttackValue','Lyra'],['seraphineAttackValue','Seraphine'],['extraAttack',null]]){const old=window[name];window[name]=function(h){h=who||h;return Math.max(0,num(old.apply(this,arguments))+W.buffs(G(),h,'attack')-(heroAttack?.targetUid?W.enemyAttackPenalty(G(),W.find(G(),heroAttack.targetUid)?.en||{},currentHeroAttack(W.find(G(),heroAttack.targetUid)?.en||{}),options()):0))}}
+ for(const [name,who]of [['aldricBaseAttackValue','Aldric'],['lyraAttackValue','Lyra'],['seraphineAttackValue','Seraphine'],['extraAttack',null]]){const old=window[name];window[name]=function(h){h=who||h;return Math.max(0,num(old.apply(this,arguments))+attackBannerBonus(h)+W.buffs(G(),h,'attack')-(heroAttack?.targetUid?W.enemyAttackPenalty(G(),W.find(G(),heroAttack.targetUid)?.en||{},currentHeroAttack(W.find(G(),heroAttack.targetUid)?.en||{}),options()):0))}}
  const armor0=window.effArmor;window.effArmor=function(en){if(!handles(en))return armor0.apply(this,arguments);const print=C.byId[W.enemyId(en)],base=num(en.__c34BaseArmor??en.__c56BaseArmor??en.armor,print.armor),status=S.armorValue(en,base+(S.has(en,'Guarded')?1:0));return Math.max(0,status+W.enemyArmor(G(),en,currentHeroAttack(en),options()))};
  window.ascLevel3360?.reconnectEnemyArmor?.();
  const atk0=window.enemyAttackValue322;window.enemyAttackValue322=function(en,p,target){if(enemyAttack?.en===en)return enemyAttack.attack;if(!handles(en))return atk0.apply(this,arguments);const previewTarget=target?.key?target:target&&Number.isFinite(target.x)&&Number.isFinite(target.y)?{...target,key:W.key(target)}:target?.id||null;return Math.max(0,effAttack(en)+num(W.attackMods(G(),en,previewTarget,{preview:true},options()).attackBonus))};

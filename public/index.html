@@ -10351,17 +10351,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function diag(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'LOOT',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
  function st(){if(!g)return{};g.relicQuest3304=g.relicQuest3304||{};let s=g.relicQuest3304;s.ringUsed=s.ringUsed||{};s.bannerUsed=s.bannerUsed||{};s.crownAwarded=s.crownAwarded||{};s.cartographerAwarded=s.cartographerAwarded||{};s.compassUsed=s.compassUsed||{};return s}
  function scenarioKey(){let c=g?.campaign||{},cur=c?.playerScaling32761?.current,inst=(cur&&cur.id===c.currentQuest)?(cur.instance??''):'';return `${c.activeEvent||''}|${c.currentQuest||g?.scenario||''}|${c.day||''}|${inst}`}
- function hasRelic(h,id){try{return heroInventory(h).some(x=>x.kind==='loot'&&x.id===id&&Number(x.qty||0)>0)}catch(_){return false}}
- function sameLoc(a,b){try{let x=heroPos(a),y=heroPos(b);return x.x===y.x&&x.y===y.y}catch(_){return false}}
- function bearerAt(h,id){try{return partyHeroes().find(x=>!heroDefeated(x)&&hasRelic(x,id)&&sameLoc(x,h))||null}catch(_){return null}}
  function actions(h){try{return Number(heroActionCount(h)||0)}catch(_){return 0}}
  function addActions(h,n){if(!n)return;try{if(h==='Aldric')g.actions+=n;else if(h==='Lyra')g.lyra.actions+=n;else if(h==='Seraphine')g.seraphine.actions+=n;else{let x=runtimeHeroState(h);if(x)x.actions+=n}}catch(_){}}
  function isEngaged(h){try{return livingEnemies(currentHeroTile(h)).length>0}catch(_){return false}}
  function qitem(id){return !!(g?.partyQuestItems||[]).includes(id)}
  function addQItem(id,msg){g.partyQuestItems=g.partyQuestItems||[];if(g.partyQuestItems.includes(id))return false;g.partyQuestItems.push(id);if(msg)log(msg);diag('QUEST_ITEM_GAINED_3304',{id,quest:g?.campaign?.currentQuest,round:g?.round});return true}
  function removeQItem(id,msg){if(!qitem(id))return false;g.partyQuestItems=g.partyQuestItems.filter(x=>x!==id);if(msg)log(msg);diag('QUEST_ITEM_RETURNED_3304',{id,quest:g?.campaign?.currentQuest,round:g?.round});return true}
- function bannerEligible(h){return !!bearerAt(h,'LT142')&&Number(st().bannerUsed[h]||0)!==Number(g.round||0)}
- function consumeBanner(h){st().bannerUsed[h]=Number(g.round||0);log(`BANNER OF UNITY: ${heroDisplayName(h)}'s first Attack this round gains +1 Attack.`)}
 
  // LT136 — Explorer's Compass: replace the just-drawn valid tile with the next valid draw.
  function showPlacement(t,origin){pLoc=t;$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b><br><span class="good">Legal draw. Choose where/how to place it.</span>`;let p=legal(t,origin);p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render()}
@@ -10458,13 +10453,6 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
   }
   if(!tomeDialog1061.open)tomeDialog1061.showModal();
  };
-
- // LT142 — Banner of Unity adds Attack before Armor.
- const attack0=window.attack;window.attack=function(){let h=controlledHero(),eligible=bannerEligible(h),captured=null,beforeA=actions(h),oldChoose=window.chooseWeaponTarget,oldAV=window.activeAttackValue;if(typeof oldChoose==='function')window.chooseWeaponTarget=function(){let q=oldChoose.apply(this,arguments);captured=q;return q};if(eligible&&typeof oldAV==='function')window.activeAttackValue=function(){return oldAV.apply(this,arguments)+1};let r;try{r=attack0.apply(this,arguments)}finally{window.chooseWeaponTarget=oldChoose;window.activeAttackValue=oldAV}if(captured&&actions(h)<beforeA&&eligible)consumeBanner(h);return r};
- const rtAtk0=window.runtimeHeroAttackEnemy;window.runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let eligible=bannerEligible(h);if(eligible)bonus+=1;let r=rtAtk0.call(this,h,c,q,bonus,ignoreArmor);if(eligible)consumeBanner(h);return r};
- const aldAtk0=window.aldricCardAttack;window.aldricCardAttack=function(e,label){let eligible=bannerEligible('Aldric'),old=window.aldricBaseAttackValue;if(eligible&&typeof old==='function')window.aldricBaseAttackValue=function(){return old.apply(this,arguments)+1};let r;try{r=aldAtk0.apply(this,arguments)}finally{window.aldricBaseAttackValue=old}if(eligible)consumeBanner('Aldric');return r};
- const lyAtk0=window.lyraAttackEnemy;window.lyraAttackEnemy=function(e,label,bonus=0){let eligible=bannerEligible('Lyra'),r=lyAtk0.call(this,e,label,bonus+(eligible?1:0));if(eligible)consumeBanner('Lyra');return r};
- const serAtk0=window.seraphineAttackEnemy;window.seraphineAttackEnemy=function(e,label,bonus=0,ignoreArmor=false){let eligible=bannerEligible('Seraphine'),r=serAtk0.call(this,e,label,bonus+(eligible?1:0),ignoreArmor);if(eligible)consumeBanner('Seraphine');return r};
 
  // LT139 — Main Quest Reputation bonus.
  const resolve0=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){

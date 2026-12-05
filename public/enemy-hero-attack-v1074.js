@@ -286,8 +286,9 @@
   if(level(g,'Cassian')>=14&&party(g).filter(x=>inspired(g,x)).length>=3&&inspired(g,h))values.progression++;
   const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
   if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
-  const bannerBearer=party(g).find(x=>live(g,x)&&same(g,x,h)&&(g.inventory?.[x]||[]).some(item=>item.id==='LT142'&&num(item.qty)>0));
-  if(bannerBearer&&num(g.relicQuest3304?.bannerUsed?.[h],-1)!==R){values.relic++;g.relicQuest3304??={};g.relicQuest3304.bannerUsed??={};g.relicQuest3304.bannerUsed[h]=R}
+  const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  values.relic+=world.bannerAttackBonus(g,h);
+  world.recordBannerAttack(g,h);
   return {attackValue:Math.max(0,Object.values(values).reduce((sum,x)=>sum+x,0)),breakdown:values,ranged};
  }
  function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
