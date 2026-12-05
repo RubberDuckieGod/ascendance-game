@@ -629,29 +629,34 @@ test('CR199 room saves the Monument, Banner use, and resource spend together', {
  }
 });
 
-test('Q036 room victory unlocks a durable visit to the Legendary Forge without moving the party', {timeout: 20000}, async () => {
+function mountainHeartRoomFixture(instance){
+ const game=fixture(),descent={quest:'Q035',event:'WE012',day:2,outcome:'Completed'};
+ game.campaign={currentQuest:'Q036',activeEvent:'WE012',instanceId32537:instance,day:3,downtime:false,
+  lastQuestOutcome:descent,history:[descent],questStatus:{Q035:'Completed',Q036:'Available'},
+  c3SavedFacilities:{L089:true},professionMastery3280:{Enchanting:10},
+  c34Quest:{id:'Q036',resolved:false,flags:{transformed:true},objectives:Object.fromEntries([0,1,2].map(index=>
+   [`L124#${index}`,{loc:'L124',hp:0,max:2}]))}};
+ game.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,enemies:[{enemyId:'E068',type:'E068',name:'Heartforged King',hp:0}]}};
+ game.lyra.x=0;
+ return game;
+}
+
+test('Q036 room victory transfers one Eternal Forge Ember and unlocks a durable visit to the Legendary Forge', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-legendary-forge-room-'));
  const players = [];
  let host;
  try {
-  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
-  const descent = {quest:'Q035',event:'WE012',day:2,outcome:'Completed'};
   const instance = 'legendary-forge-room';
-  game.campaign = {currentQuest:'Q036',activeEvent:'WE012',instanceId32537:instance,day:3,downtime:false,
-   lastQuestOutcome:descent,history:[descent],questStatus:{Q035:'Completed',Q036:'Available'},
-   c3SavedFacilities:{L089:true},professionMastery3280:{Enchanting:10},
-   c34Quest:{id:'Q036',resolved:false,flags:{transformed:true},objectives:Object.fromEntries([0,1,2].map(index=>
-    [`L124#${index}`,{loc:'L124',hp:0,max:2}]))}};
-  game.tiles = {'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,enemies:[{enemyId:'E068',type:'E068',name:'Heartforged King',hp:0}]}};
-  game.lyra.x = 0;
+  const port = await reservePort(), game = mountainHeartRoomFixture(instance), file = path.join(dir, `${room}.json`);
   game.gold = 300;
   game.inventory.Aldric = [item('LT098',1),item('LT105',1),item('LT068',2)];
+  game.lootDeck.splice(1,0,'LT155');
   game.lootDiscard = ['LT032'];
   game.equipmentDecks = {Legendary:['EQ008','EQ027','EQ109','EQ119']};
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host = await startHost(dir,port);
-  const aldric = await connect(port,'Aldric');
-  players.push(aldric);
+  const aldric = await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
+  players.push(aldric,lyra);
   const initial = await aldric.state();
   assert.equal(legacy.legendaryForgeUnlocked(initial.data.game),false);
   const visit = {id:'craft-crown-at-legendary-forge',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR104',craftSite:'L089'};
@@ -660,15 +665,33 @@ test('Q036 room victory unlocks a durable visit to the Legendary Forge without m
   assert.match(locked.data.reason,/Campaign Downtime/);
 
   const choice = {id:'finish-mountain-heart',choice:'Harmonize',baseRevision:initial.revision,campaignId:instance,questEpoch33626:epoch};
-  const answer = await aldric.wait(aldric.send('Q036_MOUNTAIN_HEART_CHOICE',choice),packet=>
-   ['Q036_MOUNTAIN_HEART_CHOICE_ACK','Q036_MOUNTAIN_HEART_CHOICE_REJECTED'].includes(packet.type));
+  const choose=(player,command=choice)=>player.wait(player.send('Q036_MOUNTAIN_HEART_CHOICE',command),packet=>
+   ['Q036_MOUNTAIN_HEART_CHOICE_ACK','Q036_MOUNTAIN_HEART_CHOICE_REJECTED'].includes(packet.type)&&packet.data.id===command.id);
+  await fs.mkdir(file+'.tmp');
+  const failedChoice=await choose(aldric);
+  assert.match(failedChoice.data.reason,/decision could not be saved/);
+  const preVictory=await aldric.state();
+  assert.equal(preVictory.data.game.campaign.questStatus.Q036,'Available');
+  assert.deepEqual(preVictory.data.game.lootDeck,game.lootDeck);
+  assert.deepEqual(preVictory.data.game.inventory.Aldric,game.inventory.Aldric);
+  await fs.rmdir(file+'.tmp');
+  // The peer should see the same resource update without issuing a reward command.
+  const answer=await choose(aldric);
   assert.equal(answer.type,'Q036_MOUNTAIN_HEART_CHOICE_ACK',answer.data.reason);
+  assert.deepEqual(answer.data.receipt.mountainHeartEmber1061,{itemId:'LT155',status:'awarded',hero:'Aldric'});
+  const peerReceipt=await lyra.wait(0,packet=>packet.type==='RESOURCE_STATE'&&packet.data.reason==='mountain-heart-choice');
+  for(const resource of [answer.data.resource,peerReceipt.data]){
+   assert.deepEqual(resource.resources.lootDeck,game.lootDeck.filter(id=>id!=='LT155'));
+   assert.deepEqual(resource.resources.inventory.Aldric.filter(row=>row.id==='LT155'),[item('LT155',1)]);
+   assert.deepEqual(resource.resources.inventory.Lyra.filter(row=>row.id==='LT155'),[]);
+  }
   const victory = await aldric.state(), campaign = victory.data.game.campaign;
   assert.equal(campaign.questStatus.Q036,'Completed');
   assert.equal(campaign.c3MountainHeartChoice,'Harmonize');
   assert.equal(legacy.legendaryForgeUnlocked(victory.data.game),true);
   assert.equal(campaign.legacyLegendaryForge1061,false);
   assert.deepEqual(Object.values(victory.data.game.tiles).map(tile=>tile.id),['L124']);
+  assert.deepEqual(questRewards.mountainHeartChoiceReceipt(victory.data.game),answer.data.receipt);
 
   const token = legacy.token(victory.data.game);
   const selected = await aldric.command({id:'choose-craft-after-q036',op:'ACTIVITY',type:'Craft',token});
@@ -695,7 +718,7 @@ test('Q036 room victory unlocks a durable visit to the Legendary Forge without m
   assert.equal(accepted.data.result.resultName,'Crown of Resolve');
   assert.equal(accepted.data.result.goldSpent,220);
   assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>({id,qty})),[{id:'LT098',qty:1},{id:'LT105',qty:1},{id:'LT068',qty:2}]);
-  aldric.socket.terminate();
+  for(const player of players)player.socket.terminate();
   await stopHost(host);
   host = await startHost(dir,port);
   const rejoined = await connect(port,'Aldric',aldric.token);
@@ -703,13 +726,17 @@ test('Q036 room victory unlocks a durable visit to the Legendary Forge without m
   const replay = await rejoined.command(command);
   assert.equal(replay.data.duplicate,true);
   assert.deepEqual(replay.data.result,accepted.data.result);
+  const replayChoice=await choose(rejoined);
+  assert.equal(replayChoice.data.duplicate,true);
+  assert.deepEqual(replayChoice.data.receipt,answer.data.receipt);
+  assert.equal((await choose(rejoined,{...choice,id:'new-mountain-heart-command'})).type,'Q036_MOUNTAIN_HEART_CHOICE_REJECTED');
   const restored = await rejoined.state(), saved = JSON.parse(await fs.readFile(file,'utf8')).state;
   for(const state of [restored.data.game,saved.game]){
    assert.equal(state.gold,before.data.game.gold-220);
    assert.equal(state.actions,before.data.game.actions);
    assert.deepEqual(state.hero,before.data.game.hero);
    assert.deepEqual(state.tiles,before.data.game.tiles);
-   assert.deepEqual(state.inventory.Aldric,[...before.data.game.inventory.Aldric.filter(item=>item.kind==='equipment'),
+   assert.deepEqual(state.inventory.Aldric,[...before.data.game.inventory.Aldric.filter(item=>item.kind==='equipment'||item.id==='LT155'),
     {key:'equipment:EQ109',kind:'equipment',id:'EQ109',qty:1}]);
    assert.deepEqual(state.inventory.Lyra,before.data.game.inventory.Lyra);
    assert.deepEqual(state.equipmentDecks.Legendary,before.data.game.equipmentDecks.Legendary.filter(id=>id!=='EQ109'));
@@ -718,6 +745,73 @@ test('Q036 room victory unlocks a durable visit to the Legendary Forge without m
    assert.equal(legacy.legendaryForgeUnlocked(state),true);
   }
  } finally {
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+for(const status of ['awarded','held','spent','unverified'])test(`legacy Q036 room restores the Eternal Forge Ember as ${status}`, {timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-q036-ember-legacy-'));
+ const players=[];
+ let host;
+ try{
+  const port=await reservePort(),file=path.join(dir,`${room}.json`);
+  const prior=questRewards.finishMountainHeart(mountainHeartRoomFixture(`legacy-q036-ember-${status}`),'Seal',{id:'earlier-choice',actor:'Lyra'});
+  assert.equal(prior.error,undefined);
+  const game=prior.game,key=prior.receipt.key;
+  // The old release stored the canonical decision but did not settle the Ember.
+  delete game.campaign.questRewardReceipts33622[key].mountainHeartEmber1061;
+  if(status==='unverified')delete game.campaign.questRewardReceipts33622[key];
+  if(status==='awarded'||status==='unverified')game.lootDeck.splice(1,0,'LT155');
+  if(status==='held')game.inventory.Aldric.push(item('LT155',1));
+  if(status==='spent')game.lootDiscard.push('LT155');
+  const expectedDeck=status==='awarded'?game.lootDeck.filter(id=>id!=='LT155'):game.lootDeck;
+  const expectedInventory=structuredClone(game.inventory);
+  if(status==='awarded')expectedInventory.Lyra.push(item('LT155',1));
+  require('../public/party-resource-sources-v1058.js').migrate(game);
+  require('../public/party-resources-v1058.js').reconcile(game);
+  const resource={version:'3.31.0',seq:19};
+  game.resourceAuthority3310={...resource};
+  await fs.writeFile(file,JSON.stringify({state:{game,resourceAuthority3310:resource,adventureStarted32723:true}}));
+  const verify=state=>{
+   const restored=state.game,ember=questRewards.mountainHeartChoiceReceipt(restored)?.mountainHeartEmber1061;
+   assert.equal(restored.campaign.questStatus.Q036,'Completed');
+   assert.deepEqual(restored.lootDeck,expectedDeck);
+   assert.deepEqual(restored.inventory,expectedInventory);
+   assert.deepEqual(restored.lootDiscard,game.lootDiscard);
+   assert.equal(state.resourceAuthority3310.seq,status==='awarded'?20:19);
+   assert.deepEqual(restored.resourceAuthority3310,state.resourceAuthority3310);
+   if(status==='unverified')assert.equal(ember,undefined);
+   else{
+    assert.equal(ember?.status,status);
+    assert.equal(ember?.itemId,'LT155');
+    if(status==='awarded')assert.equal(ember.hero,'Lyra');
+   }
+  };
+
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric');players.push(aldric);
+  const migrated=await aldric.state();
+  verify(migrated.data);
+  verify(JSON.parse(await fs.readFile(file,'utf8')).state);
+  if(status==='awarded'){
+   const stale=structuredClone(migrated.data);
+   stale.game.lootDeck=game.lootDeck;
+   stale.game.inventory=game.inventory;
+   delete stale.game.campaign.questRewardReceipts33622[key].mountainHeartEmber1061;
+   const reply=await aldric.wait(aldric.send('GAME_PATCH_3322',{baseRevision:migrated.revision,questEpoch33626:epoch,state:stale}),
+    packet=>['STATE','GAME_PATCH_REJECTED_3322'].includes(packet.type));
+   assert.equal(reply.type,'STATE',reply.data.reason);
+   verify((await aldric.state()).data);
+  }
+  aldric.socket.terminate();
+  await stopHost(host);
+  host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',aldric.token);players.push(rejoined);
+  verify((await rejoined.state()).data);
+  verify(JSON.parse(await fs.readFile(file,'utf8')).state);
+ }finally{
   for(const player of players)player.socket.terminate();
   await stopHost(host);
   await fs.rm(dir,{recursive:true,force:true});

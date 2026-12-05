@@ -246,6 +246,14 @@ function parseSavedRoom3364(f){
   campaign.q012TrophiesLegacyChecked1061=true;
  }
  questRewards33622.historicalHeroWrit(saved.state.game);
+ const ember=questRewards33622.restoreMountainHeartEmber(saved.state.game);
+ if(ember?.status==='awarded'){
+  // The old resource sequence cannot describe the migrated physical card.
+  const state=saved.state,seq=Number(state.resourceAuthority3310?.seq??state.game.resourceAuthority3310?.seq??0);
+  const authority={version:ROOM_RESOURCE_VERSION_3310,seq:(Number.isSafeInteger(seq)&&seq>=0?seq:0)+1};
+  state.resourceAuthority3310=authority;
+  state.game.resourceAuthority3310={...authority};
+ }
  q012Banner1061.init(saved.state.game,{saved:true});
  return {raw,saved,state:saved.state};
 }

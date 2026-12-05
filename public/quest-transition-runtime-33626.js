@@ -245,6 +245,12 @@
   if(result.changed||result.error)window.render?.();
  }
  function finalePending(quest){return !!finaleRequest&&finaleRequest.room===mpRoom&&finaleRequest.quest===quest&&!g?.campaign?.[finales[quest].key]}
+ function showMountainHeartEmber(receipt){
+  const award=receipt?.mountainHeartEmber1061;
+  if(award?.status!=='awarded')return;
+  const hero=window.heroDisplayName?.(award.hero)||award.hero;
+  window.showLootNotice?.('Eternal Forge Ember',`${hero} received this for completing Heart of the Mountain.`);
+ }
  function chooseFinale(quest,choice){
   const finale=finales[quest];
   const rules=window.ascQuestRewardRules33622;
@@ -259,6 +265,7 @@
    g=result.game;
    questResolutionEpoch3283++;
    window.render?.();
+   showMountainHeartEmber(result.receipt);
    return true;
   }
   if(!remote()||!mpJoinReady){log(`Reconnect to the room before choosing the ${finale.name} outcome.`);window.render?.();return false}
@@ -420,7 +427,9 @@
    if(finale&&(message.type===`${finale.type}_ACK`||message.type===`${finale.type}_REJECTED`)){
     if(message.from!=='SERVER'||finaleRequest.room!==mpRoom||message.data?.id!==finaleRequest.id)return;
     clearTimeout(finaleRequest.timer);finaleRequest=null;
-    if(message.type===`${finale.type}_ACK`)applyCanonical(message);
+    if(message.type===`${finale.type}_ACK`){
+     if(applyCanonical(message)&&!message.data.duplicate)showMountainHeartEmber(message.data.receipt);
+    }
     else{
      log(message.data.reason||`The room rejected the ${finale.name} choice.`);
      window.mpSend('REQUEST_STATE',{});window.render?.();
