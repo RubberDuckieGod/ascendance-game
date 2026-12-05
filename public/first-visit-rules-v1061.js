@@ -785,7 +785,48 @@ function altarReward(g,tile,hero,choice,{random=Math.random}={}){
 function altarRewardLog(reward){
  return reward.cleanse?`${altarName} — removed ${reward.cleanse.condition} from ${reward.cleanse.hero}.`:depositRewardLog(reward);
 }
+const ancientOfferingName='Ancient Offering';
+function offeringRecipients(g,tile,hero){
+ return tile?.id==='L011'&&siteRewardAt(g,tile,hero)?here(g,keyOf(g,hero)):[];
+}
+function offeringOptions(g,tile,hero){
+ const recipients=offeringRecipients(g,tile,hero);
+ if(!recipients.length)return [];
+ const cardRecipients=recipients.filter(target=>drawCount(g,target)>0);
+ const options=optionRows([
+  ['loot','Draw 1 source-matched Loot card',siteRewardLoot(g,tile,hero).length>0,'No source-matched Loot card remains.'],
+  ['hero-card','Draw 1 Hero card',cardRecipients.length>0,'No living Hero here has a Hero card to draw.'],
+  ['blessed','Gain Blessed until the end of their next turn',true],
+ ]);
+ options[1].eligibleRecipients=cardRecipients;
+ return options;
+}
+function offeringReward(g,tile,hero,choice,{random=Math.random,recipient}={}){
+ const option=offeringOptions(g,tile,hero).find(row=>row.id===choice);
+ if(!option?.available)return {error:option?.reason||'Choose an available Ancient Offering at the cleared Forgotten Shrine.'};
+ const reward={name:ancientOfferingName,choice,itemIds:[]};
+ if(choice==='loot'){
+  const result=drawRewardLoot(g,tile,hero,1,null,random,option.reason);
+  return result.error?result:{...reward,...result};
+ }
+ if(!offeringRecipients(g,tile,hero).includes(recipient))return {error:'Choose a living Hero at Forgotten Shrine.'};
+ if(choice==='hero-card'){
+  if(!option.eligibleRecipients.includes(recipient))return {error:'This Hero has no card to draw.'};
+  const count=healRules().draw(g,recipient,1,{actor:hero,random});
+  return {...reward,heroCard:{hero:recipient,count}};
+ }
+ if(!grant(g,recipient,'Blessed@n',{id:'L011',owner:hero},{random}))return {error:'This Hero cannot gain Blessed now.'};
+ return {...reward,blessed:{hero:recipient}};
+}
+function offeringRewardLog(reward){
+ if(reward.heroCard)return `${ancientOfferingName} — ${reward.heroCard.hero} drew 1 Hero card.`;
+ if(reward.blessed)return `${ancientOfferingName} — ${reward.blessed.hero} gained Blessed until the end of their next turn.`;
+ return workshopRewardLog(reward);
+}
 const afterEncounterRewards={
+ L011:{action:'ancient-offering',name:ancientOfferingName,label:ancientOfferingName,panel:'forgottenShrineOffering1061',button:'forgottenShrineReward',
+  options:offeringOptions,award:offeringReward,log:offeringRewardLog,recipients:offeringRecipients,
+  targetChoices:['hero-card','blessed'],targetLabel:'Hero for the Offering'},
  L014:{action:'headstone',name:headstoneName,label:headstoneName,panel:'weatheredHeadstone1061',button:'weatheredHeadstoneReward',
   options:headstoneOptions,award:headstoneReward,log:headstoneRewardLog},
  L024:{action:'altar',name:altarName,label:altarName,panel:'desecratedAltar1061',button:'desecratedAltarReward',

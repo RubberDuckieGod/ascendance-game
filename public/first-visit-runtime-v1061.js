@@ -103,6 +103,8 @@ function rewardNames(reward){
  const names=(reward?.itemIds||[]).map(id=>lootById(id)?.name||equipmentById(id)?.name||id);
  if(reward?.gold)names.push(`${reward.gold} Gold`);
  if(reward?.recovery)names.push(`${heroDisplayName(reward.recovery.hero)} recovered ${reward.recovery.healed} Health`);
+ if(reward?.heroCard)names.push(`${heroDisplayName(reward.heroCard.hero)} drew 1 Hero card`);
+ if(reward?.blessed)names.push(`${heroDisplayName(reward.blessed.hero)} gained Blessed`);
  return names;
 }
 async function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
@@ -174,18 +176,21 @@ function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
   const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
   const options=choice.options(gg,tile,h);
   const recipients=choice.recipients?.(gg,tile,h)||[];
+  const needsTarget=option=>(choice.targetChoices||['loot']).includes(option.id);
   let recipient;
-  if(recipients.length&&options.some(option=>option.id==='loot'&&option.available)){
-   const label=make('label','Hero to recover');
+  if(recipients.length&&options.some(option=>needsTarget(option)&&option.available)){
+   const label=make('label',choice.targetLabel||'Hero to recover');
    recipient=make('select');recipient.disabled=!available;
    for(const hero of recipients){const option=make('option',heroDisplayName(hero));option.value=hero;recipient.append(option)}
    recipient.value=recipients.includes(priorRecipient)?priorRecipient:h;
    label.append(recipient);list.append(label);
   }
   for(const option of options){
-   const button=btn(option.label,()=>void claimReward(tile.id,choice,record,option.id,box,option.id==='loot'?recipient?.value:null));
+   const button=btn(option.label,()=>void claimReward(tile.id,choice,record,option.id,box,needsTarget(option)?recipient?.value:null));
    button.dataset[choice.button]=option.id;
-   button.disabled=!available||!option.available;
+   const update=()=>{button.disabled=!available||!option.available||
+    !!option.eligibleRecipients&&!option.eligibleRecipients.includes(recipient?.value)};
+   update();if(option.eligibleRecipients)recipient?.addEventListener('change',update);
    if(option.reason){
     const explanation=make('div',option.reason);explanation.className='muted';
     list.append(button,explanation);
