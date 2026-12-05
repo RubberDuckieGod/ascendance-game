@@ -892,6 +892,72 @@ test('Old Battlefield rolls Forgotten Relics only after its entered combat and t
  for(const field of ['lootDeck','inventory','firstVisitCaches1061','firstVisit1061'])assert.deepEqual(saved[field],awarded[field],field);
 });
 
+test('Q004 room Hunt transfers the stocked Talon and Feathers after the paid Owlbear defeat',{timeout:20000},async t=>{
+ const world=require('../public/enemy-world-v1074.js'),stats=require('../public/enemy-hero-attack-v1074.js');
+ const sealed={id:'LT090',qty:1,sealed:true},stock=['LT089','LT089','LT090','LT089','LT031',sealed];
+ const r=await cacheRoom(t,'L022',[],stock,[],null,g=>{
+  Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+  Object.assign(g.tiles['1,0'],{name:'Hidden Grove',terrain:'Forest',type:'Grove',visited:true,enc:false,revealed:true});
+  g.heroRuntimeStates.Rowan.x=1;
+  g.equipped.Rowan.Weapon='EQ008';
+ });
+ const {rowan,aldric}=r,begin={id:'begin-owlbear-hunt',tileKey:'1,0'};
+ assert.equal((await aldric.rpc('MECHANICS_COMMAND','Q004_OWLBEAR_HUNT_1061',begin)).type,'MECHANICS_COMMAND_REJECTED');
+ const started=await rowan.rpc('MECHANICS_COMMAND','Q004_OWLBEAR_HUNT_1061',begin);
+ assert.equal(started.type,'MECHANICS_COMMAND_ACK',started.data.reason);
+ assert.equal(started.data.result.cost,0);
+ const initial=r.read().game;
+ assert.deepEqual(initial.lootDeck,stock);
+ assert.equal(initial.campaign.owlbearHuntVictory1061,undefined);
+ const hunt=initial.owlbearHunt1061,peerAt=aldric.messages.length;
+ let lethal;
+ for(let strike=0;strike<3;strike++){
+  const paid=await rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const trial=structuredClone((await rowan.canonical()).data.game);
+  const enemy=trial.tiles['1,0'].enemies.find(row=>row.enemyUid1074===hunt.uid);
+  const beforeHp=enemy.hp,beforeState=structuredClone(enemy.enemyState1074||{});
+  const attack={eventId:`owlbear-basic-${strike}`,attackerId:'Rowan',isAttack:true,melee:true,weaponAttack:true,damageType:'Physical'};
+  const value=stats.resolve(trial,'Rowan',{key:'1,0'},{primaryWeaponOnly:true,enemy}).attackValue;
+  const incoming=Math.max(0,value-world.effectiveEnemyArmor(trial,enemy,attack));
+  const hit=world.damageEnemy(trial,enemy,incoming,attack);
+  const enemyId=enemy.roomEnemyId3301;
+  const command={id:attack.eventId,sourceHash1074:world.C.source.sha256,
+   changes:[{enemyId,hpDelta:-hit.damage,...(hit.defeated?{remove:true}:{})}],
+   enemyEvents1074:[{enemyId,attack,beforeState,incoming,afterDamage:hit.damage}]};
+  if(hit.defeated){
+   fs.mkdirSync(r.file+'.tmp');
+   try{
+    const refused=await rowan.rpc('COMBAT_COMMAND',null,command);
+    assert.equal(refused.type,'COMBAT_COMMAND_REJECTED');
+    assert.match(refused.data.reason,/could not be saved/);
+    const prior=(await aldric.canonical()).data.game;
+    assert.equal(prior.tiles['1,0'].enemies.find(row=>row.roomEnemyId3301===enemyId).hp,beforeHp);
+    assert.deepEqual(prior.lootDeck,stock);
+    assert.equal(prior.campaign.owlbearHuntVictory1061,undefined);
+   }finally{fs.rmdirSync(r.file+'.tmp');}
+  }
+  const result=await rowan.rpc('COMBAT_COMMAND',null,command);
+  assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+  if(hit.defeated){lethal=command;break;}
+ }
+ assert.ok(lethal,'The paid Attacks defeated the Hunt’s bound Owlbear.');
+ const after=(await aldric.canonical()).data.game;
+ const receipt=after.campaign.owlbearHuntVictory1061;
+ assert.deepEqual(receipt,{instance:after.campaign.instanceId32537,uid:hunt.uid,tileKey:'1,0',hero:'Rowan',round:1,
+  itemId:'LT089',quantity:3,talon:{hero:'Rowan',itemId:'LT090',quantity:1}});
+ assert.deepEqual(after.inventory.Rowan,[loot('LT089',3),loot('LT090',1)]);
+ assert.deepEqual(after.inventory.Aldric,[]);
+ assert.deepEqual(after.lootDeck,['LT031',sealed]);
+ await aldric.wait(peerAt,packet=>packet.type==='RESOURCE_STATE'&&packet.data.resources.inventory.Rowan.some(row=>row.id==='LT090'));
+ assert.equal((await rowan.rpc('COMBAT_COMMAND',null,lethal)).data.duplicate,true);
+ await r.restart();
+ const peer=await r.join('Aldric'),saved=(await peer.canonical()).data.game;
+ assert.deepEqual(saved.campaign.owlbearHuntVictory1061,receipt);
+ assert.deepEqual(saved.inventory,after.inventory);
+ assert.deepEqual(saved.lootDeck,after.lootDeck);
+});
+
 test('L024 paid First Visit gives its owner one source-matched Corrupted Totem Core across restart',{timeout:20000},async t=>{
  const printed=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN030');
  const stock=['LT095','LT100'];
