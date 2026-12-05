@@ -4067,6 +4067,112 @@ for(const scenario of [
  assert.deepEqual(receipts.map(row=>[row.searchId,row.amount,row.status]),scenario.award?[[scenario.search,scenario.award,'awarded']]:[]);
 });
 
+test('SD071 draws each Hero’s own next card and folds one printed modifier into its authorized Encounter',{timeout:20000},async()=>{
+ const name='ENEMY1074-'+(++roomSerial),card=(id,uid)=>({id,uid,name:uid});
+ const g=fixture('E001',{setup(game){
+  Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(game.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],
+   searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  game.partyHeroes.push('Rowan');
+  game.hero.x=1;
+  game.heroDeck=[card('H001-001','silence-aldric-first'),card('H001-002','silence-aldric-second')];
+  game.lyraDeck=[card('H002-003','lyra-turn-one'),card('H002-004','lyra-turn-two'),
+   card('H002-001','silence-lyra-first'),card('H002-002','silence-lyra-second')];
+  game.heroRuntimeStates={Rowan:{x:2,y:0,hp:9,maxHp:9,actions:0,deck:[],hand:[],
+   discard:[card('H005-001','silence-rowan-discard')],conditions:[]}};
+  game.inventory.Rowan=[];game.equipped.Rowan={Accessory:[]};
+  game.searchDeck=[{id:'SD071',name:'Unnatural Silence',elig:['Forest','Ruins','Cave']}];
+  game.encDeck=[
+   {id:'EN020',name:'Forest Shrine',type:'Respite',a:'Recover 1 Health each',b:'Remove one Condition'},
+   {id:'EN030',name:'Quiet Road',type:'Respite',a:'Recover 1 Health each',b:'One Hero may Rest'},
+  ];
+ }});
+ const file=path.join(dir,name+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ const join=async(hero,token)=>{
+  const player=await connect(name,hero);
+  await player.wait(player.send('JOIN',token?{rejoinToken3321:token}:{}),m=>m.type==='ROOM_STATE');
+  return player;
+ };
+ const owner=await join('Lyra'),ally=await join('Aldric'),rowan=await join('Rowan');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const draw=await owner.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD071']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.id,'SD071');
+ const previous=(await ally.canonical()).data;
+ assert.equal(previous.game.lyra.actions,0);
+ assert.deepEqual(previous.game.lyraHand.map(c=>c.uid),['lyra-turn-one','lyra-turn-two']);
+ assert.deepEqual(previous.game.heroHand,[]);
+ assert.deepEqual(previous.game.heroRuntimeStates.Rowan.hand,[]);
+ assert.equal((await ally.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ const resolve=()=>owner.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'RESOLVE-UNNATURAL-SILENCE'});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const rejected=await resolve();
+  assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(rejected.data.reason,/could not be saved/);
+  const kept=(await ally.canonical()).data;
+  assert.equal(kept.explorationAuthority3305.pendingByHero.Lyra.card.id,'SD071');
+  assert.deepEqual(kept.game.lyraHand,previous.game.lyraHand);
+  assert.deepEqual(kept.game.heroHand,[]);
+  assert.deepEqual(kept.game.heroRuntimeStates.Rowan.hand,[]);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const followed=await resolve();
+ assert.equal(followed.type,'EXPLORATION_COMMAND_ACK',followed.data.reason);
+ const {result,heroState}=followed.data;
+ assert.equal(result.directTravelSearch,'SD071');
+ assert.deepEqual(result.unnaturalSilenceDraws1061,{Lyra:1,Aldric:1,Rowan:1});
+ assert.ok(heroState?.heroes?.Rowan);
+ const pending=result.pending;
+ assert.equal(pending.card.id,'EN020');
+ assert.equal(pending.source,'Search Card');
+ assert.equal(pending.severityMode,'rolled');
+ assert.ok(pending.baseRoll>=1&&pending.baseRoll<=6);
+ assert.equal(pending.worldModifier,2);
+ assert.equal(pending.severity,pending.baseRoll+2);
+ assert.equal((await resolve()).data.duplicate,true);
+ const assertDraws=state=>{
+  assert.deepEqual(state.heroHand.map(c=>c.uid),['silence-aldric-first']);
+  assert.deepEqual(state.heroDeck.map(c=>c.uid),['silence-aldric-second']);
+  assert.deepEqual(state.lyraHand.map(c=>c.uid),['lyra-turn-one','lyra-turn-two','silence-lyra-first']);
+  assert.deepEqual(state.lyraDeck.map(c=>c.uid),['silence-lyra-second']);
+  assert.deepEqual(state.heroRuntimeStates.Rowan.hand.map(c=>c.uid),['silence-rowan-discard']);
+  assert.deepEqual(state.heroRuntimeStates.Rowan.discard,[]);
+  assert.equal(state.lyra.actions,0);
+  assert.equal(state.tiles['0,0'].searchCount,1);
+  assert.deepEqual(state.encDeck.map(entry=>entry.id),['EN030']);
+ };
+ assertDraws((await ally.canonical()).data.game);
+ const current=await ally.canonical();
+ const old=copy(current.data);
+ for(const zone of ['heroHand','heroDeck','lyraHand','lyraDeck'])old.game[zone]=copy(previous.game[zone]);
+ old.game.heroRuntimeStates.Rowan=copy(previous.game.heroRuntimeStates.Rowan);
+ const response=await ally.wait(ally.send('GAME_PATCH_3322',{baseRevision:current.revision,state:old}),
+  m=>['STATE','STATE_REJECTED','GAME_PATCH_REJECTED_3322'].includes(m.type));
+ assert.ok(response.type);
+ assertDraws((await owner.canonical()).data.game);
+ const token=(await rowan.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(rowan.ws,'close');rowan.ws.close();await closed;
+ const restored=await join('Rowan',token);
+ assertDraws((await restored.canonical()).data.game);
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+ assertDraws(disk.game);
+ assert.equal(disk.explorationAuthority3305.pendingByHero.Lyra.encounterSerial33621,pending.encounterSerial33621);
+ const resolved=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ if((await owner.canonical()).data.game.roomAuthority3300.turnHero==='Lyra'){
+  assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ }
+ const nextHero=await ally.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(nextHero.type,'TURN_COMMAND_ACK',nextHero.data.reason);
+ const ordinary=await ally.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:1,y:0},worldModifier:1});
+ assert.equal(ordinary.type,'EXPLORATION_COMMAND_ACK',ordinary.data.reason);
+ assert.equal(ordinary.data.result.pending.card.id,'EN030');
+ assert.equal(ordinary.data.result.pending.worldModifier,1);
+ assert.equal(ordinary.data.result.pending.severity,ordinary.data.result.pending.baseRoll+1);
+});
+
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
  const {a,b,name}=await room('E004',{setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});

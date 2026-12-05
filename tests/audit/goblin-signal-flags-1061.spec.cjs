@@ -418,6 +418,7 @@ const directTravelSearches = [
   {search:'SD063',name:'Distant War Horn',location:'L001',modifier:1},
   {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1},
   {search:'SD067',name:'Echoing Growl',location:'L012',modifier:0},
+  {search:'SD071',name:'Unnatural Silence',location:'L001',modifier:1},
   {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1,fixed:5},
   {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1,fixed:1},
 ];
@@ -437,6 +438,11 @@ for (const scenario of directTravelSearches) for (const online of [false, true])
         await page.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Garruk');
       }
       await drawSearch(page, scenario.search, scenario.name);
+      const hands=(game=g)=>Object.fromEntries(game.partyHeroes.map(hero=>{
+        const state=game.heroRuntimeStates[hero];
+        return [hero,{hand:state.hand.map(card=>card.uid),deck:state.deck.map(card=>card.uid)}];
+      }));
+      const before=scenario.search==='SD071'?await page.evaluate(hands):null;
       await page.locator('#resolveSearch').click();
       await encounterPending(page);
       const taken = await page.evaluate(() => ({
@@ -446,16 +452,23 @@ for (const scenario of directTravelSearches) for (const online of [false, true])
       }));
       const expected = Math.max(1, (scenario.fixed ?? taken.base+taken.world) + scenario.modifier);
       expect(taken).toMatchObject({severity:expected,searchCount:1,actions:2,next:0,queued:0});
+      const expectedHands=before&&Object.fromEntries(Object.entries(before).map(([hero,{hand,deck}])=>{
+        expect(deck.length).toBeGreaterThan(0);
+        return [hero,{hand:[...hand,deck[0]],deck:deck.slice(1)}];
+      }));
+      if(expectedHands)await expect.poll(()=>page.evaluate(hands)).toEqual(expectedHands);
       if(peer){
         const state=await canonical(peer);
         expect(state.explorationAuthority3305.pendingByHero.Garruk).toMatchObject({kind:'encounter',severity:expected,card:{id:'EN030'}});
         expect(state.game.tiles['0,0'].searchCount).toBe(1);
+        if(expectedHands)expect(await peer.evaluate(hands,state.game)).toEqual(expectedHands);
       }
       await page.locator('#resolveEnc').click();
       await page.waitForFunction(() => !pEnc);
       const settled={encounterDiscard:['EN030'],searches:1};
       expect(await current(page)).toMatchObject(settled);
       if(peer)await expect.poll(()=>current(peer),{timeout:15000}).toMatchObject(settled);
+      if(expectedHands)expect(await page.evaluate(hands)).toEqual(expectedHands);
       expect(errors).toEqual([]);
     }finally{ if(peer)await peer.close(); }
   });

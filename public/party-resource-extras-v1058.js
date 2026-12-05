@@ -13,6 +13,10 @@ const eid=e=>String(e?.workbookId||e?.enemyId||e?.type||'');
 const q=g=>g.campaign?.genericQuest?.id===quest(g)?g.campaign.genericQuest:null;
 const ecount=(g,t)=> (t?.enemies||[]).filter(e=>Number(e.hp)>0).length;
 const receipt=(g,k,id)=>R.sourceReceipt(g,k,id);
+function unnaturalSilence(g,random=Math.random){
+ const cards=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+ return Object.fromEntries(living(g).map(hero=>[hero,cards.draw(g,hero,1,{random})]));
+}
 function setup(g){if(!active(g)||g.campaign.activeEvent!=='WE003'||g.partyResourceSetupOpen1058!==true)return {spent:0};const key=receipt(g,'we003','setup');g.partyResourceReceipts1058??={};if(own(g.partyResourceReceipts1058,key))return {spent:0,duplicate:true};const n=R.balances(g).supply>0?1:0;g.partySupplies33615=R.balances(g).supply-n;g.partyResourceReceipts1058[key]=true;return {spent:n};}
 function evidenceObjective(g){return ['Q013','Q014','Q016'].includes(quest(g));}
 function usesEvidence(g){return ['Q013','Q014','Q015','Q016'].includes(quest(g));}
@@ -130,5 +134,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

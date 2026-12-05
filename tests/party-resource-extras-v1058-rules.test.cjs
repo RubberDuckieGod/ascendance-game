@@ -34,3 +34,21 @@ test('WE006 Encounter, paid suspect, and next Quest share a single testimony wai
  next.campaign.activeEvent='WE007';
  assert.equal(C.suspicion(next,'encounter','out-of-scope').changed,false);
 });
+
+test('Unnatural Silence draws only from the eligible owner’s deck or discard',()=>{
+ const g=fresh();
+ g.partyHeroes=['Aldric','Lyra','Rowan','Seraphine'];
+ g.heroHand=[{id:'H001-001',uid:'aldric-held'}];
+ g.heroDeck=[{id:'H001-002',uid:'aldric-draw'}];
+ g.lyra={hp:0};g.lyraDeck=[{id:'H002-001',uid:'lyra-downed'}];g.lyraHand=[];
+ g.heroRuntimeStates={Rowan:{hp:8,deck:[],hand:[],discard:[{id:'H005-001',uid:'rowan-reshuffled'}]}};
+ g.seraphine={hp:11};g.seraphineDeck=[];g.seraphineDiscard=[];g.seraphineHand=[];
+ eq(C.unnaturalSilence(g,()=>0.5),{Aldric:1,Rowan:1,Seraphine:0});
+ eq(g.heroHand.map(card=>card.uid),['aldric-held','aldric-draw']);
+ eq(g.heroDeck,[]);
+ eq(g.lyraDeck.map(card=>card.uid),['lyra-downed']);
+ eq(g.lyraHand,[]);
+ eq(g.heroRuntimeStates.Rowan.hand.map(card=>card.uid),['rowan-reshuffled']);
+ eq(g.heroRuntimeStates.Rowan.discard,[]);
+ eq(g.seraphineHand,[]);
+});
