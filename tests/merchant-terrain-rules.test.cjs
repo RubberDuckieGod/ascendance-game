@@ -3,7 +3,7 @@ const R=require('../public/merchant-terrain-rules-33627.js');
 const heroes=['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha'];
 const clone=x=>JSON.parse(JSON.stringify(x));
 function fixture(h='Aldric'){
- const g={partyHeroes:[h],phase:'Hero Phase',round:4,gold:100,reputation:0,hero:{x:0,y:0},hp:10,actions:3,lyra:{hp:8,actions:3,x:0,y:0},seraphine:{hp:11,actions:3,x:0,y:0},heroRuntimeStates:{},inventory:{[h]:[]},equipped:{[h]:{Accessory:['EQ098']}},campaign:{currentQuest:'Q002'},tiles:{'0,0':{id:'L001',traits:['Outdoor'],enemies:[]}}};
+ const g={partyHeroes:[h],phase:'Hero Phase',round:4,gold:100,reputation:0,equipmentDecks:{Common:['EQ097']},hero:{x:0,y:0},hp:10,actions:3,lyra:{hp:8,actions:3,x:0,y:0},seraphine:{hp:11,actions:3,x:0,y:0},heroRuntimeStates:{},inventory:{[h]:[]},equipped:{[h]:{Accessory:['EQ098']}},campaign:{currentQuest:'Q002'},tiles:{'0,0':{id:'L001',traits:['Outdoor'],enemies:[]}}};
  for(const hero of heroes)g.heroRuntimeStates[hero]={hp:10,actions:3,x:0,y:0};
  return g;
 }
@@ -47,7 +47,7 @@ test('SD080 expires without an affordable physical copy and the owner can declin
  const empty=fixture();empty.equipmentDecks={Common:[]};empty.lootDeck=[{id:'LT096',sealed:true},'LT113'];
  assert.equal(R.searchOffer(empty,lostMerchant).opened,false);assert.equal(empty.activeMerchant.expired,true);
  assert.ok(R.purchase(empty,'Aldric','LT001','loot').error);
- const full=fixture();full.lootDeck=['LT096'];full.inventory.Aldric=[{kind:'loot',id:'LT096',qty:R.definition('LT096','loot').stack}];
+ const full=fixture();full.equipmentDecks={Common:[]};full.lootDeck=['LT096'];full.inventory.Aldric=[{kind:'loot',id:'LT096',qty:R.definition('LT096','loot').stack}];
  assert.equal(R.searchOffer(full,lostMerchant).opened,false);
  const poor=fixture();poor.gold=7;poor.lootDeck=['LT096'];
  assert.equal(R.searchOffer(poor,lostMerchant).opened,false);
@@ -74,6 +74,90 @@ test('zero-Action attempted movement preserves the equipped Charm privilege',()=
 
 test('merchant retry context survives unrelated resources but not changed price, offer, location, round or Encounter',()=>{
  const make=()=>{const g=fixture();g.campaign.instanceId32537='shop-1';g.mechanics33621={encounterSerial:5};R.encounterOffer(g,encounter('EN011',2));return g};
- const g=make(),key=R.purchaseContext(g,'Aldric','EQ097');assert.ok(key);g.gold=80;g.partyLore1058=1;assert.equal(R.purchaseContext(g,'Aldric','EQ097'),key);
- for(const edit of [g=>g.reputation=3,g=>g.activeMerchant.discountUsed=true,g=>g.activeMerchant.closed=true,g=>g.activeMerchant.sourceCard='EN029',g=>g.round++,g=>g.mechanics33621.encounterSerial++,g=>g.hero.x=1]){const t=make();edit(t);assert.notEqual(R.purchaseContext(t,'Aldric','EQ097'),key)}
+ const g=make(),key=R.purchaseContext(g,'Aldric','EQ097');assert.ok(key);g.gold=80;g.partyLore1058=1;g.reputation=3;assert.equal(R.purchaseContext(g,'Aldric','EQ097'),key);
+ for(const edit of [g=>g.campaign.activeEvent='WE002',g=>g.activeMerchant.discountUsed=true,g=>g.activeMerchant.closed=true,g=>g.activeMerchant.sourceCard='EN029',g=>g.round++,g=>g.mechanics33621.encounterSerial++,g=>g.hero.x=1]){const t=make();edit(t);assert.notEqual(R.purchaseContext(t,'Aldric','EQ097'),key)}
+});
+
+test('EN011 uses its fixed prices, physical rarity stock, and one shared paid purchase in the discount bands',()=>{
+ const guards=(band)=>R.guardedRoster(band,2).map((type,index)=>({type,roomEnemyId3301:'guard-'+index,hp:1}));
+ for(const sample of [
+  {severity:1,band:0,discount:10,stock:['Common'],item:'EQ097',price:55},
+  {severity:3,band:1,discount:0,stock:['Common','Uncommon','Rare','Epic','Legendary'],item:'EQ004',price:125},
+  {severity:5,band:2,discount:20,stock:['Common','Uncommon'],item:'EQ004',price:105},
+  {severity:7,band:3,discount:25,stock:['Common','Uncommon','Rare','Epic','Legendary'],item:'EQ005',price:310},
+ ]){
+  const g=fixture(),p={...encounter('EN011',sample.severity),encounterSerial33621:2};
+  g.partyHeroes.push('Lyra');g.inventory.Lyra=[];g.gold=1000;g.reputation=5;
+  g.equipmentDecks.Uncommon=['EQ004'];g.equipmentDecks.Rare=['EQ005'];g.equipmentDecks['Legendary Artifact']=['EQ012'];
+  g.tiles['0,0'].enemies=guards(sample.band);
+  const opened=R.encounterOffer(g,p,g.tiles['0,0'].enemies,true);
+  assert.equal(opened.offer.discount,sample.discount);
+  assert.deepEqual(opened.offer.rarities,sample.stock);
+  if(sample.band){
+   assert.equal(opened.pending,true);assert.ok(R.quote(g,'Aldric',sample.item).error);
+   R.recordGuardDefeats(g,g.tiles['0,0'].enemies.map(enemy=>({enemyId:enemy.roomEnemyId3301,hpBefore:1,hpAfter:0})));
+   g.tiles['0,0'].enemies=[];
+   assert.equal(R.completeGuardedOffer(g),true);
+  }else assert.equal(opened.opened,true);
+  assert.equal(R.access(g,'Aldric').salesAllowed,sample.band===1);
+  assert.equal(R.quote(g,'Lyra',sample.item).price,sample.price);
+  if(sample.band===0)assert.match(R.quote(g,'Lyra','EQ004').error,/not available/);
+  if(sample.band===2)assert.match(R.quote(g,'Lyra','EQ005').error,/not available/);
+  assert.match(R.quote(g,'Lyra','EQ012').error,/not available/);
+  assert.match(R.quote(g,'Lyra','EQ002').error,/stocked/);
+  assert.match(R.quote(g,'Lyra','LT001','loot').error,/stocked Equipment/);
+  const purchase=R.purchase(g,'Lyra',sample.item);
+  assert.equal(purchase.price,sample.price);
+  assert.equal(g.gold,1000-sample.price);
+  assert.deepEqual(g.inventory.Aldric,[]);
+  assert.deepEqual(g.inventory.Lyra.map(item=>item.id),[sample.item]);
+  assert.equal(Object.values(g.equipmentDecks).flat().includes(sample.item),false);
+  assert.ok(R.quote(g,'Aldric',sample.item).error);
+  assert.equal(!!g.activeMerchant.closed,sample.band!==1);
+  if(sample.band===1)assert.equal(R.purchase(g,'Aldric','EQ097').price,65);
+ }
+});
+
+test('EN011 keeps the exact guard gate across movement and rejects an opponent who merely left play',()=>{
+ const g=fixture(),p={...encounter('EN011',5),encounterSerial33621:2};
+ g.tiles['0,0'].id='L047';
+ const enemies=R.guardedRoster(2,2).map((type,index)=>({type,hp:1,roomEnemyId3301:'guard-'+index}));
+ const [one,moving,last]=enemies;
+ g.tiles['0,0'].enemies=enemies;
+ assert.equal(R.encounterOffer(g,p,enemies,true).pending,true);
+ assert.equal(R.access(g,'Aldric'),null);
+ assert.equal(R.quote(g,'Aldric','EQ097').error,'This item is not available from this merchant.');
+ R.recordGuardDefeats(g,[{enemyId:one.roomEnemyId3301,hpBefore:1,hpAfter:0}]);
+ g.tiles['0,0'].enemies=[last];g.tiles['1,0']={enemies:[moving]};
+ assert.equal(R.completeGuardedOffer(g),false);
+ assert.equal(R.access(g,'Aldric'),null);
+ R.recordGuardDefeats(g,[{enemyId:last.roomEnemyId3301,hpBefore:1,hpAfter:0}]);
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[];
+ assert.equal(R.completeGuardedOffer(g),false);
+ assert.equal(g.pendingMerchant320.failed,true);
+ assert.equal(g.activeMerchant,undefined);
+ assert.deepEqual(g.encDiscard.map(card=>card.id),['EN011']);
+ assert.equal(R.access(g,'Aldric').name,'Merchant Caravan');
+});
+
+test('EN011 applies the existing whole-Gold price convention to WE002 before the printed flat discount',()=>{
+ const g=fixture();
+ g.campaign.activeEvent='WE002';g.equipmentDecks.Common=['EQ002'];g.reputation=5;
+ const p={...encounter('EN011',1),encounterSerial33621:2};
+ assert.equal(R.encounterOffer(g,p,[],true).opened,true);
+ assert.equal(R.quote(g,'Aldric','EQ002').price,40);
+});
+
+test('EN011 earns the Caravan offer from its own guard but cannot waive the Location’s hostile-Enemy trading restriction',()=>{
+ const g=fixture(),p={...encounter('EN011',3),encounterSerial33621:2};
+ const guard={type:'E001',hp:1,roomEnemyId3301:'guard'},unrelated={type:'E004',hp:1,roomEnemyId3301:'other'};
+ g.tiles['0,0'].id='L047';g.tiles['0,0'].enemies=[guard,unrelated];
+ assert.equal(R.encounterOffer(g,p,[guard],true).pending,true);
+ R.recordGuardDefeats(g,[{enemyId:'guard',hpBefore:1,hpAfter:0}]);
+ g.tiles['0,0'].enemies=[unrelated];
+ assert.equal(R.completeGuardedOffer(g),true);
+ assert.equal(g.activeMerchant.sourceCard,'EN011');
+ assert.ok(R.quote(g,'Aldric','EQ097').error);
+ g.tiles['0,0'].enemies=[];
+ assert.equal(R.quote(g,'Aldric','EQ097').price,65);
 });

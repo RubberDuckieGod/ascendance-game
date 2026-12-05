@@ -4356,3 +4356,106 @@ test('EQ016 refuses a sponsor’s Reckless Assault choice for an allied Heroic C
  assert.equal(after.actions,before.actions);
  assert.equal(one(after).hp,one(before).hp-3);
 });
+
+for(const scenario of [
+ {severity:1,enemies:[],item:'EQ097',price:55},
+ {severity:3,enemies:['E001'],item:'EQ004',price:125},
+ {severity:5,enemies:['E001','E001','E004'],item:'EQ004',price:105},
+ {severity:7,enemies:['E006','E001','E001'],item:'EQ005',price:310},
+])test(`EN011 Merchant Under Guard resolves band ${scenario.severity} and purchases the actual eligible stock`,{timeout:20000},async()=>{
+ const M=require('../public/merchant-terrain-rules-33627.js');
+ const {a,b,name}=await room('E004',{setup(g,other){
+  Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',enemies:[],revealed:true});
+  g.tiles['1,0'].enemies=[other];
+  g.encDeck=[{id:'EN011',name:'Merchant Under Guard',type:'Merchant / Combat',fixedSeverity:scenario.severity}];
+  g.equipmentDecks={Common:['EQ097','EQ001'],Uncommon:['EQ004'],Rare:['EQ005'],'Legendary Artifact':['EQ012']};
+  g.gold=1000;g.reputation=5;
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const buy=async(actor,id,price,commandId)=>actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',
+  {id:commandId,itemId:id,kind:'equipment',baseResourceSeq:(await actor.canonical()).data.resourceAuthority3310.seq,quotedPrice:price});
+ const pending=(await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}})).data.result.pending;
+ assert.equal(pending.card.id,'EN011');assert.equal(pending.severity,scenario.severity);
+ const resolve=(id)=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id,encounterSerial33621:pending.encounterSerial33621});
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await resolve('EN011-RESOLVE')).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp')}
+ const opened=await resolve('EN011-RESOLVE');
+ assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+ let game=await read();
+ assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>enemy.enemyId),scenario.enemies);
+ assert.equal(game.gold,1000);
+ if(scenario.enemies.length){
+  assert.equal(game.pendingMerchant320.sourceCard,'EN011');assert.ok(!game.activeMerchant);
+  assert.equal(game.encDiscard.some(card=>card.id==='EN011'),false);
+  assert.equal((await buy(a,scenario.item,scenario.price,'EN011-GUARDED')).type,'MECHANICS_COMMAND_REJECTED');
+  for(let remaining=scenario.enemies.length;remaining>1;remaining--){
+   const killed=await hit(a,40);
+   assert.equal(killed.ack.type,'COMBAT_COMMAND_ACK',killed.ack.data.reason);
+   game=await read();
+   assert.equal(game.tiles['0,0'].enemies.length,remaining-1);
+   assert.ok(!game.activeMerchant);
+  }
+  const packet=damagePacket(await read(),40),cmd={id:'EN011-LAST-GUARD',changes:packet.changes,enemyEvents1074:[packet.event]};
+  const finish=()=>a.rpc('COMBAT_COMMAND','',cmd);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await finish()).data.reason,/could not be saved/);
+   game=await read();assert.equal(game.tiles['0,0'].enemies.length,1);assert.ok(!game.activeMerchant);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const cleared=await finish();
+  assert.equal(cleared.type,'COMBAT_COMMAND_ACK',cleared.data.reason);
+  assert.equal((await finish()).data.duplicate,true);
+ }
+ game=await read();
+ assert.equal(game.activeMerchant.sourceCard,'EN011');assert.equal(game.gold,1000);
+ assert.equal(game.pendingMerchant320??null,null);
+ assert.deepEqual(game.encDiscard.map(card=>card.id),['EN011']);
+ assert.equal(game.tiles['1,0'].enemies.length,1,'a different Scout has no merchant guard receipt');
+ assert.equal(M.quote(game,'Lyra',scenario.item).price,scenario.price);
+ assert.equal((await buy(a,'EQ012',0,'EN011-ARTIFACT')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await buy(a,'EQ002',40,'EN011-UNSTOCKED')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await buy(a,scenario.item,scenario.price-1,'EN011-OLD-PRICE')).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const rollback=await buy(a,scenario.item,scenario.price,'EN011-CHECKOUT');
+  assert.match(rollback.data.reason,/could not be saved/);
+  game=await read();assert.equal(game.gold,1000);assert.equal(Object.values(game.equipmentDecks).flat().includes(scenario.item),true);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const paid=await buy(a,scenario.item,scenario.price,'EN011-CHECKOUT');
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal((await buy(a,scenario.item,scenario.price,'EN011-CHECKOUT')).data.duplicate,true);
+ game=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(game.gold,1000-scenario.price);
+ assert.deepEqual(game.inventory.Lyra.filter(row=>row.id===scenario.item).map(row=>row.qty),[1]);
+ assert.equal(Object.values(game.equipmentDecks).flat().includes(scenario.item),false);
+ assert.equal(!!game.activeMerchant.closed,scenario.severity!==3);
+ if(scenario.severity===3){
+  assert.equal((await buy(a,'EQ097',65,'EN011-SECOND-NORMAL-TRADE')).type,'MECHANICS_COMMAND_ACK');
+ }
+});
+
+test('EN011 remains in the physical Encounter Deck when a Forest draw reaches it',async()=>{
+ const {a,b}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[],revealed:true});
+  g.encDeck=[
+   {id:'EN011',name:'Merchant Under Guard',type:'Merchant / Combat',fixedSeverity:1},
+   {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:1}
+  ];g.encDiscard=[];
+ }});
+ const draw=()=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+ const shown=(await draw()).data.result.pending;
+ assert.equal(shown.card.id,'EN030');
+ let game=(await b.canonical()).data.game;
+ assert.deepEqual(game.encDeck.map(card=>card.id),['EN011']);
+ assert.deepEqual(game.encDiscard,[]);
+ const resolved=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:shown.encounterSerial33621});
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ game=(await b.canonical()).data.game;
+ assert.equal(game.activeMerchant??null,null);
+ assert.deepEqual(game.encDeck.map(card=>card.id),['EN011']);
+ assert.deepEqual(game.encDiscard.map(card=>card.id),['EN030']);
+});

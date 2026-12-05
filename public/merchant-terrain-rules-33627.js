@@ -5,6 +5,21 @@ const CATALOG={"equipment:EQ001":{"id":"EQ001","name":"Rusted Shortsword","rarit
 const clone=x=>x==null?x:JSON.parse(JSON.stringify(x));
 const value=x=>Number(String(x??'').match(/\d+/)?.[0]||0);
 const materialStock=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):globalThis.ascMasterworksDowntime1061;
+const firstVisit=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
+const guardScope=g=>JSON.stringify([g.campaign?.instanceId32537||'',g.campaign?.currentQuest||'',
+ g.campaign?.questAttempt||0,g.questTransitionAuthority33626?.epoch||0]);
+const closedQuest=g=>g.phase==='Defeat'||g.campaign?.downtime||g.campaign?.campaignEnded||
+ g.campaign?.lastQuestOutcome?.quest===g.campaign?.currentQuest&&g.campaign?.lastQuestOutcome?.outcome==='Failed';
+const at=(g,entry,h)=>position(g,h)&&entry.locationKey===`${position(g,h).x},${position(g,h).y}`;
+function guardedMerchant(g,serial){
+ const pending=g.pendingMerchant320;
+ if(pending?.sourceCard!=='EN011'||closedQuest(g)||pending.scope&&pending.scope!==guardScope(g))return null;
+ return serial===undefined||pending.serial===serial?pending:null;
+}
+function blockedByGuards(g,h){
+ const pending=guardedMerchant(g);
+ return !!pending&&!pending.failed&&at(g,pending,h);
+}
 function body(g,h){return h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g.heroRuntimeStates?.[h]||g.extraHeroes?.[h]}
 function position(g,h){return h==='Aldric'?g.hero:body(g,h)}
 function tile(g,h){const p=position(g,h);return p&&g.tiles?.[`${p.x},${p.y}`]}
@@ -17,6 +32,12 @@ function reputation(g){const n=Math.max(-10,Math.min(10,Number(g.reputation)||0)
 function offer(g,h){
  const p=position(g,h),a=g.activeMerchant;
  if(!a||a.closed||!p||a.locationKey!==`${p.x},${p.y}`)return null;
+ if(a.sourceCard==='EN011'){
+  const location=tile(g,h);
+  if(closedQuest(g)||a.scope&&a.scope!==guardScope(g)||a.locationId&&location?.id!==a.locationId||
+     !(g.partyHeroes||[]).includes(h)||!(Number(body(g,h)?.hp)>0)||
+     location?.id==='L047'&&(location.enemies||[]).some(enemy=>Number(enemy.hp)>0))return null;
+ }
  if(a.sourceCard==='SD080'){
   const t=g.roomAuthority3300;
   if(a.hero!==h||a.round!==Number(g.round)||g.phase!=='Hero Phase'||g.campaign?.downtime===true||
@@ -26,8 +47,8 @@ function offer(g,h){
  return a;
 }
 function access(g,h){
- const t=tile(g,h);if(!t)return null;const a=offer(g,h);
- if(a)return {ok:true,name:a.name||'Traveling Merchant',source:'Traveling Merchant',rarities:clone(a.rarities||['Common']),freeItem:!!a.freeItem,discount:Number(a.discount)||0};
+ const t=tile(g,h);if(!t||blockedByGuards(g,h))return null;const a=offer(g,h);
+ if(a)return {ok:true,name:a.name||'Traveling Merchant',source:'Traveling Merchant',rarities:clone(a.rarities||['Common']),freeItem:!!a.freeItem,discount:Number(a.discount)||0,...(a.sourceCard==='EN011'?{salesAllowed:!a.onePurchase}:{})};
  if(t.id==='L047'&&!(t.enemies||[]).some(e=>Number(e.hp)>0))return {ok:true,name:'Merchant Caravan',source:'Traveling Merchant',rarities:['Common','Uncommon','Rare']};
  if(t.id==='L000'||(t.traits||[]).includes('Settlement')){if(reputation(g).refuse)return null;return {ok:true,name:t.name||'Settlement',source:'Settlement Shop',rarities:['Common','Uncommon','Rare','Epic','Legendary']}}
  return null;
@@ -52,13 +73,19 @@ function lostMerchantStock(g,h,id,kind,def){
  const rules=materialStock(),deck=rules.lootStock(g);
  return deck.some(row=>rules.lootCopyCount(row,id)>0)?{deck,rules}:null;
 }
+function guardedEquipmentStock(g,id){
+ return firstVisit()?.ordinaryRewardEquipment(g).find(card=>card.id===id)||null;
+}
 function quote(g,h,id,kind='equipment'){
  const def=definition(id,kind),a=access(g,h),active=offer(g,h);
  if(!def||!a||!a.rarities.includes(def.rarity)||value(def.value)<=0||def.quest||def.rewardOnly)return {error:'This item is not available from this merchant.'};
- if(active?.sourceCard==='SD080'){
+ if(active?.sourceCard==='EN011'){
+  if(kind!=='equipment'||!guardedEquipmentStock(g,id))return {error:'This merchant offers only eligible stocked Equipment.'};
+ }else if(active?.sourceCard==='SD080'){
   if(!lostMerchantStock(g,h,id,kind,def))return {error:'This Hero cannot buy an available copy from the Lost Merchant.'};
  }else if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||tile(g,h)?.id==='L047'&&!active||active?.sourceCard==='EN038'||active?.sourceCard==='EN029'&&active.freeItem&&!active.freeUsed)))return {error:'This merchant does not offer that Item.'};
- let price=Math.ceil(value(def.value)*reputation(g).buy),travelMark=null;
+ const multiplier=active?.sourceCard==='EN011'?(g.campaign?.activeEvent==='WE002'?1.25:1):reputation(g).buy;
+ let price=Math.ceil(value(def.value)*multiplier),travelMark=null;
  if(active){if(active.freeItem&&!active.freeUsed&&kind==='loot'){price=0;travelMark='freeUsed'}else if(Number(active.discount)>0&&!active.discountUsed){price=Math.max(0,price-Number(active.discount));travelMark='discountUsed'}}
  return {id,kind,name:def.name,price,travelMark,listed:value(def.value)};
 }
@@ -73,7 +100,10 @@ function purchase(g,h,id,kind='equipment'){
  const q=quote(g,h,id,kind);if(q.error)return q;
  if(Number(g.gold||0)<q.price)return {error:`The party needs ${q.price} Gold to buy ${q.name}.`};
  g.inventory??={};const rows=g.inventory[h]??=[],def=definition(id,kind),limit=kind==='equipment'?1:Number(def.stack)||1,active=offer(g,h);
- if(active?.sourceCard==='SD080'){
+ if(active?.sourceCard==='EN011'){
+  const stock=guardedEquipmentStock(g,id);
+  g.equipmentDecks[stock.rarity].splice(stock.index,1);
+ }else if(active?.sourceCard==='SD080'){
   const stock=lostMerchantStock(g,h,id,kind,def);
   if(kind==='equipment')stock.deck.splice(stock.index,1);
   else g.lootDeck=stock.rules.takeLootCopies(stock.deck,id,1);
@@ -84,15 +114,38 @@ function purchase(g,h,id,kind='equipment'){
  g.gold=Number(g.gold||0)-q.price;if(q.travelMark&&active)active[q.travelMark]=true;if(active?.onePurchase)active.closed=true;
  return {...q,purchased:true};
 }
-function encounterOffer(g,p,enemies=[]){
+function eligibleEncounterIndex(deck,location){
+ const terrain=[location?.terrain,location?.type,location?.traits,location?.keywords].flat()
+  .filter(Boolean).flatMap(value=>String(value).toLowerCase().split(';').map(tag=>tag.trim()));
+ const permitsMerchant=terrain.includes('road')||terrain.includes('settlement');
+ return (deck||[]).findIndex(card=>card.id!=='EN011'||permitsMerchant);
+}
+const bands=[[],['E001'],['E001','E001','E004'],['E006','E001','E001']];
+function guardedRoster(band,partySize){
+ const enemies=bands[band].slice();
+ if(partySize===1&&enemies.length>1)enemies.splice(enemies.lastIndexOf('E001'),1);
+ else if(partySize>2&&enemies.length)enemies.push(...Array(Math.min(2,partySize-2)).fill('E001'));
+ return enemies;
+}
+function encounterOffer(g,p,enemies=[],bound=false){
  if(!['EN011','EN029'].includes(p?.card?.id))return null;const s=Number(p.severity??p.roll),o=p.origin||position(g,p.hero)||{},key=`${Number(o.x)||0},${Number(o.y)||0}`,id=p.card.id;
  let a={name:p.card.name,sourceCard:id,locationKey:key,severity:s,freeUsed:false,discountUsed:false,onePurchase:id==='EN011'&&(s<=2||s>=5)};
  if(id==='EN029')a={...a,rarities:s<=2?['Common']:s<=4?['Common','Uncommon']:s<=6?['Common','Uncommon','Rare']:['Common','Uncommon','Rare','Epic','Legendary'],freeItem:s>=5&&s<=6,discount:s>=7?25:0};
  else a={...a,rarities:s<=2?['Common']:s<=4?['Common','Uncommon','Rare','Epic','Legendary']:s<=6?['Common','Uncommon']:['Common','Uncommon','Rare','Epic','Legendary'],discount:s<=2?10:s<=4?0:s<=6?20:25};
- if(id==='EN011'&&s>=3){
-  const ids=enemies.map(e=>String(e.roomEnemyId3301||e.roomSpawnNonce3306||e.uid||'')).filter(Boolean),token=enemies.find(e=>e.encounterToken)?.encounterToken;
-  if(enemies.length<(s<=4?1:3)||!ids.length&&!token)return {error:'Merchant benefits require the printed Enemy group.'};
-  g.pendingMerchant320={...a,enemyIds:ids,encounterToken:token||null};return {pending:true,offer:clone(a)};
+ if(id==='EN011'){
+  const place=g.tiles?.[key];
+  if(bound&&(!place||place.revealed===false||place.unrevealed||place.faceDown||!at(g,a,p.hero)))return {error:'Resolve Merchant Under Guard at the acting Hero’s revealed Location.'};
+  a={...a,scope:guardScope(g),...(place?.id?{locationId:place.id}:{}),
+   ...(Number.isSafeInteger(p.encounterSerial33621)?{serial:p.encounterSerial33621}:{})};
+  if(s>=3){
+   if(guardedMerchant(g)&&!guardedMerchant(g).failed)return {error:'Finish the current Merchant Under Guard Encounter first.'};
+   const ids=enemies.map(e=>String(e.roomEnemyId3301||e.roomSpawnNonce3306||e.uid||'')).filter(Boolean);
+   const token=enemies.find(e=>e.encounterToken)?.encounterToken;
+   const valid=bound?ids.length>0&&new Set(ids).size===enemies.length:enemies.length>=(s<=4?1:3)&&(ids.length>0||token);
+   if(!valid)return {error:'Merchant benefits require the printed Enemy group.'};
+   g.pendingMerchant320={...a,enemyIds:ids,encounterToken:token||null,...(bound?{defeatedIds:[],card:clone(p.card)}:{})};
+   return {pending:true,offer:clone(a)};
+  }
  }
  g.activeMerchant=a;return {opened:true,offer:clone(a)};
 }
@@ -120,12 +173,30 @@ function declineLostMerchant(g,h){
  a.closed=true;
  return {declined:true};
 }
+function recordGuardDefeats(g,hits=[]){
+ const pending=guardedMerchant(g);
+ if(!pending?.defeatedIds||pending.failed)return;
+ const hitsById=new Set(hits.filter(hit=>Number(hit.hpBefore)>0&&hit.hpAfter!=null&&Number(hit.hpAfter)===0).map(hit=>hit.enemyId));
+ for(const id of pending.enemyIds)if(hitsById.has(id)&&!pending.defeatedIds.includes(id))pending.defeatedIds.push(id);
+}
 function completeGuardedOffer(g){
- const p=g.pendingMerchant320;if(!p||p.sourceCard!=='EN011')return false;const enemies=Object.values(g.tiles||{}).flatMap(t=>t.enemies||[]);
- if(enemies.some(e=>Number(e.hp)>0&&((p.enemyIds||[]).includes(String(e.roomEnemyId3301||e.roomSpawnNonce3306||e.uid||''))||p.encounterToken&&e.encounterToken===p.encounterToken)))return false;
- if(!(p.enemyIds||[]).length&&!p.encounterToken)return false;
- const {enemyIds,encounterToken,...a}=p;g.activeMerchant=a;g.pendingMerchant320=null;return true;
+ const pending=guardedMerchant(g);
+ if(!pending||pending.failed)return false;
+ const enemies=Object.values(g.tiles||{}).flatMap(tile=>tile.enemies||[]);
+ const linked=e=>pending.enemyIds?.includes(String(e.roomEnemyId3301||e.roomSpawnNonce3306||e.uid||''))||
+  pending.encounterToken&&e.encounterToken===pending.encounterToken;
+ if(enemies.some(enemy=>Number(enemy.hp)>0&&linked(enemy)))return false;
+ if(!pending.enemyIds?.length&&!pending.encounterToken)return false;
+ const {enemyIds,encounterToken,defeatedIds,card,...offer}=pending;
+ if(card)(g.encDiscard??=[]).push(card);
+ if(defeatedIds&&!enemyIds.every(id=>defeatedIds.includes(id))){
+  pending.failed=true;delete pending.card;
+  return false;
+ }
+ g.activeMerchant=offer;
+ g.pendingMerchant320=null;
+ return true;
 }
 function preserveOffers(before,after){for(const field of ['activeMerchant','pendingMerchant320']){if(Object.prototype.hasOwnProperty.call(before,field))after[field]=clone(before[field]);else delete after[field]}}
-return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,salePrice,quote,purchaseContext,purchase,encounterOffer,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
+return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,salePrice,quote,purchaseContext,purchase,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
 });
