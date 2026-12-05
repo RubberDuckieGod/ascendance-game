@@ -3513,6 +3513,40 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Drowning Tol
  }finally{await room.close()}
 });
 
+test('Room: EQ005 redirects the single surviving Fortress Gate Ballista to its owner',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{quest:'Q010',party:['Lyra','Aldric'],turnActions:{Lyra:2,Aldric:2},
+  heroes:{Lyra:{key:'2,0'},Aldric:{key:'2,0'}},equipped:{Aldric:{Weapon:'EQ005'}},
+  tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true}},
+  questState:{genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[0,8],gateHp:12,ballistaRepairPending:-1}}}},true);
+ const [worker,wearer]=room.pages;
+ const read=page=>page.evaluate(()=>({health:[g.lyra.hp,g.hp],actions:[heroActionCount('Lyra'),heroActionCount('Aldric')],
+  ballistas:g.campaign.genericQuest.counters.ballistas,uses:ascKnightsLongsword1061.uses(g),
+  lines:g.adventureLog.filter(line=>line.startsWith('Q010 Ballista'))}));
+ try{
+  const before=await read(worker);
+  expect(before).toMatchObject({ballistas:[0,8],actions:[2,2],uses:[]});
+  await Promise.all([finishRound(room),(async()=>{
+   const button=wearer.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true});
+   await expect(button).toBeVisible();
+   await expect(wearer.locator('#reactionText')).toContainText('Ballista 2’s Attack instead of Lyra');
+   await expect(worker.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
+   expect(await read(worker)).toMatchObject({health:before.health,actions:[2,2],uses:[]});
+   await button.click();
+  })()]);
+  const after=await read(wearer);
+  expect(after.lines).toHaveLength(1);
+  const damage=after.lines[0].match(/^Q010 Ballista 2 \((\d+)\+4 vs Armor (\d+)\).*?suffers (\d+) Damage/);
+  expect(damage).toBeTruthy();
+  expect(Number(damage[3])).toBe(Math.max(1,Number(damage[1])+4-Number(damage[2])));
+  expect(after.health).toEqual([before.health[0],before.health[1]-Number(damage[3])]);
+  expect(after.uses).toEqual([expect.objectContaining({hero:'Aldric',victim:'Lyra',ballista:2,cost:1,beforeActions:2,tile:'2,0'})]);
+  await reload(room,1);
+  expect(await read(wearer)).toMatchObject({health:after.health,uses:after.uses});
+  await info.attach('eq005-fortress-gate-ballista',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Toll redirects damage only after the affected Hero chooses it`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
   heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},cards:{Lyra:['Evasive Maneuver']},
