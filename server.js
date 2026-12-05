@@ -1004,8 +1004,9 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
   row.dragonsteelPaid1061=Number(row.dragonsteelPaid1061||0)+amount;
  if(command.combatPending33621===true||['deep-quiver-attack-payment','living-arrow-attack-payment'].includes(command.reason))row.deepQuiverPaid1061=Number(row.deepQuiverPaid1061||0)+amount;
  if(statusRules33627.wearWeapon(g,h,'EQ126')&&(command.combatPending33621===true||resolutionId||
-    ['deep-quiver-attack-payment','whetstone-attack-payment','rowan-quarry-attack-payment','goblinbane-oil-attack-payment',
-     'dragonfire-attack-payment','quick-strike-combat-payment','runic-weapon-attack-payment'].includes(command.reason)||
+    ['skirmish-shot-attack-payment','deep-quiver-attack-payment','whetstone-attack-payment','rowan-quarry-attack-payment',
+     'goblinbane-oil-attack-payment','dragonfire-attack-payment','runic-weapon-attack-payment','consecrating-attack-payment',
+     'volcanic-burst-attack-payment','relentless-fury-attack-payment','titan-basic-attack-payment'].includes(command.reason)||
     String(command.reason||'').startsWith('owlbear-fletching-payment:')))
   row.skirmishShotPaid1061=Number(row.skirmishShotPaid1061||0)+amount;
  const bow=worldTreeBow1061.current(g,h);

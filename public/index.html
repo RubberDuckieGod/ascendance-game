@@ -10448,6 +10448,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'reckless-assault-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.preciseStrike1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'precise-strike-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.skirmishShot1061&&event.attack.attackerId===mpRole&&!event.attack.grant))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'skirmish-shot-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);

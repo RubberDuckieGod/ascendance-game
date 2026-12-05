@@ -77,8 +77,8 @@ test('EQ126 finite stock supports its first paid Skirmish Shot after this Hero m
   return {id:attack.eventId,changes:[{enemyId,hpDelta:-afterDamage}],enemyEvents1074:[{
    enemyId,incoming:withoutBonus,afterDamage,beforeState:target.enemyState1074,attack}]};
  };
- const pay=async client=>assert.equal((await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
-  delta:-1,reason:'basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const pay=async(client,reason='basic-attack-payment')=>assert.equal((await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta:-1,reason,combatPending33621:reason==='basic-attack-payment'})).type,'TURN_COMMAND_ACK');
  const fire=(client,packet)=>client.rpc('COMBAT_COMMAND','',packet);
  await pay(a);
  assert.match((await fire(a,await aim(a,true))).data.reason,/Skirmish Shot/);
@@ -97,7 +97,7 @@ test('EQ126 finite stock supports its first paid Skirmish Shot after this Hero m
  assert.equal(afterExtra.round,beforeExtra.round);
  assert.equal(afterExtra.roomAuthority3300.startSeqByHero.Lyra,beforeExtra.roomAuthority3300.startSeqByHero.Lyra+1);
  assert.equal(afterExtra.lyra.statusActivation33627.voluntaryMove1061,false);
- await pay(a);
+ await pay(a,'skirmish-shot-attack-payment');
  const boosted=await aim(a,true);
  fs.mkdirSync(file+'.tmp');
  try{assert.match((await fire(a,boosted)).data.reason,/Skirmish Shot could not be saved/);}
