@@ -91,6 +91,34 @@ test('weapon, offhand and Disarmed use the same equipment-stat inclusion rules',
  assert.equal(A.attackValue(g,'Lyra',piece),6);
  g.lyra.conditions=['Disarmed'];assert.equal(A.attackValue(g,'Lyra',piece),4);
 });
+test('EQ126 only uses this Hero’s voluntary Move, across another activation in the same Round',()=>{
+ const g=fixture('Lyra');g.partyHeroes.push('Aldric');g.equipped.Lyra.Weapon='EQ126';
+ g.tiles['1,0']={id:'L007',name:'Campsite',edges:{W:1},revealed:true,enemies:[]};
+ g.tiles['0,0'].edges={E:1};
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ assert.ok(W.moveUnit(g,{type:'moveHero',targetId:'Aldric',toKey:'1,0'}));
+ assert.ok(W.moveUnit(g,{type:'moveHero',targetId:'Lyra',toKey:'1,0',forced:true}));
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ assert.ok(W.moveUnit(g,{type:'moveHero',targetId:'Lyra',toKey:'0,0'}));
+ S.heroStart(g,'Lyra',{token:'same-round-extra-activation'});
+ assert.equal(g.lyra.statusActivation33627.voluntaryMove1061,false);
+ assert.equal(A.preview(g,'Lyra',piece).breakdown.weapon,1);
+ assert.equal(A.preview(g,'Lyra',piece).breakdown.weapon,1);
+ g.lyra.conditions=['Disarmed'];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ g.lyra.conditions=[];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,1);
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ saved.round++;
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ assert.ok(W.moveUnit(saved,{type:'moveHero',targetId:'Lyra',toKey:'1,0'}));
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,1);
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ assert.equal(W.skirmishShotDamage(1,{minimum:1,withoutBonus:0}),0);
+ assert.equal(W.skirmishShotDamage(1,{minimum:1,withoutBonus:0},1),1);
+ assert.equal(W.skirmishShotDamage(1,{minimum:1,withoutBonus:5}),null);
+});
 test('EQ111 Brace follows the activating Enemy across a saved Round into the next Attack',()=>{
  const g=fixture('Aldric'),tile=g.tiles['0,0'];
  g.equipped.Aldric.Weapon='EQ111';
@@ -170,6 +198,28 @@ test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and canno
  assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,{...attack,damageType:'Arcane'},1),[]);
  g.conditions=['Disarmed'];
  assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,1),[]);
+});
+
+test('EQ122 Static Focus needs a Lightning card and resets at the next Round after a saved result',()=>{
+ const g=fixture('Aldric');
+ g.equipped.Aldric.Weapon='EQ122';
+ const primary={...W.C.get('E001'),enemyId:'E001',enemyUid1074:'static-primary',hp:10,conditions:[],enemyState1074:{}};
+ const secondary={...primary,enemyUid1074:'static-neighbor',conditions:[],enemyState1074:{}};
+ g.tiles['0,0'].enemies=[primary];
+ const lightning={attackerId:'Aldric',attackerKind:'hero',isAttack:true,damageType:'Lightning'};
+ const card={...lightning,arcLightningCardUid1061:'static-lightning-card'};
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,card,2),null);
+ assert.equal(W.staticFocusUsed(g,'Aldric'),false);
+ g.tiles['0,0'].enemies.push(secondary);
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,lightning,2),null);
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,card,0),null);
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,card,2).hpAfter,9);
+ const saved=JSON.parse(JSON.stringify(g)),[attacker,nearby]=saved.tiles['0,0'].enemies;
+ assert.equal(W.staticFocusUsed(saved,'Aldric'),true);
+ assert.equal(W.resolveArcLightning(saved,'0,0',attacker,card,2),null);
+ assert.equal(nearby.hp,9);
+ saved.round++;
+ assert.equal(W.resolveArcLightning(saved,'0,0',attacker,card,2).hpAfter,8);
 });
 
 test('EQ113 High Ground counts one Weapon Bonus from the equipped Longbow and the attacking Location',()=>{

@@ -813,6 +813,12 @@ function applySetupFates(before,game,quest,carry=canonicalResources(before,quest
  }
  return carry;
 }
+function preserveAscendanceTokens(before,next){
+ for(const field of ['usesAscendanceTokens','ascendanceTokens']){
+  if(own(before.campaign,field))next.campaign[field]=copy(before.campaign[field]);
+  else delete next.campaign[field];
+ }
+}
 function applyShardSetup(before,g,quest,carry=canonicalResources(before,quest)){
  if(carry.error)return carry;
  const c=before.campaign||{},nc=g.campaign;
@@ -846,7 +852,7 @@ function applyShardSetup(before,g,quest,carry=canonicalResources(before,quest)){
    if(card){hand.push(deck.shift());shardDraw=1;}
   }
  }
- for(const name of ['usesAscendanceTokens','ascendanceTokens']){if(own(c,name))nc[name]=copy(c[name]);else delete nc[name]}
+ preserveAscendanceTokens(before,g);
  if(trigger){marks[key]=true;if(token)nc.ascendanceTokens=count+1;}
  if(Object.keys(marks).length)g.relicShardQuest33612=marks;else delete g.relicShardQuest33612;
  return {shardOwner:owner||null,shardToken:token,shardDraw};
@@ -1055,5 +1061,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,fallenSunSetup,eclipseGateSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,finishFallenSunDefeat,validateFallenSunOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,fallenSunSetup,eclipseGateSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,finishFallenSunDefeat,validateFallenSunOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,preserveAscendanceTokens,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });
