@@ -1571,27 +1571,7 @@ function playAdvancedAldric(c){
     g.actions-=c.cost;g.difficultPrepared=false;drawHeroCards(2);let dc=discardChoiceFromHand(c.uid);if(dc){discardHeroCard(dc);log(`Battlefield Assessment: drew 2 cards, then discarded ${dc.name}.`)}
   }
  }
- else if(c.name==="Veteran's Resolve"){
-  let pick=prompt(`Veteran's Resolve — choose:\n1. Recover 1 discarded Hero Deck card\n2. Remove one Condition affecting Aldric\n\nCancel = do not play card`,'1');
-  if(pick===null)return;
-  if(pick==='1'){
-    if(!g.heroDiscard.length){log("Veteran's Resolve: discard pile is empty. Card was not played.");render();return}
-    let raw=prompt(`Recover which card? (Cancel = do not play Veteran's Resolve)\n${g.heroDiscard.map((x,i)=>`${i+1}. ${x.name}`).join('\n')}`);
-    if(raw===null)return;
-    let n=parseInt(raw,10)-1;
-    if(!g.heroDiscard[n]){log("Veteran's Resolve: no valid card selected. Card was not played.");render();return}
-    let rc=g.heroDiscard.splice(n,1)[0];
-    g.actions-=c.cost;g.difficultPrepared=false;g.heroHand.push(rc);
-    log(`Veteran's Resolve: recovered ${rc.name} to Aldric's hand.`);
-  }else if(pick==='2'){
-    let conds=(g.conditions||[]).map(x=>typeof x==='string'?x:x.name);
-    if(!conds.length){log("Veteran's Resolve: Aldric has no Condition to remove. Card was not played.");render();return}
-    let raw=prompt(`Veteran's Resolve: remove which Condition?\n${conds.map((x,i)=>`${i+1}. ${x}`).join('\n')}`);if(raw===null)return;
-    let n=parseInt(raw,10)-1;if(!conds[n])return;g.actions-=c.cost;g.difficultPrepared=false;removeHeroCondition('Aldric',conds[n]);log(`Veteran's Resolve: removed ${conds[n]} from Aldric.`);
-  }else{
-    log("Veteran's Resolve: no valid option selected. Card was not played.");render();return;
-  }
- }
+ else if(c.name==="Veteran's Resolve")return window.ascHealingSummons33627.play(c);
  else if(c.name==='Last Bastion'){
   g.actions-=c.cost;g.difficultPrepared=false;g.lastBastion=true;let allies=alliesAt('Aldric',0);allies.forEach(grantInspired);g.lastBastionHeroes=['Aldric',...allies];log(`CARD Last Bastion: Aldric gains +2 Armor until the start of his next turn.${allies.length?' '+allies.join(', ')+' gain Inspired.':''}`);
  }

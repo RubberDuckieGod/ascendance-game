@@ -121,6 +121,11 @@ function fixture(options={}){
   const deckCards=(options.deckCards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id);if(!card)throw Error('Missing printed deck card '+id);return card});
   const control=source.find(card=>card.speed!=='Reaction'&&card.category!=='Reaction'&&!cards.includes(card));
   zones[1].push(...(deckCards.length?deckCards:control?[control]:[]));
+  for(const id of options.discardCards?.[hero]||[]){
+   const discarded=source.find(card=>card.id===id&&!zones[0].includes(card)&&!zones[1].includes(card));
+   if(!discarded)throw Error('Missing printed discarded card '+id);
+   zones[2].push(discarded);
+  }
  }
  for(const [index,spec]of (options.enemies||[]).entries()){
   const enemy=encounterEnemy320(spec.id);Object.assign(enemy,structuredClone(spec.patch||{}));enemy.enemyUid1074='fixture-'+spec.id+'-'+index;
@@ -4410,5 +4415,39 @@ for(const multi of [false,true])for(const spell of [
   await reload(room,multi?1:0);
   expect(await read(owner,spell.card)).toEqual(after);
   await info.attach('apprentice-non-attack-reaction',{body:JSON.stringify({after,payment}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const mode of ['Condition removal','discard recovery'])test(`${multi?'Room':'Solo'} Veteran’s Resolve commits one ${mode} choice`,async({browser},info)=>{
+ const remove=mode==='Condition removal';
+ const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:3,Lyra:2},
+  heroes:{Aldric:{inspired:true,stealth:true,conditions:['Guarded','Burning']}},
+  cards:{Aldric:['H001-018']},deckCards:{Aldric:['H001-001','H001-002','H001-003']},discardCards:{Aldric:['H001-013']}},multi);
+ const [aldric]=room.pages,prompts=[];let cancelled=true;
+ const read=page=>page.evaluate(()=>({actions:g.actions,inspired:!!g.inspired,stealth:!!g.stealth,
+  conditions:g.conditions.map(ascStatusRules33627.name),held:g.heroHand.filter(c=>['H001-018','H001-013'].includes(c.id)).map(c=>c.uid),
+  discarded:g.heroDiscard.map(c=>c.uid)}));
+ const play=()=>aldric.evaluate(()=>playHandCard(g.heroHand.find(card=>card.id==='H001-018')));
+ try{
+  aldric.removeAllListeners('dialog');
+  aldric.on('dialog',dialog=>{
+   const text=dialog.message();prompts.push(text);
+   if(text.includes('choose one'))return dialog.accept(remove?'2':'1');
+   if(cancelled)return dialog.dismiss();
+   const choice=text.split('\n').find(line=>line.includes(remove?'Inspired':'Coordinated Strike'));
+   return choice?dialog.accept(choice.split('.')[0]):dialog.dismiss();
+  });
+  const before=await read(aldric),[cardUid]=before.held,[recoveredUid]=before.discarded;
+  expect(before).toMatchObject({actions:3,inspired:true,stealth:true,conditions:['Guarded','Burning']});
+  await play();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  cancelled=false;
+  await play();
+  const expected={...before,actions:2,inspired:!remove,held:remove?[]:[recoveredUid],discarded:remove?[recoveredUid,cardUid]:[cardUid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await read(page)).toEqual(expected);
+  expect(prompts).toHaveLength(4);
+  await info.attach('veterans-resolve-exact-choice',{body:JSON.stringify({before,after:await read(aldric),prompts}),contentType:'application/json'});
  }finally{await room.close()}
 });

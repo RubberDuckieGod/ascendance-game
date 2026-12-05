@@ -270,6 +270,27 @@ function attackPerfectFinale(enemyId){
 async function play(card){
  const h=controlledHero();if(pending||!permitted(h)){const error='Start your own living Hero’s turn without a pending prompt before playing this card.';log(error);return {error}}
  const args={cardId:card.id,cardUid:card.uid||null};
+ if(card.id==='H001-018'){
+  const discard=g.heroDiscard||[],conditions=R.veteransResolveConditions(g);
+  const modes=[...(discard.length?[{id:'recover',label:'Recover a discarded Hero Deck card'}]:[]),
+   ...(conditions.length?[{id:'remove',label:'Remove a Condition affecting Aldric'}]:[])];
+  if(!modes.length){log('Veteran’s Resolve: no discarded card or removable Condition is available.');return {cancelled:true}}
+  const mode=choose(modes,'Veteran’s Resolve — choose one (Cancel keeps the card)',option=>option.label,true);
+  if(!mode)return {cancelled:true};
+  if(mode.id==='recover'){
+   const recovered=choose(discard,'Veteran’s Resolve — choose a discarded card (Cancel keeps the card)',held=>held.name,true);
+   if(!recovered)return {cancelled:true};
+   args.recoverUid=recovered.uid;
+  }else{
+   args.condition=choose(conditions,'Veteran’s Resolve — choose a Condition (Cancel keeps the card)',condition=>condition,true);
+   if(!args.condition)return {cancelled:true};
+  }
+  const preview=R.preview(g,h,args);
+  if(preview.error){log(preview.error);return preview}
+  pending=true;
+  try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',args,h)}
+  finally{pending=false;render()}
+ }
  if(card.id==='H005-007'){
   const targets=R.rowanMarkTargets(g);
   if(!targets.length){const error='Predator’s Mark needs a visible Enemy within three connections.';log(error);return {error}}

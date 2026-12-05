@@ -8273,3 +8273,48 @@ for(const weapon of ['EQ061','EQ069'])test(`${weapon} authenticates both Malefic
   }
  }
 });
+
+for(const mode of ['remove','recover'])test(`Veteran’s Resolve applies one authenticated ${mode} choice and keeps the exact zones through rejoin`,async()=>{
+ const card={id:'H001-018',uid:'room-veteran',name:"Veteran's Resolve",cost:1,speed:'Action'};
+ const recovered={id:'H001-013',uid:'room-veteran-grant',name:'Coordinated Strike',cost:2,speed:'Action'};
+ const {a:aldric,b:lyra,name}=await room('E027',{owner:'Aldric',peer:'Lyra',setup(g,snake){
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.heroHand=[card];g.heroDiscard=[recovered];
+  g.heroDeck=['Shield Bash','Longsword Strike','Defensive Slash'].map((name,index)=>({id:`H001-00${index+1}`,uid:`room-veteran-deck-${index}`,name}));
+  g.inspired=true;g.conditions=['Guarded'];g.statusDurations33628={Guarded:{round:1}};
+  W.run(g,snake,'afterDamage',[W.normalHero(g,'Aldric'),1]);
+ }});
+ const read=game=>({hand:game.heroHand,discard:game.heroDiscard,actions:game.actions,inspired:game.inspired,
+  conditions:game.conditions,durations:game.statusDurations33628,
+  tether:W.state(game).effects.some(row=>row.type==='tether'),source:one(game).enemyState1074.constrictTargetId,
+  cycle:W.state(game).grantPlayCycles?.[JSON.stringify(recovered.uid)]});
+ const before=read((await aldric.canonical()).data.game),pathToSave=path.join(dir,name+'.json');
+ assert.deepEqual([before.actions,before.source,before.tether],[3,'Aldric',true]);
+ const args={id:`VETERAN-${mode}`,cardId:card.id,cardUid:card.uid,...(mode==='remove'?{condition:'SE018'}:{recoverUid:recovered.uid})};
+ const run=(peer,body=args)=>peer.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',body);
+ assert.equal((await run(lyra)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await run(aldric,{...args,condition:'Guarded',recoverUid:recovered.uid})).data.reason,/Choose one discarded card or one Condition/);
+ assert.deepEqual(read((await lyra.canonical()).data.game),before);
+ fs.mkdirSync(pathToSave+'.tmp');
+ try{assert.match((await run(aldric)).data.reason,/Veteran’s Resolve could not be saved/);}
+ finally{fs.rmdirSync(pathToSave+'.tmp');}
+ assert.deepEqual(read((await lyra.canonical()).data.game),before);
+ const result=await run(aldric);assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+ assert.equal((await run(aldric)).data.duplicate,true);
+ const after=read((await lyra.canonical()).data.game);
+ assert.equal(after.actions,2);assert.equal(after.inspired,true);assert.ok(after.durations.Guarded);
+ if(mode==='remove'){
+  assert.equal(result.data.result.removed,'Restrained');assert.equal(after.tether,false);assert.equal(after.source,undefined);
+  assert.deepEqual(after.conditions,before.conditions.filter(row=>S.name(row)!=='Restrained'));
+  assert.deepEqual(after.discard,[recovered,card]);assert.deepEqual(after.hand,before.hand.filter(row=>row.uid!==card.uid));
+ }else{
+  assert.equal(result.data.result.recoveredUid,recovered.uid);assert.equal(after.cycle,1);
+  assert.equal(after.tether,true);assert.equal(after.source,'Aldric');assert.deepEqual(after.conditions,before.conditions);
+  assert.deepEqual(after.discard,[card]);assert.deepEqual(after.hand,[...before.hand.filter(row=>row.uid!==card.uid),recovered]);
+ }
+ const rejoin=(await aldric.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(aldric.ws,'close');
+ aldric.ws.terminate();await closed;
+ const resumed=await connect(name,'Aldric');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:rejoin}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(read((await resumed.canonical()).data.game),after);
+ assert.deepEqual(read(JSON.parse(fs.readFileSync(pathToSave,'utf8')).state.game),after);
+});
