@@ -714,12 +714,20 @@ function perfectFinaleHop(g,h,receipt,move,args,context,{footwork=false,ability}
  Object.assign(position(g,h),{x,y});
  W.heroMoved(g,h,fromKey);
  if(!footwork&&receipt){receipt.steps++;receipt.entered=tileKey}
- log(g,(ability||(footwork?'Fancy Footwork':'Perfect Finale'))+': Lucien moves to '+g.tiles[tileKey].name+'.',context);
+ log(g,(ability||(footwork?'Fancy Footwork':'Perfect Finale'))+': '+h+' moves to '+g.tiles[tileKey].name+'.',context);
  entryPassives(g,[h],tileKey,args,context,h);
  return {moved:[h],tileKey,entryReceipt:makeEntryReceipt(g,h,tileKey,context),
   enemyEntries1074:[{hero:h,fromKey,toKey:tileKey}],pendingChoices:passiveChoices(g,h).length>0};
 }
-function stormBladesMoves(g,h){return perfectFinaleMoves(g,h,0,{freeAbilityMove:true})}
+function abilityMoves(g,h){return perfectFinaleMoves(g,h,0,{freeAbilityMove:true})}
+function advanceAbilityMove(g,h,tileKey,args,context,ability){
+ const move=abilityMoves(g,h).find(row=>row.key===tileKey&&row.t.revealed!==false&&!row.t.unrevealed&&!row.t.faceDown);
+ if(!move)return {error:ability+' needs a legal connected Move.'};
+ if(move.t.id==='L043'&&move.t.hiddenMovementByHero33627?.[h]!==g.round&&!['Hidden','Armor'].includes(args.entryChoices?.[h]?.fog))
+  return {error:'Choose the Foggy Meadow entry effect before moving.'};
+ return {...perfectFinaleHop(g,h,null,move,args,context,{ability}),cost:move.cost};
+}
+const stormBladesMoves=abilityMoves;
 function stormBladesAdvance(g,h,tileKey,context={}){
  const move=stormBladesMoves(g,h).find(row=>row.key===tileKey);
  if(!move)return {error:'Storm of Blades needs a legal connected Move.'};
@@ -1027,5 +1035,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

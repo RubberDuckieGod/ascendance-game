@@ -1956,7 +1956,35 @@ function localLucienStorm1061(request){
   return result;
  }finally{damageDepth--;scheduleDrain()}
 }
-window.ascEnemyRuntime1074={localRowanOneShot1061,localLucienStorm1061,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+async function kaelBeyondMotion1061(request){
+ const gg=G(),hero='Kael';
+ if(!gg||controlledHero()!==hero||boundObjectiveRoom()&&!online())return {error:'Start Kael’s own Hero turn.'};
+ let result;
+ if(online())result=await window.ascMechanics33621?.command('KAEL_BEYOND_MOTION_1061',request,hero);
+ else{
+  damageDepth++;
+  try{
+   result=window.ascKaelBeyondMotion1061.resolve(gg,hero,request,options({turnHero:hero,pendingEffect:busy(),
+    commandId:crypto.randomUUID(),credit:enemy=>window.creditKill3259(hero,enemy,'Beyond Motion')}));
+   if(result.error)return result;
+   for(const move of result.enemyEntries1074||[]){
+    const [x,y]=move.fromKey.split(',').map(Number),[tx,ty]=move.toKey.split(',').map(Number);
+    window.ascPartyResourceEntry1058?.(hero,{x,y},{x:tx,y:ty});
+   }
+  }finally{damageDepth--;scheduleDrain()}
+ }
+ if(result?.error)return result;
+ if(result?.entryReceipt){
+  await window.ascHealingSummons33627?.resolvePassives(hero);
+  await window.ascHealingSummons33627?.processEntry(result.entryReceipt);
+ }
+ if(!online()&&result?.enemyDamage?.some(hit=>hit.removed)){
+  window.checkQ001Objective?.();window.checkGenericQuestObjective?.();
+ }
+ render();mpScheduleState();
+ return result;
+}
+window.ascEnemyRuntime1074={kaelBeyondMotion1061,localRowanOneShot1061,localLucienStorm1061,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
