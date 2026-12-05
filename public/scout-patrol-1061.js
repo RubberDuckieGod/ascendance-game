@@ -1,4 +1,4 @@
-/* Scoped Scout Encounter rosters, escape consequences, and victory rewards. */
+/* Scoped Encounter rosters, bound defeats, and consequences. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074);
@@ -10,6 +10,7 @@ const field='scoutPatrol1061';
 const encounterRules={
  EN003:{name:'Scout Patrol',gold:10,bands:[['E004'],['E004','E004'],['E004','E004','E001'],['E011','E004','E004']]},
  EN015:{name:'Goblin Toll Collectors',bands:[['E001'],['E001','E001'],['E006','E001'],['E006','E003','E003']],tolls:[5,10,15,0]},
+ EN019:{name:'Lost Child',bands:[[],[],['E020'],['E021','E020']]},
  EN022:{name:'Watchtower Patrol',gold:25,bands:[['E004'],['E002','E004'],['E006','E002'],['E006','E002','E002','E004']]},
  EN026:{name:"Chieftain's Scouts",gold:20,bands:[['E004'],['E004','E004'],['E011','E004'],['E018','E004','E004']]},
 };
@@ -32,6 +33,12 @@ function roster(band,partySize,id='EN003'){
   else if(partySize>2)enemies.push(...Array(Math.min(2,partySize-2)).fill(ordinary));
   return enemies;
  }
+ if(id==='EN019'){
+  if(!enemies.length)return enemies;
+  if(partySize===1&&enemies.length>1)enemies.pop();
+  else if(partySize>2)enemies.push(...Array(Math.min(2,partySize-2)).fill('E020'));
+  return enemies;
+ }
  if(id==='EN022'){
   const ordinary=[...new Set(enemies.filter(enemy=>enemy==='E002'||enemy==='E004'))];
   if(ordinary.length!==1)return enemies;
@@ -50,9 +57,10 @@ function start(g,p,receipt,spawned,options={}){
  const map=world().all(g,true);
  const ids=spawned.map(row=>row.roomEnemyId);
  active.entries[id]={id,cardId:p.card.id,token:'ENC1070-'+receipt,hero:p.hero||p.origin?.hero,enemyIds:ids,
-  scoutIds:['EN015','EN022'].includes(p.card.id)?[]:ids.filter(id=>map.some(({en})=>matchesEnemy(en,id)&&world().enemyId(en)==='E004')),
+  scoutIds:['EN015','EN019','EN022'].includes(p.card.id)?[]:ids.filter(id=>map.some(({en})=>matchesEnemy(en,id)&&world().enemyId(en)==='E004')),
   defeatedIds:[],escapedIds:[],card:structuredClone(p.card),stage:'combat',
-  ...(p.card.id==='EN015'?{gold:options.toll}: {})};
+  ...(p.card.id==='EN015'?{gold:options.toll}: {}),
+  ...(p.card.id==='EN019'?{rescueReputation:Number(p.severity??p.roll)>=7?2:1}:{})};
 }
 
 function recordDefeats(g,hits=[]){
@@ -78,6 +86,24 @@ function discard(g,row){
  (g.encDiscard??=[]).push(row.card);
  delete row.card;
 }
+function lostChildRescues(g){
+ return rows(g).filter(row=>cardId(row)==='EN019'&&row.stage==='combat');
+}
+function lostChildResult(g,row,reputation,retainCard){
+ g.reputation=Number(g.reputation||0)+reputation;
+ const name=encounterRules.EN019.name;
+ note(g,name,reputation>0?'The child is rescued. The party gains '+reputation+' Reputation.':'The child is not rescued. The party loses 1 Reputation.');
+ if(retainCard){
+  row.stage=reputation>0?'resolved':'failed';
+  if(g.activeEncounter320?.token===row.token)g.activeEncounter320=null;
+  discard(g,row);
+ }
+ return {cardId:'EN019',name,hero:row.hero,gold:0,reputation};
+}
+function failLostChildRescues(g,before=g){
+ // A failed attempt can already be reset to a newly prepared deck.
+ return lostChildRescues(before).map(row=>lostChildResult(g,row,-1,g===before));
+}
 function settle(g){
  if(closed(g))return [];
  const open=rows(g).filter(row=>row.stage==='combat');
@@ -93,8 +119,13 @@ function settle(g){
   }
   row.escapedIds.push(...escaped);
   if(row.enemyIds.some(id=>Number(found(id)?.hp)>0))continue;
+  const allDefeated=row.enemyIds.every(id=>row.defeatedIds.includes(id));
+  if(id==='EN019'){
+   results.push(lostChildResult(g,row,allDefeated?row.rescueReputation:-1,true));
+   continue;
+  }
   if(g.activeEncounter320?.token===row.token)g.activeEncounter320=null;
-  if(row.enemyIds.every(id=>row.defeatedIds.includes(id))){
+  if(allDefeated){
    row.stage=['EN003','EN022'].includes(id)&&g.encDeck?.length?'choice':'resolved';
    const gold=id==='EN015'?row.gold:rule.gold;
    if(gold){g.gold=Number(g.gold||0)+gold;note(g,rule.name,'The party gains '+gold+' Gold.');}
@@ -164,5 +195,5 @@ function preserve(before,next,fresh=false){
  if(!fresh&&prior&&scope(before)===scope(next))next[field]=structuredClone(prior);
  else delete next[field];
 }
-return {field,handles,roster,demandedToll,start,recordDefeats,settle,owns,active,blocksSearchReward,offer,choose,watchtowerPending,rollBonus,takeRollBonus,addQuietRoadIncrease,forgetQuietRoadIncreases,cancelPendingIncreases,preserve};
+return {field,handles,roster,demandedToll,start,recordDefeats,settle,failLostChildRescues,lostChildRescues,owns,active,blocksSearchReward,offer,choose,watchtowerPending,rollBonus,takeRollBonus,addQuietRoadIncrease,forgetQuietRoadIncreases,cancelPendingIncreases,preserve};
 });

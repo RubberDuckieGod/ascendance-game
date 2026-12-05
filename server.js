@@ -407,7 +407,11 @@ function saveRoomState(name,state){
   if(changedFirstVisit||changedWounds)active.heroSeq3303=Number(active.heroSeq3303||0)+1;
   // Clear ordinary Evidence at Quest end before persisting/broadcasting the room.
   const migratedResources1058=partyResourceSources1058.migrate(state.game),escortFailure1058=C1058.abandonEscorts(state.game);
-  if(partyResources1058.reconcile(state.game)||migratedResources1058||escortFailure1058){
+  const campaign=state.game.campaign,lastOutcome=campaign?.lastQuestOutcome;
+  const rescueLost=state.game.phase==='Defeat'||campaign?.downtime&&lastOutcome?.quest===campaign.currentQuest&&
+   ['Failed','Retreated','Abandoned'].includes(lastOutcome?.outcome);
+  const lostChildFailure=rescueLost&&scoutPatrol1061.failLostChildRescues(state.game).length;
+  if(partyResources1058.reconcile(state.game)||migratedResources1058||escortFailure1058||lostChildFailure){
    ensureResourceStore3310(active);active.resourceSeq3310++;
    state.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:active.resourceSeq3310};state.game.resourceAuthority3310={...state.resourceAuthority3310};
   }
@@ -9043,14 +9047,14 @@ wss.on('connection',ws=>{
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
    const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
-    (['EN020','EN023','EN027'].includes(pending?.card?.id)||encounterEffects1070.protectedHazard(pending?.card?.id));
-   const tracksEncounter=card=>['EN015','EN020','EN022','EN023','EN027'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+    (['EN020','EN023','EN027'].includes(pending?.card?.id)||pending?.card?.id==='EN019'&&encounterEffects1070.supports(pending)||encounterEffects1070.protectedHazard(pending?.card?.id));
+   const tracksEncounter=card=>['EN015','EN019','EN020','EN022','EN023','EN027'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[cmd.origin?.firstVisitTileKey||
     enemyWorld1074.key(cmd.origin||statusRules33627.position(g,hero))];
    const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation):-1;
    const nextEncounter=g.encDeck?.[drawIndex];
-   const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN015','EN022','EN023','EN027'].includes(card.id));
+   const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN015','EN019','EN022','EN023','EN027'].includes(card.id));
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
@@ -9378,7 +9382,7 @@ wss.on('connection',ws=>{
    const lavaPhase=!failedQuestReset3302&&enemyWorld1074.lavaVentRoundApplied(priorGame,resolvedGame);
    const ritualRound=!failedQuestReset3302&&resolvedGame.round>t.round;
    const ritualPhase=ritualRound&&Object.values(priorGame.tiles||{}).some(firstVisit1061.ritualCircle);
-   const phaseSaveSource=(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
+   const phaseSaveSource=(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(scoutPatrol1061.lostChildRescues(priorGame).length?'Lost Child rescue':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
     (!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ081')?'Padded Gambeson':null)||
     (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
     reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
@@ -9419,6 +9423,10 @@ wss.on('connection',ws=>{
     }
    }
    if(!failedQuestReset3302){goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleBeastRewards1061(r,merged.game,Number(t.round));settleFirstVisitCaches1061(r,merged.game);}
+   const rescueOutcome=merged.game.campaign?.lastQuestOutcome;
+   const failedAcrossQuest=rescueOutcome?.outcome==='Failed'&&rescueOutcome.quest===priorGame.campaign?.currentQuest&&
+    merged.game.campaign?.currentQuest!==priorGame.campaign?.currentQuest;
+   if(failedQuestReset3302||failedAcrossQuest)scoutPatrol1061.failLostChildRescues(merged.game,priorGame);
    if(!failedQuestReset3302)q002Strongbox1061.award(merged.game,strongboxBefore1061,ws.role);
    if(!failedQuestReset3302)captainsOrders1061.settle(merged.game);
    if(!failedQuestReset3302&&owlbearHunt1061.settle(merged.game)){

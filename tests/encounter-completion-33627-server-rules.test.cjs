@@ -872,3 +872,137 @@ test('Supply Wagon Wreck remains pending if no eligible physical follow-up can b
  assert.deepEqual(current.game.inventory.Aldric,[]);
  assert.deepEqual(current.game.equipmentDecks.Common,['EQ001']);
 });
+
+for(const scenario of [
+ {severity:5,id:'L047',name:'Merchant Caravan',terrain:'Road',expected:['E020'],reputation:1},
+ {severity:7,id:'L001',name:'Forest Path',terrain:'Forest',expected:['E021','E020'],reputation:2},
+ {severity:7,id:'L000',name:'Stonebrook',terrain:'Village',traits:['Settlement'],expected:['E021','E020'],reputation:-1},
+ {severity:5,id:'L001',name:'Forest Path',terrain:'Forest',expected:['E020'],reputation:-1,failedReset:true},
+])test(`Lost Child room ${scenario.name} applies the exact ${scenario.failedReset?'failed reset':scenario.reputation<0?'retreat':'defeat'} Reputation once`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-en019-'));
+ const port=await freePort(),room='LOST-CHILD-ROOM',save=fixture(),clients=[];
+ const catalogue=require('../public/encounter-deck-rules-33624.js').catalog(save);
+ const {severity,id,name,terrain,expected,reputation}=scenario;
+ save.tiles={
+  '0,0':{id,name,terrain,traits:scenario.traits||['Outdoor'],edges:{E:true},visited:true,revealed:true,enemies:[]},
+  '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},visited:true,revealed:true,enemies:[{id:'E020',name:'Unrelated Wolf',hp:7,maxHp:7,armor:0,conditions:[]}]},
+ };
+ save.encDeck=[{...catalogue.find(card=>card.id==='EN019'),fixedSeverity:severity}];
+ save.encDiscard=[];save.activeEncounter320=null;
+ if(reputation<0){
+  save.campaign.masterworksDowntime1061=true;
+  save.campaign.masterworksDowntimeAuthority1061=save.campaign.instanceId32537;
+ }
+ const file=path.join(dir,room+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
+ let child;
+ t.after(async()=>{for(const c of clients)c.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})});
+ child=await start(dir,port);
+ const join=async(hero,token)=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ let actor=await join('Aldric');
+ let peer=await join('Lyra');
+ assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;
+ assert.equal(pending.card.id,'EN019');
+ assert.equal(pending.severity,severity);
+ const resolves=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(resolves.type,'EXPLORATION_COMMAND_ACK',resolves.data.reason);
+ const startState=(await peer.canonical()).data.game;
+ assert.equal(startState.reputation,0);
+ assert.equal(startState.gold,37);
+ assert.deepEqual(startState.encDiscard,[]);
+ const wolves=startState.tiles['0,0'].enemies;
+ assert.deepEqual(wolves.map(enemy=>enemy.workbookId),expected);
+ assert.equal(new Set(wolves.map(enemy=>enemy.roomEnemyId3301)).size,expected.length);
+ if(scenario.failedReset){
+  const actorAt=actor.messages.length,peerAt=peer.messages.length;
+  assert.equal((await actor.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await peer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  const job=(await Promise.race([actor.wait(actorAt,m=>m.type==='ROUND_RESOLVE'),peer.wait(peerAt,m=>m.type==='ROUND_RESOLVE')])).data;
+  const worker=job.resolverRole==='Lyra'?peer:actor;
+  const reset=structuredClone((await worker.canonical()).data),game=reset.game;
+  game.phase='Hero Phase';game.round=1;game.encDeck=structuredClone(save.encDeck);game.activeEncounter320=null;
+  game.tiles['0,0'].enemies=[];
+  game.campaign.downtime=true;game.campaign.day=2;game.campaign.questAttempt=2;
+  game.campaign.lastQuestOutcome={quest:'Q002',outcome:'Failed',day:1};
+  game.campaign.history=[{event:'WE001',...game.campaign.lastQuestOutcome}];
+  const result={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state:reset};
+  const submit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',result),m=>/^ROUND_RESOLVE_(?:ACK|REJECTED)$/.test(m.type));
+  const blockedSave=file+'.tmp';fs.mkdirSync(blockedSave);
+  try{
+   const rejected=await submit();
+   assert.equal(rejected.type,'ROUND_RESOLVE_REJECTED');
+   assert.match(rejected.data.reason,/could not be saved/);
+   assert.equal((await actor.canonical()).data.game.reputation,0);
+  }finally{fs.rmdirSync(blockedSave)}
+  const accepted=await submit();
+  assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+  assert.equal((await submit()).type,'ROUND_RESOLVE_REJECTED');
+ }else if(reputation<0){
+  const retreat=async()=>{
+   const state=await actor.canonical(),campaign=state.data.game.campaign;
+   const cmd={id:'LEAVE-BEFORE-RESCUE',baseRevision:state.revision,campaignId:campaign.instanceId32537,
+    event:campaign.activeEvent,quest:campaign.currentQuest,day:campaign.day,questEpoch33626:0};
+   return actor.wait(actor.send('QUEST_RETREAT_1061',cmd),m=>m.type.startsWith('QUEST_RETREAT_1061_'));
+  };
+  const blockedSave=file+'.tmp';fs.mkdirSync(blockedSave);
+  try{
+   const rejected=await retreat();
+   assert.equal(rejected.type,'QUEST_RETREAT_1061_REJECTED');
+   assert.match(rejected.data.reason,/could not be saved/);
+   assert.equal((await actor.canonical()).data.game.reputation,0);
+  }finally{fs.rmdirSync(blockedSave)}
+  const accepted=await retreat();
+  assert.equal(accepted.type,'QUEST_RETREAT_1061_ACK',accepted.data.reason);
+  assert.equal((await retreat()).type,'QUEST_RETREAT_1061_REJECTED');
+ }else{
+  for(const [i,wolf] of wolves.entries()){
+   const cost=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+   assert.equal(cost.type,'TURN_COMMAND_ACK',cost.data.reason);
+   const defeated=await actor.rpc('COMBAT_COMMAND',null,{changes:[{enemyId:wolf.roomEnemyId3301,hpDelta:-wolf.hp,remove:true}]});
+   assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+   const current=(await peer.canonical()).data.game;
+   assert.equal(current.reputation,i+1===wolves.length?reputation:0);
+   if(severity===7&&i===0){
+    const crew=[actor,peer];
+    const tokens=await Promise.all(crew.map(socket=>socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL')));
+    for(const socket of clients)socket.close();
+    await stop(child);child=await start(dir,port);
+    actor=await join('Aldric',tokens[0].data.token);peer=await join('Lyra',tokens[1].data.token);
+    const resumed=(await peer.canonical()).data.game;
+    assert.equal(resumed.reputation,0);
+    assert.deepEqual(resumed.scoutPatrol1061.entries[pending.encounterSerial33621].defeatedIds,[wolf.roomEnemyId3301]);
+    assert.deepEqual(resumed.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E020']);
+   }
+  }
+ }
+ const ended=(await peer.canonical()).data.game;
+ assert.equal(ended.reputation,reputation);
+ assert.equal(ended.gold,37);
+ assert.equal(ended.activeEncounter320,null);
+ assert.equal(ended.tiles['1,0'].enemies.length,1);
+ const row=ended.scoutPatrol1061?.entries[pending.encounterSerial33621];
+ if(scenario.failedReset){
+  assert.deepEqual(ended.encDeck.map(card=>card.id),['EN019']);
+  assert.deepEqual(ended.encDiscard,[]);
+  assert.equal(row,undefined);
+ }else{
+  assert.deepEqual(ended.encDiscard.map(card=>card.id),['EN019']);
+  assert.equal(row.stage,reputation<0?'failed':'resolved');
+  assert.equal(row.defeatedIds.length,reputation<0?0:expected.length);
+ }
+ const token=(await actor.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ for(const c of clients)c.close();
+ await stop(child);child=await start(dir,port);actor=await join('Aldric',token);
+ const restored=(await actor.canonical()).data.game;
+ assert.equal(restored.reputation,reputation);
+ assert.deepEqual(restored.encDiscard.map(card=>card.id),ended.encDiscard.map(card=>card.id));
+ assert.equal(restored.scoutPatrol1061?.entries[pending.encounterSerial33621]?.stage,row?.stage);
+});

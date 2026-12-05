@@ -3550,6 +3550,7 @@ function resolveQuestAttempt(outcome){
  if(ev.id==='WE004'&&outcome==='Retreated'){log('WE004: Heroes may not Retreat.');return}
  if(!ev.quests.some(x=>x.id===qid)){log(`${qid} is not part of ${ev.id}.`);return}
  if(questStatus(qid)==='Completed'){log(`${qid} is already Completed; its rewards cannot be gained again.`);return}
+ if(['Failed','Retreated'].includes(outcome)&&!(mpMode==='remote'&&mpRoom))window.ascScoutPatrol1061?.failLostChildRescues(g);
  let dayUsed=g.campaign.day;g.campaign.downtime=true;g.campaign.lastQuestOutcome={quest:qid,outcome,day:dayUsed};
  if(outcome==='Completed'){
    g.campaign.questStatus[qid]='Completed';
