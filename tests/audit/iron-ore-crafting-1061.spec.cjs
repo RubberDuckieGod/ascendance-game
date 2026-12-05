@@ -122,11 +122,15 @@ function resultOf(before, recipe) {
   for (const [id,, quantity] of recipe.materials) materials[id] -= quantity;
   materials[recipe.result]++;
   const equipmentStock = [...before.equipmentStock];
+  const partyDeck = [...before.partyDeck];
   if (recipe.result.startsWith('EQ')) {
     expect(equipmentStock.filter(id => id === recipe.result)).toHaveLength(1);
     equipmentStock.splice(equipmentStock.indexOf(recipe.result), 1);
+  } else {
+    expect(partyDeck).toContain(recipe.result);
+    partyDeck.splice(partyDeck.indexOf(recipe.result), 1);
   }
-  return { ...before, gold: before.gold - recipe.gold, materials, equipmentStock, crafted: true,
+  return { ...before, gold: before.gold - recipe.gold, materials, equipmentStock, partyDeck, crafted: true,
     discard: [...before.discard, ...recipe.materials.flatMap(([id,, quantity]) => Array(quantity).fill(id))] };
 }
 

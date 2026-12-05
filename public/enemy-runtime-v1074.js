@@ -400,7 +400,9 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
   pendingDefeat={loss,settle,card};
   return true;
  }:undefined;
- S.heroDamage(game,target.id,damage,{damageType,log,deferDefeat},amount=>damageHero(target,amount));
+ S.heroDamage(game,target.id,damage,{
+  damageType,rangedAttack:enemyAttack?.meta.ranged===true,armorSuppressed:suppressed(target.id),log,deferDefeat,
+ },amount=>damageHero(target,amount));
  if(pendingDefeat){
   const {loss,settle,card}=pendingDefeat,lossId=crypto.randomUUID();
   const wait=new Promise((resolve,reject)=>choiceWaiters.set(lossId,{resolve,reject}));

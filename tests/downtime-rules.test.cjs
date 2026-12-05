@@ -7,7 +7,7 @@ const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT054','LT062','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT105','LT106','LT135','LT155','LT160','LT191'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT049','LT051','LT052','LT054','LT055','LT058','LT062','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT105','LT106','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -752,6 +752,37 @@ test('Actual Craft spends materials and Gold atomically and creates the authored
  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR001'));
 });
 
+test('Ordinary consumable recipes transfer one stocked result and leave paid costs unchanged',()=>{
+ const ordinary=rules.listRecipes().filter(row=>/^LT\d{3}$/.test(row.resultId)&&Number(row.resultId.slice(2))<=30);
+ assert.equal(ordinary.length,29);
+ for(const row of ordinary){
+  const g=crafter(row.id),id=row.resultId;
+  g.campaign.professionMastery3280={Alchemy:10,Blacksmithing:10,Artificing:10};
+  g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[],facilities:[row.tool]}};
+  g.heroRuntimeStates={Rowan:{hp:8,x:0,y:0,actions:2}};
+  g.lootDeck=[{id,scripted:true},'LT105',{id,qty:2}];
+  const initial=structuredClone(g);
+  assert.equal(rules.craftState(g,'Rowan',row.id).error,undefined,row.id);
+  assert.deepEqual(g,initial,row.id);
+  assert.equal(rules.craft(g,'Rowan',row.id).goldSpent,row.gold,row.id);
+  assert.deepEqual(g.lootDeck,[{id,scripted:true},'LT105',{id,qty:1}],row.id);
+  assert.deepEqual(g.inventory.Rowan,[{key:'loot:'+id,kind:'loot',id,qty:1}],row.id);
+  assert.deepEqual(g.lootDiscard,row.materials.flatMap(item=>Array(item.qty).fill(item.id)),row.id);
+  assert.equal(g.gold,initial.gold-row.gold,row.id);
+  assert.equal(g.heroRuntimeStates.Rowan.actions,2,row.id);
+  g.inventory.Rowan.push(...initial.inventory.Rowan);
+  g.lootDeck=[{id,scripted:true},'LT105'];
+  assert.match(rules.craftState(g,'Rowan',row.id).error,/one available card in the Loot Deck/,row.id);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',row.id));
+  for(const field of ['fixedLootDeck','sealedLootDeck','scriptedLootDeck']){
+   g.lootDeck=[id];
+   g[field]=true;
+   unchangedAfterError(g,()=>rules.craft(g,'Rowan',row.id));
+   delete g[field];
+  }
+ }
+});
+
 const stockedForgeRecipes=[
  ['CR001','EQ002','Common','I',10,2,[['LT031',2],['LT034',1]]],
  ['CR003','EQ014','Common','I',12,2,[['LT031',2],['LT041',1]]],
@@ -953,6 +984,7 @@ test('Research can cover a low-cost craft without charging or consuming an unrel
 
 test('Crystal of Creation substitutes one missing Rare material and remains reusable under current recipe text',()=>{
  const g=crafter('CR069');g.campaign.professionMastery3280={Alchemy:2};g.inventory.Rowan=g.inventory.Rowan.filter(row=>row.id!=='LT067');
+ g.lootDeck=['LT009'];
  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR069'));
  g.inventory.Rowan.push({key:'loot:LT159',kind:'loot',id:'LT159',qty:1});
  const result=rules.craft(g,'Rowan','CR069');assert.deepEqual(result.materialSubstitution,{id:'LT067',qty:1});assert.equal(result.consumeCrystal,false);

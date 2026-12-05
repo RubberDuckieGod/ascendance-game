@@ -22,6 +22,7 @@ function fixture(id,location){
   lyra:{hp:8,actions:2,x:0,y:0},gold:120,lootDeck:['LT039'],lootDiscard:['LT015'],partyQuestItems:[],
   tiles:{'0,0':location},equipped:{Aldric:{Weapon:'EQ001'}},
   inventory:{Aldric:recipe.materials.map(input=>loot(input.id,input.qty)),Lyra:[loot('LT049',1)]}};
+ if(id==='CR138'||id==='CR143')g.lootDeck.push(recipe.resultId);
  assert.equal(crafting.act(g,'Aldric','Craft').error,undefined);
  return g;
 }
@@ -77,6 +78,7 @@ test('LT032 proven Downtime recipes discard exact ingredients and grant one resu
   assert.equal(g.actions,3,id);
   assert.deepEqual(g.lootDiscard,['LT015',...recipe.materials.flatMap(input=>Array(input.qty).fill(input.id))],id);
   const kind=recipe.resultId.startsWith('EQ')?'equipment':'loot';
+  assert.deepEqual(g.lootDeck,['LT039'],id);
   assert.deepEqual(g.inventory.Aldric,[{key:kind+':'+recipe.resultId,kind,id:recipe.resultId,qty:1}],id);
   assert.deepEqual(g.inventory.Lyra,before.inventory.Lyra,id);
   assert.deepEqual(g.equipped,before.equipped,id);

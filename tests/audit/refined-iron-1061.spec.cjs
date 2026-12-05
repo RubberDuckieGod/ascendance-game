@@ -131,7 +131,10 @@ function expectedSalvage(start,hero){
 }
 
 function expectedCraft(salvaged){
- return {...salvaged,gold:108,inventory:{EQ053:0,LT038:0,LT032:0,LT051:0,LT026:1},discard:['LT032','LT038','LT051']};
+ const deck=[...salvaged.deck];
+ expect(deck).toContain('LT026');
+ deck.splice(deck.indexOf('LT026'),1);
+ return {...salvaged,deck,gold:108,inventory:{EQ053:0,LT038:0,LT032:0,LT051:0,LT026:1},discard:['LT032','LT038','LT051']};
 }
 
 async function request(page,data){

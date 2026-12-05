@@ -29,6 +29,7 @@ function fixture(row=recipes[0]){
   tiles:{'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}},equipped:{Aldric:{Weapon:'EQ001'}},
   inventory:{Aldric:[loot('LT159',1),...materials(row).flatMap(input=>input.id===ore?
    [loot(ore,input.qty),loot(ore,1)]:[loot(input.id,input.qty+1)])],Lyra:[loot(ore,2)]}};
+ if(row['Recipe ID']==='CR138')g.lootDeck.push(row['Result ID']);
  assert.equal(crafting.act(g,'Aldric','Craft').error,undefined);
  return g;
 }
@@ -51,7 +52,7 @@ test('LT031 all nine Forge recipes spend the printed inputs and Gold without spe
   assert.equal(quantity(g,'Aldric',resultId),1,id);
   assert.equal(g.inventory.Aldric.find(v=>v.id===resultId).kind,resultId.startsWith('EQ')?'equipment':'loot',id);
   assert.deepEqual(g.lootDiscard,['LT015',...inputs.flatMap(input=>Array(input.qty).fill(input.id))],id);
-  assert.deepEqual(g.lootDeck,before.lootDeck,id);
+  assert.deepEqual(g.lootDeck,id==='CR138'?['LT039']:before.lootDeck,id);
   const expectedCommon=stockedIronGear.has(id)?before.equipmentDecks.Common.filter(card=>card!==resultId):before.equipmentDecks.Common;
   assert.deepEqual(g.equipmentDecks.Common,expectedCommon,id);
   assert.deepEqual(g.equipped,before.equipped,id);
