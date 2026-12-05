@@ -1380,7 +1380,11 @@ async function earnMountainEmber(page,crystalCraft=false){
  await page.locator('#attack').click();
  await expect(option).toBeEnabled({timeout:12000});
  await option.click();
- await expect.poll(()=>page.evaluate(()=>g.campaign.c3MountainHeartChoice)).toBe('Harmonize');
+ await expect.poll(()=>page.evaluate(()=>g.campaign.c3MountainHeartChoice)).toBe('Harmonize').catch(async error=>{
+  const replies=await page.evaluate(()=>questPackets.filter(packet=>packet.type.startsWith('Q036_MOUNTAIN_HEART_CHOICE'))
+   .map(packet=>({type:packet.type,reason:packet.data?.reason})));
+  throw new Error(`The Mountain Heart choice did not settle. Replies: ${JSON.stringify(replies)}`,{cause:error});
+ });
  await expect(page.locator('#lootNotice')).toContainText('Eternal Forge Ember and Crystal of Creation');
  await expect(page.locator('#lootNotice')).toContainText('Rowan Greenward received these for completing Heart of the Mountain.');
  const awarded=await page.evaluate(inspectEmberForge);
