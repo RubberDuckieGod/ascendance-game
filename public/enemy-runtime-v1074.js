@@ -217,7 +217,7 @@ function incoming(en,amount,opts={}){
  const maul=globalThis.ascMaulOfTheMountain1061;
  const maulWeapon=heroAttack&&event.isAttack===true&&event.weaponAttack===true&&!event.equipmentRider1061&&maul?.weapon(gg,event.attackerId);
  const maulSource=heroAttack&&livingArrowFrames.get(heroAttack),maulCard=maulSource?.card;
- const maulCounter=!!maulWeapon&&(!!counter||counterHit&&event.attackerId==='Kael');
+ const maulCounter=!!maulWeapon&&(braceHit||!!counter||counterHit&&event.attackerId==='Kael');
  const maulAttack=!!maulWeapon&&(maulCounter||gg.phase==='Hero Phase'&&!phaseStrike&&!counter);
  if(maulAttack&&online()&&!maulCounter)event.maulAttack1061={weapon:maulWeapon,
   ...(!maulSource?.basic&&maulCard?.uid?{cardUid:String(maulCard.uid)}:{})};
@@ -952,13 +952,20 @@ function applyPhaseDragonfire(game,en,proof,strike){
  }
 }
 async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
+ const game=G(),maul=globalThis.ascMaulOfTheMountain1061;
  if(!reaction.room){
+  const localMaul=maul?.weapon(game,'Aldric')&&!boundObjectiveRoom();
+  if(localMaul&&(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||
+     !enemiesInWeaponRange('Aldric').some(target=>target.en===en&&!S.isConcealed(en))))return;
   if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
-   aldricCardAttack(en,'Brace counterattack');log('Brace: Aldric immediately makes a basic Attack against the attacker.');
+   if(localMaul)braceStrike={enemy:en,receipt:null};
+   try{aldricCardAttack(en,'Brace counterattack')}finally{if(localMaul)braceStrike=null}
+   log('Brace: Aldric immediately makes a basic Attack against the attacker.');
+   if(localMaul)await chooseLocalPhaseMaul1061(game,'Aldric');
   }
   return;
  }
- const game=G(),enemyKey=W.find(game,en)?.key,heroKey=W.key(S.position(game,'Aldric'));
+ const enemyKey=W.find(game,en)?.key,heroKey=W.key(S.position(game,'Aldric'));
  if(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||!enemiesInWeaponRange('Aldric').some(target=>target.en===en))return;
  const cardUid=reaction.card.uid;
  const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey}});
@@ -967,10 +974,12 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  braceStrike=exchange;
  try{aldricCardAttack(en,'Brace counterattack')}finally{braceStrike=null}
  log('Brace: Aldric immediately makes a basic Attack against the attacker.');
- if(!exchange.receipt||G()!==game||en.hp>0&&!exchange.wandCurse&&!W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
+ const equippedMaul=maul&&game.equipped?.Aldric?.Weapon===maul.id;
+ if(!exchange.receipt||G()!==game||en.hp>0&&!equippedMaul&&!exchange.wandCurse&&!W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
  const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
  if(result.wandCurseHex1061&&G()===game)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
  applyPhaseDragonfire(game,en,result.dragonfire,exchange.receipt);
+ applyPhaseMaulChoice1061(game,'Aldric',exchange.receipt.enemyId,result);
  if(result.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,'Aldric',en,{encounter:result.encounter,log});
 }
 const postDamageCounters1061={

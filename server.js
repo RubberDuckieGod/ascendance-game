@@ -2306,10 +2306,11 @@ function validatePhaseDragonfire1061(job,before,next){
   if(enemy&&play.settled?.afterHp!=null&&Number(enemy.hp)>play.settled.afterHp)return 'The result must include the approved Basic Attack.';
  }
  const maulReceipts={};
- const maulPlays=[...(job?.postDamageCounterPlays1061?.values()||[]),...(job?.lyraPlays1061?.values()||[])];
+ const maulPlays=[...(job?.postDamageCounterPlays1061?.values()||[]),...(job?.lyraPlays1061?.values()||[]),...(job?.bracePlays?.values()||[])];
  for(const play of maulPlays){
   if(play.maulProofRejected)return 'The Enemy job must replay the rejected Maul counterattack with its exact Weapon proof.';
   if(play.maulPending)return 'Wait for the Maul wielder’s Earthbreaker choice.';
+  if(play.counter?.maulWeapon&&!play.settled)return 'The Enemy job must settle the approved Maul Brace counterattack.';
   const settled=play.settled?.maulCounter;
   if(!settled)continue;
   const {offer,destination}=settled;
@@ -2535,21 +2536,24 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  }
  if(stage!=='settle'||!play.counter){reject('The affected Hero must accept the Brace counterattack first.');return}
  if(play.settled){
-  if(play.settled.wandCurseProof1061&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
-  offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);return;
+  if((play.counter.maulWeapon||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
+  if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
+  return;
  }
  const priorUses=phaseDivineResolveUses1061(job);
  const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
  const result=roomBrace1061.settle(g,play.counter,cmd.strike,priorUses,{withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,allowDragonfire,
   flamingLongswordUses:phaseFlamingLongswordUses1061(job)});
  if(result.error){
-  if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
+  if(play.counter.maulWeapon||cmd.strike?.maulWeapon1061!==undefined){play.maulProofRejected=true;reject(result.error);}
+  else if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
   else answer({used:false});
   return;
  }
+ delete play.maulProofRejected;
  if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
  play.strike=clone3301(cmd.strike);play.settled=result;
- offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
+ if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
 }
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
 function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){

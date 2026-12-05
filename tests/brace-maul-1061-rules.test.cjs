@@ -1,0 +1,73 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const Brace=require('../room-brace-reaction-1061.js');
+
+function fixture(){
+ const enemy={id:'E001',roomEnemyId3301:'original-raider',name:'Goblin Raider',hp:10,max:10,conditions:[]};
+ const game={round:2,phase:'Hero Phase',hero:{x:0,y:0},hp:11,actions:3,conditions:[],partyHeroes:['Aldric'],
+  equipped:{Aldric:{Weapon:'EQ023'}},equippedInstances1061:{Aldric:{Weapon:{id:'EQ023',instanceId:'physical-maul'}}},
+  heroHand:[{id:'H001-010',uid:'paid-brace',cost:2,speed:'Reaction'}],inventory:{Aldric:[]},
+  campaign:{currentQuest:'Q003'},tiles:{
+   '0,0':{id:'L003',revealed:true,edges:{E:true},enemies:[enemy]},
+   '1,0':{id:'L001',revealed:true,edges:{W:true},enemies:[]}}};
+ const played=Brace.play(game,'original-raider','paid-brace');
+ const hit={heroHpBefore:11,heroHpAfter:8,heroKey:'0,0',enemyKey:'0,0'};
+ const strike={enemyId:'original-raider',enemyHpBefore:10,enemyHpAfter:8,incoming:2,afterDamage:2,beforeState:{},
+  heroConditions:[],enemyConditions:[],maulWeapon1061:'physical-maul',
+  attack:{attackerId:'Aldric',isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId:'brace-hit'}};
+ return {game,played,hit,strike};
+}
+
+test('The exact paid Brace can offer Earthbreaker against its original attacker after surviving more than two damage',()=>{
+ const {game,played,hit,strike}=fixture(),before=structuredClone(game);
+ assert.equal(played.cardUid,'paid-brace');
+ assert.match(Brace.counter(game,played,{...hit,heroHpAfter:9}).error,/more than two damage/);
+ assert.match(Brace.counter(game,played,{...hit,enemyKey:'1,0'}).error,/Aldric’s Location/);
+ assert.match(Brace.counter(game,played,{...hit,heroHpAfter:0}).error,/must survive/);
+ const approved=Brace.counter(game,played,hit);
+ const result=Brace.settle(game,approved,strike);
+ assert.equal(approved.maulWeapon,'physical-maul');
+ assert.equal(result.maulOffer.weapon,'physical-maul');
+ assert.equal(result.maulOffer.hero,'Aldric');
+ assert.equal(result.maulOffer.target,'original-raider');
+ assert.deepEqual(result.maulOffer.moves.map(move=>move.tileKey),['1,0']);
+ assert.equal(result.used,false);
+ assert.match(Brace.settle(game,approved,{...strike,maulWeapon1061:'different-copy'}).error,/actual equipped Maul/);
+ assert.match(Brace.settle(game,approved,{...strike,enemyId:'different-enemy'}).error,/original attacker/);
+ assert.deepEqual(game,before);
+ game.actions=2;game.attackOnlyActions=1;
+ assert.match(Brace.play(game,'original-raider','paid-brace').error,/two saved general Actions/);
+});
+
+test('A legal Brace Maul hit yields one Heavy Impact only when the Enemy cannot Move',()=>{
+ const {game,played,hit,strike}=fixture(),approved=Brace.counter(game,played,hit);
+ game.tiles['0,0'].enemies[0].conditions=['Immovable'];
+ const blocked={...strike,enemyConditions:['Immovable'],enemyHpAfter:7,afterDamage:3};
+ const result=Brace.settle(game,approved,blocked);
+ assert.equal(result.error,undefined);
+ assert.equal(result.maulOffer,undefined);
+ assert.match(Brace.settle(game,approved,{...blocked,enemyHpAfter:8,afterDamage:2}).error,/Enemy’s defenses/);
+ const prevented={...strike,enemyConditions:['Protected'],enemyHpAfter:10,afterDamage:0,incoming:1};
+ assert.equal(Brace.settle(game,approved,prevented).maulOffer,undefined);
+});
+
+test('An Ember defeat after the approved Brace Maul hit leaves no surviving target to Push',()=>{
+ const {game,played,hit,strike}=fixture(),approved=Brace.counter(game,played,hit);
+ game.inventory.Aldric.push({key:'loot:LT147',id:'LT147',kind:'loot',qty:1});
+ const lethal=Brace.settle(game,approved,{...strike,enemyHpBefore:3,enemyHpAfter:1});
+ assert.equal(lethal.dragonfire.damage,1);
+ assert.equal(lethal.dragonfire.afterHp,0);
+ assert.equal(lethal.maulOffer,undefined);
+});
+
+test('An Enemy Attack that disarms Aldric leaves an ordinary unarmed Brace counter available',()=>{
+ const {game,played,hit,strike}=fixture(),approved=Brace.counter(game,played,hit);
+ const {maulWeapon1061,...unarmed}=strike;
+ unarmed.heroConditions=['Disarmed'];
+ unarmed.attack={...strike.attack,weaponAttack:false};
+ assert.deepEqual(Brace.settle(game,approved,unarmed),{used:false,heal:0,encounter:null});
+ assert.match(Brace.settle(game,approved,{...unarmed,maulWeapon1061}).error,/actual equipped Maul/);
+ assert.match(Brace.settle(game,approved,{...unarmed,attack:strike.attack}).error,/Disarmed Aldric/);
+});
