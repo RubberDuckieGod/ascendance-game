@@ -66,16 +66,16 @@ async function openActivities(page){
  await page.locator('#invTabDowntime').click();
 }
 
-function runeChapelCheckpoint({party,online,materials=[]}){
+function runeChapelCheckpoint({party,online,materials=[],stormwoven=false}){
  init('Q034',party);
  const cleared = id => ({...structuredClone(LOCS.find(tile=>tile.id===id)),revealed:true,revealResolved:true,enemies:[]});
- const hub = cleared('L088'), chapel = cleared('L092');
+ const hub = cleared(stormwoven?'L089':'L088'), chapel = cleared('L092');
  g.tiles={'0,0':{...hub,edges:{E:true},visited:true},'1,0':{...chapel,edges:{W:true},visited:false,enc:false}};
- g.pool=g.pool.filter(tile=>!['L088','L092'].includes(tile.id));
+ g.pool=g.pool.filter(tile=>![hub.id,'L092'].includes(tile.id));
  g.hero={x:0,y:0};g.actions=3;
  if(party.includes('Lyra'))Object.assign(g.lyra,{x:0,y:0,actions:0});
  g.campaign.instanceId32537='q034-rune-chapel-visit';
- ascFirstVisit1061.campaignState(g).used.L088={hero:'Aldric',quest:'Q025',day:1,declined:true};
+ ascFirstVisit1061.campaignState(g).used[hub.id]={hero:'Aldric',quest:'Q025',day:1,declined:true};
  g.campaign.factionReputation3342={stoneSinger:1};
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected fresh Masterworks support.');
  for(const id of ['LT063','LT064'])if(!g.lootDeck.includes(id))throw Error('Standard Loot stock is missing '+id);
@@ -85,6 +85,14 @@ function runeChapelCheckpoint({party,online,materials=[]}){
   const index=g.lootDeck.indexOf(id);
   if(index<0)throw Error('The physical Loot supply is missing '+id);
   g.lootDeck.splice(index,1);addInventoryItem('Aldric',id,'loot',1);
+ }
+ if(stormwoven){
+  g.gold=200;g.campaign.professionMastery3280.Enchanting=7;
+  g.campaign.questStatus.Q025='Completed';
+  g.campaign.questRewardReceipts33622={q025:{quest:'Q025',event:'WE009',instance:g.campaign.instanceId32537,day:1}};
+  const scaleMail=g.equipmentDecks.Uncommon.indexOf('EQ087');
+  if(scaleMail<0)throw Error('The actual Uncommon Scale Mail must be in stock.');
+  g.equipmentDecks.Uncommon.splice(scaleMail,1);addInventoryItem('Aldric','EQ087','equipment',1);
  }
  g.activeHero='Aldric';
  lobbySetMultiplayerControls('local','RUNE-CHAPEL-PROOF','Aldric');lobbyClose();render();
@@ -103,7 +111,7 @@ function runeChapelDowntime(state){
   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q034:true}});
  c.questStatus.Q034='Completed';
  state.game.hero={x:0,y:0};
- c.serviceAccess={L088:true};
+ c.serviceAccess={[state.game.tiles['0,0'].id]:true};
  return state;
 }
 
@@ -144,7 +152,7 @@ async function craftWithRuneChapelGathering(page,{recipeId,materials,resultId,go
  const craft=recipe.getByRole('button',{name:'Craft',exact:true});
  await expect(craft).toBeEnabled();await craft.click();
  await expect.poll(()=>state(ids)).toEqual({counts:Object.fromEntries(ids.map(id=>[id,Number(id===resultId)])),
-  discard:[...before.discard,...materials],gold:before.gold-gold});
+  discard:[...before.discard,...materials.filter(id=>id.startsWith('LT'))],gold:before.gold-gold});
  await expect.poll(()=>resultStock(resultId)).toBe(stockBefore-1);
 }
 
@@ -203,6 +211,34 @@ test('Friendly room Q034 visit gathers Enchanted Dust after rejoin and saves the
   expect(persisted.inventory.Aldric).toContainEqual(expect.objectContaining({id:'LT069',qty:1}));
   await craftWithRuneChapelGathering(owner,{recipeId:'CR153',materials:['LT061','LT069'],resultId:'LT064',gold:12,firstCraft:false});
   await expect.poll(()=>peer.evaluate(()=>g.inventory.Aldric.find(item=>item.id==='LT064')?.qty)).toBe(1);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
+test('Friendly room Q034 visit supplies the second Dust for a stocked Stormwoven Mail',async({browser})=>{
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  for(const page of [owner,peer])page.on('dialog',dialog=>dialog.dismiss());
+  await Promise.all([load(owner,server),load(peer,server)]);
+  const saved=await owner.evaluate(runeChapelCheckpoint,{party:['Aldric','Lyra'],online:true,stormwoven:true,
+   materials:['LT062','LT064','LT102']});
+  const room=`RUNECHAPELMAIL${Date.now()}`,file=path.join(server.dir,`${room}.json`);
+  fs.writeFileSync(file,JSON.stringify({room,state:saved}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+  expect(await runeChapelAccess(owner)).toBeNull();
+  await owner.locator('.tile[data-key="1,0"] .tname').click();
+  await expect.poll(()=>runeChapelAccess(peer)).toMatchObject({quest:'Q034',hero:'Aldric'});
+  const runed=JSON.parse(fs.readFileSync(file,'utf8')).state;
+  const downtime=room+'DOWNTIME',downtimeFile=path.join(server.dir,`${downtime}.json`);
+  fs.writeFileSync(downtimeFile,JSON.stringify({room:downtime,state:runeChapelDowntime(runed)}));
+  await Promise.all([load(owner,server),load(peer,server)]);
+  await join(owner,downtime,'Aldric');await join(peer,downtime,'Lyra');
+  await gatherRune(owner,'LT064','Enchanted Dust',1);
+  await craftWithRuneChapelGathering(owner,{recipeId:'CR092',materials:['EQ087','LT062','LT064','LT064','LT102'],resultId:'EQ090',gold:150});
+  await expect.poll(()=>peer.evaluate(()=>g.inventory.Aldric.filter(item=>item.id==='EQ090').map(item=>item.qty))).toEqual([1]);
+  const persisted=JSON.parse(fs.readFileSync(downtimeFile,'utf8')).state.game;
+  expect(persisted.inventory.Aldric.filter(item=>['EQ087','LT064'].includes(item.id))).toEqual([]);
+  expect(persisted.equipmentDecks.Epic).not.toContain('EQ090');
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
