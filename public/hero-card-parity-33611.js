@@ -9,7 +9,7 @@ const PATCHED=new Set([
 'H011-007','H011-009','H011-011','H011-012','H011-014','H011-015','H011-016','H011-020',
 'H012-011','H012-013','H012-014','H012-015','H012-017','H012-018','H012-020',
 'H013-006','H013-008','H013-015','H013-018','H014-005','H014-006','H014-009','H014-012','H014-013','H014-014','H014-019','H014-020',
-'H015-015','H015-016','H015-019','H015-020','H016-007','H016-009','H016-014','H016-015','H016-019'
+'H015-015','H015-016','H015-019','H016-007','H016-009','H016-014','H016-015','H016-019'
 ]);
 let installed=false;
 function G(){try{return globalThis.__ascGetGame?.()||globalThis.g}catch(_){return globalThis.g}}
@@ -84,17 +84,31 @@ function manualCard(h,c){
  if(id==='H014-005'){
    let k=locationKey(pos(h).x,pos(h).y);if(Number(pieceMap('bone')[k]||0)<=0){logx(`${c.name}: no Bone Servant in Mordren's Location.`);return true}q=chooseEnemyAt(G().tiles[k],c.name);if(!q)return true;directDamage(q,2,c.name,h);finishManual(h,c);return true;
  }
- if(id==='H014-006'||id==='H014-020'){
-   if(id==='H014-020'){G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}G().asc329.used[once]=true}
-   let dmg=id==='H014-020'?3:2;for(const [k,n] of Object.entries(pieceMap('bone'))){if(Number(n)<=0)continue;let tt=G().tiles[k],q=chooseEnemyAt(tt,`${c.name}: Bone Servant at ${tt?.name||k} chooses an Enemy`);if(q)directDamage(q,dmg,c.name,h)}
-   if(id==='H014-020'){while(pieceTotal('bone')>0&&confirm('Death Unbound: remove a Bone Servant to draw 1 card or recover 1 Health?')){let pc=choosePiece('bone',h,999,c.name);if(!pc)break;removePiece('bone',pc.k);if(confirm('OK = draw 1 card. Cancel = recover 1 Health.'))globalThis.drawCardsForHero?.(h,1);else globalThis.healHeroBy?.(h,1,c.name)}}finishManual(h,c);return true;
+ if(id==='H014-006'){
+   const servants=G().asc329?.bone||{};
+   let resolved=false;
+   for(const {k,t} of refsWithin(h,1,true)){
+     if(t.revealed===false||t.unrevealed||t.faceDown)continue;
+     const count=Number(servants[k]||0);
+     if(!Number.isSafeInteger(count)||count<1)continue;
+     for(let used=0;used<count;used++){
+       const target=chooseEnemyAt(t,`${c.name}: Bone Servant at ${t.name||k} chooses an Enemy`);
+       if(!target)break;
+       directDamage(target,2,c.name,h);
+       resolved=true;
+     }
+   }
+   if(!resolved)return false;
+   return finishManual(h,c);
+ }
+ if(id==='H014-020'){
+   G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}G().asc329.used[once]=true;
+   for(const [k,n] of Object.entries(pieceMap('bone'))){if(Number(n)<=0)continue;let tt=G().tiles[k],q=chooseEnemyAt(tt,`${c.name}: Bone Servant at ${tt?.name||k} chooses an Enemy`);if(q)directDamage(q,3,c.name,h)}
+   while(pieceTotal('bone')>0&&confirm('Death Unbound: remove a Bone Servant to draw 1 card or recover 1 Health?')){let pc=choosePiece('bone',h,999,c.name);if(!pc)break;removePiece('bone',pc.k);if(confirm('OK = draw 1 card. Cancel = recover 1 Health.'))globalThis.drawCardsForHero?.(h,1);else globalThis.healHeroBy?.(h,1,c.name)}finishManual(h,c);return true;
  }
  if(id==='H014-009'){if(!placePiece('bone',locationKey(pos(h).x,pos(h).y),boneMax(),c.name))return true;finishManual(h,c);return true}
  if(id==='H014-014'){let pc=choosePiece('bone',h,2,c.name);if(!pc){logx(`${c.name}: no Bone Servant within 2 connections.`);return true}if(!globalThis.ascBattlefieldSupport1071.move(G(),pc.k,locationKey(pos(h).x,pos(h).y)))return true;finishManual(h,c);return true}
  if(id==='H014-019'){let p=pos(h),ks=[locationKey(p.x,p.y),...neighborRefs(p.x,p.y).map(x=>x.k)],before=pieceTotal('bone');for(const k of ks){if(pieceTotal('bone')>=boneMax())break;placePiece('bone',k,boneMax(),c.name)}if(pieceTotal('bone')===before){logx(`${c.name}: no Bone Servant could be placed.`);return true}finishManual(h,c);return true}
- if(id==='H015-020'){
-   G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}let attacked=new Set();for(let step=0;step<2;step++){let p=pos(h),d=choose(neighborRefs(p.x,p.y),`${c.name}: move ${step+1} of up to 2`,step>0);if(!d)break;globalThis.enterHeroLocation?.(h,d.x,d.y,c.name);while(attacked.size<3){let q=choose(enemyRefsIn(d.t).filter(x=>!attacked.has(x.en)),`${c.name}: choose Enemy to Attack (${attacked.size}/3 used)`,true);if(!q)break;attacked.add(q.en);attack(h,c,q,3,0)}}if(!attacked.size)logx(`${c.name}: movement resolved with no Attack targets.`);G().asc329.used[once]=true;finishManual(h,c);return true;
- }
  if(id==='H016-009'){if(!placePiece('totem',locationKey(pos(h).x,pos(h).y),totemMax(),c.name))return true;finishManual(h,c);return true}
  if(id==='H016-014'){let pc=choosePiece('totem',h,2,c.name);if(!pc){logx(`${c.name}: no Spirit Totem within 2 connections.`);return true}removePiece('totem',pc.k);pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]=Number(pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]||0)+1;finishManual(h,c);return true}
  if(id==='H016-019'){if(!placePiece('totem',locationKey(pos(h).x,pos(h).y),totemMax()+1,c.name))return true;for(const who of (globalThis.partyHeroes?.()||[]).filter(x=>sameLoc(x,h)))globalThis.addHeroCondition?.(who,'Inspired');finishManual(h,c);return true}
@@ -121,6 +135,7 @@ function install(){
   };
  }
  // Basic Attack parity hooks are called directly by the core Basic Attack path so later wrappers cannot bypass them.
+ globalThis.ascBeastLoreBonus1061=beastLoreBonus;
  globalThis.heroCardChooseBasicTarget33611=function(h){let s=st(h);if(h==='Kael'&&s?.connectedAttackThisTurn)return chooseEnemyWithin(h,1,'Crane Stance: choose Enemy in your Location or a connected Location');return undefined};
  globalThis.heroCardBasicAttackMods33611=function(h,en,q){let s=st(h),bonus=0,ignore=0;if(!s||!en)return{bonus,ignore};
   let savedNext=Number(s.nextAttackBonus||0),marked=enemyMarkedBonus(en)?1:0,beast=beastLoreBonus(en)?1:0;if(savedNext){bonus+=savedNext;s.nextAttackBonus=0}
@@ -148,7 +163,14 @@ function install(){
  if(typeof globalThis.playExtraCard==='function'){
   const old=globalThis.playExtraCard;
   globalThis.playExtraCard=function(c){let h=globalThis.controlledHero?.(),s=st(h),id=c?.id;if(!c||!s)return old.apply(this,arguments);
-   if(['H004-021','H007-016','H009-020','H011-007','H011-020','H013-006','H014-005','H014-006','H014-009','H014-014','H014-019','H014-020','H015-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
+   if(id==='H005-011'){
+    const target=globalThis.chooseExtraEnemy?.(h,c);if(!target)return {cancelled:true};
+    const enemy=target.en;
+    return globalThis.ascMechanics33621?.command('BEAST_LORE_1061',{
+     cardUid:c.uid,...(enemy.roomEnemyId3301?{enemyId:enemy.roomEnemyId3301}:{localEnemy:enemy}),
+    },h);
+   }
+   if(['H004-021','H007-016','H009-020','H011-007','H011-020','H013-006','H014-005','H014-006','H014-009','H014-014','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
    if(id==='H010-013'&&c.speed==='Action'){
     if(!canManual(h,c))return;let who=globalThis.choosePartyHero?.((globalThis.heroesAt?.(h,true)||[]),`${c.name}: choose Hero`);if(!who)return false;let ts=st(who);if(!ts)return false;if(!finishManual(h,c))return false;ts.nextAttackBonus=(Number(ts.nextAttackBonus||0)+2);logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);return true;
    }

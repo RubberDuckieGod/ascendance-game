@@ -73,7 +73,7 @@ function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){
  }
  return out;
 }
-function directEnemy(h,q,n,label,damageType=''){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
+function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
 function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0){
  if(!q?.en||q.en.hp<=0)return false;
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
@@ -192,11 +192,12 @@ function installMovementAndStats(){
 function baseExtraAttackMods(h,c,q,forBasic=false){
  let s=es(h),en=q?.en,bonus=0,ignore=0,post=0,notes=[];if(!en)return{bonus,ignore,post,notes};let moved=s.moveRound===G().round,moves=moved?Number(s.moveCount||0):0,melee=attackIsMelee(h,c,q),ranged=!melee,enc=encKey();
  if(forBasic&&typeof globalThis.equipmentAttackContext321==='function'){let x=globalThis.equipmentAttackContext321(h,en)||{};bonus+=Number(x.bonus||0);ignore=Math.max(ignore,Number(x.ignore||0));post+=Number(x.post||0)}
- if(eq(h,'EQ001')&&s.eq001Enc!==enc){bonus+=1;s.eq001Enc=enc;notes.push('Worn Edge +1')}
+ const statusRules=globalThis.ascStatusRules33627,attackId=globalThis.ascEnemyRuntime1074?.equipmentAttackId?.();
+ if(statusRules?.takeWornEdge(G(),h)){bonus+=1;notes.push('Worn Edge +1')}
  if(eq(h,'EQ008')&&s.eq008Enc!==enc&&confirm('Dragonsteel Longsword — Dragon Strike: use once-per-encounter +3 Attack and ignore all Armor?')){bonus+=3;ignore=99;s.eq008Enc=enc;notes.push('Dragon Strike')}
  if(eq(h,'EQ009')&&!G()?.equipped?.[h]?.Shield&&melee){post+=1;notes.push('Versatile two-handed +1 damage')}
  if(eq(h,'EQ010')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq010','round')){bonus+=1;notes.push('Precise Strike +1')}
- if(eq(h,'EQ014')&&s.cleavingReadyRound===G().round){bonus+=1;delete s.cleavingReadyRound;notes.push('Cleaving Edge +1')}
+ if(statusRules?.takeCleavingEdge(G(),h,attackId)){bonus+=1;notes.push('Cleaving Edge +1')}
  if(eq(h,'EQ016')&&confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?")){globalThis.damageHeroBy?.(h,1,'Reckless Assault');post+=2;notes.push('Reckless Assault +2 damage')}
  if(eq(h,'EQ019')&&globalThis.hasCond?.(en,'Bleeding')){bonus+=1;notes.push('Blood Frenzy +1')}
  if(eq(h,'EQ021')&&enemyArmor(en)>0)ignore=Math.max(ignore,1)
@@ -207,7 +208,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ038')&&alliesAtEnemy(h,en))post+=2
  if(eq(h,'EQ039')&&harmfulEnemy(en)&&markOnce(h,'eq039','round'))bonus+=1
  if(eq(h,'EQ042')&&Number(en.activatedRound33612||0)!==Number(G().round||0))post+=2
- if(eq(h,'EQ046')&&!moved)bonus+=1
+ const deadlyAim=globalThis.ascStatusRules33627?.deadlyAim(G(),h)||0;
+ if(deadlyAim){bonus+=deadlyAim;notes.push('Deadly Aim +1')}
  if(eq(h,'EQ050'))post+=1
  if(eq(h,'EQ056')&&!moved){bonus+=2;if(markOnce(h,'eq056ignore','round'))ignore=Math.max(ignore,2)}
  if(eq(h,'EQ060'))ignore=99
@@ -225,9 +227,9 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ124')&&!moved&&melee&&markOnce(h,'eq124','round'))bonus+=1
  if(en.eq125Guide33612&&en.eq125Guide33612.round===G().round&&en.eq125Guide33612.owner!==h){bonus+=1;delete en.eq125Guide33612;notes.push('Guiding Light +1')}
  if(eq(h,'EQ126')&&moved&&markOnce(h,'eq126','round'))bonus+=1
- if(eq(h,'EQ127')&&!moved&&markOnce(h,'eq127','round'))bonus+=1
  if(eq(h,'EQ128')&&s.eq128Enc!==enc){ignore=Math.max(ignore,1);s.eq128Enc=enc}
- if(eq(h,'EQ130')&&heroHp(h)<=heroMax(h)/2&&markOnce(h,'eq130','round'))bonus+=1
+ const firstAttackBonus=globalThis.ascStatusRules33627?.takeFirstAttackWeaponBonus(G(),h)||0;
+ if(firstAttackBonus){bonus+=firstAttackBonus;notes.push(wdef(h)?.id==='EQ127'?'Steady Aim +1':'Desperate Swing +1')}
  if(eq(h,'EQ131')&&enemyArmor(en)>=2&&s.eq131Enc!==enc){ignore=Math.max(ignore,1);s.eq131Enc=enc}
  if(eq(h,'EQ133')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq133','round'))bonus+=1
  if(eq(h,'EQ134')&&noOtherHeroAtEnemy(h,en)&&markOnce(h,'eq134','round'))bonus+=1
@@ -242,12 +244,26 @@ function secondEnemy(q,exclude){let a=(globalThis.livingEnemies?.(q.t)||[]).filt
 function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=es(h);if(!en)return;globalThis.ascMechanics33621?.afterAttack(h,c,q,damage,dead);let et=enemyTags(en),enc=encKey();
  if(ctx?.post&&en.hp>0)directEnemy(h,q,ctx.post,'Equipment bonus damage');
  if(damage>0&&eq(h,'EQ006')&&damage>=4&&s.eq006IgniteEnc!==enc){s.eq006IgniteEnc=enc;if(en.hp>0)globalThis.addCond?.(en,'Burning')}
- if(dead&&eq(h,'EQ014'))s.cleavingReadyRound=G().round;
+ if(dead&&!en.enemyState1074?.defeatProcessed)globalThis.ascStatusRules33627?.armCleavingEdge(G(),h,globalThis.ascEnemyRuntime1074?.equipmentAttackId?.());
  if(damage>0&&eq(h,'EQ018')&&markOnce(h,'eq018chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning')}
  if(dead&&eq(h,'EQ018')&&s.eq018CrashEnc!==enc){s.eq018CrashEnc=enc;for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');logx('Stormcleaver — Thunder Crash: nearby Enemies gain Staggered (-1 Attack on their next Attack).')}
  if(damage>0&&eq(h,'EQ022')&&s.eq022Enc!==enc){s.eq022Enc=enc;globalThis.addCond?.(en,'Staggered');logx('Steel Warhammer — Concussive Strike: Staggered recorded on target.')}
  if(damage>0&&eq(h,'EQ023')&&en.hp>0){let ref=enemyRef(en);if(ref&&confirm(`Maul of the Mountain — Earthbreaker: Push ${en.name}?`)){if(!moveEnemy(h,ref,'Earthbreaker'))directEnemy(h,ref,1,'Heavy Impact')}}
- if(damage>0&&eq(h,'EQ032')&&markOnce(h,'eq032','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Halberd — Sweeping Strike')}
+ if(damage>0&&eq(h,'EQ032')){
+  if(h==='Lucien'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack?.()){
+   const rules=globalThis.ascHealingSummonsRules33627;
+   if(rules.perfectFinaleSweepAvailable(G(),h)){
+    const targets=(globalThis.livingEnemies?.(q.t)||[]).filter(target=>target!==en&&!globalThis.ascStatusRules33627.isConcealed(target));
+    const other=targets.length===1?targets[0]:choose(targets,'Sweeping Strike: choose another Enemy',target=>target.name);
+    if(other){
+     directEnemy(h,{en:other,t:q.t},1,'Halberd — Sweeping Strike','Physical','EQ032');
+     if(typeof mpMode==='undefined'||mpMode!=='remote'||!mpRoom)rules.markPerfectFinaleSweep(G(),h);
+    }
+   }
+  }else if(markOnce(h,'eq032','round')){
+   const other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Halberd — Sweeping Strike');
+  }
+ }
  if(dead&&eq(h,'EQ033')&&markOnce(h,'eq033move','round')&&confirm('Dragon Lance — Skewer: move 1 connected Location for free?'))freeMove(h,'Skewer',1)
  if(damage>0&&eq(h,'EQ034')&&markOnce(h,'eq034','round')&&en.hp>0&&confirm(`Trident of the Tides — Tidal Pull: move ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Tidal Pull')}
  if(eq(h,'EQ035')&&damage>0){let other=secondEnemy(q,en);if(other&&confirm(`Glaive of the Eclipse — Sweeping Arc: deal 2 damage to ${other.name}?`))directEnemy(h,{en:other,t:q.t},2,'Sweeping Arc')}
@@ -267,7 +283,7 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ073')&&s.eq073Round!==G().round&&en.hp>0){s.eq073Round=G().round;let pick=prompt('Wand of Curses — Hex: 1 = -2 Attack, 2 = -2 Armor, 3 = -2 Movement','1');if(pick==='2'){en.eq073ArmorPenalty33612=2;en.eq073PenaltyRound33612=G().round}else if(pick==='3'){en.eq073MovePenalty33612=2;en.eq073PenaltyRound33612=G().round}else{en.eq073AttackPenalty33612=2;en.eq073PenaltyRound33612=G().round}logx('Wand of Curses — Hex applied through the target’s next activation.')}
  if(damage>0&&eq(h,'EQ075')&&fireCard(c))heal(h,1,'Wand of the Phoenix — Phoenix Flame')
  if(dead&&eq(h,'EQ117')){let allies=hereHeroes(h,false);let ally=choose(allies,"Captain's Warblade — choose ally to Move",x=>globalThis.heroDisplayName?.(x)||x);if(ally)freeMove(ally,'Commanding Strike',1)}
- if(dead&&eq(h,'EQ118')&&noOtherHeroAtEnemy(h,en))globalThis.addHeroCondition?.(h,'Hidden')
+ if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.nightglassFade(G(),h,q.t,en))logx('Nightglass Daggers — Fade: gains Hidden.');
  if(damage>0&&eq(h,'EQ121')&&!forBasic&&fireCard(c)){/* +1 was folded into post damage before this hook */}
  if(damage>0&&eq(h,'EQ122')&&!forBasic&&lightningCard(c)&&markOnce(h,'eq122','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Storm Wand — Static Focus','Lightning')}
  if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}

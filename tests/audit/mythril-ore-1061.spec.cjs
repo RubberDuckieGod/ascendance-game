@@ -56,8 +56,8 @@ function arrange(hero){
  }
  // Keep the actual pending stock of the two cards being followed and one unrelated card.
  g.lootDeck=g.lootDeck.filter(id=>['LT037','LT049','LT100'].includes(id));
- if(g.lootDeck.filter(id=>id==='LT037').length!==1||g.lootDeck.filter(id=>id==='LT100').length!==2){
-  throw Error('Expected one Mythril Ore and two Dwarven Steel Bars in stock.');
+ if(g.lootDeck.filter(id=>id==='LT037').length!==1||g.lootDeck.filter(id=>id==='LT100').length!==3){
+  throw Error('Expected one Mythril Ore and three Dwarven Steel Bars in stock.');
  }
  const swordIndex=g.equipmentDecks.Legendary.indexOf('EQ008');
  if(swordIndex>=0)g.equipmentDecks.Legendary.splice(swordIndex,1);

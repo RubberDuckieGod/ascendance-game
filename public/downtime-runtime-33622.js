@@ -6,7 +6,7 @@ const selections=new Map();
 let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null,forgeVisit=null;
 const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
-const downtimeRecipe=recipe=>R()?.isStockRefinement?.(recipe?.id)||['CR101','CR168','CR169','CR199','CR201'].includes(recipe?.id)||['Arcane Forge','Legendary Forge','Sacred Forge'].includes(recipe?.tool);
+const downtimeRecipe=recipe=>R()?.ironwoodOption?.(recipe?.id)||R()?.isStockRefinement?.(recipe?.id)||['CR101','CR168','CR169','CR175','CR199','CR201'].includes(recipe?.id)||['Arcane Forge','Legendary Forge','Sacred Forge',"Enchanter's Loom"].includes(recipe?.tool);
 const preparation=()=>window.ascMasterworksDowntime1061;
 const research=()=>window.ascMasterworksResearch1061;
 const salvage=()=>window.ascMasterworksSalvage1061;
@@ -22,19 +22,23 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 const currentRoom=()=>typeof mpRoom==='undefined'?'':String(mpRoom||'');
 const remoteMode=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!currentRoom();
 const connected=()=>remoteMode()&&typeof mpConnected==='function'&&mpConnected()&&!!mpJoinReady&&typeof mpSocket!=='undefined'&&mpSocket?.readyState===1;
-const forgeVisitTools={L089:'Legendary Forge',L107:'Sacred Forge'};
-const forgeVisitKey=(hero,site)=>JSON.stringify([currentRoom(),G()?.campaign?.instanceId32537,R().token(G()),hero,site]);
-function craftSite(hero,tool){
+const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107'};
+const forgeVisitKey=(hero,tool)=>JSON.stringify([currentRoom(),G()?.campaign?.instanceId32537,R().token(G()),hero,tool]);
+function craftVisitTool(hero){
  if(forgeVisit===null)return null;
- return Object.keys(forgeVisitTools).find(site=>forgeVisit===forgeVisitKey(hero,site)&&
-  (!tool||forgeVisitTools[site]===tool)&&R()?.availableTool?.(G(),hero,forgeVisitTools[site],site))||null;
+ return Object.keys(forgeVisitSites).find(tool=>forgeVisit===forgeVisitKey(hero,tool)&&
+  R()?.availableTool?.(G(),hero,tool,forgeVisitSites[tool]))||null;
 }
-function toggleForgeVisit(hero,site){
- if(!Object.hasOwn(forgeVisitTools,site)||!R()?.availableTool?.(G(),hero,forgeVisitTools[site],site)||typeof mpCanControl==='function'&&!mpCanControl(hero))return;
- forgeVisit=craftSite(hero)===site?null:forgeVisitKey(hero,site);
+function craftSite(hero,tool){
+ const selected=craftVisitTool(hero);
+ return selected&&(!tool||selected===tool)?forgeVisitSites[selected]:null;
+}
+function toggleForgeVisit(hero,tool){
+ const site=forgeVisitSites[tool];
+ if(!site||!R()?.availableTool?.(G(),hero,tool,site)||typeof mpCanControl==='function'&&!mpCanControl(hero))return;
+ forgeVisit=craftVisitTool(hero)===tool?null:forgeVisitKey(hero,tool);
  redraw();
 }
-const toggleLegendaryForgeVisit=hero=>toggleForgeVisit(hero,'L089');
 const inventoryPending=state=>!!(state?.inFlight||state?.queued);
 const name=hero=>typeof heroDisplayName==='function'?heroDisplayName(hero):hero;
 function notice(title,message){if(typeof showLootNotice==='function')showLootNotice(title,message)}
@@ -257,7 +261,7 @@ function useVillageService(hero,service){
  if(typeof mpScheduleState==='function')mpScheduleState();
  return result;
 }
-async function craft(recipeId){
+async function craft(recipeId,{useIronwood=false}={}){
  resetRoom();
  const hero=typeof inventoryHero==='function'?inventoryHero():controlledHero();
  if(!R()?.craft||!G())return fail('Crafting is still loading. Try again.');
@@ -266,10 +270,10 @@ async function craft(recipeId){
  if(remoteMode()&&!connected())return fail('Reconnect to the party before crafting.');
  const tool=R().recipe(recipeId)?.tool;
  const visit=tool?craftSite(hero,tool):null;
- const preview=R().craftState?.(G(),hero,recipeId,null,visit);
+ const preview=R().craftState?.(G(),hero,recipeId,null,visit,{useIronwood});
  if(preview?.error)return fail(preview.error);
- if(remoteMode())return request(hero,'CraftRecipe','',{op:'CRAFT_RECIPE',recipeId,...(visit?{craftSite:visit}:{})});
- const result=R().craft(G(),hero,recipeId,{craftSite:visit});
+ if(remoteMode())return request(hero,'CraftRecipe','',{op:'CRAFT_RECIPE',recipeId,...(visit?{craftSite:visit}:{}),...(useIronwood?{useIronwood}:{})});
+ const result=R().craft(G(),hero,recipeId,{craftSite:visit,useIronwood});
  if(result?.error)return fail(result.error);
  announce(hero,'CraftRecipe',result.profession||'',result);redraw();
  if(typeof mpScheduleState==='function')mpScheduleState();
@@ -617,18 +621,18 @@ function install(){
  const renderBefore=window.renderDowntimeActivities3252;
  window.renderDowntimeActivities3252=function(){const out=renderBefore.apply(this,arguments);renderPending();return out};
  const craftBefore=window.craftRecipe;
- if(typeof craftBefore==='function')window.craftRecipe=function(recipeId){
-  return G()?.campaign?.downtime===true||downtimeRecipe(R().recipe(recipeId))?craft(recipeId):craftBefore.apply(this,arguments);
+ if(typeof craftBefore==='function')window.craftRecipe=function(recipeId,options){
+  return G()?.campaign?.downtime===true||downtimeRecipe(R().recipe(recipeId))?craft(recipeId,options):craftBefore.apply(this,arguments);
  };
  const recipeBefore=window.recipeState;
- if(typeof recipeBefore==='function')window.recipeState=function(recipe,hero){
+ if(typeof recipeBefore==='function')window.recipeState=function(recipe,hero,options){
   if((!downtimeRecipe(recipe)&&G()?.campaign?.downtime!==true)||!R()?.craftState)return recipeBefore.apply(this,arguments);
   const visit=craftSite(hero,recipe.tool);
-  const state=R().craftState(G(),hero,recipe.id,null,visit),pending=[...requests.values()].some(entry=>entry.hero===hero);
+  const state=R().craftState(G(),hero,recipe.id,null,visit,options),pending=[...requests.values()].some(entry=>entry.hero===hero);
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};
  };
- window.ascDowntime33622={choose,craft,craftSite,toggleLegendaryForgeVisit,toggleForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
+ window.ascDowntime33622={choose,craft,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
  renderPending();
 }
 install();

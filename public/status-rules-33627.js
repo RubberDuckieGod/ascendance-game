@@ -250,14 +250,64 @@ function markHeroDefeated(g,h){
  return g.campaign.heroFates[h]={status:companion?'Downed':'Lost',quest:g.campaign.currentQuest,day:g.campaign.day};
 }
 function heroOptions(g,h,options){const b=body(g,h);return {round:g.round,token:options.token??activationToken(g,h),maxHp:options.maxHp??maxHp(g,h),...options,noHeal:!!(options.noHeal||b?.noHealUntilTurnEnd||b?.noHealUntilRound===g.round||b?.noHealEnemyTurn33611&&g.phase==='World Phase'),onDefeat:()=>{markHeroDefeated(g,h);options.onDefeat?.(h)}}}
+function nightglassEquipped(g,h){return g.equipped?.[h]?.Weapon==='EQ118'&&!has(body(g,h),'Disarmed')}
 function takeOpeningCut(g,h){
  const b=body(g,h),activation=b?.statusActivation33627;
  const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
  if(g.phase!=='Hero Phase'||owner!==h||g.passedHeroes32521?.[h]||
     !activation?.openingCutReady1061||activation.start===activation.end)return 0;
  delete activation.openingCutReady1061;
- const slots=g.equipped?.[h];
- return !has(b,'Disarmed')&&(slots?.Weapon==='EQ118'||slots?.Offhand==='EQ118')?3:0;
+ return nightglassEquipped(g,h)?3:0;
+}
+function activeHeroActivation(g,h){
+ const activation=body(g,h)?.statusActivation33627;
+ const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ return g.phase==='Hero Phase'&&owner===h&&!g.passedHeroes32521?.[h]&&activation?.start&&activation.start!==activation.end?activation:null;
+}
+function recordEquipmentMove(g,h){
+ const activation=activeHeroActivation(g,h);
+ if(!activation||activation.voluntaryMove1061===true)return false;
+ activation.voluntaryMove1061=true;
+ return true;
+}
+function movedThisActivation(g,h){
+ return activeHeroActivation(g,h)?.voluntaryMove1061??(body(g,h)?.equipmentLoot33612?.moveRound===g.round);
+}
+function deadlyAim(g,h){
+ return g.equipped?.[h]?.Weapon==='EQ046'&&!has(body(g,h),'Disarmed')&&!movedThisActivation(g,h)?1:0;
+}
+function takeFirstAttackWeaponBonus(g,h){
+ const activation=activeHeroActivation(g,h),unit=body(g,h);
+ if(!activation?.firstAttack1061)return 0;
+ delete activation.firstAttack1061;
+ if(has(unit,'Disarmed'))return 0;
+ const weapon=g.equipped?.[h]?.Weapon;
+ if(weapon==='EQ127')return movedThisActivation(g,h)?0:1;
+ return weapon==='EQ130'&&Number(unit.hp)<=maxHp(g,h)/2?1:0;
+}
+function wearWeapon(g,h,id){return g.equipped?.[h]?.Weapon===id&&!has(body(g,h),'Disarmed')}
+function takeWornEdge(g,h){
+ const unit=body(g,h);
+ if(!unit||!wearWeapon(g,h,'EQ001'))return 0;
+ const campaign=g.campaign||{};
+ const legacyEncounter=g.activeEncounter320?.token||`${campaign.currentQuest||'QUEST'}:${campaign.day??0}:${campaign.questAttempt??campaign.attempt??0}`;
+ const encounter=JSON.stringify([campaign.instanceId32537??'',legacyEncounter]);
+ const activation=unit.statusActivation33627??={};
+ if(activation.wornEdgeEncounter1061===encounter||unit.equipmentLoot33612?.eq001Enc===legacyEncounter)return 0;
+ activation.wornEdgeEncounter1061=encounter;
+ return 1;
+}
+function armCleavingEdge(g,h,sourceAttackId=null){
+ const activation=activeHeroActivation(g,h);
+ if(!activation||!wearWeapon(g,h,'EQ014'))return false;
+ activation.cleavingEdge1061={sourceAttackId};
+ return true;
+}
+function takeCleavingEdge(g,h,attackId=null){
+ const activation=activeHeroActivation(g,h),receipt=activation?.cleavingEdge1061;
+ if(!receipt||attackId&&receipt.sourceAttackId===attackId)return 0;
+ delete activation.cleavingEdge1061;
+ return wearWeapon(g,h,'EQ014')?1:0;
 }
 function heroStart(g,h,options={}){
  const b=body(g,h),opts=heroOptions(g,h,options),p=position(g,h),thorn=position(g,'Thorne'),stamp=`Thorne::Nature Renewal:${h}`;
@@ -266,6 +316,9 @@ function heroStart(g,h,options={}){
  if(renewal){opts.regeneratingAmount=2;if(!opts.reduceHealing){const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;if(blight)opts.reduceHealing=n=>blight.reduceHealing(g,h,n)}}
  const out=start(b,opts);
  if(!out.duplicate&&b){
+  b.statusActivation33627.voluntaryMove1061=false;
+  b.statusActivation33627.firstAttack1061=true;
+  delete b.statusActivation33627.cleavingEdge1061;
   if(beganHidden)b.statusActivation33627.openingCutReady1061=true;
   else delete b.statusActivation33627.openingCutReady1061;
  }
@@ -283,7 +336,18 @@ function heroEnd(g,h,options={}){
 }
 const HARMFUL=new Set(definitions.rows.filter(row=>row.Type==='Harmful').map(row=>row.Name));
 const isHarmful=status=>HARMFUL.has(name(status));
-function eclipseCheck(g,h,n,random=Math.random){const b=body(g,h),p=position(g,h),t=p&&g.tiles?.[p.x+','+p.y];if(t?.id!=='L226'||Number(g.campaign?.c6Sunfall||0)<6||definitions.byName[name(n)]?.Type!=='Beneficial'||t.eclipseStatusRound1063===g.round)return true;t.eclipseStatusRound1063=g.round;if(t.firstDawnAid===true||g.campaign?.firstDawnEclipseAid===true)return true;const die=1+Math.floor(random()*6);if(die<=2){remove(b,name(n));return false}return true}
+function pendingEclipseTile(g,h,n){
+ const p=position(g,h),t=p&&g.tiles?.[p.x+','+p.y];
+ return t?.id==='L226'&&Number(g.campaign?.c6Sunfall||0)>=6&&definitions.byName[name(n)]?.Type==='Beneficial'&&t.eclipseStatusRound1063!==g.round?t:null;
+}
+function eclipseCheck(g,h,n,random=Math.random){
+ const t=pendingEclipseTile(g,h,n);if(!t)return true;
+ t.eclipseStatusRound1063=g.round;
+ if(t.firstDawnAid===true||g.campaign?.firstDawnEclipseAid===true)return true;
+ const die=1+Math.floor(random()*6);
+ if(die<=2){remove(body(g,h),name(n));return false}
+ return true;
+}
 function equipmentImmunity(g,hero,status){
  const accessories=g?.equipped?.[hero]?.Accessory;
  return name(status)==='Weakened'&&Array.isArray(accessories)&&accessories.includes('EQ109')?'Crown of Resolve — Unbroken':null;
@@ -301,5 +365,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,takeOpeningCut,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError};
 });

@@ -1474,6 +1474,406 @@
       ]
     },
     {
+      "id": "H003-001",
+      "sheet": "Hero Deck Cards",
+      "rules": "Make a basic Attack. If the target is Undead or Cursed, this Attack gains +1 Attack.",
+      "clauses": [
+        {
+          "text": "Make one basic Attack against a local Enemy. Spend one Action and discard the played card once. Reject a connected target, even when Undead, without spending.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against an ordinary Enemy",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike cannot spend against an Undead target in a connected Location",
+            "catalogue-hero-room-and-snare.spec.cjs :: H003-001 Radiant Strike synchronizes one exact conditional bonus across the room"
+          ]
+        },
+        {
+          "text": "Add exactly one Attack against Undead or Cursed, including a target with both traits. An ordinary target receives no bonus.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against an ordinary Enemy",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against Undead",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against Cursed",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H003-001 Radiant Strike deals the printed damage against Undead and Cursed",
+            "catalogue-hero-room-and-snare.spec.cjs :: H003-001 Radiant Strike synchronizes one exact conditional bonus across the room"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H004-001",
+      "sheet": "Hero Deck Cards",
+      "rules": "Make a basic Attack against an enemy in your Location or a connected Location. If you are in an Arcane Location, this Attack gains +1 Attack.",
+      "clauses": [
+        {
+          "text": "Make one basic Attack against an Enemy in the same or a connected Location. A target two connections away cannot spend the Action or the card. The accepted play spends one Action and discards once.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt attacks at 0 connections for the exact ordinary damage",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt attacks at 1 connections for the exact Arcane bonus",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt cannot spend the card or Action with a target two connections away",
+            "catalogue-hero-room-and-snare.spec.cjs :: H004-001 Arcane Bolt synchronizes one exact conditional bonus across the room"
+          ]
+        },
+        {
+          "text": "Add exactly one Attack only when Vaelis occupies an Arcane Location. An Arcane target Location without an Arcane origin grants no bonus.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt attacks at 1 connections for the exact Arcane bonus",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H004-001 Arcane Bolt does not gain a bonus from the target's Arcane Location",
+            "catalogue-hero-room-and-snare.spec.cjs :: H004-001 Arcane Bolt synchronizes one exact conditional bonus across the room"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H005-001",
+      "sheet": "Hero Deck Cards",
+      "rules": "Make an Attack against one Enemy within 3 connections. If the target is Marked, draw 1 card.",
+      "clauses": [
+        {
+          "text": "Attack one selected Enemy within three connections. An out-of-range or canceled target choice spends no Action and preserves exact card zones. An accepted attack spends one Action and discards once.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot draws only for the selected Enemy (Marked index 0)",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot preserves card zones and Actions after an Enemy four connections away",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot preserves card zones and Actions after a canceled choice",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot shares the exact selected-target draw across two room clients"
+          ]
+        },
+        {
+          "text": "Draw exactly one card if the selected Enemy is Marked. Another Marked Enemy grants no draw. A Marked target still grants one exact deck card when Protected prevents all damage. The room and peer converge on one card, Action, discard and selected Enemy outcome.",
+          "browser": [
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot draws only for the selected Enemy (Marked index 0)",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot draws only for the selected Enemy (Marked index 1)",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot draws only for the selected Enemy (Marked index 1, Protected)",
+            "catalogue-hero-conditional-attacks.spec.cjs :: H005-001 Hunter's Shot shares the exact selected-target draw across two room clients"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H005-009",
+      "sheet": "Hero Deck Cards",
+      "rules": "Place a Snare token in a connected revealed Location. The first Enemy entering that Location suffers 2 damage and gains Rooted; then remove the token.",
+      "clauses": [
+        {
+          "text": "Spend one Action and discard Set Snare once to place its token on a distinct connected revealed Location. Missing or unrevealed destinations preserve the card and Action.",
+          "browser": [
+            "snare.spec.cjs :: Set Snare: actual card spends one Action, discards once, targets a connected Location and renders a graphic",
+            "snare.spec.cjs :: Set Snare: no connected target leaves both Action and card unspent",
+            "catalogue-hero-room-and-snare.spec.cjs :: H005-009 Set Snare refuses a connected unrevealed Location without spending"
+          ]
+        },
+        {
+          "text": "Only the first entrant takes exactly two damage and gains Rooted. An Enemy already there is unaffected by placement and a later entrant is unaffected after the token is removed. Actual Rooted blocks movement until removed.",
+          "browser": [
+            "snare.spec.cjs :: Set Snare: encounter spawn triggers first Enemy only, with exact damage and no ghost marker",
+            "snare.spec.cjs :: Set Snare: quest spawn triggers first Enemy only, with exact damage and no ghost marker",
+            "snare.spec.cjs :: Set Snare: does not hit an existing Enemy; forced movement entering later triggers once",
+            "snare.spec.cjs :: Set Snare: a snared spawned Enemy cannot pursue and Rooted persists until an effect removes it"
+          ]
+        },
+        {
+          "text": "Remove the token after one trigger. Room peers observe the same damage, Rooted and removal. A lethal use is credited once and a stale peer cannot restore the token.",
+          "browser": [
+            "snare.spec.cjs :: Set Snare: two actual clients synchronize placement, spawn damage, Rooted and graphic removal",
+            "snare.spec.cjs :: Set Snare: multiplayer lethal entry credits Rowan once and a stale peer cannot restore the trap or erase the kill"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ118",
+      "sheet": "Equipment",
+      "rules": "Opening Cut — if you began the turn Hidden, your first Attack gains +3 Attack.\nFade — after defeating an isolated Enemy, gain Hidden.",
+      "clauses": [
+        {
+          "text": "Opening Cut grants exactly +3 Attack on the first Attack during a turn that began Hidden while Nightglass Daggers are the active Weapon. Becoming Hidden later or attacking again in the same turn grants no bonus. A distinct same-Round activation may qualify; previews, saves and out-of-turn reactions do not spend the first Attack.",
+          "browser": [
+            "native-night.spec.cjs :: EQ118 room Opening Cut checks an armored Enemy on a turn begun visible",
+            "native-night.spec.cjs :: EQ118 room Opening Cut checks an armored Enemy on a turn begun Hidden"
+          ],
+          "native": [
+            "EQ118 Opening Cut spends only a qualifying turn’s first Attack across save and a same-Round extra turn",
+            "EQ118 Opening Cut rejects an Attack when Hidden was gained after the turn started",
+            "EQ118 Opening Cut does not count a reaction outside its Hero’s turn or grant a second swing after re-equipping",
+            "EQ118 only recognizes the active main Weapon and the credited Hero"
+          ]
+        },
+        {
+          "text": "Fade grants Hidden to the Nightglass Daggers wearer on a real credited defeat when no other living Enemy remains at the target Location. An allied Hero at that Location and an Enemy at another Location do not prevent Fade. A grouped defeat, another Hero’s defeat, an Enemy turn attack, a duplicate defeat, a carried or invalid offhand copy, or Disarmed grants no Hidden. The first eligible Eclipse status still applies its normal check once.",
+          "browser": [
+            "native-night.spec.cjs :: EQ118 Fade grants only the wearer Hidden after an isolated room Enemy defeat"
+          ],
+          "native": [
+            "EQ118 Fade requires a real isolated Enemy defeat even with a living allied Hero present",
+            "EQ118 only recognizes the active main Weapon and the credited Hero",
+            "EQ118 Fade obeys the canonical Eclipse roll after Attack removes prior Hidden",
+            "EQ118 room Eclipse prediction cannot roll or stamp the pending canonical Fade"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "H005-011",
+      "sheet": "Hero Deck Cards",
+      "rules": "Choose one Enemy in your Location. Until the end of the round, allied Heroes gain +1 Attack against it.",
+      "clauses": [
+        {
+          "text": "Choose one Enemy in Rowan’s own Location. Spend one general Action and discard the exact played card once. An adjacent Enemy or a canceled choice leaves the card, Action, and both Enemies unchanged.",
+          "browser": [
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore refuses a canceled target without spending",
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore refuses a adjacent Enemy without spending",
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore commits one exact Enemy bonus which another room Hero can then use"
+          ]
+        },
+        {
+          "text": "Grant allied Attacks against only the chosen Enemy +1 through the current Round. Do not add a Marked Condition. The next-round Attack receives no bonus. A second room Hero uses the same canonical attack bonus when targeting that Enemy.",
+          "browser": [
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore grants the chosen target bonus for one Round without adding Marked",
+            "beast-lore-1061.spec.cjs :: H005-011 Beast Lore commits one exact Enemy bonus which another room Hero can then use"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ046",
+      "sheet": "Equipment",
+      "rules": "Deadly Aim — if you did not Move this turn, gain +1 Attack.",
+      "clauses": [
+        {
+          "text": "Deadly Aim grants exactly +1 Attack when the active Longbow wearer has made no voluntary Move during the current Hero turn. A paid Move removes the bonus for that turn, a distinct same-Round activation restores it, and forced movement does not remove it. Disarmed or carrying the Longbow grants no bonus.",
+          "browser": [
+            "native-night.spec.cjs :: EQ046 room Deadly Aim resets on the same-Round extra turn after a paid Move"
+          ],
+          "native": [
+            "EQ046 Deadly Aim follows accepted voluntary movement in the current Hero activation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ130",
+      "sheet": "Equipment",
+      "rules": "Desperate Swing — while at half your Maximum Health or less, your first Attack each turn gains +1 Attack.\nHeavy Weapon — you cannot equip a Shield while this weapon is equipped.",
+      "clauses": [
+        {
+          "text": "Desperate Swing grants exactly +1 Attack on the first committed Attack of the active Raider’s Greataxe user when their Health is at or below half Maximum Health. A first Attack above half consumes that chance. Preview does not consume it. A separate same-Round activation can use it again. The saved room preserves the committed first Attack receipt.",
+          "browser": [
+            "native-night.spec.cjs :: EQ130 room Desperate Swing grants +1 only on the first Attack at half Health each activation"
+          ],
+          "native": [
+            "EQ130 Desperate Swing tests current Health only on the first committed Attack of each activation"
+          ]
+        },
+        {
+          "text": "Heavy Weapon rejects a Shield while Raider’s Greataxe is equipped. The valid inventory transaction can carry the Axe while equipping the Shield.",
+          "native": [
+            "EQ130 Heavy Weapon allows a Shield while carried and rejects it while equipped"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ127",
+      "sheet": "Equipment",
+      "rules": "Steady Aim — if you did not Move this turn, your first Attack gains +1 Attack.",
+      "clauses": [
+        {
+          "text": "Steady Aim grants exactly +1 Attack on the first committed Attack of each Hero activation when the active Longbow wearer has made no voluntary Move. It gives no bonus after a paid Move or on a later Attack in the same activation. The next same-Round activation can qualify. Forced movement and previews do not consume it.",
+          "browser": [
+            "native-night.spec.cjs :: EQ127 room Steady Aim applies to only the first Attack of the next stationary same-Round turn"
+          ],
+          "native": [
+            "EQ127 Steady Aim uses only the first Attack during each unmoved Hero activation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT140",
+      "sheet": "Loot Deck",
+      "rules": "Relic. Once per round, your first voluntary Move costs 0 Actions, provided you are not Engaged.",
+      "clauses": [
+        {
+          "text": "A Hero carrying the Ring can pay 0 Actions for their first eligible voluntary Move in a round, provided they are not Engaged.",
+          "browser": [
+            "pathfinder-ring-1061.spec.cjs :: LT140 normal map Move costs zero Actions and consumes the allowance",
+            "pathfinder-ring-1061.spec.cjs :: LT140 paid Hidden Cache commits before the owner takes a zero-Action Move in a two-client room"
+          ],
+          "native": [
+            "LT140 first voluntary Move is free at 0 Actions, a forced move preserves it, and the next Round restores it",
+            "LT140 respects movement restrictions and independent terrain costs, and considers the first voluntary Move before acquisition"
+          ]
+        },
+        {
+          "text": "Only the first voluntary Move can qualify in the same round. Forced movement does not count, and the next round renews the allowance. The used round survives a room rejoin.",
+          "browser": [
+            "pathfinder-ring-1061.spec.cjs :: LT140 paid Hidden Cache commits before the owner takes a zero-Action Move in a two-client room"
+          ],
+          "native": [
+            "LT140 first voluntary Move is free at 0 Actions, a forced move preserves it, and the next Round restores it",
+            "LT140 respects movement restrictions and independent terrain costs, and considers the first voluntary Move before acquisition"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT137",
+      "sheet": "Loot Deck",
+      "rules": "Relic. Heroes at your Location ignore Dark and the first Ambush modifier applied there each round.",
+      "clauses": [
+        {
+          "text": "A Hero at the living bearer’s Location ignores Dark. The ordinary Cave Entrance ranged restriction applies while the bearer is elsewhere.",
+          "browser": [
+            "lantern-first-watch-1061.spec.cjs :: LT137 co-located Lantern bearer restores the native Ranged Attack at Cave Entrance"
+          ],
+          "native": [
+            "LT137 continues to ignore Cave Entrance Dark only for Heroes sharing the bearer’s Location"
+          ]
+        },
+        {
+          "text": "Ignore the first applicable Ambush modifier at the living bearer’s Location each round. Arrows in the Bark normally applies +1 to its Ambush and any independent World Event modifier still applies.",
+          "browser": [
+            "lantern-first-watch-1061.spec.cjs :: LT137 native Arrows in the Bark ignores the first colocated Ambush modifier, preserving the World Event",
+            "lantern-first-watch-1061.spec.cjs :: LT137 native Arrows in the Bark adds the Ambush modifier with no colocated bearer, preserving the World Event",
+            "lantern-first-watch-1061.spec.cjs :: LT137 canonical two-client Arrows in the Bark persists its compensated Ambush and survives rejoin"
+          ],
+          "native": [
+            "LT137 ignores only the first printed SD062 Ambush at its bearer’s Location per Round",
+            "LT137 bearer must be co-located and living, and cannot cancel a later Ambush after arriving"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT159",
+      "sheet": "Loot Deck",
+      "rules": "Legendary Treasure. Once per crafting recipe, this may satisfy one required Rare or Epic Crafting Material. It is not consumed unless the recipe says otherwise.",
+      "clauses": [
+        {
+          "text": "Confirmed Q036 victory transfers the single available Crystal of Creation once, with the independent Ember. A trusted prior victory may restore the card only from actual stock.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q036 solo awards the physical Crystal with the Ember and replaces one Rare crafting material",
+            "quest-transition.spec.cjs :: Quest transition: Q036 room Crystal substitutes once per craft, survives replay, and persists through rejoin"
+          ],
+          "native": [
+            "Q036 restores the Crystal once only for a saved canonical victory with real stock"
+          ]
+        },
+        {
+          "text": "The held Crystal substitutes only one Rare or Epic Crafting Material unit per recipe. Reject Common and Uncommon materials and Crafting Material exclusions including Trade Goods.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q036 solo awards the physical Crystal with the Ember and replaces one Rare crafting material",
+            "quest-transition.spec.cjs :: Quest transition: Q036 room Crystal substitutes once per craft, survives replay, and persists through rejoin"
+          ],
+          "native": [
+            "Crystal substitutes only one Rare or Epic material unit",
+            "Crystal cannot substitute a Common material",
+            "Crystal skips Rare or Epic cards the workbook excludes from Crafting Materials"
+          ]
+        },
+        {
+          "text": "Ordinary substitution leaves the Crystal in inventory, including after replay and reconnect. A recipe that explicitly consumes it may remove one copy.",
+          "browser": [
+            "quest-transition.spec.cjs :: Quest transition: Q036 room Crystal substitutes once per craft, survives replay, and persists through rejoin"
+          ],
+          "native": [
+            "Crystal is consumed only when the recipe explicitly requires it",
+            "explicit non-consumption text never consumes the Crystal",
+            "an explicitly consumed party-held Crystal is removed exactly once"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ001",
+      "sheet": "Equipment",
+      "rules": "Worn Edge — first attack each encounter gains +1 attack.",
+      "clauses": [
+        {
+          "text": "Rusted Shortsword grants exactly +1 Attack on the first Attack in each encounter. Later Attacks in that encounter, including a same-Round extra turn, receive no bonus. Starting a different encounter supplies a new qualifying Attack. Previews do not spend the receipt, and restored saved or legacy receipts remain spent.",
+          "browser": [
+            "native-night.spec.cjs :: EQ001 room Worn Edge applies once across same-encounter Attacks and an extra turn",
+            "native-night.spec.cjs :: EQ001 solo Worn Edge reactivates for the next actual Travel Encounter"
+          ],
+          "native": [
+            "EQ001 Worn Edge uses a saved, encounter-scoped first Attack receipt"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EQ014",
+      "sheet": "Equipment",
+      "rules": "Cleaving Edge — if you defeat an enemy, next attack this turn gains +1 Attack.",
+      "clauses": [
+        {
+          "text": "Iron Hand Axe arms Cleaving Edge when its wearer defeats an Enemy during that Hero’s turn. It grants exactly +1 Attack to the next distinct Attack during that turn and is then spent. A distinct same-Round activation cannot carry that grant but can arm it again with a new defeat. Previewing, replaying a defeated target or continuing the triggering Attack does not spend or re-arm the next-Attack bonus. Two distinct Attacks in one card can trigger and then spend the receipt in the same combat command.",
+          "browser": [
+            "native-night.spec.cjs :: EQ014 room Cleaving Edge buffs the next Attack in the same turn and then expires",
+            "native-night.spec.cjs :: EQ014 room Cleaving Edge cannot carry a defeat receipt into an extra turn",
+            "native-night.spec.cjs :: EQ014 room Twin Blades spends Cleaving Edge on the second distinct Attack in one card"
+          ],
+          "native": [
+            "EQ014 Cleaving Edge is armed by a real defeat and spent on the next distinct Attack this turn"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT046",
+      "sheet": "Loot Deck",
+      "rules": "Counts as both Wood and Reinforcement for appropriate crafting recipes. For CR013 Steel Spear or CR016 Tower Shield, you may spend one Ironwood Log in place of one of the two required Hardwood Planks. Pay the other Hardwood Plank, all Steel Ingots, and the listed Gold at the normal Forge.",
+      "clauses": [
+        {
+          "text": "Transfer the physical Ironwood from the Ancient Oak source. It may replace exactly one Hardwood Plank for Steel Spear or Tower Shield. Preserve the second Hardwood Plank, all Steel Ingots, the listed Gold, and normal Forge requirements.",
+          "browser": [
+            "ancient-oak-1061.spec.cjs :: Solo Ancient Oak Ironwood Loot pays for Steel Spear and reopens without duplicating stock",
+            "ancient-oak-1061.spec.cjs :: Two-client Ancient Oak Ironwood Loot pays for Tower Shield once at Stonebrook Forge"
+          ],
+          "native": [
+            "Steel Spear and Tower Shield transfer one Uncommon result for their original ingredients or one physical Ironwood alternative",
+            "Ironwood cannot stand in for any other material or bypass the real stock, Forge, or Tier",
+            "Ironwood is an optional single Hardwood replacement in two ordered Forge recipes"
+          ]
+        },
+        {
+          "text": "The alternative transfers one available Equipment card from the same stock as the standard recipe. Save failure rolls back the alternative, and a replay or rejoin cannot repeat payment or award.",
+          "browser": [
+            "ancient-oak-1061.spec.cjs :: Two-client Ancient Oak Ironwood Loot pays for Tower Shield once at Stonebrook Forge"
+          ],
+          "native": [
+            "The room commits one Ironwood alternative with exact materials and preserves its signature across failed save and restart"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LT136",
+      "sheet": "Loot Deck",
+      "rules": "Relic. Once per round after you draw a valid Exploration card, you may discard it and draw the next valid Exploration card instead.",
+      "clauses": [
+        {
+          "text": "After drawing a valid Exploration card, a Hero carrying the Explorer’s Compass may discard that card and draw the next valid card in the actual Location pool.",
+          "browser": [
+            "explorers-compass-1061.spec.cjs :: LT136 solo Hidden Cache supplies the Compass and ordinary Explore uses its next legal draw once per Round",
+            "explorers-compass-1061.spec.cjs :: LT136 room Hidden Cache and ordinary Explore keep a single replacement through retry and rejoin"
+          ],
+          "native": [
+            "LT136 replaces a valid draw with the first legal candidate and shares the Scout’s Kit Round limit",
+            "LT136 invalid replacements preserve the pending draw, pool, stock and Round use"
+          ]
+        },
+        {
+          "text": "The Hero can use the Compass once per round. A later legal draw in the same round has no second use, and a new round renews the choice.",
+          "browser": [
+            "explorers-compass-1061.spec.cjs :: LT136 solo Hidden Cache supplies the Compass and ordinary Explore uses its next legal draw once per Round",
+            "explorers-compass-1061.spec.cjs :: LT136 room Hidden Cache and ordinary Explore keep a single replacement through retry and rejoin"
+          ],
+          "native": [
+            "LT136 replaces a valid draw with the first legal candidate and shares the Scout’s Kit Round limit"
+          ]
+        }
+      ]
+    },
+    {
       "id": "LT035",
       "sheet": "Loot Deck",
       "rules": "Refine for silvered weapon and sacred crafting recipes.",

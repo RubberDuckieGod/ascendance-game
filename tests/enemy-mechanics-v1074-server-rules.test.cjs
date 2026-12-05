@@ -582,3 +582,63 @@ test('damage and Hero receipt replay guards survive an actual room-server proces
  const heroReplay=await resumed.rpc('HERO_COMMAND','',{...heroData,id:heroAck.data.id});assert.equal(heroReplay.data.duplicate,true);
  const now=(await resumed.canonical()).data.game;assert.equal(now.lyra.hp,expected.lyra.hp);assert.equal(one(now).hp,one(expected).hp);assert.deepEqual(one(now).enemyState1074,one(expected).enemyState1074);
 });
+
+test('LT141 room applies co-located Chalice to paid and explicit free Rest with one durable recovery each',{timeout:20000},async()=>{
+ const deck=require('../public/encounter-deck-rules-33624.js');
+ const quietRoad=deck.catalog({}).find(card=>card.id==='EN030'),chalice={key:'loot:LT141',kind:'loot',id:'LT141',qty:1};
+ assert.ok(quietRoad);
+ const prepared=g=>{
+  g.tiles['0,0'].enemies=[];g.lyra.hp=2;
+  g.inventory.Aldric=[{...chalice}];g.encDeck=[structuredClone(quietRoad)];
+ };
+ const {a:lyra,b:aldric}=await room('E001',{setup:prepared});
+ const rest={id:'rest-with-chalice'};
+ const first=await lyra.rpc('MECHANICS_COMMAND','REST',rest);
+ assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+ assert.deepEqual(first.data.result,{heal:4,draw:0,cost:2,rations:false});
+ assert.equal((await lyra.rpc('MECHANICS_COMMAND','REST',rest)).data.duplicate,true);
+ const paid=(await aldric.canonical()).data.game;
+ assert.equal(paid.lyra.hp,6);assert.equal(paid.lyra.actions,1);
+ assert.deepEqual(paid.inventory.Aldric,[chalice]);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,lyra.room+'.json'),'utf8')).state.game.lyra.hp,6);
+
+ const {a:traveler,b:observer}=await room('E001',{setup:prepared});
+ const draw=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Search Card',origin:{x:0,y:0,hero:'Lyra'},fixedSeverity:3});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.id,'EN030');
+ const resolve={id:'quiet-road-chalice-rest',encounterSerial33621:draw.data.result.pending.encounterSerial33621,encounterChoices1070:{rest:'Lyra'}};
+ const result=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve);
+ assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+ assert.equal((await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve)).data.duplicate,true);
+ const free=(await observer.canonical()).data.game;
+ assert.equal(free.lyra.hp,6);assert.equal(free.lyra.actions,3);
+ assert.deepEqual(free.inventory.Aldric,[chalice]);
+ assert.equal(free.encDiscard.filter(card=>card.id==='EN030').length,1);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,traveler.room+'.json'),'utf8')).state.game.lyra.hp,6);
+});
+
+test('LT141 room draws the one stocked Chalice at Roadside Shrine before the wearer Rests',{timeout:20000},async()=>{
+ const {a:lyra,b:aldric}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.tiles['0,0']={id:'L059',name:'Roadside Shrine',terrain:'Meadow',type:'Shrine',traits:['Outdoor','Sacred'],
+   edges:{E:1},visited:true,revealResolved:true,enc:false,enemies:[],searchCount:0,searchLimit:1};
+  g.lyra.hp=2;g.lootDeck=['LT033','LT141'];
+  g.searchDeck=[{id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}];
+ }});
+ const search=await lyra.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD001'],free:false,source:'Search'});
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ assert.equal(search.data.result.pending.card.id,'SD001');
+ const claim={id:'roadside-shrine-chalice',canonicalHiddenCache1061:true};
+ const award=await lyra.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim);
+ assert.equal(award.type,'EXPLORATION_COMMAND_ACK',award.data.reason);
+ assert.deepEqual(award.data.result.hiddenCacheReward,{kind:'loot',itemId:'LT141'});
+ assert.equal((await lyra.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim)).data.duplicate,true);
+ const acquired=(await aldric.canonical()).data.game,chalice={key:'loot:LT141',kind:'loot',id:'LT141',qty:1};
+ assert.deepEqual(acquired.lootDeck,['LT033']);assert.deepEqual(acquired.inventory.Lyra,[chalice]);
+ assert.equal(acquired.lyra.actions,2);assert.equal(acquired.tiles['0,0'].searchCount,1);
+ const rest=await lyra.rpc('MECHANICS_COMMAND','REST');
+ assert.equal(rest.type,'MECHANICS_COMMAND_ACK',rest.data.reason);
+ assert.equal(rest.data.result.heal,4);
+ const after=(await aldric.canonical()).data.game;
+ assert.equal(after.lyra.hp,6);assert.equal(after.lyra.actions,0);assert.deepEqual(after.inventory.Lyra,[chalice]);
+});

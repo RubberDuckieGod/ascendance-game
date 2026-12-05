@@ -54,6 +54,37 @@ test('Miner’s Cache rolls once, with Loot only on 5–6 and 25 Gold even when 
   assert.equal(reward.lootId,roll>=5?stock:null);assert.equal(g.gold,roll>=3?50:25);
  }
 });
+test('Loot the Camp waits for the cleared tile and transfers only available matched copies alongside 50 Gold',()=>{
+ const g=fresh('L010'),tile=g.tiles['0,0'];
+ Object.assign(tile,{name:'Goblin Encampment',terrain:'Forest',traits:['Outdoor','Goblin Camp']});
+ const sealed={id:'LT073',qty:1,sealed:true},foreign='LT100',quest='LT119';
+ g.lootDeck=[sealed,foreign,quest,'LT073','LT044'];
+ g.inventory={Aldric:[]};
+ const options={drawLoot:()=>assert.fail('The Goblin Encampment uses shared finite stock'),lootRandom:()=>0};
+ tile.enemies=[{hp:1}];
+ const blocked=structuredClone(g);
+ assert.equal(F.cacheReward(g,tile,'Aldric',options),null);
+ assert.deepEqual(g,blocked);
+ tile.enemies=[];
+ const before=structuredClone(g),rolls=[0,NaN];
+ assert.equal(F.cacheReward(g,tile,'Aldric',{...options,lootRandom:()=>rolls.shift()}),null);
+ assert.deepEqual(g,before);
+ assert.deepEqual(F.cacheReward(g,tile,'Aldric',options),{name:'Loot the Camp',itemIds:['LT073','LT044'],gold:50});
+ assert.equal(g.gold,before.gold+50);
+ assert.deepEqual(g.lootDeck,[sealed,foreign,quest]);
+ assert.deepEqual(g.inventory.Aldric.map(item=>item.id),['LT073','LT044']);
+
+ const partial=fresh('L010'),partialTile=partial.tiles['0,0'];
+ Object.assign(partialTile,tile);
+ partial.lootDeck=[sealed,foreign,quest,'LT073'];
+ assert.deepEqual(F.cacheReward(partial,partialTile,'Aldric',options),{name:'Loot the Camp',itemIds:['LT073'],gold:50});
+ const empty=fresh('L010'),emptyTile=empty.tiles['0,0'];
+ Object.assign(emptyTile,tile);
+ empty.lootDeck=[sealed,'LT073'];
+ empty.fixedLootDeck=true;
+ assert.deepEqual(F.cacheReward(empty,emptyTile,'Aldric',options),{name:'Loot the Camp',itemIds:[],gold:50});
+ assert.deepEqual(empty.lootDeck,[sealed,'LT073']);
+});
 test('receipt survives serialization; once per Quest; no retrofit for already visited legacy locations',()=>{
  const g=fresh();g.tiles['0,0'].visited=true;assert.equal(F.entry(g,'0,0','Aldric'),false);
  g.tiles['0,0'].visited=false;F.entry(g,'0,0','Aldric');run(g,'decline');

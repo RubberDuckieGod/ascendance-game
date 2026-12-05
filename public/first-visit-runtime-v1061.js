@@ -66,6 +66,10 @@ function settleLocalCaches(gg){
    row.stage='combat';row.enemyTokens=tokens.filter(token=>!row.priorTokens.includes(token));delete row.priorTokens;
   }
   if(row.enemyTokens.some(token=>tokens.includes(token)||token===gg.activeEncounter320?.token))continue;
+  const reward=!rewardName&&R.cacheReward(gg,tile,row.hero,{drawLoot:(state,recipient,source)=>drawLootForHero(recipient,{
+   tile:source,canGain:card=>R.cacheLootFits(state,recipient,card.id,card.stack)
+  })?.id});
+  if(!rewardName&&!reward)continue;
   (gg.encDiscard??=[]).push(...(row.heldCards||[]));delete row.heldCards;
   delete row.enemyTokens;
   if(rewardName){
@@ -74,9 +78,7 @@ function settleLocalCaches(gg){
    R.finish(gg,row.tileKey);changed=true;continue;
   }
   row.stage='resolved';
-  row.reward=R.cacheReward(gg,tile,row.hero,{drawLoot:(state,recipient,source)=>drawLootForHero(recipient,{
-   tile:source,canGain:card=>R.cacheLootFits(state,recipient,card.id,card.stack)
-  })?.id});
+  row.reward=reward;
   msg(R.cacheRewardLog(row.reward));R.finish(gg,row.tileKey);changed=true;
  }
  return changed;
@@ -89,20 +91,20 @@ function rewardAt(gg,tileKey,feature){
 function rewardNames(reward){
  const names=(reward?.itemIds||[]).map(id=>lootById(id)?.name||equipmentById(id)?.name||id);
  if(reward?.gold)names.push(`${reward.gold} Gold`);
+ if(reward?.recovery)names.push(`${heroDisplayName(reward.recovery.hero)} recovered ${reward.recovery.healed} Health`);
  return names;
 }
-function claimLocalReward(gg,h,{feature,option,encounterSerial33621}){
+function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
  const pos=globalThis.ascStatusRules33627?.position(gg,h),k=pos&&`${pos.x},${pos.y}`,tile=gg.tiles?.[k];
- const row=rewardAt(gg,k,feature);
- if(tile?.id!==feature||!R.afterEncounterRewardName(tile)||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
+ const row=rewardAt(gg,k,feature),choice=R.afterEncounterReward(feature);
+ if(tile?.id!==feature||!choice||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
     gg.phase!=='Hero Phase'||gg.campaign?.downtime||gg.campaign?.campaignEnded||pending()||!R.clear(tile)||
     !(Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0))return {error:'The First Visit reward is not available to this Hero here.'};
- const award=feature==='L033'?R.depositReward:R.workshopReward;
- const reward=award(gg,tile,h,option,{random:Math.random});
+ const reward=choice.award(gg,tile,h,option,{random:Math.random,recipient:target});
  if(reward.error)return reward;
  row.reward=reward;
  row.stage='resolved';
- msg(`${reward.name}: ${h} gains ${rewardNames(reward).join(' and ')}.`);
+ msg(choice.log(reward));
  window.render?.();window.mpScheduleState?.();
  return feature==='L035'?{workshop:reward}:{reward};
 }
@@ -110,7 +112,9 @@ function send(args){
  const gg=game(),h=hero();if(!gg)return Promise.resolve({error:'No active Quest.'});
  if(!connected())return Promise.resolve({error:'Reconnect to the room first.'});
  if(!online()){
-  if(args.feature==='L035'&&args.action==='workshop'||args.feature==='L033'&&args.action==='deposit'){
+  if(args.feature==='L045'&&args.action==='oak-choice')return Promise.resolve(R.chooseOak(gg,h,args.choice));
+  const choice=R.afterEncounterReward(args.feature);
+  if(choice&&choice.action===args.action){
    return Promise.resolve(claimLocalReward(gg,h,args));
   }
   const trial=copy(gg);let result;try{result=R.execute(trial,h,args,{turnHero:currentTurn(),random:Math.random})}catch(_){result={error:'Invalid First Visit choice.'}}
@@ -121,12 +125,12 @@ function send(args){
 }
 function make(tag,txt){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}
 function btn(txt,fn){const e=make('button',txt);e.type='button';e.onclick=fn;return e}
-async function claimReward(feature,record,option,box){
+async function claimReward(feature,choice,record,option,box,target){
  if(busy)return;
  busy=true;
  for(const button of box.querySelectorAll('button'))button.disabled=true;
  try{
-  const result=await send({feature,action:feature==='L033'?'deposit':'workshop',option,encounterSerial33621:record.encounterSerial});
+  const result=await send({feature,action:choice.action,option,encounterSerial33621:record.encounterSerial,...(target?{target}:{})});
   if(result.error){msg(result.error);return}
   const reward=result.reward||result.workshop,names=rewardNames(reward);
   if(names.length){
@@ -135,21 +139,28 @@ async function claimReward(feature,record,option,box){
   }
  }finally{busy=false;schedule()}
 }
-function encounterRewardPanel(gg,h,tile,tileKey){
- const title=R.afterEncounterRewardName(tile);if(!title)return null;
- const deposit=tile.id==='L033';
- const box=make('section');box.id=deposit?'lavaVentObsidianDeposit1061':'forgottenForgeWorkshop1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
- box.append(make('strong',title));
+function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
+ const choice=R.afterEncounterReward(tile.id);if(!choice)return null;
+ const box=make('section');box.id=choice.panel;box.dataset.firstVisitEncounterReward1061='';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
+ box.append(make('strong',choice.name));
  const record=rewardAt(gg,tileKey,tile.id);
  if(record?.stage==='ready'&&record.hero===h){
   box.append(make('div','Choose one reward.'));
   const available=connected()&&!busy&&!pending()&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
   const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
-  const optionsForReward=deposit?R.depositOptions:R.workshopOptions;
-  for(const option of optionsForReward(gg,tile,h)){
-   const button=btn(option.label,()=>void claimReward(tile.id,record,option.id,box));
-   if(deposit)button.dataset.lavaVentReward=option.id;
-   else button.dataset.forgottenForgeReward=option.id;
+  const options=choice.options(gg,tile,h);
+  const recipients=choice.recipients?.(gg,tile,h)||[];
+  let recipient;
+  if(recipients.length&&options.some(option=>option.id==='loot'&&option.available)){
+   const label=make('label','Hero to recover');
+   recipient=make('select');recipient.disabled=!available;
+   for(const hero of recipients){const option=make('option',heroDisplayName(hero));option.value=hero;recipient.append(option)}
+   recipient.value=recipients.includes(priorRecipient)?priorRecipient:h;
+   label.append(recipient);list.append(label);
+  }
+  for(const option of options){
+   const button=btn(option.label,()=>void claimReward(tile.id,choice,record,option.id,box,option.id==='loot'?recipient?.value:null));
+   button.dataset[choice.button]=option.id;
    button.disabled=!available||!option.available;
    if(option.reason){
     const explanation=make('div',option.reason);explanation.className='muted';
@@ -198,8 +209,9 @@ function show(o){
 function menuOpen(){const e=document.getElementById('gameLobby');return !!e&&!e.hidden&&!e.classList.contains('hidden')&&getComputedStyle(e).display!=='none'}
 function panel(gg){
  const h=hero(),pos=typeof heroPos==='function'?heroPos(h):null,t=pos&&gg?.tiles?.[pos.x+','+pos.y],f=R.catalog[t?.id],host=document.getElementById('locPanel');if(!host)return;
- host.querySelector('#firstVisitPanel1061')?.remove();host.querySelector('#forgottenForgeWorkshop1061,#lavaVentObsidianDeposit1061')?.remove();
- const reward=t&&encounterRewardPanel(gg,h,t,`${pos.x},${pos.y}`);if(reward)host.append(reward);
+ const previousReward=host.querySelector('[data-first-visit-encounter-reward1061]'),priorRecipient=previousReward?.querySelector('select')?.value;
+ host.querySelector('#firstVisitPanel1061')?.remove();previousReward?.remove();
+ const reward=t&&encounterRewardPanel(gg,h,t,`${pos.x},${pos.y}`,priorRecipient);if(reward)host.append(reward);
  if(!f?.title)return;
  const box=make('div');box.id='firstVisitPanel1061';box.style.cssText='padding:9px;margin-top:8px;border:1px solid #7a6945;border-radius:7px;background:#201f19;line-height:1.4';
  const state=R.rows(gg)[f.id],ready=options().find(x=>x.id===f.id&&(f.id!=='L035'||x.stage!=='ready'||x.options?.length));
@@ -208,13 +220,59 @@ function panel(gg){
  note.className='muted';box.append(note);
  for(const gate of R.gateOptions(gg,h,{turnHero:currentTurn(),requireActive:online()}))if(!pending()&&connected())box.append(btn(gate.label,()=>commit({id:gate.id},'gate')));if(ready&&!pending()&&connected())box.append(btn('Resolve First Visit',()=>show(ready)));host.append(box)
 }
+async function chooseOakEffect(offer,option){
+ if(busy)return;
+ busy=true;
+ try{
+  const {kind,tileKey,round}=offer;
+  const result=await send({feature:'L045',action:'oak-choice',choice:{kind,tileKey,round,action:option.type,target:option.target,condition:option.condition}});
+  if(result.error)msg(result.error);
+  else{
+   const label=kind==='blessing'?'Ancient Blessing':'Guardian of the Forest';
+   if(result.ancientOak?.healed)msg(`${label}: ${heroDisplayName(result.ancientOak.target)} recovers ${result.ancientOak.healed} Health.`);
+   if(result.ancientOak?.condition)msg(`${label}: ${heroDisplayName(result.ancientOak.target)} removes ${result.ancientOak.condition}.`);
+  }
+ }finally{busy=false;window.render?.();schedule()}
+}
+async function rerollWisdom(){
+ if(busy)return;
+ busy=true;
+ try{
+  const encounter=typeof pEnc==='undefined'?null:pEnc;
+  let result;
+  if(online()){
+   const ack=await window.ascExplorationCommand33615?.('ANCIENT_WISDOM_1061',{encounterSerial33621:encounter?.encounterSerial33621},true);
+   if(ack?.exploration)window.ascExplorationApply33615?.(ack.exploration,'ancient-wisdom');
+   result=ack?.result;
+  }else result=R.rerollOakWisdom(game(),hero(),encounter);
+  if(result?.error)msg(result.error);
+  else if(result?.ancientWisdom)msg(`Ancient Wisdom: the rolled ${result.ancientWisdom.original} is replaced by ${result.ancientWisdom.rolled}.`);
+ }finally{busy=false;window.render?.();schedule()}
+}
+function oakPanel(gg){
+ document.getElementById('ancientOakEffect1061')?.remove();
+ const h=hero(),offer=R.oakOffers(gg,h)[0],encounter=typeof pEnc==='undefined'?null:pEnc;
+ const wisdom=!offer&&R.wisdomAvailable(gg,h,encounter);
+ if(!(offer||wisdom)||!connected())return;
+ const host=document.getElementById(encounter?'encPanel':'locPanel');if(!host)return;
+ const box=make('section');box.id='ancientOakEffect1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
+ box.append(make('strong',wisdom?'Ancient Wisdom':offer.kind==='blessing'?'Ancient Blessing':'Guardian of the Forest'));
+ if(wisdom){const button=btn('Reroll this Severity die',()=>void rerollWisdom());button.disabled=busy;box.append(button)}
+ else{
+  for(const option of [...offer.options,{type:'decline'}]){
+   const label=option.type==='recover'?'Recover 2 Health':option.type==='decline'?'Decline':`${heroDisplayName(option.target)} — Remove ${option.condition}`;
+   const button=btn(label,()=>void chooseOakEffect(offer,option));button.disabled=busy;box.append(button);
+  }
+ }
+ host.append(box);
+}
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
  if(!online()){
   if(settleLocalCaches(gg)){window.render?.();window.mpScheduleState?.()}
   R.reconcile(gg);
  }
- panel(gg);if(busy||pending()||!connected())return;
+ panel(gg);oakPanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
  const available=options();
  const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035');
  const openRepair=currentOffer?.id==='L035'&&available.some(x=>x.id==='L035'&&x.stage==='ready'&&x.options?.length);
@@ -225,6 +283,11 @@ function install(){
  if(installed)return;if(typeof window.triggerFirstVisitIfEligible!=='function'||typeof window.render!=='function'||!window.ascQuestTransition33626?.ready?.()){setTimeout(install,40);return}
  installed=true;
  try{for(const row of WORKBOOK_DATABASE.Locations||[]){const f=R.catalog[row['Card ID']];if(f)row['First Visit Effect']=f.text}}catch(_){}
+ const reveal=window.resolveLocationReveal;
+ if(typeof reveal==='function')window.resolveLocationReveal=function(tile,x,y,h){
+  if(!online()&&!tile?.revealResolved&&tile?.id==='L045')R.oakReveal(game(),`${x},${y}`,h);
+  return reveal.apply(this,arguments);
+ };
  const beforeEntry=window.triggerFirstVisitIfEligible;
  window.triggerFirstVisitIfEligible=function(t,x,y,h){
   const gg=game(),k=x+','+y,qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
@@ -237,6 +300,7 @@ function install(){
  const beforeResolve=window.resolveEnc;
  window.resolveEnc=async function(){
   const gg=game(),p=typeof pEnc==='undefined'?null:pEnc,o=p?.origin,k=p?.firstVisitTileKey||(o?o.x+','+o.y:null),fv=p?.source==='First Visit';
+  if(R.oakOffers(gg,hero()).length){msg('Resolve the pending Ancient Oak effect first.');return false}
   const out=await beforeResolve.apply(this,arguments);
   if(!online()&&gg===game()&&fv&&k&&(!pEnc||pEnc!==p))R.finish(gg,k);
   schedule();return out

@@ -19,11 +19,16 @@ test('Rest without Rations heals exactly 3 Health for 2 Actions',()=>{const g=ga
 test('Prepared and Regrouped modify an actual Rest and clear after use',()=>{const g=game('Elara');g.heroRuntimeStates.Elara.conditions=['Prepared','Regrouped','Bleeding'];const r=R.action(g,'Elara','REST');assert.equal(r.heal,5);assert.equal(r.cost,0);assert.equal(r.draw,1);assert.deepEqual(R.body(g,'Elara').conditions,[])});
 test('Crystal substitutes only one Rare or Epic material unit',()=>{const recipe={materials:[{id:'rare',qty:2},{id:'common',qty:1}]},inv=[{id:'rare',qty:1},{id:'common',qty:1}],lookup=id=>({rarity:id==='rare'?'Rare':'Common'});const plan=R.craftPlan(recipe,inv,lookup,true);assert.deepEqual(plan.materials,[{id:'rare',qty:1},{id:'common',qty:1}]);assert.deepEqual(plan.substitution,{id:'rare',qty:1});assert.equal(plan.consumeCrystal,false);assert.equal(recipe.materials[0].qty,2);assert.equal(R.craftPlan(recipe,inv,lookup,false).substitution,null)});
 test('Crystal cannot substitute a Common material',()=>{assert.equal(R.craftPlan({materials:[{id:'a',qty:1}]},[],()=>({rarity:'Common'}),true).substitution,null)});
+test('Crystal skips Rare or Epic cards the workbook excludes from Crafting Materials',()=>{
+ const materials=['LT104','LT113','LT068'].map(id=>({id,qty:1}));
+ const definitions={LT104:{rarity:'Epic',crafting:false},LT113:{rarity:'Epic',category:'Trade Good'},LT068:{rarity:'Rare',crafting:true}};
+ assert.deepEqual(R.craftPlan({materials},[],id=>definitions[id],true).substitution,{id:'LT068',qty:1});
+});
 test('Crystal keeps the required Gold Ingot and can replace a later eligible material',()=>{
- const recipe={materials:[{id:'LT098',qty:1},{id:'LT105',qty:1}]};
+ const recipe={materials:[{id:'LT098',qty:1},{id:'LT045',qty:1}]};
  const result=R.craftPlan(recipe,[],()=>({rarity:'Rare'}),true);
  assert.deepEqual(result.materials,[{id:'LT098',qty:1}]);
- assert.deepEqual(result.substitution,{id:'LT105',qty:1});
+ assert.deepEqual(result.substitution,{id:'LT045',qty:1});
 });
 test('Crystal is consumed only when the recipe explicitly requires it',()=>{assert.equal(R.craftPlan({consumeCrystal33621:true,materials:[{id:'a',qty:1}]},[],()=>({rarity:'Epic'}),true).consumeCrystal,true)});
 test('feature adjacency requires a connected revealed tile',()=>{const g=game('Elara'),t=g.tiles['0,0'];g.tiles['1,0']={terrain:'Forest',edges:{W:true}};assert.equal(R.nearFeature(g,t),true);g.tiles['1,0'].edges.W=false;assert.equal(R.nearFeature(g,t),false)});
@@ -33,3 +38,43 @@ test('paid Unlock and Interact cost Actions; Lockpick resolves the same interact
 test('canonical public scripts exist and compile without duplicate root files',()=>{const fs=require('node:fs'),vm=require('node:vm');for(const name of ['index.html','hero-card-parity-33611.js','equipment-loot-parity-33612.js','hero-runtime-parity-3362.js','level-progression-3360.js','mechanics-rules-33621.js','mechanics-runtime-33621.js','stability-33621.js','sw-3365.js','sw-3361.js','status-rules-33627.js','status-runtime-33627.js','merchant-terrain-rules-33627.js','merchant-terrain-runtime-33627.js','location-quest-rules-33627.js','location-quest-runtime-33627.js','world-event-chain-rules-33627.js','world-event-chain-runtime-33627.js','healing-summons-rules-33627.js','healing-summons-runtime-33627.js']){assert.equal(fs.existsSync(name),false,name+' must have one canonical home');assert.ok(fs.existsSync('public/'+name),name)};for(const file of fs.readdirSync('public').filter(x=>x.endsWith('.js')))new vm.Script(fs.readFileSync('public/'+file,'utf8'),{filename:file});const html=fs.readFileSync('public/index.html','utf8');for(const [i,m]of [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].entries())if(m[1].trim())new vm.Script(m[1],{filename:'index.html inline '+i})});
 test('explicit non-consumption text never consumes the Crystal',()=>{const recipe={rules:'Do not consume the Crystal of Creation.',materials:[{id:'rare',qty:1}]};assert.equal(R.craftPlan(recipe,[],()=>({rarity:'Rare'}),true).consumeCrystal,false);recipe.rules='Consume the Crystal of Creation.';assert.equal(R.craftPlan(recipe,[],()=>({rarity:'Rare'}),true).consumeCrystal,true)});
 test('an explicitly consumed party-held Crystal is removed exactly once',()=>{const g=game('Aldric');g.partyQuestItems=['LT159'];assert.equal(R.consume(g,'Aldric','LT159'),true);assert.equal(R.owns(g,'Aldric','LT159'),false);assert.equal(R.consume(g,'Aldric','LT159'),false)});
+
+test('LT141 paid Rest adds one Health for a living co-located carrier, including the resting Hero',()=>{
+ const chalice={key:'loot:LT141',kind:'loot',id:'LT141',qty:1};
+ for(const [carrier,placement,expected] of [
+  ['Aldric',{},4],
+  ['Lyra',{},4],
+  ['Lyra',{x:1},3],
+  ['Lyra',{hp:0},3],
+  ['Lyra',{lost:true},3],
+ ]){
+  const g=game('Aldric');g.partyHeroes=['Aldric','Lyra'];g.hp=4;
+  g.inventory={Aldric:[],Lyra:[],[carrier]:[{...chalice}]};
+  Object.assign(g.lyra,placement);
+  const result=R.action(g,'Aldric','REST',{maxHp:12});
+  assert.deepEqual(result,{heal:expected,draw:0,cost:2,rations:false});
+  assert.equal(g.hp,4+expected);assert.equal(g.actions,1);assert.deepEqual(g.inventory[carrier],[chalice]);
+ }
+});
+
+test('LT141 uses the existing Rest cap, Health restrictions and activation receipt without stacking',()=>{
+ const chalice={key:'loot:LT141',kind:'loot',id:'LT141',qty:1};
+ const initial=game('Aldric');initial.partyHeroes=['Aldric','Lyra'];initial.actions=4;
+ initial.inventory={Aldric:[{...chalice}],Lyra:[{...chalice}]};
+ const g=structuredClone(initial),first=R.action(g,'Aldric','REST',{maxHp:12});
+ assert.equal(first.heal,4);assert.equal(g.hp,5);assert.equal(g.actions,2);
+ const settled=structuredClone(g);
+ assert.equal(R.action(g,'Aldric','REST',{maxHp:12}).error,'Already Rested this turn.');
+ assert.deepEqual(g,settled);
+ g.round++;assert.equal(R.action(g,'Aldric','REST',{maxHp:12}).heal,4);
+ const cap=structuredClone(initial);cap.hp=10;
+ assert.equal(R.action(cap,'Aldric','REST',{maxHp:12}).heal,2);assert.equal(cap.hp,12);
+ const blocked=structuredClone(initial);blocked.noHealUntilTurnEnd=true;
+ assert.equal(R.action(blocked,'Aldric','REST',{maxHp:12}).heal,0);assert.equal(blocked.hp,initial.hp);
+ const withered=structuredClone(initial);withered.conditions=['Withered'];
+ assert.equal(R.action(withered,'Aldric','REST',{maxHp:12}).heal,1);
+ const rations=structuredClone(initial);rations.conditions=['Regrouped'];rations.inventory.Aldric.push({id:'LT012',qty:1});
+ const combined=R.action(rations,'Aldric','REST',{maxHp:12});
+ assert.deepEqual(combined,{heal:6,draw:1,cost:2,rations:true});assert.deepEqual(rations.lootDiscard,['LT012']);
+ assert.deepEqual(rations.inventory.Aldric,[chalice]);
+});

@@ -13,7 +13,7 @@ const fixedObjectiveSites={
  Q013:['L055'],Q015:['L073'],Q016:['L064'],Q017:['L075'],Q018:['L085'],
  Q019:['L081','L082','L084'],Q021:['L086'],Q023:['L085','L086'],
  Q031:['L115'],Q035:['L123'],Q043:['L153'],Q047:['L160'],
- Q055:['L186','L189'],Q056:['L188'],Q057:['L190','L191'],Q059:['L197','L198'],
+ Q055:['L186','L189'],Q056:['L188'],Q057:['L190','L191'],Q059:['L197','L198'],Q063:['L208','L211'],
  Q060:['L196','L197'],Q061:['L211'],Q067:['L226'],Q071:['L233']
 };
 const maelstromRoute=['L180','L185','L186','L187'];
@@ -61,5 +61,13 @@ function protectedLocation(game,tile){
  return false;
 }
 
-return {protectedLocation};
+function compassAvailable(game,hero,tile){
+ const held=(game?.inventory?.[hero]||[]).some(row=>row.kind==='loot'&&row.id==='LT136'&&Number(row.qty)>0);
+ if(!tile||!held||game.phase!=='Hero Phase'||game.campaign?.downtime||game.campaign?.campaignEnded||
+    Number(game.relicQuest3304?.compassUsed?.[hero])===Number(game.round))return false;
+ // The pending draw has left the pool, but still counts when it is the last Quest option.
+ return !protectedLocation({...game,pool:[tile,...(game.pool||[])]},tile);
+}
+
+return {protectedLocation,compassAvailable};
 });

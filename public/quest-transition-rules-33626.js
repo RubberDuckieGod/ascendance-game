@@ -507,7 +507,7 @@ const stashRules=()=>typeof module==='object'&&module.exports?require('./party-s
 const itemRules=()=>typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
 function maxHealth(g,hero){const spec=HEROES[hero];if(!spec)return 0;const gear=g.equipped?.[hero]||{};return Math.max(1,spec.maxHp+(Object.values(gear).flat().includes('EQ097')?2:0)-Number(!!statusRules()?.woundActive(g,hero)))}
 function specMaxForSetup(g,hero){return HEROES[hero].maxHp+(Object.values(g.equipped?.[hero]||{}).flat().includes('EQ097')?2:0)}
-const persistent=['startingHealingPotionsInitialized','startingPotionRosterFix3233','gold','goldLedger1067','reputation','xp','levels','inventory','equipped','equippedInstances1061','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321'];
+const persistent=['startingHealingPotionsInitialized','startingPotionRosterFix3233','gold','goldLedger1067','reputation','xp','levels','inventory','equipped','equippedInstances1061','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials','heroKills3259','partySupplies33615','partyLore1058','partyResourceReceipts1058','partyResourceCommands1058','partyResourceEpoch1058','professions','professionState3250','crafting','craftingState3250','downtimeAuthority33622','lootAcquired321','dragonlordsHoard1061'];
 const resourceGuard=['gold','reputation','xp','levels','inventory','equipped','equippedInstances1061','partyQuestItems','lootDeck','lootDiscard','equipmentDecks'];
 // Starting items are campaign initialization, not a per-Quest replenishment.
 // A progressed legacy save cannot distinguish missing from consumed potions;
@@ -572,7 +572,7 @@ function stageFailedAttemptReset(before,after){
     bc.instanceId32537!==ac.instanceId32537||attempt.row.quest!==ac.currentQuest||
     !equal(party(before),party(after))||!equal(bc.history,ac.history))return false;
  if(party(before).some(hero=>!body(before,hero)||!body(after,hero)))return false;
- for(const field of ['inventory','equipped','equippedInstances1061','xp','levels','lootDeck','lootDiscard','equipmentDecks']){
+ for(const field of ['inventory','equipped','equippedInstances1061','xp','levels','lootDeck','lootDiscard','equipmentDecks','lootAcquired321','dragonlordsHoard1061']){
   if(own(before,field))after[field]=copy(before[field]);else delete after[field];
  }
  for(const field of ['heroFates','partyStash1061']){

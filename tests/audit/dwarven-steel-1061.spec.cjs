@@ -66,7 +66,7 @@ function stageApproach(online){
  // Retain only the physical bar copies and an unrelated forest material.
  // A source-matched Search cannot select the forest material here.
  g.lootDeck=g.lootDeck.filter(id=>['LT100','LT041'].includes(id));
- if(g.lootDeck.filter(id=>id==='LT100').length!==2)throw Error('Expected two physical Dwarven Steel Bars.');
+ if(g.lootDeck.filter(id=>id==='LT100').length!==3)throw Error('Expected three physical Dwarven Steel Bars.');
  const encounter=g.encDeck.find(card=>card.id==='EN017');
  const search=g.searchDeck.find(card=>card.id==='SD001');
  if(!encounter||!search)throw Error('Expected the authored Saboteur’s Cache and Hidden Cache cards.');
@@ -136,7 +136,7 @@ async function earnBars(page,destination){
  await page.locator('#resolveEnc').click();
  await expect(offer).toBeEnabled({timeout:15000});
  await offer.click();
- await expect.poll(()=>page.evaluate(()=>({held:g.inventory.Aldric.find(row=>row.id==='LT100')?.qty??0,deck:g.lootDeck.filter(id=>id==='LT100').length}))).toEqual({held:1,deck:1});
+ await expect.poll(()=>page.evaluate(()=>({held:g.inventory.Aldric.find(row=>row.id==='LT100')?.qty??0,deck:g.lootDeck.filter(id=>id==='LT100').length}))).toEqual({held:1,deck:2});
  expect(await offer.isVisible()&&await offer.isEnabled()).toBe(false);
  const award=await page.evaluate(()=>g.firstVisitCaches1061?.entries?.L035??g.firstVisitCacheSolo1061?.entries?.L035);
  expect(award).toMatchObject({hero:'Aldric',stage:'resolved',reward:{itemIds:['LT100']}});
@@ -144,7 +144,7 @@ async function earnBars(page,destination){
  await expect(search).toBeEnabled();await search.click();
  await page.waitForFunction(()=>pSearch?.card?.id==='SD001');
  await page.locator('#resolveSearch').click();
- await expect.poll(()=>page.evaluate(()=>({held:g.inventory.Aldric.find(row=>row.id==='LT100')?.qty??0,deck:g.lootDeck.filter(id=>id==='LT100').length}))).toEqual({held:2,deck:0});
+ await expect.poll(()=>page.evaluate(()=>({held:g.inventory.Aldric.find(row=>row.id==='LT100')?.qty??0,deck:g.lootDeck.filter(id=>id==='LT100').length}))).toEqual({held:2,deck:1});
  expect(await page.evaluate(destination=>g.tiles[destination].searchCount,destination)).toBe(1);
 }
 
@@ -171,14 +171,14 @@ isolated('Solo Workshop and paid Search supply both Dwarven Steel Bars for a For
  await open(page,server);
  const {destination}=await page.evaluate(stageApproach,false);
  const start=await page.evaluate(inspect);
- expect(start).toMatchObject({available:2,inventory:{LT039:6,LT050:2,LT100:0,EQ093:0}});
+ expect(start).toMatchObject({available:3,inventory:{LT039:6,LT050:2,LT100:0,EQ093:0}});
  await earnBars(page,destination);
  const after=await page.evaluate(inspect);
- expect(after).toEqual({...start,gold:start.gold+20,actions:start.actions-2,available:0,inventory:{...start.inventory,LT100:2}});
+ expect(after).toEqual({...start,gold:start.gold+20,actions:start.actions-2,available:1,inventory:{...start.inventory,LT100:2}});
  const earned=await page.evaluate(()=>serializableGameState());
  await page.evaluate(stageHighForge,{earned});
  const before=await page.evaluate(inspect);
- expect(before).toMatchObject({gold:after.gold,available:0,plateStock:1,inventory:after.inventory});
+ expect(before).toMatchObject({gold:after.gold,available:1,plateStock:1,inventory:after.inventory});
  const craft=await craftButton(page,fortress);
  await expect(craft).toBeEnabled();await craft.click();
  await expect.poll(()=>page.evaluate(inspect)).toEqual(expectedPlate(before));
@@ -196,9 +196,9 @@ isolated('Two-client Workshop and Search awards survive into a prepared High For
   await owner.evaluate(()=>ascRoomTurn33618.claim());
   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
   const start=inspect(exploring.read().game);
-  expect(start).toMatchObject({available:2,inventory:{LT039:6,LT050:2,LT100:0,EQ093:0}});
+  expect(start).toMatchObject({available:3,inventory:{LT039:6,LT050:2,LT100:0,EQ093:0}});
   await earnBars(owner,destination);
-  const after={...start,gold:start.gold+20,actions:start.actions-2,available:0,inventory:{...start.inventory,LT100:2}};
+  const after={...start,gold:start.gold+20,actions:start.actions-2,available:1,inventory:{...start.inventory,LT100:2}};
   await expect.poll(()=>peer.evaluate(inspect)).toEqual(after);
   expect(inspect(exploring.read().game)).toEqual(after);
 
@@ -207,7 +207,7 @@ isolated('Two-client Workshop and Search awards survive into a prepared High For
   const next=await owner.evaluate(stageHighForge,{earned}),crafting=await saveToRoom(server,next,'STEELHIGHFORGE');
   await join(owner,crafting.code,'Aldric');await join(peer,crafting.code,'Lyra');
   const before=inspect(crafting.read().game);
-  expect(before).toMatchObject({gold:after.gold,available:0,plateStock:1,inventory:after.inventory});
+  expect(before).toMatchObject({gold:after.gold,available:1,plateStock:1,inventory:after.inventory});
   const button=await craftButton(owner,fortress);
   await expect(button).toBeEnabled();await button.click();
   const result=expectedPlate(before);
@@ -217,15 +217,15 @@ isolated('Two-client Workshop and Search awards survive into a prepared High For
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
-isolated('Solo Dwarven Steel transfers one stocked bar into inventory when zero or one is already held',async({page,server})=>{
+isolated('Solo Dwarven Steel transfers one stocked bar into inventory when up to two are already held',async({page,server})=>{
  test.setTimeout(65000);
- for(const held of [0,1])await test.step(`Starts with ${held} bar in inventory`,async()=>{
+ for(const held of [0,1,2])await test.step(`Starts with ${held} bars in inventory`,async()=>{
   await open(page,server);await page.evaluate(stageHighForge,{held});
   const before=await page.evaluate(inspect);
-  expect(before).toMatchObject({available:2-held,inventory:{LT039:2,LT037:1,LT064:1,LT100:held}});
+  expect(before).toMatchObject({available:3-held,inventory:{LT039:2,LT037:1,LT064:1,LT100:held}});
   const craft=await craftButton(page,refining);
   await expect(craft).toBeEnabled();await craft.click();
-  await expect.poll(()=>page.evaluate(inspect)).toEqual({...before,available:1-held,gold:before.gold-85,
+  await expect.poll(()=>page.evaluate(inspect)).toEqual({...before,available:before.available-1,gold:before.gold-85,
    inventory:{...before.inventory,LT039:0,LT037:0,LT064:0,LT100:held+1},discard:['LT039','LT039','LT037','LT064']});
   await expect(craft).toBeDisabled();
  });
