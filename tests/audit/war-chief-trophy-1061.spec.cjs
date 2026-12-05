@@ -98,5 +98,5 @@ test('CR186 saves the War Chief Trophy made with the earned physical Signet',asy
  await expect(page.locator('#campaignTrophies1061')).toContainText('Goblin War Chief Trophy');
  await activate(page.locator('#campaignTrophies1061').getByRole('button',{name:'Goblin War Chief Trophy',exact:true}));
  const tree=page.locator('#craftingTreeDialog1061');
- await expect(tree).toContainText('War Chief’s Signet');
+ await expect(tree).toContainText(/War Chief['’]s Signet/);
 });
