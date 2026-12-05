@@ -17,9 +17,9 @@
  if(node)module.exports=api;else root.ascEnemyMarkers1074=api;
 })(globalThis,function(S){
 'use strict';
-const native={Flood:'c56Flood',Gale:'c56Gale',Mirage:'c56Mirage',Crushed:'c56Crushed',Heat:'c56Heat'};
+const native={Flood:'c56Flood',Gale:'c56Gale',Mirage:'c56Mirage',Crushed:'c56Crushed',Heat:'c56Heat',Choked:'c34Choked'};
 const num=(v,d=0)=>Number.isFinite(Number(v))?Number(v):d;
-function kind(piece){const k=String(piece?.kind||'').toLowerCase().replace(/[^a-z]/g,'');return {cavein:'CaveIn',fracture:'Fracture',flood:'Flood',gale:'Gale',mirage:'Mirage',crushed:'Crushed',crushedroute:'Crushed',shard:'Shard',shardhazard:'Shard',heat:'Heat',heathazard:'Heat'}[k]||null}
+function kind(piece){const k=String(piece?.kind||'').toLowerCase().replace(/[^a-z]/g,'');return {cavein:'CaveIn',fracture:'Fracture',flood:'Flood',gale:'Gale',mirage:'Mirage',crushed:'Crushed',crushedroute:'Crushed',shard:'Shard',shardhazard:'Shard',heat:'Heat',heathazard:'Heat',choked:'Choked'}[k]||null}
 function key(value,g){if(typeof value==='string')return value;if(value?.key!=null)return String(value.key);if(Number.isFinite(Number(value?.x))&&Number.isFinite(Number(value?.y)))return Number(value.x)+','+Number(value.y);return Object.entries(g?.tiles||{}).find(([,t])=>t===value)?.[0]||null}
 function heroId(h){return typeof h==='string'?h:String(h?.id||h?.heroId||h?.name||'')}
 function heroKey(g,h){return key(typeof h==='object'&&h.key!=null?h:S?.position?.(g,heroId(h)),g)}
@@ -77,6 +77,19 @@ function heatActive(g,k,pieces){return !!g.tiles[k]?.c56Heat||at(pieces,k,'Heat'
 function scorchedRoadCost(g,k,pieces){
  return g.tiles[k]?.id==='L208'&&Number(g.campaign?.c6Sunfall??2)>=3&&heatActive(g,k,pieces)&&receipts(g).scorchedRoadHeatRound!==round(g);
 }
+function q047ChokedPenalties(g,from,to,pieces){
+ const c=g.campaign;
+ if(c?.currentQuest!=='Q047'||c.activeEvent!=='WE016'||c.c34Quest?.id!=='Q047'||c.c34Quest.resolved||
+    c.downtime||c.campaignEnded||(c.questStatus?.Q047??'Available')!=='Available')return [];
+ return [[from,'leave'],[to,'enter']].flatMap(([k,direction])=>{
+  const marker=at(pieces,k,'Choked').find(p=>p.sourceId==='Q047'&&p.loc===g.tiles?.[k]?.id);
+  return marker?[{kind:'Choked',key:k,direction,amount:1,source:'Quests!J48',markerId:marker.id}]:[];
+ });
+}
+function q047Waiver(g,h,from,to,penalty){
+ if(!penalty||receipts(g).heartseedCoreRoute||!hasPartyQuestItem(g,'LT177'))return null;
+ return {item:'LT177',round:Number(g.round),hero:heroId(h),from,to,markerId:penalty.markerId,direction:penalty.direction};
+}
 function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),reasons=[];if(!f||!t||f===t||!g?.tiles?.[f]||!g.tiles[t])return {cost:0,reasons};
  const add=(type,k,direction,amount,source)=>{if(amount>0)reasons.push({kind:type,key:k,direction,amount,source})};
  for(const [k,direction] of [[f,'leave'],[t,'enter']]){
@@ -94,9 +107,15 @@ function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),rea
   if(at(pieces,t,'Crushed').some(p=>p.sourceId==='Q059'))add('Crushed',t,'enter',1,'Quests!J60');
   else if(at(pieces,f,'Crushed').some(p=>p.sourceId==='Q059'))add('Crushed',f,'leave',1,'Quests!J60');
  }
- return {cost:reasons.reduce((n,r)=>n+r.amount,0),reasons};
+ const choked=q047ChokedPenalties(g,f,t,pieces),waiver=q047Waiver(g,h,f,t,choked[0]);
+ reasons.push(...(waiver?choked.slice(1):choked));
+ return {cost:reasons.reduce((n,r)=>n+r.amount,0),reasons,...(choked.length?{choked:true,waiver}:{})};
 }
 function entry(g,h,from,to,pieces=[],options={}){const f=key(from,g),t=key(to,g),effects=[];if(!f||!t||f===t||!g?.tiles?.[t])return effects;
+ if(!options.forced&&heroKey(g,h)===t){
+  const waiver=q047Waiver(g,h,f,t,q047ChokedPenalties(g,f,t,pieces)[0]);
+  if(waiver){receipts(g,true).heartseedCoreRoute=waiver;options.log?.('Heartseed Core ignores the first Choked route surcharge.');}
+ }
  if(!options.forced&&(scorchedRoadCost(g,f,pieces)||scorchedRoadCost(g,t,pieces)))receipts(g,true).scorchedRoadHeatRound=round(g);
  if(!options.forced&&at(pieces,t,'Mirage').length){const mk=mirageKey(g,h,t),r=receipts(g,true);(r.miragePaid??={})[mk]=true;if(g?.campaign?.parity3360)(g.campaign.parity3360.miragePaid??={})[mk]=true}
  const caves=at(pieces,t,'CaveIn');

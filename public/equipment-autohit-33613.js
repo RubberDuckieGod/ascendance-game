@@ -54,10 +54,11 @@
   function prepare(h,en,opt={}){
     const c={bonus:0,ignore:0,notes:[],postBaseDamage:0};
     if(!h||!en)return c;
-    if(has(h,'EQ008')){
-      c.ignore=Math.max(c.ignore,2);c.notes.push("Dragon's Might: ignore 2 Armor");
-      if(!encounterUsed(h+':EQ008:DragonStrike')&&confirm('Dragonsteel Longsword — declare Dragon Strike for this Attack? (+3 Attack, ignore all Armor; once per encounter)')){
-        c.bonus+=3;c.ignore=99;c.notes.push('Dragon Strike +3 / ignore all Armor');useEncounter(h+':EQ008:DragonStrike');
+    if(opt.legacy){
+      const dragonsteel=window.equipmentDragonsteelAttack1061?.(h,en);
+      if(dragonsteel){
+        c.bonus+=dragonsteel.bonus;c.ignore=Math.max(c.ignore,dragonsteel.ignore);
+        c.notes.push(...dragonsteel.notes);
       }
     }
     if(has(h,'EQ010')&&onlyEnemyInLocation(h,en)&&!roundUsed(h+':EQ010:Precise')){
@@ -116,7 +117,7 @@
   }
 
   // Legacy card attack helpers. The transient flag distinguishes Hero Cards from granted Basic Attacks.
-  function wrapLegacyAttack(name,h,bonusIndex){const old=window[name];if(typeof old!=='function')return;window[name]=function(en){if(!en)return old.apply(this,arguments);const flag=window.__eqHeroCard33613,card=flag?.hero===h?flag.card:null,before=en.hp,ctx=prepare(h,en,{isHeroCard:!!card,card});const args=[...arguments];if(typeof bonusIndex==='number')args[bonusIndex]=Number(args[bonusIndex]||0)+ctx.bonus;const oe=window.effArmor;if(typeof oe==='function')window.effArmor=function(x){return Math.max(0,oe.apply(this,arguments)-(x===en?ctx.ignore:0))};let r;try{if(bonusIndex==null){const baseName=h==='Aldric'?'aldricBaseAttackValue':h==='Lyra'?'lyraBaseAttackValue':'seraphineBaseAttackValue';const ob=window[baseName];if(typeof ob==='function')window[baseName]=function(){return ob.apply(this,arguments)+ctx.bonus};try{r=old.apply(this,args)}finally{window[baseName]=ob}}else r=old.apply(this,args)}finally{window.effArmor=oe}post(h,en,before,ctx,card?.name||args[1]||'Attack');return r};}
+  function wrapLegacyAttack(name,h,bonusIndex){const old=window[name];if(typeof old!=='function')return;window[name]=function(en){if(!en)return old.apply(this,arguments);const flag=window.__eqHeroCard33613,card=flag?.hero===h?flag.card:null,before=en.hp,ctx=prepare(h,en,{isHeroCard:!!card,card,legacy:true});const args=[...arguments];if(typeof bonusIndex==='number')args[bonusIndex]=Number(args[bonusIndex]||0)+ctx.bonus;const oe=window.effArmor;if(typeof oe==='function')window.effArmor=function(x){return Math.max(0,oe.apply(this,arguments)-(x===en?ctx.ignore:0))};let r;try{if(bonusIndex==null){const baseName=h==='Aldric'?'aldricBaseAttackValue':h==='Lyra'?'lyraBaseAttackValue':'seraphineBaseAttackValue';const ob=window[baseName];if(typeof ob==='function')window[baseName]=function(){return ob.apply(this,arguments)+ctx.bonus};try{r=old.apply(this,args)}finally{window[baseName]=ob}}else r=old.apply(this,args)}finally{window.effArmor=oe}post(h,en,before,ctx,card?.name||args[1]||'Attack');return r};}
   wrapLegacyAttack('aldricCardAttack','Aldric',null);wrapLegacyAttack('lyraAttackEnemy','Lyra',2);wrapLegacyAttack('seraphineAttackEnemy','Seraphine',2);
 
   // Duelist's Rapier — Riposte Master. enemyAfterDamage322 is called after each resolved Enemy attack.

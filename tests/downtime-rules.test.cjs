@@ -442,7 +442,7 @@ test('Wood and textile expansions add one new card each without returning held o
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -490,6 +490,23 @@ test('Dwarven Steel adds only the increase over each prior stock version and nev
   assert.equal(rules.migrateDwarvenSteelStock(resumed),false);
   assert.deepEqual(resumed,g);
  }
+});
+
+test('Mythril Ore migration adds just the second physical copy for CR106',()=>{
+ const legacy=game();
+ Object.assign(legacy.campaign,Object.fromEntries(rules.expandedStockMarkers.map(marker=>[marker,10])));
+ delete legacy.campaign.mythrilOreStock1061;
+ legacy.lootDeck=['LT015'];
+ legacy.lootDiscard=['LT037'];
+ const sealed={...structuredClone(legacy),sealedLootDeck:true};
+ rules.migrateExpandedMaterialStock(sealed);
+ assert.deepEqual(sealed.lootDeck,['LT015']);
+ rules.migrateExpandedMaterialStock(legacy);
+ assert.deepEqual(legacy.lootDeck,['LT015','LT037']);
+ assert.deepEqual(legacy.lootDiscard,['LT037']);
+ const reopened=JSON.parse(JSON.stringify(legacy));
+ rules.migrateExpandedMaterialStock(reopened);
+ assert.deepEqual(reopened,legacy);
 });
 
 test('Moonstone expands a normal older supply exactly once and counts held, spent, stashed and merchant stock',()=>{
@@ -692,7 +709,7 @@ test('Fine Silk migration adds two cards once, preserves an old spent card and n
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
+  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
  g.inventory.Rowan=[];
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT106'];
@@ -1885,7 +1902,7 @@ test('Goblin Tooth migration honors existing physical supply and seals the bound
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,
-  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
+  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT072'];
  g.inventory.Rowan=[{key:'loot:LT072',kind:'loot',id:'LT072',qty:1}];
@@ -1996,7 +2013,7 @@ test('Dragon Scale and Mythril keep the existing Crystal of Creation Rare/Epic m
 test('Existing standard Loot gains exactly two scoped Dragon Scale cards once without opening sealed supplies',()=>{
  const g=game();
  g.campaign.arcaneResinStock1061=2;
- Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
+ Object.assign(g.campaign,{ironOreStock1061:3,mythrilOreStock1061:2,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
   leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3,goblinToothStock1061:3,fineSilkStock1061:3,
   manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
  g.lootDeck=['LT060'];g.lootDiscard=[];

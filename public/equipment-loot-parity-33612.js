@@ -202,12 +202,26 @@ function installMovementAndStats(){
  if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&(eq(h,'EQ027')||eq(h,'EQ093'))){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
 }
 
+function dragonsteelAttack(hero,enemy){
+ const game=G(),world=globalThis.ascEnemyWorld1074;
+ if(!world?.dragonsteelLongsword(game,hero))return null;
+ const runtime=globalThis.ascEnemyRuntime1074,source=runtime?.equipmentAttackSource();
+ if(source?.attackerId===hero&&source.weaponAttack!==true)return null;
+ const encounter=runtime?.dragonsteelWindow(hero,enemy);
+ if(encounter&&confirm('Dragonsteel Longsword — declare Dragon Strike for this Attack? (+3 Attack, ignore all Armor; once per Encounter)')){
+  runtime.selectDragonStrike(hero,enemy,encounter);
+  return {bonus:3,ignore:Infinity,notes:['Dragon Strike +3 / ignore all Armor']};
+ }
+ return {bonus:0,ignore:2,notes:[]};
+}
+
 function baseExtraAttackMods(h,c,q,forBasic=false){
  let s=es(h),en=q?.en,bonus=0,ignore=0,post=0,notes=[];if(!en)return{bonus,ignore,post,notes};let moved=s.moveRound===G().round,moves=moved?Number(s.moveCount||0):0,melee=attackIsMelee(h,c,q),ranged=!melee,enc=encKey();
  if(forBasic&&typeof globalThis.equipmentAttackContext321==='function'){let x=globalThis.equipmentAttackContext321(h,en)||{};bonus+=Number(x.bonus||0);ignore=Math.max(ignore,Number(x.ignore||0));post+=Number(x.post||0)}
  const statusRules=globalThis.ascStatusRules33627,attackId=globalThis.ascEnemyRuntime1074?.equipmentAttackId?.();
  if(statusRules?.takeWornEdge(G(),h)){bonus+=1;notes.push('Worn Edge +1')}
- if(eq(h,'EQ008')&&s.eq008Enc!==enc&&confirm('Dragonsteel Longsword — Dragon Strike: use once-per-encounter +3 Attack and ignore all Armor?')){bonus+=3;ignore=99;s.eq008Enc=enc;notes.push('Dragon Strike')}
+ const dragonsteel=dragonsteelAttack(h,en);
+ if(dragonsteel){bonus+=dragonsteel.bonus;ignore=Math.max(ignore,dragonsteel.ignore);notes.push(...dragonsteel.notes)}
  if(eq(h,'EQ009')&&!G()?.equipped?.[h]?.Shield&&melee){post+=1;notes.push('Versatile two-handed +1 damage')}
  if(eq(h,'EQ010')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq010','round')){bonus+=1;notes.push('Precise Strike +1')}
  if(statusRules?.takeCleavingEdge(G(),h,attackId)){bonus+=1;notes.push('Cleaving Edge +1')}
@@ -306,6 +320,7 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
 
 function installAttackPipeline(){
  globalThis.equipmentGrantedAttack33621=freeBasic33612;
+ globalThis.equipmentDragonsteelAttack1061=dragonsteelAttack;
  // Basic Attack gets its own equipment channel so the combat log does not mislabel Equipment as a Hero Card.
  globalThis.equipmentBasicAttackMods33612=function(h,en,q){
   const ctx=baseExtraAttackMods(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,true);

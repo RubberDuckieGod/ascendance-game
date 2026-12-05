@@ -3,6 +3,7 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const Rules=require('../server/uncanny-reflexes-1061.js');
+const World=require('../public/enemy-world-v1074.js');
 
 function fixture(){
  const attacker={id:'E001',roomEnemyId3301:'attacker',hp:8,max:8,conditions:[]};
@@ -146,4 +147,63 @@ test('H002-010 applies one Heavy Impact on a genuine immovable attacker and neve
  assert.equal(result.strike.damage,3);
  assert.equal(result.maulOffer,undefined);
  assert.match(Rules.settle(game,play,{...strike,enemyHpAfter:6,afterDamage:2}).error,/Enemy’s defenses/);
+});
+
+function vampiricFixture(){
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ007';
+ game.equippedInstances1061={Lyra:{Weapon:{id:'EQ007',instanceId:'lyra-finite-sword'}}};
+ const turn=World.phaseToken(game)+':attacker:1';
+ play.vampiricTurn=turn;
+ strike.vampiricTurn1061=turn;
+ strike.vampiricWeapon1061='lyra-finite-sword';
+ strike.beforeState={activationToken:turn};
+ strike.attack.weaponAttack=true;
+ return {game,play,strike,turn};
+}
+
+test('Lyra’s exact physical Vampiric Longsword needs its original declared Enemy activation',()=>{
+ const {game,play,strike,turn}=vampiricFixture();
+ assert.equal(Rules.activeVampiricTurn(game,game.tiles['0,0'].enemies[0],turn,false),true);
+ const before=structuredClone(game);
+ assert.deepEqual(Rules.settle(game,play,strike).vampiricUncanny,{
+  hero:'Lyra',enemyId:'attacker',sourceEnemyId:'attacker',weapon:'lyra-finite-sword',eventId:'strike',turn,
+  enemyHpBefore:8,enemyHpAfter:6,heroHpBefore:6,heroHpAfter:7,effects:{lifeDrain:{turn,healed:1},blood:null},
+ });
+ assert.deepEqual(game,before);
+ assert.match(Rules.settle(game,play,{...strike,vampiricWeapon1061:'other-copy'}).error,/actual equipped Vampiric/);
+ assert.match(Rules.settle(game,play,{...strike,vampiricTurn1061:turn.replace('attacker','other')}).error,/original declaring Enemy/);
+ assert.match(Rules.settle(game,play,{...strike,beforeState:{}}).error,/original declaring Enemy/);
+ assert.match(Rules.settle(game,{...play,vampiricTurn:turn.replace(/:1$/,':2')},strike).error,/original declaring Enemy/);
+ assert.match(Rules.settle(game,play,{...strike,enemyId:'other'}).error,/legal defender/);
+});
+
+test('Immediate Uncanny Reflexes drains once per original Enemy activation and earns Blood Hunger only on defeat',()=>{
+ const {game,play,strike,turn}=vampiricFixture();
+ game.phase='Hero Phase';
+ const first=Rules.settle(game,play,strike,{immediate:true}).vampiricUncanny;
+ assert.deepEqual(first.effects,{lifeDrain:{turn,healed:1},blood:null});
+ assert.match(Rules.settle(game,play,strike,{immediate:true,vampiricUses:[first]}).error,/distinct counterattack/);
+ const lethal={...strike,enemyHpBefore:6,enemyHpAfter:0,incoming:6,afterDamage:6,heroHp:7,
+  attack:{...strike.attack,eventId:'next-strike'}};
+ const next=Rules.settle(game,play,lethal,{immediate:true,vampiricUses:[first]}).vampiricUncanny;
+ assert.equal(next.heroHpAfter,7);
+ assert.equal(next.effects.lifeDrain,null);
+ assert.deepEqual([next.effects.blood.ability,next.effects.blood.amount,next.effects.blood.duration],['Blood Hunger',1,'endNextHeroActivation']);
+ const prevented={...strike,sourceConditions:['Protected'],enemyConditions:['Protected'],incoming:1,enemyHpAfter:8,afterDamage:0};
+ const stopped=Rules.settle(game,play,prevented,{immediate:true}).vampiricUncanny;
+ assert.equal(stopped.effects,null);
+ assert.equal(stopped.heroHpAfter,6);
+});
+
+test('A legal Bodyguard redirect retains the declaring Enemy turn for Vampiric Longsword',()=>{
+ const {game,play,strike,turn}=vampiricFixture();
+ game.tiles['0,0'].enemies[0].id='E010';
+ game.tiles['0,0'].enemies[1].id='E018';
+ Object.assign(strike,{enemyId:'other',beforeState:{activationToken:'a separate Enemy activation'}});
+ const {vampiricUncanny}=Rules.settle(game,play,strike);
+ assert.equal(vampiricUncanny.sourceEnemyId,'attacker');
+ assert.equal(vampiricUncanny.enemyId,'other');
+ assert.equal(vampiricUncanny.turn,turn);
+ assert.equal(vampiricUncanny.heroHpAfter,7);
 });

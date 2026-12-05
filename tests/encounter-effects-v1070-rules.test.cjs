@@ -877,3 +877,39 @@ test('Mirage City still offers its separately printed Sunscar Wayglass discard o
  assert.deepEqual(resolved.game.partyQuestItems,g.partyQuestItems);
  assert.equal(resolved.game.enemyRules1074?.markerReceipts?.routeAid,undefined);
 });
+
+test('Arrows of the Dead uses the printed Ambush roster and only its first canonical arrival can spend the Ward',()=>{
+ const Ward=require('../public/arcane-ward-1061.js'),Snare=require('../public/snare-rules-33622.js');
+ const encounter=card('EN040'),wardCard={id:'H004-019',uid:'arrows-ward',name:'Arcane Ward',speed:'Action',cost:2};
+ const outcomes=[['E041'],['E041','E041'],['E041','E041','E040'],['E041','E041','E044']];
+ for(const [index,roster] of outcomes.entries()){
+  const g=fixture(encounter);
+  g.partyHeroes.push('Vaelis');
+  (g.heroRuntimeStates??={}).Vaelis={x:0,y:0,hp:4,actions:3,hand:[wardCard],discard:[],conditions:[]};
+  const tile=g.tiles['0,0'];tile.enemies.push({...env.makeEnemy('E041'),enemyUid1074:'original-archer'});
+  assert.equal(Ward.place(g,'Vaelis',{cardUid:wardCard.uid,tileKey:'0,0'},{turnHero:'Vaelis',commandId:'arrows-ward-play'}).cost,2);
+  Snare.arm(g,'0,0','Rowan','existing-snare');
+  const draw=pending(encounter,1+index*2),before=JSON.stringify(g);
+  const result=E.resolve(g,draw,{},env);
+  assert.equal(result.error,undefined);
+  assert.equal(JSON.stringify(g),before);
+  const after=result.game,units=after.tiles['0,0'].enemies;
+  assert.deepEqual(units.map(enemy=>[enemy.enemyId,enemy.hp]),[['E041',9],...roster.map((id,i)=>[id,env.makeEnemy(id).hp-(i===0?4:0)])]);
+  assert.equal(S.has(units[1],'Rooted'),true);
+  assert.equal(after.tiles['0,0'].snare32526,undefined);
+  assert.equal(Ward.active(after).triggers,1);
+  assert.equal(Ward.active(after).roundTriggered,g.round);
+  const second=E.resolve(after,{...draw,encounterSerial33621:2},{},env);
+  assert.equal(second.error,undefined);
+  assert.equal(second.game.tiles['0,0'].enemies.at(-roster.length).hp,9);
+  assert.equal(Ward.active(second.game).triggers,1);
+  assert.match(E.resolve(after,draw,{},env).error,/already resolved/);
+  const loot=[];
+  const drawLoot=(game,hero,tile)=>{loot.push([hero,tile.id]);return 'LT002'};
+  assert.deepEqual(E.settleHazardCombat(after,{drawLoot}),[]);
+  after.tiles['0,0'].enemies=units.slice(0,1);
+  assert.equal(E.settleHazardCombat(after,{drawLoot})[0].itemId,'LT002');
+  assert.deepEqual(loot,[['Aldric',tile.id]]);
+  assert.deepEqual(E.settleHazardCombat(after,{drawLoot}),[]);
+ }
+});

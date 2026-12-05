@@ -301,6 +301,7 @@ test('Blessed Morningstar recovers on credited room defeats once per Encounter a
   g.inventory.Lyra=[{id:'LT020',kind:'loot',key:'loot:LT020',qty:1}];
   g.tiles['0,0'].enemies.push({...copy(enemy),hp:1,enemyUid1074:'second-crypt-archer'});
   g.encDeck=[{id:'EN040',name:'Arrows of the Dead',type:'Ambush',a:'1 E041',b:'2 E041',c:'2 E041 + 1 E040',d:'2 E041 + 1 E044',reward:'1 Loot draw'}];
+  g.lootDeck=['LT002'];
  }});
  const before=(await lyra.canonical()).data;
  const first=damagePacket(before.game,1,{weaponAttack:true});
@@ -347,18 +348,23 @@ test('Blessed Morningstar recovers on credited room defeats once per Encounter a
  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
  assert.equal(draw.data.result.pending.card.id,'EN040');
  const encounterSerial33621=draw.data.result.pending.encounterSerial33621;
- const archer={...copy(C.get('E041')),enemyId:'E041',hp:1,encounterToken:'first-crypt-ambush'};
- const resolved=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,spawnedEnemies:[{tileKey:'0,0',clientSpawnId:'next-crypt',enemy:archer}]});
+ const resolved=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621});
  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
- assert.equal(one((await resumed.canonical()).data.game).roomDivineResolveEncounter1061,`ROOM-ENCOUNTER-${encounterSerial33621}`);
+ const actual=one((await resumed.canonical()).data.game);
+ assert.equal(actual.hp,C.get('E041').hp);
+ assert.equal(actual.roomDivineResolveEncounter1061,`ROOM-ENCOUNTER-${encounterSerial33621}`);
  assert.equal((await pay(resumed)).type,'TURN_COMMAND_ACK');
- const next=await hit(resumed,1);
+ const next=await hit(resumed,7,{weaponAttack:true});
  assert.equal(next.ack.type,'COMBAT_COMMAND_ACK',next.ack.data.reason);
  assert.deepEqual(next.ack.data.divineResolve,[{hero:'Lyra',enemyId:next.event.enemyId,amount:1}]);
  current=(await resumed.canonical()).data.game;
  assert.equal(current.lyra.hp,8);
  assert.deepEqual(current.divineResolve1061.slice(0,1),firstScope);
  assert.equal(current.divineResolve1061.length,2);
+ assert.equal(current.inventory.Lyra.find(row=>row.id==='LT002')?.qty,1);
+ assert.deepEqual(current.lootDeck,[]);
+ assert.equal(current.activeEncounter320,null);
+ assert.equal(Object.values(current.printedHazardCombat1070)[0].stage,'resolved');
 });
 
 test('Set Snare recovery requires the paid token, the actual lethal Enemy entry, and one phase commit',async()=>{
@@ -1829,4 +1835,54 @@ test('Tideglass Storm Surge cancellation persists through an authenticated round
  assert.deepEqual(persisted.enemyRules1074.markerReceipts.routeAid,receipt);
  assert.deepEqual(persisted.partyQuestItems,['LT179']);
  assert.equal(persisted.tiles['1,0'].c56Flood,undefined);
+});
+
+
+test('Arrows of the Dead creates canonical arrivals, spends the actual Ward once, and supports rollback and rejoin',async()=>{
+ const EncounterDeck=require('../public/encounter-deck-rules-33624.js'),Ward=require('../public/arcane-ward-1061.js');
+ const card={id:'H004-019',uid:'en040-ward-card',name:'Arcane Ward',cost:2,speed:'Action'};
+ const {a,b,name}=await room('E041',{owner:'Vaelis',setup(g){
+  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
+  Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L080',name:'Ossuary',terrain:'Crypt',enc:true,visited:false,enemies:[]});
+  g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Vaelis={Weapon:'EQ024',Accessory:[]};g.inventory.Vaelis=[];
+  g.encDeck=[{...EncounterDeck.catalog(g).find(row=>row.id==='EN040'),fixedSeverity:5}];
+  g.lootDeck=['LT002'];
+ }});
+ const ward=await a.rpc('MECHANICS_COMMAND','PLACE_ARCANE_WARD_1061',{cardUid:card.uid,tileKey:'0,0'});
+ assert.equal(ward.type,'MECHANICS_COMMAND_ACK',ward.data.reason);
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:0,y:0,hero:'Vaelis'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const drawn=draw.data.result.pending;
+ assert.equal(drawn.card.id,'EN040');
+ assert.equal(drawn.severity,5);
+ const resolve=extra=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:drawn.encounterSerial33621,...extra});
+ assert.equal((await b.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:drawn.encounterSerial33621})).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match((await resolve({encounterSerial33621:drawn.encounterSerial33621+1})).data.reason,/current/);
+ assert.match((await resolve({spawnedEnemies:[{tileKey:'0,0',enemy:{enemyId:'E044',hp:1}}]})).data.reason,/printed Arrows/);
+ const saveFile=path.join(dir,name+'.json.tmp');
+ fs.mkdirSync(saveFile);
+ try{assert.match((await resolve({id:'EN040-ACTUAL-TRAVEL'})).data.reason,/could not be saved/)}finally{fs.rmdirSync(saveFile)}
+ const rolledBack=(await a.canonical()).data,before=rolledBack.game;
+ assert.equal(Ward.active(before).triggers,0);
+ assert.deepEqual(before.tiles['0,0'].enemies,[]);
+ assert.equal(rolledBack.explorationAuthority3305.pendingByHero.Vaelis.encounterSerial33621,drawn.encounterSerial33621);
+ const ack=await resolve({id:'EN040-ACTUAL-TRAVEL'});
+ assert.equal(ack.type,'EXPLORATION_COMMAND_ACK',ack.data.reason);
+ const after=(await b.canonical()).data.game,arrivals=after.tiles['0,0'].enemies;
+ assert.deepEqual(arrivals.map(enemy=>[W.enemyId(enemy),enemy.hp]),[['E041',7],['E041',9],['E040',12]]);
+ assert.equal(new Set(arrivals.map(enemy=>enemy.roomEnemyId3301)).size,3);
+ assert.equal(Ward.active(after).triggers,1);
+ assert.equal(Ward.active(after).roundTriggered,1);
+ assert.equal(after.heroRuntimeStates.Vaelis.hp,4);
+ assert.deepEqual(after.lootDeck,['LT002']);
+ assert.ok(!after.divineResolve1061?.length);
+ assert.equal((await resolve({id:'EN040-ACTUAL-TRAVEL'})).data.duplicate,true);
+ a.ws.terminate();
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const recovered=(await resumed.canonical()).data.game;
+ assert.deepEqual(recovered.tiles['0,0'].enemies,arrivals);
+ assert.deepEqual(Ward.active(recovered),Ward.active(after));
 });

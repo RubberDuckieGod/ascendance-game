@@ -201,3 +201,72 @@ for(const online of [false,true])test(`Q058 Crisis placement triggers Arcane War
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
+
+function seedArrows(room){
+ init('Q019',room?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
+ lobbySetMultiplayerControls('local','ARROWS-WARD-SOLO','Vaelis');
+ g.campaign.instanceId32537='native-arrows-ward';
+ Object.assign(g,{activeHero:'Vaelis',turnHero:'Vaelis',phase:'Hero Phase',round:1,actions:0,adventureLog:[]});
+ const origin=g.pool.find(tile=>tile.id==='L082'),destination=g.pool.find(tile=>tile.id==='L080');
+ if(!origin?.edges?.E||!destination?.edges?.W)throw Error('Expected the actual Buried Plaza–Ossuary connection.');
+ g.pool=g.pool.filter(tile=>tile.id!==origin.id&&tile.id!==destination.id);
+ g.tiles={'0,0':{...origin,revealed:true,visited:true,revealResolved:true,enemies:[]},
+  '1,0':{...destination,revealed:true,visited:false,revealResolved:true,enemies:[]}};
+ const card=HERO_RUNTIME_CARDS.Vaelis.find(card=>card.id==='H004-019'),actor=ascStatusRules33627.body(g,'Vaelis');
+ g.hero={x:0,y:0};
+ Object.assign(actor,{x:0,y:0,hp:4,actions:4,conditions:[],hand:[{...card,uid:'native-arrows-ward-card'}],
+  deck:actor.deck.filter(held=>held.id!==card.id),discard:[]});
+ const encounter=g.encDeck.find(card=>card.id==='EN040');
+ if(!encounter)throw Error('Expected the printed Campaign II Travel Encounter.');
+ // A prepared draw keeps the live Travel path in a known Severity band.
+ g.encDeck=[{...encounter,fixedSeverity:5}];g.encDiscard=[];g.lootDeck=['LT002'];
+ if(room){
+  g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Vaelis',
+   started:{Vaelis:true,Aldric:false},actions:{Vaelis:4,Aldric:0},startSeqByHero:{Vaelis:1,Aldric:0},
+   passed:{Vaelis:false,Aldric:false},activationSeq:1,seq:4};
+ }
+ render();
+ const state=serializableGameState();if(room)state.adventureStarted32723=true;
+ return state;
+}
+function arrowsView(){
+ const ward=ascArcaneWard1061.active(g),actor=ascStatusRules33627.body(g,'Vaelis'),destination=g.tiles['1,0'];
+ return {hp:actor.hp,actions:actor.actions,x:actor.x,visited:destination.visited,ward,
+  active:g.activeEncounter320?.id,enemies:destination.enemies.map(enemy=>[ascEnemyWorld1074.enemyId(enemy),enemy.hp]),
+  archerIds:destination.enemies.map(enemy=>enemy.roomEnemyId3301),uses:g.divineResolve1061||[],deck:g.lootDeck,
+  pending:pEnc?.card?.id,discard:g.encDiscard.map(card=>card.id),lastLog:g.adventureLog.slice(0,14)};
+}
+for(const online of [false,true])test(`Arrows of the Dead arrivals trigger Arcane Ward through authentic Travel in ${online?'two-client play':'solo play'}`,async({browser},info)=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [vaelis,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ try{
+  await Promise.all([vaelis,peer].filter(Boolean).map(page=>open(page,wire)));
+  const state=await vaelis.evaluate(seedArrows,online),room=`ARROWSWARD${Date.now()}`;
+  if(peer){
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(vaelis,room,'Vaelis');await join(peer,room,'Aldric');
+  }
+  const observer=peer||vaelis;
+  await vaelis.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Ward/}).click();
+  await expect.poll(()=>observer.evaluate(arrowsView)).toMatchObject({ward:{locationKey:'1,0',triggers:0},enemies:[]});
+  await vaelis.locator('.tile[data-key="1,0"] .tname').click();
+  await expect(vaelis.locator('#encName')).toHaveText('Arrows of the Dead');
+  await expect.poll(()=>vaelis.evaluate(()=>pEnc?.severity)).toBe(5);
+  await vaelis.locator('#resolveEnc').click();
+  await expect.poll(()=>observer.evaluate(arrowsView)).toMatchObject({x:1,hp:4,visited:true,ward:{triggers:1,roundTriggered:1},
+   active:'EN040',enemies:[['E041',7],['E041',9],['E040',12]],uses:[],deck:['LT002'],discard:['EN040']});
+  const settled=await observer.evaluate(arrowsView);
+  expect(new Set(settled.archerIds).size).toBe(3);
+  expect(settled.lastLog.some(line=>line.includes('suffers 2 damage (1/3)'))).toBe(true);
+  if(peer){
+   await vaelis.reload({waitUntil:'domcontentloaded'});await join(vaelis,room,'Vaelis');
+   await expect.poll(()=>vaelis.evaluate(arrowsView)).toMatchObject({x:1,visited:true,ward:settled.ward,
+    enemies:settled.enemies,archerIds:settled.archerIds,discard:['EN040']});
+  }
+ }catch(error){
+  const views=await Promise.all([vaelis,peer].filter(Boolean).map(page=>page.evaluate(arrowsView).catch(()=>null)));
+  await info.attach('Arrows of the Dead and Arcane Ward',{body:JSON.stringify({wire,views}),contentType:'application/json'});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});

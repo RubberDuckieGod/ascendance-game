@@ -68,7 +68,7 @@ const reactions={
  Lucien:{id:'H015-005',name:'Riposte',cost:1},
 };
 
-function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false,maul=null,emberWithMaul=false}){
+function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false,maul=null,emberWithMaul=false,vampiric=false}){
  const garruk=hero==='Garruk',kael=hero==='Kael',cardId=garruk?'H012-018':kael?'H009-018':'H015-005';
  const actions=kael&&(!online||immediate)?0:3;
  init('Q003',immediate?['Aldric',hero]:online?[hero,'Lyra']:[hero]);
@@ -87,9 +87,10 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
  if(immediate){
   Object.assign(enemy,{hp:15,armor:0,attack:0,range:0});
   Object.assign(tile,{id:'L021',name:'Goblin Throne Room',edges:{E:true}});
- }
+ }else if(vampiric)enemy.hp=2;
  const unit=ascStatusRules33627.body(g,hero);
  Object.assign(unit,{x:0,y:0,actions,conditions:garruk||wrong?[]:['Protected',{name:'Barrier',remaining:2}]});
+ if(vampiric)unit.hp-=3;
  if(maul&&!garruk)unit.conditions.push('Guarded');
  const cards=[...unit.hand,...unit.deck,...unit.discard],card=cards.find(row=>row.id===cardId);
  if(!card?.uid)throw Error('Missing the actual authored Reaction card.');
@@ -102,7 +103,14 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
  g.lootDeck.splice(emberIndex,1);
  if(g.equipped[hero].Armor)addInventoryItem(hero,g.equipped[hero].Armor,'equipment',1);
  g.equipped[hero].Armor='EQ093';
- if(maul){
+ if(vampiric){
+  const epic=g.equipmentDecks.Epic,index=epic.indexOf('EQ007');
+  if(index<0)throw Error('Missing the one physical Vampiric Longsword.');
+  epic.splice(index,1);addInventoryItem(hero,'EQ007','equipment',1);
+  equipInventoryItem(hero,'equipment:EQ007');
+  if(g.equipped[hero].Weapon!=='EQ007')throw Error(`${hero} could not equip the physical Vampiric Longsword.`);
+  g.lootDeck.push('LT147');
+ }else if(maul){
   if(emberWithMaul)addInventoryItem(hero,'LT147','loot',1);else g.lootDeck.push('LT147');
   const rare=g.equipmentDecks.Rare,index=rare.indexOf('EQ023');
   if(index<0)throw Error('Missing the one physical Maul of the Mountain.');
@@ -126,11 +134,18 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
   g.gold=50;const enemies=tile.enemies;tile.enemies=[];tile.facilities=['Enchanting Table'];
   Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
    professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
-  addInventoryItem(hero,'LT069','loot',2);addInventoryItem(hero,'LT064','loot',1);
+  for(const [id,count] of [['LT069',2],['LT064',1]]){
+   if(vampiric)for(let i=0;i<count;i++){
+    const index=g.lootDeck.indexOf(id);
+    if(index<0)throw Error('Missing a finite Weapon Etching input '+id);
+    g.lootDeck.splice(index,1);
+   }
+   addInventoryItem(hero,id,'loot',count);
+  }
   if(ascDowntimeRules33622.act(g,hero,'Craft').error)throw Error('Expected an actual Craft activity.');
   const target=ascDowntimeRules33622.craftState(g,hero,'CR183').targets?.find(row=>row.slot==='Weapon');
   const item=ascDowntimeRules33622.craft(g,hero,'CR183',{targetReference:target?.reference});
-  if(item.error||ascEquipmentInstances1061.weaponEtchingDamage(g,hero,maul?'EQ023':'EQ004')!==1)throw Error(item.error||'The Weapon was not etched.');
+  if(item.error||ascEquipmentInstances1061.weaponEtchingDamage(g,hero,vampiric?'EQ007':maul?'EQ023':'EQ004')!==1)throw Error(item.error||'The Weapon was not etched.');
   tile.enemies=enemies;g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
  }
  if(!online){
@@ -400,6 +415,100 @@ for(const [hero,etched,maul] of [['Kael',false,null],['Lucien',false,null],['Kae
    throw error;
   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
  });
+
+function vampiricRiposteState(game,cardUid){
+ const {heroHp,enemyHp,held,discard,spends,round}=view(game,'Lucien',cardUid);
+ return {heroHp,enemyHp,held,discard,spends,round,phase:game.phase,kills:game.heroKills3259?.Lucien||0,
+  actions:game.roomAuthority3300.actions.Lucien,weapon:game.equippedInstances1061.Lucien.Weapon.instanceId,
+  drain:game.enemyRules1074?.receipts?.lifeDrain1061?.Lucien??null,
+  blood:(game.enemyRules1074?.effects||[]).filter(effect=>effect.sourceId==='EQ007'&&effect.targetId==='Lucien')};
+}
+
+for(const immediate of [false,true])phaseTest(`EQ007 authentic Lucien Riposte ${immediate?'drains once in the Goblin King’s immediate Enemy activation':'drains and grants Blood Hunger after lethal Enemy-phase damage'}`,async({browser,server},info)=>{
+ test.setTimeout(90000);
+ const hero='Lucien',ally=immediate?'Aldric':'Lyra',code=`VAMPRIPOSTE${immediate?'KING':'ROUND'}${Date.now()}`;
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ try{
+  for(const [page,role] of [[owner,hero],[peer,ally]]){
+   page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+   page.on('websocket',socket=>{
+    for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+     let message;try{message=JSON.parse(String(payload))}catch(_){return;}
+     if(/^(?:ENEMY_CHOICE|ENEMY_ACTIVATION|ROUND_RESOLVE)/.test(message.type))wire.push({role,direction,message});
+    });
+   });
+  }
+  await Promise.all([open(owner,server.url),open(peer,server.url)]);
+  const {state,cardUid}=await owner.evaluate(seed,{hero,online:true,immediate,vampiric:true,etched:true});
+  const file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  if(immediate){await join(peer,code,ally);await join(owner,code,hero);}
+  else{await join(owner,code,hero);await join(peer,code,ally);}
+  const initial=await canonical(owner),before=vampiricRiposteState(initial,cardUid);
+  expect(initial.equipped.Lucien.Weapon).toBe('EQ007');
+  expect(initial.equippedInstances1061.Lucien.Weapon).toMatchObject({id:'EQ007',attachment:{id:'CR183'}});
+  expect(before).toMatchObject({round:1,enemyHp:immediate?15:2,held:true,discard:0,spends:0,drain:null,blood:[]});
+  if(immediate){
+   await expect(peer.locator('#attack')).toBeEnabled();
+   await peer.locator('#attack').click();
+  }else{
+   await pass(owner);
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+   await pass(peer);
+  }
+  const choice=await offer(owner,'H015-005.Counter');
+  expect(choice).toMatchObject({hero,responderRole:hero,postDamageCounter1061:true,prompt:expect.stringContaining('dealt 0 damage')});
+  if(immediate){
+   expect(choice.resolverRole).toBe(ally);
+   await expect(peer.locator('#reactionOverlay')).toBeHidden();
+  }
+  await owner.locator('#reactionOverlay').getByRole('button',{name:'Use Riposte (1 Action)',exact:true}).click();
+  const ackType=immediate?'ENEMY_ACTIVATION_ACK1074':'ROUND_RESOLVE_ACK';
+  await expect.poll(()=>wire.some(({message})=>message.type===ackType),{timeout:20000}).toBe(true);
+  const incoming=wire.filter(({direction,message})=>direction==='framesent'&&message.data?.postDamageCounter1061?.stage==='settle');
+  expect(incoming).toHaveLength(1);
+  const {strike,hitId}=incoming[0].message.data.postDamageCounter1061;
+  const turn=hitId.slice(0,hitId.lastIndexOf('/'));
+  expect(turn).toContain(':round:1:Enemy:native-counter-attacker:');
+  expect(strike).toMatchObject({vampiricWeapon1061:before.weapon,attack:{weaponAttack:true,
+   etchedWeapon1061:{weaponId:'EQ007',instanceId:before.weapon}}});
+  expect(strike.afterDamage).toBeGreaterThan(0);
+  const counters=wire.filter(({message})=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.vampiricCounter);
+  expect(counters).toHaveLength(1);
+  const proof=counters[0].message.data.vampiricCounter;
+  expect(proof).toMatchObject({hero,weapon:before.weapon,turn,enemyId:strike.enemyId,eventId:strike.attack.eventId,
+   heroHpBefore:before.heroHp,heroHpAfter:before.heroHp+1,enemyHpBefore:strike.enemyHpBefore,enemyHpAfter:strike.enemyHpAfter,
+   effects:{lifeDrain:{turn,healed:1},blood:immediate?null:expect.objectContaining({sourceId:'EQ007',targetId:hero,amount:1,duration:'endNextHeroActivation'})}});
+  if(immediate)expect(proof.enemyHpAfter).toBeGreaterThan(0);
+  else expect(proof.enemyHpAfter).toBe(0);
+  const resultType=immediate?'ENEMY_ACTIVATION_RESULT1074':'ROUND_RESOLVE_RESULT';
+  const submitted=wire.find(({direction,message})=>direction==='framesent'&&message.type===resultType);
+  expect(submitted.message.data.state.game.vampiricBraceReceipts1061).toEqual({[proof.eventId]:proof});
+  const committed=await canonical(peer),after=vampiricRiposteState(committed,cardUid);
+  expect(after).toMatchObject({round:immediate?1:2,phase:'Hero Phase',heroHp:before.heroHp+1,enemyHp:proof.enemyHpAfter,
+   held:false,discard:1,spends:1,weapon:before.weapon,drain:turn,blood:immediate?[]:[proof.effects.blood],kills:before.kills+Number(!immediate)});
+  if(immediate)expect(after.actions).toBe(before.actions-1);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.vampiricBraceReceipts1061).toBeUndefined();
+  expect(vampiricRiposteState(saved,cardUid)).toEqual(after);
+  await open(owner,server.url);await join(owner,code,hero);
+  expect(vampiricRiposteState(await canonical(owner),cardUid)).toEqual(after);
+  const worker=submitted.role===hero?owner:peer,past=wire.length;
+  await worker.evaluate(({type,data})=>mpSend(type,data),submitted.message);
+  await expect.poll(()=>wire.slice(past).some(({message})=>immediate?
+   message.type===ackType&&message.data.duplicate:message.type==='ROUND_RESOLVE_REJECTED'&&/token is no longer valid/.test(message.data.reason))).toBe(true);
+  expect(vampiricRiposteState(await canonical(peer),cardUid)).toEqual(after);
+ }catch(error){
+  const summary=wire.map(({role,direction,message})=>({role,direction,type:message.type,
+   stage:message.data?.postDamageCounter1061?.stage,reason:message.data?.reason,proof:message.data?.vampiricCounter}));
+  await info.attach('vampiric-riposte-wire',{contentType:'application/json',body:JSON.stringify(summary)});
+  await info.attach('vampiric-riposte-server',{contentType:'text/plain',body:server.log()});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
+});
 
 for(const hero of Object.keys(reactions)){
  phaseTest(`CR183 and LT147 both resolve on the exact ${reactions[hero].name} Basic Attack in the room`,async({browser,server},info)=>{
