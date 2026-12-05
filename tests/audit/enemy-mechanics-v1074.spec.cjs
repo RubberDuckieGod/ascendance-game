@@ -4117,6 +4117,99 @@ for(const [wearer,card,name,deck,attacks] of [
  }finally{await room.close()}
 });
 
+const printedDrawCards={
+ overcharge:{hero:'Malachar',id:'H011-019',name:'Overcharged Casting',control:'H011-005',
+  deck:['H011-001','H011-002','H011-003','H011-004'],
+  rules:'Draw 2 cards, then discard 1 card. You may suffer 1 damage to draw 1 additional card.'},
+ insight:{hero:'Veyra',id:'H013-016',name:'Cruel Insight',control:'H013-005',
+  deck:['H013-001','H013-002','H013-003','H013-004'],
+  rules:"Draw 2 cards, then discard 1 card. If an Enemy in Veyra's Location is afflicted, do not discard."},
+};
+const printedDrawCases=[
+ {card:printedDrawCards.overcharge,clause:'accepts the extra draw after discarding',chooseDamage:true,dropIndex:1},
+ {card:printedDrawCards.overcharge,clause:'declines the extra draw and still discards if the picker is canceled',chooseDamage:false,cancel:true},
+ {card:printedDrawCards.insight,clause:'waives the discard for a co-located harmful Status',waive:true,
+  enemies:[{id:'E001',patch:{conditions:[{name:'SE008'}]}}]},
+ {card:printedDrawCards.insight,clause:'pays the discard for distant harmful and co-located neutral statuses',dropIndex:1,
+  enemies:[{id:'E001',patch:{conditions:[{name:'SE036'}]}},{id:'E020',key:'1,0',patch:{conditions:[{name:'SE008'}]}}]},
+];
+
+for(const multi of [false,true])for(const trial of printedDrawCases){
+ test(`${multi?'Room':'Solo'}: printed draw and discard for ${trial.card.name} ${trial.clause}`,async({browser},info)=>{
+  test.setTimeout(55000);
+  const {hero,id,name,control,deck,rules}=trial.card;
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1,Aldric:3},
+   heroes:{[hero]:{hp:5},Aldric:{key:'-2,0'}},cards:{[hero]:[id,control]},deckCards:{[hero]:deck},enemies:trial.enemies},multi);
+  const [actor,peer]=room.pages;
+  const read=page=>page.evaluate(h=>{
+   const body=runtimeHeroState(h),zone=cards=>cards.map(({id,uid})=>({id,uid}));
+   return {hp:body.hp,actions:heroActionCount(h),hand:zone(body.hand),deck:zone(body.deck),discard:zone(body.discard)};
+  },hero);
+  const prompts=[];
+  try{
+   const before=await read(actor),played=before.hand.find(card=>card.id===id),kept=before.hand.find(card=>card.id===control);
+   expect(before).toMatchObject({hp:5,actions:1,discard:[]});
+   expect(before.hand).toEqual([played,kept]);
+   expect(before.deck.map(card=>card.id)).toEqual(deck);
+   const printed=await actor.evaluate(({hero,id})=>{
+    const {id:cardId,name,cost,category,speed,range,target,rules}=runtimeHeroState(hero).hand.find(card=>card.id===id);
+    return {cardId,name,cost,category,speed,range,target,rules};
+   },{hero,id});
+   expect(printed).toEqual({cardId:id,name,cost:1,category:'Utility',speed:'Action',range:'Self',target:'Self',rules});
+   const conditions=await actor.evaluate(h=>{
+    const S=ascStatusRules33627,p=heroPos(h);
+    return Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({
+     key,here:key===`${p.x},${p.y}`,conditions:(enemy.conditions||[]).map(S.name),
+     harmful:(enemy.conditions||[]).filter(S.isHarmful).map(S.name)
+    })));
+   },hero);
+   if(trial.waive)expect(conditions).toEqual([{key:'0,0',here:true,conditions:['Vulnerable'],harmful:['Vulnerable']}]);
+   else if(trial.enemies)expect(conditions).toEqual([
+    {key:'0,0',here:true,conditions:['Wet'],harmful:[]},
+    {key:'1,0',here:false,conditions:['Vulnerable'],harmful:['Vulnerable']},
+   ]);
+   const names=await actor.evaluate(h=>runtimeHeroState(h).deck.slice(0,3).map(card=>card.name),hero);
+   actor.removeAllListeners('dialog');
+   actor.on('dialog',dialog=>{
+    const message=dialog.message(),type=dialog.type();
+    prompts.push({type,message});
+    if(type==='confirm'&&message.startsWith('Overcharged Casting:'))return trial.chooseDamage?dialog.accept():dialog.dismiss();
+    if(type!=='prompt'||!message.startsWith('Choose a card to discard')||trial.cancel)return dialog.dismiss();
+    const entry=message.split(/\n|\\n/).find(line=>line.replace(/^\s*\d+\.\s*/,'')===names[trial.dropIndex]);
+    return entry?dialog.accept(entry.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+   });
+   const play=actor.locator('#runtimeHeroHand button').filter({hasText:name});
+   await expect(play).toBeEnabled();
+   await play.click();
+   const count=trial.chooseDamage?3:2,drawn=before.deck.slice(0,count);
+   const discarded=trial.waive?null:trial.cancel?kept:drawn[trial.dropIndex];
+   const expected={hp:5-Number(trial.chooseDamage===true),actions:0,
+    hand:[kept,...drawn].filter(card=>card.uid!==discarded?.uid),deck:before.deck.slice(count),
+    discard:discarded?[discarded,played]:[played]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+   const discardPrompts=prompts.filter(p=>p.type==='prompt');
+   expect(discardPrompts).toHaveLength(trial.waive?0:1);
+   for(const {message} of discardPrompts){
+    expect(message).toContain(names[0]);
+    expect(message).toContain(names[1]);
+    expect(message).not.toContain(names[2]);
+    expect(message).not.toContain(name);
+   }
+   const confirmPrompts=prompts.filter(p=>p.type==='confirm');
+   expect(confirmPrompts).toHaveLength(trial.chooseDamage===undefined?0:1);
+   if(confirmPrompts.length)expect(confirmPrompts[0].message).toBe('Overcharged Casting: suffer 1 damage to draw 1 additional card?');
+   if(peer){
+    const game=await canonical(peer),body=game.heroRuntimeStates[hero],zone=cards=>cards.map(({id,uid})=>({id,uid}));
+    expect({hp:body.hp,actions:body.actions,hand:zone(body.hand),deck:zone(body.deck),discard:zone(body.discard)}).toEqual(expected);
+   }
+   await reload(room,multi?1:0);
+   for(const page of room.pages)expect(await read(page)).toEqual(expected);
+   await info.attach('printed-draw-and-discard',{body:JSON.stringify({printed,clause:trial.clause,before,
+    conditions,prompts,drawn,discarded,expected},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ });
+}
+
 for(const choose of [false,true])test(`EQ083 Overcharged Casting ${choose?'saves the selected third draw with Reinforced':'keeps Reinforced when the third draw is declined'}`,async({browser})=>{
  test.setTimeout(90000);
  const room=await setup(browser,{
