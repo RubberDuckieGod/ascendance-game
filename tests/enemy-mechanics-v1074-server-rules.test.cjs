@@ -3466,6 +3466,42 @@ test('allowed Zeal roll delegates Ward once and neutral Exhausted does not spend
 async function resources(c,edit){const at=c.send('REQUEST_RESOURCE_STATE',{}),data=(await c.wait(at,m=>m.type==='RESOURCE_STATE')).data,after=copy(data.resources);edit(after);const ack=await c.rpc('RESOURCE_COMMAND','',{baseSeq:data.seq,resources:after});assert.equal(ack.type,'RESOURCE_COMMAND_ACK',ack.data.reason)}
 async function aldricTurn(r){assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');assert.equal((await r.b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');return r.b}
 const grantCard=(id,uid)=>({id,uid,name:id==='H001-013'?'Coordinated Strike':'Heroic Charge',cost:2,speed:'Action'});
+test('EQ114 caps three authenticated allied grants inside Aldric’s one actual Hero turn',async()=>{
+ const name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
+ const cards=[grantCard('H001-013','eq114-first-order'),grantCard('H001-013','eq114-second-order'),
+  grantCard('H001-020','eq114-charge')];
+ const game=fixture('E001',{enemy:{hp:30,max:30},setup(g){
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.actions=6;
+  g.equipped.Lyra.Weapon='EQ114';g.heroHand=cards;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
+   actions:{Aldric:6,Lyra:0},passed:{},started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},activationSeq:1,seq:1};
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game}}));
+ const sponsor=await connect(name,'Aldric'),wearer=await connect(name,'Lyra');
+ for(const client of [sponsor,wearer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const read=async ()=>(await wearer.canonical()).data.game;
+ for(const [index,card] of cards.entries()){
+  const paid=await sponsor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const before=await read(),packet=damagePacket(before,3,{weaponAttack:true,weaponId:'EQ114',
+   grant:{cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'eq114-same-hero-turn-'+index}});
+  assert.equal(before.roomAuthority3300.turnHero,'Aldric');
+  assert.equal(before.lyra.actions,0);
+  const hit=await sponsor.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+  if(index<2){
+   assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+   const after=await read();
+   assert.equal(one(after).hp,27-3*index);
+   assert.equal(after.enemyRules1074.receipts.wargHunter1061.Lyra.attacks.length,index+1);
+  }else{
+   assert.equal(hit.type,'COMBAT_COMMAND_REJECTED');
+   assert.match(hit.data.reason,/Slow Reload prevents a third Attack/);
+   assert.deepEqual(await read(),before);
+   assert.equal(Object.keys(before.enemyRules1074.grantAttackUses).length,2);
+  }
+ }
+});
+
 test('A paid Coordinated Strike grants the allied Maul wearer the Earthbreaker choice',async()=>{
  const maul=require('../public/maul-of-the-mountain-1061.js');
  const r=await room('E025',{enemy:{hp:8},setup(g){

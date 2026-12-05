@@ -605,13 +605,13 @@ function wargHunterAttack(g,attack){
  return attack?.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
   party(g).includes(hero)&&S.wearWeapon(g,hero,'EQ114');
 }
-function wargHunterTurn(g,hero){
+function wargHunterTurn(g){
  const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
- if(g.phase!=='Hero Phase'||owner!==hero||
+ if(g.phase!=='Hero Phase'||!party(g).includes(owner)||
     g.campaign?.downtime||g.campaign?.campaignEnded)return null;
- return heroTurnToken(g,hero);
+ return heroTurnToken(g,owner);
 }
-function wargHunterShots(g,hero,turn=wargHunterTurn(g,hero)){
+function wargHunterShots(g,hero,turn=wargHunterTurn(g)){
  const entry=g.enemyRules1074?.scope===scope(g)&&g.enemyRules1074.receipts?.wargHunter1061?.[hero];
  return turn&&entry?.turn===turn?entry.attacks:[];
 }
@@ -625,7 +625,7 @@ function wargHunterAttackBlocked(g,hero,frameId){
 }
 function recordWargHunterAttack(g,attack,frameId){
  if(!wargHunterAttack(g,attack))return true;
- const hero=attack.attackerId,turn=wargHunterTurn(g,hero);
+ const hero=attack.attackerId,turn=wargHunterTurn(g);
  if(!turn)return true;
  const id=frameId??attack.eventId??null,prior=wargHunterShots(g,hero,turn);
  if(id&&prior.includes(id))return true;
