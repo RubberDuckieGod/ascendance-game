@@ -28,7 +28,7 @@ async function open(page){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEnemyHeroAttack1074?.crossbowCopy&&window.ascQuestTransition33626?.ready());
 }
-function arena({online=false,hero='Aldric',weapon='EQ057',unloaded=false}={}){
+function arena({online=false,hero='Aldric',weapon='EQ057',unloaded=false,ember=false,actions=3}={}){
  init('Q003',online?[hero,'Lyra']:[hero]);lobbyClose();
  g.campaign.instanceId32537='explosive-crossbow-native';
  g.activeHero=g.turnHero=hero;g.round=1;g.phase='Hero Phase';
@@ -40,7 +40,13 @@ function arena({online=false,hero='Aldric',weapon='EQ057',unloaded=false}={}){
  g.tiles['2,0']=tile('Other Location',{W:1},[foe('Other Location Enemy')]);
  g.equipped[hero]={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
  for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!==weapon);
- const body=ascStatusRules33627.body(g,hero);body.actions=3;
+ const body=ascStatusRules33627.body(g,hero);body.actions=actions;
+ if(ember){
+  const index=g.lootDeck.indexOf('LT147');
+  if(index<0)throw Error('Missing the physical Dragonfire Ember.');
+  g.lootDeck.splice(index,1);
+  addInventoryItem(hero,'LT147','loot',1);
+ }
  if(unloaded)g.explosiveCrossbow1061={EQ057:true};
  if(hero==='Malachar'){
   const cards=[...body.hand,...body.deck],spell=cards.find(card=>card.id==='H011-001');
@@ -50,7 +56,7 @@ function arena({online=false,hero='Aldric',weapon='EQ057',unloaded=false}={}){
  if(!online){render();return}
  g.adventureStarted32723=true;
  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,started:{[hero]:true,Lyra:false},
-  actions:{[hero]:3,Lyra:0},startSeqByHero:{[hero]:1,Lyra:0},passed:{[hero]:false,Lyra:false},activationSeq:1,seq:4};
+  actions:{[hero]:actions,Lyra:0},startSeqByHero:{[hero]:1,Lyra:0},passed:{[hero]:false,Lyra:false},activationSeq:1,seq:4};
  const state=serializableGameState();state.adventureStarted32723=true;return state;
 }
 async function join(page,code,hero){
@@ -137,5 +143,34 @@ test('EQ057 authenticated Bolt and Reload commit exact target damage and load st
   await bolt(owner).click();
   await expect.poll(()=>read(peer)).toMatchObject({actions:0,unloaded:true,neighbor:26,other:30});
   expect(observe(JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(await read(peer));
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+test('EQ057 and LT147 share one paid last Action without increasing the Bolt splash',async({browser})=>{
+ test.setTimeout(65000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  answer='1';
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),events=[];
+  owner.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   const message=JSON.parse(String(payload));
+   if(message.type==='COMBAT_COMMAND')events.push(...message.data.enemyEvents1074);
+  }));
+  await Promise.all([open(owner),open(peer)]);
+  const state=await owner.evaluate(arena,{online:true,ember:true,actions:1}),code='EMBERBOLT'+Date.now();
+  const file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  await bolt(owner).click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:0,neighbor:28,frail:0,other:30,fire:true,unloaded:true});
+  const shot=events.filter(event=>event.attack?.explosiveBolt1061);
+  expect(shot).toHaveLength(1);
+  expect(shot[0].attack.dragonfireEmber1061).toBe(true);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.dragonfireEmber1061.Aldric).toMatchObject({round:1,eventId:shot[0].attack.eventId});
+  expect(shot[0].afterDamage).toBe(shot[0].incoming+1);
+  expect(observe(saved).hp).toBe(30-shot[0].afterDamage);
+  await open(owner);await join(owner,code,'Aldric');
+  expect(await read(owner)).toEqual(observe(saved));
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

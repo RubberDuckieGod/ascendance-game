@@ -55,11 +55,13 @@ function counter(g,played,hit){
 function settle(g,approved,strike,uses=[],options={}){
  const current=counter(g,approved,approved);
  if(current.error)return current;
- if(!current.qualifies)return unchanged();
+ const allowsEmber=current.heroKey===current.enemyKey&&options.allowDragonfire!==false&&World.dragonfireAvailable(g,hero);
+ if(!current.qualifies&&!allowsEmber)return unchanged();
  const target=indexedEnemy(g,current.enemyId);
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
  const frame=strike?.attack||strike;
- if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||frame.weaponAttack!==true||
+ if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
+    frame.weaponAttack!==true&&(!allowsEmber||current.qualifies)||
     frame.ranged===true||typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
   return {error:'The receipt must identify Aldric’s Blessed Morningstar counterattack on the original attacker.'};
  }
@@ -86,18 +88,21 @@ function settle(g,approved,strike,uses=[],options={}){
  if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false}))return unchanged();
 
  const withRules=options.withRules||((_,apply)=>apply());
- const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Physical'};
- const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack));
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged:false,melee:true,damageType:'Physical'};
+ const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{dragonfireAttack:false}));
  if(damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
- if(!damage.defeated||enemyHpAfter!==0)return unchanged();
+ const ember=allowsEmber&&identifier(frame.eventId)&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.damage,frame.eventId));
+ const result=ember?{...unchanged(),dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:current.enemyId,
+  baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:unchanged();
+ if(!current.qualifies||enemy.hp!==0)return result;
 
  const encounter=options.encounter?options.encounter(g,target.enemy):Healing.divineResolveEncounter(g,target.enemy);
- if(!encounter)return unchanged();
+ if(!encounter)return result;
  const previous=new Set([...(Array.isArray(g.divineResolve1061)?g.divineResolve1061:[]),...(Array.isArray(uses)?uses:[])]);
- if(previous.has(encounter))return unchanged();
+ if(previous.has(encounter))return result;
  trial.divineResolve1061=[...previous];
  const heal=withRules(trial,()=>Healing.divineResolve(trial,hero,enemy,{encounter,actor:hero}));
- return trial.divineResolve1061.includes(encounter)?{used:true,heal,encounter}:unchanged();
+ return trial.divineResolve1061.includes(encounter)?{...result,used:true,heal,encounter}:result;
 }
 
 module.exports={play,counter,settle};
