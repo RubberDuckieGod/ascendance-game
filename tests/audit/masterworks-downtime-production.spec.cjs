@@ -66,18 +66,26 @@ async function openActivities(page){
  await page.locator('#invTabDowntime').click();
 }
 
-function runeChapelCheckpoint({party,online}){
+function runeChapelCheckpoint({party,online,materials=[]}){
  init('Q034',party);
  const cleared = id => ({...structuredClone(LOCS.find(tile=>tile.id===id)),revealed:true,revealResolved:true,enemies:[]});
- const forge = cleared('L089'), chapel = cleared('L092');
- g.tiles={'0,0':{...forge,edges:{E:true},visited:true},'1,0':{...chapel,edges:{W:true},visited:false,enc:false}};
- g.pool=g.pool.filter(tile=>!['L089','L092'].includes(tile.id));
+ const hub = cleared('L088'), chapel = cleared('L092');
+ g.tiles={'0,0':{...hub,edges:{E:true},visited:true},'1,0':{...chapel,edges:{W:true},visited:false,enc:false}};
+ g.pool=g.pool.filter(tile=>!['L088','L092'].includes(tile.id));
  g.hero={x:0,y:0};g.actions=3;
  if(party.includes('Lyra'))Object.assign(g.lyra,{x:0,y:0,actions:0});
  g.campaign.instanceId32537='q034-rune-chapel-visit';
+ ascFirstVisit1061.campaignState(g).used.L088={hero:'Aldric',quest:'Q025',day:1,declined:true};
  g.campaign.factionReputation3342={stoneSinger:1};
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected fresh Masterworks support.');
  for(const id of ['LT063','LT064'])if(!g.lootDeck.includes(id))throw Error('Standard Loot stock is missing '+id);
+ g.gold=60;
+ g.campaign.professionMastery3280={Blacksmithing:2,Enchanting:2};
+ for(const id of materials){
+  const index=g.lootDeck.indexOf(id);
+  if(index<0)throw Error('The physical Loot supply is missing '+id);
+  g.lootDeck.splice(index,1);addInventoryItem('Aldric',id,'loot',1);
+ }
  g.activeHero='Aldric';
  lobbySetMultiplayerControls('local','RUNE-CHAPEL-PROOF','Aldric');lobbyClose();render();
  const save=serializableGameState();
@@ -94,6 +102,8 @@ function runeChapelDowntime(state){
  Object.assign(c,{downtime:true,day:4,lastQuestOutcome:end,history:[end],
   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q034:true}});
  c.questStatus.Q034='Completed';
+ state.game.hero={x:0,y:0};
+ c.serviceAccess={L088:true};
  return state;
 }
 
@@ -111,11 +121,38 @@ async function gatherRune(page,id,name){
  await expect.poll(()=>page.evaluate(id=>g.inventory.Aldric.find(row=>row.id===id)?.qty,id)).toBe(1);
 }
 
-test('Friendly solo Q034 visit unlocks Rune Chapel and gathers an actual Runestone Fragment in Downtime',async({page})=>{
+async function craftWithRuneChapelGathering(page,{recipeId,materials,resultId,gold,firstCraft=true}){
+ const state=ids=>page.evaluate(ids=>({
+  counts:Object.fromEntries(ids.map(id=>[id,g.inventory.Aldric.filter(item=>item.id===id).reduce((qty,item)=>qty+item.qty,0)])),
+  discard:g.lootDiscard.filter(id=>ids.includes(id)),gold:g.gold,
+ }),ids);
+ if(firstCraft){
+  const activity=activityCard(page,'Aldric');
+  await activity.getByRole('button',{name:'Craft',exact:true}).click();
+  await expect(activity).toContainText('Chosen: Craft');
+  await page.locator('#invTabCrafting').click({timeout:5000});
+ }
+ await page.locator('#craftSearch').fill(recipeId);
+ const ids=[...materials,resultId];
+ const before=await state(ids);
+ expect(before.counts).toEqual(Object.fromEntries(ids.map(id=>[id,Number(id!==resultId)])));
+ const resultStock=id=>page.evaluate(id=>(id.startsWith('EQ')?Object.values(g.equipmentDecks).flat():g.lootDeck)
+  .filter(entry=>(entry.id||entry)===id).length,id);
+ const stockBefore=await resultStock(resultId);expect(stockBefore).toBeGreaterThan(0);
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:recipeId});
+ await expect(recipe).toContainText('Ready to craft');
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ await expect(craft).toBeEnabled();await craft.click();
+ await expect.poll(()=>state(ids)).toEqual({counts:Object.fromEntries(ids.map(id=>[id,Number(id===resultId)])),
+  discard:[...before.discard,...materials],gold:before.gold-gold});
+ await expect.poll(()=>resultStock(resultId)).toBe(stockBefore-1);
+}
+
+test('Friendly solo Q034 visit gathers a physical Runestone Fragment for Traveler’s Charm in Downtime',async({page})=>{
  const server=await isolatedServer();
  try{
   page.on('dialog',dialog=>dialog.dismiss());await load(page,server);
-  await page.evaluate(runeChapelCheckpoint,{party:['Aldric'],online:false});
+  await page.evaluate(runeChapelCheckpoint,{party:['Aldric'],online:false,materials:['LT051','LT047']});
   expect(await runeChapelAccess(page)).toBeNull();
   await page.locator('.tile[data-key="1,0"] .tname').click();
   await expect.poll(()=>runeChapelAccess(page)).toMatchObject({quest:'Q034',hero:'Aldric'});
@@ -123,16 +160,17 @@ test('Friendly solo Q034 visit unlocks Rune Chapel and gathers an actual Runesto
   runeChapelDowntime(save.state);
   await page.evaluate(file=>{lobbyClose();applyLoadedSave(file)},save);
   await gatherRune(page,'LT063','Runestone Fragment');
+  await craftWithRuneChapelGathering(page,{recipeId:'CR049',materials:['LT051','LT063','LT047'],resultId:'EQ098',gold:30});
  }finally{await server.close()}
 });
 
-test('Friendly room Q034 visit records Rune Chapel access and gathers one Enchanted Dust after rejoin',async({browser})=>{
+test('Friendly room Q034 visit gathers Enchanted Dust after rejoin and saves the paid Runic Ink craft',async({browser})=>{
  const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  try{
   const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
   for(const page of [owner,peer])page.on('dialog',dialog=>dialog.dismiss());
   await Promise.all([load(owner,server),load(peer,server)]);
-  const saved=await owner.evaluate(runeChapelCheckpoint,{party:['Aldric','Lyra'],online:true});
+  const saved=await owner.evaluate(runeChapelCheckpoint,{party:['Aldric','Lyra'],online:true,materials:['LT057','LT052','LT061']});
   const room=`RUNECHAPEL${Date.now()}`,file=path.join(server.dir,`${room}.json`);
   fs.writeFileSync(file,JSON.stringify({room,state:saved}));
   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
@@ -146,6 +184,13 @@ test('Friendly room Q034 visit records Rune Chapel access and gathers one Enchan
   await Promise.all([load(owner,server),load(peer,server)]);
   await join(owner,downtime,'Aldric');await join(peer,downtime,'Lyra');
   await gatherRune(owner,'LT064','Enchanted Dust');
+  await expect.poll(()=>peer.evaluate(()=>g.inventory.Aldric.find(item=>item.id==='LT064')?.qty)).toBe(1);
+  await craftWithRuneChapelGathering(owner,{recipeId:'CR152',materials:['LT057','LT064','LT052'],resultId:'LT069',gold:15});
+  await expect.poll(()=>peer.evaluate(()=>g.inventory.Aldric.find(item=>item.id==='LT069')?.qty)).toBe(1);
+  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,downtime+'.json'),'utf8')).state.game;
+  expect(persisted.inventory.Aldric).not.toContainEqual(expect.objectContaining({id:'LT064'}));
+  expect(persisted.inventory.Aldric).toContainEqual(expect.objectContaining({id:'LT069',qty:1}));
+  await craftWithRuneChapelGathering(owner,{recipeId:'CR153',materials:['LT061','LT069'],resultId:'LT064',gold:12,firstCraft:false});
   await expect.poll(()=>peer.evaluate(()=>g.inventory.Aldric.find(item=>item.id==='LT064')?.qty)).toBe(1);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
