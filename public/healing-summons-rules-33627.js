@@ -13,6 +13,7 @@ const CARDS={
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
  'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1},
  'H016-012':{hero:'Asha',name:'Cleansing Smoke',cost:1},
+ 'H009-020':{hero:'Kael',name:'Perfect Form',cost:3},
  'H015-020':{hero:'Lucien',name:'Perfect Finale',cost:3}
 };
 const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null);
@@ -90,11 +91,16 @@ function previewBase(g,h,args={}){
  if(named(conditions(g,h),'Knocked Down'))return {error:'Stand before playing another card.'};
  if(named(conditions(g,h),'Stunned'))return {error:'Stunned Heroes cannot play cards.'};
  if(hasPending(g,h))return {error:'Resolve the current card entry or passive choice before playing another card.'};
- if(['H016-012','H015-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
+ if(['H016-012','H015-020','H009-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
  const hand=Array.isArray(b.hand)?b.hand:[],index=hand.findIndex(c=>c?.id===args.cardId&&(!args.cardUid||String(c.uid||'')===String(args.cardUid)));
  if(index<0)return {error:'The card must be in the acting Hero’s hand.'};
  const cost=Math.max(0,authored.cost-Math.max(0,Number(b.nextCardDiscount)||0));
  if(Number(b.actions||0)-(args.cardId==='H010-020'||MIRA_ATTACKS[args.cardId]?0:Number(b.attackOnlyActions||0))<cost)return {error:`${authored.name} requires ${cost} general Action${cost===1?'':'s'}.`};
+ if(args.cardId==='H009-020'){
+  const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+  if(!S.canArmPerfectForm(g,h)||g.campaign?.campaignEnded)return {error:'Start Kael’s turn before using Perfect Form.'};
+  return {card:hand[index],index,cost};
+ }
  if(args.cardId==='H015-020'){
   if(g.campaign?.campaignEnded)return {error:'Perfect Finale needs an active Quest.'};
   const turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
@@ -196,6 +202,56 @@ function log(g,text,context){if(context.log)context.log(text);else(g.adventureLo
 function runtime(g){if(!record(g.heroAbilityRuntime3362))g.heroAbilityRuntime3362={};const r=g.heroAbilityRuntime3362;for(const k of ['round','quest','turn','buffs','counters','flags'])if(!record(r[k]))r[k]={};return r}
 const level=(g,h)=>Number(g.levels?.[h]||1);
 function zones(g,h){if(h==='Aldric')return {owner:g,deck:'heroDeck',hand:'heroHand',discard:'heroDiscard'};if(h==='Lyra')return {owner:g,deck:'lyraDeck',hand:'lyraHand',discard:'lyraDiscard'};if(h==='Seraphine')return {owner:g,deck:'seraphineDeck',hand:'seraphineHand',discard:'seraphineDiscard'};return {owner:body(g,h),deck:'deck',hand:'hand',discard:'discard'}}
+const perfectFormAttackCosts=Object.freeze({
+ 'H009-001':1,'H009-002':1,'H009-003':1,'H009-004':2,
+ 'H009-005':2,'H009-006':2,'H009-007':2,'H009-008':3
+});
+function perfectFormAttackPlan(g,h,claim,events){
+ const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ if(h!=='Kael'||!S.perfectForm(g,h)||!alive(g,h)||g.campaign?.downtime||g.campaign?.campaignEnded)
+  return {error:'Perfect Form requires Kael’s current Hero turn.'};
+ const b=body(g,h);
+ if(claim?.turn!==b.statusActivation33627?.start||!Object.hasOwn(perfectFormAttackCosts,claim?.cardId)||
+    typeof claim.cardUid!=='string'||!claim.cardUid||claim.cardUid.length>200)
+  return {error:'Perfect Form requires the current activation and an exact Attack-card UID.'};
+ const card=b.hand?.find(card=>card.uid===claim.cardUid&&card.id===claim.cardId&&card.category==='Attack'&&card.speed==='Action');
+ if(!card)return {error:'The paid Attack card must still be physically in Kael’s hand.'};
+ const cost=Math.max(1,perfectFormAttackCosts[card.id]-1-Math.max(0,Number(b.nextCardDiscount)||0));
+ if(Number(b.actions||0)<cost)return {error:'Kael cannot afford the discounted Attack card.'};
+ const W=enemyRules1074(),origin=key(position(g,h)),area=card.id==='H009-007',twin=card.id==='H009-004';
+ const reachable=new Set([origin]);
+ if(b.connectedAttackThisTurn&&!area&&g.tiles[origin])
+  for(const edge of W.edges(g,origin))if(!edge.blocked&&!edge.fractured)reachable.add(edge.key);
+ const targets=new Map();
+ for(const tileKey of reachable){
+  const tile=g.tiles?.[tileKey];
+  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)continue;
+  for(const en of tile.enemies||[])if(Number(en.hp)>0&&!S.isConcealed(en)&&en.roomEnemyId3301)
+   targets.set(en.roomEnemyId3301,{tileKey,en});
+ }
+ const primary=(Array.isArray(events)?events:[]).filter(row=>row?.attack?.perfectFormCard1061);
+ if(!primary.length||primary.some(({enemyId,attack})=>!targets.has(enemyId)||attack.isAttack!==true||attack.attackerId!==h||
+    attack.grant||attack.perfectFormCard1061.cardId!==card.id||attack.perfectFormCard1061.cardUid!==card.uid))
+  return {error:'Perfect Form needs a real legal Attack from that physical card.'};
+ const ids=primary.map(row=>row.enemyId),first=primary[0];
+ if(area?(ids.length!==targets.size||new Set(ids).size!==ids.length):twin?
+    ids.length!==(Number(first.afterDamage)>=Number(targets.get(first.enemyId).en.hp)?1:2)||new Set(ids).size!==1:
+    ids.length!==1)
+  return {error:'The Attack receipts do not match the printed card’s targets.'};
+ return {cardId:card.id,cardUid:card.uid,cost,turn:claim.turn};
+}
+function settlePerfectFormAttack(g,h,plan,context={}){
+ const b=body(g,h),index=b.hand.findIndex(card=>card.uid===plan.cardUid&&card.id===plan.cardId);
+ if(index<0||Number(b.actions||0)<plan.cost)return null;
+ b.actions-=plan.cost;
+ b.nextCardDiscount=0;
+ b.nextAttackBonus=0;
+ b.connectedAttackThisTurn=false;
+ if(b.cardsPlayedTurnRound!==g.round){b.cardsPlayedTurnRound=g.round;b.cardsPlayedTurn=0;b.attackCardsPlayedTurn=0}
+ b.cardsPlayedTurn=Number(b.cardsPlayedTurn||0)+1;b.attackCardsPlayedTurn=Number(b.attackCardsPlayedTurn||0)+1;
+ (b.discard??=[]).push(b.hand.splice(index,1)[0]);
+ return {cardId:plan.cardId,cardUid:plan.cardUid,turn:plan.turn,cost:plan.cost,drawn:draw(g,h,1,context)};
+}
 function draw(g,h,n=1,context={}){
  const z=zones(g,h),o=z.owner;if(!o)return 0;o[z.deck]??=[];o[z.hand]??=[];o[z.discard]??=[];let drawn=0;
  while(drawn<n){if(!o[z.deck].length&&o[z.discard].length){o[z.deck]=o[z.discard].splice(0);for(let i=o[z.deck].length-1;i>0;i--){const j=Math.floor((context.random||Math.random)()*(i+1));[o[z.deck][i],o[z.deck][j]]=[o[z.deck][j],o[z.deck][i]]}}if(!o[z.deck].length)break;o[z.hand].push(o[z.deck].shift());drawn++}
@@ -662,6 +718,12 @@ function playCard(g,h,args={},context={}){
  context={...context,actor:h,enemyEntries1074:[]};
  const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
  const finish=result=>{(b.discard??=[]).push(card);return {...result,enemyEntries1074:context.enemyEntries1074}};
+ if(args.cardId==='H009-020'){
+  const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+  S.armPerfectForm(g,h);
+  log(g,'Perfect Form: Kael’s Attack cards cost 1 fewer Action, gain +1 Attack, and draw a card this turn.',context);
+  return finish({cardId:args.cardId,cost:plan.cost});
+ }
  if(args.cardId==='H015-020'){
   ((g.asc329??={}).used??={})[perfectFinaleKey(g)]=true;
   const receipt=b.perfectFinale1061={id:context.commandId||'FINALE-'+g.round+'-'+card.uid,scope:perfectFinaleScope(g),
@@ -842,5 +904,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });
