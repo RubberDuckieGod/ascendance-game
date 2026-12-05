@@ -416,6 +416,12 @@ function damage(unit,amount,options={}){
  }
  if(!options.enemyRules1074&&damageInterceptor1074){const handled=damageInterceptor1074(unit,amount,options);if(handled!=null)return handled}
  if(!unit||Number(unit.hp)<=0)return 0;let value=Math.max(0,Number(amount)||0);if(!value)return 0;
+ if(options.preventDamage===false){
+  const before=Number(unit.hp),after=Math.max(0,before-value);
+  unit.hp=after;
+  if(!options.isAttack)lastCitadelHealthLoss1061(options.game,options.hero,before,after,options.damageSource1061);
+  return before-after;
+ }
  if(options.game&&body(options.game,options.hero)===unit)value=damageArmor1061(options.game,options.hero,value,options);
  if(!value)return 0;
  const type=String(options.damageType||'').toLowerCase();

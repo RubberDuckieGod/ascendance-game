@@ -3457,12 +3457,13 @@ function lastCitadelChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  if(direct){
   const sword=knightsLongsword1061,sourceId=source.en.roomEnemyId3301||source.uid;
+  const ritual=R.ritualPulse(direct),drowning=direct.ability==='E097.DrowningToll'&&sword.directRule(direct);
   const route=proof.sourceRoute===undefined?null:dragonfireOverwatch1061.enemyEntryRoute(g,sourceId,proof.sourceRoute);
   const validSource=proof.sourceRoute===undefined?source.key===proof.sourceKey:route?.at(-1)===proof.sourceKey;
-  if(!sword.directRule(direct)||direct.ability!=='E097.DrowningToll'||W.find(g,direct.sourceUid,false)?.en!==source.en||
+  if(!ritual&&!drowning||ritual&&redirection||W.find(g,direct.sourceUid,false)?.en!==source.en||
      proof.hitId!==sword.directHitId(direct)||!validSource||!g.tiles[proof.sourceKey]||
      (redirection?.hero??direct.targetId)!==hero||proof.heroHpBefore-proof.heroHpAfter!==direct.amount){
-   reject('Last Citadel needs Drowning Toll’s real damaged Hero and activation.');return;
+   reject('Last Citadel needs the Enemy effect’s real damaged Hero and activation.');return;
   }
   const preview=clone3301(g),row=W.find(preview,sourceId,false);
   if(row.key!==proof.sourceKey){
@@ -3470,8 +3471,8 @@ function lastCitadelChoice1061(r,rn,ws,id,cmd,g,reject){
    (preview.tiles[proof.sourceKey].enemies??=[]).push(row.en);
   }
   const expected=W.activationStart(preview,row.en,{choices:{[direct.ability]:direct.targetId},activationPlan:plan=>plan}).effects
-   .find(effect=>effect.ability===direct.ability&&effect.type==='damage');
-  if(!isDeepStrictEqual(expected,direct)){reject('Last Citadel needs Drowning Toll’s printed damage effect.');return;}
+   .find(effect=>effect.ability===direct.ability&&effect.type==='damage'&&effect.targetId===direct.targetId);
+  if(!isDeepStrictEqual(expected,direct)){reject('Last Citadel needs the printed Enemy damage effect.');return;}
  }
  const count=value=>Number.isSafeInteger(value)&&value>=0;
  const available=getHeroActions3300(g,hero)-holdTheLinePaid1061(job,hero);

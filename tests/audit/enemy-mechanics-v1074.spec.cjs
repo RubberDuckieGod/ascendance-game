@@ -471,6 +471,49 @@ test('Room: Last Citadel keeps the damaged ally’s Broken Bridge choice after r
  }finally{await room.close()}
 });
 
+test('Room: Q021 Ritual Pulse damages the protected group before Last Citadel’s paid Attack',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{quest:'Q021',party:['Aldric','Lyra'],actor:'Aldric',heroLevels:{Aldric:12},heroXp:{Aldric:7700},
+  heroes:{Aldric:{conditions:['Protected']},Lyra:{conditions:['Guarded','Barrier']}},turnActions:{Aldric:3,Lyra:2},
+  questState:{c2Quest:{id:'Q021',counters:{focus:3},flags:{setup:true,cathedralSetup:true}}},
+  tiles:{'0,0':{id:'L086',name:'Black Cathedral'}},equipped:{Lyra:{Weapon:'EQ054'}},enemies:[{id:'E048'}]},true);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const rules=ascStatusRules33627,enemy=g.tiles['0,0'].enemies.find(unit=>enemyId322(unit)==='E048');
+  return {health:[g.hp,g.lyra.hp],actions:[heroActionCount('Aldric'),heroActionCount('Lyra')],
+   protected:rules.has(g,'Protected'),guarded:rules.has(g.lyra,'Guarded'),barrier:rules.has(g.lyra,'Barrier'),
+   focus:g.campaign.c2Quest.counters.focus,enemyHp:enemy?.hp,enemyId:enemy?.roomEnemyId3301,
+   receipt:g.aldricLastCitadel1061,unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lyra')};
+ });
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({focus:3,protected:true,guarded:true,barrier:true,actions:[3,2],unloaded:false});
+  const ability=owner.locator('#heroAbilities3360 [data-ability3362="Last Citadel"]');
+  await expect(ability).toBeEnabled();
+  await ability.evaluate(button=>button.click());
+  await expect.poll(()=>read(owner)).toMatchObject({actions:[2,2],receipt:{active:true}});
+  const select=peer.getByRole('button',{name:'Attack Ysara Keld, First Mask · 1 Action',exact:true});
+  let afterPulse;
+  await Promise.all([finishRound(room),(async()=>{
+   await expect(select).toBeVisible();
+   await expect(owner.getByRole('button',{name:'Attack Ysara Keld, First Mask · 1 Action',exact:true})).toHaveCount(0);
+   afterPulse=await read(owner);
+   expect(afterPulse).toMatchObject({health:before.health.map(hp=>hp-1),actions:[2,2],focus:3,
+    protected:true,guarded:true,barrier:true,enemyHp:before.enemyHp,unloaded:false});
+   await select.click();
+  })()]);
+  const saved=await canonical(peer),hit=saved.aldricLastCitadel1061.hits.Lyra;
+  expect(hit).toMatchObject({sourceId:before.enemyId,before:before.health[1],after:before.health[1]-1,
+   cost:1,actionsBefore:2,actionsAfter:1,attack:{enemyId:before.enemyId,armor:1,before:before.enemyHp,weaponId:'EQ054'}});
+  expect(JSON.parse(hit.hitId)[0]).toBe('E048.RitualPulse');
+  const final=await read(peer);
+  expect(final).toMatchObject({focus:3,enemyHp:before.enemyHp-hit.attack.damage,unloaded:true,receipt:saved.aldricLastCitadel1061});
+  await reload(room,1);
+  await expect.poll(()=>read(peer)).toEqual(final);
+  await info.attach('last-citadel-q021-ritual-pulse',{body:JSON.stringify({before,afterPulse,final},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Knight’s Plate protects another Hero once per round at the same Location`,async({browser},info)=>{
  for(const sameLocation of [true,false]){
   const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',

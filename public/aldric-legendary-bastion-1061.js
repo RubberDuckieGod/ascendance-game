@@ -143,6 +143,9 @@
   return citadelBeneficiary(g,h)&&!citadelReceipt(g).hits[h]&&typeof hitId==='string'&&!!hitId&&
    Number.isSafeInteger(heroHpBefore)&&Number.isSafeInteger(heroHpAfter)&&heroHpBefore>heroHpAfter&&heroHpAfter>=0;
  }
+ function ritualPulse(effect){
+  return effect?.type==='damage'&&effect.sourceId==='E048'&&effect.ability==='E048.RitualPulse'&&effect.amount===1&&effect.unavoidable===true;
+ }
  function citadelCanAttack(g,h,hit){
   const body=status().body(g,h);
   return live(g,h)&&hit.heroHpAfter>0&&Number(body.actions||0)-Number(body.attackOnlyActions||0)>=1;
@@ -199,6 +202,6 @@
  const lastCitadel={name:citadelName,field:citadelField,op:citadelOp,receipt:citadelReceipt,used:citadelUsed,
   active:citadelActive,armor:(g,h)=>citadelActive(g,h)?3:0,error:citadelError,start:citadelStart,
   eligible:citadelEligible,options:citadelOptions,resolve:citadelResolve,preserve:preserveCitadel,
-  damageOp:citadelDamageOp,damage:citadelDamage,pending:citadelPending,answer:citadelAnswer};
+  damageOp:citadelDamageOp,damage:citadelDamage,pending:citadelPending,answer:citadelAnswer,ritualPulse};
  return {name:bastionActivation.name,hero,field,op,scope,receipt,used,active,armor,start,heroStart,eligible,plan,resolve,preserve,lastCitadel};
 });

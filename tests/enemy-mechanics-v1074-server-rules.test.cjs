@@ -656,6 +656,65 @@ test('Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack o
  assert.equal(Attack.crossbowUnloaded(saved,hero),true);
 });
 
+test('Q021 Ritual Pulse settles the Cathedral group before the damaged ally’s Last Citadel Reaction',async()=>{
+ const R=require('../public/aldric-legendary-bastion-1061.js').lastCitadel;
+ const Sword=require('../public/knights-longsword-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');
+ const {a,b}=await room('E048',{owner:'Aldric',peer:'Lyra',setup(g){
+  g.activeHero='Aldric';g.xp.Aldric=7700;g.levels.Aldric=12;g.equipped.Lyra.Weapon='EQ054';
+  g.conditions=['Protected'];g.lyra.conditions=['Barrier'];
+  Object.assign(g.tiles['0,0'],{id:'L086',name:'Black Cathedral'});
+  Object.assign(g.campaign,{activeEvent:'WE007',currentQuest:'Q021',questStatus:{Q021:'Available'},
+   c2Quest:{id:'Q021',counters:{focus:3},flags:{cathedralSetup:true}}});
+ }});
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.op)).type,'MECHANICS_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,source=one(game),sourceId=source.roomEnemyId3301;
+ const program=W.activationStart(game,source,{activationPlan:plan=>plan}),group=program.effects.filter(R.ritualPulse);
+ assert.deepEqual(group.map(effect=>effect.targetId).sort(),['Aldric','Lyra']);
+ const health=[game.hp,game.lyra.hp],remainingActions=game.lyra.actions;
+ game.phase='Enemy Phase';
+ W.applyPlan(game,source,program);
+ assert.deepEqual([game.hp,game.lyra.hp],health.map(hp=>hp-1));
+ assert.equal(S.has(game,'Protected'),true);
+ assert.equal(S.has(game.lyra,'Barrier'),true);
+ const directEffect=group.find(effect=>effect.targetId==='Lyra');
+ const proof={directEffect,hitId:Sword.directHitId(directEffect),heroHpBefore:health[1],heroHpAfter:game.lyra.hp,
+  heroKey:'0,0',heroConditions:game.lyra.conditions,actions:remainingActions,sourceKey:'0,0',targets:[{id:sourceId,key:'0,0',hp:source.hp,conditions:[]}]};
+ const request=(id,claim)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:'Lyra',
+  sourceUid:sourceId,sourceHash1074:C.source.sha256,lastCitadel1061:claim});
+ const forged={...directEffect,targetId:'Aldric'},id='RITUAL-PULSE-REDIRECT';
+ const reject=await a.wait(request(id,{...proof,directEffect:forged,hitId:Sword.directHitId(forged)}),m=>m.data?.id===id);
+ assert.equal(reject.type,'ENEMY_CHOICE_REJECTED1074');
+ const forgedActivation={...directEffect,activationToken:'invented-activation'};
+ const badClock=await a.wait(request('RITUAL-PULSE-WRONG-ACTIVATION',{...proof,directEffect:forgedActivation,
+  hitId:Sword.directHitId(forgedActivation)}),m=>m.data?.id==='RITUAL-PULSE-WRONG-ACTIVATION');
+ assert.equal(badClock.type,'ENEMY_CHOICE_REJECTED1074');
+ assert.match(badClock.data.reason,/printed Enemy damage effect/);
+ const choiceId='RITUAL-PULSE-CURRENT',offerAt=b.messages.length,responseAt=request(choiceId,proof);
+ const offer=(await b.wait(offerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data;
+ assert.equal(offer.hero,'Lyra');
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:sourceId});
+ const paid=(await a.wait(responseAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.lastCitadel1061;
+ assert.equal(paid.actionsAfter,remainingActions-1);
+ assert.equal(paid.attack.armor,1);
+ assert.deepEqual(R.resolve(game,'Lyra',sourceId,proof,sourceId),paid);
+ Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+ const commit=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(commit.type,'ROUND_RESOLVE_ACK',commit.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.deepEqual([saved.hp,saved.lyra.hp],health.map(hp=>hp-1));
+ assert.equal(S.has(saved,'Protected'),true);
+ assert.equal(S.has(saved.lyra,'Barrier'),true);
+ assert.equal(saved.campaign.c2Quest.counters.focus,3);
+ assert.equal(Attack.crossbowUnloaded(saved,'Lyra'),true);
+ assert.deepEqual(R.receipt(saved).hits,{Lyra:paid});
+});
+
 test('Last Citadel offers Drowning Toll only to the actual Hold the Line recipient at the remaining Action count',async()=>{
  const R=require('../public/aldric-legendary-bastion-1061.js').lastCitadel,Sword=require('../public/knights-longsword-1061.js');
  const {a,b}=await room('E097',{owner:'Aldric',peer:'Lyra',setup(g){

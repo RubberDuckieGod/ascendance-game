@@ -255,6 +255,7 @@ function apply(g,e,options={}){
   if(!unit||num(unit.hp)<=0)return false;
   const before=num(unit.hp),amount=num(e.amount),damageOptions={damageType:e.damageType,unavoidable:!!e.unavoidable,
    minimumHealth:options.healthFloor?.(e)};
+  if(e.sourceId==='E048'&&e.ability==='E048.RitualPulse'&&e.unavoidable===true)damageOptions.preventDamage=false;
   if(e.deferHeroFate)damageOptions.deferHeroFate=true;
   if(e.targetId){
    const pending=e.hazard===true?S.trailwiseDamage(g,e.targetId,amount,{encounter:encounter(g),...damageOptions,log:options.log}):amount;

@@ -596,6 +596,16 @@ async function begin(en,{immediate=false}={}){
  await W.activationStart(game,en,options({activationPlan:async plan=>{
   groups=await elaraProtection(en,'activationStart',plan);
   const opts=aegisEffectOptions(game,groups),drowningToll=e=>e.type==='damage'&&e.ability==='E097.DrowningToll';
+  const citadel=window.ascAldricLegendaryBastion1061?.lastCitadel;
+  if(citadel?.receipt(game)?.active&&plan.effects.some(citadel.ritualPulse)){
+   const effects=opts.filterEffects(en,plan.effects);
+   const pulse=effects.filter(citadel.ritualPulse).map(effect=>({effect,before:heroCurrentHp(effect.targetId)}));
+   const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
+   for(const hit of pulse)hit.after=heroCurrentHp(hit.effect.targetId);
+   for(const {effect,before,after} of pulse)if(after<before)
+    await lastCitadelReaction1061(game,en,effect.targetId,{before,after,directEffect:effect});
+   return result;
+  }
   if(!plan.effects.some(drowningToll))return W.applyPlan(game,en,plan,opts);
   const effects=opts.filterEffects(en,plan.effects),toll=effects.find(drowningToll);
   if(toll){
