@@ -2910,6 +2910,7 @@ function applySerializedGameState(payload){
  const pendingSearch32739=pSearch?{state:pSearch,skipped:[...(skipSearch||[])]}:null;
  g=payload.game;if(!Array.isArray(g.adventureLog))g.adventureLog=[];pLoc=null;skipLoc=[];pEnc=payload.pending?.pEnc||null;pSearch=payload.pending?.pSearch||null;skipSearch=payload.pending?.skipSearch||[];
  if(!(mpMode==='remote'&&mpRoom)){
+   window.ascHotfix1067?.preserveHiddenTrail(g,g);
    window.ascLocationQuestRules33627?.restoreQ002StrongboxKey?.(g);
    window.ascDowntimeRules33622?.migrateExpandedMaterialStock(g);
    window.ascGoblinbaneOil1061?.restoreLocalCrafts(g);
@@ -3527,6 +3528,7 @@ function advanceWorldEvent(reason='normal progression',forced=false){
  ensureCampaign();let ev=campaignEvent();
  log(`WORLD EVENT END: ${ev.id} — ${ev.name} (${reason}).`);
  applyWorldEventResolution(ev,forced);
+ window.ascHotfix1067?.preserveHiddenTrail(null,g);
  if(!ev.next){g.campaign.campaignEnded=true;log('CAMPAIGN: no further World Event.');render();return}
  g.campaign.activeEvent=ev.next;g.campaign.day=1;
  let next=campaignEvent();
@@ -5317,7 +5319,7 @@ resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll
  case'EN025':encStartCombat320(c,s,txt,o,token);g.encounterBeastMovementBonus=1;break;
  case'EN026':encStartCombat320(c,s,txt,o,token);break;
  case'EN027':if(s<=2)g.gold+=10;else if(s<=4)encItem320(h);else if(s<=6){encItem320(h);g.gold+=20}else{encDrawEquipment320(h);g.forceNextEncounterSeverity320=3;log('Supply Wagon Wreck: draw another Encounter at fixed Severity 3–4 after this resolves.')}break;
- case'EN028':if(s<=2)log('Hidden Trail: no effect.');else if(s<=4)searchLookEncounter(2,true);else if(s<=6)searchLookEncounter(3,true);else{g.skipNextTravelEncounter320=true;log('Hidden Trail: the next Travel Encounter this chapter will be skipped.')}break;
+ case'EN028':if(s<=2)log('Hidden Trail: no effect.');else if(s<=4)searchLookEncounter(2,true);else if(s<=6)searchLookEncounter(3,true);else{window.ascHotfix1067?.hiddenTrail(g,s);log('Hidden Trail: the next Travel Encounter this chapter will be skipped.')}break;
  case'EN029':{let rar=s<=2?['Common']:s<=4?['Common','Uncommon']:s<=6?['Common','Uncommon','Rare']:['Common','Uncommon','Rare','Epic'];g.activeMerchant={name:'Traveling Merchant',locationKey:key(o.x,o.y),rarities:rar,freeItem:s>=5&&s<=6,freeUsed:false,discount:s>=7?25:0,discountUsed:false,severity:s};log('Traveling Merchant is available.')}break;
  case'EN030':if(s<=2)encHealAll320(1,c.name);else if(s<=4){let x=encChoiceHero320('Choose a Hero to Rest without spending an Action');if(x)searchHeal(x,2,c.name)}else if(s<=6){encHealAll320(1,c.name);let x=encChoiceHero320('Choose a Hero to remove a Condition');if(x)encRemoveCondition320(x)}else{encHealAll320(2,c.name);g.searchNextEncounterMod=(g.searchNextEncounterMod||0)+1}break;
  default:handled=false;break;}
@@ -5330,7 +5332,7 @@ ${txt}
 Resolve it manually, then press OK to mark the Encounter resolved. Press Cancel to leave it pending.`)){render();mpScheduleState();return}handled=true;log(`Encounter manually confirmed: ${c.id} ${c.name} — ${txt}`)}
  g.encDiscard.push(c);log(`${combat&&g.activeEncounter320?.token===token?'Encounter combat started':'Encounter resolved'}: ${c.id} ${c.name} — ${txt}`);pEnc=null;$('#encPanel').classList.add('hidden');render();mpScheduleState();
 };
-const _startEncounter320=startEncounter;startEncounter=function(source,origin=null){if(g.skipNextTravelEncounter320&&source!=='Search Card'){g.skipNextTravelEncounter320=false;log('Hidden Trail: Travel Encounter skipped.');render();return}if(g.forceNextEncounterSeverity320){origin={...(origin||activePos()),fixedSeverity:g.forceNextEncounterSeverity320};g.forceNextEncounterSeverity320=null}return _startEncounter320(source,origin)};
+const _startEncounter320=startEncounter;startEncounter=function(source,origin=null){if(window.ascHotfix1067?.consumeHiddenTrail(g,source)){log('Hidden Trail: Travel Encounter skipped.');render();mpScheduleState();return}if(g.forceNextEncounterSeverity320){origin={...(origin||activePos()),fixedSeverity:g.forceNextEncounterSeverity320};g.forceNextEncounterSeverity320=null}return _startEncounter320(source,origin)};
 
 
 
@@ -11002,7 +11004,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(ack.exploration)apply(ack.exploration,'encounter-draw-ack');
      clearOwnedUiIfServerCleared();restorePendingUi();render();
    });
-   if(cacheEntry){
+   if(cacheEntry||source==='First Visit'&&window.ascHotfix1067?.hiddenTrailPending(g)){
      // The Move transaction must emit its Hero ledger update before the room validates entry.
      queueMicrotask(()=>{
        if(encounterDraw33026!==draw)return;
@@ -11353,6 +11355,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="masterworks-downtime-capability-1061.js"></script>
 <script src="equipment-instances-1061.js"></script>
 <script src="party-stash-rules-1061.js"></script>
+<script src="hotfix-rules-v1067.js"></script>
 <script src="quest-transition-rules-33626.js"></script>
 <script src="quest-transition-runtime-33626.js"></script>
 

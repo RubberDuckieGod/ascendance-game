@@ -184,3 +184,126 @@ for(const online of [false,true])for(const scenario of [
   expect(errors).toEqual([]);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
+
+function hiddenTrailView(game=g){
+ return {quest:game.campaign.currentQuest,event:game.campaign.activeEvent,position:game.heroRuntimeStates.Garruk.x,
+  actions:game.heroRuntimeStates.Garruk.actions,mark:game.campaign.hiddenTrail1067||null,
+  legacy:game.skipNextTravelEncounter320===true,deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id),
+  visited:Object.values(game.tiles).filter(tile=>tile.visited).map(tile=>tile.id)};
+}
+
+async function seedHiddenTrail(page,server,room,severity){
+ const snapshot=await page.evaluate(severity=>{
+  init('Q001',['Garruk','Rowan']);
+  const card=(id,fixedSeverity)=>({...structuredClone(ENCS.find(row=>row.id===id)),fixedSeverity});
+  g.encDeck=[card('EN028',severity),card('EN030',2),card('EN027',1),card('EN020',1),card('EN029',1)];
+  g.encDiscard=[];g.round=10;g.phase='Hero Phase';g.activeHero=g.turnHero='Garruk';
+  g.campaign.instanceId32537='hidden-trail-native';
+  Object.assign(g.tiles['0,0'],{enemies:[],edges:{E:true}});
+  const path=LOCS.find(tile=>tile.id==='L001');
+  for(let x=1;x<=3;x++)g.tiles[x+',0']={...structuredClone(path),id:'TRAIL-PATH-'+x,name:'Hidden Trail test path '+x,
+   edges:{E:true,W:true},revealed:true,enc:true,visited:false,enemies:[],revealResolved:true,ongoing:'None.',special:'None.'};
+  runtimeHeroState('Garruk').actions=5;runtimeHeroState('Rowan').actions=0;
+  const state=serializableGameState();state.adventureStarted32723=true;state.game.adventureStarted32723=true;
+  state.game.roomAuthority3300={version:'3.36.21',round:10,phase:'Hero Phase',turnHero:'Garruk',started:{Garruk:true,Rowan:false},
+   actions:{Garruk:5,Rowan:0},startSeqByHero:{Garruk:1,Rowan:0},passed:{Garruk:false,Rowan:false},activationSeq:1,seq:4};
+  return state;
+ },severity);
+ fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));
+ return snapshot;
+}
+
+test('EN028 Hidden Trail solo resolves each printed band and retains its earned skip on next Quest and Save/Load',async({browser},info)=>{
+ test.setTimeout(100000);
+ const server=await isolatedServer(),context=await browser.newContext(),page=await context.newPage(),errors=[],observations=[];
+ const deck=['EN030','EN027','EN020','EN029'];
+ try{
+  await open(page,server,errors);
+  for(const severity of [2,4,6,7]){
+   await seedHiddenTrail(page,server,'TRAILLOCAL'+severity,severity);
+   await page.evaluate(()=>{lobbySetMultiplayerControls('local','HIDDEN-TRAIL','Garruk');lobbyClose();render()});
+   expect(await moveToQuietRoad(page,1,'EN028')).toEqual({source:'First Visit',severity,base:null,world:0});
+   await page.locator('#resolveEnc').click();
+   const choices=page.getByRole('dialog').filter({hasText:/Hidden Trail/});
+   let expected=[...deck];
+   if(severity===4){
+    await expect(choices).toContainText('Quiet Road');
+    await expect(choices).toContainText('EN027');
+    await choices.getByRole('button',{name:'Cancel',exact:true}).click();
+    expect(await page.evaluate(()=>pEnc?.card?.id)).toBe('EN028');
+    expect(await page.evaluate(()=>g.encDeck.map(card=>card.id))).toEqual(deck);
+    await page.locator('#resolveEnc').click();
+    await choices.getByRole('button',{name:'Put on bottom',exact:true}).first().click();
+    await choices.getByRole('button',{name:'Confirm',exact:true}).click();
+    expected=['EN027','EN020','EN029','EN030'];
+   }
+   if(severity===6){
+    await expect(choices).toContainText('EN020');
+    await expect(choices).not.toContainText('EN029');
+    const down=choices.getByRole('button',{name:'↓',exact:true});
+    await down.first().click();await down.nth(1).click();
+    await choices.getByRole('button',{name:'Confirm',exact:true}).click();
+    expected=['EN027','EN020','EN030','EN029'];
+   }
+   await page.waitForFunction(()=>!pEnc);
+   const resolved=await page.evaluate(hiddenTrailView);
+   expect(resolved).toMatchObject({actions:4,position:1,deck:expected,discard:['EN028'],mark:severity===7?{chapter:'WE001'}:null,legacy:false});
+   observations.push({severity,resolved});
+  }
+  const next=await page.evaluate(()=>{
+   const complete={quest:'Q001',event:'WE001',day:1,outcome:'Completed'};
+   Object.assign(g.campaign,{downtime:true,day:2,history:[complete],lastQuestOutcome:complete,
+    afterQuestExplore32920:{active:false,quest:'Q001'},afterQuestExploreDismissed32920:{Q001:true}});
+   Object.assign(g.campaign.questStatus,{Q001:'Completed',Q002:'Available'});
+   startCampaignQuest('Q002');
+   const first=buildSaveFile('Earned Hidden Trail before traveling in Q002');
+   applyLoadedSave(first);lobbyClose();
+   return {quest:g.campaign.currentQuest,chapter:g.campaign.activeEvent,mark:g.campaign.hiddenTrail1067};
+  });
+  expect(next).toEqual({quest:'Q002',chapter:'WE001',mark:{chapter:'WE001'}});
+  expect(errors).toEqual([]);
+  await info.attach('hidden-trail-solo',{body:JSON.stringify({observations,next}),contentType:'application/json'});
+ }finally{await context.close();await server.close()}
+});
+
+test('EN028 Hidden Trail room saves one owned skip and spends it only on a legal entered First Visit',async({browser},info)=>{
+ test.setTimeout(85000);
+ const server=await isolatedServer(),ownerContext=await browser.newContext(),peerContext=await browser.newContext();
+ const owner=await ownerContext.newPage(),peer=await peerContext.newPage(),errors=[],room=`TRAILROOM${Date.now()}`;
+ try{
+  await open(owner,server,errors);await open(peer,server,errors);
+  await seedHiddenTrail(owner,server,room,7);
+  await join(owner,room,'Garruk');await join(peer,room,'Rowan');
+  expect(await moveToQuietRoad(owner,1,'EN028')).toEqual({source:'First Visit',severity:7,base:null,world:0});
+  const saveBlock=path.join(server.dir,room+'.json.tmp');
+  fs.mkdirSync(saveBlock);
+  try{
+   await owner.locator('#resolveEnc').click();
+   await owner.waitForFunction(()=>promptPackets.some(packet=>packet.type==='EXPLORATION_COMMAND_REJECTED'&&
+    packet.data?.reason?.includes('Hidden Trail Encounter could not be saved')));
+   expect(await owner.evaluate(()=>pEnc?.card?.id)).toBe('EN028');
+   expect(await owner.evaluate(hiddenTrailView,await canonical(owner))).toMatchObject({mark:null,discard:[]});
+  }finally{fs.rmdirSync(saveBlock)}
+  await resolveQuietRoad(owner);
+  const earned=await owner.evaluate(hiddenTrailView,await canonical(peer));
+  expect(earned).toMatchObject({mark:{chapter:'WE001'},deck:['EN030','EN027','EN020','EN029'],discard:['EN028'],actions:4,position:1});
+  const rejected=await owner.evaluate(()=>ascExplorationCommand33615('ENCOUNTER_DRAW',{
+   source:'First Visit',origin:{x:2,y:0,hero:'Garruk',firstVisitTileKey:'2,0'}},true));
+  expect(rejected).toMatchObject({rejected:true,reason:'Enter this revealed Location to begin its First Visit Encounter.'});
+  expect(await owner.evaluate(hiddenTrailView,await canonical(owner))).toEqual(earned);
+  await owner.evaluate(()=>runtimeHeroMove(2,0));
+  await expect.poll(async()=>owner.evaluate(hiddenTrailView,await canonical(owner))).toMatchObject({mark:null,
+   deck:earned.deck,discard:earned.discard,actions:3,position:2,visited:[...earned.visited,'TRAIL-PATH-2']});
+  await owner.waitForFunction(()=>!pEnc);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await open(peer,server,errors);await join(peer,room,'Rowan');
+  const restored=await owner.evaluate(hiddenTrailView,await canonical(peer));
+  expect(restored).toMatchObject({mark:null,deck:earned.deck,discard:earned.discard,actions:3,position:2});
+  expect(await moveToQuietRoad(owner,3,'EN030')).toEqual({source:'First Visit',severity:2,base:null,world:0});
+  await resolveQuietRoad(owner);
+  expect(await owner.evaluate(hiddenTrailView,await canonical(peer))).toMatchObject({mark:null,deck:['EN027','EN020','EN029'],
+   discard:['EN028','EN030'],actions:2,position:3});
+  expect(errors).toEqual([]);
+  await info.attach('hidden-trail-room',{body:JSON.stringify({earned,rejected,restored}),contentType:'application/json'});
+ }finally{await Promise.allSettled([ownerContext.close(),peerContext.close()]);await server.close()}
+});

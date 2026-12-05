@@ -57,6 +57,7 @@
   const rules=window.ascQuestTransitionRules33626,carry=rules.canonicalResources(before,quest);
   if(carry.error)throw new Error(carry.error);
   rules.applyChapterContinuation(before,g,quest);
+  window.ascHotfix1067.preserveHiddenTrail(before,g);
   window.ascLocationQuestRules33627?.repairLocationPool(g);
   for(const name of rules.persistent){if(Object.prototype.hasOwnProperty.call(carry.values,name))g[name]=clone(carry.values[name]);else delete g[name]}
   g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
@@ -343,6 +344,7 @@
    if(opening&&(pLoc||pSearch||pEnc)){log('Resolve the current prompt before continuing.');window.render?.();return false}
    if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=runSetup(delegate,this,arguments,{});
+    window.ascHotfix1067.preserveHiddenTrail(before,g);
     if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
     retryShardStart(before,qid);
     return out;
@@ -351,6 +353,7 @@
    // atomic result. Keep that established path, including its room epoch.
    if(remote()&&window.ascRoomPhaseWorker33625?.executing?.()&&g?.campaign?.downtime&&g.campaign.lastQuestOutcome?.outcome==='Failed'&&g.campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=delegate.apply(this,arguments);
+    window.ascHotfix1067.preserveHiddenTrail(before,g);
     if(before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
     retryShardStart(before,qid);
     return out;

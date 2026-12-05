@@ -36,3 +36,48 @@ test('Arc Cannon validates a distinct secondary in primary Location and records 
 test('Overloaded Reactor checks Burning before Attack and grants a post-Armor damage rider only for already Burning targets',()=>{const g=miraCard('H010-008',[{id:'E001',roomEnemyId3301:'a',hp:20,conditions:['Burning']},{id:'E002',roomEnemyId3301:'b',hp:20,conditions:[]}]);H.playCard(g,'Mira',{cardId:'H010-008',cardUid:'card'},{commandId:'over'});const p=H.grandReceipt(g,'Mira');assert.deepEqual(p.targets.map(q=>{const a=H.miraAttackPlan(g,'Mira',p,q);return [a.bonus,a.post,a.onHit]}),[[3,1,null],[3,0,null]]);assert.ok(H.hasPending(g,'Mira'));assert.equal(g.heroRuntimeStates.Mira.actions,0)});
 test('Repeating Shot: chosen card is discarded and replacement drawn once when the Attack receipt settles',()=>{const g=miraCard('H010-002'),m=g.heroRuntimeStates.Mira;m.hand.push({uid:'cycle',id:'H010-004'});m.deck=[{uid:'draw',id:'H010-005'}];const target=H.miraTargets(g,'Mira','H010-002')[0];H.playCard(g,'Mira',{cardId:'H010-002',cardUid:'card',target,discardUid:'cycle'},{commandId:'cycle-once'});assert.equal(m.hand[0].uid,'cycle');assert.ok(H.completeGrand(g,'Mira','cycle-once'));assert.deepEqual(m.hand.map(c=>c.uid),['draw']);assert.deepEqual(m.discard.map(c=>c.uid),['card','cycle']);assert.equal(H.completeGrand(g,'Mira','cycle-once'),false)});
 test('Grapple Launcher: ignores Engagement but not Rooted, no teleport or extra action',()=>{const g=miraCard('H010-015'),m=g.heroRuntimeStates.Mira;const args={cardId:'H010-015',cardUid:'card',tileKey:'1,0'};m.conditions=['Rooted'];assert.ok(H.playCard(g,'Mira',args).error);m.conditions=[];assert.ok(H.playCard(g,'Mira',{...args,tileKey:'2,0'}).error);assert.equal(H.playCard(g,'Mira',args).error,undefined);assert.equal(m.x,1);assert.equal(m.actions,2);assert.equal(m.discard.length,1)});
+
+test('EN028 Severity 1–2 leaves the deck uninspected and does not earn a skip',()=>{
+ for(const severity of [1,2]){
+  const game={campaign:{currentQuest:'Q001',activeEvent:'WE001'},encDeck:[{id:'EN030'}]};
+  const before=structuredClone(game);
+  assert.deepEqual(R.hiddenTrail(game,severity,null),{changed:false});
+  assert.deepEqual(game,before);
+ }
+});
+
+test('EN028 persists the earned chapter skip and spends it on exactly one Travel Encounter',()=>{
+ const game={campaign:{instanceId32537:'trail',currentQuest:'Q001',activeEvent:'WE001'},
+  encDeck:[{id:'EN030'},{id:'EN027'}],encDiscard:[{id:'EN028'}]};
+ assert.deepEqual(R.hiddenTrail(game,7,null),{changed:true});
+ const saved=structuredClone(game),next=structuredClone(game);
+ delete next.campaign.hiddenTrail1067;
+ next.campaign.currentQuest='Q002';
+ R.preserveHiddenTrail(saved,next);
+ assert.deepEqual(next.campaign.hiddenTrail1067,{chapter:'WE001'});
+ assert.equal(R.consumeHiddenTrail(next,'Search Card'),false);
+ assert.equal(R.consumeHiddenTrail(next,'First Visit'),true);
+ assert.equal(R.consumeHiddenTrail(next,'First Visit'),false);
+ assert.deepEqual(next.encDeck,saved.encDeck);assert.deepEqual(next.encDiscard,saved.encDiscard);
+ const stale=structuredClone(saved);
+ R.preserveHiddenTrail(next,stale);
+ assert.equal(R.hiddenTrailPending(stale),false);
+ const another=structuredClone(saved);another.campaign.instanceId32537='another';
+ R.preserveHiddenTrail(saved,another);
+ assert.equal(R.hiddenTrailPending(another),false);
+});
+
+test('EN028 restores a legacy pending skip in its current chapter and clears it on authored advancement',()=>{
+ const game={campaign:{instanceId32537:'trail',currentQuest:'Q002',activeEvent:'WE001',day:3,downtime:true,
+  questStatus:{Q001:'Completed',Q002:'Completed',Q003:'Available'}},partyHeroes:['Garruk'],skipNextTravelEncounter320:true};
+ R.preserveHiddenTrail(game,game);
+ assert.deepEqual(game.campaign.hiddenTrail1067,{chapter:'WE001'});
+ assert.equal(game.skipNextTravelEncounter320,undefined);
+ const world=require('../public/world-event-chain-rules-33627.js');
+ const advanced=world.advance(game,{id:'trail-chapter-end',fromEvent:'WE001',fromQuest:'Q002',questEpoch33626:0,baseRevision:4},
+  {actor:'Garruk',isHost:true,revision:4});
+ assert.equal(advanced.error,undefined);
+ assert.equal(advanced.game.campaign.activeEvent,'WE002');
+ assert.equal(R.hiddenTrailPending(advanced.game),false);
+ assert.equal(advanced.game.campaign.hiddenTrail1067,undefined);
+});
