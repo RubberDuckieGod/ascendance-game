@@ -290,6 +290,7 @@ function parseSavedRoom3364(f){
   state.game.resourceAuthority3310={...authority};
  }
  q012Banner1061.init(saved.state.game,{saved:true});
+ questRewards33622.restoreWardens(saved.state.game);enemyWorld1074.q024LegacySovereign(saved.state.game);
  return {raw,saved,state:saved.state};
 }
 function preserveForgeAccess1061(game,previous){
@@ -704,7 +705,7 @@ function settleQ001Victory1079(r,rn){
 }
 function placedObjectiveVictoryReady1061(g){
  return (q004Journal1061.chiefVictory(g)||q005Supply1061.victory(g)||
-  partyResourceSources1058.caravanAmbushVictory(g)||partyResourceSources1058.questLedgerVictory(g))&&party3300(g).some(hero=>!heroDefeated3300(g,hero));
+  partyResourceSources1058.caravanAmbushVictory(g)||partyResourceSources1058.questLedgerVictory(g)||enemyWorld1074.q024SovereignVictory(g))&&party3300(g).some(hero=>!heroDefeated3300(g,hero));
 }
 
 function settlePlacedObjectiveVictory1061(r,rn,actor){
@@ -716,7 +717,8 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  const state=clone3301(r.latestState),game=state.game,outcome=clone3301(game),campaign=outcome.campaign;
  const quest=campaign.currentQuest;
  const day=Number(campaign.day||1),event={Q004:'WE002',Q005:'WE002',Q013:'WE005',Q017:'WE006'}[quest];
- const finalDay=campaign.activeEvent===event&&day>=6;
+ const finalDay=quest==='Q024'||campaign.activeEvent===event&&day>=6;
+ if(quest==='Q024')campaign.campaignEnded=true;
  campaign.genericQuest.resolved=true;
  campaign[`${quest}RewardClaimed`]=true;
  (campaign.questStatus??={})[quest]='Completed';
@@ -735,7 +737,7 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  game.campaign=campaign;
  if(finalDay&&masterworksDowntimeCapability1061.enabled(game)&&questTransition33626.settlePermanentDeaths(game).error)return false;
  const victoryText={Q004:'Goblin War Camp revealed and the War Chief defeated.',Q005:'All Supply Crates destroyed and the Goblin War Chief defeated.',
-  Q013:'Both Survivors rescued and the Black Wax Seal recovered from the Veiled Agent.',Q017:'Quiet Crown Supply Network Destroyed.'}[quest];
+  Q013:'Both Survivors rescued and the Black Wax Seal recovered from the Veiled Agent.',Q017:'Quiet Crown Supply Network Destroyed.',Q024:'Campaign II Victory — Wardens of Valewatch unlocked.'}[quest];
  (game.adventureLog??=[]).unshift(`${quest} COMPLETE — ${victoryText}`);
  const signet=reward.receipt.q005WarChiefSignet1061;
  if(signet?.status==='awarded')game.adventureLog.unshift(`${signet.hero} gains LT093 — War Chief’s Signet.`);
@@ -743,7 +745,7 @@ function settlePlacedObjectiveVictory1061(r,rn,actor){
  const previous={latestState:r.latestState,resourceSeq3310:r.resourceSeq3310,revision:r.revision,goldLedger1067:r.goldLedger1067,
   goldContext1067:r.goldContext1067,combatResourceRebase1075:r.combatResourceRebase1075};
  r.latestState=state;r.revision++;r.resourceSeq3310++;
- r.goldContext1067={source:'Quest reward',cardId:quest,detail:quest==='Q013'?'Caravan rescue':quest==='Q017'?'Guildhall escape':'War Camp victory'};
+ r.goldContext1067={source:'Quest reward',cardId:quest,detail:quest==='Q024'?'Veiled Sovereign victory':quest==='Q013'?'Caravan rescue':quest==='Q017'?'Guildhall escape':'War Camp victory'};
  r.combatResourceRebase1075=null;
  state.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};game.resourceAuthority3310={...state.resourceAuthority3310};
  if(!saveRoomState(rn,state)){Object.assign(r,previous);return false;}
@@ -2446,6 +2448,30 @@ function q004ChiefPhaseDefeat1061(g,job,{immediate=false}={}){
  statusRules33627.end(copy,{token});
  return copy.hp===0?verified:null;
 }
+function q024PhaseDefeat1061(g,next,job,{immediate=false}={}){
+ if(g.campaign?.currentQuest!=='Q024'||!job)return null;
+ const flags=next.campaign?.genericQuest?.flags;
+ const uid=flags?.q024SovereignDefeat1061?.uid;
+ if(!uid)return null;
+ const row=enemyWorld1074.find(g,uid,false),enemy=row?.en;
+ if(enemyWorld1074.enemyId(enemy)!=='E050'||!(Number(enemy.hp)>0))return null;
+ const enemyId=enemy.roomEnemyId3301;
+ const counters=[...(job.postDamageCounterPlays1061?.values()||[]),...(job.lyraPlays1061?.values()||[])];
+ const witnessed=counters.some(({settled})=>
+  settled?.enemyId===enemyId&&settled.afterHp===0||settled?.strike?.targetId===enemyId&&settled.strike.afterHp===0)||
+  phaseDragonfireReceipts1061(job).some(receipt=>receipt.targetId===enemyId&&receipt.afterHp===0)||
+  [...(job.bracePlays?.values()||[])].some(({settled})=>settled?.q024SovereignDefeat?.enemyId===enemyId)||
+  phaseEquipmentReactions1061(job).some(play=>play.enemyId===enemyId&&play.defeated)||
+  job.steelLongswordRiposte1061?.receipt?.enemyId===enemyId&&job.steelLongswordRiposte1061.defeated||
+  duelistRapierRipostes1061(job).some(play=>play.defeated&&play.receipt.enemyId===enemyId);
+ const proof={uid,hpBefore:Number(enemy.hp)};
+ if(witnessed)return proof;
+ if(immediate&&enemyWorld1074.find(g,job.enemyId,false)?.en!==enemy)return null;
+ const copy=clone3301(enemy),token='q024-status:'+job.token;
+ statusRules33627.start(copy,{token,round:g.round,maxHp:enemy.max||enemy.maxHp,random:()=>0.5});
+ statusRules33627.end(copy,{token,round:g.round});
+ return copy.hp===0?proof:null;
+}
 function phaseCounterDivineResolve1061(job){
  return [job?.postDamageCounterPlays1061,job?.lyraPlays1061].flatMap(plays=>[...(plays?.values()||[])])
   .map(play=>play.settled?.divineResolve).filter(Boolean);
@@ -4045,6 +4071,7 @@ function applyResources3310(g,res,actor){
  if(actor)partyResourceSources1058.preserveCaravanSeal(g,res);
  if(actor)partyResourceSources1058.preserveTestimony(g,res);
  if(actor)partyResourceSources1058.preserveQuestLedger(g,res);
+ if(actor)questRewards33622.protectWardensStock(g,res);
  if(actor)captainsOrders1061.constrain(g,res);
  if(actor)locationQuest33627.constrainQ002ManifestResources(g,res);
  if(actor)q012Banner1061.constrain(g,res);
@@ -4216,6 +4243,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  // Quest receipts/epochs are server-owned even when an ordinary rules worker
  // returns a snapshot that predates this metadata. Never disable replay guards.
  if(current.questTransitionAuthority33626)next.questTransitionAuthority33626=clone3301(current.questTransitionAuthority33626);else delete next.questTransitionAuthority33626;
+ enemyWorld1074.q024Preserve(current,next,{phaseResult,freshAttempt});
  tooAngryToFall1061.preserve(current,next,{freshAttempt});
  garrukStatusReaction1061.preserve(current,next,{freshAttempt});
  // Only an authenticated board reset can refresh the Scenario’s one use.
@@ -4387,6 +4415,10 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  if(r.latestState&&(!Number.isInteger(base)||base!==r.revision))return {ok:false,reason:'stale',state:r.latestState};
  if(!proposed?.game||typeof proposed.game!=='object')return {ok:false,reason:'Missing game patch.'};
  const priorCampaign=gameFromRoom3300(r)?.campaign,proposedCampaign=proposed.game.campaign;
+ if(priorCampaign?.currentQuest==='Q024'&&priorCampaign.questStatus?.Q024!=='Completed'&&
+    (proposedCampaign?.questStatus?.Q024==='Completed'||proposedCampaign?.lastQuestOutcome?.quest==='Q024'&&proposedCampaign.lastQuestOutcome.outcome==='Completed'))
+  return {ok:false,reason:'The room records the Warden’s Signet after confirming the Crown Wards and Veiled Sovereign defeat.'};
+
  if(priorCampaign?.afterQuestExplore32920?.active===true&&proposedCampaign?.downtime===true&&
     (firstVisitCache1061.waiting(gameFromRoom3300(r))||Object.values(r.explorePending3305||{}).some(p=>firstVisitCache1061.identify(gameFromRoom3300(r),p)))){
   return {ok:false,reason:'Finish the pending First Visit Encounter before proceeding to Downtime.'};
@@ -5686,6 +5718,7 @@ wss.on('connection',ws=>{
      partyResourceSources1058.preserveTestimony(null,m.data.game);
      partyResourceSources1058.preserveQuestLedger(null,m.data.game,{freshAttempt:true});
      partyResourceSources1058.resetQuestLedger(m.data.game);
+     questRewards33622.preserveWardens(null,m.data.game);enemyWorld1074.q024ClearSeed(m.data.game);
      healingSummons33627.preserveRallyingPresence(null,m.data.game,{freshAttempt:true});
      healingSummons33627.preserveDivineResolve(null,m.data.game,{freshAttempt:true});
      clearFreshSabotage1061(m.data.game);
@@ -5804,12 +5837,15 @@ wss.on('connection',ws=>{
    if(reactionError){reject(reactionError);return}
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
-   const reactionSource=(job.arcaneWardEntry1061?'Arcane Ward':null)||enemyWorld1074.M.routeAidUsed(prior,next)||(!isDeepStrictEqual(prior[bearHidePadding1061.field],next[bearHidePadding1061.field])?'Bear-Hide Padding':prior[wargHunterSalve1061.field]?'Warg-Hunter Salve':job.stormwovenReprisals1061?.size?'Static Reprisal':
+   const reactionSource=(enemyWorld1074.q024SovereignVictory(next)?'The Veiled Sovereign defeat':null)||(job.arcaneWardEntry1061?'Arcane Ward':null)||enemyWorld1074.M.routeAidUsed(prior,next)||(!isDeepStrictEqual(prior[bearHidePadding1061.field],next[bearHidePadding1061.field])?'Bear-Hide Padding':prior[wargHunterSalve1061.field]?'Warg-Hunter Salve':job.stormwovenReprisals1061?.size?'Static Reprisal':
     phaseVampiricCounterUses1061(job).length?'Vampiric Longsword':phaseDragonfireReceipts1061(job).length?'Dragonfire Ember':reactionDefeats[0]?.reaction||
     (duelistRapierRipostes1061(job).length?'Riposte Master':null)||
     (job.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||
     (job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null)||(job.tooAngryToFall1061?'Too Angry to Fall':null)||
     (job.elaraDefensePlays1061?.size?'Elara’s Reaction':null)||(job.braceActionsSpent?'Brace':null));
+   const q024Defeat=q024PhaseDefeat1061(prior,next,job,{immediate:true});
+   const q024Error=enemyWorld1074.q024ValidatePhase(prior,next,q024Defeat);
+   if(q024Error){reject(q024Error);return}
    const q004ChiefDefeat=q004ChiefPhaseDefeat1061(prior,job,{immediate:true});
    const chiefLoss=q004Journal1061.chiefPhaseError(prior,next,q004ChiefDefeat);
    if(chiefLoss){reject(chiefLoss);return;}
@@ -6000,7 +6036,7 @@ wss.on('connection',ws=>{
    const q005Crates1061=cmd.op==='Q005_SUPPLY_CRATE_1061';
    const q010Mine1061=cmd.op==='Q010_MINE_CHARGE_1061';
    const q013Rescue=cmd.op==='Q013_RESCUE_CARAVAN_1061';
-   const q017Supply=cmd.op==='Q017_SUPPLY_NETWORK_1061';
+   const q017Supply=cmd.op==='Q017_SUPPLY_NETWORK_1061',q024Ward=cmd.op==='Q024_CROWN_WARD_1061';
    const covenantObjective1074=cmd.op==='COVENANT_OBJECTIVE_1074';
    const q053MemoryAnchor=cmd.op==='Q053_MEMORY_ANCHOR_1074';
    const q033ForgeNode1074=cmd.op==='Q033_FORGE_NODE_1074';
@@ -6148,7 +6184,7 @@ wss.on('connection',ws=>{
    const spiritCourtChoice=fv&&cmd.feature==='L129'&&cmd.action==='pick'?
     String(g.firstVisit1061?.entries?.L129?.pending?.choices?.[cmd.indices?.[0]]||''):'';
    const runicFirstVisit=spiritCourtChoice.startsWith('craft-rune:'),rosaryFirstVisit=spiritCourtChoice==='craft:CR061';
-   const mechanicsBaseline1061=placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||earthbreakerChoice||rowanOneShot||lucienStorm||kaelBeyond||nightSovereign||garrukAttackAction||drivingAction||reloadExplosiveCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q013Rescue||q017Supply||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||earthbreakerChoice||rowanOneShot||lucienStorm||kaelBeyond||nightSovereign||garrukAttackAction||drivingAction||reloadExplosiveCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q013Rescue||q017Supply||q024Ward||rallyingPresence||firstVisitReward1061||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622}:null;
    let result,titanStatusOffer=null;
    if(extraTurnSource){
@@ -6301,6 +6337,10 @@ wss.on('connection',ws=>{
     }else if(q013Rescue){
      const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero));
      result=partyResourceSources1058.rescueCaravanSurvivor(trial,hero,cmd,{turnHero:t.turnHero,pending,makeEnemy:encounterEnemy1070});
+    }else if(q024Ward){
+     const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero));
+     const log=line=>(trial.adventureLog??=[]).unshift(line);
+     result=withEnemyRules1074(trial,()=>enemyWorld1074.q024DamageWard(trial,hero,{tileKey:cmd.tileKey,turnHero:t.turnHero,pending,commandId:id,log}));
     }else if(q017Supply){
      const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero));
      result=partyResourceSources1058.useQuestLedgerAction(trial,hero,cmd,{turnHero:t.turnHero,pending,makeEnemy:encounterEnemy1070});
@@ -6680,7 +6720,7 @@ wss.on('connection',ws=>{
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
     if(rosaryFirstVisit){reject('The Consecrated Rosary craft could not be saved. Retry the same choice.');return;}
-    const action=q013Rescue?'Caravan rescue':q017Supply?'Guildhall objective':placeArcaneWard?'Arcane Ward placement':result.hollowPressure?'Hollow Pressure':result.captainsOrders1061?'Lookout Captain defeat':earthbreakerChoice?'Earthbreaker choice':rowanOneShot?'One Shot, One Legend':nightSovereign?'Night Sovereign activation':lucienStorm?'Storm of Blades':kaelBeyond?'Beyond Motion':drivingAction?'Driving Assault':rampageMove||rampageStrike?'Rampage':titanStart||titanExtra?'Titan Unbound':furyFollowUp?'Relentless Fury':reloadExplosiveCrossbow?'Reload':startReality?'Master of Reality activation':startTimeStop||declineTimeStop?'Time Stop choice':runicFirstVisit?'Spirit Court Equipment etching':extraReaction?.pending?'extra-turn damage Reaction':chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareOil?'Goblinbane Oil preparation':useWargSalve?'Warg-Hunter Salve use':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':q053MemoryAnchor?'Memory Anchor action':covenantObjective1074?'Quest objective action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
+    const action=q024Ward?'Crown Ward damage':q013Rescue?'Caravan rescue':q017Supply?'Guildhall objective':placeArcaneWard?'Arcane Ward placement':result.hollowPressure?'Hollow Pressure':result.captainsOrders1061?'Lookout Captain defeat':earthbreakerChoice?'Earthbreaker choice':rowanOneShot?'One Shot, One Legend':nightSovereign?'Night Sovereign activation':lucienStorm?'Storm of Blades':kaelBeyond?'Beyond Motion':drivingAction?'Driving Assault':rampageMove||rampageStrike?'Rampage':titanStart||titanExtra?'Titan Unbound':furyFollowUp?'Relentless Fury':reloadExplosiveCrossbow?'Reload':startReality?'Master of Reality activation':startTimeStop||declineTimeStop?'Time Stop choice':runicFirstVisit?'Spirit Court Equipment etching':extraReaction?.pending?'extra-turn damage Reaction':chooseArrow?'Living Arrow choice':bowObjectAttack?'Living Arrow Attack':prepareOil?'Goblinbane Oil preparation':useWargSalve?'Warg-Hunter Salve use':prepareFletching?'Owlbear Fletching preparation':fletchingObjectAttack?'Owlbear Fletching Attack':saintIcon1061?'Saint’s Icon use':worldTreeHeart1061?'Heart of the World Tree use':quickStrikeMove?'Quick Strike decision':firstVisitMove?'First Visit Move':startOwlbearHunt?'Owlbear Hunt':result.owlbearHuntVictory1061?'Owlbear Hunt victory':q005Crates1061?'Supply Crate action':q010Mine1061?'Mine Collapse Charge action':rallyingPresence?'Rallying Presence use':startFinale1061||continueFinale1061?'Perfect Finale action':ancientOakChoice?'Ancient Oak choice':worldrootSeed1061?'Worldroot Seed use':firstVisitReward1061?`${firstVisitReward1061.label} reward`:beastRewardClaim?'Warg Hunt reward':clearBeastWebs?'Spider Webs action':beastCombatActive?'Encounter action':beastLore1061?'Beast Lore play':perfectForm1061?'Perfect Form play':q033ForgeNode1074?'Forge Node interaction':q035Lift1074?'Core Lift trip':q038Herbalist1074?'Q038 objective action':q039Vein1074?'Root Vein action':q053MemoryAnchor?'Memory Anchor action':covenantObjective1074?'Quest objective action':sampleInspect33624?'Blightheart Sample inspection':'Strongbox opening';
     reject(`The ${action} could not be saved. Retry the same action.`);return;
    }
    const acknowledge=()=>send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,result,turn:turnPublic3300(r)}});
@@ -6747,6 +6787,7 @@ wss.on('connection',ws=>{
       partyResourceSources1058.preserveTestimony(openingGame,snap.game);
       partyResourceSources1058.preserveQuestLedger(openingGame,snap.game,{freshAttempt:true});
       partyResourceSources1058.resetQuestLedger(snap.game);
+      questRewards33622.preserveWardens(openingGame,snap.game);enemyWorld1074.q024ClearSeed(snap.game);
       healingSummons33627.preserveRallyingPresence(openingGame,snap.game,{freshAttempt:!r.adventureStarted});
       healingSummons33627.preserveDivineResolve(openingGame,snap.game,{freshAttempt:!r.adventureStarted});
       clearFreshSabotage1061(snap.game,openingGame);
@@ -8085,6 +8126,12 @@ wss.on('connection',ws=>{
       resolvedGame.campaign?.questStatus?.Q005==='Completed'){
     send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'The room settles Q005 after the War Chief defeat. Reload the latest rules and retry this round.',turn:turnPublic3300(r)}});return;
    }
+   if(priorGame.campaign?.currentQuest==='Q024'&&priorGame.campaign.questStatus?.Q024!=='Completed'&&resolvedGame.campaign?.questStatus?.Q024==='Completed'){
+    send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'The room awards the Warden’s Signet after confirming the Veiled Sovereign defeat.',turn:turnPublic3300(r)}});return;
+   }
+   const q024Defeat=!failedQuestReset3302&&q024PhaseDefeat1061(priorGame,resolvedGame,phaseJob);
+   const q024PhaseError=!failedQuestReset3302&&enemyWorld1074.q024ValidatePhase(priorGame,resolvedGame,q024Defeat);
+   if(q024PhaseError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:q024PhaseError,turn:turnPublic3300(r)}});return}
    const huntError=!failedQuestReset3302&&owlbearHunt1061.phaseError(priorGame,resolvedGame);
    if(huntError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:huntError,turn:turnPublic3300(r)}});return}
    const strongboxBefore1061=q002Strongbox1061.capture(priorGame);
@@ -8121,7 +8168,7 @@ wss.on('connection',ws=>{
    const huntPhase=owlbearHunt1061.record(priorGame)?.stage==='hunting'&&resolvedGame[owlbearHunt1061.field]?.stage==='defeated';
    const riteDue=Object.values(priorGame.blightRites33624||{}).some(rite=>rite.deadline<=priorGame.round);
    const lavaPhase=!failedQuestReset3302&&enemyWorld1074.lavaVentRoundApplied(priorGame,resolvedGame);
-   const phaseSaveSource=(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
+   const phaseSaveSource=(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
     reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
    const phaseSaveBaseline=phaseSaveSource||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory,q004ChiefDefeat});

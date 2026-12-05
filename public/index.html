@@ -1848,7 +1848,7 @@ function ensureLootState(){
  if(!g.lootDiscard)g.lootDiscard=[];
  if(!g.lootDeck){
    g.lootDeck=[];
-   LOOT_CARDS.filter(c=>!c.quest).forEach(c=>{for(let i=0;i<c.copies;i++)g.lootDeck.push(c.id)});
+   LOOT_CARDS.filter(c=>!c.quest&&c.id!=='LT166').forEach(c=>{for(let i=0;i<c.copies;i++)g.lootDeck.push(c.id)});
    shuffle(g.lootDeck);
    if(g.campaign){
     g.campaign.ironOreStock1061=lootById('LT031').copies;
@@ -2972,10 +2972,17 @@ function normalizeLoadedSave(raw){
  if(raw&&raw.game)return {state:raw,name:'Legacy State Export',legacy:true};
  throw new Error('This is not a valid Ascendance save file.');
 }
+function restoreCampaignIIWardens1061(){
+ if(mpMode==='remote'&&mpRoom)return;
+ window.ascQuestRewardRules33622?.restoreWardens(g);
+ window.ascEnemyWorld1074?.q024LegacySovereign(g);
+ render();
+}
 function applyLoadedSave(raw){
  let loaded=normalizeLoadedSave(raw);
  if(mpConnected()&&!mpJoinReady)throw new Error('Multiplayer restore is still in progress. Wait for RESTORED or new room, then load the save again.');
  applySerializedGameState(loaded.state);
+ restoreCampaignIIWardens1061();
  if(mpConnected()){
    mpLastSent='';
    mpObservedState=JSON.stringify(serializableGameState().game);
@@ -3700,6 +3707,7 @@ function lobbyLoadGame(){
   r.onload=()=>{try{
     let raw=JSON.parse(r.result),loaded=normalizeLoadedSave(raw);
     applySerializedGameState(loaded.state);
+    restoreCampaignIIWardens1061();
     let checksum=stateChecksum(),s=$('#syncStatus');if(s)s.textContent=`Loaded · ${loaded.name} · ${checksum}`;
     log(`LOBBY LOAD: "${loaded.name}" restored (${checksum}).`);
     lobbyClose();

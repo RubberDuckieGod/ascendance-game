@@ -143,24 +143,14 @@ function c2recordDistricts(q){
  const saved=g.campaign.c2SavedDistricts??={};
  for(const [id,name] of Object.entries(C2_DISTRICTS))if(q.flags.saved?.[id]===true)saved[name]=true;
 }
-function c2damageWard(q){
- const counters=q.counters;
- if(!Array.isArray(counters.wardHealth)){
-  // Older saves tracked total HP only. In a Scholar-aided run each remaining
-  // ward has exactly one HP. Otherwise the first living ward can be damaged.
-  const hp=Math.max(0,Math.min(8,Number(counters.wardHp)||0));
-  const health=g.campaign.c2SavedDistricts?.["Scholar's Row"]===true?1:2;
-  counters.wardHealth=Array.from({length:Math.ceil(hp/health)},(_,index)=>index===0&&hp%health?hp%health:health);
- }
- const index=counters.wardHealth.findIndex(hp=>hp>0);
- if(index<0)return;
- counters.wardHealth[index]--;
- counters.wards=counters.wardHealth.filter(hp=>hp>0).length;
- counters.wardHp=counters.wardHealth.reduce((total,hp)=>total+hp,0);
- if(counters.wardHp===0){
-  for(const tile of Object.values(g.tiles))for(const enemy of tile.enemies||[])if(c2enemyId(enemy)==='E045')enemy.hp=Math.max(0,enemy.hp-3);
-  c2log('Last Crown Ward destroyed: all Veilspawn suffer 3 damage.');
- }else c2log('Crown Ward damaged: '+counters.wards+' wards with '+counters.wardHp+' total HP remain.');
+async function c2crownWard1061(hero,at){
+ const options={tileKey:at,pending:!!(pLoc||pSearch||pEnc),log:c2log};
+ const result=c2resourceRemote1058()?
+  await window.ascMechanics33621?.command('Q024_CROWN_WARD_1061',{tileKey:at},hero):
+  globalThis.ascEnemyWorld1074?.q024DamageWard(g,hero,options);
+ if(!result||result.error){c2log(result?.error||'The Crown Ward action is unavailable.');return;}
+ c2check();render();
+ if(!c2resourceRemote1058())mpScheduleState();
 }
 async function c2supplyAction1061(q,h,t,tileKey){
  const S=globalThis.ascPartyResourceSources1058;
@@ -205,10 +195,7 @@ function c2action(){
   spent=true;q.flags.saved[t.id]=true;q.counters.saved++;
   c2recordDistricts(q);c2log(q.flags.districts[t.id]+' saved '+q.counters.saved+'/'+q.counters.need+'.');
  }
- else if(qid==='Q024'&&t.id==='L087'&&(q.counters.wardHp||0)>0){
-  if(!c2spend(h,1))return;
-  spent=true;c2damageWard(q);
- }
+ else if(qid==='Q024')return c2crownWard1061(h,key(p.x,p.y));
  else{c2log('No current 1-Action Quest interaction is available here.');return}
  if(spent){c2check();try{render();mpScheduleState()}catch(_){}}
 }
@@ -226,7 +213,7 @@ function c2endPhase(){
 function c2bossTick(){
  if(c2qid()!=='Q024')return;let q=c2q(),t=c2tile('L087');if(!t)return;c2protectBosses();let hale=(t.enemies||[]).find(e=>c2enemyId(e)==='E049'&&e.hp>0);
  if(hale&&q.flags.haleStrainRound!==g.round){q.flags.haleStrainRound=g.round;q.counters.haleStrain=(q.counters.haleStrain||0)+1;c2log('Crown Strain '+q.counters.haleStrain+'/3.')}
- if(hale&&(hale.hp<=13||q.counters.haleStrain>=3)){t.enemies=t.enemies.filter(e=>e!==hale);c2spawn(t,'E050',1);if(c2partySize()>=4)c2spawn(t,'E045',1);c2log('PHASE II: Hale transforms into E050 The Veiled Sovereign.')}
+ if(hale&&(hale.hp<=13||q.counters.haleStrain>=3)){t.enemies=t.enemies.filter(e=>e!==hale);c2spawn(t,'E050',1);globalThis.ascEnemyWorld1074?.q024BindSovereign(g);if(c2partySize()>=4)c2spawn(t,'E045',1);c2log('PHASE II: Hale transforms into E050 The Veiled Sovereign.')}
  let sov=(t.enemies||[]).find(e=>c2enemyId(e)==='E050'&&e.hp>0);if(sov&&sov.hp<=15&&!q.flags.sovereignSurge){q.flags.sovereignSurge=true;c2log('Sovereign half-Health trigger: immediate activation.');c2sovereignSurge(sov)}
 }
 function c2sovereignSurge(){let hs=partyHeroes().filter(h=>!heroDefeated(h)&&globalThis.ascStatusRules33627.canEnemyTarget(g,h)).slice(0,2);for(const h of hs){let armor=0;try{let st=heroStateFor(h);armor=Number(st?.armor||0)}catch(_){}let dmg=Math.max(0,(1+Math.floor(Math.random()*6))+4-armor);if(dmg>0)damageHeroBy(h,dmg,'Sovereign Crownstorm')}}
@@ -253,7 +240,7 @@ function c2check(){
  if(qid==='Q021'&&(q.counters.focus||0)<=0&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E048')))return c2resolve('Completed','Q021 COMPLETE.');
  if(qid==='Q022'&&(q.counters.saved||0)>=q.counters.need){c2recordDistricts(q);return c2resolve('Completed','Q022 COMPLETE.')}
  if(qid==='Q023'&&c2tile('L086')&&c2living(c2tile('L086')).length===0){g.campaign.c2VeiledSanctumUnlocked=true;return c2resolve('Completed','Q023 COMPLETE: L087 unlocked.')}
- if(qid==='Q024'){c2bossTick();let t=c2tile('L087'),sov=t&&(t.enemies||[]).some(e=>c2enemyId(e)==='E050'&&e.hp>0);if((q.counters.wardHp||0)<=0&&!sov&&q.flags.sovereignSurge)return c2resolve('Completed','Q024 COMPLETE: Campaign II Victory.')}
+ if(qid==='Q024'){c2bossTick();if(!c2resourceRemote1058()&&globalThis.ascEnemyWorld1074?.q024SovereignVictory(g))return c2resolve('Completed','Q024 COMPLETE: Campaign II Victory.')}
 }
 function c2details(){let q=c2q(),id=c2qid();if(!q)return '';let c=q.counters,f=q.flags,m={
  Q013:`Evidence ${c.evidence||0}/2 · Survivors ${c.survivorsFreed||0}/2`,Q014:`Evidence ${c.evidence||0}/3 · Murder ${c.murder||0}/6`,
@@ -290,8 +277,8 @@ const c2eventResolution0=window.applyWorldEventResolution;
 window.applyWorldEventResolution=function(ev,forced){let all=ev?.quests?.every(q=>questStatus(q.id)==='Completed'),r=c2eventResolution0.apply(this,arguments);if(all&&['WE005','WE006','WE007'].includes(ev.id)&&!g.campaign['c2EventReward_'+ev.id]){g.campaign['c2EventReward_'+ev.id]=true;let xp={WE005:50,WE006:75,WE007:100}[ev.id];awardPartyXp(xp);if(ev.id==='WE005')c2gainItem('LT162');if(ev.id==='WE006')g.campaign.c2WE006All=true;if(ev.id==='WE007'){g.campaign.c2RoyalSealRecovered=true;if(!c2hasItem('LT164'))c2gainItem('LT164')}c2log(ev.id+' completionist reward applied.')}return r};
 
 const c2resolve0=window.resolveQuestAttempt;
-window.resolveQuestAttempt=function(outcome){let qid=c2qid(),was=C2_IDS.has(qid),already=was&&!!g?.campaign?.['c2Reward_'+qid];if(was&&qid==='Q024'&&outcome==='Retreated'){c2log('Q024: Retreat is not allowed.');return}let r=c2resolve0.apply(this,arguments);
- if(was&&outcome==='Completed'&&!already&&!g.campaign['c2Reward_'+qid]){g.campaign['c2Reward_'+qid]=true;let rw=C2_REWARDS[qid];awardPartyXp(rw.xp,qid);let gg=c2gold(rw.gold);g.gold=(g.gold||0)+gg;g.reputation=(g.reputation||0)+(rw.rep||0);if(rw.equip==='AnyParty')c2anyEquipment();else if(rw.equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(rw.equip)c2partyEquipment(rw.equip);if(rw.item)c2gainItem(rw.item);if(qid==='Q024'){g.campaign.campaignEnded=true;g.campaign.c2CampaignIIVictory=true;g.campaign.c2WardensUnlocked=true;c2gainItem('LT166');recordCampaignEffect('Campaign II Victory — Wardens of Valewatch unlocked.')}c2log(qid+' reward applied: '+rw.xp+' XP each, '+gg+' scaled Party Gold.')}
+window.resolveQuestAttempt=function(outcome){let qid=c2qid(),was=C2_IDS.has(qid),already=was&&!!g?.campaign?.['c2Reward_'+qid];if(was&&qid==='Q024'&&outcome==='Retreated'){c2log('Q024: Retreat is not allowed.');return}if(was&&qid==='Q024'&&outcome==='Completed'&&!already&&!globalThis.ascEnemyWorld1074?.q024SovereignVictory(g,{settled:true})){c2log('Defeat the Veiled Sovereign after destroying all Crown Wards.');return}let r=c2resolve0.apply(this,arguments);
+ if(was&&outcome==='Completed'&&!already&&!g.campaign['c2Reward_'+qid]){g.campaign['c2Reward_'+qid]=true;let rw=C2_REWARDS[qid];awardPartyXp(rw.xp,qid);let gg=c2gold(rw.gold);g.gold=(g.gold||0)+gg;g.reputation=(g.reputation||0)+(rw.rep||0);if(rw.equip==='AnyParty')c2anyEquipment();else if(rw.equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(rw.equip)c2partyEquipment(rw.equip);if(rw.item&&qid!=='Q024')c2gainItem(rw.item);if(qid==='Q024'){g.campaign.campaignEnded=true;globalThis.ascQuestRewardRules33622?.settleWardens(g,g.campaign.lastQuestOutcome?.day)}c2log(qid+' reward applied: '+rw.xp+' XP each, '+gg+' scaled Party Gold.')}
  if(was&&qid==='Q024'&&outcome==='Failed'){g.campaign.campaignEnded=true;g.campaign.c2ValewatchFallen=true;g.campaign.downtime=true;recordCampaignEffect('Campaign II Defeat — Valewatch Fallen.');c2log('Q024 final defeat: Valewatch Fallen.')}try{render();mpScheduleState()}catch(_){}return r};
 
 const c2We008Boosted=new WeakSet();
@@ -348,7 +335,7 @@ function c2FinalInstall3330(){
  if(!has(window.renderQuestObjective,'c2details')){const b=window.renderQuestObjective;window.renderQuestObjective=function(){let r=b.apply(this,arguments);if(c2active()){let box=document.getElementById('questObjectiveStatus'),d=C2_QUESTS[c2qid()];if(box)box.innerHTML=`<b>Objectives</b><br><b>${c2details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;let ret=document.getElementById('campaignRetreatTop');if(ret)ret.disabled=c2qid()==='Q024'||c2q().resolved}return r}}
  if(!has(window.renderQuestTransition,'Begin '+"'+q.id+'")){const b=window.renderQuestTransition;window.renderQuestTransition=function(){let r=b.apply(this,arguments);if(!g?.campaign?.downtime)return r;let el=document.getElementById('questTransition'),ev=campaignEvent(),choose=el?.querySelector('.downtimeBox > div:last-child');if(!choose)return r;for(const q of ev.quests.filter(q=>questStatus(q.id)==='Available'))if(![...choose.querySelectorAll('button')].some(x=>x.textContent.includes('Begin '+q.id))){let x=document.createElement('button');x.className='primary';x.textContent='Begin '+q.id+' — '+q.name;x.onclick=()=>startCampaignQuest(q.id);choose.prepend(x)}return r}}
  if(!has(window.applyWorldEventResolution,'c2EventReward_')){const b=window.applyWorldEventResolution;window.applyWorldEventResolution=function(ev,forced){let all=ev?.quests?.every(q=>questStatus(q.id)==='Completed'),r=b.apply(this,arguments);if(all&&['WE005','WE006','WE007'].includes(ev.id)&&!g.campaign['c2EventReward_'+ev.id]){g.campaign['c2EventReward_'+ev.id]=true;let xp={WE005:50,WE006:75,WE007:100}[ev.id];awardPartyXp(xp);if(ev.id==='WE005')c2gainItem('LT162');if(ev.id==='WE006')g.campaign.c2WE006All=true;if(ev.id==='WE007'){g.campaign.c2RoyalSealRecovered=true;if(!c2hasItem('LT164'))c2gainItem('LT164')}c2log(ev.id+' completionist reward applied.')}return r}}
- if(!has(window.resolveQuestAttempt,'c2Reward_')){const b=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){let qid=c2qid(),was=C2_IDS.has(qid),already=was&&!!g?.campaign?.['c2Reward_'+qid];if(was&&qid==='Q024'&&outcome==='Retreated'){c2log('Q024: Retreat is not allowed.');return}let r=b.apply(this,arguments);if(was&&outcome==='Completed'&&!already&&!g.campaign['c2Reward_'+qid]){g.campaign['c2Reward_'+qid]=true;let rw=C2_REWARDS[qid];awardPartyXp(rw.xp,qid);let gg=c2gold(rw.gold);g.gold=(g.gold||0)+gg;g.reputation=(g.reputation||0)+(rw.rep||0);if(rw.equip==='AnyParty')c2anyEquipment();else if(rw.equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(rw.equip)c2partyEquipment(rw.equip);if(rw.item)c2gainItem(rw.item);if(qid==='Q024'){g.campaign.campaignEnded=true;g.campaign.c2CampaignIIVictory=true;g.campaign.c2WardensUnlocked=true;c2gainItem('LT166');recordCampaignEffect('Campaign II Victory — Wardens of Valewatch unlocked.')}c2log(qid+' reward applied: '+rw.xp+' XP each, '+gg+' scaled Party Gold.')}if(was&&qid==='Q024'&&outcome==='Failed'){g.campaign.campaignEnded=true;g.campaign.c2ValewatchFallen=true;g.campaign.downtime=true;recordCampaignEffect('Campaign II Defeat — Valewatch Fallen.');c2log('Q024 final defeat: Valewatch Fallen.')}try{render();mpScheduleState()}catch(_){}return r}}
+ if(!has(window.resolveQuestAttempt,'c2Reward_')){const b=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){let qid=c2qid(),was=C2_IDS.has(qid),already=was&&!!g?.campaign?.['c2Reward_'+qid];if(was&&qid==='Q024'&&outcome==='Retreated'){c2log('Q024: Retreat is not allowed.');return}if(was&&qid==='Q024'&&outcome==='Completed'&&!already&&!globalThis.ascEnemyWorld1074?.q024SovereignVictory(g,{settled:true})){c2log('Defeat the Veiled Sovereign after destroying all Crown Wards.');return}let r=b.apply(this,arguments);if(was&&outcome==='Completed'&&!already&&!g.campaign['c2Reward_'+qid]){g.campaign['c2Reward_'+qid]=true;let rw=C2_REWARDS[qid];awardPartyXp(rw.xp,qid);let gg=c2gold(rw.gold);g.gold=(g.gold||0)+gg;g.reputation=(g.reputation||0)+(rw.rep||0);if(rw.equip==='AnyParty')c2anyEquipment();else if(rw.equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(rw.equip)c2partyEquipment(rw.equip);if(rw.item&&qid!=='Q024')c2gainItem(rw.item);if(qid==='Q024'){g.campaign.campaignEnded=true;globalThis.ascQuestRewardRules33622?.settleWardens(g,g.campaign.lastQuestOutcome?.day)}c2log(qid+' reward applied: '+rw.xp+' XP each, '+gg+' scaled Party Gold.')}if(was&&qid==='Q024'&&outcome==='Failed'){g.campaign.campaignEnded=true;g.campaign.c2ValewatchFallen=true;g.campaign.downtime=true;recordCampaignEffect('Campaign II Defeat — Valewatch Fallen.');c2log('Q024 final defeat: Valewatch Fallen.')}try{render();mpScheduleState()}catch(_){}return r}}
  if(!has(window.encounterEnemy320,'c2We008Boosted'))window.encounterEnemy320=c2wrapEncounterEnemy(window.encounterEnemy320);
  if(!has(window.startEncounter,'random Travel Encounter suppressed')){const b=window.startEncounter;window.startEncounter=function(source,origin){if(g?.campaign?.activeEvent==='WE008'&&/Travel|First Visit/i.test(String(source||''))&&!String(source||'').includes('Scripted')){c2log('WE008: random Travel Encounter suppressed.');return false}return b.apply(this,arguments)}}
  if(!has(window.worldEncounterSeverityModifier,"activeEvent==='WE007'")){const b=window.worldEncounterSeverityModifier;window.worldEncounterSeverityModifier=function(){let n=Number(b.apply(this,arguments))||0;if(g?.campaign?.activeEvent==='WE007'){let t=activeTile?.();if(t&&/Underground|Crypt|Catacomb|Ancient|Buried/i.test(`${t.terrain} ${t.type} ${(t.traits||[]).join(' ')}`))n+=1}return n}}

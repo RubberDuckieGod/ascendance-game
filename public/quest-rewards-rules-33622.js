@@ -517,6 +517,72 @@
    else delete after.campaign[field];
   }
  }
+ const wardensSignet='LT166',wardensField='q024Wardens1061';
+ const wardensItem=row=>(typeof row==='string'?row:row?.id)===wardensSignet;
+ function wardensRecord(g){
+  const receipt=g?.campaign?.[wardensField];
+  return receipt?.quest==='Q024'&&receipt.event==='WE008'&&receipt.instance===instance(g)&&
+   ['sovereign-victory','prior-victory'].includes(receipt.source)&&Number.isSafeInteger(receipt.day)&&receipt.day>0?receipt:null;
+ }
+ function recognizedWardens(g){
+  return !!(g?.campaign?.questStatus?.Q024==='Completed'&&wardensRecord(g)&&
+   (Array.isArray(g.partyQuestItems)?g.partyQuestItems:[]).some(wardensItem));
+ }
+ function protectWardensStock(before,next){
+  const receipt=wardensRecord(before);
+  const retained=receipt&&(Array.isArray(before.partyQuestItems)?before.partyQuestItems:[]).find(wardensItem);
+  if(Array.isArray(next.partyQuestItems)||retained){
+   const incoming=Array.isArray(next.partyQuestItems)?next.partyQuestItems:[];
+   next.partyQuestItems=incoming.filter(item=>!wardensItem(item));
+   if(retained)next.partyQuestItems.push(clone(retained));
+  }
+  for(const key of ['lootDeck','lootDiscard'])if(Array.isArray(next[key]))next[key]=next[key].filter(item=>!wardensItem(item));
+  for(const hero of Object.keys(next.inventory||{}))if(Array.isArray(next.inventory[hero]))
+   next.inventory[hero]=next.inventory[hero].filter(item=>!wardensItem(item));
+ }
+ function applyWardensRecord(g,receipt){
+  const c=g.campaign;
+  c[wardensField]=clone(receipt);
+  c.q024WardensLegacyChecked1061=true;
+  c.c2WardensUnlocked=true;c.c2CampaignIIVictory=true;
+  const message='Campaign II Victory — Wardens of Valewatch unlocked.';
+  if(!(c.effects??=[]).includes(message))c.effects.push(message);
+  protectWardensStock(null,g);
+  (g.partyQuestItems??=[]).push(wardensSignet);
+ }
+ function settleWardens(g,day,{source='sovereign-victory'}={}){
+  const existing=wardensRecord(g);
+  if(existing){applyWardensRecord(g,existing);return clone(existing);}
+  if(!g?.campaign||!Number.isSafeInteger(day)||day<1)return null;
+  const receipt={quest:'Q024',event:'WE008',instance:instance(g),day,source};
+  applyWardensRecord(g,receipt);
+  return clone(receipt);
+ }
+ function restoreWardens(g){
+  if(!g?.campaign)return false;
+  const prior=wardensRecord(g),c=g.campaign;
+  if(prior&&c.questStatus?.Q024==='Completed'){applyWardensRecord(g,prior);return true;}
+  if(!c.q024WardensLegacyChecked1061&&c.questStatus?.Q024==='Completed'){
+   const historic=matchingReceipt(g,'Q024')??(Array.isArray(c.history)?c.history:[]).find(row=>row.quest==='Q024'&&
+    row.event==='WE008'&&row.outcome==='Completed'&&Number.isSafeInteger(row.day)&&row.day>0);
+   if(historic?.event==='WE008'&&settleWardens(g,historic.day,{source:'prior-victory'}))return true;
+  }
+  if(c.currentQuest==='Q024'||c.questStatus?.Q024==='Completed')c.q024WardensLegacyChecked1061=true;
+  protectWardensStock(null,g);
+  return false;
+ }
+ function preserveWardens(before,next){
+  if(!next?.campaign)return;
+  const c=next.campaign,previous=wardensRecord(before);
+  if(previous||c.currentQuest==='Q024'||c.questStatus?.Q024==='Completed')c.q024WardensLegacyChecked1061=true;
+  if(previous&&instance(before)===instance(next)){
+   applyWardensRecord(next,previous);
+  }else{
+   delete next.campaign[wardensField];
+   delete next.campaign.c2WardensUnlocked;delete next.campaign.c2CampaignIIVictory;
+   protectWardensStock(null,next);
+  }
+ }
  function completion(before,after,options={}){
   const c=before?.campaign,p=after?.campaign,last=p?.lastQuestOutcome;
   if(!c||!p||last?.outcome!=='Completed')return {ignored:true};
@@ -533,6 +599,9 @@
    return {error:'Destroy the Supply Caches, gain the Quiet Crown Ledger, and return to Urban ground.'};
   if(qid==='Q015'&&before.roomAuthority3300&&!partyResourceSources()?.witnessVictory(before))
    return {error:'Escort the living Witness to the unlocked Watch Barracks and resolve the current Hunters roll.'};
+  if(qid==='Q024'&&!worldRules()?.q024SovereignVictory(before)&&
+     !(options.phaseResult&&worldRules()?.q024SovereignVictory(after,{settled:true})))
+   return {error:'Destroy all Crown Wards and defeat the actual Veiled Sovereign to earn the Warden’s Signet.'};
   if(qid==='Q036'&&(!mountainHeartChoices.includes(options.mountainHeartChoice)||!mountainHeartReady(before)))return {error:'Resolve the Mountain Heart choice before completing Q036.'};
   if(qid==='Q038'&&before.roomAuthority3300&&!worldRules()?.q038Ready(before))return {error:'Recover the Cure Ingredients before completing Q038.'};
   if(qid==='Q039'&&before.roomAuthority3300&&!worldRules()?.q039Victory(options.phaseResult?after:before))return {error:'Destroy all Root Veins and defeat the Blightheart Matron before claiming the Sample.'};
@@ -659,6 +728,7 @@
    if(found.quest==='Q052')receipt.q052Breakwater=clone(found.last.q052Breakwater);
    if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(after,before);
    if(found.quest==='Q012'&&options.goblinBannerEvidence&&gainAncientBanner(after,'Q012-victory',receipt.day))receipt.questItems=[ancientBanner];
+   if(found.quest==='Q024'){receipt.q024Wardens1061=settleWardens(after,receipt.day);receipt.questItems=[wardensSignet];}
    if(['Q051','Q063'].includes(found.quest)){
     after.partyQuestItems=(after.partyQuestItems||[]).filter(item=>(typeof item==='string'?item:item?.id)!==row.item);
     after.partyQuestItems.push(row.item);receipt.questItems=[row.item];
@@ -685,6 +755,7 @@
   trial.partyQuestItems??=[];
   if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(trial,before);
   if(row.item&&!hasQuestItem(trial,row.item))trial.partyQuestItems.push(row.item);
+  const wardens=found.quest==='Q024'&&settleWardens(trial,receipt.day);
   const signet=found.quest==='Q005'&&q005Rules()?.signetVictory(before)&&settleWarChiefSignet(trial,receipt.day,{actor:options.actor});
   const provenGoblinVictory=found.quest==='Q012'&&goblinBannerVictoryReady(before);
   const banner=provenGoblinVictory&&gainAncientBanner(trial,'Q012-victory',receipt.day);
@@ -704,6 +775,10 @@
   c.questRewardReceipts33622={...receipts(before),[found.key]:final};
   for(const key of ['gold','xp','levels','reputation','inventory','equipmentDecks','partyQuestItems'])if(Object.prototype.hasOwnProperty.call(trial,key))before[key]=trial[key];
   if(found.quest==='Q002'&&Array.isArray(trial.lootDeck))before.lootDeck=trial.lootDeck;
+  if(wardens){
+   applyWardensRecord(before,wardens);applyWardensRecord(after,wardens);
+   final.q024Wardens1061=wardens;
+  }
   if(signet){
    if(Array.isArray(trial.lootDeck))before.lootDeck=trial.lootDeck;
    before.campaign.q005WarChiefSignet1061=c.q005WarChiefSignet1061;
@@ -731,6 +806,7 @@
  function preserve(before,after){
   if(!before?.campaign||!after?.campaign)return after;
   after.campaign.questRewardReceipts33622=clone(before.campaign.questRewardReceipts33622||{});
+  preserveWardens(before,after);
   after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
   for(const field of ['c4FirstCureDistilled','c4MasterHerbalistSaved']){
    if(instance(before)===instance(after)&&before.campaign[field]===true)after.campaign[field]=true;
@@ -763,7 +839,7 @@
  }
  function adoptPhaseResult(before,after,options={}){return awardTransition(before,after,{...options,phaseResult:true,resourcesAlreadyApplied:true})}
  return {version:'3.36.22',spec,questIds:Object.keys(SPECS),completion,awardTransition,forgottenKingCrownBonus,adoptPhaseResult,preserve,receipts,receiptKey,
-  settleWarChiefSignet,
+  settleWarChiefSignet,wardensSignet,recognizedWardens,settleWardens,restoreWardens,preserveWardens,protectWardensStock,
   goblinBannerVictoryReady,gainAncientBanner,historicalGoblinBanner,goblinTrophyIds,goblinTrophyVictory,settleGoblinTrophies,historicalGoblinTrophies,
   heroWrit,settleHeroWrit,historicalHeroWrit,
   mountainHeartChoices,mountainHeartReady,mountainHeartChoiceReceipt,preserveMountainHeart,finishMountainHeart,verifiedMountainHeartVictory,restoreMountainHeartEmber,restoreMountainHeartLoot,
