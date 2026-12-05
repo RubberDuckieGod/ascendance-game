@@ -238,6 +238,7 @@
   if(row.tool==='Sacred Forge'&&['Access to Sacred crafting','Access to a Sacred forge or priest'].includes(u))return site?.id==='L107'?null:u;
   if(row.id==='CR061'&&u==='Access to Sacred crafting')return site?.id==='L129'?null:'Use the Reflection Offering at the friendly Spirit Court’s Sacred Bench.';
   if(row.id==='CR166')return c.goblinSignalMethods1061===true?null:'Discover Goblin signal methods by resolving the Travel Encounter from Goblin Signal Flags.';
+  if(row.id==='CR172')return Object.values(g.tiles||{}).some(t=>t?.id==='L032'&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
   if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
   if(row.id==='CR174')return null; // The material quote checks all three exact documents.
   const chargeSite={CR168:'L019',CR169:'L031'}[row.id];
@@ -458,8 +459,9 @@
   const equipment=equipmentRules();
   return row.kind==='equipment'&&equipment?.isProtected&&!equipment.isMarked(row)&&!equipment.isProtected(row)&&!row.equipped&&!row.artifact&&!row.craftExclusive?quantity:0;
  }
- const isPartyQuestIngredient=(recipeId,id)=>recipeId==='CR199'&&id==='LT134'||recipeId==='CR200'&&id==='LT135'||
-  recipeId==='CR174'&&['LT121','LT122'].includes(id);
+ const restoredQuestItems={CR157:'LT126',CR172:'LT120'};
+ const isPartyQuestIngredient=(recipeId,id)=>restoredQuestItems[recipeId]===id||recipeId==='CR199'&&id==='LT134'||
+  recipeId==='CR200'&&id==='LT135'||recipeId==='CR174'&&['LT121','LT122'].includes(id);
  function partyIngredientIndex(g,recipeId,id){
   return isPartyQuestIngredient(recipeId,id)&&Array.isArray(g?.partyQuestItems)?g.partyQuestItems.indexOf(id):-1;
  }
@@ -606,10 +608,14 @@
   }
   if(trial.lootDiscard!=null&&!Array.isArray(trial.lootDiscard))return {error:'The Loot discard is unavailable.'};
   for(const material of plan.materials){
-   const partyIndex=partyIngredientIndex(trial,id,material.id);
-   if(partyIndex!==-1){trial.partyQuestItems.splice(partyIndex,1);continue}
+   const partyIndex=partyIngredientIndex(trial,id,material.id),restoresQuestItem=restoredQuestItems[id]===material.id;
+   if(partyIndex!==-1){
+    if(!restoresQuestItem)trial.partyQuestItems.splice(partyIndex,1);
+    continue;
+   }
    if(!consumeMaterial(rows,material.id,material.qty))return {error:'Crafting materials changed.'};
-   if(isEquipmentMaterial(material.id))continue;
+   // The result re-homes an older Hero-held copy in the Party Quest Items.
+   if(restoresQuestItem||isEquipmentMaterial(material.id))continue;
    const discard=trial.lootDiscard??=[];
    for(let i=0;i<material.qty;i++)discard.push(material.id);
   }
