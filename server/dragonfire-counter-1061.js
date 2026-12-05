@@ -16,6 +16,7 @@ const counters={
  Malachar:{id:'H011-018',name:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
 const rule=hero=>Object.hasOwn(counters,hero)?counters[hero]:null;
+const reprisalWeapon=(game,hero)=>World.bloodletterAxe(game,hero)||Apprentice.apprenticeWeapon(game,hero)||Status.wearWeapon(game,hero,'EQ070');
 const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=300;
 const coordinate=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+$/.test(value);
 const points=value=>Number.isSafeInteger(value)&&value>=0;
@@ -48,7 +49,7 @@ function hitFromActivation(game,target,hitId,immediate){
 
 function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncounter}={}){
  const counter=rule(hero);
- if(!counter||counter.direct&&!World.bloodletterAxe(game,hero)&&!Apprentice.apprenticeWeapon(game,hero)||
+ if(!counter||counter.direct&&!reprisalWeapon(game,hero)||
     !identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
   return {error:'A living Hero and the current resolved Enemy Attack are required for this Reaction.'};
  }
@@ -94,13 +95,13 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
   ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{})}};
 }
 
-function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve}={}){
+function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning}={}){
  if(!approved||approved.scope!==World.phaseToken(game))return {error:'This Reaction offer has expired.'};
  const current=offer(game,approved);
  if(current.error)return current;
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
- if(rule(hero).direct)return directDamage(game,current,strike,withRules);
+ if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning});
  if(strike?.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||
     !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!=='physical'){
   return {error:'The receipt must identify the approved Basic Attack against the original Enemy.'};
@@ -192,7 +193,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
 }
 
-function directDamage(game,approved,strike,withRules){
+function directDamage(game,approved,strike,{withRules,onLightning}){
  const {hero,enemyId,hit,immediate}=approved;
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,enemyConditions,attack}=strike||{};
  const trial=structuredClone(game),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
@@ -206,7 +207,7 @@ function directDamage(game,approved,strike,withRules){
  const wearer=Status.body(trial,hero);
  wearer.hp=hit.heroHpAfter;
  wearer.conditions=structuredClone(heroConditions);
- if(Status.actionError(wearer,{duringTurn:false})||!World.bloodletterAxe(trial,hero)&&!Apprentice.apprenticeWeapon(trial,hero))
+ if(Status.actionError(wearer,{duringTurn:false})||!reprisalWeapon(trial,hero))
   return {error:'Malachar must still be able to use the approved Static Reprisal.'};
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
@@ -220,6 +221,7 @@ function directDamage(game,approved,strike,withRules){
  const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,rules)));
  if(wound.error)return wound;
  if(wound.result.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'Static Reprisal must include the attacker’s actual defenses.'};
+ if(onLightning&&afterDamage>0)onLightning(trial,enemy,afterDamage);
  return {hero,enemyId,baseHp:enemyHpAfter,afterHp:enemyHpAfter,damage:afterDamage,
   ...(wound.proof?{deepWounds:wound.proof}:{})};
 }

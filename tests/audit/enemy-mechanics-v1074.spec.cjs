@@ -735,6 +735,42 @@ test('Room: EQ070 chooses a second Enemy after actual Stormwoven Mail retaliatio
  }finally{await room.close()}
 });
 
+test('Room: EQ070 pays Malachar’s Static Reprisal and gives him the Arc Lightning choice',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Aldric','Malachar'],actor:'Malachar',turnActions:{Aldric:3,Malachar:1},
+  heroes:{Aldric:{key:'3,0'},Malachar:{key:'0,0'}},equipped:{Malachar:{Weapon:'EQ070'}},cards:{Malachar:['H011-018']},
+  enemies:[{id:'E093',key:'-1,0',patch:{hp:20,max:20,move:0,attack:8}},
+   {id:'E001',key:'-1,0',patch:{name:'First Reprisal Raider',hp:10,max:10,move:0,attack:0,conditions:['Rooted']}},
+   {id:'E001',key:'-1,0',patch:{name:'Second Reprisal Raider',hp:8,max:8,move:0,attack:0,conditions:['Rooted']}},
+   {id:'E001',key:'-2,0',patch:{name:'Distant Reprisal Raider',hp:10,max:10,move:0,attack:0,conditions:['Rooted']}}]},true);
+ const [worker,owner]=room.pages;
+ const enemyHealth=game=>Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies||[])
+  .map(enemy=>[enemy.enemyUid1074,enemy.hp]));
+ try{
+  const initial=await canonical(owner),malachar=initial.heroRuntimeStates.Malachar;
+  const card=malachar.hand.find(held=>held.id==='H011-018'),phase=finishRound(room);
+  const reaction=owner.locator('#reactionOverlay');
+  await expect(reaction).toContainText('Deal 2 Lightning damage');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await reaction.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  const targets=owner.getByRole('group',{name:'Arc Lightning targets'});
+  await expect(targets.getByRole('button')).toHaveCount(2);
+  await expect(worker.getByRole('group',{name:'Arc Lightning targets'})).toHaveCount(0);
+  await targets.getByRole('button',{name:/Second Reprisal Raider/}).click();
+  await phase;
+  const final=await canonical(worker),remaining=enemyHealth(final),body=final.heroRuntimeStates.Malachar;
+  expect(remaining).toEqual({...enemyHealth(initial),'fixture-E093-0':18,'fixture-E001-2':7});
+  expect(body.hp).toBeLessThan(malachar.hp);
+  expect(body.discard.filter(held=>held.uid===card.uid)).toHaveLength(1);
+  expect(final.enemyRules1074.apprenticeWandCasts1061?.Malachar).toBeUndefined();
+  const paid=await worker.evaluate(()=>enemyAudit1074.reactions.filter(entry=>entry.id==='H011-018'));
+  expect(paid).toEqual([expect.objectContaining({hero:'Malachar',accepted:true,before:1,after:0})]);
+  await reload(room,1);
+  expect(enemyHealth(await canonical(owner))).toEqual(remaining);
+  await info.attach('wand-static-reprisal',{body:JSON.stringify({before:enemyHealth(initial),remaining,card:card.uid,paid},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Room: Enemy phase EQ070 asks the Stormwoven wearer to choose the second Enemy',async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Mira'],actor:'Mira',turnActions:{Aldric:3,Mira:1},

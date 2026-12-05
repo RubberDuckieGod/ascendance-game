@@ -1600,15 +1600,32 @@ function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
  pending.push(reprisal);
  scheduleDrain();
 }
+function phaseArcLightningRoutes1061(game,phaseTxnId){
+ return Object.fromEntries(W.all(game).flatMap(({en:enemy})=>{
+  const route=enemyEntryRoutes1074.get(enemy);
+  return enemy.roomEnemyId3301&&route?.token===phaseTxnId?[[enemy.roomEnemyId3301,route.keys]]:[];
+ }));
+}
+function applyPhaseArcLightning1061(game,en,hero,damage,answer){
+ const approved=answer?.phaseArcLightning1061,sourceId=answer?.arcLightningSource1061??answer?.id;
+ if(!approved||G()!==game||game[W.arcLightningPhaseField]?.[sourceId])return;
+ const unit=W.find(game,approved.enemyId,false);
+ const arc=W.resolveArcLightning(game,approved.tileKey,en,{attackerId:hero,attackerKind:'hero',isAttack:false,
+  weaponAttack:false,damageType:'Lightning',eventId:sourceId},damage,approved.enemyId,options());
+ if(!unit||!arc||arc.error||JSON.stringify(arc)!==JSON.stringify(approved))
+  throw Error('The approved Arc Lightning target or damage changed during the Enemy phase.');
+ if(arc.defeated){
+  creditKill3259(hero,unit.en,'Wand of Sparks — Arc Lightning');
+  unit.t.enemies=unit.t.enemies.filter(enemy=>enemy!==unit.en);
+ }
+ (game[W.arcLightningPhaseField]??={})[sourceId]=arc;
+}
 async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHit}){
  const target=G()===game&&W.find(game,en,false);
  if(!target)return;
  const phaseTxnId=equipmentPhaseId(),rolls=online()&&phaseTxnId&&en.roomEnemyId3301?{}:undefined;
  const phaseWand=!!rolls&&S.wearWeapon(game,hero,'EQ070');
- const routes=phaseWand?Object.fromEntries(W.all(game).flatMap(({en:enemy})=>{
-  const route=enemyEntryRoutes1074.get(enemy);
-  return enemy.roomEnemyId3301&&route?.token===phaseTxnId?[[enemy.roomEnemyId3301,route.keys]]:[];
- })):null;
+ const routes=phaseWand?phaseArcLightningRoutes1061(game,phaseTxnId):null;
  const evidence={enemyId:en.roomEnemyId3301,round:game.round,heroHpBefore,heroHpAfter,
   heroKey:W.key(S.position(game,hero)),enemyKey:target.key,enemyHpBefore:Number(en.hp),
   beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero)?.conditions||[]),enemyConditions:copy(en.conditions||[]),
@@ -1624,18 +1641,7 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHi
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
  }
  const answer=online()&&phaseTxnId&&evidence.enemyId?await roomEquipmentDamage(hero,phaseTxnId,'stormwovenReprisal',evidence):null;
- if(answer?.phaseArcLightning1061&&G()===game){
-  const approved=answer.phaseArcLightning1061,unit=W.find(game,approved.enemyId,false);
-  const arc=W.resolveArcLightning(game,approved.tileKey,en,{attackerId:hero,attackerKind:'hero',isAttack:false,
-   weaponAttack:false,damageType:'Lightning',eventId:answer.id},damage,approved.enemyId,options());
-  if(!unit||!arc||arc.error||JSON.stringify(arc)!==JSON.stringify(approved))
-   throw Error('The approved Arc Lightning target or damage changed during the Enemy phase.');
-  if(arc.defeated){
-   creditKill3259(hero,unit.en,'Wand of Sparks — Arc Lightning');
-   unit.t.enemies=unit.t.enemies.filter(enemy=>enemy!==unit.en);
-  }
-  (game[W.arcLightningPhaseField]??={})[answer.id]=arc;
- }
+ applyPhaseArcLightning1061(game,en,hero,damage,answer);
  if(answer?.reward?.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0&&G()===game)q001AfterEnemyDefeat();
  else if(G()===game&&tidalHit&&(answer?.tidalPullOffered||!boundObjectiveRoom()))
@@ -2103,7 +2109,7 @@ const postDamageCounters1061={
 };
 function staticReprisalAttack1061(enemy){
  return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&
-  (W.bloodletterAxe(G(),'Malachar')||window.ascApprenticeStaff1061?.apprenticeWeapon(G(),'Malachar'));
+  (W.bloodletterAxe(G(),'Malachar')||window.ascApprenticeStaff1061?.apprenticeWeapon(G(),'Malachar')||S.wearWeapon(G(),'Malachar','EQ070'));
 }
 async function perfectRiposte1061(game,en,hit){
  const rules=globalThis.ascPerfectRiposte1061,source=W.find(game,en,false),hero='Lucien';
@@ -2139,7 +2145,8 @@ async function postDamageCounter1061(en,hero,hit){
  const game=G(),rule=postDamageCounters1061[hero],unit=S.body(game,hero);
  const dealt=hit.heroHpBefore-hit.heroHpAfter;
  const gear=window.ascApprenticeStaff1061,apprentice=rule.direct&&gear.apprenticeWeapon(game,hero);
- if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!W.bloodletterAxe(game,hero)&&!apprentice)return;
+ const wand=rule.direct&&S.wearWeapon(game,hero,'EQ070');
+ if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!W.bloodletterAxe(game,hero)&&!apprentice&&!wand)return;
  const canAttack=()=>{
   const entry=W.find(game,en,false),from=W.key(S.position(game,hero));
   if(G()!==game||!(num(unit?.hp)>0)||!entry||S.actionError(unit,{duringTurn:false}))return false;
@@ -2170,10 +2177,12 @@ async function postDamageCounter1061(en,hero,hit){
  if(!canAttack()||!canPay()||!window.spendExtraReaction(hero,card,payment))return;
  const target=W.find(game,en),strike={hero,enemy:en,receipt:null,direct:rule.direct,vampiric:W.vampiricSwordCopy(game,hero)};
  const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
+ const phaseWand=!!(bound&&wand);
+ const routes=phaseWand?phaseArcLightningRoutes1061(game,phaseTxnId):null;
  if(bound||maul||strike.vampiric)postDamageStrike=strike;
  try{
   if(rule.direct){
-   const damage=incoming(en,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning'});
+   const damage=incoming(en,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',authoritativePhaseArc1061:phaseWand});
    log(`Static Reprisal: ${en.name} suffers ${damage} Lightning damage.`);
    if(en.hp<=0){
     window.recordKill32521?.(hero,en,rule.label);
@@ -2183,7 +2192,8 @@ async function postDamageCounter1061(en,hero,hit){
   }else window.extraBasicAttackAgainst(hero,{en,t:target.t,dist:0},rule.label);
  }finally{postDamageStrike=null}
  if(bound){
-  const result=await request('settle',{strike:strike.receipt});
+  const result=await request('settle',{strike:strike.receipt,...(phaseWand?{arcLightningRoutes1061:routes}:{})});
+  if(phaseWand)applyPhaseArcLightning1061(game,en,hero,strike.receipt?.afterDamage,result);
   if(strike.receipt)applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
   if(strike.vampiric)applyPhaseVampiricCounter(game,hero,en,strike.receipt,result.vampiricCounter);
   applyPhaseMaulChoice1061(game,hero,sourceUid,result);

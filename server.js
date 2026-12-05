@@ -3470,7 +3470,7 @@ function shieldBashChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!play.options.length){choice.result={id,hero,optionId:'decline',reward:play.reward};answer(play.reward);return}
  offerEnemyChoice1074(r,rn,choice);
 }
-function phaseStormwovenArc1061(g,trial,source,job,hero,id,damage,data){
+function phaseArcLightningOffer1061(g,trial,source,job,hero,id,damage,data){
  const W=enemyWorld1074,tileKey=data.enemyKey;
  const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:id};
  if(!statusRules33627.wearWeapon(trial,hero,'EQ070')||!heroHpRead3303(trial,hero))return null;
@@ -3508,6 +3508,15 @@ function phaseArcLightningResult1061(play,option){
  play.result={...option.receipt,hero:play.hero,credited:option.credited,reaction:'Arc Lightning',reward:{used:false}};
  return option.receipt;
 }
+function offerPhaseArcLightningChoice1061(r,rn,job,id,play){
+ (job.phaseArcLightning1061??=new Map()).set(id,play);
+ const choice={id,hero:play.hero,ability:'EQ070.ArcLightning',
+  prompt:'Choose another Enemy in the same Location to suffer 1 Lightning Damage.',
+  options:play.options.map(({id,label})=>({id,label})),hand:[],jobToken:job.token,resolverRole:job.resolverRole,
+  phaseArcLightning1061:true};
+ rememberEnemyChoice1074(r,choice);
+ return choice;
+}
 function validatePhaseArcLightning1061(job,next){
  const field=enemyWorld1074.arcLightningPhaseField,receipts={},finalEnemies=enemyMap3301(next);
  for(const [id,{result}] of job?.phaseArcLightning1061||[]){
@@ -3535,8 +3544,10 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  const immediate=job===r.enemyActivation1074;
  let tidalOffer,arcOffer;
  const sameSource=cmd.stormwovenReprisal?.enemyId===cmd.sourceUid;
- const onLightning=sameSource&&statusRules33627.wearWeapon(g,hero,'EQ070')?
-  (trial,enemy,{damage})=>{arcOffer=phaseStormwovenArc1061(g,trial,enemy,job,hero,id,damage,cmd.stormwovenReprisal);}:undefined;
+ const wand=statusRules33627.wearWeapon(g,hero,'EQ070');
+ if(wand&&!sameSource){reject('Arc Lightning requires the original Enemy’s approved Stormwoven damage.');return}
+ const onLightning=wand?
+  (trial,enemy,{damage})=>{arcOffer=phaseArcLightningOffer1061(g,trial,enemy,job,hero,id,damage,cmd.stormwovenReprisal);}:undefined;
  const onRetaliation=!immediate&&tridentOfTheTides1061.weapon(g,hero)&&sameSource
   ?(trial,enemy,damage)=>{tidalOffer=phaseTidalPullOffer1061(job,trial,hero,enemy,{source:id,...damage});}:undefined;
  const play=spikedShield1061.verifyReprisal(g,hero,cmd.stormwovenReprisal,{
@@ -3554,12 +3565,9 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  if(tidalOffer)(job.phaseTidalPulls1061??=new Map()).set(id,tidalOffer);
  if(!arcOffer){answer(play,!!tidalOffer);return}
  const arcPlay={hero,reward:play.reward,options:arcOffer.options,tidalPullOffered:!!tidalOffer};
- (job.phaseArcLightning1061??=new Map()).set(id,arcPlay);
+ const choice=offerPhaseArcLightningChoice1061(r,rn,job,id,arcPlay);
  if(arcPlay.options.length===1){answer(play,!!tidalOffer,phaseArcLightningResult1061(arcPlay,arcPlay.options[0]));return}
- const choice={id,hero,ability:'EQ070.ArcLightning',prompt:'Choose another Enemy in the same Location to suffer 1 Lightning Damage.',
-  options:arcPlay.options.map(({id,label})=>({id,label})),hand:[],jobToken:job.token,resolverRole:job.resolverRole,
-  phaseArcLightning1061:true};
- rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+ offerEnemyChoice1074(r,rn,choice);
 }
 function equipmentReactionResultError1061(before,next,defeats,braceRewards=[]){
  if(!defeats.length)return null;
@@ -3852,6 +3860,9 @@ function offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject){
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
  return true;
 }
+function phaseWandReprisals1061(job){
+ return [...(job?.postDamageCounterPlays1061?.values()||[])].filter(play=>play.arcLightning1061);
+}
 function validatePhaseDragonfire1061(job,before,next){
  const field=enemyWorld1074.dragonfireField,prior=before[field]||{},expected={...prior};
  for(const play of job?.dragonfireOverwatchPlays?.values()||[]){
@@ -3859,13 +3870,19 @@ function validatePhaseDragonfire1061(job,before,next){
   if(!old||zones.discard.filter(card=>card.uid===play.cardUid&&card.id===old.id).length!==1||
      [...zones.hand,...zones.deck].some(card=>card.uid===play.cardUid))return 'Rowan must spend the approved Overwatch card.';
  }
+ const wandReprisals=phaseWandReprisals1061(job);
+ if(wandReprisals.some(play=>!play.settled?.enemyId))return 'The Enemy job must settle the approved Static Reprisal.';
+ const immediateCost=wandReprisals.filter(play=>play.immediate).length;
+ if(immediateCost&&getHeroActions3300(next,'Malachar')>getHeroActions3300(before,'Malachar')-immediateCost)
+  return 'Static Reprisal must spend the saved Action.';
  for(const play of job?.postDamageCounterPlays1061?.values()||[]){
   const old=heroCardZones3310(before,play.hero).hand.find(card=>card.uid===play.cardUid&&card.id===play.cardId);
   const zones=heroCardZones3310(next,play.hero);
   if(!old||zones.discard.filter(card=>card.uid===play.cardUid&&card.id===play.cardId).length!==1||
      [...zones.hand,...zones.deck].some(card=>card.uid===play.cardUid))return play.hero+' must discard the approved counterattack Reaction.';
   const enemy=enemyMap3301(next).get(play.enemyId)?.enemy;
-  if(enemy&&play.settled?.afterHp!=null&&Number(enemy.hp)>play.settled.afterHp)return 'The result must include the approved Basic Attack.';
+  if(enemy&&play.settled?.afterHp!=null&&Number(enemy.hp)>play.settled.afterHp)
+   return play.arcLightning1061?'The result must include the approved Static Reprisal damage.':'The result must include the approved Basic Attack.';
  }
  const maulReceipts={};
  const maulPlays=[...(job?.postDamageCounterPlays1061?.values()||[]),...(job?.lyraPlays1061?.values()||[]),...(job?.bracePlays?.values()||[])];
@@ -3964,25 +3981,39 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   }
   if(play.settled){
    if(!isDeepStrictEqual(play.strike,request.strike??null)){reject('This counterattack was already settled.');return}
+   if(play.arcLightningSource1061){
+    const arc=job.phaseArcLightning1061.get(play.arcLightningSource1061);
+    if(!arc.result){reject('Wait for the Wand of Sparks wielder’s Arc Lightning choice.');return}
+    const {hero,credited,reaction,reward,...phaseArcLightning1061}=arc.result;
+    answer({...play.settled,phaseArcLightning1061,arcLightningSource1061:play.arcLightningSource1061});return;
+   }
    if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))answer(play.settled);
    return;
   }
-  if(play.apprentice&&!request.strike){reject('The approved Static Reprisal needs its direct Lightning damage receipt.');return;}
+  if((play.apprentice||play.arcLightning1061)&&!request.strike){reject('The approved Static Reprisal needs its direct Lightning damage receipt.');return;}
   if((play.bloodletterCounterRequired1061||play.heavyCrossbowCopy)&&!request.strike){
    reject('The approved counterattack needs its Basic Attack receipt.');return;
   }
   if(play.vampiricCounterRequired&&!request.strike){reject('The approved Vampiric Longsword counterattack needs its Basic Attack receipt.');return}
+  let arcOffer;
+  const onLightning=play.arcLightning1061?(trial,enemy,damage)=>{
+   const routes={...request.arcLightningRoutes1061};
+   if(play.hit.enemyRoute)routes[play.enemyId]=play.hit.enemyRoute;
+   arcOffer=phaseArcLightningOffer1061(g,trial,enemy,job,hero,id,damage,
+    {enemyId:play.enemyId,enemyKey:play.hit.enemyKey,arcLightningRoutes1061:routes});
+  }:undefined;
   const result=request.strike==null?{}:dragonfireCounter1061.settle(projectPhaseHeavyCrossbow1061(g,job),play,request.strike,{
-   withRules:withEnemyRules1074,allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
+   onLightning,withRules:withEnemyRules1074,allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
    flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job),
    divineResolve:(trial,hero,enemy)=>stagePhaseDivineResolve1061(g,job,trial,hero,enemy),
   });
+  if(arcOffer?.error){reject(arcOffer.error);return}
   if(result?.error){
    if(request.strike?.maulWeapon1061!==undefined||
       maulOfTheMountain1061.weapon(g,hero)&&request.strike?.attack?.weaponAttack===true){
     play.maulProofRejected=true;reject(result.error);return;
    }
-   if(play.heavyCrossbowCopy||play.apprentice){reject(result.error);return;}
+   if(play.heavyCrossbowCopy||play.apprentice||play.arcLightning1061){reject(result.error);return;}
    if(play.bloodletterCounterRequired1061){
     play.bloodletterCounterRejected1061=true;reject(result.error);return;
    }
@@ -3996,6 +4027,16 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   delete play.bloodletterCounterRejected1061;
   if(result?.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
   play.strike=clone3301(request.strike??null);play.settled=result||{};
+  if(arcOffer){
+   play.arcLightningSource1061=id;
+   const arc={hero,options:arcOffer.options,counter:result},choice=offerPhaseArcLightningChoice1061(r,rn,job,id,arc);
+   if(arc.options.length===1){
+    const phaseArcLightning1061=phaseArcLightningResult1061(arc,arc.options[0]);
+    choice.result={id,...result,phaseArcLightning1061};
+    answer({...result,phaseArcLightning1061});return;
+   }
+   offerEnemyChoice1074(r,rn,choice);return;
+  }
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))answer(play.settled);
   return;
  }
@@ -4015,6 +4056,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  const cost=proof.apprentice?.cost??rule.cost;
  if(Number(unit?.actions||0)-Number(unit?.attackOnlyActions||0)<alreadyPaid+cost){answer({optionId:'decline'});return}
  if(enemyWorld1074.bloodletterAxe(g,hero))proof.bloodletterCounterRequired1061=true;
+ if(rule.direct&&statusRules33627.wearWeapon(g,hero,'EQ070'))proof.arcLightning1061=true;
  const damage=proof.hit.heroHpBefore-proof.hit.heroHpAfter;
  const prompt=rule.direct?`${proof.enemyName} damaged ${hero}. Deal 2 Lightning damage to it?`:
   `${proof.enemyName} dealt ${damage} damage. Make a Basic Attack against it?`;
@@ -5006,8 +5048,11 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(stageJob?.token!==c.jobToken||ws.role!==c.hero||!approved||play.result){
    reject('Only the Wand of Sparks wielder may answer the current Arc Lightning choice.');return;
   }
-  result.used=true;result.reward=play.reward;
-  if(play.tidalPullOffered)result.tidalPullOffered=true;
+  if(play.counter)Object.assign(result,play.counter);
+  else{
+   result.used=true;result.reward=play.reward;
+   if(play.tidalPullOffered)result.tidalPullOffered=true;
+  }
   result.phaseArcLightning1061=phaseArcLightningResult1061(play,approved);
  }
  if(c.phaseTidalPull1061){
@@ -7705,7 +7750,7 @@ wss.on('connection',ws=>{
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validatePhaseApprenticeReactions1061(job,prior,next,{immediate:true})||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
    const reactionSource=(!isDeepStrictEqual(prior[enemyWorld1074.militiaSpearField],next[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
-    (job.holdTheLine1061?.size?'Hold the Line':null)||(job.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||(job.perfectRiposte1061?'Perfect Riposte':null)||(job.rageBeyondDeath1061?'Rage Beyond Death':null)||(job.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(job)).length?'Heavy Crossbow':null)||(sweep?'Wolf Rider Sweep':null)||(statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ077')?'Wooden Buckler':
+    (job.holdTheLine1061?.size?'Hold the Line':null)||(job.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||(phaseWandReprisals1061(job).length?'Static Reprisal':null)||(job.perfectRiposte1061?'Perfect Riposte':null)||(job.rageBeyondDeath1061?'Rage Beyond Death':null)||(job.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(job)).length?'Heavy Crossbow':null)||(sweep?'Wolf Rider Sweep':null)||(statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ077')?'Wooden Buckler':
     statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ081')?'Padded Gambeson':null)||
     (phaseCounterWounds1061(job).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(next.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(next)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(next)?'The Veiled Sovereign defeat':null)||(job.arcaneWardEntry1061?'Arcane Ward':job.arcaneBarrierPlays1061?.size?'Arcane Barrier':job.spellReflectionPlays1061?.size?'Spell Reflection':job.blinkPlays1061?.size?'Blink':job.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||enemyWorld1074.M.routeAidUsed(prior,next)||(!isDeepStrictEqual(prior[bearHidePadding1061.field],next[bearHidePadding1061.field])?'Bear-Hide Padding':prior[wargHunterSalve1061.field]?'Warg-Hunter Salve':job.stormwovenReprisals1061?.size?'Static Reprisal':
     phaseVampiricCounterUses1061(job).length?'Vampiric Longsword':phaseDragonfireReceipts1061(job).length?'Dragonfire Ember':reactionDefeats[0]?.reaction||
@@ -10434,7 +10479,7 @@ wss.on('connection',ws=>{
    const ritualRound=!failedQuestReset3302&&resolvedGame.round>t.round;
    const ritualPhase=ritualRound&&Object.values(priorGame.tiles||{}).some(firstVisit1061.ritualCircle);
    const phaseSaveSource=(!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
-    (phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(scoutPatrol1061.lostChildRescues(priorGame).length?'Lost Child rescue':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
+    (phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||(phaseWandReprisals1061(phaseReactions).length?'Static Reprisal':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(scoutPatrol1061.lostChildRescues(priorGame).length?'Lost Child rescue':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
     (!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ081')?'Padded Gambeson':null)||
     (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.blinkPlays1061?.size?'Blink':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
     reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
