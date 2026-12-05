@@ -92,9 +92,22 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       if (equipped) g.equipped.Aldric[stormwoven ? 'Armor' : 'Weapon'] = base;
       else addInventoryItem('Aldric', base, 'equipment', 1);
     }
-    if (!stock && (stormwoven || flamingSword)) {
-      const result = stormwoven ? 'EQ090' : 'EQ006';
-      g.equipmentDecks.Epic = g.equipmentDecks.Epic.filter(id => id !== result);
+    if (!smelt) {
+      const result = flamingSword ? 'EQ006' : arcaneBallista ? 'EQ058' : stormwoven ? 'EQ090' : 'EQ057';
+      const deck = g.equipmentDecks.Epic;
+      const startingGearIndex = g.inventory.Aldric.findIndex(row => row.id === result);
+      // Advanced starts draw one random Epic card. If it is the test result,
+      // return that physical copy to its deck before opening the Forge.
+      if (startingGearIndex >= 0) {
+        if (deck.includes(result) || g.inventory.Aldric[startingGearIndex].qty !== 1) {
+          throw Error('Unexpected duplicate starting Equipment: ' + result);
+        }
+        g.inventory.Aldric.splice(startingGearIndex, 1);
+        deck.push(result);
+      }
+      const index = deck.indexOf(result);
+      if (index < 0) throw Error('Missing printed Epic Equipment: ' + result);
+      if (!stock) deck.splice(index, 1);
     }
     lobbySetMultiplayerControls('local', 'LOCAL-COAL-ARCANE-FORGE', 'Aldric');
     lobbyClose();
