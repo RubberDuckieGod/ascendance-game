@@ -1230,3 +1230,65 @@ test('Steel Longsword Riposte replays an authenticated Enemy-phase block once an
  const rejoin=await connect(name,'Lyra');await rejoin.wait(rejoin.send('JOIN',{}),m=>m.type==='ROOM_STATE');
  assert.deepEqual((await rejoin.canonical()).data.game[field],pick);
 });
+
+test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job and stays spent in the ordinary phase',{timeout:20000},async()=>{
+ const kept={id:'H002-001',name:'Quick Slash',uid:'immediate-unused-lyra-card',cost:1,speed:'Action'};
+ const {a,b,name}=await room('E032',{enemy:{hp:16,max:28},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.equipped.Lyra.Weapon='EQ004';
+  g.lyra.conditions=[{name:'Barrier',remaining:2}];g.lyraHand=[kept];
+  g.tiles['0,0'].enemies.push({...copy(C.byId.E001),enemyId:'E001',enemyUid1074:'wrong-immediate-enemy',
+   hp:6,max:6,conditions:[],enemyState1074:{}});
+ }});
+ const field=W.steelLongswordRiposteField;
+ const trigger=await hit(a,3);
+ assert.equal(trigger.ack.type,'COMBAT_COMMAND_ACK',trigger.ack.data.reason);
+ const at=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await a.wait(at,m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ const state=copy(job.state),initial=state.game,king=W.find(initial,job.enemyId,false).en;
+ const witness=async(game,enemy)=>{
+  await W.activationStart(game,enemy);
+  return {hitId:enemy.enemyState1074.activationToken+'/1',melee:true,enemyId:enemy.roomEnemyId3301,enemyKey:'0,0',
+   enemyHpBefore:enemy.hp,beforeState:copy(enemy.enemyState1074),heroHpBefore:game.lyra.hp,heroHpAfter:game.lyra.hp,
+   heroConditions:[{name:'Barrier',remaining:1}],enemyConditions:copy(enemy.conditions)};
+ };
+ const original=await witness(initial,king);
+ const request=(client,id,phaseTxnId,hit)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{
+  id,phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',[field]:hit,
+ }),m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ assert.equal((await request(b,'IMMEDIATE-OTHER-WORKER',job.token,original)).type,'ENEMY_CHOICE_REJECTED1074');
+ const wrongGame=copy(initial),other=W.find(wrongGame,'wrong-immediate-enemy',false).en;
+ assert.match((await request(a,'IMMEDIATE-WRONG-ENEMY',job.token,await witness(wrongGame,other))).data.reason,/original attacker/);
+ const accepted=await request(a,'IMMEDIATE-RIPOSTE',job.token,original),receipt=accepted.data.riposte;
+ assert.equal(accepted.type,'ENEMY_CHOICE_RESULT1074',accepted.data.reason);
+ assert.ok(receipt.damage>0);assert.equal(receipt.enemyId,king.roomEnemyId3301);
+ assert.deepEqual((await request(a,'IMMEDIATE-RIPOSTE-REPLAY',job.token,original)).data.riposte,receipt);
+
+ W.state(initial).pending=W.state(initial).pending.filter(e=>!(e.type==='immediateActivation'&&(e.targetUid||e.sourceUid)===job.enemyId));
+ W.activationEnd(initial,king);
+ king.hp=receipt.hpAfter;
+ initial.lyra.conditions=original.heroConditions;
+ const finish={token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state};
+ const missingAt=a.send('ENEMY_ACTIVATION_RESULT1074',finish);
+ assert.match((await a.wait(missingAt,m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).data.reason,/exactly the approved Steel Longsword/);
+ initial[field]=receipt;
+ const goodAt=a.send('ENEMY_ACTIVATION_RESULT1074',finish);
+ const ack=await a.wait(goodAt,m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(ack.type,'ENEMY_ACTIVATION_ACK1074',ack.data.reason);
+ const committed=(await b.canonical()).data.game;
+ assert.deepEqual(committed[field],receipt);
+ assert.deepEqual(committed.lyraHand,[kept]);
+ assert.equal(committed.lyra.actions,job.state.game.lyra.actions);
+ assert.equal(one(committed).hp,receipt.hpAfter);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game[field],receipt);
+
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const roundAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const roundJob=(await a.wait(roundAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const after=copy((await a.canonical()).data.game);
+ const repeated=await request(a,'RIPOSTE-SECOND-USE-SAME-ROUND',roundJob.phaseTxnId,await witness(after,one(after)));
+ assert.match(repeated.data.reason,/unused Riposte this round/);
+ assert.deepEqual((await b.canonical()).data.game[field],receipt);
+});

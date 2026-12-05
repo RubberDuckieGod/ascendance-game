@@ -3,9 +3,9 @@
  const dep=(file,key)=>()=>typeof module==='object'&&module.exports?require(file):root[key];
  const api=factory(dep('./enemy-world-v1074.js','ascEnemyWorld1074'),dep('./status-rules-33627.js','ascStatusRules33627'),
   dep('./garruk-titan-unbound-1061.js','ascGarrukTitan1061'),dep('./enemy-hero-attack-v1074.js','ascEnemyHeroAttack1074'),
-  dep('./healing-summons-rules-33627.js','ascHealingSummonsRules33627'));
+  dep('./healing-summons-rules-33627.js','ascHealingSummonsRules33627'),dep('./maul-of-the-mountain-1061.js','ascMaulOfTheMountain1061'));
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ascGarrukRelentlessFury1061=api;
-})(globalThis,(world,status,basic,attacks,healing)=>{
+})(globalThis,(world,status,basic,attacks,healing,maul)=>{
  'use strict';
  const hero='Garruk',field='garrukRelentlessFury1061';
  const scope=g=>JSON.stringify([g?.campaign?.instanceId32537??null,g?.campaign?.currentQuest||g?.scenario||null,
@@ -44,6 +44,7 @@
   const state=receipt(g),offer=pending(g,h);
   if(!activeTurn(g,h,context.turnHero)||context.passed||!offer||request.offerId!==offer.id)
    return {error:'Relentless Fury requires the current offer from Garruk’s actual defeat.'};
+  if(maul().pending(g,hero).length)return {error:'Resolve the Earthbreaker choice before using Relentless Fury.'};
   if(request.targetId===null){
    state.offer=null;state.declined=true;return {relentlessPending:false,declined:true};
   }

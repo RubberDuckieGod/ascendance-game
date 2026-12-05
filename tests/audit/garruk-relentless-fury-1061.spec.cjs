@@ -32,7 +32,7 @@ async function join(page,room,hero){
  await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-function setup({local,useCard}){
+function setup({local,useCard,maul=false}){
  init('Q003',['Garruk','Aldric']);lobbyClose();
  if(local)lobbySetMultiplayerControls('local','LOCAL-RELENTLESS-FURY','Garruk');
  Object.assign(g.campaign,{instanceId32537:'native-relentless-fury',downtime:false});
@@ -57,12 +57,20 @@ function setup({local,useCard}){
   }
   hero.deck.push(...otherCopies);
  }
- const deck=g.equipmentDecks.Uncommon;
- if(!deck.includes('EQ004'))throw Error('The fixture needs the available Steel Longsword.');
- deck.splice(deck.indexOf('EQ004'),1);
- const equipped=g.equipped.Garruk??={};
- if(equipped.Weapon)addInventoryItem('Garruk',equipped.Weapon,'equipment',1);
- Object.assign(equipped,{Weapon:'EQ004',Offhand:null,Shield:null,Accessory:[]});
+ const weapon=maul?'EQ023':'EQ004',deck=g.equipmentDecks[maul?'Rare':'Uncommon'],index=deck.indexOf(weapon);
+ if(index<0)throw Error('The fixture needs the stock Weapon.');
+ deck.splice(index,1);
+ if(maul){
+  addInventoryItem('Garruk',weapon,'equipment',1);equipInventoryItem('Garruk','equipment:'+weapon);
+  if(g.equipped.Garruk.Weapon!==weapon)throw Error('Garruk could not equip the stock Maul.');
+  const emberIndex=g.lootDeck.indexOf('LT147');
+  if(emberIndex<0)throw Error('The fixture needs the one stocked Dragonfire Ember.');
+  g.lootDeck.splice(emberIndex,1);addInventoryItem('Garruk','LT147','loot',1);
+ }else{
+  const equipped=g.equipped.Garruk??={};
+  if(equipped.Weapon)addInventoryItem('Garruk',equipped.Weapon,'equipment',1);
+  Object.assign(equipped,{Weapon:weapon,Offhand:null,Shield:null,Accessory:[]});
+ }
  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
   professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
  const enemies=tile.enemies;tile.enemies=[];tile.facilities=['Enchanting Table'];
@@ -71,7 +79,7 @@ function setup({local,useCard}){
  if(ascDowntimeRules33622.act(g,'Garruk','Craft').error)throw Error('The etched weapon fixture needs the actual Craft activity.');
  const target=ascDowntimeRules33622.craftState(g,'Garruk','CR183').targets?.find(row=>row.slot==='Weapon');
  const mount=ascDowntimeRules33622.craft(g,'Garruk','CR183',{targetReference:target?.reference});
- if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Garruk','EQ004')!==1)throw Error(mount.error||'The sword was not etched.');
+ if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Garruk',weapon)!==1)throw Error(mount.error||'The Weapon was not etched.');
  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;tile.enemies=enemies;
  enemies[0].hp=1;
  g.roomAuthority3300={version:'3.36.21',round:g.round,phase:'Hero Phase',turnHero:'Garruk',seq:4,activationSeq:1,
@@ -82,8 +90,13 @@ function setup({local,useCard}){
  return state;
 }
 function state(){
+ const maul=ascMaulOfTheMountain1061.pending(g,'Garruk');
  return {fury:g.garrukRelentlessFury1061,kills:Number(g.heroKills3259?.Garruk||0),actions:runtimeHeroState('Garruk').actions,weapon:g.equipped.Garruk.Weapon,instance:g.equippedInstances1061.Garruk.Weapon.instanceId,
-  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp])))};
+  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
+  locations:Object.fromEntries(Object.entries(g.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>[enemy.name,key]))),
+  maul,maulTargets:maul.map(offer=>{
+   const entry=ascEnemyWorld1074.find(g,offer.target);return entry?.en.roomEnemyId3301||entry?.uid;
+  }),ember:g.dragonfireEmber1061?.Garruk||null};
 }
 async function attack(page,followup,useCard){
  const options=[];
@@ -161,5 +174,39 @@ for(const [online,useCard] of [[false,false],[true,false],[true,true]])test(`Rel
    turn:g.roomAuthority3300})).catch(()=>null);
   await info.attach('Relentless Fury diagnostics',{contentType:'application/json',body:JSON.stringify({errors,snapshot})});
   throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+test('An etched Maul and carried Ember follow the actual Relentless Fury defeat in a room',async({browser})=>{
+ test.setTimeout(75000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [garruk,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await Promise.all([visit(garruk),visit(peer)]);
+  const seed=await garruk.evaluate(setup,{local:false,useCard:false,maul:true}),room='MAULRELENTLESSFURY'+Date.now();
+  await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:seed}));
+  await join(garruk,room,'Garruk');await join(peer,room,'Aldric');
+  const before=await garruk.evaluate(state);
+  const firstAttack=await garruk.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Garruk',{key:'0,0'}));
+  expect(firstAttack.breakdown.progression).toBe(1);
+  const unetchedFollowUp=firstAttack.attackValue-1;
+  const extraDamage=unetchedFollowUp+2;
+  await attack(garruk,'Extra Raider',false);
+  const panel=garruk.getByRole('group',{name:'Earthbreaker choice'});
+  await expect(panel).toContainText('Extra Raider');
+  const waiting=await garruk.evaluate(state);
+  expect(waiting).toMatchObject({actions:0,kills:before.kills+1,weapon:'EQ023',instance:before.instance,
+   hp:{'Extra Raider':50-extraDamage,'Adjacent Raider':50},fury:{offer:null,attack:{damage:extraDamage,etched:true,
+    weapon:{id:'EQ023',instanceId:before.instance}}},ember:{eventId:expect.stringContaining('Relentless Fury:')}});
+  expect(waiting.hp['Primary Raider']).toBeUndefined();
+  expect(waiting.maul[0].weapon).toBe(before.instance);
+  expect(waiting.maulTargets).toEqual([waiting.fury.attack.enemyId]);
+  await expect.poll(()=>peer.evaluate(state)).toEqual(waiting);
+  await expect(peer.getByRole('group',{name:'Earthbreaker choice'})).toHaveCount(0);
+  await panel.getByRole('button',{name:/^Push to /}).click();
+  await expect.poll(async()=>(await garruk.evaluate(state)).locations['Extra Raider']).toBe('1,0');
+  const committed=await garruk.evaluate(state);
+  expect(committed).toMatchObject({actions:0,maul:[],hp:waiting.hp,ember:waiting.ember});
+  await expect.poll(()=>peer.evaluate(state)).toEqual(committed);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

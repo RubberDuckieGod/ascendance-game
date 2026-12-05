@@ -40,6 +40,57 @@ test.afterAll(async () => {
 const falchion = { id: 'CR017', name: 'Goblin-Cleaver Falchion', materials: [['LT039', 2], ['LT073', 1]], gold: 45 };
 const trophy = { id: 'CR185', name: 'Goblin Captain Trophy', materials: [['LT043', 1]], gold: 10 };
 
+test('LT122 moves from the real Q001 Lookout Captain into Party Quest Items after a solo Attack', async ({ page }) => {
+  page.on('dialog', async dialog => {
+    if (dialog.type() !== 'prompt') return dialog.dismiss();
+    const captain = dialog.message().split('\n').find(line => /\bGoblin Captain\b/.test(line));
+    const option = captain?.match(/^\s*(\d+)/)?.[1];
+    if (option) return dialog.accept(option);
+    return dialog.dismiss();
+  });
+  await page.goto(server.url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.ascEnemyRuntime1074?.ready() && window.ascCaptainsOrders1061);
+  await page.evaluate(() => {
+    init('Q001', ['Rowan']);
+    lobbySetMultiplayerControls('local', 'CAPTAIN-ORDERS-DRAFT', 'Rowan');
+    lobbyClose();
+    const stonebrook = g.tiles['0,0'], lookout = g.pool.find(tile => tile.id === 'L006');
+    if (stonebrook?.id !== 'L000' || !lookout) throw Error('Expected the printed Q001 route and objective.');
+    // This checkpoint is after the opening ordinary Enemy, before the first Lookout reveal.
+    stonebrook.enemies = [];
+    g.pool = [lookout];
+    g.activeHero = 'Rowan';
+    const deck = g.equipmentDecks.Rare, crossbow = deck.indexOf('EQ056');
+    if (crossbow < 0) throw Error('Use the stocked Sniper Crossbow for the paid ranged attacks.');
+    g.equipped.Rowan.Weapon = deck.splice(crossbow, 1)[0];
+    Object.assign(runtimeHeroState('Rowan'), { actions: 3, x: 0, y: 0 });
+    Math.random = () => 0.99;
+    render();
+  });
+  const snapshot = () => page.evaluate(() => ({
+    source: g.captainsOrdersSource1061, receipt: g.campaign.captainsOrders1061,
+    items: [...g.partyQuestItems], inDeck: g.lootDeck.includes('LT122'), quest: g.campaign.questStatus.Q001 || 'Available',
+    enemies: Object.values(g.tiles).find(tile => tile.id === 'L006')?.enemies.map(en => ({ id: en.workbookId, hp: en.hp })),
+    actions: runtimeHeroState('Rowan').actions,
+  }));
+  expect(await snapshot()).toEqual({ items: [], inDeck: false, quest: 'Available', actions: 3 });
+  await page.locator('#explore').click();
+  await page.locator('#placements').getByRole('button', { name: 'Place S · rotate 0°', exact: true }).click();
+  await expect.poll(snapshot).toMatchObject({ source: { stage: 'alive', stock: 'reserved' },
+    enemies: [{ id: 'E006', hp: 10 }, { id: 'E004', hp: 4 }], actions: 2, items: [] });
+  const source = (await snapshot()).source;
+  for (let index = 0; index < 2; index++) {
+    if ((await snapshot()).items.includes('LT122')) break;
+    await page.locator('#attack').click();
+    if (index === 0) await expect.poll(snapshot).toMatchObject({ actions: 1 });
+  }
+  await expect.poll(snapshot).toMatchObject({ items: ['LT122'], inDeck: false, source: { stage: 'awarded' },
+    receipt: { uid: source.uid, itemId: 'LT122', hpAfter: 0, actor: 'Rowan' }, quest: 'Available' });
+  const saved = await page.evaluate(() => buildSaveFile('Captain’s Orders'));
+  expect(saved.state.game.campaign.captainsOrders1061.uid).toBe(source.uid);
+  expect(saved.state.game.partyQuestItems).toEqual(['LT122']);
+});
+
 async function open(page) {
   page.on('dialog', dialog => dialog.dismiss());
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });

@@ -779,10 +779,11 @@ function steelLongswordRiposteWeapon(g,hero){
  const item=gear?.equippedAt(g,hero,slot);
  return {id:'EQ004',slot,instanceId:item?.id==='EQ004'?item.instanceId:null};
 }
-function steelLongswordRiposteReady(g,hero,en){
+function steelLongswordRiposteReady(g,hero,en,{immediate=false}={}){
  const weapon=steelLongswordRiposteWeapon(g,hero),target=find(g,en,false),round=Number(g.round);
  const scope=stormwovenScope(g),prior=g[steelLongswordRiposteField];
- if(!weapon||!target||!['World Phase','Enemy Phase'].includes(g.phase)||S.isConcealed(en)||
+ const enemyPhase=g.phase==='World Phase'||g.phase==='Enemy Phase'||immediate&&g.phase==='Hero Phase';
+ if(!weapon||!target||!enemyPhase||S.isConcealed(en)||
     target.key!==key(pos(g,hero))||target.t.revealed===false||
     target.t.unrevealed||target.t.faceDown||g.campaign?.downtime||g.campaign?.campaignEnded||
     prior?.scope===scope&&prior.round===round||party(g).some(h=>body(g,h)?.equipmentLoot33612?.['eq004:round']===round))return null;
@@ -801,7 +802,7 @@ function preserveSteelLongswordRiposte(before,next,{freshAttempt=false}={}){
 }
 function steelLongswordRiposte(g,hero,en,hit,options={}){
  const plan=hit?.melee===true&&hit.heroHpBefore>0&&hit.heroHpBefore===hit.heroHpAfter&&
-  hit.heroHpAfter===num(body(g,hero)?.hp)&&steelLongswordRiposteReady(g,hero,en);
+  hit.heroHpAfter===num(body(g,hero)?.hp)&&steelLongswordRiposteReady(g,hero,en,options);
  if(!plan)return null;
  const {weapon,target,scope,round}=plan,enemyId=en.roomEnemyId3301||target.uid,eventId=hit.hitId;
  const basic=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
@@ -904,6 +905,10 @@ function damageEnemy(g,en,amount,attack={},options={}){
   {beforeHp:before,log:message=>log(options,message)});
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
  if(before>0&&en.hp===0&&q039IsMatron(g,en))q039Quest(g).flags.q039MatronDefeat={uid:q.uid,round:g.round};
+ if(before>0&&en.hp===0&&enemyId(en)==='E006'){
+  const orders=typeof module==='object'&&module.exports?require('./captains-orders-1061.js'):globalThis.ascCaptainsOrders1061;
+  orders?.recordDefeat(g,en,{hpBefore:before,actor:hero,eventId:attack.eventId});
+ }
  if(before>0&&en.hp===0){recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en);owlbearHunt()?.recordDefeat(g,en,hero)}
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}

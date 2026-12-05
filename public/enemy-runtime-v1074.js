@@ -402,7 +402,7 @@ function finishAegisGroups(game,groups,ability){
   H.finishAegis(game,active.aegis,{log});delete active.aegis;
  }
 }
-async function begin(en){
+async function begin(en,{immediate=false}={}){
  if(!handles(en)||openActivations.has(en))return;
  ensure();openActivations.add(en);
  const game=G();let groups=new Map();
@@ -410,7 +410,7 @@ async function begin(en){
   groups=await elaraProtection(en,'activationStart',plan);
   return W.applyPlan(game,en,plan,aegisEffectOptions(game,groups));
  }}));
- enemyTurns.push({game,enemy:en,id:en.enemyState1074.activationToken,shieldWearers:new Set()});
+ enemyTurns.push({game,enemy:en,id:en.enemyState1074.activationToken,immediate,shieldWearers:new Set()});
  await drain(groups);finishAegisGroups(game,groups);
 }
 async function finish(en){
@@ -460,9 +460,9 @@ async function travel(en,target){
  }
  delete en.enemyMovementEnded1074;await drain();return choose(en,true);
 }
-async function activate(en,{started=false,extra=false,statusAlreadyStarted=false}={}){
+async function activate(en,{started=false,extra=false,statusAlreadyStarted=false,immediate=false}={}){
  const gg=G();if(!handles(en)||num(en.hp)<=0)return;let ownStatus=false;
- if(!started){if(!statusAlreadyStarted){const st=ascStatus33627.enemyStart(en,findE(en));ownStatus=true;if(!st.alive||st.stunned||st.standing){if(st.removedStatus)await offerMaleficEcho(en,st.removedStatus);ascStatus33627.enemyEnd(en,findE(en));return}}await begin(en)}
+ if(!started){if(!statusAlreadyStarted){const st=ascStatus33627.enemyStart(en,findE(en));ownStatus=true;if(!st.alive||st.stunned||st.standing){if(st.removedStatus)await offerMaleficEcho(en,st.removedStatus);ascStatus33627.enemyEnd(en,findE(en));return}}await begin(en,{immediate})}
  try{
   if(num(en.hp)<=0)return;
   const section=W.q052SectionTarget(gg,en,options());
@@ -680,8 +680,9 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
 }
 function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}
 async function steelLongswordRiposte1061(game,en,hero,before,after){
- if(G()!==game||before!==after||enemyAttack?.meta.melee!==true||immediateWorker||
-    !enemyTurns.some(turn=>turn.game===game&&turn.enemy===en)||!W.steelLongswordRiposteReady(game,hero,en))return;
+ const turn=enemyTurns.findLast(turn=>turn.game===game&&turn.enemy===en);
+ if(G()!==game||before!==after||enemyAttack?.meta.melee!==true||!turn||
+    !W.steelLongswordRiposteReady(game,hero,en,turn))return;
  const phaseTxnId=equipmentPhaseId(),bound=boundObjectiveRoom(),target=W.find(game,en,false),hitId=enemyHitId1061(en);
  const hit={hitId,melee:true,heroHpBefore:before,heroHpAfter:after};
  let expectation;
@@ -697,7 +698,7 @@ async function steelLongswordRiposte1061(game,en,hero,before,after){
  }
  let result;
  damageDepth++;
- try{result=W.steelLongswordRiposte(game,hero,en,hit,options())}finally{damageDepth--}
+ try{result=W.steelLongswordRiposte(game,hero,en,hit,options({immediate:turn.immediate}))}finally{damageDepth--}
  if(expectation&&(!result||JSON.stringify(expectation)!==JSON.stringify(result.receipt)))throw Error('Steel Longsword Riposte no longer matches the authenticated Enemy turn.');
  if(!result?.defeated)return;
  if(typeof window.recordKill32521==='function')window.recordKill32521(hero,en,'Steel Longsword — Riposte');
@@ -843,7 +844,7 @@ async function drain(elaraGroups){
    if(e.sourceId==='Q030')W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
    const en=W.find(gg,e.targetUid)?.en;
    const durable=['Q039','Q057','Q060'].includes(e.sourceId);
-   if(en&&(!durable||en.hp>0)){log(en.name+' immediately activates ('+e.ability+').');await activate(en,{extra:true})}
+   if(en&&(!durable||en.hp>0)){log(en.name+' immediately activates ('+e.ability+').');await activate(en,{extra:true,immediate:true})}
    if(durable)W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
   }
   else if(e.type==='moveEnemy'){const en=W.find(gg,e.targetUid)?.en;if(en)await moveEnemy(en,e.toKey,e)}
@@ -1807,7 +1808,7 @@ function installRoom(){
      if(data.sourceHash1074!==C.source.sha256)throw Error('The room Enemy rules version differs; refresh the game.');
      window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}
      immediateWorker=true;immediateJobId=data.token;window.ascEnemyImmediateWorker1074=true;document.body.classList.add('roomResolving3300');G().enemyImmediateWorker1074=true;Math.random=random;ensure();const en=W.find(G(),data.enemyId)?.en;if(!en)throw Error('The immediate Enemy is no longer in play.');W.state(G()).pending=W.state(G()).pending.filter(e=>!(e.type==='immediateActivation'&&[W.uid(G(),en),String(en.roomEnemyId3301),String(en.enemyUid1074)].includes(String(e.targetUid))));
-     await activate(en,{extra:true});await drain();delete G().enemyImmediateWorker1074;delete G().pendingEnemyEvents1074;delete G().pendingEnemyMoves1074;delete G().pendingEnemyHeroEffects1074;
+     await activate(en,{extra:true,immediate:true});await drain();delete G().enemyImmediateWorker1074;delete G().pendingEnemyEvents1074;delete G().pendingEnemyMoves1074;delete G().pendingEnemyHeroEffects1074;
      // This snapshot carries the entire activation. Keep ordinary ledger diffs
      // from sending its damage, movement, or reactions again after unlocking.
      window.ascCombat33621?.rebase('immediate-enemy-result');
@@ -2125,6 +2126,7 @@ function renderRelentlessFury1061(){
  furyPrompted1061=offer.id;
  queueMicrotask(async()=>{
   if(game!==G()){furyPrompted1061=null;renderRelentlessFury1061();return}
+  if(window.ascMaulOfTheMountain1061?.pending(game).length){furyPrompted1061=null;return}
   if(rules.pending(game,h)?.id!==offer.id)return;
   const targets=rules.targets(game),lines=targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
   const raw=targets.length?prompt('Relentless Fury — choose a different Enemy here for the free Basic Attack.\n0. Decline\n'+lines.join('\n')):null;
@@ -2149,11 +2151,12 @@ function renderTitanFollowUp1061(){
  const titan=window.ascGarrukTitan1061,game=G();
  if(!game)return;
  const offer=titan?.pending(game,controlledHero());
- if(!offer||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
+ if(!offer||window.ascMaulOfTheMountain1061?.pending(game).length||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
     online()&&window.ascRoomTurn33618?.state()?.turnHero!=='Garruk')return;
  titanPrompted1061=offer.id;
  queueMicrotask(async()=>{
   if(game!==G()){titanPrompted1061=null;renderTitanFollowUp1061();return}
+  if(window.ascMaulOfTheMountain1061?.pending(game).length){titanPrompted1061=null;return}
   if(titan.pending(game,'Garruk')?.id!==offer.id)return;
   const targets=titan.targets(game),list=targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
   const raw=targets.length?prompt('Titan Unbound — choose a different Enemy here for the extra Basic Attack.\n0. Decline\n'+list.join('\n')):null;

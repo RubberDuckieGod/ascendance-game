@@ -4,9 +4,9 @@
  const api=factory(dep('./enemy-world-v1074.js','ascEnemyWorld1074'),dep('./status-rules-33627.js','ascStatusRules33627'),
   dep('./healing-summons-rules-33627.js','ascHealingSummonsRules33627'),dep('./enemy-hero-attack-v1074.js','ascEnemyHeroAttack1074'),
   dep('./equipment-instances-1061.js','ascEquipmentInstances1061'),dep('./merchant-terrain-rules-33627.js','ascMerchantTerrainRules33627'),
-  dep('./garruk-titan-unbound-1061.js','ascGarrukTitan1061'));
+  dep('./garruk-titan-unbound-1061.js','ascGarrukTitan1061'),dep('./maul-of-the-mountain-1061.js','ascMaulOfTheMountain1061'));
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ascGarrukRampage1061=api;
-})(globalThis,(world,status,healing,attacks,instances,terrain,titan)=>{
+})(globalThis,(world,status,healing,attacks,instances,terrain,titan,maul)=>{
  'use strict';
  const hero='Garruk',cardId='H012-007',field='garrukRampage1061';
  const scope=g=>JSON.stringify([g?.campaign?.instanceId32537??null,g?.campaign?.currentQuest||g?.scenario||null,
@@ -23,6 +23,7 @@
   if(h!==hero||!g?.partyHeroes?.includes(hero)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
      !(Number(unit(g)?.hp)>0)||(turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero]||status().actionError(unit(g)))
    return 'Rampage requires Garruk’s current Hero turn.';
+  if(maul().pending(g,hero).length)return 'Resolve the Earthbreaker choice before continuing Rampage.';
   if(pending||healing().hasPending(g,hero)||titan()?.pending(g,hero))return 'Resolve the current effect before continuing Rampage.';
   return null;
  }
@@ -86,7 +87,8 @@
   const weaponId=S.has(body,'Disarmed')?null:g.equipped?.[h]?.Weapon??null;
   const item=weaponId&&instances().equippedAt(g,h,'Weapon'),physical=!!A.equipment[weaponId]?.weapon;
   const ranged=physical&&/ranged|long range/i.test(A.equipment[weaponId]?.range||'');
-  const hit={attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:physical,ranged,melee:!ranged,equipmentCard1061:basic?'BASIC':cardId};
+  const hit={attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:physical,ranged,melee:!ranged,
+   equipmentCard1061:basic?'BASIC':cardId,eventId:progress.id+':'+progress.stage};
   const uid=W.A.redirectTarget(W.context(g,selected.en,{attack:hit,preview:true}),hit).redirectUid;
   const target=uid?options.find(row=>row.uid===uid||enemyId(row)===uid):selected;
   if(!target)return {error:'Rampage’s redirect must target a different visible Enemy at the destination.'};
@@ -96,7 +98,8 @@
   const value=A.resolve(g,h,{key:target.key}).attackValue+(basic?0:2)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
   const armor=Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit));
   const hpBefore=Number(target.en.hp);
-  const result=W.damageEnemy(g,target.en,Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)),hit,context);
+  const result=W.damageEnemy(g,target.en,Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)),hit,
+   {...context,maulAttack:physical&&weaponId===maul().id});
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const id=enemyId(target),hpAfter=Number(target.en.hp);
   const attack={enemyId:id,hpBefore,hpAfter,damage:result.damage,defeated:result.defeated,basic,weaponId,
@@ -112,7 +115,7 @@
   }
   progress.attacks.push(attack);
   progress.stage=!basic&&result.defeated&&targets(g,h).length?'bonus':'finished';
-  if(basic)titan()?.offer(g,h,{eventId:progress.id+':bonus',enemyId:id},{turnHero:h});
+  if(basic)titan()?.offer(g,h,{eventId:hit.eventId,enemyId:id},{turnHero:h});
   context.log?.(`Rampage: ${target.en.name} suffers ${result.damage} damage from Garruk’s ${basic?'Basic Attack':'Attack'}.`);
   return {rampage:progress,enemyChanged1074:true,enemyDamage:[{enemyId:id,hpBefore,hpAfter,tileBefore:target.key,
    tileAfter:W.find(g,target.en)?.key||target.key,removed:result.defeated}]};

@@ -4,9 +4,9 @@
  const dep=(file,name)=>()=>node?require(file):root[name];
  const api=factory(dep('./enemy-world-v1074.js','ascEnemyWorld1074'),dep('./status-rules-33627.js','ascStatusRules33627'),
   dep('./enemy-hero-attack-v1074.js','ascEnemyHeroAttack1074'),dep('./healing-summons-rules-33627.js','ascHealingSummonsRules33627'),
-  dep('./equipment-instances-1061.js','ascEquipmentInstances1061'));
+  dep('./equipment-instances-1061.js','ascEquipmentInstances1061'),dep('./maul-of-the-mountain-1061.js','ascMaulOfTheMountain1061'));
  if(node)module.exports=api;else root.ascGarrukTitan1061=api;
-})(globalThis,(world,status,attacks,healing,instances)=>{
+})(globalThis,(world,status,attacks,healing,instances,maul)=>{
  'use strict';
  const hero='Garruk',field='garrukTitan1061';
  const scope=g=>JSON.stringify([g?.campaign?.instanceId32537??null,g?.campaign?.currentQuest||g?.scenario||null,
@@ -32,6 +32,7 @@
  function start(g,h,context={}){
   const error=eligible(g,h,context),S=status();
   if(error)return {error};
+  if(maul().pending(g,hero).length)return {error:'Resolve the Earthbreaker choice before using Titan Unbound.'};
   if(used(g))return {error:'Titan Unbound has already been used this Quest.'};
   const actor=S.body(g,hero);
   if(Number(actor.actions||0)-Number(actor.attackOnlyActions||0)<1)return {error:'Titan Unbound costs one general Action.'};
@@ -79,6 +80,7 @@
  function resolve(g,h,request={},context={}){
   const error=eligible(g,h,context);
   if(error)return {error};
+  if(maul().pending(g,hero).length)return {error:'Resolve the Earthbreaker choice before using Titan Unbound.'};
   const current=pending(g,h),state=receipt(g);
   if(!current||current.id!==request.offerId)return {error:'There is no current Titan Unbound follow-up for this Attack.'};
   if(request.targetId===null){
@@ -118,7 +120,7 @@
   const hpBefore=Number(target.en.hp);
   const amount=Math.max(1,value+Number(exposed)+Number(!!shadow)+marked-armor-W.enemyAttackPenalty(g,target.en,attack));
   S.breakConcealment(body);
-  const result=W.damageEnemy(g,target.en,amount,attack,{...context,log});
+  const result=W.damageEnemy(g,target.en,amount,attack,{...context,log,maulAttack:physical&&gear.id===maul().id});
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const hpAfter=Number(target.en.hp);
   const hit={primaryId:current.id,enemyId,hpBefore,hpAfter,damage:result.damage,weapon:current.weapon,...(etching?{etched:true}:{})};
