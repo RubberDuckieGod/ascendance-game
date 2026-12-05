@@ -186,3 +186,137 @@ test('Two owners share the exact etched Steel Longsword Riposte after the Enemy 
   throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+async function stageLastStand(page,room){
+ return page.evaluate(room=>{
+  init('Q003',['Aldric','Kael']);lobbyClose();
+  lobbySetMultiplayerControls('local','RIPOSTE-LAST-STAND','Aldric');
+  Object.assign(g,{activeHero:'Aldric',turnHero:'Aldric',round:1,phase:'Hero Phase',actions:3,adventureLog:[]});
+  g.campaign.instanceId32537='steel-riposte-last-stand';
+  const print=LOCS.find(tile=>tile.id==='L129');
+  const throne={...structuredClone(print),edges:{E:true},revealed:true,revealResolved:true,visited:true,enc:false,enemies:[]};
+  g.tiles={'0,0':throne};
+  g.hero={x:0,y:0};g.heroHand=[];g.heroDeck=[];g.heroDiscard=[];
+  const kael=ascStatusRules33627.body(g,'Kael');
+  const held=[...kael.hand,...kael.deck,...kael.discard].find(card=>card.speed==='Action');
+  if(!held?.uid)throw Error('Missing a real unspent Hero card for the Last Stand fixture.');
+  Object.assign(kael,{x:0,y:0,actions:room?2:0,hand:[held],deck:[],discard:[],
+   conditions:['Protected',{name:'Barrier',remaining:2}]});
+  const transfer=(rarity,id)=>{
+   const cards=g.equipmentDecks[rarity],index=cards.indexOf(id);
+   if(index<0)throw Error('Missing the printed stock for '+id);
+   cards.splice(index,1);
+   addInventoryItem('Kael',id,'equipment',1);
+   equipInventoryItem('Kael','equipment:'+id);
+  };
+  transfer('Uncommon','EQ004');transfer('Epic','EQ093');
+  if(g.equipped.Kael.Weapon!=='EQ004'||g.equipped.Kael.Armor!=='EQ093')throw Error('The real Sword and armor must be equipped.');
+  Object.assign(g.campaign,{downtime:true,day:1,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
+   professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false},factionReputation3342:{spiritCourt:1}});
+  g.gold=50;
+  addInventoryItem('Kael','LT069','loot',2);addInventoryItem('Kael','LT064','loot',1);
+  if(ascDowntimeRules33622.act(g,'Kael','Craft').error)throw Error('Missing the legal Enchanting activity.');
+  const selected=ascDowntimeRules33622.craftState(g,'Kael','CR183').targets?.find(slot=>slot.itemId==='EQ004'&&slot.slot==='Weapon');
+  const mounted=ascDowntimeRules33622.craft(g,'Kael','CR183',{targetReference:selected?.reference});
+  if(mounted.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Kael','EQ004')!==1)throw Error(mounted.error||'The equipped Sword was not etched.');
+  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+  g.equipped.Aldric={Weapon:'EQ045',Offhand:null,Shield:null,Armor:null,Accessory:[]};
+  g.tiles['1,0']={...structuredClone(LOCS.find(tile=>tile.id==='L003')),edges:{W:true},revealed:true,
+   visited:true,revealResolved:true,enemies:[],enc:false};
+  g.hero={x:1,y:0};
+  Object.assign(throne,{id:'L021',name:'Goblin Throne Room',
+   enemies:[{...encounterEnemy320('E032'),enemyId:'E032',name:'The Goblin King',enemyUid1074:'riposte-goblin-king',hp:15,armor:0,attack:0,range:0}]});
+  if(room){
+   g.adventureStarted32723=true;
+   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
+    started:{Aldric:true,Kael:true},actions:{Aldric:3,Kael:2},startSeqByHero:{Aldric:1,Kael:1},
+    passed:{Aldric:false,Kael:false},activationSeq:1,seq:4};
+  }
+  render();
+  return {state:serializableGameState(),cardUid:held.uid,hp:kael.hp,instance:g.equippedInstances1061.Kael.Weapon.instanceId};
+ },room);
+}
+function lastStandView(){
+ const unit=g.heroRuntimeStates.Kael,king=Object.values(g.tiles).flatMap(tile=>tile.enemies||[])
+  .find(enemy=>enemy.enemyUid1074==='riposte-goblin-king');
+ return {round:g.round,phase:g.phase,heroHp:unit.hp,actions:unit.actions,hand:unit.hand.map(card=>card.uid),
+  discard:unit.discard.map(card=>card.uid),enemyHp:king?.hp??0,lastStand:!!king?.enemyState1074?.lastStand,
+  kingActivation:king?.enemyState1074?.activationSerial,receipt:g.steelLongswordRiposte1061??null,
+  log:g.adventureLog.slice(0,40),diagnostics:window.riposteDiagnostics};
+}
+async function hitLastStand(page){
+ const button=page.locator('#attack');
+ await expect(button).toBeEnabled();await button.click();
+}
+test('Solo Steel Longsword Ripostes during the real Goblin King’s immediate Last Stand',async({page},info)=>{
+ await open(page);
+ const {hp,cardUid,instance}=await stageLastStand(page,false);
+ await hitLastStand(page);
+ try{
+  await expect.poll(()=>page.evaluate(lastStandView),{timeout:12000}).toMatchObject({round:1,phase:'Hero Phase',heroHp:hp,
+   actions:0,hand:[cardUid],discard:[],lastStand:true,receipt:{round:1,hero:'Kael',enemyId:'riposte-goblin-king',
+    weapon:{id:'EQ004',instanceId:instance},etched:true}});
+  const result=await page.evaluate(lastStandView);
+  expect(result.receipt.damage).toBeGreaterThan(0);
+  expect(result.enemyHp).toBe(result.receipt.hpAfter);
+ }catch(error){
+  await info.attach('solo immediate Riposte',{contentType:'application/json',body:JSON.stringify(await page.evaluate(lastStandView))});
+  throw error;
+ }
+});
+
+test('Two owners settle one etched Riposte in the Goblin King’s immediate job, across rejoin and the ordinary phase',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ try{
+  for(const [page,role] of [[worker,'Aldric'],[owner,'Kael']])page.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    const msg=JSON.parse(String(payload));
+    if(/^(ENEMY_ACTIVATION|ENEMY_CHOICE|ROUND_RESOLVE|COMBAT_COMMAND)/.test(msg.type))wire.push({role,direction,type:msg.type,data:msg.data});
+   });
+  });
+  await Promise.all([open(worker),open(owner)]);
+  const {state,cardUid,hp,instance}=await stageLastStand(worker,true),room='RIPOSTELASTSTAND'+Date.now();
+  await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(worker,room,'Aldric');await join(owner,room,'Kael');
+  await hitLastStand(worker);
+  await expect.poll(()=>wire.find(item=>item.type==='ENEMY_ACTIVATION_ACK1074'&&!item.data.duplicate),{timeout:16000}).toBeTruthy();
+  await expect.poll(()=>owner.evaluate(lastStandView)).toMatchObject({round:1,heroHp:hp,phase:'Hero Phase',
+   actions:2,hand:[cardUid],discard:[],lastStand:true,receipt:{round:1,hero:'Kael',weapon:{id:'EQ004',instanceId:instance},etched:true}});
+  const immediate=await owner.evaluate(lastStandView);
+  const job=wire.find(item=>item.role==='Aldric'&&item.type==='ENEMY_ACTIVATION_RESOLVE1074')?.data;
+  const requests=()=>wire.filter(item=>item.direction==='framesent'&&item.data?.steelLongswordRiposte1061);
+  expect(requests()).toHaveLength(1);
+  expect(requests()[0].data.phaseTxnId).toBe(job.token);
+  expect(immediate.receipt.enemyId).toBe(requests()[0].data.steelLongswordRiposte1061.enemyId);
+  expect(immediate.enemyHp).toBe(immediate.receipt.hpAfter);
+  expect(immediate.receipt.damage).toBeGreaterThan(0);
+  const ordinaryCombat=wire.filter(item=>item.direction==='framesent'&&item.type==='COMBAT_COMMAND').flatMap(item=>item.data.enemyEvents1074||[]);
+  expect(ordinaryCombat.some(event=>event.attack?.attackerId==='Kael')).toBe(false);
+
+  await owner.reload({waitUntil:'domcontentloaded'});await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+  await join(owner,room,'Kael');
+  await expect.poll(async()=>(await owner.evaluate(lastStandView)).receipt).toEqual(immediate.receipt);
+  await pass(worker);
+  await owner.evaluate(()=>{if(ascRoomTurn33618.state()?.turnHero!=='Kael')ascRoomTurn33618.claim()});
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Kael');
+  await pass(owner);
+  await expect.poll(async()=>{
+   const decline=worker.locator('#reactionOverlay #declineReaction');
+   if(await decline.isVisible())await decline.click();
+   return owner.evaluate(lastStandView);
+  },{timeout:20000}).toMatchObject({round:2,phase:'Hero Phase',enemyHp:immediate.enemyHp,receipt:immediate.receipt});
+  expect(requests()).toHaveLength(1);
+  const ordinary=await owner.evaluate(lastStandView);
+  expect(ordinary.kingActivation).toBeGreaterThan(immediate.kingActivation);
+  expect(ordinary.log.some(line=>line.includes('damage to Kael')&&line.includes('The Goblin King')&&line.includes(' = 0 damage'))).toBe(true);
+ }catch(error){
+  for(const [label,page] of [['worker',worker],['owner',owner]]){
+   const diagnostics=await page.evaluate(lastStandView).catch(()=>null);
+   await info.attach(label+' immediate Riposte',{contentType:'application/json',body:JSON.stringify(diagnostics)});
+  }
+  const short=wire.map(item=>({role:item.role,type:item.type,reason:item.data?.reason,hit:item.data?.steelLongswordRiposte1061?.hitId}));
+  await info.attach('Riposte phase wire',{contentType:'application/json',body:JSON.stringify(short)});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

@@ -779,10 +779,11 @@ function steelLongswordRiposteWeapon(g,hero){
  const item=gear?.equippedAt(g,hero,slot);
  return {id:'EQ004',slot,instanceId:item?.id==='EQ004'?item.instanceId:null};
 }
-function steelLongswordRiposteReady(g,hero,en){
+function steelLongswordRiposteReady(g,hero,en,{immediate=false}={}){
  const weapon=steelLongswordRiposteWeapon(g,hero),target=find(g,en,false),round=Number(g.round);
  const scope=stormwovenScope(g),prior=g[steelLongswordRiposteField];
- if(!weapon||!target||!['World Phase','Enemy Phase'].includes(g.phase)||S.isConcealed(en)||
+ const enemyPhase=g.phase==='World Phase'||g.phase==='Enemy Phase'||immediate&&g.phase==='Hero Phase';
+ if(!weapon||!target||!enemyPhase||S.isConcealed(en)||
     target.key!==key(pos(g,hero))||target.t.revealed===false||
     target.t.unrevealed||target.t.faceDown||g.campaign?.downtime||g.campaign?.campaignEnded||
     prior?.scope===scope&&prior.round===round||party(g).some(h=>body(g,h)?.equipmentLoot33612?.['eq004:round']===round))return null;
@@ -801,7 +802,7 @@ function preserveSteelLongswordRiposte(before,next,{freshAttempt=false}={}){
 }
 function steelLongswordRiposte(g,hero,en,hit,options={}){
  const plan=hit?.melee===true&&hit.heroHpBefore>0&&hit.heroHpBefore===hit.heroHpAfter&&
-  hit.heroHpAfter===num(body(g,hero)?.hp)&&steelLongswordRiposteReady(g,hero,en);
+  hit.heroHpAfter===num(body(g,hero)?.hp)&&steelLongswordRiposteReady(g,hero,en,options);
  if(!plan)return null;
  const {weapon,target,scope,round}=plan,enemyId=en.roomEnemyId3301||target.uid,eventId=hit.hitId;
  const basic=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;

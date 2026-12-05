@@ -93,3 +93,23 @@ test('Steel Longsword Riposte retains a trusted old per-Round marker and erases 
  assert.equal(g.equipmentLoot33612['eq004:round'],undefined);
  assert.ok(W.steelLongswordRiposte(g,'Aldric',enemy,hit));
 });
+
+test('Immediate Riposte is limited to its exact activation and shares the ordinary round use',()=>{
+ const {g,enemy,other,hit}=fixture({enemyId:'E032',etched:true});
+ g.phase='Hero Phase';
+ assert.equal(W.steelLongswordRiposte(g,'Aldric',enemy,hit),null);
+ assert.match(Replay.verify(g,'Aldric',hit,{immediateEnemyId:other.roomEnemyId3301}).error,/current melee turn/);
+ const wrongSerial=hit.hitId.replace(':1/1',':2/1');
+ assert.match(Replay.verify(g,'Aldric',{...hit,hitId:wrongSerial},{immediateEnemyId:enemy.roomEnemyId3301}).error,/current melee turn/);
+
+ const replay=Replay.verify(g,'Aldric',hit,{immediateEnemyId:enemy.roomEnemyId3301});
+ assert.ok(replay.receipt,replay.error);
+ const immediate=W.steelLongswordRiposte(g,'Aldric',enemy,hit,{immediate:true});
+ assert.deepEqual(immediate.receipt,replay.receipt);
+ assert.equal(immediate.receipt.etched,true);
+ assert.equal(g.actions,0);
+ g.phase='World Phase';
+ assert.equal(W.steelLongswordRiposte(g,'Aldric',other,hit),null);
+ g.round++;
+ assert.ok(W.steelLongswordRiposte(g,'Aldric',other,hit));
+});
