@@ -261,8 +261,13 @@
   if(/^Complete Goblin Uprising$/i.test(u)||/^Complete Campaign finale$/i.test(u))return c.campaignEnded||c.questStatus?.Q012==='Completed'?null:u;
   return `${u} (not tracked)`;
  }
- function facilityError(g,row){
-  const req=String(row.tool||'').trim(),t=g.tiles?.['0,0']||{id:'L000',name:'Stonebrook'},c=g.campaign;
+ function facilityError(g,row,hero){
+  const req=String(row.tool||'').trim(),c=g.campaign;
+  const restorationLocation={CR157:'L017',CR172:'L032'}[row.id];
+  const pos=restorationLocation?mechanics?.pos(g,hero):null;
+  const tileKey=pos?`${pos.x},${pos.y}`:'0,0';
+  const t=g.tiles?.[tileKey]||{id:'L000',name:'Stonebrook'};
+  if(restorationLocation&&(t.id!==restorationLocation||t.revealed===false||t.unrevealed||t.faceDown))return `Travel to ${req}`;
   if(c.craftingPermitted===false||t.craftingPermitted===false)return 'Crafting is unavailable at this site.';
   if(!req||req==='None')return null;
   const changes=c.facilityChanges?.[t.id]||{};
@@ -382,7 +387,7 @@
   if(row.tool===enchantersLoom&&!site)return {error:"Requires Enchanter's Loom at a functioning, friendly Spirit Court."};
   if(row.tool===masterWorkbench&&!site)return {error:masterWorkbenchRequirement};
   if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
-  const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
+  const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row,hero);if(facility)return {error:facility};
   const locked=unlockError(g,row,site);if(locked)return {error:`Unlock: ${locked}`};
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');

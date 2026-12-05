@@ -2222,7 +2222,7 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
  ensureLootState();
  const hero=inventoryHero(),rules=window.ascDowntimeRules33622;
  const position=heroPos(hero),heroTile=g.tiles[key(position.x,position.y)];
- const tile=['L089','L129'].includes(heroTile?.id)?heroTile:currentHeroTile(hero);
+ const tile=['L017','L032','L089','L129'].includes(heroTile?.id)?heroTile:currentHeroTile(hero);
  const highForgeTools=['Forge','Master Forge','Arcane Forge','Legendary Forge'];
  const spiritLoom="Enchanter's Loom";
  const facilities=locationFacilities(tile).filter(tool=>tool!=='Arcane Forge'&&tool!==spiritLoom&&(tile?.id!=='L089'||!highForgeTools.includes(tool)));
@@ -2315,7 +2315,8 @@ function renderCrafting(professions,professionOf=recipe=>recipe.profession){
     materials.append(` (unequipped, without enhancements${Number.isInteger(owned)?` · ${owned} eligible in Inventory`:''})`);
    }
    if(r.id==='CR199'&&m.id==='LT134'||r.id==='CR200'&&m.id==='LT135'||
-      r.id==='CR174'&&['LT121','LT122'].includes(m.id))materials.append(' (Party Quest Item)');
+      r.id==='CR174'&&['LT121','LT122'].includes(m.id)||r.id==='CR157'&&m.id==='LT126'||
+      r.id==='CR172'&&m.id==='LT120')materials.append(' (Party Quest Item)');
   });
   const result=card.querySelector('.craftingResult1061 b');
   result.append(craftingTreeItemName1061(resultKey,r.result,r.id));

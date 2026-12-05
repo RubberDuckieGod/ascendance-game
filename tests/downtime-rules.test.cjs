@@ -1758,7 +1758,8 @@ for(const {recipeId,questItemId,siteId,siteName,cost} of [
  test(`${recipeId} restores one physical ${questItemId} in canonical or legacy custody`,()=>{
   const g=crafter(recipeId),recipe=rules.recipe(recipeId);
   const site={id:siteId,name:siteName,revealed:true};
-  g.tiles={'0,0':site};
+  g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true},'1,0':site};
+  g.heroRuntimeStates={Rowan:{x:1,y:0,hp:10,actions:3}};
   g.campaign.professionMastery3280={Enchanting:4};
   g.campaign.questStatus={Q003:'Completed'};
   g.partyQuestItems=['LT118','LT119'];
@@ -1775,9 +1776,9 @@ for(const {recipeId,questItemId,siteId,siteName,cost} of [
   const legacy=structuredClone(g);
   legacy.inventory.Rowan.push(original);
   g.partyQuestItems.splice(1,0,questItemId);
-  g.tiles['0,0']={id:'L000',name:'Stonebrook',revealed:true};
+  g.heroRuntimeStates.Rowan.x=0;
   unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
-  g.tiles['0,0']=site;
+  g.heroRuntimeStates.Rowan.x=1;
   if(recipeId==='CR157'){
    g.campaign.questStatus.Q003='Failed';
    assert.match(rules.craftState(g,'Rowan',recipeId).error,/Q003 active or completed/);
@@ -1785,7 +1786,7 @@ for(const {recipeId,questItemId,siteId,siteName,cost} of [
    g.campaign.questStatus.Q003='Completed';
   }else{
    site.revealed=false;
-   assert.match(rules.craftState(g,'Rowan',recipeId).error,/Ancient Crypt revealed/);
+   assert.match(rules.craftState(g,'Rowan',recipeId).error,/Travel to Ancient Crypt/);
    unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
    site.revealed=true;
   }

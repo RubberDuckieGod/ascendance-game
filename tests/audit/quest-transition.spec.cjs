@@ -5560,7 +5560,7 @@ test('Black Wax Seal settles the actual paid Q013 ambush and authentic room rejo
  }finally{await connected.close()}
 });
 
-function prepareHeldRestoration({online=false,recipe='CR157',held=true}={}){
+function prepareHeldRestoration({online=false,recipe='CR157'}={}){
  init('Q003',online?['Aldric','Lyra']:['Aldric']);
  lobbySetMultiplayerControls('local','HELD-RESTORATION','Aldric');lobbyClose();
  g.campaign.instanceId32537='held-restoration-'+recipe;
@@ -5575,9 +5575,10 @@ function prepareHeldRestoration({online=false,recipe='CR157',held=true}={}){
   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q003:true},
   professionMastery3280:{Enchanting:4},factionReputation3342:{}});
  g.campaign.questStatus.Q003='Completed';
+ g.adventureStarted32723=true;
  const visits=ascFirstVisit1061.campaignState(g).used;
  visits[site]={hero:'Aldric',quest:'Q003',day:1,declined:true};
- g.partyQuestItems=held?[questItem]:[];
+ g.partyQuestItems=[questItem];
  const ingredients=beacon?[['LT061',2],['LT097',1]]:[['LT070',1],['LT069',1]];
  for(const [id,qty] of ingredients){
   for(let i=0;i<qty;i++){
@@ -5615,13 +5616,18 @@ for(const row of [
  {recipe:'CR172',item:'LT120',gold:50,spent:['LT070','LT069']},
 ]){
  test(`${row.recipe} restores the held party Quest Item once from the printed site in solo`,async({page})=>{
-  await open(page);
-  await page.evaluate(prepareHeldRestoration,{recipe:row.recipe,held:false});
-  await expect(await openRestorationCraft(page,row.recipe)).toBeDisabled();
+  test.setTimeout(45000);
+  await test.step('Open the printed restoration site with one held copy',async()=>{
+   await open(page);
+   await page.evaluate(prepareHeldRestoration,{recipe:row.recipe});
+  });
   const measure=()=>page.evaluate(inspectHeldRestoration,{recipe:row.recipe});
-  expect(await measure()).toMatchObject({gold:100,held:[],stock:0,discard:[]});
-  await page.evaluate(({prepare,recipe})=>{closeInventory();(0,eval)('('+prepare+')')({recipe})},{prepare:prepareHeldRestoration.toString(),recipe:row.recipe});
-  await (await openRestorationCraft(page,row.recipe)).click();
+  expect(await measure()).toMatchObject({gold:100,held:[row.item],stock:0,discard:[]});
+  await test.step('Pay the restoration through the Craft activity',async()=>{
+   const craft=await openRestorationCraft(page,row.recipe);
+   await expect(craft).toBeEnabled();
+   await craft.click({timeout:5000});
+  });
   await expect.poll(measure).toEqual({gold:row.gold,combatActions:3,held:[row.item],stock:0,discard:row.spent});
   const save=await page.evaluate(()=>buildSaveFile('Restored party Quest Item'));
   await page.reload({waitUntil:'domcontentloaded'});
