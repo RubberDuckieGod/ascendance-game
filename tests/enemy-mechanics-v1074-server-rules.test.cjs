@@ -2260,3 +2260,77 @@ test('EN040 Smoke Bomb authenticates the stationary Reaction without consuming t
   assert.equal(game.lyraTimingReceipts1061,undefined);
  }
 });
+
+test('Q024 room spends the last Crown Ward Action and actual E050 defeat earns one Warden’s Signet across restart',async()=>{
+ const Rewards=require('../public/quest-rewards-rules-33622.js'),name='WARDENS-SIGNET-EXACT';
+ const seeded=fixture('E050',{enemy:{hp:15,armor:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q024',activeEvent:'WE008',day:4,
+   questStatus:{Q023:'Completed',Q024:'Available'},history:[{quest:'Q023',event:'WE008',outcome:'Completed',day:3}]});
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.actions=3;g.gold=20;
+  g.equipmentDecks={Rare:[],Legendary:['EQ125','EQ126']};g.lootDeck=['LT031','LT166'];
+  g.campaign.genericQuest={id:'Q024',resolved:false,counters:{wards:1,wardHp:1,wardHealth:[0,0,1],haleStrain:3},
+   flags:{setup:true,sovereignSurge:true}};
+  Object.assign(g.tiles['0,0'],{id:'L087',name:'Veiled Sanctum',revealed:true});
+  g.lyra.x=2;g.tiles['1,0'].enemies.push({...C.get('E045'),enemyId:'E045',enemyUid1074:'crown-veilspawn',hp:5});
+ }});
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const a=await connect(name,'Aldric'),b=await connect(name,'Lyra');
+ for(const player of [a,b])await player.wait(player.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const before=(await a.canonical()).data,starting=before.game;
+ assert.equal(starting.actions,3);
+ assert.equal(starting.campaign.genericQuest.counters.wardHp,1);
+ assert.equal(Rewards.recognizedWardens(starting),false);
+ assert.deepEqual(starting.lootDeck,['LT031']);
+ const forged=copy(before),f=forged.game.campaign;
+ f.questStatus.Q024='Completed';f.lastQuestOutcome={quest:'Q024',outcome:'Completed',day:4};
+ f.history.push({...f.lastQuestOutcome,event:'WE008'});
+ (forged.game.partyQuestItems??=[]).push('LT166');
+ assert.match((await patch(a,forged)).data.reason,/Warden’s Signet/);
+
+ const cmd={id:'paid-last-sanctum-ward',tileKey:'0,0'};
+ const damageWard=(player,args)=>player.rpc('MECHANICS_COMMAND','Q024_CROWN_WARD_1061',args);
+ assert.equal((await damageWard(b,cmd)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await damageWard(a,{...cmd,id:'wrong-sanctum',tileKey:'1,0'})).data.reason,/Veiled Sanctum/);
+ const blocker=path.join(dir,name+'.json.tmp');fs.mkdirSync(blocker);
+ try{assert.match((await damageWard(a,cmd)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ assert.equal((await b.canonical()).data.game.campaign.genericQuest.counters.wardHp,1);
+ const paid=await damageWard(a,cmd);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);
+ assert.equal((await damageWard(a,cmd)).data.duplicate,true);
+ const cleared=(await b.canonical()).data.game;
+ assert.equal(cleared.actions,2);assert.equal(cleared.campaign.genericQuest.counters.wardHp,0);
+ assert.equal(cleared.tiles['1,0'].enemies[0].hp,2);
+ assert.equal(Rewards.recognizedWardens(cleared),false);
+
+ const hit=damagePacket(cleared,90,{attackerId:'Aldric'});
+ assert.equal(hit.event.afterDamage,15);
+ const defeated=await a.rpc('COMBAT_COMMAND','',{id:'actual-sovereign-defeat',changes:hit.changes,enemyEvents1074:[hit.event]});
+ assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+ const won=await b.wait(0,event=>event.type==='STATE'&&event.data.game.campaign.questStatus.Q024==='Completed');
+ const game=won.data.game;
+ assert.equal(game.campaign.campaignEnded,true);
+ assert.equal(game.campaign.downtime,true);
+ assert.equal(Rewards.recognizedWardens(game),true);
+ assert.deepEqual(game.partyQuestItems,['LT166']);
+ assert.deepEqual(game.lootDeck,['LT031']);
+ assert.equal(game.gold,20);
+ assert.equal(game.reputation,3);
+ assert.equal(game.xp.Lyra,300);
+ const receipt=Object.values(game.campaign.questRewardReceipts33622).find(receipt=>receipt.quest==='Q024');
+ assert.deepEqual(receipt.questItems,['LT166']);
+ assert.equal(receipt.q024Wardens1061.source,'sovereign-victory');
+ const persisted=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(persisted.campaign.q024Wardens1061,receipt.q024Wardens1061);
+
+ for(const connection of [a,b])connection.ws.terminate();
+ const stopped=once(processHandle,'exit');processHandle.kill('SIGTERM');await stopped;await startServer();
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{}),event=>event.type==='ROOM_STATE');
+ const recovered=(await rejoined.canonical()).data.game;
+ assert.equal(Rewards.recognizedWardens(recovered),true);
+ assert.deepEqual(recovered.partyQuestItems,['LT166']);
+ assert.equal(recovered.xp.Lyra,300);
+ assert.equal(recovered.campaign.history.filter(row=>row.quest==='Q024'&&row.outcome==='Completed').length,1);
+});
