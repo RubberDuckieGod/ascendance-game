@@ -3039,3 +3039,57 @@ test('CR174 room atomically spends party documents and keeps the Dossier on rest
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+test('CR108 room visits the unlocked Legendary Forge and transfers the physical Titan’s Maul once', {timeout:22000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-room-titans-maul-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),instance='titans-maul-ledger',game=fixture(),file=path.join(dir,`${room}.json`);
+  const finale={quest:'Q036',event:'WE012',day:4,outcome:'Completed'};
+  Object.assign(game.campaign,{...materialStockVersions,instanceId32537:instance,masterworksDowntimeAuthority1061:instance,
+   currentQuest:'Q036',activeEvent:'WE012',day:5,questStatus:{Q036:'Completed'},history:[finale],lastQuestOutcome:finale,
+   campaignEnded:true,c3CampaignVictory:true,serviceAccess:{L089:true},c3SavedFacilities:{L089:true},
+   professionMastery3280:{Blacksmithing:10},questRewardReceipts33622:{legendary:{...finale,instance,
+    source:'mountain-heart-choice',mountainHeartChoice:'Seal'}}});
+  game.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,visited:true,enemies:[]}};
+  game.lyra.x=0;game.gold=400;game.lootDeck=[];game.lootDiscard=[];
+  game.equipmentDecks={Legendary:['EQ027','EQ035']};
+  game.inventory.Aldric=[item('LT100',3),item('LT088',1),item('LT155',1),item('LT159',1)];
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{version:'3.14.3',game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const initial=await owner.state();
+  const command={id:'forge-titans-maul',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(initial.data.game),recipeId:'CR108'};
+  assert.match((await owner.command(command)).data.reason,/Requires Legendary Forge/);
+  const visit={...command,craftSite:'L089'};
+  const blocker=file+'.tmp';
+  await fs.mkdir(blocker);
+  try{
+   assert.match((await owner.command(visit)).data.reason,/could not be saved/);
+   assert.equal((await peer.state()).revision,initial.revision);
+  }finally{await fs.rmdir(blocker)}
+  const result=await owner.command(visit);
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  assert.equal(result.data.result.goldSpent,295);
+  assert.equal(result.data.result.forgeDiscount,5);
+  assert.deepEqual(result.data.result.materials.map(({id,qty})=>[id,qty]),[['LT100',3],['LT088',1],['LT155',1]]);
+  assert.equal((await owner.command(visit)).data.duplicate,true);
+  const assertPayment=state=>{
+   assert.equal(state.gold,105);assert.equal(state.actions,initial.data.game.actions);
+   assert.deepEqual(state.tiles,initial.data.game.tiles);
+   assert.deepEqual(state.inventory.Aldric,[item('LT159',1),{key:'equipment:EQ027',kind:'equipment',id:'EQ027',qty:1}]);
+   assert.deepEqual(state.equipmentDecks.Legendary,['EQ035']);
+   assert.deepEqual(state.lootDiscard,['LT100','LT100','LT100','LT088','LT155']);
+  };
+  assertPayment((await peer.state()).data.game);
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const restored=await connect(port,'Aldric',owner.token);players.push(restored);
+  assertPayment((await restored.state()).data.game);
+  assert.equal((await restored.command(visit)).data.duplicate,true);
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
