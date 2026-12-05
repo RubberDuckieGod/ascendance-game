@@ -54,10 +54,11 @@ function clear(g,h){
  delete g[field][h];if(!Object.keys(g[field]).length)delete g[field];
  return true;
 }
-function cardRange(card,normalRange){
+function cardRange(card,normalRange,allowLocalBow){
  if(!card||typeof card.uid!=='string'||!card.uid||card.category!=='Attack'||card.speed!=='Action')return null;
  const rules=String(card.rules||''),traits=String([card.traits,card.keywords].flat().join(';')),range=String(card.range||'');
  if(/\b(?:spell|magic|arcane|unarmed|shield)\b/i.test(traits)||/\bmelee\b/i.test(range))return null;
+ if(allowLocalBow&&/^your location$/i.test(range)&&/\b(?:bow|ranged)\b/i.test(traits))return 0;
  if(/\b(?:basic|ranged weapon|weapon) attack\b/i.test(rules))return normalRange;
  if(!/\b(?:bow|martial|ranged)\b/i.test(traits)||!/\b(?:ranged|connections?|connected)\b/i.test(range))return null;
  const printed=Number(range.match(/\b(\d+)\s+Connections?\b/i)?.[1]);
@@ -80,14 +81,18 @@ function within(g,from,to,max){
  }
  return false;
 }
-function attack(g,h,{tileKey,card,basic=false}={}){
- const selected=selection(g,h),current=weapon(g,h);
- if(!selected||!current)return null;
+function rangedAttack(g,h,{tileKey,card,basic=false,allowLocalBow=false}={}){
+ const current=weapon(g,h);
+ if(!current)return null;
  const from=keyOf(status().position(g,h)),origin=g.tiles?.[from],target=g.tiles?.[tileKey];
  if(!origin||!target||target.revealed===false||target.unrevealed||target.faceDown)return null;
- const normalRange=current.range+(origin.id==='L017'?1:0),range=basic?normalRange:cardRange(card,normalRange);
+ const normalRange=current.range+(origin.id==='L017'?1:0),range=basic?normalRange:cardRange(card,normalRange,allowLocalBow);
  if(range==null||!within(g,from,tileKey,lighting().attackRange(g,h,range,origin,target)))return null;
- return {id:selected.id,weaponId:selected.weaponId,...(!basic?{cardId:card.id,cardUid:card.uid}:{})};
+ return {weaponId:current.id,...(!basic?{cardId:card.id,cardUid:card.uid}:{})};
+}
+function attack(g,h,options){
+ const selected=selection(g,h),plan=selected&&rangedAttack(g,h,options);
+ return plan?{id:selected.id,...plan}:null;
 }
 function spend(g,h,id){
  const selected=selection(g,h);
@@ -156,5 +161,5 @@ function preserveStock(game,proposal,actor){
   ...(game.lootDiscard||[]).filter(itemRow)];
  proposal.partyQuestItems=(proposal.partyQuestItems||[]).filter(row=>!itemRow(row));
 }
-return {itemId,field,weapon,selection,prepare,attack,spend,clear,resolvePieceAttack,preserve,preserveStock};
+return {itemId,field,weapon,rangedAttack,selection,prepare,attack,spend,clear,resolvePieceAttack,preserve,preserveStock};
 });

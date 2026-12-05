@@ -4196,7 +4196,11 @@ function attack(){
  clearHiddenOnAttack(hero);
  if(hero==='Aldric')g.divineBlessing_Aldric=0;else if(hero==='Lyra')g.divineBlessing_Lyra=0;else if(hero==='Seraphine')g.seraphine.blessedAttack=0;
  if(ranged&&locationGrantsCover(t))log(`COVER: ${en.name} has Cover at ${t.name}. No numeric modifier is invented because the current source does not define one here.`);
- let totalIgnore=Math.max(Number(hc.ignore||0),Number(eqm.ignore||0)),dmg=Math.max(1,av-Math.max(0,effArmor(en)-totalIgnore));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(en,dmg);else en.hp=Math.max(0,en.hp-dmg);
+ let totalIgnore=Math.max(Number(hc.ignore||0),Number(eqm.ignore||0));
+ const withoutDeepQuiver=av-Math.max(0,effArmor(en)-totalIgnore);
+ let dmg=Math.max(1,withoutDeepQuiver);
+ if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(en,dmg,{deepQuiverDamage1061:{withoutBonus:withoutDeepQuiver,minimum:1}});
+ else en.hp=Math.max(0,en.hp-dmg);
  {
    const armorNow=Math.max(0,effArmor(en)-totalIgnore);
    const parts=[`Base/Equipment Attack ${activeAttackValue()}`];
@@ -6685,7 +6689,7 @@ extraEnemyEntryReactionWindow=async function(en,p){let t=p?.t||g.tiles[key(p.x,p
    if(!q?.en)return _runtimeHeroAttackEnemy32532(h,c,q,bonus,ignoreArmor);
    let mark=markedBonus32532(q.en),av=extraAttack(h)+bonus+mark,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);
    clearHiddenOnAttack(h);
-   if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg);else q.en.hp=Math.max(0,q.en.hp-dmg);
+   if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{deepQuiverDamage1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);
    log(`ATTACK: ${heroDisplayName(h)} → ${q.en.name} · Attack ${av}${bonusText32532(extraAttackParts32532(h,bonus,q.en))} − Armor ${arm} = ${dmg} damage.`);
    if(dmg>0){if(/Stunned/i.test(c.rules||''))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules||''))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules||''))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules||''))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules||''))addCond(q.en,'Poisoned')}
    if(q.en.hp<=0){if(typeof creditKill3259==='function')creditKill3259(h,q.en,c?.name||'Attack');q.t.enemies=q.t.enemies.filter(x=>x!==q.en);q001AfterEnemyDefeat();return true}return false;
@@ -9941,6 +9945,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(skullcrusher||weaponAttack33621?.whetstone1061?.hero===mpRole)
        window.ascRoomTurn33618?.commitSpent(mpRole,skullcrusher?'skullcrusher-attack-payment':'whetstone-attack-payment');
      else if(quickStrike)window.ascRoomTurn33618?.commitSpent(mpRole,'quick-strike-combat-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.deepQuiver1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'deep-quiver-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
@@ -9971,6 +9977,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
          if(!turn)continue;
          if(offer?.activation===turn.start)turn[quickField]=offer;else delete turn[quickField];
        }
+     }
+     const quiverField=window.ascEnemyHeroAttack1074?.deepQuiverField;
+     if(quiverField&&Object.hasOwn(data,quiverField)){
+       if(data[quiverField])g[quiverField]=structuredClone(data[quiverField]);
+       else delete g[quiverField];
      }
      const whetstoneField=window.ascWhetstone1061?.field;
      if(whetstoneField&&Object.hasOwn(data,whetstoneField)){

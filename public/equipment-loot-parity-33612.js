@@ -221,7 +221,6 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(eq(h,'EQ064')&&s.chargedFocusRound===G().round){bonus+=1;delete s.chargedFocusRound}
  if(eq(h,'EQ069')&&!forBasic&&/spell|arcane/i.test(tags(c))&&markOnce(h,'eq069','round'))bonus+=1
  if(eq(h,'EQ085')&&enemyIs(en,/beast/))post+=1
- if(eq(h,'EQ104')&&ranged&&markOnce(h,'eq104','round'))bonus+=1
  if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
  if(eq(h,'EQ111')&&s.braceEnemy===en&&s.braceRound===G().round){bonus+=1;delete s.braceEnemy;delete s.braceRound}
  const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;
