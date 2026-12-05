@@ -14,7 +14,7 @@
 
 const key='masterworksReconnaissance1061';
 const activity='DT01';
-const fixedObjectives={Q001:['L006'],Q002:['L010','L047'],Q003:['L017'],Q005:['L019']};
+const fixedObjectives={Q001:['L006'],Q002:['L010','L047'],Q003:['L017','L049'],Q005:['L019']};
 const quests=Object.freeze(Object.keys(fixedObjectives));
 const fixedLocation=(quest,id)=>fixedObjectives[quest]?.includes(id)===true;
 const copy=value=>JSON.parse(JSON.stringify(value));

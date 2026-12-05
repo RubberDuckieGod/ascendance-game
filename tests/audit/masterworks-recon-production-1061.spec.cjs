@@ -201,6 +201,8 @@ test('Masterworks solo Reconnaissance previews and applies the reserved swap to 
   await panel.getByRole('button',{name:'Inspect Q003'}).click();
   await expect(panel).toContainText('Private preview for Q003');
   const offer=await page.evaluate(()=>g.campaign[ascMasterworksRecon1061.key]);
+  expect(offer.tiles.map(tile=>tile.id)).not.toContain('L049');
+  expect(offer.privateSetup.pool.filter(tile=>tile.id==='L049')).toHaveLength(1);
   await beginQuest(page,'Q003');
   expect(await page.evaluate(()=>g.campaign.downtime)).toBe(true);
   await panel.getByRole('button',{name:'Swap order'}).click();
@@ -286,5 +288,38 @@ test('Masterworks room uses both confirmed Reconnaissance cards in successive no
   await page.locator('#explore').click();
   await page.waitForFunction(second=>pLoc?.id===second,order[1]);
   expect(await page.evaluate(()=>skipLoc.length)).toBe(0);
+ }finally{await context.close();await server.close()}
+});
+
+test('Q003 room Reconnaissance retains the Ancient Portal and protects the reserved preview',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer({fixedReconOrder:true}),context=await browser.newContext(),code=`MWRECONPORTAL${Date.now()}`;
+ try{
+  const page=await context.newPage();await load(page,server);
+  const save=await reconFixture(page),file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(page,code,'Aldric');
+  const persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  const setup=require('../../server/masterworks-recon-setup-1061.js');
+  const oldIds=authoredRecon.poolIds.Q003.filter(id=>id!=='L049');
+  expect(setup.samePool('Q003',oldIds)).toBe(false);
+  const legacy=setup.build(persisted(),'Q003',{setupId:'legacy-portal',poolIds:oldIds});
+  expect(legacy.error).toBeUndefined();
+  expect(legacy.setup.pool.map(tile=>tile.id)).toEqual(oldIds);
+  expect(legacy.legacyPortal.id).toBe('L049');
+  expect(setup.build(persisted(),'Q003',{setupId:'forged',poolIds:oldIds.slice(1)}).error).toBeTruthy();
+  const panel=reconPanel(page);
+  await panel.getByRole('button',{name:'Inspect Q003'}).click();
+  await expect(panel).toContainText('Private preview for Q003');
+  const reserved=persisted().campaign.masterworksReconnaissance1061;
+  expect(reserved.tiles.map(tile=>tile.id)).not.toContain('L049');
+  expect(reserved.privateSetup.poolIds.filter(id=>id==='L049')).toHaveLength(1);
+  await panel.getByRole('button',{name:'Swap order'}).click();
+  await expect(panel).toContainText('Location order confirmed.');
+  await beginQuest(page,'Q003');
+  const order=reserved.privateSetup.poolIds.slice(),[i,k]=reserved.indices;
+  [order[i],order[k]]=[order[k],order[i]];
+  await expect.poll(()=>persisted().pool.map(tile=>tile.id)).toEqual(order);
+  expect(persisted().campaign.masterworksReconnaissance1061).toMatchObject({quest:'Q003',consumed:true});
  }finally{await context.close();await server.close()}
 });
