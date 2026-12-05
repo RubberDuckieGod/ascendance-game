@@ -66,6 +66,19 @@ test('a Hero can give exactly one owned nonquest item to a living party recipien
  assert.equal(R.validate(g,next,'Aldric',current),null);assert.equal(R.inspect(g,next,'Aldric',current).kind,'trade');
  assert.ok(R.validate(g,next,'Lyra',current));g.lyra.hp=0;assert.ok(R.validate(g,next,'Aldric',current));
 });
+test('The Owlbear Fletching Bundle may pass to a living ally during Downtime without creating or selling it',()=>{
+ const {g,current,next}=setup();
+ const bundle=loot('LT192');
+ current.inventory.Aldric=[bundle];
+ next.inventory.Lyra=[bundle];
+ assert.deepEqual(R.inspect(g,next,'Aldric',current),{kind:'trade',target:'Lyra',item:'loot:LT192'});
+ assert.ok(R.validate(g,next,'Lyra',current));
+ next.inventory.Aldric=[bundle];
+ assert.ok(R.validate(g,next,'Aldric',current));
+ next.inventory.Aldric=[];
+ next.inventory.Lyra=[];
+ assert.ok(R.validate(g,next,'Aldric',current));
+});
 test('Gold, items and resources cannot be silently forged or modified for another Hero',()=>{
  const {g,current,next}=setup();next.inventory.Lyra=[equipment('EQ001')];next.gold=185;assert.ok(R.validate(g,next,'Aldric',current));
  next.inventory.Lyra=[];next.inventory.Aldric=[loot('LT031')];assert.ok(R.validate(g,next,'Aldric',current));
