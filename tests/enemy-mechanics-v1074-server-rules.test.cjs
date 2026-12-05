@@ -4859,6 +4859,36 @@ test('Heroic Charge saves one paid group Move and exactly two owner-approved Bas
  for(const attackerId of roomHeroes)assert.equal((await hit(resumedSponsor,2,{attackerId,grant})).ack.type,'COMBAT_COMMAND_REJECTED');
 });
 
+test('Heroic Charge keeps an allied EQ123 Basic Attack Shadow and spends Hex Focus once',async()=>{
+ const hero='Mordren',card=grantCard('H001-020','charge-hexwood');
+ const {a:sponsor,b:owner}=await room('E025',{owner:'Aldric',peer:hero,enemy:{hp:35,conditions:['Rooted']},setup(g,enemy){
+  g.activeHero='Aldric';g.partyHeroes=['Aldric',hero];g.heroHand=[card];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ123',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ }});
+ const grant=chargeGrant(card.uid,'CHARGE-WITH-HEXWOOD');
+ const payment=await payCharge(sponsor,grant,[hero]);
+ assert.equal(payment.type,'MECHANICS_COMMAND_ACK',payment.data.reason);
+ await chooseCharge(sponsor,HeroicCharge.selfAttackAbility,'decline');
+ await chooseCharge(owner,HeroicCharge.allyAttackAbility);
+ const before=await readCoordinated(sponsor),target=one(before),enemyId=target.roomEnemyId3301;
+ const eventId='HEROIC-HEXWOOD-BASIC',attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,
+  weaponId:'EQ123',equipmentCard1061:'BASIC',ranged:false,melee:true,damageType:'Shadow',eventId,grant,
+  hexFocus1061:{round:before.round,minimum:1,withoutBonus:2}};
+ const request={changes:[{enemyId,hpDelta:-3}],enemyEvents1074:[{enemyId,incoming:2,afterDamage:3,beforeState:target.enemyState1074,attack}]};
+ const wrong=copy(request);wrong.enemyEvents1074[0].attack.damageType='Physical';
+ assert.match((await sponsor.rpc('COMBAT_COMMAND','',wrong)).data.reason,/needs the equipped Wand and Shadow damage/);
+ const hit=await sponsor.rpc('COMBAT_COMMAND','',request);
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const after=await readCoordinated(owner);
+ assert.equal(one(after).hp,32);
+ assert.equal(after.heroRuntimeStates[hero].actions,0);
+ assert.deepEqual(after.enemyRules1074.receipts.hexFocus1061[hero],{round:before.round,eventId});
+ assert.equal(HeroicCharge.current(after),null);
+ assert.equal(W.hexFocusRound(after,hero,one(after),attack),null);
+});
+
 test('Heroic Charge refuses a blocked member before moving or paying for the entire group',async()=>{
  const card=grantCard('H001-020','stopped-group-charge');
  const {sponsor,lyra}=await savedChargeRoom(card,g=>{g.lyra.conditions=['Frozen']});

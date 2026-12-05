@@ -2571,6 +2571,71 @@ for(const multi of [false,true])test(`${multi?'Three clients':'Solo'}: Heroic Ch
  }finally{await room.close()}
 });
 
+test('Two clients: Heroic Charge gives the Hexwood Wand owner a Basic Shadow Attack and spends Hex Focus once in the Round',async({browser},info)=>{
+ const hero='Mordren',weapon='EQ123',cardId='H001-020';
+ const room=await setup(browser,{party:['Aldric',hero],keepStartingEquipment:hero,
+  cards:{Aldric:[cardId]},enemies:[{id:'E001',key:'1,0',patch:{hp:35,max:35,armor:0,conditions:['Rooted']}}]},true);
+ const [sponsor,owner]=room.pages;
+ const read=async()=>{
+  const game=await canonical(sponsor),enemy=game.tiles['1,0'].enemies[0],body=game.heroRuntimeStates[hero];
+  return {round:game.round,hp:enemy.hp,rooted:enemy.conditions.includes('Rooted'),weapon:game.equipped[hero].Weapon,
+   aldricActions:game.actions,allyActions:body.actions,hex:game.enemyRules1074?.receipts?.hexFocus1061?.[hero]??null,
+   aldricKey:game.hero.x+','+game.hero.y,allyKey:body.x+','+body.y,discard:game.heroDiscard.map(card=>card.uid),
+   charge:game.enemyRules1074?.heroicCharge1061?.stage??null};
+ };
+ const attackEvents=(page,card)=>page.evaluate(({hero,card})=>enemyAudit1074.commands
+  .filter(({message})=>message.type==='COMBAT_COMMAND')
+  .flatMap(({message})=>message.data.enemyEvents1074||[])
+  .filter(event=>event.attack?.isAttack&&event.attack.attackerId===hero&&
+   (card===null?!event.attack.grant:event.attack.grant?.cardId===card)),{hero,card});
+ try{
+  const before=await read();
+  const cardUid=await sponsor.evaluate(cardId=>g.heroHand.find(card=>card.id===cardId).uid,cardId);
+  expect(before).toMatchObject({hp:35,rooted:true,weapon,aldricActions:3,allyActions:0,
+   hex:null,aldricKey:'0,0',allyKey:'0,0',charge:null});
+  sponsor.removeAllListeners('dialog');
+  sponsor.on('dialog',dialog=>{
+   if(dialog.type()==='confirm'&&dialog.message().includes('choose Mordren for the charge?'))return dialog.accept();
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1'));
+   const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
+   return index?dialog.accept(index):dialog.dismiss();
+  });
+  await sponsor.evaluate(cardId=>playHandCard(g.heroHand.find(card=>card.id===cardId)),cardId);
+  await expect(coordinatedOverlay(owner)).toBeHidden();
+  await declineCoordinatedChoice(sponsor);
+  await expect(coordinatedOverlay(owner).getByRole('button',{name:/^Attack /})).toBeVisible();
+  await expect(coordinatedOverlay(sponsor)).toBeHidden();
+  await expect.poll(read).toMatchObject({hp:35,hex:null,aldricActions:1,allyActions:0,
+   aldricKey:'1,0',allyKey:'1,0',discard:[cardUid],charge:'ally-choice'});
+  expect(await attackEvents(sponsor,cardId)).toEqual([]);
+  await acceptCoordinatedAttack(owner);
+  await expect.poll(read).toMatchObject({round:before.round,aldricActions:1,allyActions:0,charge:null,
+   hex:{round:before.round,eventId:expect.any(String)}});
+  const first=await read(),[granted]=await attackEvents(sponsor,cardId);
+  expect(await attackEvents(sponsor,cardId)).toHaveLength(1);
+  expect(granted).toMatchObject({attack:{equipmentCard1061:'BASIC',weaponId:weapon,weaponAttack:true,
+   damageType:'Shadow',eventId:first.hex.eventId,hexFocus1061:{round:before.round},
+   grant:{cardId,cardUid,byHero:'Aldric',resolutionId:expect.any(String)}}});
+  expect(granted.afterDamage).toBe(granted.incoming+1);
+  expect(first.hp).toBe(before.hp-granted.afterDamage);
+  await sponsor.evaluate(()=>ascRoomTurn33618.end());
+  await claim(room,hero);
+  const ownTurn=await read();
+  expect(ownTurn).toMatchObject({round:before.round,allyActions:3,hex:first.hex,rooted:true});
+  const basic=owner.locator('#attack');
+  await expect(basic).toBeEnabled();await basic.click();
+  await expect.poll(read).toMatchObject({round:before.round,allyActions:2,hex:first.hex});
+  const final=await read(),[ordinary]=await attackEvents(owner,null);
+  expect(await attackEvents(owner,null)).toHaveLength(1);
+  expect(ordinary).toMatchObject({attack:{equipmentCard1061:'BASIC',weaponId:weapon,weaponAttack:true,damageType:'Shadow'}});
+  expect(ordinary.attack.hexFocus1061).toBeUndefined();
+  expect(ordinary.afterDamage).toBe(ordinary.incoming);
+  expect(final.hp).toBe(first.hp-ordinary.afterDamage);
+  await info.attach('heroic-charge-hexwood-wand-receipts',{body:JSON.stringify({before,first,granted,ownTurn,final,ordinary},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Charge movement after rejoin',async({browser},info)=>{
  test.setTimeout(75000);
  const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:6},aldricLeylineDiscount:true,

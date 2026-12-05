@@ -19,6 +19,7 @@ const questEnemyChoice=source=>['Q030','Q039','Q054'].includes(source);
 const canonicalEnemyChoice=source=>questEnemyChoice(source)||source==='EQ005'||source===window.ascTemporalStasis1061?.cardId||source===Coordinated.cardId||source===Charge.cardId;
 const coordinatedRoomAttempts=new Set();
 let localCoordinatedHit=null,localCoordinatedGame=null,localHeroicChargeGame=null;
+let heroicChargeBasicActor=null;
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 const enemyTurns=[],enemyTurnHistory1061=new WeakMap();
@@ -2664,7 +2665,8 @@ function wrapAttack(name,identify){
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const primaryWeapon=G()?.equipped?.[info.hero]?.Weapon;
-  const basicAttack=name==='attack'||info.owlbearBasic1061===true||info.card?.id==='BASIC'||info.label==='Basic Attack';
+  const basicAttack=name==='attack'||info.owlbearBasic1061===true||info.card?.id==='BASIC'||info.label==='Basic Attack'||
+   !printedId&&heroicChargeBasicActor===info.hero;
   const wandBasic=['EQ070','EQ122'].includes(primaryWeapon)&&S.wearWeapon(G(),info.hero,primaryWeapon)&&
    basicAttack;
   const hexwoodBasic=(basicAttack||!printedId&&prior?.attackerId===info.hero&&prior.weaponId==='EQ123')&&
@@ -3044,7 +3046,10 @@ async function playHeroicCharge1061(card){
  return result;
 }
 function heroicChargeAttack1061(record,enemy){
- return heroBasicAttackFor(record.attacker,enemy,`Heroic Charge — ${record.attacker} basic Attack`);
+ const prior=heroicChargeBasicActor;
+ heroicChargeBasicActor=record.attacker;
+ try{return heroBasicAttackFor(record.attacker,enemy,`Heroic Charge — ${record.attacker} basic Attack`)}
+ finally{heroicChargeBasicActor=prior}
 }
 async function resolveLocalHeroicCharge1061(game){
  if(localHeroicChargeGame===game)return;
