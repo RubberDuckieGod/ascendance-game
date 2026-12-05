@@ -23,7 +23,7 @@ function rendingClaws(game,entry,context,witness){
  return W.A.afterDamage({...context,attack:{isAttack:true,melee:true,ranged:false,damage}},defender,damage);
 }
 
-function offer(game,enemyId,witness,{immediateEnemy,prior=[],otherReactions=[],withRules=(_,run)=>run(),random=()=>randomInt(6)/6}={}){
+function offer(game,enemyId,witness,{immediateEnemy,prior=[],otherReactions=[],priorPosition,withRules=(_,run)=>run(),random=()=>randomInt(6)/6}={}){
  if(typeof witness.cardUid!=='string'||typeof witness.activationToken!=='string'||
     typeof witness.ability!=='string'||!Array.isArray(witness.targets)||immediateEnemy&&immediateEnemy!==enemyId)return null;
  const trial=structuredClone(game),entry=W.find(trial,enemyId,false);
@@ -42,7 +42,7 @@ function offer(game,enemyId,witness,{immediateEnemy,prior=[],otherReactions=[],w
   entry.t.enemies=entry.t.enemies.filter(unit=>unit!==en);
   (trial.tiles[witness.enemyKey].enemies??=[]).push(en);
  }
- if(!applyPriorArcaneReactions(trial,[...prior,...otherReactions]))return null;
+ if(!applyPriorArcaneReactions(trial,[...prior,...otherReactions],priorPosition))return null;
  for(const play of prior)if(play.retaliation?.vampiric)
   W.rememberVampiricBrace(trial,{hero:Rule.hero,effects:play.retaliation.vampiric.effects});
  const context=W.context(trial,en);

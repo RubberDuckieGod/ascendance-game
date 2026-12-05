@@ -7,6 +7,73 @@ function fixture(id,quest='Q024'){
  const g={round:1,phase:'Hero Phase',activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:40,maxHp:40,actions:3,conditions:[],lyra:{x:1,y:0,hp:40,maxHp:40,actions:3,conditions:[]},campaign:{currentQuest:quest,instanceId32537:'q024',genericQuest:{id:quest,counters:{wardHp:6,haleStrain:1},flags:{haleStrainRound:1}}},tiles:{'0,0':{id:'L087',name:'Veiled Sanctum',enemies:[enemy],edges:{E:true}},'1,0':{id:'L086',name:'Black Cathedral',enemies:[],edges:{W:true}}}};
  return {g,enemy};
 }
+test('Fortress Plate adds exactly one Armor against two living Enemies sharing the wearer’s Location',()=>{
+ const {g,enemy}=fixture('E010','Q003');
+ g.equipped={Aldric:{Armor:'EQ093'}};
+ g.baseArmor=5;
+ const spare={...C.get('E003'),enemyId:'E003',roomEnemyId3301:'spearman',conditions:[]};
+ const armor=()=>W.context(g,enemy).heroes.find(hero=>hero.id==='Aldric').armor;
+ g.tiles['1,0'].enemies.push(spare);
+ assert.equal(armor(),5);
+ g.tiles['1,0'].enemies.pop();
+ g.tiles['0,0'].enemies.push(spare);
+ assert.equal(armor(),6);
+ assert.equal(W.context(g,enemy).heroes.find(hero=>hero.id==='Lyra').armor,0);
+ // Load the normal equipment Armor adapter without a browser process.
+ const vm=require('node:vm'),fs=require('node:fs');
+ const browser={g,ascEnemyWorld1074:W,equipmentArmor:()=>5,heroHasEquipped:(hero,id)=>g.equipped?.[hero]?.Armor===id,useConsumable(){},runtimeHeroAttackEnemy(){},
+  document:{readyState:'complete',documentElement:{dataset:{}},querySelector:()=>null},
+  setTimeout(callback,delay){if(delay===60)callback()},setInterval(){}};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../public/equipment-loot-parity-33612.js'),'utf8'),browser);
+ assert.equal(browser.equipmentArmor('Aldric'),6);
+ assert.equal(W.normalHero(g,'Aldric',{heroStats:()=>({armor:browser.equipmentArmor('Aldric')})}).armor,6);
+ g.tiles['0,0'].enemies.push({...C.get('E002'),enemyId:'E002',roomEnemyId3301:'archer',conditions:[]});
+ assert.equal(browser.equipmentArmor('Aldric'),6);
+ g.tiles['0,0'].enemies.pop();
+ g.equipped.Aldric.Armor=null;
+ assert.equal(armor(),5);
+ g.equipped.Aldric.Armor='EQ093';
+ spare.hp=0;
+ assert.equal(armor(),5);
+ assert.equal(browser.equipmentArmor('Aldric'),5);
+});
+
+test('Fortress Plate blocks the printed Push and Pull effects during direct Enemy resolution',()=>{
+ for(const {id,ability,pull} of [
+  {id:'E010',ability:'CrushingBlow'},{id:'E024',ability:'BoarCharge'},{id:'E032',ability:'CrushingCommand'},
+  {id:'E060',ability:'ReelIn',pull:true},{id:'E103',ability:'ChainLash',pull:true},
+ ]){
+  for(const armor of ['EQ093',null]){
+   const {g,enemy}=fixture(id,'Q003');
+   g.partyHeroes=['Aldric'];
+   g.equipped={Aldric:{Armor:armor}};
+   const logs=[];
+   const options={log:line=>logs.push(line)};
+   let plan;
+   if(!pull){
+    const target=W.normalHero(g,'Aldric');
+    if(id==='E024')enemy.enemyState1074={moved:2};
+    W.apply(g,{type:'damage',targetId:'Aldric',sourceUid:W.uid(g,enemy),amount:1,ability},options);
+    assert.equal(g.hp,39);
+    plan=W.run(g,enemy,'afterDamage',[target,1],options);
+   }else{
+    g.tiles['0,0'].enemies.pop();
+    g.tiles['1,0'].enemies.push(enemy);
+    plan=W.activationStart(g,enemy,options);
+   }
+   const effect=plan.effects.find(row=>row.ability===`${id}.${ability}`&&row.type==='moveHero');
+   assert.equal(effect?.toKey,'1,0');
+   assert.equal(g.hero.x,armor?0:1);
+   assert.equal(logs.some(line=>line.includes('Immovable')),!!armor);
+  }
+ }
+ const {g,enemy}=fixture('E125','Q003');
+ g.equipped={Aldric:{Armor:'EQ093'}};
+ assert.equal(W.apply(g,{type:'moveHero',targetId:'Aldric',fromKey:'0,0',toKey:'1,0',forced:true,
+  sourceId:'E125',sourceUid:W.uid(g,enemy),ability:'E125.SolarGravity'}),true);
+ assert.equal(g.hero.x,1);
+});
+
 test('campaign defeat receipts count printed Goblins and feed recipe requirements without replay',()=>{
  const {g,enemy}=fixture('E001','Q003');
  const newEnemy=(id,uid,extra={})=>({...C.get(id),enemyId:id,roomEnemyId3301:uid,conditions:[],...extra});

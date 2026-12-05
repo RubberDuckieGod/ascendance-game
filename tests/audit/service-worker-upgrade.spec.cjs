@@ -91,7 +91,7 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   newModules.push(...['catalog','behavior','abilities','hero-attack','markers','world','runtime'].map(name=>`./enemy-${name}-v1074.js?v=1074`),'./mobile-v1074.css?v=1074','./mobile-v1074.js?v=1074');
   newModules.push('./masterworks-downtime-capability-1061.js','./equipment-instances-1061.js','./party-stash-rules-1061.js');
   newModules.push('./search-pack-cache-1061.js','./scattered-debris-1061.js');
-  newModules.push('./apprentice-staff-1061.js','./apprentice-wand-1061.js','./spell-reflection-1061.js');
+  newModules.push('./apprentice-staff-1061.js','./apprentice-wand-1061.js','./spell-reflection-1061.js','./blink-1061.js');
   await expect.poll(()=>page.evaluate(async({cacheName,urls})=>{const cache=await caches.open(cacheName);return Promise.all(urls.map(async url=>!!await cache.match(url)))},{cacheName:CACHE,urls:newModules})).toEqual(newModules.map(()=>true));
   measurements.cachedEffectModules=newModules;
   measurements.unsaved=await page.evaluate(()=>({gold:g.gold,guard:globalThis.pwaUnsavedGuard33624,hero:controlledHero()}));
@@ -126,8 +126,8 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   expect(measurements.reopenedOffline).toMatchObject({proof:'persistent-profile',hasMechanics:true,hasBlight:true,hasDowntime:true,hasPhaseSync:true,hasHealing:true,hasStatuses:true,hasHeroReference:true,hasStatusReference:true,hasWorkbookParity:true,hasLocationQuest:true,hasMerchant:true,hasWorldEvent:true});expect(measurements.reopenedOffline.caches).toContain(CACHE);expect(measurements.reopenedOffline.caches).not.toContain(OLD_CACHE);
   await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascPhone1074?.ready());
   expect(await page.evaluate(()=>({stash:!!window.ascPartyStash1061,enabled:window.ascMasterworksDowntimeCapability1061?.enabled(g)}))).toEqual({stash:true,enabled:false});
-  measurements.reopenedOffline.apprenticeEquipment=await page.evaluate(()=>({staff:!!window.ascApprenticeStaff1061,wand:!!window.ascApprenticeWand1061,reflection:!!window.ascSpellReflection1061}));
-  expect(measurements.reopenedOffline.apprenticeEquipment).toEqual({staff:true,wand:true,reflection:true});
+  measurements.reopenedOffline.apprenticeEquipment=await page.evaluate(()=>({staff:!!window.ascApprenticeStaff1061,wand:!!window.ascApprenticeWand1061,reflection:!!window.ascSpellReflection1061,blink:!!window.ascBlink1061}));
+  expect(measurements.reopenedOffline.apprenticeEquipment).toEqual({staff:true,wand:true,reflection:true,blink:true});
   measurements.reopenedOffline.hasEnemyRules=true;measurements.reopenedOffline.hasPhoneLayout=true;
   mark('complete');
  }finally{

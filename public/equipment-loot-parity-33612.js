@@ -197,7 +197,7 @@ function installMovementAndStats(){
    armor+=globalThis.ascEquipmentInstances1061?.eternalSteelArmor(G(),h)||0;
    if(eq(h,'EQ110'))armor++;
    if(eq(h,'EQ089')&&isConsecratedTile(h))armor++;
-   if(eq(h,'EQ093')&&sameLocEnemyCount(h)>=2)armor++;
+   armor+=globalThis.ascEnemyWorld1074?.fortressPlateArmor(G(),h)||0;
    if(eq(h,'EQ096')&&isArcaneTile(h))armor++;
    for(const ally of globalThis.partyHeroes?.()||[]){
     if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ026')&&!es(ally).exhausted)armor++;
@@ -205,7 +205,7 @@ function installMovementAndStats(){
    return armor;
   };
  }
- if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&(eq(h,'EQ027')||eq(h,'EQ093'))){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
+ if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&eq(h,'EQ027')){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
 }
 
 function dragonsteelAttack(hero,enemy){
