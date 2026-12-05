@@ -11,12 +11,12 @@ const deck=[
  {id:'EN020',name:'Forest Shrine'},
  {id:'EN017',name:'Forgotten Cache'},
 ];
-function prepared(severity=3){
+function prepared(severity=3,id='EN003'){
  const state={round:1,gold:100,phase:'Hero Phase',campaign:{instanceId32537:'patrol',currentQuest:'Q003'},
   activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:12,actions:3,lyra:{x:0,y:0,hp:8,actions:3},
   encDeck:structuredClone(deck),tiles:{'0,0':{name:'Forest Path',terrain:'Forest',enemies:[]}}};
  const pending={kind:'encounter',hero:'Aldric',encounterSerial33621:1,severity,source:'Search Card',
-  card:{id:'EN003',name:'Scout Patrol',type:'Combat'},origin:{x:0,y:0,hero:'Aldric'}};
+  card:{id,name:id==='EN026'?"Chieftain's Scouts":'Scout Patrol',type:'Combat'},origin:{x:0,y:0,hero:'Aldric'}};
  const out=Encounter.resolve(state,pending,{}, {makeEnemy:id=>({...W.C.get(id),type:id,enemyId:id})});
  assert.equal(out.error,undefined,out.error);
  return out.game;
@@ -71,4 +71,55 @@ test('Scout Patrol adds one Severity modifier for its own non-defeat removal and
  reset.campaign.questAttempt=1;
  patrol.preserve(game,reset,true);
  assert.equal(patrol.rollBonus(reset),0);
+});
+
+test('EN026 uses its distinct four printed bands and adjusts only ordinary Scouts',()=>{
+ assert.deepEqual([0,1,2,3].map(band=>patrol.roster(band,2,'EN026')),[
+  ['E004'],['E004','E004'],['E011','E004'],['E018','E004','E004'],
+ ]);
+ assert.deepEqual([0,1,2,3].map(band=>patrol.roster(band,1,'EN026')),[
+  ['E004'],['E004'],['E011'],['E018','E004'],
+ ]);
+ assert.deepEqual(patrol.roster(2,3,'EN026'),['E011','E004','E004']);
+ assert.deepEqual(patrol.roster(3,4,'EN026'),['E018','E004','E004','E004','E004']);
+});
+
+test('EN026 clears the outstanding Scout and Quiet Road +1 effects only after the exact fight',()=>{
+ const g=prepared(5,'EN026'),[saboteur,scout]=g.tiles['0,0'].enemies;
+ assert.deepEqual(g.tiles['0,0'].enemies.map(en=>W.enemyId(en)),['E011','E004']);
+ g.searchNextEncounterMod=2;
+ g.searchNextGoblinEncounterMod=-1;
+ g.scoutPatrol1061.rollBonus=1;
+ defeat(g,saboteur);
+ assert.deepEqual(patrol.settle(g),[]);
+ assert.equal(g.gold,100);assert.equal(g.searchNextEncounterMod,2);assert.equal(patrol.rollBonus(g),1);
+ defeat(g,scout);
+ assert.deepEqual(patrol.settle(g),[{cardId:'EN026',name:"Chieftain's Scouts",hero:'Aldric',gold:20}]);
+ assert.deepEqual(g.encDiscard.map(card=>card.id),['EN026']);
+ assert.equal(g.gold,120);assert.equal(g.searchNextEncounterMod,0);assert.equal(patrol.rollBonus(g),0);
+ assert.equal(g.searchNextGoblinEncounterMod,-1);
+ assert.equal(patrol.offer(g,'Aldric'),null);
+ assert.deepEqual(patrol.settle(g),[]);
+ assert.equal(g.gold,120);
+});
+
+test('EN026 preserves a pending relief modifier and stamps exactly one +1 for its escaping Scout',()=>{
+ const g=prepared(3,'EN026'),[lost,stayed]=g.tiles['0,0'].enemies;
+ g.searchNextEncounterMod=-1;
+ g.tiles['0,0'].enemies=[stayed];
+ g.tiles['1,0']={enemies:[lost]};
+ patrol.settle(g);assert.equal(patrol.rollBonus(g),0);
+ g.tiles['1,0'].enemies=[];
+ patrol.settle(g);assert.equal(patrol.rollBonus(g),1);
+ defeat(g,stayed);
+ patrol.settle(g);assert.equal(patrol.rollBonus(g),1);
+ assert.equal(g.gold,100);assert.equal(g.searchNextEncounterMod,-1);
+ assert.deepEqual(g.encDiscard.map(card=>card.id),['EN026']);
+ const won=prepared(1,'EN026');
+ won.searchNextEncounterMod=-1;
+ patrol.addQuietRoadIncrease(won);
+ assert.equal(won.searchNextEncounterMod,0);
+ defeat(won,won.tiles['0,0'].enemies[0]);
+ assert.equal(patrol.settle(won)[0].gold,20);
+ assert.equal(won.searchNextEncounterMod,-1);
 });

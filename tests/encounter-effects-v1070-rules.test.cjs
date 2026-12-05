@@ -8,7 +8,7 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=card.id==='EN003';
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN026'].includes(card.id);
  const held=heldByScoutPatrol||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3;
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
@@ -1144,4 +1144,90 @@ test('Shamanic Totem uses the printed four bands, one party Attack penalty, and 
   assert.deepEqual(E.settleHazardCombat(saved),[]);
   assert.deepEqual(E.shamanicTotemAttack(saved),[]);
  }
+});
+
+test('Forest Shrine heals the entire living party, cleanses the selected Condition, and defers only its own expiry',()=>{
+ const shrine=card('EN020'),before=fixture(shrine);
+ before.heroRuntimeStates.Rowan.conditions=['Guarded','Burning'];
+ before.heroRuntimeStates.Rowan.x=1;
+ const low=play(before,pending(shrine,2)).game;
+ assert.deepEqual([low.hp,low.heroRuntimeStates.Rowan.hp],[9,6]);
+ assert.deepEqual(low.heroRuntimeStates.Rowan.conditions,['Guarded','Burning']);
+ const cleanse=pending(shrine,4);
+ const chooseHero=E.resolve(before,cleanse,{},env);
+ assert.deepEqual(chooseHero.choice.options.map(row=>row.value),['Aldric','Rowan']);
+ const chooseCondition=E.resolve(before,cleanse,{'cleanse-hero':'Rowan'},env);
+ assert.deepEqual(chooseCondition.choice.options.map(row=>row.value),['Guarded','Burning']);
+ assert.match(E.resolve(before,cleanse,{'cleanse-hero':'Elara','cleanse':'Guarded'},env).error,/stale choice/);
+ const cleansed=play(before,cleanse,{'cleanse-hero':'Rowan',cleanse:'Guarded'}).game;
+ assert.deepEqual(cleansed.heroRuntimeStates.Rowan.conditions,['Burning']);
+ assert.deepEqual(cleansed.conditions,['Weakened']);
+ assert.equal(cleansed.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp);
+ const medium=play(before,pending(shrine,6)).game;
+ assert.deepEqual([medium.hp,medium.heroRuntimeStates.Rowan.hp],[10,7]);
+ assert.equal(medium.campaign.forestShrineInspired1070,undefined);
+ const earned=play(before,pending(shrine,7)).game;
+ assert.deepEqual([earned.hp,earned.heroRuntimeStates.Rowan.hp],[10,7]);
+ for(const h of earned.partyHeroes)assert.ok(S.has(S.body(earned,h),'Inspired'));
+ assert.deepEqual(Object.keys(earned.campaign.forestShrineInspired1070).sort(),['Aldric','Rowan']);
+ for(const result of [low,cleansed,medium,earned]){
+  assert.deepEqual(result.encDiscard.map(row=>row.id),['EN020']);
+  assert.deepEqual(result.lootDeck,before.lootDeck);
+  assert.equal(result.gold,before.gold);
+  assert.equal(result.actions,before.actions);
+ }
+ S.expireRound(earned,1);
+ assert.equal(S.has(earned,'Inspired'),true);
+ const saved=JSON.parse(JSON.stringify(earned)),next=fixture(shrine);
+ next.conditions=['Inspired'];
+ S.recordApplication(next,'Inspired',{round:1});
+ next.heroRuntimeStates.Rowan.conditions=[];
+ E.preserveForestShrine(saved,next);
+ assert.deepEqual(next.campaign.forestShrineInspired1070,saved.campaign.forestShrineInspired1070);
+ assert.deepEqual(E.setupForestShrine(saved,next),['Aldric','Rowan']);
+ assert.equal(next.campaign.forestShrineInspired1070,undefined);
+ assert.equal(S.has(next.heroRuntimeStates.Rowan,'Inspired'),true);
+ S.expireRound(next,1);
+ assert.equal(S.has(next.heroRuntimeStates.Rowan,'Inspired'),false);
+ assert.equal(S.has(next,'Inspired'),true,'the Shrine does not remove an independent Inspired grant');
+ assert.deepEqual(E.setupForestShrine(next,fixture(shrine)),[]);
+ const replaced=fixture(shrine);
+ replaced.conditions=[];replaced.heroRuntimeStates.Rowan.conditions=[];
+ assert.deepEqual(E.setupForestShrine(saved,replaced,['Rowan']),['Aldric']);
+ S.remove(saved,'Inspired');
+ assert.deepEqual(E.setupForestShrine(saved,fixture(shrine)),['Rowan'],'an earlier removal ends that Hero’s Shrine source');
+});
+
+test('Forest Shrine remains queued across a finished World Event until the next Quest actually begins',()=>{
+ const events=require('../public/world-event-chain-rules-33627.js'),shrine=card('EN020');
+ const before=fixture(shrine);
+ Object.assign(before.campaign,{currentQuest:'Q001',activeEvent:'WE001'});
+ const earned=play(before,pending(shrine,7)).game;
+ const finished={event:'WE001',quest:'Q001',outcome:'Completed',day:3};
+ Object.assign(earned.campaign,{downtime:true,day:4,history:[finished],lastQuestOutcome:finished,
+  questStatus:{Q001:'Completed',Q002:'Completed',Q003:'Available'}});
+ const advanced=events.advance(earned,{id:'SHRINE-NEW-WORLD-EVENT',baseRevision:8,fromEvent:'WE001',fromQuest:'Q001',questEpoch33626:0},
+  {actor:'Aldric',isHost:true,revision:8});
+ assert.equal(advanced.error,undefined);
+ assert.equal(advanced.game.campaign.activeEvent,'WE002');
+ assert.equal(advanced.game.campaign.downtime,true);
+ assert.deepEqual(advanced.game.campaign.forestShrineInspired1070,earned.campaign.forestShrineInspired1070);
+ const q004=fixture(shrine);
+ Object.assign(q004.campaign,{...advanced.game.campaign,downtime:false});
+ assert.deepEqual(E.setupForestShrine(advanced.game,q004),['Aldric','Rowan']);
+ S.expireRound(q004,1);
+ assert.equal(S.has(q004,'Inspired'),false);
+ assert.equal(q004.campaign.forestShrineInspired1070,undefined);
+});
+
+test('Forest Shrine recovery belongs to the Location and retains the Heroes’ ordinary recovery restrictions',()=>{
+ const shrine=card('EN020'),g=fixture(shrine);
+ g.partyHeroes=['Elara','Rowan'];
+ g.activeHero='Elara';
+ g.heroRuntimeStates.Elara={hp:5,maxHp:10,actions:3,x:0,y:0,conditions:['Diseased'],deck:[],hand:[],discard:[]};
+ g.heroRuntimeStates.Rowan.hp=3;
+ g.equipped.Elara={Weapon:'EQ065'};
+ const result=play(g,{...pending(shrine,5),hero:'Elara'}).game;
+ assert.equal(result.heroRuntimeStates.Elara.hp,6,'Diseased still reduces recovery');
+ assert.equal(result.heroRuntimeStates.Rowan.hp,5,'Elara’s Staff augments her own healing, not the Shrine');
 });

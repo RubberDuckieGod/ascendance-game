@@ -80,9 +80,10 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Knight’s Plate.');
    stock.splice(index,1);
   }
-  if(g.equipped[hero].Shield==='EQ077'){
-   const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ077');
-   if(index<0)throw Error('Expected the stocked Wooden Buckler.');
+  for(const item of [g.equipped[hero].Shield,g.equipped[hero].Armor]){
+   if(!['EQ077','EQ081'].includes(item))continue;
+   const stock=g.equipmentDecks.Common,index=stock.indexOf(item);
+   if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
   }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
@@ -2131,8 +2132,8 @@ test(`${multi?'Two clients':'Solo'}: Spell Reflection cancels Rending Claws but 
  }finally{await room.close();}
 });
 
-async function trackQuickBlock(room){
- for(const page of room.pages)await page.evaluate(()=>{
+async function trackQuickBlock(room,{padding=false}={}){
+ for(const page of room.pages)await page.evaluate(padding=>{
   enemyAudit1074.quickBlockHits=[];
   if(enemyAudit1074.tracksQuickBlock)return;
   enemyAudit1074.tracksQuickBlock=true;
@@ -2145,10 +2146,11 @@ async function trackQuickBlock(room){
    const hpBefore=heroCurrentHp(hero),actionsBefore=heroActionCount(hero),result=resolve.apply(this,arguments);
    if(hero==='Aldric')enemyAudit1074.quickBlockHits.push({attack:options?.isAttack===true,melee:options?.meleeAttack===true,
     incoming:amount,dealt:hpBefore-heroCurrentHp(hero),round:game.armorDefense1061?.rounds?.EQ077??null,
-    spentActions:actionsBefore-heroActionCount(hero)});
+    spentActions:actionsBefore-heroActionCount(hero),...(padding?{type:options?.damageType??null,
+     padding:game.armorDefense1061?.rounds?.EQ081??null}:{})});
    return result;
   };
- });
+ },padding);
 }
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ077 Quick Block spends on the first Attack and resets after save`,async({browser},info)=>{
@@ -2186,5 +2188,73 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ077 Quick Block 
   await evidence(info,room,[{equipment:'EQ077',clauses:['non-Attack Nature damage does not spend Quick Block',
    'a real melee Attack is reduced by one without spending an Action','a later ranged Attack in that Round gets no reduction',
    'the saved receipt survives reload and the next Round grants a new use']}]);
+ }finally{await room.close();}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ081 Layered Padding waits for the first unblocked Physical damage and resets after save`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Aldric',turnActions:{Lyra:3,Aldric:3},
+  heroes:{Lyra:{key:'3,0',stealth:true,vanishUntargetable:true}},equipped:{Aldric:{Shield:'EQ077',Armor:'EQ081'}},
+  enemies:[{id:'E031',key:'-1,0',patch:{move:0}},{id:'E001',patch:{attack:0,move:0}},
+   {id:'E001',patch:{attack:multi?0:8,move:0}},{id:'E093',key:'1,0',patch:{attack:0,move:0}}]},multi);
+ const [host,peer]=room.pages,owner=peer||host;
+ const view=page=>page.evaluate(()=>({hp:heroCurrentHp('Aldric'),uses:g.armorDefense1061?.rounds,armor:g.equipped.Aldric.Armor}));
+ try{
+  const check=async(round,previousRound)=>{
+   const hits=await host.evaluate(()=>enemyAudit1074.quickBlockHits);
+   const [nature,blocked,reduced,later]=hits;
+   expect(hits).toHaveLength(4);
+   expect(nature).toEqual({attack:false,melee:false,type:'Nature',incoming:3,dealt:3,
+    round:previousRound,padding:previousRound,spentActions:0});
+   expect(blocked).toEqual({attack:true,melee:true,type:'Physical',incoming:1,dealt:0,
+    round,padding:previousRound,spentActions:0});
+   expect(reduced).toEqual({attack:true,melee:true,type:'Physical',incoming:reduced.incoming,dealt:reduced.incoming-1,
+    round,padding:round,spentActions:0});
+   if(multi)expect(reduced).toMatchObject({incoming:1,dealt:0});
+   else expect(reduced.dealt).toBeGreaterThan(0);
+   expect(later).toEqual({attack:true,melee:false,type:'Physical',incoming:later.incoming,dealt:later.incoming,
+    round,padding:round,spentActions:0});
+   await info.attach(`layered-padding-round-${round}`,{body:JSON.stringify(hits,null,2),contentType:'application/json'});
+  };
+  await trackQuickBlock(room,{padding:true});
+  await finishRound(room);
+  await check(3,null);
+  const saved=await view(owner);
+  expect(saved).toMatchObject({uses:{EQ077:3,EQ081:3},armor:'EQ081'});
+  if(multi)expect((await canonical(host)).armorDefense1061?.rounds).toEqual({EQ077:3,EQ081:3});
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await view(page)).toEqual(saved);
+  await trackQuickBlock(room,{padding:true});
+  await finishRound(room);
+  await check(4,3);
+  expect(await view(owner)).toMatchObject({uses:{EQ077:4,EQ081:4},armor:'EQ081'});
+  await evidence(info,room,[{equipment:'EQ081',clauses:['Nature’s Wrath deals its full non-Physical damage','a Physical Attack fully blocked by Quick Block does not spend Layered Padding',
+   'the next positive Physical Attack is reduced by 1 and later hits are unchanged',
+   'the receipt survives save or room rejoin and a new Round grants a new use']}]);
+ }finally{await room.close();}
+});
+
+test('Room: EQ081 reduces the authored direct Physical Bleeding tick at activation',async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Lyra',turnActions:{Lyra:3},
+  heroes:{Aldric:{conditions:['Bleeding','Poisoned']}},equipped:{Aldric:{Armor:'EQ081'}}},true);
+ const [host,owner]=room.pages;
+ const view=page=>page.evaluate(()=>{
+  const S=ascStatusRules33627;
+  return {hp:heroCurrentHp('Aldric'),use:g.armorDefense1061?.rounds?.EQ081??null,bleeding:S.has(g,'Bleeding'),poisoned:S.has(g,'Poisoned')};
+ });
+ try{
+  const before=await view(owner);
+  expect(before).toMatchObject({use:null,bleeding:true,poisoned:true});
+  await host.evaluate(()=>ascRoomTurn33618.end());
+  await claim(room,'Aldric');
+  const expected={hp:before.hp-1,use:3,bleeding:true,poisoned:true};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(expected);
+  const saved=await canonical(owner);
+  expect(saved.hp).toBe(expected.hp);
+  expect(saved.armorDefense1061?.rounds).toEqual({EQ081:3});
+  await reload(room,1);
+  expect(await view(owner)).toEqual(expected);
+  await evidence(info,room,[{equipment:'EQ081',clauses:['the real Hero activation prevents its 1 Physical Bleeding damage',
+   'Poisoned still deals its full 1 and both Conditions persist','rejoining preserves the spent Layered Padding and does not tick again']}]);
  }finally{await room.close();}
 });

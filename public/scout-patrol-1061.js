@@ -1,4 +1,4 @@
-/* EN003 Scout Patrol roster, combat result, and optional top-card choice. */
+/* Scoped Scout Encounter rosters, escape consequences, and victory rewards. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074);
@@ -7,7 +7,12 @@
 'use strict';
 
 const field='scoutPatrol1061';
-const printed=[['E004'],['E004','E004'],['E004','E004','E001'],['E011','E004','E004']];
+const encounterRules={
+ EN003:{name:'Scout Patrol',gold:10,bands:[['E004'],['E004','E004'],['E004','E004','E001'],['E011','E004','E004']]},
+ EN026:{name:"Chieftain's Scouts",gold:20,bands:[['E004'],['E004','E004'],['E011','E004'],['E018','E004','E004']]},
+};
+const handles=id=>Object.hasOwn(encounterRules,id);
+const cardId=row=>row.cardId||row.card?.id||'EN003';
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',g?.campaign?.questAttempt||0,g?.questTransitionAuthority33626?.epoch||0]);
 const stored=g=>g?.[field]?.scope===scope(g)?g[field]:null;
 const rows=g=>Object.values(stored(g)?.entries||{});
@@ -16,8 +21,8 @@ const state=g=>stored(g)||(g[field]={scope:scope(g),entries:{},rollBonus:0});
 const serial=p=>String(p.encounterSerial33621);
 const matchesEnemy=(enemy,id)=>enemy.roomEnemyId3301===id||enemy.enemyUid1074===id;
 
-function roster(band,partySize){
- const enemies=printed[band].slice();
+function roster(band,partySize,id='EN003'){
+ const enemies=encounterRules[id].bands[band].slice();
  if(partySize===1&&enemies.length>1)enemies.splice(enemies.lastIndexOf('E004'),1);
  else if(partySize>2)enemies.push(...Array(Math.min(2,partySize-2)).fill('E004'));
  return enemies;
@@ -28,7 +33,7 @@ function start(g,p,receipt,spawned){
  if(Object.hasOwn(active.entries,id))return;
  const map=world().all(g,true);
  const ids=spawned.map(row=>row.roomEnemyId);
- active.entries[id]={id,token:'ENC1070-'+receipt,hero:p.hero||p.origin?.hero,enemyIds:ids,
+ active.entries[id]={id,cardId:p.card.id,token:'ENC1070-'+receipt,hero:p.hero||p.origin?.hero,enemyIds:ids,
   scoutIds:ids.filter(id=>map.some(({en})=>matchesEnemy(en,id)&&world().enemyId(en)==='E004')),
   defeatedIds:[],escapedIds:[],card:structuredClone(p.card),stage:'combat'};
 }
@@ -46,9 +51,9 @@ function blocksSearchReward(g,encounterSerial){
  const row=stored(g)?.entries[String(encounterSerial)];
  return !!row&&['combat','choice'].includes(row.stage);
 }
-function note(g,text){
+function note(g,name,text){
  const log=g.adventureLog??=[];
- log.unshift('Scout Patrol: '+text);
+ log.unshift(name+': '+text);
  if(log.length>1000)log.length=1000;
 }
 function discard(g,row){
@@ -62,20 +67,22 @@ function settle(g){
  if(!open.length)return [];
  const map=world().all(g,true).map(({en})=>en),results=[];
  for(const row of open){
+  const id=cardId(row),rule=encounterRules[id];
   const found=id=>map.find(en=>matchesEnemy(en,id));
   const escaped=row.scoutIds.filter(id=>!found(id)&&!row.defeatedIds.includes(id)&&!row.escapedIds.includes(id));
   if(escaped.length&&!row.escapedIds.length){
    state(g).rollBonus++;
-   note(g,'A Scout leaves play without being defeated. The next rolled Travel Encounter gains +1 Severity.');
+   note(g,rule.name,'A Scout leaves play without being defeated. The next rolled Travel Encounter gains +1 Severity.');
   }
   row.escapedIds.push(...escaped);
   if(row.enemyIds.some(id=>Number(found(id)?.hp)>0))continue;
   if(g.activeEncounter320?.token===row.token)g.activeEncounter320=null;
   if(row.enemyIds.every(id=>row.defeatedIds.includes(id))){
-   row.stage=g.encDeck?.length?'choice':'resolved';
-   g.gold=Number(g.gold||0)+10;
-   note(g,'The party gains 10 Gold.');
-   results.push({cardId:'EN003',name:'Scout Patrol',hero:row.hero,gold:10});
+   row.stage=id==='EN003'&&g.encDeck?.length?'choice':'resolved';
+   g.gold=Number(g.gold||0)+rule.gold;
+   note(g,rule.name,'The party gains '+rule.gold+' Gold.');
+   if(id==='EN026'&&cancelPendingIncreases(g))note(g,rule.name,'The pending +1 Travel Encounter modifiers are cancelled.');
+   results.push({cardId:id,name:rule.name,hero:row.hero,gold:rule.gold});
   }else row.stage='failed';
   if(row.stage!=='choice')discard(g,row);
  }
@@ -94,7 +101,7 @@ function choose(g,hero,{receipt,expected,choice}){
  const row=stored(g).entries[receipt];
  row.stage='resolved';
  discard(g,row);
- note(g,choice==='bottom'?'The top Encounter goes to the bottom of the deck.':'The top Encounter stays in place.');
+ note(g,encounterRules.EN003.name,choice==='bottom'?'The top Encounter goes to the bottom of the deck.':'The top Encounter stays in place.');
  return {changed:true,fullStateChanged:true};
 }
 function rollBonus(g){return Number(stored(g)?.rollBonus||0)}
@@ -103,10 +110,31 @@ function takeRollBonus(g){
  if(value)stored(g).rollBonus=0;
  return value;
 }
+function quietRoadIncreases(g,modifier){
+ const quietRoad=stored(g)?.quietRoad;
+ return quietRoad?.modifier===modifier?quietRoad.count:Math.max(modifier,0);
+}
+function addQuietRoadIncrease(g){
+ const modifier=Number(g.searchNextEncounterMod||0);
+ const count=quietRoadIncreases(g,modifier);
+ g.searchNextEncounterMod=modifier+1;
+ state(g).quietRoad={modifier:g.searchNextEncounterMod,count:count+1};
+}
+function forgetQuietRoadIncreases(g){
+ const current=stored(g);
+ if(current)delete current.quietRoad;
+}
+function cancelPendingIncreases(g){
+ const modifier=Number(g.searchNextEncounterMod||0);
+ const quietRoad=quietRoadIncreases(g,modifier);
+ if(quietRoad>0)g.searchNextEncounterMod=modifier-quietRoad;
+ forgetQuietRoadIncreases(g);
+ return takeRollBonus(g)>0||quietRoad>0;
+}
 function preserve(before,next,fresh=false){
  const prior=stored(before);
  if(!fresh&&prior&&scope(before)===scope(next))next[field]=structuredClone(prior);
  else delete next[field];
 }
-return {field,roster,start,recordDefeats,settle,owns,active,blocksSearchReward,offer,choose,rollBonus,takeRollBonus,preserve};
+return {field,handles,roster,start,recordDefeats,settle,owns,active,blocksSearchReward,offer,choose,rollBonus,takeRollBonus,addQuietRoadIncrease,forgetQuietRoadIncreases,cancelPendingIncreases,preserve};
 });

@@ -136,3 +136,45 @@ isolated('EQ100 mobile Pathfinder stays operable on the phone map after a real F
  await expect.poll(()=>deck(page)).toEqual(['EN028','EN030']);
  await expect(page.locator(panel)).toHaveCount(0);
 });
+
+async function specialState(page,quest,ids,tiles){
+ await page.evaluate(({quest,ids,tiles})=>{
+  init(quest,['Aldric','Lyra']);lobbySetMultiplayerControls('local','SPECIALPATHFINDER','Aldric');lobbyClose();
+  g.tiles=Object.fromEntries(Object.entries(tiles).map(([key,tile])=>[key,{
+   ...structuredClone(LOCS.find(row=>row.id===tile.id)),enemies:[],enc:false,revealed:true,revealResolved:true,...tile
+  }]));
+  g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0});g.activeHero='Aldric';g.phase='Hero Phase';g.round=2;g.actions=3;
+  delete g.firstVisit1061;
+  const stock=ascEncounterDeckRules33624.catalog(g);g.encDeck=ids.map(id=>stock.find(card=>card.id===id));g.encDiscard=[];
+  g.encDeck[0].fixedSeverity=1;
+  addInventoryItem('Aldric','EQ100','equipment');equipInventoryItem('Aldric','equipment:EQ100');
+  render();
+ },{quest,ids,tiles});
+}
+
+async function declineArrival(page,title){
+ const arrival=page.locator('#firstVisitDialog1061');
+ await expect(arrival.getByRole('heading',{name:title})).toBeVisible();
+ await expect(page.locator(panel)).toHaveCount(0);
+ await arrival.getByRole('button',{name:/Decline this feature|No eligible option — continue/}).click();
+}
+
+isolated('EQ100 native Q035 Portal Stabilizer arrival opens a look at its nonconnected destination',async({page,server})=>{
+ page.on('dialog',dialog=>dialog.dismiss());
+ await open(page,server.url);
+ await specialState(page,'Q035',['EN046','EN047'],{
+  '0,0':{id:'L116',name:'Heartshaft',visited:true,edges:{E:1}},
+  '4,0':{id:'L119',name:'Heartstone Gallery',visited:false,edges:{W:1}}
+ });
+ await page.evaluate(()=>{g.partyQuestItems.push(ascFirstVisit1061.portalStabilizer);render();});
+ await expect(page.locator(panel)).toHaveCount(0);
+ const before=await page.evaluate(()=>g.actions);
+ await page.getByRole('button',{name:/Use Portal Stabilizer · Heartstone Gallery/}).click();
+ await expect.poll(()=>page.evaluate(()=>[g.hero.x,g.actions,g.partyQuestItems.includes(ascFirstVisit1061.portalStabilizer)])).toEqual([4,before,false]);
+ await declineArrival(page,'Heartstone Accord');
+ await button(page,'peek').click();
+ await expect(page.locator('[data-pathfinder-card]')).toHaveText('Falling Scree (EN046)');
+ await button(page,'bottom').click();
+ await expect.poll(()=>deck(page)).toEqual(['EN047','EN046']);
+ expect(await page.evaluate(()=>g.actions)).toBe(before);
+});

@@ -7,6 +7,8 @@ const WebSocket=require('ws');
 const world=require('../public/enemy-world-v1074.js');
 const compass=require('../public/scout-compass-1061.js');
 const scoutPatrol=require('../public/scout-patrol-1061.js');
+const encounterDeck=require('../public/encounter-deck-rules-33624.js');
+const firstVisit=require('../public/first-visit-rules-v1061.js');
 
 const owner='Aldric',other='Lyra',room='PATHFINDER-ROOM';
 function fixture(){
@@ -185,4 +187,52 @@ test('A committed EN003 choice retains the Encounter Deck ahead of the connected
  assert.equal((await a.exploration()).pathfinder1061.Aldric[compass.privateKey].id,'EN028');
  ack(await pathfinder(a,entry.id,'leave'),'EXPLORATION_COMMAND');
  assert.deepEqual(read().encDeck.map(card=>card.id),['EN028','EN030']);
+});
+
+test('The typed Q035 Portal Stabilizer enters a distant revealed portal before Pathfinder and pays only its printed item',{timeout:16000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-eq100-portal-')),file=path.join(dir,room+'.json'),port=await openPort();
+ const clients=[];let host;
+ t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true});});
+ const game=fixture();
+ Object.assign(game.campaign,{activeEvent:'WE012',currentQuest:'Q035',questStatus:{Q035:'Available'}});
+ game.tiles={
+  '0,0':{id:'L116',name:'Heartshaft',revealed:true,visited:true,enemies:[],edges:{E:1}},
+  '4,0':{id:'L119',name:'Heartstone Gallery',revealed:true,visited:false,enemies:[],edges:{W:1}},
+  '6,0':{id:'L049',name:'Undiscovered Portal',revealed:false,visited:false,enemies:[],edges:{}}
+ };
+ game.partyQuestItems=[firstVisit.portalStabilizer];
+ game.encDeck=['EN046','EN047'].map(id=>encounterDeck.catalog(game).find(card=>card.id===id));
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(world.openRevealedConnection(game,'0,0','4,0'),false);
+ host=await launch(port,dir);
+ const a=await connect(port,owner),b=await connect(port,other);clients.push(a,b);
+ const before=ack(await turn(a,'CLAIM_TURN'),'TURN_COMMAND').turn.actions.Aldric;
+ const portal=(client,destination)=>client.command('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{
+  feature:'L049',action:'portal-stabilizer',destination
+ });
+ reject(await portal(a,'6,0'),'MECHANICS_COMMAND');
+ assert.deepEqual(read().partyQuestItems,[firstVisit.portalStabilizer]);
+ assert.equal((await a.exploration()).pathfinder1061.Aldric,undefined);
+ const moved=ack(await portal(a,'4,0'),'MECHANICS_COMMAND');
+ assert.deepEqual(moved.result.fvMove,{hero:owner,from:'0,0',to:'4,0'});
+ assert.equal(moved.turn.actions.Aldric,before);
+ assert.deepEqual(read().partyQuestItems,[]);
+ assert.equal(read().tiles['0,0'].gatewayActivated1063,true);
+ assert.equal(read().healingEntries33627.Aldric.tileKey,'4,0');
+ assert.equal((await a.exploration()).pathfinder1061.Aldric,undefined);
+ ack(await a.command('EXPLORATION_COMMAND','FIRST_VISIT',{tileKey:'4,0'}),'EXPLORATION_COMMAND');
+ assert.equal(read().healingEntries33627.Aldric,undefined);
+ assert.equal(read().tiles['4,0'].visited,true);
+ assert.equal((await a.exploration()).pathfinder1061.Aldric,undefined);
+ ack(await a.command('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature:'L119',action:'decline'}),'MECHANICS_COMMAND');
+ const offer=(await a.exploration()).pathfinder1061.Aldric;
+ assert.equal(offer.to,'4,0');
+ assert.deepEqual(read().encDeck.map(card=>card.id),['EN046','EN047']);
+ ack(await pathfinder(a,offer.id,'peek'),'EXPLORATION_COMMAND');
+ assert.equal((await a.exploration()).pathfinder1061.Aldric[compass.privateKey].id,'EN046');
+ const settled=ack(await pathfinder(a,offer.id,'bottom'),'EXPLORATION_COMMAND');
+ assert.equal(settled.turn.actions.Aldric,before);
+ assert.deepEqual((await b.exploration()).encDeck.map(card=>card.id),['EN047','EN046']);
+ assert.deepEqual(read().encDeck.map(card=>card.id),['EN047','EN046']);
 });

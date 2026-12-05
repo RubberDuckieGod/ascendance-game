@@ -185,16 +185,22 @@ function trailwiseDamage(g,hero,amount,{encounter,unavoidable,log}={}){
  log?.("Warden's Hide — Trailwise: first Hazard damage ignored.");
  return 0;
 }
-const damageArmorMarkers1061={EQ077:'eq077:round',EQ083:'eq083:round',EQ087:'eq087:round',EQ092:'eq092:round'};
-const damageDefenseEquipped1061=(game,hero,id)=>game.equipped?.[hero]?.[id==='EQ077'?'Shield':'Armor']===id;
+const damageDefense1061={
+ EQ077:{slot:'Shield',legacy:'eq077:round'},
+ EQ081:{slot:'Armor'},
+ EQ083:{slot:'Armor',legacy:'eq083:round'},
+ EQ087:{slot:'Armor',legacy:'eq087:round'},
+ EQ092:{slot:'Armor',legacy:'eq092:round'},
+};
+const damageDefenseEquipped1061=(game,hero,id)=>game.equipped?.[hero]?.[damageDefense1061[id]?.slot]===id;
 function armorDefenseScope1061(g){
  const c=g?.campaign||{};
  return JSON.stringify([c.instanceId32537??'',c.currentQuest??'',c.questAttempt??c.attempt??'',g?.questTransitionAuthority33626?.epoch??g?.partyResourceEpoch1058??0]);
 }
 function armorDefenseReady1061(g,h,id){
- const unit=body(g,h),key=damageArmorMarkers1061[id],round=Number(g?.round);
- if(!key||!Number.isSafeInteger(round)||!g.partyHeroes?.includes(h)||!(Number(unit?.hp)>0)||!damageDefenseEquipped1061(g,h,id))return false;
- const saved=unit.armorDefense1061,legacy=unit.equipmentLoot33612?.[key];
+ const unit=body(g,h),rule=damageDefense1061[id],round=Number(g?.round);
+ if(!rule||!Number.isSafeInteger(round)||!g.partyHeroes?.includes(h)||!(Number(unit?.hp)>0)||!damageDefenseEquipped1061(g,h,id))return false;
+ const saved=unit.armorDefense1061,legacy=rule.legacy?unit.equipmentLoot33612?.[rule.legacy]:undefined;
  if(!saved)return legacy!==round;
  if(saved.scope!==armorDefenseScope1061(g))return true;
  return (saved.rounds?.[id]??(id==='EQ077'?legacy:undefined))!==round;
@@ -243,11 +249,12 @@ function recordArmorDefense1061(g,h,id,log){
  const unit=body(g,h),scope=armorDefenseScope1061(g),round=Number(g.round);
  const saved=unit.armorDefense1061;
  const rounds=saved?.scope===scope?{...saved.rounds}:{};
- if(!saved)for(const [armor,key] of Object.entries(damageArmorMarkers1061)){
-  if(unit.equipmentLoot33612?.[key]===round)rounds[armor]=round;
+ if(!saved)for(const [armor,{legacy}] of Object.entries(damageDefense1061)){
+  if(legacy&&unit.equipmentLoot33612?.[legacy]===round)rounds[armor]=round;
  }
  unit.armorDefense1061={scope,rounds:{...rounds,[id]:round}};
  if(id==='EQ077')log?.('Wooden Buckler — Quick Block: damage reduced by 1.');
+ else if(id==='EQ081')log?.('Padded Gambeson — Layered Padding: reduced Physical damage by 1.');
  else if(id==='EQ003')log?.('Iron Longsword — Parry: reduced melee Attack damage by 1.');
  else if(id==='EQ083')log?.('Studded Leather — Reinforced: prevented 1 damage.');
  else if(id==='EQ092')log?.("Knight's Plate — Protector: reduced damage to an allied Hero by 1.");
@@ -299,11 +306,16 @@ function woodenBuckler1061(g,h,value,{isAttack=false,armorSuppressed=false,unavo
  recordArmorDefense1061(g,h,'EQ077',log);
  return Math.max(0,value-1);
 }
-function newWoodenBucklerUse1061(before,next){
+function paddedGambeson1061(g,hero,value,type,{armorSuppressed=false,unavoidable=false,log}={}){
+ if(!(value>0)||type!=='physical'||unavoidable||armorSuppressed||!armorDefenseReady1061(g,hero,'EQ081'))return value;
+ recordArmorDefense1061(g,hero,'EQ081',log);
+ return Math.max(0,value-1);
+}
+function newEquipmentDefenseUse1061(before,next,id){
  const scope=armorDefenseScope1061(before);
  return scope===armorDefenseScope1061(next)&&(before.partyHeroes||[]).some(hero=>{
   const saved=body(next,hero)?.armorDefense1061;
-  return saved?.scope===scope&&saved.rounds?.EQ077===Number(before.round)&&armorDefenseReady1061(before,hero,'EQ077');
+  return saved?.scope===scope&&saved.rounds?.[id]===Number(before.round)&&armorDefenseReady1061(before,hero,id);
  });
 }
 function shieldWallArmor1061(g,h,{rangedAttack=false,armorSuppressed=false}={}){
@@ -334,8 +346,9 @@ function preserveArmorDefense1061(before,next,{phaseResult=false,freshAttempt=fa
     rounds.EQ003=round;
   }
   delete next[legacyParry];
-  for(const [id,key] of Object.entries(damageArmorMarkers1061)){
+  for(const [id,{legacy:key}] of Object.entries(damageDefense1061)){
    if(sameAttempt&&phaseResult&&received?.scope===scope&&received.rounds?.[id]===round&&damageDefenseEquipped1061(before,h,id))rounds[id]=round;
+   if(!key)continue;
    const legacy=old?.equipmentLoot33612?.[key];
    if(sameAttempt&&Number.isSafeInteger(legacy)){
     (unit.equipmentLoot33612??={})[key]=legacy;
@@ -424,6 +437,9 @@ function damage(unit,amount,options={}){
   }
  }
  if(options.game&&body(options.game,options.hero)===unit){
+  const padded=paddedGambeson1061(options.game,options.hero,value,type,options);
+  if(witness&&padded<value)witness={amount:padded,type:'',conditions:[]};
+  value=padded;
   const reduced=knightPlateProtector1061(options.game,options.hero,value,options);
   if(witness&&reduced<value)witness={amount:reduced,type:'',conditions:[]};
   value=reduced;
@@ -438,9 +454,12 @@ function damage(unit,amount,options={}){
  }
  unit.hp=after;return before-after;
 }
+const periodicDamageTypes1061=new Set(['Physical','Poison','Fire']);
 function tickDamage(unit,status,options,events){
  if(!has(unit,status)||Number(unit.hp)<=0)return;
- const amount=damage(unit,1,{game:options.game,hero:options.hero,log:options.log,damageType:status==='Burning'?'Fire':status==='Poisoned'?'Poison':'Physical',
+ const keywords=definitions.byName[status]?.Keywords?.split(';').map(word=>word.trim())||[];
+ const damageType=keywords.find(word=>periodicDamageTypes1061.has(word));
+ const amount=damage(unit,1,{game:options.game,hero:options.hero,log:options.log,damageType,
   beforeDefeat:options.beforeStatusDefeat?(loss)=>options.beforeStatusDefeat(status,loss,result(unit,options,[]).actions):undefined});
  events.push({status,kind:'damage',amount});
  if(unit.hp===0)options.onDefeat?.(unit,status);
@@ -760,5 +779,5 @@ function canGainArmorRelic(game,hero,id){
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newWoodenBucklerUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });
