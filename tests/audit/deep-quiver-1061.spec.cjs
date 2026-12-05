@@ -33,10 +33,10 @@ async function open(page,{overwatch,decisions=[]}={}){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEnemyHeroAttack1074?.deepQuiverPlan&&window.ascQuestTransition33626?.ready());
 }
-function arena({online=false,quiver=true,melee=false,sameTile=false,hero='Aldric',bundle=false,volley=false}={}){
+function arena({online=false,quiver=true,melee=false,sameTile=false,hero='Aldric',bundle=false,volley=false,oil=false}={}){
  init('Q003',online?[hero,'Lyra']:[hero]);lobbyClose();
  g.campaign.instanceId32537='deep-quiver-native';g.activeHero=g.turnHero=hero;g.round=1;g.phase='Hero Phase';
- const origin=g.tiles['0,0'],weapon=melee?'EQ001':'EQ045';
+ const origin=g.tiles['0,0'],weapon=melee?(oil?'EQ003':'EQ001'):'EQ045';
  origin.edges.E=true;origin.visited=true;origin.enc=false;
  g.tiles['1,0']={...structuredClone(origin),id:'L001',name:'Target Location',edges:{W:true},visited:true,revealed:true,enemies:[]};
  const targets=g.tiles[sameTile?'0,0':'1,0'].enemies=[{...encounterEnemy320('E001'),name:'Bow target',hp:35,maxHp:35,armor:0}];
@@ -45,6 +45,7 @@ function arena({online=false,quiver=true,melee=false,sameTile=false,hero='Aldric
  for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!==weapon&&(!quiver||id!=='EQ104'));
  const body=ascStatusRules33627.body(g,hero);body.actions=3;
  if(bundle)g.inventory[hero].push({kind:'loot',id:'LT192',key:'loot:LT192',qty:1});
+ if(oil)g.inventory[hero].push({kind:'loot',id:'LT193',key:'loot:LT193',qty:1});
  const chosenCard={Vaelis:'H004-001',Rowan:volley?'H005-004':'H005-001'}[hero];
  if(chosenCard){
   const card=body.deck.find(row=>row.id===chosenCard)||body.hand.find(row=>row.id===chosenCard);
@@ -74,6 +75,77 @@ async function claim(page){
  await page.evaluate(()=>{if(ascRoomTurn33618.turnHero()!=='Aldric')ascRoomTurn33618.claim()});
  await page.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Aldric');
 }
+
+async function prepareGoblinbane(page){
+ await page.evaluate(()=>openInventory());
+ const use=page.locator('#inventoryList .invCard').filter({hasText:'Goblinbane Oil'}).getByRole('button',{name:'Use',exact:true});
+ await use.click();
+ await page.waitForFunction(()=>!!g.goblinbaneOil1061?.Aldric);
+ await page.evaluate(()=>closeInventory());
+}
+
+const goblinbaneState=page=>page.evaluate(()=>({
+ hp:g.tiles['0,0'].enemies[0].hp,actions:ascStatusRules33627.body(g,'Aldric').actions,
+ oil:g.inventory.Aldric.find(item=>item.id==='LT193')?.qty??0,discard:g.lootDiscard.filter(id=>id==='LT193')
+}));
+
+test('Goblinbane Oil adds two damage to one real solo Weapon Attack',async({page})=>{
+ await open(page);await page.evaluate(arena,{quiver:false,melee:true,sameTile:true,oil:true,volley:true});
+ const initial=await goblinbaneState(page);
+ await prepareGoblinbane(page);
+ expect(await goblinbaneState(page)).toEqual(initial);
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>dialog.dismiss());
+ await attack(page);
+ await expect.poll(()=>goblinbaneState(page)).toEqual(initial);
+ expect(await page.evaluate(()=>!!g.goblinbaneOil1061?.Aldric)).toBe(true);
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ await attack(page);
+ await expect.poll(()=>goblinbaneState(page)).toMatchObject({actions:2,oil:0,discard:['LT193']});
+ const first=await goblinbaneState(page);
+ await attack(page);
+ await expect.poll(()=>goblinbaneState(page)).toMatchObject({actions:1,oil:0,discard:['LT193']});
+ const second=await goblinbaneState(page);
+ expect(initial.hp-first.hp).toBe(first.hp-second.hp+2);
+});
+
+test('Goblinbane Oil commits one paid room Attack and survives rejoin and replay',async({browser})=>{
+ const ownerContext=await browser.newContext(),peerContext=await browser.newContext();
+ try{
+  const owner=await ownerContext.newPage(),peer=await peerContext.newPage(),commands=[],replies=[];
+  owner.on('websocket',socket=>{
+   socket.on('framesent',({payload})=>{const msg=JSON.parse(String(payload));if(msg.type==='COMBAT_COMMAND')commands.push(msg.data)});
+   socket.on('framereceived',({payload})=>{const msg=JSON.parse(String(payload));if(/^COMBAT_COMMAND_(ACK|REJECTED)$/.test(msg.type))replies.push(msg)});
+  });
+  await Promise.all([open(owner),open(peer)]);
+  const code='GOBLINBANE'+Date.now(),file=path.join(server.dir,code+'.json');
+  const state=await owner.evaluate(arena,{online:true,quiver:false,sameTile:true,oil:true});
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  const before=await goblinbaneState(peer);
+  await prepareGoblinbane(owner);
+  expect(await goblinbaneState(peer)).toEqual(before);
+  await open(owner);await join(owner,code,'Aldric');await claim(owner);
+  await owner.waitForFunction(()=>!!ascGoblinbaneOil1061.selection(g,'Aldric'));
+  await attack(owner);
+  const findOilAttack=()=>commands.find(packet=>packet.weaponAttack33621?.goblinbaneOil1061);
+  await expect.poll(findOilAttack).toBeTruthy();
+  const command=findOilAttack();
+  await expect.poll(()=>replies.find(reply=>reply.data.id===command.id)?.type).toBe('COMBAT_COMMAND_ACK');
+  await expect.poll(()=>goblinbaneState(peer)).toMatchObject({actions:2,oil:0,discard:['LT193']});
+  const first=await goblinbaneState(peer);
+  await open(owner);await join(owner,code,'Aldric');await claim(owner);
+  await expect.poll(()=>goblinbaneState(owner)).toEqual(first);
+  await owner.evaluate(packet=>mpSend('COMBAT_COMMAND',packet),command);
+  await expect.poll(()=>replies.some(reply=>reply.data.id===command.id&&reply.data.duplicate)).toBe(true);
+  await attack(owner);
+  await expect.poll(()=>goblinbaneState(peer)).toMatchObject({actions:1,oil:0,discard:['LT193']});
+  const second=await goblinbaneState(peer);
+  expect(before.hp-first.hp).toBe(first.hp-second.hp+2);
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.lootDiscard.filter(id=>id==='LT193')).toEqual(['LT193']);
+ }finally{await Promise.all([ownerContext.close(),peerContext.close()])}
+});
 
 test('Deep Quiver boosts a same-Location bow shot only on the first actual Attack of the Round',async({page})=>{
  await open(page);const opts={sameTile:true};await page.evaluate(arena,opts);

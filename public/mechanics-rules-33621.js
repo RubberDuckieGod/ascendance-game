@@ -578,6 +578,10 @@ function action(g,h,op,args={}){
   const lighting=typeof module==='object'&&module.exports?require('./lighting-loot-rules-1061.js'):globalThis.ascLightingLoot1061;
   return lighting.use(g,h,args,{turnHero:args.turnHero});
  }
+ if(op==='USE_GOBLINBANE_OIL_1061'){
+  const oil=typeof module==='object'&&module.exports?require('./goblinbane-oil-1061.js'):globalThis.ascGoblinbaneOil1061;
+  return oil.prepare(g,h,args,{turnHero:args.turnHero,commandId:args.id});
+ }
  if(op==='USE_OWLBEAR_FLETCHING_1061'){
   const fletching=typeof module==='object'&&module.exports?require('./owlbear-fletching-1061.js'):globalThis.ascOwlbearFletching1061;
   return fletching.prepare(g,h,args,{turnHero:args.turnHero,commandId:args.id});

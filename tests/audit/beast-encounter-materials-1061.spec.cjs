@@ -237,8 +237,8 @@ test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Gobl
  await recipe.getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
  await expect.poll(()=>page.evaluate(()=>({
   gold:g.gold,actions:g.actions,stock:g.lootDeck,spent:g.lootDiscard,
-  oil:g.craftedSpecials?.find(record=>record.recipeId==='CR176')
+  oil:g.inventory.Aldric.find(item=>item.id==='LT193')
  }))).toMatchObject({gold:405,actions:3,stock:['LT074'],spent:['LT075','LT056','LT065'],
-  oil:{owner:'Aldric',name:'Goblinbane Oil',resultId:'Consumable'}});
+  oil:{id:'LT193',kind:'loot',qty:1}});
  for(const id of ['LT075','LT056','LT065'])expect(await held(page,id)).toBe(0);
 });
