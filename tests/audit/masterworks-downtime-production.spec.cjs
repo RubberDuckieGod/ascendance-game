@@ -66,6 +66,90 @@ async function openActivities(page){
  await page.locator('#invTabDowntime').click();
 }
 
+function runeChapelCheckpoint({party,online}){
+ init('Q034',party);
+ const cleared = id => ({...structuredClone(LOCS.find(tile=>tile.id===id)),revealed:true,revealResolved:true,enemies:[]});
+ const forge = cleared('L089'), chapel = cleared('L092');
+ g.tiles={'0,0':{...forge,edges:{E:true},visited:true},'1,0':{...chapel,edges:{W:true},visited:false,enc:false}};
+ g.pool=g.pool.filter(tile=>!['L089','L092'].includes(tile.id));
+ g.hero={x:0,y:0};g.actions=3;
+ if(party.includes('Lyra'))Object.assign(g.lyra,{x:0,y:0,actions:0});
+ g.campaign.instanceId32537='q034-rune-chapel-visit';
+ g.campaign.factionReputation3342={stoneSinger:1};
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected fresh Masterworks support.');
+ for(const id of ['LT063','LT064'])if(!g.lootDeck.includes(id))throw Error('Standard Loot stock is missing '+id);
+ g.activeHero='Aldric';
+ lobbySetMultiplayerControls('local','RUNE-CHAPEL-PROOF','Aldric');lobbyClose();render();
+ const save=serializableGameState();
+ save.adventureStarted32723=save.game.adventureStarted32723=true;
+ if(online)save.game.roomAuthority3300={version:'3.36.21',round:g.round,phase:'Hero Phase',turnHero:'Aldric',
+  started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},
+  passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ return save;
+}
+
+function runeChapelDowntime(state){
+ const c=state.game.campaign;
+ const end={quest:'Q034',event:'WE012',day:3,outcome:'Completed'};
+ Object.assign(c,{downtime:true,day:4,lastQuestOutcome:end,history:[end],
+  afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q034:true}});
+ c.questStatus.Q034='Completed';
+ return state;
+}
+
+const runeChapelAccess=page=>page.evaluate(()=>g.campaign.runeChapelGathering1061??null);
+
+async function gatherRune(page,id,name){
+ await openActivities(page);
+ const card=activityCard(page,'Aldric');
+ const source=card.getByLabel('Material and source');
+ await expect(source.locator('optgroup[label="Rune Chapel"]')).toContainText(/Runestone Fragment.*Enchanted Dust/);
+ await source.selectOption({value:`GS07:${id}`});
+ await expect(card.getByLabel('Quantity').locator('option')).toHaveCount(1);
+ await card.getByRole('button',{name:`Gather 1 × ${name}`,exact:true}).click();
+ await expect(card).toContainText('Preparation completed: Gathering.');
+ await expect.poll(()=>page.evaluate(id=>g.inventory.Aldric.find(row=>row.id===id)?.qty,id)).toBe(1);
+}
+
+test('Friendly solo Q034 visit unlocks Rune Chapel and gathers an actual Runestone Fragment in Downtime',async({page})=>{
+ const server=await isolatedServer();
+ try{
+  page.on('dialog',dialog=>dialog.dismiss());await load(page,server);
+  await page.evaluate(runeChapelCheckpoint,{party:['Aldric'],online:false});
+  expect(await runeChapelAccess(page)).toBeNull();
+  await page.locator('.tile[data-key="1,0"] .tname').click();
+  await expect.poll(()=>runeChapelAccess(page)).toMatchObject({quest:'Q034',hero:'Aldric'});
+  const save=await page.evaluate(()=>buildSaveFile('Rune Chapel unlocked'));
+  runeChapelDowntime(save.state);
+  await page.evaluate(file=>{lobbyClose();applyLoadedSave(file)},save);
+  await gatherRune(page,'LT063','Runestone Fragment');
+ }finally{await server.close()}
+});
+
+test('Friendly room Q034 visit records Rune Chapel access and gathers one Enchanted Dust after rejoin',async({browser})=>{
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  for(const page of [owner,peer])page.on('dialog',dialog=>dialog.dismiss());
+  await Promise.all([load(owner,server),load(peer,server)]);
+  const saved=await owner.evaluate(runeChapelCheckpoint,{party:['Aldric','Lyra'],online:true});
+  const room=`RUNECHAPEL${Date.now()}`,file=path.join(server.dir,`${room}.json`);
+  fs.writeFileSync(file,JSON.stringify({room,state:saved}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+  expect(await runeChapelAccess(owner)).toBeNull();
+  await owner.locator('.tile[data-key="1,0"] .tname').click();
+  await expect.poll(()=>runeChapelAccess(peer)).toMatchObject({quest:'Q034',hero:'Aldric'});
+  const runed=JSON.parse(fs.readFileSync(file,'utf8')).state;
+  expect(runed.game.campaign.runeChapelGathering1061.quest).toBe('Q034');
+  const downtime=room+'DOWNTIME';
+  fs.writeFileSync(path.join(server.dir,`${downtime}.json`),JSON.stringify({room:downtime,state:runeChapelDowntime(runed)}));
+  await Promise.all([load(owner,server),load(peer,server)]);
+  await join(owner,downtime,'Aldric');await join(peer,downtime,'Lyra');
+  await gatherRune(owner,'LT064','Enchanted Dust');
+  await expect.poll(()=>peer.evaluate(()=>g.inventory.Aldric.find(item=>item.id==='LT064')?.qty)).toBe(1);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
 const activityCard=(page,hero)=>page.locator(`[data-downtime-hero33622="${hero}"]`);
 const spentState=page=>page.evaluate(()=>({
  copies:g.lootDeck.filter(id=>id==='LT031').length,

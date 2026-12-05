@@ -326,6 +326,7 @@ function install(){
  const beforeEntry=window.triggerFirstVisitIfEligible;
  window.triggerFirstVisitIfEligible=function(t,x,y,h){
   const gg=game(),k=x+','+y,qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
+  if(!online()&&t?.id==='L092')window.ascMasterworksDowntime1061?.rememberRuneChapelVisit(gg,h,k);
   if(qualifies)R.entry(gg,k,h,{waiting:!t.visited});
   const out=beforeEntry.apply(this,arguments);
   if(!online()&&gg===game())trackCacheDraw(gg);

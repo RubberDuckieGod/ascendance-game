@@ -2139,7 +2139,8 @@ function downtimePublic33622(r){
  }
  return {downtime,resource:resourcePublic3310(r)};
 }
-const preparationFields1061=[masterworksPreparation1061.preparationKey,masterworksRecon1061.key,'serviceAccess','knownBlueprints'];
+const preparationFields1061=[masterworksPreparation1061.preparationKey,masterworksPreparation1061.runeChapelAccessKey,
+ masterworksRecon1061.key,'serviceAccess','knownBlueprints'];
 function clearFreshDowntime1061(game){
  for(const field of preparationFields1061)delete game.campaign[field];
  masterworksForge1061.preserve(null,game);
@@ -2239,7 +2240,10 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
    else delete next.campaign[field];
   }
   masterworksRemembrance1061.preserve(current,next);
- }else delete next.campaign[masterworksRecon1061.key];
+ }else{
+  delete next.campaign[masterworksRecon1061.key];
+  delete next.campaign[masterworksPreparation1061.runeChapelAccessKey];
+ }
  questTransition33626.sealStartingItems(next,current);
  preservePartyResources1058(current,next);
  firstVisit1061.preserve(current,next);
@@ -3367,13 +3371,14 @@ function firstVisit3305(r,cmd){
  if(g.campaign?.currentQuest==='Q035'&&t.id==='L122'&&enemyWorld1074.key(statusRules33627.position(g,hero))!==k){
   return {error:'Enter the Worldforge Core before resolving its First Visit.'};
  }
+ const runeChapel=masterworksDowntimeCapability1061.enabled(g)&&masterworksPreparation1061.rememberRuneChapelVisit(g,hero,k);
  if(t.visited){
   const changed=firstVisit1061.catalog[t.id]?.campaign&&firstVisit1061.entry(g,k,hero,{roomEntry:true});
-  return {changed:!!changed,visited:true};
+  return {changed:!!changed||runeChapel,visited:true,fullStateChanged:runeChapel};
  }
  if((t.enemies||[]).some(e=>Number(e?.hp||0)>0))return {changed:false,visited:false,blocked:true};
  if(firstVisitCache1061.isCache(t)&&t.enc===true)return {error:'Resolve the Location’s First Visit Encounter before claiming its cache.'};
- firstVisit1061.entry(g,k,hero,{roomEntry:true});t.visited=true;return {changed:true,visited:true};
+ firstVisit1061.entry(g,k,hero,{roomEntry:true});t.visited=true;return {changed:true,visited:true,fullStateChanged:runeChapel};
 }
 function resetExplorationAfterRound3305(r){ensureExploreStore3305(r);r.explorePending3305={};r.exploreSeq3305=Number(r.exploreSeq3305||0)+1;syncExploreMeta3305(r)}
 
@@ -4587,18 +4592,27 @@ wss.on('connection',ws=>{
    if(enemyProof1074.changed){result.changed=true;result.statusChanged=true;ensureCombatStore3301(r);r.combatSeq3301++;for(const h of party3300(g))if(heroHpRead3303(g,h)<=0)statusRules33627.markHeroDefeated(g,h)}
    if(enemyProof1074.tempestChanged){result.changed=true;result.statusChanged=true;}
    const enemyActionsChanged1074=!!enemyProof1074.actionChangedHeroes?.length;if(enemyActionsChanged1074&&t){for(const h of enemyProof1074.actionChangedHeroes)t.actions[h]=getHeroActions3300(g,h);t.seq++;applyTurnAuthorityToGame3300(r)}
-   let witnessStarted1058=false;
-   for(const change of result.applied||[]){if(!change.from||!change.to||change.from.x===change.to.x&&change.from.y===change.to.y)continue;const h=change.hero;if(h===hero&&partyResourceSources1058.witnessStart(g,h,change.from,change.to,resourceDie1058))witnessStarted1058=true;if(C1058.entry(g,h,change.from,change.to,resourceDie1058,{forced:h!==hero,commandId:id+':'+h}).length)witnessStarted1058=true;const destKey=change.to.x+','+change.to.y,dest=g.tiles?.[destKey];if(dest?.visited&&firstVisit1061.catalog[dest.id]?.campaign&&firstVisit1061.entry(g,destKey,h)){result.explorationChanged=true;result.changed=true;}const escort=C1058.escortArrival(g,h);if(escort.granted)witnessStarted1058=true;}
+   let witnessStarted1058=false,runeChapelUnlocked=false;
+   for(const change of result.applied||[]){
+    if(!change.from||!change.to||change.from.x===change.to.x&&change.from.y===change.to.y)continue;
+    const h=change.hero,destKey=change.to.x+','+change.to.y,dest=g.tiles?.[destKey];
+    if(h===hero&&partyResourceSources1058.witnessStart(g,h,change.from,change.to,resourceDie1058))witnessStarted1058=true;
+    if(C1058.entry(g,h,change.from,change.to,resourceDie1058,{forced:h!==hero,commandId:id+':'+h}).length)witnessStarted1058=true;
+    if(dest?.visited&&firstVisit1061.catalog[dest.id]?.campaign&&firstVisit1061.entry(g,destKey,h)){result.explorationChanged=true;result.changed=true;}
+    if(masterworksDowntimeCapability1061.enabled(g)&&masterworksPreparation1061.rememberRuneChapelVisit(g,h,destKey))runeChapelUnlocked=true;
+    if(C1058.escortArrival(g,h).granted)witnessStarted1058=true;
+   }
    const cacheAwards=enemyProof1074.changed?settleFirstVisitCaches1061(r,g):[];
    const beastAwards=enemyProof1074.changed?settleBeastRewards1061(r,g):[];
    if(witnessStarted1058||cacheAwards.length||beastAwards.length){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};}
    const statusTurnEnded33627=endActiveStunnedHero33627(r);if(statusTurnEnded33627)result.changed=true;rememberHeroCommand3303(r,id);
-   if(result.changed){r.heroSeq3303=Number(r.heroSeq3303||0)+1;if(result.explorationChanged)bumpExplore3305(r);saveRoomState(rn,r.latestState)}
+   if(result.changed){r.heroSeq3303=Number(r.heroSeq3303||0)+1;if(result.explorationChanged)bumpExplore3305(r);if(runeChapelUnlocked)r.revision=Number(r.revision||0)+1;saveRoomState(rn,r.latestState)}
    debugEvent('ROOM_HERO_COMMAND_3303',{room:rn,hero,id,round,heroSeq:r.heroSeq3303,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
    send(ws,{type:'HERO_COMMAND_ACK',room:rn,from:'SERVER',data:{id,heroSeq:r.heroSeq3303,heroState:heroPublic3303(r),applied:result.applied}});
    if(result.changed){
      if(witnessStarted1058||cacheAwards.length)broadcastResources3310(r,rn,{reason:cacheAwards.length?'first-visit-cache':'witness-hunters-roll',by:hero});
-     if(beastAwards.length){broadcastResources3310(r,rn,{reason:'beast-encounter',by:hero});for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});}
+     if(beastAwards.length)broadcastResources3310(r,rn,{reason:'beast-encounter',by:hero});
+     if(beastAwards.length||runeChapelUnlocked)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
      broadcastHero3303(r,rn,{reason:'hero-command',by:hero});if(enemyProof1074.changed)broadcastCombat3301(r,rn,{reason:'enemy-entry',by:hero});if(result.explorationChanged)broadcastExploration3305(r,rn,{reason:'blight-healing',by:hero});
      if(enemyActionsChanged1074)broadcastTurn3300(r,rn,{reason:'allied-enemy-movement-cost',by:hero});
      if(heavyMoveFinished)broadcastTurn3300(r,rn,{reason:'paid-move-completed',by:hero});
