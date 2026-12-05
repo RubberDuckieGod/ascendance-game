@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const rules=require('../public/downtime-rules-33622.js');
 const rewards=require('../public/quest-rewards-rules-33622.js');
-const directlySourcedLoot=['LT037','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
+const directlySourcedLoot=['LT037','LT038','LT070','LT093','LT094','LT098','LT100','LT135','LT160'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -66,6 +66,34 @@ test('legacy Gather cannot create the named campaign rewards or finite refinemen
   assert.equal(result.materialIds.length,2);assert.equal(result.materialIds.some(id=>directlySourcedLoot.includes(id)),false);
   assert.deepEqual(g.lootDeck,directlySourcedLoot);assert.equal(g.inventory.Rowan.some(row=>directlySourcedLoot.includes(row.id)),false);
  }
+});
+
+test('Refined Iron expansion adds only the missing new cards and preserves prior stock, sales and spending',()=>{
+ const g=game();
+ g.lootDeck=['LT049'];
+ g.lootDiscard=['LT038'];
+ const held={key:'loot:LT038',kind:'loot',id:'LT038',qty:1};
+ g.inventory.Rowan=[held];
+ assert.equal(rules.migrateRefinedIronStock(g),true);
+ assert.deepEqual(g.lootDeck,['LT049','LT038','LT038']);
+ assert.deepEqual(g.lootDiscard,['LT038']);
+ assert.deepEqual(g.inventory.Rowan,[held]);
+ g.lootDeck.pop();
+ const reloaded=structuredClone(g);
+ assert.equal(rules.migrateRefinedIronStock(reloaded),false);
+ assert.deepEqual(reloaded.lootDeck,['LT049','LT038']);
+
+ const legacy=game();
+ legacy.lootDeck=['LT049'];
+ legacy.inventory.Rowan=[{...held,qty:2}];
+ legacy.firstVisitCampaign1063={returns:{L075:{loot:['LT038']}}};
+ assert.equal(rules.migrateRefinedIronStock(legacy),true);
+ assert.deepEqual(legacy.lootDeck,['LT049','LT038']);
+ assert.equal(legacy.inventory.Rowan[0].qty,2);
+ assert.equal(legacy.campaign.refinedIronStock1061,4);
+ const sealed={...game(),lootDeck:['LT038'],sealedLootDeck:true};
+ assert.equal(rules.migrateRefinedIronStock(sealed),false);
+ assert.deepEqual(sealed.lootDeck,['LT038']);
 });
 
 test('Dwarven Steel at High Forge refuses missing or duplicated output stock before spending Mythril',()=>{
