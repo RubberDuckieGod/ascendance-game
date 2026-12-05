@@ -795,6 +795,11 @@ function installRoom(){
      window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}
      immediateWorker=true;immediateJobId=data.token;window.ascEnemyImmediateWorker1074=true;document.body.classList.add('roomResolving3300');G().enemyImmediateWorker1074=true;Math.random=random;ensure();const en=W.find(G(),data.enemyId)?.en;if(!en)throw Error('The immediate Enemy is no longer in play.');W.state(G()).pending=W.state(G()).pending.filter(e=>!(e.type==='immediateActivation'&&[W.uid(G(),en),String(en.roomEnemyId3301),String(en.enemyUid1074)].includes(String(e.targetUid))));
      await activate(en,{extra:true});await drain();delete G().enemyImmediateWorker1074;delete G().pendingEnemyEvents1074;delete G().pendingEnemyMoves1074;delete G().pendingEnemyHeroEffects1074;
+     // This snapshot carries the entire activation. Keep ordinary ledger diffs
+     // from sending its damage, movement, or reactions again after unlocking.
+     window.ascCombat33621?.rebase('immediate-enemy-result');
+     window.ascHeroLedger33621?.rebase('immediate-enemy-result');
+     window.ascResourceLedger33621?.rebase();
      mpSend('ENEMY_ACTIVATION_RESULT1074',{token:data.token,beforeDigest:data.beforeDigest,enemyId:data.enemyId,sourceHash1074:C.source.sha256,state:serializableGameState()});
     }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateWorker=false;immediateJobId=null;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
    });return;

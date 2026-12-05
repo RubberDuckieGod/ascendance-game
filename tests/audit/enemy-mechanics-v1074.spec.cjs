@@ -63,14 +63,16 @@ function fixture(options={}){
   // of printed Hero stats or an assertion that ordinary Heroes have this Health.
   Object.assign(body,{actions:options.turnActions?.[hero]??3,hp:80,maxHp:80,conditions:[],stealth:false,...placement});delete body.key;
   if(hero==='Aldric')g.hero={x:point[0],y:point[1]};else Object.assign(body,{x:point[0],y:point[1]});
-  g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[]};g.inventory[hero]=[];
+  g.levels[hero]=1;g.xp[hero]=0;g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};g.inventory[hero]=[];
   const zones=hero==='Aldric'?[g.heroHand,g.heroDeck,g.heroDiscard]:hero==='Lyra'?[g.lyraHand,g.lyraDeck,g.lyraDiscard]:hero==='Seraphine'?[g.seraphineHand,g.seraphineDeck,g.seraphineDiscard]:[body.hand,body.deck,body.discard];
   const source=zones.flat(),cards=(options.cards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id||c.name===id);if(!card)throw Error('Missing printed reaction card '+id);return card});
   for(const zone of zones)zone.splice(0);
   zones[0].push(...cards);
   // A real non-Reaction card prevents the production empty-deck repair from
   // replacing the deliberately controlled hand with a random opening hand.
-  const control=source.find(card=>card.speed!=='Reaction'&&card.category!=='Reaction'&&!cards.includes(card));if(control)zones[1].push(control);
+  const deckCards=(options.deckCards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id);if(!card)throw Error('Missing printed deck card '+id);return card});
+  const control=source.find(card=>card.speed!=='Reaction'&&card.category!=='Reaction'&&!cards.includes(card));
+  zones[1].push(...(deckCards.length?deckCards:control?[control]:[]));
  }
  for(const [index,spec]of (options.enemies||[]).entries()){
   const enemy=encounterEnemy320(spec.id);Object.assign(enemy,structuredClone(spec.patch||{}));enemy.enemyUid1074='fixture-'+spec.id+'-'+index;
@@ -306,6 +308,130 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E032 crossi
   for(const page of room.pages)expect(await goblins(page)).toBe(2);
   await evidence(info,room,[{enemy:'E032',clauses:['crossing 14 Health triggers one immediate real activation','further Hero damage does not retrigger threshold','Last Stand grants two later activations per phase','King stays in Throne Room','Call the Horde triggers once per round across multiple activations and recurs next round',...(multi?['concurrent real room/Hero/Enemy read replies cannot replace an in-progress immediate activation','replayed completed immediate-activation result is acknowledged without repeated damage or summons']:[])]}]);
  }finally{await room.close()}
+});
+
+for (const scenario of [
+ { card: 'H002-009', name: 'Feint exposes after zero damage', prevented: true, choice: '2', stage: 'feint' },
+ { card: 'H002-009', name: 'Feint draws two and discards the chosen card', prevented: true, choice: '1', stage: 'feint', draw: true },
+ { card: 'H002-009', name: 'Feint cancellation preserves its Action and card zones', prevented: true, choice: '1', stage: 'feint', draw: true, cancelDiscard: true },
+ { card: 'H002-009', name: 'Feint is unavailable after damage', prevented: false, choice: '2' },
+ { card: 'H002-010', name: 'Uncanny Reflexes declares Stealth before damage', prevented: false, choice: '1', stage: 'declare', stealth: true },
+ { card: 'H002-010', name: 'Uncanny Reflexes counters after damage', prevented: false, choice: '2', stage: 'declare', counter: true },
+]) test(`${scenario.card} ${scenario.name} in an immediate Last Stand activation`, async ({ browser }) => {
+ test.setTimeout(90000);
+ const room = await setup(browser, {
+  party: ['Aldric', 'Lyra'], turnActions: { Aldric: 3, Lyra: 1 },
+  tiles: { '0,0': { id: 'L021', name: 'Goblin Throne Room' } },
+  heroes: { Aldric: { key: '1,0' }, Lyra: { conditions: scenario.prevented ? ['Protected'] : [] } },
+  equipped: { Aldric: { Weapon: 'EQ045' }, Lyra: { Weapon: scenario.counter ? 'EQ045' : null, Armor: 'EQ086', Shield: 'EQ078' } },
+  cards: { Lyra: [scenario.card, ...(scenario.draw ? ['H002-001'] : [])] },
+  deckCards: scenario.draw ? { Lyra: ['H002-002', 'H002-003', 'H002-004'] } : {},
+  enemies: [{ id: 'E032', patch: { hp: 15, armor: 0, attack: 0, range: 0 } }],
+ }, true);
+ const [worker, owner] = room.pages;
+ try {
+  const workerPrompts = [], ownerPrompts = [];
+  for (const [page, prompts, choice] of [[worker, workerPrompts, '1'], [owner, ownerPrompts, scenario.choice]]) {
+   page.removeAllListeners('dialog');
+   page.on('dialog', dialog => {
+    prompts.push(dialog.message());
+    if (dialog.type() !== 'prompt') return dialog.dismiss();
+    if (dialog.message().startsWith('Feint: choose a card to discard')) {
+     return scenario.cancelDiscard ? dialog.dismiss() : dialog.accept('3');
+    }
+    return dialog.accept(choice);
+   });
+  }
+  await worker.evaluate(() => {
+   enemyAudit1074.lyraAtDamage = [];
+   enemyAudit1074.lyraCounters = [];
+   const damage = window.damageHero, attack = window.lyraAttackEnemy;
+   window.damageHero = function (target) {
+    if (target?.id !== 'Lyra') return damage.apply(this, arguments);
+    const before = g.lyra.hp, stealth = g.lyra.stealth;
+    const result = damage.apply(this, arguments);
+    enemyAudit1074.lyraAtDamage.push({ before, after: g.lyra.hp, stealth });
+    return result;
+   };
+   window.lyraAttackEnemy = function (enemy, label) {
+    if (label !== 'Uncanny Reflexes counterattack') return attack.apply(this, arguments);
+    const enemyId = enemy.roomEnemyId3301, hp = g.lyra.hp, before = enemy.hp;
+    const result = attack.apply(this, arguments);
+    enemyAudit1074.lyraCounters.push({ enemyId, hp, before, after: enemy.hp });
+    return result;
+   };
+  });
+  const read = () => {
+   const king = g.tiles['0,0'].enemies.find(enemy => enemyId322(enemy) === 'E032');
+   return { enemyId: king?.roomEnemyId3301, enemyHp: king?.hp, enemyConditions: king?.conditions,
+    hp: g.lyra.hp, actions: g.lyra.actions, stealth: g.lyra.stealth,
+    hand: g.lyraHand.map(card => card.uid), deck: g.lyraDeck.map(card => card.uid),
+    discard: g.lyraDiscard.map(card => card.uid), round: g.round, phase: g.phase };
+  };
+  const before = await worker.evaluate(read);
+  expect(before).toMatchObject({ enemyHp: 15, hp: 80, actions: 1, discard: [], round: 3 });
+  expect(before.hand).toHaveLength(scenario.draw ? 2 : 1);
+  if (scenario.draw) expect(before.deck).toHaveLength(3);
+  await worker.locator('#attack').click();
+  await worker.waitForFunction(() => enemyAudit1074.packets.some(message =>
+   message.type === 'ENEMY_ACTIVATION_ACK1074' && !message.data?.duplicate), null, { timeout: 15000 });
+  const { lyraCounters, lyraAtDamage, jobEnemyHP } = await worker.evaluate(enemyId => {
+   const job = enemyAudit1074.packets.find(message => message.type === 'ENEMY_ACTIVATION_RESOLVE1074');
+   const king = job?.data.state.game.tiles['0,0'].enemies.find(enemy => enemy.roomEnemyId3301 === enemyId);
+   return { lyraCounters: enemyAudit1074.lyraCounters, lyraAtDamage: enemyAudit1074.lyraAtDamage, jobEnemyHP: king?.hp };
+  }, before.enemyId);
+  expect(jobEnemyHP).toBeGreaterThan(0);
+  expect(jobEnemyHP).toBeLessThanOrEqual(14);
+  const hp = scenario.prevented ? before.hp : lyraAtDamage[0]?.after;
+  if (!scenario.prevented) {
+   expect(lyraAtDamage).toEqual([{ before: before.hp, after: hp, stealth: Boolean(scenario.stealth) }]);
+   expect(hp).toBeLessThan(before.hp);
+  }
+  const spent = Boolean(scenario.stage && !scenario.cancelDiscard);
+  const drew = spent && scenario.draw;
+  const expected = { enemyId: before.enemyId, hp, actions: spent ? 0 : 1, stealth: Boolean(scenario.stealth),
+   hand: drew ? [before.hand[1], before.deck[0]] : spent ? [] : before.hand,
+   deck: drew ? before.deck.slice(2) : before.deck,
+   discard: drew ? [before.deck[1], before.hand[0]] : spent ? before.hand : [],
+   round: 3, phase: 'Hero Phase' };
+  for (const page of room.pages) await expect.poll(() => page.evaluate(read)).toMatchObject(expected);
+  const committed = await worker.evaluate(read);
+  expect(await owner.evaluate(read)).toEqual(committed);
+  const offers = await Promise.all(room.pages.map(page => page.evaluate(() => enemyAudit1074.packets
+   .filter(message => message.type === 'ENEMY_CHOICE_OFFER1074' && message.data?.lyraStage).map(message => message.data))));
+  expect(offers[0]).toEqual([]);
+  const stages = scenario.draw ? ['feint', 'feint-discard'] : scenario.stage ? [scenario.stage] : [];
+  expect(offers[1]).toEqual(stages.map(stage => expect.objectContaining({
+   hero: 'Lyra', responderRole: 'Lyra', resolverRole: 'Aldric', lyraStage: stage, jobToken: expect.any(String),
+  })));
+  expect(ownerPrompts).toHaveLength(stages.length);
+  expect(workerPrompts.every(prompt => !/Feint|Uncanny Reflexes/.test(prompt))).toBe(true);
+  expect(committed.enemyConditions?.includes('Exposed') || false).toBe(scenario.prevented && !scenario.draw);
+  if (scenario.counter) {
+   expect(lyraCounters).toEqual([{ enemyId: before.enemyId, hp: expected.hp, before: jobEnemyHP, after: committed.enemyHp }]);
+   expect(committed.enemyHp).toBeLessThan(jobEnemyHP);
+  } else {
+   expect(lyraCounters).toEqual([]);
+   expect(committed.enemyHp).toBe(jobEnemyHP);
+  }
+  const activation = await worker.evaluate(() => enemyAudit1074.sent.find(message => message.type === 'ENEMY_ACTIVATION_RESULT1074'));
+  expect(activation?.data.token).toEqual(expect.any(String));
+  for (const offer of offers[1]) expect(offer.jobToken).toBe(activation.data.token);
+  await worker.evaluate(message => mpSend(message.type, message.data), activation);
+  await worker.waitForFunction(() => enemyAudit1074.packets.some(message =>
+   message.type === 'ENEMY_ACTIVATION_ACK1074' && message.data?.duplicate));
+  for (const page of room.pages) expect(await page.evaluate(read)).toEqual(committed);
+  const ordinary = await worker.evaluate(enemyId => {
+   const commands = enemyAudit1074.commands.map(entry => entry.message);
+   return {
+    lyra: commands.filter(command => command.type === 'HERO_COMMAND').flatMap(command => command.data.changes)
+     .filter(change => change.hero === 'Lyra' && (change.hpDelta || change.to)),
+    king: commands.filter(command => command.type === 'COMBAT_COMMAND').flatMap(command => command.data.changes)
+     .filter(change => change.enemyId === enemyId && change.hpDelta),
+   };
+  }, before.enemyId);
+  expect(ordinary).toEqual({ lyra: [], king: [{ enemyId: before.enemyId, hpDelta: jobEnemyHP - before.enemyHp }] });
+ } finally { await room.close(); }
 });
 
 function chainFixture(prior,core=false){return {quest:'Q030',party:['Lyra','Mira'],partyQuestItems:core?['LT168']:[],tiles:{'0,0':{id:'L109',name:'Chain Relay Chamber'}},q030History:{destroyed:Array.from({length:prior},(_,i)=>'L109#'+i),swings:Object.fromEntries(Array.from({length:prior},(_,i)=>[i+1,{status:'resolved'}])),coreUsed:false,historyOrigin:'explicit-fixture-history'},questState:{c34Quest:{id:'Q030',resolved:false,counters:{},flags:{},objectives:Object.fromEntries([0,1,2].map(i=>['L109#'+i,{loc:'L109',hp:i<prior?0:1,max:2}]))}},enemies:[{id:'E060',patch:{hp:15,armor:0}}]}}
