@@ -114,7 +114,7 @@ test('Wolf Pack room awards the one physical Wolf Fang after both spawned Wolves
  assert.ok(printed);
  save.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],edges:{N:1,E:1,S:1,W:1},enemies:[]};
  save.encDeck=[{...printed,fixedSeverity:3}];save.encDiscard=[];save.activeEncounter320=null;
- save.lootDeck=['LT080','LT084'];save.lootDiscard=[];save.inventory.Aldric=[];save.inventory.Lyra=[];
+ save.lootDeck=['LT041','LT001','LT080','LT084'];save.lootDiscard=[];save.inventory.Aldric=[];save.inventory.Lyra=[];
  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:save,adventureStarted32723:true}}));
  let child;
  const join=async(hero,token)=>{
@@ -139,7 +139,7 @@ test('Wolf Pack room awards the one physical Wolf Fang after both spawned Wolves
   assert.deepEqual(enemies.map(enemy=>enemy.workbookId),['E020','E020']);
   const [receipt]=Object.values(before.beastEncounterRewards1061);
   assert.equal(receipt.stage,'combat');
-  assert.deepEqual(before.lootDeck,['LT080','LT084']);
+  assert.deepEqual(before.lootDeck,['LT041','LT001','LT080','LT084']);
   const kill=(enemy,id)=>({id,changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-enemy.hp,remove:true}]});
   const first=await actor.rpc('COMBAT_COMMAND',null,kill(enemies[0],'WOLF-ONE'));
   assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
@@ -147,7 +147,7 @@ test('Wolf Pack room awards the one physical Wolf Fang after both spawned Wolves
   const action=kill(enemies[1],'WOLF-TWO'),last=await actor.rpc('COMBAT_COMMAND',null,action);
   assert.equal(last.type,'COMBAT_COMMAND_ACK',last.data.reason);
   const after=await game(peer),fang={id:'LT080',kind:'loot',key:'loot:LT080',qty:1};
-  assert.deepEqual(after.lootDeck,['LT084']);
+  assert.deepEqual(after.lootDeck,['LT041','LT001','LT084']);
   assert.deepEqual(after.inventory.Aldric,[fang]);
   assert.deepEqual(after.inventory.Lyra,[]);
   assert.equal(after.gold,before.gold);
@@ -159,7 +159,7 @@ test('Wolf Pack room awards the one physical Wolf Fang after both spawned Wolves
   const {socket:restored}=await join('Aldric',token);
   assert.equal((await restored.rpc('COMBAT_COMMAND',null,action)).data.duplicate,true);
   const rejoined=await game(restored);
-  assert.deepEqual(rejoined.lootDeck,['LT084']);
+  assert.deepEqual(rejoined.lootDeck,['LT041','LT001','LT084']);
   assert.deepEqual(rejoined.inventory.Aldric,[fang]);
   assert.equal(rejoined.beastEncounterRewards1061[receipt.id].stage,'resolved');
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}

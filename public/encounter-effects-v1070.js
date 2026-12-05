@@ -129,7 +129,8 @@ function beastEligibleLoot(g,row){
  const tile=g.tiles?.[row.tileKey];if(!tile)return [];
  const stock=typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):globalThis.ascMasterworksDowntime1061;
  const tags=new Set((row.tags||[]).map(tag=>tag.toLowerCase()));
- const matches=row.cardId==='EN014'
+ // Wolf Pack and Bear Territory use the bound Enemy roster for Loot matching.
+ const matches=['EN004','EN014'].includes(row.cardId)
   ?def=>!!def&&!def.quest&&!def.rewardOnly&&def.tags.some(tag=>tags.has(tag.toLowerCase()))
   :locationLootFilter(tile,row.tags);
  return stock.lootStock(g).flatMap(entry=>{

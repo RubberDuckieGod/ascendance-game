@@ -1126,3 +1126,52 @@ test('Concussive Strike consumes Ward on the canonical first damage without appl
  assert.equal(S.has(one(state),'Staggered'),false);
  assert.equal(Object.values(state[W.steelWarhammerField].uses)[0].applied,false);
 });
+
+test('Steel Battle Axe commits one target-specific Sundering use across replay, stale sync and rejoin',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E003',{enemy:{hp:16},setup(g,en){
+  g.equipped.Lyra.Offhand='EQ015';
+  g.tiles['0,0'].enemies.push({...copy(en),enemyUid1074:'second-spearman',name:'Other Spearman'});
+ }});
+ const original=(await a.canonical()).data,first=one(original.game),other=original.game.tiles['0,0'].enemies[1];
+ const falseDamage=damagePacket(original.game,2,{attackerKind:'environment'});
+ const environment=await a.rpc('COMBAT_COMMAND','',{changes:falseDamage.changes,enemyEvents1074:[falseDamage.event]});
+ assert.equal(environment.type,'COMBAT_COMMAND_ACK',environment.data.reason);
+ assert.equal(environment.data.combat[W.steelBattleAxeField],null);
+
+ const start=(await a.canonical()).data.game,packet=damagePacket(start,2,{attackerKind:'hero'});
+ const strike={id:'steel-battle-axe-first',changes:packet.changes,enemyEvents1074:[packet.event]};
+ const beforePeer=b.messages.length;
+ assert.equal((await b.rpc('COMBAT_COMMAND','',strike)).type,'COMBAT_COMMAND_REJECTED');
+ const accepted=await a.rpc('COMBAT_COMMAND','',strike);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const used=accepted.data.combat[W.steelBattleAxeField];
+ assert.deepEqual(Object.values(used.uses),[{hero:'Lyra',enemyId:first.roomEnemyId3301,eventId:packet.eventId,applied:true}]);
+ const savedGame=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(savedGame[W.steelBattleAxeField],used);
+ assert.deepEqual((await b.wait(beforePeer,msg=>msg.type==='COMBAT_STATE'&&msg.data[W.steelBattleAxeField])).data[W.steelBattleAxeField],used);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',strike)).data.duplicate,true);
+
+ const fake=copy(original);
+ fake.game[W.steelBattleAxeField]={...used,uses:{forged:{enemyId:other.roomEnemyId3301,applied:true}}};
+ fake.game.tiles['0,0'].enemies[1].eq015Sundered=true;
+ await patch(b,fake);
+ let state=(await b.canonical()).data.game;
+ assert.deepEqual(state[W.steelBattleAxeField],used);
+ assert.equal(state.tiles['0,0'].enemies[1].eq015Sundered,undefined);
+ assert.equal(one(state).hp,first.hp-4);
+ assert.equal(one(state).armor,first.armor);
+ assert.equal(W.enemyArmor(state,one(state)),-1);
+ assert.equal(W.enemyArmor(state,state.tiles['0,0'].enemies[1]),0);
+
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(name,'Lyra');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual((await rejoined.canonical()).data.game[W.steelBattleAxeField],used);
+ await rejoined.rpc('TURN_COMMAND','CLAIM_TURN');
+ const later=await rejoined.rpc('COMBAT_COMMAND','',{changes:[{enemyId:other.roomEnemyId3301,hpDelta:-1}],
+  enemyEvents1074:[{enemyId:other.roomEnemyId3301,incoming:1,afterDamage:1,beforeState:{},
+   attack:{eventId:'later-same-encounter-axe-hit',attackerId:'Lyra',attackerKind:'hero',isAttack:true,melee:true,damageType:'Physical'}}]});
+ assert.equal(later.type,'COMBAT_COMMAND_ACK',later.data.reason);
+ state=(await b.canonical()).data.game;
+ assert.deepEqual(state[W.steelBattleAxeField],used);
+ assert.equal(W.enemyArmor(state,state.tiles['0,0'].enemies[1]),0);
+});

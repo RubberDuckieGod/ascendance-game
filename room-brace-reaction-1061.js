@@ -5,6 +5,7 @@ const Status=require('./public/status-rules-33627.js');
 const Healing=require('./public/healing-summons-rules-33627.js');
 const Lighting=require('./public/lighting-loot-rules-1061.js');
 const HeroAttack=require('./public/enemy-hero-attack-v1074.js');
+const Maul=require('./public/maul-of-the-mountain-1061.js');
 
 const hero='Aldric';
 const cardId='H001-010';
@@ -51,7 +52,9 @@ function counter(g,played,hit){
  if(!locationKey(heroKey)||!locationKey(enemyKey)||!Object.hasOwn(g.tiles,heroKey)||!Object.hasOwn(g.tiles,enemyKey)||
     !revealed(g.tiles[heroKey])||!revealed(g.tiles[enemyKey]))return {error:'Brace requires the current revealed locations of Aldric and his attacker.'};
  const qualifies=heroKey===enemyKey&&g.equipped?.[hero]?.Weapon==='EQ024'&&Healing.morningstarTarget(target.printed);
- return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies};
+ const maulWeapon=Maul.weapon({...g,conditions:[]},hero);
+ if(maulWeapon&&heroKey!==enemyKey)return {error:'Brace with the Maul requires the original attacker in Aldric’s Location.'};
+ return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies,...(maulWeapon?{maulWeapon}:{})};
 }
 
 function settle(g,approved,strike,uses=[],options={}){
@@ -60,12 +63,18 @@ function settle(g,approved,strike,uses=[],options={}){
  const allowsEmber=current.heroKey===current.enemyKey&&options.allowDragonfire!==false&&World.dragonfireAvailable(g,hero);
  const wand=Status.wearWeapon(g,hero,'EQ073');
  const flamingSword=current.heroKey===current.enemyKey&&!!World.flamingLongswordCopy(g,hero);
- if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword)return unchanged();
+ if(current.maulWeapon&&!Array.isArray(strike?.heroConditions))return {error:'The Maul counterattack needs Aldric’s current Conditions.'};
+ const maulWeapon=current.maulWeapon&&Maul.weapon({...g,conditions:strike.heroConditions},hero);
+ if(maulWeapon?strike?.maulWeapon1061!==maulWeapon:strike?.maulWeapon1061!==undefined)
+  return {error:'Brace requires the actual equipped Maul for this Basic Attack.'};
+ if(current.maulWeapon&&!maulWeapon&&strike?.attack?.weaponAttack===true)
+  return {error:'Disarmed Aldric must make the counterattack without his Maul.'};
+ if(!current.qualifies&&!wand&&!allowsEmber&&!flamingSword&&!maulWeapon)return unchanged();
  const target=indexedEnemy(g,current.enemyId);
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
  const frame=strike?.attack||strike;
  const ranged=current.heroKey!==current.enemyKey;
- const invalidWeapon=wand?frame?.weaponAttack===true:frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword);
+ const invalidWeapon=wand?frame?.weaponAttack===true:frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon);
  if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
     invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand||
     typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
@@ -92,7 +101,13 @@ function settle(g,approved,strike,uses=[],options={}){
  trial.hero={...trial.hero,x,y};
  trial.hp=current.heroHpAfter;
  trial.conditions=structuredClone(heroConditions);
- if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false}))return unchanged();
+ if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false}))
+  return maulWeapon?{error:'Aldric must still be able to make this Maul Attack.'}:unchanged();
+ if(maulWeapon){
+  if(!Array.isArray(strike.enemyConditions)||!identifier(frame.eventId))return {error:'The Maul counterattack needs its original Attack and Enemy Conditions.'};
+  enemy.conditions=structuredClone(strike.enemyConditions);
+  if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal Maul target.'};
+ }
  if(wand){
   const origin=trial.tiles[current.heroKey],destination=trial.tiles[current.enemyKey];
   const distance=World.B.distance(World.context(trial,enemy),current.heroKey,current.enemyKey);
@@ -108,18 +123,22 @@ function settle(g,approved,strike,uses=[],options={}){
 
  const withRules=options.withRules||((_,apply)=>apply());
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:current.enemyKey,basic:true});
- const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,damageType:'Physical',etchedWeapon1061};
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,
+  damageType:'Physical',etchedWeapon1061,...(maulWeapon?{eventId:frame.eventId}:{})};
  let missingRoll=false;
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
  const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{
-  dragonfireAttack:false,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
+  dragonfireAttack:false,maulAttack:!!maulWeapon,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
  }));
  if(missingRoll||damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
  const wandCurseProof1061=wand?World.wandCurseCounterProof(g,trial,enemy,hero,{eventId:frame.eventId,
   damage:damage.damage,enemyStatusSerial:strike.enemyStatusSerial}):null;
  if(wandCurseProof1061?.error)return wandCurseProof1061;
  const ember=allowsEmber&&identifier(frame.eventId)&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.primaryDamage??damage.damage,frame.eventId));
+ const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  const result={...unchanged(),...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
+  ...(maulOffer?{maulOffer,maulBefore:{enemyId:current.enemyId,activation:Number(enemy.enemyState1074?.activationSerial||0),
+   moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),
   ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:current.enemyId,
   baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:{})};
  if(!current.qualifies||enemy.hp!==0)return result;

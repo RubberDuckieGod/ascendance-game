@@ -20,7 +20,7 @@ test.afterAll(async()=>{
  fs.rmSync(dir,{recursive:true,force:true});
 });
 
-async function open(page,{overwatch,uncanny,decisions=[]}={}){
+async function open(page,{overwatch,uncanny,brace,decisions=[]}={}){
  page.removeAllListeners('dialog');
  page.on('dialog',dialog=>{
   if(dialog.type()==='prompt'&&uncanny&&dialog.message().includes('Uncanny Reflexes')){
@@ -32,16 +32,18 @@ async function open(page,{overwatch,uncanny,decisions=[]}={}){
    decisions.push(dialog.message());
    return overwatch?dialog.accept():dialog.dismiss();
   }
+  if(dialog.type()==='confirm'&&brace&&dialog.message().includes('Brace: the Attack dealt'))return dialog.accept();
   return dialog.dismiss();
  });
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEquipmentInstances1061&&window.ascQuestTransition33626?.ready());
- await page.evaluate(craft=>{
+ await page.evaluate(({craft,equipMaul})=>{
   window.installReactionEtching=(0,eval)('('+craft+')');
+  window.equipReactionMaul=(0,eval)('('+equipMaul+')');
   window.runicReactionPackets=[];
   const handle=mpHandleMessage;
   mpHandleMessage=function(message){runicReactionPackets.push(message);return handle.apply(this,arguments)};
- },installEtching.toString());
+ },{craft:installEtching.toString(),equipMaul:equipReactionMaul.toString()});
 }
 async function join(page,code,hero){
  await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
@@ -62,6 +64,19 @@ function installEtching(hero){
  if(crafted.error)throw Error(crafted.error);
  g.campaign.downtime=false;
  delete g.campaign.lastQuestOutcome;
+}
+function equipReactionMaul(hero,other){
+ const deck=g.equipmentDecks.Rare,index=deck.indexOf('EQ023');
+ if(index>=0){
+  deck.splice(index,1);addInventoryItem(hero,'EQ023','equipment',1);
+ }else if(!g.inventory[hero].some(row=>row.id==='EQ023')){
+  // Standalone Valewatch can award the one stock copy to the other Hero at setup.
+  if(!removeInventoryEntry(other,'equipment:EQ023'))throw Error('Expected the stocked or awarded Maul of the Mountain.');
+  addInventoryItem(hero,'EQ023','equipment',1);
+ }
+ equipInventoryItem(hero,'equipment:EQ023');
+ if(g.equipped[hero].Weapon!=='EQ023')throw Error('Could not equip the physical Maul.');
+ Object.assign(g.equipped[hero],{Armor:null,Shield:null,Offhand:null,Accessory:[]});
 }
 
 function overwatchArena({online=false,etched=false}={}){
@@ -152,25 +167,34 @@ test('CR183 native room Overwatch adds one to its extended-range hit and persist
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function braceArena({etched,hp}){
- init('Q013',['Aldric','Lyra']);lobbyClose();
+function braceArena({etched,hp,maul=false,blocked=false,online=true}){
+ init('Q013',online?['Aldric','Lyra']:['Aldric']);lobbyClose();
  g.campaign.instanceId32537='native-brace-etching';
- g.equipped.Aldric={Weapon:'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
- for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ024');
+ if(maul)equipReactionMaul('Aldric','Lyra');
+ else{
+  g.equipped.Aldric={Weapon:'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ024');
+ }
  if(etched)installReactionEtching('Aldric');
  const road=g.pool.find(tile=>tile.id==='L052');
  if(!road)throw Error('Expected the Campaign II road.');
  const soldier={...encounterEnemy320('E040'),attack:8,hp,maxHp:35,encounterToken:'runic-brace',enemyUid1074:'runic-brace-soldier'};
+ if(blocked)soldier.conditions=['Immovable'];
  const archer={...encounterEnemy320('E041'),hp:1,conditions:['Stunned'],encounterToken:'runic-brace',enemyUid1074:'runic-brace-archer'};
  const tile={...road,revealed:true,visited:true,revealResolved:true,edges:{}};
  g.tiles={'0,0':{...tile,enemies:[soldier,archer]},'2,0':{...tile,id:'L053',enemies:[]}};
- const brace=[...g.heroHand,...g.heroDeck,...g.heroDiscard].find(card=>card.id==='H001-010');
+ if(maul){
+  g.tiles['0,0'].edges={E:true};
+  g.tiles['1,0']={...tile,id:'L054',name:'Revealed escape route',edges:{W:true},enemies:[]};
+ }
+ const cards=[...g.heroHand,...g.heroDeck,...g.heroDiscard];
+ const brace=cards.find(card=>card.id==='H001-010');
  if(!brace?.uid)throw Error('Expected the printed Brace card with its physical UID.');
- Object.assign(g,{hero:{x:0,y:0},hp:11,actions:3,conditions:[],heroHand:[brace],heroDeck:[],heroDiscard:[],
+ Object.assign(g,{hero:{x:0,y:0},hp:11,actions:3,conditions:[],heroHand:[brace],heroDeck:online?[]:cards.filter(card=>card.uid!==brace.uid),heroDiscard:[],
   round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',lyraHand:[],adventureStarted32723:true,
   activeEncounter320:{id:'EN039',name:'Gravebound Patrol',token:'runic-brace',origin:{x:0,y:0}}});
  Object.assign(g.lyra,{x:2,y:0,actions:0});
- g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
+ if(online)g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
   actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
@@ -231,17 +255,117 @@ test('CR183 makes a real room Brace counter lethal at the extra point and earns 
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function uncannyArena({etched,online}){
+function braceMaulResult(uid){
+ const source=Object.entries(g.tiles).map(([tileKey,tile])=>({tileKey,enemy:tile.enemies.find(enemy=>enemy.enemyUid1074==='runic-brace-soldier')})).find(row=>row.enemy);
+ const weapon=g.equippedInstances1061?.Aldric?.Weapon;
+ return {round:g.round,tileKey:source?.tileKey,hp:source?.enemy.hp,aldricHp:g.hp,
+  spent:g.heroDiscard.filter(card=>card.uid===uid).length,held:g.heroHand.some(card=>card.uid===uid),
+  paymentLogs:g.adventureLog.filter(line=>line.includes('Aldric plays Brace, spends 2 saved Actions')).length,
+  instance:weapon?.instanceId,attachment:weapon?.attachment?.id};
+}
+
+test('EQ023 Aldric’s native solo Brace can Push the same attacker after surviving the qualifying hit',async({page})=>{
+ await open(page,{brace:true});
+ const {uid,instance}=await page.evaluate(braceArena,{online:false,etched:true,hp:35,maul:true});
+ await passOverwatch(page);
+ const overlay=page.locator('#reactionOverlay');
+ await overlay.getByRole('button',{name:/Use Brace/}).click();
+ await expect(overlay.locator('#reactionText')).toContainText('Earthbreaker');
+ await expect(overlay.locator('#useReaction')).toHaveText(/^Push to /);
+ await overlay.locator('#useReaction').click();
+ await expect.poll(()=>page.evaluate(braceMaulResult,uid)).toMatchObject({round:2,tileKey:'1,0',spent:1,held:false,paymentLogs:1,instance,attachment:'CR183'});
+ const result=await page.evaluate(braceMaulResult,uid);
+ expect(result.hp).toBeGreaterThan(0);
+ expect(result.hp).toBeLessThan(35);
+ expect(result.aldricHp).toBeLessThan(9);
+});
+
+test('EQ023 authentic Aldric Brace owns Earthbreaker and adds one damage only when immovable',async({browser})=>{
+ test.setTimeout(150000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ try{
+  const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),requests=[];
+  worker.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   const packet=JSON.parse(String(payload));
+   if(packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.braceStage==='settle')requests.push(packet.data);
+  }));
+  const run=async mode=>{
+   requests.length=0;
+   await Promise.all([open(worker),open(owner)]);
+   const code=`MAULBRACE${mode}${Date.now()}`.toUpperCase(),file=path.join(server.dir,code+'.json');
+   const {state,uid,instance}=await worker.evaluate(braceArena,{etched:true,hp:35,maul:true,blocked:mode==='blocked'});
+   fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(worker,code,'Lyra');await join(owner,code,'Aldric');
+   await owner.evaluate(()=>ascRoomTurn33618.end());
+   await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+   await worker.evaluate(()=>ascRoomTurn33618.claim());
+   await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+   await worker.evaluate(()=>ascRoomTurn33618.end());
+   const overlay=owner.locator('#reactionOverlay');
+   const declaration=await reactionOffer(owner,'H001-010.Brace');
+   expect(declaration).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra',braceStage:'play'});
+   await overlay.getByRole('button',{name:/Use Brace/}).click();
+   const counter=await reactionOffer(owner,'H001-010.Counter');
+   const incoming=Number(counter.prompt.match(/dealt (\d+) damage/)?.[1]);
+   expect(incoming).toBeGreaterThan(2);
+   await overlay.getByRole('button',{name:/Make basic Attack/}).click();
+   if(mode!=='blocked'){
+    const offer=await reactionOffer(owner,'EQ023.Earthbreaker');
+    expect(offer).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra',phaseMaulCounter1061:true});
+    expect(offer.options.map(option=>option.id)).toEqual(['decline','1,0']);
+    expect(await worker.evaluate(()=>g.actions)).toBe(1);
+    await expect(worker.locator('#reactionOverlay')).toBeHidden();
+    if(mode==='push'){
+     await worker.evaluate(id=>mpSend('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'1,0'}),offer.id);
+     await worker.waitForFunction(id=>runicReactionPackets.some(packet=>packet.type==='ENEMY_CHOICE_REJECTED1074'&&packet.data.id===id&&/assigned Hero owner/.test(packet.data.reason)),offer.id);
+     await open(owner);await join(owner,code,'Aldric');
+     expect(await reactionOffer(owner,'EQ023.Earthbreaker')).toMatchObject({id:offer.id,hero:'Aldric',responderRole:'Aldric'});
+    }
+    await owner.locator(mode==='push'?'#useReaction':'#declineReaction').click();
+   }
+   await worker.waitForFunction(()=>runicReactionPackets.some(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.data.toRound===2));
+   await expect.poll(()=>worker.evaluate(braceMaulResult,uid)).toMatchObject({round:2,tileKey:mode==='push'?'1,0':'0,0',aldricHp:11-incoming,
+    spent:1,held:false,paymentLogs:1,instance,attachment:'CR183'});
+   const result=await worker.evaluate(braceMaulResult,uid);
+   await expect.poll(()=>owner.evaluate(braceMaulResult,uid)).toEqual(result);
+   expect(requests).toHaveLength(1);
+   expect(requests[0]).toMatchObject({cardUid:uid,strike:{enemyHpAfter:result.hp,maulWeapon1061:instance,
+    attack:{weaponAttack:true,etchedWeapon1061:{weaponId:'EQ023',instanceId:instance}}}});
+   if(mode==='blocked')expect(await owner.evaluate(()=>runicReactionPackets.some(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='EQ023.Earthbreaker'))).toBe(false);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(saved.tiles[result.tileKey].enemies).toContainEqual(expect.objectContaining({enemyUid1074:'runic-brace-soldier',hp:result.hp}));
+   expect(saved.tiles['0,0'].enemies.some(enemy=>enemy.enemyUid1074==='runic-brace-archer')).toBe(true);
+   if(mode==='push'){
+    await open(owner);await join(owner,code,'Aldric');
+    await expect.poll(()=>owner.evaluate(braceMaulResult,uid)).toEqual(result);
+   }
+   return result.hp;
+  };
+  const pushed=await run('push'),declined=await run('decline'),blocked=await run('blocked');
+  expect(declined).toBe(pushed);
+  expect(blocked).toBe(pushed-1);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function uncannyArena({etched,online,maul=false,blocked=false}){
  init('Q013',online?['Aldric','Lyra']:['Lyra']);lobbyClose();
  g.campaign.instanceId32537='native-uncanny-etching';
- g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
- for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ037');
+ if(maul)equipReactionMaul('Lyra','Aldric');
+ else{
+  g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ037');
+ }
  if(etched)installReactionEtching('Lyra');
  const location=g.pool.find(tile=>tile.id==='L052');
  if(!location)throw Error('Expected the Campaign II road.');
  const attacker={...encounterEnemy320('E040'),attack:1,hp:35,maxHp:35,enemyUid1074:'runic-uncanny-soldier'};
+ if(blocked)attacker.conditions=['Immovable'];
  const tile={...location,revealed:true,visited:true,revealResolved:true,edges:{}};
  g.tiles={'0,0':{...tile,enemies:[attacker]},'2,0':{...tile,id:'L053',enemies:[]}};
+ if(maul){
+  g.tiles['0,0'].edges={E:true};
+  g.tiles['1,0']={...tile,id:'L054',name:'Revealed escape route',edges:{W:true},enemies:[]};
+ }
  const cards=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];
  const card=cards.find(entry=>entry.id==='H002-010');
  if(!card?.uid)throw Error('Expected Uncanny Reflexes with its physical UID.');
@@ -261,7 +385,8 @@ function uncannyArena({etched,online}){
 
 function uncannyResult(uid){
  const weapon=g.equippedInstances1061?.Lyra?.Weapon;
- return {round:g.round,hp:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='runic-uncanny-soldier')?.hp??0,
+ const entry=Object.entries(g.tiles).map(([tileKey,tile])=>({tileKey,enemy:tile.enemies.find(enemy=>enemy.enemyUid1074==='runic-uncanny-soldier')})).find(row=>row.enemy);
+ return {round:g.round,hp:entry?.enemy.hp??0,tileKey:entry?.tileKey,lyraHp:g.lyra.hp,
   held:g.lyraHand.some(card=>card.uid===uid),spent:g.lyraDiscard.filter(card=>card.uid===uid).length,
   instance:weapon?.instanceId||null,attachment:weapon?.attachment?.id||null};
 }
@@ -281,6 +406,85 @@ test('CR183 adds one to Lyra’s native Uncanny Reflexes counter in solo',async(
  expect(ordinary.hp).toBeGreaterThan(0);
  expect(ordinary.hp).toBeLessThan(35);
  expect(etched).toMatchObject({hp:ordinary.hp-1,attachment:'CR183'});
+});
+
+test('EQ023 Lyra’s native solo Uncanny Reflexes can Push the same attacker after the hit',async({page})=>{
+ const decisions=[];
+ await open(page,{uncanny:true,decisions});
+ const {uid,instance}=await page.evaluate(uncannyArena,{etched:true,online:false,maul:true});
+ await passOverwatch(page);
+ const overlay=page.locator('#reactionOverlay');
+ await expect.poll(()=>page.evaluate(()=>({prompt:document.querySelector('#reactionText').textContent,
+  visible:!document.querySelector('#reactionOverlay').classList.contains('hidden'),
+  round:g.round,phase:g.phase,log:g.adventureLog.slice(0,8)}))).toMatchObject({prompt:expect.stringContaining('Earthbreaker'),visible:true});
+ await expect(overlay.locator('#useReaction')).toHaveText(/^Push to /);
+ await overlay.locator('#useReaction').click();
+ await expect.poll(()=>page.evaluate(uncannyResult,uid)).toMatchObject({round:2,tileKey:'1,0',held:false,spent:1,instance,attachment:'CR183'});
+ const result=await page.evaluate(uncannyResult,uid);
+ expect(result.hp).toBeGreaterThan(0);
+ expect(result.hp).toBeLessThan(35);
+ expect(decisions).toHaveLength(1);
+});
+
+test('EQ023 authentic room Uncanny Reflexes owns the Earthbreaker choice and adds one only when immovable',async({browser})=>{
+ test.setTimeout(150000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ try{
+  const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),requests=[];
+  worker.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   const packet=JSON.parse(String(payload));
+   if(packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='settle-counter')requests.push(packet.data);
+  }));
+  const run=async mode=>{
+   requests.length=0;
+   await Promise.all([open(worker),open(owner,{uncanny:true})]);
+   const code=`MAULUNCANNY${mode}${Date.now()}`.toUpperCase(),file=path.join(server.dir,code+'.json');
+   const {state,uid,instance}=await worker.evaluate(uncannyArena,{etched:true,online:true,maul:true,blocked:mode==='blocked'});
+   fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(worker,code,'Aldric');await join(owner,code,'Lyra');
+   await passOverwatch(worker);
+   await owner.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+   await passOverwatch(owner);
+   const original=await reactionOffer(owner,'H002-010');
+   expect(original).toMatchObject({hero:'Lyra',responderRole:'Lyra',lyraStage:'declare'});
+   if(mode!=='blocked'){
+    const offer=await reactionOffer(owner,'EQ023.Earthbreaker');
+    expect(offer).toMatchObject({hero:'Lyra',responderRole:'Lyra',resolverRole:'Aldric',phaseMaulCounter1061:true});
+    expect(offer.options.map(option=>option.id)).toEqual(['decline','1,0']);
+    await expect(worker.locator('#reactionOverlay')).toBeHidden();
+    if(mode==='push'){
+     await worker.evaluate(id=>mpSend('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'1,0'}),offer.id);
+     await worker.waitForFunction(id=>runicReactionPackets.some(packet=>packet.type==='ENEMY_CHOICE_REJECTED1074'&&packet.data.id===id&&/assigned Hero owner/.test(packet.data.reason)),offer.id);
+     await open(owner);await join(owner,code,'Lyra');
+     expect(await reactionOffer(owner,'EQ023.Earthbreaker')).toMatchObject({id:offer.id,hero:'Lyra',responderRole:'Lyra'});
+    }
+    const button=mode==='push'?owner.locator('#useReaction'):owner.locator('#declineReaction');
+    await expect(button).toBeEnabled();await button.click();
+   }
+   await worker.waitForFunction(()=>runicReactionPackets.some(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.data.toRound===2));
+   await expect.poll(()=>worker.evaluate(uncannyResult,uid)).toMatchObject({round:2,tileKey:mode==='push'?'1,0':'0,0',held:false,spent:1,instance,attachment:'CR183'});
+   const result=await worker.evaluate(uncannyResult,uid);
+   await expect.poll(()=>owner.evaluate(uncannyResult,uid)).toEqual(result);
+   expect(requests).toHaveLength(1);
+   const strike=requests[0].strike;
+   expect(strike).toMatchObject({enemyHpAfter:result.hp,sourceEnemyId:strike.enemyId,maulWeapon1061:instance,
+    payment:{cardUid:uid,discarded:true},attack:{weaponAttack:true,etchedWeapon1061:{weaponId:'EQ023',instanceId:instance}}});
+   expect(strike.payment.before-strike.payment.after).toBe(1);
+   if(mode==='blocked')expect(await owner.evaluate(()=>runicReactionPackets.some(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='EQ023.Earthbreaker'))).toBe(false);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(saved.tiles[result.tileKey].enemies).toContainEqual(expect.objectContaining({enemyUid1074:'runic-uncanny-soldier',hp:result.hp}));
+   if(mode==='push'){
+    await open(owner);await join(owner,code,'Lyra');
+    await expect.poll(()=>owner.evaluate(uncannyResult,uid)).toEqual(result);
+   }
+   return result.hp;
+  };
+  const pushed=await run('push'),declined=await run('decline'),blocked=await run('blocked');
+  expect(declined).toBe(pushed);
+  expect(blocked).toBe(pushed-1);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
 test('CR183 adds one to an owner-selected room Uncanny Reflexes counter and persists it through rejoin',async({browser})=>{

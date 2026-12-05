@@ -23,11 +23,11 @@ test.afterAll(async()=>{
 });
 
 
-async function openEncounter(page,id,severity,loot,carried){
+async function openEncounter(page,id,severity,loot,carried,weapon=null){
  page.on('dialog',dialog=>dialog.accept('1'));
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready?.()&&window.ascQuestTransition33626?.ready?.());
- await page.evaluate(({id,severity,loot,carried})=>{
+ await page.evaluate(({id,severity,loot,carried,weapon})=>{
   init('Q003',['Aldric']);
   const forest=g.pool.find(tile=>tile.id==='L001');
   const printed=structuredClone(ENCS.find(card=>card.id===id));
@@ -54,11 +54,18 @@ async function openEncounter(page,id,severity,loot,carried){
    }
    return {id:item,kind,key:kind+':'+item,qty};
   });
+  if(weapon){
+   const deck=Object.values(g.equipmentDecks).find(stock=>stock.includes(weapon));
+   if(!deck)throw Error('Expected the stocked Weapon '+weapon+'.');
+   deck.splice(deck.indexOf(weapon),1);
+   addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+   g.equipped.Aldric.Weapon=weapon;
+  }
   g.gold=400;g.actions=3;
   g.campaign.instanceId32537='native-beast-'+id;
   g.adventureStarted32723=true;
   lobbySetMultiplayerControls('local','LOCAL-BEAST-'+id,'Aldric');lobbyClose();render();
- },{id,severity,loot,carried});
+ },{id,severity,loot,carried,weapon});
  await page.locator('.tile[data-key="1,0"] .tname').click();
  await page.waitForFunction(id=>pEnc?.card?.id===id,id);
  await page.locator('#resolveEnc').click();
@@ -451,7 +458,7 @@ function bearClawState(game=g){
   discard:game.lootDiscard,reward};
 }
 
-function clawSaleCheckpoint(state){
+function beastMaterialSaleCheckpoint(state){
  const game=state.game,c=game.campaign,town=game.tiles['0,0'];
  if(town?.id!=='L000'||!town.edges)throw Error('Expected existing Stonebrook.');
  const completed={quest:c.currentQuest,event:c.activeEvent,day:c.day,outcome:'Completed'};
@@ -493,7 +500,7 @@ test('Bear Territory transfers the one stocked Bear Claw, which Stonebrook buys 
   expect(await owner.evaluate(bearClawState)).toMatchObject(won);
   await expect(owner.locator('#beastEncounterReward1061')).toBeHidden();
   const earned=JSON.parse(fs.readFileSync(file,'utf8')).state;
-  const sale=await peer.evaluate(clawSaleCheckpoint,earned);
+  const sale=await peer.evaluate(beastMaterialSaleCheckpoint,earned);
   await openBear(owner);
   await owner.evaluate(state=>{lobbySetMultiplayerControls('local','BEAR-CLAW-SALE','Aldric');applyLoadedSave({format:'ascendance-save',saveFileVersion:1,name:'Earned Bear Claw',state});lobbyClose()},sale);
   const before=await owner.evaluate(bearClawState);
@@ -512,3 +519,39 @@ test('Bear Territory transfers the one stocked Bear Claw, which Stonebrook buys 
   await info.attach('bear-claw-earned-and-sold',{contentType:'application/json',body:JSON.stringify({before,sold})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+
+for(const {id,name,price} of [{id:'LT079',name:'Wolf Pelt',price:5},{id:'LT080',name:'Wolf Fang',price:0}]){
+ test(`Wolf Pack awards the physical ${name} over unrelated Forest stock and Stonebrook pays ${price} Gold`,async({page},info)=>{
+  const otherStock=['LT041','LT001','LT084'];
+  await openEncounter(page,'EN004',3,[...otherStock,id],[],'EQ008');
+  const arrival=page.locator('#firstVisitDialog1061');
+  await expect(arrival.getByRole('heading',{name:'Trailside Bearings'})).toBeVisible();
+  await arrival.getByRole('button',{name:'Decline this feature'}).click();
+  const tally=()=>page.evaluate(id=>({
+   pack:g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>[enemy.workbookId,enemy.hp]),
+   held:g.inventory.Aldric.filter(item=>item.id===id).reduce((sum,item)=>sum+item.qty,0),
+   stock:g.lootDeck,reward:Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN004').reward||null,
+  }),id);
+  expect(await tally()).toMatchObject({pack:[['E020',7],['E020',7]],held:0,stock:[...otherStock,id],reward:null});
+  await page.evaluate(()=>{window.savedWolfRandom=Math.random;Math.random=()=>0});
+  try{
+   await page.locator('#attack').click();
+   await expect.poll(tally).toMatchObject({pack:[['E020',7]],held:0,stock:[...otherStock,id],reward:null});
+   await page.locator('#attack').click();
+   await expect.poll(tally).toEqual({pack:[],held:1,stock:otherStock,reward:{choice:'loot',gold:0,lootIds:[id]}});
+  }finally{await page.evaluate(()=>{Math.random=window.savedWolfRandom})}
+  const earned=await page.evaluate(name=>buildSaveFile('Earned '+name),name);
+  const sale=await page.evaluate(beastMaterialSaleCheckpoint,earned.state);
+  await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},{...earned,state:sale});
+  const gold=await page.evaluate(()=>g.gold),actions=await page.evaluate(()=>g.actions);
+  await page.locator('#questTransition').getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+  await page.locator('#invTabInventory').click();
+  const material=page.locator('#materialsList .invCard').filter({hasText:name});
+  await material.getByRole('button',{name:`Sell ${price}`,exact:true}).click({timeout:10000});
+  await expect(material).toHaveCount(0);
+  expect(await page.evaluate(()=>({gold:g.gold,actions:g.actions,stock:g.lootDeck}))).toEqual({gold:gold+price,actions,stock:otherStock});
+  expect(await held(page,id)).toBe(0);
+  await info.attach('wolf-material-source-and-sale',{contentType:'application/json',body:JSON.stringify({id,price,earned:earned.state.game.beastEncounterRewards1061,goldBeforeSale:gold,goldAfterSale:gold+price})});
+ });
+}

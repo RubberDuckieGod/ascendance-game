@@ -2926,3 +2926,57 @@ for(const useCard of [false,true])test(`Relentless Fury authenticates the last-A
   await fs.rm(directory,{recursive:true,force:true});
  }
 });
+
+test('CR174 room atomically spends party documents and keeps the Dossier on restart', {timeout:20000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-goblin-dossier-room-'));
+ const players=[];
+ let host;
+ try{
+  const game=fixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
+  const outcome={quest:'Q004',event:'WE002',day:2,outcome:'Completed'};
+  Object.assign(game.campaign,{instanceId32537:'goblin-dossier',masterworksDowntimeAuthority1061:'goblin-dossier',
+   currentQuest:'Q004',activeEvent:'WE002',day:3,history:[outcome],lastQuestOutcome:outcome,
+   questStatus:{Q004:'Completed'},professionMastery3280:{Artificing:4},serviceAccess:{L000:true}});
+  game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}};
+  game.lyra.x=0;
+  game.inventory.Aldric=[item('LT114',1)];
+  game.partyQuestItems=['LT121','LT122','LT118'];
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  assert.equal(legacy.act(game,'Lyra','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const al=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
+  players.push(al,lyra);
+  const before=(await al.state()).data.game;
+  const command={id:'pay-dossier',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR174',token:legacy.token(before)};
+  const foreign=await lyra.command({...command,id:'missing-lyra-ledger'});
+  assert.match(foreign.data.reason,/Missing Merchant Ledger/);
+  assert.deepEqual((await al.state()).data.game.partyQuestItems,before.partyQuestItems);
+  const result=await al.command(command);
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  assert.equal(result.data.result.goldSpent,20);
+  const check=state=>{
+   assert.equal(state.gold,before.gold-20);
+   assert.equal(state.actions,before.actions);
+   assert.deepEqual(state.partyQuestItems,['LT118']);
+   assert.deepEqual(state.inventory.Aldric,[]);
+   assert.deepEqual(state.lootDiscard,['LT114']);
+   assert.deepEqual(state.craftedSpecials.map(({recipeId,owner,name})=>({recipeId,owner,name})),
+    [{recipeId:'CR174',owner:'Aldric',name:'Goblin Intelligence Dossier'}]);
+  };
+  check((await lyra.state()).data.game);
+  check(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',al.token);
+  players.push(resumed);
+  const replay=await resumed.command(command);
+  assert.equal(replay.data.duplicate,true);
+  check((await resumed.state()).data.game);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});

@@ -21,6 +21,7 @@ const enemyTurns=[];
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
 function options(extra={}){return {heroStats,filterEffects,move:true,defer:e=>pending.push(e),log:message=>window.log?.(message),
  concussiveStrike:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
+ sunderingBlow:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
  damageHero:(h,n,label,opts)=>S.heroDamage(G(),h,n,{...opts,log},amount=>window.damageHeroBy(h,amount,label,opts)),
  afterHeroDamage:queueStormwoven,afterEnemyHeal:queueDragonfireRecovery1061,
  spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
@@ -216,12 +217,13 @@ function incoming(en,amount,opts={}){
  const maul=globalThis.ascMaulOfTheMountain1061;
  const maulWeapon=heroAttack&&event.isAttack===true&&event.weaponAttack===true&&!event.equipmentRider1061&&maul?.weapon(gg,event.attackerId);
  const maulSource=heroAttack&&livingArrowFrames.get(heroAttack),maulCard=maulSource?.card;
- const maulCounter=!!maulWeapon&&counterHit&&event.attackerId==='Kael';
+ const maulCounter=!!maulWeapon&&(braceHit||!!counter||counterHit&&event.attackerId==='Kael');
  const maulAttack=!!maulWeapon&&(maulCounter||gg.phase==='Hero Phase'&&!phaseStrike&&!counter);
  if(maulAttack&&online()&&!maulCounter)event.maulAttack1061={weapon:maulWeapon,
   ...(!maulSource?.basic&&maulCard?.uid?{cardUid:String(maulCard.uid)}:{})};
  const roomBound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
  const dragonfireAttack=!roomBound||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!counter&&!!en.roomEnemyId3301;
+ const committedHeroDamage=!roomBound||dragonfireAttack&&!phaseStrike;
  const commitCurse=!boundObjectiveRoom()||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!!en.roomEnemyId3301;
  const chooseWandCurseHex=commitCurse?()=>{
   const pick=prompt('Wand of Curses — Hex: 1 = −2 Attack, 2 = −2 Armor, 3 = −2 Movement','1');
@@ -234,7 +236,7 @@ function incoming(en,amount,opts={}){
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
-  concussiveStrike:!roomBound||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!counter&&!phaseStrike&&!!en.roomEnemyId3301,
+  concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
   recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
  if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
@@ -283,7 +285,8 @@ function incoming(en,amount,opts={}){
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
  if(counter)counter.receipt={...counterBefore,enemyStatusSerial,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
   sourceConditions:counter.sourceConditions,payment:counter.payment,enemyHpAfter:num(en.hp),incoming:num(amount),
-  afterDamage:result.damage,beforeState:before,flamingLongswordRolls1061:event.flamingLongswordRolls1061,attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
+  afterDamage:result.damage,beforeState:before,flamingLongswordRolls1061:event.flamingLongswordRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),
+  attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType,
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{})}};
  const fury=globalThis.ascGarrukRelentlessFury1061;
@@ -862,13 +865,34 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
   lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid}))});
  return wait;
 }
+function applyPhaseMaulChoice1061(game,hero,enemyId,result){
+ if(!result.maulCounter)return;
+ const maul=globalThis.ascMaulOfTheMountain1061,{offer,destination}=result.maulCounter;
+ const target=W.find(game,offer.target,false)?.en;
+ if(!maul.record(game,offer))throw Error('The approved Earthbreaker attack is no longer current.');
+ const applied=maul.decide(game,hero,offer.id,destination,options());
+ if(applied.error)throw Error(applied.error);
+ (game[maul.phaseReceipts]??={})[offer.id]={hero,enemyId,destination};
+ if(applied.moved)log(`Earthbreaker: ${target.name} moves to ${game.tiles[destination].name}.`);
+}
+async function chooseLocalPhaseMaul1061(game,hero){
+ const maul=globalThis.ascMaulOfTheMountain1061,offer=maul?.pending(game,hero)[0];
+ if(!offer)return;
+ const target=W.find(game,offer.target,false)?.en;
+ const answer=await showEnemyReactionChoice({id:offer.id,phaseMaulCounter1061:true,
+  prompt:`Earthbreaker — Push ${target?.name||'the Enemy'}?`,options:[{id:maul.decline,label:'Decline Push'},...offer.moves.map(move=>({id:move.tileKey,label:`Push to ${move.name}`}))]});
+ const destination=answer?.optionId||maul.decline,applied=maul.decide(game,hero,offer.id,destination,options());
+ if(applied.error)throw Error(applied.error);
+ if(applied.moved)log(`Earthbreaker: ${target.name} moves to ${game.tiles[destination].name}.`);
+}
 async function uncannyReflexesStrike(enemy,reaction){
- const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false);
- if(!online()||!phaseTxnId||!reaction.choiceId||!source?.en.roomEnemyId3301)return;
- const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source.key,
+ const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false),bound=boundObjectiveRoom();
+ if(bound&&(!online()||!phaseTxnId||!reaction.choiceId||!source?.en.roomEnemyId3301))return;
+ const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source?.key,
   sourceConditions:copy(enemy.conditions||[]),payment:reaction.payment,receipt:null};
- uncannyStrike=exchange;
+ if(bound||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra'))uncannyStrike=exchange;
  try{lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack')}finally{uncannyStrike=null}
+ if(!bound){await chooseLocalPhaseMaul1061(game,'Lyra');return;}
  if(!exchange.receipt||G()!==game)return;
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:exchange.sourceEnemyId,
@@ -880,6 +904,7 @@ async function uncannyReflexesStrike(enemy,reaction){
   if(result.wandCurseHex1061)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
   const target=result.dragonfire&&W.find(game,result.dragonfire.targetId,false)?.en;
   if(target)applyPhaseDragonfire(game,target,result.dragonfire,exchange.receipt);
+  applyPhaseMaulChoice1061(game,'Lyra',exchange.receipt.enemyId,result);
  }
 }
 async function aldricDefense(en,die,damage,calculation){
@@ -927,13 +952,20 @@ function applyPhaseDragonfire(game,en,proof,strike){
  }
 }
 async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
+ const game=G(),maul=globalThis.ascMaulOfTheMountain1061;
  if(!reaction.room){
+  const localMaul=maul?.weapon(game,'Aldric')&&!boundObjectiveRoom();
+  if(localMaul&&(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||
+     !enemiesInWeaponRange('Aldric').some(target=>target.en===en&&!S.isConcealed(en))))return;
   if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
-   aldricCardAttack(en,'Brace counterattack');log('Brace: Aldric immediately makes a basic Attack against the attacker.');
+   if(localMaul)braceStrike={enemy:en,receipt:null};
+   try{aldricCardAttack(en,'Brace counterattack')}finally{if(localMaul)braceStrike=null}
+   log('Brace: Aldric immediately makes a basic Attack against the attacker.');
+   if(localMaul)await chooseLocalPhaseMaul1061(game,'Aldric');
   }
   return;
  }
- const game=G(),enemyKey=W.find(game,en)?.key,heroKey=W.key(S.position(game,'Aldric'));
+ const enemyKey=W.find(game,en)?.key,heroKey=W.key(S.position(game,'Aldric'));
  if(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||!enemiesInWeaponRange('Aldric').some(target=>target.en===en))return;
  const cardUid=reaction.card.uid;
  const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey}});
@@ -942,10 +974,12 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  braceStrike=exchange;
  try{aldricCardAttack(en,'Brace counterattack')}finally{braceStrike=null}
  log('Brace: Aldric immediately makes a basic Attack against the attacker.');
- if(!exchange.receipt||G()!==game||en.hp>0&&!exchange.wandCurse&&!W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
+ const equippedMaul=maul&&game.equipped?.Aldric?.Weapon===maul.id;
+ if(!exchange.receipt||G()!==game||en.hp>0&&!equippedMaul&&!exchange.wandCurse&&!W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
  const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
  if(result.wandCurseHex1061&&G()===game)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
  applyPhaseDragonfire(game,en,result.dragonfire,exchange.receipt);
+ applyPhaseMaulChoice1061(game,'Aldric',exchange.receipt.enemyId,result);
  if(result.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,'Aldric',en,{encounter:result.encounter,log});
 }
 const postDamageCounters1061={
@@ -992,23 +1026,8 @@ async function postDamageCounter1061(en,hero,hit){
  if(bound){
   const result=await request('settle',{strike:strike.receipt});
   if(strike.receipt)applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt);
-  if(result.maulCounter){
-   const {offer,destination}=result.maulCounter;
-   if(!maul.record(game,offer))throw Error('The approved Earthbreaker attack is no longer current.');
-   const applied=maul.decide(game,hero,offer.id,destination,options());
-   if(applied.error)throw Error(applied.error);
-   (game[maul.phaseReceipts]??={})[offer.id]={hero,enemyId:sourceUid,destination};
-   if(applied.moved)log(`Earthbreaker: ${en.name} moves to ${game.tiles[destination].name}.`);
-  }
- }else if(hero==='Kael'){
-  const offer=maul?.pending(game,hero)[0];
-  if(!offer)return;
-  const answer=await showEnemyReactionChoice({id:offer.id,phaseMaulCounter1061:true,
-   prompt:`Earthbreaker — Push ${en.name}?`,options:[{id:maul.decline,label:'Decline Push'},...offer.moves.map(move=>({id:move.tileKey,label:`Push to ${move.name}`}))]});
-  const destination=answer?.optionId||maul.decline,applied=maul.decide(game,hero,offer.id,destination,options());
-  if(applied.error)throw Error(applied.error);
-  if(applied.moved)log(`Earthbreaker: ${en.name} moves to ${game.tiles[destination].name}.`);
- }
+  applyPhaseMaulChoice1061(game,hero,sourceUid,result);
+ }else if(hero==='Kael')await chooseLocalPhaseMaul1061(game,hero);
 }
 async function dragonfireOverwatch(en,p,card,route){
  const game=G(),phaseTxnId=equipmentPhaseId();
