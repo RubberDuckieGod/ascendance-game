@@ -276,7 +276,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(dead&&eq(h,'EQ039')){logx("Assassin's Dirk — Silent Killer: move up to 2 connected Locations.");freeMove(h,'Silent Killer',2)}
  if(damage>0&&eq(h,'EQ042')){logx('Shadowfang — Fade Away: may move up to 2 connected Locations.');if(confirm('Fade Away: move?'))freeMove(h,'Fade Away',2)}
  if(damage>0&&eq(h,'EQ049')){if(markOnce(h,'eq049chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Storm Bow — Chain Shot','Lightning')}if(s.eq049LastEnemy===en&&s.eq049LastRound===G().round-1){globalThis.addCond?.(en,'Staggered');logx('Storm Bow — Static Charge: Staggered recorded.')}s.eq049LastEnemy=en;s.eq049LastRound=G().round}
- if(damage>0&&eq(h,'EQ057'))for(const other of (globalThis.livingEnemies?.(q.t)||[]).filter(x=>x!==en))directEnemy(h,{en:other,t:q.t},2,'Explosive Crossbow','Fire')
  if(damage>0&&eq(h,'EQ059')&&s.eq059Enc!==enc&&en.hp>0){s.eq059Enc=enc;globalThis.addCond?.(en,'Rooted');logx('Dragonkiller Crossbow — Crippling Shot: Movement becomes 0 through next activation (represented by Rooted).')}
  if(damage>0&&eq(h,'EQ060')&&s.eq060Enc!==enc&&confirm("Heaven's Judgment — use once-per-encounter Judgment for +3 Radiant damage and suppress Reactions?")){s.eq060Enc=enc;directEnemy(h,q,3,"Heaven's Judgment",'Radiant');en.noReactionsUntilActivation33612=true}
  if(damage>0&&eq(h,'EQ062')&&!forBasic&&fireCard(c)&&en.hp>0)globalThis.addCond?.(en,'Burning')

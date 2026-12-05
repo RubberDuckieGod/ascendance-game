@@ -2310,6 +2310,8 @@ function interactionOptions(g,h){const here=key(pos(g,h)),out=(M?.removalOptions
 function interact(g,h,args={},options={}){
  const b=body(g,h);if(!b||num(b.hp)<=0||g.phase!=='Hero Phase'||g.campaign?.downtime||g.passedHeroes32521?.[h]||(options.turnHero??g.activeHero)!==h)return {error:'Use this interaction during your active Hero turn.'};const error=S.actionError(b);if(error)return {error};const choice=interactionOptions(g,h).find(o=>o.id===args.id&&o.kind===args.kind);if(!choice)return {error:'That Enemy interaction is no longer available here.'};if(choice.allowed===false)return {error:choice.reason||'This marker cannot be removed while an Enemy is present.'};const e=state(g).effects.find(x=>effectKey(x)===args.id),cost=num(choice.cost??e?.removalActionCost,1);if(num(b.actions)-num(b.attackOnlyActions)<cost)return {error:'This interaction needs '+cost+' general Action.'};
  if(args.kind==='attackPiece'){
+  const gear=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
+  if(gear?.crossbowUnloaded(g,h))return {error:gear.crossbowError};
   const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
   if(bow?.pending(g,h))return {error:'Choose a Living Arrow mode before taking an Action.'};
   const p=state(g).pieces.find(p=>p.id===args.id),value=options.attackValue?.(h,p);

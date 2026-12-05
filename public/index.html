@@ -4217,7 +4217,8 @@ function resolveSearch(){
 }
 
 function attack(){
- if($('#attack').disabled)return;let hero=controlledHero(),specialTarget=globalThis.heroCardChooseBasicTarget33611?.(hero),q=specialTarget===undefined?chooseWeaponTarget(hero):specialTarget;if(!q)return;
+ if($('#attack').disabled)return;let hero=controlledHero(),specialTarget=globalThis.heroCardChooseBasicTarget33611?.(hero),q=specialTarget===undefined?chooseWeaponTarget(hero):specialTarget;
+ if(!q||globalThis.ascEnemyRuntime1074?.explosiveBoltTargetAllowed(hero,q)===false)return;
  let en=q.en,t=q.t,p=heroPos(hero),from=g.tiles[key(p.x,p.y)];
  globalThis.ascQuickStrike1061?.forfeit(g,hero);
  spendActiveAction(1);
@@ -4847,7 +4848,7 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange){let h
  return out}
 async function extraEnemyEntryReactionWindow(en,p){
  if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
- if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
+ if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,'Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
 function moveExtraByCard(h,c,maxSteps=1,ignoreEngage=false){let st=runtimeHeroState(h);for(let step=0;step<maxSteps;step++){let ns=neighbors(st.x,st.y);if(!ns.length)break;let raw=prompt(`${c.name}: choose Location${step?' (0 = stop)':''}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(step?'\n0. Stop':''));if(step&&parseInt(raw,10)===0)break;let n=ns[parseInt(raw,10)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,c.name)} }
@@ -10068,6 +10069,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'deep-quiver-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.rowanQuarry1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'rowan-quarry-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.explosiveBolt1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'explosive-crossbow-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.lavaAttack1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'volcanic-burst-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
@@ -10101,6 +10104,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
          if(!turn)continue;
          if(offer?.activation===turn.start)turn[quickField]=offer;else delete turn[quickField];
        }
+     }
+     const crossbowField=window.ascEnemyHeroAttack1074?.explosiveCrossbowField;
+     if(crossbowField&&Object.hasOwn(data,crossbowField)){
+       if(data[crossbowField])g[crossbowField]=structuredClone(data[crossbowField]);
+       else delete g[crossbowField];
      }
      const quiverField=window.ascEnemyHeroAttack1074?.deepQuiverField;
      if(quiverField&&Object.hasOwn(data,quiverField)){

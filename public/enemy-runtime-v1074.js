@@ -10,7 +10,7 @@ const copy=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFini
 const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
-let braceStrike=null,bracePrompt=null,immediateJobId=null;
+let braceStrike=null,bracePrompt=null,immediateJobId=null,explosiveBoltAttempt=null;
 let uncannyStrike=null;
 const questEnemyChoice=source=>['Q030','Q039','Q054'].includes(source);
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
@@ -120,6 +120,16 @@ function incoming(en,amount,opts={}){
    }
   }
  }
+ const boltIntent=event.explosiveBoltIntent1061;
+ delete event.explosiveBoltIntent1061;
+ const crossbow=event.isAttack&&heroAttack&&quiver?.explosiveBoltPlan(gg,event.attackerId,{
+  tileKey:bowTarget?.key,enemy:en,basic:heroAttack.owlbearBasic1061===true,card:deepQuiverFrames.get(heroAttack)?.card,
+ });
+ if(crossbow)event.explosiveCrossbowAttack1061=true;
+ if(boltIntent&&crossbow&&!quiver.crossbowUnloaded(gg,event.attackerId)&&heroAttack.targetUid===W.uid(gg,en)){
+  event.explosiveBolt1061=crossbow;
+  event.weaponAttack=true;
+ }
  const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.weaponAttack&&!braceStrike.receipt;
  const enemyHpBefore=braceHit?num(en.hp):0,heroConditions=braceHit?copy(gg.conditions||[]):null;
  const counter=uncannyStrike&&!uncannyStrike.receipt&&event.attackerId==='Lyra'&&event.isAttack&&!event.equipmentRider1061?uncannyStrike:null;
@@ -132,6 +142,23 @@ function incoming(en,amount,opts={}){
   if(event.isAttack&&heroAttack?.beganHidden&&!S.has(wearer,'Hidden'))(wearer.conditions??=[]).push('Hidden');
  }:undefined;
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online()}))}finally{damageDepth--}
+ if(event.explosiveBolt1061){
+  damageDepth++;
+  let splashes;
+  try{
+   splashes=quiver.resolveExplosiveBolt(gg,event.attackerId,event.explosiveBolt1061,en,online()?null:(other,n,fire,tile)=>{
+    const blast=W.damageEnemy(gg,other,n,fire,options());
+    log(`Explosive Bolt: ${other.name} suffers ${blast.damage} Fire Damage.`);
+    if(blast.defeated){
+     window.recordKill32521?.(event.attackerId,other,'Explosive Bolt');
+     tile.enemies=tile.enemies.filter(enemy=>enemy!==other);
+    }
+    return blast.defeated;
+   });
+  }finally{damageDepth--}
+  log('Explosive Crossbow needs a Reload before firing again.');
+  if(splashes?.includes(true)&&!online()&&en.hp>0)window.q001AfterEnemyDefeat?.();
+ }
  if(!online()&&bowHit)bow.settle(gg,event.attackerId,bowHit,{tileKey:bowTarget.key,enemy:en,eventId:event.eventId,log});
  if(rowanAttack&&!online())
   globalThis.ascHealingSummonsRules33627?.settleRowanAttack(gg,rowanAttack,{eventId:event.eventId,defeated:result.defeated},{log});
@@ -701,6 +728,25 @@ function printedHeroAttackCard(hero,card,label){
  const name=typeof label==='string'?label.replace(/ second Attack$/,''):null;
  return rows.find(row=>card?.id?row['Card ID']===card.id:name&&row['Card ID']?.startsWith(heroId+'-')&&row.Name===name);
 }
+function fireExplosiveBolt(){
+ const game=G(),hero=controlledHero(),crossbow=globalThis.ascEnemyHeroAttack1074;
+ if(!crossbow?.crossbowCopy(game,hero)||boundObjectiveRoom()&&!online()||window.busy?.())return false;
+ if(crossbow.crossbowUnloaded(game,hero)){log(crossbow.crossbowError);return false}
+ const previous=explosiveBoltAttempt;
+ explosiveBoltAttempt={game,hero};
+ try{return window.attack()}finally{explosiveBoltAttempt=previous}
+}
+function explosiveBoltTargetAllowed(h,target){
+ if(explosiveBoltAttempt?.game!==G()||explosiveBoltAttempt.hero!==h)return true;
+ const location=W.find(G(),target?.en);
+ const plan=globalThis.ascEnemyHeroAttack1074.explosiveBoltPlan(G(),h,{tileKey:location?.key,enemy:target?.en});
+ if(plan&&(!boundObjectiveRoom()||online()&&mpJoinReady&&target.en.roomEnemyId3301)){
+  if(heroAttack?.attackerId===h)heroAttack.targetUid=W.uid(G(),target.en);
+  return true;
+ }
+ log('Choose a living Enemy in range of the Explosive Crossbow.');
+ return false;
+}
 function weaponCard(hero,card,label){
  if(['BASIC','BASIC-EQ'].includes(card?.id)||['Basic Attack','Heroic Charge — Aldric basic Attack','Brace counterattack','Uncanny Reflexes counterattack'].includes(label))return true;
  const printed=printedHeroAttackCard(hero,card,label);
@@ -715,9 +761,15 @@ function wrapAttack(name,identify){
   ensure();
   if(activeGrant&&online()&&!attackDepth){ascRoomTurn33618.commitSpent(activeGrant.byHero,'granted-attack-card-payment');mpScheduleState()}
   const info=identify(args);if(!info)return before.apply(this,args);
+  const gear=globalThis.ascEnemyHeroAttack1074;
+  if(gear?.crossbowUnloaded(G(),info.hero)&&(name==='attack'||gear.crossbowCard(G(),info.hero,info.card)||
+    info.weaponAttack===true||['BASIC','BASIC-EQ'].includes(info.card?.id)||weaponCard(info.hero,info.card,info.label)===true&&!info.card)){
+   log(gear.crossbowError);return false;
+  }
   const prior=heroAttack,printed=printedHeroAttackCard(info.hero,info.card,info.label);
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
+   explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printed?.['Card ID']??info.card?.id,
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
    weaponAttack:(G()?.equipped?.[info.hero]?.Weapon==='EQ024'||W.steelDaggerEquipped(G(),info.hero))&&
@@ -1214,6 +1266,14 @@ function install(){
  for(const name of ['playHandCard','playAldricMultiCard','playAdvancedAldric']){const original=window[name];if(original)window[name]=function(card){const id=card?.id||({'Coordinated Strike':'H001-013','Heroic Charge':'H001-020'}[card?.name]);if(!['H001-013','H001-020'].includes(id))return original.apply(this,arguments);const prior=activeGrant,guard=window.ascActionGuard33621,ownsGuard=!prior&&guard&&guard.depth()===0;if(ownsGuard)guard.begin('Aldric',name);activeGrant=prior||{cardId:id,cardUid:String(card.uid||''),byHero:'Aldric',resolutionId:crypto.randomUUID()};try{return original.apply(this,arguments)}finally{activeGrant=prior;if(ownsGuard)guard.finish()}}}
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],weaponAttack:true,replace:e=>{a[1]=e}}));
  wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],label:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
+ for(const name of ['playHandCard','playExtraCard','playHeroCard']){
+  const play=window[name];if(typeof play!=='function')continue;
+  window[name]=function(card){
+   const gear=globalThis.ascEnemyHeroAttack1074,h=controlledHero();
+   if(gear?.crossbowUnloaded(G(),h)&&gear.crossbowCard(G(),h,card)){log(gear.crossbowError);return false}
+   return play.apply(this,arguments);
+  };
+ }
  wrapAttack('attack',()=>{
   const hero=controlledHero();
   return {hero,weaponAttack:true,owlbearBasic1061:true,equipmentBasic:W.equipmentMeleeReachWeapon(G(),hero)||undefined};
@@ -1300,7 +1360,7 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
