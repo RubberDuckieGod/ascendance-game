@@ -358,6 +358,59 @@ function siteRewardLoot(g,tile,hero,exactId){
 const siteRewardAt=(g,tile,hero)=>live(g,hero)&&g.tiles?.[keyOf(g,hero)]===tile&&
  g.phase==='Hero Phase'&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&
  tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&clear(tile);
+const headstoneName='Weathered Headstone';
+const headstoneEnemyId='E026';
+function headstoneEntry(g,k,h,{makeEnemy}={}){
+ const tile=g?.tiles?.[k];
+ if(tile?.id!=='L014'||tile.visited||tile.revealed===false||tile.unrevealed||tile.faceDown||
+     g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!live(g,h)||keyOf(g,h)!==k)return null;
+ const visit=store(g),previous=visit.headstoneGraves;
+ if(previous){
+  if(clear(tile)&&(previous.reentryRequired||previous.tileKey!==k||previous.hero!==h)){
+   visit.headstoneGraves={tileKey:k,hero:h,reentryRequired:false};
+   return {changed:true,spawned:false};
+  }
+  return null;
+ }
+ const enemies=dep('./enemy-world-v1074.js','ascEnemyWorld1074');
+ const supplyUsed=Object.values(g.tiles).some(t=>cards(t.enemies).some(e=>Number(e.hp)>0&&enemies.enemyId(e)===headstoneEnemyId));
+ const bat=supplyUsed?null:makeEnemy?.(headstoneEnemyId);
+ if(bat){(tile.enemies??=[]).push(bat);log(g,'Disturbed Graves — a Giant Bat emerges from the available Enemy supply.');}
+ visit.headstoneGraves={tileKey:k,hero:h,reentryRequired:!clear(tile)};
+ return {changed:true,spawned:!!bat};
+}
+function headstoneCanBegin(g,k,h){
+ const record=g.firstVisit1061?.headstoneGraves;
+ return g.firstVisit1061?.scope===scope(g)&&record?.tileKey===k&&record.hero===h&&!record.reentryRequired;
+}
+function headstoneSearchIds(g,tile,{includeDiscard=false}={}){
+ const deck=cards(g.searchDeck),discard=includeDiscard?cards(g.partySearchDiscard1058):[];
+ const searchGold=dep('./search-gold-rewards-1061.js','ascSearchGoldRewards1061');
+ const terms=[tile.terrain,tile.type,...cards(tile.traits),...cards(tile.poi),...cards(tile.resources)];
+ return (deck.length?deck:discard).filter(card=>{
+  if(!card?.id||card.id==='SD069')return false;
+  if(searchGold?.handles(card.id))return searchGold.eligible(card.id,tile);
+  return cards(card.elig).some(term=>term==='Any'||terms.includes(term)||term==='Any Outdoor'&&terms.includes('Outdoor'));
+ }).map(card=>card.id);
+}
+function headstoneOptions(g,tile,hero){
+ if(tile?.id!=='L014'||!siteRewardAt(g,tile,hero))return [];
+ return optionRows([
+  ['search','Resolve 1 free Search card',!tile.noSearch&&!tile.searchBlocked&&!tile.locked&&!tile.sealed&&
+   headstoneSearchIds(g,tile,{includeDiscard:true}).length>0,'No eligible Search card is available here.'],
+  ['coin','Gain 1 Ancient Coin',siteRewardLoot(g,tile,hero,'LT099').length>0,'No Ancient Coin is available to this Hero.'],
+ ]);
+}
+function headstoneReward(g,tile,hero,choice,{random=Math.random}={}){
+ const option=headstoneOptions(g,tile,hero).find(row=>row.id===choice);
+ if(!option?.available)return {error:option?.reason||'Choose an available Weathered Headstone reward while you are at the cleared Cemetery.'};
+ if(choice==='search')return {name:headstoneName,choice,itemIds:[],search:{source:headstoneName}};
+ const result=drawRewardLoot(g,tile,hero,1,'LT099',random,option.reason);
+ return result.error?result:{name:headstoneName,choice,...result};
+}
+function headstoneRewardLog({name,choice}){
+ return choice==='coin'?`${name} — gained Ancient Coin.`:`${name} — resolve 1 free Search card without using the Location’s Search Limit.`;
+}
 const equipmentOption=g=>['equipment','Draw 1 Equipment Card',ordinaryRewardEquipment(g).length>0,'No eligible Equipment Card remains.'];
 const optionRows=options=>options.map(([id,label,available,reason])=>({id,label,available,...(!available&&{reason})}));
 const pickRewardIndex=(total,random)=>{
@@ -590,6 +643,8 @@ function dragonHoardReward(g,tile,hero,choice,{random=Math.random}={}){
  return result.error?result:{name:dragonHoardName,choice,...result};
 }
 const afterEncounterRewards={
+ L014:{action:'headstone',name:headstoneName,label:headstoneName,panel:'weatheredHeadstone1061',button:'weatheredHeadstoneReward',
+  options:headstoneOptions,award:headstoneReward,log:headstoneRewardLog},
  L033:{action:'deposit',name:'Obsidian Deposit',label:'Obsidian Deposit',panel:'lavaVentObsidianDeposit1061',button:'lavaVentReward',
   options:depositOptions,award:depositReward,log:depositRewardLog},
  L035:{action:'workshop',name:'Forgotten Smith’s Workshop',label:'Workshop',panel:'forgottenForgeWorkshop1061',button:'forgottenForgeReward',
@@ -962,5 +1017,5 @@ function execute(g,actor,cmd={},env={}){
 }
 function blocking(g,h,{includeOak=true}={}){return includeOak&&oakOffers(g,h).length>0||Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
+return {portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });

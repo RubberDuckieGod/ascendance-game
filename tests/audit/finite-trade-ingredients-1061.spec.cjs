@@ -13,7 +13,8 @@ const cases = [
   { id: 'LT097', name: 'Silver Ingot', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 20, reputation: 6 },
   { id: 'LT098', name: 'Gold Ingot', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 45 },
   { id: 'LT107', name: 'Exotic Spices', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 15 },
-  { id: 'LT099', name: 'Ancient Coin', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 30, soloOnly: true },
+  { id: 'LT099', name: 'Ancient Coin', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 30 },
+  { id: 'LT114', name: 'Merchant Ledger', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 30 },
 ];
 
 let server;
@@ -262,6 +263,50 @@ async function sell(page, row) {
   await expect(item).toHaveCount(0);
 }
 
+function hoardCatalog(game = g) {
+  const ids = ['LT153', 'LT114', 'LT069'];
+  const held = id => game.inventory.Aldric.filter(item => item.id === id).reduce((sum, item) => sum + item.qty, 0);
+  return { gold: game.gold, actions: game.actions, materials: ids.map(held),
+    discarded: game.lootDiscard.slice(-3),
+    results: (game.craftedSpecials || []).filter(row => row.recipeId === 'CR196').map(({ owner, name }) => ({ owner, name })) };
+}
+
+test('CR196 uses the naturally found Merchant Ledger in the normal Stonebrook Craft menu', async ({ page }) => {
+  const ledger = cases.find(row => row.id === 'LT114');
+  await open(page);
+  await page.evaluate(prepare, { ...ledger, room: false });
+  await search(page);
+  await expect.poll(() => page.evaluate(inspect, ledger.id)).toMatchObject({ held: 1, stock: 0, actions: 2 });
+  const found = await page.evaluate(() => buildSaveFile('Earned Merchant Ledger'));
+  const town = await page.evaluate(finishForSale, found.state);
+  town.game.campaign.professionMastery3280 = { Artificing: 7 };
+  // Retain the earned Ledger and move the other physical inputs from the saved supply.
+  for (const id of ['LT153', 'LT069']) {
+    const index = town.game.lootDiscard.indexOf(id);
+    if (index < 0) throw Error(`Expected physical stock for ${id}.`);
+    town.game.lootDiscard.splice(index, 1);
+    town.game.inventory.Aldric.push({ key: `loot:${id}`, kind: 'loot', id, qty: 1 });
+  }
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, { ...found, state: town });
+
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabDowntime').click();
+  await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button', { name: 'Craft', exact: true }).click();
+  await page.locator('#invTabCrafting').click();
+  await page.locator('#craftSearch').fill('CR196');
+  const craft = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR196 — Dragonlord Hoard Catalog' })
+    .getByRole('button', { name: 'Craft', exact: true });
+  const before = await page.evaluate(hoardCatalog);
+  expect(before).toMatchObject({ gold: 40, materials: [1, 1, 1], results: [] });
+  await craft.click();
+  const after = { ...before, materials: [0, 0, 0], discarded: ['LT153', 'LT114', 'LT069'],
+    results: [{ owner: 'Aldric', name: 'Cataloged Dragonlord Hoard' }] };
+  await expect.poll(() => page.evaluate(hoardCatalog)).toEqual(after);
+  await expect(craft).toBeDisabled();
+  const saved = await page.evaluate(() => buildSaveFile('Cataloged Dragonlord Hoard'));
+  expect(hoardCatalog(saved.state.game)).toEqual(after);
+});
+
 for (const row of cases) {
   test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook sale transfer its only copy in solo`, async ({ page }, info) => {
     test.setTimeout(65000);
@@ -287,7 +332,6 @@ for (const row of cases) {
     await info.attach('trade-ingredient-proof', { body: JSON.stringify({ row, before, acquired, after }), contentType: 'application/json' });
   });
 
-  if (row.soloOnly) continue;
   test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook sale preserve canonical stock in two clients`, async ({ browser }, info) => {
     test.setTimeout(110000);
     const [owner, peer] = await Promise.all([browser.newPage(), browser.newPage()]);
@@ -351,3 +395,118 @@ for (const row of cases) {
     }
   });
 }
+
+function prepareHeadstone(room) {
+  init('Q003', room ? ['Aldric', 'Lyra'] : ['Aldric']);
+  const crypt = LOCS.find(tile => tile.id === 'L032');
+  const cemetery = LOCS.find(tile => tile.id === 'L014');
+  const quietRoad = g.encDeck.find(card => card.id === 'EN030');
+  const coinPurse = g.searchDeck.find(card => card.id === 'SD002');
+  if (!crypt || !cemetery || !quietRoad || !coinPurse) throw Error('Expected the authored Cemetery and its test encounter cards.');
+  g.tiles = { '0,0': { ...crypt, revealed: true, revealResolved: true, visited: true, enemies: [] } };
+  const legalEdge = legal(cemetery, { x: 0, y: 0 })[0];
+  if (!legalEdge) throw Error('The printed Crypt and Cemetery do not allow a legal connection.');
+  const key = `${legalEdge.x},${legalEdge.y}`;
+  g.tiles[key] = { ...cemetery, edges: legalEdge.edges, revealed: true, revealResolved: true, visited: false, enemies: [], searchCount: 1 };
+  g.hero = { x: 0, y: 0 };
+  if (room) Object.assign(g.lyra, { x: 0, y: 0 });
+  g.actions = 6;
+  g.encDeck = [{ ...quietRoad, fixedSeverity: 1 }];
+  g.searchDeck = [coinPurse];
+  g.gold = 40;
+  const coin = g.lootDeck.indexOf('LT099');
+  if (coin < 0) throw Error('Expected a physical Ancient Coin in stock.');
+  g.lootDeck.splice(coin, 1);
+  g.lootDiscard.push(...g.lootDeck);
+  g.lootDeck = ['LT099'];
+  lobbySetMultiplayerControls('local', 'WEATHERED-HEADSTONE', 'Aldric');
+  lobbyClose();
+  render();
+  const save = serializableGameState();
+  save.adventureStarted32723 = save.game.adventureStarted32723 = true;
+  return { key, save };
+}
+
+function inspectHeadstone(key, game = g) {
+  const tile = game.tiles[key];
+  const visit = (game.firstVisitCaches1061 || game.firstVisitCacheSolo1061)?.entries?.L014;
+  return {
+    gold: game.gold, searchCount: tile.searchCount, visited: tile.visited,
+    bats: tile.enemies.filter(enemy => enemy.name === 'Giant Bat' && enemy.hp > 0).length,
+    actions: game.actions,
+    coins: (game.inventory.Aldric || []).filter(item => item.id === 'LT099').reduce((sum, item) => sum + item.qty, 0),
+    lyraCoins: (game.inventory.Lyra || []).filter(item => item.id === 'LT099').reduce((sum, item) => sum + item.qty, 0),
+    stock: game.lootDeck.filter(item => item === 'LT099').length, stage: visit?.stage || null,
+  };
+}
+
+test('L014 solo naturally re-enters after Disturbed Graves and resolves a Weathered Headstone Search at its limit', async ({ page }) => {
+  page.on('dialog', dialog => dialog.dismiss());
+  await open(page);
+  const { key } = await page.evaluate(prepareHeadstone, false);
+  const cemetery = page.locator(`.tile[data-key="${key}"] .tname`);
+  await cemetery.click();
+  await expect.poll(() => page.evaluate(inspectHeadstone, key)).toMatchObject({ visited: false, bats: 1, stage: null });
+  expect(await page.evaluate(() => pEnc)).toBeFalsy();
+  for (let i = 0; i < 4 && (await page.evaluate(inspectHeadstone, key)).bats; i++) await page.locator('#attack').click();
+  await expect.poll(() => page.evaluate(inspectHeadstone, key)).toMatchObject({ visited: false, bats: 0, stage: null });
+  expect(await page.evaluate(() => pEnc)).toBeFalsy();
+  await page.locator('.tile[data-key="0,0"] .tname').click();
+  await cemetery.click();
+  await page.waitForFunction(() => pEnc?.card?.id === 'EN030');
+  await page.locator('#resolveEnc').click();
+  const panel = page.locator('#weatheredHeadstone1061');
+  await page.locator('#firstVisitDialog1061').getByRole('button', { name: /Decline/i }).click();
+  await expect(panel).toContainText('Choose one reward.');
+  const before = await page.evaluate(inspectHeadstone, key);
+  await panel.getByRole('button', { name: 'Resolve 1 free Search card' }).click();
+  await page.waitForFunction(() => pSearch?.card?.id === 'SD002' && pSearch.free && pSearch.consumeSearch === false);
+  await expect(page.locator('#cancelSearch')).toBeHidden();
+  await page.locator('#resolveSearch').click();
+  await expect.poll(() => page.evaluate(inspectHeadstone, key)).toEqual({ ...before, gold: before.gold + 15, stage: 'resolved' });
+  await expect(panel).toContainText('Reward claimed.');
+});
+
+test('L014 room Weathered Headstone grants one stocked Ancient Coin to its native entrant and persists', async ({ browser }) => {
+  const [owner, peer] = await Promise.all([browser.newPage(), browser.newPage()]);
+  try {
+    for (const page of [owner, peer]) page.on('dialog', dialog => dialog.dismiss());
+    await Promise.all([open(owner), open(peer)]);
+    const { key, save } = await owner.evaluate(prepareHeadstone, true);
+    const room = storeRoom(save);
+    await joinRoom(owner, room.room, 'Aldric');
+    await joinRoom(peer, room.room, 'Lyra');
+    await owner.evaluate(() => ascRoomTurn33618.claim());
+    await owner.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Aldric');
+    const cemetery = owner.locator(`.tile[data-key="${key}"] .tname`);
+    await cemetery.click();
+    for (const page of [owner, peer]) await expect.poll(() => page.evaluate(inspectHeadstone, key)).toMatchObject({ visited: false, bats: 1, stage: null });
+    for (let i = 0; i < 4 && (await owner.evaluate(inspectHeadstone, key)).bats; i++) {
+      const hp = await owner.evaluate(key => g.tiles[key].enemies[0].hp, key);
+      await owner.locator('#attack').click();
+      await expect.poll(() => peer.evaluate(key => g.tiles[key].enemies[0]?.hp ?? 0, key)).toBeLessThan(hp);
+    }
+    await expect.poll(() => owner.evaluate(inspectHeadstone, key)).toMatchObject({ visited: false, bats: 0, stage: null });
+    if (await owner.evaluate(() => ascRoomTurn33618.state()?.turnHero === 'Aldric')) {
+      await owner.locator('#end').click();
+    }
+    await peer.evaluate(() => ascRoomTurn33618.claim());
+    await peer.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Lyra');
+    await peer.locator(`.tile[data-key="${key}"] .tname`).click();
+    await peer.waitForFunction(() => pEnc?.card?.id === 'EN030');
+    await peer.locator('#resolveEnc').click();
+    const panel = peer.locator('#weatheredHeadstone1061');
+    await peer.locator('#firstVisitDialog1061').getByRole('button', { name: /Decline/i }).click();
+    await expect(panel).toContainText('Choose one reward.');
+    const before = await peer.evaluate(inspectHeadstone, key);
+    await panel.getByRole('button', { name: 'Gain 1 Ancient Coin' }).click();
+    const expected = { ...before, lyraCoins: 1, stock: 0, stage: 'resolved' };
+    for (const page of [owner, peer]) await expect.poll(() => page.evaluate(inspectHeadstone, key)).toEqual(expected);
+    expect(inspectHeadstone(key, JSON.parse(readFileSync(room.file, 'utf8')).state.game)).toEqual(expected);
+    await open(owner);
+    await joinRoom(owner, room.room, 'Aldric');
+    await expect.poll(() => owner.evaluate(inspectHeadstone, key)).toEqual(expected);
+  } finally {
+    await Promise.all([owner.close(), peer.close()]);
+  }
+});

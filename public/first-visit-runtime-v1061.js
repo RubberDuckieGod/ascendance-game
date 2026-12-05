@@ -96,7 +96,7 @@ function rewardNames(reward){
  if(reward?.recovery)names.push(`${heroDisplayName(reward.recovery.hero)} recovered ${reward.recovery.healed} Health`);
  return names;
 }
-function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
+async function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
  const pos=globalThis.ascStatusRules33627?.position(gg,h),k=pos&&`${pos.x},${pos.y}`,tile=gg.tiles?.[k];
  const row=rewardAt(gg,k,feature),choice=R.afterEncounterReward(feature);
  if(tile?.id!==feature||!choice||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
@@ -104,6 +104,13 @@ function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
     !(Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0))return {error:'The First Visit reward is not available to this Hero here.'};
  const reward=choice.award(gg,tile,h,option,{random:Math.random,recipient:target});
  if(reward.error)return reward;
+ if(reward.search){
+  if(!gg.searchDeck.length&&gg.partySearchDiscard1058?.length){
+   gg.searchDeck=shuffle(gg.partySearchDiscard1058);gg.partySearchDiscard1058=[];
+  }
+  await window.startFreeLocationSearch(h,pos.x,pos.y,{...reward.search,consumeSearch:false});
+  if(pSearch?.source!==reward.search.source)return {error:'No eligible Search card is available here.'};
+ }
  row.reward=reward;
  row.stage='resolved';
  msg(choice.log(reward));
@@ -347,7 +354,12 @@ function install(){
  };
  const beforeEntry=window.triggerFirstVisitIfEligible;
  window.triggerFirstVisitIfEligible=function(t,x,y,h){
-  const gg=game(),k=x+','+y,qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
+  const gg=game(),k=x+','+y;
+  if(t?.id==='L014'&&!online()){
+   const entry=R.headstoneEntry(gg,k,h,{makeEnemy:window.encounterEnemy320});
+   if(entry?.spawned){msg('Disturbed Graves — First Visit remains unused until a later qualifying entry.');schedule();return false;}
+  }
+  const qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
   if(!online()&&t?.id==='L092')window.ascMasterworksDowntime1061?.rememberRuneChapelVisit(gg,h,k);
   if(qualifies)R.entry(gg,k,h,{waiting:!t.visited});
   const out=beforeEntry.apply(this,arguments);
@@ -379,7 +391,10 @@ function install(){
  const beforeRender=window.render;window.render=function(){
   const gg=game();
   if(gg&&!online()&&!R.sacredForgeDiscovered(gg))Object.keys(gg.tiles||{}).some(key=>R.rememberSacredForge(gg,key));
-  const result=beforeRender.apply(this,arguments);schedule();return result
+  const result=beforeRender.apply(this,arguments);
+  const cancelSearch=document.getElementById('cancelSearch');
+  if(cancelSearch)cancelSearch.hidden=typeof pSearch!=='undefined'&&pSearch?.source==='Weathered Headstone';
+  schedule();return result
  };
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(m){

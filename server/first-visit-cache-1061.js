@@ -90,7 +90,7 @@ function chooseReward(g,hero,cmd,options){
  const log=g.adventureLog??=[];
  log.unshift(choice.log(reward));
  log.length=Math.min(1000,log.length);
- return {resolved:true,reward,patchChanged:true};
+ return {resolved:true,reward,patchChanged:true,...(reward.search?{search:reward.search}:{})};
 }
 
 function preserve(before,next,freshAttempt=false){
