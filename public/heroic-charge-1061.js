@@ -79,6 +79,35 @@
   queue(game,charge,'choose-ally',chooseAllyAbility,hero,'Heroic Charge — choose one allied Hero who may make the other Basic Attack.',
    choices.map(ally=>({id:ally,label:`Offer Attack to ${ally}`})));
  }
+ function immediatePending(game){
+  const W=world();
+  return W.state(game).pending.some(effect=>effect.type==='immediateActivation'&&
+   W.find(game,effect.targetUid||effect.sourceUid,false));
+ }
+ function continueCharge(game,charge,next,pendingLocalActivation=false){
+  if(pendingLocalActivation||immediatePending(game)){
+   Object.assign(charge,{stage:'after-immediate',next});
+   delete charge.enemyId;
+   return;
+  }
+  if(next==='self'){
+   const self=targets(game,charge,hero);
+   if(self.length){offerAttack(game,charge,hero,self);return}
+  }
+  offerAlly(game,charge);
+ }
+ function deferred(game){
+  const charge=current(game);
+  return charge?.stage==='after-immediate'?charge:null;
+ }
+ function resume(game){
+  const charge=deferred(game);
+  if(!charge||immediatePending(game))return false;
+  const next=charge.next;
+  delete charge.next;
+  continueCharge(game,charge,next);
+  return true;
+ }
  function applyInspired(game,mover,log){
   const S=world().S,unit=S.body(game,mover);
   if(!(Number(unit?.hp)>0))return;
@@ -109,9 +138,7 @@
   const store=W.state(game),cycle=Number(store.grantPlayCycles?.[JSON.stringify(card.uid)]||0);
   const charge=store[field]={id:cmd.id,scope:W.scope(game),round:game.round,cardUid:card.uid,cost:price,cycle,
    movers,destination,allies:movers.slice(1).filter(connected)};
-  const self=targets(game,charge,hero);
-  if(self.length)offerAttack(game,charge,hero,self);
-  else offerAlly(game,charge);
+  continueCharge(game,charge,'self');
   return {cost:price,moved:movers,destination,enemyEntries1074,offered:!!current(game)};
  }
  function answer(game,choice,optionId){
@@ -139,12 +166,12 @@
   store.pending=store.pending.filter(effect=>effect!==choice);
   return true;
  }
- function finishAttack(game){
+ function finishAttack(game,pendingLocalActivation=false){
   const charge=current(game);
   if(!charge)return;
-  if(charge.attacker===hero)offerAlly(game,charge);
+  if(charge.attacker===hero)continueCharge(game,charge,'ally',pendingLocalActivation);
   else delete world().state(game)[field];
  }
  return {hero,cardId,op,field,selfAttackAbility,chooseAllyAbility,allyAttackAbility,cost,current,isChoice,
-  alliesAtOrigin,destinations,plan,targets,start,answer,finishAttack};
+  alliesAtOrigin,destinations,plan,targets,start,answer,finishAttack,deferred,resume};
 });

@@ -4889,6 +4889,103 @@ test('Heroic Charge keeps an allied EQ123 Basic Attack Shadow and spends Hex Foc
  assert.equal(W.hexFocusRound(after,hero,one(after),attack),null);
 });
 
+for(const alliedDecision of ['accept','decline'])test(`Q060 Heroic Charge defers the allied ${alliedDecision} through the one canonical Heart Surge and rejoin`,{timeout:20000},async()=>{
+ const card=grantCard('H001-020','heart-surge-charge-'+alliedDecision);
+ const name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
+ const seed=fixture('E105',{setup(g,serik){
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.actions=3;g.heroHand=[card];
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',actions:{Aldric:3,Lyra:0},
+   passed:{},started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},activationSeq:1,seq:1};
+  Object.assign(g.campaign,{currentQuest:'Q060',activeEvent:'WE020',c5Doomtide:3,questStatus:{Q060:'Available'}});
+  g.campaign.c56Quest={id:'Q060',resolved:false,counters:{},flags:{
+   revealed:{L198:true},transformed:false,q060ChainCount:3,q060PartySize:2,
+  },objectives:Object.fromEntries(Array.from({length:3},(_,i)=>['L198#'+i,{loc:'L198',hp:2,max:2,kind:'Deep Chain'}]))};
+  Object.assign(g.tiles['0,0'],{id:'L197',name:'Deepheart Gate',revealed:true,enemies:[]});
+  Object.assign(g.tiles['1,0'],{id:'L198',name:'Leviathan Heart',revealed:true,enemies:[serik]});
+  assert.equal(W.q060BindOpening(g,'1,0'),true);
+  W.damageEnemy(g,serik,40,{isAttack:true,attackerId:'Aldric',eventId:'previously-resolved-serik-strike'});
+  const heart=one(g);
+  assert.equal(W.enemyId(heart),'E106');assert.equal(W.q060IsBoss(g,heart),true);
+  heart.hp=23;
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:seed}}));
+ const sponsor=await connect(name,'Aldric'),lyra=await connect(name,'Lyra');
+ for(const client of [sponsor,lyra])await client.wait(client.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const grant=chargeGrant(card.uid,'Q060-CHARGE-'+alliedDecision);
+ const initial=await readCoordinated(sponsor),initialHeart=one(initial);
+ assert.equal(initialHeart.hp,23);assert.equal(W.q060IsBoss(initial,initialHeart),true);
+ assert.equal((await payCharge(sponsor,grant,['Lyra'])).type,'MECHANICS_COMMAND_ACK');
+ await chooseCharge(sponsor,HeroicCharge.selfAttackAbility,W.uid(initial,initialHeart));
+ const attackAt=sponsor.messages.length;
+ const own=await hit(sponsor,3,{attackerId:'Aldric',attackerKind:'hero',equipmentCard1061:'BASIC',grant});
+ assert.equal(own.ack.type,'COMBAT_COMMAND_ACK',own.ack.data.reason);
+ assert.equal(own.event.afterDamage,1);
+ const pending=await readCoordinated(lyra),heart=one(pending),enemyId=heart.roomEnemyId3301;
+ const surge=pending.campaign.c56Quest.flags.q060Surge;
+ const pendingSurges=game=>W.state(game).pending.filter(effect=>effect.ability==='Q060.HeartSurge');
+ const noAlliedAttack=game=>{
+  assert.equal(chargeChoice(game,HeroicCharge.allyAttackAbility,'Lyra'),undefined);
+  assert.equal(chargeChoice(game,HeroicCharge.chooseAllyAbility,'Aldric'),undefined);
+ };
+ assert.equal(heart.hp,22);assert.equal(surge.hp,22);assert.equal(pendingSurges(pending).length,1);
+ assert.equal(HeroicCharge.deferred(pending)?.id,grant.resolutionId);
+ assert.equal(HeroicCharge.deferred(pending)?.next,'ally');
+ noAlliedAttack(pending);
+ const announced=await sponsor.wait(attackAt,message=>message.type==='ENEMY_ACTIVATION_PENDING1074');
+ assert.equal(announced.data.ability,'Q060.HeartSurge');
+ assert.equal(announced.data.enemyId,surge.uid);
+ const premature={id:'ALLY-BEFORE-SURGE-'+alliedDecision,sourceUid:grant.resolutionId,
+  ability:HeroicCharge.allyAttackAbility,targetId:'Lyra',sourceHash1074:C.source.sha256};
+ assert.equal((await lyra.wait(lyra.send('ENEMY_CHOICE_REQUEST1074',premature),m=>m.data?.id===premature.id)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await hit(sponsor,2,{attackerId:'Lyra',grant})).ack.type,'COMBAT_COMMAND_REJECTED');
+ const ally=await rejoinCharge(lyra),worker=await rejoinCharge(sponsor);
+ const restored=await readCoordinated(worker);
+ assert.equal(restored.roomAuthority3300.turnHero,'Aldric');
+ assert.deepEqual(restored.campaign.c56Quest.flags.q060Surge,surge);
+ assert.deepEqual(pendingSurges(restored),pendingSurges(pending));
+ noAlliedAttack(restored);
+ const begin=await worker.wait(worker.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074:C.source.sha256}),
+  m=>['ENEMY_ACTIVATION_RESOLVE1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(begin.type,'ENEMY_ACTIVATION_RESOLVE1074',begin.data.reason);
+ const job=begin.data,state=copy(job.state),game=state.game,target=W.find(game,job.enemyId).en;
+ assert.equal(job.effect.id,surge.id);
+ assert.equal(job.effect.ability,'Q060.HeartSurge');
+ assert.equal(target.roomEnemyId3301,enemyId);
+ assert.equal((await worker.wait(worker.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074:C.source.sha256}),
+  m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).type,'ENEMY_ACTIVATION_REJECTED1074');
+ noAlliedAttack(await readCoordinated(ally));
+ const serial=Number(target.enemyState1074?.activationSerial||0);
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ W.activationStart(game,target);W.activationEnd(game,target);
+ const packet={token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state};
+ const commit=()=>worker.wait(worker.send('ENEMY_ACTIVATION_RESULT1074',packet),
+  m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ const settled=await commit();
+ assert.equal(settled.type,'ENEMY_ACTIVATION_ACK1074',settled.data.reason);
+ assert.equal((await commit()).data.duplicate,true);
+ const after=await readCoordinated(ally);
+ assert.equal(pendingSurges(after).length,0);
+ assert.equal(one(after).enemyState1074.activationSerial,serial+1);
+ assert.equal(chargeChoice(after,HeroicCharge.selfAttackAbility,'Aldric'),undefined);
+ assert.equal((await hit(worker,2,{attackerId:'Aldric',grant})).ack.type,'COMBAT_COMMAND_REJECTED');
+ const offer=await openChargeChoice(ally,HeroicCharge.allyAttackAbility);
+ const decision=alliedDecision==='decline'?'decline':W.uid(after,one(after));
+ assert.equal((await answerCoordinated(worker,offer.id,decision)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await answerCoordinated(ally,offer.id,decision)).type,'ENEMY_CHOICE_RESULT1074');
+ if(alliedDecision==='accept'){
+  const continuation=await hit(worker,2,{attackerId:'Lyra',attackerKind:'hero',equipmentCard1061:'BASIC',grant});
+  assert.equal(continuation.ack.type,'COMBAT_COMMAND_ACK',continuation.ack.data.reason);
+  assert.equal(continuation.event.afterDamage,0,'Standing Deep Chains retain the printed 22 Health floor.');
+ }
+ const done=await readCoordinated(ally),[use]=Object.values(done.enemyRules1074.grantAttackUses);
+ assert.deepEqual(Object.keys(use.attackers),alliedDecision==='accept'?['Aldric','Lyra']:['Aldric']);
+ assert.equal(use.cost,2);assert.equal(done.actions,1);assert.deepEqual(done.heroDiscard,[card]);
+ assert.equal(HeroicCharge.current(done),null);assert.equal(pendingSurges(done).length,0);
+ assert.equal(Object.keys(done.enemyRules1074.activationJobs).length,1);
+ assert.equal((await worker.wait(worker.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074:C.source.sha256}),
+  m=>m.type==='ENEMY_ACTIVATION_REJECTED1074')).type,'ENEMY_ACTIVATION_REJECTED1074');
+});
+
 test('Heroic Charge refuses a blocked member before moving or paying for the entire group',async()=>{
  const card=grantCard('H001-020','stopped-group-charge');
  const {sponsor,lyra}=await savedChargeRoom(card,g=>{g.lyra.conditions=['Frozen']});

@@ -1934,7 +1934,11 @@ async function drain(elaraGroups){
     if(pendingToll)W.apply(gg,pendingToll,{...opts,discardIndex});
    }
   }else if(e.type==='pendingStatusRoll'){const en=W.find(gg,e.targetUid)?.en;if(en)addCond(en,e.status)}
- }await settleShadowReactions()}finally{draining=false}if(G())render();
+ }await settleShadowReactions()}finally{draining=false}
+ if(G()){
+  if(!boundObjectiveRoom()&&Charge.resume(G()))mpScheduleState();
+  render();
+ }
 }
 
 function promptChoice(data){
@@ -3064,7 +3068,7 @@ async function resolveLocalHeroicCharge1061(game){
    }else if(record.stage==='attack'){
     const target=W.find(game,record.enemyId,false)?.en;
     if(target)heroicChargeAttack1061(record,target);
-    Charge.finishAttack(game);
+    Charge.finishAttack(game,pending.some(effect=>effect.type==='immediateActivation'));
    }else return;
    record=Charge.current(game);
    mpScheduleState();
@@ -3076,7 +3080,7 @@ async function resolveLocalHeroicCharge1061(game){
 }
 function syncHeroicCharge1061(){
  const game=G(),record=Charge.current(game);
- if(!record)return;
+ if(!record||record.stage==='after-immediate')return;
  if(!boundObjectiveRoom()){
   if(localHeroicChargeGame!==game)queueMicrotask(()=>{if(G()===game)resolveLocalHeroicCharge1061(game).catch(error=>log(error.message))});
   return;
