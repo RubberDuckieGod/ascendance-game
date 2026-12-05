@@ -1125,7 +1125,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  }
  if(before>0&&en.hp===0){recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en);owlbearHunt()?.recordDefeat(g,en,hero)}
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
- if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);q024BindSovereign(g);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
+ if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){const followsHale=!en.summoned1074&&!en.encounterToken;q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);q024BindSovereign(g,null,{followsHale});log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){
   (en.enemyState1074??={}).defeatProcessed=true;
   if(attack.attackerKind!=='enemy')S.armCleavingEdge(g,hero,options.equipmentAttackId);
@@ -2510,18 +2510,18 @@ function q024SovereignFigures(g){
  return Object.entries(g.tiles||{}).flatMap(([key,t])=>(t.enemies||[]).filter(en=>enemyId(en)==='E050'&&
   !en.summoned1074&&!en.encounterToken).map(en=>({key,t,en,uid:uid(g,en)})));
 }
-function q024SovereignTarget(g,enemy){
+function q024SovereignTarget(g,enemy,{followsHale=false}={}){
  const q=q024Quest(g),site=revealedLocationKey(g,'L087');
  if(!q024Active(g)||!site)return null;
  const figures=q024SovereignFigures(g).filter(row=>num(row.en.hp)>0);
  if(figures.length!==1||enemy&&figures[0].en!==enemy)return null;
  const found=figures[0],proof=q.flags?.q024Sovereign1061;
  if(proof)return proof.uid===found.uid&&proof.site===site?proof:null;
- if(found.key!==site||all(g).some(figure=>enemyId(figure.en)==='E049'&&!figure.en.summoned1074))return null;
+ if(!followsHale&&found.key!==site||all(g).some(figure=>enemyId(figure.en)==='E049'&&!figure.en.summoned1074))return null;
  return {uid:found.uid,site};
 }
-function q024BindSovereign(g,row){
- const proof=q024SovereignTarget(g,row?.en);
+function q024BindSovereign(g,row,options){
+ const proof=q024SovereignTarget(g,row?.en,options);
  if(!proof)return null;
  return (q024Quest(g).flags??={}).q024Sovereign1061=proof;
 }
