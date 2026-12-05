@@ -129,7 +129,7 @@ function noteOwlbearFletching(h,en,card){
  fletchingFrames.set(heroAttack,{en,plan});
  return true;
 }
-function incoming(en,amount,opts={}){
+function incoming(en,amount,opts={},phaseBloodletterRolls){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),equipmentAttackId:heroAttack?.eventId,eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
  if(heroAttack&&opts.weaponAttack===undefined&&event.weaponAttack){
   event.weaponAttack=event.isAttack&&(!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))&&!weaponHitFrames.has(heroAttack);
@@ -292,7 +292,7 @@ function incoming(en,amount,opts={}){
  }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const beforeHitHp=num(en.hp);
- const flamingLongswordRolls={},concussiveRolls={},deepWoundsRolls={};
+ const flamingLongswordRolls={},concussiveRolls={},deepWoundsRolls=phaseBloodletterRolls??{};
  const vampiricStrike=counter?.vampiric?counter:phaseStrike;
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
@@ -302,7 +302,8 @@ function incoming(en,amount,opts={}){
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
   suppressQ004Journal:online()&&!equipmentPhaseId(),
-  concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,deepWounds:committedHeroDamage||paidBloodletterCounter,
+  concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
+  deepWounds:committedHeroDamage||paidBloodletterCounter||!!phaseBloodletterRolls,
   recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
   recordDeepWoundsRoll1061:(kind,roll)=>{deepWoundsRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
@@ -1053,17 +1054,18 @@ function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
 async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter}){
  const target=G()===game&&W.find(game,en,false);
  if(!target)return;
+ const phaseTxnId=equipmentPhaseId(),rolls=online()&&phaseTxnId&&en.roomEnemyId3301?{}:undefined;
  const evidence={enemyId:en.roomEnemyId3301,round:game.round,heroHpBefore,heroHpAfter,
   heroKey:W.key(S.position(game,hero)),enemyKey:target.key,enemyHpBefore:Number(en.hp),
   beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero)?.conditions||[]),enemyConditions:copy(en.conditions||[])};
- const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Lightning'});
+ const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Lightning'},rolls);
  evidence.enemyHpAfter=Number(en.hp);
+ if(rolls&&Object.keys(rolls).length)evidence.deepWoundsRolls1061=rolls;
  log(`Stormwoven Mail — Static Reprisal: ${heroDisplayName(hero)} deals ${damage} Lightning damage to ${en.name}.`);
  if(en.hp<=0){
   creditKill3259(hero,en,'Stormwoven Mail — Static Reprisal');
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
  }
- const phaseTxnId=equipmentPhaseId();
  if(online()&&phaseTxnId&&evidence.enemyId){
   const answer=await roomEquipmentDamage(hero,phaseTxnId,'stormwovenReprisal',evidence);
   if(answer?.reward?.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
@@ -1078,17 +1080,18 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
  if(!target)return;
  turn.shieldWearers.add(hero);
  const heroKey=W.key(S.position(game,hero)),enemyKey=target.key;
+ const room=online(),phaseTxnId=equipmentPhaseId(),rolls=room&&phaseTxnId&&en.roomEnemyId3301&&turn.enemy.roomEnemyId3301?{}:undefined;
  const evidence={turnId:turn.id,activeEnemyId:turn.enemy.roomEnemyId3301,enemyId:en.roomEnemyId3301,
   heroHpBefore,heroHpAfter,heroKey,enemyKey,enemyHpBefore:Number(en.hp),beforeState:copy(en.enemyState1074||{}),
   heroConditions:copy(S.body(game,hero)?.conditions||[]),enemyConditions:copy(en.conditions||[])};
- const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Physical'});
+ const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Physical'},rolls);
  evidence.enemyHpAfter=Number(en.hp);
+ if(rolls&&Object.keys(rolls).length)evidence.deepWoundsRolls1061=rolls;
  log(`Spiked Shield — Shield Bash: ${heroDisplayName(hero)} deals ${damage} Physical Damage to ${en.name}.`);
  if(en.hp<=0){
   creditKill3259(hero,en,'Spiked Shield — Shield Bash');
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
  }
- const room=online(),phaseTxnId=equipmentPhaseId();
  let answer;
  if(room&&phaseTxnId&&evidence.enemyId&&evidence.activeEnemyId){
   answer=await roomEquipmentDamage(hero,phaseTxnId,'shieldBash',evidence);

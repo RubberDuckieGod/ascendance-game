@@ -2705,7 +2705,8 @@ function arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject){
    if(!isDeepStrictEqual(entry.request,request)){reject('This Arcane Barrier has already resolved.');return;}
    answer({arcaneBarrier1061:entry.settled.receipt});return;
   }
-  const prior=[...plays.values()].map(({settled})=>settled?.receipt.retaliation).filter(Boolean);
+  const prior=[...plays.values()].map(({settled})=>settled?.receipt.retaliation).filter(Boolean)
+   .concat(phaseEquipmentReactions1061(job).filter(play=>play.deepWounds));
   // Brace can consume a protection on the original attacker before Barrier's retaliation.
   const ignitions=[...(job.bracePlays?.values()||[])].map(play=>play.igniteProtection1061).filter(Boolean);
   const result=arcaneBarrierRoom1061.settle(g,entry.proof,request,{immediate,prior,ignitions,withRules:withEnemyRules1074});
@@ -2735,7 +2736,7 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
   return 'The Enemy job must apply the exact approved Arcane Barrier reactions.';
  if(!plays.size)return null;
  const zones=heroCardZones3310(next,rule.hero),prior=heroCardZones3310(before,rule.hero);
- const enemies=enemyMap3301(next),defeats=[],deepWounds=new Map();
+ const enemies=enemyMap3301(next),defeats=[];
  let blood,drain;
  for(const {settled:{receipt,requiresAbsent}} of plays.values()){
   const {cardUid,retaliation}=receipt,card=prior.hand.find(row=>row.uid===cardUid),copies=zones.discard.filter(row=>row.uid===cardUid);
@@ -2746,25 +2747,10 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
   if(retaliation?.credited)defeats.push({hero:rule.hero,enemyId:retaliation.enemyId,reaction:'Arcane Barrier',reward:{}});
   blood=retaliation?.vampiric?.effects?.blood||blood;
   drain=retaliation?.vampiric?.effects?.lifeDrain||drain;
-  if(retaliation?.deepWounds){
-   const previous=deepWounds.get(receipt.enemyId),current=retaliation.deepWounds;
-   deepWounds.set(receipt.enemyId,{applied:previous?.applied||current.applied,wardSpent:previous?.wardSpent||current.wardSpent,
-    zeal:current.zeal||previous?.zeal});
-  }
  }
  if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-plays.size*rule.cost)
   return 'Vaelis must pay the approved Arcane Barrier Actions.';
  if(enemyWorld1074.scope(before)===enemyWorld1074.scope(next)){
-  for(const [id,{applied,wardSpent,zeal}] of deepWounds){
-   const enemy=enemies.get(id)?.enemy;
-   if(!enemy||!(enemy.hp>0))continue;
-   const bleeding=statusRules33627.conditions(enemy).filter(condition=>statusRules33627.name(condition)==='Bleeding');
-   const duration=enemy.statusDurations33628?.Bleeding;
-   const persistent=duration?.duration===statusRules33627.definitions.byName.Bleeding.Duration&&duration.sources===undefined;
-   if(bleeding.length!==Number(applied)||applied&&!persistent||wardSpent&&statusRules33627.has(enemy,'Ward')||
-      zeal&&enemy.enemyState1074?.receipts?.Zeal!==zeal)
-    return 'The Enemy job must retain Arcane Barrier’s approved Bloodletter Axe effects.';
-  }
   const store=enemyWorld1074.state(next);
   const effects=blood&&store.effects.filter(effect=>enemyWorld1074.effectKey(effect)===enemyWorld1074.effectKey(blood));
   if(blood&&(effects.length!==1||!isDeepStrictEqual(effects[0],blood))||drain&&store.receipts.lifeDrain1061?.[rule.hero]!==drain.turn)
@@ -2965,7 +2951,11 @@ function shieldBashChoice1061(r,rn,ws,id,cmd,g,reject){
   withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,priorUses:phaseDivineResolveUses1061(job),
   phaseToken:enemyWorld1074.phaseToken(g),immediate:!!immediate,activeEnemyId,
  });
- if(play.error){answer();return}
+ if(play.error){
+  if(enemyWorld1074.bloodletterAxe(g,hero)||cmd.shieldBash?.deepWoundsRolls1061!==undefined)reject(play.error);
+  else answer();
+  return;
+ }
  const key=JSON.stringify([hero,play.turnId]);
  if(plays.has(key)||equipmentReactionRepeatDefeat1061(job,play)){answer();return}
  play.reaction='Shield Bash';
@@ -2990,7 +2980,12 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
   withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,
   priorUses:phaseDivineResolveUses1061(job),immediate:job===r.enemyActivation1074,
  });
- if(play.error||equipmentReactionRepeatDefeat1061(job,play)){answer();return}
+ if(play.error){
+  if(enemyWorld1074.bloodletterAxe(g,hero)||cmd.stormwovenReprisal?.deepWoundsRolls1061!==undefined)reject(play.error);
+  else answer();
+  return;
+ }
+ if(equipmentReactionRepeatDefeat1061(job,play)){answer();return}
  plays.set(hero,{...play,reaction:'Static Reprisal',round:job.round});
  answer(play);
 }
@@ -3015,14 +3010,19 @@ function phaseBloodletterCounters1061(job){
  return [job?.bracePlays,job?.lyraPlays1061,job?.postDamageCounterPlays1061].flatMap(plays=>[...(plays?.values()||[])]);
 }
 function phaseCounterWounds1061(job){
- return phaseBloodletterCounters1061(job).map(play=>play.settled?.deepWounds).filter(Boolean);
+ return [...phaseBloodletterCounters1061(job).map(play=>play.settled),...phaseEquipmentReactions1061(job)]
+  .map(play=>play?.deepWounds).filter(Boolean);
 }
 function validatePhaseBloodletter1061(job,before,next){
  if(phaseBloodletterCounters1061(job).some(play=>play.bloodletterCounterRejected1061||
     play.counter&&enemyWorld1074.bloodletterAxe(before,'Aldric')&&!play.settled||
     play.bloodletterCounterRequired1061&&!play.settled))
   return 'The Enemy job must settle the approved Bloodletter Axe counterattack.';
- return bloodletter1061.phaseError(before,next,phaseCounterWounds1061(job));
+ const barriers=[...(job?.arcaneBarrierPlays1061?.values()||[])].flatMap(({settled})=>{
+  const retaliation=settled?.receipt.retaliation;
+  return retaliation?.deepWounds?[{enemyId:retaliation.enemyId,...retaliation.deepWounds}]:[];
+ });
+ return bloodletter1061.phaseError(before,next,phaseCounterWounds1061(job).concat(barriers));
 }
 function phaseDragonfireReceipts1061(job){
  return [job?.bracePlays,job?.dragonfireOverwatchPlays,job?.postDamageCounterPlays1061,job?.lyraPlays1061].flatMap(plays=>[...(plays?.values()||[])])
