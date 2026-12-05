@@ -3405,7 +3405,7 @@ function typedDowntime1061(op,type,cmd,token){
  }
 }
 function preserveNamedCraftRecords1061(current,next){
- const isNamedCraft=row=>['CR122','CR175','CR187','CR190','CR200'].includes(row?.recipeId);
+ const isNamedCraft=row=>['CR122','CR174','CR175','CR187','CR190','CR200'].includes(row?.recipeId);
  const old=Array.isArray(current.craftedSpecials)?current.craftedSpecials:[];
  const proposed=Array.isArray(next.craftedSpecials)?next.craftedSpecials:[];
  const canonical=old.filter(isNamedCraft);

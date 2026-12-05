@@ -236,6 +236,7 @@
   if(row.id==='CR061'&&u==='Access to Sacred crafting')return site?.id==='L129'?null:'Use the Reflection Offering at the friendly Spirit Court’s Sacred Bench.';
   if(row.id==='CR166')return c.goblinSignalMethods1061===true?null:'Discover Goblin signal methods by resolving the Travel Encounter from Goblin Signal Flags.';
   if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
+  if(row.id==='CR174')return null; // The material quote checks all three exact documents.
   const chargeSite={CR168:'L019',CR169:'L031'}[row.id];
   if(chargeSite)return Object.values(g.tiles||{}).some(t=>t?.id===chargeSite&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
   // Only tracked requirements are accepted. An additional campaign condition after
@@ -367,13 +368,13 @@
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
   const reservedRarity=reservedEquipmentRarity(row);
   const stockedSiteRequired=reservedRarity&&!legendary&&id!=='CR030'&&!runicEquipmentStock[id];
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||['CR101','CR171','CR175','CR179','CR185','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||['CR101','CR171','CR174','CR175','CR179','CR185','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary||sacredBench?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'&&!reservedRarity?null:heroSite;
   if(needsHighForge&&site?.id!=='L089')return {error:legendaryForgeRequirement};
   if(sacred&&!site)return {error:sacredForgeRequirement};
   if(sacredBench&&site?.id!=='L129')return {error:'Requires the Sacred Bench at a functioning, friendly Spirit Court.'};
-  if(id==='CR175'&&site?.id!=='L000')return {error:'Travel to Stonebrook.'};
+  if((id==='CR174'||id==='CR175')&&site?.id!=='L000')return {error:'Travel to Stonebrook.'};
   if(row.tool===enchantersLoom&&!site)return {error:"Requires Enchanter's Loom at a functioning, friendly Spirit Court."};
   if(row.tool===masterWorkbench&&!site)return {error:masterWorkbenchRequirement};
   if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
@@ -398,7 +399,7 @@
    const crownFragment=material==='LT094'&&(id==='CR187'||id==='CR200');
    const signet=id==='CR200'&&material==='LT093';
    return upgrade||id==='CR179'||crownFragment||signet||isPartyQuestIngredient(id,material)||useIronwood&&material===ironwoodAlternative.id?null:LOOT_META[material];
-  },!upgrade&&!repairingStrongbox&&hasCrystal);
+  },!upgrade&&!repairingStrongbox&&id!=='CR174'&&hasCrystal);
   const materials=[];
   for(const material of plan.materials){
    const count=ingredientQuantity(g,hero,material.id,id);
@@ -453,7 +454,8 @@
   const equipment=equipmentRules();
   return row.kind==='equipment'&&equipment?.isProtected&&!equipment.isMarked(row)&&!equipment.isProtected(row)&&!row.equipped&&!row.artifact&&!row.craftExclusive?quantity:0;
  }
- const isPartyQuestIngredient=(recipeId,id)=>recipeId==='CR199'&&id==='LT134'||recipeId==='CR200'&&id==='LT135';
+ const isPartyQuestIngredient=(recipeId,id)=>recipeId==='CR199'&&id==='LT134'||recipeId==='CR200'&&id==='LT135'||
+  recipeId==='CR174'&&['LT121','LT122'].includes(id);
  function partyIngredientIndex(g,recipeId,id){
   return isPartyQuestIngredient(recipeId,id)&&Array.isArray(g?.partyQuestItems)?g.partyQuestItems.indexOf(id):-1;
  }

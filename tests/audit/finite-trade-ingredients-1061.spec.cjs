@@ -404,6 +404,51 @@ test('CR196 uses the naturally found Merchant Ledger in the normal Stonebrook Cr
   expect(hoardCatalog(saved.state.game)).toEqual(after);
 });
 
+function inspectDossier(game = g) {
+  const held = id => game.inventory.Aldric.some(item => item.id === id);
+  return {
+    gold: game.gold,
+    actions: game.actions,
+    ledger: held('LT114'),
+    documents: game.partyQuestItems,
+    result: game.craftedSpecials?.find(row => row.recipeId === 'CR174')?.name || null,
+  };
+}
+
+test('CR174 pays the earned Merchant Ledger and both exact Quest documents at Stonebrook', async ({ page }) => {
+  const ledger = cases.find(row => row.id === 'LT114');
+  await open(page);
+  await page.evaluate(prepare, { ...ledger, room: false });
+  await search(page);
+  await expect.poll(() => page.evaluate(inspect, ledger.id)).toMatchObject({ held: 1, stock: 0, actions: 2 });
+  const found = await page.evaluate(() => buildSaveFile('Earned Merchant Ledger'));
+  const town = await page.evaluate(finishForSale, found.state);
+  town.game.campaign.professionMastery3280 = { Artificing: 4 };
+  // The scout and captain document sources are independent of this prepared crafting checkpoint.
+  town.game.partyQuestItems = ['LT121', 'LT122', 'LT118'];
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, { ...found, state: town });
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabDowntime').click();
+  await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button', { name: 'Craft', exact: true }).click();
+  await page.locator('#invTabCrafting').click();
+  await page.locator('#craftSearch').fill('CR174');
+  const recipe = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR174 — Goblin Intelligence Dossier' });
+  const craft = recipe.getByRole('button', { name: 'Craft', exact: true });
+  await expect(recipe).toContainText('Downtime · 20 Gold · Tool: Stonebrook');
+  const before = await page.evaluate(inspectDossier);
+  expect(before).toMatchObject({ gold: 40, actions: 2, ledger: true, documents: ['LT121', 'LT122', 'LT118'], result: null });
+  await craft.click();
+  const after = { ...before, gold: 20, ledger: false, documents: ['LT118'], result: 'Goblin Intelligence Dossier' };
+  await expect.poll(() => page.evaluate(inspectDossier)).toEqual(after);
+  await expect(craft).toBeDisabled();
+  await page.locator('#invTabInventory').click();
+  await expect(page.locator('#campaignTrophyList1061')).toContainText(after.result);
+  const recorded = await page.evaluate(() => buildSaveFile('Saved Goblin Intelligence Dossier'));
+  await open(page);
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, recorded);
+  expect(await page.evaluate(inspectDossier)).toEqual(after);
+});
+
 for (const row of cases) {
   test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook sale transfer its only copy in solo`, async ({ page }, info) => {
     test.setTimeout(65000);
