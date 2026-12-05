@@ -9,7 +9,16 @@ const connected=()=>!online()||typeof mpConnected==='function'&&mpConnected()&&t
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
 const waiting=new Map();let busy=false,scheduled=false,installed=false,dialog=null,lastSignature='',currentOffer=null;
 let postponedCourtOffer=null;
-function pending(){const gg=game();return !!((typeof pLoc!=='undefined'&&pLoc)||(typeof pEnc!=='undefined'&&pEnc)||(typeof pSearch!=='undefined'&&pSearch)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||globalThis.ascHealingSummonsRules33627?.hasPending?.(gg,hero())||gg?.autoRoundResolving3259||globalThis.ascRoomPhaseWorker33625?.executing?.())}
+const encounterChoicePending=gg=>globalThis.ascEncounterEffects1070?.pendingWolfRiderSweep?.(gg)||
+ globalThis.ascScoutPatrol1061?.watchtowerPending?.(gg);
+function pending(){
+ const gg=game(),h=hero(),entry=globalThis.ascEncounterEffects1070?.undertow(gg)?.entry;
+ // A paused Undertow is waiting for this very First Visit. Other pending effects still take priority.
+ const pendingHeroEffect=gg&&globalThis.ascHealingSummonsRules33627?.hasPending(gg,h,{includeUndertow:entry?.hero!==h});
+ return !!((typeof pLoc!=='undefined'&&pLoc)||(typeof pEnc!=='undefined'&&pEnc)||(typeof pSearch!=='undefined'&&pSearch)||
+  encounterChoicePending(gg)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||pendingHeroEffect||gg?.autoRoundResolving3259||
+  globalThis.ascRoomPhaseWorker33625?.executing?.());
+}
 function currentTurn(){return online()?globalThis.ascRoomTurn33618?.state?.()?.turnHero||null:hero()}
 function options(){const gg=game();if(!gg||!hero()||gg.phase!=='Hero Phase'&&!gg.campaign?.downtime)return [];return R.offers(gg,hero(),{turnHero:currentTurn(),requireActive:online()})}
 function msg(x){if(typeof log==='function')log(String(x))}
@@ -326,14 +335,49 @@ function oakPanel(gg){
  }
  host.append(box);
 }
+function ritualCirclePanel(gg){
+ document.getElementById('ritualCircle1061')?.remove();
+ const player=hero(),at=window.ascStatusRules33627?.position(gg,player);
+ const tile=at&&gg.tiles?.[`${at.x},${at.y}`],reveal=R.ritualRevealChoice(gg,player);
+ if(!reveal&&!R.ritualCircle(tile))return;
+ const host=document.getElementById('locPanel');if(!host)return;
+ const box=make('section');box.id='ritualCircle1061';
+ const canUse=!busy&&connected()&&!pending()&&currentTurn()===player;
+ const action=async args=>{
+  if(busy)return;
+  busy=true;
+  try{
+   const result=await send({feature:'L024',...args});
+   if(result.error)msg(result.error);
+  }finally{busy=false;window.render?.();schedule()}
+ };
+ if(reveal){
+  const prompt=make('div','Unstable Magic — remove one Ritual Token from the revealed Ritual Circle?');
+  prompt.dataset.ritualRevealPrompt='';box.append(prompt);
+  for(const [text,remove] of [['Remove Ritual Token',true],['Leave Ritual Token',false]]){
+   const button=btn(text,()=>void action({action:'unstable-magic',tileKey:reveal,remove}));
+   button.disabled=!canUse;box.append(button);
+  }
+ }
+ if(R.ritualCircle(tile)){
+  box.append(make('div',`Ritual Tokens: ${R.ritualTokens(tile)}/3`));
+  if(R.ritualSearchBlocked(tile)){
+   const button=btn('Disrupt Ritual · 1 Action',()=>void action({action:'disrupt-ritual'}));
+   button.disabled=!canUse||R.blocking(gg,player)||!!R.ritualDisruptError(gg,player,currentTurn());box.append(button);
+   const search=document.getElementById('search');if(search)search.disabled=true;
+  }
+ }
+ host.append(box);
+}
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
+ if(encounterChoicePending(gg))close();
  if(!online()){
   const huntReward=hunt()?.settle(gg);
   if(settleLocalCaches(gg)||huntReward){window.render?.();window.mpScheduleState?.()}
   R.reconcile(gg);
  }
- panel(gg);oakPanel(gg);owlbearPanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
+ panel(gg);oakPanel(gg);owlbearPanel(gg);ritualCirclePanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
  const available=options();
  const craftChosen=globalThis.ascDowntimeRules33622?.state(gg)?.activities?.[hero()]?.type==='Craft';
  const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035'&&

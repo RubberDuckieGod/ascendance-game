@@ -98,6 +98,55 @@ test('No Ember receipt is created if the base counter deals zero or already defe
  assert.equal(World.dragonfireAvailable(game,hero),true);
 });
 
+test('Lucien’s approved Riposte uses the original Enemy activation for Life Drain, even during a Hero turn',()=>{
+ const hero='Lucien',game=state(hero,false),unit=game.heroRuntimeStates[hero];
+ unit.maxHp=12;
+ Object.assign(game,{activeHero:hero});
+ game.equipped[hero].Weapon='EQ007';
+ game.equippedInstances1061={[hero]:{Weapon:{id:'EQ007',instanceId:'lucien-vampiric-copy'}}};
+ const offered=request(game,hero),turn=offered.hitId.split('/')[0],before=structuredClone(game);
+ const original=strike(hero);
+ const attack={...original,attack:{...original.attack,weaponAttack:true},vampiricWeapon1061:'lucien-vampiric-copy',
+  beforeState:{activationToken:turn,activationSerial:1}};
+ for(const immediate of [false,true]){
+  const approved=Counter.offer(game,{...offered,immediate});
+  const {vampiricCounter:proof}=Counter.settle(game,approved,attack);
+  assert.deepEqual(proof,{hero,enemyId:'raider',weapon:'lucien-vampiric-copy',eventId:'counter-1',turn,
+   heroHpBefore:8,heroHpAfter:9,enemyHpBefore:6,enemyHpAfter:3,effects:{lifeDrain:{turn,healed:1},blood:null}});
+  assert.deepEqual(game,before);
+  assert.match(Counter.settle(game,approved,{...attack,vampiricWeapon1061:'different-copy'}).error,/actual equipped Vampiric Longsword/);
+  assert.match(Counter.settle(game,approved,{...attack,beforeState:{activationToken:'other-turn'}}).error,/original Enemy activation/);
+  assert.match(Counter.settle(game,approved,attack,{vampiricUses:[proof]}).error,/distinct counterattack/);
+  const secondAttack={...attack,attack:{...attack.attack,eventId:'counter-2'}};
+  const once=Counter.settle(game,approved,secondAttack,{vampiricUses:[proof]}).vampiricCounter;
+  assert.equal(once.heroHpAfter,8);
+  assert.equal(once.effects?.lifeDrain??null,null);
+  const blocked=Counter.settle(game,approved,{...attack,incoming:0,afterDamage:0,enemyHpAfter:6}).vampiricCounter;
+  assert.equal(blocked.heroHpAfter,8);
+  assert.equal(blocked.effects,null);
+ }
+ assert.equal(unit.actions,1);
+});
+
+test('A lethal Lucien Riposte credits Blood Hunger once even if Dragonfire Ember finishes the Enemy',()=>{
+ const hero='Lucien',game=state(hero),offered=request(game,hero);
+ game.heroRuntimeStates[hero].maxHp=12;
+ game.equipped[hero].Weapon='EQ007';
+ const approved=Counter.offer(game,offered),base=strike(hero);
+ const attack={...base,incoming:5,afterDamage:5,enemyHpAfter:1,vampiricWeapon1061:'EQ007',
+  beforeState:{activationToken:offered.hitId.split('/')[0],activationSerial:1},attack:{...base.attack,weaponAttack:true}};
+ const result=Counter.settle(game,approved,attack),proof=result.vampiricCounter;
+ assert.equal(result.dragonfire.damage,1);
+ assert.equal(result.afterHp,0);
+ assert.equal(proof.enemyHpAfter,0);
+ assert.equal(proof.heroHpAfter,9);
+ assert.equal(proof.effects.lifeDrain.healed,1);
+ assert.equal(proof.effects.blood.targetId,hero);
+ assert.equal(proof.effects.blood.amount,1);
+ assert.equal(proof.effects.blood.duration,'endNextHeroActivation');
+ assert.equal(game.inventory.Lucien[0].qty,1);
+});
+
 
 test('Counter Strike needs the exact zero-cost physical card, actual prevention and the original attacker',()=>{
  const hero='Kael',game=state(hero),offer=request(game,hero),approved=Counter.offer(game,offer);
@@ -202,3 +251,53 @@ for(const hero of ['Garruk','Lucien']){
   assert.equal(stopped.damage,0);
  });
 }
+
+test('The three approved Basic counters can apply Deep Wounds with the equipped Axe in regular and immediate jobs',()=>{
+ for(const hero of Object.keys(cardId))for(const immediate of [false,true]){
+  const game=state(hero,false);
+  game.equipped[hero].Weapon='EQ019';game.roomAuthority3300={};
+  const approved=Counter.offer(game,{...request(game,hero),immediate});
+  assert.deepEqual(Counter.settle(game,approved,strike(hero)).deepWounds,{enemyId:'raider',applied:true,wardSpent:false});
+  const target=game.tiles['0,0'].enemies[0];
+  target.conditions=['Ward'];
+  const guarded={...strike(hero),enemyConditions:['Ward']};
+  assert.deepEqual(Counter.settle(game,approved,guarded).deepWounds,{enemyId:'raider',applied:false,wardSpent:true});
+  assert.match(Counter.settle(game,approved,{...guarded,deepWoundsRolls1061:{sanctified:5}}).error,/actual harmful-Condition rolls/);
+  assert.equal(Counter.settle(game,approved,{...guarded,heroConditions:['Disarmed']}).deepWounds,undefined);
+ }
+});
+
+test('An Axe wearer’s Dragonfire relic damage does not reapply Bleeding after Ward stops the Basic counter’s Deep Wounds',()=>{
+ const hero='Garruk',game=state(hero),target=game.tiles['0,0'].enemies[0];
+ game.equipped[hero].Weapon='EQ019';target.conditions=['Ward'];game.roomAuthority3300={};
+ const result=Counter.settle(game,Counter.offer(game,request(game,hero)),{...strike(hero),enemyConditions:['Ward']});
+ assert.deepEqual(result.deepWounds,{enemyId:'raider',applied:false,wardSpent:true});
+ assert.equal(result.dragonfire.afterHp,2);
+ assert.equal(target.hp,6);
+ World.resolveDragonfire(game,target,hero,3,'separate-relic',{deepWounds:true});
+ assert.equal(target.hp,5);
+ assert.deepEqual(target.conditions,['Ward']);
+});
+
+test('Bloodletter Static Reprisal verifies actual loss, three connections and direct Lightning damage',()=>{
+ const fixture=state('Kael',false),hero='Malachar',enemy=fixture.tiles['0,0'].enemies.pop();
+ const card={id:'H011-018',uid:'physical-static-reprisal',cost:1,speed:'Reaction',name:'Static Reprisal'};
+ fixture.partyHeroes=[hero];fixture.heroRuntimeStates={[hero]:{x:0,y:0,hp:8,actions:1,conditions:[],hand:[card],discard:[]}};
+ fixture.equipped={[hero]:{Weapon:'EQ019'}};fixture.roomAuthority3300={};
+ for(let x=1;x<=4;x++)fixture.tiles[x+',0']=tile({W:1,...(x<4?{E:1}:{})});
+ fixture.tiles['3,0'].enemies.push(enemy);
+ const choice={hero,cardUid:card.uid,enemyId:'raider',hitId:World.phaseToken(fixture)+':raider:1/1',
+  hit:{heroKey:'0,0',enemyKey:'3,0',heroHpBefore:8,heroHpAfter:5,attackResolved:true}};
+ const approved=Counter.offer(fixture,choice);
+ assert.equal(approved.enemyId,'raider');
+ const direct={...strike(hero),incoming:2,afterDamage:2,enemyHpAfter:4,
+  attack:{...strike(hero).attack,isAttack:false,damageType:'Lightning',ranged:true}};
+ const result=Counter.settle(fixture,approved,direct);
+ assert.deepEqual(result,{hero,enemyId:'raider',baseHp:4,afterHp:4,damage:2,deepWounds:{enemyId:'raider',applied:true,wardSpent:false}});
+ assert.equal(enemy.hp,6);
+ assert.match(Counter.settle(fixture,approved,{...direct,incoming:3}).error,/exactly 2 Lightning damage/);
+ assert.match(Counter.settle(fixture,approved,{...direct,attack:{...direct.attack,isAttack:true}}).error,/exactly 2 Lightning damage/);
+ assert.match(Counter.offer(fixture,{...choice,hit:{...choice.hit,heroHpAfter:8}}).error,/actual damage/);
+ fixture.tiles['4,0'].enemies=fixture.tiles['3,0'].enemies.splice(0);
+ assert.match(Counter.offer(fixture,{...choice,hit:{...choice.hit,enemyKey:'4,0'}}).error,/within 3 connections/);
+});

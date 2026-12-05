@@ -3,6 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const rules=require('../public/night-sovereign-1061.js');
 const S=require('../public/status-rules-33627.js');
+const W=require('../public/enemy-world-v1074.js');
 function enemy(id,hp=30,conditions=[]){
  return {id:'E001',roomEnemyId3301:id,name:'Goblin Raider',hp,maxHp:hp,attack:1,armor:1,conditions};
 }
@@ -91,6 +92,54 @@ test('Night Sovereign receives real ranged Weapon geometry and damage prevention
  assert.equal(S.has(g.lyra,'Stealth'),false);
 });
 
+test('Light Crossbow ignores up to 1 Armor on each Night Sovereign Basic Attack',()=>{
+ const g=game();
+ g.equipped.Lyra.Weapon='EQ053';
+ g.equippedInstances1061.Lyra.Weapon={id:'EQ053',instanceId:'light-crossbow-copy'};
+ const [exposed,unarmored]=g.tiles['0,0'].enemies,lookout=g.tiles['1,0'].enemies[0];
+ exposed.armor=3;
+ unarmored.armor=0;
+ lookout.armor=4;
+ const result=play(g,['adjacent','same-a','same-b']);
+ assert.equal(result.error,undefined);
+ assert.deepEqual(result.attacks.map(({weaponId,ranged,attackValue,armor,damage})=>[weaponId,ranged,attackValue,armor,damage]),[
+  ['EQ053',true,10,3,7],['EQ053',true,10,2,8],['EQ053',true,9,0,9]
+ ]);
+ assert.equal(g.lyra.actions,2);
+});
+
+test('Light Crossbow requires an actual Attack by its living wielder with a usable primary Weapon',()=>{
+ const g=game(),target=g.tiles['0,0'].enemies[1];
+ g.equipped.Lyra={Weapon:'EQ053',Offhand:null,Accessory:[]};
+ g.equippedInstances1061.Lyra.Weapon={id:'EQ053',instanceId:'light-crossbow-copy'};
+ g.equipped.Aldric={Weapon:'EQ038',Offhand:'EQ053',Accessory:[]};
+ const attack={attackerId:'Lyra',isAttack:true,weaponAttack:true};
+ assert.equal(W.enemyArmor(g,target,attack),-1);
+ for(const change of [{isAttack:false},{weaponAttack:false},{attackerId:'Aldric'},{weaponId:'EQ045'},{attackerKind:'enemy'}])
+  assert.equal(W.enemyArmor(g,target,{...attack,...change}),0);
+ g.lyra.conditions=['Disarmed'];
+ assert.equal(W.enemyArmor(g,target,attack),0);
+ assert.equal(play(g,['same-b']).attacks[0].armor,1);
+ g.lyra.conditions=[];
+ g.lyra.hp=0;
+ assert.equal(W.enemyArmor(g,target,attack),0);
+});
+
+test('An equipped Heavy Crossbow can make only one Night Sovereign Attack before its Reload',()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js'),g=game();
+ g.equipped.Lyra.Weapon='EQ054';
+ g.equippedInstances1061.Lyra.Weapon={id:'EQ054',instanceId:'heavy-crossbow-copy'};
+ g.tiles['1,0'].enemies[0].armor=3;
+ assert.equal(rules.options(g,'Lyra',room).maxTargets,1);
+ const before=structuredClone(g);
+ assert.match(play(g,['adjacent','same-b']).error,/one Attack before it needs a Reload/);
+ assert.deepEqual(g,before);
+ const [hit]=play(g,['adjacent']).attacks;
+ assert.equal(hit.weaponId,'EQ054');
+ assert.equal(hit.armor,1);
+ assert.equal(Attack.crossbowUnloaded(g,'Lyra'),true);
+});
+
 test('Night Sovereign receipts survive routine snapshots and clear on an authenticated new Quest',()=>{
  const g=game();play(g,[]);
  const stale=game();rules.preserve(g,stale);
@@ -124,4 +173,30 @@ test('Night Sovereign applies the Rune on each Basic with its one etched physica
  assert.deepEqual(result.attacks.map((hit,index)=>[hit.etched,hit.weaponInstanceId,hit.damage-ordinary.attacks[index].damage]),
   Array.from({length:3},()=>[true,rune.attachment.targetId,1]));
  assert.equal(g.lyra.actions,2);
+});
+
+test('EQ114 Night Sovereign rejects an over-limit selection atomically and retains the legal Stealth-only choice',()=>{
+ const g=game();
+ g.equipped.Lyra.Weapon='EQ114';
+ g.equippedInstances1061.Lyra.Weapon.id='EQ114';
+ const primary=g.tiles['0,0'].enemies[0];
+ assert.equal(rules.options(g,'Lyra',room).maxTargets,2);
+ W.damageEnemy(g,primary,0,{attackerId:'Lyra',isAttack:true,eventId:'first'});
+ assert.equal(rules.options(g,'Lyra',room).maxTargets,1);
+ const before=structuredClone(g);
+ assert.match(play(g,['same-a','same-b']).error,/Slow Reload/);
+ assert.deepEqual(g,before);
+ const allowed=structuredClone(g);
+ assert.equal(play(allowed,['same-b']).attacks.length,1);
+ assert.equal(W.wargHunterAttackBlocked(allowed,'Lyra'),true);
+ W.damageEnemy(g,primary,0,{attackerId:'Lyra',isAttack:true,eventId:'second'});
+ const cap=structuredClone(g);
+ const offer=rules.options(g,'Lyra',room);
+ assert.equal(offer.maxTargets,0);
+ assert.deepEqual(offer.targets,[]);
+ assert.match(play(g,['same-b']).error,/Slow Reload/);
+ assert.deepEqual(g,cap);
+ assert.deepEqual(play(g,[]).attacks,[]);
+ assert.equal(S.has(g.lyra,'Stealth'),true);
+ assert.equal(W.wargHunterAttackBlocked(g,'Lyra'),true);
 });

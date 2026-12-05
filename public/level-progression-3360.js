@@ -49,12 +49,15 @@ function root(){if(!g)return{};g.campaign=g.campaign||{};let z=g.campaign.levelR
 function hs(h){let r=root();return r.hero[h]||(r.hero[h]={used:{},round:{},buff:{},turnStart:null})}
 function worldAuthority3360(){return typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected()}
 function used(h,k){
+ if(h==='Aldric'&&k===16&&window.ascAldricLegendaryBastion1061?.used(g))return true;
  if(h==='Rowan'&&k===16&&window.ascRowanOneShot1061?.used(g))return true;
  if(h==='Lucien'&&k===15&&window.ascLucienStorm1061?.used(g))
   return !window.ascLucienStorm1061.pending(g,h);
  if(h==='Kael'&&k===16&&window.ascKaelBeyondMotion1061?.used(g))
   return !window.ascKaelBeyondMotion1061.pending(g,h);
+ if(h==='Kael'&&k===15&&window.ascKaelPerfectSequence1061?.used(g))return true;
  if(h==='Garruk'&&k===16&&window.ascGarrukTitan1061?.used(g))return true;
+ if(h==='Garruk'&&k==='rageBeyondDeath'&&window.ascGarrukRageBeyondDeath1061?.used(g))return true;
  if(h==='Vaelis'&&k===16&&worldAuthority3360())return !!g.campaign?.runicMasterRealityUses1061?.[qid()];
  return !!hs(h).used[k];
 }
@@ -90,6 +93,27 @@ function triggerTotem(k,label='Spirit Totem'){let t=g.tiles?.[k];if(!t)return;le
 function markNature(k,type='Nature'){let r=root();r.nature=r.nature||{};r.nature[k]=type;sync()}
 function isNatureTile(t){let k0=Object.entries(g.tiles||{}).find(([k,v])=>v===t)?.[0];return !!(k0&&root().nature?.[k0])}
 function onceRound(h,k){let x=hs(h);if(x.round[k]===g.round)return false;x.round[k]=g.round;return true}
+
+async function perfectSequenceAttack1061(h){
+ const rules=window.ascKaelPerfectSequence1061,remote=mpMode==='remote'&&!!mpRoom;
+ const turn=remote?window.ascRoomTurn33618?.state():null;
+ if(controlledHero()!==h||!mpCanControl(h))return logL('Start Kael’s own Hero turn.');
+ if(remote&&(!mpConnected()||!turn||turn.resolving))return logL('Reconnect before using Perfect Sequence.');
+ const offer=rules.offer(g,h,{turnHero:remote?turn.turnHero:g.activeHero,passed:turn?.passed?.[h],room:!!remote,
+  actions:remote?turn.kaelSequenceActions1061||[]:undefined,
+  pending:busy()||turn?.pendingByHero?.[h]||window.ascFirstVisit1061?.blocking(g,h)||window.ascPartyResourceExtras1058?.pending(g)});
+ if(offer.error)return logL(offer.error);
+ const targets=offer.targets;
+ const selection=targets.length===1?1:Number(prompt('Perfect Sequence — choose a Basic Attack target\n'+
+  targets.map((row,index)=>`${index+1}. ${row.en.name} — ${row.t.name}`).join('\n')));
+ const target=targets[selection-1];
+ if(!target)return;
+ const request={targetId:String(target.en.roomEnemyId3301||target.uid),copy:offer.copy};
+ if(remote)return window.ascMechanics33621?.command(rules.op,request,h);
+ const result=window.ascEnemyRuntime1074?.localPerfectSequence1061(request);
+ if(result?.error)logL(result.error);
+ return result;
+}
 
 async function beyondMotion1061(){
  const rules=window.ascKaelBeyondMotion1061,h='Kael',connected=mpMode==='remote'&&!!mpRoom;
@@ -155,9 +179,9 @@ async function nightSovereign(){
  const offer=rules.options(g,h,context);
  if(offer.error)return logL(offer.error);
  const targets=[...offer.targets],targetIds=[];
- while(targets.length&&targetIds.length<3){
+ while(targets.length&&targetIds.length<offer.maxTargets){
   const lines=targets.map((target,index)=>`${index+1}. ${target.name} — ${target.location} (${target.hp} Health)`);
-  const selected=prompt(`Night Sovereign — choose target ${targetIds.length+1} of up to three.
+  const selected=prompt(`Night Sovereign — choose target ${targetIds.length+1} of up to ${['','one','two','three'][offer.maxTargets]}.
 0. Finish and activate
 `+lines.join('\n'));
   if(selected===null)return;
@@ -188,7 +212,7 @@ async function stormBlades1061(){
  if(offer.error)return logL(offer.error);
  if(!offer.targets.length&&!offer.continuing)return logL('Storm of Blades: no legal Enemy is available.');
  const choices=offer.targets.map((target,index)=>`${index+1}. ${target.name} — ${target.location} (${target.hp} Health)`);
- const raw=prompt('Storm of Blades — choose an Enemy\n'+choices.join('\n')+
+ const raw=!choices.length&&window.ascEnemyWorld1074?.wargHunterAttackBlocked(g,h)?'0':prompt('Storm of Blades — choose an Enemy\n'+choices.join('\n')+
   (offer.continuing?'\n0. Finish Storm of Blades':''));
  if(raw===null)return;
  const choice=raw.trim()==='0'&&offer.continuing?'finish':'strike';
@@ -205,7 +229,17 @@ function useAbility(h,L){
  if(L===13||L===14){if(h==='Rowan'&&L===14){if(x.round.deathmark===g.round){logL('Deathmark already chosen this Round.');return}q=chooseEnemy(h,'Deathmark — choose Quarry',1);if(!q)return;x.round.deathmark=g.round;x.buff.quarry=q.en;addCond(q.en,'Marked');logL(`Deathmark: ${q.en.name} is Rowan's Quarry this turn.`);sync();return}if(h==='Asha'&&L===13){if(x.round.spiritRoad===g.round)return;q=totemKeys().filter(k=>{let [tx,ty]=k.split(',').map(Number),p=pos(h);return graphDistance(p.x,p.y,tx,ty)<=1});if(!q.length)return logL('Spirit Road: no Totem in Asha\'s or a connected Location.');x.round.spiritRoad=g.round;triggerTotem(q[0],'Spirit Road');sync();return}if(h==='Seraphine'&&L===13){if(x.round.banner===g.round)return;let allies=partyHeroes().filter(a=>a!==h&&!heroDefeated(a)&&same(a,h)),a=chooseHero(allies,'Banner of Oaths — choose ally');if(!a)return;x.round.banner=g.round;if(heroHasCondition(a,'Frightened'))removeHeroCondition(a,'Frightened');else if(heroHasCondition(a,'Marked'))removeHeroCondition(a,'Marked');else addHeroCondition(a,'Guarded');logL('Banner of Oaths resolves.');sync();return}logL(`${AB[h][L][0]} is a passive/triggered ability and is active automatically.`);return}
  if(used(h,L))return logL(`${AB[h][L][0]} was already used this Quest.`);
  switch(h){
-  case'Aldric': if(L===15){return logL('Aegis Eternal triggers when the same effect damages 2 or more Heroes; the game will prompt at that moment.')}else{if(!spend(h,1))return;use(h,L);x.buff.bastionUntilRound=g.round+1;x.buff.bastion=true;for(const a of partyHeroes().filter(a=>!heroDefeated(a)))addHeroCondition(a,'Guarded');logL('Legendary Bastion: all living Heroes gain +2 Armor and forced-move immunity until Aldric\'s next turn.')}break;
+  case'Aldric': {
+   if(L===15)return logL('Aegis Eternal triggers when the same effect damages 2 or more Heroes; the game will prompt at that moment.');
+   const rules=window.ascAldricLegendaryBastion1061;
+   if(!rules||controlledHero()!==h||!mpCanControl(h))return;
+   if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom)
+    return window.ascMechanics33621?.command(rules.op,{},h);
+   const pending=busy()||window.ascFirstVisit1061?.blocking(g,h)||window.ascPartyResourceExtras1058?.pending(g);
+   const result=rules.start(g,h,{turnHero:g.activeHero,pending,log:logL});
+   if(result.error)return logL(result.error);
+   sync();return result;
+  }
   case'Lyra': if(L===15)return logL('No Witnesses triggers automatically after Lyra defeats an Enemy.');return nightSovereign();
   case'Elara': if(L===15){return logL('Miracle Weaver triggers automatically when a Hero would be Defeated.')}else{if(!spend(h,1))return;use(h,L);for(const a of partyHeroes().filter(a=>!heroDefeated(a))){healHeroBy(a,5,'Saint of Dawn');removeHarm(a);addHeroCondition(a,'Inspired')}logL('Saint of Dawn resolves.')}break;
   case'Vaelis': if(L===16&&worldAuthority3360())return window.ascMechanics33621.command('RUNIC_MASTER_REALITY_1061',{},h);if(L===15){let a=chooseHero(partyHeroes().filter(a=>!heroDefeated(a)),'Chronarch — choose Hero');if(!a)return;use(h,L);let p=x.turnStart?.[a]||root().roundStart?.[a];if(p)enterHeroLocation(a,p.x,p.y,'Chronarch');let s=st(a);if(s)s.actions=Math.min(3,Number(s.actions||0)+1);logL(`Chronarch: ${heroDisplayName(a)} returns to the recorded turn-start Location and restores 1 Action.`)}else{if(!spend(h,1))return;use(h,L);x.buff.masterRealityRound=g.round;x.buff.masterRealityCopies=0;logL('Master of Reality: first three non-Reaction Spells this round generate free echo cards.')}break;
@@ -225,7 +259,24 @@ function useAbility(h,L){
   case'Seraphine': if(L===15){return logL('Sacred Dominion is a passive ability and is active automatically.')}else{if(!spend(h,1))return;use(h,L);x.buff.oathRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a)&&same(a,h))){addHeroCondition(a,'Guarded');addHeroCondition(a,'Inspired')}logL('Oath Incarnate is active through end of round.')}break;
   case'Thorne': if(L===15){use(h,L);x.buff.avatarUntilRound=g.round+1;logL('Primal Avatar: +3 Attack, +2 Armor, +1 Move through end of Thorne\'s next turn.')}else{use(h,L);let p=pos(h),ks=[key(p.x,p.y),...neighbors(p.x,p.y).map(n=>key(n.x,n.y))].filter(k=>g.tiles[k]);for(let i=0;i<3&&ks.length;i++){let raw=prompt('Worldroot Eternal: choose Location '+(i+1)+' of up to 3\n'+ks.map((k,j)=>`${j+1}. ${g.tiles[k].name}`).join('\n')+(i?'\n0. Done':''));if(Number(raw)===0||raw===null)break;let k=ks.splice(Number(raw)-1,1)[0];if(k)markNature(k,'Worldroot')}logL('Worldroot Eternal markers placed.')}break;
   case'Cassian': if(L===15){let a=chooseHero(partyHeroes().filter(a=>a!==h&&!heroDefeated(a)),'Legendary Performance — choose Hero');if(!a)return;use(h,L);let s=st(a);s.actions=Math.min(3,Number(s.actions||0)+1);logL(`${heroDisplayName(a)} gains 1 additional Action.`)}else{if(!spend(h,1))return;use(h,L);x.buff.songRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a))){addHeroCondition(a,'Inspired');drawCardsForHero(a,2);hs(a).buff.songReturnRound=g.round;hs(a).buff.songReturned=false}logL('Song That Remains: all living Heroes Inspired, draw 2, and their first Hero card this round returns to hand.')}break;
-  case'Kael': if(L===15){let types=[...(x.round.actionTypes||[])];if(types.length<3)return logL('Perfect Sequence requires three different Actions this turn.');use(h,L);let choice=prompt('Perfect Sequence — repeat which Action for free?\n'+types.map((a,i)=>`${i+1}. ${a}`).join('\n'));let type=types[Number(choice)-1];if(type==='Attack'){q=chooseEnemy(h,'Perfect Sequence — free Basic Attack',equipmentRange?.(h)||1);if(q)directAttack(h,q,'Perfect Sequence')}else if(type==='Move')freeMove(h,1,'Perfect Sequence');else if(type==='Draw')drawCardsForHero(h,1);else{let s=st(h);s.actions=Math.min(3,s.actions+1);logL(`Perfect Sequence: ${type} gets one temporary free Action to resolve manually.`)}}else return beyondMotion1061();break;
+  case'Kael': {
+   if(L!==15)return beyondMotion1061();
+   const roomActions=worldAuthority3360()?window.ascRoomTurn33618?.state()?.kaelSequenceActions1061:[];
+   const types=[...new Set([...(roomActions||[]),...(x.round.actionTypes||[])])];
+   if(types.length<3)return logL('Perfect Sequence requires three different Actions this turn.');
+   const canAttack=!window.ascEnemyWorld1074?.wargHunterAttackBlocked(g,h);
+   const repeatable=types.filter(type=>type!=='Attack'||canAttack);
+   const choice=prompt('Perfect Sequence — repeat which Action for free?\n'+repeatable.map((a,i)=>`${i+1}. ${a}`).join('\n'));
+   const type=repeatable[Number(choice)-1];
+   if(!type)return;
+   if(type==='Attack'&&['EQ054','EQ114'].includes(g.equipped?.[h]?.Weapon))return perfectSequenceAttack1061(h);
+   use(h,L);
+   if(type==='Attack'){q=chooseEnemy(h,'Perfect Sequence — free Basic Attack',equipmentRange?.(h)||1);if(q)directAttack(h,q,'Perfect Sequence')}
+   else if(type==='Move')freeMove(h,1,'Perfect Sequence');
+   else if(type==='Draw')drawCardsForHero(h,1);
+   else{let s=st(h);s.actions=Math.min(3,s.actions+1);logL(`Perfect Sequence: ${type} gets one temporary free Action to resolve manually.`)}
+   break;
+  }
   case'Mira': if(L===15){use(h,L);let k=key(pos(h).x,pos(h).y);root().constructs=root().constructs||[];root().constructs.push({id:'GrandConstruct-'+Date.now(),owner:h,k,hp:8,maxHp:8,armor:3,move:1,attack:heroAttackDisplay(h),lastRound:0});logL(`Grand Construct created at ${g.tiles[k]?.name||k}: 8 HP, 3 Armor, Attack ${heroAttackDisplay(h)}.`)}else{if(!spend(h,1))return;use(h,L);for(const c of root().constructs||[])c.lastRound=0;logL('Impossible Workshop: all Mira Constructs/Gadgets refreshed. Use their Activate controls immediately.')}break;
   case'Malachar': if(L===15){use(h,L);x.buff.worldfire=true;logL('Worldfire armed: next damaging Spell gains +3 and splashes every Enemy in its target Location.')}else{if(!spend(h,1))return;use(h,L);x.buff.stormbornRound=g.round;logL('Stormborn Ascendant: damaging Spells gain +2 through end of this turn.')}break;
   case'Garruk': {
@@ -278,7 +329,7 @@ function installPassives(){
  if(typeof window.enterHeroLocation==='function'&&!String(window.enterHeroLocation).includes('LV3360_ENTER')){let base=window.enterHeroLocation;window.enterHeroLocation=function(h,x,y,label){/* LV3360_ENTER */let p0=pos(h),from=g.tiles?.[key(p0.x,p0.y)],enBefore=from?livingEnemies(from).slice():[];let r=base.apply(this,arguments),to=g.tiles?.[key(x,y)],s=hs(h);if(h==='Lyra'&&lvl(h)>=13&&enBefore.length&&onceRound(h,'shadowWeb')){let en=enBefore[0];if(en.hp>0){en.shadowWeb3360Round=g.round;en.shadowWeb3360=-1;logL(`Shadow Web: ${en.name} suffers -1 Attack through its next activation.`)}}if(h==='Rowan'&&lvl(h)>=13&&to&&onceRound(h,'trailblazer')){let unrevealed=Object.values(to.edges||{}).some(Boolean)&&neighbors(x,y).length<4;if(unrevealed){s.buff.trailblazer=1;logL('Trailblazer: Rowan\'s next Attack this Round gains +1 Attack.')}}if(h==='Thorne'&&lvl(h)>=13&&to&&isNatureTile(to)){let k=key(x,y);root().natureHealed=root().natureHealed||{};let hk=h+':'+k;if(!root().natureHealed[hk]){root().natureHealed[hk]=true;healHeroBy(h,1,'Ancient Growth')}}if(h==='Kael'&&lvl(h)>=13&&/free|flow|step|beyond|sequence/i.test(String(label))){s.buff.flowingStorm=Math.min(3,Number(s.buff.flowingStorm||0)+1)}if(h==='Asha'&&lvl('Asha')>=14&&g.asc329?.totem?.[key(x,y)]&&onceRound('Asha','totemEntry'))triggerTotem(key(x,y),'Spirit Totem Entry');return r}}
  if(typeof window.addHeroCondition==='function'&&!String(window.addHeroCondition).includes('LV3360_COND')){let base=window.addHeroCondition;window.addHeroCondition=function(h,n){/* LV3360_COND */if(lvl('Asha')>=14&&HARM.includes(String(n))&&g.asc329?.totem?.[key(pos(h).x,pos(h).y)]&&onceRound('Asha','ancestorShelter')){logL(`Ancestor's Shelter: ${n} is ignored for ${heroDisplayName(h)}.`);return false}let before=heroHasCondition(h,n),r=base.apply(this,arguments);if(!before&&n==='Inspired'&&lvl('Cassian')>=13&&isPartyHero('Cassian')&&!heroDefeated('Cassian')&&same(h,'Cassian')&&onceRound('Cassian','resonantVerse')&&confirm(`Resonant Verse: ${heroDisplayName(h)} may draw 1 then discard 1. Resolve?`))drawDiscard(h);return r}}
  if(typeof window.healHeroBy==='function'&&!String(window.healHeroBy).includes('LV3360_HEAL')){let base=window.healHeroBy;window.healHeroBy=function(h,n,label){/* LV3360_HEAL */let before=hp(h),r=base.apply(this,arguments),gain=Math.max(0,hp(h)-before);if(gain>0&&lvl('Elara')>=13&&isPartyHero('Elara')&&!heroDefeated('Elara')&&same(h,'Elara')&&hp(h)<=heroMaxHp(h)/2&&onceRound('Elara','mercyUnbound')){drawCardsForHero(h,1);logL(`Mercy Unbound: ${heroDisplayName(h)} draws 1 card.`)}return r}}
- if(typeof window.damageHeroBy==='function'&&!String(window.damageHeroBy).includes('LV3360_DAMAGE')){let base=window.damageHeroBy;window.damageHeroBy=function(h,n,label='Effect'){/* LV3360_DAMAGE */n=Number(n)||0;let before=hp(h),att=root().currentEnemy3360;if(lvl('Elara')>=15&&isPartyHero('Elara')&&!used('Elara','miracleWeaver')&&before>0&&before-n<=0&&confirm(`Miracle Weaver: prevent ${heroDisplayName(h)} from being Defeated?`)){use('Elara','miracleWeaver');n=Math.max(0,before-2);let r=base.call(this,h,n,label);setHp(h,2);removeHarm(h);logL(`Miracle Weaver: ${heroDisplayName(h)} remains at 2 Health.`);return r}if(h==='Garruk'&&lvl(h)>=15&&!used(h,'rageBeyondDeath')&&before>0&&before-n<=0){use(h,'rageBeyondDeath');n=Math.max(0,before-1);let r=base.call(this,h,n,label);setHp(h,1);let q=chooseEnemy(h,'Rage Beyond Death — choose Enemy for free Basic Attack',1);if(q)directAttack(h,q,'Rage Beyond Death',4,0);return r}if(lvl('Seraphine')>=16&&hs('Seraphine').buff.oathRound===g.round&&same(h,'Seraphine')&&/ENEMY ATTACK/i.test(String(label))&&before>0&&before-n<1)n=Math.max(0,before-1);let r=base.call(this,h,n,label);const finish=()=>{if(h==='Lucien'&&lvl(h)>=14&&att&&n<=2&&onceRound(h,'perfectRiposte')){let q=findE(att);if(q)directAttack(h,q,'Perfect Riposte')}if(h!=='Seraphine'&&lvl('Seraphine')>=14&&isPartyHero('Seraphine')&&!heroDefeated('Seraphine')&&same(h,'Seraphine')&&att&&n>0&&onceRound('Seraphine','judgment')){hs('Seraphine').buff.judgmentTarget=att;hs('Seraphine').buff.judgmentBonus=2;logL(`Judgment Unbroken: Seraphine's next Attack against ${att.name} gains +2.`)}};const status=window.ascStatusRules33627;if(status)status.afterHeroDamage(status.body(g,h),finish);else finish();return r}}
+ if(typeof window.damageHeroBy==='function'&&!String(window.damageHeroBy).includes('LV3360_DAMAGE')){let base=window.damageHeroBy;window.damageHeroBy=function(h,n,label='Effect'){/* LV3360_DAMAGE */n=Number(n)||0;let before=hp(h),att=root().currentEnemy3360;if(lvl('Elara')>=15&&isPartyHero('Elara')&&!used('Elara','miracleWeaver')&&before>0&&before-n<=0&&confirm(`Miracle Weaver: prevent ${heroDisplayName(h)} from being Defeated?`)){use('Elara','miracleWeaver');n=Math.max(0,before-2);let r=base.call(this,h,n,label);setHp(h,2);removeHarm(h);logL(`Miracle Weaver: ${heroDisplayName(h)} remains at 2 Health.`);return r}if(h==='Garruk'&&lvl(h)>=15&&!used(h,'rageBeyondDeath')&&!window.ascGarrukRageBeyondDeath1061?.managed(g)&&before>0&&before-n<=0){use(h,'rageBeyondDeath');n=Math.max(0,before-1);let r=base.call(this,h,n,label);setHp(h,1);let q=chooseEnemy(h,'Rage Beyond Death — choose Enemy for free Basic Attack',1);if(q)directAttack(h,q,'Rage Beyond Death',4,0);return r}if(lvl('Seraphine')>=16&&hs('Seraphine').buff.oathRound===g.round&&same(h,'Seraphine')&&/ENEMY ATTACK/i.test(String(label))&&before>0&&before-n<1)n=Math.max(0,before-1);let r=base.call(this,h,n,label);const finish=()=>{if(h==='Lucien'&&lvl(h)>=14&&att&&n<=2&&!(window.ascPerfectRiposte1061?.active(g)&&window.ascEnemyWorld1074?.C.byId[window.ascEnemyWorld1074.enemyId(att)])&&onceRound(h,'perfectRiposte')){let q=findE(att);if(q)directAttack(h,q,'Perfect Riposte')}if(h!=='Seraphine'&&lvl('Seraphine')>=14&&isPartyHero('Seraphine')&&!heroDefeated('Seraphine')&&same(h,'Seraphine')&&att&&n>0&&onceRound('Seraphine','judgment')){hs('Seraphine').buff.judgmentTarget=att;hs('Seraphine').buff.judgmentBonus=2;logL(`Judgment Unbroken: Seraphine's next Attack against ${att.name} gains +2.`)}};const status=window.ascStatusRules33627;if(status)status.afterHeroDamage(status.body(g,h),finish);else finish();return r}}
  if(typeof window.enemyAttackValue322==='function'&&!String(window.enemyAttackValue322).includes('LV3360_ENATK')){let base=window.enemyAttackValue322;window.enemyAttackValue322=function(en,p,target){/* LV3360_ENATK */root().currentEnemy3360=en;let v=base.apply(this,arguments);if(en?.shadowWeb3360Round===g.round)v=Math.max(0,v-1);if(en?.lastWord3360UntilRound>=g.round)v=Math.max(0,v-2);if(lvl('Seraphine')>=15&&isPartyHero('Seraphine')&&!heroDefeated('Seraphine')){let ep=findE?.(en),sp=pos('Seraphine');if(ep&&ep.x===sp.x&&ep.y===sp.y&&!enemyBoss(en))v=Math.min(v,Number(effAttack(en)||v))}return v}}
  if(typeof window.enemyEndActivation322==='function'&&!String(window.enemyEndActivation322).includes('LV3360_ENEND')){let base=window.enemyEndActivation322;window.enemyEndActivation322=function(en,p,target){/* LV3360_ENEND */let r=base.apply(this,arguments);if(lvl('Veyra')>=16&&isPartyHero('Veyra')&&!heroDefeated('Veyra')&&enemyElite(en)&&!used('Veyra','lastWord')&&confirm(`Last Word: punish ${en.name} after its activation?`)){use('Veyra','lastWord');en.hp=Math.max(0,en.hp-3);en.lastWord3360UntilRound=g.round+1;en.lastWordArmor3360=2;logL(`Last Word: ${en.name} suffers 3 damage, -2 Attack and -2 Armor through its next activation.`)}root().currentEnemy3360=null;return r}}
  installEnemyArmorHook();
@@ -342,14 +393,38 @@ function installPassives(){
  if(typeof window.playExtraCard==='function'&&!String(window.playExtraCard).includes('LV3360_CARD')){let base=window.playExtraCard;window.playExtraCard=function(c){/* LV3360_CARD */let h=controlledHero(),x=hs(h),beforeA=heroActionCount(h),isSpell=h==='Vaelis'&&!c?._free3360&&/Spell/i.test(String(c?.traits||''));const wasHeld=h==='Vaelis'&&runtimeHeroState(h)?.hand?.some(card=>card.uid===c?.uid);let oldCost=c?.cost,parallel=false;const authoritativeParallel=globalThis.ascEnemyRuntime1074?.runicVaelisParallel1061?.(h,c);if(authoritativeParallel===undefined&&isSpell&&lvl(h)>=14&&x.round.firstSpellRound===g.round&&x.round.firstSpellName!==c.name&&x.round.parallelUsed!==g.round){c.cost=Math.max(0,Number(c.cost||0)-1);parallel=true}let r;try{r=base.apply(this,arguments)}finally{if(c)c.cost=oldCost}const spent=heroActionCount(h)<beforeA,resolved=spent||wasHeld&&!runtimeHeroState(h)?.hand?.some(card=>card.uid===c?.uid);if(resolved){x.round.actionTypes=x.round.actionTypes||[];let arr=Array.isArray(x.round.actionTypes)?x.round.actionTypes:[...x.round.actionTypes];if(!arr.includes(c.category||'Card'))arr.push(c.category||'Card');x.round.actionTypes=arr;if(isSpell){if(x.round.firstSpellRound!==g.round){x.round.firstSpellRound=g.round;x.round.firstSpellName=c.name}else if(parallel){x.round.parallelUsed=g.round;logL('Parallel Casting: second different Spell cost 1 fewer Action.')}if(lvl(h)>=13&&x.round.arcaneSov!==g.round){x.round.arcaneSov=g.round;logL('Arcane Sovereignty: Arcane prerequisite may be treated as satisfied for this Spell.')}if(!worldAuthority3360()&&lvl(h)>=16&&x.buff.masterRealityRound===g.round&&Number(x.buff.masterRealityCopies||0)<3&&c.speed!=='Reaction'){x.buff.masterRealityCopies=(x.buff.masterRealityCopies||0)+1;let s=runtimeHeroState(h);if(s){let echo={...c,uid:(c.uid||c.id)+'-echo3360-'+x.buff.masterRealityCopies,name:'Echo: '+c.name,cost:0,_free3360:true};s.hand.push(echo);logL(`Master of Reality: a free echo of ${c.name} is added to Vaelis's hand.`)}}}if(x.buff.songReturnRound===g.round&&!x.buff.songReturned){x.buff.songReturned=true;let hand=runtimeHeroState(h)?.hand,disc=runtimeHeroState(h)?.discard,idx=disc?.findIndex(z=>(z.uid||z.id)===(c.uid||c.id));if(idx>=0){let z=disc.splice(idx,1)[0];hand.push(z);logL(`Song That Remains: ${c.name} returns to ${heroDisplayName(h)}'s hand.`)}}if(c?._free3360){let s=runtimeHeroState(h);if(spent&&!worldAuthority3360())s.actions=beforeA;let di=s.discard.findIndex(z=>z.uid===c.uid);if(di>=0)s.discard.splice(di,1);logL(`Master of Reality echo resolves for 0 Actions.`)}}return r}}
 }
 
-function installActionTracking(){for(const name of ['attack','explore','search','runtimeHeroMove']){let old=window[name];if(typeof old!=='function'||String(old).includes('LV3360_TRACK'))continue;window[name]=function(){/* LV3360_TRACK */let h=controlledHero(),a=heroActionCount(h),p=pos(h),r=old.apply(this,arguments),after=heroActionCount(h),p2=pos(h);if(after<a||p.x!==p2.x||p.y!==p2.y){let x=hs(h),type=name==='runtimeHeroMove'?'Move':name[0].toUpperCase()+name.slice(1);let arr=Array.isArray(x.round.actionTypes)?x.round.actionTypes:[];if(!arr.includes(type))arr.push(type);x.round.actionTypes=arr}return r}}
+function installActionTracking(){
+ for(const name of ['attack','explore','search','runtimeHeroMove']){
+  const old=window[name];if(typeof old!=='function'||String(old).includes('LV3360_TRACK'))continue;
+  window[name]=function(){/* LV3360_TRACK */
+   const game=g,h=controlledHero(),before=heroActionCount(h),origin=pos(h);
+   const localKael=h==='Kael'&&!worldAuthority3360();
+   const token=localKael?window.ascStatusRules33627?.activationToken(game,h):null;
+   const record=()=>{
+    if(g!==game||token&&window.ascStatusRules33627.activationToken(g,h)!==token)return;
+    const destination=pos(h);
+    if(heroActionCount(h)>=before&&origin.x===destination.x&&origin.y===destination.y)return;
+    const x=hs(h),type=name==='runtimeHeroMove'?'Move':name[0].toUpperCase()+name.slice(1);
+    if(token){
+     if(x.perfectSequenceTurn1061&&x.perfectSequenceTurn1061!==token)x.round.actionTypes=[];
+     x.perfectSequenceTurn1061=token;
+    }
+    const types=Array.isArray(x.round.actionTypes)?x.round.actionTypes:[];
+    if(!types.includes(type))types.push(type);
+    x.round.actionTypes=types;
+   };
+   const result=old.apply(this,arguments);
+   if(localKael&&result?.then)return result.then(value=>{record();return value});
+   record();return result;
+  };
+ }
 }
 function abilityMeta(h,L){return META?.[h]?.[L]||{kind:'passive'}}
 function abilityState(h,L){
  let m=abilityMeta(h,L),x=hs(h),status='PASSIVE',ready=false,usedNow=false;
  if(m.kind==='passive')return{...m,status,ready:false,used:false,type:'PASSIVE'};
  if(m.kind==='quest-choice')return{...m,status:x.buff?.blueprint?'PASSIVE':'READY',ready:!x.buff?.blueprint,used:!!x.buff?.blueprint,type:'QUEST CHOICE'};
- if(m.kind.endsWith('-round')){usedNow=x.round?.[m.roundKey]===g.round;status=usedNow?'USED THIS ROUND':'READY';ready=!usedNow;return{...m,status,ready,used:usedNow,type:m.kind.startsWith('active')?'ACTIVATED':'TRIGGERED'}}
+ if(m.kind.endsWith('-round')){usedNow=x.round?.[m.roundKey]===g.round||h==='Lucien'&&L===14&&window.ascPerfectRiposte1061?.used(g);status=usedNow?'USED THIS ROUND':'READY';ready=!usedNow;return{...m,status,ready,used:usedNow,type:m.kind.startsWith('active')?'ACTIVATED':'TRIGGERED'}}
  if(m.kind.endsWith('-quest')){usedNow=h==='Lyra'&&L===16?window.ascNightSovereign1061?.used(g)??false:used(h,m.usedKey??L);status=usedNow?'USED THIS QUEST':'READY';ready=!usedNow;return{...m,status,ready,used:usedNow,type:m.kind.startsWith('active')?'ACTIVATED':'TRIGGERED'}}
  return{...m,status:'PASSIVE',ready:false,used:false,type:'PASSIVE'}
 }

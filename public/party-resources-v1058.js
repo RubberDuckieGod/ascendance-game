@@ -187,7 +187,7 @@
         z.hand.push(z.deck.shift());z.discard.push(z.hand.splice(cmd.index,1)[0]);
       }
     }else if(use==='FOREWARNED'){
-      if(!pending||pending.kind!=='encounter'||pending.resolved||!pending.card||pending.severityMode!=='rolled'||!Number.isInteger(pending.baseRoll)||!Number.isInteger(pending.severity)||pending.severity<1||pending.truePaths33621?.chosen===null||pending.forewarned1058)return {error:'Forewarned requires an unresolved ordinary rolled Encounter Severity.'};
+      if(!pending||pending.kind!=='encounter'||pending.resolved||!pending.card||pending.severityMode!=='rolled'||!Number.isInteger(pending.baseRoll)||!Number.isInteger(pending.severity)||pending.severity<1||pending.truePaths33621?.chosen===null||pending.forewarned1058||pending.enemyScouts1061?.decision)return {error:'Forewarned requires an unresolved ordinary rolled Encounter Severity.'};
       pending.forewarned1058=true;pending.severity=Math.max(1,pending.severity-1);pending.text=pending.severity<=2?pending.card.a:pending.severity<=4?pending.card.b:pending.severity<=6?pending.card.c:pending.card.d;
     }else if(use==='SECOND_INTERPRETATION'){
       // Only an authored authoritative roll producer may construct this pending object.

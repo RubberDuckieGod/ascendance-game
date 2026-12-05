@@ -112,9 +112,10 @@ async function useDamageConsumable1089(h,key,itemId){
  const item=lootById(itemId),target=chooseItemEnemy(h,item.name,itemId!=='LT018'&&itemId!=='LT020');
  if(!target)return {cancelled:true};
  const enemyId=target.en.roomEnemyId3301;
- const localTarget=!boundRoom()&&['LT017','LT018'].includes(itemId);
+ const localTarget=!boundRoom();
  if(!enemyId&&!localTarget)return fail('Wait for the room to synchronize this Enemy before using the Consumable.');
- const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId,...(localTarget?{localEnemy:target.en}:{})},h);
+ const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId,...(localTarget?{localEnemy:target.en,
+  log,creditDefeat:enemy=>window.creditKill3259?.(h,enemy,item.name),afterDefeat:()=>window.q001AfterEnemyDefeat?.()}:{})},h);
  if(!result?.error&&typeof renderInventory==='function')renderInventory();
  return result;
 }
@@ -180,14 +181,39 @@ async function useWorldrootSeed(h,itemKey){
  return result;
 }
 async function command(op,args={},h=controlledHero()){
+ const citadel=window.ascAldricLegendaryBastion1061?.lastCitadel;
+ if(op===citadel?.damageOp){
+  if(!remote()||!roomReady()||!mpCanControl(h)||citadel.pending(G(),h)?.hit.hitId!==args.hitId)
+   return fail('That Last Citadel Reaction has expired.');
+  const ack=await rpc('MECHANICS_COMMAND',op,args);
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
+ if(['BEGIN_RESTORATION_1061','ANSWER_RESTORATION_1061','CANCEL_RESTORATION_1061'].includes(op)){
+  if(!remote()||!roomReady()||h!==controlledHero()||!mpCanControl(h))return fail('Reconnect as your Hero to resolve Restoration.');
+  const ack=await rpc('MECHANICS_COMMAND',op,args);
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
+
  const earthbreaker=op==='MAUL_PUSH_1061';
- if(!earthbreaker&&op!=='CHOOSE_LIVING_ARROW_1061'&&window.ascWorldTreeBow1061?.pending(G(),h))
+ const trident=window.ascTridentOfTheTides1061,tidalPull=op===trident?.op;
+ const equipmentMovement=earthbreaker||tidalPull;
+ const countermeasure=window.ascAutomaticCountermeasure1061,entryReaction=op===countermeasure?.forcedChoice;
+ if(!equipmentMovement&&!entryReaction&&op!=='CHOOSE_LIVING_ARROW_1061'&&window.ascWorldTreeBow1061?.pending(G(),h))
   return fail('Choose a Living Arrow mode before taking an Action.');
  if(boundRoom()&&!roomReady())return fail('Reconnect to the room before using this action.');
- if(earthbreaker){
-  if(!remote()||!mpCanControl(h)||!window.ascMaulOfTheMountain1061?.pending(G(),h).some(offer=>offer.id===args.offerId))
-   return fail('That Earthbreaker choice has expired.');
+ if(entryReaction){
+  if(!remote()||h!==countermeasure.hero||!mpCanControl(h)||countermeasure.pendingForced(G())?.entryId!==args.entryId)
+   return fail('That Automatic Countermeasure entry has expired.');
+ }else if(equipmentMovement){
+  const rules=tidalPull?trident:window.ascMaulOfTheMountain1061;
+  if(!remote()||!mpCanControl(h)||!rules?.pending(G(),h).some(offer=>offer.id===args.offerId))
+   return fail(`That ${tidalPull?'Tidal Pull':'Earthbreaker'} choice has expired.`);
  }else if(op==='MERCHANT_BUY'||op==='CLAIM_BEAST_ENCOUNTER_1061'){const t=remote()?ascRoomTurn33618.state():null;if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail(`A living controlled Hero must be available during Hero Phase to ${op==='MERCHANT_BUY'?'shop':'claim the Warg Hunt reward'}.`);}
+ else if(op==='DECLINE_LOST_MERCHANT'){
+  if(!remote()||h!==controlledHero()||!mpCanControl(h)||window.ascMerchantTerrainRules33627?.offer(G(),h)?.sourceCard!=='SD080')return fail('The Lost Merchant offer has expired.');
+ }
  else if(op==='Q048_HEARTSEED_RECOVER_1074'){
   const t=remote()?ascRoomTurn33618.state():null;
   if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail('A living controlled Hero must be available during Hero Phase to use the Heartseed Core.');
@@ -196,11 +222,13 @@ async function command(op,args={},h=controlledHero()){
   if(!t||t.resolving||t.passed?.[h]||h!==controlledHero()||heroDefeated(h)||!mpCanControl(h)||G()?.phase!=='Hero Phase'||
      !window.ascEnemyWorld1074?.q058NeedsChoice(G()))return fail('The living solo Hero must choose the Sites before the city defense begins.');
  }else if(!canAct(h))return fail('Start your own living Hero’s turn before using this action.');
- if(!earthbreaker&&(pLoc||pSearch||pEnc)&&!['STANCE','REFRESH'].includes(op))return fail('Resolve the current prompt before taking another Action.');
+ if(!equipmentMovement&&!entryReaction&&(pLoc||pSearch||pEnc)&&!['STANCE','REFRESH'].includes(op))return fail('Resolve the current prompt before taking another Action.');
  if(op==='COMMAND_BONE_SERVANT'&&(bonePending1059(h)||boundRoom()&&(!roomReady()||typeof mpSocket==='undefined'||mpSocket?.readyState!==1)))return fail('Resolve the pending effect or reconnect before commanding a Servant.');
  if(remote()){if(op==='LOCKPICK')args={...args,eligibleCardIds:g.searchDeck.filter(c=>valid(c,R.tile(g,h))).map(c=>String(c.id||c.uid||c.name))};const ack=await rpc('MECHANICS_COMMAND',op,args);if(ack.error)return ack.code==='STALE_MERCHANT_RESOURCE'?ack:fail(ack.error);render();return ack.result||ack}
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}
- const result=op==='SHADOW_STEP_1061'?window.ascWandShadows1061.decide(g,h,args,{log}):R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
+ const ward=window.ascArcaneWard1061;
+ const result=op===ward?.op?ward.place(g,h,args,{turnHero:h,commandId:crypto.randomUUID(),free:args.localTimeStop===true,log}):
+  op==='SHADOW_STEP_1061'?window.ascWandShadows1061.decide(g,h,args,{log}):R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
  if(op==='USE_LIGHTING_LOOT_1061'&&result.stonebrookFire)window.checkQ001Objective?.();
  if(['ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(op)&&result.enemyEntries1074?.length){
   const [entry]=result.enemyEntries1074;
@@ -208,7 +236,7 @@ async function command(op,args={},h=controlledHero()){
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(op!==ward?.op&&!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source,encounter=R.encounter(g)){
  if(window.ascWorldTreeBow1061?.pending(G(),h)||window.ascHealingSummonsRules33627?.passiveChoices(G(),h)[0]?.type==='livingArrowBloom')
@@ -286,7 +314,7 @@ async function truePaths(){
  else if(remote()){const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_REROLL');if(a.error)return fail(a.error);offer=a.result.pending.truePaths33621;encounterUI(a.result.pending)}
  else{offer=pEnc.truePaths33621={original:pEnc.baseRoll,reroll:1+Math.floor(Math.random()*6),chosen:null}}
  const keep=confirm(`True Paths: original ${offer.original}, reroll ${offer.reroll}. OK keeps the reroll; Cancel keeps the original.`)?'reroll':'original';
- if(remote()){const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_KEEP',{keep});if(a.error)return fail(a.error);encounterUI(a.result.pending)}else{offer.chosen=keep;pEnc.baseRoll=offer[keep];pEnc.severity=Math.max(1,pEnc.baseRoll+(pEnc.worldModifier||0));pEnc.text=encResult(pEnc.card,pEnc.severity);encounterUI(pEnc)}render();return {keep};
+ if(remote()){const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_KEEP',{keep});if(a.error)return fail(a.error);encounterUI(a.result.pending)}else{offer.chosen=keep;pEnc.baseRoll=offer[keep];pEnc.severity=Math.max(1,pEnc.baseRoll+(pEnc.worldModifier||0));if(pEnc.villageScoutReduction1061){pEnc.severity=window.ascPartyResourceExtras1058.reduceVillageScoutSeverity(pEnc.severity+(pEnc.ambush1061?.modifier||0)+(pEnc.regionalPressure1070||0),pEnc.villageScoutReduction1061)}pEnc.text=encResult(pEnc.card,pEnc.severity);encounterUI(pEnc)}render();return {keep};
 }
 function refreshWorldheart(){const h=controlledHero(),options=R.cooldowns(g,h);if(!options.length)return fail('No Ability is on cooldown.');const i=options.length===1?0:Number(prompt('Refresh which Ability?\n'+options.map((q,i)=>`${i+1}. ${q.name}`).join('\n')))-1;return options[i]?command('REFRESH',options[i]):{cancelled:true}}
 
@@ -406,9 +434,11 @@ function renderControls(){
  if(S(h).rapidPendingId)add('Finish Rapid Fire',()=>command('FINISH_RAPID'));
  if(eq(h,'EQ055')){add('Rapid Fire · 1 Action',()=>window.rapidFire33621(h));add('Reload · 1 Action',()=>command('RELOAD',{},h))}
  const crossbow=window.ascEnemyHeroAttack1074;
- if(crossbow?.crossbowCopy(g,h)){
-  if(crossbow.crossbowUnloaded(g,h))add('Reload Explosive Crossbow · 1 Action',()=>command('RELOAD_EXPLOSIVE_CROSSBOW_1061',{},h));
-  else add('Explosive Bolt · 1 Action',()=>window.ascEnemyRuntime1074?.fireExplosiveBolt());
+ const reloadableCrossbow=crossbow?.reloadableCrossbow(g,h);
+ if(reloadableCrossbow){
+  const heavy=reloadableCrossbow.id==='EQ054';
+  if(crossbow.crossbowUnloaded(g,h))add(`Reload ${reloadableCrossbow.name} · 1 Action`,()=>command(heavy?'RELOAD_HEAVY_CROSSBOW_1061':'RELOAD_EXPLOSIVE_CROSSBOW_1061',{},h));
+  else if(!heavy)add('Explosive Bolt · 1 Action',()=>window.ascEnemyRuntime1074?.fireExplosiveBolt());
  }
  if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>{const stance=prompt('Flame, Frost, Storm, or Life?','Flame');return stance?command('STANCE',{stance}):null},true);add('Worldheart’s Gift',refreshWorldheart,true)}
  if(eq(h,'EQ103')&&pEnc?.severityMode==='rolled'&&!pEnc.ancientWisdom1061&&(!pEnc.truePaths33621||pEnc.truePaths33621.chosen===null))add(pEnc.truePaths33621?'Choose True Paths Roll':'True Paths · Reroll',truePaths,true);
@@ -436,6 +466,7 @@ function install(){
   if(row?.id==='LT192')return useOwlbearFletching(h,key);
   if(row?.id==='LT028')return useWhetstone(h,key);
   if(['LT017','LT018'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
+ if(row?.id==='LT019'&&!boundRoom())return useDamageConsumable1089(h,key,row.id);
   if(boundRoom()&&window.ascRoomTurn33618?.state()?.damageConsumables1089===true&&['LT016','LT019','LT020'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});
   if(row?.id==='LT025')return useRope1061(h,key);

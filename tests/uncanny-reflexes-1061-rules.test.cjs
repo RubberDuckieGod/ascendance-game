@@ -3,6 +3,8 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const Rules=require('../server/uncanny-reflexes-1061.js');
+const World=require('../public/enemy-world-v1074.js');
+const Attack=require('../public/enemy-hero-attack-v1074.js');
 
 function fixture(){
  const attacker={id:'E001',roomEnemyId3301:'attacker',hp:8,max:8,conditions:[]};
@@ -98,6 +100,40 @@ test('H002-010 can counter with the loaded crossbow but cannot fire its unloaded
  assert.match(Rules.settle(game,play,strike).error,/legal Basic Attack target/);
 });
 
+test('Heavy Crossbow Uncanny Reflexes verifies the ranged shot and unloads on prevented damage',()=>{
+ for(const immediate of [false,true]){
+  const {game,play,strike}=fixture();
+  game.equipped.Lyra.Weapon='EQ054';
+  game.equippedInstances1061={Lyra:{Weapon:{id:'EQ054',instanceId:'heavy-uncanny'}}};
+  const copy=Attack.reloadableCrossbow(game,'Lyra','EQ054').copy;
+  const before=structuredClone(game),attack={...strike.attack,weaponId:'EQ054',ranged:true};
+  const claim={...strike,attack,sourceKey:'1,0',enemyKey:'1,0'};
+  const resolved=Rules.settle(game,play,claim,{immediate});
+  assert.equal(resolved.heavyCrossbowCopy,copy);
+  assert.equal(resolved.strike.damage,2);
+  const prevented=Rules.settle(game,play,{...claim,sourceConditions:['Barrier'],enemyConditions:['Barrier'],enemyHpAfter:8,afterDamage:0},{immediate});
+  assert.equal(prevented.strike.damage,0);
+  assert.equal(prevented.heavyCrossbowCopy,copy);
+  assert.match(Rules.settle(game,play,{...claim,attack:{...attack,weaponId:undefined}},{immediate}).error,/actual equipped Heavy Crossbow/);
+  assert.deepEqual(game,before);
+  game.tiles['1,0'].edges.W=false;
+  assert.match(Rules.settle(game,play,claim,{immediate}).error,/legal Basic Attack target/);
+  game.tiles['1,0'].edges.W=true;
+  game[Attack.explosiveCrossbowField]={[copy]:true};
+  assert.match(Rules.settle(game,play,claim,{immediate}).error,/Reload the Heavy Crossbow/);
+ }
+});
+
+test('Uncanny Reflexes can counter unarmed when disarmed and does not unload an unusable Heavy Crossbow',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ054';
+ strike.heroConditions=['Disarmed'];
+ const result=Rules.settle(game,play,strike);
+ assert.equal(result.strike.damage,2);
+ assert.equal(result.heavyCrossbowCopy,undefined);
+ assert.match(Rules.settle(game,play,{...strike,attack:{...strike.attack,weaponId:'EQ054'}}).error,/actual equipped Heavy Crossbow/);
+});
+
 test('H002-010 admits EQ073 Hex only on the exact verified positive counterattack',()=>{
  const {game,play,strike}=fixture();
  game.equipped.Lyra.Weapon='EQ073';
@@ -146,4 +182,73 @@ test('H002-010 applies one Heavy Impact on a genuine immovable attacker and neve
  assert.equal(result.strike.damage,3);
  assert.equal(result.maulOffer,undefined);
  assert.match(Rules.settle(game,play,{...strike,enemyHpAfter:6,afterDamage:2}).error,/Enemy’s defenses/);
+});
+
+function vampiricFixture(){
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ007';
+ game.equippedInstances1061={Lyra:{Weapon:{id:'EQ007',instanceId:'lyra-finite-sword'}}};
+ const turn=World.phaseToken(game)+':attacker:1';
+ play.vampiricTurn=turn;
+ strike.vampiricTurn1061=turn;
+ strike.vampiricWeapon1061='lyra-finite-sword';
+ strike.beforeState={activationToken:turn};
+ strike.attack.weaponAttack=true;
+ return {game,play,strike,turn};
+}
+
+test('Lyra’s exact physical Vampiric Longsword needs its original declared Enemy activation',()=>{
+ const {game,play,strike,turn}=vampiricFixture();
+ assert.equal(Rules.activeVampiricTurn(game,game.tiles['0,0'].enemies[0],turn,false),true);
+ const before=structuredClone(game);
+ assert.deepEqual(Rules.settle(game,play,strike).vampiricUncanny,{
+  hero:'Lyra',enemyId:'attacker',sourceEnemyId:'attacker',weapon:'lyra-finite-sword',eventId:'strike',turn,
+  enemyHpBefore:8,enemyHpAfter:6,heroHpBefore:6,heroHpAfter:7,effects:{lifeDrain:{turn,healed:1},blood:null},
+ });
+ assert.deepEqual(game,before);
+ assert.match(Rules.settle(game,play,{...strike,vampiricWeapon1061:'other-copy'}).error,/actual equipped Vampiric/);
+ assert.match(Rules.settle(game,play,{...strike,vampiricTurn1061:turn.replace('attacker','other')}).error,/original declaring Enemy/);
+ assert.match(Rules.settle(game,play,{...strike,beforeState:{}}).error,/original declaring Enemy/);
+ assert.match(Rules.settle(game,{...play,vampiricTurn:turn.replace(/:1$/,':2')},strike).error,/original declaring Enemy/);
+ assert.match(Rules.settle(game,play,{...strike,enemyId:'other'}).error,/legal defender/);
+});
+
+test('Immediate Uncanny Reflexes drains once per original Enemy activation and earns Blood Hunger only on defeat',()=>{
+ const {game,play,strike,turn}=vampiricFixture();
+ game.phase='Hero Phase';
+ const first=Rules.settle(game,play,strike,{immediate:true}).vampiricUncanny;
+ assert.deepEqual(first.effects,{lifeDrain:{turn,healed:1},blood:null});
+ assert.match(Rules.settle(game,play,strike,{immediate:true,vampiricUses:[first]}).error,/distinct counterattack/);
+ const lethal={...strike,enemyHpBefore:6,enemyHpAfter:0,incoming:6,afterDamage:6,heroHp:7,
+  attack:{...strike.attack,eventId:'next-strike'}};
+ const next=Rules.settle(game,play,lethal,{immediate:true,vampiricUses:[first]}).vampiricUncanny;
+ assert.equal(next.heroHpAfter,7);
+ assert.equal(next.effects.lifeDrain,null);
+ assert.deepEqual([next.effects.blood.ability,next.effects.blood.amount,next.effects.blood.duration],['Blood Hunger',1,'endNextHeroActivation']);
+ const prevented={...strike,sourceConditions:['Protected'],enemyConditions:['Protected'],incoming:1,enemyHpAfter:8,afterDamage:0};
+ const stopped=Rules.settle(game,play,prevented,{immediate:true}).vampiricUncanny;
+ assert.equal(stopped.effects,null);
+ assert.equal(stopped.heroHpAfter,6);
+});
+
+test('A legal Bodyguard redirect retains the declaring Enemy turn for Vampiric Longsword',()=>{
+ const {game,play,strike,turn}=vampiricFixture();
+ game.tiles['0,0'].enemies[0].id='E010';
+ game.tiles['0,0'].enemies[1].id='E018';
+ Object.assign(strike,{enemyId:'other',beforeState:{activationToken:'a separate Enemy activation'}});
+ const {vampiricUncanny}=Rules.settle(game,play,strike);
+ assert.equal(vampiricUncanny.sourceEnemyId,'attacker');
+ assert.equal(vampiricUncanny.enemyId,'other');
+ assert.equal(vampiricUncanny.turn,turn);
+ assert.equal(vampiricUncanny.heroHpAfter,7);
+});
+
+test('Lyra’s paid Uncanny Reflexes applies Deep Wounds only from her Axe on the verified counterattack target',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ019';game.roomAuthority3300={};
+ const first=Rules.settle(game,play,strike);
+ assert.deepEqual(first.deepWounds,{enemyId:'attacker',applied:true,wardSpent:false});
+ assert.equal(first.strike.damage,2);
+ assert.equal(Rules.settle(game,play,{...strike,enemyConditions:['Bleeding']}).deepWounds,undefined);
+ assert.equal(Rules.settle(game,play,{...strike,heroConditions:['Disarmed']}).deepWounds,undefined);
 });

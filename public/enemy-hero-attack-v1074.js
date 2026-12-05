@@ -30,6 +30,15 @@
  const body=(g,h)=>S.body(g,h);
  const pos=(g,h)=>S.position(g,h);
  const key=p=>p?String(p.x)+','+String(p.y):'';
+ const highGroundTraits=new Set(['watchtower','ridge','cliff','tower']);
+ // The live Location cards use names or compound traits for these four sites.
+ const highGroundLocations=new Set(['L017','L037','L074','L176']);
+ function watchtowerLongbowBonus(g,h){
+  if(!S.wearWeapon(g,h,'EQ113'))return 0;
+  const here=g.tiles?.[key(pos(g,h))];
+  return Number(highGroundLocations.has(here?.id)||
+   (here?.traits||[]).some(trait=>highGroundTraits.has(String(trait).trim().toLowerCase())));
+ }
  const level=(g,h)=>Math.max(1,Math.min(16,num(g.levels?.[h],1)));
  const live=(g,h)=>num(body(g,h)?.hp)>0;
  const party=g=>(g.partyHeroes||[]).filter(h=>body(g,h));
@@ -39,30 +48,52 @@
  const equippedIds=(g,h)=>{const slots=g.equipped?.[h]||{},ids=[slots.Weapon,slots.Offhand,slots.Shield,slots.Armor,...(slots.Accessory||[])].filter(Boolean);return ids.filter(id=>equipment[id]&&!(equipment[id].weapon&&S.has(body(g,h),'Disarmed')))};
  function runtime(g){const r=g.heroAbilityRuntime3362??={};for(const k of ['round','quest','turn','buffs','counters','flags'])r[k]??={};return r}
  const explosiveCrossbowField='explosiveCrossbow1061',explosiveCrossbowId='EQ057';
+ const heavyCrossbowId='EQ054';
+ const crossbowNames={EQ054:'Heavy Crossbow',EQ057:'Explosive Crossbow'};
  const crossbowError='Reload the Explosive Crossbow before firing it again.';
- function crossbowCopy(g,h){
-  if(!g||!S.wearWeapon(g,h,explosiveCrossbowId))return null;
+ function reloadableCrossbow(g,h,id=g?.equipped?.[h]?.Weapon){
+  const name=crossbowNames[id];
+  if(!g||!Object.hasOwn(crossbowNames,id)||!S.wearWeapon(g,h,id))return null;
   const instance=g.equippedInstances1061?.[h]?.Weapon;
-  return instance?.id===explosiveCrossbowId&&typeof instance.instanceId==='string'?'copy:'+instance.instanceId:explosiveCrossbowId;
+  const prefix=id===explosiveCrossbowId?'copy:':id+':copy:';
+  const copy=instance?.id===id&&typeof instance.instanceId==='string'?prefix+instance.instanceId:id;
+  return {id,copy,name};
+ }
+ function crossbowCopy(g,h){return reloadableCrossbow(g,h,explosiveCrossbowId)?.copy||null}
+ function reloadError(g,h){
+  const {name}=reloadableCrossbow(g,h)||{};
+  return name?`Reload the ${name} before firing it again.`:crossbowError;
  }
  function crossbowUnloaded(g,h){
-  const physical=crossbowCopy(g,h);
-  return !!physical&&g[explosiveCrossbowField]?.[physical]===true;
+  const bow=reloadableCrossbow(g,h);
+  return !!bow&&g[explosiveCrossbowField]?.[bow.copy]===true;
+ }
+ function usesHeavyCrossbow(g,h,attack){
+  return attack?.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
+   (attack.weaponId===heavyCrossbowId||attack.weaponId==null&&attack.weaponAttack===true)&&
+   !!reloadableCrossbow(g,h,heavyCrossbowId)&&party(g).includes(h)&&live(g,h);
+ }
+ function fireHeavyCrossbow(g,h,attack){
+  if(!usesHeavyCrossbow(g,h,attack))return true;
+  const {copy}=reloadableCrossbow(g,h,heavyCrossbowId);
+  if(g[explosiveCrossbowField]?.[copy]===true)return false;
+  (g[explosiveCrossbowField]??={})[copy]=true;
+  return true;
  }
  function crossbowReady(g,h,turnHero=g.roomAuthority3300?.turnHero??g.activeHero){
   return g.phase==='Hero Phase'&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&
    g.partyHeroes?.includes(h)&&h===turnHero&&!g.passedHeroes32521?.[h]&&live(g,h)&&!S.actionError(body(g,h));
  }
  function reloadCrossbow(g,h,context={}){
-  const copy=crossbowCopy(g,h);
-  if(!copy||!crossbowReady(g,h,context.turnHero))return {error:'Equip the Explosive Crossbow and start your Hero turn to reload it.'};
-  if(!crossbowUnloaded(g,h))return {error:'The Explosive Crossbow is already loaded.'};
+  const id=context.weaponId||explosiveCrossbowId,bow=reloadableCrossbow(g,h,id);
+  if(!bow||!crossbowReady(g,h,context.turnHero))return {error:`Equip the ${crossbowNames[id]} and start your Hero turn to reload it.`};
+  if(!crossbowUnloaded(g,h))return {error:`The ${bow.name} is already loaded.`};
   const unit=body(g,h),general=num(unit.actions)-num(unit.attackOnlyActions);
   if(general<1)return {error:'Reload requires 1 general Action.'};
   unit.actions--;
-  delete g[explosiveCrossbowField][copy];
+  delete g[explosiveCrossbowField][bow.copy];
   if(!Object.keys(g[explosiveCrossbowField]).length)delete g[explosiveCrossbowField];
-  return {cost:1,explosiveCrossbowReloaded:true,patchChanged:true,message:'Reloaded the Explosive Crossbow.'};
+  return {cost:1,...(id===heavyCrossbowId?{heavyCrossbowReloaded:true}:{explosiveCrossbowReloaded:true}),patchChanged:true,message:`Reloaded the ${bow.name}.`};
  }
  function explosiveBoltPlan(g,h,{tileKey,enemy,basic=true,card}={}){
   const copy=crossbowCopy(g,h),tile=g.tiles?.[tileKey];
@@ -71,7 +102,7 @@
   return {copy,tileKey};
  }
  function crossbowCard(g,h,card){
-  if(!card||!crossbowCopy(g,h))return false;
+  if(!card||!reloadableCrossbow(g,h))return false;
   return Object.keys(g.tiles||{}).some(tileKey=>quiverRange()?.rangedAttack(g,h,{tileKey,card,allowLocalBow:true,allowOverwatch:card.id==='H005-017'}));
  }
  function resolveExplosiveBolt(g,h,plan,primary,resolveDamage){
@@ -207,7 +238,7 @@
   if(Object.keys(saved).length)after[deepQuiverField]=saved;
   else delete after[deepQuiverField];
  }
- function breakdown(g,h,piece,{primaryWeaponOnly=false}={}){
+ function breakdown(g,h,piece,{primaryWeaponOnly=false,enemy}={}){
   const b=body(g,h),printed=H.get(h,level(g,h));if(!b||!printed)return {attackValue:NaN,breakdown:{},error:'Unknown Hero state.'};
   const R=num(g.round),L=level(g,h),ids=equippedIds(g,h),slots=g.equipped?.[h]||{},p=pos(g,h),here=g.tiles?.[key(p)]||{},to=g.tiles?.[piece?.key]||here;
   if(primaryWeaponOnly&&equipment[slots.Offhand]?.weapon){
@@ -239,9 +270,10 @@
   const weaponId=g.equipped?.[h]?.Weapon;
   values.pending+=num(b.whetstoneBonus);b.whetstoneBonus=0;
   if(ids.includes(weaponId))values.weapon+=Whetstone.bonus(g,h,{weaponId,consume:true});
+  values.weapon+=watchtowerLongbowBonus(g,h);
   // These printed weapon triggers apply to an Attack, without requiring an Enemy.
   values.weapon+=S.takeWornEdge(g,h)+S.takeCleavingEdge(g,h);
-  if(eq('EQ037')&&R===1&&mark('eq037','enc'))values.weapon+=2;
+  values.weapon+=S.takeIronDaggerQuickDraw(g,h);
   values.weapon+=S.deadlyAim(g,h);
   values.weapon+=S.deadeye(g,h);
   if(eq('EQ064')&&es.chargedFocusRound===R){values.weapon++;delete es.chargedFocusRound}
@@ -287,6 +319,9 @@
   const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
   if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
   const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  // Typed Hero Attacks pass an actual Enemy. Destructible terrain does not receive Blood Frenzy.
+  values.weapon+=world.bloodFrenzy(g,h,enemy);
+  values.weapon+=world.takeMilitiaSpearBrace(g,h,enemy);
   values.relic+=world.bannerAttackBonus(g,h);
   world.recordBannerAttack(g,h);
   return {attackValue:Math.max(0,Object.values(values).reduce((sum,x)=>sum+x,0)),breakdown:values,ranged};
@@ -294,5 +329,5 @@
  function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });

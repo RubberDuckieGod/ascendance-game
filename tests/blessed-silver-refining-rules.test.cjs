@@ -59,8 +59,8 @@ test('CR151 leaves resources and existing copies intact when Blessed Silver supp
  const inconsistent=/Blessed Silver stock is inconsistent/;
  const cases=[
   [g=>g.lootDeck.splice(1,1),unavailable],
-  [g=>g.lootDeck.push(result,result),inconsistent],
-  [g=>g.lootDeck[1]={id:result,qty:3},inconsistent],
+  [g=>g.lootDeck.push(result,result,result),inconsistent],
+  [g=>g.lootDeck[1]={id:result,qty:4},inconsistent],
   [g=>g.lootDeck[1]={id:result,qty:1,sealed:true},unavailable],
   [g=>g.lootDeck[1]={id:result,qty:1,scripted:true},unavailable],
   [g=>g.lootDeck[1]={id:result,qty:1,fixed:true},unavailable],
@@ -68,10 +68,10 @@ test('CR151 leaves resources and existing copies intact when Blessed Silver supp
   [g=>g.fixedLootDeck=true,unavailable],
   [g=>g.scriptedLootDeck=true,unavailable],
   [g=>{g.lootDeck.splice(1,1);g.lootDiscard.push(result,result)},unavailable],
-  [g=>g.inventory.Aldric.push(item(result,2)),inconsistent],
-  [g=>g.inventory.Lyra.push(item(result,2)),inconsistent],
-  [g=>g.campaign.partyStash1061={items:[{item:item(result,2)}]},inconsistent],
-  [g=>g.partyQuestItems.push(result,result),inconsistent],
+  [g=>g.inventory.Aldric.push(item(result,3)),inconsistent],
+  [g=>g.inventory.Lyra.push(item(result,3)),inconsistent],
+  [g=>g.campaign.partyStash1061={items:[{item:item(result,3)}]},inconsistent],
+  [g=>g.partyQuestItems.push(result,result,result),inconsistent],
  ];
  for(const [mutate,error] of cases){
   const game=crafter();mutate(game);

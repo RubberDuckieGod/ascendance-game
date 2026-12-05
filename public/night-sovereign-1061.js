@@ -77,7 +77,9 @@
   if(error)return {error};
   const current=weapon(g);
   if(!current)return {error:'Lyra’s equipped Weapon could not be verified.'};
-  return {weapon:current,targets:candidates(g,current,context.room).map(({enemy,...row})=>({...row,hp:enemy.hp}))};
+  const maxTargets=basic().crossbowUnloaded(g,hero)?0:basic().reloadableCrossbow(g,hero,'EQ054')?1:
+   Math.min(3,world().wargHunterAttacksRemaining(g,hero));
+  return {weapon:current,maxTargets,targets:maxTargets?candidates(g,current,context.room).map(({enemy,...row})=>({...row,hp:enemy.hp})):[]};
  }
  function resolve(g,h,request={},context={}){
   const error=eligibility(g,h,context);
@@ -86,6 +88,9 @@
   if(!instanceMatches(current,request.weapon))return {error:'Lyra’s equipped Weapon changed. Choose Night Sovereign targets again.'};
   if(!Array.isArray(ids)||ids.length>3||ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length)
    return {error:'Choose up to three different legal targets.'};
+  if(ids.length&&basic().crossbowUnloaded(g,hero))return {error:basic().reloadError(g,hero)};
+  if(ids.length>1&&basic().reloadableCrossbow(g,hero,'EQ054'))return {error:'The Heavy Crossbow can make only one Attack before it needs a Reload.'};
+  if(ids.length>world().wargHunterAttacksRemaining(g,hero))return {error:world().wargHunterSlowReload};
   const targets=candidates(g,current,context.room),legal=new Map(targets.map(target=>[target.id,target]));
   if(ids.some(id=>!legal.has(id)))return {error:'Choose targets within the actual equipped Weapon’s range.'};
   const S=status(),W=world(),body=S.body(g,hero),log=context.log||(()=>{}),beforeStealth=S.has(body,'Stealth')||!!body.stealth;
@@ -108,7 +113,7 @@
    const actualId=actual.en.roomEnemyId3301||actual.uid;
    if(receipt.attacks.some(prior=>prior.enemyId===actualId))continue;
    const exposed=S.has(actual.en,'Exposed'),shadow=exposed&&g.shadowSignal;
-   const base=basic().resolve(g,hero,{key:actual.key},{primaryWeaponOnly:true});
+   const base=basic().resolve(g,hero,{key:actual.key},{primaryWeaponOnly:true,enemy:actual.en});
    const mods=Object.values(base.breakdown).reduce((sum,value)=>sum+value,0);
    const value=Math.max(0,mods+3+Number(exposed)+Number(!!shadow)-W.enemyAttackPenalty(g,actual.en,attack));
    const armor=Math.max(0,Number(actual.en.armor||0)+Number(S.has(actual.en,'Guarded'))+W.enemyArmor(g,actual.en,attack));

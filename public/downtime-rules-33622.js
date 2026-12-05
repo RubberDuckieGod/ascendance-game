@@ -93,24 +93,28 @@
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const owlbearHunt=()=>typeof module==='object'&&module.exports?require('./q004-owlbear-hunt-1061.js'):root.ascQ004OwlbearHunt1061;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT085','LT086','LT087','LT088','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191']);
+ const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT085','LT086','LT087','LT088','LT089','LT093','LT094','LT095','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191']);
  const stockExpansions={
   LT031:['ironOreStock1061',2,3],
+  LT037:['mythrilOreStock1061',1,2],
   LT038:['refinedIronStock1061',2,4],
   LT039:['steelIngotStock1061',2,6],
   LT040:['obsidianStock1061',2,3],
   LT043:['hardwoodStock1061',2,3],
+  LT045:['ancientBarkStock1061',1,2],
   LT049:['leatherHideStock1061',2,3],
   LT051:['fineLeatherStock1061',2,3],
   LT052:['linenClothStock1061',2,3],
   LT062:['manaCrystalStock1061',1,2],
   LT065:['arcaneResinStock1061',1,2],
+  LT067:['aetherBloomStock1061',1,2],
   LT068:['spiritEssenceStock1061',1,2],
-  LT070:['blessedSilverStock1061',1,2],
+  LT070:['blessedSilverStock1061',1,3],
   LT072:['goblinToothStock1061',1,3],
   LT073:['goblinBannerScrapStock1061',1,3],
   LT082:['thickBeastHideStock1061',1,2],
   LT084:['venomSacStock1061',1,2],
+  LT086:['wargHideStock1061',1,2],
   LT087:['wargFangStock1061',1,2],
   LT089:['owlbearFeatherStock1061',1,3],
   LT100:['dwarvenSteelStock1061',1,3],
@@ -237,6 +241,7 @@
   if(row.tool==='Sacred Forge'&&['Access to Sacred crafting','Access to a Sacred forge or priest'].includes(u))return site?.id==='L107'?null:u;
   if(row.id==='CR061'&&u==='Access to Sacred crafting')return site?.id==='L129'?null:'Use the Reflection Offering at the friendly Spirit Court’s Sacred Bench.';
   if(row.id==='CR166')return c.goblinSignalMethods1061===true?null:'Discover Goblin signal methods by resolving the Travel Encounter from Goblin Signal Flags.';
+  if(row.id==='CR172')return Object.values(g.tiles||{}).some(t=>t?.id==='L032'&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
   if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
   if(row.id==='CR174')return null; // The material quote checks all three exact documents.
   const chargeSite={CR168:'L019',CR169:'L031'}[row.id];
@@ -259,8 +264,13 @@
   if(/^Complete Goblin Uprising$/i.test(u)||/^Complete Campaign finale$/i.test(u))return c.campaignEnded||c.questStatus?.Q012==='Completed'?null:u;
   return `${u} (not tracked)`;
  }
- function facilityError(g,row){
-  const req=String(row.tool||'').trim(),t=g.tiles?.['0,0']||{id:'L000',name:'Stonebrook'},c=g.campaign;
+ function facilityError(g,row,hero){
+  const req=String(row.tool||'').trim(),c=g.campaign;
+  const restorationLocation={CR157:'L017',CR172:'L032'}[row.id];
+  const pos=restorationLocation?mechanics?.pos(g,hero):null;
+  const tileKey=pos?`${pos.x},${pos.y}`:'0,0';
+  const t=g.tiles?.[tileKey]||{id:'L000',name:'Stonebrook'};
+  if(restorationLocation&&(t.id!==restorationLocation||t.revealed===false||t.unrevealed||t.faceDown))return `Travel to ${req}`;
   if(c.craftingPermitted===false||t.craftingPermitted===false)return 'Crafting is unavailable at this site.';
   if(!req||req==='None')return null;
   const changes=c.facilityChanges?.[t.id]||{};
@@ -291,7 +301,7 @@
  }
  const mountainHeartChoices=['Seal','Harmonize','Shatter'];
  const highForgeLegendaryRecipes=new Set(['CR104','CR108','CR112','CR113','CR117','CR121',worldTreeBowRecipe,
-  'CR130','CR133','CR187','CR190','CR195','CR200']);
+  'CR130','CR133','CR187','CR190','CR194','CR195','CR200']);
  const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
  const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107','Master Workbench':'L088'};
  const visitSiteNames={L088:'Ironhaven',L089:'High Forge',L107:'Forge-Shrine'};
@@ -380,7 +390,7 @@
   if(row.tool===enchantersLoom&&!site)return {error:"Requires Enchanter's Loom at a functioning, friendly Spirit Court."};
   if(row.tool===masterWorkbench&&!site)return {error:masterWorkbenchRequirement};
   if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
-  const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row);if(facility)return {error:facility};
+  const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row,hero);if(facility)return {error:facility};
   const locked=unlockError(g,row,site);if(locked)return {error:`Unlock: ${locked}`};
   if(!mechanics?.craftPlan)return {error:'Crafting material rules are unavailable.'};
   const inventory=g.inventory?.[hero]||[],hasCrystal=inventory.some(item=>item.id==='LT159'&&item.qty>0)||(g.partyQuestItems||[]).includes('LT159');
@@ -457,8 +467,9 @@
   const equipment=equipmentRules();
   return row.kind==='equipment'&&equipment?.isProtected&&!equipment.isMarked(row)&&!equipment.isProtected(row)&&!row.equipped&&!row.artifact&&!row.craftExclusive?quantity:0;
  }
- const isPartyQuestIngredient=(recipeId,id)=>recipeId==='CR199'&&id==='LT134'||recipeId==='CR200'&&id==='LT135'||
-  recipeId==='CR174'&&['LT121','LT122'].includes(id);
+ const restoredQuestItems={CR157:'LT126',CR172:'LT120'};
+ const isPartyQuestIngredient=(recipeId,id)=>restoredQuestItems[recipeId]===id||recipeId==='CR199'&&id==='LT134'||
+  recipeId==='CR200'&&id==='LT135'||recipeId==='CR174'&&['LT121','LT122'].includes(id);
  function partyIngredientIndex(g,recipeId,id){
   return isPartyQuestIngredient(recipeId,id)&&Array.isArray(g?.partyQuestItems)?g.partyQuestItems.indexOf(id):-1;
  }
@@ -605,10 +616,14 @@
   }
   if(trial.lootDiscard!=null&&!Array.isArray(trial.lootDiscard))return {error:'The Loot discard is unavailable.'};
   for(const material of plan.materials){
-   const partyIndex=partyIngredientIndex(trial,id,material.id);
-   if(partyIndex!==-1){trial.partyQuestItems.splice(partyIndex,1);continue}
+   const partyIndex=partyIngredientIndex(trial,id,material.id),restoresQuestItem=restoredQuestItems[id]===material.id;
+   if(partyIndex!==-1){
+    if(!restoresQuestItem)trial.partyQuestItems.splice(partyIndex,1);
+    continue;
+   }
    if(!consumeMaterial(rows,material.id,material.qty))return {error:'Crafting materials changed.'};
-   if(isEquipmentMaterial(material.id))continue;
+   // The result re-homes an older Hero-held copy in the Party Quest Items.
+   if(restoresQuestItem||isEquipmentMaterial(material.id))continue;
    const discard=trial.lootDiscard??=[];
    for(let i=0;i<material.qty;i++)discard.push(material.id);
   }

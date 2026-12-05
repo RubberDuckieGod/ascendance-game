@@ -33,7 +33,7 @@
   return {card,cost:2};
  }
  function moves(g,h,uid,context={}){
-  if(eligible(g,h,context)||current(g,h)||attacks().crossbowUnloaded(g,h))return [];
+  if(eligible(g,h,context)||current(g,h)||world().wargHunterAttackBlocked(g,h)||attacks().crossbowUnloaded(g,h))return [];
   const plan=cardPlan(g,uid);
   if(!plan)return [];
   return healing().perfectFinaleMoves(g,h,plan.cost).filter(move=>move.t.revealed!==false&&!move.t.unrevealed&&nearby(g,move.key).length);
@@ -41,6 +41,7 @@
  function move(g,h,request={},context={}){
   const error=eligible(g,h,context);
   if(error)return {error};
+  if(world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
   const plan=cardPlan(g,request.cardUid),selected=moves(g,h,request.cardUid,context).find(row=>row.key===request.tileKey);
   if(!plan)return {error:'You must hold the submitted Rampage card.'};
   if(!selected||!context.commandId)return {error:'Rampage requires 2 Actions and a connected revealed Location with a visible Enemy.'};
@@ -58,7 +59,7 @@
   (actor.discard??=[]).push(plan.card);
   Object.assign(status().position(g,h),{x,y});
   g[field]={id:context.commandId,scope:scope(g),stage:'primary',fromKey,tileKey,cardUid:request.cardUid,attacks:[]};
-  world().heroMoved(g,h,fromKey,context);
+  world().heroMoved(g,h,fromKey,{...context,arrowsMove:selected.arrows});
   healing().entryPassives(g,[h],tileKey,request,context,h);
   context.log?.(`Rampage: Garruk moves to ${dest.name} and discards Rampage.`);
   const entryReceipt=healing().makeEntryReceipt(g,h,tileKey,context);
@@ -68,7 +69,7 @@
  }
  function targets(g,h){
   const progress=current(g,h);
-  if(!progress||progress.tileKey!==position(g))return [];
+  if(!progress||progress.tileKey!==position(g)||world().wargHunterAttackBlocked(g,h)||attacks().crossbowUnloaded(g,h))return [];
   return nearby(g,progress.tileKey).filter(row=>!progress.attacks.some(hit=>hit.enemyId===enemyId(row)));
  }
  function strike(g,h,request={},context={}){
@@ -80,10 +81,11 @@
   if(request.enemyId===null&&!options.length){
    progress.stage='finished';return {declined:true,rampage:progress};
   }
+  if(world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
   const selected=options.find(row=>enemyId(row)===request.enemyId);
   if(!selected)return {error:'Choose a different visible Enemy in Rampage’s destination.'};
   const W=world(),A=attacks(),S=status(),body=unit(g),basic=progress.stage==='bonus';
-  if(A.crossbowUnloaded(g,h))return {error:A.crossbowError};
+  if(A.crossbowUnloaded(g,h))return {error:A.reloadError(g,h)};
   const weaponId=S.has(body,'Disarmed')?null:g.equipped?.[h]?.Weapon??null;
   const item=weaponId&&instances().equippedAt(g,h,'Weapon'),physical=!!A.equipment[weaponId]?.weapon;
   const ranged=physical&&/ranged|long range/i.test(A.equipment[weaponId]?.range||'');
@@ -95,7 +97,7 @@
   const etching=physical&&A.etchedWeaponAttack?.(g,h,{tileKey:target.key,basic:true});
   if(etching)hit.etchedWeapon1061=etching;
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
-  const value=A.resolve(g,h,{key:target.key}).attackValue+(basic?0:2)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
+  const value=A.resolve(g,h,{key:target.key},{enemy:target.en}).attackValue+(basic?0:2)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
   const armor=Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit));
   const hpBefore=Number(target.en.hp);
   const result=W.damageEnemy(g,target.en,Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)),hit,

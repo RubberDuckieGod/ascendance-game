@@ -27,6 +27,7 @@
   return {id,instanceId:item?.instanceId??null};
  }
  function targets(g,inProgress=receipt(g)){
+  if(world().wargHunterAttackBlocked(g,hero)||attacks().crossbowUnloaded(g,hero))return [];
   const W=world(),S=status();
   const from=W.key(S.position(g,hero)),moves=new Map(healing().stormBladesMoves(g,hero).map(move=>[move.key,move]));
   const already=new Set((inProgress?.attacks||[]).flatMap(hit=>[hit.targetId,hit.enemyId]));
@@ -35,7 +36,9 @@
  }
  function finishIfNoTarget(g,h){
   const stage=pending(g,h);
-  if(stage&&!stage.selected&&!maul().pending(g,h).length&&!targets(g,stage).length)stage.finished=true;
+  if(stage&&!maul().pending(g,h).length&&(world().wargHunterAttackBlocked(g,h)||!stage.selected&&!targets(g,stage).length)){
+   stage.finished=true;delete stage.selected;
+  }
  }
  function options(g,h,{turnHero,passed,prompts}={}){
   const S=status(),body=S.body(g,hero),stage=pending(g,h);
@@ -47,6 +50,7 @@
   if(maul().pending(g,hero).length)return {error:'Resolve the Earthbreaker choice before continuing Storm of Blades.'};
   if(prompts||healing().hasPending(g,hero))return {error:'Resolve the current effect before continuing Storm of Blades.'};
   if(used(g)&&!stage)return {error:'Storm of Blades has already been used this Quest.'};
+  if(!stage&&world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
   const weapon=currentWeapon(g);
   if(!weapon)return {error:'Lucien’s Weapon could not be verified.'};
   return {weapon,continuing:!!stage,targets:targets(g,stage).map(row=>({id:idOf(row),tileKey:row.key,location:row.t.name,name:row.en.name,hp:row.en.hp}))};
@@ -61,6 +65,7 @@
    existing.finished=true;delete existing.selected;
    return {stormPending:false,finished:true};
   }
+  if(W.wargHunterAttackBlocked(g,h))return {error:W.wargHunterSlowReload};
   if(request.choice!=='strike'||!plan.targets.some(row=>row.id===request.targetId))
    return {error:'Choose a different legal Enemy in Lucien’s or a connected Location.'};
   if(request.weapon?.id!==plan.weapon.id||request.weapon?.instanceId!==plan.weapon.instanceId)
@@ -90,7 +95,7 @@
   const actual=guard&&guard.key===target.key&&!S.isConcealed(guard.en)?guard:target;
   if(state.attacks.some(hit=>hit.enemyId===idOf(actual)))return {error:'Storm of Blades already attacked that Enemy.'};
   const exposed=S.has(actual.en,'Exposed'),shadow=exposed&&g.shadowSignal;
-  const value=A.resolve(g,h,{key:actual.key},{primaryWeaponOnly:true}).attackValue;
+  const value=A.resolve(g,h,{key:actual.key},{primaryWeaponOnly:true,enemy:actual.en}).attackValue;
   const penalty=W.enemyAttackPenalty(g,actual.en,attack);
   const armor=Math.max(0,Number(actual.en.armor||0)+Number(S.has(actual.en,'Guarded'))+W.enemyArmor(g,actual.en,attack));
   const marked=Number(S.has(actual.en,'Marked')&&Number(actual.en.markedUntilRound||0)>=g.round);

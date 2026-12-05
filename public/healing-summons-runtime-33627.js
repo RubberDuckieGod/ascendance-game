@@ -30,13 +30,30 @@ function markers(){
  }
  const h=controlledHero(),turret=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='turret'&&p.owner===h),wolf=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='wolf'&&p.owner===h),choice=R.passiveChoices(g,h)[0],rocket=R.body(g,h)?.rocketBootsMove1068,grand=R.grandReceipt(g,h);
  const finale=R.perfectFinaleReceipt(g,h),crown=g?.equipped?.[h]?.Accessory?.includes('EQ109');
- const hasActions=wolf||turret||choice||rocket||grand||crown||finale;
+ const restoration=remote()&&R.currentRestoration1061(g),restorationOffer=restoration&&R.restorationOffer1061(g,h);
+ const restorationControls=restoration&&(restorationOffer||h==='Elara');
+ const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls;
  let panel=document.getElementById('healingSummonActions33627');
  if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
  let finaleControls=finale&&panel?.querySelector('#perfectFinaleControls1061');
  if(panel){
   for(const child of Array.from(panel.children))if(child!==finaleControls)child.remove();
   panel.hidden=!hasActions;panel.style.display=hasActions?'flex':'none';
+ }
+ if(panel&&restorationControls){
+  if(h==='Elara')for(const id of ['pass32521','end','attack']){
+   const control=document.getElementById(id);if(control)control.disabled=true;
+  }
+  const name=R.CARDS[restoration.cardId].name,recipient=restoration.recipients[restoration.selections.length];
+  const state=document.createElement('span');state.setAttribute('role','status');
+  state.textContent=restorationOffer?`${name}: choose your Hero’s benefit.`:`${name}: waiting for ${heroDisplayName(recipient)}.`;
+  panel.appendChild(state);
+  const button=(id,label,handler)=>{
+   const control=document.createElement('button');control.type='button';control.id=id;control.textContent=label;
+   control.disabled=pending||!mpConnected()||!mpJoinReady;control.onclick=handler;panel.appendChild(control);
+  };
+  if(restorationOffer)button('restorationAnswer1061','Choose '+name,()=>answerRestoration1061(h,restorationOffer));
+  button('restorationCancel1061','Cancel '+name,()=>cancelRestoration1061(h,restoration.id));
  }
  if(panel&&crown&&R.rallyingPresenceState){
   const quote=R.rallyingPresenceState(g,h),button=document.createElement('button');
@@ -63,7 +80,7 @@ function markers(){
   }
   if(finaleControls.dataset.snapshot!==snapshot){
    finaleControls.dataset.snapshot=snapshot;finaleControls.replaceChildren();
-   const label=document.createElement('span');label.textContent='Perfect Finale · '+finale.steps+'/2 Moves · '+finale.attacked.length+'/3 Attacks';
+   const label=document.createElement('span');label.textContent='Perfect Finale · '+finale.steps+'/2 Moves · '+finale.attacked.length+'/3 Targets';
    finaleControls.appendChild(label);
    const button=(text,handler)=>{
     const el=document.createElement('button');el.type='button';el.textContent=text;el.disabled=blocked;el.onclick=handler;finaleControls.appendChild(el);return el;
@@ -134,11 +151,31 @@ function chooseOptions(h,label,options,max){
  const out=[first];if(max>1){const rest=options.filter(x=>x!==first),raw=prompt(label+': choose a second different option (0 = Done)\n'+rest.map((x,i)=>`${i+1}. ${x}`).join('\n')+'\n0. Done');if(raw===null)return null;if(raw!=='0'){const selected=rest[Number(raw)-1];if(!selected)return null;out.push(selected)}}
  const condition=out.includes('cleanse')?conditionChoice(h,label+': choose Condition'):undefined;if(condition===null)return null;return {hero:h,options:out,condition};
 }
+async function answerRestoration1061(h,offer){
+ if(pending||!offer)return;
+ const name=R.CARDS[offer.cardId].name;
+ const choice=chooseOptions(h,`${name} — ${heroDisplayName(h)}`,offer.options,offer.maximum);
+ if(!choice)return;
+ pending=true;
+ try{
+  const out=await globalThis.ascMechanics33621.command('ANSWER_RESTORATION_1061',{
+   draftId:offer.id,options:choice.options,condition:choice.condition,
+  },h);
+  if(!out?.error&&out?.cost&&h==='Elara')await resolvePassives(h);
+ }finally{pending=false;render()}
+}
+async function cancelRestoration1061(h,draftId){
+ if(pending)return;
+ pending=true;
+ try{await globalThis.ascMechanics33621.command('CANCEL_RESTORATION_1061',{draftId},h)}
+ finally{pending=false;render()}
+}
 let grandInFlight=null;
 function miraDirectDamage(h,q,amount,label){
  if(!q?.en||Number(q.en.hp)<=0)return;
  const W=globalThis.ascEnemyWorld1074,S=globalThis.ascStatusRules33627;
- const source=W?.flamingLongswordCopy(g,h)?{attackerId:h,attackerKind:'hero',isAttack:false,weaponAttack:false}:undefined;
+ const source=W?.flamingLongswordCopy(g,h)||W?.bloodletterAxe(g,h)?
+  {attackerId:h,attackerKind:'hero',isAttack:false,weaponAttack:false}:undefined;
  const damage=S.damage(q.en,amount,source);
  log(label+': '+q.en.name+' suffers '+damage+' direct damage.');
  if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(e=>e!==q.en);creditKill(h,q.en,label);window.q001AfterEnemyDefeat?.()}
@@ -293,7 +330,18 @@ async function play(card){
   const holy=R.consecrated(g,`${R.position(g,h).x},${R.position(g,h).y}`),prayer=card.id==='H003-013';args.selections=[];
   let selected=[];
   if(prayer){const pool=[...options.heroes];for(let i=0;i<2&&pool.length;i++){const answer=prompt(`${card.name}: choose Hero ${i+1} of up to 2 (0 = Done)\n`+pool.map((who,j)=>`${j+1}. ${heroDisplayName(who)}`).join('\n')+'\n0. Done');if(answer===null)return {cancelled:true};if(answer==='0')break;const who=pool[Number(answer)-1];if(!who)return {cancelled:true};selected.push(who);pool.splice(pool.indexOf(who),1)}}else selected=[...options.heroes];
-  if(!selected.length)return {cancelled:true};let prayerBothUsed=false;
+  if(!selected.length)return {cancelled:true};
+  if(remote()){
+   const begin={cardId:card.id,cardUid:card.uid,...(prayer?{recipients:selected}:{})};
+   if(R.body(g,h).supportInnateRound!==g.round){
+    begin.graceHero=choose(options.heroes,'Divine Grace: choose the Hero here to recover 1 Health',heroDisplayName,true);
+    if(!begin.graceHero)return {cancelled:true};
+   }
+   pending=true;
+   try{return await globalThis.ascMechanics33621.command('BEGIN_RESTORATION_1061',begin,h)}
+   finally{pending=false;render()}
+  }
+  let prayerBothUsed=false;
   for(const who of selected){const both=holy&&(!prayer||!prayerBothUsed)&&(!prayer||confirm(`${card.name}: let ${heroDisplayName(who)} both recover 1 Health and remove one Condition?`));
    let selection;if(prayer&&both){const condition=conditionChoice(who,card.name+': choose Condition');if(condition===null)return {cancelled:true};selection={hero:who,options:['heal','cleanse'],condition};prayerBothUsed=true}else selection=chooseOptions(who,`${card.name} — ${heroDisplayName(who)}`,prayer?['heal','cleanse']:['heal','cleanse','inspired'],both?2:1);
    if(!selection)return {cancelled:true};args.selections.push(selection);

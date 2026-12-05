@@ -95,3 +95,23 @@ test('Titan Unbound restores only the authority receipt and allows decline with 
  const injected=structuredClone(g);T.preserve({campaign:g.campaign},injected);
  assert.equal(T.receipt(injected),null);
 });
+
+test('EQ114 Titan Unbound ends its valid follow-up at the second Attack and never offers a third',()=>{
+ const {g,primary,extra,actor}=fixture();
+ g.equipped.Garruk.Weapon='EQ114';
+ g.equippedInstances1061.Garruk.Weapon.id='EQ114';
+ assert.equal(T.start(g,'Garruk',context).cost,1);
+ W.damageEnemy(g,primary,1,{attackerId:'Garruk',isAttack:true,eventId:'first'});
+ const offer=T.offer(g,'Garruk',{eventId:'first',enemyId:primary.roomEnemyId3301},context);
+ assert.equal(offer?.id,'first');
+ const second=T.resolve(g,'Garruk',{offerId:offer.id,targetId:extra.roomEnemyId3301},context);
+ assert.ok(second.attack.damage>0);
+ assert.equal(actor.actions,2);
+ assert.equal(T.pending(g),null);
+ assert.equal(T.offer(g,'Garruk',{eventId:'second',enemyId:extra.roomEnemyId3301},context),null);
+ T.receipt(g).offer=offer; // An older saved follow-up cannot authorize a third hit.
+ assert.deepEqual(T.targets(g),[]);
+ const saved=structuredClone(g);
+ assert.match(T.resolve(g,'Garruk',{offerId:offer.id,targetId:extra.roomEnemyId3301},context).error,/Slow Reload/);
+ assert.deepEqual(g,saved);
+});

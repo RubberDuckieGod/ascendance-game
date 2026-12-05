@@ -48,8 +48,8 @@ function ropeMoves1061(g,h,itemKey){
   if(blockedKeys.some(key=>g.blockedConnections?.[key]||g.campaign?.blockedConnections?.[key]))continue;
   const cost=W.moveCost(g,h,edge.key,{free:true});
   if(!cost.allowed)continue;
-  const total=baseCost+Number(cost.penalties||0)+Number(cost.barricade||0);
-  if(total<=available)moves.push({tileKey:edge.key,name:dest.name||edge.key,cost:total});
+  const total=baseCost+Number(cost.penalties||0)+Number(cost.barricade||0)+Number(cost.arrows?.cost||0);
+  if(total<=available)moves.push({tileKey:edge.key,name:dest.name||edge.key,cost:total,...(cost.arrows?{arrows:cost.arrows}:{})});
  }
  if(!moves.length)return {error:'No legal connected revealed Location for Rope & Grapnel.'};
  return {moves,fromKey,free,index};
@@ -61,7 +61,7 @@ function useRope1061(g,h,args){
  const H=healingRules33627(),W=ropeWorld1061(),{fromKey,free,index}=check,b=body(g,h),to=chosen.tileKey,[x,y]=to.split(',').map(Number);
  b.actions-=chosen.cost;if(free)b.freeConsumable32526=false;
  discardUsedLoot(g,g.inventory[h],index);Object.assign(pos(g,h),{x,y});
- W.heroMoved(g,h,fromKey);
+ W.heroMoved(g,h,fromKey,{arrowsMove:chosen.arrows});
  H.entryPassives(g,[h],to,{}, {actor:h},h);
  const entryReceipt=H.makeEntryReceipt(g,h,to,{});
  const message=`${h} uses Rope & Grapnel to enter ${chosen.name} and discards it.`;
@@ -478,12 +478,12 @@ function useDamageConsumable1089(g,h,args={}){
  const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
  if(!world)return {error:'Enemy rules are unavailable.'};
  const origin=world.key(p),statusOnly=item.slowed||item.stunned;
- if(!origin||!g.tiles?.[origin]||!args.enemyId&&!(statusOnly&&args.localEnemy))return {error:'Choose a living Enemy within this consumable’s range.'};
+ if(!origin||!g.tiles?.[origin]||!args.enemyId&&!args.localEnemy)return {error:'Choose a living Enemy within this consumable’s range.'};
  const locations=[origin];
  if(item.connected)locations.push(...world.edges(g,origin).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
  let targetKey,en;
  for(const location of locations){
-  en=g.tiles?.[location]?.enemies?.find(enemy=>Number(enemy.hp)>0&&(args.enemyId?enemy.roomEnemyId3301===args.enemyId:statusOnly&&enemy===args.localEnemy));
+  en=g.tiles?.[location]?.enemies?.find(enemy=>Number(enemy.hp)>0&&(args.localEnemy?enemy===args.localEnemy:enemy.roomEnemyId3301===args.enemyId));
   if(en){targetKey=location;break}
  }
  if(!en)return {error:'Choose a living Enemy within this consumable’s range.'};
@@ -492,16 +492,18 @@ function useDamageConsumable1089(g,h,args={}){
  if(--inventory[index].qty===0)inventory.splice(index,1);
  (g.lootDiscard??=[]).push(itemId);
  const attack={attackerId:h,attackerKind:'hero',isAttack:false,ranged:targetKey!==origin,melee:targetKey===origin,damageType:item.burning?'Fire':'Physical',eventId:args.commandId};
- const {damage,defeated:killed}=statusOnly?{damage:0,defeated:false}:world.damageEnemy(g,en,item.amount,attack);
+ const {damage,defeated:killed}=statusOnly?{damage:0,defeated:false}:world.damageEnemy(g,en,item.amount,attack,{log:args.log});
  const currentTarget=world.find(g,en);
  const condition=item.slowed?'Slowed':item.stunned?'Stunned':item.burning?'Burning':null;
  let applied=false;
  if(killed){
+  args.creditDefeat?.(en);
   if(!en._killOwner32521){
    en._killOwner32521=h;en._heroKillCredited32519=h;g.heroKills3259??={};
    g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1;
   }
   if(currentTarget)currentTarget.t.enemies=currentTarget.t.enemies.filter(enemy=>enemy!==en);
+  args.afterDefeat?.();
  }else if(condition&&currentTarget){
   const random=args.random||Math.random,context=world.context(g,en,{randomRoll:1+Math.floor(random()*6),statusHarmful:true});
   const rule=world.A.statusApplication(context,context.enemy,condition);
@@ -660,7 +662,7 @@ function action(g,h,op,args={}){
   b.actions--;consume(g,h,'LT009');
   if(!existing){const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;healing.grant(g,h,'Inspired',{},h);}
   statuses.recordTemporaryApplication(b,'Inspired',{wasPresent:existing,source:'LT009',round:g.round,token:b.statusActivation33627?.start||statuses.activationToken(g,h),duration:'Until the end of your next turn.'});
-  return {cost:1,inspired:true,preservedExisting:existing};
+  return {cost:1,inspired:statuses.has(b,'Inspired'),preservedExisting:existing};
  }
  if(op==='REST'){
   if((t?.enemies||[]).some(e=>e.hp>0))return {error:'Cannot Rest while Engaged.'};
@@ -673,13 +675,13 @@ function action(g,h,op,args={}){
   const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   const lifeStance=equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g);
   const amount=3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+2*Number(lifeStance)+healingRules33627().chaliceRestBonus(g,h);
-  const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round}));
+  const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round,game:g,hero:h}));
   b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
   const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)discardUsedLoot(g,inventory,item);return {heal,draw:Number(regrouped),cost,rations};
  }
- if(op==='RELOAD_EXPLOSIVE_CROSSBOW_1061'){
+ if(op==='RELOAD_EXPLOSIVE_CROSSBOW_1061'||op==='RELOAD_HEAVY_CROSSBOW_1061'){
   const attack=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
-  return attack.reloadCrossbow(g,h,{turnHero:args.turnHero});
+  return attack.reloadCrossbow(g,h,{turnHero:args.turnHero,weaponId:op==='RELOAD_HEAVY_CROSSBOW_1061'?'EQ054':'EQ057'});
  }
  if(op==='RELOAD'){
   if(!equipped(g,h,'EQ055'))return {error:'Equip Repeating Crossbow first.'};if(b.actions<1)return {error:'Reload needs 1 Action.'};if((s.rapidUses||0)===0)return {error:'Magazine is already full.'};b.actions--;s.rapidUses=0;return {cost:1};

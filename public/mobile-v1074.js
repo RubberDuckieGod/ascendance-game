@@ -60,19 +60,56 @@ function syncWagonAction(){
  button.disabled=original.disabled||!!viewedHero;
  text(help,viewedHero?'Return to your Hero to escort a Wagon.':by('q002EscortHelp33627')?.textContent||'');
 }
+const q001ActionIds=['q001Villager','q001Fire'];
+const liveActionIds=['startTurn33618','pass32521',...q001ActionIds];
+function syncActionSheet(){
+ const sheet=by('phoneMore1074');
+ if(sheet?.classList.contains('hidden'))return;
+ const help=by('phoneStonebrookHelp1074'),messages=new Map();
+ for(const b of sheet?.querySelectorAll('button[data-phone-live-action]')||[]){
+  const original=by(b.dataset.phoneLiveAction);
+  b.hidden=!visibleControl(original);
+  b.disabled=!original||original.disabled||!!viewedHero;
+  if(!original)continue;
+  text(b,original.textContent.trim());b.title=original.title;
+  if(!q001ActionIds.includes(original.id))continue;
+  const description=by(original.getAttribute('aria-describedby'));
+  const reason=viewedHero?'Return to your Hero to help Stonebrook.':description?.textContent;
+  if(!b.hidden&&reason){
+   if(!messages.has(reason))messages.set(reason,`phoneHelp-${original.id}`);
+   b.setAttribute('aria-describedby',messages.get(reason));
+  }else b.removeAttribute('aria-describedby');
+ }
+ if(help)html(help,[...messages].map(([reason,id])=>`<p id="${id}">${esc(reason)}</p>`).join(''));
+}
 function openMore(){
  ensure();moreOpener=document.activeElement;text(by('phoneMoreTitle1074'),'Actions');
  const body=by('phoneMoreBody1074');body.replaceChildren();
+ const patrol=document.querySelector('[data-scout-patrol-choice]');
+ if(!viewedHero&&patrol&&!patrol.hidden){
+  const revealed=patrol.querySelector('span');
+  if(revealed?.textContent){
+   const summary=document.createElement('p');summary.className='phoneLocationRule1074';
+   summary.textContent=revealed.textContent;body.append(summary);
+  }
+ }
  const heroActions=controls(),questActions=[...by('questObjectivePanel')?.querySelectorAll('button')||[]].filter(visibleControl);
+ for(const id of ['startTurn33618','pass32521']){
+  const original=by(id);if(original&&!heroActions.includes(original))heroActions.push(original);
+ }
  const groups=[['Hero Actions',heroActions],['Quest Actions',questActions]];
  if(questActions.some(button=>button.id==='q002MoveWagon'))groups.reverse();
  for(const [title,buttons]of groups){
   if(!buttons.length)continue;
   const heading=document.createElement('h3');heading.textContent=title;body.append(heading);
+  if(buttons.some(button=>q001ActionIds.includes(button.id))){
+   const help=document.createElement('div');help.id='phoneStonebrookHelp1074';help.className='muted';help.setAttribute('role','status');body.append(help);
+  }
   const list=document.createElement('div');list.className='phoneMoreButtons1074';
   for(const original of buttons){
    const b=document.createElement('button'),resolve=currentControl(original);
    b.textContent=original.textContent.trim();b.disabled=original.disabled||!!viewedHero;
+   if(liveActionIds.includes(original.id))b.dataset.phoneLiveAction=original.id;
    if(original.id==='q002MoveWagon'){
     const help=document.createElement('p');help.id='phoneWagonHelp1074';help.className='muted';body.append(help);
     b.id='phoneMoveWagon1074';b.setAttribute('aria-describedby',help.id);
@@ -90,7 +127,7 @@ function openMore(){
  entries.push(['Hero abilities',()=>window.ascMobile3361?.openDrawer?.('hero')],['Sound Settings',()=>window.ascendanceAudio33617?.showSettings?.()]);
  if(window.ascPartyChat1078?.available?.())entries.push(['Party Chat',()=>window.ascPartyChat1078.open()]);
  for(const [label,fn]of entries){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{closeMore();fn()};tools.append(b)}
- body.append(tools);showMore();
+ body.append(tools);showMore();syncActionSheet();
 }
 function showMore(){by('phoneMore1074').classList.remove('hidden');flag(document.body,'ascPhoneSheet1074',true);by('phoneMoreClose1074').focus({preventScroll:true})}
 function closeMore(){by('phoneMore1074')?.classList.add('hidden');flag(document.body,'ascPhoneSheet1074',false);if(moreOpener?.isConnected)moreOpener.focus({preventScroll:true});moreOpener=null}
@@ -99,7 +136,39 @@ function openLocation(){
  const rules=[['Terrain',t.terrain||t.type||'—'],['Special rules',t.special||'None.'],['First reveal',t.reveal||'None.'],['Ongoing effect',t.ongoing||'None.']];
  const body=by('phoneMoreBody1074');
  html(body,rules.map(([label,value])=>`<section class="phoneLocationRule1074"><h3>${label}</h3><p>${esc(value)}</p></section>`).join(''));
+ const ritual=document.createElement('section');ritual.id='phoneRitualCircle1061';ritual.className='phoneLocationRule1074';
+ body.prepend(ritual);syncRitualDetails(t);
  window.ascBattlefieldInspector1061?.renderPhoneDetails(body,h);showMore();
+}
+function syncRitualDetails(tile){
+ const host=by('phoneRitualCircle1061');if(!host)return;
+ const rules=window.ascFirstVisit1061;
+ const source=viewedHero?null:by('ritualCircle1061');
+ const count=rules?.ritualCircle(tile)?rules.ritualTokens(tile):null;
+ const reveal=source?.querySelector('[data-ritual-reveal-prompt]')?.textContent||'';
+ const actions=[...source?.querySelectorAll('button')||[]];
+ const state=JSON.stringify([count,reveal,actions.map(button=>[button.textContent,button.disabled])]);
+ if(host.dataset.ritualState===state)return;
+ host.dataset.ritualState=state;
+ host.hidden=count===null&&!reveal;
+ host.replaceChildren();
+ if(host.hidden)return;
+ const heading=document.createElement('h3');heading.textContent='Ritual Circle';host.append(heading);
+ if(count!==null){
+  const tokens=document.createElement('p');tokens.textContent=`Ritual Tokens: ${count}/3`;host.append(tokens);
+ }
+ if(reveal){
+  const prompt=document.createElement('p');prompt.textContent=reveal;host.append(prompt);
+ }
+ for(const original of actions){
+  const button=document.createElement('button');
+  button.type='button';button.textContent=original.textContent;button.disabled=original.disabled;
+  button.onclick=()=>{
+   const current=[...by('ritualCircle1061')?.querySelectorAll('button')||[]].find(control=>control.textContent===button.textContent);
+   if(!viewedHero&&current&&!current.disabled)current.click();
+  };
+  host.append(button);
+ }
 }
 function setView(next){view=next;closeMore();render();if(next==='map')requestAnimationFrame(()=>centerMap())}
 function openMap(){setView('map')}
@@ -177,14 +246,17 @@ function render(){
  text(by('phoneLocation1074'),t.name||'Current Location');text(by('phoneTerrain1074'),[t.terrain||t.type,'CURRENT LOCATION'].filter(Boolean).join(' · '));
  text(by('phoneLocationSub1074'),'Here: '+roster().filter(who=>tileKey(point(who))===tileKey(point(h))).join(' · '));
  text(by('phoneQuestName1074'),game().campaign?.currentQuest||'Objectives');by('phoneQuest1074').title=by('questTitle')?.textContent||'Quest and objectives';
- renderTurn();miniMap(h);renderEnemies(t);renderParty();syncWagonAction();window.ascBattlefieldInspector1061?.renderPhone(h);
+ renderTurn();miniMap(h);renderEnemies(t);renderParty();syncWagonAction();syncActionSheet();syncRitualDetails(t);window.ascBattlefieldInspector1061?.renderPhone(h);
  const dock=by('ascMobileDock3361'),map=dock?.querySelector('[data-pane="map"]');if(map){map.innerHTML='<span aria-hidden="true">◆</span><br>Location';map.setAttribute('aria-label','Current Location');map.onclick=()=>{viewedHero=null;window.ascMobile3367?.close?.();window.ascMobile3361?.closeDrawers?.();setView('battle')}}
 }
 function install(){
  if(installed)return;installed=true;ensure();window.ascStatusInfo1081?.sync();
  const prior=window.render;if(typeof prior==='function')window.render=function(){const out=prior.apply(this,arguments);window.ascStatusInfo1081?.sync();schedule();return out};
  for(const id of ['board','phase','status','heroSummaryName','questTitle','heroSummaryStatuses']){const el=by(id);if(el)new MutationObserver(schedule).observe(el,{childList:true,subtree:true,characterData:true})}
- const objectives=by('questObjectivePanel');if(objectives)new MutationObserver(schedule).observe(objectives,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','hidden']});
+ for(const id of ['questObjectivePanel','locPanel']){
+  const panel=by(id);
+  if(panel)new MutationObserver(schedule).observe(panel,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['disabled','hidden']});
+ }
  new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['class','data-asc-adventure-active']});
  const lobby=by('gameLobby');if(lobby){new MutationObserver(schedule).observe(lobby,{attributes:true,attributeFilter:['class','style']});
  // Native selection rebuilds its card rail. Restore the swipe position and

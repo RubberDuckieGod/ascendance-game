@@ -6,21 +6,67 @@ let installed=false,pending=false,q001Pending=false,q002Pending=false,tracked=nu
 const portraitChoice=new Map();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 const roomReady=()=>typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
+const q001Actions=[['q001Villager','villager'],['q001Fire','fire']];
 function itemText(q){const reward=q?.armoryReward33627,def=reward&&equipmentById(reward.item);return reward?`${reward.item} — ${def?.name||reward.name||reward.item}`:''}
+function q001RoomAvailability(h,kind){
+ const turn=window.ascRoomTurn33618?.state?.();
+ if(q001Pending)return {reason:'Waiting for the room to confirm your Action.'};
+ if(!R.q001Active(g))return {reason:'This Stonebrook objective is unavailable.'};
+ if(!roomReady()||!turn||!mpCanControl(h))return {reason:'Reconnect as your Hero to help Stonebrook.'};
+ if(turn.resolving||turn.phase!=='Hero Phase')return {reason:'Wait for the next Hero Phase.'};
+ if(heroDefeated(h))return {reason:'Your Hero must be standing to take this Action.'};
+ if(turn.passed?.[h])return {reason:'Your turn is complete. Held Actions are reserved for Reactions.'};
+ if(turn.turnHero!==h)return {reason:turn.turnHero?`Wait for ${heroDisplayName(turn.turnHero)} to finish their turn.`:'Choose Start My Turn to help Stonebrook.'};
+ if(pLoc)return {reason:'Place the revealed Location first.'};
+ if(pSearch)return {reason:'Finish the pending Search first.'};
+ if(pEnc)return {reason:'Resolve the pending Travel Encounter first.'};
+ const resources=g.partyResourceSources1058;
+ const witness=resources?.scope===window.ascPartyResources1058?.scope(g)&&resources?.witness;
+ if(turn.pendingByHero?.[h]||window.ascPartyResourceExtras1058?.pending(g)||witness&&!witness.resolved)
+  return {reason:'Resolve the pending effect first.'};
+ return R.q001ObjectiveEligibility(g,h,kind);
+}
 function renderQ001Controls(){
- if(typeof g==='undefined'||!g||g.campaign?.currentQuest!=='Q001'||!remote())return;
- const h=controlledHero(),turn=window.ascRoomTurn33618?.state?.();
- for(const [id,kind] of [['q001Villager','villager'],['q001Fire','fire']]){
-  const b=document.getElementById(id);if(!b)continue;
-  const a=R.q001ObjectiveEligibility(g,h,kind);
-  b.disabled=q001Pending||!roomReady()||!a.ok||!turn||turn.turnHero!==h||turn.resolving||turn.passed?.[h]||!!turn.pendingByHero?.[h];
-  b.title=a.ok?'Spend 1 Action; the room commits the shared objective.':a.reason;
+ const current=typeof g!=='undefined'&&g?.campaign?.currentQuest==='Q001'&&remote();
+ let help=document.getElementById('q001ObjectiveHelp33627');
+ if(!current){
+  if(help&&!help.hidden){
+   help.hidden=true;
+   for(const [id] of q001Actions){const b=document.getElementById(id);b?.removeAttribute('aria-describedby');b?.removeAttribute('title')}
+  }
+  return;
+ }
+ const h=controlledHero(),buttons=q001Actions.map(([id,kind])=>({b:document.getElementById(id),kind,a:q001RoomAvailability(h,kind)}));
+ if(buttons.some(({b})=>!b))return;
+ if(!help){
+  help=document.createElement('div');help.id='q001ObjectiveHelp33627';help.className='muted';help.setAttribute('role','status');
+  for(const {kind} of buttons){
+   const line=document.createElement('p');line.id=`q001ObjectiveHelp-${kind}`;line.hidden=true;help.append(line);
+  }
+  buttons[0].b.parentElement.before(help);
+ }
+ help.hidden=false;
+ const descriptions=new Map();
+ for(const {b,kind,a} of buttons){
+  b.disabled=!a.ok;
+  const title=a.ok?(kind==='fire'?'Spend 1 Action to remove one Fire Token.':'Spend 1 Action to rescue one Villager.'):a.reason;
+  if(b.title!==title)b.title=title;
+  const line=document.getElementById(`q001ObjectiveHelp-${kind}`);
+  const shared=descriptions.get(a.reason);
+  line.hidden=!!a.ok||!!shared;
+  if(a.ok)b.removeAttribute('aria-describedby');
+  else{
+   if(!shared){
+    descriptions.set(a.reason,line.id);
+    if(line.textContent!==a.reason)line.textContent=a.reason;
+   }
+   b.setAttribute('aria-describedby',shared||line.id);
+  }
  }
 }
 async function roomQ001Objective(kind){
- if(q001Pending)return false;
- const h=controlledHero(),a=R.q001ObjectiveEligibility(g,h,kind),turn=window.ascRoomTurn33618?.state?.();
- if(!roomReady()||!a.ok||!turn||turn.turnHero!==h||turn.resolving||turn.passed?.[h]||turn.pendingByHero?.[h]){log(a.reason||'Start your turn or finish the pending effect first.');renderQ001Controls();return false}
+ const h=controlledHero(),a=q001RoomAvailability(h,kind);
+ if(!a.ok){if(!q001Pending)log(a.reason);renderQ001Controls();return false}
  q001Pending=true;renderQ001Controls();
  try{
   const result=await window.ascMechanics33621.command('Q001_OBJECTIVE_1065',{kind},h);
@@ -163,7 +209,7 @@ function install(){
  const encounterButton=document.getElementById('resolveEnc');if(encounterButton)encounterButton.onclick=()=>window.resolveEnc();
  const legacyQ001=window.q001SpendAction;
  if(typeof legacyQ001==='function')window.q001SpendAction=function(kind){return remote()?roomQ001Objective(kind):legacyQ001.apply(this,arguments)};
- for(const [id,kind] of [['q001Villager','villager'],['q001Fire','fire']]){const button=document.getElementById(id);if(button)button.onclick=()=>window.q001SpendAction(kind)}
+ for(const [id,kind] of q001Actions){const button=document.getElementById(id);if(button)button.onclick=()=>window.q001SpendAction(kind)}
  window.q002MoveWagon=moveQ002;
  const wagonButton=document.getElementById('q002MoveWagon');if(wagonButton)wagonButton.onclick=()=>window.q002MoveWagon();
  const q001World=window.q001EndWorldPhase;

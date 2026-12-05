@@ -25,6 +25,7 @@ function choose(list,label,fmt=x=>String(x)){if(!list?.length)return null;if(lis
 function cname(x){return typeof x==='string'?x:x?.name}
 function harmfulEnemy(en){return !!(en?.conditions||[]).some(x=>HARMFUL.includes(cname(x)))}
 function tags(x){return String([x?.name,x?.type,x?.family,x?.traits,x?.keywords,x?.damage,x?.rules].flat().filter(Boolean).join(' ')).toLowerCase()}
+function apprenticeWandSpell(h,c){return !!globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ069')&&/\bSpell\b/i.test(c?.traits||'')}
 function enemyTags(en){return String([en?.name,en?.type,en?.family,en?.traits].flat().filter(Boolean).join(' ')).toLowerCase()}
 function tileRef(t){for(const [k,v] of Object.entries(G()?.tiles||{}))if(v===t){let [x,y]=k.split(',').map(Number);return{k,t:v,x,y}}return null}
 function enemyRef(en){try{return globalThis.findE?.(en)||null}catch(_){return null}}
@@ -37,14 +38,19 @@ function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,
 function isConsecratedTile(h){let t=curTile(h);return /consecrated/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.consecrated32526}
 function naturalTile(h){let t=curTile(h);return /(forest|woods|grove|swamp|plains|river|nature)/i.test(String([t?.name,t?.terrain,...(t?.traits||[])].join(' ')))}
 function encKey(){let gg=G();return gg?.activeEncounter320?.token||`${gg?.campaign?.currentQuest||'QUEST'}:${gg?.campaign?.day??0}:${gg?.campaign?.questAttempt??gg?.campaign?.attempt??0}`}
-function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v)return false;s[k]=v;return true}
+function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
 function markCardOnce1085(h,c,key){
  const frame=equipmentCardCast1085;
  if(!frame||frame.hero!==h||!c||!frame.card||String(frame.card.id||'')!==String(c.id||''))return markOnce(h,key,'round');
  if(!frame.uses.has(key))frame.uses.set(key,markOnce(h,key,'round'));
  return frame.uses.get(key);
 }
-function used(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey();return s[`${key}:${scope}`]===v}
+function used(h,key,scope='round'){
+ if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);
+ const game=G(),v=scope==='round'?Number(game?.round||0):encKey();
+ if(key==='eq069'&&scope==='round'&&game&&globalThis.ascApprenticeWand1061.used(game,h,v))return true;
+ return es(h)[`${key}:${scope}`]===v;
+}
 function heroHp(h){try{return Number(globalThis.heroCurrentHp?.(h)??st(h)?.hp??0)}catch(_){return 0}}
 function heroMax(h){try{return Number(globalThis.heroMaxHp?.(h)??st(h)?.maxHp??1)}catch(_){return 1}}
 function setHeroHp(h,v){let gg=G(),s=st(h);v=Math.max(0,Number(v||0));if(h==='Aldric')gg.hp=v;else if(s)s.hp=v}
@@ -74,7 +80,7 @@ function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){
  }
  return out;
 }
-function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...((globalThis.ascEnemyWorld1074?.flamingLongswordCopy(G(),h)||globalThis.ascEnemyWorld1074?.steelBattleAxe?.(G(),h))?{attackerId:h,isAttack:false,weaponAttack:false}:{}),...(label==='Equipment bonus damage'?{equipmentRider1061:true}:{}),...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
+function directEnemy(h,q,n,label,damageType='',finaleEquipment1061){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;const world=globalThis.ascEnemyWorld1074,credited=world?.flamingLongswordCopy(G(),h)||world?.steelBattleAxe(G(),h)||world?.bloodletterAxe(G(),h);if(globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,n,{damageType,...(credited?{attackerId:h,isAttack:false,weaponAttack:false}:{}),...(label==='Equipment bonus damage'?{equipmentRider1061:true}:{}),...(finaleEquipment1061?{isAttack:false,finaleEquipment1061}:{})});else q.en.hp=Math.max(0,q.en.hp-Number(n||0));let d=before-q.en.hp;if(d>0)logx(`${label}: ${q.en.name} suffers ${d} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return d}
 function equipmentAttackRiders(h,q,mods){
  if(mods?.post)directEnemy(h,q,mods.post,'Equipment bonus damage');
  if(mods?.firebolt)directEnemy(h,q,1,'Equipment bonus damage','Fire');
@@ -88,9 +94,10 @@ function resolveFreeBasic(h,q,label,finalDamageMod,etched){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
  let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)??q.en.armor??0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
- const weaponAttack=['EQ006','EQ015','EQ024'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
+ const weaponAttack=['EQ006','EQ009','EQ015','EQ024','EQ112'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
  const sundering=globalThis.ascEnemyWorld1074?.steelBattleAxe?.(G(),h);
- if((ctx.whetstoneWeaponId||weaponAttack||etched||sundering)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
+ const bloodletter=globalThis.ascEnemyWorld1074?.bloodletterAxe(G(),h);
+ if((ctx.whetstoneWeaponId||weaponAttack||etched||sundering||bloodletter)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
  logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
  equipmentAttackRiders(h,q,ctx);let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}
@@ -190,16 +197,28 @@ function installMovementAndStats(){
    armor+=globalThis.ascEquipmentInstances1061?.eternalSteelArmor(G(),h)||0;
    if(eq(h,'EQ110'))armor++;
    if(eq(h,'EQ089')&&isConsecratedTile(h))armor++;
-   if(eq(h,'EQ093')&&sameLocEnemyCount(h)>=2)armor++;
+   armor+=globalThis.ascEnemyWorld1074?.fortressPlateArmor(G(),h)||0;
    if(eq(h,'EQ096')&&isArcaneTile(h))armor++;
-   if(es(h).flowingArmorUntilRound>=Number(G()?.round||0))armor++;
    for(const ally of globalThis.partyHeroes?.()||[]){
     if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ026')&&!es(ally).exhausted)armor++;
    }
    return armor;
   };
  }
- if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&(eq(h,'EQ027')||eq(h,'EQ093'))){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
+ if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&eq(h,'EQ027')){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
+}
+
+function dragonsteelAttack(hero,enemy){
+ const game=G(),world=globalThis.ascEnemyWorld1074;
+ if(!world?.dragonsteelLongsword(game,hero))return null;
+ const runtime=globalThis.ascEnemyRuntime1074,source=runtime?.equipmentAttackSource();
+ if(source?.attackerId===hero&&source.weaponAttack!==true)return null;
+ const encounter=runtime?.dragonsteelWindow(hero,enemy);
+ if(encounter&&confirm('Dragonsteel Longsword — declare Dragon Strike for this Attack? (+3 Attack, ignore all Armor; once per Encounter)')){
+  runtime.selectDragonStrike(hero,enemy,encounter);
+  return {bonus:3,ignore:Infinity,notes:['Dragon Strike +3 / ignore all Armor']};
+ }
+ return {bonus:0,ignore:2,notes:[]};
 }
 
 function baseExtraAttackMods(h,c,q,forBasic=false){
@@ -207,17 +226,17 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(forBasic&&typeof globalThis.equipmentAttackContext321==='function'){let x=globalThis.equipmentAttackContext321(h,en)||{};bonus+=Number(x.bonus||0);ignore=Math.max(ignore,Number(x.ignore||0));post+=Number(x.post||0)}
  const statusRules=globalThis.ascStatusRules33627,attackId=globalThis.ascEnemyRuntime1074?.equipmentAttackId?.();
  if(statusRules?.takeWornEdge(G(),h)){bonus+=1;notes.push('Worn Edge +1')}
- if(eq(h,'EQ008')&&s.eq008Enc!==enc&&confirm('Dragonsteel Longsword — Dragon Strike: use once-per-encounter +3 Attack and ignore all Armor?')){bonus+=3;ignore=99;s.eq008Enc=enc;notes.push('Dragon Strike')}
- if(eq(h,'EQ009')&&!G()?.equipped?.[h]?.Shield&&melee){post+=1;notes.push('Versatile two-handed +1 damage')}
- if(eq(h,'EQ010')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq010','round')){bonus+=1;notes.push('Precise Strike +1')}
+ const dragonsteel=dragonsteelAttack(h,en);
+ if(dragonsteel){bonus+=dragonsteel.bonus;ignore=Math.max(ignore,dragonsteel.ignore);notes.push(...dragonsteel.notes)}
  if(statusRules?.takeCleavingEdge(G(),h,attackId)){bonus+=1;notes.push('Cleaving Edge +1')}
- if(eq(h,'EQ016')&&confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?")){globalThis.damageHeroBy?.(h,1,'Reckless Assault');post+=2;notes.push('Reckless Assault +2 damage')}
- if(eq(h,'EQ019')&&globalThis.hasCond?.(en,'Bleeding')){bonus+=1;notes.push('Blood Frenzy +1')}
+ const bloodFrenzy=globalThis.ascEnemyWorld1074?.bloodFrenzy(G(),h,en)||0;
+ if(bloodFrenzy){bonus+=bloodFrenzy;notes.push('Blood Frenzy +1')}
  if(eq(h,'EQ021')&&enemyArmor(en)>0)ignore=Math.max(ignore,1)
  if(eq(h,'EQ026')&&enemyArmor(en)>=3)ignore=99
  if(eq(h,'EQ028'))post+=1
  if(eq(h,'EQ033')&&moves>=2)post+=2
- if(eq(h,'EQ037')&&Number(G().round||0)===1&&markOnce(h,'eq037','enc'))bonus+=2
+ const quickDraw=statusRules?.takeIronDaggerQuickDraw(G(),h)||0;
+ if(quickDraw){bonus+=quickDraw;notes.push(`Quick Draw +${quickDraw}`)}
  if(eq(h,'EQ039')&&harmfulEnemy(en)&&markOnce(h,'eq039','round'))bonus+=1
  if(eq(h,'EQ042')&&Number(en.activatedRound33612||0)!==Number(G().round||0))post+=2
  const deadlyAim=globalThis.ascStatusRules33627?.deadlyAim(G(),h)||0;
@@ -231,9 +250,10 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const firebolt=eq(h,'EQ062')&&(forBasic||c?.id==='BASIC-EQ'||c?.category==='Attack'&&
   /\b(?:make|suffers?) (?:a |one |1 )?basic Attack\b/i.test(c.rules||''));
  if(eq(h,'EQ064')&&s.chargedFocusRound===G().round){bonus+=1;delete s.chargedFocusRound}
- if(eq(h,'EQ069')&&!forBasic&&/spell|arcane/i.test(tags(c))&&markOnce(h,'eq069','round'))bonus+=1
+ if(!forBasic&&apprenticeWandSpell(h,c)&&markCardOnce1085(h,c,'eq069'))bonus+=1
  if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
- if(eq(h,'EQ111')&&s.braceEnemy===en&&s.braceRound===G().round){bonus+=1;delete s.braceEnemy;delete s.braceRound}
+ const brace=globalThis.ascEnemyWorld1074?.takeMilitiaSpearBrace(G(),h,en)||0;
+ if(brace){bonus+=brace;notes.push('Militia Spear Brace +1')}
  const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;
  if(openingCut){bonus+=openingCut;notes.push('Opening Cut +3')}
  if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&markCardOnce1085(h,c,'eq121'))post+=1
@@ -276,7 +296,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
   }
  }
  if(dead&&eq(h,'EQ033')&&markOnce(h,'eq033move','round')&&confirm('Dragon Lance — Skewer: move 1 connected Location for free?'))freeMove(h,'Skewer',1)
- if(damage>0&&eq(h,'EQ034')&&markOnce(h,'eq034','round')&&en.hp>0&&confirm(`Trident of the Tides — Tidal Pull: move ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Tidal Pull')}
  if(eq(h,'EQ035')&&damage>0){let other=secondEnemy(q,en);if(other&&confirm(`Glaive of the Eclipse — Sweeping Arc: deal 2 damage to ${other.name}?`))directEnemy(h,{en:other,t:q.t},2,'Sweeping Arc')}
  if(dead&&eq(h,'EQ039')){logx("Assassin's Dirk — Silent Killer: move up to 2 connected Locations.");freeMove(h,'Silent Killer',2)}
  if(damage>0&&eq(h,'EQ042')){logx('Shadowfang — Fade Away: may move up to 2 connected Locations.');if(confirm('Fade Away: move?'))freeMove(h,'Fade Away',2)}
@@ -306,6 +325,7 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
 
 function installAttackPipeline(){
  globalThis.equipmentGrantedAttack33621=freeBasic33612;
+ globalThis.equipmentDragonsteelAttack1061=dragonsteelAttack;
  // Basic Attack gets its own equipment channel so the combat log does not mislabel Equipment as a Hero Card.
  globalThis.equipmentBasicAttackMods33612=function(h,en,q){
   const ctx=baseExtraAttackMods(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,true);
@@ -326,25 +346,25 @@ function installAttackPipeline(){
  if(typeof globalThis.effArmor==='function'){const old=globalThis.effArmor;globalThis.effArmor=function(en){let n=Number(old.apply(this,arguments)||0),r=Number(G()?.round||0);if(en?.eq073PenaltyRound33612===r)n-=Number(en.eq073ArmorPenalty33612||0);return Math.max(0,n)}}
  // Track enemy activation / entry for cards that key off those events.
  if(typeof globalThis.enemyStartActivation322==='function'){const old=globalThis.enemyStartActivation322;globalThis.enemyStartActivation322=function(en,p){en.activatedRound33612=G()?.round;return old.apply(this,arguments)}}
- if(typeof globalThis.extraEnemyEntryReactionWindow==='function'){const old=globalThis.extraEnemyEntryReactionWindow;globalThis.extraEnemyEntryReactionWindow=async function(en,p){try{en.enteredLocRound33612=G()?.round;en.enteredLocKey33612=kxy(p.x,p.y);for(const h of (globalThis.partyHeroes?.()||[])){let hp=pos(h);if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ111')){es(h).braceEnemy=en;es(h).braceRound=G().round}if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ138')&&!used(h,'eq138','enc')){markOnce(h,'eq138','enc');es(h).closeGuardEnemy=en;es(h).closeGuardRound=G().round}if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ030')&&markOnce(h,'eq030','round')&&confirm(`Steel Spear — Brace: make a free melee Attack against ${en.name}?`)){let er=enemyRef(en);if(er)freeBasic33612(h,er,'Steel Spear — Brace')}}}catch(_){}return old.apply(this,arguments)}}
+ if(typeof globalThis.extraEnemyEntryReactionWindow==='function'){const old=globalThis.extraEnemyEntryReactionWindow;globalThis.extraEnemyEntryReactionWindow=async function(en,p){try{en.enteredLocRound33612=G()?.round;en.enteredLocKey33612=kxy(p.x,p.y);for(const h of (globalThis.partyHeroes?.()||[])){let hp=pos(h);if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ138')&&!used(h,'eq138','enc')){markOnce(h,'eq138','enc');es(h).closeGuardEnemy=en;es(h).closeGuardRound=G().round}if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ030')&&markOnce(h,'eq030','round')&&confirm(`Steel Spear — Brace: make a free melee Attack against ${en.name}?`)){let er=enemyRef(en);if(er)freeBasic33612(h,er,'Steel Spear — Brace')}}}catch(_){}return old.apply(this,arguments)}}
 }
 
 function installDefenseHealing(){
  // Apply Equipment protections to every damage source routed through the shared damage function.
- if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect'){n=Number(n||0);let s=es(h),txt=String(label||''),round=Number(G()?.round||0),hp=heroHp(h);for(const a of (globalThis.partyHeroes?.()||[])){if(a!==h&&sameLoc(a,h)&&eq(a,'EQ092')&&markOnce(a,'eq092','round')&&n>0){n=Math.max(0,n-1);logx(`Knight's Plate — Protector: damage to ${globalThis.heroDisplayName?.(h)||h} reduced by 1.`);break}}
-   if(n>0&&eq(h,'EQ077')&&/attack/i.test(txt)&&markOnce(h,'eq077','round')){n=Math.max(0,n-1);logx('Wooden Buckler — Quick Block: damage reduced by 1.')}
+ if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions){n=Number(n||0);let s=es(h),txt=String(label||''),round=Number(G()?.round||0),hp=heroHp(h);
    if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
    if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    if(n>0&&eq(h,'EQ135')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.")}
    if(n>0&&eq(h,'EQ137')&&/hazard|environment|beast|wolf|bear|spider|warg|owlbear/i.test(txt)&&markOnce(h,'eq137','round')){n=Math.max(0,n-1);logx('Hardened Hide — Weathered: damage reduced by 1.')}
    if(n>0&&eq(h,'EQ140')&&/self|own effect|overload|volatile|reckless|blood price|mana burn/i.test(txt)&&markOnce(h,'eq140','round')){n=Math.max(0,n-1);logx('Ember Charm — Heat Sink: self-damage reduced by 1.')}
    if(n>0&&s.steadfastPrayerRound===round){n=Math.max(0,n-1);delete s.steadfastPrayerRound;logx("Pilgrim's Holy Symbol — Steadfast Prayer: next source reduced by 1 Armor-equivalent.")}
-   let fatal=n>=hp&&hp>0;
+   const protectorSaves=n===hp&&globalThis.ascStatusRules33627?.knightPlateProtectorReady1061(G(),h,damageOptions);
+   let fatal=n>=hp&&hp>0&&!protectorSaves;
    if(fatal){let prevented=false;for(const id of ['EQ012','EQ050','EQ094'])if(eq(h,id)&&!used(h,`${id}death`,'enc')){markOnce(h,`${id}death`,'enc');n=Math.max(0,hp-1);prevented=true;logx(`${globalThis.equipmentById?.(id)?.name||id}: defeat prevented; ${globalThis.heroDisplayName?.(h)||h} remains at 1 Health.`);break}
     if(!prevented&&eq(h,'EQ075')&&!s.eq075CampaignSpent&&confirm("Wand of the Phoenix — Rebirth: discard this Equipment to recover to 50% Health instead of being Defeated?")){s.eq075CampaignSpent=true;n=0;let slot=G()?.equipped?.[h];if(slot){for(const k of ['Weapon','Offhand','Shield','Armor'])if(slot[k]==='EQ075')slot[k]=null;if(Array.isArray(slot.Accessory))slot.Accessory=slot.Accessory.filter(x=>x!=='EQ075')}setHeroHp(h,Math.max(1,Math.ceil(heroMax(h)/2)));clearNegative(h);prevented=true;logx('Wand of the Phoenix — Rebirth: recovered to 50% Health and removed negative Conditions.')}
     let ph=partyItem('LT157');if(!prevented&&ph&&!G()?.campaign?.phoenixHeartSpent33612&&confirm('Phoenix Heart — prevent this Defeat and restore the Hero to full Health?')){G().campaign=G().campaign||{};G().campaign.phoenixHeartSpent33612=true;n=0;setHeroHp(h,heroMax(h));prevented=true;logx('Phoenix Heart: Defeat prevented; Hero restored to full Health. Treasure marked spent for this Campaign.')}
    }
-   return old.call(this,h,n,label);
+   return old.call(this,h,n,label,damageOptions);
   }}
  // Healing triggers: Staff of Renewal and Pilgrim's Holy Symbol.
  if(typeof globalThis.healHeroBy==='function'){const old=globalThis.healHeroBy;globalThis.healHeroBy=function(target,n,label='Effect'){if(eq(target,'EQ099')&&/\bRest\b/i.test(String(label)))n=Number(n||0)+1;let before=heroHp(target),r=old.call(this,target,n,label),gained=Math.max(0,heroHp(target)-before),healer=G()?.equipmentLootActingHero33612||globalThis.controlledHero?.();if(gained>0&&healer&&healer!==target&&eq(healer,'EQ065')){old.call(this,target,2,'Staff of Renewal — Healing Surge');logx('Staff of Renewal — Healing Surge: +2 additional Health.')}if(gained>0&&healer&&healer!==target&&eq(healer,'EQ142')&&markOnce(healer,'eq142','round')){es(target).steadfastPrayerRound=G().round;logx("Pilgrim's Holy Symbol — Steadfast Prayer: healed ally gains +1 Armor against the next damage source this round.")}return r}}
@@ -385,7 +405,31 @@ function installActiveEquipmentUI(){
 
 function installStatusAndCardHooks(){
  // Track the acting Hero while a card resolves so status-driven accessories know who caused the status.
- if(typeof globalThis.playExtraCard==='function'){const old=globalThis.playExtraCard;globalThis.playExtraCard=function(c){let h=globalThis.controlledHero?.(),s=st(h),beforeA=Number(globalThis.heroActionCount?.(h)||0);G().equipmentLootActingHero33612=h;const priorCast=equipmentCardCast1085;equipmentCardCast1085={hero:h,card:c,uses:new Map()};try{return old.apply(this,arguments)}finally{equipmentCardCast1085=priorCast;G().equipmentLootActingHero33612=null;let afterA=Number(globalThis.heroActionCount?.(h)||0);if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&afterA<beforeA&&markOnce(h,'eq110','round')){addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.')}}}}
+ if(typeof globalThis.playExtraCard==='function'){
+  const old=globalThis.playExtraCard;
+  globalThis.playExtraCard=function(c){
+   const h=globalThis.controlledHero?.(),game=G(),beforeA=Number(globalThis.heroActionCount?.(h)||0);
+   const wandSpell=apprenticeWandSpell(h,c)&&c?.uid&&st(h)?.hand?.some(card=>card.uid===c.uid);
+   game.equipmentLootActingHero33612=h;
+   const priorCast=equipmentCardCast1085;
+   equipmentCardCast1085={hero:h,card:c,uses:new Map()};
+   try{return old.apply(this,arguments)}
+   finally{
+    equipmentCardCast1085=priorCast;game.equipmentLootActingHero33612=null;
+    const body=st(h);
+    if(wandSpell&&G()===game&&!body?.hand?.some(card=>card.uid===c.uid)&&body?.discard?.some(card=>card.uid===c.uid)){
+     markOnce(h,'eq069','round');
+     if(!globalThis.mpConnected?.()||typeof mpMode==='undefined'||mpMode!=='remote'){
+      const wand=globalThis.ascApprenticeWand1061;
+      wand.record(game,h,wand.firstCast(game,h,c));
+     }
+    }
+    if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&Number(globalThis.heroActionCount?.(h)||0)<beforeA&&markOnce(h,'eq110','round')){
+     addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.');
+    }
+   }
+  };
+ }
  if(typeof globalThis.addEnemyStatus==='function'){const old=globalThis.addEnemyStatus;globalThis.addEnemyStatus=function(en,n){let h=G()?.equipmentLootActingHero33612||globalThis.controlledHero?.(),r=old.apply(this,arguments);if(h&&eq(h,'EQ141')&&markOnce(h,'eq141','round')){let s=es(h);s.spiritMarkTarget=en;s.spiritMarkRound=G().round;logx(`Carved Totem — Spirit Mark: next Attack against ${en.name} this round gains +1 Attack.`)}return r}}
  // Field Toolkit: device/object Hero-card effects cost 1 less once per round.
  if(typeof globalThis.extraCardActionCost32611==='function'){const old=globalThis.extraCardActionCost32611;globalThis.extraCardActionCost32611=function(h,c,s){let cost=Number(old.apply(this,arguments));let device=/device|object|turret|trap|snare|totem|servant|ward|repair|place|interact/i.test(String([c?.name,c?.rules,c?.traits,c?.keywords,c?.category].filter(Boolean).join(' ')));if(eq(h,'EQ144')&&device&&!used(h,'eq144','round')&&cost>0){c._fieldToolkit33612=true;cost=Math.max(0,cost-1)}return cost}}
@@ -398,10 +442,11 @@ function installCompatibilityHooks(){
  // This is what lets Equipment/Relic prevention, defeat prevention, and Hero-card damage reactions see the hit.
  if(typeof globalThis.damageHero==='function'&&typeof globalThis.damageHeroBy==='function'){
   const old=globalThis.damageHero;
-  globalThis.damageHero=function(q,d){
-   let h=q?.id;
+  globalThis.damageHero=function(q,d,{typedAttack=false}={}){
+   const h=q?.id;
+   if(h&&!typedAttack)d=globalThis.ascStatusRules33627?.woodenBuckler1061(G(),h,d,{isAttack:true,log:logx})??d;
    if(h&&['Aldric','Lyra','Seraphine'].includes(h))return globalThis.damageHeroBy(h,d,'ENEMY ATTACK');
-   return old.apply(this,arguments);
+   return old.call(this,q,d);
   };
  }
  // Guarded is the shared condition name; Aldric's oldest armor calculator still reads the legacy "Guard" name.
@@ -413,7 +458,7 @@ function installCompatibilityHooks(){
 }
 
 function installRoundHooks(){
- if(typeof globalThis.endTurn==='function'){const old=globalThis.endTurn;globalThis.endTurn=async function(){let before=Number(G()?.round||0);for(const h of (globalThis.partyHeroes?.()||[])){if(eq(h,'EQ034')&&sameLocEnemyCount(h)===0)es(h).flowingArmorUntilRound=before+1}let r=await old.apply(this,arguments);if(Number(G()?.round||0)!==before){for(const h of (globalThis.partyHeroes?.()||[])){if(eq(h,'EQ066')&&naturalTile(h))heal(h,1,'Staff of the Ancient Grove — Nature’s Blessing');let s=es(h);if(s.focusTonicThroughRound!=null&&Number(s.focusTonicThroughRound)<Number(G().round||0)){try{globalThis.removeHeroCondition?.(h,'Inspired')}catch(_){}delete s.focusTonicThroughRound}}for(const t of Object.values(G()?.tiles||{}))for(const en of (t.enemies||[])){if(en.eq072ArmorPenaltyRound33612<Number(G().round||0)){delete en.eq072ArmorPenalty33612;delete en.eq072ArmorPenaltyRound33612}if(en.eq073PenaltyRound33612<Number(G().round||0)){delete en.eq073ArmorPenalty33612;delete en.eq073AttackPenalty33612;delete en.eq073MovePenalty33612;delete en.eq073PenaltyRound33612}}}return r}}
+ if(typeof globalThis.endTurn==='function'){const old=globalThis.endTurn;globalThis.endTurn=async function(){let before=Number(G()?.round||0);let r=await old.apply(this,arguments);if(Number(G()?.round||0)!==before){for(const h of (globalThis.partyHeroes?.()||[])){if(eq(h,'EQ066')&&naturalTile(h))heal(h,1,'Staff of the Ancient Grove — Nature’s Blessing');let s=es(h);if(s.focusTonicThroughRound!=null&&Number(s.focusTonicThroughRound)<Number(G().round||0)){try{globalThis.removeHeroCondition?.(h,'Inspired')}catch(_){}delete s.focusTonicThroughRound}}for(const t of Object.values(G()?.tiles||{}))for(const en of (t.enemies||[])){if(en.eq072ArmorPenaltyRound33612<Number(G().round||0)){delete en.eq072ArmorPenalty33612;delete en.eq072ArmorPenaltyRound33612}if(en.eq073PenaltyRound33612<Number(G().round||0)){delete en.eq073ArmorPenalty33612;delete en.eq073AttackPenalty33612;delete en.eq073MovePenalty33612;delete en.eq073PenaltyRound33612}}}return r}}
 }
 
 function installRelicsCrafting(){

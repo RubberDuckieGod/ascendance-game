@@ -62,16 +62,16 @@ test('EQ130 Desperate Swing tests current Health only on the first committed Att
  assert.equal(bonus(JSON.parse(JSON.stringify(game))),0);
 });
 
-test('EQ130 Heavy Weapon allows a Shield while carried and rejects it while equipped',()=>{
- const game = fixture('EQ130');
+for(const weapon of ['EQ130','EQ016'])test(weapon+' Heavy Weapon allows a Shield while carried and rejects it while equipped',()=>{
+ const game = fixture(weapon);
  game.campaign.downtime = true;
- const equipped = {Weapon:'EQ130',Shield:null,Accessory:[]};
+ const equipped = {Weapon:weapon,Shield:null,Accessory:[]};
  const before = {inventory:{Aldric:[equipment('EQ078')]},equipped:{Aldric:equipped},gold:0};
  const attempted = structuredClone(before);
  attempted.inventory.Aldric = [];
  attempted.equipped.Aldric.Shield = 'EQ078';
  assert.match(R.validate(game,attempted,'Aldric',before),/Two-Handed Weapon/);
- attempted.inventory.Aldric.push(equipment('EQ130'));
+ attempted.inventory.Aldric.push(equipment(weapon));
  attempted.equipped.Aldric.Weapon = null;
  assert.equal(R.inspect(game,attempted,'Aldric',before).kind,'equipment');
 });

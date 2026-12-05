@@ -49,12 +49,21 @@ async function join(page,code,hero){
  await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-function installEtching(hero){
+function installEtching(hero,{finite=false}={}){
  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:g.campaign.currentQuest,day:1,outcome:'Completed'},
   professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
  Object.assign(g.tiles['0,0'],{enemies:[],revealed:true,visited:true,revealResolved:true,facilities:['Enchanting Table']});
  g.gold=50;
- g.inventory[hero]=[{key:'loot:LT069',kind:'loot',id:'LT069',qty:2},{key:'loot:LT064',kind:'loot',id:'LT064',qty:1}];
+ if(finite){
+  for(const [id,quantity] of [['LT069',2],['LT064',1]]){
+   for(let count=0;count<quantity;count++){
+    const index=g.lootDeck.indexOf(id);
+    if(index<0)throw Error('Missing a finite Weapon Etching input '+id);
+    g.lootDeck.splice(index,1);
+   }
+   addInventoryItem(hero,id,'loot',quantity);
+  }
+ }else g.inventory[hero]=[{key:'loot:LT069',kind:'loot',id:'LT069',qty:2},{key:'loot:LT064',kind:'loot',id:'LT064',qty:1}];
  const activity=ascDowntimeRules33622.act(g,hero,'Craft');
  if(activity.error)throw Error(activity.error);
  const quote=ascDowntimeRules33622.craftState(g,hero,'CR183');
@@ -167,10 +176,17 @@ test('CR183 native room Overwatch adds one to its extended-range hit and persist
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function braceArena({etched,hp,maul=false,blocked=false,online=true}){
+function braceArena({etched,hp,maul=false,vampiric=false,blocked=false,online=true}){
  init('Q013',online?['Aldric','Lyra']:['Aldric']);lobbyClose();
  g.campaign.instanceId32537='native-brace-etching';
  if(maul)equipReactionMaul('Aldric','Lyra');
+ else if(vampiric){
+  const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ007');
+  if(index<0)throw Error('Expected the stocked Vampiric Longsword.');
+  deck.splice(index,1);addInventoryItem('Aldric','EQ007','equipment',1);equipInventoryItem('Aldric','equipment:EQ007');
+  if(g.equipped.Aldric.Weapon!=='EQ007')throw Error('Aldric must wear the physical Vampiric Longsword.');
+  Object.assign(g.equipped.Aldric,{Armor:null,Shield:null,Offhand:null,Accessory:[]});
+ }
  else{
   g.equipped.Aldric={Weapon:'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
   for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ024');
@@ -263,6 +279,74 @@ function braceMaulResult(uid){
   paymentLogs:g.adventureLog.filter(line=>line.includes('Aldric plays Brace, spends 2 saved Actions')).length,
   instance:weapon?.instanceId,attachment:weapon?.attachment?.id};
 }
+
+function vampiricBraceResult(uid){
+ return {round:g.round,hp:g.hp,attack:ascEnemyWorld1074.buffs(g,'Aldric','attack'),
+  inspired:ascStatusRules33627.has(g,'Inspired'),
+  original:g.tiles['0,0'].enemies.some(enemy=>enemy.enemyUid1074==='runic-brace-soldier'),
+  unaffected:g.tiles['0,0'].enemies.some(enemy=>enemy.enemyUid1074==='runic-brace-archer'),
+  discard:g.heroDiscard.filter(card=>card.uid===uid).length,held:g.heroHand.some(card=>card.uid===uid),
+  payment:g.adventureLog.filter(line=>line.includes('Aldric plays Brace, spends 2 saved Actions')).length,
+  recovery:g.enemyRules1074?.receipts?.lifeDrain1061?.Aldric??null,
+  instance:g.equippedInstances1061?.Aldric?.Weapon?.instanceId};
+}
+
+test('EQ007 Aldric’s paid Brace commits the original attacker, Life Drain and Blood Hunger in two clients',async({browser},info)=>{
+ test.setTimeout(75000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ try{
+  worker.on('websocket',socket=>{for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+   const packet=JSON.parse(String(payload));
+   if(/^(?:ENEMY_CHOICE|ROUND_RESOLVE|COMBAT_COMMAND)/.test(packet.type))wire.push({direction,...packet});
+  })});
+  await Promise.all([open(worker),open(owner)]);
+  const code='VAMPIRICBRACE'+Date.now(),file=path.join(server.dir,code+'.json');
+  const {state,uid,instance}=await worker.evaluate(braceArena,{etched:true,hp:2,vampiric:true});
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(worker,code,'Lyra');await join(owner,code,'Aldric');
+  await owner.evaluate(()=>ascRoomTurn33618.end());
+  await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+  await worker.evaluate(()=>ascRoomTurn33618.claim());
+  await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+  await worker.evaluate(()=>ascRoomTurn33618.end());
+  const overlay=owner.locator('#reactionOverlay');
+  const declaration=await reactionOffer(owner,'H001-010.Brace');
+  expect(declaration).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra',braceStage:'play'});
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await overlay.getByRole('button',{name:/Use Brace.*2 Actions/}).click();
+  const counter=await reactionOffer(owner,'H001-010.Counter');
+  const received=Number(counter.prompt.match(/dealt (\d+) damage/)?.[1]);
+  expect(received).toBeGreaterThan(2);
+  await overlay.getByRole('button',{name:'Make basic Attack',exact:true}).click();
+  await expect.poll(()=>wire.find(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.data.toRound===2),{timeout:17000}).toBeTruthy();
+  const responses=wire.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.vampiricBrace);
+  expect(responses).toHaveLength(1);
+  const proof=responses[0].data.vampiricBrace;
+  expect(proof).toMatchObject({hero:'Aldric',weapon:instance,heroHpBefore:11-received,heroHpAfter:12-received,
+   enemyHpBefore:2,enemyHpAfter:0,effects:{lifeDrain:{turn:proof.turn,healed:1},blood:{sourceId:'EQ007',amount:1,duration:'endNextHeroActivation'}}});
+  expect(proof.turn).toContain(':round:1:Enemy:runic-brace-soldier:');
+  const strike=wire.find(packet=>packet.direction==='framesent'&&packet.data?.braceStage==='settle')?.data.strike;
+  expect(strike).toMatchObject({enemyId:proof.enemyId,vampiricWeapon1061:instance,attack:{eventId:proof.eventId,weaponAttack:true,
+   etchedWeapon1061:{weaponId:'EQ007',instanceId:instance}}});
+  const submitted=wire.find(packet=>packet.type==='ROUND_RESOLVE_RESULT'&&packet.direction==='framesent')?.data.state.game;
+  expect(submitted.vampiricBraceReceipts1061).toEqual({[proof.eventId]:proof});
+  const expected={round:2,hp:12-received,attack:1,inspired:false,original:false,unaffected:true,discard:1,held:false,payment:1,
+   recovery:proof.turn,instance};
+  await expect.poll(()=>owner.evaluate(vampiricBraceResult,uid)).toEqual(expected);
+  await expect.poll(()=>worker.evaluate(vampiricBraceResult,uid)).toEqual(expected);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.vampiricBraceReceipts1061).toBeUndefined();
+  expect(saved.enemyRules1074.effects).toContainEqual(proof.effects.blood);
+  await open(owner);await join(owner,code,'Aldric');
+  await expect.poll(()=>owner.evaluate(vampiricBraceResult,uid)).toEqual(expected);
+ }catch(error){
+  await info.attach('vampiric-brace-wire',{contentType:'application/json',body:JSON.stringify(wire.map(packet=>({
+   type:packet.type,direction:packet.direction,stage:packet.data?.braceStage,reason:packet.data?.reason,
+  })))});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
 
 test('EQ023 Aldric’s native solo Brace can Push the same attacker after surviving the qualifying hit',async({page})=>{
  await open(page,{brace:true});
@@ -459,18 +543,42 @@ for(const room of [false,true])test(`EQ023 Brace counters the Goblin King’s re
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
-function uncannyArena({etched,online,maul=false,blocked=false}){
+function uncannyArena({etched,online,maul=false,blocked=false,vampiric=false}){
  init('Q013',online?['Aldric','Lyra']:['Lyra']);lobbyClose();
  g.campaign.instanceId32537='native-uncanny-etching';
  if(maul)equipReactionMaul('Lyra','Aldric');
+ else if(vampiric){
+  const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ007');
+  if(index>=0){
+   deck.splice(index,1);
+   addInventoryItem('Lyra','EQ007','equipment',1);
+  }else if(!heroInventory('Lyra').some(row=>row.id==='EQ007')){
+   if(!removeInventoryEntry('Aldric','equipment:EQ007'))throw Error('Expected the one stocked or awarded Vampiric Longsword.');
+   addInventoryItem('Lyra','EQ007','equipment',1);
+  }
+  equipInventoryItem('Lyra','equipment:EQ007');
+  if(g.equipped.Lyra.Weapon!=='EQ007')throw Error('Lyra did not equip the physical Vampiric Longsword.');
+  Object.assign(g.equipped.Lyra,{Armor:null,Shield:null,Offhand:null,Accessory:[]});
+  const plate=g.equipmentDecks.Epic.indexOf('EQ093');
+  if(plate>=0){
+   g.equipmentDecks.Epic.splice(plate,1);
+   addInventoryItem('Lyra','EQ093','equipment',1);
+  }else if(!heroInventory('Lyra').some(row=>row.id==='EQ093')){
+   if(!removeInventoryEntry('Aldric','equipment:EQ093'))throw Error('Expected the one stocked Fortress Plate.');
+   addInventoryItem('Lyra','EQ093','equipment',1);
+  }
+  equipInventoryItem('Lyra','equipment:EQ093');
+  if(g.equipped.Lyra.Armor!=='EQ093')throw Error('Expected the actual Fortress Plate to protect the counter window.');
+
+ }
  else{
   g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
   for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ037');
  }
- if(etched)installReactionEtching('Lyra');
+ if(etched)installReactionEtching('Lyra',{finite:vampiric});
  const location=g.pool.find(tile=>tile.id==='L052');
  if(!location)throw Error('Expected the Campaign II road.');
- const attacker={...encounterEnemy320('E040'),attack:1,hp:35,maxHp:35,enemyUid1074:'runic-uncanny-soldier'};
+ const attacker={...encounterEnemy320('E040'),attack:1,hp:vampiric?2:35,maxHp:35,enemyUid1074:'runic-uncanny-soldier'};
  if(blocked)attacker.conditions=['Immovable'];
  const tile={...location,revealed:true,visited:true,revealResolved:true,edges:{}};
  g.tiles={'0,0':{...tile,enemies:[attacker]},'2,0':{...tile,id:'L053',enemies:[]}};
@@ -484,7 +592,7 @@ function uncannyArena({etched,online,maul=false,blocked=false}){
  const hero=online?'Aldric':'Lyra';
  Object.assign(g,{round:1,phase:'Hero Phase',activeHero:hero,turnHero:hero,hero:{x:2,y:0},actions:3,heroHand:[],
   lyraHand:[card],lyraDeck:online?[]:cards.filter(entry=>entry.uid!==card.uid),lyraDiscard:[]});
- Object.assign(g.lyra,{x:0,y:0,hp:8,actions:online?0:3,conditions:[]});
+ Object.assign(g.lyra,{x:0,y:0,hp:vampiric?5:8,actions:online?0:3,conditions:vampiric?['Protected',{name:'Barrier',remaining:3}]:[]});
  if(online){
   g.adventureStarted32723=true;
   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,started:{Aldric:true,Lyra:false},
@@ -502,6 +610,194 @@ function uncannyResult(uid){
   held:g.lyraHand.some(card=>card.uid===uid),spent:g.lyraDiscard.filter(card=>card.uid===uid).length,
   instance:weapon?.instanceId||null,attachment:weapon?.attachment?.id||null};
 }
+
+function vampiricUncannyResult(game,uid){
+ const weapon=game.equippedInstances1061?.Lyra?.Weapon;
+ return {round:game.round,hp:game.lyra.hp,weapon:weapon?.instanceId,attachment:weapon?.attachment?.id,
+  original:game.tiles['0,0'].enemies.some(enemy=>enemy.enemyUid1074==='runic-uncanny-soldier'),
+  kills:game.heroKills3259?.Lyra||0,spent:game.lyraDiscard.filter(card=>card.uid===uid).length,
+  held:game.lyraHand.some(card=>card.uid===uid),drain:game.enemyRules1074?.receipts?.lifeDrain1061?.Lyra??null,
+  blood:(game.enemyRules1074?.effects||[]).filter(effect=>effect.sourceId==='EQ007'&&effect.targetId==='Lyra')};
+}
+
+test('EQ007 Lyra’s owned room Uncanny Reflexes drains once and grants Blood Hunger on its actual defeat',async({browser},info)=>{
+ test.setTimeout(90000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),wire=[],decisions=[];
+ const live=(page,uid)=>page.evaluate(({view,uid})=>(0,eval)('('+view+')')(g,uid),{view:vampiricUncannyResult.toString(),uid});
+ try{
+  for(const [page,role] of [[worker,'Aldric'],[owner,'Lyra']])page.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    let packet;try{packet=JSON.parse(String(payload))}catch(_){return;}
+    if(/^(?:ENEMY_CHOICE|ROUND_RESOLVE)/.test(packet.type))wire.push({role,direction,...packet});
+   });
+  });
+  await Promise.all([open(worker),open(owner,{uncanny:true,decisions})]);
+  const code='VAMPIRICUNCANNY'+Date.now(),file=path.join(server.dir,code+'.json');
+  const {state,uid,instance}=await worker.evaluate(uncannyArena,{etched:true,online:true,vampiric:true});
+  expect(state.game.equippedInstances1061.Lyra.Weapon).toMatchObject({id:'EQ007',instanceId:instance,attachment:{id:'CR183'}});
+  expect(state.game.equipmentDecks.Epic).not.toContain('EQ007');
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(worker,code,'Aldric');await join(owner,code,'Lyra');
+  const before=await live(owner,uid);
+  expect(before).toMatchObject({round:1,hp:5,weapon:instance,attachment:'CR183',original:true,spent:0,held:true,drain:null,blood:[]});
+  await passOverwatch(worker);
+  await owner.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+  await owner.evaluate(()=>ascRoomTurn33618.claim());
+  await owner.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+  await passOverwatch(owner);
+  const offer=await reactionOffer(owner,'H002-010');
+  expect(offer).toMatchObject({hero:'Lyra',responderRole:'Lyra',resolverRole:'Aldric',lyraStage:'declare'});
+  expect(offer.options).toContainEqual(expect.objectContaining({id:'counter'}));
+  await expect.poll(()=>wire.some(packet=>packet.role==='Lyra'&&packet.direction==='framesent'&&packet.type==='ENEMY_CHOICE_RESPONSE1074'&&
+   packet.data.id===offer.id&&packet.data.optionId==='counter')).toBe(true);
+  expect(decisions).toHaveLength(1);
+  await expect.poll(()=>wire.some(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.data.toRound===2),{timeout:20000}).toBe(true);
+  const requests=wire.filter(packet=>packet.direction==='framesent'&&packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='settle-counter');
+  expect(requests).toHaveLength(1);
+  const {strike}=requests[0].data;
+  const turn=strike.beforeState.activationToken;
+  expect(turn).toContain(':round:1:Enemy:runic-uncanny-soldier:');
+  expect(strike).toMatchObject({sourceEnemyId:strike.enemyId,vampiricWeapon1061:instance,
+   enemyHpBefore:2,enemyHpAfter:0,afterDamage:2,payment:{cardUid:uid,discarded:true},
+   attack:{weaponAttack:true,etchedWeapon1061:{weaponId:'EQ007',instanceId:instance}}});
+  expect(strike.payment.before-strike.payment.after).toBe(1);
+  const replies=wire.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.vampiricUncanny);
+  expect(replies).toHaveLength(1);
+  const proof=replies[0].data.vampiricUncanny;
+  expect(proof).toMatchObject({hero:'Lyra',weapon:instance,turn,enemyId:strike.enemyId,eventId:strike.attack.eventId,
+   heroHpBefore:before.hp,heroHpAfter:before.hp+1,enemyHpBefore:2,enemyHpAfter:0,
+   effects:{lifeDrain:{turn,healed:1},blood:{sourceId:'EQ007',targetId:'Lyra',stat:'attack',amount:1,duration:'endNextHeroActivation'}}});
+  const submitted=wire.find(packet=>packet.type==='ROUND_RESOLVE_RESULT'&&packet.direction==='framesent')?.data.state.game;
+  expect(submitted.vampiricBraceReceipts1061).toEqual({[proof.eventId]:proof});
+  const expected={...before,round:2,hp:6,original:false,kills:before.kills+1,spent:1,held:false,drain:turn,blood:[proof.effects.blood]};
+  await expect.poll(()=>live(worker,uid)).toEqual(expected);
+  await expect.poll(()=>live(owner,uid)).toEqual(expected);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.vampiricBraceReceipts1061).toBeUndefined();
+  expect(vampiricUncannyResult(saved,uid)).toEqual(expected);
+  await open(owner);await join(owner,code,'Lyra');
+  await expect.poll(()=>live(owner,uid)).toEqual(expected);
+ }catch(error){
+  await info.attach('vampiric-uncanny-wire',{contentType:'application/json',body:JSON.stringify(wire.map(packet=>({
+   role:packet.role,type:packet.type,direction:packet.direction,stage:packet.data?.lyraStage,
+   reason:packet.data?.reason,proof:packet.data?.vampiricUncanny,
+  })))});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
+});
+
+function immediateVampiricUncannyArena(){
+ init('Q003',['Aldric','Lyra']);lobbyClose();
+ g.campaign.instanceId32537='native-immediate-vampiric-uncanny';
+ for(const [hero,id,rarity] of [['Lyra','EQ007','Epic'],['Aldric','EQ045','Common'],['Lyra','EQ093','Epic']]){
+  const deck=g.equipmentDecks[rarity],index=deck.indexOf(id);
+  if(index<0)throw Error('Expected the finite equipped copy of '+id);
+  deck.splice(index,1);addInventoryItem(hero,id,'equipment',1);equipInventoryItem(hero,'equipment:'+id);
+ }
+ if(g.equipped.Lyra.Weapon!=='EQ007'||g.equipped.Aldric.Weapon!=='EQ045'||g.equipped.Lyra.Armor!=='EQ093'){
+  throw Error('The genuine Last Stand fixture needs the physical Sword, Bow and Plate.');
+ }
+ installReactionEtching('Lyra',{finite:true});
+ const throne={...structuredClone(LOCS.find(row=>row.id==='L021')),edges:{E:true},revealed:true,visited:true,revealResolved:true,enc:false,
+  enemies:[{...encounterEnemy320('E032'),enemyId:'E032',enemyUid1074:'vampiric-uncanny-king',hp:17,attack:0,armor:0,conditions:[]}]};
+ const approach={...structuredClone(LOCS.find(row=>row.id==='L001')),edges:{W:true},revealed:true,visited:true,revealResolved:true,enc:false,enemies:[]};
+ const card=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard].find(entry=>entry.id==='H002-010');
+ if(!card?.uid)throw Error('Expected Lyra’s physical Uncanny Reflexes.');
+ Object.assign(g,{tiles:{'0,0':throne,'1,0':approach},hero:{x:1,y:0},hp:12,actions:3,conditions:[],heroHand:[],
+  lyraHand:[card],lyraDeck:[],lyraDiscard:[],round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',
+  adventureStarted32723:true,adventureLog:[]});
+ Object.assign(g.lyra,{x:0,y:0,hp:5,actions:3,conditions:['Protected',{name:'Barrier',remaining:2}]});
+ g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:true},
+  actions:{Aldric:3,Lyra:3},startSeqByHero:{Aldric:1,Lyra:1},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ render();
+ const state=serializableGameState();state.adventureStarted32723=true;
+ return {state,uid:card.uid,instance:g.equippedInstances1061.Lyra.Weapon.instanceId};
+}
+
+function immediateVampiricUncannyResult(game,uid){
+ const king=Object.values(game.tiles).flatMap(tile=>tile.enemies).find(enemy=>enemy.enemyUid1074==='vampiric-uncanny-king');
+ return {round:game.round,phase:game.phase,kingHp:king?.hp,lastStand:king?.enemyState1074?.lastStand===true,lyraHp:game.lyra.hp,
+  lyraActions:game.roomAuthority3300.actions.Lyra,aldricActions:game.roomAuthority3300.actions.Aldric,
+  held:game.lyraHand.some(card=>card.uid===uid),spent:game.lyraDiscard.filter(card=>card.uid===uid).length,
+  weapon:game.equippedInstances1061.Lyra.Weapon.instanceId,drain:game.enemyRules1074?.receipts?.lifeDrain1061?.Lyra??null,
+  blood:(game.enemyRules1074?.effects||[]).filter(effect=>effect.sourceId==='EQ007'&&effect.targetId==='Lyra')};
+}
+
+test('EQ007 Lyra’s owned room Uncanny Reflexes drains during the Goblin King’s immediate Last Stand',async({browser},info)=>{
+ test.setTimeout(90000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),wire=[],decisions=[];
+ const live=(page,uid)=>page.evaluate(({view,uid})=>(0,eval)('('+view+')')(g,uid),{view:immediateVampiricUncannyResult.toString(),uid});
+ try{
+  for(const [page,role] of [[worker,'Aldric'],[owner,'Lyra']])page.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    let packet;try{packet=JSON.parse(String(payload))}catch(_){return;}
+    if(/^(?:ENEMY_CHOICE|ENEMY_ACTIVATION)/.test(packet.type))wire.push({role,direction,...packet});
+   });
+  });
+  await Promise.all([open(worker),open(owner,{uncanny:true,decisions})]);
+  const code='VAMPIRICUNCANNYKING'+Date.now(),file=path.join(server.dir,code+'.json');
+  const {state,uid,instance}=await worker.evaluate(immediateVampiricUncannyArena);
+  expect(state.game.equippedInstances1061.Lyra.Weapon).toMatchObject({id:'EQ007',instanceId:instance,attachment:{id:'CR183'}});
+  expect(state.game.equipmentDecks.Epic).not.toContain('EQ007');
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(worker,code,'Aldric');await join(owner,code,'Lyra');
+  const before=await live(owner,uid);
+  expect(before).toMatchObject({round:1,phase:'Hero Phase',kingHp:17,lastStand:false,lyraHp:5,lyraActions:3,aldricActions:3,
+   held:true,spent:0,weapon:instance,drain:null,blood:[]});
+  await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Aldric');
+  const attack=worker.locator('#attack');
+  await expect(attack).toBeEnabled();await attack.click();
+  const offer=await reactionOffer(owner,'H002-010');
+  expect(offer).toMatchObject({hero:'Lyra',responderRole:'Lyra',resolverRole:'Aldric',lyraStage:'declare'});
+  expect(offer.options).toContainEqual(expect.objectContaining({id:'counter'}));
+  await expect.poll(()=>wire.some(packet=>packet.role==='Lyra'&&packet.direction==='framesent'&&packet.type==='ENEMY_CHOICE_RESPONSE1074'&&
+   packet.data.id===offer.id&&packet.data.optionId==='counter')).toBe(true);
+  expect(decisions).toHaveLength(1);
+  await expect.poll(()=>wire.some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'&&!packet.data.duplicate),{timeout:20000}).toBe(true);
+  const job=wire.find(packet=>packet.type==='ENEMY_ACTIVATION_RESOLVE1074')?.data;
+  const requests=wire.filter(packet=>packet.direction==='framesent'&&packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage);
+  expect(requests.map(packet=>packet.data.lyraStage)).toEqual(['declare','settle-counter']);
+  const [declaration,settlement]=requests.map(packet=>packet.data);
+  const {strike}=settlement,turn=declaration.vampiricTurn1061;
+  expect(turn).toContain(':round:1:Enemy:vampiric-uncanny-king:');
+  expect(declaration).toMatchObject({phaseTxnId:job.token,sourceUid:strike.sourceEnemyId,cardUid:uid});
+  expect(strike).toMatchObject({sourceEnemyId:strike.enemyId,vampiricWeapon1061:instance,vampiricTurn1061:turn,
+   beforeState:{activationToken:turn},payment:{cardUid:uid,discarded:true},
+   attack:{weaponAttack:true,etchedWeapon1061:{weaponId:'EQ007',instanceId:instance}}});
+  expect(strike.enemyHpBefore).toBeLessThan(before.kingHp);
+  expect(strike.enemyHpAfter).toBeGreaterThan(0);
+  expect(strike.afterDamage).toBeGreaterThan(0);
+  expect(strike.payment.before-strike.payment.after).toBe(1);
+  const replies=wire.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.vampiricUncanny);
+  expect(replies).toHaveLength(1);
+  const proof=replies[0].data.vampiricUncanny;
+  expect(proof).toMatchObject({hero:'Lyra',weapon:instance,turn,enemyId:strike.enemyId,sourceEnemyId:declaration.sourceUid,eventId:strike.attack.eventId,
+   heroHpBefore:before.lyraHp,heroHpAfter:before.lyraHp+1,enemyHpBefore:strike.enemyHpBefore,enemyHpAfter:strike.enemyHpAfter,
+   effects:{lifeDrain:{turn,healed:1},blood:null}});
+  const submitted=wire.find(packet=>packet.type==='ENEMY_ACTIVATION_RESULT1074'&&packet.direction==='framesent')?.data;
+  expect(submitted.state.game.vampiricBraceReceipts1061).toEqual({[proof.eventId]:proof});
+  const expected={...before,kingHp:proof.enemyHpAfter,lastStand:true,lyraHp:6,lyraActions:2,aldricActions:2,held:false,spent:1,drain:turn};
+  await expect.poll(()=>live(worker,uid)).toEqual(expected);
+  await expect.poll(()=>live(owner,uid)).toEqual(expected);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.vampiricBraceReceipts1061).toBeUndefined();
+  expect(immediateVampiricUncannyResult(saved,uid)).toEqual(expected);
+  await open(owner);await join(owner,code,'Lyra');
+  await expect.poll(()=>live(owner,uid)).toEqual(expected);
+  const past=wire.length;
+  await worker.evaluate(data=>mpSend('ENEMY_ACTIVATION_RESULT1074',data),submitted);
+  await expect.poll(()=>wire.slice(past).some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'&&packet.data.duplicate)).toBe(true);
+  await expect.poll(()=>live(owner,uid)).toEqual(expected);
+ }catch(error){
+  await info.attach('vampiric-uncanny-immediate-wire',{contentType:'application/json',body:JSON.stringify(wire.map(packet=>({
+   role:packet.role,type:packet.type,direction:packet.direction,stage:packet.data?.lyraStage,
+   reason:packet.data?.reason,proof:packet.data?.vampiricUncanny,
+  })))});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
+});
 
 test('CR183 adds one to Lyra’s native Uncanny Reflexes counter in solo',async({page})=>{
  const decisions=[];

@@ -13,6 +13,76 @@ const eid=e=>String(e?.workbookId||e?.enemyId||e?.type||'');
 const q=g=>g.campaign?.genericQuest?.id===quest(g)?g.campaign.genericQuest:null;
 const ecount=(g,t)=> (t?.enemies||[]).filter(e=>Number(e.hp)>0).length;
 const receipt=(g,k,id)=>R.sourceReceipt(g,k,id);
+const cardRules=()=>typeof module==='object'&&module.exports
+ ?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+function unnaturalSilence(g,random=Math.random){
+ const cards=cardRules();
+ return Object.fromEntries(living(g).map(hero=>[hero,cards.draw(g,hero,1,{random})]));
+}
+function bottomQuietDiscovery(g,card,skipped,shuffle){
+ const deck=g.searchDeck??=[];
+ if(skipped.length)g.searchDeck=shuffle([...deck,...skipped]);
+ g.searchDeck.push(card);
+}
+const villageScoutField='villageScout1061';
+function villageScoutCount(g){
+ const pending=g?.[villageScoutField];
+ return pending?.scope===R.scope(g)&&pending.round===Number(g.round)&&Number.isSafeInteger(pending.count)
+  ?Math.max(0,pending.count):0;
+}
+function grantVillageScout(g){
+ const scout={scope:R.scope(g),round:Number(g.round),count:villageScoutCount(g)+1};
+ g[villageScoutField]=scout;
+ return scout;
+}
+function takeVillageScout(g){
+ const count=villageScoutCount(g);
+ delete g[villageScoutField];
+ return count;
+}
+function preserveVillageScout(before,next,freshAttempt=false){
+ if(!freshAttempt&&villageScoutCount(before)&&R.scope(before)===R.scope(next)&&Number(before.round)===Number(next.round))
+  next[villageScoutField]={...before[villageScoutField]};
+ else delete next[villageScoutField];
+}
+function reduceVillageScoutSeverity(severity,count){
+ return count?Math.max(1,severity-count):severity;
+}
+const enemyScoutsOp='ENEMY_SCOUTS_CHOOSE_1061';
+function enemyScoutsOffer(g,p){
+ if(p?.enemyScouts1061?.decision!==null)return null;
+ const encounter=typeof module==='object'&&module.exports
+  ?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
+ const count=encounter.scoutCount(g,p),heroes=living(g);
+ return count&&heroes.length?{owner:p.enemyScouts1061.owner,heroes,count,severity:Number(p.severity??p.roll)}:null;
+}
+function chooseEnemyScouts(g,p,owner,recipient,commandId,random=Math.random){
+ const stage=p?.enemyScouts1061;
+ if(!stage||stage.owner!==owner)return {error:'Only the searching Hero may choose the Enemy Scouts reward.'};
+ if(stage.decision){
+  if(stage.decision.id===commandId&&stage.decision.recipient===recipient)return {duplicate:true,...stage.decision};
+  return {error:'The Enemy Scouts choice is already saved.'};
+ }
+ const offer=enemyScoutsOffer(g,p);
+ if(!offer||recipient!==null&&!offer.heroes.includes(recipient))return {error:'Choose a living party Hero or decline.'};
+ const drawn=recipient===null?0:cardRules().draw(g,recipient,1,{random});
+ stage.decision={id:commandId,recipient,drawn,severity:offer.severity,scouts:offer.count};
+ return {...stage.decision};
+}
+const oldKingdomInscriptionTerrain=['Ruins','Crypt','Ancient'];
+function oldKingdomInscription(g,hero,tile,random=Math.random){
+ const unit=body(g,hero);
+ if(!(Number(unit?.hp)>0))return {drawn:0,recovered:0};
+ const drawn=cardRules().draw(g,hero,1,{random});
+ const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const capacity=status.maxHp(g,hero)-Number(unit.hp);
+ const recovered=tile?.id==='L032'?0:status.withRecovery(unit,()=>
+  status.recoveryAmount(unit,1,{capacity,round:g.round}));
+ unit.hp=Number(unit.hp)+recovered;
+ (g.adventureLog??=[]).unshift(`Old Kingdom Inscription: ${hero} recovers ${recovered} Health.`);
+ if(g.adventureLog.length>1000)g.adventureLog.length=1000;
+ return {drawn,recovered};
+}
 function setup(g){if(!active(g)||g.campaign.activeEvent!=='WE003'||g.partyResourceSetupOpen1058!==true)return {spent:0};const key=receipt(g,'we003','setup');g.partyResourceReceipts1058??={};if(own(g.partyResourceReceipts1058,key))return {spent:0,duplicate:true};const n=R.balances(g).supply>0?1:0;g.partySupplies33615=R.balances(g).supply-n;g.partyResourceReceipts1058[key]=true;return {spent:n};}
 function evidenceObjective(g){return ['Q013','Q014','Q016'].includes(quest(g));}
 function usesEvidence(g){return ['Q013','Q014','Q015','Q016'].includes(quest(g));}
@@ -23,7 +93,7 @@ function drawTwo(g,hero,tileKey,shuffle){const tile=g.tiles?.[tileKey],s=ext(g),
 function chooseSearch(g,p,hero,index){const claim=ext(g).lostHistory;if(!claim||claim.status!=='offered'||p?.kind!=='search-choice1058'||p.hero!==hero||claim.hero!==hero||claim.tileKey!==p.tileKey||p.round!==Number(g.round)||!Number.isInteger(index)||index<0||index>=p.cards.length)return fail('Choose one offered Lost History Search card.');claim.status='chosen';return {changed:true,pending:{kind:'search',hero,round:p.round,tileKey:p.tileKey,card:p.cards[index],skipped:[...(p.skipped||[]),...p.cards.filter((_,i)=>i!==index)],free:true,consumeSearch:false,source:'Lost History',lostHistory1058:true,offered:p.cards,originalSkipped:p.skipped||[]}};}
 function settleSearch(g,p,cancel,shuffle){if(!p?.lostHistory1058)return null;const claim=ext(g).lostHistory;if(!claim||claim.status!=='chosen')return fail('Lost History Search reward was already resolved.');if(cancel){claim.status='offered';return {changed:true,cancelled:true,pending:{kind:'search-choice1058',hero:p.hero,round:p.round,tileKey:p.tileKey,cards:p.offered,skipped:p.originalSkipped,free:true,consumeSearch:false,source:p.source}};}claim.status='spent';g.searchDeck=shuffle([...(g.searchDeck||[]),...(p.skipped||[])]);if(!['SD027','SD089'].includes(p.card?.id)){if(p.card?.id==='SD045')g.searchDeck.push(p.card);else(g.partySearchDiscard1058??=[]).push(p.card);}return {changed:true,cancelled:false};}
 // WE006's first objective receipt is distinct from EN035's printed additional Suspicion.
-function suspicion(g,kind,source){if(!active(g)||g.campaign?.activeEvent!=='WE006')return {changed:false};const s=ext(g),key=kind==='first'?'first-objective':String(source);s.suspicionReceipts??={};if(own(s.suspicionReceipts,key))return {changed:false};const a=q(g);if(!a)return {changed:false};a.flags??={};a.counters??={};if(kind==='first'&&a.flags.we006Evidence1058){s.suspicionReceipts[key]=true;return {changed:false};}s.suspicionReceipts[key]=true;if(kind==='first')a.flags.we006Evidence1058=true;if((g.partyQuestItems||[]).includes('LT162')&&!a.flags.testimonyIgnored){a.flags.testimonyIgnored=true;return {changed:true,ignored:true};}a.counters.suspicion=Number(a.counters.suspicion||0)+1;if(a.counters.suspicion>=3&&!a.flags.suspicion3Spawned)s.suspicionReinforcement=true;return {changed:true,suspicion:a.counters.suspicion};}
+function suspicion(g,kind,source){if(!active(g)||g.campaign?.activeEvent!=='WE006')return {changed:false};const s=ext(g),key=kind==='first'?'first-objective':String(source);s.suspicionReceipts??={};if(own(s.suspicionReceipts,key))return {changed:false};const a=q(g);if(!a)return {changed:false};a.flags??={};a.counters??={};if(kind==='first'&&a.flags.we006Evidence1058){s.suspicionReceipts[key]=true;return {changed:false};}s.suspicionReceipts[key]=true;if(kind==='first')a.flags.we006Evidence1058=true;const marker=S.placeSuspicion(g);if(!marker.ignored&&marker.suspicion>=3&&!a.flags.suspicion3Spawned)s.suspicionReinforcement=true;return marker;}
 function evidenceGain(g,before,source){if(R.balances(g).evidence<=before)return {changed:false};return suspicion(g,'first',source);}
 function ledgerGain(g,before){if((g.partyQuestItems||[]).includes('LT163')&&!before?.includes('LT163'))return suspicion(g,'first','LT163');return {changed:false};}
 function reinforcement(g,tiles){if(!active(g)||g.campaign?.activeEvent!=='WE006')return 0;const s=ext(g),a=q(g);if(!s.suspicionReinforcement||a?.flags?.suspicion3Spawned)return 0;const target=(tiles||[]).find(t=>t&&Object.values(g.tiles||{}).includes(t));if(!target)return 0;const n=S.spawn(target,'E036',1);if(n){s.suspicionReinforcement=false;a.flags.suspicion3Spawned=true;}return n;}
@@ -112,7 +182,7 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
   const amount=p.kind==='hazard'?statuses?.trailwiseDamage(g,h,n,{encounter:world?.encounter(g),log:env.log})??n:n;
   if(amount&&env.damage)env.damage(g,h,amount,source);
   else if(amount){
-   const b=body(g,h),pending=statuses?.damageArmor1061(g,h,amount,{log:env.log})??amount;
+   const b=body(g,h),pending=statuses?.directHeroDamage1061(g,h,amount,{log:env.log})??amount;
    if(b)b.hp=Math.max(0,Number(b.hp||0)-pending);
   }
   heroChanged=true;
@@ -130,5 +200,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,bottomQuietDiscovery,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

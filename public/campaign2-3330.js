@@ -20,7 +20,7 @@ function c2active(){return C2_IDS.has(c2qid())}
 function c2q(){if(!g?.campaign)return null;let q=g.campaign.genericQuest;if(!q||q.id!==c2qid())g.campaign.genericQuest=q={id:c2qid(),resolved:false,revealed:{},counters:{},flags:{}};q.counters=q.counters||{};q.flags=q.flags||{};q.revealed=q.revealed||{};return q}
 function c2partySize(){try{return Math.max(1,partyHeroes().length)}catch(_){return Math.max(1,g?.partyHeroes?.length||1)}}
 function c2hasItem(id){return (g?.partyQuestItems||[]).includes(id)}
-function c2gainItem(id){if(typeof gainQuestItem==='function')return gainQuestItem(id);g.partyQuestItems=g.partyQuestItems||[];if(!g.partyQuestItems.includes(id))g.partyQuestItems.push(id);return true}
+function c2gainItem(id){if(id==='LT162'&&globalThis.ascPartyResourceSources1058?.hasTestimony(g))return false;if(typeof gainQuestItem==='function')return gainQuestItem(id);g.partyQuestItems=g.partyQuestItems||[];if(!g.partyQuestItems.includes(id))g.partyQuestItems.push(id);return true}
 function c2tile(id){try{return questTileEntry(id)?.t||null}catch(_){return Object.values(g?.tiles||{}).find(t=>t?.id===id)||null}}
 function c2entry(id){try{return questTileEntry(id)}catch(_){for(const [k,t] of Object.entries(g?.tiles||{}))if(t?.id===id){let [x,y]=k.split(',').map(Number);return {t,x,y}}return null}}
 function c2living(t){return t?(typeof livingEnemies==='function'?livingEnemies(t):(t.enemies||[]).filter(e=>Number(e.hp)>0)):[]}
@@ -111,21 +111,24 @@ function c2configureScenario(qid,applyStandalone=true,previousWorldEvents){
  if(applyStandalone)c2standaloneEntry(qid);c2setup(qid,previousWorldEvents);c2protectBosses();c2log(qid+' — '+d.name+' loaded from v10.42. Objective: '+d.win);
  try{render();mpLastSent='';mpScheduleState()}catch(_){}
 }
-const c2resourceRemote1058=()=>typeof mpMode!=='undefined'&&mpMode==='remote';
+const c2resourceRemote1058=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 function c2searchResolved(tileId){
  if(!c2active())return;let q=c2q(),qid=c2qid();
  if(['Q013','Q014'].includes(qid)&&!c2resourceRemote1058()){const S=globalThis.ascPartyResourceSources1058;S?.migrate(g);S?.search(g,c2tile(tileId)||{id:tileId});S?.exposeKiller(g);}
 
- if(qid==='Q017'&&tileId==='L075'){q.flags.cellarSearched=true;c2log('Hidden cellar found. Use Quest Interaction at Guildhall.')}
+ if(qid==='Q017'&&tileId==='L075'&&!c2resourceRemote1058()){const h=controlledHero(),p=heroPos(h);globalThis.ascPartyResourceSources1058?.questLedgerSearch(g,h,key(p.x,p.y));}
  c2check();
 }
 function c2reveal(t){
  if(!c2active()||!t)return;let q=c2q(),qid=c2qid(),n=c2partySize();
- if(qid==='Q013'&&t.id==='L055'&&!q.flags.coachSetup){q.flags.coachSetup=true;c2spawnList(t,n===1?[['E033',1],['E034',1]]:n===2?[['E033',2],['E034',1]]:n===3?[['E033',3],['E034',1]]:[['E033',3],['E034',2]]);c2log('Abandoned Coach House: 2 Survivors found.')}
+ if(qid==='Q013'&&t.id==='L055'&&!q.flags.coachSetup&&!c2resourceRemote1058()){
+  const entry=c2entry(t.id);
+  if(entry)globalThis.ascPartyResourceSources1058?.revealCaravanCoachHouse(g,key(entry.x,entry.y),encounterEnemy320);
+ }
  if(qid==='Q015'&&!c2resourceRemote1058())globalThis.ascPartyResourceSources1058?.onRevealQuest(g,t);
- if(qid==='Q017'&&['L076','L077','L078','L084'].includes(t.id)&&q.flags.cellarUnlocked&&q.flags.cacheLocs.length<q.counters.cacheTarget){q.flags.cacheLocs.push(t.id);t.c2SupplyCache=true;c2log('Supply Cache discovered at '+t.name+'.')}
+ if(qid==='Q017'&&!c2resourceRemote1058()){const at=c2entry(t.id);if(at)globalThis.ascPartyResourceSources1058?.questLedgerReveal(g,key(at.x,at.y));}
  if(qid==='Q018'&&t.id==='L085'&&!q.flags.ritualSetup){q.flags.ritualSetup=true;c2spawnList(t,n===1?[['E035',1],['E037',1]]:n===2?[['E035',2],['E037',1]]:n===3?[['E035',3],['E037',1]]:[['E035',3],['E037',2]]);c2log('Sealed Archive ritual begins.')}
- if(qid==='Q021'&&t.id==='L086'&&!q.flags.cathedralSetup){q.flags.cathedralSetup=true;c2spawnList(t,[['E048',1],['E035',c2hasItem('LT163')?1:2],['E044',1]]);if(n===3)c2spawn(t,'E040',1);if(n>=4){c2spawn(t,'E040',1);c2spawn(t,'E041',1)}c2protectBosses();c2log('Black Cathedral: Ysara + 3 Ritual Foci active.')}
+ if(qid==='Q021'&&t.id==='L086'&&!c2resourceRemote1058()){const at=c2entry(t.id),S=globalThis.ascPartyResourceSources1058;S?.migrateQuietNetwork(g);if(at&&S?.quietCathedralReveal(g,key(at.x,at.y),encounterEnemy320))c2protectBosses();}
  if(qid==='Q023'){
   if(['L079','L080','L081','L082','L083','L084'].includes(t.id)){q.flags.buriedReveals=(q.flags.buriedReveals||0)+1;if(q.flags.buriedReveals>=3)c2addPool('L085',true)}
   if(t.id==='L085'){q.flags.l085Reached=true;c2addPool('L086',true)}
@@ -140,32 +143,49 @@ function c2recordDistricts(q){
  const saved=g.campaign.c2SavedDistricts??={};
  for(const [id,name] of Object.entries(C2_DISTRICTS))if(q.flags.saved?.[id]===true)saved[name]=true;
 }
-function c2damageWard(q){
- const counters=q.counters;
- if(!Array.isArray(counters.wardHealth)){
-  // Older saves tracked total HP only. In a Scholar-aided run each remaining
-  // ward has exactly one HP. Otherwise the first living ward can be damaged.
-  const hp=Math.max(0,Math.min(8,Number(counters.wardHp)||0));
-  const health=g.campaign.c2SavedDistricts?.["Scholar's Row"]===true?1:2;
-  counters.wardHealth=Array.from({length:Math.ceil(hp/health)},(_,index)=>index===0&&hp%health?hp%health:health);
+async function c2crownWard1061(hero,at){
+ const options={tileKey:at,pending:!!(pLoc||pSearch||pEnc),log:c2log};
+ const result=c2resourceRemote1058()?
+  await window.ascMechanics33621?.command('Q024_CROWN_WARD_1061',{tileKey:at},hero):
+  globalThis.ascEnemyWorld1074?.q024DamageWard(g,hero,options);
+ if(!result||result.error){c2log(result?.error||'The Crown Ward action is unavailable.');return;}
+ c2check();render();
+ if(!c2resourceRemote1058())mpScheduleState();
+}
+async function c2supplyAction1061(q,h,t,tileKey){
+ const S=globalThis.ascPartyResourceSources1058;
+ let args={tileKey,action:'cache'};
+ if(t.id==='L075'&&q.flags.cellarSearched&&!q.flags.cellarUnlocked){
+  const draw=prompt('Choose an Underground entrance:\n1. Sewer Junction\n2. Smuggler Tunnel','1');
+  if(draw===null)return;
+  const entranceId={'1':'L076','2':'L078'}[draw.trim()];
+  if(!entranceId){c2log('Choose Sewer Junction or Smuggler Tunnel.');return;}
+  args={tileKey,action:'cellar',entranceId};
  }
- const index=counters.wardHealth.findIndex(hp=>hp>0);
- if(index<0)return;
- counters.wardHealth[index]--;
- counters.wards=counters.wardHealth.filter(hp=>hp>0).length;
- counters.wardHp=counters.wardHealth.reduce((total,hp)=>total+hp,0);
- if(counters.wardHp===0){
-  for(const tile of Object.values(g.tiles))for(const enemy of tile.enemies||[])if(c2enemyId(enemy)==='E045')enemy.hp=Math.max(0,enemy.hp-3);
-  c2log('Last Crown Ward destroyed: all Veilspawn suffer 3 damage.');
- }else c2log('Crown Ward damaged: '+counters.wards+' wards with '+counters.wardHp+' total HP remain.');
+ const result=c2resourceRemote1058()?
+  await window.ascMechanics33621?.command('Q017_SUPPLY_NETWORK_1061',args,h):
+  S?.useQuestLedgerAction(g,h,args,{pending:!!(pLoc||pSearch||pEnc),makeEnemy:encounterEnemy320});
+ if(!result||result.error){c2log(result?.error||'The Q017 interaction is unavailable.');return;}
+ if(!c2resourceRemote1058()&&result.ledger)globalThis.ascPartyResourceExtras1058?.ledgerGain(g,[]);
+ c2check();render();
+ if(!c2resourceRemote1058())mpScheduleState();
+}
+async function c2rescueCaravan1061(hero,tileKey){
+ const source=globalThis.ascPartyResourceSources1058;
+ source?.migrate(g);
+ const result=c2resourceRemote1058()?
+  await window.ascMechanics33621?.command('Q013_RESCUE_CARAVAN_1061',{tileKey},hero):
+  source?.rescueCaravanSurvivor(g,hero,{tileKey},{pending:busy(),makeEnemy:encounterEnemy320});
+ if(!result||result.error){c2log(result?.error||'The Caravan rescue is unavailable.');return;}
+ c2check();render();
+ if(!c2resourceRemote1058())mpScheduleState();
 }
 function c2action(){
  let q=c2q(),qid=c2qid(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!q||!t)return;if(heroActionCount(h)<1){c2log(heroDisplayName(h)+' needs 1 Action.');return}
  let spent=false;
- if(qid==='Q013'&&t.id==='L055'&&(q.counters.survivorsFreed||0)<2){if((globalThis.ascPartyResources1058?.balances(g).evidence||q.counters.evidence||0)<2){c2log('Collect 2 Evidence before freeing the Survivors.');return}spent=c2spend(h,1)!==false;q.counters.survivorsFreed++;q.flags.survivorCarriers=q.flags.survivorCarriers||[];q.flags.survivorCarriers.push(h);c2log('Survivor freed '+q.counters.survivorsFreed+'/2.');if(q.counters.survivorsFreed===2){c2spawn(c2firstConnectedTile(t),'E036',1);c2log('E036 Veiled Agent appears.')}}
+ if(qid==='Q013'&&t.id==='L055')return c2rescueCaravan1061(h,key(p.x,p.y));
  else if(qid==='Q016'){if(c2resourceRemote1058()){window.ascPartyResourceCommand1058?.('QUESTION_SUSPECT');return}const S=globalThis.ascPartyResourceSources1058;S?.migrate(g);const result=S?.question(g,h);if(!result||result.error){c2log(result?.error||'No eligible suspect here.');return}spent=c2spend(h,1)!==false;}
- else if(qid==='Q017'&&t.id==='L075'&&q.flags.cellarSearched&&!q.flags.cellarUnlocked){spent=c2spend(h,1)!==false;q.flags.cellarUnlocked=true;c2log('Guildhall cellar opened.')}
- else if(qid==='Q017'&&t.c2SupplyCache){spent=c2spend(h,1)!==false;t.c2SupplyCache=false;q.counters.caches++;q.counters.roundsSinceCache=0;let rt=c2firstConnectedTile(t);c2spawn(rt,q.counters.caches%2?'E035':'E039',1);if(c2partySize()===3&&q.counters.caches===2)c2spawn(rt,'E035',1);if(c2partySize()>=4&&q.counters.caches===3)c2spawn(rt,'E037',1);c2log('Supply Cache destroyed '+q.counters.caches+'/'+q.counters.cacheTarget+'.');if(q.counters.caches>=q.counters.cacheTarget)c2gainItem('LT163')}
+ else if(qid==='Q017')return c2supplyAction1061(q,h,t,key(p.x,p.y));
  else if(qid==='Q018'&&t.id==='L085'&&(q.counters.ritualists||0)>0&&c2living(t).length===0){spent=c2spend(h,1)!==false;q.counters.ritualists--;c2log('Ritualist removed; '+q.counters.ritualists+' remain.');if(q.counters.ritualists<=0&&!q.flags.sealBroken)c2breakSeal()}
  else if(qid==='Q019'&&Object.prototype.hasOwnProperty.call(q.flags.waystones||{},t.id)&&!q.flags.waystones[t.id]&&c2living(t).length===0){spent=c2spend(h,1)!==false;q.flags.waystones[t.id]=true;q.counters.waystones++;let sid=['E040','E041','E042'][q.counters.waystones-1],rt=c2firstConnectedTile(t);if(!(c2partySize()===1&&q.counters.waystones===2))c2spawn(rt,sid,1);if(c2partySize()>=3&&q.counters.waystones===1)c2spawn(rt,'E040',1);if(c2partySize()>=4&&q.counters.waystones===3)c2spawn(rt,'E040',1);c2log('Waystone activated '+q.counters.waystones+'/3.')}
  else if(qid==='Q020'&&t.id==='L083'&&(q.counters.locks||0)>0&&c2living(t).filter(e=>c2enemyId(e)!=='E044').length===0){spent=c2spend(h,1)!==false;let target=c2partySize()===1?2:3,removed=target-q.counters.locks+1;q.counters.locks--;if(removed===1)c2spawn(c2firstConnectedTile(t),'E040',1);else if(removed===2)c2spawn(c2firstConnectedTile(t),'E042',1);c2log('Royal Tomb seal removed; '+q.counters.locks+' remain.')}
@@ -175,19 +195,16 @@ function c2action(){
   spent=true;q.flags.saved[t.id]=true;q.counters.saved++;
   c2recordDistricts(q);c2log(q.flags.districts[t.id]+' saved '+q.counters.saved+'/'+q.counters.need+'.');
  }
- else if(qid==='Q024'&&t.id==='L087'&&(q.counters.wardHp||0)>0){
-  if(!c2spend(h,1))return;
-  spent=true;c2damageWard(q);
- }
+ else if(qid==='Q024')return c2crownWard1061(h,key(p.x,p.y));
  else{c2log('No current 1-Action Quest interaction is available here.');return}
  if(spent){c2check();try{render();mpScheduleState()}catch(_){}}
 }
 function c2endPhase(){
  if(!c2active()||campaignDowntimeActive())return;let q=c2q(),qid=c2qid();if(q.resolved)return;
- if(qid==='Q013'){q.flags.survivorLost=q.flags.survivorLost||{};(q.flags.survivorCarriers||[]).forEach((h,i)=>{if(q.flags.survivorLost[i])return;let p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(heroDefeated(h)&&t&&c2living(t).length){q.flags.survivorLost[i]=true;q.counters.survivorsLost=(q.counters.survivorsLost||0)+1;c2log('A rescued Survivor is lost ('+q.counters.survivorsLost+'/2).')}});if((q.counters.survivorsLost||0)>=2)return c2resolve('Failed','Q013 FAILED: both Survivors are lost.')}
+ if(qid==='Q013'&&globalThis.ascPartyResourceSources1058?.caravanEndPhase(g))return c2resolve('Failed','Q013 FAILED: both Survivors are lost.');
  if(qid==='Q015'){let carrier=q.flags.witnessCarrier;if(carrier&&heroDefeated(carrier)&&!partyHeroes().some(h=>h!==carrier&&!heroDefeated(h)&&heroPos(h).x===heroPos(carrier).x&&heroPos(h).y===heroPos(carrier).y)){q.counters.harm=(q.counters.harm||0)+1;c2log('Witness Harm '+q.counters.harm+'/'+(c2partySize()===1?4:3)+'.');if(q.counters.harm>=(c2partySize()===1?4:3))return c2resolve('Failed','Q015 FAILED: Witness Harm limit reached.')}}
  if(qid==='Q014'&&(q.counters.evidence||0)<3){q.counters.murder++;if([2,4].includes(q.counters.murder))c2spawn(c2farthestRevealed(),'E033',1);if(q.counters.murder>=6)return c2resolve('Failed','Q014 FAILED: Murder Track reaches 6.')}
- if(qid==='Q017'&&(q.counters.caches||0)>0&&(q.counters.caches||0)<q.counters.cacheTarget){q.counters.roundsSinceCache++;if(q.counters.roundsSinceCache>=4)return c2resolve('Failed','Q017 FAILED: 4 rounds without a Cache.')}
+ if(qid==='Q017'&&globalThis.ascPartyResourceSources1058?.questLedgerEndPhase(g))return c2resolve('Failed','Q017 FAILED: 4 rounds without a Cache.');
  if(qid==='Q018'&&q.flags.ritualSetup&&!q.flags.sealBroken&&(q.counters.ritualists||0)>0){q.counters.seal=Math.max(0,q.counters.seal-1);c2log('Seal Track '+q.counters.seal+'/4.');if(q.counters.seal<=0)c2breakSeal()}
  if(qid==='Q022'){q.counters.crisis++;if([2,4,6].includes(q.counters.crisis)){let unresolved=Object.keys(q.flags.districts).find(id=>!q.flags.saved[id]),t=c2tile(unresolved);if(t){let sid=q.counters.crisis===2?'E033':q.counters.crisis===4?'E045':'E046';c2spawn(t,sid,1);if(c2partySize()===3&&q.counters.crisis===2)c2spawn(t,'E033',1);if(c2partySize()>=4&&q.counters.crisis===4)c2spawn(t,'E045',1)}}if(q.counters.crisis>=7&&(q.counters.saved||0)<q.counters.need)return c2resolve('Failed','Q022 FAILED: Crisis reaches 7.')}
  if(qid==='Q023'){q.counters.collapse++;if([2,4,6].includes(q.counters.collapse)){let t=c2farthestRevealed();if(t&&t.id!=='L086'){t.c2Collapsed=true;q.flags.collapsed.push(t.id);c2log(t.name+' collapses.')}}if(q.counters.collapse>=8&&!c2tile('L086'))return c2resolve('Failed','Q023 FAILED: Collapse reaches 8 before L086.')}
@@ -196,24 +213,34 @@ function c2endPhase(){
 function c2bossTick(){
  if(c2qid()!=='Q024')return;let q=c2q(),t=c2tile('L087');if(!t)return;c2protectBosses();let hale=(t.enemies||[]).find(e=>c2enemyId(e)==='E049'&&e.hp>0);
  if(hale&&q.flags.haleStrainRound!==g.round){q.flags.haleStrainRound=g.round;q.counters.haleStrain=(q.counters.haleStrain||0)+1;c2log('Crown Strain '+q.counters.haleStrain+'/3.')}
- if(hale&&(hale.hp<=13||q.counters.haleStrain>=3)){t.enemies=t.enemies.filter(e=>e!==hale);c2spawn(t,'E050',1);if(c2partySize()>=4)c2spawn(t,'E045',1);c2log('PHASE II: Hale transforms into E050 The Veiled Sovereign.')}
+ if(hale&&(hale.hp<=13||q.counters.haleStrain>=3)){t.enemies=t.enemies.filter(e=>e!==hale);c2spawn(t,'E050',1);globalThis.ascEnemyWorld1074?.q024BindSovereign(g);if(c2partySize()>=4)c2spawn(t,'E045',1);c2log('PHASE II: Hale transforms into E050 The Veiled Sovereign.')}
  let sov=(t.enemies||[]).find(e=>c2enemyId(e)==='E050'&&e.hp>0);if(sov&&sov.hp<=15&&!q.flags.sovereignSurge){q.flags.sovereignSurge=true;c2log('Sovereign half-Health trigger: immediate activation.');c2sovereignSurge(sov)}
 }
 function c2sovereignSurge(){let hs=partyHeroes().filter(h=>!heroDefeated(h)&&globalThis.ascStatusRules33627.canEnemyTarget(g,h)).slice(0,2);for(const h of hs){let armor=0;try{let st=heroStateFor(h);armor=Number(st?.armor||0)}catch(_){}let dmg=Math.max(0,(1+Math.floor(Math.random()*6))+4-armor);if(dmg>0)damageHeroBy(h,dmg,'Sovereign Crownstorm')}}
 function c2check(){
  if(!c2active())return;let q=c2q(),qid=c2qid();if(!q||q.resolved)return;if(partyAllDefeated())return c2resolve('Failed',qid+' FAILED: all Heroes are Defeated.');
- if(qid==='Q013'){let boss=Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E036')),alive=(q.counters.survivorsFreed||0)-(q.counters.survivorsLost||0);if(alive>=2&&(q.counters.evidence||0)>=2&&!boss){c2gainItem('LT161');return c2resolve('Completed','Q013 COMPLETE.')}}
+ if(qid==='Q013'&&!c2resourceRemote1058()){
+  const caravan=globalThis.ascPartyResourceSources1058;
+  caravan?.recoverLegacyCaravanAmbush(g);
+  if(caravan?.caravanAmbushVictory(g)){
+   c2gainItem('LT161');
+   return c2resolve('Completed','Q013 COMPLETE — Black Wax Seal recovered from the Veiled Agent.');
+  }
+ }
  if(qid==='Q014'&&q.flags.bossSpawned&&(q.counters.evidence||0)>=3&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E047')))return c2resolve('Completed','Q014 COMPLETE.');
- if(qid==='Q015'&&q.flags.witnessCarrier&&!heroDefeated(q.flags.witnessCarrier)&&c2tile('L073')&&heroPos(q.flags.witnessCarrier)&&g.tiles[key(heroPos(q.flags.witnessCarrier).x,heroPos(q.flags.witnessCarrier).y)]?.id==='L073'&&(!g.partyResourceSources1058?.witness||g.partyResourceSources1058.witness.resolved)){c2gainItem('LT162');return c2resolve('Completed','Q015 COMPLETE.')}
+ if(qid==='Q015'&&globalThis.ascPartyResourceSources1058?.witnessVictory(g)){c2gainItem('LT162');return c2resolve('Completed','Q015 COMPLETE.')}
  if(qid==='Q016'){let lim=c2partySize()===1?7:6;if((q.counters.suspicion||0)>=lim&&(q.counters.evidence||0)<3)return c2resolve('Failed','Q016 FAILED: Suspicion limit.');if((q.counters.evidence||0)>=3&&globalThis.ascPartyResourceSources1058?.suspectCount(g)>=3&&c2anyHeroAt('L064'))return c2resolve('Completed','Q016 COMPLETE.')}
- if(qid==='Q017'&&(q.counters.caches||0)>=q.counters.cacheTarget&&partyHeroes().some(h=>{let t=g.tiles[key(heroPos(h).x,heroPos(h).y)];return t&&/Urban|District|Surface/i.test(`${t.terrain} ${t.type} ${(t.traits||[]).join(' ')}`)}))return c2resolve('Completed','Q017 COMPLETE.');
+ if(qid==='Q017'&&!c2resourceRemote1058()&&globalThis.ascPartyResourceSources1058?.questLedgerVictory(g)){
+  globalThis.ascPartyResourceSources1058.rememberQuietNetwork(g);
+  return c2resolve('Completed','Q017 COMPLETE — Quiet Crown Supply Network Destroyed.');
+ }
  if(qid==='Q018'&&q.flags.sealBroken&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E045'))&&(c2anyHeroAt('L072')||c2anyHeroAt('L068')))return c2resolve('Completed','Q018 COMPLETE.');
  if(qid==='Q019'&&(q.counters.waystones||0)>=3&&(c2anyHeroAt('L082')||c2anyHeroAt('L085')))return c2resolve('Completed','Q019 COMPLETE.');
  if(qid==='Q020'&&(q.counters.locks||0)<=0&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E044'))){c2gainItem('LT164');return c2resolve('Completed','Q020 COMPLETE.')}
  if(qid==='Q021'&&(q.counters.focus||0)<=0&&!Object.values(g.tiles).some(t=>c2living(t).some(e=>c2enemyId(e)==='E048')))return c2resolve('Completed','Q021 COMPLETE.');
  if(qid==='Q022'&&(q.counters.saved||0)>=q.counters.need){c2recordDistricts(q);return c2resolve('Completed','Q022 COMPLETE.')}
  if(qid==='Q023'&&c2tile('L086')&&c2living(c2tile('L086')).length===0){g.campaign.c2VeiledSanctumUnlocked=true;return c2resolve('Completed','Q023 COMPLETE: L087 unlocked.')}
- if(qid==='Q024'){c2bossTick();let t=c2tile('L087'),sov=t&&(t.enemies||[]).some(e=>c2enemyId(e)==='E050'&&e.hp>0);if((q.counters.wardHp||0)<=0&&!sov&&q.flags.sovereignSurge)return c2resolve('Completed','Q024 COMPLETE: Campaign II Victory.')}
+ if(qid==='Q024'){c2bossTick();if(!c2resourceRemote1058()&&globalThis.ascEnemyWorld1074?.q024SovereignVictory(g))return c2resolve('Completed','Q024 COMPLETE: Campaign II Victory.')}
 }
 function c2details(){let q=c2q(),id=c2qid();if(!q)return '';let c=q.counters,f=q.flags,m={
  Q013:`Evidence ${c.evidence||0}/2 · Survivors ${c.survivorsFreed||0}/2`,Q014:`Evidence ${c.evidence||0}/3 · Murder ${c.murder||0}/6`,
@@ -242,7 +269,7 @@ const c2reveal0=window.genericQuestReveal;window.genericQuestReveal=function(t,x
 const c2action0=window.genericQuestAction;window.genericQuestAction=function(kind){if(c2active()&&kind==='primary')return c2action();return c2action0.apply(this,arguments)};
 const c2end0=window.genericQuestEndWorldPhase;window.genericQuestEndWorldPhase=function(){let r=c2end0.apply(this,arguments);if(c2active())c2endPhase();return r};
 const c2check0=window.checkGenericQuestObjective;window.checkGenericQuestObjective=function(){let r=c2check0.apply(this,arguments);if(c2active())c2check();return r};
-const c2search0=window.resolveSearch;window.resolveSearch=async function(){let st=pSearch?{tile:(g.tiles[key(pSearch.x,pSearch.y)]||{}).id}:null,r=await c2search0.apply(this,arguments);if(st?.tile&&c2active())c2searchResolved(st.tile);return r};
+const c2search0=window.resolveSearch;window.resolveSearch=async function(){let st=pSearch?{tile:(g.tiles[key(pSearch.x,pSearch.y)]||{}).id}:null,r=await c2search0.apply(this,arguments);if(st?.tile&&c2active()&&!pSearch?.packChoice1061)c2searchResolved(st.tile);return r};
 const c2objective0=window.renderQuestObjective;window.renderQuestObjective=function(){let r=c2objective0.apply(this,arguments);if(c2active()){let box=document.getElementById('questObjectiveStatus'),d=C2_QUESTS[c2qid()];if(box)box.innerHTML=`<b>Objectives</b><br><b>${c2details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;let ret=document.getElementById('campaignRetreatTop');if(ret)ret.disabled=c2qid()==='Q024'||c2q().resolved}return r};
 const c2transition0=window.renderQuestTransition;window.renderQuestTransition=function(){let r=c2transition0.apply(this,arguments);if(!g?.campaign?.downtime)return r;let el=document.getElementById('questTransition'),ev=campaignEvent(),choose=el?.querySelector('.downtimeBox > div:last-child');if(!choose)return r;for(const q of ev.quests.filter(q=>questStatus(q.id)==='Available'))if(![...choose.querySelectorAll('button')].some(b=>b.textContent.includes('Begin '+q.id))){let b=document.createElement('button');b.className='primary';b.textContent='Begin '+q.id+' — '+q.name;b.onclick=()=>startCampaignQuest(q.id);choose.prepend(b)}return r};
 
@@ -250,8 +277,8 @@ const c2eventResolution0=window.applyWorldEventResolution;
 window.applyWorldEventResolution=function(ev,forced){let all=ev?.quests?.every(q=>questStatus(q.id)==='Completed'),r=c2eventResolution0.apply(this,arguments);if(all&&['WE005','WE006','WE007'].includes(ev.id)&&!g.campaign['c2EventReward_'+ev.id]){g.campaign['c2EventReward_'+ev.id]=true;let xp={WE005:50,WE006:75,WE007:100}[ev.id];awardPartyXp(xp);if(ev.id==='WE005')c2gainItem('LT162');if(ev.id==='WE006')g.campaign.c2WE006All=true;if(ev.id==='WE007'){g.campaign.c2RoyalSealRecovered=true;if(!c2hasItem('LT164'))c2gainItem('LT164')}c2log(ev.id+' completionist reward applied.')}return r};
 
 const c2resolve0=window.resolveQuestAttempt;
-window.resolveQuestAttempt=function(outcome){let qid=c2qid(),was=C2_IDS.has(qid),already=was&&!!g?.campaign?.['c2Reward_'+qid];if(was&&qid==='Q024'&&outcome==='Retreated'){c2log('Q024: Retreat is not allowed.');return}let r=c2resolve0.apply(this,arguments);
- if(was&&outcome==='Completed'&&!already&&!g.campaign['c2Reward_'+qid]){g.campaign['c2Reward_'+qid]=true;let rw=C2_REWARDS[qid];awardPartyXp(rw.xp,qid);let gg=c2gold(rw.gold);g.gold=(g.gold||0)+gg;g.reputation=(g.reputation||0)+(rw.rep||0);if(rw.equip==='AnyParty')c2anyEquipment();else if(rw.equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(rw.equip)c2partyEquipment(rw.equip);if(rw.item)c2gainItem(rw.item);if(qid==='Q024'){g.campaign.campaignEnded=true;g.campaign.c2CampaignIIVictory=true;g.campaign.c2WardensUnlocked=true;c2gainItem('LT166');recordCampaignEffect('Campaign II Victory — Wardens of Valewatch unlocked.')}c2log(qid+' reward applied: '+rw.xp+' XP each, '+gg+' scaled Party Gold.')}
+window.resolveQuestAttempt=function(outcome){let qid=c2qid(),was=C2_IDS.has(qid),already=was&&!!g?.campaign?.['c2Reward_'+qid];if(was&&qid==='Q024'&&outcome==='Retreated'){c2log('Q024: Retreat is not allowed.');return}if(was&&qid==='Q024'&&outcome==='Completed'&&!already&&!globalThis.ascEnemyWorld1074?.q024SovereignVictory(g,{settled:true})){c2log('Defeat the Veiled Sovereign after destroying all Crown Wards.');return}let r=c2resolve0.apply(this,arguments);
+ if(was&&outcome==='Completed'&&!already&&!g.campaign['c2Reward_'+qid]){g.campaign['c2Reward_'+qid]=true;let rw=C2_REWARDS[qid];awardPartyXp(rw.xp,qid);let gg=c2gold(rw.gold);g.gold=(g.gold||0)+gg;g.reputation=(g.reputation||0)+(rw.rep||0);if(rw.equip==='AnyParty')c2anyEquipment();else if(rw.equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(rw.equip)c2partyEquipment(rw.equip);if(rw.item&&qid!=='Q024')c2gainItem(rw.item);if(qid==='Q024'){g.campaign.campaignEnded=true;globalThis.ascQuestRewardRules33622?.settleWardens(g,g.campaign.lastQuestOutcome?.day)}c2log(qid+' reward applied: '+rw.xp+' XP each, '+gg+' scaled Party Gold.')}
  if(was&&qid==='Q024'&&outcome==='Failed'){g.campaign.campaignEnded=true;g.campaign.c2ValewatchFallen=true;g.campaign.downtime=true;recordCampaignEffect('Campaign II Defeat — Valewatch Fallen.');c2log('Q024 final defeat: Valewatch Fallen.')}try{render();mpScheduleState()}catch(_){}return r};
 
 const c2We008Boosted=new WeakSet();
@@ -304,11 +331,11 @@ function c2FinalInstall3330(){
  if(!has(window.genericQuestAction,'c2action')){const b=window.genericQuestAction;window.genericQuestAction=function(kind){if(c2active()&&kind==='primary')return c2action();return b.apply(this,arguments)}}
  if(!has(window.genericQuestEndWorldPhase,'c2endPhase')){const b=window.genericQuestEndWorldPhase;window.genericQuestEndWorldPhase=function(){let r=b.apply(this,arguments);if(c2active())c2endPhase();return r}}
  if(!has(window.checkGenericQuestObjective,'c2check')){const b=window.checkGenericQuestObjective;window.checkGenericQuestObjective=function(){let r=b.apply(this,arguments);if(c2active())c2check();return r}}
- if(!has(window.resolveSearch,'c2searchResolved')){const b=window.resolveSearch;window.resolveSearch=async function(){let st=pSearch?{tile:(g.tiles[key(pSearch.x,pSearch.y)]||{}).id}:null,r=await b.apply(this,arguments);if(st?.tile&&c2active())c2searchResolved(st.tile);return r}}
+ if(!has(window.resolveSearch,'c2searchResolved')){const b=window.resolveSearch;window.resolveSearch=async function(){let st=pSearch?{tile:(g.tiles[key(pSearch.x,pSearch.y)]||{}).id}:null,r=await b.apply(this,arguments);if(st?.tile&&c2active()&&!pSearch?.packChoice1061)c2searchResolved(st.tile);return r}}
  if(!has(window.renderQuestObjective,'c2details')){const b=window.renderQuestObjective;window.renderQuestObjective=function(){let r=b.apply(this,arguments);if(c2active()){let box=document.getElementById('questObjectiveStatus'),d=C2_QUESTS[c2qid()];if(box)box.innerHTML=`<b>Objectives</b><br><b>${c2details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;let ret=document.getElementById('campaignRetreatTop');if(ret)ret.disabled=c2qid()==='Q024'||c2q().resolved}return r}}
  if(!has(window.renderQuestTransition,'Begin '+"'+q.id+'")){const b=window.renderQuestTransition;window.renderQuestTransition=function(){let r=b.apply(this,arguments);if(!g?.campaign?.downtime)return r;let el=document.getElementById('questTransition'),ev=campaignEvent(),choose=el?.querySelector('.downtimeBox > div:last-child');if(!choose)return r;for(const q of ev.quests.filter(q=>questStatus(q.id)==='Available'))if(![...choose.querySelectorAll('button')].some(x=>x.textContent.includes('Begin '+q.id))){let x=document.createElement('button');x.className='primary';x.textContent='Begin '+q.id+' — '+q.name;x.onclick=()=>startCampaignQuest(q.id);choose.prepend(x)}return r}}
  if(!has(window.applyWorldEventResolution,'c2EventReward_')){const b=window.applyWorldEventResolution;window.applyWorldEventResolution=function(ev,forced){let all=ev?.quests?.every(q=>questStatus(q.id)==='Completed'),r=b.apply(this,arguments);if(all&&['WE005','WE006','WE007'].includes(ev.id)&&!g.campaign['c2EventReward_'+ev.id]){g.campaign['c2EventReward_'+ev.id]=true;let xp={WE005:50,WE006:75,WE007:100}[ev.id];awardPartyXp(xp);if(ev.id==='WE005')c2gainItem('LT162');if(ev.id==='WE006')g.campaign.c2WE006All=true;if(ev.id==='WE007'){g.campaign.c2RoyalSealRecovered=true;if(!c2hasItem('LT164'))c2gainItem('LT164')}c2log(ev.id+' completionist reward applied.')}return r}}
- if(!has(window.resolveQuestAttempt,'c2Reward_')){const b=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){let qid=c2qid(),was=C2_IDS.has(qid),already=was&&!!g?.campaign?.['c2Reward_'+qid];if(was&&qid==='Q024'&&outcome==='Retreated'){c2log('Q024: Retreat is not allowed.');return}let r=b.apply(this,arguments);if(was&&outcome==='Completed'&&!already&&!g.campaign['c2Reward_'+qid]){g.campaign['c2Reward_'+qid]=true;let rw=C2_REWARDS[qid];awardPartyXp(rw.xp,qid);let gg=c2gold(rw.gold);g.gold=(g.gold||0)+gg;g.reputation=(g.reputation||0)+(rw.rep||0);if(rw.equip==='AnyParty')c2anyEquipment();else if(rw.equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(rw.equip)c2partyEquipment(rw.equip);if(rw.item)c2gainItem(rw.item);if(qid==='Q024'){g.campaign.campaignEnded=true;g.campaign.c2CampaignIIVictory=true;g.campaign.c2WardensUnlocked=true;c2gainItem('LT166');recordCampaignEffect('Campaign II Victory — Wardens of Valewatch unlocked.')}c2log(qid+' reward applied: '+rw.xp+' XP each, '+gg+' scaled Party Gold.')}if(was&&qid==='Q024'&&outcome==='Failed'){g.campaign.campaignEnded=true;g.campaign.c2ValewatchFallen=true;g.campaign.downtime=true;recordCampaignEffect('Campaign II Defeat — Valewatch Fallen.');c2log('Q024 final defeat: Valewatch Fallen.')}try{render();mpScheduleState()}catch(_){}return r}}
+ if(!has(window.resolveQuestAttempt,'c2Reward_')){const b=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){let qid=c2qid(),was=C2_IDS.has(qid),already=was&&!!g?.campaign?.['c2Reward_'+qid];if(was&&qid==='Q024'&&outcome==='Retreated'){c2log('Q024: Retreat is not allowed.');return}if(was&&qid==='Q024'&&outcome==='Completed'&&!already&&!globalThis.ascEnemyWorld1074?.q024SovereignVictory(g,{settled:true})){c2log('Defeat the Veiled Sovereign after destroying all Crown Wards.');return}let r=b.apply(this,arguments);if(was&&outcome==='Completed'&&!already&&!g.campaign['c2Reward_'+qid]){g.campaign['c2Reward_'+qid]=true;let rw=C2_REWARDS[qid];awardPartyXp(rw.xp,qid);let gg=c2gold(rw.gold);g.gold=(g.gold||0)+gg;g.reputation=(g.reputation||0)+(rw.rep||0);if(rw.equip==='AnyParty')c2anyEquipment();else if(rw.equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(rw.equip)c2partyEquipment(rw.equip);if(rw.item&&qid!=='Q024')c2gainItem(rw.item);if(qid==='Q024'){g.campaign.campaignEnded=true;globalThis.ascQuestRewardRules33622?.settleWardens(g,g.campaign.lastQuestOutcome?.day)}c2log(qid+' reward applied: '+rw.xp+' XP each, '+gg+' scaled Party Gold.')}if(was&&qid==='Q024'&&outcome==='Failed'){g.campaign.campaignEnded=true;g.campaign.c2ValewatchFallen=true;g.campaign.downtime=true;recordCampaignEffect('Campaign II Defeat — Valewatch Fallen.');c2log('Q024 final defeat: Valewatch Fallen.')}try{render();mpScheduleState()}catch(_){}return r}}
  if(!has(window.encounterEnemy320,'c2We008Boosted'))window.encounterEnemy320=c2wrapEncounterEnemy(window.encounterEnemy320);
  if(!has(window.startEncounter,'random Travel Encounter suppressed')){const b=window.startEncounter;window.startEncounter=function(source,origin){if(g?.campaign?.activeEvent==='WE008'&&/Travel|First Visit/i.test(String(source||''))&&!String(source||'').includes('Scripted')){c2log('WE008: random Travel Encounter suppressed.');return false}return b.apply(this,arguments)}}
  if(!has(window.worldEncounterSeverityModifier,"activeEvent==='WE007'")){const b=window.worldEncounterSeverityModifier;window.worldEncounterSeverityModifier=function(){let n=Number(b.apply(this,arguments))||0;if(g?.campaign?.activeEvent==='WE007'){let t=activeTile?.();if(t&&/Underground|Crypt|Catacomb|Ancient|Buried/i.test(`${t.terrain} ${t.type} ${(t.traits||[]).join(' ')}`))n+=1}return n}}

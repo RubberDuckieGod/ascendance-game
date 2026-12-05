@@ -64,6 +64,92 @@ async function connect(page,room,hero){
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1',null,{timeout:16000});
 }
 
+function prepareOrdinaryKael({cardId,online}){
+ const body=runtimeHeroState('Kael'),origin=g.tiles['0,0'];
+ const selected=HERO_RUNTIME_CARDS.Kael.find(card=>card.id===cardId);
+ if(selected?.cost!==2)throw Error('Expected the printed two-Action card.');
+ body.actions=3;
+ body.hand=[{...selected,uid:'physical-ordinary-kael-card'}];
+ const enemy=(name)=>({...encounterEnemy320('E001'),name,hp:60,max:60,maxHp:60,armor:0,conditions:[]});
+ Object.assign(origin,{edges:{E:true},revealed:true,revealResolved:true,firstVisitUsed:true,
+  enemies:[enemy('First local Raider'),enemy('Second local Raider')]});
+ const outside=LOCS.find(tile=>tile.id==='L003');
+ g.tiles['1,0']={...structuredClone(outside),edges:{W:true},revealed:true,visited:true,revealResolved:true,
+  firstVisitUsed:true,enc:false,enemies:[enemy('Adjacent Raider')]};
+ g.pool=g.pool.filter(tile=>tile.id!=='L003');
+ if(online)g.roomAuthority3300.actions.Kael=3;
+ else lobbySetMultiplayerControls('local','ORDINARYKAEL','Kael');
+ render();
+ const save=serializableGameState();
+ if(online)save.adventureStarted32723=true;
+ return {save,attack:extraAttack('Kael'),cost:selected.cost};
+}
+
+function ordinaryKaelState(game=g){
+ const body=game.heroRuntimeStates.Kael;
+ const hp=Object.values(game.tiles).flatMap(tile=>tile.enemies).filter(enemy=>/Raider$/.test(enemy.name))
+  .map(enemy=>[enemy.name,enemy.hp]);
+ return {actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+  deck:body.deck.map(card=>card.uid),position:[body.x,body.y],form:!!ascStatusRules33627.perfectForm(game,'Kael'),
+  hp:Object.fromEntries(hp)};
+}
+
+for(const online of [false,true])for(const scenario of [
+ {id:'H009-004',name:'Twin Strike',targets:['Second local Raider','Second local Raider']},
+ {id:'H009-007',name:'Cyclone Kick',targets:['First local Raider','Second local Raider']},
+])test(`${scenario.id} pays and resolves ${scenario.name} without Perfect Form in ${online?'two clients':'solo'}`,async({page,browser},info)=>{
+ test.setTimeout(65000);
+ const other=online?await browser.newContext():null,peer=other?await other.newPage():null;
+ const actors=[page,peer].filter(Boolean),code='ORDINARYKAEL'+randomUUID().slice(0,18).toUpperCase();
+ const read=client=>client.evaluate(ordinaryKaelState);
+ let acceptTwin=false;
+ page.on('dialog',dialog=>{
+  const choice=dialog.message().match(/^\s*(\d+)\. Second local Raider\b/m)?.[1];
+  return dialog.type()==='prompt'&&acceptTwin&&choice?dialog.accept(choice):dialog.dismiss();
+ });
+ try{
+  await Promise.all(actors.map(open));
+  await page.evaluate(prepare,online);
+  const {save,attack,cost}=await page.evaluate(prepareOrdinaryKael,{cardId:scenario.id,online});
+  const file=path.join(server.directory,code+'.json');
+  if(peer){fs.writeFileSync(file,JSON.stringify({room:code,state:save}));await connect(page,code,'Kael');await connect(peer,code,'Aldric')}
+  await page.evaluate(()=>{
+   window.ordinaryKaelHits=[];
+   const resolve=runtimeHeroAttackEnemy;
+   runtimeHeroAttackEnemy=function(hero,card,target){
+    const before=target.en.hp,result=resolve.apply(this,arguments);
+    if(hero==='Kael')ordinaryKaelHits.push({card:card.id,uid:card.uid,target:target.en.name,damage:before-target.en.hp});
+    return result;
+   };
+  });
+  const prior=await read(page);
+  expect(prior).toEqual({actions:3,hand:['physical-ordinary-kael-card'],discard:[],deck:['draw-1','draw-2'],
+   position:[0,0],form:false,hp:{'First local Raider':60,'Second local Raider':60,'Adjacent Raider':60}});
+  if(scenario.id==='H009-004'){
+   await clickCard(page,scenario.name);
+   expect(await read(page)).toEqual(prior);
+   expect(await page.evaluate(()=>ordinaryKaelHits)).toEqual([]);
+   acceptTwin=true;
+  }
+  await clickCard(page,scenario.name);
+  const expected={...prior,actions:3-cost,hand:[],discard:['physical-ordinary-kael-card'],hp:{...prior.hp}};
+  for(const target of scenario.targets)expected.hp[target]-=attack;
+  for(const client of actors)await expect.poll(()=>read(client)).toEqual(expected);
+  const hits=await page.evaluate(()=>ordinaryKaelHits);
+  expect(hits).toEqual(scenario.targets.map(target=>({card:scenario.id,uid:'physical-ordinary-kael-card',target,damage:attack})));
+  if(peer){
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(await page.evaluate(ordinaryKaelState,disk)).toEqual(expected);
+   await open(peer);await connect(peer,code,'Aldric');
+   await expect.poll(()=>read(peer)).toEqual(expected);
+  }else{
+   await page.evaluate(()=>applyLoadedSave(buildSaveFile('Kael’s paid attack')));
+   await expect.poll(()=>read(page)).toEqual(expected);
+  }
+  await info.attach('kael-physical-card-and-attack-state',{body:JSON.stringify({prior,hits,expected}),contentType:'application/json'});
+ }finally{await other?.close()}
+});
+
 test('H009-020 Perfect Form adds damage and draws at the printed cost until the same-round Orb extra turn',async({page})=>{
  test.setTimeout(75000);
  await open(page);

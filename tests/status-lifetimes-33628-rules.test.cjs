@@ -27,3 +27,44 @@ test('Exhausted prevents gains without consuming Shocked; Shocked consumes only 
 for(let face=1;face<=6;face++)test('Confused rolls exactly once at activation start: face '+face,()=>{
  let calls=0;const b={hp:10,conditions:['Confused']},opts={token:'first',baseActions:3,random:()=>{calls++;return (face-0.5)/6}};assert.equal(R.start(b,opts).actions,face<=2?2:3);assert.equal(calls,1);assert.equal(R.start(b,opts).duplicate,true);assert.equal(calls,1);R.end(b,{token:'first'});R.start(b,{...opts,token:'extra'});assert.equal(calls,2);
 });
+
+test('WE015 first newly gained beneficial Status uses one party roll and physical Heartseed prevents its loss',()=>{
+ const H=require('../public/healing-summons-rules-33627.js');
+ const base=()=>({hp:9,maxHp:12,conditions:['Guarded'],hero:{x:0,y:0},partyHeroes:['Aldric','Lyra'],
+  lyra:{x:1,y:0,hp:7,maxHp:8,conditions:[]},round:2,phase:'Hero Phase',partyQuestItems:[],levels:{Aldric:1,Lyra:1},
+  tiles:{'0,0':{id:'L153',terrain:'Grove',traits:[]},'1,0':{id:'L154',terrain:'Spirit',traits:[]}},
+  campaign:{instanceId32537:'heartseed',activeEvent:'WE015',currentQuest:'Q045',c4Blight:6},adventureLog:[]});
+ for(const [ward,roll,expectedLost] of [[false,0,true],[true,0,false],[false,0.5,false]]){
+  const g=base(),prior=g.conditions;
+  if(ward)g.partyQuestItems=[{id:'LT176',qty:1}];
+  let dice=0;const random=()=>{dice++;return roll};
+  assert.equal(H.grant(g,'Aldric','Guarded',{random}),false);
+  assert.equal(dice,0);
+  assert.equal(H.grant(g,'Aldric','Inspired',{random}),true);
+  assert.equal(R.has(g,'Inspired'),!expectedLost);
+  assert.equal(g.inspired,!expectedLost);
+  assert.match(g.adventureLog[0],/Hollow Pressure/);
+  assert.equal(g.hollowPressure1061.ward,ward);
+  assert.equal(g.hollowPressure1061.lost,expectedLost);
+  assert.equal(R.has(g,'Guarded'),true);
+  const resumed=JSON.parse(JSON.stringify(g));
+  H.grant(resumed,'Lyra','Guarded',{random});
+  assert.equal(dice,1);
+  assert.equal(R.has(resumed.lyra,'Guarded'),true);
+  assert.deepEqual(resumed.partyQuestItems,g.partyQuestItems);
+  const forged=JSON.parse(JSON.stringify(resumed));delete forged.hollowPressure1061;
+  R.preserveHollowPressure(resumed,forged);
+  assert.deepEqual(forged.hollowPressure1061,resumed.hollowPressure1061);
+  resumed.round++;
+  H.grant(resumed,'Lyra','Inspired',{random});
+  assert.equal(dice,2);
+  assert.equal(R.has(resumed.lyra,'Inspired'),!expectedLost);
+  assert.ok(prior.includes('Guarded'));
+ }
+ const safe=base();safe.hero={x:2,y:0};safe.tiles['2,0']={id:'L152',terrain:'Ruins',traits:['Verdant Reach','Ruin']};
+ H.grant(safe,'Aldric','Inspired',{random:()=>0});
+ assert.equal(safe.hollowPressure1061,undefined);
+ safe.campaign.c4Blight=8;
+ H.grant(safe,'Lyra','Guarded',{random:()=>0});
+ assert.equal(safe.hollowPressure1061,undefined);
+});

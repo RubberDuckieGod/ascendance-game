@@ -782,7 +782,18 @@ test('Q054 applies earned Bellbreaker and Ghost Fleet aids and rejects an altere
 test('Exalted opening blessings use canonical faction score, region and exact Quest gates',()=>{
  for(const [quest,faction,score,expected]of [['Q050','beaconOrder',5,'Guarded'],['Q050','beaconOrder',4,null],['Q044','beaconOrder',6,null],['Q068','firstDawn',5,'Inspired'],['Q065','firstDawn',6,null],['Q050','firstDawn',6,null]]){
   const {before,state,cmd}=regionalFixture(quest);before.campaign.factionReputation3342={[faction]:score};state.game.campaign.factionReputation3342=clone(before.campaign.factionReputation3342);state.game.heroRuntimeStates.Rowan.conditions=['Poisoned','Inspired'];
+  if(quest==='Q065')state.game.campaign.c56Quest={id:quest,resolved:false,
+   objectives:Object.fromEntries([0,1,2].map(i=>['L220#'+i,{loc:'L220',hp:1,max:1}]))};
+  if(quest==='Q068'){
+   state.game.campaign.c56Quest={id:quest,resolved:false,
+    objectives:Object.fromEntries(['L204','L221','L226'].map(loc=>[loc+'#0',{loc,hp:1,max:1}]))};
+   state.game.pool=['L218','L221','L225','L226','L227'].map(id=>({id}));
+  }
   const out=rules.validate(before,state,cmd);assert.equal(out.error,undefined);assert.deepEqual(out.state.game.heroRuntimeStates.Rowan.conditions,expected?[expected]:[],`${quest} ${faction} ${score}`);assert.deepEqual(out.state.game.heroRuntimeStates.Garruk.conditions,[]);assert.equal(out.state.game.campaign.repPerks3360.quest[quest].startPerks3360,true);
+  if(quest==='Q068'){
+   const altered=clone(state);altered.game.campaign.c56Quest.objectives['L204#0'].hp=0;
+   assert.match(rules.validate(before,altered,cmd).error,/Dawn Prism still unrestored/);
+  }
  }
 });
 
@@ -964,4 +975,66 @@ test('Q042 never removes the last Thorn Ward from the physical boss gate',()=>{
  g.campaign.c34Quest.objectives['L146#0'].hp=0;
  assert.equal(W.damageEnemy(g,boss,20,{attackerId:'Rowan',isAttack:true}).defeated,true);
  assert.deepEqual(g.partyQuestItems,['LT175']);
+});
+
+test('Heartseed uses the printed solo and party Binding Totems and keeps the marked Feeding Root active',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ for(const count of [1,2,3,4]){
+  const binding=tempestQuestFixture('Q044',count);
+  const origin=rules.validate(binding.before,binding.state,binding.cmd).state.game;
+  const totems=Object.values(origin.campaign.c34Quest.objectives);
+  assert.equal(totems.length,count===1?2:3);assert.ok(totems.every(row=>row.loc==='L154'&&row.hp===2));
+  for(const [items,marked] of [[[],false],[['LT176'],true],[[{id:'LT176',qty:0}],false]]){
+   const cat=tempestQuestFixture('Q045',count);cat.before.partyQuestItems=items;cat.state.game.partyQuestItems=clone(items);
+   const game=rules.validate(cat.before,cat.state,cat.cmd).state.game;
+   const roots=Object.values(game.campaign.c34Quest.objectives);
+   assert.equal(roots.length,count===1?3:4);
+   assert.equal(roots.every(row=>row.loc==='L155'&&row.hp===1&&row.max===1),true);
+   assert.equal(roots.filter(row=>row.heartseedDamage1061===1).length,Number(marked));
+   const enemy={...clone(W.C.get('E084')),enemyId:'E084',hp:21,conditions:[]};
+   game.tiles['0,0'].id='L155';game.tiles['0,0'].enemies=[enemy];
+   const base=W.enemyArmor(game,enemy);
+   game.campaign.c34Quest.objectives['L155#0'].hp=0;
+   assert.equal(W.enemyArmor(game,enemy),base-1);
+   assert.deepEqual(game.partyQuestItems,items);
+  }
+ }
+});
+
+test('Q048 reduces exactly one Bloom Root for a held Heartseed Ward or the distinct earned alliance',()=>{
+ const source={partyHeroes:['Aldric','Lyra'],campaign:{c4Blight:4},partyQuestItems:[]};
+ const roots=g=>Object.values(rules.hollowBloomSetup(g).quest.objectives).map(row=>row.hp);
+ assert.deepEqual(roots(source),[2,2,2]);
+ source.partyQuestItems=[{id:'LT176',qty:0}];assert.deepEqual(roots(source),[2,2,2]);
+ source.partyQuestItems=[{id:'LT176',qty:1}];assert.deepEqual(roots(source),[1,2,2]);
+ source.campaign.c4FreeSpiritsAllied=true;assert.deepEqual(roots(source),[1,2,2]);
+ source.partyQuestItems=[];assert.deepEqual(roots(source),[1,2,2]);
+});
+
+test('Q026 uses the printed solo Cache count and only a physically held Map damages one Q027 Relay Anchor',()=>{
+ const source={partyHeroes:['Aldric'],campaign:{c3SurveyNetworkRestored:true},partyQuestItems:[]};
+ const objectives=quest=>Object.values(rules.ironspineSurveyObjectives(source,quest)).map(row=>[row.loc,row.hp,row.max]);
+ assert.deepEqual(objectives('Q026'),[['L098',1,1]]);
+ assert.deepEqual(objectives('Q027'),[['L100',2,2],['L100',2,2]]);
+ source.partyQuestItems=[{id:'LT167',qty:0}];
+ assert.deepEqual(objectives('Q027'),[['L100',2,2],['L100',2,2]]);
+ source.partyQuestItems=['LT167'];
+ assert.deepEqual(objectives('Q027'),[['L100',1,2],['L100',2,2]]);
+ source.partyHeroes.push('Lyra');
+ assert.deepEqual(objectives('Q026'),[['L098',1,1],['L098',1,1]]);
+ assert.deepEqual(objectives('Q027'),[['L100',1,2],['L100',2,2],['L100',2,2]]);
+ assert.deepEqual(source.partyQuestItems,['LT167']);
+});
+
+test('EN028 same-chapter Quest setup carries canonical earned skips and rejects stale replacements',()=>{
+ const hotfix=require('../public/hotfix-rules-v1067.js');
+ const {before,state,cmd}=fixture();
+ hotfix.hiddenTrail(before,7,null);
+ const first=rules.validate(before,state,cmd);
+ assert.equal(first.error,undefined);
+ assert.deepEqual(first.state.game.campaign.hiddenTrail1067,{chapter:'WE001'});
+ assert.equal(hotfix.consumeHiddenTrail(before,'First Visit'),true);
+ const next=rules.validate(before,first.state,cmd);
+ assert.equal(next.error,undefined);
+ assert.equal(next.state.game.campaign.hiddenTrail1067,undefined);
 });

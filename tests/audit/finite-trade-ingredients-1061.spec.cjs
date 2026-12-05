@@ -16,7 +16,11 @@ const cases = [
   { id: 'LT108', name: 'Rare Wine', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 30 },
   { id: 'LT109', name: 'Ivory Carving', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 70 },
   { id: 'LT099', name: 'Ancient Coin', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 30 },
+  { id: 'LT110', name: 'Artisan Tools', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 20 },
+  { id: 'LT112', name: 'Ancient Map Fragment', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 25 },
+  { id: 'LT113', name: 'Royal Seal', quest: 'Q011', location: 'L025', source: 'Treasure Vault', price: null },
   { id: 'LT114', name: 'Merchant Ledger', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 30 },
+  { id: 'LT115', name: 'Sealed Trade Contract', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 25 },
 ];
 
 let server;
@@ -257,12 +261,18 @@ async function search(page) {
   await page.locator('#resolveSearch').click();
   await page.waitForFunction(() => !pSearch);
 }
-async function sell(page, row) {
+async function checkMerchantSale(page, row, before) {
   await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
   await page.locator('#invTabInventory').click();
   const item = page.locator('#inventoryList .invCard').filter({ hasText: row.name });
+  if (row.price === null) {
+    await expect(item).toBeVisible();
+    await expect(item.getByRole('button', { name: /^Sell\b/ })).toHaveCount(0);
+    return before;
+  }
   await item.getByRole('button', { name: `Sell ${row.price}`, exact: true }).click();
   await expect(item).toHaveCount(0);
+  return { ...before, gold: before.gold + row.price, held: 0 };
 }
 
 function hoardCatalog(game = g) {
@@ -459,6 +469,13 @@ test('CR196 uses the naturally found Merchant Ledger in the normal Stonebrook Cr
   await expect(craft).toBeDisabled();
   const saved = await page.evaluate(() => buildSaveFile('Cataloged Dragonlord Hoard'));
   expect(hoardCatalog(saved.state.game)).toEqual(after);
+  await open(page);
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, saved);
+  await expect.poll(() => page.evaluate(hoardCatalog)).toEqual(after);
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabInventory').click();
+  await page.locator('#campaignTrophyList1061').getByRole('button', { name: 'Cataloged Dragonlord Hoard', exact: true }).click();
+  await expect(page.locator('#craftingTreeDialog1061')).toContainText('Records the Cataloged Dragonlord Hoard in Campaign Trophies.');
 });
 
 function inspectDossier(game = g) {
@@ -506,8 +523,307 @@ test('CR174 pays the earned Merchant Ledger and both exact Quest documents at St
   expect(await page.evaluate(inspectDossier)).toEqual(after);
 });
 
+test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stonebrook', async ({ page }) => {
+  test.setTimeout(95000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.stack || error.message));
+  let target = 'Goblin Captain';
+  page.on('dialog', async dialog => {
+    if (dialog.type() !== 'prompt') return dialog.dismiss();
+    const line = dialog.message().split('\n').find(text => text.includes(target));
+    const option = line?.match(/^\s*(\d+)/)?.[1];
+    return option ? dialog.accept(option) : dialog.dismiss();
+  });
+  await open(page);
+  await page.waitForFunction(() => window.ascQuestTransition33626?.ready() && window.ascWorldEventChain33627?.ready());
+  await page.evaluate(() => {
+    init('Q001', ['Aldric']);
+    lobbySetMultiplayerControls('local', 'DOSSIER-PROGRESSION', 'Aldric');
+    lobbyClose();
+    // Begin from an ongoing Q001 after completing Q002, clearing the opening fight and rescuing two villagers.
+    const town = g.tiles['0,0'], caravan = g.pool.find(tile => tile.id === 'L047');
+    const lookout = g.pool.find(tile => tile.id === 'L006'), cache = g.searchDeck.find(card => card.id === 'SD001');
+    if (town?.id !== 'L000' || !caravan || !lookout || !cache || !valid(cache, caravan)) throw Error('Expected the printed Q001 Locations and Hidden Cache.');
+    Object.assign(town, { enemies: [], revealed: true, visited: true });
+    g.tiles['0,-1'] = { ...caravan, revealed: true, revealResolved: true, visited: true, enemies: [] };
+    const completed = { quest: 'Q002', outcome: 'Completed', event: 'WE001', day: 1 };
+    Object.assign(g.campaign, { day: 2, history: [completed], lastQuestOutcome: completed,
+      questStatus: { Q001: 'Available', Q002: 'Completed' }, professionMastery3280: { Artificing: 4 } });
+    Object.assign(q001State(), { rescued: 2, villagers: 2, lost: 0, fires: 0 });
+    Object.assign(g, { hero: { x: 0, y: -1 }, actions: 5, gold: 100, pool: [lookout], searchDeck: [cache], encDeck: [] });
+    const crossbow = g.equipmentDecks.Rare.indexOf('EQ056');
+    const armor = g.equipmentDecks.Epic.indexOf('EQ093');
+    if (crossbow < 0 || armor < 0 || g.lootDeck.filter(item => item === 'LT114').length !== 1) throw Error('Expected physical Equipment and Merchant Ledger stock.');
+    g.equipped.Aldric = { Weapon: g.equipmentDecks.Rare.splice(crossbow, 1)[0], Armor: g.equipmentDecks.Epic.splice(armor, 1)[0],
+      Shield: null, Offhand: null, Accessory: [] };
+    const supplies = g.lootDeck.filter(item => item === 'LT003');
+    if (supplies.length < 2) throw Error('Expected two physical Greater Healing Potions.');
+    g.inventory.Aldric.push({ id: 'LT003', key: 'loot:LT003', kind: 'loot', qty: 2 });
+    const remaining = [...g.lootDeck];
+    for (let copy = 0; copy < 2; copy++) remaining.splice(remaining.indexOf('LT003'), 1);
+    g.lootDiscard.push(...remaining.filter(item => item !== 'LT114'));
+    g.lootDeck = ['LT114'];
+    Math.random = () => 0.99;
+    render();
+  });
+  async function click(control) {
+    await expect(control).toBeEnabled();
+    await control.evaluate(element => element.click(), undefined, { timeout: 12000 });
+  }
+  async function explore(name, direction) {
+    await click(page.locator('#explore'));
+    await expect(page.locator('#locName')).toContainText(name);
+    await click(page.locator('#placements').getByRole('button', { name: new RegExp(`^Place ${direction} ·`) }).first());
+  }
+  async function resolveTravel() {
+    const travel = page.locator('#resolveEnc');
+    if (await travel.isVisible()) await travel.click();
+  }
+  const afterQuest = page.getByRole('button', { name: /Proceed to Downtime/ });
+  const pass = page.locator('#end');
+  const read = () => page.evaluate(() => ({
+    instance: g.campaign.instanceId32537, quest: g.campaign.currentQuest, event: g.campaign.activeEvent,
+    status: g.campaign.questStatus[g.campaign.currentQuest] || 'Available', downtime: g.campaign.downtime,
+    round: g.round, phase: g.phase, position: [g.hero.x, g.hero.y], actions: g.actions, health: g.hp, gold: g.gold,
+    lastOutcome: g.campaign.lastQuestOutcome,
+    attempts: g.campaign.history.map(({ quest, outcome }) => ({ quest, outcome })),
+    inventory: (g.inventory.Aldric || []).filter(item => item.id === 'LT114').reduce((sum, item) => sum + item.qty, 0),
+    stock: g.lootDeck.filter(id => id === 'LT114').length, ledgerDiscard: g.lootDiscard.filter(id => id === 'LT114').length,
+    healing: g.inventory.Aldric.find(item => item.id === 'LT003')?.qty || 0,
+    healingDiscard: g.lootDiscard.filter(id => id === 'LT003').length,
+    documents: g.partyQuestItems.filter(id => ['LT121', 'LT122'].includes(id)).sort(),
+    orders: g.campaign.captainsOrders1061, journal: g.campaign.q004ScoutJournal1061,
+    trails: g.campaign.genericQuest?.counters?.trails, hasCamp: g.pool.some(tile => tile.id === 'L019'),
+    heldCamp: g.campaign.genericQuest?.flags?.[ascQ004ScoutJournal1061.campField]?.id,
+    defeated: g.campaign.defeatedEnemyNames || [],
+    dossier: g.craftedSpecials?.find(row => row.recipeId === 'CR174')?.name,
+  }));
+  async function waitForHeroAction({ aftermath = false } = {}) {
+    try {
+      await expect.poll(async () => {
+        const decline = page.locator('#declineReaction');
+        if (await decline.isVisible()) await click(decline);
+        const stage = await read();
+        return !aftermath && stage.status === 'Completed' || stage.phase === 'Hero Phase' && stage.actions > 0;
+      }, { timeout: 12000 }).toBe(true);
+    } catch (error) {
+      const details = await page.evaluate(() => ({ log: g.adventureLog.slice(0, 10), phase: g.phase, actions: g.actions,
+        pending: pEnc?.card?.id || pLoc?.id, overlay: document.querySelector('#reactionOverlay:not(.hidden)')?.textContent }));
+      throw Error(JSON.stringify({ ...details, errors }), { cause: error });
+    }
+  }
+  async function recoverIfNeeded() {
+    const before = await read();
+    if (before.phase !== 'Hero Phase' || before.actions <= 0 || before.health > 7 || !before.healing) return;
+    await page.evaluate(() => openInventoryScreen('inventory'));
+    const inventory = page.locator('#inventoryOverlay');
+    const potions = inventory.locator('.invCard').filter({ hasText: 'LT003' });
+    await potions.getByRole('button', { name: 'Use', exact: true }).click();
+    await expect.poll(read).toMatchObject({ healing: before.healing - 1, healingDiscard: before.healingDiscard + 1 });
+    await inventory.getByRole('button', { name: 'Close', exact: true }).click();
+    await waitForHeroAction({ aftermath: before.status === 'Completed' });
+  }
+  const battle = () => page.evaluate(() => {
+    let chief;
+    for (const [tileKey, tile] of Object.entries(g.tiles)) {
+      const enemy = livingEnemies(tile).find(enemy => enemy.enemyId === 'E010' || enemy.workbookId === 'E010');
+      if (enemy) { chief = { tile: tileKey, hp: enemy.hp }; break; }
+    }
+    const hero = heroPos('Aldric'), origin = g.tiles[key(hero.x, hero.y)];
+    return { hero, origin: origin.id, actions: g.actions, phase: g.phase, chief,
+      weapon: g.equipped.Aldric.Weapon, targets: enemiesInWeaponRange('Aldric').map(row => row.en.name),
+      engaged: livingEnemies(origin).map(enemy => enemy.name), busy: busy(), conditions: g.conditions,
+      chiefProof: g[ascQ004ScoutJournal1061.chiefField], outcome: g.campaign.lastQuestOutcome, attempts: g.campaign.history,
+      health: g.hp, ledger: g.inventory.Aldric.filter(item => item.id === 'LT114'),
+      stock: g.lootDeck.filter(id => id === 'LT114').length, discard: g.lootDiscard.filter(id => id === 'LT114').length,
+      board: Object.fromEntries(Object.entries(g.tiles).map(([tileKey, tile]) => [tileKey, tile.id])), log: g.adventureLog.slice(0, 24),
+      prompts: { location: pLoc?.id, encounter: pEnc?.card?.id, search: pSearch?.card?.id },
+      adjacent: neighbors(hero.x, hero.y).map(point => key(point.x, point.y)) };
+  });
+  async function attackWhenReady() {
+    const attack = page.locator('#attack');
+    try {
+      await expect.poll(async () => {
+        const decline = page.locator('#declineReaction');
+        if (await decline.isVisible()) await click(decline);
+        return await attack.isEnabled();
+      }, { timeout: 12000 }).toBe(true);
+    } catch (error) {
+      throw Error(JSON.stringify({ ...await battle(), errors }), { cause: error });
+    }
+    await click(attack);
+  }
+
+  await test.step('Search the real Caravan, defeat the real Lookout Captain and complete Q001', async () => {
+    await search(page);
+    await expect.poll(read).toMatchObject({ quest: 'Q001', event: 'WE001', inventory: 1, stock: 0, actions: 4, documents: [] });
+    await click(page.locator('#board .tile[data-key="0,0"] .tname'));
+    await expect.poll(read).toMatchObject({ position: [0, 0], actions: 3 });
+    await resolveTravel();
+    await explore('Goblin Lookout', 'S');
+    for (let hit = 0; hit < 2 && (await read()).status !== 'Completed'; hit++) await click(page.locator('#attack'));
+    await expect.poll(read).toMatchObject({ status: 'Completed', documents: ['LT122'], inventory: 1,
+      orders: { location: 'L006', itemId: 'LT122', actor: 'Aldric' } });
+    await afterQuest.click();
+    await expect.poll(read).toMatchObject({ downtime: true });
+  });
+
+  const q001 = await read();
+  await test.step('Advance World Events normally and earn the first Q004 Scout Journal', async () => {
+    await page.locator('#questTransition').getByRole('button', { name: 'Advance to WE002', exact: true }).click();
+    await expect.poll(read).toMatchObject({ event: 'WE002', documents: ['LT122'], inventory: 1, orders: q001.orders });
+    if ((await read()).downtime) {
+      await page.locator('#questTransition').getByRole('button', { name: /^Begin Q004/ }).click();
+      const briefing = page.locator('#questNarrativeBegin3341');
+      if (await briefing.isVisible()) await briefing.click();
+    }
+    await expect.poll(read).toMatchObject({ instance: q001.instance, quest: 'Q004', event: 'WE002', downtime: false,
+      round: 1, inventory: 1, documents: ['LT122'], orders: q001.orders, hasCamp: false, heldCamp: 'L019' });
+    await page.evaluate(() => {
+      const route = ['L010', 'L003', 'L007'];
+      const opening = route.map(id => g.pool.find(tile => tile.id === id));
+      if (opening.some(tile => !tile)) throw Error('Expected the authored Forest route to the Q004 War Camp.');
+      g.pool = [...opening, ...g.pool.filter(tile => !route.includes(tile.id))];
+      const shrine = g.encDeck.findIndex(card => card.id === 'EN020');
+      if (shrine < 0) throw Error('Expected the authored Forest Shrine Encounter.');
+      g.encDeck.unshift(g.encDeck.splice(shrine, 1)[0]);
+      // Keep the full authored deck. Roll the first legal Camp insertion slot and keep both sides' dice deterministic.
+      Math.random = () => {
+        const quest = g.campaign.genericQuest;
+        const releasingCamp = quest?.counters?.trails === 3 && quest.flags?.[ascQ004ScoutJournal1061.campField];
+        return g.phase === 'World Phase' || releasingCamp ? 0.01 : 0.99;
+      };
+      render();
+    });
+    target = 'Goblin Scout';
+    await explore('Goblin Encampment', 'E');
+    await click(page.locator('#attack'));
+    await expect.poll(read).toMatchObject({ quest: 'Q004', trails: 1, documents: ['LT121', 'LT122'],
+      journal: { sourceTileKey: '1,0' }, inventory: 1 });
+    await click(page.locator('#attack'));
+    await expect.poll(async () => { const stage = await read(); return stage.round >= 2 && stage.phase === 'Hero Phase' && stage.actions >= 3; }).toBe(true);
+  });
+
+  await test.step('Follow the three trails, defeat the actual Q004 War Chief and enter Downtime', async () => {
+    await page.locator('#board .tile[data-key="1,0"] .tname').click();
+    await expect.poll(read).toMatchObject({ position: [1, 0] });
+    await expect(page.locator('#encName')).toContainText('Forest Shrine');
+    await resolveTravel();
+    await expect.poll(() => page.evaluate(() => g.encDiscard.some(card => card.id === 'EN020'))).toBe(true);
+    await explore('Woodland Clearing', 'N');
+    await explore('Abandoned Campsite', 'E');
+    await expect.poll(read).toMatchObject({ trails: 3, hasCamp: true, documents: ['LT121', 'LT122'] });
+    await waitForHeroAction();
+    await recoverIfNeeded();
+    // The forest patrols can reach the Encampment during the real Enemy Phase.
+    // Clear any enemies engaging Aldric before taking the last Explore action.
+    const exploreButton = page.locator('#explore');
+    for (let fight = 0; fight < 8 && !await exploreButton.isEnabled(); fight++) {
+      const blocking = await page.evaluate(() => livingEnemies(g.tiles[key(g.hero.x, g.hero.y)])[0]?.name);
+      if (!blocking) break;
+      target = blocking;
+      await click(page.locator('#attack'));
+      await waitForHeroAction();
+      await recoverIfNeeded();
+    }
+    target = 'Goblin War Chief';
+    await click(exploreButton);
+    await expect(page.locator('#locName')).toContainText('Goblin War Camp');
+    await click(page.locator('#placements').getByRole('button', { name: /^Place / }).first());
+    await expect.poll(battle).toMatchObject({ chief: { hp: expect.any(Number) }, weapon: 'EQ056' });
+    for (let hit = 0; hit < 9; hit++) {
+      const stage = await read();
+      if (stage.attempts.some(attempt => attempt.quest === 'Q004' && attempt.outcome === 'Failed')) {
+        throw Error(JSON.stringify({ ...await battle(), errors }));
+      }
+      if (stage.status === 'Completed' || stage.defeated.includes('Goblin War Chief')) break;
+      await waitForHeroAction();
+      await recoverIfNeeded();
+      let scene = await battle();
+      if (!scene.targets.includes('Goblin War Chief') && !scene.engaged.length && scene.adjacent.includes(scene.chief?.tile)) {
+        await click(page.locator(`#board .tile[data-key="${scene.chief.tile}"] .tname`));
+        await resolveTravel();
+        await waitForHeroAction();
+        scene = await battle();
+      }
+      if (scene.engaged.length && !scene.engaged.includes('Goblin War Chief')) target = scene.engaged[0];
+      else target = 'Goblin War Chief';
+      await attackWhenReady();
+    }
+    try {
+      await expect.poll(read).toMatchObject({ status: 'Completed', inventory: 1, documents: ['LT121', 'LT122'],
+        orders: q001.orders, defeated: expect.arrayContaining(['Goblin War Chief']) });
+      expect((await battle()).chiefProof.defeat.hpAfter).toBe(0);
+    } catch (error) {
+      throw Error(JSON.stringify({ ...await battle(), errors }), { cause: error });
+    }
+    await expect(afterQuest).toBeVisible();
+    // Stonebrook facilities require the Hero physically in L000. Use the retained map after victory.
+    for (let action = 0; action < 10; action++) {
+      const current = await battle();
+      if (current.origin === 'L000' && !current.engaged.length) break;
+      await waitForHeroAction({ aftermath: true });
+      await recoverIfNeeded();
+      const scene = await battle();
+      if (scene.engaged.length) {
+        target = scene.engaged.find(name => scene.targets.includes(name));
+        if (target) await attackWhenReady();
+        else await click(pass);
+        continue;
+      }
+      if (scene.origin === 'L000') break;
+      const homeward = await page.evaluate(() => {
+        const p = heroPos('Aldric');
+        return neighbors(p.x, p.y).filter(point => distance(point.x, point.y, 0, 0) < distance(p.x, p.y, 0, 0))
+          .sort((left, right) => distance(left.x, left.y, 0, 0) - distance(right.x, right.y, 0, 0))[0];
+      });
+      if (!homeward) throw Error(JSON.stringify(await battle()));
+      await click(page.locator(`#board .tile[data-key="${homeward.x},${homeward.y}"] .tname`));
+      await resolveTravel();
+      if ((await read()).phase === 'Hero Phase' && (await read()).actions === 0 && await pass.isEnabled()) await click(pass);
+    }
+    await expect.poll(read).toMatchObject({ position: [0, 0], status: 'Completed', inventory: 1 });
+    await expect.poll(battle).toMatchObject({ origin: 'L000', engaged: [] });
+    await afterQuest.click();
+    await expect.poll(read).toMatchObject({ downtime: true });
+  });
+
+  await test.step('Spend all three earned documents at the real Stonebrook Downtime and reload', async () => {
+    await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+    await page.locator('#invTabDowntime').click();
+    await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button', { name: 'Craft', exact: true }).click();
+    await page.locator('#invTabCrafting').click();
+    await page.locator('#craftSearch').fill('CR174');
+    const card = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR174 — Goblin Intelligence Dossier' });
+    await expect(card).toContainText('Downtime · 20 Gold · Tool: Stonebrook');
+    const before = await read();
+    const craft = card.getByRole('button', { name: 'Craft', exact: true });
+    if (!await craft.isEnabled()) {
+      const service = await page.evaluate(() => {
+        const town = g.tiles['0,0'];
+        return { quote: ascDowntimeRules33622.craftState(g, 'Aldric', 'CR174'),
+          site: ascFirstVisit1061.serviceAvailable(g, { id: 'L000', key: '0,0', hero: 'Aldric' }),
+          town: { id: town.id, revealed: town.revealed, locked: town.locked, serviceDisabled: town.serviceDisabled,
+            functional: town.functional, foes: livingEnemies(town).map(enemy => enemy.name) },
+          access: g.campaign.serviceAccess };
+      });
+      throw Error(JSON.stringify({ service, before, display: await card.innerText() }));
+    }
+    await craft.click();
+    const crafted = { gold: before.gold - 20, actions: before.actions, documents: [], inventory: 0, stock: 0, ledgerDiscard: 1,
+      orders: q001.orders, journal: before.journal, dossier: 'Goblin Intelligence Dossier' };
+    await expect.poll(read).toMatchObject(crafted);
+    await expect(craft).toBeDisabled();
+    const saved = await page.evaluate(() => buildSaveFile('Earned Goblin Intelligence Dossier'));
+    await open(page);
+    await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, saved);
+    expect(await read()).toMatchObject(crafted);
+  });
+});
+
 for (const row of cases) {
-  test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook sale transfer its only copy in solo`, async ({ page }, info) => {
+  const soloSale = row.price === null ? 'sale protection preserve its only copy' : 'sale transfer its only copy';
+  test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook ${soloSale} in solo`, async ({ page }, info) => {
     test.setTimeout(65000);
     page.on('dialog', dialog => dialog.dismiss());
     await open(page);
@@ -522,16 +838,16 @@ for (const row of cases) {
     await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, { ...savedTown, state: town });
     const beforeSale = await page.evaluate(inspect, row.id);
     expect(beforeSale).toEqual({ ...acquired, location: 'L000', used: 0 });
-    await sell(page, row);
-    const after = { ...beforeSale, gold: 40 + row.price, held: 0 };
+    const after = await checkMerchantSale(page, row, beforeSale);
     await expect.poll(() => page.evaluate(inspect, row.id)).toEqual(after);
-    const file = await page.evaluate(() => buildSaveFile('Sold one physical Trade Good'));
+    const file = await page.evaluate(() => buildSaveFile('Trade Good after a merchant visit'));
     await page.evaluate(save => { closeInventory(); applyLoadedSave(save); lobbyClose(); }, file);
     await expect.poll(() => page.evaluate(inspect, row.id)).toEqual(after);
     await info.attach('trade-ingredient-proof', { body: JSON.stringify({ row, before, acquired, after }), contentType: 'application/json' });
   });
 
-  test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook sale preserve canonical stock in two clients`, async ({ browser }, info) => {
+  const roomSale = row.price === null ? 'sale protection' : 'sale';
+  test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook ${roomSale} preserve canonical stock in two clients`, async ({ browser }, info) => {
     test.setTimeout(110000);
     const [owner, peer] = await Promise.all([browser.newPage(), browser.newPage()]);
     for (const page of [owner, peer]) page.setDefaultTimeout(15000);
@@ -571,13 +887,14 @@ for (const row of cases) {
       const beforeSale = await owner.evaluate(inspect, row.id);
       expect(beforeSale).toEqual({ ...acquired, location: 'L000', used: 0 });
       const cursor = messages.length;
-      stage = 'sell the exact item at Stonebrook';
-      await sell(owner, row);
-      const after = { ...beforeSale, gold: 40 + row.price, held: 0 };
+      stage = 'check ordinary sale of the exact item at Stonebrook';
+      const after = await checkMerchantSale(owner, row, beforeSale);
       for (const page of [owner, peer]) await expect.poll(() => page.evaluate(inspect, row.id)).toEqual(after);
-      await expect.poll(() => messages.slice(cursor).some(message => message.type === 'RESOURCE_COMMAND_ACK')).toBe(true);
+      if (row.price !== null) {
+        await expect.poll(() => messages.slice(cursor).some(message => message.type === 'RESOURCE_COMMAND_ACK')).toBe(true);
+      }
       expect(inspect(row.id, JSON.parse(readFileSync(town.file, 'utf8')).state.game)).toEqual(after);
-      stage = 'rejoin after the sale';
+      stage = 'rejoin after the merchant visit';
       await open(owner);
       await joinRoom(owner, town.room, 'Aldric');
       await expect.poll(() => owner.evaluate(inspect, row.id)).toEqual(after);

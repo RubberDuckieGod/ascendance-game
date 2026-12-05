@@ -70,7 +70,7 @@ test('Shepherd: Verdant first-heal Reputation bonus is consumed once in shared s
  const g=game();g.campaign.currentQuest='Q037';g.campaign.factionReputation3342={eldergroveCircle:1};assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,2);assert.equal(g.campaign.repPerks3360.quest.Q037.elderFirstHeal,true);
 });
 test('Shepherd: Sunfall and active Encounter recovery penalties use their authored shared receipts',()=>{
- const g=game();g.campaign.currentQuest='Q067';g.campaign.c6Sunfall=6;g.tiles['1,0'].terrain='Desert';assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,0);assert.equal(g.campaign.parity3360.round['sunHeal:1:Aldric'],true);
+ const g=game();g.campaign.currentQuest='Q067';g.campaign.activeEvent='WE023';g.campaign.c6Sunfall=6;g.tiles['1,0'].terrain='Desert';assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,0);assert.deepEqual(g.campaign.eclipseRecovery1061.heroes,['Aldric']);
  const encounter=game();encounter.activeEncounter320={token:'penalty',healPenalty:true};assert.equal(R.playCard(encounter,'Elara',shepherd('Aldric')).heal,0);assert.equal(encounter.campaign.parity3360.round['encHeal:penalty'],true);
 });
 test('Shepherd: Blight suppression records the destination’s first recovery without modifying the other Hero',()=>{
@@ -125,6 +125,23 @@ test('Wings of Mercy: moves while Engaged, heals only chosen destination ally an
 test('Wings of Mercy: cleanse removes one selected Condition per destination ally',()=>{
  const g=elaraCard('H003-017');g.hero.x=1;g.conditions=['Bleeding','Poisoned'];
  const r=R.playCard(g,'Elara',{cardId:'H003-017',tileKey:'1,0',mode:'cleanse',cleanse:{Aldric:'Poisoned'}});assert.equal(r.error,undefined);assert.deepEqual(g.conditions,['Bleeding']);assert.equal(g.hp,5);
+});
+test('Wings of Mercy cannot skip a destination ally who has a removable Condition',()=>{
+ const g=elaraCard('H003-017');
+ g.hero.x=1;g.conditions=['Bleeding','Poisoned'];
+ g.partyHeroes.push('Lyra');g.lyra={x:1,y:0,hp:6,conditions:['Burning','Rooted']};
+ const before=JSON.stringify(g),args={cardId:'H003-017',tileKey:'1,0',mode:'cleanse'};
+ assert.match(R.playCard(g,'Elara',{...args,cleanse:{Aldric:'Poisoned'}}).error,/each allied Hero/);
+ assert.equal(JSON.stringify(g),before);
+ assert.equal(R.playCard(g,'Elara',{...args,cleanse:{Aldric:'Poisoned',Lyra:'Burning'}}).error,undefined);
+ assert.deepEqual(g.conditions,['Bleeding']);
+ assert.deepEqual(g.lyra.conditions,['Rooted']);
+ assert.equal(g.heroRuntimeStates.Elara.actions,1);
+ assert.equal(R.consecrated(g,'1,0'),true);
+ assert.equal(R.expireOnHeroStart(g,'Aldric',{token:'other-turn'}).expired,0);
+ assert.equal(R.consecrated(g,'1,0'),true);
+ assert.equal(R.expireOnHeroStart(g,'Elara',{token:'next-elara-turn'}).expired,1);
+ assert.equal(R.consecrated(g,'1,0'),false);
 });
 test('Support card: Divine Grace is a separate acting-Hero recipient choice for the printed 1 Health',()=>{
  const g=elaraCard('H003-013');delete g.heroRuntimeStates.Elara.supportInnateRound;

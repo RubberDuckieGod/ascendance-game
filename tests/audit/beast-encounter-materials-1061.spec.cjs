@@ -23,17 +23,17 @@ test.afterAll(async()=>{
 });
 
 
-async function openEncounter(page,id,severity,loot,carried,weapon=null){
+async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q003',prior=null}={}){
  page.on('dialog',dialog=>dialog.accept('1'));
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready?.()&&window.ascQuestTransition33626?.ready?.());
- await page.evaluate(({id,severity,loot,carried,weapon})=>{
-  init('Q003',['Aldric']);
+ await page.evaluate(({id,severity,loot,carried,weapon,quest,prior})=>{
+  init(quest,['Aldric']);
   const forest=g.pool.find(tile=>tile.id==='L001');
   const printed=structuredClone(ENCS.find(card=>card.id===id));
   if(!forest||!printed)throw Error('Expected the printed Forest Path and Encounter.');
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
-     g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==1)throw Error('Wrong fresh beast material stock.');
+     g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==2)throw Error('Wrong fresh beast material stock.');
   if(loot.includes('LT085')&&g.lootDeck.filter(card=>card==='LT085').length!==1)throw Error('Expected one printed Beast Heart.');
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
    throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
@@ -44,8 +44,8 @@ async function openEncounter(page,id,severity,loot,carried,weapon=null){
   g.tiles['1,0']={...forest,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
   g.pool=g.pool.filter(tile=>tile!==forest);
   g.encDeck=[{...printed,fixedSeverity:severity}];g.encDiscard=[];
-  g.lootDeck=loot;g.lootDiscard=[];
-  g.inventory.Aldric=carried.map(([item,qty])=>{
+  g.lootDeck=prior?.stock??loot;g.lootDiscard=[];
+  g.inventory.Aldric=prior?.items??carried.map(([item,qty])=>{
    const kind=item.startsWith('EQ')?'equipment':'loot';
    if(kind==='equipment'){
     const deck=Object.values(g.equipmentDecks).find(deck=>deck.includes(item));
@@ -65,7 +65,7 @@ async function openEncounter(page,id,severity,loot,carried,weapon=null){
   g.campaign.instanceId32537='native-beast-'+id;
   g.adventureStarted32723=true;
   lobbySetMultiplayerControls('local','LOCAL-BEAST-'+id,'Aldric');lobbyClose();render();
- },{id,severity,loot,carried,weapon});
+ },{id,severity,loot,carried,weapon,quest,prior});
  await page.locator('.tile[data-key="1,0"] .tname').click();
  await page.waitForFunction(id=>pEnc?.card?.id===id,id);
  await page.locator('#resolveEnc').click();
@@ -177,6 +177,34 @@ test('Warg Hunt choice earns its physical Fang and opens Warg-Hunter Crossbow at
  expect(await page.evaluate(()=>({gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Rare.filter(id=>id==='EQ114').length,discard:g.lootDiscard.sort()}))).toEqual({
   gold:315,actions:3,stock:0,discard:['LT039','LT039','LT086','LT087','LT087'],
  });
+});
+
+test('Two real Warg Hunts transfer one stocked Warg Hide each on their own defeat',async({page})=>{
+ const read=()=>page.evaluate(()=>({stock:g.lootDeck,items:g.inventory.Aldric,
+  marker:g.campaign.wargHideStock1061,quest:g.campaign.currentQuest}));
+ let prior=null;
+ for(const [index,quest] of ['Q003','Q004'].entries()){
+  page.removeAllListeners('dialog');
+  await openEncounter(page,'EN005',3,['LT086','LT086','LT084'],[],null,{quest,prior});
+  const stockAtStart=await read();
+  expect(stockAtStart.marker).toBe(2);
+  expect(stockAtStart.stock.filter(id=>id==='LT086')).toHaveLength(2-index);
+  expect(await held(page,'LT086')).toBe(index);
+  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
+  await expect(page.locator('#beastEncounterReward1061')).toBeHidden();
+  await defeats(page,1);
+  const dialog=page.locator('#firstVisitDialog1061');
+  if(await dialog.isVisible())await dialog.getByRole('button',{name:'Decline this feature'}).click();
+  await page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'}).click();
+  await expect.poll(()=>held(page,'LT086')).toBe(index+1);
+  prior=await read();
+  expect(prior.quest).toBe(quest);
+  expect(prior.stock.filter(id=>id==='LT086')).toHaveLength(1-index);
+ }
+ expect(prior.stock).toEqual(['LT084']);
+ const saved=await page.evaluate(()=>buildSaveFile('Two Warg Hides from two hunts'));
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await read()).toEqual(prior);
 });
 
 test('Warg Hunt earns the single physical Beast Heart and pays the Greataxe or Warg-Hunter Salve recipe',async({page},info)=>{
@@ -340,7 +368,7 @@ async function openBear(page){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready()&&window.ascEnemyRuntime1074?.ready());
 }
-function stageBear({online=false,craftMaterials=false,lootId='LT088'}={}){
+function stageBear({online=false,craftMaterials=false,lootId='LT088',preserveStock=false}={}){
  init('Q003',online?['Aldric','Lyra']:['Aldric']);
  const forest=g.pool.find(tile=>tile.id==='L001'),card=ENCS.find(row=>row.id==='EN014');
  const placement=legal(forest,heroPos('Aldric')).find(row=>row.dir==='E');
@@ -362,8 +390,9 @@ function stageBear({online=false,craftMaterials=false,lootId='LT088'}={}){
   }
   addInventoryItem('Aldric',id,'loot',quantity);
  }
- // Keep one matching copy in this prepared deck to isolate the result of the physical draw.
- g.lootDeck=['LT084',...stockedLoot,'LT001'];g.lootDiscard=[];
+ // Put the chosen physical copy first for a deterministic matching draw.
+ g.lootDeck=preserveStock?[...stockedLoot,...g.lootDeck.filter(id=>id!==lootId)]:['LT084',...stockedLoot,'LT001'];
+ g.lootDiscard=[];
  g.encDeck=[{...structuredClone(card),fixedSeverity:3}];g.encDiscard=[];
  g.campaign.instanceId32537='native-bear-territory';g.adventureStarted32723=true;
  if(!online)lobbySetMultiplayerControls('local','LOCAL-BEAR-TERRITORY','Aldric');
@@ -650,4 +679,134 @@ test('LT194 room Salve discards before rejoin and reduces one actual Warg Attack
   await openBear(owner);await bearJoin(owner,room,'Aldric');
   expect(await owner.evaluate(salveFightState)).toEqual(saved);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function prepareTitansMaulFinale(){
+ const heldPaw=g.inventory.Aldric.find(item=>item.kind==='loot'&&item.id==='LT088');
+ const instance=g.campaign.instanceId32537;
+ if(heldPaw?.qty!==1||g.lootDeck.includes('LT088'))throw Error('The physical Bear Territory Paw has not been earned.');
+ const carry=Object.fromEntries(['gold','inventory','equipped','lootDeck','lootDiscard','equipmentDecks'].map(key=>[key,structuredClone(g[key])]));
+ init('Q036',['Aldric']);
+ Object.assign(g,carry);
+ const descent={event:'WE012',quest:'Q035',day:2,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:instance,masterworksDowntime1061:true,masterworksDowntimeAuthority1061:instance,
+  currentQuest:'Q036',activeEvent:'WE012',day:3,downtime:false,questStatus:{Q034:'Available',Q035:'Completed',Q036:'Available'},
+  history:[descent],lastQuestOutcome:descent,campaignEnded:false,afterQuestExplore32920:{active:false,quest:'Q035'},
+  afterQuestExploreDismissed32920:{Q035:true},c3SavedFacilities:{L089:true},professionMastery3280:{Blacksmithing:10},factionReputation3342:{}});
+ g.campaign.c34Quest={id:'Q036',resolved:false,counters:{},
+  flags:{transformed:true,heartforgedSurge:true,optional:{},revealed:{L124:true}},
+  objectives:{'L124#0':{loc:'L124',hp:0,max:2},'L124#1':{loc:'L124',hp:0,max:2}}};
+ const king=encounterEnemy320('E068');
+ g.tiles['0,0'].enemies=[Object.assign(king,{enemyId:'E068',hp:1,armor:0})];
+ g.round=10;g.phase='Hero Phase';g.actions=3;
+ const unfinished=g.equipmentDecks.Legendary.indexOf('EQ027');
+ if(unfinished<0||g.equipmentDecks.Legendary.length<2)throw Error('Expected physical Legendary result and distinct quest reward stock.');
+ g.equipmentDecks.Legendary.push(...g.equipmentDecks.Legendary.splice(unfinished,1));
+ for(let i=0;i<3;i++){
+  const index=g.lootDeck.indexOf('LT100');
+  if(index<0)throw Error('Expected three physical Dwarven Steel Bars.');
+  g.lootDeck.splice(index,1);
+  addInventoryItem('Aldric','LT100','loot',1);
+ }
+ if(g.lootDeck.filter(id=>id==='LT155').length!==1)throw Error('The Eternal Forge Ember must remain in quest reward stock.');
+ lobbyClose();render();
+}
+
+function inspectTitansMaul(game=g){
+ const ids=['LT100','LT088','LT155','LT159','EQ027'];
+ const held=Object.fromEntries(ids.map(id=>[id,(game.inventory.Aldric||[]).filter(item=>item.id===id).reduce((sum,item)=>sum+item.qty,0)]));
+ const c=game.campaign;
+ return {held,gold:game.gold,actions:game.actions,discard:game.lootDiscard,
+  equipmentStock:game.equipmentDecks.Legendary.filter(id=>id==='EQ027').length,
+  pawStock:game.lootDeck.filter(id=>id==='LT088').length,emberStock:game.lootDeck.filter(id=>id==='LT155').length,
+  position:game.hero,locations:Object.values(game.tiles).map(tile=>tile.id),choice:c.c3MountainHeartChoice||null};
+}
+
+test('CR108 forges Titan’s Maul with the earned Cave Bear Paw and Q036 Eternal Forge Ember',async({page},info)=>{
+ test.setTimeout(75000);
+ await openBear(page);await page.evaluate(stageBear,{preserveStock:true});
+ await bearDraw(page);await bearAttack(page);
+ await page.evaluate(()=>{window.rollbackBearRoll=Math.random;Math.random=()=>0});
+ try{await page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'}).click()}
+ finally{await page.evaluate(()=>{Math.random=window.rollbackBearRoll;delete window.rollbackBearRoll})}
+ const hunt=await bearReceipt(page);
+ expect(hunt.reward).toEqual({choice:'loot',gold:0,lootIds:['LT088']});
+ await page.evaluate(prepareTitansMaulFinale);
+ expect(await page.evaluate(()=>ascDowntimeRules33622.legendaryForgeUnlocked(g))).toBe(false);
+ const beforeFinale=await page.evaluate(inspectTitansMaul);
+ expect(beforeFinale).toMatchObject({choice:null,emberStock:1,equipmentStock:1,pawStock:0,held:{LT088:1,LT100:3,LT155:0,EQ027:0}});
+ await page.locator('#attack').click();
+ const ending=page.getByRole('group',{name:'Mountain Heart choice'}).getByRole('button',{name:'Harmonize the Mountain Heart',exact:true});
+ await expect(ending).toBeEnabled();await ending.click();
+ await expect.poll(()=>page.evaluate(inspectTitansMaul)).toMatchObject({choice:'Harmonize',emberStock:0,equipmentStock:1,held:{LT155:1,LT159:1,EQ027:0}});
+ await expect(page.locator('#lootNotice')).toContainText('Eternal Forge Ember and Crystal of Creation');
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).click();
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill('CR108');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR108 —'});
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ for(const text of ['Titan\'s Maul','Dwarven Steel Bar x3','Cave Bear Paw x1','Eternal Forge Ember x1','300 Gold'])await expect(recipe).toContainText(text);
+ await expect(craft).toBeDisabled();
+ await page.getByRole('button',{name:'Visit Legendary Forge',exact:true}).click();
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · High Forge · Legendary Forge');
+ const ready=await page.evaluate(inspectTitansMaul);
+ const quote=await page.evaluate(()=>ascDowntimeRules33622.craftState(g,'Aldric','CR108',null,'L089'));
+ expect(quote).toMatchObject({goldSpent:295,forgeDiscount:5});
+ await expect(craft).toBeEnabled();await craft.click();
+ const paid={...ready,gold:ready.gold-295,held:{LT100:0,LT088:0,LT155:0,LT159:1,EQ027:1},
+  discard:['LT100','LT100','LT100','LT088','LT155'],equipmentStock:0};
+ await expect.poll(()=>page.evaluate(inspectTitansMaul)).toEqual(paid);
+ await expect(craft).toBeDisabled();
+ const saved=await page.evaluate(()=>buildSaveFile('Titan’s Maul from Bear Territory and Heart of the Mountain'));
+ await page.evaluate(state=>{closeInventory();lobbyClose();applyLoadedSave(state)},saved);
+ expect(await page.evaluate(inspectTitansMaul)).toEqual(paid);
+ await info.attach('titans-maul-earned-inputs',{body:JSON.stringify({hunt,beforeFinale,ready,quote,paid}),contentType:'application/json'});
+});
+
+test('Shamanic Totem has one printed Severity 2 destruction payout',async({page})=>{
+ await openEncounter(page,'EN018',2,['LT092','LT100'],[]);
+ const result=await page.evaluate(()=>({
+  gold:g.gold,actions:g.actions,stock:g.lootDeck,discards:g.encDiscard.filter(card=>card.id==='EN018').length,
+  enemies:g.tiles['1,0'].enemies,armed:ascEncounterEffects1070.shamanicTotemAttack(g)
+ }));
+ expect(result).toEqual({gold:410,actions:2,stock:['LT092','LT100'],discards:1,enemies:[],armed:[]});
+});
+
+test('Shamanic Totem weakens only the first native Attack and pays after the bound Goblin Shaman is defeated',async({page},info)=>{
+ await openEncounter(page,'EN018',4,['LT092','LT100'],[],'EQ001');
+ await page.locator('#firstVisitDialog1061').getByRole('button',{name:'Decline this feature',exact:true}).click();
+ const read=()=>page.evaluate(()=>({
+  gold:g.gold,round:g.round,actions:g.actions,base:activeAttackValue(),conditions:g.conditions,
+  enemies:g.tiles['1,0'].enemies.map(enemy=>({id:enemy.workbookId,hp:enemy.hp})),
+  armed:ascEncounterEffects1070.shamanicTotemAttack(g),stock:g.lootDeck,
+  attacks:g.adventureLog.filter(line=>line.startsWith('ATTACK —')),
+  penalties:g.adventureLog.filter(line=>line.includes('first Hero Attack this Round suffers')),
+  discard:g.encDiscard.filter(card=>card.id==='EN018').length
+ }));
+ const before=await read();
+ expect(before).toMatchObject({gold:400,round:1,actions:2,enemies:[{id:'E005',hp:5}],discard:0});
+ expect(before.armed).toHaveLength(1);
+ await page.locator('#attack').click();
+ const first=await read();
+ expect(first.penalties).toHaveLength(1);
+ expect(first.attacks[0]).toContain(`Base/Equipment Attack ${before.base-1} `);
+ expect(first.armed).toHaveLength(0);
+ expect(first.gold).toBe(400);
+ await page.locator('#attack').click();
+ const second=await read();
+ expect(second.attacks[0]).toContain(`Base/Equipment Attack ${before.base} `);
+ expect(second.penalties).toHaveLength(1);
+ if(second.enemies.some(enemy=>enemy.hp>0)){
+  await expect.poll(()=>page.evaluate(()=>g.round)).toBe(2);
+  const next=await read();
+  expect(next.armed).toHaveLength(1);
+  await page.locator('#attack').click();
+ }
+ await expect.poll(async()=>(await read()).gold).toBe(425);
+ const settled=await read();
+ expect(settled).toMatchObject({gold:425,stock:['LT092','LT100'],enemies:[],armed:[],discard:1});
+ expect(settled.conditions).not.toContain('Weakened');
+ await info.attach('shamanic-totem-native',{body:JSON.stringify({before,first,second,settled}),contentType:'application/json'});
 });

@@ -57,25 +57,38 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed } = {}) {
-  return page.evaluate(({ search, encounter, online, reward, location, fixed }) => {
-    init('Q003', online ? ['Garruk', 'Rowan'] : ['Garruk']);
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', followUp=null, ambushTarget=false, villageTrail=false, nextSearch=[] } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, villageTrail, nextSearch }) => {
+    init(quest, online ? ['Garruk', 'Rowan'] : ['Garruk']);
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
     const tileId = location ?? (search === 'SD072' ? 'L010' : 'L006');
-    const tile = structuredClone(LOCS.find(location => location.id === tileId));
+    const tile = structuredClone(LOCS.find(location => location.id === tileId)||Object.values(g.tiles).find(location => location.id === tileId));
     Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit: 2 });
     g.tiles['0,0'] = tile;
+    if(ambushTarget||villageTrail){
+      tile.edges={E:true};
+      const next=structuredClone(LOCS.find(location=>location.id==='L003'));
+      g.tiles['1,0']={...next,edges:{W:true},revealed:true,visited:!villageTrail,revealResolved:true,enc:villageTrail,
+        enemies:ambushTarget?[{...encounterEnemy320('E001'),enemyId:'E001',enemyUid1074:'prepared-ambush-raider',hp:1}]:[]};
+      g.pool=g.pool.filter(location=>!['L001','L003'].includes(location.id));
+    }
     g.round = 10;
     g.phase = 'Hero Phase';
     g.activeHero = g.turnHero = 'Garruk';
-    Object.assign(runtimeHeroState('Garruk'), { x: 0, y: 0, hp: heroMaxHp('Garruk') - 2, actions: 3 });
+    Object.assign(runtimeHeroState('Garruk'), { x: 0, y: 0, hp: heroMaxHp('Garruk') - 2, actions });
     if (online) runtimeHeroState('Rowan').actions = 0;
     g.gold = 100;
     g.encDeck = [structuredClone(ENCS.find(card => card.id === encounter))];
     if (fixed != null) g.encDeck[0].fixedSeverity = fixed;
     g.encDiscard = [];
-    g.searchDeck = [structuredClone(SEARCH.find(card => card.id === search))];
+    if (followUp) {
+      const extra=structuredClone(ENCS.find(card=>card.id===followUp.id));
+      extra.fixedSeverity=followUp.fixed;
+      g.encDeck.push(extra);
+      if(followUp.equipment)g.equipmentDecks={Rare:[followUp.equipment]};
+    }
+    g.searchDeck = [search,...nextSearch].map(id=>structuredClone(SEARCH.find(card=>card.id===id)));
     if (!valid(g.searchDeck[0], tile)) throw Error(`${tileId} must be eligible for ${search}.`);
     g.lootDeck = [reward, reward];
     g.lootDiscard = [];
@@ -89,13 +102,13 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     if (online) {
       save.game.roomAuthority3300 = {
         version: '3.36.21', round: 10, phase: 'Hero Phase', turnHero: 'Garruk',
-        started: { Garruk: true, Rowan: false }, actions: { Garruk: 3, Rowan: 0 },
+        started: { Garruk: true, Rowan: false }, actions: { Garruk: actions, Rowan: 0 },
         startSeqByHero: { Garruk: 1, Rowan: 0 }, passed: { Garruk: false, Rowan: false }, activationSeq: 1, seq: 4,
       };
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward, location, fixed });
+  }, { search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, villageTrail, nextSearch });
 }
 
 async function join(page, hero) {
@@ -277,7 +290,7 @@ signalTest('SD069 restored combat awards the crafting unlock and one Loot after 
   await encounterPending(page, 'EN003', 'Scout Patrol');
   await page.locator('#resolveEnc').click();
   await page.waitForFunction(() => !pEnc && g.tiles['0,0'].enemies.some(enemy => enemy.hp > 0));
-  const waiting = { ...before, learned: false, encounterDiscard: ['EN003'], searches: 1 };
+  const waiting = { ...before, learned: false, encounterDiscard: [], searches: 1 };
   expect(await current(page)).toEqual(waiting);
 
   const file = path.join(server.dir, 'signal-combat.ascendance.json');
@@ -300,7 +313,7 @@ signalTest('SD069 restored combat awards the crafting unlock and one Loot after 
     await expect.poll(livingEnemies).toBe(remaining - 1);
     if (remaining > 1) expect(await current(page)).toEqual(waiting);
   }
-  const earned = { ...waiting, learned: true, rewardCount: before.rewardCount + 1, lootDeck: [reward] };
+  const earned = { ...waiting, learned: true, rewardCount: before.rewardCount + 1, lootDeck: [reward], encounterDiscard: ['EN003'] };
   await expect.poll(() => current(page)).toEqual(earned);
   await page.evaluate(() => {
     encounterCompletion320();
@@ -412,6 +425,8 @@ const directTravelSearches = [
   {search:'SD063',name:'Distant War Horn',location:'L001',modifier:1},
   {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1},
   {search:'SD067',name:'Echoing Growl',location:'L012',modifier:0},
+  {search:'SD071',name:'Unnatural Silence',location:'L001',modifier:1},
+  {search:'SD071',name:'Unnatural Silence',location:'L001',modifier:1,fixed:2},
   {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1,fixed:5},
   {search:'SD066',name:'Broken Barricade',location:'L006',modifier:-1,fixed:1},
 ];
@@ -431,6 +446,11 @@ for (const scenario of directTravelSearches) for (const online of [false, true])
         await page.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Garruk');
       }
       await drawSearch(page, scenario.search, scenario.name);
+      const hands=(game=g)=>Object.fromEntries(game.partyHeroes.map(hero=>{
+        const state=game.heroRuntimeStates[hero];
+        return [hero,{hand:state.hand.map(card=>card.uid),deck:state.deck.map(card=>card.uid)}];
+      }));
+      const before=scenario.search==='SD071'?await page.evaluate(hands):null;
       await page.locator('#resolveSearch').click();
       await encounterPending(page);
       const taken = await page.evaluate(() => ({
@@ -440,19 +460,310 @@ for (const scenario of directTravelSearches) for (const online of [false, true])
       }));
       const expected = Math.max(1, (scenario.fixed ?? taken.base+taken.world) + scenario.modifier);
       expect(taken).toMatchObject({severity:expected,searchCount:1,actions:2,next:0,queued:0});
+      const expectedHands=before&&Object.fromEntries(Object.entries(before).map(([hero,{hand,deck}])=>{
+        expect(deck.length).toBeGreaterThan(0);
+        return [hero,{hand:[...hand,deck[0]],deck:deck.slice(1)}];
+      }));
+      if(expectedHands)await expect.poll(()=>page.evaluate(hands)).toEqual(expectedHands);
       if(peer){
         const state=await canonical(peer);
         expect(state.explorationAuthority3305.pendingByHero.Garruk).toMatchObject({kind:'encounter',severity:expected,card:{id:'EN030'}});
         expect(state.game.tiles['0,0'].searchCount).toBe(1);
+        if(expectedHands)expect(await peer.evaluate(hands,state.game)).toEqual(expectedHands);
       }
       await page.locator('#resolveEnc').click();
       await page.waitForFunction(() => !pEnc);
       const settled={encounterDiscard:['EN030'],searches:1};
       expect(await current(page)).toMatchObject(settled);
       if(peer)await expect.poll(()=>current(peer),{timeout:15000}).toMatchObject(settled);
+      if(expectedHands)expect(await page.evaluate(hands)).toEqual(expectedHands);
       expect(errors).toEqual([]);
     }finally{ if(peer)await peer.close(); }
   });
+}
+
+for(const online of [false,true])for(const fixed of [null,2]){
+ signalTest(`SD075 holds voluntary Retreat after ${fixed?'fixed':'rolled'} Quiet Road until a real Enemy defeat in ${online?'a room':'solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],dialogs=[];
+  await open(page,server.url,errors);
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   if(dialog.type()==='alert'){errors.push(dialog.message());return dialog.dismiss()}
+   if(dialog.type()==='prompt')return dialog.accept('1');
+   if(dialog.type()==='confirm'&&/^Retreat from Q003/.test(dialog.message())){
+    dialogs.push(dialog.message());
+    return dialog.accept();
+   }
+   return dialog.dismiss();
+  });
+  const initial=await seed(page,{search:'SD075',online,location:'L001',actions:4,ambushTarget:true,fixed});
+  const peer=online?await browser.newPage():null;
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD075','Prepared Ambush');
+   await page.locator('#resolveSearch').click();
+   await encounterPending(page);
+   const linked=await page.evaluate(()=>({card:pEnc.card.id,base:pEnc.baseRoll,severity:pEnc.severity,
+    mode:pEnc.severityMode,world:worldEncounterSeverityModifier(),actions:heroActionCount('Garruk')}));
+   expect(linked).toMatchObject({card:'EN030',severity:(fixed??linked.base+linked.world)+1,
+    ...(fixed?{base:null,mode:'fixed'}:{}),actions:3});
+   await page.locator('#resolveEnc').click();
+   await page.waitForFunction(()=>!pEnc&&ascSearchPreparedAmbush1061.blocked(g));
+   const retreat=page.getByRole('button',{name:'Retreat Quest',exact:true});
+   await retreat.click();
+   await page.waitForFunction(()=>g.adventureLog.some(line=>line.includes(ascSearchPreparedAmbush1061.error)));
+   expect(dialogs).toEqual([]);
+   expect(await page.evaluate(()=>[g.campaign.downtime,g.encDiscard.map(card=>card.id)])).toEqual([false,['EN030']]);
+   if(peer)expect((await canonical(peer)).game.preparedAmbush1061?.attempt).toBeTruthy();
+   await page.evaluate(()=>runtimeHeroMove(1,0));
+   await page.waitForFunction(()=>runtimeHeroState('Garruk').x===1&&!pEnc);
+   await expect(page.locator('#attack')).toBeEnabled();
+   await page.locator('#attack').click();
+   await page.waitForFunction(()=>!g.tiles['1,0'].enemies.some(enemy=>enemy.hp>0)&&!ascSearchPreparedAmbush1061.blocked(g));
+   if(peer)await expect.poll(async()=>{
+    const {game}=await canonical(peer);
+    return [game.tiles['1,0'].enemies.some(enemy=>enemy.hp>0),!!game.preparedAmbush1061];
+   }).toEqual([false,false]);
+   await retreat.click();
+   await page.waitForFunction(()=>g.campaign.downtime&&g.campaign.lastQuestOutcome?.outcome==='Retreated');
+   expect(dialogs).toHaveLength(1);
+   if(peer)await expect.poll(async()=>(await canonical(peer)).game.campaign.lastQuestOutcome?.outcome).toBe('Retreated');
+   await info.attach('prepared-ambush-native', {contentType:'application/json',
+    body:JSON.stringify({online,linked,peacefulRetreatBlocked:true,raiderDefeated:true,outcome:'Retreated'})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}
+
+for(const online of [false,true])for(const scenario of [
+ {site:'L005',name:'Ancient Ruins',recovered:1},
+ {site:'L032',name:'Ancient Crypt',recovered:0},
+]){
+ signalTest(`SD095 draws the searching Hero’s own card at ${scenario.name} in ${online?'a room':'solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[];
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD095',online,location:scenario.site,actions:1});
+  const peer=online?await browser.newPage():null;
+  const settlement=(game=g)=>{
+   const owner=game.heroRuntimeStates.Garruk,ally=game.heroRuntimeStates.Rowan;
+   const cardZones=hero=>hero&&({hp:hero.hp,hand:hero.hand.map(card=>card.uid),deck:hero.deck.map(card=>card.uid)});
+   return {owner:cardZones(owner),ally:cardZones(ally)??null,actions:owner.actions,
+    searchCount:game.tiles['0,0'].searchCount};
+  };
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD095','Old Kingdom Inscription');
+   const before=await page.evaluate(settlement);
+   expect(before.actions).toBe(0);
+   expect(before.owner.deck.length).toBeGreaterThan(0);
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch);
+   const expected={...before,owner:{hp:before.owner.hp+scenario.recovered,
+    hand:[...before.owner.hand,before.owner.deck[0]],deck:before.owner.deck.slice(1)},searchCount:1};
+   await expect.poll(()=>page.evaluate(settlement)).toEqual(expected);
+   if(peer)await expect.poll(async()=>peer.evaluate(settlement,(await canonical(peer)).game)).toEqual(expected);
+   await info.attach('old-kingdom-inscription', {contentType:'application/json',
+    body:JSON.stringify({online,location:scenario.site,drawn:before.owner.deck[0],recovered:scenario.recovered,searches:1})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}
+
+for(const scenario of [
+ {online:false,recipient:'Garruk',encounter:'EN003',name:'Scout Patrol',scouts:1},
+ {online:true,recipient:'Rowan',encounter:'EN003',name:'Scout Patrol',scouts:1},
+ {online:true,recipient:null,encounter:'EN003',name:'Scout Patrol',scouts:1},
+ {online:false,recipient:null,encounter:'EN030',name:'Quiet Road',scouts:0},
+]){
+ signalTest(`SD074 chooses before setup in ${scenario.online?'a room':'solo'} with ${scenario.recipient|| (scenario.scouts?'decline':'no Scouts')}`,
+ async({page,browser,server},info)=>{
+  const errors=[],prompts=[],acks=[];
+  page.on('websocket',socket=>socket.on('framereceived',frame=>{
+   const message=JSON.parse(String(frame.payload));
+   if(message.type==='EXPLORATION_COMMAND_ACK')acks.push(message.data);
+  }));
+  await open(page,server.url,errors);
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   const text=dialog.message();
+   if(dialog.type()==='alert'){errors.push(text);return dialog.dismiss()}
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   if(!text.startsWith('Enemy Scouts'))return dialog.accept('1');
+   prompts.push(text);
+   const index=scenario.recipient?text.split('\n').find(line=>line.includes(scenario.recipient))?.match(/^([0-9]+)\./)?.[1]:'1';
+   return index?dialog.accept(index):dialog.dismiss();
+  });
+  const initial=await seed(page,{search:'SD074',encounter:scenario.encounter,online:scenario.online,location:'L001',actions:1,fixed:1});
+  const peer=scenario.online?await browser.newPage():null;
+  const state=(game=g)=>{
+   const cards=Object.fromEntries(game.partyHeroes.map(hero=>{
+    const unit=game.heroRuntimeStates[hero];
+    return [hero,{hand:unit.hand.map(c=>c.uid),deck:unit.deck.map(c=>c.uid)}];
+   }));
+   return {cards,total:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).length,
+    scouts:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0&&ascEnemyWorld1074.enemyId(enemy)==='E004').length,
+    searches:game.tiles['0,0'].searchCount,actions:game.heroRuntimeStates.Garruk.actions};
+  };
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD074','Enemy Scouts');
+   await page.locator('#resolveSearch').click();
+   await encounterPending(page,scenario.encounter,scenario.name);
+   const before=await page.evaluate(state);
+   expect(before).toMatchObject({scouts:0,actions:0,searches:1,total:0});
+   const expectedCards=structuredClone(before.cards);
+   if(scenario.recipient){
+    const zones=expectedCards[scenario.recipient];
+    expect(zones.deck.length).toBeGreaterThan(0);
+    zones.hand.push(zones.deck.shift());
+   }
+   await page.locator('#resolveEnc').click();
+   await page.waitForFunction(()=>!pEnc);
+   const expected={cards:expectedCards,scouts:scenario.scouts,total:scenario.scouts,actions:0,searches:1};
+   await expect.poll(()=>page.evaluate(state)).toMatchObject(expected);
+   if(peer)await expect.poll(async()=>peer.evaluate(state,(await canonical(peer)).game)).toMatchObject(expected);
+   expect(prompts).toHaveLength(scenario.scouts?1:0);
+   const choice=acks.findIndex(packet=>packet.op==='ENEMY_SCOUTS_CHOOSE_1061');
+   if(scenario.online&&scenario.scouts){
+    expect(choice).toBeGreaterThan(-1);
+    expect(acks[choice].result).toMatchObject({recipient:scenario.recipient,drawn:Number(!!scenario.recipient),scouts:1});
+    expect(acks.findIndex(packet=>packet.op==='ENCOUNTER_RESOLVE')).toBeGreaterThan(choice);
+   }
+   await info.attach('enemy-scouts-native', {contentType:'application/json',
+    body:JSON.stringify({scenario,prompted:prompts.length,after:await page.evaluate(state)})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}
+
+for(const scenario of [
+ {online:false,answer:'bottom',recycle:true},
+ {online:true,answer:'bottom',recycle:true,rejoin:true},
+ {online:true,answer:'keep'},
+ {online:true,answer:'leave'},
+]){
+ signalTest(`SD076 ${scenario.answer} on the real Wounded Hunter Search ${scenario.online?'in a room':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],prompts=[];
+  let owner=page,reopened=false,recycling=false;
+  const wireDialogs=target=>{
+   target.removeAllListeners('dialog');
+   target.on('dialog',dialog=>{
+    if(dialog.type()==='alert'){errors.push(dialog.message());return dialog.dismiss()}
+    if(dialog.type()!=='prompt')return dialog.dismiss();
+    const text=dialog.message();
+    if(!text.startsWith('Wounded Hunter'))return dialog.accept('1');
+    prompts.push(text);
+    if(text.includes('Leave the Hunter'))return dialog.accept(scenario.answer==='leave'||recycling?'1':'2');
+    if(scenario.rejoin&&!reopened)return dialog.dismiss();
+    return dialog.accept(scenario.answer==='bottom'?'2':'1');
+   });
+  };
+  await open(owner,server.url,errors);wireDialogs(owner);
+  const initial=await seed(owner,{search:'SD076',online:scenario.online,location:'L001',actions:3,
+   encounter:'EN030',followUp:{id:'EN003',fixed:1}});
+  const peer=scenario.online?await browser.newPage():null;
+  const view=(game=g)=>({gold:game.gold,actions:game.heroRuntimeStates.Garruk.actions,
+   deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id),
+   searchDeck:game.searchDeck.map(card=>card.id),searchDiscard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+   searches:game.tiles['0,0'].searchCount});
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(owner,'Garruk');
+    await join(peer,'Rowan');
+    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(owner,'SD076','Wounded Hunter');
+   expect(await owner.evaluate(view)).toMatchObject({gold:100,actions:2,deck:['EN030','EN003'],searches:0});
+   await owner.locator('#resolveSearch').click();
+   if(scenario.rejoin){
+    await owner.waitForFunction(()=>!!pSearch?.woundedHunter1061&&g.gold===120);
+    const interrupted=await canonical(peer);
+    expect(interrupted.explorationAuthority3305.pendingByHero.Garruk.woundedHunter1061.card.id).toBe('EN030');
+    expect(await peer.evaluate(view,interrupted.game)).toMatchObject({gold:120,actions:1,deck:['EN030','EN003'],searches:0});
+    const context=owner.context();await owner.close();owner=await context.newPage();reopened=true;
+    await open(owner,server.url,errors);wireDialogs(owner);await join(owner,'Garruk');
+    await owner.waitForFunction(()=>pSearch?.woundedHunter1061?.card.id==='EN030');
+    await owner.locator('#resolveSearch').click();
+   }
+   await owner.waitForFunction(()=>!pSearch);
+   const endingDeck=scenario.answer==='bottom'?['EN003','EN030']:['EN030','EN003'];
+   const final={gold:scenario.answer==='leave'?100:120,actions:scenario.answer==='leave'?2:1,
+    deck:endingDeck,discard:[],searchDeck:[],searchDiscard:['SD076'],searches:1};
+   await expect.poll(()=>owner.evaluate(view)).toEqual(final);
+   if(peer)await expect.poll(async()=>peer.evaluate(view,(await canonical(peer)).game)).toEqual(final);
+   if(scenario.recycle){
+    recycling=true;
+    await drawSearch(owner,'SD076','Wounded Hunter');
+    await owner.locator('#resolveSearch').click();
+    await owner.waitForFunction(()=>!pSearch);
+    await expect.poll(()=>owner.evaluate(view)).toEqual({...final,actions:0,searches:2});
+   }
+   expect(prompts.filter(text=>text.includes('Top Encounter: Quiet Road'))).toHaveLength(scenario.answer==='leave'?0:scenario.rejoin?2:1);
+   await info.attach('wounded-hunter-native', {contentType:'application/json',body:JSON.stringify({scenario,final,prompts})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}
+
+for(const online of [false,true]){
+ signalTest(`SD045 moves one owned physical Hero card and bottoms Quiet Discovery in ${online?'a room':'solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[];
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD045',nextSearch:['SD076','SD071'],online,location:'L001',actions:1});
+  const peer=online?await browser.newPage():null;
+  const view=(game=g)=>{
+   const owner=game.heroRuntimeStates.Garruk;
+   return {hand:owner.hand.map(card=>card.uid),deck:owner.deck.map(card=>card.uid),
+    search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+    actions:owner.actions,searches:game.tiles['0,0'].searchCount};
+  };
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD045','Quiet Discovery');
+   const before=await page.evaluate(view);
+   expect(before).toMatchObject({search:['SD076','SD071'],discard:[],actions:0,searches:0});
+   expect(before.deck.length).toBeGreaterThan(0);
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch);
+   const expected={...before,hand:[...before.hand,before.deck[0]],deck:before.deck.slice(1),
+    search:['SD076','SD071','SD045'],searches:1};
+   await expect.poll(()=>page.evaluate(view)).toEqual(expected);
+   if(peer)await expect.poll(async()=>peer.evaluate(view,(await canonical(peer)).game)).toEqual(expected);
+   await info.attach('quiet-discovery', {contentType:'application/json',
+    body:JSON.stringify({online,drawn:before.deck[0],search:expected.search,searches:1})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
 }
 
 signalTest('SD069 room pays one stocked Loot only after its last real Scout falls on the final Action', async ({ browser, server }, info) => {
@@ -501,7 +812,7 @@ signalTest('SD069 room pays one stocked Loot only after its last real Scout fall
         actions:game.roomAuthority3300.actions.Garruk,
       };
     };
-    const waiting = { ...before, searches:1, encounterDiscard:['EN003'] };
+    const waiting = { ...before, searches:1, encounterDiscard:[] };
     await expect.poll(async()=>{const state=await read();return [state.scouts.length,state.actions]}).toEqual([2,2]);
     measured.started = await read();
     expect(measured.started).toMatchObject({reward:waiting,scouts:[{type:'E004',hp:4},{type:'E004',hp:4}]});
@@ -514,7 +825,7 @@ signalTest('SD069 room pays one stocked Loot only after its last real Scout fall
     expect(measured.afterFirst).toMatchObject({reward:waiting,battle:measured.started.battle});
 
     await expect(actor.locator('#attack')).toBeEnabled();await actor.locator('#attack').click();
-    const earned = { ...waiting, learned:true, rewardCount:before.rewardCount+1, lootDeck:[reward] };
+    const earned = { ...waiting, learned:true, rewardCount:before.rewardCount+1, lootDeck:[reward], encounterDiscard:['EN003'] };
     const settled = { reward:earned,scouts:[],battle:[],actions:0 };
     await expect.poll(read).toEqual(settled);
     for(const client of [actor,peer])await expect.poll(()=>current(client)).toEqual(earned);
@@ -533,3 +844,334 @@ signalTest('SD069 room pays one stocked Loot only after its last real Scout fall
     await Promise.all([actorContext.close(),peerContext.close()]);
   }
 });
+
+for(const online of [false,true])signalTest(`SD048 Poisonous Spores settles final Action at Forest Path in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
+ const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+ const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+ const errors=[];
+ try{
+  await open(actor,server.url,errors);
+  if(peer)await open(peer,server.url,errors);
+  const state=await seed(actor,{search:'SD048',location:'L001',encounter:'EN030',online,fixed:1,actions:1});
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+   await join(actor,'Garruk');await join(peer,'Rowan');
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const read=async()=>{
+   const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+   const body=game.heroRuntimeStates.Garruk;
+   return {searches:game.tiles['0,0'].searchCount,actions:body.actions,
+    poisoned:(body.conditions||[]).some(c=>(typeof c==='string'?c:c.name)==='Poisoned'),
+    deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+  };
+  expect(await read()).toEqual({searches:0,actions:1,poisoned:false,deck:['EN030'],discard:[]});
+  await drawSearch(actor,'SD048','Poisonous Spores');
+  expect(await read()).toEqual({searches:0,actions:0,poisoned:false,deck:['EN030'],discard:[]});
+  await actor.locator('#resolveSearch').click();
+  await expect.poll(read).toMatchObject({searches:1,poisoned:true,deck:['EN030'],discard:[]});
+  expect(errors).toEqual([]);
+  await info.attach('ordinary-poisonous-spores',{body:JSON.stringify(await read()),contentType:'application/json'});
+ }finally{
+  await actorContext.close();if(peerContext)await peerContext.close();
+ }
+});
+
+const linkedSearchCases=[
+ {search:'SD064',name:'Predator Signs',encounter:'EN012',encounterName:'Spider Webs',severity:1,amount:10},
+ {search:'SD064',name:'Predator Signs',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:0},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:15,location:'L000'},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN003',encounterName:'Scout Patrol',severity:3,amount:15,combat:true,location:'L047',quest:'Q007'},
+ {search:'SD090',name:'Missing Patrol',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:25},
+ {search:'SD090',name:'Missing Patrol',encounter:'EN003',encounterName:'Scout Patrol',severity:3,amount:25,combat:true},
+];
+for(const online of [false,true])for(const scenario of linkedSearchCases)signalTest(
+ `${scenario.search} ${scenario.encounter} completes its printed Search follow-up in ${online?'two clients':'solo'}`,
+ async({browser,server},info)=>{
+  const ownerContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+  const errors=[],acks=[],commands=[];
+  let actor=await ownerContext.newPage();
+  const peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,`${room}.json`),measured={};
+  const startActions=scenario.combat?3:1;
+  actor.on('websocket',socket=>{
+   socket.on('framesent',({payload})=>{const p=JSON.parse(String(payload));if(p.type==='EXPLORATION_COMMAND')commands.push(p.data)});
+   socket.on('framereceived',({payload})=>{const p=JSON.parse(String(payload));if(/^EXPLORATION_COMMAND_(ACK|REJECTED)$/.test(p.type))acks.push(p)});
+  });
+  try{
+   await open(actor,server.url,errors);
+   if(peer)await open(peer,server.url,errors);
+   const state=await seed(actor,{search:scenario.search,location:scenario.location||'L001',encounter:scenario.encounter,
+    online,fixed:scenario.severity,actions:startActions,quest:scenario.quest||'Q003'});
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state}));
+    await join(actor,'Garruk');await join(peer,'Rowan');
+    await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   const quantify=game=>{const body=game.heroRuntimeStates.Garruk;return {gold:game.gold,searches:game.tiles['0,0'].searchCount,
+    scouts:game.tiles['0,0'].enemies.filter(e=>e.hp>0).length,actions:body.actions,
+    poisoned:(body.conditions||[]).some(c=>(typeof c==='string'?c:c.name)==='Poisoned'),
+    actorHp:body.hp,deck:game.encDeck.length,discard:game.encDiscard.map(card=>card.id),
+    bonuses:Object.values(game.searchTravelGold1061?.entries||{}).map(r=>[r.searchId,r.amount,r.status])}};
+   const read=async()=>quantify((peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game);
+   const before=await read();
+   expect(before).toMatchObject({gold:100,searches:0,scouts:0,actions:startActions,poisoned:false,deck:1,discard:[],bonuses:[]});
+   await drawSearch(actor,scenario.search,scenario.name);
+   await actor.locator('#resolveSearch').click();
+   await encounterPending(actor,scenario.encounter,scenario.encounterName);
+   expect(await actor.evaluate(()=>pEnc.severity)).toBe(scenario.severity);
+   const waiting={...before,searches:1,actions:startActions-1,deck:0};
+   expect(await read()).toEqual(waiting);
+   await actor.locator('#resolveEnc').click();
+   await actor.waitForFunction(()=>!pEnc);
+   if(scenario.combat){
+    const battling={...waiting,scouts:online?2:1,discard:[],bonuses:[[scenario.search,scenario.amount,'combat']]};
+    await expect.poll(read).toEqual(battling);
+    measured.started=await read();
+    await actor.locator('#attack').click();
+    if(online){
+     await expect.poll(read).toEqual({...battling,scouts:1,actions:1});
+     measured.afterFirst=await read();
+     await actor.locator('#attack').click();
+    }
+   }
+   const settled={gold:100+scenario.amount+(scenario.combat?10:0),searches:1,scouts:0,deck:0,discard:[scenario.encounter],
+    bonuses:scenario.amount?[[scenario.search,scenario.amount,'awarded']]:[]};
+   await expect.poll(read).toMatchObject(settled);
+   if(peer){
+    const resolve=commands.findLast(c=>c.op==='ENCOUNTER_RESOLVE');
+    await actor.evaluate(cmd=>mpSend('EXPLORATION_COMMAND',cmd),resolve);
+    await expect.poll(()=>acks.some(p=>p.data.id===resolve.id&&p.data.duplicate)).toBe(true);
+    await actor.close();actor=await ownerContext.newPage();await open(actor,server.url,errors);await join(actor,'Garruk');
+    await expect.poll(()=>actor.evaluate(()=>g.gold)).toBe(settled.gold);
+    expect(await read()).toMatchObject(settled);
+   }
+   expect(errors).toEqual([]);
+   measured.settled=await read();
+  }finally{
+   await info.attach('linked-search-gold',{body:JSON.stringify(measured),contentType:'application/json'});
+   await ownerContext.close();if(peerContext)await peerContext.close();
+  }
+ });
+
+for(const online of [false,true])signalTest(`SD090 waits for the printed Supply Wagon Wreck follow-up in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
+ const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+ const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+ const errors=[];
+ try{
+  await open(actor,server.url,errors);
+  if(peer)await open(peer,server.url,errors);
+  const state=await seed(actor,{quest:'Q007',location:'L047',search:'SD090',encounter:'EN027',online,fixed:7,actions:1,
+   followUp:{id:'EN030',fixed:6,equipment:'EQ024'}});
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+   await join(actor,'Garruk');await join(peer,'Rowan');
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const read=async()=>{
+   const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+   return {gold:game.gold,equipment:game.partyHeroes.flatMap(hero=>(game.inventory[hero]||[]).filter(item=>item.id==='EQ024').map(()=>hero)),
+    stock:game.equipmentDecks.Rare,discard:game.encDiscard.map(card=>card.id).sort(),
+    deck:game.encDeck.map(card=>card.id)};
+  };
+  expect(await read()).toEqual({gold:100,equipment:[],stock:['EQ024'],discard:[],deck:['EN027','EN030']});
+  await drawSearch(actor,'SD090','Missing Patrol');
+  await actor.locator('#resolveSearch').click();
+  await encounterPending(actor,'EN027','Supply Wagon Wreck');
+  await actor.locator('#resolveEnc').click();
+  await encounterPending(actor,'EN030','Quiet Road');
+  expect(await actor.evaluate(()=>({severity:pEnc.severity,mode:pEnc.severityMode}))).toEqual({severity:3,mode:'fixed'});
+  await expect.poll(read).toEqual({gold:100,equipment:['Garruk'],stock:[],discard:[],deck:[]});
+  await actor.locator('#resolveEnc').click();
+  await expect.poll(read).toEqual({gold:125,equipment:['Garruk'],stock:[],discard:['EN027','EN030'],deck:[]});
+  expect(errors).toEqual([]);
+  await info.attach('deferred-search-reward',{body:JSON.stringify(await read()),contentType:'application/json'});
+ }finally{await actorContext.close();if(peerContext)await peerContext.close()}
+});
+
+for(const online of [false,true])signalTest(`SD064 waits for the printed Warg Hunt reward choice in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
+ const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+ const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+ const errors=[];
+ try{
+  await open(actor,server.url,errors);
+  if(peer)await open(peer,server.url,errors);
+  const state=await seed(actor,{location:'L001',search:'SD064',encounter:'EN005',online,fixed:1,actions:4});
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+   await join(actor,'Garruk');await join(peer,'Rowan');
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const read=async()=>{
+   const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+   return {gold:game.gold,wolf:game.tiles['0,0'].enemies.find(enemy=>enemy.hp>0)?.hp||0,
+    reward:Object.values(game.beastEncounterRewards1061||{}).map(row=>row.stage),
+    search:Object.values(game.searchTravelGold1061?.entries||{}).map(row=>[row.searchId,row.amount,row.status])};
+  };
+  await drawSearch(actor,'SD064','Predator Signs');
+  await actor.locator('#resolveSearch').click();
+  await encounterPending(actor,'EN005','Warg Hunt');
+  await actor.locator('#resolveEnc').click();
+  await expect.poll(async()=>(await read()).wolf).toBeGreaterThan(0);
+  for(let hit=0;hit<3&&(await read()).wolf;hit++){
+   const hp=(await read()).wolf;
+   await actor.locator('#attack').click();
+   await expect.poll(async()=>(await read()).wolf).toBeLessThan(hp);
+  }
+  const reward=actor.getByRole('button',{name:'Gain 25 Gold',exact:true});
+  await expect(reward).toBeVisible();
+  await expect.poll(read).toEqual({gold:100,wolf:0,reward:['ready'],search:[['SD064',10,'combat']]});
+  await reward.click();
+  await expect.poll(read).toEqual({gold:135,wolf:0,reward:['resolved'],search:[['SD064',10,'awarded']]});
+  expect(errors).toEqual([]);
+  await info.attach('deferred-search-reward',{body:JSON.stringify(await read()),contentType:'application/json'});
+ }finally{await actorContext.close();if(peerContext)await peerContext.close()}
+});
+
+for(const {online,choice,phone} of [
+ {online:false,choice:'keep'}, {online:false,choice:'bottom'}, {online:true,choice:'keep'}, {online:true,choice:'bottom'},
+ {online:false,choice:'keep',phone:true},
+])signalTest(
+ `EN003 Scout Patrol pays and lets its owner ${choice} the real top card in ${phone?'the phone Actions menu':online?'two clients':'solo'}`,
+ async({browser,server},info)=>{
+  const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+  const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+  const errors=[];
+  try{
+   await open(actor,server.url,errors);
+   if(peer)await open(peer,server.url,errors);
+   const state=await seed(actor,{location:'L001',search:'SD090',encounter:'EN003',online,fixed:3,actions:3,
+    followUp:{id:'EN030',fixed:1}});
+   const second=await actor.evaluate(()=>structuredClone(ENCS.find(card=>card.id==='EN020')));
+   state.game.encDeck.push(second);
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+    await join(actor,'Garruk');await join(peer,'Rowan');
+    await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }else await actor.evaluate(card=>g.encDeck.push(card),second);
+   const read=async()=>{
+    const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+    return {gold:game.gold,scouts:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.enemyId||enemy.type),
+     deck:game.encDeck.map(card=>card.id)};
+   };
+   await drawSearch(actor,'SD090','Missing Patrol');
+   await actor.locator('#resolveSearch').click();
+   await encounterPending(actor,'EN003','Scout Patrol');
+   await actor.locator('#resolveEnc').click();
+   const count=online?2:1;
+   const waiting={gold:100,scouts:Array(count).fill('E004'),deck:['EN030','EN020']};
+   await expect.poll(read).toEqual(waiting);
+   for(let i=count;i>0;i--){
+    await actor.locator('#attack').click();
+    if(i>1)await expect.poll(read).toEqual({...waiting,scouts:['E004']});
+   }
+   const offered={...waiting,gold:110,scouts:[]};
+   await expect.poll(read).toEqual(offered);
+   const panel=actor.locator('[data-scout-patrol-choice]');
+   await expect(panel).toContainText('Quiet Road');
+   if(peer)await expect(peer.locator('[data-scout-patrol-choice]')).toBeHidden();
+   let selector=panel;
+   if(phone){
+    await actor.setViewportSize({width:390,height:844});
+    await actor.locator('#ascPhone1074 [data-phone-command="more"]').click();
+    selector=actor.locator('#phoneMore1074');
+    await expect(selector).toContainText('Scout Patrol · top Encounter: Quiet Road');
+   }
+   await selector.getByRole('button',{name:choice==='keep'?'Keep on top':'Put on bottom',exact:true}).click();
+   await expect.poll(read).toEqual({...offered,gold:135,deck:choice==='keep'?['EN030','EN020']:['EN020','EN030']});
+   await expect(panel).toBeHidden();
+   expect(errors).toEqual([]);
+   await info.attach('scout-patrol-settlement',{body:JSON.stringify(await read()),contentType:'application/json'});
+  }finally{await actorContext.close();if(peerContext)await peerContext.close()}
+ });
+
+for(const online of [false,true])signalTest(`EN026 Chieftain's Scouts clears a pending +1 on the actual fixed Encounter victory in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
+ const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+ const actor=await actorContext.newPage(),peer=peerContext?await peerContext.newPage():null;
+ const errors=[];
+ try{
+  await open(actor,server.url,errors);
+  if(peer)await open(peer,server.url,errors);
+  const state=await seed(actor,{location:'L001',search:'SD090',encounter:'EN026',online,fixed:3,actions:3,
+   followUp:{id:'EN030',fixed:1}});
+  const before=await actor.evaluate(()=>{
+   ascScoutPatrol1061.addQuietRoadIncrease(g);
+   return {modifier:g.searchNextEncounterMod,scouts:structuredClone(g.scoutPatrol1061)};
+  });
+  state.game.searchNextEncounterMod=before.modifier;
+  state.game.scoutPatrol1061=before.scouts;
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+   await join(actor,'Garruk');await join(peer,'Rowan');
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const read=async()=>{
+   const game=(peer?await canonical(peer):await actor.evaluate(()=>({game:g}))).game;
+   return {gold:game.gold,modifier:game.searchNextEncounterMod,
+    scouts:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.enemyId||enemy.type),
+    deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+  };
+  await drawSearch(actor,'SD090','Missing Patrol');
+  await actor.locator('#resolveSearch').click();
+  await encounterPending(actor,'EN026',"Chieftain's Scouts");
+  expect(await actor.evaluate(()=>({severity:pEnc.severity,mode:pEnc.severityMode}))).toEqual({severity:3,mode:'fixed'});
+  const count=online?2:1;
+  await actor.locator('#resolveEnc').click();
+  const waiting={gold:100,modifier:1,scouts:Array(count).fill('E004'),deck:['EN030'],discard:[]};
+  await expect.poll(read).toEqual(waiting);
+  for(let i=count;i>0;i--){
+   await actor.locator('#attack').click();
+   if(i>1)await expect.poll(read).toEqual({...waiting,scouts:['E004']});
+  }
+  await expect.poll(read).toEqual({...waiting,gold:145,modifier:0,scouts:[],discard:['EN026']});
+  await expect(actor.locator('[data-scout-patrol-choice]')).toBeHidden();
+  expect(errors).toEqual([]);
+  await info.attach('chieftains-scouts-reward',{body:JSON.stringify(await read()),contentType:'application/json'});
+ }finally{await actorContext.close();if(peerContext)await peerContext.close()}
+});
+
+for(const online of [false,true]){
+ signalTest(`SD081 reduces the next fixed First Visit Encounter in ${online?'a room':'solo'}`,async({page,browser,server},info)=>{
+  const errors=[];
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD081',online,location:'L001',fixed:3,villageTrail:true});
+  const peer=online?await browser.newPage():null;
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD081','Village Scout');
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch&&ascPartyResourceExtras1058.villageScoutCount(g)===1);
+   const armed=peer?(await canonical(peer)).game:await page.evaluate(()=>g);
+   expect(armed.villageScout1061).toMatchObject({round:10,count:1});
+   expect(armed.tiles['0,0'].searchCount).toBe(1);
+   await page.evaluate(()=>runtimeHeroMove(1,0));
+   await encounterPending(page);
+   const pending=await page.evaluate(()=>({location:runtimeHeroState('Garruk').x,card:pEnc.card.id,source:pEnc.source,
+    mode:pEnc.severityMode,base:pEnc.baseRoll,world:pEnc.worldModifier,fixed:pEnc.fixedSeverity,severity:pEnc.severity,
+    reduction:pEnc.villageScoutReduction1061,count:ascPartyResourceExtras1058.villageScoutCount(g)}));
+   expect(pending).toEqual({location:1,card:'EN030',source:'First Visit',mode:'fixed',base:null,world:0,
+    fixed:3,severity:2,reduction:1,count:0});
+   await expect(page.locator('#severity')).toContainText('Village Scout −1 Severity');
+   if(peer){
+    const state=await canonical(peer);
+    expect(state.game.villageScout1061).toBeUndefined();
+    expect(state.explorationAuthority3305.pendingByHero.Garruk).toMatchObject({
+     severityMode:'fixed',baseRoll:null,fixedSeverity:3,severity:2,villageScoutReduction1061:1});
+   }
+   await page.locator('#resolveEnc').click();
+   await page.waitForFunction(()=>!pEnc&&g.tiles['1,0'].visited);
+   const closed=peer?(await canonical(peer)).game:await page.evaluate(()=>g);
+   expect(closed.encDiscard.map(card=>card.id)).toEqual(['EN030']);
+   expect(closed.tiles['1,0'].visited).toBe(true);
+   await info.attach('village-scout-native',{contentType:'application/json',
+    body:JSON.stringify({online,armed:armed.villageScout1061,pending,discard:closed.encDiscard.map(card=>card.id)})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}

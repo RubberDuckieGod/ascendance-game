@@ -6,6 +6,7 @@ const path=require('node:path');
 const A=require('../public/enemy-hero-attack-v1074.js');
 const H=require('../public/hero-reference-33628.js');
 const S=require('../public/status-rules-33627.js');
+const W=require('../public/enemy-world-v1074.js');
 const piece={id:'totem',kind:'TribalTotem',key:'0,0',hp:5,armor:0,hostile:true,destructible:true};
 function fixture(hero='Aldric'){
  const g={round:2,phase:'Hero Phase',activeHero:hero,partyHeroes:[hero],hero:{x:0,y:0},hp:12,maxHp:12,actions:3,conditions:[],levels:{},equipped:{},heroRuntimeStates:{},tiles:{'0,0':{id:'L001',name:'Clearing',terrain:'Forest',enemies:[],edges:{}}},campaign:{currentQuest:'Q003',day:1}};
@@ -46,6 +47,123 @@ test('weapon, offhand and Disarmed use the same equipment-stat inclusion rules',
  const g=fixture('Lyra');g.equipped.Lyra.Weapon='EQ037';g.equipped.Lyra.Offhand='EQ037';
  assert.equal(A.attackValue(g,'Lyra',piece),6);
  g.lyra.conditions=['Disarmed'];assert.equal(A.attackValue(g,'Lyra',piece),4);
+});
+test('EQ111 Brace follows the activating Enemy across a saved Round into the next Attack',()=>{
+ const g=fixture('Aldric'),tile=g.tiles['0,0'];
+ g.equipped.Aldric.Weapon='EQ111';
+ g.campaign.instanceId32537='militia-spear-direct-trial';
+ g.phase='World Phase';
+ tile.edges={E:1};
+ const row=W.C.get('E001'),raider={...row,enemyId:'E001',enemyUid1074:'militia-brace-raider',
+  hp:row.hp,maxHp:row.hp,conditions:[],enemyState1074:{}};
+ const other={...raider,enemyUid1074:'different-raider',enemyState1074:{}};
+ g.tiles['1,0']={id:'L007',name:'Abandoned Campsite',terrain:'Forest',edges:{W:1},
+  enemies:[raider,other],visited:true,revealed:true};
+ W.activationStart(g,raider);
+ assert.ok(W.moveUnit(g,{type:'moveEnemy',targetUid:raider.enemyUid1074,fromKey:'1,0',toKey:'0,0'}));
+ W.activationEnd(g,raider);
+ assert.equal(W.find(g,raider).key,'0,0');
+ g.round++;g.phase='Hero Phase';
+ const loaded=JSON.parse(JSON.stringify(g));
+ const target=W.find(loaded,'militia-brace-raider').en;
+ assert.equal(A.resolve(loaded,'Aldric',{key:'1,0'},{enemy:W.find(loaded,'different-raider').en}).breakdown.weapon,0);
+ assert.equal(A.resolve(loaded,'Aldric',piece,{enemy:target}).breakdown.weapon,1);
+ assert.equal(A.resolve(loaded,'Aldric',piece,{enemy:target}).breakdown.weapon,0);
+});
+
+test('EQ111 ignores forced entry outside the Enemy activation and recovers an identifiable legacy saved target',()=>{
+ const g=fixture('Aldric'),tile=g.tiles['0,0'];
+ g.equipped.Aldric.Weapon='EQ111';
+ g.campaign.instanceId32537='militia-spear-legacy';
+ tile.edges={E:1};
+ const row=W.C.get('E001'),enemy={...row,enemyId:'E001',enemyUid1074:'legacy-brace-enemy',
+  conditions:[],enemyState1074:{}};
+ g.tiles['1,0']={id:'L007',edges:{W:1},enemies:[enemy]};
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:enemy.enemyUid1074,toKey:'0,0',forced:true}),true);
+ assert.equal(g[W.militiaSpearField],undefined);
+ g.equipmentLoot33612={braceEnemy:structuredClone(enemy),braceRound:1};
+ const saved=JSON.parse(JSON.stringify(g));
+ W.preserveMilitiaSpearBrace(saved,saved);
+ assert.deepEqual(saved[W.militiaSpearField].targetsByHero,{Aldric:[enemy.enemyUid1074]});
+ assert.equal(saved.equipmentLoot33612.braceEnemy,undefined);
+ assert.equal(W.takeMilitiaSpearBrace(saved,'Aldric',saved.tiles['0,0'].enemies[0]),1);
+ assert.equal(W.takeMilitiaSpearBrace(saved,'Aldric',saved.tiles['0,0'].enemies[0]),0);
+});
+
+test('EQ111 Melee Reach extends to one open revealed connection and respects Disarmed',()=>{
+ const g=fixture('Aldric'),start=g.tiles['0,0'];
+ g.equipped.Aldric.Weapon='EQ111';
+ start.edges={E:1};
+ g.tiles['1,0']={edges:{W:1,E:1},enemies:[],revealed:true};
+ g.tiles['2,0']={edges:{W:1},enemies:[],revealed:true};
+ assert.equal(W.equipmentMeleeReachWeapon(g,'Aldric'),'EQ111');
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','0,0'),true);
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),true);
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','2,0'),false);
+ start.edges.E={blocked:true};
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),false);
+ start.edges.E=1;g.conditions=['Disarmed'];
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),false);
+});
+
+test('EQ113 High Ground counts one Weapon Bonus from the equipped Longbow and the attacking Location',()=>{
+ const g=fixture('Rowan');
+ g.equipped.Rowan.Weapon='EQ113';
+ const tile=g.tiles['0,0'];
+ const locations=[
+  {id:'L017',name:'Fallen Watchtower',traits:['Outdoor','Ruins']},
+  {id:'L037',name:'Cliffside Trail',traits:['Outdoor','Cliffside']},
+  {id:'L074',name:'Bell Tower Square',traits:['Urban','Plaza']},
+  {id:'L176',name:'Sunken Bell Tower',traits:['Storm Coast','Bell Tower']},
+ ];
+ for(const location of locations){
+  Object.assign(tile,location);
+  assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,1,location.id);
+  assert.equal(A.resolve(g,'Rowan',piece).breakdown.weapon,1,location.id);
+ }
+ for(const trait of ['Watchtower','Ridge','Cliff','Tower']){
+  Object.assign(tile,{id:'fixture-exact-trait',name:'Test Location',traits:[trait]});
+  assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,1,trait);
+ }
+ Object.assign(tile,{id:'fixture-exact-trait',name:'Test Location',traits:['Ridge','Tower']});
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,1);
+ Object.assign(tile,{id:'L013',name:'Ancient Stone Bridge',traits:['Outdoor','Structure']});
+ g.tiles['1,0']={...locations[0],enemies:[]};
+ assert.equal(A.preview(g,'Rowan',{key:'1,0'}).breakdown.weapon,0);
+ Object.assign(tile,{id:'fixture-display-only',name:'Watchtower',traits:['Outdoor']});
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,0);
+ Object.assign(tile,locations[0]);
+ g.heroRuntimeStates.Rowan.conditions=['Disarmed'];
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,0);
+ g.heroRuntimeStates.Rowan.conditions=[];
+ g.equipped.Rowan.Weapon='EQ003';
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,0);
+});
+
+test('Iron Dagger gives +2 on the first Attack of Quest Round 1 across Encounter changes and a JSON save',()=>{
+ const g=fixture('Lyra');g.round=1;
+ Object.assign(g.equipped.Lyra,{Weapon:'EQ037',Offhand:'EQ037'});
+ const before=structuredClone(g);
+ assert.equal(A.preview(g,'Lyra',piece).breakdown.weapon,2);
+ assert.deepEqual(g,before);
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,2);
+ const saved=JSON.parse(JSON.stringify(g));
+ saved.activeEncounter320={token:'same-round-new-fight'};
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ saved.campaign.questAttempt=2;
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,2);
+ saved.round=2;
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+});
+test('Iron Dagger remembers a first Attack while Disarmed and works with a prior Round 1 save',()=>{
+ const g=fixture('Lyra');g.round=1;g.equipped.Lyra.Weapon='EQ037';g.lyra.conditions=['Disarmed'];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ g.lyra.conditions=[];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ const older=fixture('Lyra');older.round=1;older.equipped.Lyra.Weapon='EQ037';older.lyra.quickDrawUsed=true;
+ assert.equal(A.resolve(older,'Lyra',piece).breakdown.weapon,0);
+ older.campaign.questAttempt=2;
+ assert.equal(A.resolve(older,'Lyra',piece).breakdown.weapon,2);
 });
 test('Inspired legacy flags do not double-count the named Condition; shared harmful modifiers apply',()=>{
  const g=fixture('Aldric');g.equipped.Aldric.Weapon='EQ003';g.inspired=true;g.conditions=['Inspired','Weakened','Restrained','Berserk','Enraged'];
@@ -135,4 +253,64 @@ test('Enemy-only target marks never increase damage against a hostile Object',()
 test('a validated Totem attack uses actual permanent stats, not client-supplied cached baseAttack',()=>{
  const g=fixture('Aldric');g.baseAttack=999;g.cachedAttack=999;g.equipped.Aldric.Weapon='EQ003';
  assert.equal(A.resolve(g,'Aldric',piece).attackValue,3);
+});
+
+test('Goblin Cleaver adds one to a damaging Hero Attack and respects the original damage defenses',()=>{
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Slashing'};
+ for(const {id,conditions=[],equipped='EQ112',heroConditions=[],frame=attack,damage=2,expected} of [
+  {id:'E001',expected:3},
+  {id:'E001',conditions:['Protected'],expected:2},
+  {id:'E001',conditions:['Barrier'],expected:0},
+  {id:'E001',damage:0,expected:0},
+  {id:'E001',equipped:null,expected:2},
+  {id:'E001',heroConditions:['Disarmed'],expected:2},
+  {id:'E001',frame:{...attack,isAttack:false},expected:2},
+  {id:'E013',frame:{...attack,weaponAttack:false},expected:3},
+  {id:'E015',expected:0},
+  {id:'E020',expected:2},
+ ]){
+  const game=fixture();
+  game.equipped.Aldric.Weapon=equipped;
+  game.conditions=heroConditions;
+  const enemy={workbookId:id,name:W.C.byId[id].name,hp:6,max:6,conditions};
+  game.tiles['0,0'].enemies=[enemy];
+  const result=W.damageEnemy(game,enemy,damage,frame);
+  assert.equal(result.damage,expected);
+  assert.equal(enemy.hp,6-expected);
+ }
+});
+
+test('EQ016 Reckless Assault pays exactly one actual Health before adding two Damage to the selected Attack',()=>{
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,melee:true,recklessAssault1061:true};
+ function setup({equipped='EQ016',conditions=[],hp=10,enemyConditions=[]}={}){
+  const game=fixture();
+  game.equipped.Aldric.Weapon=equipped;
+  game.hp=hp;
+  game.conditions=conditions;
+  const enemy={workbookId:'E001',hp:12,max:12,conditions:enemyConditions};
+  game.tiles['0,0'].enemies=[enemy];
+  return {game,enemy};
+ }
+ for(const {settings,frame=attack,incoming=2,health=10,damage=2} of [
+  {settings:{},health:9,damage:4},
+  {settings:{},frame:{...attack,recklessAssault1061:undefined}},
+  {settings:{conditions:['Disarmed']}},
+  {settings:{equipped:null}},
+  {settings:{hp:1},health:1},
+  {settings:{conditions:['Protected']}},
+  {settings:{},frame:{...attack,isAttack:false}},
+  {settings:{},frame:{...attack,equipmentRider1061:true}},
+  {settings:{enemyConditions:['Barrier']},health:9,damage:2},
+ ]){
+  const {game,enemy}=setup(settings);
+  assert.equal(W.damageEnemy(game,enemy,incoming,frame).damage,damage);
+  assert.equal(enemy.hp,12-damage);
+  assert.equal(game.hp,health);
+ }
+ const {game,enemy}=setup();
+ game.equipped.Aldric.Accessory=['EQ140'];
+ assert.equal(W.damageEnemy(game,enemy,2,attack).damage,2);
+ assert.equal(game.hp,10);
+ assert.equal(W.damageEnemy(game,enemy,2,attack).damage,4);
+ assert.equal(game.hp,9);
 });

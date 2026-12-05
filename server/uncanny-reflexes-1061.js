@@ -1,11 +1,13 @@
 'use strict';
 
+const Bloodletter=require('./bloodletter-axe-1061.js');
 const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
 const Lighting=require('../public/lighting-loot-rules-1061.js');
 const Bow=require('../public/world-tree-bow-1061.js');
 const Maul=require('../public/maul-of-the-mountain-1061.js');
+const {hitFromActivation}=require('./dragonfire-counter-1061.js');
 const {equipment,crossbowUnloaded}=require('../public/enemy-hero-attack-v1074.js');
 
 const hero='Lyra';
@@ -32,7 +34,12 @@ function targetInRange(game,enemy,from,to){
  return World.B.distance(World.context(game,enemy),from,to)<=Lighting.attackRange(game,hero,max,origin,destination);
 }
 
-function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[],divineResolve}={}){
+function activeVampiricTurn(game,enemy,turn,immediate){
+ const printed=World.C.byId[World.enemyId(enemy)];
+ return game.equipped?.[hero]?.Weapon==='EQ007'&&printed&&identifier(turn)&&hitFromActivation(game,{enemy,printed},turn+'/1',immediate);
+}
+
+function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[],vampiricUses=[],divineResolve}={}){
  if(!identifier(play?.id)||play?.receipt?.optionId!=='counter'||!identifier(play.receipt.cardUid)||
     !identifier(strike?.sourceEnemyId)||strike.sourceEnemyId!==play.enemyId){
   return invalid('Uncanny Reflexes requires Lyra’s accepted counterattack against the declaring Enemy.');
@@ -74,17 +81,29 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  const actual=targetEntry.en;
  Object.assign(actual,{hp:enemyHpBefore,conditions:structuredClone(strike.enemyConditions),enemyState1074:structuredClone(beforeState)});
  if(Number.isSafeInteger(strike.enemyStatusSerial))actual.statusEnemySerial33627=strike.enemyStatusSerial;
+ const heavyCrossbow=HeroAttack.reloadableCrossbow(trial,hero,'EQ054');
+ if(heavyCrossbow?attack.weaponId!==heavyCrossbow.id:attack.weaponId==='EQ054')
+  return invalid('Uncanny Reflexes requires the actual equipped Heavy Crossbow for this Basic Attack.');
+ if(heavyCrossbow&&crossbowUnloaded(trial,hero))return invalid(HeroAttack.reloadError(trial,hero));
  if(Status.actionError(worker,{duringTurn:false})||!targetInRange(trial,sourceEntry.en,heroKey,sourceKey)){
   return invalid('The original attacking Enemy must still be a legal Basic Attack target.');
  }
  const flamingSword=World.flamingLongswordCopy(trial,hero);
  const maulWeapon=Maul.weapon(trial,hero);
- const weaponAttack=(Status.wearWeapon(trial,hero,'EQ024')||World.steelDaggerEquipped(trial,hero)||!!flamingSword||!!maulWeapon);
+ const vampiricCopy=World.vampiricSwordCopy(trial,hero);
+ const vampiricTurn=play.vampiricTurn;
+ const vampiricWeapon=vampiricTurn&&vampiricCopy;
+ const weaponAttack=(Status.wearWeapon(trial,hero,'EQ024')||World.steelDaggerEquipped(trial,hero)||!!flamingSword||!!maulWeapon||!!vampiricCopy);
  if(attack.weaponAttack!==weaponAttack)return invalid('The Basic Attack must use Lyra’s current weapon.');
  if(maulWeapon?strike.maulWeapon1061!==maulWeapon:strike.maulWeapon1061!==undefined)
   return invalid('Uncanny Reflexes requires the actual equipped Maul for this Basic Attack.');
+ if(vampiricWeapon?strike.vampiricWeapon1061!==vampiricWeapon:strike.vampiricWeapon1061!==undefined)
+  return invalid('Uncanny Reflexes requires the actual equipped Vampiric Longsword for this Basic Attack.');
+ if(vampiricWeapon&&(!activeVampiricTurn(game,source.en,vampiricTurn,immediate)||strike.vampiricTurn1061!==vampiricTurn||
+    source.en===enemy&&beforeState.activationToken!==vampiricTurn||vampiricUses.some(use=>use.eventId===attack.eventId)))
+  return invalid('The Vampiric Longsword needs its original declaring Enemy activation and a distinct counterattack.');
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:enemyKey,basic:true});
- const frame={...attack,attackerKind:'hero',melee:!attack.ranged,etchedWeapon1061};
+ const frame={...attack,weaponId:heavyCrossbow?.id,attackerKind:'hero',melee:!attack.ranged,etchedWeapon1061};
  const redirected=World.A.redirectTarget(World.context(trial,sourceEntry.en),frame).redirectUid;
  if((redirected||sourceEntry.uid)!==targetEntry.uid){
   return invalid('Uncanny Reflexes must strike the original attacker or its legal defender.');
@@ -92,21 +111,36 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  if(flamingSword)for(const use of flamingLongswordUses)World.rememberFlamingLongsword(trial,use);
  let missingRoll=false;
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
- const result=withRules(trial,()=>World.damageEnemy(trial,actual,incoming,frame,{
-  dragonfireAttack:false,maulAttack:!!maulWeapon,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
- }));
+ const wound=Bloodletter.damage(trial,actual,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,actual,incoming,frame,{...rules,
+  dragonfireAttack:false,maulAttack:!!maulWeapon,vampiricLongsword:!vampiricWeapon,
+  flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
+ })));
+ if(wound.error)return wound;
+ const result=wound.result;
+ if(result.error)return invalid(result.error);
  if(missingRoll||result.damage!==afterDamage||Number(actual.hp)!==enemyHpAfter){
   return invalid('The Uncanny Reflexes strike does not match the Enemy’s defenses.');
  }
+ if(heavyCrossbow&&trial[HeroAttack.explosiveCrossbowField]?.[heavyCrossbow.copy]!==true)
+  return invalid('Uncanny Reflexes must unload the physical Heavy Crossbow after firing.');
  const wandCurseProof1061=World.wandCurseCounterProof(game,trial,actual,hero,{eventId:attack.eventId,
   damage:afterDamage,enemyStatusSerial:strike.enemyStatusSerial});
  if(wandCurseProof1061?.error)return wandCurseProof1061;
  const verified={hero,cardUid,eventId:attack.eventId,sourceEnemyId:play.enemyId,targetId:enemyId,
   beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage};
- const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,actual,hero,result.primaryDamage??verified.damage,verified.eventId));
+ const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,actual,hero,result.primaryDamage??verified.damage,verified.eventId,{vampiricLongsword:!vampiricWeapon}));
+ let vampiricUncanny;
+ if(vampiricWeapon){
+  for(const proof of vampiricUses)World.rememberVampiricBrace(trial,proof);
+  const effects=withRules(trial,()=>World.vampiricLongswordFollowThrough(trial,actual,hero,enemyHpBefore-actual.hp,frame,{vampiricTurn}));
+  vampiricUncanny={hero,enemyId,sourceEnemyId:play.enemyId,weapon:vampiricWeapon,eventId:frame.eventId,turn:vampiricTurn,
+   enemyHpBefore,enemyHpAfter:Number(actual.hp),heroHpBefore:heroHp,heroHpAfter:Number(worker.hp),effects};
+ }
  const maulOffer=maulWeapon&&actual.hp>0?Maul.pending(trial,hero)[0]:null;
  const resolve=actual.hp===0?divineResolve?.(trial,hero,actual):null;
- return {strike:verified,...(resolve?{divineResolve:resolve}:{}),...(wandCurseProof1061?{wandCurseProof1061}:{}),
+ return {strike:verified,...(wound.proof?{deepWounds:wound.proof}:{}),...(resolve?{divineResolve:resolve}:{}),...(wandCurseProof1061?{wandCurseProof1061}:{}),
+  ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
+  ...(vampiricUncanny?{vampiricUncanny}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId,activation:Number(actual.enemyState1074?.activationSerial||0),
    moves:Number(actual.enemyState1074?.movedThisActivation||0)}}:{}),
   ...(flamingSword&&result.flamingLongsword?{flamingLongsword:result.flamingLongsword}:{}),
@@ -114,4 +148,4 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
   baseHp:enemyHpAfter,afterHp:Number(actual.hp),damage:ember.damage}}:{})};
 }
 
-module.exports={settle};
+module.exports={activeVampiricTurn,settle};

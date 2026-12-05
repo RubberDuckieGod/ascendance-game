@@ -21,7 +21,9 @@ function applyRoomMetadata(message){
  if(window.ascPhaseSync33625?.suppress?.(message))return true;
  if(message.statusOnly33627===true){
   globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
+  globalThis.ascEnemyWorld1074?.preserveFlowingArmor(source,gg);
   R.preserveSmoke?.(source,gg);
+  R.preserveHollowPressure(source,gg);
   R.preserveArmorDefense1061(source,gg);
   globalThis.ascHealingSummonsRules33627?.preservePrayerOfShelter(source,gg);
   for(const h of gg.partyHeroes||[]){
@@ -88,7 +90,7 @@ function syncSolo(){
   const state=ledger();if(state.selected&&state.selected!==h)R.expireSmoke?.(gg,state.selected);state.selected=h;
   heroStart(h);const b=R.body(gg,h);
   if(R.has(b,'Stunned')&&!state.ended[h]){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
-  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
+  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascTridentOfTheTides1061?.pending(gg).length&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
  }}finally{syncing=false}
 }
 function beforeRoundEnd(){
@@ -144,7 +146,7 @@ function install(){
  const max0=window.heroMaxHp;if(typeof max0==='function')window.heroMaxHp=function(h){const base=Number(max0.apply(this,arguments));return R.woundActive(G(),h)?Math.max(1,base-1):base};
  const render0=window.render;window.render=function(){if(!online())R.woundReconcile(G());syncSolo();return render0.apply(this,arguments)};
  const end0=window.endTurn;window.endTurn=async function(){const gg=G(),round=gg?.round;beforeRoundEnd();const out=await end0.apply(this,arguments);if(G()===gg&&Number(gg.round)>Number(round))R.expireRound(gg,round);syncSolo();return out};
- const pass0=window.passHero32521;window.passHero32521=function(){if(!online()&&(window.ascGarrukTitan1061?.pending(G(),controlledHero())||window.ascGarrukRampage1061?.current(G(),controlledHero())))return;if(!online())heroEnd(controlledHero());return pass0.apply(this,arguments)};
+ const pass0=window.passHero32521;window.passHero32521=function(){if(!online()&&(window.ascTridentOfTheTides1061?.pending(G()).length||window.ascGarrukTitan1061?.pending(G(),controlledHero())||window.ascGarrukRampage1061?.current(G(),controlledHero())))return;if(!online())heroEnd(controlledHero());return pass0.apply(this,arguments)};
  for(const name of ['attack','explore','search','playExtraCard'])wrap(name,()=>controlledHero());
  for(const [name,h]of [['playHandCard','Aldric'],['playLyraCard','Lyra'],['playSeraphineCard','Seraphine'],['spendLyraReaction','Lyra'],['spendSeraphineReaction','Seraphine']])wrap(name,h);
  wrap('heroBasicAttackFor',h=>h);
@@ -154,7 +156,7 @@ function install(){
  const remove0=window.removeHeroCondition;if(typeof remove0==='function')window.removeHeroCondition=function(h,status){const out=remove0.apply(this,arguments);if(status==='Regenerating'&&!R.has(R.body(G(),h),'Regenerating'))delete R.body(G(),h).wildGrowthRegenerating33627;return out};
  const reaction0=window.runtimeHeroReactionWindow;if(typeof reaction0==='function')window.runtimeHeroReactionWindow=async function(en,target){if(deny(target?.id))return {};return reaction0.apply(this,arguments)};
  const gainHero=window.addHeroCondition;if(typeof gainHero==='function')window.addHeroCondition=function(h,status){
-  status=R.name(status);const game=G(),out=R.application(R.body(game,h),status,{game,hero:h,rollSanctified:!online()});if(!out.allowed){log(`${heroDisplayName(h)} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainHero.apply(this,args);if(R.has(R.body(game,h),status)){R.recordApplication(R.body(game,h),status,{round:game.round});if(!online())R.eclipseCheck(game,h,status)}return value;
+  status=R.name(status);const game=G(),pressure=!online()&&R.pendingHollowPressure(game,h,status)&&!R.beneficialStatuses(R.body(game,h)).includes(status),out=R.application(R.body(game,h),status,{game,hero:h,rollSanctified:!online()});if(!out.allowed){log(`${heroDisplayName(h)} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainHero.apply(this,args);if(R.has(R.body(game,h),status)){R.recordApplication(R.body(game,h),status,{round:game.round});if(!online()){R.eclipseCheck(game,h,status);if(pressure)R.hollowPressure(game,h,status,{log})}}return value;
  };
  const gainEnemy=window.addCond;if(typeof gainEnemy==='function')window.addCond=function(en,status){
   status=R.name(status);const out=R.application(en,status,{rollSanctified:!online()});if(!out.allowed){log(`${en.name} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainEnemy.apply(this,args);if(R.has(en,status))R.recordApplication(en,status,{round:G().round});return value;

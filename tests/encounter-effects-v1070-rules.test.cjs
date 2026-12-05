@@ -8,7 +8,12 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,card.id==='EN021'&&severity===7?0:1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
+ const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
+ const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
+ if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
+ if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
 test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
  const Blight=require('../public/blight-encounter-rules-33624.js');
@@ -267,7 +272,7 @@ test('legacy beast stock migration adds only one new copy of each approved mater
  stock.migrateExpandedMaterialStock(fixed);
  assert.deepEqual(fixed.lootDeck,g.lootDeck);
  for(let attempt=0;attempt<2;attempt++)stock.migrateExpandedMaterialStock(g);
- assert.deepEqual(g.lootDeck.filter(id=>['LT082','LT084','LT086','LT087'].includes(id)).sort(),['LT082','LT084','LT086','LT087','LT087']);
+ assert.deepEqual(g.lootDeck.filter(id=>['LT082','LT084','LT086','LT087'].includes(id)).sort(),['LT082','LT084','LT086','LT086','LT087','LT087']);
  assert.deepEqual(g.lootDiscard,['LT084']);
  assert.equal(g.inventory.Aldric[0].qty,1);
  assert.equal(g.campaign.thickBeastHideStock1061,2);
@@ -625,6 +630,49 @@ test('Undertow pauses before the next forced connection for actual First Visit a
  assert.match(E.continueUndertow(resume.game,'Aldric',{serial:1}).error,/no longer/);
 });
 
+test('EQ005 redirects only the selected EN084 Severity 7+ casualty from the wearer’s final Location',()=>{
+ const sword=require('../public/knights-longsword-1061.js');
+ const encounter=card('EN084'),g=fixture(encounter),draw=pending(encounter,7);
+ g.equipped.Rowan={Weapon:'EQ005'};
+ Object.assign(g.tiles['0,0'],{id:'L173',visited:true});
+ Object.assign(g.tiles['1,0'],{id:'L180',visited:true,edges:{W:true}});
+ const target={'undertow-damage':'Aldric'};
+ assert.equal(E.resolve(g,draw,{},env).choice.key,'undertow-damage');
+ assert.equal(E.resolve(g,draw,target,env).choice.key,'undertow-hold-the-line');
+ assert.equal(g.hero.x,0);
+ const settle=(game,answer)=>E.resolve(game,draw,{...target,'undertow-hold-the-line':answer},env).game;
+ const redirected=settle(g,'redirect'),declined=settle(g,'decline');
+ assert.deepEqual([redirected.hero.x,redirected.heroRuntimeStates.Rowan.x],[1,1]);
+ assert.deepEqual([redirected.hp,redirected.heroRuntimeStates.Rowan.hp,redirected.heroRuntimeStates.Rowan.actions],[8,4,2]);
+ assert.deepEqual([declined.hp,declined.heroRuntimeStates.Rowan.hp,declined.heroRuntimeStates.Rowan.actions],[7,5,3]);
+ assert.deepEqual(sword.uses(redirected).map(({hero,victim,tile,cost})=>[hero,victim,tile,cost]),[['Rowan','Aldric','1,0',1]]);
+ assert.deepEqual(redirected.encDiscard.map(row=>row.id),['EN084']);
+ assert.match(E.resolve(redirected,draw,target,env).error,/already resolved/);
+ const sameEncounter=structuredClone(g);
+ sameEncounter[sword.field]=redirected[sword.field];
+ assert.equal(E.resolve(sameEncounter,draw,target,env).game.hp,7);
+ const separated=structuredClone(g);
+ separated.heroRuntimeStates.Rowan.conditions=['Immovable'];
+ const missed=E.resolve(separated,draw,target,env).game;
+ assert.deepEqual([missed.hero.x,missed.heroRuntimeStates.Rowan.x,missed.hp,missed.heroRuntimeStates.Rowan.actions],[1,0,7,3]);
+ const onlyAttack=structuredClone(g);
+ onlyAttack.heroRuntimeStates.Rowan.attackOnlyActions=3;
+ assert.equal(E.resolve(onlyAttack,draw,target,env).game.hp,7);
+ const warded=structuredClone(g);
+ warded.equipped.Aldric={Armor:'EQ085'};
+ const protectedTarget=E.resolve(warded,draw,target,env).game;
+ assert.equal(protectedTarget.hp,8);
+ assert.match(protectedTarget.equipmentLoot33612.eq085Enc,/^ENC1070-/);
+ const protectedWearer=structuredClone(g);
+ protectedWearer.equipped.Rowan.Armor='EQ085';
+ const protectedRedirect=settle(protectedWearer,'redirect');
+ assert.deepEqual([protectedRedirect.hp,protectedRedirect.heroRuntimeStates.Rowan.hp,protectedRedirect.heroRuntimeStates.Rowan.actions],[8,5,2]);
+ assert.match(protectedRedirect.heroRuntimeStates.Rowan.equipmentLoot33612.eq085Enc,/^ENC1070-/);
+ const lower=E.resolve(g,pending(encounter,5),{},env).game;
+ assert.deepEqual([lower.hero.x,lower.heroRuntimeStates.Rowan.x,lower.hp,lower.heroRuntimeStates.Rowan.hp],[1,1,8,5]);
+ assert.deepEqual(sword.uses(lower),[]);
+});
+
 test('Undertow moves each living Hero for no Actions and separately applies one ordinary Hazard damage',()=>{
  const encounter=card('EN084'),g=fixture(encounter);
  Object.assign(g.tiles['0,0'],{id:'L173',visited:true});
@@ -647,6 +695,29 @@ test('Undertow moves each living Hero for no Actions and separately applies one 
  const discard=E.resolve(g,pending(encounter,3),{'undertow-discard':'1:a2'},env).game;
  assert.deepEqual(discard.heroDiscard.map(card=>card.uid),['a2']);
  assert.equal(discard.heroRuntimeStates.Rowan.x,1);
+});
+
+test('EN084 settles blocked movement during paid Legendary Bastion and preserves the separate Hazard damage',()=>{
+ const bastion=require('../public/aldric-legendary-bastion-1061.js'),encounter=card('EN084'),g=fixture(encounter);
+ g.xp={Aldric:13500};
+ g.levels={Aldric:16};
+ Object.assign(g.tiles['0,0'],{id:'L173',revealed:true,visited:true});
+ Object.assign(g.tiles['1,0'],{id:'L185',revealed:true,visited:false});
+ assert.equal(bastion.start(g,'Aldric').cost,1);
+ for(const severity of [1,7]){
+  const result=E.resolve(g,pending(encounter,severity),{'undertow-damage':'Rowan'},env);
+  assert.equal(result.error,undefined,severity);
+  assert.ok(result.game,severity);
+  const settled=result.game;
+  assert.equal(settled.hero.x,0,severity);
+  assert.equal(settled.heroRuntimeStates.Rowan.x,0,severity);
+  assert.equal(settled.actions,2,severity);
+  assert.equal(settled.hp,8,severity);
+  assert.equal(settled.heroRuntimeStates.Rowan.hp,severity===7?4:5,severity);
+  assert.equal(settled.tiles['1,0'].visited,false,severity);
+  assert.equal(E.undertow(settled),null,severity);
+  assert.deepEqual(settled.encDiscard.map(c=>c.id),['EN084']);
+ }
 });
 
 test('Undertow retains Stormgate arrival pressure without crediting a voluntary Move',()=>{
@@ -876,4 +947,418 @@ test('Mirage City still offers its separately printed Sunscar Wayglass discard o
  assert.equal(resolved.game.heroRuntimeStates.Rowan.hand.length,g.heroRuntimeStates.Rowan.hand.length-1);
  assert.deepEqual(resolved.game.partyQuestItems,g.partyQuestItems);
  assert.equal(resolved.game.enemyRules1074?.markerReceipts?.routeAid,undefined);
+});
+
+test('Arrows of the Dead uses the printed Ambush roster and only its first canonical arrival can spend the Ward',()=>{
+ const Ward=require('../public/arcane-ward-1061.js'),Snare=require('../public/snare-rules-33622.js');
+ const encounter=card('EN040'),wardCard={id:'H004-019',uid:'arrows-ward',name:'Arcane Ward',speed:'Action',cost:2};
+ const outcomes=[['E041'],['E041','E041'],['E041','E041','E040'],['E041','E041','E044']];
+ for(const [index,roster] of outcomes.entries()){
+  const g=fixture(encounter);
+  g.partyHeroes.push('Vaelis');
+  (g.heroRuntimeStates??={}).Vaelis={x:0,y:0,hp:4,actions:3,hand:[wardCard],discard:[],conditions:[]};
+  const tile=g.tiles['0,0'];tile.enemies.push({...env.makeEnemy('E041'),enemyUid1074:'original-archer'});
+  assert.equal(Ward.place(g,'Vaelis',{cardUid:wardCard.uid,tileKey:'0,0'},{turnHero:'Vaelis',commandId:'arrows-ward-play'}).cost,2);
+  Snare.arm(g,'0,0','Rowan','existing-snare');
+  const draw=pending(encounter,1+index*2),before=JSON.stringify(g);
+  const result=E.resolve(g,draw,{},env);
+  assert.equal(result.error,undefined);
+  assert.equal(JSON.stringify(g),before);
+  const after=result.game,units=after.tiles['0,0'].enemies;
+  assert.deepEqual(units.map(enemy=>[enemy.enemyId,enemy.hp]),[['E041',9],...roster.map((id,i)=>[id,env.makeEnemy(id).hp-(i===0?4:0)])]);
+  assert.equal(S.has(units[1],'Rooted'),true);
+  assert.equal(after.tiles['0,0'].snare32526,undefined);
+  assert.equal(Ward.active(after).triggers,1);
+  assert.equal(Ward.active(after).roundTriggered,g.round);
+  const second=E.resolve(after,{...draw,encounterSerial33621:2},{},env);
+  assert.equal(second.error,undefined);
+  assert.equal(second.game.tiles['0,0'].enemies.at(-roster.length).hp,9);
+  assert.equal(Ward.active(second.game).triggers,1);
+  assert.match(E.resolve(after,draw,{},env).error,/already resolved/);
+  const loot=[];
+  const drawLoot=(game,hero,tile)=>{loot.push([hero,tile.id]);return 'LT002'};
+  assert.deepEqual(E.settleHazardCombat(after,{drawLoot}),[]);
+  after.tiles['0,0'].enemies=units.slice(0,1);
+  assert.equal(E.settleHazardCombat(after,{drawLoot})[0].itemId,'LT002');
+  assert.deepEqual(loot,[['Aldric',tile.id]]);
+  assert.deepEqual(E.settleHazardCombat(after,{drawLoot}),[]);
+ }
+});
+
+test('Arrows of the Dead charges the party once for its first voluntary Move and expires with its own Encounter',()=>{
+ const W=require('../public/enemy-world-v1074.js'),encounter=card('EN040'),start=fixture(encounter);
+ Object.assign(start.tiles['0,0'],{id:'L082',revealed:true});
+ Object.assign(start.tiles['1,0'],{id:'L080',revealed:true});
+ const low=play(start,pending(encounter,4)).game,high=play(start,pending(encounter,5)).game;
+ assert.equal(W.moveCost(low,'Aldric','1,0').cost,0);
+ const receipt=Object.values(high.printedHazardCombat1070)[0];
+ const expected={ids:[receipt.id],cost:1,road:false};
+ assert.deepEqual(W.moveCost(high,'Aldric','1,0',{moveAction:true}).arrows,expected);
+ assert.deepEqual(W.moveCost(high,'Rowan','1,0',{free:true,moveAction:true}).arrows,expected);
+ assert.equal(W.moveCost(high,'Aldric','1,0',{forced:true}).cost,0);
+ assert.equal(W.moveCost(high,'Aldric','1,0',{arrowsMove:false}).cost,0);
+ assert.equal(W.heroMoved(high,'Rowan','0,0',{arrowsMove:expected}),false);
+ assert.equal(W.moveUnit(high,{type:'moveHero',targetId:'Aldric',toKey:'1,0',forced:true}),true);
+ assert.equal(receipt.firstMove,undefined);
+ const stale=structuredClone(high);
+ const moved=E.arrowsMove(high,'0,0','1,0');
+ high.heroRuntimeStates.Rowan.x=1;high.heroRuntimeStates.Rowan.actions-=moved.cost;
+ W.heroMoved(high,'Rowan','0,0',{arrowsMove:moved});
+ assert.deepEqual(receipt.firstMove,{hero:'Rowan',round:1});
+ assert.equal(W.moveCost(high,'Aldric','0,0',{moveAction:true}).cost,0);
+ assert.equal(high.heroRuntimeStates.Rowan.actions,2);
+ E.preserve(high,stale);
+ assert.deepEqual(E.arrowsMoveState(stale),{[receipt.id]:receipt.firstMove});
+ stale.round++;
+ assert.equal(W.moveCost(stale,'Aldric','0,0').cost,0);
+ const road=play(start,pending(encounter,5)).game;road.tiles['0,0'].id='L052';
+ const waiver=W.moveCost(road,'Aldric','1,0',{moveAction:true}).arrows;
+ assert.equal(waiver.cost,0);assert.equal(waiver.road,true);
+ road.hero.x=1;W.heroMoved(road,'Aldric','0,0',{arrowsMove:waiver});
+ assert.equal(road.tiles['0,0'].royalHighwayRound1063,1);
+ assert.equal(W.moveCost(road,'Rowan','1,0',{moveAction:true}).cost,0);
+ const dead=play(start,pending(encounter,7)).game;dead.tiles['0,0'].enemies=[];
+ assert.equal(W.moveCost(dead,'Aldric','1,0').cost,0);
+});
+
+test('An Ambush charges only the first Hero in Elara’s native two-Hero Move',()=>{
+ const H=require('../public/healing-summons-rules-33627.js'),encounter=card('EN040'),start=fixture(encounter);
+ Object.assign(start.tiles['0,0'],{id:'L082',revealed:true});
+ Object.assign(start.tiles['1,0'],{id:'L080',revealed:true,visited:true});
+ const g=play(start,pending(encounter,5)).game;
+ g.tiles['0,1']={id:'L079',name:'Forgotten Crypt',revealed:true,edges:{N:1},enemies:g.tiles['0,0'].enemies.splice(0)};
+ g.tiles['0,0'].edges.S=1;
+ g.partyHeroes.push('Elara');g.activeHero='Elara';g.actions=0;
+ g.heroRuntimeStates.Elara={x:0,y:0,hp:6,maxHp:10,actions:2,conditions:[],
+  hand:[{id:'H003-016',uid:'shepherd-first-ambush',cost:1,speed:'Action'}],deck:[],discard:[]};
+ const result=H.playCard(g,'Elara',{cardId:'H003-016',cardUid:'shepherd-first-ambush',tileKey:'1,0',allyHero:'Aldric',healHero:'Aldric'});
+ assert.equal(result.error,undefined,result.error);
+ assert.equal(g.heroRuntimeStates.Elara.x,1);assert.equal(g.hero.x,1);
+ assert.equal(g.heroRuntimeStates.Elara.actions,0);assert.equal(g.actions,0);
+ assert.deepEqual(Object.values(E.arrowsMoveState(g)),[{hero:'Elara',round:1}]);
+});
+
+test('Evasive Maneuver pays the first Ambush Move and leaves the Armor choice independent',()=>{
+ const E041=card('EN040'),before=fixture(E041);
+ before.partyHeroes.push('Lyra');
+ before.lyra={x:0,y:0,hp:6,maxHp:8,actions:2,conditions:[]};
+ const physical={id:'H002-007',uid:'held-evasive',cost:1,speed:'Reaction',name:'Evasive Maneuver'};
+ before.lyraHand=[physical];before.lyraDiscard=[];
+ Object.assign(before.tiles['0,0'],{id:'L082',revealed:true,visited:true});
+ Object.assign(before.tiles['1,0'],{id:'L084',revealed:true,visited:true});
+ const fight=play(before,pending(E041,5)).game;
+ fight.tiles['0,1']={id:'L079',name:'Forgotten Crypt',revealed:true,visited:true,edges:{N:1},enemies:fight.tiles['0,0'].enemies.splice(0)};
+ fight.tiles['0,0'].edges.S=1;
+ const blocked=structuredClone(fight);blocked.lyra.conditions=['Rooted'];
+ assert.deepEqual(E.arrowsEvasiveChoices(blocked,physical.uid).map(row=>row.id),['armor']);
+ blocked.lyra.conditions=[];blocked.lyra.actions=1;
+ assert.deepEqual(E.arrowsEvasiveChoices(blocked,physical.uid).map(row=>row.id),['armor']);
+ assert.deepEqual(E.arrowsEvasiveChoices(fight,'a-different-card'),[]);
+ const options=E.arrowsEvasiveChoices(fight,physical.uid),move=options.find(row=>row.id==='move:1,0');
+ assert.equal(move?.cost,2);
+ const ready=E.arrowsMoveState(fight);
+ assert.deepEqual(Object.values(ready),[null]);
+ assert.equal(E.applyArrowsEvasive(fight,physical.uid,{...move,cost:1}),null);
+ assert.deepEqual(E.arrowsMoveState(fight),ready);
+ const armor=structuredClone(fight);
+ assert.deepEqual(E.applyArrowsEvasive(armor,physical.uid,options[0]),{beforeActions:2,afterActions:1,to:null});
+ assert.deepEqual(E.arrowsMoveState(armor),ready);
+ assert.deepEqual(E.applyArrowsEvasive(fight,physical.uid,move),{beforeActions:2,afterActions:0,to:'1,0'});
+ assert.equal(fight.lyra.x,1);
+ assert.deepEqual(fight.lyraHand,[]);assert.deepEqual(fight.lyraDiscard,[physical]);
+ assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[{hero:'Lyra',round:1}]);
+ assert.equal(E.applyArrowsEvasive(fight,physical.uid,move),null);
+});
+
+test('Sidestep requires the exact held card and pays the first voluntary Move to a visited Location',()=>{
+ const W=require('../public/enemy-world-v1074.js'),ambush=card('EN040'),before=fixture(ambush);
+ const physical={id:'H015-014',uid:'lucien-sidestep',cost:1,speed:'Reaction',name:'Sidestep'};
+ before.partyHeroes.push('Lucien');
+ before.heroRuntimeStates.Lucien={x:0,y:0,hp:6,maxHp:10,actions:2,conditions:[],hand:[physical],deck:[],discard:[]};
+ Object.assign(before.tiles['0,0'],{id:'L082',revealed:true,visited:true});
+ Object.assign(before.tiles['1,0'],{id:'L084',revealed:true,visited:true});
+ const fight=play(before,pending(ambush,5)).game;
+ fight.tiles['0,1']={id:'L079',revealed:true,visited:true,edges:{N:1},enemies:fight.tiles['0,0'].enemies.splice(0)};
+ fight.tiles['0,0'].edges.S=1;
+ const choices=()=>E.arrowsReactionChoices(fight,'Lucien',physical.uid);
+ const lucien=fight.heroRuntimeStates.Lucien;
+ assert.deepEqual(E.arrowsReactionChoices(fight,'Lucien','stale-physical-card'),[]);
+ assert.deepEqual(E.arrowsReactionChoices(fight,'Lyra',physical.uid),[]);
+ lucien.conditions=['Rooted'];
+ assert.deepEqual(choices(),[]);
+ lucien.conditions=[];lucien.actions=1;
+ assert.deepEqual(choices(),[]);
+ lucien.actions=2;fight.tiles['1,0'].visited=false;
+ assert.deepEqual(choices().map(choice=>choice.id),['move:0,1']);
+ fight.tiles['1,0'].visited=true;
+ const move=choices().find(choice=>choice.to==='1,0');
+ assert.equal(move.cost,2);
+ assert.equal(E.applyArrowsReaction(fight,'Lucien',physical.uid,{...move,cost:1}),null);
+ assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[null]);
+ assert.deepEqual(E.applyArrowsReaction(fight,'Lucien',physical.uid,move),{beforeActions:2,afterActions:0,to:'1,0'});
+ assert.equal(lucien.x,1);
+ assert.deepEqual(lucien.hand,[]);assert.deepEqual(lucien.discard,[physical]);
+ assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[{hero:'Lucien',round:1}]);
+ assert.equal(W.moveCost(fight,'Aldric','1,0',{moveAction:true}).cost,0);
+ assert.equal(E.applyArrowsReaction(fight,'Lucien',physical.uid,move),null);
+});
+
+test('Smoke Bomb applies Stealth before quoting its optional paid route and leaves EN040 armed on Stay',()=>{
+ const ambush=card('EN040'),before=fixture(ambush),hero='Lyra';
+ const physical={id:'H002-008',uid:'lyra-smoke',cost:1,speed:'Reaction',name:'Smoke Bomb'};
+ before.partyHeroes.push(hero);
+ before.lyra={x:0,y:0,hp:6,maxHp:8,actions:2,conditions:[],stealth:false};
+ before.lyraHand=[physical];before.lyraDiscard=[];
+ Object.assign(before.tiles['0,0'],{id:'L082',revealed:true,visited:true});
+ Object.assign(before.tiles['1,0'],{id:'L084',revealed:true,visited:true});
+ const fight=play(before,pending(ambush,5)).game;
+ assert.ok(fight.tiles['0,0'].enemies.some(enemy=>enemy.hp>0));
+ const choices=()=>E.arrowsReactionChoices(fight,hero,physical.uid);
+ assert.deepEqual(E.arrowsReactionChoices(fight,hero,'stale-smoke'),[]);
+ assert.deepEqual(E.arrowsEvasiveChoices(fight,physical.uid),[]);
+ const options=choices(),stay=options.find(choice=>choice.id==='stay'),move=options.find(choice=>choice.id==='move:1,0');
+ assert.equal(stay.cost,1);assert.equal(move.cost,2);
+ assert.equal(fight.lyra.stealth,false);
+ assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[null]);
+ fight.lyra.conditions=['Rooted'];
+ assert.deepEqual(choices().map(choice=>choice.id),['stay']);
+ fight.lyra.conditions=[];
+ fight.lyra.actions=1;
+ assert.deepEqual(choices().map(choice=>choice.id),['stay']);
+ fight.lyra.actions=2;
+ assert.equal(E.applyArrowsReaction(fight,hero,physical.uid,{...move,cost:1}),null);
+ const stayed=structuredClone(fight);
+ assert.deepEqual(E.applyArrowsReaction(stayed,hero,physical.uid,stay),{beforeActions:2,afterActions:1,to:null});
+ assert.equal(stayed.lyra.stealth,true);assert.equal(stayed.lyra.x,0);
+ assert.deepEqual(stayed.lyraHand,[]);assert.deepEqual(stayed.lyraDiscard,[physical]);
+ assert.deepEqual(Object.values(E.arrowsMoveState(stayed)),[null]);
+ assert.deepEqual(E.applyArrowsReaction(fight,hero,physical.uid,move),{beforeActions:2,afterActions:0,to:'1,0'});
+ assert.equal(fight.lyra.stealth,true);assert.equal(fight.lyra.x,1);
+ assert.deepEqual(fight.lyraHand,[]);assert.deepEqual(fight.lyraDiscard,[physical]);
+ assert.deepEqual(Object.values(E.arrowsMoveState(fight)),[{hero,round:1}]);
+ assert.equal(E.applyArrowsReaction(fight,hero,physical.uid,move),null);
+});
+
+test('SD090 waits while the late Flooded Crossing prepares and resolves the exact follow-up',()=>{
+ const search=require('../public/search-travel-gold-1061.js'),crossing=card('EN021'),g=fixture(crossing);
+ g.gold=100;
+ const opened={...pending(crossing,7),kind:'encounter',source:'Search Card',encounterSerial33621:1};
+ assert.equal(search.link(g,opened,'SD090'),true);
+ const outcome=play(g,opened),game=outcome.game,spawned=outcome.result.spawned;
+ assert.equal(search.bind(game,opened,spawned).registered,true);
+ E.settleHazardCombat(game,{completedRound:game.round});
+ game.round++;
+ const snake=game.tiles['0,0'].enemies[0];
+ search.recordDefeats(game,[{enemyId:snake.roomEnemyId3301,hpBefore:snake.hp,hpAfter:0}]);
+ game.tiles['0,0'].enemies=[];
+ assert.deepEqual(search.settle(game),[]);
+ E.settleHazardCombat(game);
+ assert.deepEqual(search.settle(game),[]);
+ const offer=E.hazardFollowUp(game);
+ const follow={kind:'encounter',hero:'Aldric',card:card('EN030'),source:'Flooded Crossing Follow-up',encounterSerial33621:2};
+ assert.equal(search.continueWith(game,offer.serial,follow),true);
+ assert.equal(E.completeHazardFollowUp(game,offer.id),true);
+ assert.deepEqual(search.settle(game),[]);
+ assert.equal(game.gold,100);
+ assert.equal(search.bind(game,follow,[]).award.amount,25);
+ assert.equal(game.gold,125);
+ assert.deepEqual(search.settle(game),[]);
+});
+
+test('Shamanic Totem uses the printed four bands, one party Attack penalty, and its bound combat award',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const encounter=card('EN018'),before=fixture(encounter);
+ const low=play(before,pending(encounter,2)).game;
+ assert.equal(low.gold,before.gold+10);
+ assert.equal(low.actions,before.actions);
+ assert.deepEqual(low.tiles['0,0'].enemies,[]);
+ assert.deepEqual(low.encDiscard.map(card=>card.id),['EN018']);
+ assert.match(low.adventureLog.join('\n'),/Destroy the Totem/);
+ for(const [level,roster] of [[3,['E005']],[4,['E005']],[5,['E005','E001','E001']],[6,['E005','E001','E001']],[7,['E017','E005','E001']]]){
+  const {game}=play(before,pending(encounter,level));
+  const enemies=game.tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(enemy=>enemy.workbookId),roster);
+  assert.equal(game.gold,before.gold);
+  assert.deepEqual(game.encDiscard,[]);
+  const [receipt]=E.shamanicTotemAttack(game);
+  assert.ok(receipt);
+  assert.deepEqual(E.settleHazardCombat(game),[]);
+  assert.deepEqual(E.shamanicTotemAttack(game),[receipt],'a preview does not consume the first Attack');
+  game.heroRuntimeStates.Rowan.conditions=['Weakened','Burning'];
+  const enemy=enemies[0];
+  W.damageEnemy(game,enemy,0,{attackerId:'Rowan',isAttack:false});
+  assert.deepEqual(E.shamanicTotemAttack(game),[receipt]);
+  W.damageEnemy(game,enemy,0,{attackerId:'Rowan',isAttack:true,attackerKind:'hero'});
+  assert.deepEqual(E.shamanicTotemAttack(game),[],'the first completed Attack counts even for zero damage');
+  W.damageEnemy(game,enemy,1,{attackerId:'Aldric',isAttack:true,attackerKind:'hero'});
+  assert.deepEqual(E.shamanicTotemAttack(game),[]);
+  const saved=JSON.parse(JSON.stringify(game));
+  assert.deepEqual(E.shamanicTotemAttack(saved),[]);
+  saved.round++;
+  assert.deepEqual(E.shamanicTotemAttack(saved),[receipt]);
+  const [earlier,...others]=saved.tiles['0,0'].enemies;
+  others.forEach(enemy=>W.damageEnemy(saved,enemy,enemy.hp,{attackerId:'Aldric',isAttack:false}));
+  saved.tiles['1,0'].enemies=[earlier];
+  saved.tiles['0,0'].enemies=[];
+  assert.deepEqual(E.settleHazardCombat(saved),[],'the living bound Enemy can move without clearing the Totem');
+  earlier.hp=0;
+  const [award]=E.settleHazardCombat(saved);
+  assert.deepEqual(award,{id:receipt,cardId:'EN018',gold:25,hero:'Aldric',name:'Shamanic Totem',cleansed:['Aldric','Rowan']});
+  assert.equal(saved.gold,before.gold+25);
+  assert.deepEqual(saved.conditions,[]);
+  assert.deepEqual(saved.heroRuntimeStates.Rowan.conditions,['Burning']);
+  assert.deepEqual(saved.lootDeck,before.lootDeck);
+  assert.deepEqual(saved.encDiscard.map(card=>card.id),['EN018']);
+  assert.deepEqual(E.settleHazardCombat(saved),[]);
+  assert.deepEqual(E.shamanicTotemAttack(saved),[]);
+ }
+});
+
+test('Forest Shrine heals the entire living party, cleanses the selected Condition, and defers only its own expiry',()=>{
+ const shrine=card('EN020'),before=fixture(shrine);
+ before.heroRuntimeStates.Rowan.conditions=['Guarded','Burning'];
+ before.heroRuntimeStates.Rowan.x=1;
+ const low=play(before,pending(shrine,2)).game;
+ assert.deepEqual([low.hp,low.heroRuntimeStates.Rowan.hp],[9,6]);
+ assert.deepEqual(low.heroRuntimeStates.Rowan.conditions,['Guarded','Burning']);
+ const cleanse=pending(shrine,4);
+ const chooseHero=E.resolve(before,cleanse,{},env);
+ assert.deepEqual(chooseHero.choice.options.map(row=>row.value),['Aldric','Rowan']);
+ const chooseCondition=E.resolve(before,cleanse,{'cleanse-hero':'Rowan'},env);
+ assert.deepEqual(chooseCondition.choice.options.map(row=>row.value),['Guarded','Burning']);
+ assert.match(E.resolve(before,cleanse,{'cleanse-hero':'Elara','cleanse':'Guarded'},env).error,/stale choice/);
+ const cleansed=play(before,cleanse,{'cleanse-hero':'Rowan',cleanse:'Guarded'}).game;
+ assert.deepEqual(cleansed.heroRuntimeStates.Rowan.conditions,['Burning']);
+ assert.deepEqual(cleansed.conditions,['Weakened']);
+ assert.equal(cleansed.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp);
+ const medium=play(before,pending(shrine,6)).game;
+ assert.deepEqual([medium.hp,medium.heroRuntimeStates.Rowan.hp],[10,7]);
+ assert.equal(medium.campaign.forestShrineInspired1070,undefined);
+ const earned=play(before,pending(shrine,7)).game;
+ assert.deepEqual([earned.hp,earned.heroRuntimeStates.Rowan.hp],[10,7]);
+ for(const h of earned.partyHeroes)assert.ok(S.has(S.body(earned,h),'Inspired'));
+ assert.deepEqual(Object.keys(earned.campaign.forestShrineInspired1070).sort(),['Aldric','Rowan']);
+ for(const result of [low,cleansed,medium,earned]){
+  assert.deepEqual(result.encDiscard.map(row=>row.id),['EN020']);
+  assert.deepEqual(result.lootDeck,before.lootDeck);
+  assert.equal(result.gold,before.gold);
+  assert.equal(result.actions,before.actions);
+ }
+ S.expireRound(earned,1);
+ assert.equal(S.has(earned,'Inspired'),true);
+ const saved=JSON.parse(JSON.stringify(earned)),next=fixture(shrine);
+ next.conditions=['Inspired'];
+ S.recordApplication(next,'Inspired',{round:1});
+ next.heroRuntimeStates.Rowan.conditions=[];
+ E.preserveForestShrine(saved,next);
+ assert.deepEqual(next.campaign.forestShrineInspired1070,saved.campaign.forestShrineInspired1070);
+ assert.deepEqual(E.setupForestShrine(saved,next),['Aldric','Rowan']);
+ assert.equal(next.campaign.forestShrineInspired1070,undefined);
+ assert.equal(S.has(next.heroRuntimeStates.Rowan,'Inspired'),true);
+ S.expireRound(next,1);
+ assert.equal(S.has(next.heroRuntimeStates.Rowan,'Inspired'),false);
+ assert.equal(S.has(next,'Inspired'),true,'the Shrine does not remove an independent Inspired grant');
+ assert.deepEqual(E.setupForestShrine(next,fixture(shrine)),[]);
+ const replaced=fixture(shrine);
+ replaced.conditions=[];replaced.heroRuntimeStates.Rowan.conditions=[];
+ assert.deepEqual(E.setupForestShrine(saved,replaced,['Rowan']),['Aldric']);
+ S.remove(saved,'Inspired');
+ assert.deepEqual(E.setupForestShrine(saved,fixture(shrine)),['Rowan'],'an earlier removal ends that Hero’s Shrine source');
+});
+
+test('Forest Shrine remains queued across a finished World Event until the next Quest actually begins',()=>{
+ const events=require('../public/world-event-chain-rules-33627.js'),shrine=card('EN020');
+ const before=fixture(shrine);
+ Object.assign(before.campaign,{currentQuest:'Q001',activeEvent:'WE001'});
+ const earned=play(before,pending(shrine,7)).game;
+ const finished={event:'WE001',quest:'Q001',outcome:'Completed',day:3};
+ Object.assign(earned.campaign,{downtime:true,day:4,history:[finished],lastQuestOutcome:finished,
+  questStatus:{Q001:'Completed',Q002:'Completed',Q003:'Available'}});
+ const advanced=events.advance(earned,{id:'SHRINE-NEW-WORLD-EVENT',baseRevision:8,fromEvent:'WE001',fromQuest:'Q001',questEpoch33626:0},
+  {actor:'Aldric',isHost:true,revision:8});
+ assert.equal(advanced.error,undefined);
+ assert.equal(advanced.game.campaign.activeEvent,'WE002');
+ assert.equal(advanced.game.campaign.downtime,true);
+ assert.deepEqual(advanced.game.campaign.forestShrineInspired1070,earned.campaign.forestShrineInspired1070);
+ const q004=fixture(shrine);
+ Object.assign(q004.campaign,{...advanced.game.campaign,downtime:false});
+ assert.deepEqual(E.setupForestShrine(advanced.game,q004),['Aldric','Rowan']);
+ S.expireRound(q004,1);
+ assert.equal(S.has(q004,'Inspired'),false);
+ assert.equal(q004.campaign.forestShrineInspired1070,undefined);
+});
+
+test('Forest Shrine recovery belongs to the Location and retains the Heroes’ ordinary recovery restrictions',()=>{
+ const shrine=card('EN020'),g=fixture(shrine);
+ g.partyHeroes=['Elara','Rowan'];
+ g.activeHero='Elara';
+ g.heroRuntimeStates.Elara={hp:5,maxHp:10,actions:3,x:0,y:0,conditions:['Diseased'],deck:[],hand:[],discard:[]};
+ g.heroRuntimeStates.Rowan.hp=3;
+ g.equipped.Elara={Weapon:'EQ065'};
+ const result=play(g,{...pending(shrine,5),hero:'Elara'}).game;
+ assert.equal(result.heroRuntimeStates.Elara.hp,6,'Diseased still reduces recovery');
+ assert.equal(result.heroRuntimeStates.Rowan.hp,5,'Elara’s Staff augments her own healing, not the Shrine');
+});
+
+test('Wolf Rider Sweep uses four authored rosters, an exact Hidden exception, and no second activation that Round',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const sweep=card('EN023'),before=fixture(sweep);
+ before.heroRuntimeStates.Rowan.x=1;
+ const rogue={...env.makeEnemy('E002'),enemyId:'E002'};
+ for(const [severity,expected] of [[1,['E013']],[2,['E013']],[3,['E013']],[4,['E013']],
+  [5,['E013','E004']],[6,['E013','E004']],[7,['E013','E013','E004']]]){
+  const saved=structuredClone(before);
+  saved.tiles['1,0'].enemies.push(structuredClone(rogue));
+  const {game}=play(saved,pending(sweep,severity)),riders=game.tiles['0,0'].enemies;
+  assert.deepEqual(riders.map(enemy=>enemy.workbookId),expected);
+  const first=riders[0],printed=env.makeEnemy('E013');
+  assert.equal(first.hp,printed.hp-Number(severity<=2));
+  assert.equal(first.max,printed.max,'starting damage is not lower maximum Health');
+  assert.deepEqual(game.encDiscard,[]);
+  assert.equal(game.gold,before.gold);
+  const seen=[];
+  while(E.pendingWolfRiderSweep(game)){
+   const next=E.pendingWolfRiderSweep(game),actor=W.find(game,next.targetUid).en;
+   assert.equal(E.wolfRiderActivated(game,actor),false);
+   seen.push(actor.workbookId);
+   E.recordWolfRiderActivation(game,next);
+   assert.equal(E.wolfRiderActivated(game,actor),true);
+   assert.equal(actor.activatedRound,1);
+  }
+  assert.deepEqual(seen,severity>=5?expected:[]);
+  assert.equal(E.wolfRiderActivated(game,game.tiles['1,0'].enemies[0]),false);
+  game.round++;
+  assert.ok(riders.every(enemy=>!E.wolfRiderActivated(game,enemy)));
+  for(const enemy of riders.slice(1))enemy.hp=0;
+  assert.deepEqual(E.settleHazardCombat(game),[]);
+  first.hp=0;
+  const [reward]=E.settleHazardCombat(game);
+  assert.equal(reward.gold,30);assert.equal(game.gold,before.gold+30);
+  assert.deepEqual(game.encDiscard.map(card=>card.id),['EN023']);
+  assert.deepEqual(game.lootDeck,before.lootDeck);
+  assert.deepEqual(E.settleHazardCombat(game),[]);
+ }
+ for(const [conditions,blocked] of [[['Hidden'],true],[['Stealth'],false]]){
+  const party=structuredClone(before);
+  party.heroRuntimeStates.Rowan.conditions=conditions;
+  const {game}=play(party,pending(sweep,7));
+  assert.equal(!!E.pendingWolfRiderSweep(game),!blocked);
+  assert.deepEqual(game.heroRuntimeStates.Rowan.conditions,conditions);
+ }
+});
+
+test('Wolf Rider Sweep scales only the printed ordinary Goblin Scouts for one to four Heroes',()=>{
+ const W=require('../public/enemy-world-v1074.js'),sweep=card('EN023');
+ for(const size of [1,2,3,4])for(const severity of [2,4,6,7]){
+  const saved=fixture(sweep);
+  saved.partyHeroes=['Aldric','Rowan','Elara','Vaelis'].slice(0,size);
+  for(const hero of ['Elara','Vaelis'])saved.heroRuntimeStates[hero]={x:1,y:0,hp:8,actions:3,conditions:[]};
+  const {game}=play(saved,pending(sweep,severity));
+  const riderCount=severity>=7?2:1,scoutCount=severity>=5?size-1:0;
+  const roster=[...Array(riderCount).fill('E013'),...Array(scoutCount).fill('E004')];
+  assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),roster,`${size} Heroes at Severity ${severity}`);
+  assert.equal(game.tiles['0,0'].enemies[0].hp,env.makeEnemy('E013').hp-Number(severity===2));
+  const activations=game.enemyRules1074?.pending||[];
+  assert.deepEqual(activations.map(job=>W.find(game,job.targetUid).en.workbookId),severity>=5?roster:[]);
+ }
 });

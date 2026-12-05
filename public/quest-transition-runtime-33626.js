@@ -10,6 +10,7 @@
   Q036:{name:'Mountain Heart',type:'Q036_MOUNTAIN_HEART_CHOICE',key:'c3MountainHeartChoice',ready:'mountainHeartReady',finish:'finishMountainHeart'},
   Q048:{name:'Hollow Bloom',type:'Q048_HOLLOW_BLOOM_CHOICE',key:'c4HollowBloomChoice',ready:'hollowBloomReady',finish:'finishHollowBloom'},
   Q060:{name:'Leviathan Heart',type:'Q060_DROWNED_TIDE_CHOICE',key:'c5LeviathanOutcome',ready:'drownedTideReady',finish:'finishDrownedTide'},
+  Q072:{name:'Fallen Crown',type:'Q072_FALLEN_CROWN_CHOICE',key:'c6CrownOutcome',ready:'fallenSunReady',finish:'finishFallenSun'},
  };
  let soloQuestAward=null;
  let reconPending=null,reconOffer=null,reconError='',reconScope='',reconDelegate=null;
@@ -56,6 +57,7 @@
   const rules=window.ascQuestTransitionRules33626,carry=rules.canonicalResources(before,quest);
   if(carry.error)throw new Error(carry.error);
   rules.applyChapterContinuation(before,g,quest);
+  window.ascHotfix1067.preserveHiddenTrail(before,g);
   window.ascLocationQuestRules33627?.repairLocationPool(g);
   for(const name of rules.persistent){if(Object.prototype.hasOwnProperty.call(carry.values,name))g[name]=clone(carry.values[name]);else delete g[name]}
   g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
@@ -98,7 +100,10 @@
   const propagation=rules.applySetupPropagation(before,g,quest,choices);if(propagation.error)throw new Error(propagation.error);
   window.ascStatusRules33627?.woundSetup(before,g,quest);
   rules.applyOpeningStatuses(before,g);
-  if(!remote()){window.ascPartyResourceExtras1058?.setupLostChild(before,g);window.ascFirstVisit1061?.setupDeferred(before,g);window.ascFirstVisit1061?.seed(g);}
+  if(!remote()){
+   window.ascEncounterEffects1070?.setupForestShrine?.(before,g,carry.replacements);
+   window.ascPartyResourceExtras1058?.setupLostChild(before,g);window.ascFirstVisit1061?.setupDeferred(before,g);window.ascFirstVisit1061?.seed(g);
+  }
   return carry;
  }
  function runSetup(delegate,receiver,args,choices){
@@ -342,6 +347,7 @@
    if(opening&&(pLoc||pSearch||pEnc)){log('Resolve the current prompt before continuing.');window.render?.();return false}
    if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=runSetup(delegate,this,arguments,{});
+    window.ascHotfix1067.preserveHiddenTrail(before,g);
     if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
     retryShardStart(before,qid);
     return out;
@@ -350,6 +356,7 @@
    // atomic result. Keep that established path, including its room epoch.
    if(remote()&&window.ascRoomPhaseWorker33625?.executing?.()&&g?.campaign?.downtime&&g.campaign.lastQuestOutcome?.outcome==='Failed'&&g.campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=delegate.apply(this,arguments);
+    window.ascHotfix1067.preserveHiddenTrail(before,g);
     if(before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
     retryShardStart(before,qid);
     return out;
@@ -407,6 +414,8 @@
   installed=true;installStart();
   const resolveBefore=window.resolveQuestAttempt,proceedBefore=window.proceedAfterQuest32920;
   window.resolveQuestAttempt=function(outcome){
+   const ambush=window.ascSearchPreparedAmbush1061;
+   if(outcome==='Retreated'&&ambush?.blocked(g)){log(ambush.error);window.render?.();return false}
    if(!optedIn(g))return resolveBefore.apply(this,arguments);
    if(outcome==='Retreated'&&roomMode())return requestRetreat();
    const previousLength=g.campaign.history?.length||0;
@@ -538,6 +547,7 @@
   chooseMountainHeart:choice=>chooseFinale('Q036',choice),mountainHeartPending:()=>finalePending('Q036'),
   chooseHollowBloom:choice=>chooseFinale('Q048',choice),hollowBloomPending:()=>finalePending('Q048'),
   chooseDrownedTide:choice=>chooseFinale('Q060',choice),drownedTidePending:()=>finalePending('Q060'),
+  chooseFallenSun:choice=>chooseFinale('Q072',choice),fallenSunPending:()=>finalePending('Q072'),
   suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type),
   captureQuestXP(quest,heroes){
    if(soloQuestAward?.quest===quest&&soloQuestAward.campaignId===g.campaign.instanceId32537){

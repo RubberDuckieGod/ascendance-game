@@ -28,18 +28,27 @@ function prepare({online=false,branch,ironwoodRecipe,fullStock=false}){
  g.campaign.instanceId32537=`ancient-oak-${online?'room':'solo'}-${branch}`;
  const base=['L001','L002','L003','L006','L007','L010','L019','L022','L043'];
  const pool=g.pool.map(tile=>tile.id),woods=g.pool.find(tile=>tile.id==='L001'),oak=g.pool.find(tile=>tile.id==='L045');
- if(pool.length!==10||![...base,'L045'].every(id=>pool.filter(candidate=>candidate===id).length===1)){
-  throw Error(`Fresh Q004 should contain nine base cards and one optional Ancient Oak: ${pool.join(', ')}`);
+ const quest=genericQuestState(),heldCamp=quest.flags.q004HeldWarCamp1061?.id;
+ const locations=heldCamp?[...pool,heldCamp]:pool;
+ if(locations.length!==10||![...base,'L045'].every(id=>locations.filter(candidate=>candidate===id).length===1)){
+  throw Error(`Fresh Q004 should contain nine base cards and one optional Ancient Oak: ${locations.join(', ')}`);
  }
- // Prepare a cleared Forest approach after the opening patrols, and move the
- // actual optional card to the top for an ordinary deterministic Explore.
+ // Prepare a checkpoint after all three Forest trail patrols.
  g.tiles={'0,0':{...woods,revealed:true,revealResolved:true,visited:true,enemies:[]}};
  g.hero={x:0,y:0};
- const route=legal(oak,g.hero)[0];
- if(!route)throw Error('Expected the Ancient Oak to have a legal Forest connection.');
+ const oakRoute=legal(oak,g.hero)[0];
+ if(!oakRoute)throw Error('Expected the Ancient Oak to have a legal Forest connection.');
+ for(const id of ['L003','L007']){
+  const forest=g.pool.find(tile=>tile.id===id);
+  const route=legal(forest,g.hero).find(row=>row.x!==oakRoute.x||row.y!==oakRoute.y);
+  if(!route)throw Error(`Expected a cleared Forest connection for ${id}.`);
+  g.tiles[key(route.x,route.y)]={...forest,edges:route.edges,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ }
  if(online)Object.assign(g.lyra,{x:0,y:0});
- g.pool=[oak,...g.pool.filter(tile=>tile.id!=='L001'&&tile.id!=='L045')];
- const quest=genericQuestState();quest.counters.trails=3;quest.flags.startingScouts3304=true;quest.revealed.L001=true;
+ const cleared=Object.values(g.tiles).map(tile=>tile.id);
+ g.pool=[oak,...g.pool.filter(tile=>!cleared.includes(tile.id)&&tile.id!=='L045')];
+ quest.counters.trails=cleared.length;quest.flags.startingScouts3304=true;
+ for(const id of cleared)quest.revealed[id]=true;
  const encounter=g.encDeck.find(card=>card.id==='EN017');
  if(!encounter)throw Error('Expected the normal Q004 Saboteur’s Cache card.');
  // Freeze this fixture's Encounter result, never the authored Encounter Level.
@@ -160,6 +169,42 @@ test('Solo Ancient Oak waits for its first Encounter and offers Equipment, stock
   expect(after.die).toBeLessThanOrEqual(6);
   expect(after.severity).toBe(Math.max(1,after.die+after.mod));
  });
+});
+
+test('Ancient Oak Roots and its ordinary Search can transfer both stocked Ancient Bark',async({page})=>{
+ test.setTimeout(65000);
+ await open(page);
+ await page.evaluate(prepare,{branch:'bark',fullStock:true});
+ const read=()=>page.evaluate(()=>{
+  const view=g.tiles[key(g.hero.x,g.hero.y)];
+  const rows=g.inventory.Aldric.filter(item=>item.id==='LT045');
+  return {bark:rows.reduce((total,item)=>total+item.qty,0),stock:g.lootDeck.filter(id=>id==='LT045').length,
+   marks:g.campaign.ancientBarkStock1061,actions:g.actions,location:view?.id,searches:view?.searchCount||0};
+ });
+ expect(await read()).toMatchObject({bark:0,stock:2,marks:2,actions:3});
+ await encounter(page);
+ await activate(page.locator('[data-ancient-oak-reward="bark"]'));
+ await expect.poll(read).toMatchObject({bark:1,stock:1,actions:1,location:'L045',searches:0});
+ await page.evaluate(()=>{
+  const hidden=g.searchDeck.find(card=>card.id==='SD001');
+  if(!hidden)throw Error('The normal Search Deck must contain Hidden Cache.');
+  g.searchDeck=[hidden];
+  g.lootDeck=[...g.lootDeck.filter(id=>id==='LT045'),...g.lootDeck.filter(id=>id!=='LT045')];
+  window.ancientBarkSearchRandom=Math.random;
+  Math.random=()=>0;
+ });
+ await activate(page.locator('#search'));
+ await page.waitForFunction(()=>pSearch?.card?.id==='SD001');
+ await activate(page.locator('#resolveSearch'));
+ const both={bark:2,stock:0,marks:2,actions:0,location:'L045',searches:1};
+ await expect.poll(read).toEqual(both);
+ await page.evaluate(()=>{Math.random=window.ancientBarkSearchRandom;delete window.ancientBarkSearchRandom});
+ // The Search spent the last Action; save once the next activation begins.
+ const nextActivation={...both,actions:3};
+ await expect.poll(read).toEqual(nextActivation);
+ const saved=await page.evaluate(()=>buildSaveFile('Both natural pieces of Ancient Bark'));
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await read()).toEqual(nextActivation);
 });
 
 test('Two-client Ancient Oak grants one ordinary stocked Bark to the entering Hero and persists the choice',async({browser})=>{

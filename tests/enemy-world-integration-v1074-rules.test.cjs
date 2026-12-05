@@ -7,6 +7,116 @@ function fixture(id,quest='Q024'){
  const g={round:1,phase:'Hero Phase',activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:40,maxHp:40,actions:3,conditions:[],lyra:{x:1,y:0,hp:40,maxHp:40,actions:3,conditions:[]},campaign:{currentQuest:quest,instanceId32537:'q024',genericQuest:{id:quest,counters:{wardHp:6,haleStrain:1},flags:{haleStrainRound:1}}},tiles:{'0,0':{id:'L087',name:'Veiled Sanctum',enemies:[enemy],edges:{E:true}},'1,0':{id:'L086',name:'Black Cathedral',enemies:[],edges:{W:true}}}};
  return {g,enemy};
 }
+test('Fortress Plate adds exactly one Armor against two living Enemies sharing the wearer’s Location',()=>{
+ const {g,enemy}=fixture('E010','Q003');
+ g.equipped={Aldric:{Armor:'EQ093'}};
+ g.baseArmor=5;
+ const spare={...C.get('E003'),enemyId:'E003',roomEnemyId3301:'spearman',conditions:[]};
+ const armor=()=>W.context(g,enemy).heroes.find(hero=>hero.id==='Aldric').armor;
+ g.tiles['1,0'].enemies.push(spare);
+ assert.equal(armor(),5);
+ g.tiles['1,0'].enemies.pop();
+ g.tiles['0,0'].enemies.push(spare);
+ assert.equal(armor(),6);
+ assert.equal(W.context(g,enemy).heroes.find(hero=>hero.id==='Lyra').armor,0);
+ // Load the normal equipment Armor adapter without a browser process.
+ const vm=require('node:vm'),fs=require('node:fs');
+ const browser={g,ascEnemyWorld1074:W,equipmentArmor:()=>5,heroHasEquipped:(hero,id)=>g.equipped?.[hero]?.Armor===id,useConsumable(){},runtimeHeroAttackEnemy(){},
+  document:{readyState:'complete',documentElement:{dataset:{}},querySelector:()=>null},
+  setTimeout(callback,delay){if(delay===60)callback()},setInterval(){}};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../public/equipment-loot-parity-33612.js'),'utf8'),browser);
+ assert.equal(browser.equipmentArmor('Aldric'),6);
+ assert.equal(W.normalHero(g,'Aldric',{heroStats:()=>({armor:browser.equipmentArmor('Aldric')})}).armor,6);
+ g.tiles['0,0'].enemies.push({...C.get('E002'),enemyId:'E002',roomEnemyId3301:'archer',conditions:[]});
+ assert.equal(browser.equipmentArmor('Aldric'),6);
+ g.tiles['0,0'].enemies.pop();
+ g.equipped.Aldric.Armor=null;
+ assert.equal(armor(),5);
+ g.equipped.Aldric.Armor='EQ093';
+ spare.hp=0;
+ assert.equal(armor(),5);
+ assert.equal(browser.equipmentArmor('Aldric'),5);
+});
+
+test('Fortress Plate blocks the printed Push and Pull effects during direct Enemy resolution',()=>{
+ for(const {id,ability,pull} of [
+  {id:'E010',ability:'CrushingBlow'},{id:'E024',ability:'BoarCharge'},{id:'E032',ability:'CrushingCommand'},
+  {id:'E060',ability:'ReelIn',pull:true},{id:'E103',ability:'ChainLash',pull:true},
+ ]){
+  for(const armor of ['EQ093',null]){
+   const {g,enemy}=fixture(id,'Q003');
+   g.partyHeroes=['Aldric'];
+   g.equipped={Aldric:{Armor:armor}};
+   const logs=[];
+   const options={log:line=>logs.push(line)};
+   let plan;
+   if(!pull){
+    const target=W.normalHero(g,'Aldric');
+    if(id==='E024')enemy.enemyState1074={moved:2};
+    W.apply(g,{type:'damage',targetId:'Aldric',sourceUid:W.uid(g,enemy),amount:1,ability},options);
+    assert.equal(g.hp,39);
+    plan=W.run(g,enemy,'afterDamage',[target,1],options);
+   }else{
+    g.tiles['0,0'].enemies.pop();
+    g.tiles['1,0'].enemies.push(enemy);
+    plan=W.activationStart(g,enemy,options);
+   }
+   const effect=plan.effects.find(row=>row.ability===`${id}.${ability}`&&row.type==='moveHero');
+   assert.equal(effect?.toKey,'1,0');
+   assert.equal(g.hero.x,armor?0:1);
+   assert.equal(logs.some(line=>line.includes('Immovable')),!!armor);
+  }
+ }
+ const {g,enemy}=fixture('E125','Q003');
+ g.equipped={Aldric:{Armor:'EQ093'}};
+ assert.equal(W.apply(g,{type:'moveHero',targetId:'Aldric',fromKey:'0,0',toKey:'1,0',forced:true,
+  sourceId:'E125',sourceUid:W.uid(g,enemy),ability:'E125.SolarGravity'}),true);
+ assert.equal(g.hero.x,1);
+});
+
+test('Warg-Hunter Crossbow applies Beast Bolt only to the wearer’s Attack against a printed Beast',()=>{
+ const {g,enemy}=fixture('E029','Q003');
+ g.equipped={Aldric:{Weapon:'EQ114'}};
+ const named={...C.get('E001'),enemyId:'E001',name:'Pretend Beast',traits:'Beast',conditions:[]};
+ const printedTrait={...C.get('E013'),enemyId:'E013',conditions:[]};
+ g.tiles['0,0'].enemies.push(named,printedTrait);
+ for(const target of [enemy,named,printedTrait]){
+  const frame={attackerId:'Aldric',attackerKind:'hero',isAttack:true};
+  const base=W.enemyArmor(g,target,{...frame,isAttack:false});
+  assert.equal(W.enemyArmor(g,target,frame),base-Number(target!==named));
+  assert.equal(W.enemyArmor(g,target,{...frame,equipmentRider1061:true}),base);
+  assert.equal(W.enemyArmor(g,target,{...frame,attackerId:'Lyra'}),base);
+ }
+});
+
+test('Warg-Hunter Crossbow counts resolved Attack frames and resets on the wearer’s actual next turn',()=>{
+ const {g,enemy}=fixture('E029','Q003');
+ g.equipped={Aldric:{Weapon:'EQ114'}};
+ const second={...C.get('E001'),enemyId:'E001',roomEnemyId3301:'secondary',conditions:[]};
+ g.tiles['0,0'].enemies.push(second);
+ const fire=(game,target,frameId,amount=1,extra={})=>W.damageEnemy(game,target,amount,
+  {attackerId:'Aldric',attackerKind:'hero',isAttack:true,...extra},{wargHunterAttackId:frameId});
+ fire(g,enemy,'first');
+ fire(g,second,'first');
+ assert.equal(W.wargHunterAttackBlocked(g,'Aldric'),false);
+ fire(g,enemy,'direct-rider',1,{isAttack:false,equipmentRider1061:true});
+ assert.equal(W.wargHunterAttackBlocked(g,'Aldric'),false);
+ assert.equal(fire(g,enemy,'second',0).damage,0);
+ assert.equal(W.wargHunterAttackBlocked(g,'Aldric'),true);
+ const saved=JSON.parse(JSON.stringify(g)),target=saved.tiles['0,0'].enemies[0];
+ const before=JSON.stringify(saved);
+ assert.equal(fire(saved,target,'third').error,W.wargHunterSlowReload);
+ assert.equal(JSON.stringify(saved),before);
+ saved.activeHero='Lyra';
+ assert.equal(W.wargHunterAttackBlocked(saved,'Aldric'),false);
+ saved.activeHero='Aldric';
+ assert.equal(W.wargHunterAttackBlocked(saved,'Aldric'),true);
+ saved.heroAbilityRuntime3362={counters:{'turn:Aldric':2}};
+ W.S.heroStart(saved,'Aldric',{token:W.S.activationToken(saved,'Aldric')});
+ assert.equal(W.wargHunterAttackBlocked(saved,'Aldric'),false);
+ assert.equal(fire(saved,target,'next-turn').damage,1);
+});
+
 test('campaign defeat receipts count printed Goblins and feed recipe requirements without replay',()=>{
  const {g,enemy}=fixture('E001','Q003');
  const newEnemy=(id,uid,extra={})=>({...C.get(id),enemyId:id,roomEnemyId3301:uid,conditions:[],...extra});
@@ -164,6 +274,25 @@ test('Crown Strain shares the existing start-of-Round Quest receipt and never in
 test('Hale transforms at the printed half-Health threshold while preserving Crown Wards',()=>{
  const {g,enemy}=fixture('E049');const out=W.damageEnemy(g,enemy,99,{isAttack:true,attackerId:'Aldric',eventId:'hale'});assert.equal(out.damage,13);assert.equal(out.defeated,false);
  assert.equal(W.all(g).some(x=>W.enemyId(x.en)==='E049'),false);const sovereign=W.all(g).find(x=>W.enemyId(x.en)==='E050');assert.ok(sovereign);assert.equal(sovereign.en.hp,30);assert.equal(sovereign.en.noXp1074,false);assert.equal(g.campaign.genericQuest.counters.wardHp,6);
+});
+test('Q024 binds the new Sovereign when a real Hale is pushed out of the Veiled Sanctum',()=>{
+ const {g,enemy}=fixture('E049');
+ const {campaign,tiles}=g;
+ campaign.activeEvent='WE008';
+ campaign.questStatus={Q024:'Available'};
+ Object.assign(campaign.genericQuest.counters,{wardHp:0,wards:0,wardHealth:[0,0,0]});
+ tiles['0,0'].revealed=true;
+ tiles['1,0'].revealed=true;
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:'source',fromKey:'0,0',toKey:'1,0',forced:true},
+  {forcedMove:{byHero:true}}),true);
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true};
+ assert.equal(W.damageEnemy(g,enemy,99,attack).defeated,false);
+ assert.equal(tiles['0,0'].enemies.length,0);
+ const [sovereign]=tiles['1,0'].enemies;
+ assert.equal(W.enemyId(sovereign),'E050');
+ assert.deepEqual(campaign.genericQuest.flags.q024Sovereign1061,{uid:W.uid(g,sovereign),site:'0,0'});
+ assert.equal(W.damageEnemy(g,sovereign,99,attack).defeated,true);
+ assert.equal(W.q024SovereignVictory(g),true);
 });
 test('Q024 half-Health floor queues one real Sovereign activation, durable through serialization',()=>{
  const {g,enemy}=fixture('E050');const out=W.damageEnemy(g,enemy,99,{isAttack:true,attackerId:'Aldric',eventId:'surge'});assert.equal(out.damage,15);assert.equal(enemy.hp,15);assert.equal(g.campaign.genericQuest.flags.sovereignSurge,true);
@@ -326,4 +455,178 @@ test('card-granted movement respects Suppressing Bolt and triggers Burning Trail
  W.apply(g,{type:'suppressFreeMove',targetId:'Mira',sourceId:'E058',sourceUid:'bolt',ability:'E058.SuppressingBolt',duration:'endNextHeroActivation'});
  const args={cardId:'H010-015',cardUid:'grapple',tileKey:'1,0'};assert.match(R.playCard(g,'Mira',args).error,/prevents a free Move/);assert.equal(g.heroRuntimeStates.Mira.actions,3);
  W.state(g).effects=[];W.apply(g,{type:'piece',kind:'BurningTrail',key:'1,0',entryDamage:1,consumeOnEntry:true,sourceId:'E061',sourceUid:'flame',ability:'E061.BurningTrail',duration:'round'});const out=R.playCard(g,'Mira',args);assert.equal(out.error,undefined);assert.equal(g.heroRuntimeStates.Mira.hp,7);assert.equal(W.state(g).pieces.length,0);assert.equal(out.enemyEntries1074.length,1);
+});
+
+test('Versatile Grip adds one to the same two-handed melee damage before defenses',()=>{
+ const hit={attackerId:'Aldric',isAttack:true,weaponAttack:true,melee:true};
+ for(const {hands={Weapon:'EQ009'},attack=hit,conditions=[],remote=false,bonus=0,grip=null} of [
+  {bonus:1,grip:'two-handed'},
+  {hands:{Weapon:'EQ009',Shield:'EQ078'},grip:'shield'},
+  {hands:{Weapon:'EQ009',Offhand:'EQ037'}},
+  {hands:{Weapon:'EQ009'},attack:{...hit,ranged:true},grip:'two-handed'},
+  {hands:{Weapon:'EQ009'},attack:{...hit,weaponAttack:false},grip:'two-handed'},
+  {hands:{Weapon:'EQ009'},attack:{...hit,equipmentRider1061:true},grip:'two-handed'},
+  {hands:{Weapon:'EQ009'},remote:true,grip:'two-handed'},
+  {hands:{Weapon:'EQ009'},conditions:['Disarmed']},
+ ]){
+  const {g,enemy}=fixture('E001','Q003');
+  g.equipped={Aldric:hands};
+  g.conditions=conditions;
+  enemy.conditions=[{name:'Barrier',remaining:2}];
+  if(remote){g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies.push(enemy)}
+  assert.equal(W.defenderSwordGrip(g,'Aldric'),grip);
+  const result=W.damageEnemy(g,enemy,2,attack);
+  assert.equal(result.incoming,2+bonus);
+  assert.equal(result.damage,bonus);
+ }
+});
+
+test('Precise Strike uses the true turn and counts every living Enemy in the exact wielder Location',()=>{
+ const {g,enemy}=fixture('E001','Q003');
+ const hero='Aldric',attack={attackerId:hero,isAttack:true,weaponAttack:true};
+ g.equipped={Aldric:{Weapon:'EQ010'}};
+ g.roomAuthority3300={turnHero:hero,startSeqByHero:{Aldric:1}};
+ const other={...enemy,roomEnemyId3301:'another',conditions:['Hidden']};
+ g.tiles['1,0'].enemies=[other];
+ assert.equal(W.preciseStrikeTurn(g,other,attack),null);
+ g.tiles['0,0'].enemies.push(other);
+ g.tiles['1,0'].enemies=[];
+ assert.equal(W.preciseStrikeTurn(g,enemy,attack),null);
+ other.hp=0;
+ assert.equal(W.preciseStrikeTurn(g,enemy,{...attack,weaponAttack:false}),null);
+ assert.equal(W.preciseStrikeTurn(g,enemy,{...attack,equipmentRider1061:true}),null);
+ g.conditions=['Disarmed'];
+ assert.equal(W.preciseStrikeTurn(g,enemy,attack),null);
+ g.conditions=[];
+ const first=W.preciseStrikeTurn(g,enemy,attack);
+ assert.match(first,/:Aldric:1$/);
+ assert.equal(W.preciseStrikeDamage(1,1,-4),1);
+ assert.equal(W.preciseStrikeDamage(1,1,1),2);
+ assert.equal(W.preciseStrikeDamage(0,0,0),1);
+ assert.equal(W.preciseStrikeDamage(1,0,0),null);
+ W.recordPreciseStrike(g,hero,first);
+ const save=structuredClone(g);
+ save[W.preciseStrikeField][hero]='untrusted value';
+ W.preservePreciseStrike(g,save);
+ assert.equal(save[W.preciseStrikeField][hero],first);
+ const savedEnemy=save.tiles['0,0'].enemies[0];
+ assert.equal(W.preciseStrikeTurn(save,savedEnemy,attack),null);
+ save.roomAuthority3300.startSeqByHero.Aldric=2;
+ assert.equal(save.round,g.round);
+ assert.match(W.preciseStrikeTurn(save,savedEnemy,attack),/:Aldric:2$/);
+ W.preservePreciseStrike(g,save,{freshAttempt:true});
+ assert.equal(save[W.preciseStrikeField],undefined);
+});
+
+function spiritWolfFixture(id='E002'){
+ const {g,enemy}=fixture(id,'Q003');
+ const wolf={id:'wolf-thorne',type:'wolf',owner:'Thorne',locationKey:'1,0',hp:3,maxHp:3,armor:0,data:{}};
+ g.phase='Enemy Phase';
+ g.partyHeroes=['Aldric','Thorne'];
+ g.heroRuntimeStates={Thorne:{x:1,y:0,hp:0,maxHp:10,conditions:[],spiritWolf32526:{x:1,y:0,hp:3}}};
+ g.conditions=['Hidden'];
+ g.heroCreatedPieces3294=[wolf];
+ return {g,enemy,wolf};
+}
+test('Spirit Wolf adds a legal ordinary target without changing printed Hero or replacement choices',()=>{
+ const {g,enemy,wolf}=spiritWolfFixture();
+ const attacks=()=>{const ctx=W.context(g,enemy);return W.A.actionPlan(ctx,W.B.chooseTarget(ctx)).attacks};
+ assert.deepEqual(attacks().map(attack=>[attack.targetId,attack.targetKind]),[[wolf.id,'spiritWolf']]);
+ assert.equal(W.context(g,enemy).heroes.some(hero=>hero.id===wolf.id),false);
+ assert.deepEqual(W.context(g,enemy).blockers,[]);
+ g.conditions=[];
+ assert.deepEqual(attacks().map(attack=>attack.targetId),['Aldric']);
+ g.conditions=['Invisible'];
+ assert.deepEqual(attacks().map(attack=>attack.targetId),[wolf.id]);
+ g.tiles['1,0'].edges={};
+ assert.deepEqual(attacks().map(attack=>attack.targetId),['Aldric']);
+ g.conditions=['Hidden'];
+ assert.deepEqual(attacks(),[]);
+ g.tiles['1,0'].edges={W:true};
+ g.tiles['1,0'].faceDown=true;
+ assert.deepEqual(attacks(),[]);
+ delete g.tiles['1,0'].faceDown;
+ wolf.data.encounterToken='expired-encounter';
+ assert.deepEqual(attacks(),[]);
+
+ const alternate=spiritWolfFixture('E016');
+ alternate.wolf.locationKey='0,0';
+ const ctx=W.context(alternate.g,alternate.enemy);
+ const plan=W.A.actionPlan(ctx,W.B.chooseTarget(ctx));
+ assert.equal(plan.replaceBasic,true);
+ assert.deepEqual(plan.attacks,[]);
+ assert.ok(plan.effects.some(effect=>effect.kind==='Barricade'));
+
+ const ambush=spiritWolfFixture('E033');
+ ambush.wolf.locationKey='0,0';
+ const ambushContext=W.context(ambush.g,ambush.enemy);
+ const mods=W.A.attackMods(ambushContext,ambushContext.spiritWolf);
+ assert.ok(!(mods.abilities||[]).includes('E033.CheapShot'));
+
+ const archer=spiritWolfFixture('E041');
+ archer.g.tiles['1,0'].terrain='Open Ground';
+ const archerContext=W.context(archer.g,archer.enemy);
+ assert.ok(!(W.A.attackMods(archerContext,archerContext.spiritWolf).abilities||[]).includes('E041.Deadeye'));
+
+ const alongsideBone=spiritWolfFixture('E003');
+ alongsideBone.g.partyHeroes.push('Mordren');
+ alongsideBone.g.heroRuntimeStates.Mordren={x:0,y:0,hp:8,conditions:['Hidden']};
+ alongsideBone.g.asc329={bone:{'0,0':1}};
+ W.activationStart(alongsideBone.g,alongsideBone.enemy);
+ assert.equal(W.resolveSpiritWolfAttack(alongsideBone.g,alongsideBone.enemy,alongsideBone.wolf.id,1),null);
+ assert.equal(alongsideBone.wolf.hp,3);
+});
+test('Spirit Wolf attack applies exact Health and removes its token without changing either Hero',()=>{
+ const {g,enemy,wolf}=spiritWolfFixture();
+ enemy.conditions=['Weakened'];
+ const initial=structuredClone(g);
+ W.activationStart(g,enemy);
+ const first=W.resolveSpiritWolfAttack(g,enemy,wolf.id,1);
+ assert.equal(first.attack,1);
+ assert.deepEqual([first.enemyId,first.enemyKey,first.wolfKey,first.before,first.after],['source','0,0','1,0',3,1]);
+ assert.equal(wolf.hp,1);
+ assert.deepEqual(g.heroRuntimeStates.Thorne.spiritWolf32526,{x:1,y:0,hp:1,pieceId33627:wolf.id});
+ W.activationEnd(g,enemy);
+ assert.deepEqual(W.spiritWolfPhase(initial,g),{id:wolf.id,before:3,after:1});
+ const visible=structuredClone(initial);
+ visible.conditions=[];
+ const visibleResult=structuredClone(g);
+ visibleResult.conditions=[];
+ assert.ok(W.spiritWolfPhase(visible,visibleResult).error);
+ const unearned=structuredClone(g);
+ unearned.spiritWolfHits1061.hits[0].after=0;
+ assert.ok(W.spiritWolfPhase(initial,unearned).error);
+
+ g.round++;
+ const nextRound=structuredClone(g);
+ W.activationStart(g,enemy);
+ const final=W.resolveSpiritWolfAttack(g,enemy,wolf.id,1);
+ W.activationEnd(g,enemy);
+ assert.deepEqual([final.before,final.after],[1,0]);
+ assert.deepEqual(W.spiritWolfPhase(nextRound,g),{id:wolf.id,before:1,after:0});
+ assert.deepEqual(g.heroCreatedPieces3294,[]);
+ assert.equal(g.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
+ assert.equal(g.heroRuntimeStates.Thorne.hp,0);
+ assert.equal(g.hp,initial.hp);
+ assert.equal(W.resolveSpiritWolfAttack(g,enemy,wolf.id,6),null);
+});
+
+test('Spirit Wolf takes Scorching Heat from its remaining Health after the Enemy Attack',()=>{
+ const {g,enemy,wolf}=spiritWolfFixture();
+ g.tiles['1,0'].id='L033';
+ enemy.conditions=['Weakened'];
+ const starting=structuredClone(g);
+ W.activationStart(g,enemy);
+ assert.equal(W.resolveSpiritWolfAttack(g,enemy,wolf.id,1).after,1);
+ W.activationEnd(g,enemy);
+ assert.equal(W.phaseEnd(g),true);
+ const heat=W.lavaVentRoundEnd(g);
+ assert.deepEqual(heat.wolf,{id:wolf.id,locationKey:'1,0',before:1,after:0});
+ const attack=W.spiritWolfPhase(starting,g);
+ assert.deepEqual(attack,{id:wolf.id,before:3,after:1});
+ assert.equal(W.lavaVentRoundError(starting,g,{spiritWolf:attack}),null);
+ const H=require('../public/healing-summons-rules-33627.js');
+ H.preserveCanonical(starting,g,{phaseResult:true,spiritWolf:attack});
+ assert.deepEqual(g.heroCreatedPieces3294,[]);
+ assert.equal(g.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
 });

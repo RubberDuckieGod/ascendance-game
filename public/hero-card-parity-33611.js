@@ -143,7 +143,13 @@ function playMastersHunt(h,card){
 function logx(s){try{globalThis.log?.(s)}catch(_){}}
 function renderx(){try{globalThis.render?.();globalThis.mpScheduleState?.()}catch(_){}}
 function cardInHand(h,id){try{return globalThis.extraCardInHand?.(h,id)||st(h)?.hand?.find(c=>c.id===id)||null}catch(_){return null}}
-function spendReaction(h,id,msg){let c=cardInHand(h,id);if(!c||actions(h)<Number(c.cost||0)||globalThis.heroDefeated?.(h))return false;if(!confirm(`${msg}\n\nPlay ${c.name} for ${c.cost} Action${Number(c.cost)===1?'':'s'}?`))return false;try{return !!globalThis.spendExtraReaction?.(h,c)}catch(_){return false}}
+function spendReaction(h,id,msg){
+ const c=cardInHand(h,id);
+ const cost=globalThis.apprenticeStaffReactionDiscount32611?.(h,c)?0:Number(c?.cost||0);
+ if(!c||actions(h)<cost||globalThis.heroDefeated?.(h))return false;
+ if(!confirm(`${msg}\n\nPlay ${c.name} for ${cost} Action${cost===1?'':'s'}?`))return false;
+ try{return !!globalThis.spendExtraReaction?.(h,c)}catch(_){return false}
+}
 function finishManual(h,c){let s=st(h);if(!s)return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}s.actions=Math.max(0,s.actions-cost);globalThis.discardExtraCard?.(h,c);logx(`${c.name} resolves and enters ${display(h)}'s discard pile.`);renderx();return true}
 function canManual(h,c){let s=st(h);if(!s||c?.speed!=='Action'||G()?.phase!=='Hero Phase'||globalThis.busy?.()||globalThis.heroDefeated?.(h))return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}return true}
 function directDamage(q,n,label,owner=null){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;q.en.hp=Math.max(0,q.en.hp-Number(n||0));let dealt=Math.max(0,before-q.en.hp);logx(`${label}: ${q.en.name} suffers ${dealt} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(owner,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(e=>e!==q.en)}catch(_){};logx(`${q.en.name} is Defeated${owner?` by ${display(owner)}`:''}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return dealt}
@@ -339,9 +345,17 @@ function install(){
   const old=globalThis.endTurn;globalThis.endTurn=async function(){let before=Number(G()?.round||0),r=await old.apply(this,arguments);if(Number(G()?.round||0)!==before){for(const h of (globalThis.partyHeroes?.()||[])){let s=st(h);if(!s)continue;s.noHealEnemyTurn33611=false;s.manaBurnRestrictedActions33611=0;if(s.hiddenUntilTurn32526&&Number(s.hiddenUntilTurn32526)<=Number(G().round||0)){try{globalThis.removeHeroCondition?.(h,'Hidden')}catch(_){};s.hiddenUntilTurn32526=0}let z=s.temporalStasis33611;if(z&&Number(z.returnRound)<=Number(G().round||0)){setPos(h,z.x,z.y);if(globalThis.heroCurrentHp?.(h)<=0){if(h==='Aldric')G().hp=1;else s.hp=1}else if(h==='Aldric')G().hp=1;else s.hp=1;if(z.draw)globalThis.drawCardsForHero?.(h,1);delete s.temporalStasis33611;logx(`Temporal Stasis: ${display(h)} returns with 1 Health${z.draw?' and draws 1 card':''}.`)}}}return r};
  }
  // Non-Attack enemy ability hook used by scripted enemy effects. Existing attacks stay on runtimeHeroReactionWindow.
- globalThis.heroEnemyAbilityWindow33611=function(source,targets=[],label='Enemy ability'){
+ globalThis.heroEnemyAbilityWindow33611=function(source,targets=[],label='Enemy ability',{skipVaelis=false}={}){
   let canceled=false,src=source||currentEnemySource(),sp=src?globalThis.findE?.(src):null;
-  for(const h of targets){if(globalThis.isPartyHero?.('Vaelis')&&!globalThis.heroDefeated?.('Vaelis')&&dist(pos('Vaelis'),pos(h))<=1&&spendReaction('Vaelis','H004-009',`${label} targets ${display(h)}.`)){canceled=true;if(targets.length===1&&globalThis.extraArcaneHere?.('Vaelis')&&src&&sp)directDamage({en:src,t:sp.t},2,'Spell Reflection','Vaelis');break}}
+  if(!skipVaelis&&globalThis.isPartyHero?.('Vaelis')&&!globalThis.heroDefeated?.('Vaelis')){
+   for(const h of targets){
+    if(dist(pos('Vaelis'),pos(h))>1||!spendReaction('Vaelis','H004-009',`${label} targets ${display(h)}.`))continue;
+    canceled=true;
+    if(targets.length===1&&globalThis.extraArcaneHere?.('Vaelis')&&src&&sp&&!globalThis.spellReflectionRetaliation1061?.(src))
+     directDamage({en:src,t:sp.t},2,'Spell Reflection','Vaelis');
+    break;
+   }
+  }
   if(!canceled&&src&&sp&&globalThis.isPartyHero?.('Cassian')&&!globalThis.heroDefeated?.('Cassian')){let cp=pos('Cassian');if(cp.x===sp.x&&cp.y===sp.y&&spendReaction('Cassian','H008-017',`${label} triggers from ${src.name} in Cassian's Location.`))canceled=true}
   if(canceled)logx(`${label}: canceled by a Hero reaction.`);return{canceled};
  };

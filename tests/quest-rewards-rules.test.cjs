@@ -1476,10 +1476,10 @@ test('A phase completion adopts only the surviving canonical Hero instances',()=
  assert.deepEqual(Object.keys(resolved.campaign.questRewardReceipts33622),[result.receipt.key]);
 });
 
-test('Mythic requests remain explicitly owed when the room lacks that deck; no rarity fallback is invented',()=>{
- const g=game('Q072');g.equipmentDecks.Legendary=Object.keys(rewards.equipmentCatalog).filter(id=>rewards.equipmentCatalog[id].rarity==='Legendary').slice(0,2);
- const untouched=structuredClone(g.equipmentDecks.Legendary),result=rewards.awardTransition(g,completed(g));
- assert.equal(g.xp.Aldric,550);assert.equal(g.reputation,3);assert.deepEqual(g.equipmentDecks.Legendary,untouched);assert.equal(result.unavailableEquipment.length,2);assert.ok(result.unavailableEquipment.every(row=>row.rarity==='Mythic'));
+test('Q072 cannot settle through a generic completion without the Fallen Crown choice',()=>{
+ const g=game('Q072'),before=structuredClone(g),result=rewards.awardTransition(g,completed(g));
+ assert.match(result.error,/Fallen Crown choice/);
+ assert.deepEqual(g,before);
 });
 
 test('Static reward catalog enumerates all 72 authored Quest numbers from the canonical browser module',()=>{
