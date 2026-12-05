@@ -346,3 +346,92 @@ test('EQ034 room confirms Tidal Pull and Mira’s entry Reaction from two real c
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()));}
 });
+
+function seedFlowingArmor({room=false,occupied=false}={}){
+ init('Q003',room?['Aldric','Mira']:['Aldric']);lobbyClose();
+ const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ034');
+ if(index<0)throw Error('Missing the stocked Trident of the Tides.');
+ stock.splice(index,1);g.equipped.Aldric={Weapon:'EQ034',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ const ids=['L068','L052','L053','L003'],edges=[{E:true},{W:true,E:true},{W:true,E:true},{W:true}];
+ const tiles=ids.map(id=>LOCS.find(tile=>tile.id===id));
+ const berserker=encounterEnemy320('E009');
+ g.tiles=Object.fromEntries(tiles.map((tile,x)=>[`${x},0`,{...tile,edges:edges[x],enc:false,visited:true,revealed:true,
+  revealResolved:true,enemies:x===(occupied?0:1)?[berserker]:[]} ]));
+ g.campaign.instanceId32537='native-flowing-armor';
+ Object.assign(g,{activeHero:'Aldric',turnHero:'Aldric',phase:'Hero Phase',round:1,hero:{x:0,y:0},hp:9,conditions:[],
+  actions:2,heroHand:[],heroDeck:[],heroDiscard:[],adventureLog:[]});
+ if(room){
+  g.adventureStarted32723=true;
+  const mira=ascStatusRules33627.body(g,'Mira');
+  Object.assign(mira,{x:3,y:0,hp:8,actions:2,conditions:[],hand:[],deck:[],discard:[]});
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:null,
+   started:{Aldric:false,Mira:false},actions:{Aldric:0,Mira:0},startSeqByHero:{Aldric:0,Mira:0},
+   passed:{Aldric:false,Mira:false},activationSeq:0,seq:4};
+ }else{
+  lobbySetMultiplayerControls('local','FLOWING-ARMOR-SOLO','Aldric');
+  Math.random=()=>0.01;
+ }
+ render();const state=serializableGameState();if(room)state.adventureStarted32723=true;
+ return state;
+}
+function flowingArmorView(){
+ const message=g.adventureLog.find(line=>line.startsWith(`ENEMY ATTACK — Goblin Berserker → ${heroDisplayName('Aldric')}`));
+ const roll=message?.match(/d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/);
+ return {round:g.round,hp:heroCurrentHp('Aldric'),armor:heroArmorValue('Aldric'),bonus:ascEnemyWorld1074.buffs(g,'Aldric','armor'),
+  attack:roll&&{die:Number(roll[1]),attack:Number(roll[2]),armor:Number(roll[3]),damage:Number(roll[4])}};
+}
+async function letBerserkerAttack(page,armor){
+ const reaction=page.locator('#reactionOverlay');
+ await expect(reaction).toBeVisible();
+ await expect(reaction).toContainText(`Armor ${armor}`);
+ await reaction.locator('#declineReaction').click();
+}
+test('EQ034 Flowing Armor solo reduces actual Enemy Attack damage only after passing in an empty Location',async({page})=>{
+ await open(page);
+ for(const occupied of [false,true]){
+  await page.evaluate(seedFlowingArmor,{occupied});
+  const before=await page.evaluate(flowingArmorView);
+  expect(before).toMatchObject({round:1,hp:9,bonus:0});
+  expect(before.armor).toBeLessThan(5);
+  await pass(page);
+  const effectiveArmor=before.armor+Number(!occupied);
+  await letBerserkerAttack(page,effectiveArmor);
+  await expect.poll(()=>page.evaluate(flowingArmorView)).toMatchObject({round:2,bonus:0});
+  const after=await page.evaluate(flowingArmorView);
+  expect(after.attack).toMatchObject({die:1,attack:5,armor:effectiveArmor});
+  expect(after.hp).toBe(before.hp-Math.max(1,6-effectiveArmor));
+ }
+});
+test('EQ034 Flowing Armor room survives an actual Enemy Attack and rejoins until Aldric starts his next turn',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [aldric,mira]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await Promise.all([open(aldric),open(mira)]);
+  const state=await aldric.evaluate(seedFlowingArmor,{room:true}),room='FLOWINGARMOR'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state,adventureStarted32723:true}));
+  await join(aldric,room,'Aldric');await join(mira,room,'Mira');
+  await aldric.evaluate(()=>ascRoomTurn33618.claim());
+  await aldric.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  const before=await aldric.evaluate(flowingArmorView);
+  expect(before).toMatchObject({round:1,hp:9,bonus:0});
+  await pass(aldric);
+  await expect.poll(()=>mira.evaluate(flowingArmorView)).toMatchObject({round:1,armor:before.armor+1,bonus:1});
+  await mira.evaluate(()=>ascRoomTurn33618.claim());
+  await mira.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mira');await pass(mira);
+  await letBerserkerAttack(aldric,before.armor+1);
+  await expect.poll(()=>aldric.evaluate(flowingArmorView)).toMatchObject({round:2,bonus:1});
+  const after=await aldric.evaluate(flowingArmorView);
+  expect(after.attack).toMatchObject({attack:5,armor:before.armor+1});
+  expect(after.hp).toBe(before.hp-Math.max(1,after.attack.die+5-before.armor-1));
+  await aldric.reload({waitUntil:'domcontentloaded'});await join(aldric,room,'Aldric');
+  await expect.poll(()=>aldric.evaluate(flowingArmorView)).toMatchObject({round:2,armor:before.armor+1,bonus:1});
+  await aldric.evaluate(()=>ascRoomTurn33618.claim());
+  await expect.poll(()=>mira.evaluate(flowingArmorView)).toMatchObject({round:2,armor:before.armor,bonus:0});
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(saved.enemyRules1074.effects.some(row=>row.sourceId==='EQ034')).toBe(false);
+ }catch(error){
+  const views=await Promise.all([aldric,mira].map(page=>page.evaluate(flowingArmorView).catch(()=>null)));
+  await info.attach('Flowing Armor',{contentType:'application/json',body:JSON.stringify({views,server:server.output()})});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()));}
+});

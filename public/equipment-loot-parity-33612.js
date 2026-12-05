@@ -193,7 +193,6 @@ function installMovementAndStats(){
    if(eq(h,'EQ089')&&isConsecratedTile(h))armor++;
    if(eq(h,'EQ093')&&sameLocEnemyCount(h)>=2)armor++;
    if(eq(h,'EQ096')&&isArcaneTile(h))armor++;
-   if(es(h).flowingArmorUntilRound>=Number(G()?.round||0))armor++;
    for(const ally of globalThis.partyHeroes?.()||[]){
     if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ026')&&!es(ally).exhausted)armor++;
    }
@@ -427,7 +426,7 @@ function installCompatibilityHooks(){
 }
 
 function installRoundHooks(){
- if(typeof globalThis.endTurn==='function'){const old=globalThis.endTurn;globalThis.endTurn=async function(){let before=Number(G()?.round||0);for(const h of (globalThis.partyHeroes?.()||[])){if(eq(h,'EQ034')&&sameLocEnemyCount(h)===0)es(h).flowingArmorUntilRound=before+1}let r=await old.apply(this,arguments);if(Number(G()?.round||0)!==before){for(const h of (globalThis.partyHeroes?.()||[])){if(eq(h,'EQ066')&&naturalTile(h))heal(h,1,'Staff of the Ancient Grove — Nature’s Blessing');let s=es(h);if(s.focusTonicThroughRound!=null&&Number(s.focusTonicThroughRound)<Number(G().round||0)){try{globalThis.removeHeroCondition?.(h,'Inspired')}catch(_){}delete s.focusTonicThroughRound}}for(const t of Object.values(G()?.tiles||{}))for(const en of (t.enemies||[])){if(en.eq072ArmorPenaltyRound33612<Number(G().round||0)){delete en.eq072ArmorPenalty33612;delete en.eq072ArmorPenaltyRound33612}if(en.eq073PenaltyRound33612<Number(G().round||0)){delete en.eq073ArmorPenalty33612;delete en.eq073AttackPenalty33612;delete en.eq073MovePenalty33612;delete en.eq073PenaltyRound33612}}}return r}}
+ if(typeof globalThis.endTurn==='function'){const old=globalThis.endTurn;globalThis.endTurn=async function(){let before=Number(G()?.round||0);let r=await old.apply(this,arguments);if(Number(G()?.round||0)!==before){for(const h of (globalThis.partyHeroes?.()||[])){if(eq(h,'EQ066')&&naturalTile(h))heal(h,1,'Staff of the Ancient Grove — Nature’s Blessing');let s=es(h);if(s.focusTonicThroughRound!=null&&Number(s.focusTonicThroughRound)<Number(G().round||0)){try{globalThis.removeHeroCondition?.(h,'Inspired')}catch(_){}delete s.focusTonicThroughRound}}for(const t of Object.values(G()?.tiles||{}))for(const en of (t.enemies||[])){if(en.eq072ArmorPenaltyRound33612<Number(G().round||0)){delete en.eq072ArmorPenalty33612;delete en.eq072ArmorPenaltyRound33612}if(en.eq073PenaltyRound33612<Number(G().round||0)){delete en.eq073ArmorPenalty33612;delete en.eq073AttackPenalty33612;delete en.eq073MovePenalty33612;delete en.eq073PenaltyRound33612}}}return r}}
 }
 
 function installRelicsCrafting(){

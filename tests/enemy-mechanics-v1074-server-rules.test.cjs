@@ -746,6 +746,31 @@ test('Tidal Pull can trigger on Aldric’s actual turn after Lyra already used i
  assert.equal((await b.canonical()).data.game[rule.field].used.Lyra,second.turn);
 });
 
+for(const occupied of [false,true])test(`Flowing Armor ${occupied?'stays inactive with an Enemy present':'survives authenticated Pass, ally start, and rejoin'}`,async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  g.equipped.Lyra.Weapon='EQ034';g.lyra.armor=2;
+  if(!occupied)g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+ }});
+ const before=(await a.canonical()).data.game;
+ assert.equal(W.buffs(before,'Lyra','armor'),0);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const passed=(await b.canonical()).data.game;
+ assert.equal(passed.round,before.round);assert.equal(passed.passedHeroes32521.Lyra,true);
+ assert.equal(W.normalHero(passed,'Lyra').armor,occupied?2:3);
+ const effect=passed.enemyRules1074.effects.find(row=>row.sourceId==='EQ034');
+ if(occupied){assert.equal(effect,undefined);return;}
+ assert.deepEqual({target:effect.targetId,amount:effect.amount,duration:effect.duration},
+  {target:'Lyra',amount:1,duration:'startNextHeroActivation'});
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ a.ws.terminate();await pause(40);
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const restored=(await resumed.canonical()).data.game;
+ assert.equal(restored.roomAuthority3300.turnHero,'Aldric');
+ assert.equal(W.normalHero(restored,'Lyra').armor,3);
+ assert.equal(W.buffs(restored,'Aldric','armor'),0);
+});
+
 test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original attacker through room rollback and rejoin',async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js');
  const card={id:Barrier.cardId,uid:'paid-barrier-room-card',name:'Arcane Barrier',cost:1,speed:'Reaction'};
