@@ -121,6 +121,11 @@ function fixture(options={}){
   const deckCards=(options.deckCards?.[hero]||[]).map(id=>{const card=source.find(c=>c.id===id);if(!card)throw Error('Missing printed deck card '+id);return card});
   const control=source.find(card=>card.speed!=='Reaction'&&card.category!=='Reaction'&&!cards.includes(card));
   zones[1].push(...(deckCards.length?deckCards:control?[control]:[]));
+  for(const id of options.discardCards?.[hero]||[]){
+   const discarded=source.find(card=>card.id===id&&!zones[0].includes(card)&&!zones[1].includes(card));
+   if(!discarded)throw Error('Missing printed discarded card '+id);
+   zones[2].push(discarded);
+  }
  }
  for(const [index,spec]of (options.enemies||[]).entries()){
   const enemy=encounterEnemy320(spec.id);Object.assign(enemy,structuredClone(spec.patch||{}));enemy.enemyUid1074='fixture-'+spec.id+'-'+index;
@@ -732,6 +737,42 @@ test('Room: EQ070 chooses a second Enemy after actual Stormwoven Mail retaliatio
   expect(final.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E001-2').hp).toBe(9);
   expect(final.tiles['1,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E001-3').hp).toBe(10);
   await info.attach('stormwoven-wand-native',{body:JSON.stringify({pending,selected:'fixture-E001-2',damage:1}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Room: EQ070 pays Malachar’s Static Reprisal and gives him the Arc Lightning choice',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{party:['Aldric','Malachar'],actor:'Malachar',turnActions:{Aldric:3,Malachar:1},
+  heroes:{Aldric:{key:'3,0'},Malachar:{key:'0,0'}},equipped:{Malachar:{Weapon:'EQ070'}},cards:{Malachar:['H011-018']},
+  enemies:[{id:'E093',key:'-1,0',patch:{hp:20,max:20,move:0,attack:8}},
+   {id:'E001',key:'-1,0',patch:{name:'First Reprisal Raider',hp:10,max:10,move:0,attack:0,conditions:['Rooted']}},
+   {id:'E001',key:'-1,0',patch:{name:'Second Reprisal Raider',hp:8,max:8,move:0,attack:0,conditions:['Rooted']}},
+   {id:'E001',key:'-2,0',patch:{name:'Distant Reprisal Raider',hp:10,max:10,move:0,attack:0,conditions:['Rooted']}}]},true);
+ const [worker,owner]=room.pages;
+ const enemyHealth=game=>Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies||[])
+  .map(enemy=>[enemy.enemyUid1074,enemy.hp]));
+ try{
+  const initial=await canonical(owner),malachar=initial.heroRuntimeStates.Malachar;
+  const card=malachar.hand.find(held=>held.id==='H011-018'),phase=finishRound(room);
+  const reaction=owner.locator('#reactionOverlay');
+  await expect(reaction).toContainText('Deal 2 Lightning damage');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await reaction.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  const targets=owner.getByRole('group',{name:'Arc Lightning targets'});
+  await expect(targets.getByRole('button')).toHaveCount(2);
+  await expect(worker.getByRole('group',{name:'Arc Lightning targets'})).toHaveCount(0);
+  await targets.getByRole('button',{name:/Second Reprisal Raider/}).click();
+  await phase;
+  const final=await canonical(worker),remaining=enemyHealth(final),body=final.heroRuntimeStates.Malachar;
+  expect(remaining).toEqual({...enemyHealth(initial),'fixture-E093-0':18,'fixture-E001-2':7});
+  expect(body.hp).toBeLessThan(malachar.hp);
+  expect(body.discard.filter(held=>held.uid===card.uid)).toHaveLength(1);
+  expect(final.enemyRules1074.apprenticeWandCasts1061?.Malachar).toBeUndefined();
+  const paid=await worker.evaluate(()=>enemyAudit1074.reactions.filter(entry=>entry.id==='H011-018'));
+  expect(paid).toEqual([expect.objectContaining({hero:'Malachar',accepted:true,before:1,after:0})]);
+  await reload(room,1);
+  expect(enemyHealth(await canonical(owner))).toEqual(remaining);
+  await info.attach('wand-static-reprisal',{body:JSON.stringify({before:enemyHealth(initial),remaining,card:card.uid,paid},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -4306,5 +4347,107 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: LT187 waives one p
   expect(await view(peer)).toEqual(after);
   expect(await peer.evaluate(()=>ascEnemyWorld1074.moveCost(g,'Rowan','1,0',{moveAction:true}).cost)).toBe(1);
   await info.attach('lt187-q071-waiver',{contentType:'application/json',body:JSON.stringify({prompts,before,after},null,2)});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const spell of [
+ {hero:'Malachar',card:'H011-018',name:'Static Reprisal',key:'0,0',enemyKey:'-1,0',damage:2},
+ {hero:'Veyra',card:'H013-017',name:'Malefic Echo',key:'1,0',enemyKey:'0,0',damage:0},
+])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'} pays ${spell.name} for its printed non-Attack effect`,async({browser},info)=>{
+ const weapon=multi?'EQ069':'EQ061',cost=multi?1:0,token='native-apprentice-reaction';
+ const room=await setup(browser,{party:['Lyra',spell.hero],turnActions:{Lyra:3,[spell.hero]:1},
+  heroes:{Lyra:{key:spell.damage?'3,0':'0,0',hp:16,maxHp:16},[spell.hero]:{key:spell.key,hp:16,maxHp:16}},
+  equipped:{[spell.hero]:{Weapon:weapon}},cards:{[spell.hero]:[spell.card]},activeEncounterToken:token,
+  deckCards:{[spell.hero]:(spell.hero==='Malachar'?['H011-001','H011-002','H011-003']:['H013-001','H013-002','H013-003'])},
+  enemies:[{id:'E001',key:spell.enemyKey,patch:{hp:20,max:20,move:spell.damage?1:0,conditions:spell.damage?[]:['Staggered']}}]},multi);
+ const [worker,owner=worker]=room.pages,prompts=[[],[]];
+ const read=(page,card)=>page.evaluate(({hero,card})=>({round:g.round,enemy:ascEnemyWorld1074.all(g).find(row=>row.en.enemyId==='E001')?.en.hp,
+  staff:runtimeHeroState(hero).apprenticeStaffUsedEncounter32611,wand:g.enemyRules1074.apprenticeWandCasts1061?.[hero],
+  paid:runtimeHeroState(hero).discard.find(held=>held.id===card)?.uid}),{hero:spell.hero,card});
+ try{
+  for(const [index,page] of room.pages.entries()){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    if(dialog.message().includes(`Play ${spell.name}`)){
+     prompts[index].push(dialog.message());
+     return page===owner?dialog.accept():dialog.dismiss();
+    }
+    return dialog.dismiss();
+   });
+  }
+  await worker.evaluate(({hero,card})=>{
+   enemyAudit1074.apprenticePayment=[];
+   const spend=window.spendExtraReaction;
+   window.spendExtraReaction=function(actor,held){
+    const before=heroActionCount(actor),result=spend.apply(this,arguments);
+    if(actor===hero&&held.id===card)enemyAudit1074.apprenticePayment.push({before,after:heroActionCount(actor),result,uid:held.uid});
+    return result;
+   };
+   if(hero==='Veyra'){
+    const end=ascStatus33627.enemyEnd;
+    ascStatus33627.enemyEnd=function(enemy){
+     const reapplied=ascStatusRules33627.has(enemy,'Staggered')&&enemy.statusDurations33628?.Staggered;
+     const result=end.apply(this,arguments);
+     if(reapplied)enemyAudit1074.echoEffect={reapplied,removed:!ascStatusRules33627.has(enemy,'Staggered')};
+     return result;
+    };
+   }
+  },{hero:spell.hero,card:spell.card});
+  const phase=finishRound(room);
+  if(multi&&spell.damage){
+   await expect(owner.locator('#reactionOverlay')).toContainText('Deal 2 Lightning damage');
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   await owner.locator('#reactionOverlay').getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  }
+  await phase;
+  const payment=await worker.evaluate(()=>enemyAudit1074.apprenticePayment);
+  expect(payment).toEqual([{before:1,after:1-cost,result:true,uid:expect.any(String)}]);
+  if(!multi||!spell.damage)expect(prompts[multi?1:0]).toEqual([expect.stringContaining(`for ${cost} Action`)]);
+  if(multi)expect(prompts[0]).toEqual([]);
+  if(!spell.damage){
+   const echo=await worker.evaluate(()=>enemyAudit1074.echoEffect);
+   expect(echo.removed).toBe(true);expect(JSON.stringify(echo.reapplied)).toContain('H013-017');
+  }
+  const after=await read(owner,spell.card);
+  expect(after).toMatchObject({round:4,enemy:20-spell.damage,paid:payment[0].uid});
+  if(multi)expect(after.wand).toEqual({cardId:spell.card,cardUid:payment[0].uid,round:3});
+  else expect(after.staff).toBe(token);
+  await reload(room,multi?1:0);
+  expect(await read(owner,spell.card)).toEqual(after);
+  await info.attach('apprentice-non-attack-reaction',{body:JSON.stringify({after,payment}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const mode of ['Condition removal','discard recovery'])test(`${multi?'Room':'Solo'} Veteran’s Resolve commits one ${mode} choice`,async({browser},info)=>{
+ const remove=mode==='Condition removal';
+ const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:3,Lyra:2},
+  heroes:{Aldric:{inspired:true,stealth:true,conditions:['Guarded','Burning']}},
+  cards:{Aldric:['H001-018']},deckCards:{Aldric:['H001-001','H001-002','H001-003']},discardCards:{Aldric:['H001-013']}},multi);
+ const [aldric]=room.pages,prompts=[];let cancelled=true;
+ const read=page=>page.evaluate(()=>({actions:g.actions,inspired:!!g.inspired,stealth:!!g.stealth,
+  conditions:g.conditions.map(ascStatusRules33627.name),held:g.heroHand.filter(c=>['H001-018','H001-013'].includes(c.id)).map(c=>c.uid),
+  discarded:g.heroDiscard.map(c=>c.uid)}));
+ const play=()=>aldric.evaluate(()=>playHandCard(g.heroHand.find(card=>card.id==='H001-018')));
+ try{
+  aldric.removeAllListeners('dialog');
+  aldric.on('dialog',dialog=>{
+   const text=dialog.message();prompts.push(text);
+   if(text.includes('choose one'))return dialog.accept(remove?'2':'1');
+   if(cancelled)return dialog.dismiss();
+   const choice=text.split('\n').find(line=>line.includes(remove?'Inspired':'Coordinated Strike'));
+   return choice?dialog.accept(choice.split('.')[0]):dialog.dismiss();
+  });
+  const before=await read(aldric),[cardUid]=before.held,[recoveredUid]=before.discarded;
+  expect(before).toMatchObject({actions:3,inspired:true,stealth:true,conditions:['Guarded','Burning']});
+  await play();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  cancelled=false;
+  await play();
+  const expected={...before,actions:2,inspired:!remove,held:remove?[]:[recoveredUid],discarded:remove?[recoveredUid,cardUid]:[cardUid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await read(page)).toEqual(expected);
+  expect(prompts).toHaveLength(4);
+  await info.attach('veterans-resolve-exact-choice',{body:JSON.stringify({before,after:await read(aldric),prompts}),contentType:'application/json'});
  }finally{await room.close()}
 });

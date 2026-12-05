@@ -137,7 +137,11 @@ function beastEligibleLoot(g,row){
   :locationLootFilter(tile,row.tags);
  return stock.lootStock(g).flatMap(entry=>{
   const id=typeof entry==='string'?entry:entry?.id,def=LOOT[id],copies=stock.lootCopyCount(entry,id);
-  if(!copies||!matches(def,id))return [];
+  // The Fang matches the actual Matriarch. The three-Enemy roster also identifies older, already-drawn copies of EN012.
+  const matched=row.cardId==='EN012'&&id==='LT091'
+   ?tags.has('spider matriarch')||row.enemyIds?.length===3
+   :matches(def,id);
+  if(!copies||!matched)return [];
   const held=(g.inventory?.[row.hero]||[]).filter(item=>item.kind==='loot'&&item.id===id).reduce((sum,item)=>sum+Number(item.qty||0),0);
   return held<def.stack?Array(copies).fill(id):[];
  });
@@ -1061,7 +1065,7 @@ function resolve(current,p,choices={},env={}){
   if(id==='EN053'&&!spawned.length)Extra.queueSearch(g,actor,'Clan Memory',serial);
   if(beastEncounter(id)&&(id!=='EN014'||spawned.length)){
    const tags=id==='EN025'?[...new Set(beastmasterPack[n].flatMap(([enemy])=>beastmasterLootTags[enemy]))]:
-    id==='EN012'?['Spider','Venomous Beast']:
+    id==='EN012'?['Spider','Venomous Beast',...(n===3?['Spider Matriarch']:[])]:
     id==='EN014'?['Cave Bear','Bear','Large Beast','Beast',...(n===3?['Wolf']:[])]:
     id==='EN004'?['Wolf','Beast',...(n>=2?['Dire Wolf']:[])]:
     n===0?['Wolf','Beast']:['Warg','Large Beast','Beast',...(n===2?['Wolf']:[])];

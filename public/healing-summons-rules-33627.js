@@ -13,6 +13,7 @@ const CARDS={
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
  'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1},
  'H016-012':{hero:'Asha',name:'Cleansing Smoke',cost:1},
+ 'H001-018':{hero:'Aldric',name:'Veteran’s Resolve',cost:1},
  'H005-007':{hero:'Rowan',name:'Predator’s Mark',cost:1},
  'H009-020':{hero:'Kael',name:'Perfect Form',cost:3},
  'H015-020':{hero:'Lucien',name:'Perfect Finale',cost:3}
@@ -41,6 +42,61 @@ function chaliceRestBonus(g,hero){
 const harmful=(g,h)=>conditions(g,h).map(conditionName).filter(n=>HARMFUL.includes(n));
 const removable=(g,h)=>conditions(g,h).map(conditionName).filter(n=>typeof n==='string'&&n);
 const specificCures=new Set(['Crippled','Frozen','Cursed','Diseased','Infected']);
+function veteransResolveConditions(g){
+ const S=enemyRules1074().S;
+ const choices=new Set([...S.conditions(g).map(S.name),...S.beneficialStatuses(g)]);
+ const cursed=S.has(g,'Cursed');
+ return [...choices].filter(status=>
+  (Object.hasOwn(S.definitions.byName,status)||status==='Poison')&&!specificCures.has(status)&&
+  (!cursed||!S.isHarmful(status)&&status!=='Poison'));
+}
+function veteransResolvePlan(g,h,args){
+ const S=enemyRules1074().S,turn=g?.roomAuthority3300;
+ if(h!=='Aldric'||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    (turn?turn.resolving||turn.turnHero!==h||turn.passed?.[h]:g.activeHero!==h)||g.passedHeroes32521?.[h])
+  return {error:'Play Veteran’s Resolve during Aldric’s own Hero turn.'};
+ const blocked=S.actionError(g);
+ if(blocked)return {error:blocked};
+ const cost=CARDS['H001-018'].cost;
+ if(Number(g.actions||0)-Number(g.attackOnlyActions||0)<cost)return {error:'Veteran’s Resolve requires 1 general Action.'};
+ if(typeof args.cardUid!=='string'||!args.cardUid||args.cardUid.length>200||
+    !g.heroHand?.some(card=>card.uid===args.cardUid&&card.id==='H001-018'))return {error:'Choose the exact Veteran’s Resolve card in Aldric’s hand.'};
+ const index=g.heroHand.findIndex(card=>card.uid===args.cardUid);
+ if(args.recoverUid!=null&&args.condition==null){
+  const discardIndex=typeof args.recoverUid==='string'&&args.recoverUid.length<=200?
+   (g.heroDiscard||[]).findIndex(card=>card.uid===args.recoverUid):-1;
+  if(discardIndex<0)return {error:'Choose one current card from Aldric’s discard pile.'};
+  return {index,cost,discardIndex};
+ }
+ if(args.condition!=null&&args.recoverUid==null){
+  const condition=typeof args.condition==='string'?S.name(args.condition):null;
+  if(!veteransResolveConditions(g).includes(condition))return {error:'Choose one current Condition that Veteran’s Resolve can remove from Aldric.'};
+  return {index,cost,condition};
+ }
+ return {error:'Choose one discarded card or one Condition for Veteran’s Resolve.'};
+}
+function playVeteransResolve(g,h,args,context){
+ const plan=veteransResolvePlan(g,h,args);
+ if(plan.error)return plan;
+ let effect;
+ if(plan.condition){
+  const removed=enemyRules1074().removeHeroStatus(g,h,plan.condition);
+  if(!removed.removed)return {error:'That Condition is no longer affecting Aldric.'};
+  log(g,`Veteran’s Resolve: removed ${plan.condition} from Aldric.`,context);
+  effect={removed:plan.condition,...(removed.enemyChanged?{enemyChanged1074:true}:{})};
+ }else{
+  const [card]=g.heroDiscard.splice(plan.discardIndex,1);
+  g.heroHand.push(card);
+  log(g,`Veteran’s Resolve: recovered ${card.name} to Aldric’s hand.`,context);
+  effect={recoveredUid:card.uid};
+ }
+ g.actions-=plan.cost;
+ g.difficultPrepared=false;
+ g.nextCardDiscount=0;
+ g.leylineDiscount32517=false;
+ (g.heroDiscard??=[]).push(g.heroHand.splice(plan.index,1)[0]);
+ return {cardId:args.cardId,cost:plan.cost,...effect};
+}
 function cleansingSmokeConditions(g,h){
  const current=harmful(g,h);
  if(current.includes('Cursed'))return [];
@@ -297,6 +353,7 @@ function previewBase(g,h,args={}){
 // Card-granted Moves remain voluntary: Enemy penalties apply to each moving Hero.
 const enemyRules1074=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
 function preview(g,h,args={}){
+ if(args?.cardId==='H001-018')return veteransResolvePlan(g,h,args);
  const plan=previewBase(g,h,args);if(plan.error||!plan.tileKey||!['H003-015','H003-016','H003-017','H010-015','H010-016'].includes(args.cardId))return plan;
  const W=enemyRules1074();if(!W)return plan;const moved=args.cardId==='H003-016'?[h,plan.allyHero]:[h];
  for(const [index,who] of moved.entries()){const cost=W.moveCost(g,who,plan.tileKey,{free:true,arrowsMove:index===0});if(!cost.allowed)return {error:cost.error};const b=body(g,who),available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-(who===h?plan.cost:0);if(available<cost.cost)return {error:who+' needs '+cost.cost+' additional Action for this card-granted Move.'}}
@@ -1002,6 +1059,7 @@ function miraAttackPlan(g,h,receipt,ref){
  return {q,bonus:spec.bonus+terrain+Number(id==='H010-001'&&S.conditions(q.en).length>0),ignore:spec.ignore||0,post:id==='H010-008'&&S.has(q.en,'Burning')?1:0,onHit:id==='H010-003'?'Shocked':id==='H010-005'?'Burning':null};
 }
 function playCard(g,h,args={},context={}){
+ if(args?.cardId==='H001-018')return playVeteransResolve(g,h,args,context);
  const plan=preview(g,h,args);if(plan.error)return plan;
  context={...context,actor:h,enemyEntries1074:[]};
  const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
@@ -1218,5 +1276,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

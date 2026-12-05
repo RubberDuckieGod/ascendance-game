@@ -232,3 +232,43 @@ test('canonical encounter closure removes its Spirit Wolf before a stale snapsho
  assert.equal(g.heroCreatedPieces3294.length,0);assert.equal(g.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
  C.preserve(g,stale);R.preserveCanonical(g,stale);R.reconcile(stale);assert.equal(stale.heroCreatedPieces3294.length,0);
 });
+
+const veteranCard={id:'H001-018',uid:'veteran-physical',name:"Veteran's Resolve",cost:1,speed:'Action'};
+const discardedGrant={id:'H001-013',uid:'coord-physical',name:'Coordinated Strike',cost:2,speed:'Action'};
+const veteran={cardId:veteranCard.id,cardUid:veteranCard.uid};
+function veteranGame(){
+ return {...game(),activeHero:'Aldric',actions:3,difficultPrepared:true,heroHand:[{...veteranCard}],heroDiscard:[{...discardedGrant}],
+  conditions:[{id:'SE008'},'Bleeding'],inspired:true,stealth:true};
+}
+for(const condition of ['SE008','Inspired','Stealth'])test(`Veteran’s Resolve removes exactly the selected ${condition} and retires its duration`,()=>{
+ const g=veteranGame(),S=require('../public/status-rules-33627.js'),name=S.name(condition);
+ g.statusDurations33628={Vulnerable:{round:1},Bleeding:{round:1},Inspired:{round:1},Stealth:{round:1}};
+ assert.deepEqual(R.veteransResolveConditions(g),['Vulnerable','Bleeding','Inspired','Stealth']);
+ assert.deepEqual(R.playCard(g,'Aldric',{...veteran,condition}),{cardId:veteran.cardId,cost:1,removed:name});
+ assert.equal(g.actions,2);assert.deepEqual(g.heroHand,[]);assert.deepEqual(g.heroDiscard,[discardedGrant,veteranCard]);
+ assert.equal(g.difficultPrepared,false);assert.equal(g.statusDurations33628[name],undefined);
+ assert.equal(S.has(g,'Bleeding'),true);assert.ok(g.statusDurations33628.Bleeding);
+ assert.equal(g.inspired,condition!=='Inspired');assert.equal(g.stealth,condition!=='Stealth');
+ assert.equal(S.has(g,'Vulnerable'),condition!=='SE008');
+});
+test('Veteran’s Resolve recovers one exact Hero Deck card at the 1-Action Leyline minimum without removing a Condition',()=>{
+ const g=veteranGame();g.nextCardDiscount=1;g.leylineDiscount32517=true;
+ const older={...discardedGrant,uid:'other-physical'};
+ g.heroDiscard.unshift(older);
+ assert.deepEqual(R.playCard(g,'Aldric',{...veteran,recoverUid:discardedGrant.uid}),{cardId:veteran.cardId,cost:1,recoveredUid:discardedGrant.uid});
+ assert.deepEqual(g.heroHand,[discardedGrant]);assert.deepEqual(g.heroDiscard,[older,veteranCard]);
+ assert.equal(g.actions,2);assert.equal(g.nextCardDiscount,0);assert.equal(g.leylineDiscount32517,false);
+ assert.deepEqual(g.conditions,[{id:'SE008'},'Bleeding']);assert.equal(g.inspired,true);assert.equal(g.stealth,true);
+});
+test('Veteran’s Resolve keeps the card and Actions on cancel, stale selection, special cure and illegal spend',()=>{
+ const g=veteranGame();g.conditions.push('Frozen','Cursed','Infected','Wound');
+ assert.deepEqual(R.veteransResolveConditions(g),['Inspired','Stealth']);
+ for(const args of [veteran,{...veteran,condition:'Frozen'},{...veteran,condition:'Cursed'},{...veteran,condition:'Bleeding'},
+  {...veteran,condition:'Hidden'},{...veteran,condition:'Wound'},{...veteran,recoverUid:'not-discarded'},
+  {...veteran,condition:'Stealth',recoverUid:discardedGrant.uid}]){
+  const before=structuredClone(g);assert.ok(R.playCard(g,'Aldric',args).error);assert.deepEqual(g,before);
+ }
+ g.attackOnlyActions=3;
+ const before=structuredClone(g);assert.match(R.playCard(g,'Aldric',{...veteran,condition:'Stealth'}).error,/general Action/);
+ assert.deepEqual(g,before);
+});

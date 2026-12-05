@@ -1428,23 +1428,32 @@ async function offerMaleficEcho(enemy,status){
  const gg=G(),hero='Veyra',actor=S.body(gg,hero),token=enemy?.statusEnemyToken33627,found=W.find(gg,enemy,false);
  if(!found||!token||enemy.statusActivation33627?.start!==token||enemy.statusActivation33627?.end===token||
     !S.isHarmful(status)||S.has(enemy,status)||!W.party(gg).includes(hero)||num(actor?.hp)<=0||
-    num(actor.actions)-num(actor.attackOnlyActions)<1||S.actionError(actor,{duringTurn:false}))return false;
+    S.actionError(actor,{duringTurn:false}))return false;
  const from=W.key(S.position(gg,hero)),to=found.key;
  if(B.distance(context(enemy),from,to)>2)return false;
  const card=actor.hand?.find(card=>card.id==='H013-017'&&card.uid&&card.cost===1&&card.speed==='Reaction');
  if(!card)return false;
- const prompt=enemy.name+' removed '+status+'. Play Malefic Echo to reapply it for the current activation?';
+ const gear=window.ascApprenticeStaff1061;
+ const payment=gear.apprenticeWeapon(gg,hero)?gear.reactionPayment(gg,hero,card):null;
+ const cost=payment?.cost??card.cost;
+ if(num(actor.actions)-num(actor.attackOnlyActions)<cost)return false;
+ const prompt=`${enemy.name} removed ${status}. Play Malefic Echo for ${cost} Action${cost===1?'':'s'} to reapply it for the current activation?`;
  let receiptId;
  if(online()){
   const phaseTxnId=equipmentPhaseId();if(!phaseTxnId||!enemy.roomEnemyId3301)return false;
   receiptId=crypto.randomUUID();
   const wait=new Promise((resolve,reject)=>choiceWaiters.set(receiptId,{resolve,reject}));
+  const route=enemyEntryRoutes1074.get(enemy);
   mpSend('ENEMY_CHOICE_REQUEST1074',{id:receiptId,phaseTxnId,targetId:hero,sourceUid:enemy.roomEnemyId3301,
-   sourceHash1074:C.source.sha256,maleficEcho1061:{cardUid:card.uid,status,token,from,to}});
-  if((await wait).optionId!=='echo')return false;
+   sourceHash1074:C.source.sha256,maleficEcho1061:{cardUid:card.uid,status,token,from,to,
+    ...(payment&&route?.token===phaseTxnId?{route:route.keys}:{})}});
+  const answer=await wait;
+  if(answer.optionId!=='echo')return false;
+  if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
+   throw Error('Malefic Echo must use its approved Apprentice equipment payment.');
  }else if(!confirm(prompt))return false;
  if(G()!==gg||!W.find(gg,enemy,false)||S.has(enemy,status)||!actor.hand.some(held=>held.uid===card.uid)||
-    !spendExtraReaction(hero,card))return false;
+    !spendExtraReaction(hero,card,payment))return false;
  addCond(enemy,status);
  S.recordTemporaryApplication(enemy,status,{source:'H013-017',token,round:gg.round,duration:'Until the end of its current activation.'});
  if(receiptId)(gg.maleficEchoReceipts1061??={})[receiptId]={cardUid:card.uid,enemyId:enemy.roomEnemyId3301,status,token};
@@ -1591,15 +1600,32 @@ function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
  pending.push(reprisal);
  scheduleDrain();
 }
+function phaseArcLightningRoutes1061(game,phaseTxnId){
+ return Object.fromEntries(W.all(game).flatMap(({en:enemy})=>{
+  const route=enemyEntryRoutes1074.get(enemy);
+  return enemy.roomEnemyId3301&&route?.token===phaseTxnId?[[enemy.roomEnemyId3301,route.keys]]:[];
+ }));
+}
+function applyPhaseArcLightning1061(game,en,hero,damage,answer){
+ const approved=answer?.phaseArcLightning1061,sourceId=answer?.arcLightningSource1061??answer?.id;
+ if(!approved||G()!==game||game[W.arcLightningPhaseField]?.[sourceId])return;
+ const unit=W.find(game,approved.enemyId,false);
+ const arc=W.resolveArcLightning(game,approved.tileKey,en,{attackerId:hero,attackerKind:'hero',isAttack:false,
+  weaponAttack:false,damageType:'Lightning',eventId:sourceId},damage,approved.enemyId,options());
+ if(!unit||!arc||arc.error||JSON.stringify(arc)!==JSON.stringify(approved))
+  throw Error('The approved Arc Lightning target or damage changed during the Enemy phase.');
+ if(arc.defeated){
+  creditKill3259(hero,unit.en,'Wand of Sparks — Arc Lightning');
+  unit.t.enemies=unit.t.enemies.filter(enemy=>enemy!==unit.en);
+ }
+ (game[W.arcLightningPhaseField]??={})[sourceId]=arc;
+}
 async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHit}){
  const target=G()===game&&W.find(game,en,false);
  if(!target)return;
  const phaseTxnId=equipmentPhaseId(),rolls=online()&&phaseTxnId&&en.roomEnemyId3301?{}:undefined;
  const phaseWand=!!rolls&&S.wearWeapon(game,hero,'EQ070');
- const routes=phaseWand?Object.fromEntries(W.all(game).flatMap(({en:enemy})=>{
-  const route=enemyEntryRoutes1074.get(enemy);
-  return enemy.roomEnemyId3301&&route?.token===phaseTxnId?[[enemy.roomEnemyId3301,route.keys]]:[];
- })):null;
+ const routes=phaseWand?phaseArcLightningRoutes1061(game,phaseTxnId):null;
  const evidence={enemyId:en.roomEnemyId3301,round:game.round,heroHpBefore,heroHpAfter,
   heroKey:W.key(S.position(game,hero)),enemyKey:target.key,enemyHpBefore:Number(en.hp),
   beforeState:copy(en.enemyState1074||{}),heroConditions:copy(S.body(game,hero)?.conditions||[]),enemyConditions:copy(en.conditions||[]),
@@ -1615,18 +1641,7 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHi
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
  }
  const answer=online()&&phaseTxnId&&evidence.enemyId?await roomEquipmentDamage(hero,phaseTxnId,'stormwovenReprisal',evidence):null;
- if(answer?.phaseArcLightning1061&&G()===game){
-  const approved=answer.phaseArcLightning1061,unit=W.find(game,approved.enemyId,false);
-  const arc=W.resolveArcLightning(game,approved.tileKey,en,{attackerId:hero,attackerKind:'hero',isAttack:false,
-   weaponAttack:false,damageType:'Lightning',eventId:answer.id},damage,approved.enemyId,options());
-  if(!unit||!arc||arc.error||JSON.stringify(arc)!==JSON.stringify(approved))
-   throw Error('The approved Arc Lightning target or damage changed during the Enemy phase.');
-  if(arc.defeated){
-   creditKill3259(hero,unit.en,'Wand of Sparks — Arc Lightning');
-   unit.t.enemies=unit.t.enemies.filter(enemy=>enemy!==unit.en);
-  }
-  (game[W.arcLightningPhaseField]??={})[answer.id]=arc;
- }
+ applyPhaseArcLightning1061(game,en,hero,damage,answer);
  if(answer?.reward?.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0&&G()===game)q001AfterEnemyDefeat();
  else if(G()===game&&tidalHit&&(answer?.tidalPullOffered||!boundObjectiveRoom()))
@@ -2093,7 +2108,8 @@ const postDamageCounters1061={
  Malachar:{id:'H011-018',label:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
 function staticReprisalAttack1061(enemy){
- return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&W.bloodletterAxe(G(),'Malachar');
+ return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&
+  (W.bloodletterAxe(G(),'Malachar')||window.ascApprenticeStaff1061?.apprenticeWeapon(G(),'Malachar')||S.wearWeapon(G(),'Malachar','EQ070'));
 }
 async function perfectRiposte1061(game,en,hit){
  const rules=globalThis.ascPerfectRiposte1061,source=W.find(game,en,false),hero='Lucien';
@@ -2128,17 +2144,21 @@ function enemyHitId1061(en,turn=enemyTurns.findLast(entry=>entry.enemy===en)){
 async function postDamageCounter1061(en,hero,hit){
  const game=G(),rule=postDamageCounters1061[hero],unit=S.body(game,hero);
  const dealt=hit.heroHpBefore-hit.heroHpAfter;
- if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!W.bloodletterAxe(game,hero))return;
+ const gear=window.ascApprenticeStaff1061,apprentice=rule.direct&&gear.apprenticeWeapon(game,hero);
+ const wand=rule.direct&&S.wearWeapon(game,hero,'EQ070');
+ if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!W.bloodletterAxe(game,hero)&&!apprentice&&!wand)return;
  const canAttack=()=>{
   const entry=W.find(game,en,false),from=W.key(S.position(game,hero));
   if(G()!==game||!(num(unit?.hp)>0)||!entry||S.actionError(unit,{duringTurn:false}))return false;
   return rule.direct?W.B.distance(W.context(game,en),from,entry.key)<=rule.range:
    !globalThis.ascEnemyHeroAttack1074?.crossbowUnloaded(game,hero)&&!S.isConcealed(en)&&entry.key===from&&enemiesInWeaponRange(hero).some(target=>target.en===en);
  };
- const canPay=card=>num(unit.actions)-num(unit.attackOnlyActions)>=rule.cost&&unit.hand.some(held=>held.uid===card.uid);
  if(!canAttack()||!rule.direct&&hit.heroKey!==hit.enemyKey)return;
  const card=unit.hand?.find(held=>held.id===rule.id&&held.uid&&held.cost===rule.cost&&held.speed==='Reaction');
- if(!card||!canPay(card))return;
+ if(!card)return;
+ const payment=apprentice?gear.reactionPayment(game,hero,card):null,cost=payment?.cost??rule.cost;
+ const canPay=()=>num(unit.actions)-num(unit.attackOnlyActions)>=cost&&unit.hand.some(held=>held.uid===card.uid);
+ if(!canPay())return;
  const bound=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId(),sourceUid=en.roomEnemyId3301;
  const request=(stage,detail={})=>{
   const id=crypto.randomUUID(),result=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
@@ -2151,14 +2171,18 @@ async function postDamageCounter1061(en,hero,hit){
   const route=enemyEntryRoutes1074.get(en);
   const answer=await request('offer',{hit:{...hit,enemyRoute:route?.token===phaseTxnId?route.keys:undefined}});
   if(answer.optionId!=='counter')return;
- }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+rule.cost+' Action'+(rule.cost===1?'':'s')+'?'))return;
- if(!canAttack()||!canPay(card)||!window.spendExtraReaction(hero,card))return;
+  if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
+   throw Error('Static Reprisal must use its approved Apprentice equipment payment.');
+ }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+cost+' Action'+(cost===1?'':'s')+'?'))return;
+ if(!canAttack()||!canPay()||!window.spendExtraReaction(hero,card,payment))return;
  const target=W.find(game,en),strike={hero,enemy:en,receipt:null,direct:rule.direct,vampiric:W.vampiricSwordCopy(game,hero)};
  const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
+ const phaseWand=!!(bound&&wand);
+ const routes=phaseWand?phaseArcLightningRoutes1061(game,phaseTxnId):null;
  if(bound||maul||strike.vampiric)postDamageStrike=strike;
  try{
   if(rule.direct){
-   const damage=incoming(en,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning'});
+   const damage=incoming(en,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',authoritativePhaseArc1061:phaseWand});
    log(`Static Reprisal: ${en.name} suffers ${damage} Lightning damage.`);
    if(en.hp<=0){
     window.recordKill32521?.(hero,en,rule.label);
@@ -2168,7 +2192,8 @@ async function postDamageCounter1061(en,hero,hit){
   }else window.extraBasicAttackAgainst(hero,{en,t:target.t,dist:0},rule.label);
  }finally{postDamageStrike=null}
  if(bound){
-  const result=await request('settle',{strike:strike.receipt});
+  const result=await request('settle',{strike:strike.receipt,...(phaseWand?{arcLightningRoutes1061:routes}:{})});
+  if(phaseWand)applyPhaseArcLightning1061(game,en,hero,strike.receipt?.afterDamage,result);
   if(strike.receipt)applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
   if(strike.vampiric)applyPhaseVampiricCounter(game,hero,en,strike.receipt,result.vampiricCounter);
   applyPhaseMaulChoice1061(game,hero,sourceUid,result);

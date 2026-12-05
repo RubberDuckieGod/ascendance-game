@@ -7,6 +7,7 @@ const Healing=require('../public/healing-summons-rules-33627.js');
 const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
 const Overwatch=require('./dragonfire-overwatch-1061.js');
 const Maul=require('../public/maul-of-the-mountain-1061.js');
+const Apprentice=require('../public/apprentice-staff-1061.js');
 
 const counters={
  Kael:{id:'H009-018',name:'Counter Strike',cost:0,requiresDamage:false},
@@ -15,6 +16,7 @@ const counters={
  Malachar:{id:'H011-018',name:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
 const rule=hero=>Object.hasOwn(counters,hero)?counters[hero]:null;
+const reprisalWeapon=(game,hero)=>World.bloodletterAxe(game,hero)||Apprentice.apprenticeWeapon(game,hero)||Status.wearWeapon(game,hero,'EQ070');
 const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=300;
 const coordinate=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+$/.test(value);
 const points=value=>Number.isSafeInteger(value)&&value>=0;
@@ -45,21 +47,25 @@ function hitFromActivation(game,target,hitId,immediate){
  return points(serial)&&points(ordinal)&&points(prior)&&serial>prior&&serial<=prior+allowed&&ordinal<=4;
 }
 
-function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false}={}){
+function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncounter}={}){
  const counter=rule(hero);
- if(!counter||counter.direct&&!World.bloodletterAxe(game,hero)||!identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
+ if(!counter||counter.direct&&!reprisalWeapon(game,hero)||
+    !identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
   return {error:'A living Hero and the current resolved Enemy Attack are required for this Reaction.'};
  }
  const heavyCrossbow=counter.direct?null:HeroAttack.reloadableCrossbow(game,hero,'EQ054');
  if(heavyCrossbow&&HeroAttack.crossbowUnloaded(game,hero))return {error:HeroAttack.reloadError(game,hero)};
  const unit=Status.body(game,hero),actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
- if(Status.actionError(unit,{duringTurn:false})||!points(actions)||!points(attackOnly)||actions-attackOnly<counter.cost){
-  const requirement=counter.cost?'one saved general Action and a Hero':'a Hero';
-  return {error:`${counter.name} requires ${requirement} able to React.`};
- }
  const held=(Array.isArray(unit.hand)?unit.hand:[]).filter(card=>card?.uid===cardUid);
  if(!identifier(cardUid)||held.length!==1||held[0].id!==counter.id||held[0].speed!=='Reaction'||held[0].cost!==counter.cost){
   return {error:`${hero} must hold the exact ${counter.name} Reaction.`};
+ }
+ const apprentice=counter.direct&&Apprentice.apprenticeWeapon(game,hero)?
+  Apprentice.reactionPayment(game,hero,held[0],spentEncounter):null;
+ const cost=apprentice?.cost??counter.cost;
+ if(Status.actionError(unit,{duringTurn:false})||!points(actions)||!points(attackOnly)||actions-attackOnly<cost){
+  const requirement=cost?'one saved general Action and a Hero':'a Hero';
+  return {error:`${counter.name} requires ${requirement} able to React.`};
  }
  const target=indexedEnemy(game,enemyId);
  if(!target||!hitFromActivation(game,target,hitId,immediate)){
@@ -83,18 +89,19 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false}={}){
   return {error:`${counter.name} needs the Enemy’s legal entry into that Location.`};
  }
  return {hero,cardId:counter.id,cardUid,hitId,enemyId,enemyName:target.printed.name,scope:World.phaseToken(game),
+  ...(apprentice?{apprentice,spentEncounter}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(game.equipped?.[hero]?.Weapon==='EQ007'?{vampiricCounterRequired:true}:{}),
   ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{})}};
 }
 
-function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve}={}){
+function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning}={}){
  if(!approved||approved.scope!==World.phaseToken(game))return {error:'This Reaction offer has expired.'};
  const current=offer(game,approved);
  if(current.error)return current;
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
- if(rule(hero).direct)return directDamage(game,current,strike,withRules);
+ if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning});
  if(strike?.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||
     !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!=='physical'){
   return {error:'The receipt must identify the approved Basic Attack against the original Enemy.'};
@@ -186,7 +193,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
 }
 
-function directDamage(game,approved,strike,withRules){
+function directDamage(game,approved,strike,{withRules,onLightning}){
  const {hero,enemyId,hit,immediate}=approved;
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,enemyConditions,attack}=strike||{};
  const trial=structuredClone(game),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
@@ -200,8 +207,8 @@ function directDamage(game,approved,strike,withRules){
  const wearer=Status.body(trial,hero);
  wearer.hp=hit.heroHpAfter;
  wearer.conditions=structuredClone(heroConditions);
- if(Status.actionError(wearer,{duringTurn:false})||!World.bloodletterAxe(trial,hero))
-  return {error:'Malachar must still be able to use Static Reprisal with the Bloodletter Axe.'};
+ if(Status.actionError(wearer,{duringTurn:false})||!reprisalWeapon(trial,hero))
+  return {error:'Malachar must still be able to use the approved Static Reprisal.'};
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
  enemy.conditions=structuredClone(enemyConditions);
@@ -214,6 +221,7 @@ function directDamage(game,approved,strike,withRules){
  const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,rules)));
  if(wound.error)return wound;
  if(wound.result.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'Static Reprisal must include the attacker’s actual defenses.'};
+ if(onLightning&&afterDamage>0)onLightning(trial,enemy,afterDamage);
  return {hero,enemyId,baseHp:enemyHpAfter,afterHp:enemyHpAfter,damage:afterDamage,
   ...(wound.proof?{deepWounds:wound.proof}:{})};
 }

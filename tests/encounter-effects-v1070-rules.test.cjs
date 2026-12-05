@@ -232,11 +232,11 @@ test('Bear Territory uses all four printed bands and pays exactly one post-comba
 
 test('Spider Webs earns one source-matched draw with cleared webs, or two physical copies only after its Severity-five fight',()=>{
  const c=card('EN012'),g=fixture(c);
- g.lootDeck=['LT087',{id:'LT084',qty:2},'LT094'];
+ g.lootDeck=['LT087',{id:'LT084',qty:2},'LT094','LT091'];
  const low=play(g,pending(c,2)).game;
  assert.equal(low.tiles['0,0'].enemies.length,0);
  assert.equal(low.inventory.Aldric.find(row=>row.id==='LT084').qty,1);
- assert.deepEqual(low.lootDeck,['LT087',{id:'LT084',qty:1},'LT094']);
+ assert.deepEqual(low.lootDeck,['LT087',{id:'LT084',qty:1},'LT094','LT091']);
  const high=play(g,pending(c,5)).game;
  assert.equal(high.tiles['0,0'].enemies.length,2);
  assert.equal(S.has(high,'Rooted'),true);
@@ -257,9 +257,31 @@ test('Spider Webs earns one source-matched draw with cleared webs, or two physic
  high.tiles['0,0'].enemies[1].hp=0;
  const [award]=E.settleBeastRewards(high,{random:()=>0});
  assert.deepEqual(award.lootIds,['LT084','LT084']);
- assert.deepEqual(high.lootDeck,['LT087','LT094']);
+ assert.deepEqual(high.lootDeck,['LT087','LT094','LT091']);
  assert.equal(high.inventory.Aldric.find(row=>row.id==='LT084').qty,2);
  assert.deepEqual(E.settleBeastRewards(high),[]);
+});
+
+test('Spider Matriarch Fang matches the bound E023 in Spider Webs without drawing unrelated Boss Loot',()=>{
+ const c=card('EN012'),source=fixture(c),sealed={id:'LT091',qty:1,sealed:true};
+ const otherBossLoot=['LT030','LT037','LT062','LT066','LT103'];
+ source.lootDeck=[...otherBossLoot,'LT091','LT083',sealed];
+ const battle=play(source,pending(c,7)).game;
+ const enemies=battle.tiles['0,0'].enemies;
+ assert.deepEqual(enemies.map(enemy=>enemy.workbookId),['E022','E022','E023']);
+ enemies[0].hp=0;enemies[1].hp=0;
+ assert.deepEqual(E.settleBeastRewards(battle),[]);
+ assert.deepEqual(battle.lootDeck,source.lootDeck);
+ for(const older of [false,true]){
+  const saved=JSON.parse(JSON.stringify(battle)),[receipt]=Object.values(saved[E.beastRewardKey]);
+  if(older)receipt.tags=['Spider','Venomous Beast'];
+  saved.tiles['0,0'].enemies.find(enemy=>enemy.workbookId==='E023').hp=0;
+  const [award]=E.settleBeastRewards(saved,{random:()=>0});
+  assert.deepEqual(award.lootIds,['LT091','LT083']);
+  assert.deepEqual(saved.lootDeck,[...otherBossLoot,sealed]);
+  assert.deepEqual(saved.inventory.Aldric.find(row=>row.id==='LT091'),{id:'LT091',key:'loot:LT091',kind:'loot',qty:1});
+  assert.deepEqual(E.settleBeastRewards(saved),[]);
+ }
 });
 
 test('legacy beast stock migration adds only one new copy of each approved material and preserves physical zones',()=>{
