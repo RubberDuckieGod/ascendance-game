@@ -355,7 +355,11 @@ async function resolveAttack(en,target,meta={}){
     const base=heroArmorValue(target.id)+shieldWall;
     let a=armor,d2=Math.max(1,die+atk-a);
     let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange);
-    if(xr?.cancel){log(`${en.name}'s Attack against ${heroDisplayName(target.id)} ends before damage.`);d2=0;}else{
+    const beforeShadow=W.key(S.position(gg,target.id));
+    await settleShadowReactions();
+    const defender=heroTarget(target.id);
+    const outOfRange=beforeShadow!==key(defender.x,defender.y)&&distance(p.x,p.y,defender.x,defender.y)>effectiveEnemyRange;
+    if(xr?.cancel||outOfRange){log(`${en.name}'s Attack against ${heroDisplayName(target.id)} ends before damage.`);d2=0;}else{
       // Armor alone leaves the normal minimum of 1 damage. Explicit prevention
       // applies after that floor and may reduce the Attack to 0.
       a=armorFor(target.id,base+(xr?.armor||0)).armor;
@@ -405,6 +409,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
   }):undefined;
   settle(decide);
  }
+ await settleShadowReactions();
  const after=heroCurrentHp(target.id),dealt=Math.max(0,before-after);
  if(dealt>0)queueStormwoven(game,en,target.id,before,after);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
@@ -438,7 +443,39 @@ async function offerMaleficEcho(enemy,status){
  S.recordTemporaryApplication(enemy,status,{source:'H013-017',token,round:gg.round,duration:'Until the end of its current activation.'});
  if(receiptId)(gg.maleficEchoReceipts1061??={})[receiptId]={cardUid:card.uid,enemyId:enemy.roomEnemyId3301,status,token};
  log('Malefic Echo: '+status+' is reapplied to '+enemy.name+' for this activation.');
+ await shadowAfterReaction({game:gg,hero,enemy,card,castId:receiptId});
  return true;
+}
+const shadowReactions=[];
+let settlingShadows=false;
+async function settleShadowReactions(){
+ if(settlingShadows)return;
+ settlingShadows=true;
+ try{
+  while(shadowReactions.length)await shadowAfterReaction(shadowReactions.shift());
+ }finally{settlingShadows=false;}
+}
+async function shadowAfterReaction({game,hero,enemy,card,castId,paid}){
+ const wand=window.ascWandShadows1061;
+ if(G()!==game)return;
+ if(!wand?.ownsReactionSpell(hero,card))return;
+ const choices=wand.reactionOptions(game,hero);
+ if(!choices.length)return;
+ let answer;
+ if(online()){
+  const phaseTxnId=equipmentPhaseId();
+  if(!phaseTxnId||(!castId&&!paid)||!enemy?.roomEnemyId3301)return;
+  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+  mpSend('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId,sourceUid:enemy.roomEnemyId3301,
+   sourceHash1074:C.source.sha256,wandReaction1061:{castId,paid,cardUid:card.uid,cardId:card.id,
+    from:W.key(S.position(game,hero))}});
+  answer=await wait;
+ }else answer=promptChoice({hero,prompt:'Wand of Shadows — Shadow Step: move to a connected Location without reactions?',
+  options:[{id:'decline',label:'Decline Shadow Step'},...choices]});
+ if(G()!==game||!answer||answer.optionId==='decline')return;
+ const result=wand.reactionStep(game,hero,answer.optionId,options());
+ if(result.error)throw Error(result.error);
+ if(answer.wandReaction1061)(game.wandReactionReceipts1061??={})[answer.id]=answer.wandReaction1061;
 }
 function roomEquipmentDamage(hero,phaseTxnId,field,evidence){
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
@@ -535,7 +572,7 @@ async function drain(){
    }
    for(const effect of selected.effects){const hand=cardHand(e.targetId),discardIndex=choice.cardUid?hand.findIndex(c=>c.uid===choice.cardUid):0;if(effect.type==='discard'&&discardIndex<0)throw Error('The selected discard card is no longer in hand.');W.apply(G(),effect,options({discardIndex}))}
   }else if(e.type==='pendingStatusRoll'){const en=W.find(gg,e.targetUid)?.en;if(en)addCond(en,e.status)}
- }}finally{draining=false}if(G())render();
+ }await settleShadowReactions()}finally{draining=false}if(G())render();
 }
 
 function promptChoice(data){
@@ -1190,6 +1227,19 @@ function install(){
  if(pass)window.passHero32521=function(){
   if(W.q058NeedsChoice(G())){log('Choose the three Sites you will defend before ending your turn.');return false}
   return pass.apply(this,arguments);
+ };
+ const spendReaction=window.spendExtraReaction;
+ if(spendReaction)window.spendExtraReaction=function(hero,card){
+  const game=G(),wand=window.ascWandShadows1061,unit=S.body(game,hero);
+  const before=num(unit?.actions),from=W.key(S.position(game,hero));
+  const valid=card?.id!=='H013-017'&&wand?.ownsReactionSpell(hero,card)&&S.wearWeapon(game,hero,'EQ072')&&
+   before-num(unit?.attackOnlyActions)>=card.cost&&unit.hand?.some(held=>held.uid===card.uid&&held.id===card.id);
+  const enemy=enemyAttack?.en||enemyTurns.at(-1)?.enemy;
+  const result=spendReaction.apply(this,arguments);
+  if(valid&&result&&G()===game&&before-num(unit.actions)===card.cost&&
+     unit.discard?.some(discarded=>discarded.uid===card.uid))
+   shadowReactions.push({game,hero,enemy,card,paid:{from,before,after:num(unit.actions)}});
+  return result;
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};

@@ -4691,10 +4691,12 @@ function apprenticeStaffDiscountAvailable32611(h,c){
  const st=runtimeHeroState(h);if(!st)return false;
  return st.apprenticeStaffUsedEncounter32611!==token;
 }
+// A priced card copy carries the first-Spell discount into legacy resolution.
+const vaelisArcaneConduitApplied3279=Symbol();
 function extraCardActionCost32611(h,c,s){
  let cost=Number(c?.cost||0);
  // Preserve Vaelis's existing first-Spell-per-round discount.
- if(h==='Vaelis'&&/Spell/i.test(c?.traits||'')&&s?.playedSpellRound!==g.round)cost=Math.max(1,cost-1);
+ if(!c?.[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c?.traits||'')&&s?.playedSpellRound!==g.round)cost=Math.max(1,cost-1);
  // Apprentice's Staff is a separate equipment discount and may reduce the final cost to 0.
  if(apprenticeStaffDiscountAvailable32611(h,c))cost=Math.max(0,cost-1);
  if(typeof window.equipmentSpellCost32612==='function')cost=window.equipmentSpellCost32612(h,c,s,cost);
@@ -4857,7 +4859,7 @@ function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  if(['H003-015','H004-015','H005-015','H007-015','H008-016','H009-015','H010-015','H010-016'].includes(id)){moveExtraByCard(h,c,/up to 2/i.test(c.rules)?2:1,true);if(id==='H010-016'||id==='H009-016')st.nextAttackBonus=(st.nextAttackBonus||0)+1;return true}
  if(id==='H004-016'||id==='H003-016'){let ally=chooseHeroHere(h,false,c.name+': choose ally');let before=heroPos(h);moveExtraByCard(h,c,1,true);if(ally){let p=heroPos(h);if(p.x!==before.x||p.y!==before.y)enterHeroLocation(ally,p.x,p.y,c.name)}return true}
  return false}
-const _playExtraCard318=playExtraCard;playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return}if(c.category==='Attack')return _playExtraCard318(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round)cost=Math.max(1,cost-1);if(st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(c.id==='H005-014'&&!trailblazerHeroes1061(h).length){log('Trailblazer: no Hero here can take the free Move.');return}if(!resolveExtraNonAttack(h,c))return _playExtraCard318(c);st.actions-=cost;if(st.nextCardDiscount)st.nextCardDiscount=0;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;discardExtraCard(h,c);if(h==='Elara'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,true,'Divine Grace: choose Hero to recover 1 Health');if(who)healHeroBy(who,1,'Divine Grace')}if(h==='Cassian'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,false,'Rousing Verse: choose another Hero');if(who)addHeroCondition(who,'Inspired')}log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
+const _playExtraCard318=playExtraCard;playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return}if(c.category==='Attack')return _playExtraCard318(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round)cost=Math.max(1,cost-1);if(st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(c.id==='H005-014'&&!trailblazerHeroes1061(h).length){log('Trailblazer: no Hero here can take the free Move.');return}if(!resolveExtraNonAttack(h,c))return _playExtraCard318(c);st.actions-=cost;if(st.nextCardDiscount)st.nextCardDiscount=0;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;discardExtraCard(h,c);if(h==='Elara'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,true,'Divine Grace: choose Hero to recover 1 Health');if(who)healHeroBy(who,1,'Divine Grace')}if(h==='Cassian'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,false,'Rousing Verse: choose another Hero');if(who)addHeroCondition(who,'Inspired')}log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
 
 // 3.17.0 — Hero Mechanics Audit, Pass 1: H003-H010 Attack cards
 function extraTileForHero(h){let p=heroPos(h);return g.tiles[key(p.x,p.y)]}
@@ -4925,7 +4927,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  return true
 }
 const _playExtraCard317=playExtraCard;
-playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction timing is handled during its trigger window, not as a Hero Phase Action.`);return}if(c.category!=='Attack')return _playExtraCard317(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round)cost=Math.max(1,cost-1);if(h==='Kael'&&st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(!auditedExtraAttack(h,c))return;st.actions-=cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;if(h==='Kael'){if(st.cardsPlayedTurnRound!==g.round){st.cardsPlayedTurnRound=g.round;st.cardsPlayedTurn=0;st.attackCardsPlayedTurn=0}st.cardsPlayedTurn=(st.cardsPlayedTurn||0)+1;st.attackCardsPlayedTurn=(st.attackCardsPlayedTurn||0)+1;if(st.nextAttackBonus){st.nextAttackBonus=0}if(st.nextCardDiscount)st.nextCardDiscount=0}discardExtraCard(h,c);log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
+playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction timing is handled during its trigger window, not as a Hero Phase Action.`);return}if(c.category!=='Attack')return _playExtraCard317(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round)cost=Math.max(1,cost-1);if(h==='Kael'&&st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(!auditedExtraAttack(h,c))return;st.actions-=cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;if(h==='Kael'){if(st.cardsPlayedTurnRound!==g.round){st.cardsPlayedTurnRound=g.round;st.cardsPlayedTurn=0;st.attackCardsPlayedTurn=0}st.cardsPlayedTurn=(st.cardsPlayedTurn||0)+1;st.attackCardsPlayedTurn=(st.attackCardsPlayedTurn||0)+1;if(st.nextAttackBonus){st.nextAttackBonus=0}if(st.nextCardDiscount)st.nextCardDiscount=0}discardExtraCard(h,c);log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
 
 
 // 3.19.0 — Search Deck Mechanics Audit (SD001–SD100)
@@ -6458,10 +6460,16 @@ mpEnsureLocalHero3256=function(){
     return _non32525(h,c);
   };
 
+  let timeStopFreeCard32525=null;
+  window.isTimeStopFreeCard32525=card=>timeStopFreeCard32525===card;
   function freeVaelisCard32525(){
     if(!g?.timeStop32525||controlledHero()!=='Vaelis')return;let s=runtimeHeroState('Vaelis');if(!s)return;let opts=(s.hand||[]).filter(c=>c.id!=='H004-020'&&c.speed==='Action');if(!opts.length){log('Time Stop: no additional Action-speed Hero card is available to play.');return}
     let raw=prompt('Time Stop — play 1 additional Hero card without spending an Action (Cancel to decline)\n'+opts.map((c,i)=>`${i+1}. ${c.name}`).join('\n'));if(raw===null)return;let c=opts[parseInt(raw,10)-1];if(!c)return;
-    let before=s.actions;s.actions=99;let beforeHand=s.hand.length;playExtraCard(c);if(s.hand.length<beforeHand){s.actions=before;log(`Time Stop: ${c.name} was played without spending an Action.`)}else s.actions=before;render();mpScheduleState();
+    const before=s.actions,beforeHand=s.hand.length;
+    s.actions=99;timeStopFreeCard32525=c;
+    try{playExtraCard(c)}finally{timeStopFreeCard32525=null;s.actions=before;}
+    if(s.hand.length<beforeHand)log(`Time Stop: ${c.name} was played without spending an Action.`);
+    render();mpScheduleState();
   }
   window.freeVaelisCard32525=freeVaelisCard32525;
 
@@ -8102,7 +8110,7 @@ if(typeof addHeroCondition==='function'){
    if(x&&dealt>0){
      if(h==='Garruk'&&!globalThis.ascHeroRuntime3362&&x.bloodrageRound!==g.round){x.bloodrageRound=g.round;x.bloodrageBonus=2;log('Bloodrage: Garruk’s next Attack this Round gains +2 Attack.')}
      let en=x.lastEnemyAttacker329,ep=en?findE(en):null;
-     if(h==='Malachar'&&en&&ep&&graphDistance(heroPos(h).x,heroPos(h).y,ep.x,ep.y)<=3){let c=extraReactionOffer(h,'H011-018',`${en.name} damaged Malachar.`);if(c&&spendExtraReaction(h,c)){en.hp=Math.max(0,en.hp-2);log(`Static Reprisal: ${en.name} suffers 2 Lightning damage.`)}}
+     if(h==='Malachar'&&en&&ep&&graphDistance(heroPos(h).x,heroPos(h).y,ep.x,ep.y)<=3){let c=extraReactionOffer(h,'H011-018',`${en.name} damaged Malachar.`);if(c&&spendExtraReaction(h,c)){const before=Number(en.hp),resolved=window.ascEnemyRuntime1074?.damage(en,2,{attackerId:h,isAttack:false,weaponAttack:false,damageType:'Lightning'});if(resolved==null)en.hp=Math.max(0,before-2);log(`Static Reprisal: ${en.name} suffers ${before-en.hp} Lightning damage.`)}}
      if(h==='Garruk'&&en&&ep&&ep.x===heroPos(h).x&&ep.y===heroPos(h).y){let c=extraReactionOffer(h,'H012-018',`${en.name} damaged Garruk in his Location.`);if(c&&spendExtraReaction(h,c))extraBasicAttackAgainst(h,{en,t:ep.t,dist:0},'Blood for Blood')}
      if(h==='Lucien'){let c=extraReactionOffer(h,'H015-018',`Lucien suffered ${dealt} damage.`);if(c&&spendExtraReaction(h,c))moveOne(h,true,'Acrobatic Escape')}
    }
@@ -8755,6 +8763,9 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
    }
    const uid=c.uid,beforeActions=s.actions;
    const adjusted=(effective===Number(c.cost||0))?c:{...c,cost:effective};
+   if(adjusted!==c&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&s.playedSpellRound!==g.round){
+     adjusted[vaelisArcaneConduitApplied3279]=true;
+   }
    const r=prior3279.call(this,adjusted);
    const resolved=!cardStillInHand3279(h,uid)||s.actions!==beforeActions;
    if(resolved){
@@ -10887,7 +10898,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(window.ascApplyingRoom33621||window.ascMechanics33621?.commandPending?.()||!remote()||!g||document.body.classList.contains('roomResolving3300')||(g.phase!=='Hero Phase'&&g.campaign?.downtime!==true&&!window.ascQuestRewards33622?.pending?.())||baseline===null)return false;
    const scanned=scan(),now=window.ascQuestRewards33622?.resources(scanned)||scanned,txt=JSON.stringify(now);if(txt===baseline)return false;
    if(inFlight){queued=clone(now);return false}
-   const data={id:id(),hero:mpRole,round:Number(g.round||0),baseSeq:resourceSeq,clientVersion:V,reason,resources:now};inFlight={id:data.id,sent:clone(now)};baseline=txt;raw('RESOURCE_COMMAND',data);diag('RESOURCE_COMMAND_SENT_3310',{id:data.id,baseSeq:resourceSeq,reason});return true;
+   const wandSpell1061=window.ascWandSpellClaim1061?.(mpRole,now.cards?.[mpRole]);
+   const data={id:id(),hero:mpRole,round:Number(g.round||0),baseSeq:resourceSeq,clientVersion:V,reason,resources:now,...(wandSpell1061?{wandSpell1061}:{})};inFlight={id:data.id,sent:clone(now)};baseline=txt;raw('RESOURCE_COMMAND',data);diag('RESOURCE_COMMAND_SENT_3310',{id:data.id,baseSeq:resourceSeq,reason});return true;
  }
  mpSend=function(type,data={}){if(type==='STATE'&&remote()){flush('before-state');try{if(data&&typeof data==='object')data.patchOnly3312=true}catch(_){}}return sendBefore.apply(this,arguments)};
  const scheduleBefore=mpScheduleState;mpScheduleState=function(){if(remote())flush('schedule-state');return scheduleBefore.apply(this,arguments)};
@@ -11026,6 +11038,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="lighting-loot-rules-1061.js"></script>
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="quick-strike-rules-1061.js"></script>
+<script src="wand-shadows-1061.js"></script>
 <script src="mechanics-runtime-33621.js?v=33625"></script>
 <script src="downtime-rules-33622.js"></script>
 <script src="downtime-runtime-33622.js"></script>

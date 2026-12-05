@@ -18,6 +18,7 @@ const healingRules=()=>typeof module==='object'&&module.exports?require('./heali
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
 const quickStrikeRules=()=>typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
+const wandShadows=()=>typeof module==='object'&&module.exports?require('./wand-shadows-1061.js'):globalThis.ascWandShadows1061;
 const directions={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
 const key=p=>p&&Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y))?Number(p.x)+','+Number(p.y):null;
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',g?.campaign?.day||0,g?.campaign?.questAttempt||'',g?.questTransitionAuthority33626?.epoch??g?.partyResourceEpoch1058??0]);
@@ -350,10 +351,10 @@ function lavaVentRoundError(before,next,{roundEnd=true}={}){
 }
 function activationStart(g,en,options={}){const s=en.enemyState1074??={};s.activationToken=phaseToken(g)+':'+uid(g,en)+':'+(num(s.activationSerial)+1);s.movedThisActivation=0;en.movedThisActivation322=0;expire(g,'activationStart',{sourceUid:uid(g,en),token:s.activationToken});return run(g,en,'activationStart',[],options)}
 function activationEnd(g,en,options={}){const r=run(g,en,'activationEnd',[],options);expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});S.expire(en,'end',{source:'LT022',token:en.statusActivation33627?.start});return r}
-function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
+function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};wandShadows()?.forfeit(g,h);for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});for(const effect of [...s.effects])if(effect.duration==='nextDarkHexHeroStart'&&effect.sourceHero===h)retire(g,effect);pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
 function heroEnd(g,h,options={}){const s=state(g),token=options.token??body(g,h)?.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.end===token)return false;(s.heroTokens[h]??={}).end=token;expire(g,'heroEnd',{hero:h,token});return true}
 function reconcileTethers(g){for(const e of [...state(g).effects])if(e.type==='tether'){const q=find(g,e.targetUid),b=body(g,e.targetId);if(!q||num(q.en.hp)<=0||num(b?.hp)<=0||q.key!==key(pos(g,e.targetId))||!S.has(b,'Restrained')){state(g).effects=state(g).effects.filter(x=>x!==e);releaseTether(g,e)}}}
-function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);
+function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);wandShadows()?.forfeit(g,h);
  if(g.campaign?.currentQuest==='Q035'&&g.campaign.c34Quest?.id==='Q035'&&g.tiles?.[to]?.id==='L122'){
   (g.campaign.c34Quest.flags??={}).q035CoreReached=to;
  }
@@ -455,6 +456,20 @@ function priestReliquaryDamage(g,hero,target,attack){
  if(!(g.inventory?.[hero]||[]).some(item=>item.kind==='loot'&&item.id==='LT143'&&num(item.qty)>0))return 0;
  return /\b(?:Undead|Corrupted)\b/i.test([target.type,target.traits].join(';'))?1:0;
 }
+function darkHex(g,hero,target,damage,attack,options){
+ if(damage<=0||attack.attackerKind==='enemy'||attack.attackerKind==='environment'||
+    !party(g).includes(hero)||!S.wearWeapon(g,hero,'EQ072'))return false;
+ const rounds=state(g).receipts.darkHex1061??={},round=num(g.round,1);
+ if(rounds[hero]===round)return false;
+ rounds[hero]=round;
+ if(num(target.en.hp)>0){
+  grant(g,{type:'buff',targetUid:target.uid,sourceId:'EQ072',sourceHero:hero,
+   ability:'Wand of Shadows — Dark Hex',stackingKey:'darkHex1061:'+hero,
+   stat:'armor',amount:-1,duration:'nextDarkHexHeroStart'});
+  log(options,`Wand of Shadows — Dark Hex: ${target.en.name} suffers −1 Armor until the start of ${hero}’s next turn.`);
+ }
+ return true;
+}
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};
  const hit=Math.max(0,num(amount)),hero=attack.attackerId,target=C.byId[enemyId(en)];
@@ -477,6 +492,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(goblinKing?.remaining>=2)r.minimumHp=num(en.hp);
  const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-num(r.damageReduction)),before=num(en.hp);const actual=originalDamage(en,Math.min(adjusted,Math.max(0,before-num(r.minimumHp))),{...attack,enemyRules1074:true});const damage=Math.max(0,before-num(en.hp));
  run(g,en,'receivedDamage',[{...attack,amount:incoming,afterDamage:damage}],options);
+ darkHex(g,hero,q,damage,attack,options);
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
