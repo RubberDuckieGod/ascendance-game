@@ -44,6 +44,7 @@ test('Q057 pays exact Anchors, cancels first spawn with LT181, resolves party da
  game.partyQuestItems=['LT181'];
  quest.objectives['L189#0'].hp=1;
  W.q057RevealTrench(game,'1,0');
+ assert.equal(quest.flags.ghostCancelUsed,undefined);
  assert.match(hit(game,'L190#0').error,/current revealed Location/);
  game.attackOnlyActions=3;
  assert.match(hit(game,'L189#0').error,/1 general Action/);
@@ -79,6 +80,22 @@ test('Q057 pays exact Anchors, cancels first spawn with LT181, resolves party da
  assert.equal(activation.ability,'Q057.AnchorBreak');
  assert.equal(activation.targetUid,fourth.activationUid);
  assert.equal(W.q057VictoryEvidence(game),null);
+ assert.deepEqual(game.partyQuestItems,['LT181']);
+});
+
+test('Q057 pays both hits and spawns the first Anchor reinforcement when the party has no Pennant',()=>{
+ const game=fixture(2),quest=game.campaign.c56Quest;
+ game.partyQuestItems=['LT182'];
+ game.campaign.c5GhostFleetReleased=true;
+ assert.equal(W.q057RevealTrench(game,'1,0').changed,true);
+ assert.equal(hit(game,'L189#0').afterHp,1);
+ const first=hit(game,'L189#0');
+ assert.equal(first.ordinal,1);
+ assert.equal(first.spawnedEnemyId,'E102');
+ assert.equal(quest.flags.ghostCancelUsed,undefined);
+ assert.equal(game.actions,1);
+ assert.deepEqual(game.tiles['0,0'].enemies.map(W.enemyId),['E102']);
+ assert.deepEqual(game.partyQuestItems,['LT182']);
 });
 
 test('Q057 requires a bound actual kill, and late Admiral defeat uses the exact Round 6 checkpoint',()=>{

@@ -547,6 +547,7 @@
       JSON.stringify(last.q060Leviathan)!==JSON.stringify(proof))return {error:'Resolve the Leviathan Heart choice after the confirmed defeat of the Heart and destruction of every Deep Chain.'};
   }
   if(qid==='Q052'&&!breakwaterCompleted(before,after,options))return {error:'Q052 can complete only when the Enemy Phase confirms at least two revealed Breakwater Sections survived the six-round hold.'};
+  if(qid==='Q053'&&before.roomAuthority3300&&!worldRules()?.q053Victory(before))return {error:'Resolve every placed Memory Anchor before claiming the Ghost Fleet Pennant.'};
   if(qid==='Q054'&&!cathedralCompleted(before,after,options))return {error:'Q054 requires the confirmed defeat of Sister Nerezza and destruction of every remaining Choir Bell.'};
   if(qid==='Q055'&&!maelstromCompleted(before,after,options))return {error:'Q055 requires a living Hero at Leviathan Chainworks, a timely Reveal and confirmed defeat of its defenders.'};
   if(stormCoastSettlement[qid]&&!stormCoastCompleted(before,after,qid,options))return {error:stormCoastSettlement[qid].error};
@@ -627,6 +628,12 @@
      after.campaign.c4Blight=Math.max(0,Number(before.campaign.c4Blight??2)-Number(evidence.round<=7));
     }
    }
+  }
+  if(found.quest==='Q053'&&before.roomAuthority3300){
+   if(after.campaign.activeEvent===before.campaign.activeEvent){
+    after.campaign.c5Doomtide=Math.max(0,Math.min(8,Number(before.campaign.c5Doomtide??2)-1));
+   }
+   after.campaign.c5GhostFleetReleased=true;
   }
   if(found.quest==='Q054')receipt.q054Cathedral=clone(found.last.q054Cathedral);
   if(found.quest==='Q055')receipt.q055Maelstrom=clone(found.last.q055Maelstrom);
@@ -723,6 +730,8 @@
    else delete after.campaign.c5BreakwaterHolds;
    if(before.campaign.questStatus?.Q051==='Completed'||matchingReceipt(before,'Q051'))after.campaign.c5HarborBellsSilenced=true;
    else delete after.campaign.c5HarborBellsSilenced;
+   if(before.campaign.c5GhostFleetReleased===true||before.campaign.questStatus?.Q053==='Completed'||matchingReceipt(before,'Q053'))after.campaign.c5GhostFleetReleased=true;
+   else delete after.campaign.c5GhostFleetReleased;
    if(before.campaign.c5DrownedChoirSilenced===true||matchingReceipt(before,'Q054')?.q054Cathedral)after.campaign.c5DrownedChoirSilenced=true;
    else delete after.campaign.c5DrownedChoirSilenced;
    if(before.campaign.c5MaelstromRouteCharted===true||matchingReceipt(before,'Q055')?.q055Maelstrom)after.campaign.c5MaelstromRouteCharted=true;

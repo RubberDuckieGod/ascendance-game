@@ -49,7 +49,6 @@
   function tile(h){const p=pos(h);try{return p&&g.tiles&&g.tiles[key(p.x,p.y)]}catch(_){return null}}
   function arcaneHere(h){const t=tile(h);if(!t)return false;return !!((t.traits||[]).some(x=>/arcane/i.test(String(x)))||(t.arcaneSources32521||[]).length||Number(t.arcaneUntilRound||0)>=Number(g.round||0)||(g.arcaneWard3259&&g.arcaneWard3259.locationKey===key(pos(h).x,pos(h).y)))}
   function cardUsesWeapon(card){if(!card)return false;const cat=String(card.category||''),rules=String(card.rules||'');return /^Attack$/i.test(cat)||/\bmake (?:a|an|one|up to|two|three)?\s*Attack/i.test(rules)||/\bAttack with\b/i.test(rules)}
-  function onlyEnemyInLocation(h,en){const t=tile(h);if(!t)return false;const live=typeof livingEnemies==='function'?livingEnemies(t):(t.enemies||[]).filter(x=>x.hp>0);return live.length===1&&live[0]===en}
 
   function prepare(h,en,opt={}){
     const c={bonus:0,ignore:0,notes:[],postBaseDamage:0};
@@ -60,9 +59,6 @@
         c.bonus+=dragonsteel.bonus;c.ignore=Math.max(c.ignore,dragonsteel.ignore);
         c.notes.push(...dragonsteel.notes);
       }
-    }
-    if(has(h,'EQ010')&&onlyEnemyInLocation(h,en)&&!roundUsed(h+':EQ010:Precise')){
-      c.bonus+=1;c.notes.push('Precise Strike +1');useRound(h+':EQ010:Precise');
     }
     if(has(h,'EQ056')&&!movedThisTurn(h)){
       if(!roundUsed(h+':EQ056:Heartseeker')){c.ignore+=2;c.notes.push('Heartseeker: ignore 2 Armor');useRound(h+':EQ056:Heartseeker')}

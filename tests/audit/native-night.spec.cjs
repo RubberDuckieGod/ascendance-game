@@ -46,7 +46,20 @@ async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,o
    const initGame=init;
    init=function(){
     const out=initGame.apply(this,arguments);
-    g.equipped[hero]={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+    if(weapon==='EQ010'){
+     const stock=g.equipmentDecks.Rare.indexOf(weapon);
+     if(stock<0)throw Error("Expected the finite Duelist's Rapier in Rare stock.");
+     g.equipmentDecks.Rare.splice(stock,1);
+     addInventoryItem(hero,weapon,'equipment');
+     equipInventoryItem(hero,'equipment:'+weapon);
+     unequipItem(hero,'Shield');
+     if(g.equipped[hero].Weapon!==weapon)throw Error("The carried Duelist's Rapier did not equip.");
+     if(!g.heroHand.some(card=>card.id==='H001-002')){
+      const index=g.heroDeck.findIndex(card=>card.id==='H001-002');
+      if(index<0)throw Error('Expected the printed Longsword Strike.');
+      g.heroHand.push(g.heroDeck.splice(index,1)[0]);
+     }
+    }else g.equipped[hero]={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
     if(twinBlades||lyraCard){
      const id=lyraCard||'H002-004',card=LYRA_CARDS.find(item=>item.id===id);
      g.lyraHand=[{...structuredClone(card),uid:twinBlades?'equipment-proof-twin-blades':'equipment-proof-lyra-card'},...g.lyraHand.filter(item=>item.id!==id).slice(0,4)];
@@ -622,4 +635,75 @@ test('Night’s Whisper grants its first Attack bonus and one extra turn in each
  const nextUse='Aldric:EQ044:'+next.active;
  await basicAttack(page);
  await expect.poll(read).toMatchObject({actions:3,hp:[],extra:'EQ044',uses:[first,nextUse],hand:before.hand+4});
+});
+
+
+test('EQ010 room Precise Strike excludes two Enemies and resets on an Orb of Ages turn in the same Round',async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ010',targets:[1,40],armor:1,orb:true});
+ try{
+  const {owner,pages,frames}=room;
+  const {round,base}=await owner.evaluate(()=>({round:g.round,base:activeAttackValue()-effArmor(g.tiles['0,0'].enemies[1])}));
+  expect(base).toBeGreaterThan(0);
+  const first=frames.length;
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:2,enemyHp:[40]});
+  await basicAttack(owner);
+  await expectBoth(pages,{start:1,actions:1,enemyHp:[39-base]});
+  await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await expectBoth(pages,{start:2,actions:3,enemyHp:[39-base]});
+  expect(await owner.evaluate(()=>g.round)).toBe(round);
+  await owner.locator('#hand').getByRole('button',{name:/Longsword Strike/}).first().click();
+  await expectBoth(pages,{start:2,actions:2,enemyHp:[38-2*base]});
+  await basicAttack(owner);
+  await expectBoth(pages,{start:2,actions:1,enemyHp:[38-3*base]});
+  const attacks=frames.slice(first).filter(frame=>frame.client===0&&frame.dir==='sent'&&frame.type==='COMBAT_COMMAND'&&frame.data.enemyEvents1074?.some(event=>event.attack?.isAttack));
+  expect(attacks).toHaveLength(4);
+  for(const packet of attacks)await expect.poll(()=>frames.find(frame=>frame.data?.id===packet.data.id&&/^COMBAT_COMMAND_(ACK|REJECTED)$/.test(frame.type))?.type).toBe('COMBAT_COMMAND_ACK');
+  const [multiple,firstTurn,extraTurn,repeat]=attacks.map(packet=>packet.data.enemyEvents1074[0].attack);
+  expect(multiple.preciseStrike1061).toBeUndefined();
+  expect(repeat.preciseStrike1061).toBeUndefined();
+  expect(firstTurn.preciseStrike1061).toMatchObject({turn:expect.stringMatching(/:Aldric:1$/),withoutBonus:base,minimum:1});
+  expect(extraTurn).toMatchObject({equipmentCard1061:'H001-002',equipmentCardUid1061:expect.any(String),
+   preciseStrike1061:{turn:expect.stringMatching(/:Aldric:2$/),withoutBonus:base,minimum:1}});
+  for(const page of pages)await expect.poll(()=>page.evaluate(()=>g.duelistRapier1061?.Aldric)).toBe(extraTurn.preciseStrike1061.turn);
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+test('EQ010 solo Precise Strike is consumed before the Armor floor and persists in a loaded save',async({page})=>{
+ const errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q003',['Aldric']);
+  lobbySetMultiplayerControls('local','PRECISE-SOLO','Aldric');lobbyClose();
+  const weapon='EQ010',deck=g.equipmentDecks.Rare,stock=deck.indexOf(weapon);
+  if(stock<0)throw Error("Expected the finite Duelist's Rapier in Rare stock.");
+  deck.splice(stock,1);
+  addInventoryItem('Aldric',weapon,'equipment');
+  equipInventoryItem('Aldric','equipment:'+weapon);
+  g.campaign.instanceId32537='precise-strike-solo';
+  g.tiles['0,0'].enemies=[{...encounterEnemy320('E001'),armor:30,hp:20,max:20,maxHp:20}];
+  g.adventureStarted32723=true;
+  render();
+ });
+ const view=()=>page.evaluate(()=>({
+  hp:g.tiles['0,0'].enemies[0].hp,actions:g.actions,round:g.round,turn:g.duelistRapier1061?.Aldric,
+  notices:g.adventureLog.filter(text=>text.includes('Precise Strike: +1 Attack')).length
+ }));
+ const initial=await view();
+ expect(initial).toMatchObject({hp:20,actions:3,notices:0});
+ expect(initial.turn).toBeUndefined();
+ await basicAttack(page);
+ await expect.poll(view).toMatchObject({hp:19,actions:2,notices:1,round:initial.round,turn:expect.stringContaining(':Aldric:')});
+ const afterFirst=await view();
+ await page.evaluate(()=>{
+  const save=JSON.parse(JSON.stringify(buildSaveFile('Duelist Rapier turn')));
+  applyLoadedSave(save);
+ });
+ expect(await view()).toEqual(afterFirst);
+ await basicAttack(page);
+ await expect.poll(view).toEqual({...afterFirst,hp:18,actions:1});
+ expect(errors).toEqual([]);
 });

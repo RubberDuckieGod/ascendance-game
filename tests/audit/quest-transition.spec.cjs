@@ -2468,6 +2468,92 @@ test('Quest transition: Q054 holds E100 at 14 and resolves each owner’s choice
  }finally{await connected.close()}
 });
 
+function prepareGhostFleetPennant({secondResolved=false}={}){
+ const party=[...g.partyHeroes];
+ init('Q053',party);
+ const watch={event:'WE018',quest:'Q052',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'ghost-fleet-pennant-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'ghost-fleet-pennant-native',currentQuest:'Q053',activeEvent:'WE018',day:2,downtime:false,
+  questStatus:{Q049:'Completed',Q051:'Failed',Q052:'Completed',Q053:'Available',Q054:'Available'},
+  lastQuestOutcome:watch,history:[watch],afterQuestExplore32920:{active:false,quest:'Q052'},
+  afterQuestExploreDismissed32920:{Q052:true},c5Doomtide:3,c5BreakwaterHolds:true});
+ const revealed=[['L181','1,0'],['L182','1,-1']];
+ for(const [id,key] of revealed){
+  const index=g.pool.findIndex(tile=>tile.id===id);
+  const tile=g.pool.splice(index,1)[0];
+  g.tiles[key]={...tile,revealed:true,visited:true,enemies:[]};
+  g.campaign.c56Quest.flags.revealed[id]=true;
+ }
+ if(secondResolved)for(const [id,objective] of Object.entries(g.campaign.c56Quest.objectives))if(id.startsWith('L181'))objective.hp=0;
+ g.tiles['0,0'].enemies=secondResolved?[]:[{...encounterEnemy320('E094'),enemyId:'E094'}];
+ Object.assign(ascStatusRules33627.position(g,party[0]),{x:1,y:secondResolved?-1:0});
+ ascStatusRules33627.body(g,party[0]).actions=3;
+ g.partyQuestItems=[];g.gold=37;g.round=3;g.phase='Hero Phase';g.activeHero=party[0];
+}
+function inspectPennant(game=g){
+ const c=game.campaign,q=c.c56Quest,hero=game.partyHeroes[0];
+ return {status:c.questStatus.Q053,doomtide:c.c5Doomtide,released:c.c5GhostFleetReleased===true,
+  anchors:Object.fromEntries(Object.entries(q.objectives).map(([id,objective])=>[id,objective.hp])),
+  items:(game.partyQuestItems||[]).map(item=>typeof item==='string'?item:item.id),
+  ghosts:Object.values(game.tiles).flatMap(t=>t.enemies||[]).filter(enemy=>enemy.hp>0&&enemy.enemyId==='E094').length,
+  hand:(hero==='Aldric'?game.heroHand:ascStatusRules33627.body(game,hero).hand).length,
+  awards:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q053').map(receipt=>receipt.questItems),
+  history:c.history.filter(row=>row.quest==='Q053').map(row=>row.outcome)};
+}
+const pennantAnchor=(page,id)=>page.locator(`#questObjectiveStatus button[data-q053-anchor="${id}"]`);
+
+test('Ghost Fleet Pennant: solo paid Anchors earn the unique Pennant and cancel the first Q054 Bell reinforcement',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareGhostFleetPennant.toString());
+ const read=()=>page.evaluate(inspectPennant),start=await read();
+ expect(start).toMatchObject({doomtide:3,anchors:{'L181#0':1,'L181#1':1},items:[],ghosts:1});
+ await pennantAnchor(page,'L181#0').click({timeout:5000});
+ await expect.poll(read).toMatchObject({doomtide:3,anchors:{'L181#0':0,'L181#1':1},items:[],ghosts:1,hand:start.hand+1});
+ await pennantAnchor(page,'L181#1').click({timeout:5000});
+ await expect.poll(read).toMatchObject({status:'Completed',doomtide:2,released:true,items:['LT181'],ghosts:0,history:['Completed']});
+ await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
+ await beginCathedral(page);
+ expect(await page.evaluate(()=>({items:g.partyQuestItems,released:g.campaign.c56Quest.flags.ghostFleetReleased})))
+  .toEqual({items:['LT181'],released:true});
+ await cathedralBellButton(page,'L183#0').click();
+ await cathedralBellButton(page,'L183#0').click();
+ const cathedral=()=>page.evaluate(()=>({item:g.partyQuestItems,bell:g.campaign.c56Quest.objectives['L183#0'].hp,
+  used:g.campaign.c56Quest.flags.ghostCancelUsed,enemies:g.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.enemyId)}));
+ const expected={item:['LT181'],bell:0,used:true,enemies:['E100','E096','E098']};
+ await expect.poll(cathedral).toEqual(expected);
+ const saved=await page.evaluate(()=>buildSaveFile('Cathedral Below — earned Ghost Fleet Pennant'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(cathedral).toEqual(expected);
+});
+
+test('Ghost Fleet Pennant: hosted paid Wreckfield Anchor grants one Pennant and one Doomtide reduction after rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,
+  prepare:prepareGhostFleetPennant,prepareArgs:{secondResolved:true}});
+ const [host,peer]=connected.pages;
+ try{
+  await claimBreakwaterTurn(host,'Aldric');
+  const inspect=async page=>page.evaluate(inspectPennant,await canonical(page));
+  const prior=await inspect(host);
+  expect(prior).toMatchObject({status:'Available',doomtide:3,released:false,anchors:{'L181#0':0,'L181#1':0,'L182#0':1},items:[],history:[]});
+  await expect(host.locator('#questObjectiveStatus')).toContainText('Ghost Fleet Pennant revealed');
+  await pennantAnchor(host,'L182#0').click({timeout:5000});
+  const earned={status:'Completed',doomtide:2,released:true,anchors:{'L181#0':0,'L181#1':0,'L182#0':0},
+   items:['LT181'],history:['Completed'],awards:[['LT181']]};
+  await expect.poll(()=>inspect(host)).toMatchObject(earned).catch(async error=>{
+   const trace=await host.evaluate(()=>({campaign:{status:g.campaign.questStatus.Q053,last:g.campaign.lastQuestOutcome,resolved:g.campaign.c56Quest.resolved},
+    bound:mpMode,revision:mpRoomRevision,turn:ascRoomTurn33618.state(),log:g.adventureLog.slice(0,8),
+    replies:questPackets.slice(-22).map(message=>({type:message.type,rev:message.revision,reason:message.data?.reason,
+     action:message.data?.result?.anchorId,victory:message.data?.result?.completed}))}));
+   throw new Error(JSON.stringify(trace),{cause:error});
+  });
+  await expect.poll(()=>peer.evaluate(inspectPennant)).toMatchObject(earned);
+  await rejoinBeaconOrChains(peer,connected.code,'Q053');
+  await expect.poll(()=>inspect(peer)).toMatchObject(earned);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: Q054 Ghost Fleet aid cancels the first odd Bell reinforcement and persists in a solo save',async({page})=>{
  await open(page);
  await page.evaluate(source=>{
