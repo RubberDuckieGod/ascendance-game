@@ -270,3 +270,86 @@ for(const online of [false,true])test(`Arrows of the Dead arrivals trigger Arcan
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
+
+function stageArrowsMove(online){
+ const plaza=g.tiles['0,0'],ossuary=g.tiles['1,0'],card=g.encDeck[0];
+ if(online){
+  const archive=g.pool.find(tile=>tile.id==='L084');
+  if(!archive?.edges?.S||!plaza.edges.N)throw Error('Expected Buried Plaza–Sealed Archive connection.');
+  g.tiles['0,-1']={...archive,revealed:true,visited:true,revealResolved:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile.id!==archive.id);
+  g.hero={x:0,y:0};g.conditions=['Hasted'];
+ }else{
+  const crypt=g.pool.find(tile=>tile.id==='L079');
+  if(!crypt?.edges?.E||!plaza.edges?.W)throw Error('Expected Forgotten Crypt–Buried Plaza connection.');
+  g.pool=g.pool.filter(tile=>tile.id!==crypt.id);
+  g.tiles={'0,0':{...crypt,revealed:true,visited:true,revealResolved:true,enemies:[]},
+   '1,0':{...plaza,revealed:true,visited:false,revealResolved:true,enemies:[]}};
+  g.pool.push(ossuary);
+  const actor=ascStatusRules33627.body(g,'Vaelis');actor.conditions=['Hidden'];actor.actions=6;
+ }
+ g.encDeck=[card];render();
+ const state=serializableGameState();if(online)state.adventureStarted32723=true;
+ return state;
+}
+function moveArrowsView(hero){
+ const actor=ascStatusRules33627.body(g,hero),position=ascStatusRules33627.position(g,hero);
+ const receipt=Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN040');
+ return {position:[position.x,position.y],actions:actor.actions,firstMove:receipt?.firstMove||null,stage:receipt?.stage||null,
+  foes:Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>enemy.hp>0&&enemy.encounterToken===receipt?.token).length,
+  lastLog:g.adventureLog.slice(0,14)};
+}
+for(const online of [false,true])test(`Arrows of the Dead charges the first native voluntary Move once in ${online?'two-client play':'solo play'}`,async({browser},info)=>{
+ test.setTimeout(38000);
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [vaelis,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ try{
+  await Promise.all([vaelis,peer].filter(Boolean).map(page=>open(page,wire)));
+  for(const page of [vaelis,peer].filter(Boolean))page.on('websocket',socket=>{
+   for(const event of ['framesent','framereceived'])socket.on(event,frame=>{
+    let message;try{message=JSON.parse(frame.payload)}catch{return}
+    if(message.data?.arrowsMovePayment1061||message.data?.enemyMoves1074?.length||/^(?:TURN|HERO)_COMMAND_(?:REJECTED|ACK)$/.test(message.type))wire.push(message);
+   });
+  });
+  await vaelis.evaluate(seedArrows,online);
+  const saved=await vaelis.evaluate(stageArrowsMove,online),room=`ARROWSMOVE${Date.now()}`;
+  if(peer){
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:saved}));
+   await join(vaelis,room,'Vaelis');await join(peer,room,'Aldric');
+  }
+  const mover=peer||vaelis,hero=online?'Aldric':'Vaelis';
+  const click=(page,key)=>page.locator(`.tile[data-key="${key}"] .tname`).click({timeout:6500});
+  await click(vaelis,'1,0');
+  await expect(vaelis.locator('#encName')).toHaveText('Arrows of the Dead');
+  await vaelis.locator('#resolveEnc').click();
+  await expect.poll(()=>mover.evaluate(moveArrowsView,hero)).toMatchObject({stage:'combat',foes:3,firstMove:null});
+  const firstVisit=vaelis.locator('#firstVisitDialog1061[open]');
+  if(peer||await firstVisit.isVisible()){
+   await firstVisit.getByRole('button',{name:/Vaelis.*(?:True Sight|gain|recover)|Decline|Continue/i}).first().click({timeout:8000});
+   await expect(firstVisit).toBeHidden();
+  }
+  if(peer){
+   await pass(vaelis);await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  }
+  const actionBefore=(await mover.evaluate(moveArrowsView,hero)).actions;
+  const observer=peer?vaelis:mover;
+  const destination=peer?'0,-1':'0,0',second=peer?'0,0':'1,0';
+  await click(mover,destination);
+  await expect.poll(()=>observer.evaluate(moveArrowsView,hero)).toMatchObject({actions:actionBefore-2,
+   position:destination.split(',').map(Number),firstMove:{hero,round:1},foes:3});
+  await click(mover,second);
+  await expect.poll(()=>observer.evaluate(moveArrowsView,hero)).toMatchObject({actions:actionBefore-3,
+   position:second.split(',').map(Number),firstMove:{hero,round:1}});
+  if(peer){
+   const spend=wire.find(message=>message.type==='TURN_COMMAND'&&message.data.arrowsMovePayment1061)?.data;
+   expect(spend).toMatchObject({delta:-2,arrowsMovePayment1061:{fromKey:'0,0',toKey:'0,-1',ordinary:true,quote:{cost:1}}});
+   await mover.reload({waitUntil:'domcontentloaded'});await join(mover,room,'Aldric');
+   await expect.poll(()=>mover.evaluate(moveArrowsView,hero)).toMatchObject({actions:actionBefore-3,firstMove:{hero,round:1}});
+  }
+ }catch(error){
+  const views=await Promise.all([vaelis,peer].filter(Boolean).map(page=>page.evaluate(moveArrowsView,online?'Aldric':'Vaelis').catch(()=>null)));
+  await info.attach('Arrows of the Dead voluntary Move costs',{body:JSON.stringify({wire,views}),contentType:'application/json'});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});

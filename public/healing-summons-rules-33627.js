@@ -295,12 +295,13 @@ const enemyRules1074=()=>typeof module==='object'&&module.exports?require('./ene
 function preview(g,h,args={}){
  const plan=previewBase(g,h,args);if(plan.error||!plan.tileKey||!['H003-015','H003-016','H003-017','H010-015','H010-016'].includes(args.cardId))return plan;
  const W=enemyRules1074();if(!W)return plan;const moved=args.cardId==='H003-016'?[h,plan.allyHero]:[h];
- for(const who of moved){const cost=W.moveCost(g,who,plan.tileKey,{free:true});if(!cost.allowed)return {error:cost.error};const b=body(g,who),available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-(who===h?plan.cost:0);if(available<cost.cost)return {error:who+' needs '+cost.cost+' additional Action for this card-granted Move.'}}
+ for(const [index,who] of moved.entries()){const cost=W.moveCost(g,who,plan.tileKey,{free:true,arrowsMove:index===0});if(!cost.allowed)return {error:cost.error};const b=body(g,who),available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-(who===h?plan.cost:0);if(available<cost.cost)return {error:who+' needs '+cost.cost+' additional Action for this card-granted Move.'}}
  return plan;
 }
 function moveHero1074(g,h,tileKey,context){
- const W=enemyRules1074(),fromKey=key(position(g,h)),[x,y]=tileKey.split(',').map(Number);if(W){const cost=W.moveCost(g,h,tileKey,{free:true});body(g,h).actions=Math.max(0,Number(body(g,h).actions||0)-cost.cost)}
- Object.assign(position(g,h),{x,y});if(W){W.heroMoved(g,h,fromKey);(context.enemyEntries1074??=[]).push({hero:h,fromKey,toKey:tileKey})}
+ const W=enemyRules1074(),fromKey=key(position(g,h)),[x,y]=tileKey.split(',').map(Number),cost=W?.moveCost(g,h,tileKey,{free:true});
+ if(cost)body(g,h).actions=Math.max(0,Number(body(g,h).actions||0)-cost.cost);
+ Object.assign(position(g,h),{x,y});if(W){W.heroMoved(g,h,fromKey,{arrowsMove:cost.arrows});(context.enemyEntries1074??=[]).push({hero:h,fromKey,toKey:tileKey})}
 }
 function log(g,text,context){if(context.log)context.log(text);else(g.adventureLog??=[]).push(text)}
 function runtime(g){if(!record(g.heroAbilityRuntime3362))g.heroAbilityRuntime3362={};const r=g.heroAbilityRuntime3362;for(const k of ['round','quest','turn','buffs','counters','flags'])if(!record(r[k]))r[k]={};return r}
@@ -782,7 +783,7 @@ function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false
   const terrainCost=Number(difficult&&!sureFooting),cost=enemy.cost+hazards.cost+terrainCost;
   const moveActions=1+terrainCost;
   if(freeAbilityMove&&W.S.heavyMoveError(g,h,moveActions))return [];
-  return enemy.allowed&&available>=cost?[{...row,cost,sureFooting,hazards:hazards.tokens,...(freeAbilityMove?{moveActions}:{})}]:[];
+  return enemy.allowed&&available>=cost?[{...row,cost,sureFooting,hazards:hazards.tokens,...(enemy.arrows?{arrows:enemy.arrows}:{}),...(freeAbilityMove?{moveActions}:{})}]:[];
  });
 }
 function finaleEnemyId(g,en){return String(en.roomEnemyId3301||enemyRules1074().uid(g,en))}
@@ -810,7 +811,7 @@ function perfectFinaleHop(g,h,receipt,move,args,context,{footwork=false,ability}
   if(!hazard.tokens.length)hazard.cleared=true;
  }
  Object.assign(position(g,h),{x,y});
- W.heroMoved(g,h,fromKey);
+ W.heroMoved(g,h,fromKey,{arrowsMove:move.arrows});
  if(!footwork&&receipt){receipt.steps++;receipt.entered=tileKey}
  log(g,(ability||(footwork?'Fancy Footwork':'Perfect Finale'))+': '+h+' moves to '+g.tiles[tileKey].name+'.',context);
  entryPassives(g,[h],tileKey,args,context,h);

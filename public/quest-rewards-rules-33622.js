@@ -510,6 +510,13 @@
    c.c5SwiftDescent=true;
   else delete c.c5SwiftDescent;
  }
+ const crownshardFacts={Q063:'c6FirstCrownshard',Q064:'c6SecondCrownshard',Q066:'c6ThirdCrownshard'};
+ function preserveCrownshardFacts(before,after,receipt){
+  for(const [id,field] of Object.entries(crownshardFacts)){
+   if(receipt?.quest===id||before.campaign.questStatus?.[id]==='Completed'||matchingReceipt(before,id))after.campaign[field]=true;
+   else delete after.campaign[field];
+  }
+ }
  function completion(before,after,options={}){
   const c=before?.campaign,p=after?.campaign,last=p?.lastQuestOutcome;
   if(!c||!p||last?.outcome!=='Completed')return {ignored:true};
@@ -520,6 +527,8 @@
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
   if(qid==='Q004'&&!(options.phaseResult?q004Rules()?.chiefPhaseProof(before,after,options.q004ChiefDefeat):q004Rules()?.chiefVictory(before)))
    return {error:'Q004 requires the confirmed defeat of its Goblin War Chief.'};
+  if(qid==='Q017'&&before.roomAuthority3300&&!partyResourceSources()?.questLedgerVictory(before))
+   return {error:'Destroy the Supply Caches, gain the Quiet Crown Ledger, and return to Urban ground.'};
   if(qid==='Q015'&&before.roomAuthority3300&&!partyResourceSources()?.witnessVictory(before))
    return {error:'Escort the living Witness to the unlocked Watch Barracks and resolve the current Hunters roll.'};
   if(qid==='Q036'&&(!mountainHeartChoices.includes(options.mountainHeartChoice)||!mountainHeartReady(before)))return {error:'Resolve the Mountain Heart choice before completing Q036.'};
@@ -527,6 +536,8 @@
   if(qid==='Q039'&&before.roomAuthority3300&&!worldRules()?.q039Victory(options.phaseResult?after:before))return {error:'Destroy all Root Veins and defeat the Blightheart Matron before claiming the Sample.'};
   if(qid==='Q045'&&before.roomAuthority3300&&!worldRules()?.q045Victory(before)&&
      !(options.phaseResult&&worldRules()?.q045Victory(after,{settled:true})))return {error:'Destroy all Feeding Roots and defeat the Cathedral Treant before claiming the Heartseed Core.'};
+  if(qid==='Q063'&&before.roomAuthority3300&&!worldRules()?.q063Victory(before)&&
+     !(options.phaseResult&&worldRules()?.q063Victory(after,{settled:true})))return {error:'Destroy all Solar Seals and defeat the Cinder Seer before claiming the Crownshard of Dawn.'};
   if(qid==='Q048'&&(!hollowBloomChoices.includes(options.hollowBloomChoice)||!hollowBloomReady(before)))return {error:'Resolve the Hollow Bloom choice before completing Q048.'};
   if(qid==='Q060'){
    const proof=drownedTideReady(before)&&drownedTide.readEvidence(before);
@@ -626,9 +637,14 @@
    if(found.quest==='Q052')receipt.q052Breakwater=clone(found.last.q052Breakwater);
    if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(after,before);
    if(found.quest==='Q012'&&options.goblinBannerEvidence&&gainAncientBanner(after,'Q012-victory',receipt.day))receipt.questItems=[ancientBanner];
+   if(found.quest==='Q063'){
+    after.partyQuestItems=(after.partyQuestItems||[]).filter(item=>(typeof item==='string'?item:item?.id)!=='LT186');
+    after.partyQuestItems.push('LT186');receipt.questItems=['LT186'];
+   }
    after.campaign.questRewardReceipts33622={...receipts(before),[found.key]:{...receipt,adopted:true}};
    after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
    preserveDrownedTideCarryover(before,after,receipt);
+   preserveCrownshardFacts(before,after,receipt);
    return {changed:true,adopted:true,receipt:clone(after.campaign.questRewardReceipts33622[found.key])};
   }
   trial.gold=Number(trial.gold||0)+gold;trial.xp??={};trial.levels??={};
@@ -685,6 +701,7 @@
    final.q012Trophies1061=trophies;
   }
   for(const key of ['factionReputation3342','questRewardReceipts33622','questRewardEquipmentOwed33622'])before.campaign[key]=c[key];
+  preserveCrownshardFacts(before,after,final);
   return {changed:true,receipt:clone(final),unavailableEquipment:clone(owed)};
  }
  function preserve(before,after){
@@ -709,6 +726,7 @@
     else delete after.campaign[effect];
    }
    preserveDrownedTideCarryover(before,after);
+   preserveCrownshardFacts(before,after);
   }
   for(const receipt of Object.values(receipts(before)))if(receipt.instance===instance(before)){after.campaign.questStatus??={};after.campaign.questStatus[receipt.quest]='Completed'}
   return after;

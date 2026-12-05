@@ -58,7 +58,7 @@
   (actor.discard??=[]).push(plan.card);
   Object.assign(status().position(g,h),{x,y});
   g[field]={id:context.commandId,scope:scope(g),stage:'primary',fromKey,tileKey,cardUid:request.cardUid,attacks:[]};
-  world().heroMoved(g,h,fromKey,context);
+  world().heroMoved(g,h,fromKey,{...context,arrowsMove:selected.arrows});
   healing().entryPassives(g,[h],tileKey,request,context,h);
   context.log?.(`Rampage: Garruk moves to ${dest.name} and discards Rampage.`);
   const entryReceipt=healing().makeEntryReceipt(g,h,tileKey,context);

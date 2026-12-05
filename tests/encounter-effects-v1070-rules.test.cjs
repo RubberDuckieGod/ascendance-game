@@ -913,3 +913,56 @@ test('Arrows of the Dead uses the printed Ambush roster and only its first canon
   assert.deepEqual(E.settleHazardCombat(after,{drawLoot}),[]);
  }
 });
+
+test('Arrows of the Dead charges the party once for its first voluntary Move and expires with its own Encounter',()=>{
+ const W=require('../public/enemy-world-v1074.js'),encounter=card('EN040'),start=fixture(encounter);
+ Object.assign(start.tiles['0,0'],{id:'L082',revealed:true});
+ Object.assign(start.tiles['1,0'],{id:'L080',revealed:true});
+ const low=play(start,pending(encounter,4)).game,high=play(start,pending(encounter,5)).game;
+ assert.equal(W.moveCost(low,'Aldric','1,0').cost,0);
+ const receipt=Object.values(high.printedHazardCombat1070)[0];
+ const expected={ids:[receipt.id],cost:1,road:false};
+ assert.deepEqual(W.moveCost(high,'Aldric','1,0',{moveAction:true}).arrows,expected);
+ assert.deepEqual(W.moveCost(high,'Rowan','1,0',{free:true,moveAction:true}).arrows,expected);
+ assert.equal(W.moveCost(high,'Aldric','1,0',{forced:true}).cost,0);
+ assert.equal(W.moveCost(high,'Aldric','1,0',{arrowsMove:false}).cost,0);
+ assert.equal(W.heroMoved(high,'Rowan','0,0',{arrowsMove:expected}),false);
+ assert.equal(W.moveUnit(high,{type:'moveHero',targetId:'Aldric',toKey:'1,0',forced:true}),true);
+ assert.equal(receipt.firstMove,undefined);
+ const stale=structuredClone(high);
+ const moved=E.arrowsMove(high,'0,0','1,0');
+ high.heroRuntimeStates.Rowan.x=1;high.heroRuntimeStates.Rowan.actions-=moved.cost;
+ W.heroMoved(high,'Rowan','0,0',{arrowsMove:moved});
+ assert.deepEqual(receipt.firstMove,{hero:'Rowan',round:1});
+ assert.equal(W.moveCost(high,'Aldric','0,0',{moveAction:true}).cost,0);
+ assert.equal(high.heroRuntimeStates.Rowan.actions,2);
+ E.preserve(high,stale);
+ assert.deepEqual(E.arrowsMoveState(stale),{[receipt.id]:receipt.firstMove});
+ stale.round++;
+ assert.equal(W.moveCost(stale,'Aldric','0,0').cost,0);
+ const road=play(start,pending(encounter,5)).game;road.tiles['0,0'].id='L052';
+ const waiver=W.moveCost(road,'Aldric','1,0',{moveAction:true}).arrows;
+ assert.equal(waiver.cost,0);assert.equal(waiver.road,true);
+ road.hero.x=1;W.heroMoved(road,'Aldric','0,0',{arrowsMove:waiver});
+ assert.equal(road.tiles['0,0'].royalHighwayRound1063,1);
+ assert.equal(W.moveCost(road,'Rowan','1,0',{moveAction:true}).cost,0);
+ const dead=play(start,pending(encounter,7)).game;dead.tiles['0,0'].enemies=[];
+ assert.equal(W.moveCost(dead,'Aldric','1,0').cost,0);
+});
+
+test('An Ambush charges only the first Hero in Elara’s native two-Hero Move',()=>{
+ const H=require('../public/healing-summons-rules-33627.js'),encounter=card('EN040'),start=fixture(encounter);
+ Object.assign(start.tiles['0,0'],{id:'L082',revealed:true});
+ Object.assign(start.tiles['1,0'],{id:'L080',revealed:true,visited:true});
+ const g=play(start,pending(encounter,5)).game;
+ g.tiles['0,1']={id:'L079',name:'Forgotten Crypt',revealed:true,edges:{N:1},enemies:g.tiles['0,0'].enemies.splice(0)};
+ g.tiles['0,0'].edges.S=1;
+ g.partyHeroes.push('Elara');g.activeHero='Elara';g.actions=0;
+ g.heroRuntimeStates.Elara={x:0,y:0,hp:6,maxHp:10,actions:2,conditions:[],
+  hand:[{id:'H003-016',uid:'shepherd-first-ambush',cost:1,speed:'Action'}],deck:[],discard:[]};
+ const result=H.playCard(g,'Elara',{cardId:'H003-016',cardUid:'shepherd-first-ambush',tileKey:'1,0',allyHero:'Aldric',healHero:'Aldric'});
+ assert.equal(result.error,undefined,result.error);
+ assert.equal(g.heroRuntimeStates.Elara.x,1);assert.equal(g.hero.x,1);
+ assert.equal(g.heroRuntimeStates.Elara.actions,0);assert.equal(g.actions,0);
+ assert.deepEqual(Object.values(E.arrowsMoveState(g)),[{hero:'Elara',round:1}]);
+});

@@ -49,7 +49,11 @@ function protectedLocation(game,tile){
   return lastNeededCard(game,tile,forest,3-Number(generic?.counters?.trails||0));
  }
  if(quest==='Q008')return lastNeededCard(game,tile,candidate=>['L019','L020'].includes(cardId(candidate))||candidate?.traits?.some(trait=>/Goblin Structure/i.test(trait)),2-Number(generic?.counters?.engines||0));
- if(quest==='Q017')return lastNeededCard(game,tile,candidate=>guildhallCacheSites.includes(cardId(candidate)),Number(generic?.counters?.cacheTarget||3)-Number(generic?.flags?.cacheLocs?.length||0));
+ if(quest==='Q017'){
+  const flags=generic?.flags||{},revealed=flags.cacheLocs?.length||0;
+  if(flags.cellarUnlocked&&flags.cellarEntrance1061===id&&!revealed)return true;
+  return lastNeededCard(game,tile,candidate=>guildhallCacheSites.includes(cardId(candidate)),Number(generic?.counters?.cacheTarget||3)-revealed);
+ }
  if(quest==='Q023')return lastNeededCard(game,tile,candidate=>buriedCitySites.includes(cardId(candidate)),3-Number(generic?.flags?.buriedReveals||0));
  if(quest==='Q035')return lastNeededCard(game,tile,candidate=>locations.q035Qualifying.includes(cardId(candidate)),locations.q035RevealNeed(game)-locations.q035RevealedRoute(game).length);
  if(quest==='Q039')return lastNeededCard(game,tile,candidate=>['L137','L138'].includes(cardId(candidate)),1-Object.values(game.tiles||{}).filter(location=>['L137','L138'].includes(cardId(location))&&location.revealed!==false&&!location.unrevealed&&!location.faceDown).length);

@@ -4275,3 +4275,114 @@ test('Heartseed Core: a real room pays the next Choked route tax and its one wai
   await expect.poll(()=>peer.evaluate(heartseedCoreView)).toMatchObject({where:[0,-1],actions:before.actions-3,receipt:used,choked:['L156']});
  }finally{await connected.close()}
 });
+
+function prepareCrownshardQuest({lateRoom=false}={}){
+ const party=[...g.partyHeroes];init('Q063',party);
+ const road={event:'WE021',quest:'Q061',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'crownshard-victory',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'crownshard-victory',activeEvent:'WE021',day:2,downtime:false,
+  questStatus:{Q061:'Completed',Q062:'Available',Q063:'Available'},lastQuestOutcome:road,history:[road],c6Sunfall:4});
+ g.partyQuestItems=[];g.xp.Aldric=7700;g.levels.Aldric=12;
+ g.equipped.Aldric.Weapon='EQ008';addInventoryItem('Aldric','EQ008','equipment',1);
+ g.equipped.Aldric.Armor='EQ093';addInventoryItem('Aldric','EQ093','equipment',1);
+ g.hp=heroMaxHp('Aldric');
+ const tomb=g.pool.find(tile=>tile.id==='L215');
+ g.pool=[tomb,...g.pool.filter(tile=>tile!==tomb)];
+ if(lateRoom){
+  g.tiles['0,-1']={...structuredClone(tomb),enemies:[],revealed:true,visited:true,revealResolved:true};
+  g.pool.shift();genericQuestReveal(g.tiles['0,-1'],0,-1);
+  const seer=g.tiles['0,-1'].enemies.find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E115');
+  g.tiles['0,-1'].enemies=[seer];seer.hp=15;
+  const seals=Object.values(g.campaign.c56Quest.objectives);
+  for(const seal of seals.slice(0,-1))seal.hp=0;
+  seals.at(-1).hp=1;
+  g.hero={x:0,y:-1};g.activeHero=g.turnHero='Aldric';g.round=4;g.phase='Hero Phase';g.actions=3;
+ }
+}
+
+function inspectCrownshard(game=g){
+ const campaign=game.campaign,quest=campaign.c56Quest;
+ return {quest:campaign.currentQuest,status:campaign.questStatus[campaign.currentQuest],items:game.partyQuestItems,
+  sunfall:campaign.c6Sunfall,actions:game.actions,first:campaign.c6FirstCrownshard===true,
+  second:campaign.c6SecondCrownshard===true,third:campaign.c6ThirdCrownshard===true,cache:quest.flags.crownshardCache===true,
+  objectives:Object.values(quest.objectives).map(row=>row.hp),
+  seer:Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E115')?.hp??0,
+  receipts:Object.values(campaign.questRewardReceipts33622||{}).filter(row=>['Q063','Q064','Q066'].includes(row.quest))};
+}
+
+async function crownshardFight(page,connected){
+ await page.evaluate(()=>{Math.random=()=>0.999});
+ for(let strike=0;strike<3;strike++){
+  const before=await page.evaluate(inspectCrownshard);
+  if(!before.seer||before.status==='Completed')break;
+  if(connected&&before.actions===0)await finishDeepheartRound(connected);
+  await expect.poll(async()=>{
+   await declineEnemyReaction(page);
+   if(await page.locator('#attack').isEnabled())return 'ready';
+   return page.evaluate(()=>JSON.stringify({phase:g.phase,hero:controlledHero(),actions:heroActionCount('Aldric'),
+    hp:g.hp,busy:busy(),turn:ascRoomTurn33618.state()?.turnHero,position:g.hero,conditions:g.conditions,
+    messages:questPackets.slice(-8).map(msg=>[msg.type,msg.data?.reason])}));
+  }).toBe('ready');
+  await page.locator('#attack').click();
+  await expect.poll(async()=>{
+   await declineEnemyReaction(page);
+   return (await page.evaluate(inspectCrownshard)).seer;
+  },{timeout:10000}).toBeLessThan(before.seer);
+ }
+}
+
+test('Crownshard of Dawn: the paid Q063 Tomb and Cinder Seer award one shard, and the later Vault records a separate recovery',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareCrownshardQuest.toString());
+ await deepCoastExplore(page,['L215'],'N');
+ await declineDeepheartVisit(page);
+ expect(await page.evaluate(inspectCrownshard)).toMatchObject({quest:'Q063',objectives:[2,2],seer:30,items:[],first:false});
+ await page.evaluate(()=>{
+  // A legal late fight checkpoint after the other defenders and one Seal were cleared.
+  const tomb=g.tiles['0,-1'],seer=tomb.enemies.find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E115');
+  tomb.enemies=[seer];seer.hp=15;
+  const seals=Object.values(g.campaign.c56Quest.objectives);seals[0].hp=0;seals[1].hp=1;
+  g.hero={x:0,y:-1};g.round=4;g.phase='Hero Phase';g.actions=3;render();
+ });
+ const objective=page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/});
+ await objective.click();
+ await expect.poll(()=>page.evaluate(inspectCrownshard)).toMatchObject({quest:'Q063',objectives:[0,0],seer:15,items:[],first:false,actions:2});
+ await crownshardFight(page);
+ await expect.poll(()=>page.evaluate(inspectCrownshard)).toMatchObject({quest:'Q063',status:'Completed',items:['LT186'],first:true,second:false,third:false,sunfall:3});
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click();
+ await page.locator('#questTransition').getByRole('button',{name:'Advance to WE022',exact:true}).click();
+ await beginBeaconOrChains(page,'Q064');
+ await page.evaluate(()=>{
+  g.pool.sort((a,b)=>Number(b.id==='L216')-Number(a.id==='L216'));render();
+ });
+ await deepCoastExplore(page,['L216'],'N');
+ await declineDeepheartVisit(page);
+ expect(await page.evaluate(inspectCrownshard)).toMatchObject({quest:'Q064',objectives:[2,2],items:['LT186'],first:true,second:false});
+ await page.evaluate(()=>{
+  const vault=g.tiles['0,-1'];vault.enemies=[];
+  const locks=Object.values(g.campaign.c56Quest.objectives);locks[0].hp=0;locks[1].hp=1;
+  g.hero={x:0,y:-1};g.actions=3;render();
+ });
+ await objective.click();
+ await expect.poll(()=>page.evaluate(inspectCrownshard)).toMatchObject({quest:'Q064',status:'Completed',cache:true,
+  objectives:[0,0],items:['LT186'],first:true,second:true,third:false});
+});
+
+test('Crownshard of Dawn: a hosted Q063 victory earns one stored shard after the paid last Seal and survives rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareCrownshardQuest,
+  prepareArgs:{lateRoom:true},restoreRound:4});
+ const [host,peer]=connected.pages;
+ const read=async()=>host.evaluate(inspectCrownshard,await canonical(host));
+ try{
+  await claimDeepheartTurn(host,'Aldric');
+  await expect.poll(read).toMatchObject({quest:'Q063',objectives:[0,0,1],seer:15,items:[],first:false,actions:3});
+  await host.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  await expect.poll(read).toMatchObject({quest:'Q063',objectives:[0,0,0],seer:15,items:[],first:false,actions:2});
+  await crownshardFight(host,connected);
+  await expect.poll(read).toMatchObject({quest:'Q063',status:'Completed',items:['LT186'],first:true,second:false,sunfall:3,
+   receipts:[{quest:'Q063',questItems:['LT186']}] });
+  await rejoinBeaconOrChains(peer,connected.code,'Q063');
+  await expect.poll(()=>peer.evaluate(inspectCrownshard)).toMatchObject({quest:'Q063',status:'Completed',items:['LT186'],first:true});
+ }finally{await connected.close()}
+});
