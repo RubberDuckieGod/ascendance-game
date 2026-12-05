@@ -234,3 +234,164 @@ test('Hunter’s Quiver: native Q025 opens actual Ironhaven, three earned feathe
   await expect.poll(()=>peer.evaluate(inspectIronhaven)).toEqual(after);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+function fletchingStock(game=g){
+ const qty=id=>game.inventory.Aldric.filter(row=>row.id===id).reduce((sum,row)=>sum+row.qty,0);
+ return {bundle:qty('LT192'),feathers:qty('LT089'),yew:qty('LT044'),silk:qty('LT054'),
+  actions:game.roomAuthority3300?.actions?.Aldric??game.actions,gold:game.gold,
+  discard:game.lootDiscard.filter(id=>['LT089','LT044','LT054','LT192'].includes(id)),
+  supply:game.lootDeck.filter(id=>id==='LT192').length,armed:!!game.owlbearFletching1061?.Aldric,
+  target:game.tiles['1,0']?.enemies?.[0]?.hp??0};
+}
+
+function fletchingWorkshop(game=g){
+ const c=game.campaign,end={quest:'Q004',event:'WE002',day:1,outcome:'Completed'};
+ game.tiles={'0,0':game.tiles['0,0']};
+ game.tiles['0,0'].enemies=[];
+ for(const body of [game.hero,game.heroRuntimeStates?.Aldric])if(body)Object.assign(body,{x:0,y:0});
+ Object.assign(c,{day:2,downtime:true,lastQuestOutcome:end,history:[end],afterQuestExplore32920:{active:false},
+  afterQuestExploreDismissed32920:{Q004:true},serviceAccess:{L000:true},professionMastery3280:{Blacksmithing:5}});
+ c.questStatus.Q004='Completed';
+ for(const id of ['LT044','LT054']){
+  const index=game.lootDeck.indexOf(id);if(index<0)throw Error('Missing supporting material '+id);
+  game.lootDeck.splice(index,1);game.inventory.Aldric.push({key:`loot:${id}`,kind:'loot',id,qty:1});
+ }
+}
+async function makeBundle(page){
+ const before=await page.evaluate(fletchingStock);
+ await act(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await act(page.locator('#invTabDowntime'));
+ await act(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
+ await act(page.locator('#invTabCrafting'));
+ await page.locator('#craftSearch').fill('CR179');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR179 — Owlbear Fletching'});
+ await expect(recipe).toContainText('30 Gold');await expect(recipe).toContainText('Bowyer Bench');
+ await act(recipe.getByRole('button',{name:'Craft',exact:true}));
+ await expect.poll(()=>page.evaluate(fletchingStock)).toMatchObject({feathers:0,yew:0,silk:0,bundle:1,supply:0,
+  gold:before.gold-30,actions:before.actions,discard:['LT089','LT089','LT089','LT044','LT054']});
+}
+function fletchingArena(game=g){
+ game.campaign.downtime=false;
+ game.campaign.currentQuest='Q003';
+ game.campaign.questStatus.Q003='Available';
+ game.activeHero=game.turnHero='Aldric';
+ game.actions=3;
+ if(game.passedHeroes32521)delete game.passedHeroes32521.Aldric;
+ game.equipped.Aldric={Weapon:'EQ045',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ game.equipmentDecks.Common=game.equipmentDecks.Common.filter(id=>id!=='EQ045');
+ const origin=game.tiles['0,0'];
+ origin.edges.E=true;
+ game.tiles['1,0']={...structuredClone(origin),id:'L001',name:'Fletching test location',edges:{W:true},enemies:[
+  {...encounterEnemy320('E001'),name:'Primary target',hp:30,maxHp:30,armor:0},
+  {...encounterEnemy320('E002'),name:'Second target',hp:30,maxHp:30,armor:0},
+ ]};
+ if(game.roomAuthority3300){
+  const authority=game.roomAuthority3300;
+  (authority.actions??={}).Aldric=3;authority.turnHero='Aldric';
+  (authority.passed??={}).Aldric=false;(authority.started??={}).Aldric=true;
+  authority.pendingByHero={};authority.phase='Hero Phase';
+ }
+}
+async function prepareBundle(page){
+ await page.evaluate(()=>{closeInventory();openInventory()});
+ const row=page.locator('#inventoryList .invCard').filter({hasText:'Owlbear Fletching Bundle'});
+ await expect(row).toBeVisible();
+ const use=row.getByRole('button',{name:'Use',exact:true});
+ await act(use);
+ await expect.poll(()=>page.evaluate(fletchingStock)).toMatchObject({bundle:1,armed:true,actions:3});
+ await page.evaluate(()=>closeInventory());
+}
+test('CR179 solo uses earned feathers and preserves the crafted bundle through a cancelled Attack',async({page})=>{
+ test.setTimeout(65000);
+ await open(page);await page.evaluate(fixture,{online:false});await win(page);
+ await page.evaluate(({workshop})=>{const save=buildSaveFile('Earned feather bundle');(0,eval)('('+workshop+')')(save.state.game);applyLoadedSave(save)},{workshop:fletchingWorkshop.toString()});
+ await makeBundle(page);
+ await page.evaluate(({arena})=>{const save=buildSaveFile('Prepared for ranged combat');(0,eval)('('+arena+')')(save.state.game);closeInventory();applyLoadedSave(save);lobbyClose();render()},{arena:fletchingArena.toString()});
+ await prepareBundle(page);
+ const before=await page.evaluate(fletchingStock);
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>dialog.dismiss());
+ await act(page.locator('#attack'));
+ await expect.poll(()=>page.evaluate(fletchingStock)).toEqual(before);
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ await act(page.locator('#attack'));
+ await expect.poll(()=>page.evaluate(fletchingStock)).toMatchObject({bundle:0,armed:false,actions:2,
+  discard:['LT089','LT089','LT089','LT044','LT054','LT192']});
+ const first=await page.evaluate(fletchingStock);
+ await act(page.locator('#attack'));
+ await expect.poll(()=>page.evaluate(fletchingStock)).toMatchObject({bundle:0,actions:1});
+ const second=await page.evaluate(fletchingStock);
+ expect(before.target-first.target).toBe(first.target-second.target+1);
+});
+
+async function claimFletchingTurn(page){
+ await page.evaluate(()=>{if(ascRoomTurn33618.turnHero()!=='Aldric')ascRoomTurn33618.claim()});
+ await page.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Aldric',null,{timeout:9000});
+}
+async function openFletchingRoom(page){
+ page.removeAllListeners('dialog');
+ return open(page);
+}
+test('CR179 room stores the crafted bundle and spends it once across an authenticated rejoin',async({browser})=>{
+ test.setTimeout(90000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([openFletchingRoom(owner),openFletchingRoom(peer)]);
+  let claim;
+  const received=[];
+  owner.on('websocket',socket=>{
+   socket.on('framesent',({payload})=>{
+    const packet=JSON.parse(String(payload));
+    if(packet.type==='COMBAT_COMMAND'&&packet.data?.weaponAttack33621?.owlbearFletching1061)claim=packet.data;
+   });
+   socket.on('framereceived',({payload})=>{
+    const packet=JSON.parse(String(payload));
+    if(packet.type==='COMBAT_COMMAND_REJECTED')received.push(packet.data);
+   });
+  });
+  let code=`FLETCHHUNT${Date.now()}`,file=path.join(server.dir,`${code}.json`);
+  const state=await owner.evaluate(fixture,{online:true});
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  await win(owner,peer);
+  const earned=JSON.parse(fs.readFileSync(file,'utf8')).state;
+  earned.game=await owner.evaluate(({game,workshop})=>{(0,eval)('('+workshop+')')(game);return game},{game:earned.game,workshop:fletchingWorkshop.toString()});
+  code=`FLETCHCRAFT${Date.now()}`;file=path.join(server.dir,`${code}.json`);
+  fs.writeFileSync(file,JSON.stringify({room:code,state:earned}));
+  await Promise.all([openFletchingRoom(owner),openFletchingRoom(peer)]);
+  await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  await makeBundle(owner);
+  const crafted=JSON.parse(fs.readFileSync(file,'utf8')).state;
+  await expect.poll(()=>peer.evaluate(fletchingStock)).toMatchObject({bundle:1,feathers:0,supply:0});
+  crafted.game=await owner.evaluate(({game,arena})=>{(0,eval)('('+arena+')')(game);return game},{game:crafted.game,arena:fletchingArena.toString()});
+  code=`FLETCHATTACK${Date.now()}`;file=path.join(server.dir,`${code}.json`);
+  fs.writeFileSync(file,JSON.stringify({room:code,state:crafted}));
+  await Promise.all([openFletchingRoom(owner),openFletchingRoom(peer)]);
+  await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  await claimFletchingTurn(owner);
+  await prepareBundle(owner);
+  await expect.poll(()=>peer.evaluate(fletchingStock)).toMatchObject({bundle:1,armed:true});
+  await openFletchingRoom(owner);await join(owner,code,'Aldric');await claimFletchingTurn(owner);
+  const before=await owner.evaluate(fletchingStock);
+  expect(before).toMatchObject({bundle:1,armed:true,actions:3});
+  await act(owner.locator('#attack'));
+  await expect.poll(()=>peer.evaluate(fletchingStock)).toMatchObject({bundle:0,armed:false,actions:2,
+   discard:['LT089','LT089','LT089','LT044','LT054','LT192']});
+  const first=await peer.evaluate(fletchingStock);
+  await openFletchingRoom(owner);await join(owner,code,'Aldric');await claimFletchingTurn(owner);
+  await expect.poll(()=>owner.evaluate(fletchingStock)).toEqual(first);
+  expect(claim?.weaponAttack33621?.owlbearFletching1061?.hero).toBe('Aldric');
+  const replay={...claim,id:claim.id+'-replayed'};
+  await owner.evaluate(command=>mpSend('COMBAT_COMMAND',command),replay);
+  await expect.poll(()=>received.some(packet=>packet.id===replay.id)).toBe(true);
+  await expect.poll(()=>peer.evaluate(fletchingStock)).toEqual(first);
+  await act(owner.locator('#attack'));
+  await expect.poll(()=>peer.evaluate(fletchingStock)).toMatchObject({bundle:0,actions:1});
+  const second=await peer.evaluate(fletchingStock);
+  expect(before.target-first.target).toBe(first.target-second.target+1);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.lootDiscard.filter(id=>id==='LT192')).toEqual(['LT192']);
+  expect(saved.inventory.Aldric.filter(row=>row.id==='LT192')).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
