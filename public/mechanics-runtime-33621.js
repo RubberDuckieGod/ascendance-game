@@ -181,6 +181,13 @@ async function useWorldrootSeed(h,itemKey){
  return result;
 }
 async function command(op,args={},h=controlledHero()){
+ if(['BEGIN_RESTORATION_1061','ANSWER_RESTORATION_1061','CANCEL_RESTORATION_1061'].includes(op)){
+  if(!remote()||!roomReady()||h!==controlledHero()||!mpCanControl(h))return fail('Reconnect as your Hero to resolve Restoration.');
+  const ack=await rpc('MECHANICS_COMMAND',op,args);
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
+
  const earthbreaker=op==='MAUL_PUSH_1061';
  if(!earthbreaker&&op!=='CHOOSE_LIVING_ARROW_1061'&&window.ascWorldTreeBow1061?.pending(G(),h))
   return fail('Choose a Living Arrow mode before taking an Action.');

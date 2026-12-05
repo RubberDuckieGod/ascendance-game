@@ -146,7 +146,10 @@ function resolveCardEffect33627(trial,hero,cmd,id){
  const context={actor:hero,commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000};
  try{
   if(cmd.op==='FIRE_TURRET')return healingSummons33627.fireTurret(trial,hero,cmd,context);
-  if(cmd.op==='PLAY_HEAL_SUMMON')return healingSummons33627.playCard(trial,hero,cmd,context);
+  if(cmd.op==='PLAY_HEAL_SUMMON'){
+   if(healingSummons33627.isRestorationCard1061(cmd.cardId))return {error:'Each recipient’s owner must choose their own Restoration options.'};
+   return healingSummons33627.playCard(trial,hero,cmd,context);
+  }
   if(cmd.op==='RESOLVE_HEAL_PASSIVE')return healingSummons33627.resolveChoice(trial,hero,cmd,context);
   if(cmd.op==='CARD_ENTRY_COMPLETE')return healingSummons33627.completeEntry(trial,hero,cmd);
   if(cmd.op==='ROCKET_BOOTS_CONTINUE')return healingSummons33627.continueRocketBoots(trial,hero,cmd,context);
@@ -155,6 +158,57 @@ function resolveCardEffect33627(trial,hero,cmd,id){
  }catch(_){return {error:'Invalid card effect choices. Review the current card and try again.'}}
 }
 
+
+const restorationOps1061=new Set(['BEGIN_RESTORATION_1061','ANSWER_RESTORATION_1061','CANCEL_RESTORATION_1061']);
+const restorationMutations1061=new Set([
+ 'TURN_COMMAND','MECHANICS_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','EXPLORATION_COMMAND','DOWNTIME_COMMAND',
+ 'GAME_PATCH_3322','STATE','LEAVE_PARTY','KICK_PLAYER','SET_AWAY','ROUND_RESOLVE_RESULT','QUEST_RETREAT_1061',
+ 'WORLD_EVENT_ADVANCE_33627','QUEST_TRANSITION_33626','MASTERWORK_SELECT_1066','RECONNAISSANCE_1061',
+]);
+function restorationCommand1061(r,rn,ws,cmd){
+ const rules=healingSummons33627,g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r);
+ const {id,hero,op,round,cardId,cardUid,recipients,graceHero,draftId,options,condition}=cmd;
+ const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,...data}});
+ const reject=reason=>publish('MECHANICS_COMMAND_REJECTED',{reason});
+ if(!g||typeof id!=='string'||!id.trim()||id.length>200||!ws.joinReady||hero!==ws.role||!party3300(g).includes(hero)){
+  reject('Restoration requires a command id and the authenticated Hero owner.');return;
+ }
+ const signature=JSON.stringify([op,hero,round,cardId,cardUid,recipients,graceHero,draftId,options,condition]);
+ const ledger=g[rules.restorationReceipts1061]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
+ if(prior){
+  if(prior.signature!==signature){reject('That Restoration command id was already used for another choice.');return}
+  publish('MECHANICS_COMMAND_ACK',{duplicate:true,result:prior.result,turn:turnPublic3300(r)});return;
+ }
+ const begin=op==='BEGIN_RESTORATION_1061';
+ if(!r.adventureStarted||t?.phase!=='Hero Phase'||t.resolving||Number(round)!==t.round||t.turnHero!=='Elara'||
+    t.passed.Elara||heroDefeated3300(g,'Elara')||g.campaign?.downtime){
+  reject('Restoration needs Elara’s current living Hero turn.');return;
+ }
+ if(begin&&(t.pendingByHero.Elara||resourceRollPending1058(g)||firstVisit1061.blocking(g,'Elara')||
+    r.enemyActivation1074||pendingEnemyActivation1074(g)||canonicalChoicePending1074(r)||r.explorePending3305?.Elara)){
+  reject('Finish the current effect before starting Restoration.');return;
+ }
+ const next=clone3301(r.latestState),trial=next.game,context={commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000};
+ const result=withEnemyRules1074(trial,()=>begin?rules.beginRestoration1061(trial,hero,cmd,context):rules.replyRestoration1061(trial,hero,cmd,context));
+ if(result.error){reject(result.error);return}
+ const baseline=scoutRoomBaseline1061(r);
+ trial[rules.restorationReceipts1061]=Object.fromEntries([...Object.entries(ledger),[id,{signature,result}]].slice(-60));
+ r.latestState=next;
+ t.actions.Elara=getHeroActions3300(trial,'Elara');
+ t.pendingByHero.Elara=rules.hasPending(trial,'Elara');
+ t.seq++;r.revision++;r.heroSeq3303=Number(r.heroSeq3303||0)+1;
+ const authority={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};
+ trial.heroAuthority3303=next.heroAuthority3303=authority;
+ applyTurnAuthorityToGame3300(r);
+ if(!t.pendingByHero.Elara)autoCompleteSpentHero3300(r,'Elara');
+ if(!saveRoomState(rn,r.latestState)){
+  Object.assign(r,baseline);reject('The Restoration choice could not be saved. Retry the same choice.');return;
+ }
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+ broadcastTurn3300(r,rn,{reason:'restoration-choice'});broadcastHero3303(r,rn,{reason:'restoration-choice'});
+ publish('MECHANICS_COMMAND_ACK',{result,turn:turnPublic3300(r)});
+ maybeRequestRoundResolution3300(r,rn,'restoration-choice','Elara');
+}
 
 const app=express();
 app.use(express.json({limit:'256kb'}));
@@ -5730,6 +5784,8 @@ wss.on('connection',ws=>{
     const deny=reason=>{send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason}});ws.close(4003,'Downtime campaign creation refused')};
     if(masterworksDowntimeCapability1061.enabled(saved?.game)||optIn&&hasRoom){deny('Choose a new room code for a Masterworks Downtime campaign.');return}
     delete m.data[masterworksDowntimeCapability1061.field];
+    delete m.data.game[healingSummons33627.restorationField1061];
+    delete m.data.game[healingSummons33627.restorationReceipts1061];
     masterworksDowntimeCapability1061.preserve(null,m.data.game);
     if(optIn&&!masterworksDowntimeCapability1061.activateFresh(m.data.game)){deny('Masterworks Downtime requires a fresh campaign.');return}
     if(optIn){
@@ -5894,6 +5950,13 @@ wss.on('connection',ws=>{
   const r=room(rn);
   // Chat is independent of turns, reactions, combat, downtime and phase jobs.
   if(partyChat1078.handle(r,rn,ws,m.type,m.data,send))return;
+  if(m.type==='MECHANICS_COMMAND'&&restorationOps1061.has(m.data?.op)){
+   restorationCommand1061(r,rn,ws,m.data);return;
+  }
+  if(healingSummons33627.currentRestoration1061(gameFromRoom3300(r))&&restorationMutations1061.has(m.type)){
+   const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
+   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Finish or cancel the pending Restoration choices first.'}});return;
+  }
   if(m.type==='ENEMY_CHOICE_REQUEST1074'||m.type==='ENEMY_CHOICE_RESPONSE1074'){enemyChoiceCommand1074(r,rn,ws,m.type,m.data||{});return}
   if(m.type==='BLIGHT_GARRUK_CHOICE_REQUEST1061'||m.type==='BLIGHT_GARRUK_CHOICE_RESPONSE1061'){blightGarrukChoiceCommand1061(r,rn,ws,m.type,m.data||{});return}
   if(m.type==='ENEMY_ACTIVATION_REQUEST1074'){
@@ -8373,12 +8436,13 @@ wss.on('connection',ws=>{
    const turn33618=ensureTurnAuthority3300(r);
    const settlingBell=Number(turn33618?.actions?.[ws.role])===0&&gameFromRoom3300(r)?.enemyRules1074?.pending?.some(e=>e.sourceId==='Q054'&&e.type==='choice');
    const settlingFinale=healingSummons33627.perfectFinaleReceipt(gameFromRoom3300(r),ws.role);
+   const settlingRestoration=ws.role==='Elara'&&healingSummons33627.currentRestoration1061(gameFromRoom3300(r));
    const settlingStatus=ws.role===garrukStatusReaction1061.hero&&currentGarrukStatusOffer1061(r);
    const settlingUndertow=encounterEffects1070.undertow(gameFromRoom3300(r))?.actor===ws.role;
    const game=gameFromRoom3300(r),settlingStorm=lucienStorm1061.pending(game,ws.role)||kaelBeyond1061.pending(game,ws.role),settlingRampage=garrukRampage1061.current(game,ws.role),settlingTitan=garrukTitan1061.pending(game,ws.role)||garrukFury1061.pending(game,ws.role),settlingTimeStop=runicTimeStopOffer1061(game,ws.role);
    const settlingBow=worldTreeBow1061.pending(game,ws.role)||
     healingSummons33627.passiveChoices(game,ws.role).some(choice=>choice.type==='livingArrowBloom');
-   if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingStatus&&!settlingBow&&!settlingUndertow&&!settlingStorm&&!settlingRampage&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop){
+   if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingUndertow&&!settlingStorm&&!settlingRampage&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

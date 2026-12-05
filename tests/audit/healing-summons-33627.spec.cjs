@@ -531,3 +531,93 @@ for(const hosted of [false,true])test(`H010-011 Emergency Repair restores exactl
   expect(options).toHaveLength(1);
  }finally{await room?.close()}
 });
+
+function restorationView(){
+ const elara=runtimeHeroState('Elara');
+ return {actions:elara.actions,elaraHp:elara.hp,elaraConditions:elara.conditions,allyHp:g.hp,allyConditions:g.conditions,
+  held:elara.hand.some(card=>card.uid==='healing-summon-card'),
+  discarded:elara.discard.filter(card=>card.uid==='healing-summon-card').length,draft:g.restorationChoice1061??null};
+}
+function consecratedRestorationFixture(){
+ const elara=g.heroRuntimeStates.Elara;
+ elara.supportInnateRound=g.round;
+ elara.conditions=['Poisoned'];
+ g.conditions=['Bleeding','Burning'];
+ g.tiles['0,0'].consecratedUntilRound=g.round+1;
+}
+async function reconnectRestorationRecipient(page){
+ await page.evaluate(()=>mpSocket.close());await page.waitForFunction(()=>!mpConnected());
+ await page.evaluate(()=>mpConnect());
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected());
+}
+
+test('H003-013 Prayer of Restoration waits for a disconnected recipient and lets only one owner select both benefits',async({browser})=>{
+ const room=await nativeRoom(browser,'Elara','H003-013',consecratedRestorationFixture),[elara,aldric]=room.pages;
+ const prompts={Elara:[],Aldric:[]};
+ let elaraCombined=false;
+ elara.on('dialog',dialog=>{
+  const message=dialog.message();prompts.Elara.push(message);
+  if(message.includes('choose Hero 1'))return dialog.accept('2');
+  if(message.includes('choose Hero 2'))return dialog.accept('1');
+  if(message.includes('second different')){elaraCombined=true;return dialog.accept('0')}
+  return dialog.accept('1');
+ });
+ aldric.on('dialog',dialog=>{
+  const message=dialog.message();prompts.Aldric.push(message);
+  return dialog.accept(message.includes('choose Condition')?'2':'1');
+ });
+ try{
+  const initial=await elara.evaluate(restorationView);
+  await aldric.evaluate(()=>mpSocket.close());await aldric.waitForFunction(()=>!mpConnected());
+  await elara.locator('#runtimeHeroHand').getByRole('button',{name:/Prayer of Restoration/}).click();
+  await expect(elara.getByRole('status').filter({hasText:/Prayer of Restoration: waiting for .*Aldric/})).toBeVisible();
+  const first=await elara.evaluate(restorationView);
+  expect(first).toEqual({...initial,draft:expect.objectContaining({recipients:['Aldric','Elara'],selections:[]})});
+  await expect(elara.locator('#restorationAnswer1061')).toHaveCount(0);
+  await aldric.evaluate(()=>mpConnect());
+  await aldric.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await aldric.locator('#restorationAnswer1061').click();
+  await expect(elara.locator('#restorationAnswer1061')).toBeVisible();
+  expect(await aldric.evaluate(restorationView)).toEqual({
+   ...initial,draft:expect.objectContaining({selections:[{hero:'Aldric',options:['heal','cleanse'],condition:'Burning'}]})
+  });
+  await elara.locator('#restorationAnswer1061').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(restorationView)).toEqual({
+   ...initial,actions:initial.actions-1,elaraHp:initial.elaraHp+2,allyHp:initial.allyHp+2,allyConditions:['Bleeding'],
+   held:false,discarded:1,draft:null
+  });
+  expect(prompts.Aldric.every(message=>!message.includes('Elara'))).toBe(true);
+  expect(elaraCombined).toBe(false);
+ }finally{await room.close()}
+});
+
+test('H003-014 Divine Communion survives rejoin with one answer and pays once after both Hero owners choose',async({browser})=>{
+ const room=await nativeRoom(browser,'Elara','H003-014',consecratedRestorationFixture),[elara,aldric]=room.pages;
+ elara.on('dialog',dialog=>dialog.accept(dialog.message().includes('second different')?'2':'1'));
+ aldric.on('dialog',dialog=>dialog.accept('2'));
+ try{
+  const initial=await elara.evaluate(restorationView);
+  const card=elara.locator('#runtimeHeroHand').getByRole('button',{name:/Divine Communion/});
+  await card.click();
+  await expect(elara.locator('#restorationAnswer1061')).toBeVisible();
+  await elara.locator('#restorationCancel1061').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(restorationView)).toEqual(initial);
+  await card.click();
+  await elara.locator('#restorationAnswer1061').click();
+  await expect(aldric.locator('#restorationAnswer1061')).toBeVisible();
+  const staged=await aldric.evaluate(restorationView);
+  expect(staged).toEqual({...initial,draft:expect.objectContaining({selections:[{hero:'Elara',options:['heal','inspired']}]})});
+  await reconnectRestorationRecipient(aldric);
+  await expect.poll(()=>aldric.evaluate(restorationView)).toEqual(staged);
+  await elara.evaluate(()=>mpSocket.close());await elara.waitForFunction(()=>!mpConnected());
+  await expect.poll(()=>aldric.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Elara');
+  await aldric.locator('#restorationAnswer1061').click();
+  const final={...initial,actions:initial.actions-2,elaraHp:initial.elaraHp+3,elaraConditions:['Poisoned','Inspired'],
+   allyConditions:['Bleeding','Inspired'],held:false,discarded:1,draft:null};
+  await expect.poll(()=>aldric.evaluate(restorationView)).toEqual(final);
+  await elara.evaluate(()=>mpConnect());await elara.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await expect.poll(()=>elara.evaluate(restorationView)).toEqual(final);
+  await reconnectRestorationRecipient(aldric);
+  await expect.poll(()=>aldric.evaluate(restorationView)).toEqual(final);
+ }finally{await room.close()}
+});

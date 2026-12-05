@@ -427,8 +427,67 @@ function draw(g,h,n=1,context={}){
  while(drawn<n){if(!o[z.deck].length&&o[z.discard].length){o[z.deck]=o[z.discard].splice(0);for(let i=o[z.deck].length-1;i>0;i--){const j=Math.floor((context.random||Math.random)()*(i+1));[o[z.deck][i],o[z.deck][j]]=[o[z.deck][j],o[z.deck][i]]}}if(!o[z.deck].length)break;o[z.hand].push(o[z.deck].shift());drawn++}
  if(drawn)log(g,`${h} draws ${drawn} card${drawn===1?'':'s'}.`,context);return drawn;
 }
+const restorationField1061='restorationChoice1061';
+const restorationReceipts1061='restorationChoiceReceipts1061';
+function isRestorationCard1061(cardId){return cardId==='H003-013'||cardId==='H003-014'}
+function restorationScope1061(g){
+ const c=g?.campaign,t=g?.roomAuthority3300;
+ return JSON.stringify([c?.instanceId32537,c?.currentQuest,c?.day,c?.questAttempt,g?.round,t?.startSeqByHero?.Elara]);
+}
+function currentRestoration1061(g){
+ const draft=g?.[restorationField1061];
+ return draft?.scope===restorationScope1061(g)&&g.phase==='Hero Phase'&&g.roomAuthority3300?.turnHero==='Elara'?draft:null;
+}
+function restorationOffer1061(g,hero){
+ const draft=currentRestoration1061(g);
+ if(!draft||draft.recipients[draft.selections.length]!==hero||!alive(g,hero))return null;
+ const prayer=draft.cardId==='H003-013';
+ return {id:draft.id,cardId:draft.cardId,options:prayer?['heal','cleanse']:['heal','cleanse','inspired'],
+  maximum:consecrated(g,draft.tileKey)&&(!prayer||!draft.selections.some(choice=>choice.options.length===2))?2:1};
+}
+function beginRestoration1061(g,hero,args={},context={}){
+ if(hero!=='Elara'||g.roomAuthority3300?.turnHero!==hero||!isRestorationCard1061(args.cardId)||
+    currentRestoration1061(g)||!context.commandId||typeof args.cardUid!=='string'||!args.cardUid.trim()||args.cardUid.length>200)return {error:'Choose the current Elara turn and an exact held Restoration card.'};
+ const prayer=args.cardId==='H003-013',pool=choices(g,hero,args.cardId).heroes;
+ const recipients=prayer?args.recipients:pool;
+ if(!Array.isArray(recipients)||recipients.some(who=>typeof who!=='string')||!pool.includes(hero))
+  return {error:'Choose living Heroes in Elara’s Location.'};
+ const plan=preview(g,hero,{cardId:args.cardId,cardUid:args.cardUid,graceHero:args.graceHero,
+  selections:recipients.map(who=>({hero:who,options:['heal']}))});
+ if(plan.error)return plan;
+ g[restorationField1061]={id:context.commandId,scope:restorationScope1061(g),cardId:args.cardId,cardUid:plan.card.uid,
+  tileKey:plan.originKey,recipients:[...recipients],selections:[],...(args.graceHero?{graceHero:args.graceHero}:{})};
+ return {cardId:args.cardId,awaiting:recipients[0]};
+}
+function replyRestoration1061(g,hero,args={},context={}){
+ const draft=currentRestoration1061(g);
+ if(!draft||args.draftId!==draft.id)return {error:'That Restoration choice is no longer current.'};
+ if(args.op==='CANCEL_RESTORATION_1061'){
+  if(hero!=='Elara'&&draft.recipients[draft.selections.length]!==hero)
+   return {error:'Only Elara or the current recipient may cancel the unpaid Restoration.'};
+  delete g[restorationField1061];
+  return {cardId:draft.cardId,cancelled:true};
+ }
+ const offer=restorationOffer1061(g,hero),opts=args.options;
+ if(!offer)return {error:'Only the current recipient may answer this Restoration choice.'};
+ if(!Array.isArray(opts)||!opts.length||opts.length>offer.maximum||new Set(opts).size!==opts.length||
+    opts.some(option=>!offer.options.includes(option)))return {error:'Choose the printed number of different Restoration options.'};
+ const conditions=opts.includes('cleanse')?removable(g,hero):[];
+ if((conditions.length&&!conditions.includes(args.condition))||(!conditions.length&&args.condition!=null))
+  return {error:'Choose one actual Condition on your Hero to remove.'};
+ const selections=[...draft.selections,{hero,options:[...opts],...(args.condition==null?{}:{condition:args.condition})}];
+ if(selections.length<draft.recipients.length){
+  draft.selections=selections;
+  return {cardId:draft.cardId,awaiting:draft.recipients[selections.length]};
+ }
+ delete g[restorationField1061];
+ const result=playCard(g,'Elara',{cardId:draft.cardId,cardUid:draft.cardUid,graceHero:draft.graceHero,selections},
+  {...context,actor:'Elara',commandId:draft.id});
+ if(result.error)g[restorationField1061]=draft;
+ return result;
+}
 function passiveChoices(g,h){return g?.healingPassiveChoices33627?.[h]||[]}
-function hasPending(g,h){return g.undertow1070?.round===g.round&&g.undertow1070.actor===h||!!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&(body(g,h)?.rocketBootsMove1068||body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069||perfectFinaleReceipt(g,h)))}
+function hasPending(g,h){return h==='Elara'&&!!currentRestoration1061(g)||g.undertow1070?.round===g.round&&g.undertow1070.actor===h||!!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&(body(g,h)?.rocketBootsMove1068||body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069||perfectFinaleReceipt(g,h)))}
 function queueChoice(g,actor,spec){
  const r=runtime(g);if(r.round[spec.key]===g.round)return null;
  const queue=(g.healingPassiveChoices33627??={})[actor]??=[];
@@ -1080,7 +1139,12 @@ function defeat(g,h,args={}){
 // Once a Wolf is created by an atomic room command, ordinary compatibility
 // snapshots cannot delete it, restore a defeated one, or alter its owner/location.
 function preserveCanonical(current,incoming,{phaseResult=false}={}){
- if(!current||!incoming)return incoming;
+ if(!incoming)return incoming;
+ for(const field of [restorationField1061,restorationReceipts1061]){
+  if(current?.[field]&&restorationScope1061(current)===restorationScope1061(incoming))incoming[field]=structuredClone(current[field]);
+  else delete incoming[field];
+ }
+ if(!current)return incoming;
  delete incoming.sanctuaryProof1061;
  delete incoming.aegisOfDawnProof1061;
  preservePrayerOfShelter(current,incoming,{phaseResult});
@@ -1142,5 +1206,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

@@ -22,7 +22,10 @@ const uids=rows=>(rows||[]).map(c=>c.uid);
 test('actual room: Prayer queues Verdant Reach, then draws and discards the chosen ally UID exactly once without another Action',{timeout:20000},async()=>{
  const r=await room({prayer:true,passive:true});try{
   const before=(await r.a.canonical()).data.game;
-  const played=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:'H003-013',cardUid:'prayer-1',selections:[{hero:'Aldric',options:['heal']}],graceHero:'Aldric'});assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);assert.equal(played.data.result.pendingChoices,true);
+  const start=await r.a.rpc('MECHANICS_COMMAND','BEGIN_RESTORATION_1061',{id:'VERDANT-PRAYER',cardId:'H003-013',cardUid:'prayer-1',recipients:['Aldric'],graceHero:'Aldric'});
+  assert.equal(start.type,'MECHANICS_COMMAND_ACK',start.data.reason);
+  const played=await r.b.rpc('MECHANICS_COMMAND','ANSWER_RESTORATION_1061',{draftId:'VERDANT-PRAYER',options:['heal']});
+  assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);assert.equal(played.data.result.pendingChoices,true);
   const main=(await r.a.canonical()).data.game,queue=main.healingPassiveChoices33627?.Elara;assert.equal(queue?.length,1);const choice=queue[0];assert.equal(choice.actor,'Elara');assert.equal(choice.owner,'Thorne');assert.equal(choice.hero,'Aldric');assert.equal(choice.type,'drawDiscard');assert.equal(choice.key,'Thorne::Verdant Reach');assert.equal(main.hp,8);assert.equal(main.heroRuntimeStates.Elara.actions,2);assert.deepEqual(main.heroHand,before.heroHand);assert.deepEqual(main.heroDeck,before.heroDeck);
   const passed=await r.a.rpc('TURN_COMMAND','PASS');assert.equal(passed.type,'TURN_COMMAND_REJECTED');assert.match(passed.data.reason,/First Visit|passive|card/i);
   const foreign=await r.b.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:choice.id,accept:true});assert.equal(foreign.type,'MECHANICS_COMMAND_REJECTED');
