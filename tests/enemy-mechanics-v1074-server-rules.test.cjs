@@ -3642,6 +3642,79 @@ test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job a
  assert.deepEqual((await b.canonical()).data.game[field],receipt);
 });
 
+for(const [weapon,expectedCost] of [['EQ061',0],['EQ069',1]])test(`${weapon} Blink costs ${expectedCost} during an authenticated immediate Enemy Attack and survives rejoin`,async()=>{
+ const Blink=require('../public/blink-1061.js'),hero=Blink.hero,token='blink-immediate-encounter';
+ const card={id:Blink.cardId,uid:'king-blink',name:'Blink',cost:1,speed:'Reaction',traits:'Arcane; Teleportation; Spell'};
+ const second={...card,uid:'held-second-blink'};
+ const drawn={id:'H004-001',uid:'blink-drawn-bolt',name:'Arcane Bolt',cost:1,speed:'Action',traits:'Arcane; Spell'};
+ const openingDraws=['H004-002','H004-006'].map(id=>({...drawn,id,uid:`blink-turn-start-${id}`}));
+ const carried=['H004-012','H004-018','H004-019'].map(id=>({...drawn,id,uid:`blink-existing-${id}`}));
+ const {a,b,name}=await room('E032',{owner:hero,peer:'Aldric',enemy:{hp:16,max:28,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.activeEncounter320={id:'EN001',token};
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+  g.tiles['1,0'].id='L068';g.tiles['1,0'].name='Scholar’s Row';g.tiles['1,0'].traits=['Arcane'];
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,actions:0,x:0,y:0,conditions:[],deck:[...openingDraws,drawn],hand:[card,second,...carried],discard:[]}};
+ }});
+ if(!expectedCost)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const strike=await hit(a,3,{attackerId:hero});
+ assert.equal(strike.ack.type,'COMBAT_COMMAND_ACK',strike.ack.data.reason);
+ const at=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await a.wait(at,m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ const state=copy(job.state),game=state.game,enemy=W.find(game,job.enemyId,false).en;
+ const hitId=`${W.phaseToken(game)}:${W.uid(game,enemy)}:1/1`,choiceId='KING-BLINK';
+ const details={cardUid:card.uid,from:'0,0',enemyId:enemy.roomEnemyId3301,enemyKey:'0,0',hitId};
+ const request=(id,blink1061)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.token,targetId:hero,
+  sourceHash1074:C.source.sha256,sourceUid:details.enemyId,blink1061});
+ const forged='WRONG-BLINK-ORIGIN';
+ assert.equal((await a.wait(request(forged,{...details,from:'1,0'}),m=>m.data?.id===forged)).data.optionId,'decline');
+ const offered=await a.wait(request(choiceId,details),m=>m.data?.id===choiceId);
+ assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
+ assert.equal(offered.data.fallback,false);
+ assert.deepEqual(offered.data.options.map(option=>option.label),[
+  `Blink to Scholar’s Row (${expectedCost} Action${expectedCost===1?'':'s'})`,'Decline Reaction']);
+ const choose=(socket,optionId)=>socket.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId});
+ assert.equal((await b.wait(choose(b,'1,0'),m=>m.data?.id===choiceId)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await a.wait(choose(a,'2,0'),m=>m.data?.id===choiceId)).type,'ENEMY_CHOICE_REJECTED1074');
+ const accepted=await a.wait(choose(a,'1,0'),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const proof=accepted.data.blink1061;
+ assert.equal(proof.cost,expectedCost);assert.equal(proof.endsAttack,true);
+ assert.equal(proof.arcane,true,JSON.stringify(game.tiles['1,0']));
+ assert.equal(proof.drawUid,drawn.uid,JSON.stringify(game.heroRuntimeStates[hero]));
+ const repeat='KING-BLINK-SECOND';
+ assert.equal((await a.wait(request(repeat,{...details,from:'1,0',cardUid:second.uid}),m=>m.data?.id===repeat)).data.optionId,'decline');
+ const body=game.heroRuntimeStates[hero];
+ const played=Blink.play(game,proof,{move(move){[body.x,body.y]=move.tileKey.split(',').map(Number);return true;},
+  draw(){body.hand.push(body.deck.shift());}});
+ assert.equal(played.tileKey,proof.tileKey);
+ game[Blink.proofField]={[choiceId]:proof};
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ W.activationStart(game,enemy);W.activationEnd(game,enemy);
+ const finish={token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state};
+ const commit=()=>a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',finish),m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ body.x=0;
+ assert.match((await commit()).data.reason,/approved Blink destination/);
+ body.x=1;
+ const done=await commit();assert.equal(done.type,'ENEMY_ACTIVATION_ACK1074',done.data.reason);
+ const reads=async socket=>{
+  const current=(await socket.canonical()).data.game,body=current.heroRuntimeStates[hero];
+  return {round:current.round,x:body.x,actions:body.actions,hp:body.hp,hand:body.hand.map(card=>card.uid),
+   discard:body.discard.map(card=>card.uid),staff:body.apprenticeStaffUsedEncounter32611,
+   wand:current.enemyRules1074.apprenticeWandCasts1061?.[hero]};
+ };
+ const expected={round:1,x:1,actions:expectedCost?1:0,hp:7,
+  hand:[second.uid,...[...carried,...openingDraws,drawn].map(card=>card.uid)],discard:[card.uid],
+  staff:expectedCost?undefined:token,wand:expectedCost?{cardId:card.id,cardUid:card.uid,round:1}:undefined};
+ assert.deepEqual(await reads(b),expected);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(await reads(resumed),expected);
+});
+
 test('Apprentice’s Wand records an approved Arcane Barrier during an immediate Enemy Attack before the Hero can play another Spell',async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js'),hero='Vaelis';
  const barrier={id:Barrier.cardId,uid:'wand-immediate-barrier',name:'Arcane Barrier',cost:1,speed:'Reaction',traits:'Arcane; Abjuration; Spell'};

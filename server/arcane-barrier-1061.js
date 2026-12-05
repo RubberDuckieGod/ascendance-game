@@ -9,7 +9,7 @@ const {commandedAttack}=require('./steel-longsword-riposte-1061.js');
 const points=value=>Number.isSafeInteger(value)&&value>=0;
 const visible=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
 
-function offer(game,witness,{immediateEnemy,plays=[],otherReactions=[]}={}){
+function offer(game,witness,{immediateEnemy,plays=[],otherReactions=[],priorPosition}={}){
  const {defender,enemyId,enemyKey,hitId,route,command,cardUid}=witness;
  if(typeof enemyId!=='string'||typeof hitId!=='string'||hitId.length>300||typeof cardUid!=='string'||
     !World.S.canEnemyTarget(game,defender)||!visible(game.tiles?.[enemyKey]))return null;
@@ -23,7 +23,7 @@ function offer(game,witness,{immediateEnemy,plays=[],otherReactions=[]}={}){
   if(!ordered)return null;
  }else if(immediateEnemy&&immediateEnemy!==enemyId||!hitFromActivation(game,source,hitId,!!immediateEnemy)||
     (route===undefined?entry.key!==enemyKey:enemyEntryRoute(game,enemyId,route)?.at(-1)!==enemyKey))return null;
- if(!applyPriorArcaneReactions(trial,[...plays,...otherReactions]))return null;
+ if(!applyPriorArcaneReactions(trial,[...plays,...otherReactions],priorPosition))return null;
  const result=Barrier.offer(trial,defender,cardUid);
  if(!result)return null;
  const context=World.context(game,entry.en),distance=World.B.distance(context,enemyKey,result.origin);
@@ -32,15 +32,27 @@ function offer(game,witness,{immediateEnemy,plays=[],otherReactions=[]}={}){
  return {...result,enemyId,enemyKey,hitId};
 }
 
-function applyPriorArcaneReactions(game,reactions){
+function applyPriorArcaneReactions(game,reactions,priorPosition){
  const caster=World.S.body(game,Barrier.hero);
  if(!caster)return false;
- for(const {cardUid,cost=1,staffEncounter} of reactions){
+ for(const {cardUid,cost=1,moveCost=0,staffEncounter,tileKey,drawUid} of reactions){
   const index=caster.hand.findIndex(card=>card.uid===cardUid);
   if(index<0)return false;
-  caster.actions-=cost;
+  caster.actions-=cost+moveCost;
   (caster.discard??=[]).push(caster.hand.splice(index,1)[0]);
   if(staffEncounter)caster.apprenticeStaffUsedEncounter32611=staffEncounter;
+  if(drawUid){
+   const draw=caster.deck?.findIndex(card=>card.uid===drawUid)??-1;
+   if(draw>=0)caster.hand.push(caster.deck.splice(draw,1)[0]);
+  }
+  if(tileKey){
+   const [x,y]=tileKey.split(',').map(Number);
+   Object.assign(World.S.position(game,Barrier.hero),{x,y});
+  }
+ }
+ if(priorPosition){
+  const [x,y]=priorPosition.split(',').map(Number);
+  Object.assign(World.S.position(game,Barrier.hero),{x,y});
  }
  return true;
 }

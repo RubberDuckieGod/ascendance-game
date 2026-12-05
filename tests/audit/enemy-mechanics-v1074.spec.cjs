@@ -352,6 +352,54 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Apprentice’s Wan
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Blink moves and draws during the King’s immediate Attack`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:multi?4:1},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
+  cards:{Vaelis:['H004-008']},deckCards:{Vaelis:['H004-001','H004-018','H004-012','H004-004']},
+  tiles:{'0,0':{id:'L021',traits:[]},'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],visited:true,revealResolved:true}},
+  enemies:[{id:'E032',patch:{hp:16,armor:0}}],activeEncounterToken:'native-blink-encounter'},multi);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const unit=runtimeHeroState('Vaelis'),king=Object.values(g.tiles).flatMap(tile=>tile.enemies)
+   .find(enemy=>enemy.enemyUid1074==='fixture-E032-0');
+  return {round:g.round,x:unit.x,actions:unit.actions,hp:unit.hp,kingHp:king.hp,hand:unit.hand.map(card=>card.uid),
+   discard:unit.discard.map(card=>card.uid),staff:unit.apprenticeStaffUsedEncounter32611,
+   wand:g.enemyRules1074.apprenticeWandCasts1061?.Vaelis};
+ });
+ try{
+  const before=await read(owner),draw=await owner.evaluate(()=>runtimeHeroState('Vaelis').deck[0].uid);
+  const confirmed=[];
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   const message=dialog.message();
+   if(dialog.type()==='confirm'&&message.includes('Play Blink')){confirmed.push(message);return dialog.accept();}
+   if(dialog.type()==='prompt'){
+    const line=message.split('\n').find(line=>line.includes(message.includes('Blink:')?'Scholar’s Row':'Goblin King'));
+    return dialog.accept(line?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
+   }
+   return dialog.dismiss();
+  });
+  await owner.locator('#attack').click();
+  if(multi){
+   await owner.locator('#reactionOverlay').getByRole('button',{name:'Blink to Scholar’s Row (1 Action)'}).click();
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  }
+  const first=before.hand[0],moved={...before,x:1,actions:multi?2:0,kingHp:13,hand:[...before.hand.slice(1),draw],discard:[first],
+   staff:multi?undefined:'native-blink-encounter',wand:multi?{cardId:'H004-008',cardUid:first,round:3}:undefined};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(moved);
+  if(!multi)expect(confirmed).toEqual([expect.stringContaining('for 0 Actions?')]);
+  await reload(room,0);
+  expect(await read(owner)).toEqual(moved);
+  if(multi){
+   const {damage,bolt}=await owner.evaluate(()=>({damage:heroAttackValueFor('Vaelis')+1,
+    bolt:runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-001').uid}));
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Bolt/}).click();
+   const next={...moved,actions:1,kingHp:moved.kingHp-damage,hand:moved.hand.filter(uid=>uid!==bolt),discard:[first,bolt]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(next);
+  }
+  await info.attach('blink-immediate-cast',{body:JSON.stringify({before,moved,completed:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossbow combines its 1 Armor bypass with the independent Armor Piercer card`,async({browser},info)=>{
  const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},cards:{Rowan:['H005-005']},
   tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},equipped:{Rowan:{Weapon:'EQ053'}},
@@ -2086,11 +2134,11 @@ test('Wand of Shadows follows room-owned Malefic Echo and settles one owner-sele
  }finally{await room.close();}
 });
 
-test('Wand of Shadows follows a paid Blink and checks the incoming Attack from the final Location',async({browser})=>{
+for(const [start,blinkTo,shadowTo] of [[0,1,2],[1,2,1]])test(`Wand of Shadows follows an owner-approved Blink from Road ${start} and preserves Attack cancellation`,async({browser})=>{
  test.setTimeout(90000);
  const room=await setup(browser,{
   party:['Lyra','Vaelis'],actor:'Vaelis',turnActions:{Lyra:3,Vaelis:1},
-  heroes:{Lyra:{key:'3,0'},Vaelis:{key:'0,0'}},equipped:{Vaelis:{Weapon:'EQ072'}},cards:{Vaelis:['H004-008']},
+  heroes:{Lyra:{key:'3,0'},Vaelis:{key:`${start},0`}},equipped:{Vaelis:{Weapon:'EQ072'}},cards:{Vaelis:['H004-008']},
   enemies:[{id:'E034',key:'-1,0',patch:{hp:20,move:0}}],
  },true);
  const [worker,owner]=room.pages;
@@ -2101,21 +2149,26 @@ test('Wand of Shadows follows a paid Blink and checks the incoming Attack from t
    page.on('dialog',dialog=>{
     const message=dialog.message();
     const choose=tile=>{const line=message.split('\n').find(entry=>entry.endsWith('Enemy rules road '+tile));return line?dialog.accept(line.split('.')[0]):dialog.dismiss();};
-    if(message.includes('Play Blink for'))return dialog.accept();
-    if(message.includes('Blink: choose connected'))return choose(1);
-    if(/Wand of Shadows.*Shadow Step/.test(message)){shadowPrompts[index]++;return page===owner?choose(2):dialog.dismiss();}
+    if(/Wand of Shadows.*Shadow Step/.test(message)){shadowPrompts[index]++;return page===owner?choose(shadowTo):dialog.dismiss();}
     return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
    });
   }
   const before=await owner.evaluate(()=>({hp:heroCurrentHp('Vaelis'),uid:runtimeHeroState('Vaelis').hand.find(c=>c.id==='H004-008').uid}));
-  await finishRound(room);
+  const phase=finishRound(room);
+  const picker=owner.locator('#reactionOverlay');
+  await expect(picker).toContainText('targets Vaelis');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await picker.getByRole('button',{name:`Blink to Enemy rules road ${blinkTo} (1 Action)`}).click();
+  await phase;
   expect(shadowPrompts).toEqual([0,1]);
   const game=await canonical(worker),vaelis=game.heroRuntimeStates.Vaelis;
-  expect([vaelis.x,vaelis.y,vaelis.hp]).toEqual([2,0,before.hp]);
+  expect([vaelis.x,vaelis.y,vaelis.hp]).toEqual([shadowTo,0,before.hp]);
   expect(vaelis.discard.filter(card=>card.uid===before.uid)).toHaveLength(1);
   const submitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.type==='ROUND_RESOLVE_RESULT'));
+  const [[blinkId,blink]]=Object.entries(submitted.data.state.game.blinkProof1061);
+  expect(blink).toMatchObject({from:`${start},0`,tileKey:`${blinkTo},0`,cardUid:before.uid,cost:1,endsAttack:start===1});
   expect(Object.values(submitted.data.state.game.wandReactionReceipts1061)).toEqual([
-   expect.objectContaining({hero:'Vaelis',cardId:'H004-008',cardUid:before.uid,from:'1,0',tileKey:'2,0'}),
+   expect.objectContaining({castId:blinkId,hero:'Vaelis',cardId:'H004-008',cardUid:before.uid,from:`${blinkTo},0`,tileKey:`${shadowTo},0`}),
   ]);
   expect(game.adventureLog).toEqual(expect.arrayContaining([expect.stringMatching(/Crossbow Thug.*Attack against.*Vaelis.*ends before damage/)]));
  }finally{await room.close();}

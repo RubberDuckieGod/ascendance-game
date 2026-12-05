@@ -127,9 +127,9 @@ function caveEnemyRevealed(g,tile,en){
 }
 function all(g,includeDead=false){const out=[];for(const [k,t] of Object.entries(g?.tiles||{}))for(const en of t?.enemies||[])if(includeDead||num(en.hp)>0)out.push({en,key:k,t,uid:uid(g,en)});return out}
 function find(g,value,includeDead=true){return all(g,includeDead).find(q=>q.en===value||q.uid===String(value)||q.en.enemyUid1074===String(value)||q.en.roomEnemyId3301===String(value))||null}
-function arcaneMissileOrigin(g,hero){
+function arcaneMissileOrigin(g,hero,origin=key(pos(g,hero))){
  if(hero!=='Vaelis')return null;
- const origin=key(pos(g,hero)),tile=g.tiles?.[origin];
+ const tile=g.tiles?.[origin];
  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return null;
  const ward=typeof module==='object'&&module.exports?require('./arcane-ward-1061.js'):globalThis.ascArcaneWard1061;
  const traits=Array.isArray(tile.traits)?tile.traits:[tile.traits];
