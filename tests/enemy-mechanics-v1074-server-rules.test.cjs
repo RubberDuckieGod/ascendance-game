@@ -115,6 +115,57 @@ test('A paid Maul Attack preserves the carried Dragonfire Ember and applies both
  assert.deepEqual((await b.canonical()).data.game.dragonfireEmber1061,after.dragonfireEmber1061);
 });
 
+test('Divine Resolve grants and persists one authenticated free Counter Strike recovery on an Undead kill',{timeout:20000},async()=>{
+ const card={id:'H009-018',uid:'native-free-morningstar-counter',name:'Counter Strike',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E040',{owner:'Aldric',peer:'Kael',enemy:{hp:5,encounterToken:'crypt-reactive-recovery'},setup(g){
+  g.partyHeroes=['Aldric','Kael'];g.activeHero='Aldric';
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.heroRuntimeStates={Kael:{hp:4,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Kael={Weapon:'EQ024',Armor:null,Accessory:[]};g.inventory.Kael=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemy=one(prior.game),sourceUid=enemy.roomEnemyId3301;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:'Kael'};
+ const hitId=`${W.phaseToken(prior.game)}:${enemy.enemyUid1074}:1/1`,choiceId='MORNINGSTAR-FREE-PHASE-COUNTER';
+ const promptAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,
+  hit:{heroHpBefore:4,heroHpAfter:4,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
+ assert.equal((await b.wait(promptAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data.hero,'Kael');
+ const chargedAt=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'counter'});
+ await a.wait(chargedAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const strike={enemyId:sourceUid,enemyHpBefore:5,enemyHpAfter:0,incoming:3,afterDamage:5,beforeState:{},heroConditions:[],
+  attack:{attackerId:'Kael',isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId:'exact-morningstar-counter'}};
+ const settle=(id,receipt)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...common,id,
+  postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike:receipt}}),
+  m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ const approved=await settle('MORNINGSTAR-REACTIVE-KILL',strike),reward=approved.data.divineResolve;
+ assert.deepEqual(reward,{hero:'Kael',enemyId:sourceUid,heal:2,used:true,encounter:reward?.encounter});
+ assert.ok(reward.encounter);
+ assert.deepEqual((await settle('MORNINGSTAR-REACTIVE-SAME-STRIKE',strike)).data.divineResolve,reward);
+ assert.equal((await settle('MORNINGSTAR-REACTIVE-FORGED-STRIKE',{...strike,afterDamage:7})).type,'ENEMY_CHOICE_REJECTED1074');
+
+ const state=copy(prior),hero=state.game.heroRuntimeStates.Kael;
+ hero.discard.push(hero.hand.splice(0)[0]);
+ hero.hp+=reward.heal;
+ Object.assign(state.game,{round:prior.game.round+1,phase:'Hero Phase',heroKills3259:{Kael:1,Aldric:0}});
+ state.game.tiles['0,0'].enemies=[];
+ const finish={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+ const missingAt=a.send('ROUND_RESOLVE_RESULT',finish);
+ assert.match((await a.wait(missingAt,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/Divine Resolve from Counter Strike/);
+ state.game.divineResolve1061=[reward.encounter];
+ const ack=await a.wait(a.send('ROUND_RESOLVE_RESULT',finish),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(ack.type,'ROUND_RESOLVE_ACK',ack.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(disk.divineResolve1061,[reward.encounter]);
+ assert.equal(disk.heroRuntimeStates.Kael.hp,6);
+ assert.equal(disk.heroRuntimeStates.Kael.discard[0].uid,card.uid);
+});
+
 test('Blessed Morningstar recovers on credited room defeats once per Encounter across stale sync and restart',{timeout:20000},async()=>{
  const {a:lyra,b:aldric,name}=await room('E041',{enemy:{hp:3,encounterToken:'first-crypt-ambush'},setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
@@ -1336,4 +1387,63 @@ test('Steel Longsword Riposte authenticates Crack the Whip without treating the 
  const committed=(await b.canonical()).data.game;
  assert.deepEqual(committed[field],receipt);
  assert.equal(committed.heroKills3259.Lyra,1);assert.equal(one(committed).roomEnemyId3301,master.roomEnemyId3301);
+});
+
+test('Tideglass Storm Surge cancellation persists through an authenticated round, save rollback, and restart',{timeout:30000},async()=>{
+ const {a,b,name}=await room('E104',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q050:'Completed',Q051:'Available'},
+   c56Quest:{id:'Q051',resolved:false,flags:{},objectives:{'L176#0':{loc:'L176',hp:1,max:2}}}});
+  g.partyQuestItems=['LT179'];
+  Object.assign(g.tiles['0,0'],{id:'L172',terrain:'Coast',name:"Smuggler’s Cut"});
+  Object.assign(g.tiles['1,0'],{id:'L174',terrain:'Cave',name:'Tidecave Mouth'});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),g=state.game;
+ g.phase='Enemy Phase';
+ const source=one(g),plan=W.activationStart(g,source);
+ assert.equal(plan.effects.find(e=>e.type==='piece')?.kind,'Flood');
+ assert.equal(g.tiles['1,0'].c56Flood,undefined);
+ assert.equal(W.state(g).pieces.length,0);
+ const receipt=g.enemyRules1074.markerReceipts.routeAid;
+ assert.deepEqual([receipt.item,receipt.kind,receipt.key,receipt.sourceId],['LT179','Flood','1,0','E104']);
+ g.round++;g.phase='Hero Phase';
+ const finish={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+ const save=path.join(dir,name+'.json'),original=fs.readFileSync(save);
+ fs.unlinkSync(save);fs.mkdirSync(save);
+ try{
+  const at=a.send('ROUND_RESOLVE_RESULT',finish);
+  const rejected=await a.wait(at,m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+  assert.equal(rejected.type,'ROUND_RESOLVE_REJECTED',rejected.data.reason);
+  assert.match(rejected.data.reason,/Tideglass Chart could not be saved/);
+  const unchanged=(await b.canonical()).data.game;
+  assert.equal(unchanged.round,job.round);
+  assert.equal(unchanged.enemyRules1074?.markerReceipts?.routeAid,undefined);
+ }finally{
+  fs.rmdirSync(save);fs.writeFileSync(save,original);
+ }
+ const at=a.send('ROUND_RESOLVE_RESULT',finish);
+ const accepted=await a.wait(at,m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const saved=JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+ assert.deepEqual(saved.enemyRules1074.markerReceipts.routeAid,receipt);
+ assert.equal(saved.tiles['1,0'].c56Flood,undefined);
+ assert.deepEqual(saved.partyQuestItems,['LT179']);
+ for(const peer of [a,b]){
+  const now=(await peer.canonical()).data.game;
+  assert.deepEqual(now.enemyRules1074.markerReceipts.routeAid,receipt);
+  assert.equal(now.tiles['1,0'].c56Flood,undefined);
+ }
+ for(const c of [a,b])c.ws.terminate();
+ const done=once(processHandle,'exit');processHandle.kill('SIGTERM');await done;
+ await startServer();
+ const resumed=await connect(name,'Lyra'),joinAt=resumed.send('JOIN',{});
+ await resumed.wait(joinAt,m=>m.type==='ROOM_STATE');
+ const persisted=(await resumed.canonical()).data.game;
+ assert.deepEqual(persisted.enemyRules1074.markerReceipts.routeAid,receipt);
+ assert.deepEqual(persisted.partyQuestItems,['LT179']);
+ assert.equal(persisted.tiles['1,0'].c56Flood,undefined);
 });

@@ -164,7 +164,7 @@ function objectives(g){
  for(const q of [c.c56Quest,c.c34Quest,c.c2Quest,c.genericQuest,c.questRuntime,c.questState,g.questRuntime,g.questState])if(q&&(!q.id||q.id===id))for(const [i,o] of Object.entries(q.objectives||{}))add(o,byLoc[o.loc||o.locationId]||o.key,i);
  return rows;
 }
-function normalHero(g,h,options={}){const b=body(g,h),p=pos(g,h),stats=options.heroStats?.(h)||{};return {id:h,name:h,key:key(p),x:num(p?.x),y:num(p?.y),hp:num(b?.hp),maxHp:num(stats.maxHp,S.maxHp(g,h)),attack:num(stats.attack,b?.baseAttack??b?.attack??0)+buffs(g,h,'attack'),armor:num(stats.armor,num(b?.baseArmor??b?.armor)+S.carriedRelicArmor(g,h))+buffs(g,h,'armor'),range:num(stats.range,b?.range??0),actions:num(b?.actions),threat:num(b?.threat),role:stats.role||b?.class||h,class:stats.class||b?.class||h,conditions:(b?.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),stealth:!!b?.stealth,vanishUntargetable:!!b?.vanishUntargetable,targetable:S.canEnemyTarget(g,h),evidence:clone(b?.evidence||g.campaign?.evidenceByHero?.[h]||[]),questItems:clone(b?.questItems||[]),immunities:clone(b?.immunities||[]),immuneToEnemyAuras:!!b?.immuneToEnemyAuras,immuneToBlackSunAura:!!b?.immuneToBlackSunAura,discardedRound:b?.enemyDiscardedRound1074,objectiveInteraction:clone(state(g).objectiveInteractions?.[h]||null)}}
+function normalHero(g,h,options={}){const b=body(g,h),p=pos(g,h),stats=options.heroStats?.(h)||{};return {id:h,name:h,key:key(p),x:num(p?.x),y:num(p?.y),hp:num(b?.hp),maxHp:num(stats.maxHp,S.maxHp(g,h)),attack:num(stats.attack,b?.baseAttack??b?.attack??0)+buffs(g,h,'attack'),armor:num(stats.armor,num(b?.baseArmor??b?.armor)+S.carriedRelicArmor(g,h)+S.defensiveSlashArmor1061(g,h))+buffs(g,h,'armor'),range:num(stats.range,b?.range??0),actions:num(b?.actions),threat:num(b?.threat),role:stats.role||b?.class||h,class:stats.class||b?.class||h,conditions:(b?.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),stealth:!!b?.stealth,vanishUntargetable:!!b?.vanishUntargetable,targetable:S.canEnemyTarget(g,h),evidence:clone(b?.evidence||g.campaign?.evidenceByHero?.[h]||[]),questItems:clone(b?.questItems||[]),immunities:clone(b?.immunities||[]),immuneToEnemyAuras:!!b?.immuneToEnemyAuras,immuneToBlackSunAura:!!b?.immuneToBlackSunAura,discardedRound:b?.enemyDiscardedRound1074,objectiveInteraction:clone(state(g).objectiveInteractions?.[h]||null)}}
 function beastmasterMovement(g,en,printed){
  if(printed.type!=='Beast'||!en.roomEnemyId3301)return 0;
  const pack=Object.values(g.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN025'&&row.stage==='combat'&&
@@ -175,7 +175,8 @@ function normalEnemy(g,q){const en=q.en,r=C.byId[enemyId(en)]||{},s=en.enemyStat
 function context(g,source,options={}){
  const store=state(g),list=all(g,true),q=find(g,source)||{en:source||{hp:1,enemyState1074:{}},key:source?.key||Object.keys(g.tiles||{})[0],uid:source?.uid||'PIECES'},ens=list.map(x=>normalEnemy(g,x)),e=ens.find(x=>x.uid===q.uid)||normalEnemy(g,q),obs=objectives(g),tiles={};
  for(const [k,t] of Object.entries(g.tiles||{})){const traits=Array.isArray(t.traits)?t.traits:[t.traits].filter(Boolean);tiles[k]={id:t.id,name:t.name,terrain:t.terrain||t.type||traits.join(' '),traits:[...traits,...(t.c56Flood?['Flooded']:[]),...(t.c56Gale?['Storm']:[]),...(t.c56Mirage?['Mirage']:[])],revealed:t.revealed!==false,edges:edges(g,k),objectives:obs.filter(o=>o.key===k),pieces:store.pieces.filter(p=>p.key===k&&p.active!==false),difficult:traits.includes('Difficult Terrain'),blightPatches33624:num(t.blightPatches33624),c34Choked:!!t.c34Choked,c56Flood:!!t.c56Flood,c56Gale:!!t.c56Gale,c56Mirage:!!t.c56Mirage,c56Crushed:!!t.c56Crushed,directions:clone(t.edges||{})}}
- const quest=questState(g),text=String(options.questText||quest.rules||'');const allowedPieces=['Cave-In','Fracture','Gale','Flood','Mirage','Shard'].filter(k=>text.toLowerCase().includes(k.toLowerCase())||Object.values(g.tiles||{}).some(t=>t['c56'+k]||t['c34'+k]));
+ const quest=questState(g),text=String(options.questText||quest.rules||'');const allowedPieces=['Cave-In','Fracture','Gale','Flood','Mirage','Shard'].filter(k=>g.campaign?.currentQuest==='Q051'&&k==='Flood'||
+  text.toLowerCase().includes(k.toLowerCase())||Object.values(g.tiles||{}).some(t=>t['c56'+k]||t['c34'+k]));
  return {enemy:e,enemies:ens,heroes:party(g).map(h=>normalHero(g,h,options)),tiles,attackRange:(enemy,from,to,distance)=>B.attackRange({tiles},enemy,from,to,distance),blockers:Support.pieces(g).filter(p=>num(p.hp)>0).map(p=>({key:p.locationKey,hp:p.hp,blocksMovement:true})),scope:store.scope,encounter:encounter(g),round:num(g.round,1),phase:g.phase,phaseToken:phaseToken(g),activationToken:e.state.activationToken||e.state.activationSerial||0,quest:{id:g.campaign?.currentQuest||'',objectives:obs,allowedPieces,...options.quest},questState:clone(quest),questFlags:clone(quest.flags||{}),...options};
 }
 function remember(g,en,result){if(en&&result?.state)en.enemyState1074=clone(result.state)}
@@ -243,7 +244,8 @@ function apply(g,e,options={}){
  }
  case 'setState':if(q){Object.assign(q.en.enemyState1074??={},clone(e.values||{}));return true}return false;
  case 'piece':{
-  if(!g.tiles?.[e.key])return false;const id=e.id||'EP1074-'+(++store.sequence),piece={...clone(e),id,active:true,createdRound:num(g.round),createdPhase:phaseToken(g)};
+  if(!g.tiles?.[e.key]||M?.cancelRouteAidMarker(g,e,options.log))return false;
+  const id=e.id||'EP1074-'+(++store.sequence),piece={...clone(e),id,active:true,createdRound:num(g.round),createdPhase:phaseToken(g)};
   if(e.maxPerSource||e.replaceExisting)removePieces(g,p=>p.sourceUid===e.sourceUid&&p.kind===e.kind);
   if(!store.pieces.some(p=>p.id===id)){store.pieces.push(piece);M?.placed(g,piece)}return true;
  }
@@ -622,9 +624,9 @@ function flamingLongswordBurning(g,en,options){
   options.recordFlamingLongswordRolls?.(kind,face);
   return face;
  };
- return equipmentDamageCondition(g,en,'Burning',options,roll);
+ return damageCondition(g,en,'Burning',options,roll);
 }
-function equipmentDamageCondition(g,en,status,options,roll){
+function damageCondition(g,en,status,options,roll,duration){
  let ctx=context(g,en,{...options,statusHarmful:true,randomRoll:null});
  let permit=A.statusApplication(ctx,ctx.enemy,status);
  if(permit.needsRoll){
@@ -634,8 +636,16 @@ function equipmentDamageCondition(g,en,status,options,roll){
  applyPlan(g,en,permit,options);
  if(permit.allowed===false||!S.application(en,status,{random:()=> (roll('sanctified')-1)/6}).allowed)return false;
  if(!S.has(en,status))(en.conditions??=[]).push(status);
- S.recordApplication(en,status,{round:g.round});
+ S.recordApplication(en,status,{round:g.round,duration});
  return true;
+}
+function pommelStrike1061(g,en,damage,options={}){
+ const target=damage>0&&Number(en?.hp)>0?find(g,en,false):null;
+ if(!target||target.key!==key(pos(g,'Aldric')))return false;
+ const roll=()=>1+Math.floor((options.random||Math.random)()*6);
+ const applied=damageCondition(g,en,'Stunned',options,roll,'Until the end of its next activation.');
+ log(options,applied?`Pommel Strike: ${en.name} gains Stunned.`:`Pommel Strike: ${en.name} resists Stunned.`);
+ return applied;
 }
 function useFlamingLongswordBlazing(g,hero,sword,options){
  const turn=options.flamingLongswordTurn??flamingLongswordTurn(g);
@@ -718,7 +728,7 @@ function concussiveStrike(g,q,damage,attack,options){
    options.recordConcussiveRoll1061?.(kind,face);
    return face;
   };
-  receipt.applied=equipmentDamageCondition(g,enemy,'Staggered',options,roll);
+  receipt.applied=damageCondition(g,enemy,'Staggered',options,roll);
   log(options,receipt.applied?`Steel Warhammer — Concussive Strike: ${enemy.name} becomes Staggered.`:
    `Steel Warhammer — Concussive Strike: ${enemy.name} resists Staggered.`);
  }
@@ -2831,5 +2841,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,dragonfireField,carriesDragonfire,dragonfireAvailable,resolveDragonfire,preserveDragonfire,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,openRevealedConnection,steelDaggerEquipped,equipmentMeleeReachWeapon,equipmentMeleeReachTarget,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,steelWarhammerField,steelWarhammer,preserveSteelWarhammer,steelBattleAxeField,steelBattleAxe,preserveSteelBattleAxe,steelLongswordRiposteField,steelLongswordRiposteReady,steelLongswordRiposte,preserveSteelLongswordRiposte,bannerAttackBonus,recordBannerAttack,preserveBannerAttacks,flamingLongswordCopy,flamingLongswordTurn,rememberFlamingLongsword,wandCurseStats,enemyActivationSerial,expireWandCurseHex,settleWandCurseHex,wandCurseCounterProof,lingeringWandCurse,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,dragonfireField,carriesDragonfire,dragonfireAvailable,resolveDragonfire,preserveDragonfire,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,openRevealedConnection,pommelStrike1061,steelDaggerEquipped,equipmentMeleeReachWeapon,equipmentMeleeReachTarget,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,steelWarhammerField,steelWarhammer,preserveSteelWarhammer,steelBattleAxeField,steelBattleAxe,preserveSteelBattleAxe,steelLongswordRiposteField,steelLongswordRiposteReady,steelLongswordRiposte,preserveSteelLongswordRiposte,bannerAttackBonus,recordBannerAttack,preserveBannerAttacks,flamingLongswordCopy,flamingLongswordTurn,rememberFlamingLongsword,wandCurseStats,enemyActivationSerial,expireWandCurseHex,settleWandCurseHex,wandCurseCounterProof,lingeringWandCurse,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

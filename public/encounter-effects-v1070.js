@@ -655,7 +655,7 @@ function resolve(current,p,choices={},env={}){
    case 'EN065':case 'EN080':break;
    case 'EN068':spawn('E076',n===3?2:1);if(n>0)spawn(n===1?'E073':'E075');blightRules()?.registerRite(g,k,'ENC1070-'+receipt);break;
    case 'EN067':if(n===0)inspect(g.pool,2,'Top Locations');else if(n===2){const answer=choose('rootwarden','Remove a Blight Patch or gain 25 Gold',[...(patchTiles().length?[opt('patch','Remove a Blight Patch')]:[]),opt('gold','Gain 25 Gold')]);if(answer==='patch')removePatch();else gold(25)}else{removePatch();const h=hero('rootwarden-hero','Choose a Hero to draw 2, discard 1');cycle(h,2,'rootwarden-discard')}break;
-   case 'EN070':case 'EN101':if(n===1)cycle(actor,2,'memory-discard');else if(n===2){let ignored=false;for(const h of all){if(id==='EN101'&&!ignored&&(g.partyQuestItems||[]).includes('LT185')&&choose('mirage-ignore-'+h,'Use LT185 to ignore this cost?',[opt('yes','Ignore'),opt('no','Resolve cost')])==='yes'){ignored=true;continue}if(!discard(h,'memory-'+h,'Suffer 1 damage'))damage(h,1)}}else if(n===3)spawn(id==='EN070'?'E083':'E110');break;
+   case 'EN070':case 'EN101':if(n===1)cycle(actor,2,'memory-discard');else if(n===2){let ignored=false;for(const h of all){if(id==='EN101'&&!ignored&&enemyRules()?.M?.hasPartyQuestItem(g,'LT185')&&choose('mirage-ignore-'+h,'Use LT185 to ignore this cost?',[opt('yes','Ignore'),opt('no','Resolve cost')])==='yes'){ignored=true;continue}if(!discard(h,'memory-'+h,'Suffer 1 damage'))damage(h,1)}}else if(n===3)spawn(id==='EN070'?'E083':'E110');break;
    case 'EN072':if(perkTrack('c4Blight')>=6&&!g.campaign?.c4FirstCureDistilled)damage(actor,1);if(n===0)material(actor,'Common',herb);else if(n===1){material(actor,null,herb);gold(15)}else materialOrGold(n===2?30:50,n===2?'Uncommon':'Rare',alchemy,'herb-cache');break;
    case 'EN074':case 'EN083':case 'EN102':boon();if(id==='EN083'&&g.campaign?.c5BeaconRestored)marker('Gale',['c56Gale']);if(id==='EN102'&&g.campaign?.c6DawnBeaconRestored)marker('Mirage',['c56Mirage']);break;
    case 'EN076':
@@ -679,7 +679,12 @@ function resolve(current,p,choices={},env={}){
    case 'EN091':
     if(n===0)discard(actor,'heat-mirage-discard','No effect');
     else{
-     if(n>=2&&!t.c56Mirage){t.c56Mirage=true;log('Place a Mirage Marker at '+t.name+'.');}
+     if(n>=2&&!t.c56Mirage){
+      const W=g.campaign?.currentQuest==='Q063'?enemyRules():null;
+      W?.state(g);
+      const ignored=W?.M?.cancelRouteAidMarker(g,{id:receipt,kind:'Mirage',key:k,sourceId:id},log);
+      if(!ignored){t.c56Mirage=true;log('Place a Mirage Marker at '+t.name+'.');}
+     }
      for(const h of n===3?here:[actor])damage(h,1);
     }
     break;

@@ -40,11 +40,15 @@ async function open(page,server){
  });
 }
 
-function prepareHeatMirage({online,severity,sunfall=2}){
- init('Q062',online?['Aldric','Lyra']:['Aldric']);
+function prepareHeatMirage({online,severity,sunfall=2,wayglass=false}){
+ init(wayglass?'Q063':'Q062',online?['Aldric','Lyra']:['Aldric']);
  lobbyClose();
  const start=g.tiles['0,0'],deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ085');
- if(index<0||start.id!=='L206')throw Error('Missing Q062 East Caravan Gate or its test’s physical EQ085.');
+ if(index<0||start.id!==(wayglass?'L214':'L206'))throw Error('Missing the authored opening tile or physical EQ085.');
+ if(wayglass){
+  g.campaign.questStatus.Q062='Completed';
+  g.partyQuestItems=['LT185'];
+ }
  deck.splice(index,1);
  const old=g.equipped.Aldric.Armor;
  if(old)addInventoryItem('Aldric',old,'equipment',1);
@@ -69,11 +73,12 @@ function heatState(game=g){
   actions:game.actions,armor:game.equipped.Aldric.Armor,spent:game.equipmentLoot33612?.eq085Enc||null,
   mirage:!!game.tiles['0,0'].c56Mirage,discard:game.encDiscard.filter(card=>card.id==='EN091').length};
 }
-async function enterHeatMirage(page,severity){
+async function enterHeatMirage(page,severity,{settleThroughHandler=false}={}){
  await page.evaluate(()=>startEncounter('First Visit',{x:0,y:0,hero:'Aldric',firstVisitTileKey:'0,0'}));
  await expect(page.locator('#encName')).toContainText('Heat Mirage',{timeout:15000});
  await page.waitForFunction(severity=>severity===null?pEnc?.severityMode==='rolled':pEnc?.severity===severity,severity);
- await page.locator('#resolveEnc').click();
+ if(settleThroughHandler)await page.evaluate(()=>resolveEnc());
+ else await page.locator('#resolveEnc').click();
 }
 async function connectHeat(page,code,hero){
  await page.evaluate(({code,hero})=>{
@@ -152,3 +157,163 @@ gameTest('EN091 uses the authenticated rolled Sunfall modifier while retaining t
  await expect.poll(()=>page.evaluate(heatState),{timeout:15000}).toEqual(expected);
  expect(await savedHeat(page)).toEqual(expected);
 });
+
+function routeAidView(){
+ const q=g.campaign.currentQuest;
+ return {quest:q,status:g.campaign.questStatus[q]||'Available',actions:g.actions,
+  held:g.partyQuestItems,health:g.hp,round:g.round,
+  objectives:Object.values(g.campaign.c56Quest?.objectives||{}).map(row=>row.hp),
+  marker:g.tiles['0,0'].c56Mirage===true,prevented:g.enemyRules1074?.markerReceipts?.routeAid};
+}
+function prepareLastRouteItemAction({quest,site,online=false}){
+ init(quest,online?['Aldric','Lyra']:['Aldric']);
+ lobbySetMultiplayerControls('local','ROUTEAID','Aldric');lobbyClose();
+ g.campaign.instanceId32537='route-aid-native-'+quest;
+ g.campaign.questStatus[quest]='Available';
+ g.partyQuestItems=[];
+ const target=LOCS.find(tile=>tile.id===site),existing=g.campaign.c56Quest;
+ const slots=Object.values(existing.objectives);
+ if(!online&&slots.length!==2)throw Error('Solo recovery needs one supply token and one route item.');
+ if(!target||!slots.some(row=>row.loc===site&&row.hp===1))throw Error('The authored recovery is missing.');
+ for(const row of slots)if(row.loc!==site)row.hp=0;
+ g.tiles['1,0']={...structuredClone(target),revealed:true,visited:true,revealResolved:true,enemies:[]};
+ g.hero={x:1,y:0};g.turnHero=g.activeHero='Aldric';g.actions=3;
+ render();
+ if(online){
+  g.adventureStarted32723=true;
+  const state=serializableGameState();
+  state.adventureStarted32723=true;
+  return state;
+ }
+}
+for(const [quest,site,item,follow] of [
+ ['Q050','L174','LT179','Q051'],['Q062','L213','LT185','Q063']
+]){
+ gameTest(quest+' paid recovery carries '+item+' into the normal '+follow+' opening',async({page,server})=>{
+  await test.step('Open the last paid objective checkpoint',async()=>{
+   await open(page,server);
+   page.on('dialog',dialog=>dialog.dismiss());
+   await page.evaluate(prepareLastRouteItemAction,{quest,site});
+   expect(await page.evaluate(routeAidView)).toMatchObject({quest,status:'Available',held:[]});
+  });
+  await test.step('Recover the stocked party item and finish the Quest',async()=>{
+   // The real handler resolves the final paid objective in the same way as
+   // its context-dependent Quest Interaction button.
+   await page.evaluate(()=>genericQuestAction('primary'));
+   await expect.poll(()=>page.evaluate(routeAidView)).toMatchObject({quest,status:'Completed',held:[item]});
+  });
+  await test.step('Start the next normal Quest and measure its damaged objective',async()=>{
+   await page.evaluate(follow=>startCampaignQuest(follow),follow);
+   await expect.poll(()=>page.evaluate(routeAidView)).toMatchObject({quest:follow,status:'Available',
+    objectives:[1,2],held:[item]});
+  });
+  if(item==='LT185'){
+   await page.evaluate(()=>{
+    g.encDeck=[{...structuredClone(ENCS.find(row=>row.id==='EN091')),fixedSeverity:7}];
+    g.encDiscard=[];
+   });
+   const before=await page.evaluate(routeAidView);
+   await enterHeatMirage(page,7,{settleThroughHandler:true});
+   await expect.poll(()=>page.evaluate(routeAidView)).toMatchObject({quest:follow,held:[item],
+    health:before.health-1,marker:false,prevented:{item,kind:'Mirage',sourceId:'EN091'}});
+  }else{
+   await page.evaluate(()=>{
+    const coast=LOCS.find(tile=>tile.id==='L172');
+    g.tiles['0,0'].edges={E:1};
+    g.tiles['1,0']={...structuredClone(coast),edges:{W:1},revealed:true,visited:false,revealResolved:true,enemies:[]};
+    g.hero={x:1,y:0};
+    const tempest=ENCS.find(row=>row.id==='EN085');
+    g.encDeck=[{...structuredClone(tempest),fixedSeverity:2}];g.encDiscard=[];
+    startEncounter('First Visit',{x:1,y:0,hero:'Aldric',firstVisitTileKey:'1,0'});
+   });
+   await expect(page.locator('#encName')).toContainText('Tempest Herald',{timeout:8000});
+   await page.evaluate(()=>resolveEnc());
+   await page.waitForFunction(()=>g.tiles['1,0'].enemies.some(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E104'),null,{timeout:10000});
+   await page.evaluate(()=>{
+    const buttons=document.querySelectorAll('#firstVisitDialog1061 button');
+    const decline=Array.from(buttons).find(button=>button.getClientRects().length&&/Decline this feature|No eligible option/.test(button.textContent));
+    decline?.click();
+   });
+   await page.locator('#pass32521').click({timeout:10000});
+   await expect.poll(()=>page.evaluate(routeAidView)).toMatchObject({quest:follow,held:[item],
+    prevented:{item,kind:'Flood',sourceId:'E104'}});
+   expect(await page.evaluate(()=>g.tiles['0,0'].c56Flood)).toBeUndefined();
+  }
+ });
+}
+
+gameTest('Q063 Wayglass prevents the first native Heat Mirage marker in an authenticated room and survives reconnect',async({browser,server})=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),code='WAYGLASS-'+Date.now();
+ try{
+  await Promise.all([open(actor,server),open(peer,server)]);
+  const checkpoint=await actor.evaluate(prepareHeatMirage,{online:true,severity:7,wayglass:true});
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:checkpoint}));
+  await connectHeat(actor,code,'Aldric');await connectHeat(peer,code,'Lyra');
+  await expect.poll(async()=>{
+   await actor.evaluate(()=>{const turn=ascRoomTurn33618.state();if(turn&&!turn.turnHero&&!turn.passed.Aldric)ascRoomTurn33618.claim()});
+   return actor.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  },{timeout:18000}).toBe('Aldric');
+  const before=await savedHeat(actor);
+  await enterHeatMirage(actor,7);
+  const expected={...before,lyraHp:before.lyraHp-1,spent:expect.stringMatching(/^ENC1070-/),mirage:false,discard:1};
+  for(const page of [actor,peer]){
+   await expect.poll(()=>page.evaluate(heatState)).toEqual(expected);
+   expect(await page.evaluate(routeAidView)).toMatchObject({held:['LT185'],prevented:{item:'LT185',kind:'Mirage'}});
+  }
+  await actor.evaluate(()=>mpSocket.close());
+  await actor.waitForFunction(()=>!mpConnected());
+  await open(actor,server);await connectHeat(actor,code,'Aldric');
+  expect(await savedHeat(actor)).toEqual(expected);
+  expect(await actor.evaluate(routeAidView)).toMatchObject({held:['LT185'],prevented:{item:'LT185',kind:'Mirage'}});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+async function canonicalRouteAid(page){
+ const from=await page.evaluate(()=>{const from=wardenPackets.length;mpSend('REQUEST_STATE',{});return from});
+ await page.waitForFunction(from=>wardenPackets.slice(from).some(m=>m.type==='ROOM_STATE'),from);
+ return page.evaluate(from=>{
+  const gg=wardenPackets.slice(from).find(m=>m.type==='ROOM_STATE').data.game,c=gg.campaign;
+  return {quest:c.currentQuest,status:c.questStatus[c.currentQuest],held:gg.partyQuestItems,downtime:c.downtime,
+   actions:gg.actions,objectives:Object.values(c.c56Quest.objectives).map(row=>row.hp),
+   stateEpoch:gg.questTransitionAuthority33626?.epoch};
+ },from);
+}
+
+for(const [quest,site,item,follow] of [
+ ['Q050','L174','LT179','Q051'],['Q062','L213','LT185','Q063']
+]){
+ gameTest(quest+' paid '+item+' recovery and '+follow+' objective aid persist through an authenticated campaign transition',async({browser,server})=>{
+  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+  const [host,peer]=await Promise.all(contexts.map(context=>context.newPage())),code='ROUTEAID-'+quest+'-'+Date.now();
+  try{
+   await Promise.all([open(host,server),open(peer,server)]);
+   for(const p of [host,peer])p.on('dialog',dialog=>dialog.dismiss());
+   const checkpoint=await host.evaluate(prepareLastRouteItemAction,{quest,site,online:true});
+   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:checkpoint}));
+   await connectHeat(host,code,'Aldric');await connectHeat(peer,code,'Lyra');
+   await expect.poll(async()=>{
+    await host.evaluate(()=>{const turn=ascRoomTurn33618.state();if(turn&&!turn.turnHero&&!turn.passed.Aldric)ascRoomTurn33618.claim()});
+    return host.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+   },{timeout:18000}).toBe('Aldric');
+   const before=await canonicalRouteAid(host);
+   expect(before).toMatchObject({quest,status:'Available',held:[],downtime:false});
+   expect(before.actions).toBeGreaterThan(0);
+   await host.evaluate(()=>genericQuestAction('primary'));
+   await expect.poll(()=>canonicalRouteAid(peer),{timeout:12000}).toMatchObject({quest,status:'Completed',held:[item]});
+   await host.waitForFunction(()=>g.campaign.afterQuestExplore32920?.active||g.campaign.downtime);
+   if(!await host.evaluate(()=>g.campaign.downtime)){
+    await host.getByRole('button',{name:/^Proceed to Downtime/}).click({timeout:10000});
+   }
+   await expect.poll(()=>canonicalRouteAid(peer),{timeout:12000}).toMatchObject({quest,status:'Completed',held:[item],downtime:true});
+   await host.waitForFunction(()=>g.campaign.downtime&&g.partyQuestItems.length===1);
+   await host.evaluate(follow=>startCampaignQuest(follow),follow);
+   const expected={quest:follow,status:'Available',held:[item],downtime:false,objectives:[1,2,2],stateEpoch:1};
+   await expect.poll(()=>canonicalRouteAid(peer),{timeout:12000}).toMatchObject(expected);
+   await host.evaluate(()=>mpSocket.close());
+   await host.waitForFunction(()=>!mpConnected());
+   await open(host,server);await connectHeat(host,code,'Aldric');
+   expect(await canonicalRouteAid(host)).toMatchObject(expected);
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}

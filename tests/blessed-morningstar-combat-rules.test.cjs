@@ -61,3 +61,16 @@ test('Divine Resolve follows normal recovery, spends the first defeat at full He
  Healing.preserveDivineResolve(g,packet);assert.deepEqual(packet.divineResolve1061,g.divineResolve1061);
  Healing.preserveDivineResolve(g,packet,{freshAttempt:true});assert.equal(packet.divineResolve1061,undefined);
 });
+
+test('The generic printed Demon branch receives Holy Strike and Divine Resolve with a real Weapon hit',()=>{
+ const World=require('../public/enemy-world-v1074.js'),g=game();
+ const sample={enemyUid1074:'generic-demon-rules-fixture',type:'Demon',name:'Rules fixture',hp:5,max:5,armor:0,conditions:[]};
+ g.tiles={'0,0':{id:'L052',revealed:true,enemies:[sample]}};
+ const hit={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true};
+ const result=World.damageEnemy(g,sample,3,hit);
+ assert.equal(result.damage,5);
+ assert.equal(result.defeated,true);
+ assert.equal(Healing.divineResolve(g,'Aldric',sample),2);
+ assert.equal(g.hp,7);
+ assert.equal(Healing.divineResolve(g,'Aldric',sample),0);
+});

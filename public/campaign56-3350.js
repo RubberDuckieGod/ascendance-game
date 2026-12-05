@@ -64,6 +64,11 @@ function c56NearestRevealedConnected(loc){let q=entry(loc);if(!q)return null;let
 function c56SpawnAt(loc,id,n=1){let t=tile(loc)||c56NearestRevealedConnected(loc);return spawn(t,id,n)}
 function c56LiveObjectiveCount(s=qs()){return Object.values(s?.objectives||{}).filter(o=>o.hp>0).length}
 function c56NormalizeObjectives(id,s,c){let n=psize();if(n!==1)return;
+ if(id==='Q050'){
+  delete s.objectives['L173#1'];
+  s.flags.oneHeroObjectiveNeed=2;
+  return;
+ }
  let keep={Q049:2,Q051:2,Q053:2,Q061:2,Q063:2,Q065:2,Q066:2,Q067:2,Q068:2,Q069:3,Q070:3,Q072:2}[id];if(keep==null)return;let es=Object.entries(s.objectives||{});for(let i=keep;i<es.length;i++)delete s.objectives[es[i][0]];s.flags.oneHeroObjectiveNeed={Q070:2}[id]||keep}
 function c56RouteCount(s=qs(),ids=[]){return ids.filter(id=>s?.flags?.revealed?.[id]).length}
 function c56GateStore(id,s){let gate={Q071:['L233',hasItem('LT189')?3:4]}[id];if(!gate)return;let [gid,need]=gate,ix=(g.pool||[]).findIndex(t=>t?.id===gid);if(ix>=0){s.flags.gated=s.flags.gated||{};s.flags.gated[gid]=g.pool.splice(ix,1)[0];s.flags.gated[gid].c56GateNeed=need;log56(id+': '+gid+' is gated until its route condition is met.')}}
@@ -110,7 +115,7 @@ function c56FinalSetup(id,t,s){if(s.flags.finalSetupApplied)return;s.flags.final
  if(eff<=2){let e=nonboss()[0];if(e){t.enemies=t.enemies.filter(x=>x!==e);log56('Low '+trackName()+': remove '+e.name+' from finale setup.')}}else if(eff>=8){spawn(t,'E117',1);spawn(t,'E122',1)}else if(eff>=6)spawn(t,'E122',1);
  if(id==='Q072'&&g.campaign?.c6SwiftZenith){let e=nonboss()[0];if(e){t.enemies=t.enemies.filter(x=>x!==e);log56('Swift Zenith removes '+e.name+' from finale setup.')}}
  if(id==='Q072'&&g.campaign?.c6SavedSites?.includes?.('L204')){for(const h of partyHeroes())addHeroCondition(h,'Inspired');log56('First Dawn Temple saved: Heroes begin Q072 Inspired.')}}
-function c56RouteMarkerReveal(t){let id=qid(),s=qs(),track=Number(g.campaign[trackKey()]??2);if(track<3||['Q052','Q054'].includes(id)&&track>=8)return;const floodRoute=id==='Q054'?/^(Coast|Dock|Cave|Cavern)$/i.test(t.terrain):/(Coast|Dock|Cave|Cavern)/i.test(String(t.terrain)+' '+String(t.traits));if(['Q052','Q053','Q054'].includes(id)&&floodRoute){let cap=track>=6?2:1;s.flags.routeFloodCount=Number(s.flags.routeFloodCount||0);if(s.flags.routeFloodCount<cap&&!t.c56Flood){if(id==='Q051'&&hasItem('LT179')&&!s.flags.tideglassFloodIgnored){s.flags.tideglassFloodIgnored=true;log56('Tideglass Chart ignores the first Flood Marker.')}else{t.c56Flood=true;s.flags.routeFloodCount++;log56('Doomtide: Flood Marker placed on '+t.name+'.')}}}if(['Q064','Q065','Q066'].includes(id)&&/(Desert|Ruins)/i.test(String(t.terrain)+' '+String(t.traits))){let cap=track>=6?2:1;s.flags.routeMirageCount=Number(s.flags.routeMirageCount||0);if(s.flags.routeMirageCount<cap&&!t.c56Mirage){t.c56Mirage=true;s.flags.routeMirageCount++;log56('Sunfall: Mirage Marker placed on '+t.name+'.')}}}
+function c56RouteMarkerReveal(t){let id=qid(),s=qs(),track=Number(g.campaign[trackKey()]??2);if(track<3||['Q052','Q054'].includes(id)&&track>=8)return;const floodRoute=id==='Q054'?/^(Coast|Dock|Cave|Cavern)$/i.test(t.terrain):/(Coast|Dock|Cave|Cavern)/i.test(String(t.terrain)+' '+String(t.traits));if(['Q052','Q053','Q054'].includes(id)&&floodRoute){let cap=track>=6?2:1;s.flags.routeFloodCount=Number(s.flags.routeFloodCount||0);if(s.flags.routeFloodCount<cap&&!t.c56Flood){t.c56Flood=true;s.flags.routeFloodCount++;log56('Doomtide: Flood Marker placed on '+t.name+'.')}}if(['Q064','Q065','Q066'].includes(id)&&/(Desert|Ruins)/i.test(String(t.terrain)+' '+String(t.traits))){let cap=track>=6?2:1;s.flags.routeMirageCount=Number(s.flags.routeMirageCount||0);if(s.flags.routeMirageCount<cap&&!t.c56Mirage){t.c56Mirage=true;s.flags.routeMirageCount++;log56('Sunfall: Mirage Marker placed on '+t.name+'.')}}}
 function c56Q052Sections(state){
  return Object.entries(state.objectives||{}).filter(([id,section])=>{
   const zone=tile(section.loc);

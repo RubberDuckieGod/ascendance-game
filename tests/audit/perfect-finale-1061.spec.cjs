@@ -319,3 +319,114 @@ test('H015-020 adds Runic Weapon Etching to each actual paid Finale strike after
   }
  }finally{await context.close()}
 });
+
+for(const mode of ['solo','room'])test(`H015-020 settles Earthbreaker between paid Maul attacks in ${mode}`,async({page,browser})=>{
+ test.setTimeout(90000);
+ const context=mode==='room'?await browser.newContext():null,peer=context&&await context.newPage();
+ const code=('FINALE-MAUL-'+randomUUID().slice(0,10)).toUpperCase();
+ page.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt'||!dialog.message().startsWith('Perfect Finale: choose the first'))return dialog.dismiss();
+  const east=dialog.message().split('\n').find(line=>line.includes('Finale east'));
+  return dialog.accept(east.match(/^\d+/)[0]);
+ });
+ const listen=client=>client.evaluate(()=>{
+  window.finaleMaulPackets=[];
+  const handle=mpHandleMessage;
+  mpHandleMessage=function(message){finaleMaulPackets.push(message);return handle.apply(this,arguments)};
+ });
+ const readMaul=client=>client.evaluate(()=>({
+  instance:g.equippedInstances1061?.Lucien?.Weapon?.instanceId??null,
+  ember:g.dragonfireEmber1061?.Lucien?.round??null,
+  tempo:g.heroAbilityRuntime3362?.counters?.['Lucien::Tempo']||0,
+  offers:ascMaulOfTheMountain1061.pending(g,'Lucien').map(row=>({id:row.id,weapon:row.weapon,from:row.from})),
+  tileByName:Object.fromEntries(Object.entries(g.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>[enemy.name,key]))),
+ }));
+ try{
+  await open(page);
+  const prepared=await page.evaluate(fn=>{
+   init('Q003',['Lucien','Aldric']);(0,eval)('('+fn+')')();lobbyClose();
+   g.campaign.instanceId32537='maul-finale-instance';g.campaign.downtime=true;g.campaign.day=2;
+   g.campaign.lastQuestOutcome={quest:'Q003',day:1,outcome:'Completed'};
+   g.campaign.professionMastery3280={Enchanting:4};g.gold=50;
+   const deck=g.equipmentDecks.Rare,index=deck.indexOf('EQ023'),emberIndex=g.lootDeck.indexOf('LT147');
+   if(index<0||emberIndex<0)throw Error('Expected finite Maul and Ember copies.');
+   deck.splice(index,1);g.lootDeck.splice(emberIndex,1);
+   addInventoryItem('Lucien','EQ023','equipment',1);equipInventoryItem('Lucien','equipment:EQ023');
+   addInventoryItem('Lucien','LT147','loot',1);g.tiles['0,0'].facilities=['Enchanting Table'];
+   g.inventory.Lucien.push({kind:'loot',key:'loot:LT069',id:'LT069',qty:2},{kind:'loot',key:'loot:LT064',id:'LT064',qty:1});
+   if(g.equipped.Lucien.Weapon!=='EQ023')throw Error('Expected physically equipped Maul.');
+   const activity=ascDowntimeRules33622.act(g,'Lucien','Craft');
+   const plan=ascDowntimeRules33622.craftState(g,'Lucien','CR183');
+   const result=ascDowntimeRules33622.craft(g,'Lucien','CR183',{targetReference:plan.targets?.[0]?.reference});
+   if(activity.error||result.error)throw Error(activity.error||result.error);
+   g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+   const east=g.tiles['1,0'],distant=g.tiles['2,0'],[first,second]=east.enemies;
+   east.enemies=[first];distant.enemies=[second,...distant.enemies];
+   for(const enemy of [first,...distant.enemies])Object.assign(enemy,{hp:50,max:50,maxHp:50});
+   distant.enemies.find(enemy=>enemy.name==='Distant enemy').conditions=['Immovable'];
+   g.adventureStarted32723=true;render();
+   const snapshot=serializableGameState();snapshot.adventureStarted32723=true;
+   return {snapshot,instance:g.equippedInstances1061.Lucien.Weapon.instanceId,round:g.round};
+  },arrange.toString());
+  if(peer){
+   await open(peer);await listen(page);await listen(peer);
+   fs.writeFileSync(path.join(server.directory,code+'.json'),JSON.stringify({room:code,state:prepared.snapshot}));
+   await connect(page,code,'Lucien');await connect(peer,code,'Aldric');
+   await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1');
+   await page.evaluate(()=>ascRoomTurn33618.claim());
+   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lucien');
+  }
+  const wait=partial=>expect.poll(()=>page.evaluate(state)).toMatchObject(partial);
+  const panel=page.getByRole('group',{name:'Earthbreaker choice'});
+  await page.locator('#runtimeHeroHand button').filter({hasText:'Perfect Finale'}).click();
+  await wait({actions:0,hand:false,discard:1,used:true,sequence:{steps:1,attacked:0}});
+  const beforeAttack=peer&&await page.evaluate(()=>finaleMaulPackets.length);
+  await page.getByRole('button',{name:'Attack East enemy',exact:true}).click();
+  if(peer){
+   const ack=await page.waitForFunction(start=>finaleMaulPackets.slice(start).find(packet=>
+    ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(packet.type)),beforeAttack);
+   const result=await ack.jsonValue();
+   expect(result.type,result.data.reason).toBe('COMBAT_COMMAND_ACK');
+  }
+  await expect(panel).toContainText('East enemy');
+  await wait({actions:0,hp:{'East enemy':36},sequence:{steps:1,attacked:1}});
+  const first=await readMaul(page);
+  expect(first).toMatchObject({instance:prepared.instance,ember:prepared.round,tempo:1,offers:[{weapon:prepared.instance,from:'1,0'}]});
+  await expect(page.getByRole('button',{name:'Finish Perfect Finale',exact:true})).toBeDisabled();
+  if(peer){
+   await expect.poll(()=>readMaul(peer)).toEqual(first);
+   await expect(peer.getByRole('group',{name:'Earthbreaker choice'})).toHaveCount(0);
+   const early=await page.evaluate(()=>{
+    const id=crypto.randomUUID(),receipt=ascHealingSummonsRules33627.perfectFinaleReceipt(g,'Lucien');
+    mpSend('MECHANICS_COMMAND',{id,op:'PERFECT_FINALE_CONTINUE_1061',hero:'Lucien',round:g.round,finaleId:receipt.id,tileKey:null});return id;
+   });
+   await page.waitForFunction(id=>finaleMaulPackets.some(packet=>packet.type==='MECHANICS_COMMAND_REJECTED'&&packet.data?.id===id&&
+    /Earthbreaker/.test(packet.data.reason)),early);
+   await open(page);await listen(page);await connect(page,code,'Lucien');
+   await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1');
+   await expect.poll(()=>readMaul(page)).toEqual(first);
+  }
+  await panel.getByRole('button',{name:'Push to Finale distant',exact:true}).click();
+  await expect.poll(async()=>(await readMaul(page)).tileByName['East enemy']).toBe('2,0');
+  await page.locator('[data-perfect-finale-move="2,0"]').click();
+  await wait({actions:0,x:2,sequence:{steps:2,attacked:1}});
+  await expect(page.getByRole('button',{name:'Attack East enemy',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Attack Second East enemy',exact:true}).click();
+  await expect(panel).toContainText('Second East enemy');
+  await wait({actions:0,hp:{'East enemy':36,'Second East enemy':38},sequence:{steps:2,attacked:2}});
+  await panel.getByRole('button',{name:'Decline Push',exact:true}).click();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button',{name:'Attack Distant enemy',exact:true}).click();
+  await wait({actions:0,hp:{'East enemy':36,'Second East enemy':38,'Distant enemy':37},sequence:{steps:2,attacked:3}});
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button',{name:'Finish Perfect Finale',exact:true}).click();
+  await wait({actions:0,discard:1,used:true,sequence:null});
+  const final=await readMaul(page);
+  expect(final).toMatchObject({instance:prepared.instance,ember:prepared.round,offers:[],
+   tileByName:{'East enemy':'2,0','Second East enemy':'2,0','Distant enemy':'2,0'}});
+  if(peer){
+   await expect.poll(()=>readMaul(peer)).toEqual(final);
+   await expect.poll(()=>peer.evaluate(state)).toEqual(await page.evaluate(state));
+  }
+ }finally{await context?.close()}
+});

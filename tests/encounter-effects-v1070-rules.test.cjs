@@ -826,3 +826,54 @@ test('Bear Claw is one finite Cave Bear reward and has the ordinary 10 Gold sale
  assert.deepEqual(battle.lootDeck,['LT080',sealed]);
  assert.ok(E.claimBeastReward(battle,'Aldric',{receipt:offer.id,choice:'loot'}).error);
 });
+
+test('Sunscar Wayglass cancels the first actual Q063 Heat Mirage marker without changing its damage',()=>{
+ const c=card('EN091'),starting=fixture(c);
+ Object.assign(starting.campaign,{currentQuest:'Q063',activeEvent:'WE021'});
+ starting.partyQuestItems=[{id:'LT185',qty:1}];
+ starting.tiles['0,0'].id='L214';
+ // A lower band harms its actor but never spends the marker prevention.
+ const lower=E.resolve(starting,pending(c,4),{},env).game;
+ assert.equal(lower.hp,starting.hp-1);
+ assert.equal(lower.enemyRules1074?.markerReceipts?.routeAid,undefined);
+ const first={...pending(c,7),encounterSerial33621:2};
+ const prevented=E.resolve(lower,first,{},env);
+ assert.equal(prevented.error,undefined);
+ assert.equal(prevented.game.tiles['0,0'].c56Mirage,undefined);
+ assert.equal(prevented.game.hp,starting.hp-2);
+ assert.equal(prevented.game.heroRuntimeStates.Rowan.hp,starting.heroRuntimeStates.Rowan.hp-1);
+ assert.deepEqual(prevented.game.partyQuestItems,starting.partyQuestItems);
+ assert.match(prevented.result.messages.join(' '),/Sunscar Wayglass ignores the first Mirage Marker/);
+ const saved=JSON.parse(JSON.stringify(prevented.game));
+ const incoming=structuredClone(lower),W=require('../public/enemy-world-v1074.js');
+ incoming.tiles['0,0'].c56Mirage=true;
+ W.preserve(saved,incoming);E.preserve(saved,incoming);
+ assert.equal(incoming.tiles['0,0'].c56Mirage,undefined);
+ assert.equal(incoming.enemyRules1074.markerReceipts.routeAid.item,'LT185');
+ assert.match(E.resolve(incoming,first,{},env).error,/already resolved/);
+ const next=E.resolve(saved,{...first,encounterSerial33621:3},{},env).game;
+ assert.equal(next.tiles['0,0'].c56Mirage,true);
+ assert.equal(next.hp,starting.hp-3);
+
+ for(const entry of [[{id:'LT185',qty:0}],[]]){
+  const noAid=structuredClone(starting);noAid.partyQuestItems=entry;
+  assert.equal(E.resolve(noAid,pending(c,7),{},env).game.tiles['0,0'].c56Mirage,true);
+ }
+ starting.campaign.currentQuest='Q062';
+ assert.equal(E.resolve(starting,pending(c,7),{},env).game.tiles['0,0'].c56Mirage,true);
+});
+
+test('Mirage City still offers its separately printed Sunscar Wayglass discard or damage protection',()=>{
+ const c=card('EN101'),g=fixture(c),p=pending(c,5);
+ g.partyQuestItems=[{id:'LT185',qty:1}];
+ const exact=E.resolve(g,p,{},env);
+ assert.equal(exact.choice?.key,'mirage-ignore-Aldric');
+ const continued=E.resolve(g,p,{'mirage-ignore-Aldric':'yes'},env);
+ assert.equal(continued.choice?.key,'memory-Rowan');
+ const resolved=play(g,p,{'mirage-ignore-Aldric':'yes'});
+ assert.equal(resolved.game.hp,g.hp);
+ assert.equal(resolved.game.heroHand.length,g.heroHand.length);
+ assert.equal(resolved.game.heroRuntimeStates.Rowan.hand.length,g.heroRuntimeStates.Rowan.hand.length-1);
+ assert.deepEqual(resolved.game.partyQuestItems,g.partyQuestItems);
+ assert.equal(resolved.game.enemyRules1074?.markerReceipts?.routeAid,undefined);
+});

@@ -32,7 +32,7 @@ function targetInRange(game,enemy,from,to){
  return World.B.distance(World.context(game,enemy),from,to)<=Lighting.attackRange(game,hero,max,origin,destination);
 }
 
-function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[]}={}){
+function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[],divineResolve}={}){
  if(!identifier(play?.id)||play?.receipt?.optionId!=='counter'||!identifier(play.receipt.cardUid)||
     !identifier(strike?.sourceEnemyId)||strike.sourceEnemyId!==play.enemyId){
   return invalid('Uncanny Reflexes requires Lyra’s accepted counterattack against the declaring Enemy.');
@@ -79,7 +79,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  }
  const flamingSword=World.flamingLongswordCopy(trial,hero);
  const maulWeapon=Maul.weapon(trial,hero);
- const weaponAttack=(trial.equipped?.[hero]?.Weapon==='EQ024'||World.steelDaggerEquipped(trial,hero)||!!flamingSword||!!maulWeapon);
+ const weaponAttack=(Status.wearWeapon(trial,hero,'EQ024')||World.steelDaggerEquipped(trial,hero)||!!flamingSword||!!maulWeapon);
  if(attack.weaponAttack!==weaponAttack)return invalid('The Basic Attack must use Lyra’s current weapon.');
  if(maulWeapon?strike.maulWeapon1061!==maulWeapon:strike.maulWeapon1061!==undefined)
   return invalid('Uncanny Reflexes requires the actual equipped Maul for this Basic Attack.');
@@ -105,7 +105,8 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
   beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage};
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,actual,hero,result.primaryDamage??verified.damage,verified.eventId));
  const maulOffer=maulWeapon&&actual.hp>0?Maul.pending(trial,hero)[0]:null;
- return {strike:verified,...(wandCurseProof1061?{wandCurseProof1061}:{}),
+ const resolve=actual.hp===0?divineResolve?.(trial,hero,actual):null;
+ return {strike:verified,...(resolve?{divineResolve:resolve}:{}),...(wandCurseProof1061?{wandCurseProof1061}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId,activation:Number(actual.enemyState1074?.activationSerial||0),
    moves:Number(actual.enemyState1074?.movedThisActivation||0)}}:{}),
   ...(flamingSword&&result.flamingLongsword?{flamingLongsword:result.flamingLongsword}:{}),

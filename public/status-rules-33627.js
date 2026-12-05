@@ -564,6 +564,25 @@ function takeCleavingEdge(g,h,attackId=null){
  delete activation.cleavingEdge1061;
  return wearWeapon(g,h,'EQ014')?1:0;
 }
+const defensiveSlashField1061='defensiveSlash1061';
+const defensiveSlashScope1061=g=>JSON.stringify([g?.campaign?.instanceId32537,g?.campaign?.currentQuest,g?.campaign?.questAttempt,g?.questTransitionAuthority33626?.epoch]);
+const defensiveSlashReceipt1061=g=>g?.[defensiveSlashField1061]?.scope===defensiveSlashScope1061(g)?g[defensiveSlashField1061]:null;
+function defensiveSlashArmor1061(g,h){
+ if(h!=='Aldric')return 0;
+ return defensiveSlashReceipt1061(g)?.attacks?.length||0;
+}
+function recordDefensiveSlash1061(g,cardUid,eventId){
+ if(!g||typeof cardUid!=='string'||!cardUid||typeof eventId!=='string'||!eventId)return false;
+ const current=defensiveSlashReceipt1061(g);
+ if(current?.attacks?.some(attack=>attack.eventId===eventId))return false;
+ g[defensiveSlashField1061]={scope:defensiveSlashScope1061(g),attacks:[...(current?.attacks||[]),{cardUid,eventId}]};
+ return true;
+}
+function preserveDefensiveSlash1061(before,next){
+ const current=defensiveSlashReceipt1061(before);
+ if(current&&current.scope===defensiveSlashScope1061(next))next[defensiveSlashField1061]=JSON.parse(JSON.stringify(current));
+ else delete next[defensiveSlashField1061];
+}
 function heroStart(g,h,options={}){
  const b=body(g,h),opts=heroOptions(g,h,options),p=position(g,h),thorn=position(g,'Thorne'),stamp=`Thorne::Nature Renewal:${h}`;
  const beganHidden=has(b,'Hidden');
@@ -571,6 +590,7 @@ function heroStart(g,h,options={}){
  if(renewal){opts.regeneratingAmount=2;if(!opts.reduceHealing){const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;if(blight)opts.reduceHealing=n=>blight.reduceHealing(g,h,n)}}
  const out=start(b,opts);
  if(!out.duplicate&&b){
+  if(h==='Aldric')delete g[defensiveSlashField1061];
   if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}
   b.statusActivation33627.voluntaryMove1061=false;
   b.statusActivation33627.moveActions1061=0;
@@ -636,5 +656,5 @@ function canGainArmorRelic(game,hero,id){
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,armorDefenseReady1061,damageArmor1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,armorDefenseReady1061,damageArmor1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });
