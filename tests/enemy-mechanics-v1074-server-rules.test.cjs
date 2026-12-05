@@ -277,6 +277,45 @@ test('Storm of Blades shares the same Divine Resolve receipt across separate com
  assert.equal(after.heroRuntimeStates.Lucien.x,1);
 });
 
+test('EQ113 adds exactly one High Ground Weapon Bonus to Rowan’s server-resolved One Shot',async()=>{
+ const Shot=require('../public/rowan-one-shot-1061.js');
+ const sites=[
+  {id:'L017',name:'Fallen Watchtower',terrain:'Ruins',traits:['Outdoor','Ruins']},
+  {id:'L013',name:'Ancient Stone Bridge',terrain:'Bridge',traits:['Outdoor','Structure']},
+ ];
+ const damage=[];
+ for(const site of sites){
+  const card={id:'H005-007',uid:'watchtower-longbow-mark',name:'Predator’s Mark',cost:1,speed:'Normal'};
+  const {a,b}=await room('E018',{owner:'Rowan',enemy:{hp:50,max:50},setup(g){
+   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+   g.partyHeroes=['Rowan','Aldric'];g.activeHero='Rowan';g.xp.Rowan=13500;g.levels.Rowan=16;
+   g.heroRuntimeStates={Rowan:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+   g.equipped.Rowan={Weapon:'EQ113',Accessory:[]};g.inventory.Rowan=[];
+   const origin=g.tiles['0,0'],target=g.tiles['1,0'];
+   Object.assign(origin,site);
+   Object.assign(target,{id:'L007',name:'Abandoned Campsite',terrain:'Forest',revealed:true});
+   target.enemies=origin.enemies.splice(0);
+  }});
+  const before=(await a.canonical()).data.game,enemy=one(before);
+  const mark=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:card.id,cardUid:card.uid,enemyId:W.uid(before,enemy)});
+  assert.equal(mark.type,'MECHANICS_COMMAND_ACK',mark.data.reason);
+  const tracked=(await a.canonical()).data.game,plan=Shot.options(tracked,'Rowan',{turnHero:'Rowan'});
+  assert.equal(plan.error,undefined,plan.error);
+  assert.equal(plan.weapon.id,'EQ113');
+  const reply=await a.rpc('MECHANICS_COMMAND','ROWAN_ONE_SHOT_1061',{
+   id:'HIGH-GROUND-ONE-SHOT',weapon:plan.weapon,enemyId:plan.enemyId});
+  assert.equal(reply.type,'MECHANICS_COMMAND_ACK',reply.data.reason);
+  const shot=reply.data.result.shot;
+  const after=(await b.canonical()).data.game;
+  assert.equal(shot.weapon.id,'EQ113');
+  assert.equal(shot.hpBefore-shot.hpAfter,shot.damage);
+  assert.equal(one(after).hp,shot.hpAfter);
+  assert.equal(after.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions-1);
+  damage.push(shot.damage);
+ }
+ assert.equal(damage[0],damage[1]+1);
+});
+
 test('Rowan’s marked One Shot uses the held Morningstar and credits the actual Undead defeat',async()=>{
  const Shot=require('../public/rowan-one-shot-1061.js');
  const card={id:'H005-007',uid:'rowan-crypt-mark',name:'Predator’s Mark',cost:1,speed:'Normal'};

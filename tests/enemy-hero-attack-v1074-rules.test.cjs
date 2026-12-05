@@ -48,6 +48,40 @@ test('weapon, offhand and Disarmed use the same equipment-stat inclusion rules',
  assert.equal(A.attackValue(g,'Lyra',piece),6);
  g.lyra.conditions=['Disarmed'];assert.equal(A.attackValue(g,'Lyra',piece),4);
 });
+test('EQ113 High Ground counts one Weapon Bonus from the equipped Longbow and the attacking Location',()=>{
+ const g=fixture('Rowan');
+ g.equipped.Rowan.Weapon='EQ113';
+ const tile=g.tiles['0,0'];
+ const locations=[
+  {id:'L017',name:'Fallen Watchtower',traits:['Outdoor','Ruins']},
+  {id:'L037',name:'Cliffside Trail',traits:['Outdoor','Cliffside']},
+  {id:'L074',name:'Bell Tower Square',traits:['Urban','Plaza']},
+  {id:'L176',name:'Sunken Bell Tower',traits:['Storm Coast','Bell Tower']},
+ ];
+ for(const location of locations){
+  Object.assign(tile,location);
+  assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,1,location.id);
+  assert.equal(A.resolve(g,'Rowan',piece).breakdown.weapon,1,location.id);
+ }
+ for(const trait of ['Watchtower','Ridge','Cliff','Tower']){
+  Object.assign(tile,{id:'fixture-exact-trait',name:'Test Location',traits:[trait]});
+  assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,1,trait);
+ }
+ Object.assign(tile,{id:'fixture-exact-trait',name:'Test Location',traits:['Ridge','Tower']});
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,1);
+ Object.assign(tile,{id:'L013',name:'Ancient Stone Bridge',traits:['Outdoor','Structure']});
+ g.tiles['1,0']={...locations[0],enemies:[]};
+ assert.equal(A.preview(g,'Rowan',{key:'1,0'}).breakdown.weapon,0);
+ Object.assign(tile,{id:'fixture-display-only',name:'Watchtower',traits:['Outdoor']});
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,0);
+ Object.assign(tile,locations[0]);
+ g.heroRuntimeStates.Rowan.conditions=['Disarmed'];
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,0);
+ g.heroRuntimeStates.Rowan.conditions=[];
+ g.equipped.Rowan.Weapon='EQ003';
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,0);
+});
+
 test('Iron Dagger gives +2 on the first Attack of Quest Round 1 across Encounter changes and a JSON save',()=>{
  const g=fixture('Lyra');g.round=1;
  Object.assign(g.equipped.Lyra,{Weapon:'EQ037',Offhand:'EQ037'});

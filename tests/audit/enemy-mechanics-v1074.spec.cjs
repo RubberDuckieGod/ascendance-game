@@ -94,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ045','EQ053','EQ054','EQ113'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -391,6 +391,44 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossb
   await info.attach('light-crossbow-armor-deltas',{body:JSON.stringify({value,afterBasic,expected,commands:await checkCommands()},null,2),contentType:'application/json'});
   await evidence(info,room,[{equipment:'EQ053',clauses:['a paid ranged Basic Attack ignores exactly one Armor',
    'the independent H005-005 Hero card adds its own two points of Armor bypass and +2 Attack','the resulting damage and Action payment persist on save or rejoin']}]);
+ }finally{await room.close()}
+});
+
+for(const site of [
+ {id:'L037',name:'Cliffside Trail',bonus:1,multi:false},
+ {id:'L176',name:'Sunken Bell Tower',bonus:1,multi:true},
+ {id:'L013',name:'Ancient Stone Bridge',bonus:0,multi:false},
+])test(`${site.multi?'Room':'Solo'}: EQ113 Watchtower Longbow High Ground at ${site.name}`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},
+  searchLocation:site.id,equipped:{Rowan:{Weapon:'EQ113'}},
+  enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40}}]},site.multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0].hp,actions:heroActionCount('Rowan')}));
+ try{
+  const origin=await owner.evaluate(()=>{const tile=g.tiles['0,0'],hero='Rowan';
+   return {id:tile.id,name:tile.name,traits:tile.traits,base:heroAttackValueFor(hero),
+    terrain:locationRangedAttackModifier(tile,tile,hero).mod,armor:effArmor(tile.enemies[0]),
+    weapon:g.equipped.Rowan.Weapon,highGround:ascEnemyHeroAttack1074.watchtowerLongbowBonus(g,hero)};
+  });
+  expect(origin).toMatchObject({id:site.id,name:site.name,weapon:'EQ113',terrain:0,armor:3,highGround:site.bonus});
+  await expect.poll(()=>read(owner)).toEqual({hp:40,actions:3});
+  const button=owner.locator('#attack');
+  await expect(button).toBeEnabled();
+  await button.evaluate(element=>element.click());
+  const damage=origin.base+site.bonus-origin.armor,after={hp:40-damage,actions:2};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  if(peer){
+   await expect.poll(()=>owner.evaluate(()=>{
+    const cmd=enemyAudit1074.commands.find(row=>row.message.type==='COMBAT_COMMAND'&&
+     row.message.data?.enemyEvents1074?.some(event=>event.attack?.attackerId==='Rowan'))?.message;
+    if(!cmd)return null;
+    const event=cmd.data.enemyEvents1074.find(row=>row.attack.attackerId==='Rowan');
+    return {damage:event.afterDamage,accepted:enemyAudit1074.packets.some(packet=>
+     packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===cmd.data.id)};
+   })).toEqual({damage,accepted:true});
+   expect((await canonical(peer)).tiles['0,0'].enemies[0].hp).toBe(after.hp);
+  }
+  await info.attach('watchtower-longbow-native-attack',{body:JSON.stringify({origin,damage,after},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 
