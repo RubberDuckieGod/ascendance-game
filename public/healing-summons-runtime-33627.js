@@ -24,7 +24,6 @@ function markers(){
   const text=el.textContent;el.textContent='';
   const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 32 28');icon.setAttribute('width','24');icon.setAttribute('height','22');icon.setAttribute('aria-hidden','true');
   const path=document.createElementNS(icon.namespaceURI,'path');path.setAttribute('d','M5 2 12 7h8l7-5-1 15-5 9H11l-5-9Zm6 10 3 3m7-3-3 3m-5 5h6l-3 3Z');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2');icon.appendChild(path);el.appendChild(icon);
-  for(const id of ['pass32521','end']){const control=document.getElementById(id);if(control)control.disabled=true}
   const label=document.createElement('span');label.textContent=text.replace(/^🐺\s*/,'');el.appendChild(label);
   el.style.color='#d3eaf8';el.style.display='flex';el.style.alignItems='center';el.style.justifyContent='center';el.style.gap='3px';
   el.setAttribute('role','img');el.setAttribute('aria-label',text);el.title='Spirit Wolf remains at this Location until Defeated or the encounter ends.';

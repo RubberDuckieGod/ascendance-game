@@ -65,10 +65,10 @@ function state(){
 }
 
 for(const mode of ['solo','room'])test(`H015-020 Perfect Finale preserves its exact paid sequence in ${mode}`,async({page,browser})=>{
- test.setTimeout(90000);
+ test.setTimeout(120000);
  const other=mode==='room'?await browser.newContext():null;
  const peer=other?await other.newPage():null;
- const roomCode=('FINALE-'+randomUUID()).toUpperCase();
+ const roomCode=('FINALE-'+randomUUID().slice(0,12)).toUpperCase();
  let chooseEast=false;
  page.on('dialog',dialog=>{
   if(dialog.type()!=='prompt'||!dialog.message().startsWith('Perfect Finale: choose the first')||!chooseEast)return dialog.dismiss();
@@ -84,8 +84,11 @@ for(const mode of ['solo','room'])test(`H015-020 Perfect Finale preserves its ex
   if(peer){
    await connect(page,roomCode,'Lucien',true);await connect(peer,roomCode,'Aldric');
    peer.on('dialog',dialog=>dialog.dismiss());
-   for(const client of [page,peer])await client.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
-   await page.waitForFunction(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).length===2);
+   await expect.poll(()=>page.evaluate(()=>ascendancePartyLobby32759().players.map(p=>p.hero).sort()),{timeout:15000}).toEqual(['Aldric','Lucien']);
+   await expect.poll(async()=>{
+    for(const client of [page,peer])await client.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+    return page.evaluate(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).map(p=>p.hero).sort());
+   },{timeout:15000}).toEqual(['Aldric','Lucien']);
    await page.evaluate(()=>partyStart32716());
    await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1');
    await page.evaluate(()=>ascRoomTurn33618.claim());

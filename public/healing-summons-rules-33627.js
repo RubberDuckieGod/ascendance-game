@@ -517,7 +517,7 @@ function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId}={}){
  const M=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
  const E=typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
  const edges=new Set(W.edges(g,from).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
- const difficult=(origin.id==='L038'||origin.traits?.includes('Difficult Terrain'))&&!b.difficultPrepared;
+ const difficult=(origin.id==='L038'||(origin.traits||[]).includes('Difficult Terrain'))&&!b.difficultPrepared;
  const sureFooting=difficult&&M.terrainFree(g,h,origin,false);
  const available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-cardCost;
  return neighbors(g,h).flatMap(row=>{

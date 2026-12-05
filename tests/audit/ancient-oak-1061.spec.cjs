@@ -58,7 +58,7 @@ function prepare({online=false,branch,ironwoodRecipe,fullStock=false}){
  }
  const reward=ironwoodRecipe?'LT046':branch==='loot'?'LT044':'LT045';
  if(!fullStock){
-  g.lootDeck=g.lootDeck.filter(id=>id==='LT039'||(branch==='loot'?id==='LT044':id==='LT045'));
+  g.lootDeck=g.lootDeck.filter(id=>id==='LT039'||id===reward);
   g.equipmentDecks={Common:[],Uncommon:[],Rare:['EQ047'],Epic:[],Legendary:[]};
  }
  g.lootDiscard=[];
@@ -118,6 +118,7 @@ async function encounter(page,options){
  await arriveAtOak(page,options);
  const panel=page.locator('#ancientOakRootsOfAges1061');
  await expect(panel.getByText('Finish the First Visit Encounter to unlock the reward.')).toBeVisible();
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN017'&&(!remote()||pEnc.roomAuthority3305&&pEnc.roomHero3300===mpRole));
  await activate(page.locator('#resolveEnc'));
  const ordinary=page.locator('#firstVisitDialog1061');
  await expect(ordinary.getByRole('heading',{name:'Rest Beneath the Old Branches'})).toBeVisible();

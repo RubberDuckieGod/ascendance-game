@@ -136,3 +136,10 @@ test('Only an unspent equipped Halberd can claim one damage to a different visib
  R.markPerfectFinaleSweep(game,hero);
  assert.equal(check(),false);
 });
+
+test('Perfect Finale treats a legacy Location without traits as ordinary terrain',()=>{
+ const game=setup(),b=R.body(game,hero);
+ delete game.tiles['0,0'].traits;
+ assert.equal(use(game).cost,3);
+ assert.deepEqual([b.x,b.y,b.actions],[1,0,0]);
+});
