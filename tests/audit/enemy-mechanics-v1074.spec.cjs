@@ -2850,13 +2850,13 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Hold the Lin
   equipped:{Aldric:{Weapon:'EQ005'}},
   enemies:[{id:'E001',patch:{attack:2,move:0,range:0}}]},multi);
  const [worker,owner=worker]=room.pages;
- const photos=[];
+ const prompts=[];
  try{
   if(!multi){
    worker.removeAllListeners('dialog');
    worker.on('dialog',dialog=>{
     if(!dialog.message().includes('Hold the Line'))return dialog.dismiss();
-    photos.push(dialog.message());return dialog.accept();
+    prompts.push(dialog.message());return dialog.accept();
    });
   }
   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0});
@@ -2872,6 +2872,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Hold the Lin
    await expect(worker.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
    await buy.click();
   }
+  await worker.locator('#reactionOverlay').getByRole('button',{name:'Decline',exact:true}).click({timeout:12000});
   await end;
   const read=page=>page.evaluate(()=>({Aldric:g.hp,Lyra:g.lyra.hp,actions:g.actions,receipt:ascKnightsLongsword1061.uses(g),
    lines:g.adventureLog.filter(message=>message.includes('Hold the Line')||message.startsWith('ENEMY ATTACK —'))}));
@@ -2879,7 +2880,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Hold the Lin
   expect(after.Lyra).toBe(before.Lyra);
   expect(after.Aldric).toBeLessThan(before.Aldric);
   expect(after.receipt).toEqual([expect.objectContaining({hero:'Aldric',victim:'Lyra',cost:1,beforeActions:before.actions})]);
-  if(!multi){expect(photos).toHaveLength(1);expect(after.actions).toBe(before.actions-1)}
+  if(!multi){expect(prompts).toHaveLength(1);expect(after.actions).toBe(before.actions-1)}
   expect(after.lines.join('\n')).toContain(`Effective Armor ${before.armor}`);
   await reload(room,multi?1:0);
   expect((await read(owner)).receipt).toEqual(after.receipt);
