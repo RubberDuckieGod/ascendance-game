@@ -1001,6 +1001,41 @@ async function automaticCountermeasure(en,route){
  }
  if(result?.hpAfter===0)window.q001AfterEnemyDefeat?.();
 }
+function localForcedCountermeasure(game,enemy,{entryId,sourceHero,from,to}){
+ const rule=window.ascAutomaticCountermeasure1061;
+ if(!rule?.recordForced(game,enemy,{entryId,sourceHero,from,to}))return;
+ const accept=confirm(`${enemy.name} enters Mira’s Location.\n\nPlay Automatic Countermeasure without spending an Action?`);
+ let result;
+ damageDepth++;
+ try{result=rule.resolveForced(game,rule.hero,{entryId,accept},options());}finally{damageDepth--;}
+ if(result.countermeasure?.hpAfter===0)window.q001AfterEnemyDefeat?.();
+}
+let settlingForcedCountermeasure=false;
+function renderForcedCountermeasure(){
+ document.getElementById('automaticCountermeasureChoice1061')?.remove();
+ const game=G(),rule=window.ascAutomaticCountermeasure1061,pending=rule?.pendingForced(game);
+ const host=document.getElementById('questObjectiveStatus');
+ if(!online()||!pending||!host)return;
+ const group=document.createElement('div');group.id='automaticCountermeasureChoice1061';group.className='panel';
+ group.setAttribute('role','group');group.setAttribute('aria-label','Automatic Countermeasure');
+ const owning=controlledHero()===rule.hero;
+ const title=document.createElement('b');
+ const enemy=W.find(game,pending.enemyId,false)?.en;
+ title.textContent=owning?`${enemy?.name||'An Enemy'} enters Mira’s Location.`:'Waiting for Mira’s Automatic Countermeasure choice.';
+ group.append(title);
+ if(owning)for(const accept of [true,false]){
+  const button=document.createElement('button');button.textContent=accept?'Play Automatic Countermeasure (0 Actions)':'Decline Reaction';
+  button.disabled=settlingForcedCountermeasure;
+  button.onclick=async()=>{
+   if(settlingForcedCountermeasure||rule.pendingForced(G())?.entryId!==pending.entryId)return;
+   settlingForcedCountermeasure=true;renderForcedCountermeasure();
+   try{await ascMechanics33621.command(rule.forcedChoice,{entryId:pending.entryId,accept},rule.hero);}
+   finally{settlingForcedCountermeasure=false;render();}
+  };
+  group.append(button);
+ }
+ host.append(group);
+}
 function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
  if(G()!==game||game.equipped?.[hero]?.Armor!=='EQ090'||heroHpBefore<=heroHpAfter||en.hp<=0||
     !W.find(game,en)||W.stormwovenUsed(game,hero)||online()&&!equipmentPhaseId())return;
@@ -1821,6 +1856,8 @@ function renderMaulChoice(){
       const ward=resolveArcaneWard1061(G(),unit,offer.from,result.tileKey);
       if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(G(),'Vaelis',unit,{log});
      }
+     if(result?.moved&&unit?.hp>0)localForcedCountermeasure(G(),unit,
+      {entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey});
      window.ascLucienStorm1061?.finishIfNoTarget(G(),offer.hero);
      if(result?.moved)log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
     }
@@ -2345,7 +2382,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||aldricLocalStrikePending1061?.game===G()&&!!aldricLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId))||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -2560,7 +2597,7 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderDrivingAssault1061();renderMaulChoice();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderDrivingAssault1061();renderMaulChoice();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()&&G()?.campaign?.currentQuest==='Q054')syncQuestChoices();const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};

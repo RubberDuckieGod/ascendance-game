@@ -508,6 +508,54 @@ test('Mira’s zero-Action Countermeasure authorizes one real entering Enemy and
  assert.equal(saved[Rule.proofField],undefined);
 });
 
+test('Mira may interrupt Earthbreaker’s forced entry on another Hero’s turn through rejoin and rollback',async()=>{
+ const Rule=require('../public/automatic-countermeasure-1061.js'),maul=require('../public/maul-of-the-mountain-1061.js');
+ const card={id:Rule.cardId,uid:'mira-earthbreaker-card',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{peer:'Mira',enemy:{hp:6},setup(g){
+  g.partyHeroes=['Lyra','Mira'];g.equipped.Lyra.Weapon='EQ023';g.equipped.Mira={Weapon:'EQ007',Accessory:[]};g.inventory.Mira=[];
+  g.heroRuntimeStates={Mira:{hp:4,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'maul-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const attack=await hit(a,4,{weaponAttack:true,maulAttack1061:{weapon:'EQ023'}});
+ assert.equal(attack.ack.type,'COMBAT_COMMAND_ACK',attack.ack.data.reason);
+ const hitState=(await a.canonical()).data.game,[offer]=maul.pending(hitState,'Lyra');
+ const enemyId=one(hitState).roomEnemyId3301;
+ assert.equal(one(hitState).hp,2);assert.ok(offer);
+ assert.equal(Rule.pendingForced(hitState),null);
+ const push={id:'mira-earthbreaker-push',offerId:offer.id,destination:'1,0'};
+ const pushed=await a.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',push);
+ assert.equal(pushed.type,'MECHANICS_COMMAND_ACK',pushed.data.reason);
+ assert.equal(pushed.data.result.countermeasurePending,true);
+ const afterPush=(await b.canonical()).data.game,entry=Rule.pendingForced(afterPush);
+ assert.equal(entry.enemyId,enemyId);assert.equal(entry.cardUid,card.uid);
+ assert.equal(afterPush.tiles['1,0'].enemies[0].hp,2);
+ assert.equal(afterPush.heroRuntimeStates.Mira.hand[0].uid,card.uid);
+ assert.equal(afterPush.roomAuthority3300.turnHero,'Lyra');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+ assert.equal((await a.rpc('MECHANICS_COMMAND','MAUL_PUSH_1061',push)).data.duplicate,true);
+ const answer={id:'mira-earthbreaker-answer',entryId:entry.entryId,accept:true};
+ assert.equal((await a.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer)).type,'MECHANICS_COMMAND_REJECTED');
+ b.ws.terminate();await pause(40);
+ const resumed=await connect(name,'Mira');
+ await resumed.wait(resumed.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(Rule.pendingForced((await resumed.canonical()).data.game),entry);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await resumed.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer)).data.reason,/Automatic Countermeasure could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await a.canonical()).data.game;
+ assert.deepEqual(Rule.pendingForced(rolledBack),entry);assert.equal(one(rolledBack).hp,2);
+ assert.equal(rolledBack.heroRuntimeStates.Mira.hp,4);
+ const accepted=await resumed.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.countermeasure.damage,2);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(one(saved),undefined);assert.equal(saved.heroKills3259.Mira,1);
+ assert.equal(saved.heroRuntimeStates.Mira.hp,5);assert.equal(saved.heroRuntimeStates.Mira.actions,0);
+ assert.deepEqual(saved.heroRuntimeStates.Mira.discard,[card]);assert.equal(W.buffs(saved,'Mira','attack'),1);
+ assert.equal(Rule.pendingForced(saved),null);
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND',Rule.forcedChoice,answer)).data.duplicate,true);
+});
+
 test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original attacker through room rollback and rejoin',async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js');
  const card={id:Barrier.cardId,uid:'paid-barrier-room-card',name:'Arcane Barrier',cost:1,speed:'Reaction'};
