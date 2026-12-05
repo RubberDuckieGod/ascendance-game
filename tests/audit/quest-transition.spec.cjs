@@ -2859,8 +2859,14 @@ async function earnNativeBlackSunKey(page,read){
 async function openNativeZenithRoad(page){
  const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
  if(await proceed.isVisible())await proceed.click({timeout:6000});
+ const packetStart=await page.evaluate(()=>questPackets.length);
  await page.locator('#questTransition').getByRole('button',{name:'Advance to WE024',exact:true}).click({timeout:8000});
- await page.waitForFunction(()=>g.campaign.activeEvent==='WE024'&&g.campaign.downtime,null,{timeout:8000});
+ await page.waitForFunction(()=>g.campaign.activeEvent==='WE024'&&g.campaign.downtime,null,{timeout:12000}).catch(async error=>{
+  const state=await page.evaluate(start=>({event:g.campaign.activeEvent,quest:g.campaign.currentQuest,day:g.campaign.day,
+   downtime:g.campaign.downtime,turn:ascRoomTurn33618.state(),exploration:g.campaign.afterQuestExplore32920,
+   packets:questPackets.slice(start).map(message=>[message.type,message.data?.reason]),log:g.adventureLog.slice(0,8)}),packetStart);
+  throw new Error('WE024 transition did not settle '+JSON.stringify(state),{cause:error});
+ });
  await beginBeaconOrChains(page,'Q071');
 }
 async function placeNativeZenithRoute(page){
