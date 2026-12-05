@@ -209,8 +209,15 @@ function roomFile(name){return path.join(DATA_DIR,`${safeRoomName(name)}.json`)}
 function roomBackupFile(name){return roomFile(name)+'.bak'}
 const PERSISTENCE_SCHEMA_3364='3.36.4';
 function persistLog(message){console.log(`[PERSIST] ${message}`);debugEvent('SERVER',{message})}
+function migrateRefinedIronRoomStock1061(state){
+ // The browser's serialized-state version and initialized equipment flag
+ // identify a player campaign with an established Loot supply.
+ if(state?.version==='3.14.3'||state?.game?.startingEquipmentInitialized===true)
+  downtime33622.migrateRefinedIronStock(state.game);
+}
 function parseSavedRoom3364(f){
  const raw=fs.readFileSync(f,'utf8'),saved=JSON.parse(raw);if(!saved||!saved.state||typeof saved.state!=='object')throw new Error('Saved room has no state object.');
+ migrateRefinedIronRoomStock1061(saved.state);
  locationQuest33627.restoreQ002StrongboxKey(saved.state.game);
  const campaign=saved.state.game?.campaign;
  if(campaign&&!Object.hasOwn(campaign,'legacyArcaneForge1061')){
@@ -265,7 +272,10 @@ function loadRoomState(name){
 }
 function saveRoomState(name,state){
  const active=rooms.get(safeRoomName(name));
- if(state?.game)questTransition33626.sealStartingItems(state.game);
+ if(state?.game){
+  migrateRefinedIronRoomStock1061(state);
+  questTransition33626.sealStartingItems(state.game);
+ }
  if(active&&state?.game===active.latestState?.game){const gg=state.game;const prior=active.goldLedger1067?.scope===hotfix1067.scope(gg)?active.goldLedger1067:gg.goldLedger1067||null;active.goldLedger1067=hotfix1067.ledger(gg,prior,active.goldContext1067||{});delete active.goldContext1067;}
  if(active&&state?.game===active.latestState?.game){
   if(typeof active.adventureStarted==='boolean'){state.adventureStarted32723=active.adventureStarted;state.game.adventureStarted32723=active.adventureStarted}
@@ -1709,9 +1719,16 @@ function preserveGoblinArtifactRecords1061(current,next){
  else if(Object.hasOwn(current,'craftedSpecials'))next.craftedSpecials=clone3301(current.craftedSpecials);
  else delete next.craftedSpecials;
 }
+function preserveRefinedIronStock1061(current,next){
+ const campaign=next?.campaign,previous=current?.campaign;
+ if(!campaign)return;
+ if(Object.hasOwn(previous||{},'refinedIronStock1061'))campaign.refinedIronStock1061=clone3301(previous.refinedIronStock1061);
+ else delete campaign.refinedIronStock1061;
+}
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false,startingQ005=false,roundEnd=false}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
  next.campaign=next.campaign||{};
+ preserveRefinedIronStock1061(current,next);
  preserveSabotageCharges1061(current,next);
  preserveQ005Progress1061(current,next,freshAttempt||startingQ005);
  q005Supply1061.preserveWarChiefDefeat(current,next,{freshAttempt:freshAttempt||startingQ005,phaseResult});
@@ -3421,6 +3438,8 @@ wss.on('connection',ws=>{
       healingSummons33627.preserveDivineResolve(openingGame,snap.game,{freshAttempt:!r.adventureStarted});
       clearFreshSabotage1061(snap.game,openingGame);
       preserveForgeAccess1061(snap.game,openingGame);
+      if(r.adventureStarted&&openingGame?.campaign&&openingGame.campaign.instanceId32537===snap.game.campaign?.instanceId32537)
+       preserveRefinedIronStock1061(openingGame,snap.game);
       masterworksDowntimeCapability1061.preserve(gameFromRoom3300(r),snap.game);
       if(masterworksDowntimeCapability1061.enabled(snap.game)){
        if(!masterworksDowntimeCapability1061.activateFresh(snap.game)){

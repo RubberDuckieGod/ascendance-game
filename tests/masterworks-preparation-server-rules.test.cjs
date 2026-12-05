@@ -70,6 +70,55 @@ function goldIngotFixture() {
  return game;
 }
 
+test('Refined Iron stock migrates a serialized legacy room once and survives compatibility sync and restart', {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-refined-iron-room-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
+  // This old save still tracks one of its two original physical copies.
+  // A second migration would incorrectly add a third new card.
+  game.inventory.Aldric = [item('LT038', 1)];
+  const oldDeck = [...game.lootDeck], migratedDeck = [...oldDeck, 'LT038', 'LT038'];
+  await fs.writeFile(file, JSON.stringify({state: {version: '3.14.3', game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
+  players.push(aldric, lyra);
+  const initial = await aldric.state();
+  assert.equal(initial.data.game.campaign.refinedIronStock1061, 4);
+  assert.deepEqual(initial.data.game.lootDeck, migratedDeck);
+  assert.deepEqual(initial.data.game.inventory, game.inventory);
+  assert.deepEqual(initial.data.game.lootDiscard, game.lootDiscard);
+
+  const stale = structuredClone(initial.data);
+  stale.game.lootDeck = oldDeck;
+  delete stale.game.campaign.refinedIronStock1061;
+  const sync = await aldric.wait(aldric.send('GAME_PATCH_3322', {baseRevision: initial.revision, questEpoch33626: epoch, state: stale}),
+   packet => ['STATE', 'GAME_PATCH_REJECTED_3322'].includes(packet.type));
+  assert.equal(sync.type, 'STATE', sync.data.reason);
+  const peer = await lyra.state();
+  assert.equal(peer.data.game.campaign.refinedIronStock1061, 4);
+  assert.deepEqual(peer.data.game.lootDeck, migratedDeck);
+
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const restored = await connect(port, 'Aldric', aldric.token);
+  players.push(restored);
+  const persisted = JSON.parse(await fs.readFile(file, 'utf8')).state.game;
+  for (const snapshot of [persisted, (await restored.state()).data.game]) {
+   assert.equal(snapshot.campaign.refinedIronStock1061, 4);
+   assert.deepEqual(snapshot.lootDeck, migratedDeck);
+   assert.deepEqual(snapshot.inventory, game.inventory);
+   assert.deepEqual(snapshot.lootDiscard, game.lootDiscard);
+  }
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
 test('CR151 room discovers Forge-Shrine through paid Explore, then refines stocked Blessed Silver in Downtime', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-cr151-sacred-forge-room-'));
  const players = [];
