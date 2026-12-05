@@ -319,10 +319,6 @@ function install(){
  // Effects that used to subtract HP directly now use the shared damage trigger path.
  if(typeof globalThis.searchDamage==='function'){globalThis.searchDamage=function(h,n,label='Search'){globalThis.damageHeroBy?.(h,n,label)}}
  if(typeof globalThis.encDamageAll320==='function'){globalThis.encDamageAll320=function(n,label){for(const h of (globalThis.encHeroes320?.()||[]))globalThis.damageHeroBy?.(h,n,label)}}
- // Kael Counter Strike: after all attack prevention, a 0-damage attack can trigger the printed reaction.
- if(typeof globalThis.runtimeHeroReactionWindow==='function'){
-  const old=globalThis.runtimeHeroReactionWindow;globalThis.runtimeHeroReactionWindow=async function(en,target,die,atk,raw,range){let out=await old.apply(this,arguments)||{};if(target?.id==='Kael'&&!out.cancel&&range===0){let final=Math.max(0,Number(raw||0)-Number(out.reduce||0)-Number(out.armor||0));let ep=globalThis.findE?.(en),kp=pos('Kael'),local=!!ep&&ep.x===kp.x&&ep.y===kp.y;if(final===0&&en?.hp>0&&local&&spendReaction('Kael','H009-018',`${en.name}'s Attack against Kael will deal 0 damage.`))out.counter=true}return out};
- }
  // Protective Roots blocks forced movement of a Hero in Thorne's Location.
  if(typeof globalThis.enterHeroLocation==='function'){
   const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock|enemy/i.test(String(label));if(forced&&globalThis.isPartyHero?.('Thorne')&&sameLoc(h,'Thorne')&&spendReaction('Thorne','H007-018',`${display(h)} would be moved by ${label}.`)){logx(`Protective Roots: ${display(h)} ignores the forced movement.`);return false}return old.apply(this,arguments)};

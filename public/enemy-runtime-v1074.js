@@ -434,7 +434,7 @@ async function resolveAttack(en,target,meta={}){
       d2=Math.max(0,Math.max(1,die+atk-a)-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
-      const hitId=['Garruk','Lucien'].includes(target.id)?enemyHitId1061(en):null;
+      const hitId=Object.hasOwn(postDamageCounters1061,target.id)?enemyHitId1061(en):null;
       const hit=await resolvedHeroDamage(en,p,target,d2);
       d2=hit.dealt;
       if(hitId)postDamage={hitId,heroHpBefore:hit.before,heroHpAfter:hit.after,attackResolved:true,
@@ -780,8 +780,9 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  if(result.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,'Aldric',en,{encounter:result.encounter,log});
 }
 const postDamageCounters1061={
- Garruk:{id:'H012-018',label:'Blood for Blood'},
- Lucien:{id:'H015-005',label:'Riposte'},
+ Kael:{id:'H009-018',label:'Counter Strike',cost:0,requiresDamage:false},
+ Garruk:{id:'H012-018',label:'Blood for Blood',cost:1,requiresDamage:true},
+ Lucien:{id:'H015-005',label:'Riposte',cost:1,requiresDamage:false},
 };
 function enemyHitId1061(en){
  const turn=enemyTurns.findLast(entry=>entry.enemy===en);
@@ -792,14 +793,14 @@ function enemyHitId1061(en){
 async function postDamageCounter1061(en,hero,hit){
  const game=G(),rule=postDamageCounters1061[hero],unit=S.body(game,hero);
  const dealt=hit.heroHpBefore-hit.heroHpAfter;
- if(hero==='Garruk'?dealt<=0:dealt!==0)return;
+ if(dealt<0||(dealt>0)!==rule.requiresDamage)return;
  const canAttack=()=>G()===game&&num(unit?.hp)>0&&num(en.hp)>0&&
   !S.actionError(unit,{duringTurn:false})&&!S.isConcealed(en)&&
   W.find(game,en)?.key===W.key(S.position(game,hero))&&
   enemiesInWeaponRange(hero).some(target=>target.en===en);
- const canPay=card=>num(unit.actions)-num(unit.attackOnlyActions)>=1&&unit.hand.some(held=>held.uid===card.uid);
+ const canPay=card=>num(unit.actions)-num(unit.attackOnlyActions)>=rule.cost&&unit.hand.some(held=>held.uid===card.uid);
  if(!canAttack()||hit.heroKey!==hit.enemyKey)return;
- const card=unit.hand?.find(held=>held.id===rule.id&&held.uid&&held.cost===1&&held.speed==='Reaction');
+ const card=unit.hand?.find(held=>held.id===rule.id&&held.uid&&held.cost===rule.cost&&held.speed==='Reaction');
  if(!card||!canPay(card))return;
  const bound=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId(),sourceUid=en.roomEnemyId3301;
  const request=(stage,detail={})=>{
@@ -813,7 +814,7 @@ async function postDamageCounter1061(en,hero,hit){
   const route=enemyEntryRoutes1074.get(en);
   const answer=await request('offer',{hit:{...hit,enemyRoute:route?.token===phaseTxnId?route.keys:undefined}});
   if(answer.optionId!=='counter')return;
- }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for 1 Action?'))return;
+ }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+rule.cost+' Action'+(rule.cost===1?'':'s')+'?'))return;
  if(!canAttack()||!canPay(card)||!window.spendExtraReaction(hero,card))return;
  const target=W.find(game,en),strike={hero,enemy:en,receipt:null};
  if(bound)postDamageStrike=strike;

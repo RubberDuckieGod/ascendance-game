@@ -63,13 +63,15 @@ async function pass(page){
 }
 
 const reactions={
- Garruk:{id:'H012-018',name:'Blood for Blood'},
- Lucien:{id:'H015-005',name:'Riposte'},
+ Kael:{id:'H009-018',name:'Counter Strike',cost:0},
+ Garruk:{id:'H012-018',name:'Blood for Blood',cost:1},
+ Lucien:{id:'H015-005',name:'Riposte',cost:1},
 };
 
-function seed({hero,online,wrong,emptyDeck=false}){
- const garruk=hero==='Garruk',cardId=garruk?'H012-018':'H015-005';
- init('Q003',online?[hero,'Lyra']:[hero]);
+function seed({hero,online,wrong,emptyDeck=false,immediate=false}){
+ const garruk=hero==='Garruk',kael=hero==='Kael',cardId=garruk?'H012-018':kael?'H009-018':'H015-005';
+ const actions=kael&&(!online||immediate)?0:3;
+ init('Q003',immediate?['Aldric',hero]:online?[hero,'Lyra']:[hero]);
  lobbyClose();
  g.campaign.instanceId32537='native-ember-counter-'+hero;
  g.activeHero=g.turnHero=hero;
@@ -77,12 +79,16 @@ function seed({hero,online,wrong,emptyDeck=false}){
  g.phase='Hero Phase';
  const road=g.pool.find(tile=>tile.id==='L001');
  if(!road)throw Error('Missing the printed counterattack Location.');
- const attackerId='E006';
+ const attackerId=immediate?'E032':kael?'E001':'E006';
  const enemy={...encounterEnemy320(attackerId),enemyUid1074:'native-counter-attacker'};
  const tile={...road,revealed:true,visited:true,revealResolved:true,enc:false,edges:{},enemies:[enemy]};
  g.tiles={'0,0':tile};
+ if(immediate){
+  Object.assign(enemy,{hp:15,armor:0,attack:0,range:0});
+  Object.assign(tile,{id:'L021',name:'Goblin Throne Room',edges:{E:true}});
+ }
  const unit=ascStatusRules33627.body(g,hero);
- Object.assign(unit,{x:0,y:0,actions:3,conditions:garruk||wrong?[]:['Protected',{name:'Barrier',remaining:2}]});
+ Object.assign(unit,{x:0,y:0,actions,conditions:garruk||wrong?[]:['Protected',{name:'Barrier',remaining:2}]});
  const cards=[...unit.hand,...unit.deck,...unit.discard],card=cards.find(row=>row.id===cardId);
  if(!card?.uid)throw Error('Missing the actual authored Reaction card.');
  const others=cards.filter(row=>row.uid!==card.uid);
@@ -100,12 +106,26 @@ function seed({hero,online,wrong,emptyDeck=false}){
   render();
   return {cardUid:card.uid,attackerId};
  }
+ if(immediate){
+  g.tiles['1,0']={...tile,id:'L003',name:'Revealed Archer’s approach',edges:{W:true},enemies:[]};
+  g.hero={x:1,y:0};
+  g.actions=3;
+  g.equipped.Aldric={Weapon:'EQ045',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  g.activeHero=g.turnHero='Aldric';
+  g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
+   started:{Aldric:true,[hero]:true},actions:{Aldric:3,[hero]:actions},startSeqByHero:{Aldric:1,[hero]:1},
+   passed:{Aldric:false,[hero]:false},activationSeq:1,seq:4};
+  const state=serializableGameState();
+  state.adventureStarted32723=true;
+  return {state,cardUid:card.uid};
+ }
  g.tiles['2,0']={...tile,id:'L003',name:'Isolated ally approach',enemies:[]};
  Object.assign(g.lyra,{x:2,y:0,actions:0});
  g.lyraHand=[];
  g.adventureStarted32723=true;
  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,started:{[hero]:true,Lyra:false},
-  actions:{[hero]:3,Lyra:0},startSeqByHero:{[hero]:1,Lyra:0},passed:{[hero]:false,Lyra:false},activationSeq:1,seq:4};
+  actions:{[hero]:actions,Lyra:0},startSeqByHero:{[hero]:1,Lyra:0},passed:{[hero]:false,Lyra:false},activationSeq:1,seq:4};
  const state=serializableGameState();
  state.adventureStarted32723=true;
  return {state,cardUid:card.uid,attackerId,uids:cards.map(row=>row.uid).sort()};
@@ -119,7 +139,7 @@ function view(game,hero,cardUid){
   receipt:game.dragonfireEmber1061?.[hero]||null,
   held:unit.hand.some(card=>card.uid===cardUid),discard:unit.discard.filter(card=>card.uid===cardUid).length,
   ember:game.inventory[hero].find(row=>row.id==='LT147')?.qty||0,
-  spends:game.adventureLog.filter(line=>String(line).includes(hero+' spends 1 Action to React.')).length,
+  spends:game.adventureLog.filter(line=>String(line).includes(hero+' spends '+(hero==='Kael'?'0 Actions':'1 Action')+' to React.')).length,
   nativeAttack:game.adventureLog.some(line=>String(line).includes('ENEMY ATTACK')),
  };
 }
@@ -131,7 +151,7 @@ async function playSolo(browser,server,hero,{wrong=false}={}){
  try{
   const page=await context.newPage(),reaction=reactions[hero],prompts=[];
   page.on('dialog',dialog=>{
-   if(dialog.type()==='confirm'&&dialog.message().includes('Play '+reaction.name+' for 1 Action?')){
+   if(dialog.type()==='confirm'&&dialog.message().includes('Play '+reaction.name+' for '+reaction.cost+' Action'+(reaction.cost===1?'':'s')+'?')){
     prompts.push(dialog.message());return dialog.accept();
    }
    return dialog.dismiss();
@@ -151,7 +171,7 @@ async function playSolo(browser,server,hero,{wrong=false}={}){
   }else{
    expect(prompts).toHaveLength(1);
    expect(after).toMatchObject({held:false,discard:1,receipt:{round:1,eventId:expect.any(String)},ember:1,spends:1});
-   if(hero==='Lucien'){expect(after.heroHp).toBe(before.heroHp);expect(prompts[0]).toContain('dealt 0 damage')}
+   if(hero!=='Garruk'){expect(after.heroHp).toBe(before.heroHp);expect(prompts[0]).toContain('dealt 0 damage')}
    else expect(after.heroHp).toBeLessThan(before.heroHp);
    expect(after.enemyHp).toBeGreaterThan(0);
    expect(after.enemyHp).toBeLessThan(before.enemyHp);
@@ -182,7 +202,9 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false}
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,hero);await join(peer,code,'Lyra');
   await owner.waitForFunction(who=>ascRoomTurn33618.state()?.turnHero===who,hero);
-  const before=view(await canonical(owner),hero,cardUid);
+  const initial=await canonical(owner);
+  const before=view(initial,hero,cardUid);
+  if(hero==='Kael')expect(initial.roomAuthority3300.actions.Kael).toBe(3);
   expect(before).toMatchObject({round:1,held:true,discard:0,receipt:null,ember:1,spends:0});
   await pass(owner);
   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
@@ -192,9 +214,9 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false}
   const reaction=reactions[hero],pending=await offer(owner,reaction.id+'.Counter');
   expect(pending).toMatchObject({hero,responderRole:hero,postDamageCounter1061:true});
   const incoming=Number(pending.prompt.match(/dealt (\d+) damage/)?.[1]);
-  if(hero==='Lucien')expect(incoming).toBe(0);
+  if(hero!=='Garruk')expect(incoming).toBe(0);
   else expect(incoming).toBeGreaterThan(0);
-  await owner.locator('#reactionOverlay').getByRole('button',{name:decline?'Decline':`Use ${reaction.name} (1 Action)`,exact:true})
+  await owner.locator('#reactionOverlay').getByRole('button',{name:decline?'Decline':`Use ${reaction.name} (${reaction.cost} Action${reaction.cost===1?'':'s'})`,exact:true})
    .click({timeout:15000});
   await expect.poll(async()=>view(await canonical(peer),hero,cardUid),{timeout:20000}).toMatchObject({round:2});
   const result=view(await canonical(peer),hero,cardUid);
@@ -249,7 +271,69 @@ phaseTest('LT147 Decline and a wrong Riposte trigger leave its Action, card and 
  await playRoom(browser,server,'Lucien',info,{decline:true});
 });
 
+phaseTest('LT147 Counter Strike declines or stays unavailable when Kael actually loses Health',async({browser,server},info)=>{
+ test.setTimeout(115000);
+ await playSolo(browser,server,'Kael',{wrong:true});
+ await playRoom(browser,server,'Kael',info,{decline:true});
+});
+
 phaseTest('LT147 authenticated Riposte keeps the empty deck until the next Hero activation reshuffles it',async({browser,server},info)=>{
  test.setTimeout(100000);
  await playRoom(browser,server,'Lucien',info,{emptyDeck:true});
 });
+
+
+for(const hero of ['Kael','Lucien'])phaseTest(
+ `LT147 ${reactions[hero].name} settles during the Goblin King’s immediate Last Stand`,async({browser,server},info)=>{
+  const code=`EMBERIMMEDIATE${hero}${Date.now()}`.toUpperCase(),file=path.join(server.dir,code+'.json');
+  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+  const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+  try{
+   for(const [page,role] of [[worker,'Aldric'],[owner,hero]]){
+    page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+    page.on('websocket',socket=>{
+     for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+      const message=JSON.parse(String(payload));
+      if(!/^(?:ENEMY_CHOICE|ENEMY_ACTIVATION|COMBAT_COMMAND)/.test(message.type))return;
+      wire.push({role,direction,message});
+     });
+    });
+   }
+   await Promise.all([open(worker,server.url),open(owner,server.url)]);
+   const {state,cardUid}=await worker.evaluate(seed,{hero,online:true,immediate:true});
+   fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(worker,code,'Aldric');
+   await join(owner,code,hero);
+   const initial=await canonical(worker),before=view(initial,hero,cardUid);
+   expect(before).toMatchObject({round:1,enemyHp:15,held:true,discard:0,receipt:null,ember:1});
+   await expect(worker.locator('#attack')).toBeEnabled();
+   await worker.locator('#attack').click();
+   const reaction=reactions[hero],choice=await offer(owner,reaction.id+'.Counter');
+   expect(choice).toMatchObject({hero,responderRole:hero,resolverRole:'Aldric',postDamageCounter1061:true,prompt:expect.stringContaining('dealt 0 damage')});
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   await owner.locator('#reactionOverlay').getByRole('button',{name:`Use ${reaction.name} (${reaction.cost} Action${reaction.cost===1?'':'s'})`,exact:true}).click();
+   await expect.poll(()=>wire.some(({role,message})=>role==='Aldric'&&message.type==='ENEMY_ACTIVATION_ACK1074'&&!message.data.duplicate)).toBe(true);
+   const requests=wire.filter(({role,direction,message})=>role==='Aldric'&&direction==='framesent'&&message.data?.postDamageCounter1061?.stage==='settle');
+   expect(requests).toHaveLength(1);
+   const strike=requests[0].message.data.postDamageCounter1061.strike;
+   const committed=await canonical(worker),after=view(committed,hero,cardUid);
+   expect(strike.afterDamage).toBeGreaterThan(0);
+   expect(after).toMatchObject({round:1,heroHp:before.heroHp,enemyHp:strike.enemyHpAfter-1,held:false,discard:1,
+    ember:1,spends:1,receipt:{round:1,eventId:strike.attack.eventId}});
+   expect(committed.roomAuthority3300.actions[hero]).toBe(initial.roomAuthority3300.actions[hero]-reaction.cost);
+   expect(view(await canonical(owner),hero,cardUid)).toEqual(after);
+   const prePhase=wire.find(({role,message})=>role==='Aldric'&&message.type==='ENEMY_ACTIVATION_RESOLVE1074')?.message;
+   expect(prePhase.data.state.game.tiles['0,0'].enemies[0].hp).toBe(strike.enemyHpBefore);
+   const ordinary=wire.filter(({direction,message})=>direction==='framesent'&&message.type==='COMBAT_COMMAND').flatMap(({message})=>message.data.enemyEvents1074||[]);
+   expect(ordinary.filter(event=>event.attack?.attackerId===hero)).toEqual([]);
+   await open(owner,server.url);
+   await join(owner,code,hero);
+   expect(view(await canonical(owner),hero,cardUid)).toEqual(after);
+   await info.attach('immediate-counter',{contentType:'application/json',body:JSON.stringify({hero,strike,after})});
+  }catch(error){
+   const summary=wire.map(({role,direction,message})=>({role,direction,type:message.type,
+    ability:message.data?.ability,stage:message.data?.postDamageCounter1061?.stage,reason:message.data?.reason}));
+   await info.attach('immediate-wire',{contentType:'application/json',body:JSON.stringify(summary)});
+   throw error;
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });

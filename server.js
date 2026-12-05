@@ -1731,8 +1731,8 @@ function dragonfireOverwatchChoice1061(r,rn,ws,id,cmd,g,reject){
 }
 function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.postDamageCounter1061,hero=cmd.targetId;
- const {stage,cardUid,hitId}=request;
- if(!job||!['Garruk','Lucien'].includes(hero)||!['offer','settle'].includes(stage)||
+ const {stage,cardUid,hitId}=request,rule=dragonfireCounter1061.rule(hero);
+ if(!job||!rule||!['offer','settle'].includes(stage)||
     typeof hitId!=='string'||!hitId||hitId.length>300){
   reject('This counterattack requires the current Enemy Attack and its Hero owner.');return;
  }
@@ -1743,31 +1743,34 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   if(!play||play.hero!==hero||play.enemyId!==cmd.sourceUid||play.hitId!==hitId){
    reject('The affected Hero must choose that counterattack first.');return;
   }
-  if(play.settled){answer(play.settled);return}
+  if(play.settled){
+   if(!isDeepStrictEqual(play.strike,request.strike??null)){reject('This counterattack was already settled.');return}
+   answer(play.settled);return;
+  }
   const result=request.strike==null?{}:dragonfireCounter1061.settle(g,play,request.strike,{
    withRules:withEnemyRules1074,allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
    flamingLongswordUses:phaseFlamingLongswordUses1061(job),
   });
   if(result?.error){answer({reason:result.error});return}
   if(result?.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
-  play.settled=result||{};
+  play.strike=clone3301(request.strike??null);play.settled=result||{};
   answer(play.settled);
   return;
  }
  const immediate=r.enemyActivation1074===job;
  const immediateSource=immediate?(enemyWorld1074.find(g,job.enemyId)?.en.roomEnemyId3301||job.enemyId):null;
  const hits=job.postDamageCounterHits1061??=new Set(),key=JSON.stringify([cmd.sourceUid,hitId]);
- const unit=statusRules33627.body(g,hero),alreadyPaid=[...plays.values()].filter(play=>play.hero===hero).length+
+ const unit=statusRules33627.body(g,hero),alreadyPaid=[...plays.values()].filter(play=>play.hero===hero).length*rule.cost+
   Number(hero==='Garruk'&&!!job.tooAngryToFall1061);
  if(hits.has(key)||plays.has(cardUid)||immediate&&immediateSource!==cmd.sourceUid||
-    Number(unit?.actions||0)-Number(unit?.attackOnlyActions||0)<=alreadyPaid){
+    Number(unit?.actions||0)-Number(unit?.attackOnlyActions||0)<alreadyPaid+rule.cost){
   answer({optionId:'decline'});return;
  }
  const proof=dragonfireCounter1061.offer(g,{hero,enemyId:cmd.sourceUid,cardUid,hitId,hit:request.hit,immediate});
  if(proof.error){answer({optionId:'decline',reason:proof.error});return}
- const label=hero==='Garruk'?'Blood for Blood':'Riposte',damage=proof.hit.heroHpBefore-proof.hit.heroHpAfter;
+ const damage=proof.hit.heroHpBefore-proof.hit.heroHpAfter;
  const choice={id,hero,ability:proof.cardId+'.Counter',prompt:`${proof.enemyName} dealt ${damage} damage. Make a Basic Attack against it?`,
-  options:[{id:'counter',label:`Use ${label} (1 Action)`},{id:'decline',label:'Decline Reaction'}],hand:[],
+  options:[{id:'counter',label:`Use ${rule.name} (${rule.cost} Action${rule.cost===1?'':'s'})`},{id:'decline',label:'Decline Reaction'}],hand:[],
   jobToken:job.token,resolverRole:job.resolverRole,postDamageCounter1061:proof};
  hits.add(key);
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);

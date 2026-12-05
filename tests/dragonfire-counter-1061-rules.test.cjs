@@ -5,14 +5,14 @@ const assert=require('node:assert/strict');
 const Counter=require('../server/dragonfire-counter-1061.js');
 const World=require('../public/enemy-world-v1074.js');
 
-const cardId={Garruk:'H012-018',Lucien:'H015-005'};
+const cardId={Kael:'H009-018',Garruk:'H012-018',Lucien:'H015-005'};
 const raider={workbookId:'E001',name:'Goblin Raider',roomEnemyId3301:'raider',hp:6,max:6,move:1,conditions:[]};
 const tile=(edges,enemies=[])=>({id:'L001',name:'Forest Path',terrain:'Forest',revealed:true,edges,enemies});
 
 function state(hero,withEmber=true){
- const card={id:cardId[hero],uid:cardId[hero]+'-0',speed:'Reaction',cost:1};
+ const card={id:cardId[hero],uid:cardId[hero]+'-0',speed:'Reaction',cost:Counter.rule(hero).cost};
  return {phase:'Hero Phase',round:2,campaign:{instanceId32537:'counter-example',currentQuest:'Q004',questAttempt:1},
-  partyHeroes:[hero],heroRuntimeStates:{[hero]:{x:0,y:0,hp:8,actions:1,conditions:[],hand:[card],discard:[]}},
+  partyHeroes:[hero],heroRuntimeStates:{[hero]:{x:0,y:0,hp:8,actions:Counter.rule(hero).cost,conditions:[],hand:[card],discard:[]}},
   equipped:{[hero]:{}},inventory:{[hero]:withEmber?[{id:'LT147',kind:'loot',qty:1}]:[]},
   tiles:{'0,0':tile({E:1},[structuredClone(raider)]),'1,0':tile({W:1})}};
 }
@@ -96,4 +96,33 @@ test('No Ember receipt is created if the base counter deals zero or already defe
    {hero,enemyId:'raider',baseHp:6-damage,afterHp:6-damage,damage});
  }
  assert.equal(World.dragonfireAvailable(game,hero),true);
+});
+
+
+test('Counter Strike needs the exact zero-cost physical card, actual prevention and the original attacker',()=>{
+ const hero='Kael',game=state(hero),offer=request(game,hero),approved=Counter.offer(game,offer);
+ assert.equal(approved.cardId,'H009-018');
+ assert.equal(game.heroRuntimeStates.Kael.actions,0);
+ assert.equal(Counter.settle(game,approved,strike(hero)).dragonfire.afterHp,2);
+ for(const hit of [{attackResolved:false},{heroHpAfter:7},{enemyKey:'1,0'}]){
+  assert.ok(Counter.offer(game,{...offer,hit:{...offer.hit,...hit}}).error);
+ }
+ const wrongCost=structuredClone(game);
+ wrongCost.heroRuntimeStates.Kael.hand[0].cost=1;
+ assert.match(Counter.offer(wrongCost,offer).error,/exact Counter Strike/);
+ const attackOnly=structuredClone(game);
+ Object.assign(attackOnly.heroRuntimeStates.Kael,{actions:1,attackOnlyActions:1});
+ assert.equal(Counter.offer(attackOnly,offer).cardId,'H009-018');
+});
+
+test('An immediate Counter Strike replays phase-dependent Enemy defenses in Hero Phase',()=>{
+ const hero='Kael',game=state(hero),enemy=game.tiles['0,0'].enemies[0];
+ Object.assign(enemy,{workbookId:'E024',name:'Armored Boar'});
+ const current=request(game,hero),normal=Counter.offer(game,current);
+ const immediate=Counter.offer(game,{...current,immediate:true});
+ assert.equal(immediate.immediate,true);
+ assert.equal(Counter.settle(game,immediate,strike(hero)).dragonfire.afterHp,2);
+ assert.match(Counter.settle(game,normal,strike(hero)).error,/Enemy’s defenses/);
+ const worldDamage={...strike(hero),afterDamage:2,enemyHpAfter:4};
+ assert.equal(Counter.settle(game,normal,worldDamage).dragonfire.afterHp,4);
 });
