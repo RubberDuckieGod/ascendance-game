@@ -32,6 +32,7 @@
  };
  const ironwoodRecipes=new Set(['CR013','CR016']);
  const ironwoodAlternative={id:'LT046',name:'Ironwood Log',qty:1,replaces:'LT043'};
+ const thickBeastHide={id:'LT082',name:'Thick Beast Hide',replaces:'LT050',asNeeded:true};
  const requiresGoblinKingVictory=id=>id==='CR187'||id==='CR190';
  const goblinKingUnlock='Complete Q012 by defeating E032 The Goblin King.';
  for(const recipe of CRAFT_RECIPES){
@@ -40,6 +41,8 @@
   if(recipe.id==='CR179')recipe.resultId='LT192';
   if(recipe.id==='CR025')recipe.materials.find(material=>material.id==='LT070').qty=1;
   if(ironwoodRecipes.has(recipe.id))recipe.ironwoodAlternative=ironwoodAlternative;
+  const thickHide=recipe.materials.find(material=>material.id===thickBeastHide.replaces);
+  if(thickHide)recipe.materialAlternatives=[{...thickBeastHide,qty:thickHide.qty}];
   if(requiresGoblinKingVictory(recipe.id))recipe.unlock=goblinKingUnlock;
  }
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):root.ascMechanicsRules33621;
@@ -341,15 +344,24 @@
    const {id,name,qty}=ironwoodAlternative;
    required.materials.push({id,name,qty});
   }
+  const alternate=required.materialAlternatives?.[0];
   const plan=mechanics.craftPlan(required,inventory,material=>{
+   // The hide requirement is paid in physical hides, even with the Crystal present.
+   if(alternate&&(material===alternate.replaces||material===alternate.id))return null;
    // Campaign Restoration uses the physical Quest Item and Unique trophies.
    const crownFragment=material==='LT094'&&(id==='CR187'||id==='CR200');
    const signet=id==='CR200'&&material==='LT093';
    return id==='CR179'||crownFragment||signet||isPartyQuestIngredient(id,material)||useIronwood&&material===ironwoodAlternative.id?null:LOOT_META[material];
   },!repairingStrongbox&&hasCrystal);
+  const materials=[];
   for(const material of plan.materials){
    const count=ingredientQuantity(g,hero,material.id,id);
-   if(count<material.qty)return {error:`Missing ${material.name}: ${count}/${material.qty}.`};
+   if(count>=material.qty){materials.push(material);continue}
+   if(alternate?.replaces!==material.id)return {error:`Missing ${material.name}: ${count}/${material.qty}.`};
+   const available=ingredientQuantity(g,hero,alternate.id,id),shortfall=material.qty-count;
+   if(available<shortfall)return {error:`Missing ${material.name}: ${count+available}/${material.qty} including ${alternate.name}.`};
+   if(count)materials.push({...material,qty:count});
+   materials.push({id:alternate.id,name:alternate.name,qty:shortfall});
   }
   const forgeDiscount=site?.id==='L089'&&row.profession==='Blacksmithing'&&!g.campaign.facilityChanges?.L089?.disabled?.includes('Master Forge')?5:0;
   const regional=regionalCraftDiscount(g,row),baseGold=Math.max(0,Number(row.gold||0)-regional.discount-forgeDiscount-Number(firstVisit?.discount||0)),credits=Number(g.campaign.researchPrep3252?.[hero]?.[profession]||0),researchDiscount=credits>0?Math.min(25,baseGold):0,goldSpent=baseGold-researchDiscount;
@@ -358,7 +370,7 @@
   if(/^LT\d+$/i.test(row.resultId)&&!LOOT_META[row.resultId])return {error:'The recipe Loot result is unavailable.'};
   if(isStockRefinement(id)){const stock=refinementStock(g,row);if(stock.error)return stock;}
   if(reservedEquipmentRarity[id]){const stock=equipmentResultStock(g,row);if(stock.error)return stock;}
-  return {recipeId:id,profession,resultName:row.result,goldSpent,researchDiscount,regionalDiscount:regional.discount,...(forgeDiscount?{forgeDiscount}:{}),materials:clone(plan.materials),...(useIronwood?{ironwood:clone(ironwoodAlternative)}:{}),materialSubstitution:clone(plan.substitution),consumeCrystal:plan.consumeCrystal,discountMarks:regional.marks,discountKey:regional.key};
+  return {recipeId:id,profession,resultName:row.result,goldSpent,researchDiscount,regionalDiscount:regional.discount,...(forgeDiscount?{forgeDiscount}:{}),materials:clone(materials),...(useIronwood?{ironwood:clone(ironwoodAlternative)}:{}),materialSubstitution:clone(plan.substitution),consumeCrystal:plan.consumeCrystal,discountMarks:regional.marks,discountKey:regional.key};
  }
  function firstVisitFacility(g,hero,row,site,authorizedTile){
   const pos=mechanics?.pos(g,hero),t=authorizedTile||(g.campaign?.downtime?g.tiles?.['0,0']:pos&&g.tiles?.[pos.x+','+pos.y]),req=String(row.tool||'None');

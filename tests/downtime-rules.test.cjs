@@ -1579,3 +1579,87 @@ test('Existing standard Loot gains exactly two scoped Dragon Scale cards once wi
  rules.migrateExpandedMaterialStock(reloaded);
  assert.deepEqual(reloaded,g);
 });
+
+const thickHideCosts=[
+ ['CR020','EQ009',1,75,5,'Master Forge','III'],
+ ['CR022','EQ016',1,85,5,'Master Forge','III'],
+ ['CR048','EQ091',2,55,5,'Forge','II'],
+ ['CR093','EQ093',2,180,7,'Master Forge','IV'],
+];
+const hideCard=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
+function hideCrafter(id,holds){
+ const g=highForgeCrafter(id);
+ Object.assign(g.campaign,{instanceId32537:'thick-hide-proof',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'thick-hide-proof'});
+ g.inventory.Rowan=g.inventory.Rowan.filter(row=>row.id!=='LT050').concat(holds);
+ g.equipmentDecks={Epic:['EQ093','EQ094']};
+ return g;
+}
+
+test('LT082 substitutes one for one in the four printed Thick Hide recipes, preserving listed inputs, costs and physical results',()=>{
+ const rows=rules.listRecipes().filter(row=>row.materialAlternatives);
+ assert.deepEqual(rows.map(row=>row.id),thickHideCosts.map(([id])=>id));
+ for(const [id,output,qty,gold,actions,tool,tier] of thickHideCosts){
+  const row=rules.recipe(id);
+  assert.deepEqual([row.resultId,row.gold,row.actions,row.tool,row.tier],[output,gold,actions,tool,tier]);
+  assert.deepEqual(row.materials.find(m=>m.id==='LT050'),{id:'LT050',name:'Thick Hide',qty});
+  assert.equal(row.materials.some(m=>m.id==='LT082'),false);
+  const g=hideCrafter(id,[hideCard('LT082',qty)]),before=structuredClone(g);
+  const quote=rules.craftState(g,'Rowan',id);
+  assert.deepEqual(g,before);
+  assert.equal(quote.error,undefined,id);
+  assert.equal(quote.goldSpent,gold-5,id);
+  assert.deepEqual(quote.materials.find(m=>m.id==='LT082'),{id:'LT082',name:'Thick Beast Hide',qty});
+  assert.equal(quote.materialSubstitution,null);
+  const result=rules.craft(g,'Rowan',id);
+  assert.equal(result.goldSpent,gold-5);
+  assert.deepEqual(g.inventory.Rowan,[{key:'equipment:'+output,kind:'equipment',id:output,qty:1}]);
+  assert.deepEqual(g.lootDiscard,quote.materials.flatMap(m=>Array(m.qty).fill(m.id)));
+  assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+  assert.deepEqual(g.lootDeck,before.lootDeck);
+  if(id==='CR093')assert.deepEqual(g.equipmentDecks.Epic,['EQ094']);
+ }
+});
+
+test('LT082 only fills a shortfall after carried Thick Hide, retaining extra trophies and the Crystal',()=>{
+ for(const [ordinary,used] of [[2,0],[1,1],[0,2]]){
+  const crystal=hideCard('LT159',1),hides=hideCard('LT082',2);
+  const g=hideCrafter('CR093',[crystal,hides,...(ordinary?[hideCard('LT050',ordinary)]:[])]);
+  const result=rules.craft(g,'Rowan','CR093');
+  assert.equal(result.error,undefined);
+  assert.equal(result.materialSubstitution,null);
+  assert.equal(result.consumeCrystal,false);
+  assert.deepEqual(g.lootDiscard,[...Array(6).fill('LT039'),'LT100','LT100',...Array(ordinary).fill('LT050'),...Array(used).fill('LT082')]);
+  assert.deepEqual(g.inventory.Rowan.map(({id,qty})=>[id,qty]),
+   [['LT159',1],...(used<2?[['LT082',2-used]]:[]),['EQ093',1]]);
+ }
+});
+
+test('LT082 needs enough actual held copies and cannot use the Crystal, another Hero, the deck or an absent output',()=>{
+ const g=hideCrafter('CR093',[hideCard('LT082',1),hideCard('LT159',1),{id:'LT082',kind:'equipment',qty:2}]);
+ g.inventory.Lyra=[hideCard('LT082',1)];
+ g.lootDeck=['LT082'];
+ g.partyQuestItems=['LT082'];
+ assert.match(rules.craftState(g,'Rowan','CR093').error,/Missing Thick Hide: 1\/2 including Thick Beast Hide/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR093'));
+ g.inventory.Rowan=g.inventory.Rowan.filter(row=>row.kind==='loot');
+ g.inventory.Rowan.push(hideCard('LT050',1));
+ g.equipmentDecks.Epic=['EQ094'];
+ assert.match(rules.craftState(g,'Rowan','CR093').error,/requires its one available card in the Epic Equipment Deck/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR093'));
+});
+
+test('CR102 and CR181 still require their printed real Thick Beast Hides',()=>{
+ const warden=ironhavenWorkbench([['LT082',1],['LT050',2],['LT086',2],['LT068',1],['LT159',1]]);
+ assert.match(rules.craftState(warden,'Aldric','CR102').error,/Missing Thick Beast Hide: 1\/2/);
+ unchangedAfterError(warden,()=>rules.craft(warden,'Aldric','CR102'));
+ const padding=crafter('CR181');
+ padding.campaign.professionMastery3280={Blacksmithing:4};
+ padding.campaign.defeatedEnemyNames=['Ancient Cave Bear'];
+ const row=padding.inventory.Rowan.find(m=>m.id==='LT082');
+ Object.assign(row,hideCard('LT050',1));
+ assert.match(rules.craftState(padding,'Rowan','CR181').error,/Missing Thick Beast Hide: 0\/1/);
+ unchangedAfterError(padding,()=>rules.craft(padding,'Rowan','CR181'));
+ assert.equal(rules.recipe('CR102').materials.find(m=>m.id==='LT082').qty,2);
+ assert.equal(rules.recipe('CR181').materials.find(m=>m.id==='LT082').qty,1);
+});
