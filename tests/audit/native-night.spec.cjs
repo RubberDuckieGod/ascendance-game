@@ -202,3 +202,51 @@ for(const beganHidden of [false,true])test(`EQ118 room Opening Cut checks an arm
   expect(room.errors).toEqual([]);
  }finally{await attach(room,info)}
 });
+
+test('CR052 credits three real Goblin defeats once in the room campaign',async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ001',targets:[1,1,1]});
+ try{
+  for(const remaining of [[1,1],[1],[]]){
+   await basicAttack(room.owner);
+   await expectBoth(room.pages,{enemyHp:remaining});
+  }
+  for(const page of room.pages){
+   const progress=await page.evaluate(()=>new Promise(resolve=>{
+    const receive=mpHandleMessage;
+    mpHandleMessage=function(message){
+     if(message.type==='ROOM_STATE'){
+      mpHandleMessage=receive;
+      const {goblinDefeatCount,defeatedEnemyNames}=message.data.game.campaign;
+      resolve({goblinDefeatCount,defeatedEnemyNames});
+     }
+     return receive.apply(this,arguments);
+    };
+    mpSend('REQUEST_STATE',{});
+   }));
+   expect(progress).toEqual({goblinDefeatCount:3,defeatedEnemyNames:['Goblin Raider']});
+  }
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+test('EQ118 Fade grants only the wearer Hidden after an isolated room Enemy defeat',async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ118',targets:[1,1]});
+ try{
+  const {owner,pages,frames}=room;
+  const firstAttack=frames.length;
+  await basicAttack(owner);
+  await expectBoth(pages,{actions:2,enemyHp:[1]});
+  for(const page of pages)expect(await page.evaluate(()=>heroHasCondition('Aldric','Hidden'))).toBe(false);
+  await basicAttack(owner);
+  await expectBoth(pages,{actions:1,enemyHp:[]});
+  for(const page of pages)await expect.poll(()=>page.evaluate(()=>({
+   wearer:heroHasCondition('Aldric','Hidden'),ally:heroHasCondition('Lyra','Hidden'),
+  }))).toEqual({wearer:true,ally:false});
+  const attacks=frames.slice(firstAttack).filter(frame=>frame.type==='COMBAT_COMMAND'&&frame.dir==='sent'&&frame.data.enemyEvents1074?.some(event=>event.attack?.isAttack));
+  expect(attacks).toHaveLength(2);
+  for(const attack of attacks)await expect.poll(()=>frames.find(frame=>frame.data?.id===attack.data.id&&/^COMBAT_COMMAND_(ACK|REJECTED)$/.test(frame.type))?.type).toBe('COMBAT_COMMAND_ACK');
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});

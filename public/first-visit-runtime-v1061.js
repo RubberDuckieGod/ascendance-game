@@ -89,20 +89,20 @@ function rewardAt(gg,tileKey,feature){
 function rewardNames(reward){
  const names=(reward?.itemIds||[]).map(id=>lootById(id)?.name||equipmentById(id)?.name||id);
  if(reward?.gold)names.push(`${reward.gold} Gold`);
+ if(reward?.recovery)names.push(`${heroDisplayName(reward.recovery.hero)} recovered ${reward.recovery.healed} Health`);
  return names;
 }
-function claimLocalReward(gg,h,{feature,option,encounterSerial33621}){
+function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
  const pos=globalThis.ascStatusRules33627?.position(gg,h),k=pos&&`${pos.x},${pos.y}`,tile=gg.tiles?.[k];
- const row=rewardAt(gg,k,feature);
- if(tile?.id!==feature||!R.afterEncounterRewardName(tile)||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
+ const row=rewardAt(gg,k,feature),choice=R.afterEncounterReward(feature);
+ if(tile?.id!==feature||!choice||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
     gg.phase!=='Hero Phase'||gg.campaign?.downtime||gg.campaign?.campaignEnded||pending()||!R.clear(tile)||
     !(Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0))return {error:'The First Visit reward is not available to this Hero here.'};
- const award=feature==='L033'?R.depositReward:R.workshopReward;
- const reward=award(gg,tile,h,option,{random:Math.random});
+ const reward=choice.award(gg,tile,h,option,{random:Math.random,recipient:target});
  if(reward.error)return reward;
  row.reward=reward;
  row.stage='resolved';
- msg(`${reward.name}: ${h} gains ${rewardNames(reward).join(' and ')}.`);
+ msg(choice.log(reward));
  window.render?.();window.mpScheduleState?.();
  return feature==='L035'?{workshop:reward}:{reward};
 }
@@ -110,7 +110,8 @@ function send(args){
  const gg=game(),h=hero();if(!gg)return Promise.resolve({error:'No active Quest.'});
  if(!connected())return Promise.resolve({error:'Reconnect to the room first.'});
  if(!online()){
-  if(args.feature==='L035'&&args.action==='workshop'||args.feature==='L033'&&args.action==='deposit'){
+  const choice=R.afterEncounterReward(args.feature);
+  if(choice&&choice.action===args.action){
    return Promise.resolve(claimLocalReward(gg,h,args));
   }
   const trial=copy(gg);let result;try{result=R.execute(trial,h,args,{turnHero:currentTurn(),random:Math.random})}catch(_){result={error:'Invalid First Visit choice.'}}
@@ -121,12 +122,12 @@ function send(args){
 }
 function make(tag,txt){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e}
 function btn(txt,fn){const e=make('button',txt);e.type='button';e.onclick=fn;return e}
-async function claimReward(feature,record,option,box){
+async function claimReward(feature,choice,record,option,box,target){
  if(busy)return;
  busy=true;
  for(const button of box.querySelectorAll('button'))button.disabled=true;
  try{
-  const result=await send({feature,action:feature==='L033'?'deposit':'workshop',option,encounterSerial33621:record.encounterSerial});
+  const result=await send({feature,action:choice.action,option,encounterSerial33621:record.encounterSerial,...(target?{target}:{})});
   if(result.error){msg(result.error);return}
   const reward=result.reward||result.workshop,names=rewardNames(reward);
   if(names.length){
@@ -135,21 +136,28 @@ async function claimReward(feature,record,option,box){
   }
  }finally{busy=false;schedule()}
 }
-function encounterRewardPanel(gg,h,tile,tileKey){
- const title=R.afterEncounterRewardName(tile);if(!title)return null;
- const deposit=tile.id==='L033';
- const box=make('section');box.id=deposit?'lavaVentObsidianDeposit1061':'forgottenForgeWorkshop1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
- box.append(make('strong',title));
+function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
+ const choice=R.afterEncounterReward(tile.id);if(!choice)return null;
+ const box=make('section');box.id=choice.panel;box.dataset.firstVisitEncounterReward1061='';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
+ box.append(make('strong',choice.name));
  const record=rewardAt(gg,tileKey,tile.id);
  if(record?.stage==='ready'&&record.hero===h){
   box.append(make('div','Choose one reward.'));
   const available=connected()&&!busy&&!pending()&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
   const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
-  const optionsForReward=deposit?R.depositOptions:R.workshopOptions;
-  for(const option of optionsForReward(gg,tile,h)){
-   const button=btn(option.label,()=>void claimReward(tile.id,record,option.id,box));
-   if(deposit)button.dataset.lavaVentReward=option.id;
-   else button.dataset.forgottenForgeReward=option.id;
+  const options=choice.options(gg,tile,h);
+  const recipients=choice.recipients?.(gg,tile,h)||[];
+  let recipient;
+  if(recipients.length&&options.some(option=>option.id==='loot'&&option.available)){
+   const label=make('label','Hero to recover');
+   recipient=make('select');recipient.disabled=!available;
+   for(const hero of recipients){const option=make('option',heroDisplayName(hero));option.value=hero;recipient.append(option)}
+   recipient.value=recipients.includes(priorRecipient)?priorRecipient:h;
+   label.append(recipient);list.append(label);
+  }
+  for(const option of options){
+   const button=btn(option.label,()=>void claimReward(tile.id,choice,record,option.id,box,option.id==='loot'?recipient?.value:null));
+   button.dataset[choice.button]=option.id;
    button.disabled=!available||!option.available;
    if(option.reason){
     const explanation=make('div',option.reason);explanation.className='muted';
@@ -198,8 +206,9 @@ function show(o){
 function menuOpen(){const e=document.getElementById('gameLobby');return !!e&&!e.hidden&&!e.classList.contains('hidden')&&getComputedStyle(e).display!=='none'}
 function panel(gg){
  const h=hero(),pos=typeof heroPos==='function'?heroPos(h):null,t=pos&&gg?.tiles?.[pos.x+','+pos.y],f=R.catalog[t?.id],host=document.getElementById('locPanel');if(!host)return;
- host.querySelector('#firstVisitPanel1061')?.remove();host.querySelector('#forgottenForgeWorkshop1061,#lavaVentObsidianDeposit1061')?.remove();
- const reward=t&&encounterRewardPanel(gg,h,t,`${pos.x},${pos.y}`);if(reward)host.append(reward);
+ const previousReward=host.querySelector('[data-first-visit-encounter-reward1061]'),priorRecipient=previousReward?.querySelector('select')?.value;
+ host.querySelector('#firstVisitPanel1061')?.remove();previousReward?.remove();
+ const reward=t&&encounterRewardPanel(gg,h,t,`${pos.x},${pos.y}`,priorRecipient);if(reward)host.append(reward);
  if(!f?.title)return;
  const box=make('div');box.id='firstVisitPanel1061';box.style.cssText='padding:9px;margin-top:8px;border:1px solid #7a6945;border-radius:7px;background:#201f19;line-height:1.4';
  const state=R.rows(gg)[f.id],ready=options().find(x=>x.id===f.id&&(f.id!=='L035'||x.stage!=='ready'||x.options?.length));

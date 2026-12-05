@@ -274,9 +274,10 @@ function cacheRewardLog({name,roll,lootId,gold}){
  const results=[draw,gold?`+${gold} Gold`:null].filter(Boolean);
  return `${name}${roll===null?'':` rolled ${roll}`} — ${results.join(', ')||'no reward'}.`;
 }
-const workshopName=tile=>tile?.id==='L035'?'Forgotten Smith’s Workshop':null;
-const depositName=tile=>tile?.id==='L033'?'Obsidian Deposit':null;
-const afterEncounterRewardName=tile=>workshopName(tile)||depositName(tile);
+const workshopName=tile=>tile?.id==='L035'?afterEncounterRewards.L035.name:null;
+const depositName=tile=>tile?.id==='L033'?afterEncounterRewards.L033.name:null;
+const rootsName=tile=>tile?.id==='L045'?afterEncounterRewards.L045.name:null;
+const afterEncounterRewardName=tile=>afterEncounterReward(tile?.id)?.name??null;
 const ordinaryRewardRarities=['Common','Uncommon','Rare','Epic','Legendary'];
 const depositGold=75;
 function ordinaryRewardEquipment(g){
@@ -384,6 +385,47 @@ function depositReward(g,tile,hero,choice,{random=Math.random}={}){
  return result.error?result:{name,choice,...result};
 }
 function depositRewardLog(reward){return reward.gold?`${reward.name} — gained ${reward.gold} Gold.`:workshopRewardLog(reward);}
+function rootsRecipients(g,tile,hero){
+ if(!rootsName(tile)||!siteRewardAt(g,tile,hero))return [];
+ return here(g,keyOf(g,hero));
+}
+function rootsOptions(g,tile,hero){
+ if(!rootsName(tile)||!siteRewardAt(g,tile,hero))return [];
+ return optionRows([
+  equipmentOption(g),
+  ['loot','Draw 1 source-matched Loot card and recover 2 Health',siteRewardLoot(g,tile,hero).length>0,'No source-matched Loot card is available to this Hero.'],
+  ['bark','Gain 1 Ancient Bark',siteRewardLoot(g,tile,hero,'LT045').length>0,'No Ancient Bark is available to this Hero.'],
+ ]);
+}
+function rootsReward(g,tile,hero,choice,{random=Math.random,recipient}={}){
+ const name=rootsName(tile);
+ if(!name||!siteRewardAt(g,tile,hero))return {error:'The Hero who entered must be at the cleared Ancient Oak during the Hero Phase to choose the Roots of Ages reward.'};
+ if(choice==='loot'){
+  if(!rootsRecipients(g,tile,hero).includes(recipient))return {error:'Choose a living Hero at the Ancient Oak to recover Health.'};
+  const result=drawRewardLoot(g,tile,hero,1,null,random,'No source-matched Loot card is available to this Hero.');
+  if(result.error)return result;
+  const healed=healRules().heal(g,recipient,2,{random,actor:hero},hero);
+  return {name,choice,...result,recovery:{hero:recipient,healed}};
+ }
+ const result=choice==='equipment'?drawRewardEquipment(g,hero,random):
+  choice==='bark'?drawRewardLoot(g,tile,hero,1,'LT045',random,'No Ancient Bark is available to this Hero.'):
+  {error:'Choose a printed Roots of Ages reward.'};
+ return result.error?result:{name,choice,...result};
+}
+function rootsRewardLog(reward){
+ const loot=workshopRewardLog(reward);
+ return reward.recovery?`${loot} ${reward.recovery.hero} recovered ${reward.recovery.healed} Health.`:loot;
+}
+
+const afterEncounterRewards={
+ L033:{action:'deposit',name:'Obsidian Deposit',label:'Obsidian Deposit',panel:'lavaVentObsidianDeposit1061',button:'lavaVentReward',
+  options:depositOptions,award:depositReward,log:depositRewardLog},
+ L035:{action:'workshop',name:'Forgotten Smith’s Workshop',label:'Workshop',panel:'forgottenForgeWorkshop1061',button:'forgottenForgeReward',
+  options:workshopOptions,award:workshopReward,log:workshopRewardLog},
+ L045:{action:'roots',name:'Roots of Ages',label:'Roots of Ages',panel:'ancientOakRootsOfAges1061',button:'ancientOakReward',
+  options:rootsOptions,award:rootsReward,log:rootsRewardLog,recipients:rootsRecipients},
+};
+const afterEncounterReward=id=>Object.hasOwn(afterEncounterRewards,id)?afterEncounterRewards[id]:null;
 const terminal=g=>!g?.campaign?.currentQuest||g.campaign.campaignEnded||resource().terminal(g);
 function store(g){const id=scope(g);if(g.firstVisit1061?.scope!==id)g.firstVisit1061={scope:id,entries:{}};return g.firstVisit1061}
 function rows(g){return g?.firstVisit1061?.scope===scope(g)?g.firstVisit1061.entries||{}:{}}
@@ -646,5 +688,5 @@ function execute(g,actor,cmd={},env={}){
 }
 function blocking(g,h){return Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog};
+return {catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog};
 });

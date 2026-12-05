@@ -250,14 +250,14 @@ function markHeroDefeated(g,h){
  return g.campaign.heroFates[h]={status:companion?'Downed':'Lost',quest:g.campaign.currentQuest,day:g.campaign.day};
 }
 function heroOptions(g,h,options){const b=body(g,h);return {round:g.round,token:options.token??activationToken(g,h),maxHp:options.maxHp??maxHp(g,h),...options,noHeal:!!(options.noHeal||b?.noHealUntilTurnEnd||b?.noHealUntilRound===g.round||b?.noHealEnemyTurn33611&&g.phase==='World Phase'),onDefeat:()=>{markHeroDefeated(g,h);options.onDefeat?.(h)}}}
+function nightglassEquipped(g,h){return g.equipped?.[h]?.Weapon==='EQ118'&&!has(body(g,h),'Disarmed')}
 function takeOpeningCut(g,h){
  const b=body(g,h),activation=b?.statusActivation33627;
  const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
  if(g.phase!=='Hero Phase'||owner!==h||g.passedHeroes32521?.[h]||
     !activation?.openingCutReady1061||activation.start===activation.end)return 0;
  delete activation.openingCutReady1061;
- const slots=g.equipped?.[h];
- return !has(b,'Disarmed')&&(slots?.Weapon==='EQ118'||slots?.Offhand==='EQ118')?3:0;
+ return nightglassEquipped(g,h)?3:0;
 }
 function heroStart(g,h,options={}){
  const b=body(g,h),opts=heroOptions(g,h,options),p=position(g,h),thorn=position(g,'Thorne'),stamp=`Thorne::Nature Renewal:${h}`;
@@ -283,7 +283,18 @@ function heroEnd(g,h,options={}){
 }
 const HARMFUL=new Set(definitions.rows.filter(row=>row.Type==='Harmful').map(row=>row.Name));
 const isHarmful=status=>HARMFUL.has(name(status));
-function eclipseCheck(g,h,n,random=Math.random){const b=body(g,h),p=position(g,h),t=p&&g.tiles?.[p.x+','+p.y];if(t?.id!=='L226'||Number(g.campaign?.c6Sunfall||0)<6||definitions.byName[name(n)]?.Type!=='Beneficial'||t.eclipseStatusRound1063===g.round)return true;t.eclipseStatusRound1063=g.round;if(t.firstDawnAid===true||g.campaign?.firstDawnEclipseAid===true)return true;const die=1+Math.floor(random()*6);if(die<=2){remove(b,name(n));return false}return true}
+function pendingEclipseTile(g,h,n){
+ const p=position(g,h),t=p&&g.tiles?.[p.x+','+p.y];
+ return t?.id==='L226'&&Number(g.campaign?.c6Sunfall||0)>=6&&definitions.byName[name(n)]?.Type==='Beneficial'&&t.eclipseStatusRound1063!==g.round?t:null;
+}
+function eclipseCheck(g,h,n,random=Math.random){
+ const t=pendingEclipseTile(g,h,n);if(!t)return true;
+ t.eclipseStatusRound1063=g.round;
+ if(t.firstDawnAid===true||g.campaign?.firstDawnEclipseAid===true)return true;
+ const die=1+Math.floor(random()*6);
+ if(die<=2){remove(body(g,h),name(n));return false}
+ return true;
+}
 function equipmentImmunity(g,hero,status){
  const accessories=g?.equipped?.[hero]?.Accessory;
  return name(status)==='Weakened'&&Array.isArray(accessories)&&accessories.includes('EQ109')?'Crown of Resolve — Unbroken':null;
@@ -301,5 +312,5 @@ function attackModifier(unit){return (has(unit,'Berserk')?2:0)+Number(has(unit,'
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,takeOpeningCut,markHeroDefeated,movementError,actionError};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,attackEffects,killEffects,damage,heroDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,markHeroDefeated,movementError,actionError};
 });

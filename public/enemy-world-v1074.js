@@ -41,6 +41,18 @@ function preserveStormwoven(before,next,{freshAttempt=false}={}){
 const encounter=g=>String(g?.activeEncounter320?.token||scope(g));
 const aliases={Raider:'E001',Archer:'E002',Scout:'E004',Spearman:'E003',Assassin:'E004',Shaman:'E005',Captain:'E006',Wolf:'E020',DireWolf:'E021',Spider:'E022'};
 function enemyId(en){for(const v of [en?.enemyId,en?.workbookId,en?.id,en?.cardId,en?.type])if(C.byId[v])return v;const name=String(en?.name||'').toLowerCase();return C.rows.find(r=>r.name.toLowerCase()===name)?.id||aliases[en?.type]||''}
+function recordCraftingDefeat(g,en){
+ const campaign=g?.campaign,source=C.byId[enemyId(en)];
+ if(!campaign||!source||Number(en.hp)!==0||en.craftingDefeat1061||en.summoned1074||en.noXp1074||en.noLoot1074)return false;
+ en.craftingDefeat1061=true;
+ const names=Array.isArray(campaign.defeatedEnemyNames)?campaign.defeatedEnemyNames:(campaign.defeatedEnemyNames=[]);
+ if(!names.includes(source.name))names.push(source.name);
+ if(source.type==='Goblin'){
+  const prior=Number(campaign.goblinDefeatCount)||0;
+  campaign.goblinDefeatCount=Math.min(Number.MAX_SAFE_INTEGER,Math.max(0,Math.trunc(prior))+1);
+ }
+ return true;
+}
 function state(g){
  if(!g)return null;
  const current=scope(g),s=g.enemyRules1074;
@@ -245,6 +257,21 @@ function q012GoblinKing(g,en){
  const kings=all(g,true).filter(({en})=>enemyId(en)==='E032'&&!en.summoned1074&&!en.encounterToken&&Number(en.hp)>0);
  return kings.length===1&&kings[0].en===en?{tileKey:throne[0],remaining}:null;
 }
+function nightglassFade(g,hero,tile,target,{isAttack=false,random,deferNightglassEclipse}={}){
+ const wearer=body(g,hero);
+ if(!tile||!target||num(target.hp)!==0||!party(g).includes(hero)||!(num(wearer?.hp)>0)||
+    !S.nightglassEquipped(g,hero)||(tile.enemies||[]).some(enemy=>enemy!==target&&num(enemy.hp)>0))return false;
+ if(S.pendingEclipseTile(g,hero,'Hidden')){
+  if(deferNightglassEclipse){deferNightglassEclipse(wearer);return false}
+  // Room Attacks still have their previous concealment until the Hero ledger arrives.
+  if(isAttack)S.remove(wearer,'Hidden');
+ }
+ if(S.has(wearer,'Hidden')||!S.application(wearer,'Hidden',{game:g,hero}).allowed)return false;
+ (wearer.conditions??=[]).push('Hidden');
+ if(!S.eclipseCheck(g,hero,'Hidden',random))return false;
+ S.recordApplication(wearer,'Hidden',{round:g.round});
+ return true;
+}
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};
  const hit=Math.max(0,num(amount)),hero=attack.attackerId;
@@ -271,10 +298,15 @@ function damageEnemy(g,en,amount,attack={},options={}){
  }
  if(before>0&&en.hp===0&&enemyId(en)==='E010')q005Rules()?.recordWarChiefDefeat(g,en,en.roomEnemyId3301||q.uid);
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
- if(before>0&&en.hp===0){q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en)}
+ if(before>0&&en.hp===0){recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en)}
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
  if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
- if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){(en.enemyState1074??={}).defeatProcessed=true;run(g,en,'enemyDefeat',[attack.attackerId?normalHero(g,attack.attackerId,options):null],options);reconcileTethers(g)}
+ if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){
+  (en.enemyState1074??={}).defeatProcessed=true;
+  if(attack.attackerKind!=='enemy'&&nightglassFade(g,hero,q.t,en,{...options,isAttack:attack.isAttack===true}))log(options,"Nightglass Daggers — Fade: gains Hidden.");
+  run(g,en,'enemyDefeat',[hero?normalHero(g,hero,options):null],options);
+  reconcileTethers(g);
+ }
  return {damage,defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074)};
 }
 const entryTokenCount1061=(location,field)=>{
@@ -1888,5 +1920,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,encounter,enemyId,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

@@ -71,20 +71,19 @@ function settle(g,options){
 }
 
 function chooseReward(g,hero,cmd,options){
- const deposit=cmd.feature==='L033'&&cmd.action==='deposit',workshop=cmd.feature==='L035'&&cmd.action==='workshop';
- if(!deposit&&!workshop)return {error:'Choose an eligible First Visit reward.'};
+ const choice=firstVisit.afterEncounterReward(cmd.feature);
+ if(!choice||choice.action!==cmd.action)return {error:'Choose an eligible First Visit reward.'};
  const record=entries(g)[cmd.feature];
  if(record?.stage!=='ready'||record.hero!==hero||record.encounterSerial!==cmd.encounterSerial33621){
-  return {error:deposit?'Resolve your Lava Vent First Visit Encounter before choosing its unclaimed Obsidian Deposit reward.':
-   'Resolve your Forgotten Forge First Visit Encounter before choosing its unclaimed Workshop reward.'};
+  return {error:`Resolve the ${firstVisit.catalog[cmd.feature].name} First Visit Encounter before choosing its unclaimed ${choice.label} reward.`};
  }
  const tile=g.tiles?.[record.tileKey];
- const reward=(deposit?firstVisit.depositReward:firstVisit.workshopReward)(g,tile,hero,cmd.option,options);
+ const reward=choice.award(g,tile,hero,cmd.option,{...options,recipient:cmd.target});
  if(reward.error)return reward;
  record.stage='resolved';
  record.reward=reward;
  const log=g.adventureLog??=[];
- log.unshift((deposit?firstVisit.depositRewardLog:firstVisit.workshopRewardLog)(reward));
+ log.unshift(choice.log(reward));
  log.length=Math.min(1000,log.length);
  return {resolved:true,reward,patchChanged:true};
 }

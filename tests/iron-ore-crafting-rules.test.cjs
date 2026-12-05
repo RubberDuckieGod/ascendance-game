@@ -3,6 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const crafting=require('../public/downtime-rules-33622.js');
 const firstVisit=require('../public/first-visit-rules-v1061.js');
+const preparation=require('../public/masterworks-downtime-rules-1061.js');
 const workbook=require('../audit/workbook-reference-v10.52.json');
 
 const ore='LT031';
@@ -58,6 +59,69 @@ test('LT031 all nine Forge recipes spend the printed inputs and Gold without spe
   assert.deepEqual(g.campaign.professionCraftedThisDowntime3280,{Blacksmithing:true},id);
   assert.equal(g.campaign.professionMastery3280,undefined,id);
  }
+});
+
+test('LT031 uses all three physically gathered cards for the unchanged Longsword and Shield recipes',()=>{
+ for(const id of ['CR002','CR008']){
+  const row=recipes.find(recipe=>recipe['Recipe ID']===id),g=fixture(row);
+  const supporting=materials(row).find(input=>input.id!==ore);
+  g.inventory.Aldric=[loot(supporting.id,1)];
+  g.inventory.Lyra=[];
+  g.lootDeck=[ore,ore,ore,'LT015'];
+  g.tiles['1,0']={id:'L018',name:'Abandoned Mine',revealed:true,visited:true,enemies:[]};
+  g.hero.x=1;
+  const gather=(game,sourceId,quantity)=>preparation.gather(game,'Aldric',{token:preparation.token(game),sourceId,materialId:ore,quantity});
+  assert.equal(gather(g,'GS03',2).quantity,2);
+  assert.deepEqual(g.lootDeck,[ore,'LT015']);
+  g.hero.x=0;
+  const atCeiling=structuredClone(g);
+  assert.equal(crafting.craft(g,'Aldric',id).error,'Missing Iron Ore: 2/3.');
+  assert.deepEqual(g,atCeiling);
+
+  const resumed=JSON.parse(JSON.stringify(g));
+  resumed.campaign.day++;
+  resumed.campaign.lastQuestOutcome={quest:'Q003',day:4,outcome:'Completed'};
+  resumed.hero.x=1;
+  assert.equal(gather(resumed,'GS03',1).quantity,1);
+  assert.deepEqual(resumed.lootDeck,['LT015']);
+  resumed.hero.x=0;
+  assert.equal(crafting.act(resumed,'Aldric','Craft').error,undefined);
+  const result=crafting.craft(resumed,'Aldric',id);
+  assert.equal(result.resultName,row.Result);
+  assert.deepEqual(resumed.inventory.Aldric,[{key:`equipment:${row['Result ID']}`,kind:'equipment',id:row['Result ID'],qty:1}]);
+  assert.deepEqual(resumed.lootDiscard,['LT015',ore,ore,ore,supporting.id]);
+  assert.equal(resumed.gold,85);
+  assert.equal(resumed.actions,3);
+ }
+});
+
+test('LT031 migrates an older two-copy save only once, and cleared Chainworks Gathering transfers the third stock',()=>{
+ const g=fixture();
+ g.inventory.Aldric=[loot(ore,1)];
+ g.inventory.Lyra=[];
+ g.lootDeck=['LT015'];
+ g.lootDiscard=[ore];
+ Object.assign(g.campaign,{refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
+  leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,currentQuest:'Q055',
+  lastQuestOutcome:{quest:'Q055',day:3,outcome:'Completed'},questStatus:{Q055:'Completed'}});
+ g.tiles['1,0']={id:'L189',name:'Leviathan Chainworks',revealed:true,visited:true,enemies:[]};
+ g.hero.x=1;
+ crafting.migrateExpandedMaterialStock(g);
+ assert.equal(g.campaign.ironOreStock1061,3);
+ assert.deepEqual(g.lootDeck,['LT015',ore]);
+ assert.deepEqual(g.inventory.Aldric,[loot(ore,1)]);
+ assert.deepEqual(g.lootDiscard,[ore]);
+ const choice={token:preparation.token(g),sourceId:'GS10',materialId:ore,quantity:1};
+ assert.equal(preparation.gather(g,'Aldric',choice).quantity,1);
+ assert.deepEqual(g.inventory.Aldric,[loot(ore,2)]);
+ assert.deepEqual(g.lootDeck,['LT015']);
+ const resumed=JSON.parse(JSON.stringify(g)),before=structuredClone(resumed);
+ crafting.migrateExpandedMaterialStock(resumed);
+ assert.deepEqual(resumed,before);
+ const fixed=structuredClone(before);delete fixed.campaign.ironOreStock1061;fixed.fixedLootDeck=true;
+ crafting.migrateExpandedMaterialStock(fixed);
+ assert.equal(fixed.campaign.ironOreStock1061,undefined);
+ assert.deepEqual(fixed.lootDeck,['LT015']);
 });
 
 test('LT031 refuses unavailable Forge, materials or Gold without spending',()=>{

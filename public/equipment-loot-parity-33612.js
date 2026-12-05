@@ -267,7 +267,7 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ073')&&s.eq073Round!==G().round&&en.hp>0){s.eq073Round=G().round;let pick=prompt('Wand of Curses — Hex: 1 = -2 Attack, 2 = -2 Armor, 3 = -2 Movement','1');if(pick==='2'){en.eq073ArmorPenalty33612=2;en.eq073PenaltyRound33612=G().round}else if(pick==='3'){en.eq073MovePenalty33612=2;en.eq073PenaltyRound33612=G().round}else{en.eq073AttackPenalty33612=2;en.eq073PenaltyRound33612=G().round}logx('Wand of Curses — Hex applied through the target’s next activation.')}
  if(damage>0&&eq(h,'EQ075')&&fireCard(c))heal(h,1,'Wand of the Phoenix — Phoenix Flame')
  if(dead&&eq(h,'EQ117')){let allies=hereHeroes(h,false);let ally=choose(allies,"Captain's Warblade — choose ally to Move",x=>globalThis.heroDisplayName?.(x)||x);if(ally)freeMove(ally,'Commanding Strike',1)}
- if(dead&&eq(h,'EQ118')&&noOtherHeroAtEnemy(h,en))globalThis.addHeroCondition?.(h,'Hidden')
+ if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.nightglassFade(G(),h,q.t,en))logx('Nightglass Daggers — Fade: gains Hidden.');
  if(damage>0&&eq(h,'EQ121')&&!forBasic&&fireCard(c)){/* +1 was folded into post damage before this hook */}
  if(damage>0&&eq(h,'EQ122')&&!forBasic&&lightningCard(c)&&markOnce(h,'eq122','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Storm Wand — Static Focus','Lightning')}
  if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}
