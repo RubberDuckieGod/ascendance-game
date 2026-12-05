@@ -9,6 +9,7 @@ const Maul=require('./public/maul-of-the-mountain-1061.js');
 const {hitFromActivation}=require('./server/dragonfire-counter-1061.js');
 const {enemyEntryRoute}=require('./server/dragonfire-overwatch-1061.js');
 const Q004=require('./public/q004-scout-journal-1061.js');
+const {commandedAttack}=require('./server/steel-longsword-riposte-1061.js');
 
 const hero='Aldric';
 const cardId='H001-010';
@@ -54,6 +55,35 @@ function immediatePlay(g,played,source){
  if(distance>World.B.attackRange(context,context.enemy,enemyKey,heroKey,distance))
   return {error:'Brace requires Aldric in range of the immediate Enemy Attack.'};
  return {...played,immediate:{hitId,heroKey,enemyKey}};
+}
+
+function raiseShield(g,enemyId,cardUid,source,{immediateEnemyId=null}={}){
+ const unit=Status.body(g,hero),target=indexedEnemy(g,enemyId),held=(g.heroHand||[]).filter(card=>card?.uid===cardUid);
+ if(!target||!identifier(cardUid)||held.length!==1||held[0].id!=='H001-007'||held[0].cost!==1||held[0].speed!=='Reaction'||
+    !Healing.alive(g,hero)||g.campaign?.downtime||g.campaign?.campaignEnded||Status.actionError(unit,{duringTurn:false})||
+    World.heroEffects(g,hero,'suppressDefense').length||!points(unit.actions)||!points(unit.attackOnlyActions??0)||unit.actions-(unit.attackOnlyActions??0)<1)
+  return null;
+ const {hitId,heroKey,enemyKey,route,command}=source||{},immediate=immediateEnemyId!==null;
+ if(!identifier(hitId)||heroKey!==World.key(Status.position(g,hero))||!revealed(g.tiles?.[heroKey])||!revealed(g.tiles?.[enemyKey]))return null;
+ let ordered=null;
+ if(command!==undefined){
+  if(!record(command)||route!==undefined)return null;
+  ordered=commandedAttack(g,structuredClone(g),target,hero,{...source,enemyId},immediateEnemyId);
+  if(!ordered)return null;
+ }else if(immediate&&enemyId!==immediateEnemyId||!hitFromActivation(g,target,hitId,immediate)||
+          (route===undefined?target.key!==enemyKey:enemyEntryRoute(g,enemyId,route)?.at(-1)!==enemyKey))return null;
+ const ctx=World.context(g,target.enemy),distance=World.B.distance(ctx,enemyKey,heroKey);
+ const range=Math.max(Number(ordered?.range)||0,Number(ctx.enemy.range)||0);
+ if(distance>World.B.attackRange(ctx,ctx.enemy,enemyKey,heroKey,distance,range))return null;
+ return {shieldUid:cardUid,enemyId,enemyName:target.printed.name,hitId};
+}
+
+function shieldDiscardError(game,cardUids){
+ for(const uid of cardUids||[]){
+  if((game.heroDiscard||[]).filter(card=>card.uid===uid&&card.id==='H001-007').length!==1||
+     [...(game.heroHand||[]),...(game.heroDeck||[])].some(card=>card.uid===uid))return 'Aldric must discard the approved Raise Shield after its Attack.';
+ }
+ return null;
 }
 
 function counter(g,played,hit){
@@ -176,4 +206,4 @@ function settle(g,approved,strike,uses=[],options={}){
  return trial.divineResolve1061.includes(encounter)?{...result,used:true,heal,encounter}:result;
 }
 
-module.exports={play,immediatePlay,counter,settle};
+module.exports={play,immediatePlay,raiseShield,shieldDiscardError,counter,settle};

@@ -965,3 +965,37 @@ test('Q042 never removes the last Thorn Ward from the physical boss gate',()=>{
  assert.equal(W.damageEnemy(g,boss,20,{attackerId:'Rowan',isAttack:true}).defeated,true);
  assert.deepEqual(g.partyQuestItems,['LT175']);
 });
+
+test('Heartseed uses the printed solo and party Binding Totems and keeps the marked Feeding Root active',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ for(const count of [1,2,3,4]){
+  const binding=tempestQuestFixture('Q044',count);
+  const origin=rules.validate(binding.before,binding.state,binding.cmd).state.game;
+  const totems=Object.values(origin.campaign.c34Quest.objectives);
+  assert.equal(totems.length,count===1?2:3);assert.ok(totems.every(row=>row.loc==='L154'&&row.hp===2));
+  for(const [items,marked] of [[[],false],[['LT176'],true],[[{id:'LT176',qty:0}],false]]){
+   const cat=tempestQuestFixture('Q045',count);cat.before.partyQuestItems=items;cat.state.game.partyQuestItems=clone(items);
+   const game=rules.validate(cat.before,cat.state,cat.cmd).state.game;
+   const roots=Object.values(game.campaign.c34Quest.objectives);
+   assert.equal(roots.length,count===1?3:4);
+   assert.equal(roots.every(row=>row.loc==='L155'&&row.hp===1&&row.max===1),true);
+   assert.equal(roots.filter(row=>row.heartseedDamage1061===1).length,Number(marked));
+   const enemy={...clone(W.C.get('E084')),enemyId:'E084',hp:21,conditions:[]};
+   game.tiles['0,0'].id='L155';game.tiles['0,0'].enemies=[enemy];
+   const base=W.enemyArmor(game,enemy);
+   game.campaign.c34Quest.objectives['L155#0'].hp=0;
+   assert.equal(W.enemyArmor(game,enemy),base-1);
+   assert.deepEqual(game.partyQuestItems,items);
+  }
+ }
+});
+
+test('Q048 reduces exactly one Bloom Root for a held Heartseed Ward or the distinct earned alliance',()=>{
+ const source={partyHeroes:['Aldric','Lyra'],campaign:{c4Blight:4},partyQuestItems:[]};
+ const roots=g=>Object.values(rules.hollowBloomSetup(g).quest.objectives).map(row=>row.hp);
+ assert.deepEqual(roots(source),[2,2,2]);
+ source.partyQuestItems=[{id:'LT176',qty:0}];assert.deepEqual(roots(source),[2,2,2]);
+ source.partyQuestItems=[{id:'LT176',qty:1}];assert.deepEqual(roots(source),[1,2,2]);
+ source.campaign.c4FreeSpiritsAllied=true;assert.deepEqual(roots(source),[1,2,2]);
+ source.partyQuestItems=[];assert.deepEqual(roots(source),[1,2,2]);
+});

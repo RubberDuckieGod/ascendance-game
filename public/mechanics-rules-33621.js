@@ -660,7 +660,7 @@ function action(g,h,op,args={}){
   b.actions--;consume(g,h,'LT009');
   if(!existing){const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;healing.grant(g,h,'Inspired',{},h);}
   statuses.recordTemporaryApplication(b,'Inspired',{wasPresent:existing,source:'LT009',round:g.round,token:b.statusActivation33627?.start||statuses.activationToken(g,h),duration:'Until the end of your next turn.'});
-  return {cost:1,inspired:true,preservedExisting:existing};
+  return {cost:1,inspired:statuses.has(b,'Inspired'),preservedExisting:existing};
  }
  if(op==='REST'){
   if((t?.enemies||[]).some(e=>e.hp>0))return {error:'Cannot Rest while Engaged.'};

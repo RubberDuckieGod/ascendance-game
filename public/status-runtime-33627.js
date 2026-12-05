@@ -22,6 +22,7 @@ function applyRoomMetadata(message){
  if(message.statusOnly33627===true){
   globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
   R.preserveSmoke?.(source,gg);
+  R.preserveHollowPressure(source,gg);
   R.preserveArmorDefense1061(source,gg);
   globalThis.ascHealingSummonsRules33627?.preservePrayerOfShelter(source,gg);
   for(const h of gg.partyHeroes||[]){
@@ -154,7 +155,7 @@ function install(){
  const remove0=window.removeHeroCondition;if(typeof remove0==='function')window.removeHeroCondition=function(h,status){const out=remove0.apply(this,arguments);if(status==='Regenerating'&&!R.has(R.body(G(),h),'Regenerating'))delete R.body(G(),h).wildGrowthRegenerating33627;return out};
  const reaction0=window.runtimeHeroReactionWindow;if(typeof reaction0==='function')window.runtimeHeroReactionWindow=async function(en,target){if(deny(target?.id))return {};return reaction0.apply(this,arguments)};
  const gainHero=window.addHeroCondition;if(typeof gainHero==='function')window.addHeroCondition=function(h,status){
-  status=R.name(status);const game=G(),out=R.application(R.body(game,h),status,{game,hero:h,rollSanctified:!online()});if(!out.allowed){log(`${heroDisplayName(h)} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainHero.apply(this,args);if(R.has(R.body(game,h),status)){R.recordApplication(R.body(game,h),status,{round:game.round});if(!online())R.eclipseCheck(game,h,status)}return value;
+  status=R.name(status);const game=G(),pressure=!online()&&R.pendingHollowPressure(game,h,status)&&!R.beneficialStatuses(R.body(game,h)).includes(status),out=R.application(R.body(game,h),status,{game,hero:h,rollSanctified:!online()});if(!out.allowed){log(`${heroDisplayName(h)} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainHero.apply(this,args);if(R.has(R.body(game,h),status)){R.recordApplication(R.body(game,h),status,{round:game.round});if(!online()){R.eclipseCheck(game,h,status);if(pressure)R.hollowPressure(game,h,status,{log})}}return value;
  };
  const gainEnemy=window.addCond;if(typeof gainEnemy==='function')window.addCond=function(en,status){
   status=R.name(status);const out=R.application(en,status,{rollSanctified:!online()});if(!out.allowed){log(`${en.name} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainEnemy.apply(this,args);if(R.has(en,status))R.recordApplication(en,status,{round:G().round});return value;

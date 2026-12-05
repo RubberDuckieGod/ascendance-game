@@ -617,6 +617,67 @@ function heroEnd(g,h,options={}){
 }
 const HARMFUL=new Set(definitions.rows.filter(row=>row.Type==='Harmful').map(row=>row.Name));
 const isHarmful=status=>HARMFUL.has(name(status));
+const hollowPressureField='hollowPressure1061';
+function hollowPressureScope(g,round=g?.round){
+ const c=g?.campaign;
+ return JSON.stringify([c?.instanceId32537,c?.currentQuest,c?.day,c?.questAttempt??c?.attempt,
+  g?.questTransitionAuthority33626?.epoch??0,round]);
+}
+function hollowPressureAvailable(g){
+ const c=g?.campaign;
+ return c?.activeEvent==='WE015'&&['Q043','Q044','Q045'].includes(c.currentQuest)&&
+  [6,7].includes(Number(c.c4Blight))&&!c.downtime&&!c.campaignEnded&&
+  (c.questStatus?.[c.currentQuest]||'Available')==='Available'&&
+  g[hollowPressureField]?.scope!==hollowPressureScope(g);
+}
+function pendingHollowPressure(g,h,status){
+ if(!hollowPressureAvailable(g)||definitions.byName[name(status)]?.Type!=='Beneficial'||
+    !(g.partyHeroes||[]).includes(h)||!(Number(body(g,h)?.hp)>0))return false;
+ const p=position(g,h),tile=p&&g.tiles?.[p.x+','+p.y];
+ return !!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&
+  (tile.id==='L153'||[tile.terrain,...(Array.isArray(tile.traits)?tile.traits:[tile.traits])].some(value=>/^(Ancient Forest|Spirit|Hollow)$/i.test(value)));
+}
+function beneficialStatuses(unit){
+ const names=new Set(conditions(unit).map(name).filter(value=>definitions.byName[value]?.Type==='Beneficial'));
+ if(unit?.inspired)names.add('Inspired');
+ if(unit?.stealth)names.add('Stealth');
+ return [...names];
+}
+function hollowPressure(g,h,status,{random=Math.random,log=line=>(g.adventureLog??=[]).unshift(line)}={}){
+ const n=name(status);
+ if(!pendingHollowPressure(g,h,n)||!beneficialStatuses(body(g,h)).includes(n))return null;
+ const roll=1+Math.floor(random()*6);
+ const ward=roll<=2&&(g.partyQuestItems||[]).some(item=>typeof item==='string'?item==='LT176':
+  item?.id==='LT176'&&(item.qty==null||Number(item.qty)>0));
+ const lost=roll<=2&&!ward;
+ if(lost)remove(body(g,h),n);
+ const receipt={scope:hollowPressureScope(g),round:g.round,hero:h,status:n,roll,lost,ward};
+ g[hollowPressureField]=receipt;
+ log?.(`Hollow Pressure — ${h} rolls ${roll} for ${n}.`+
+  (ward?' The Heartseed Ward prevents its loss.':lost?` ${n} is removed.`:''));
+ return receipt;
+}
+function settleHollowPressure(before,next){
+ if(!hollowPressureAvailable(before)||hollowPressureScope(before)!==hollowPressureScope(next))return null;
+ const already=next[hollowPressureField];
+ if(already?.scope===hollowPressureScope(next))return already;
+ for(const h of next.partyHeroes||[]){
+  const prior=beneficialStatuses(body(before,h));
+  for(const status of beneficialStatuses(body(next,h))){
+   if(prior.includes(status))continue;
+   const applied=hollowPressure(next,h,status);
+   if(applied)return applied;
+  }
+ }
+ return null;
+}
+function preserveHollowPressure(before,next,{freshAttempt=false,phaseResult=false}={}){
+ const saved=before?.[hollowPressureField],incoming=next?.[hollowPressureField];
+ if(!freshAttempt&&saved&&saved.scope===hollowPressureScope(next,saved.round)&&
+    (!phaseResult||!incoming||incoming.round<=saved.round))next[hollowPressureField]={...saved};
+ else if(freshAttempt||!phaseResult||!incoming||incoming.scope!==hollowPressureScope(next,incoming.round))
+  delete next[hollowPressureField];
+}
 function pendingEclipseTile(g,h,n){
  const p=position(g,h),t=p&&g.tiles?.[p.x+','+p.y];
  return t?.id==='L226'&&Number(g.campaign?.c6Sunfall||0)>=6&&definitions.byName[name(n)]?.Type==='Beneficial'&&t.eclipseStatusRound1063!==g.round?t:null;
@@ -656,5 +717,5 @@ function canGainArmorRelic(game,hero,id){
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,armorDefenseReady1061,damageArmor1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,armorDefenseReady1061,damageArmor1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

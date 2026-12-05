@@ -12,6 +12,7 @@ let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,d
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
 let braceStrike=null,overwatchStrike=null,postDamageStrike=null,enemyReactionPrompt=null,immediateJobId=null,immediateJobEnemy=null,explosiveBoltAttempt=null;
 const enemyEntryRoutes1074=new WeakMap(),commandedAttacks1061=new WeakMap();
+const pendingRaiseShields1061=new WeakSet();
 const dragonfirePhaseHits1061=new WeakMap();
 let uncannyStrike=null;
 const questEnemyChoice=source=>['Q030','Q039','Q054'].includes(source);
@@ -255,6 +256,7 @@ function incoming(en,amount,opts={}){
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+  vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
   suppressQ004Journal:online()&&!equipmentPhaseId(),
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
   recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
@@ -486,6 +488,9 @@ async function moveEnemy(en,to,opts={}){
  const loot=entryLoot(en);
  if(loot?.stopMovement)en.enemyMovementEnded1074=true;
  if(loot?.defeated){gg.tiles[to].enemies=gg.tiles[to].enemies.filter(e=>e!==en);return true}
+ if(en.hp<=0)return true;
+ const ward=await moveArcaneWard1061(gg,en,q.key,to,route,{forced:!!opts.forced});
+ if(ward?.killed)return true;
  sourceEffects(en,'unitMoved',[context(en).enemy,q.key,opts.moveInfo||opts]);
  const p=findE(en);
  if(p&&!opts.noReactions){
@@ -598,6 +603,7 @@ async function resolveAttack(en,target,meta={}){
     if(reaction)dmg=Math.max(1,die+atk-effectiveArmor);
     dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',dmg));
     const blocked=await resolvedHeroDamage(en,p,target,dmg);
+    finishRaiseShield1061(reaction);
     resolvedAttack=true;
     dmg=blocked.dealt;
     log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${effectiveArmor}${reaction?` (${reaction.name} included)`:''} = ${dmg} damage.`);
@@ -622,10 +628,13 @@ async function resolveAttack(en,target,meta={}){
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
       let protect=await allyProtectionWindow(en,die,currentAtk,target);
       if(protect){
-        const redirected=armorFor('Aldric',aldricArmor()+protect.bonus);
+        const baseArmor=aldricArmor()+protect.bonus,priorArmor=armorFor('Aldric',baseArmor).armor;
+        const raise=await aldricDefense(en,die,Math.max(1,die+currentAtk-priorArmor),{armor:priorArmor,attack:currentAtk,shieldOnly:true});
+        const redirected=armorFor('Aldric',baseArmor+num(raise?.bonus));
         reportArmorSupport('Aldric',redirected);
         let d2=Math.max(1,die+currentAtk-redirected.armor);
         d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false})).dealt;
+        finishRaiseShield1061(raise);
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${redirected.armor} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
@@ -999,26 +1008,51 @@ async function uncannyReflexesStrike(enemy,reaction){
  }
 }
 async function aldricDefense(en,die,damage,calculation){
- const brace=findHandCard('Brace');
  const game=G(),generalActions=num(game.actions)-num(game.attackOnlyActions);
- const immediate=immediateWorker&&immediateJobEnemy===en;
- if(!online()||!immediate&&!window.ascRoomPhaseWorker33625?.executing?.()||!en.roomEnemyId3301||!brace?.uid||generalActions<2){
-  return reactionWindow(en,die,damage,calculation);
+ if(S.actionError(game,{duringTurn:false})||suppressed('Aldric'))return null;
+ const brace=!calculation.shieldOnly&&generalActions>=2?findHandCard('Brace'):null;
+ const shield=generalActions>=1?game.heroHand.find(card=>card.id==='H001-007'&&!pendingRaiseShields1061.has(card)):null;
+ if(!brace&&!shield){
+  if(calculation.shieldOnly)return null;
+  return reactionWindow(en,die,damage,{...calculation,shieldCard:null,deferRaiseShield:true});
  }
- if(S.actionError(game,{duringTurn:false}))return null;
- const shield=findHandCard('Raise Shield');
+ if(!boundObjectiveRoom()){
+  const pick=await reactionWindow(en,die,damage,{...calculation,shieldCard:shield??null,deferRaiseShield:true});
+  if(pick?.discardAfterAttack)pendingRaiseShields1061.add(pick.card);
+  return pick;
+ }
+ if(!online()||!equipmentPhaseId()||!en.roomEnemyId3301||!brace?.uid&&!shield?.uid)return null;
+ const immediate=immediateWorker&&immediateJobEnemy===en;
  const route=immediate&&enemyEntryRoutes1074.get(en);
  const hit=immediate?{hitId:enemyHitId1061(en),heroKey:W.key(S.position(game,'Aldric')),enemyKey:W.find(game,en)?.key,
   ...(route?.token===equipmentPhaseId()?{route:route.keys}:{})}:null;
- const answer=await roomBraceChoice(en,'play',{cardUid:brace.uid,shieldUid:shield?.uid,generalActions,damage,...(hit?{immediate:hit}:{})});
+ const order=enemyAttack?.meta.riposteOrder1061,commander=order?.game===game?order.source:null;
+ const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
+ const sourceRoute=enemyEntryRoutes1074.get(en);
+ const attack=shield&&turn?.game===game&&(!commander||turn.id===order.activationToken)?{
+  hitId:enemyHitId1061(en,turn),heroKey:W.key(S.position(game,'Aldric')),enemyKey:W.find(game,en)?.key,
+  ...(commander?{command:order.proof}:sourceRoute?.token===equipmentPhaseId()?{route:sourceRoute.keys}:{})}:null;
+ const answer=await roomBraceChoice(en,'play',{cardUid:brace?.uid,shieldUid:shield?.uid,generalActions,damage,
+  ...(attack?{attack}:{}),...(hit?{immediate:hit}:{})});
  if(!['brace','raise-shield'].includes(answer.optionId))return null;
  const pick=answer.optionId==='brace'?{card:brace,name:'Brace',cost:2,bonus:3,room:true}:{card:shield,name:'Raise Shield',cost:1,bonus:2};
  if(hit)pick.hitId=hit.hitId;
  game.actions-=pick.cost;
  game.reactionsUsed=num(game.reactionsUsed)+1;
- discardHeroCard(pick.card);
- log(`REACTION: Aldric plays ${pick.name}, spends ${pick.cost} saved Action${pick.cost===1?'':'s'}, then discards it.`);
+ if(pick.name==='Raise Shield'){
+  pick.discardAfterAttack=true;pendingRaiseShields1061.add(pick.card);
+  log('REACTION: Aldric plays Raise Shield and spends 1 saved Action for +2 Armor against this Attack.');
+ }else{
+  discardHeroCard(pick.card);
+  log('REACTION: Aldric plays Brace, spends 2 saved Actions, then discards it.');
+ }
  render();return pick;
+}
+function finishRaiseShield1061(pick){
+ if(!pick?.discardAfterAttack)return;
+ pendingRaiseShields1061.delete(pick.card);
+ discardHeroCard(pick.card);
+ log('REACTION: Aldric discards Raise Shield after the Attack.');
 }
 function queueDragonfireRecovery1061({effect,source,target,tileKey,beforeHp,afterHp}){
  const game=G(),phaseTxnId=equipmentPhaseId(),proof=dragonfirePhaseHits1061.get(target);
@@ -1054,6 +1088,34 @@ function applyPhaseDivineResolve1061(game,hero,enemy,receipt,{exactHeal=true}={}
  const recovered=window.ascHealingSummonsRules33627.divineResolve(game,hero,enemy,{encounter:receipt.encounter,log});
  if(!game.divineResolve1061?.includes(receipt.encounter)||exactHeal&&recovered!==receipt.heal)
   throw Error('Divine Resolve recovery changed during the Enemy phase.');
+}
+function resolveArcaneWard1061(game,enemy,fromKey,toKey){
+ const rules=window.ascArcaneWard1061;
+ if(!boundObjectiveRoom()&&!rules.active(game)&&(game[rules.field]||game.tiles?.[toKey]?.arcaneWard32527))rules.restore(game);
+ damageDepth++;
+ try{return rules.enter(game,enemy,fromKey,toKey,options())}finally{damageDepth--}
+}
+async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false}={}){
+ const rules=window.ascArcaneWard1061;
+ if(!rules||G()!==game)return null;
+ if(!boundObjectiveRoom()){
+  const result=resolveArcaneWard1061(game,enemy,fromKey,toKey);
+  if(result?.credited)window.ascHealingSummonsRules33627.divineResolve(game,rules.hero,enemy,{log});
+  if(result?.killed)window.q001AfterEnemyDefeat?.();
+  return result;
+ }
+ const phaseTxnId=equipmentPhaseId(),ward=rules.active(game);
+ if(!online()||!phaseTxnId||forced||!enemy.roomEnemyId3301||!ward||!rules.ready(game,fromKey,toKey))return null;
+ const reply=await roomEquipmentDamage(rules.hero,phaseTxnId,'arcaneWardEntry1061',{
+  wardId:ward.id,enemyId:enemy.roomEnemyId3301,tileKey:toKey,route,beforeHp:Number(enemy.hp),
+ });
+ if(G()!==game||!reply.wardEntry)return null;
+ const result=resolveArcaneWard1061(game,enemy,fromKey,toKey);
+ if(!result||result.enemyId!==reply.wardEntry.enemyId||result.afterHp!==reply.wardEntry.afterHp||result.credited!==reply.wardEntry.credited)
+  throw Error('The Arcane Ward entry changed during the Enemy phase.');
+ applyPhaseDivineResolve1061(game,rules.hero,enemy,reply.divineResolve,{exactHeal:false});
+ if(result.killed)window.q001AfterEnemyDefeat?.();
+ return result;
 }
 async function settleSnareEntry1061(game,enemy,route){
  const phaseTxnId=equipmentPhaseId();
@@ -1207,6 +1269,23 @@ const timeStopUtilities1061=new WeakMap();
 function timeStopOfferFor1061(hero){
  const game=G(),offer=game?.runicTimeStopOffer1061;
  return online()&&hero==='Vaelis'&&mpRole===hero&&game?.phase==='Hero Phase'&&offer?.round===game.round?offer:null;
+}
+let wardPlacementPending=false;
+async function playArcaneWard1061(card){
+ const rules=window.ascArcaneWard1061,game=G(),hero=rules.hero;
+ if(wardPlacementPending||busy())return false;
+ const locations=rules.locations(game);
+ if(!locations.length)return false;
+ const choice=prompt('Arcane Ward: choose a revealed Location\n'+locations.map((location,index)=>`${index+1}. ${location.name}`).join('\n'));
+ const tile=locations[Number(choice)-1];
+ if(!tile||G()!==game)return false;
+ const offer=timeStopOfferFor1061(hero);
+ const free=offer?{offerId:offer.id,cardId:card.id,cardUid:card.uid}:null;
+ const localTimeStop=!boundObjectiveRoom()&&window.isTimeStopFreeCard32525?.(card)===true;
+ wardPlacementPending=true;
+ try{return await window.ascMechanics33621.command(rules.op,{tileKey:tile.key,cardUid:card.uid,
+  ...(free?{runicTimeStop1061:free}:{}),...(localTimeStop?{localTimeStop:true}:{})},hero)}
+ finally{wardPlacementPending=false;render()}
 }
 function timeStopFreeCard1061(hero,card){
  return timeStopPlay1061?.game===G()&&timeStopPlay1061?.cardUid===card?.uid&&hero==='Vaelis';
@@ -1454,6 +1533,10 @@ function forceEnemy(en,toKey,h=controlledHero()){
  damageDepth++;
  try{allowed=W.moveUnit(gg,{type:'moveEnemy',targetUid:q.uid,fromKey,toKey,forced:true},options({forcedMove:{byHero:true},entryLoot:resolved=>{entry=resolved}}));}
  finally{damageDepth--}
+ if(allowed&&en.hp>0&&window.ascArcaneWard1061&&!boundObjectiveRoom()){
+  const ward=resolveArcaneWard1061(gg,en,fromKey,toKey);
+  if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(gg,'Vaelis',en,{log});
+ }
  if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed,...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});
  if(!allowed)log(en.name+' prevents the forced movement.');scheduleDrain();return allowed;
@@ -1481,6 +1564,10 @@ function renderMaulChoice(){
      rule.decide(G(),offer.hero,offer.id,option.tileKey,options());
     if(result?.error)log(result.error);
     else if(!online()){
+     if(result?.moved&&unit&&unit.hp>0&&window.ascArcaneWard1061){
+      const ward=resolveArcaneWard1061(G(),unit,offer.from,result.tileKey);
+      if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(G(),'Vaelis',unit,{log});
+     }
      window.ascLucienStorm1061?.finishIfNoTarget(G(),offer.hero);
      if(result?.moved)log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
     }
@@ -1959,6 +2046,7 @@ function install(){
  if(playExtra)window.playExtraCard=function(card){
   const game=G(),hero=controlledHero(),key=etchingCardKey(hero,card);
   if(hero==='Garruk'&&card?.id==='H012-007')return playGarrukRampage1061(card);
+  if(hero==='Vaelis'&&card?.id===window.ascArcaneWard1061?.cardId)return playArcaneWard1061(card);
   if(!key)return playExtra.apply(this,arguments);
   if(online()&&hero==='Vaelis'&&card.id==='H004-020'){
    if(timeStopRequest1061)return false;
