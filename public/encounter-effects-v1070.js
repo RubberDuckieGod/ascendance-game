@@ -326,7 +326,8 @@ function resolve(current,p,choices={},env={}){
      if(h&&h!=='decline')rest(h);
     }else if(n===2){
      all.forEach(h=>heal(h,1));
-     const h=hero('cleanse-hero','Choose a Hero to remove a Condition');
+     const withCondition=all.filter(h=>S.conditions(body(g,h)).length>0);
+     const h=hero('cleanse-hero','Choose a Hero to remove a Condition',withCondition);
      cleanse(h,'cleanse');
     }else{
      all.forEach(h=>heal(h,2));

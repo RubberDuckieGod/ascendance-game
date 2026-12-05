@@ -454,3 +454,82 @@ for (const scenario of directTravelSearches) for (const online of [false, true])
     }finally{ if(peer)await peer.close(); }
   });
 }
+
+signalTest('SD069 room pays one stocked Loot only after its last real Scout falls on the final Action', async ({ browser, server }, info) => {
+  const errors = [];
+  const actorContext = await browser.newContext(), peerContext = await browser.newContext();
+  test.setTimeout(90000);
+  const combatCommands = [], combatReplies = [], measured = {};
+  try {
+    let actor = await actorContext.newPage();
+    const peer = await peerContext.newPage();
+    actor.on('websocket', socket => {
+      socket.on('framesent', ({payload}) => {
+        const packet = JSON.parse(String(payload));
+        if (packet.type === 'COMBAT_COMMAND') combatCommands.push(packet.data);
+      });
+      socket.on('framereceived', ({payload}) => {
+        const packet = JSON.parse(String(payload));
+        if (packet.type === 'COMBAT_COMMAND_ACK') combatReplies.push(packet.data);
+      });
+    });
+    await Promise.all([open(actor, server.url, errors), open(peer, server.url, errors)]);
+    const initial = await seed(actor, { encounter: 'EN003', online: true });
+    // Set the actual card's saved fixed Severity after the client's catalogue normalization.
+    initial.game.encDeck[0].fixedSeverity = 3;
+    fs.writeFileSync(path.join(server.dir, `${room}.json`), JSON.stringify({ room, state: initial }));
+    await join(actor, 'Garruk');
+    await join(peer, 'Rowan');
+    await actor.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Garruk');
+    const preSearch = (await canonical(peer)).game;
+    expect(preSearch.encDeck[0]).toMatchObject({id:'EN003',fixedSeverity:3});
+    const before = outcome(preSearch, reward);
+    await drawSearch(actor, 'SD069', 'Goblin Signal Flags');
+    await actor.locator('#resolveSearch').click();
+    await encounterPending(actor, 'EN003', 'Scout Patrol');
+    await actor.waitForFunction(()=>pEnc?.roomAuthority3305);
+    const serial = await actor.evaluate(() => pEnc.encounterSerial33621);
+    expect(await actor.evaluate(() => ({severity:pEnc.severity,base:pEnc.baseRoll}))).toEqual({severity:3,base:null});
+    await actor.locator('#resolveEnc').click();
+    await actor.waitForFunction(() => !pEnc);
+    const read = async () => {
+      const {game} = await canonical(peer);
+      return {
+        reward:outcome(game,reward),
+        scouts:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>({id:enemy.roomEnemyId3301,type:enemy.workbookId||enemy.enemyId||enemy.type,hp:enemy.hp})),
+        battle:game.goblinSignalBattles1061?.[serial]?.enemyIds||[],
+        actions:game.roomAuthority3300.actions.Garruk,
+      };
+    };
+    const waiting = { ...before, searches:1, encounterDiscard:['EN003'] };
+    await expect.poll(async()=>{const state=await read();return [state.scouts.length,state.actions]}).toEqual([2,2]);
+    measured.started = await read();
+    expect(measured.started).toMatchObject({reward:waiting,scouts:[{type:'E004',hp:4},{type:'E004',hp:4}]});
+    expect(measured.started.battle).toEqual(expect.arrayContaining(measured.started.scouts.map(scout=>scout.id)));
+    expect(new Set(measured.started.battle).size).toBe(2);
+
+    await expect(actor.locator('#attack')).toBeEnabled();await actor.locator('#attack').click();
+    await expect.poll(async()=>{const state=await read();return [state.scouts.length,state.actions]}).toEqual([1,1]);
+    measured.afterFirst = await read();
+    expect(measured.afterFirst).toMatchObject({reward:waiting,battle:measured.started.battle});
+
+    await expect(actor.locator('#attack')).toBeEnabled();await actor.locator('#attack').click();
+    const earned = { ...waiting, learned:true, rewardCount:before.rewardCount+1, lootDeck:[reward] };
+    const settled = { reward:earned,scouts:[],battle:[],actions:0 };
+    await expect.poll(read).toEqual(settled);
+    for(const client of [actor,peer])await expect.poll(()=>current(client)).toEqual(earned);
+    const finishingAttack = combatCommands.at(-1);
+    expect(finishingAttack?.id).toBeTruthy();
+    await actor.evaluate(command=>mpSend('COMBAT_COMMAND',command),finishingAttack);
+    await expect.poll(()=>combatReplies.some(reply=>reply.id===finishingAttack.id&&reply.duplicate)).toBe(true);
+    expect(await read()).toEqual(settled);
+    await actor.close();actor=await actorContext.newPage();await open(actor,server.url,errors);await join(actor,'Garruk');
+    await expect.poll(()=>current(actor)).toEqual(earned);
+    expect(await read()).toEqual(settled);
+    expect(errors).toEqual([]);
+    measured.settled = settled;
+  } finally {
+    await info.attach('sd069-room-last-enemy',{body:JSON.stringify(measured),contentType:'application/json'});
+    await Promise.all([actorContext.close(),peerContext.close()]);
+  }
+});

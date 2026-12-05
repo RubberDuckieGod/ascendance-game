@@ -372,3 +372,12 @@ test('Quiet Road applies only the printed party recovery and condition effects, 
  assert.match(E.resolve(warned,high,{},env).error,/already resolved/);
  assert.equal(warned.searchNextEncounterMod,1);
 });
+
+test('Quiet Road removes a Condition from the only Hero who has one',()=>{
+ const encounter=card('EN030'),g=fixture(encounter);
+ g.conditions=[];
+ const result=play(g,pending(encounter,5)).game;
+ assert.equal(result.hp,9);
+ assert.equal(result.heroRuntimeStates.Rowan.hp,6);
+ assert.deepEqual(result.heroRuntimeStates.Rowan.conditions,[]);
+});
