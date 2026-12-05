@@ -210,6 +210,14 @@ test('H015-020 resolves an equipped Halberd follow-up and earned Fancy Footwork 
   expect((await read(peer)).hp['Second East enemy']).toBeUndefined();
   await page.evaluate(()=>{mpSocket.close();delete runtimeHeroState('Lucien').perfectFinale1061});
   await page.waitForFunction(()=>!mpConnected());
+  const paused = await page.evaluate(async()=>{
+   render();
+   // Let the local pass reconciliation scheduled by render run while the room is disconnected.
+   await new Promise(resolve=>setTimeout(resolve,180));
+   return ascendancePassAudit32748();
+  });
+  expect(paused).toMatchObject({phase:'Hero Phase',authoritative:false,resolvingRound:null});
+  await expect(page.locator('#reactionOverlay')).toBeHidden();
   await connect(page,roomCode,'Lucien');
   await check(page,{actions:0,x:1,discard:1,sequence:{steps:1,attacked:2}});
   const offRoute=await page.evaluate(()=>{

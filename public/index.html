@@ -7594,7 +7594,7 @@ if(typeof addHeroCondition==='function'){
 (function(){
  const V='3.27.48';
  let resolvingRound=null;
- function authority(){return !(typeof mpConnected==='function'&&mpConnected()&&mpMode==='remote')}
+ function authority(){return !(mpMode==='remote'&&mpRoom)}
  function ensure(){if(!g)return;g.passedHeroes32521=g.passedHeroes32521||{};g.passRound32748=g.passRound32748||g.round;if(g.passRound32748!==g.round){g.passedHeroes32521={};g.passRound32748=g.round}}
  function ready(){
    if(!g||g.phase!=='Hero Phase'||busy()||!authority())return false;ensure();

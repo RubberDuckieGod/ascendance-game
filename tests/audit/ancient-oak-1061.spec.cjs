@@ -362,8 +362,8 @@ function inspectStaffRoute(game=g){
   tree:game.firstVisitCacheSolo1061?.entries?.L045?.reward??game.firstVisitCaches1061?.entries?.L045?.reward};
 }
 
-async function earnBark(page){
- await encounter(page,{blessingAction:'Decline'});
+async function earnBark(page,{guardian=false}={}){
+ await encounter(page,{blessingAction:'Decline',guardian});
  await activate(page.locator('[data-ancient-oak-reward="bark"]'));
  await expect.poll(()=>page.evaluate(inspectStaffRoute)).toMatchObject({stock:{bark:0,crystal:1,staff:1},
   inventory:{Aldric:{LT045:1,LT159:0}},tree:{name:'Roots of Ages',choice:'bark',itemIds:['LT045']}});
@@ -471,7 +471,7 @@ test('The stocked Ancient Oak Bark and earned Mountain Heart Crystal fund the Ar
  let bark,collapse;
  const oak=await staffRouteRoom(browser,'Q004');
  try{
-  await earnBark(oak.actor);
+  await earnBark(oak.actor,{guardian:true});
   await expect.poll(()=>oak.peer.evaluate(inspectStaffRoute)).toMatchObject({inventory:{Aldric:{LT045:1},Lyra:{LT045:0}}});
   bark=oak.persisted();
   expect(inspectStaffRoute(bark)).toMatchObject({stock:{bark:0},inventory:{Aldric:{LT045:1}}});
