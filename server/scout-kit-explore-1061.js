@@ -3,6 +3,7 @@ const {randomUUID}=require('node:crypto');
 const locations=require('../public/location-quest-rules-33627.js');
 const status=require('../public/status-rules-33627.js');
 const rules=require('../public/scout-kit-rules-1061.js');
+const partySources=require('../public/party-resource-sources-v1058.js');
 
 const kind='scoutKit1061',privateKey='scoutKitChoice1061',claimKey='scoutKitOwnerClaim1061',receiptsKey='scoutKitReceipts1061';
 const directions=['N','E','S','W'],offsets=[[0,-1],[1,0],[0,1],[-1,0]];
@@ -13,7 +14,7 @@ const revealed=t=>!!t&&t.revealed!==false&&!t.unrevealed&&!t.faceDown;
 const owned=p=>p?.kind===kind||p?.kind==='explore'&&p.scoutKit1061===true;
 
 function legalPlacements(g,h,tile,chosenDirection,origin=status.position(g,h)){
- if(!origin||!locations.cardId(tile)||locations.locationInPlay(g,tile)||
+ if(!origin||!locations.cardId(tile)||locations.locationInPlay(g,tile)||!partySources.questLedgerLocationAvailable(g,tile)||
     !locations.q056BeaconVaultAvailable(g,tile)||!locations.q059LocationAvailable(g,tile)||!locations.q063LocationAvailable(g,tile)||!locations.q035LocationAvailable(g,tile)||!locations.q038LocationAvailable(g,tile)||!locations.q047LocationAvailable(g,tile))return [];
  const from=g.tiles?.[`${origin.x},${origin.y}`],allows=terms(tile);
  if(!revealed(from)||!((from.can||[]).some(term=>allows.includes(term))||locations.q009RouteLink(g,from,tile)||locations.q038RouteLink(g,from,tile)||locations.q047RouteLink(g,from,tile)||locations.q055RouteLink(g,from,tile)||locations.q060RouteLink(g,from,tile)))return [];
@@ -31,7 +32,7 @@ function legalPlacements(g,h,tile,chosenDirection,origin=status.position(g,h)){
     const [nx,ny]=offsets[j],adjacent=g.tiles?.[`${x+nx},${y+ny}`];
     return open(edges[direction])&&revealed(adjacent)&&(adjacent.name===tile.required||terms(adjacent).includes(tile.required));
    }))continue;
-   if(locations.caveEntranceReservedIssue(g,tile,x,y,edges)||locations.q060RoutePlacementIssue(g,h,tile,x,y,edges,origin)||locations.q063RoutePlacementIssue(g,tile,x,y,edges)||locations.q034PerchPlacementIssue(g,tile,x,y,edges))continue;
+   if(partySources.questLedgerPlacementIssue(g,tile,x,y,edges)||locations.caveEntranceReservedIssue(g,tile,x,y,edges)||locations.q060RoutePlacementIssue(g,h,tile,x,y,edges,origin)||locations.q063RoutePlacementIssue(g,tile,x,y,edges)||locations.q034PerchPlacementIssue(g,tile,x,y,edges))continue;
    result.push({x,y,edges});
   }
  }
