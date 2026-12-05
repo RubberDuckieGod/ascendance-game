@@ -327,7 +327,7 @@ function draw(g,h,n=1,context={}){
  if(drawn)log(g,`${h} draws ${drawn} card${drawn===1?'':'s'}.`,context);return drawn;
 }
 function passiveChoices(g,h){return g?.healingPassiveChoices33627?.[h]||[]}
-function hasPending(g,h){return !!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&(body(g,h)?.rocketBootsMove1068||body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069||perfectFinaleReceipt(g,h)))}
+function hasPending(g,h){return g.undertow1070?.round===g.round&&g.undertow1070.actor===h||!!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&(body(g,h)?.rocketBootsMove1068||body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069||perfectFinaleReceipt(g,h)))}
 function queueChoice(g,actor,spec){
  const r=runtime(g);if(r.round[spec.key]===g.round)return null;
  const queue=(g.healingPassiveChoices33627??={})[actor]??=[];
@@ -547,6 +547,25 @@ function healCore(g,h,n,context,actor){
  if(before<=0&&Number(b.hp)>0&&['Downed','Lost'].includes(g.campaign?.heroFates?.[h]?.status))g.campaign.heroFates[h]={status:'Active',quest:g.campaign.currentQuest,day:g.campaign.day};
  return Math.max(0,Number(b.hp)-before);
 }
+function stormgateTempestEntry(g,h,tileKey,context={}){
+ const c=g.campaign,t=g.tiles?.[tileKey];
+ if(!['Q055','Q056','Q057'].includes(c?.currentQuest)||Number(c.c5Doomtide??2)<6||
+    !t||!/Coast|Sea/i.test([t.name,t.terrain,...(t.traits||[])].join(' ')))return;
+ const parity=c.parity3360??={quest:{},round:{},miragePaid:{},tempest:{},encounter:{}};
+ const tempest=parity.tempest??={},stamp=`tempest:${g.round}:${h}`,lens=`lens:${g.round}`;
+ if(tempest[stamp])return;
+ tempest[stamp]=true;
+ if(!tempest[lens]&&(g.partyQuestItems||[]).some(v=>(typeof v==='string'?v:v?.id)==='LT182')){
+  tempest[lens]=true;
+  return;
+ }
+ const die=1+Math.floor((context.random||Math.random)()*6),b=body(g,h);
+ log(g,`Tempest Pressure: ${h} rolls ${die}.`,context);
+ if(die<=2&&!named(conditions(g,h),'Guarded')){
+  b.hp=Math.max(0,Number(b.hp)-1);
+  if(b.hp===0){const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;status?.markHeroDefeated(g,h)}
+ }
+}
 function q060TempestEntry(g,h,tileKey,context={}){
  const c=g?.campaign,t=g?.tiles?.[tileKey],round=Number(g?.round),track=Number(c?.c5Doomtide);
  if(c?.currentQuest!=='Q060'||c.activeEvent!=='WE020'||c.downtime||c.campaignEnded||
@@ -600,13 +619,7 @@ function entryPassives(g,moved,tileKey,args={},context={},actor=moved[0]){
    if(h==='Rowan'&&hs.round.trailblazer!==g.round&&Object.values(t.edges||{}).some(Boolean)&&neighbors(g,h).length<4){hs.round.trailblazer=g.round;hs.buff.trailblazer=1}
    if(h==='Thorne'&&lr.nature?.[tileKey]){lr.natureHealed??={};if(!lr.natureHealed[`${h}:${tileKey}`]){lr.natureHealed[`${h}:${tileKey}`]=true;heal(g,h,1,context,actor)}}
   }
-  const q=g.campaign?.currentQuest;
-  if(['Q055','Q056','Q057'].includes(q)&&Number(g.campaign?.c5Doomtide??2)>=6&&/Coast|Sea/i.test([t.name,t.terrain,...(t.traits||[])].join(' '))){
-   const parity=g.campaign.parity3360??={quest:{},round:{},miragePaid:{},tempest:{},encounter:{}};parity.tempest??={};
-   if(!parity.tempest[`tempest:${g.round}:${h}`]){parity.tempest[`tempest:${g.round}:${h}`]=true;const lens=(g.partyQuestItems||[]).some(v=>(typeof v==='string'?v:v?.id)==='LT182');
-    if(lens&&!parity.tempest[`lens:${g.round}`])parity.tempest[`lens:${g.round}`]=true;else{const die=1+Math.floor((context.random||Math.random)()*6);log(g,`Tempest Pressure: ${h} rolls ${die}.`,context);if(die<=2&&!named(conditions(g,h),'Guarded')){b.hp=Math.max(0,Number(b.hp)-1);if(b.hp===0){const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;status?.markHeroDefeated(g,h)}}}
-   }
-  }
+  stormgateTempestEntry(g,h,tileKey,context);
   q060TempestEntry(g,h,tileKey,context);
   result.push(h);
  }
@@ -999,5 +1012,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

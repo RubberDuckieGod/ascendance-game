@@ -1,6 +1,7 @@
 'use strict';
 
 const firstVisit=require('../public/first-visit-rules-v1061.js');
+const encounterEffects=require('../public/encounter-effects-v1070.js');
 
 const ledger='firstVisitCaches1061';
 const isCache=tile=>!!(firstVisit.cacheName(tile)||firstVisit.afterEncounterRewardName(tile));
@@ -13,7 +14,8 @@ function identify(g,pending){
  if(pending?.kind!=='encounter')return null;
  if(pending.firstVisitCacheLocation1061){
   const record=entries(g)[pending.firstVisitCacheLocation1061];
-  if(record?.stage==='waiting'&&record.followUpSerial===pending.encounterSerial33621&&record.hero===pending.hero){
+  if(record?.stage==='waiting'&&record.followUpSerial===pending.encounterSerial33621&&
+     (record.followUpHero||record.hero)===pending.hero){
    const tile=g?.tiles?.[record.tileKey];
    return tile?.id===record.locationId?tile:null;
   }
@@ -52,10 +54,13 @@ function bind(g,pending,spawned,options,{followUpSerial,heldCard}={}){
  record.enemyIds=[...new Set([...record.enemyIds,...(spawned||[]).map(enemy=>enemy.roomEnemyId).filter(Boolean)])];
  if(heldCard)(record.heldCards??=[]).push(heldCard);
  if(followUpSerial)record.followUpSerial=followUpSerial;
- else delete record.followUpSerial;
+ else{delete record.followUpSerial;delete record.followUpHero;}
  const cache=g[ledger]??={entries:{}};
  cache.entries[tile.id]=record;
- if(!record.followUpSerial&&!record.enemyIds.length)award(g,record,options);
+ if(!record.followUpSerial&&!encounterEffects.hazardBlocksFirstVisit(g,record)){
+  const enemies=liveEnemies(g);
+  if(!record.enemyIds.some(id=>enemies.has(id)))award(g,record,options);
+ }
  return structuredClone(record);
 }
 
@@ -64,7 +69,7 @@ function settle(g,options){
  if(!pending.length)return [];
  const enemies=liveEnemies(g),resolved=[];
  for(const record of pending){
-  if(record.enemyIds.some(id=>enemies.has(id)))continue;
+  if(record.enemyIds.some(id=>enemies.has(id))||encounterEffects.hazardBlocksFirstVisit(g,record))continue;
   if(award(g,record,options))resolved.push(structuredClone(record));
  }
  return resolved;

@@ -147,7 +147,7 @@ gameTest('EN091 uses the authenticated rolled Sunfall modifier while retaining t
  expect(rolled.mode).toBe('rolled');
  expect(rolled.result).toBe(Math.max(1,rolled.base+rolled.world)+1);
  await page.locator('#resolveEnc').click();
- const expected={...before,mirage:rolled.result>=5,discard:1,
+ const expected={...before,lyraHp:before.lyraHp-Number(rolled.result>=7),mirage:rolled.result>=5,discard:1,
   spent:rolled.result>=3?expect.stringMatching(/^ENC1070-/):null};
  await expect.poll(()=>page.evaluate(heatState),{timeout:15000}).toEqual(expected);
  expect(await savedHeat(page)).toEqual(expected);

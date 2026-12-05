@@ -8,7 +8,7 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card),old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,card.id==='EN021'&&severity===7?0:1);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
 test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
  const Blight=require('../public/blight-encounter-rules-33624.js');
@@ -380,4 +380,329 @@ test('Quiet Road removes a Condition from the only Hero who has one',()=>{
  assert.equal(result.hp,9);
  assert.equal(result.heroRuntimeStates.Rowan.hp,6);
  assert.deepEqual(result.heroRuntimeStates.Rowan.conditions,[]);
+});
+
+test('Black Squall applies its discard, ordinary Trailwise, local Gale, and unavoidable party bands',()=>{
+ const W=require('../public/enemy-world-v1074.js'),squall=card('EN076'),g=fixture(squall);
+ Object.assign(g.tiles['0,0'],{id:'L191',terrain:'Ruins',keywords:['Storm','Difficult']});
+ g.tiles['1,0'].id='L185';
+ g.equipped.Aldric={Armor:'EQ085'};
+ g.heroRuntimeStates.Rowan.x=1;
+ g.conditions=['Protected'];g.heroRuntimeStates.Rowan.conditions=[{name:'Barrier',remaining:2}];
+ for(const [severity,choice] of [[1,{'black-squall-discard':'1:a2'}],[4,{}],[6,{}],[7,{}]]){
+  const next=E.resolve(g,pending(squall,severity),choice,env).game;
+  assert.equal(next.hp,8-Number(severity===7));
+  assert.equal(next.heroRuntimeStates.Rowan.hp,5-Number(severity===7));
+  assert.deepEqual(next.conditions,g.conditions);
+  assert.deepEqual(next.heroRuntimeStates.Rowan.conditions,g.heroRuntimeStates.Rowan.conditions);
+  assert.equal(Boolean(next.equipmentLoot33612?.eq085Enc),[4,6].includes(severity));
+  assert.equal(next.heroDiscard.length,Number(severity===1));
+  assert.equal(Boolean(next.tiles['0,0'].c56Gale),severity>=5);
+  assert.equal(W.moveCost(next,'Aldric','1,0').markers.cost,Number(severity>=5));
+ }
+ const inland=structuredClone(g);
+ inland.tiles['0,0'].keywords=[];inland.tiles['0,0'].terrain='Road';
+ assert.equal(E.resolve(inland,pending(squall,6),{},env).game.tiles['0,0'].c56Gale,undefined);
+ const saved=E.resolve(inland,pending(squall,7),{},env).game;
+ assert.equal(saved.tiles['0,0'].c56Gale,true);
+ const stale=structuredClone(inland);
+ E.preserve(saved,stale);
+ assert.equal(stale.tiles['0,0'].c56Gale,true);
+ assert.equal(stale.tiles['0,0'].enemyGale1074,true);
+ W.apply(saved,{type:'removePiece',pieceId:saved.enemyRules1074.pieces[0].id});
+ E.preserve(saved,stale);
+ assert.equal(stale.tiles['0,0'].c56Gale,undefined);
+ inland.heroHand=[];
+ const empty=E.resolve(inland,pending(squall,1),{},env).game;
+ assert.equal(empty.hp,8);assert.deepEqual(empty.heroDiscard,[]);
+ assert.ok(E.resolve(g,{...pending(squall,7),origin:{x:1,y:0}}, {},env).error);
+});
+
+test('Falling Starfire selects two distinct party Heroes, limits the next band to here, and bypasses protection on its top band',()=>{
+ const spell=card('EN104'),g=fixture(spell);
+ Object.assign(g.tiles['0,0'],{id:'L208',terrain:'Desert'});
+ g.partyHeroes.push('Lyra');
+ g.lyra={x:1,y:0,hp:7,actions:3,conditions:['Protected']};
+ g.heroRuntimeStates.Rowan.x=1;
+ g.equipped.Aldric={Armor:'EQ085'};
+ const damage=(state)=>[state.hp,state.heroRuntimeStates.Rowan.hp,state.lyra.hp];
+ const ordinary=E.resolve(g,pending(spell,2),{},env).game;
+ assert.deepEqual(damage(ordinary),[8,5,7]);assert.ok(ordinary.equipmentLoot33612.eq085Enc);
+ const n2=E.resolve(g,pending(spell,4),{},env);
+ assert.deepEqual(n2.choice.options.map(option=>option.value),['Aldric','Rowan','Lyra']);
+ const exact=E.resolve(g,pending(spell,4),{'starfire-target-0':'Rowan','starfire-target-1':'Lyra'},env).game;
+ assert.deepEqual(damage(exact),[8,4,7]);assert.equal(S.has(exact.lyra,'Protected'),false);
+ assert.ok(E.resolve(g,pending(spell,4),{'starfire-target-0':'Rowan','starfire-target-1':'Rowan'},env).error);
+ const here=E.resolve(g,pending(spell,6),{},env).game;
+ assert.deepEqual(damage(here),[8,5,7]);assert.ok(S.has(here.lyra,'Protected'));
+ const high=E.resolve(g,pending(spell,7),{},env).game;
+ assert.deepEqual(damage(high),[7,4,6]);assert.ok(S.has(high.lyra,'Protected'));
+ assert.equal(high.equipmentLoot33612?.eq085Enc,undefined);
+ assert.ok(high.tiles['0,0'].c56Heat);
+ const stale=structuredClone(g);stale.tiles['1,0'].c56Heat=true;
+ E.preserve(high,stale);
+ assert.equal(stale.tiles['0,0'].c56Heat,true);
+ assert.equal(stale.tiles['0,0'].enemyHeat1074,true);
+ assert.equal(stale.tiles['1,0'].c56Heat,undefined);
+ assert.equal(high.enemyRules1074.pieces.filter(p=>p.sourceId==='EN104'&&p.kind==='Heat').length,1);
+ assert.match(E.resolve(high,pending(spell,7),{},env).error,/already resolved/);
+ assert.equal(E.resolve(g,pending(spell,6),{},env).game.tiles['0,0'].c56Heat,undefined);
+});
+
+test('The regional Hazard cadence shares the first eligible roll, skips fixed draws, and resets at the printed boundaries',()=>{
+ const squall=card('EN076'),undertow=card('EN084'),starfire=card('EN104'),mirage=card('EN091');
+ const storm=fixture(squall);
+ storm.campaign.currentQuest='Q055';
+ storm.campaign.c5Doomtide=3;
+ assert.equal(E.regionalPressure(storm,squall,'fixed'),0);
+ assert.equal(E.regionalPressure(storm,undertow,'rolled'),1);
+ assert.equal(E.regionalPressure(storm,squall,'rolled'),0);
+ storm.round++;
+ assert.equal(E.regionalPressure(storm,squall,'rolled'),1);
+ const solar=fixture(starfire);solar.campaign.c6Sunfall=4;
+ assert.equal(E.regionalPressure(solar,starfire,'fixed'),0);
+ assert.equal(E.regionalPressure(solar,starfire,'rolled'),1);
+ solar.round++;
+ assert.equal(E.regionalPressure(solar,mirage,'rolled'),0);
+ const stale=fixture(starfire);stale.campaign.c6Sunfall=4;
+ E.preserve(solar,stale);
+ assert.equal(E.regionalPressure(stale,starfire,'rolled'),0);
+ solar.campaign.currentQuest='Q067';
+ assert.equal(E.regionalPressure(solar,mirage,'rolled'),1);
+ assert.equal(E.regionalPressure(solar,starfire,'rolled'),0);
+ solar.round++;
+ assert.equal(E.regionalPressure(solar,starfire,'rolled'),1);
+ solar.round++;solar.campaign.c6Sunfall=8;
+ assert.equal(E.regionalPressure(solar,starfire,'rolled'),0);
+});
+
+test('Heat Hazards apply only the printed local Scorched Road and Sandstorm Pass movement rules',()=>{
+ const W=require('../public/enemy-world-v1074.js'),spell=card('EN104'),g=fixture(spell);
+ Object.assign(g.tiles['0,0'],{id:'L208',terrain:'Desert'});
+ g.tiles['1,0'].id='L217';
+ let next=E.resolve(g,pending(spell,7),{},env).game;
+ assert.equal(W.moveCost(next,'Aldric','1,0').markers.cost,0);
+ next.campaign.c6Sunfall=3;
+ assert.equal(W.moveCost(next,'Aldric','1,0').markers.cost,1);
+ W.M.entry(next,'Aldric','0,0','1,0',W.state(next).pieces,{forced:true});
+ assert.equal(W.moveCost(next,'Aldric','1,0').markers.cost,1);
+ W.M.entry(next,'Aldric','0,0','1,0',W.state(next).pieces);
+ assert.equal(W.moveCost(next,'Aldric','1,0').markers.cost,0);
+ next.round++;
+ assert.equal(W.moveCost(next,'Aldric','1,0').markers.cost,1);
+ next.hero.x=1;
+ const other={...pending(spell,7),origin:{x:1,y:0},encounterSerial33621:2};
+ next=E.resolve(next,other,{},env).game;
+ const markers=W.moveCost(next,'Aldric','0,0').markers;
+ assert.deepEqual(markers.reasons.map(m=>[m.kind,m.source,m.direction]),
+  [['Heat','Locations!L219','leave'],['Heat','Locations!L210','enter']]);
+});
+
+test('Undertow pauses before the next forced connection for actual First Visit and preserves the owned card',()=>{
+ const H=require('../public/healing-summons-rules-33627.js'),encounter=card('EN084'),g=fixture(encounter);
+ g.campaign.c5Doomtide=6;
+ g.conditions=['Rooted'];
+ Object.assign(g.tiles['0,0'],{id:'L173',visited:true,traits:['Difficult Terrain'],enemies:[{id:'E089',hp:3}]});
+ Object.assign(g.tiles['1,0'],{id:'L172',visited:false,edges:{W:true,E:true},enc:true});
+ g.tiles['2,0']={id:'L185',name:'Channel',terrain:'Sea',visited:true,enemies:[],edges:{W:true}};
+ const draw=pending(encounter,1),first=E.resolve(g,draw,{},env);
+ assert.equal(first.game.hero.x,1);
+ assert.equal(first.game.actions,3);
+ assert.deepEqual(first.game.conditions,['Rooted']);
+ assert.equal(first.game.encDiscard.length,0);
+ assert.deepEqual(first.result.undertow.entry,{hero:'Aldric',tileKey:'1,0'});
+ assert.equal(first.game.healingEntries33627.Aldric.firstVisit1063,true);
+ assert.match(E.continueUndertow(first.game,'Aldric',{serial:1}).error,/First Visit/);
+ const saved=structuredClone(first.game);
+ const afterDraw=structuredClone(saved);
+ delete afterDraw.healingEntries33627.Aldric;
+ assert.equal(E.undertowWaiting(afterDraw,E.undertow(afterDraw)),true);
+ assert.match(E.continueUndertow(afterDraw,'Aldric',{serial:1}).error,/First Visit/);
+ saved.tiles['1,0'].visited=true;
+ H.completeEntry(saved,'Aldric',{tileKey:'1,0'},{authoritativeFirstVisit:true});
+ assert.match(E.continueUndertow(saved,'Rowan',{serial:1}).error,/no longer/);
+ assert.match(E.continueUndertow(saved,'Aldric',{serial:9}).error,/no longer/);
+ const resume=E.continueUndertow(saved,'Aldric',{serial:1,choices:{'undertow-move-Aldric-1':'2,0'}});
+ assert.equal(resume.game.hero.x,2);
+ assert.equal(resume.game.actions,3);
+ assert.equal(E.undertow(resume.game),null);
+ assert.deepEqual(resume.game.encDiscard.map(card=>card.id),['EN084']);
+ assert.match(E.continueUndertow(resume.game,'Aldric',{serial:1}).error,/no longer/);
+});
+
+test('Undertow moves each living Hero for no Actions and separately applies one ordinary Hazard damage',()=>{
+ const encounter=card('EN084'),g=fixture(encounter);
+ Object.assign(g.tiles['0,0'],{id:'L173',visited:true});
+ Object.assign(g.tiles['1,0'],{id:'L185',visited:true,edges:{W:true}});
+ g.equipped.Aldric={Armor:'EQ085'};
+ g.heroRuntimeStates.Rowan.x=1;
+ const damageChoice=E.resolve(g,pending(encounter,7),{},env).choice;
+ assert.equal(damageChoice.key,'undertow-damage');
+ const warded=E.resolve(g,pending(encounter,7),{'undertow-damage':'Aldric'},env).game;
+ assert.equal(warded.hero.x,1);assert.equal(warded.heroRuntimeStates.Rowan.x,1);
+ assert.equal(warded.hp,8);assert.equal(warded.heroRuntimeStates.Rowan.hp,5);
+ assert.equal(warded.actions,3);assert.equal(warded.heroRuntimeStates.Rowan.actions,3);
+ assert.match(warded.equipmentLoot33612.eq085Enc,/^ENC1070-/);
+ const rowan=E.resolve(g,pending(encounter,7),{'undertow-damage':'Rowan'},env).game;
+ assert.equal(rowan.heroRuntimeStates.Rowan.hp,4);
+ assert.equal(rowan.equipmentLoot33612?.eq085Enc,undefined);
+ const blocked=structuredClone(g);blocked.heroRuntimeStates.Rowan.conditions=['Immovable'];
+ blocked.tiles['1,0'].id='L172';
+ assert.equal(E.resolve(blocked,pending(encounter,5),{},env).game.heroRuntimeStates.Rowan.x,1);
+ const discard=E.resolve(g,pending(encounter,3),{'undertow-discard':'1:a2'},env).game;
+ assert.deepEqual(discard.heroDiscard.map(card=>card.uid),['a2']);
+ assert.equal(discard.heroRuntimeStates.Rowan.x,1);
+});
+
+test('Undertow retains Stormgate arrival pressure without crediting a voluntary Move',()=>{
+ const encounter=card('EN084'),g=fixture(encounter);
+ Object.assign(g.campaign,{currentQuest:'Q055',activeEvent:'WE019',c5Doomtide:6});
+ g.tiles['0,0'].visited=true;
+ Object.assign(g.tiles['1,0'],{id:'L185',name:'Undertow Channel',terrain:'Sea',visited:true});
+ g.partyQuestItems=['LT182'];
+ g.equipped.Aldric={Armor:'EQ085'};
+ const result=play(g,pending(encounter,1));
+ const {game}=result;
+ assert.deepEqual(game.campaign.parity3360.tempest,{'tempest:1:Aldric':true,'lens:1':true});
+ assert.equal(game.hero.x,0);
+ assert.equal(game.hp,8);
+ assert.equal(game.actions,3);
+ assert.equal(game.movedTurn,undefined);
+ assert.equal(game.equipmentLoot33612?.eq085Enc,undefined);
+ assert.deepEqual(game.encDiscard.map(card=>card.id),['EN084']);
+});
+
+test('The Undertow owner can finish a reserved hazard after becoming Downed in its First Visit',()=>{
+ const H=require('../public/healing-summons-rules-33627.js'),encounter=card('EN084'),g=fixture(encounter);
+ g.tiles['0,0'].visited=true;
+ Object.assign(g.tiles['1,0'],{visited:false,enc:true});
+ const {game}=play(g,pending(encounter,7));
+ game.hp=0;
+ game.tiles['1,0'].visited=true;
+ H.completeEntry(game,'Aldric',{tileKey:'1,0'},{authoritativeFirstVisit:true});
+ const next=E.continueUndertow(game,'Aldric',{serial:1});
+ assert.equal(next.game.hero.x,1);
+ assert.equal(next.game.hp,0);
+ assert.equal(next.game.heroRuntimeStates.Rowan.x,1);
+ assert.equal(next.game.heroRuntimeStates.Rowan.hp,4);
+ assert.deepEqual(next.game.encDiscard.map(card=>card.id),['EN084']);
+});
+
+test('Burning Cart commits the chosen paid low band and applies one ordinary terminal damage event per Hero',()=>{
+ const encounter=card('EN007'),g=fixture(encounter);
+ Object.assign(g.tiles['0,0'],{id:'L047',terrain:'Road'});
+ g.equipped.Aldric={Armor:'EQ085'};
+ const low=pending(encounter,1),price=E.resolve(g,low,{'cart-extinguish':'pay'},env);
+ assert.equal(price.game.actions,2);
+ assert.equal(price.game.gold,110);
+ assert.equal(g.actions,3);
+ const decline=E.resolve(g,low,{'cart-extinguish':'decline'},env);
+ assert.equal(decline.game.gold,100);
+ const noActions=structuredClone(g);noActions.actions=0;
+ const blocked=E.resolve(noActions,low,{'cart-extinguish':'pay'},env);
+ assert.equal(blocked.game.gold,100);
+ assert.equal(blocked.game.actions,0);
+ const high=play(g,pending(encounter,7)).game;
+ assert.deepEqual(high.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E014','E002']);
+ assert.equal(E.hazardsAt(high,'0,0').filter(token=>token.kind==='cart-fire').length,2);
+ assert.deepEqual(E.settleHazardCombat(high),[]);
+ high.tiles['0,0'].enemies=[];
+ assert.equal(E.settleHazardCombat(high)[0].gold,25);
+ assert.equal(high.hp,8);
+ assert.equal(high.heroRuntimeStates.Rowan.hp,3);
+ assert.equal(high.gold,125);
+ assert.deepEqual(E.settleHazardCombat(high),[]);
+ assert.equal(E.hazardsAt(high,'0,0').length,0);
+});
+
+test('Clearing this cart through Interact spends one general Action and awards one finite matched Loot copy',()=>{
+ const encounter=card('EN007'),g=fixture(encounter);
+ Object.assign(g.tiles['0,0'],{id:'L047',terrain:'Road'});g.lootDeck=['LT066','LT025'];
+ const {game}=play(g,pending(encounter,3));
+ const [token]=E.hazardsAt(game,'0,0');
+ assert.equal(E.clearHazard(game,'Aldric',{tokenId:'forged'}).error,'Choose a current clearable hazard at your Location.');
+ assert.equal(E.clearHazard(game,'Aldric',{tokenId:token.id}).cost,1);
+ assert.equal(game.actions,2);
+ game.tiles['0,0'].enemies=[];
+ assert.equal(E.settleHazardCombat(game,{random:()=>0})[0].itemId,'LT025');
+ assert.deepEqual(game.lootDeck,['LT066']);
+ assert.equal(game.inventory.Aldric.find(item=>item.id==='LT025').qty,1);
+ assert.equal(game.heroRuntimeStates.Rowan.hp,5);
+});
+
+test('Broken Bridge room requires each authenticated choice and its party payment remains an alternative',()=>{
+ const encounter=card('EN010'),g=fixture(encounter);
+ const p={...pending(encounter,3),kind:'encounter'};
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Elara','action'),false);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Aldric','action'),false);
+ const missing=E.resolve(g,p,{'bridge-Aldric':'action','bridge-Rowan':'action'},{...env,room:true});
+ assert.match(missing.error,/Waiting for Rowan/);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','damage'),true);
+ const outcome=E.resolve(g,p,{'bridge-Aldric':'action','bridge-Rowan':'action'},{...env,room:true}).game;
+ assert.equal(outcome.encounterNextActionPenalty1070,1);
+ assert.equal(outcome.heroRuntimeStates.Rowan.hp,4);
+ assert.equal(outcome.heroRuntimeStates.Rowan.encounterNextActionPenalty1070,undefined);
+ const paid=E.resolve(g,pending(encounter,5),{'bridge-supplies':'gold'},env).game;
+ assert.equal(paid.gold,85);
+ assert.equal(paid.heroRuntimeStates.Rowan.hp,5);
+});
+
+test('Flooded Crossing commits only a volunteered physical Rope and arms its follow-up at the real end of the encounter round',()=>{
+ const encounter=card('EN021'),g=fixture(encounter),p={...pending(encounter,5),kind:'encounter'};
+ g.inventory.Rowan=[{id:'LT025',key:'loot:LT025',kind:'loot',qty:2}];
+ assert.match(E.resolve(g,p,{'crossing-rope':'Rowan'},{...env,room:true}).error,/Invalid or stale/);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','offer'),true);
+ const roped=E.resolve(g,p,{'crossing-rope':'Rowan'},{...env,room:true}).game;
+ assert.equal(roped.inventory.Rowan[0].qty,1);
+ assert.deepEqual(roped.lootDiscard,['LT025']);
+ assert.equal(roped.heroRuntimeStates.Rowan.hp,5);
+ assert.equal(roped.heroRuntimeStates.Rowan.x,0);
+ assert.equal(roped.heroRuntimeStates.Rowan.actions,3);
+ assert.equal(g.inventory.Rowan[0].qty,2);
+ const high=play({...g,round:6},pending(encounter,7)).game;
+ assert.deepEqual(high.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E027']);
+ assert.equal(S.has(high,'Slowed'),true);
+ assert.equal(S.has(high.heroRuntimeStates.Rowan,'Slowed'),true);
+ assert.deepEqual(high.encDiscard,[]);
+ const prompt=structuredClone(high);E.settleHazardCombat(prompt,{completedRound:5});
+ prompt.tiles['0,0'].enemies=[];
+ E.settleHazardCombat(prompt,{completedRound:6});
+ assert.equal(E.hazardFollowUp(prompt),undefined);
+ assert.equal(prompt.encDiscard[0].id,'EN021');
+ E.settleHazardCombat(high,{completedRound:6});
+ assert.equal(E.hazardFollowUp(high),undefined);
+ high.round=7;high.tiles['0,0'].enemies=[];
+ E.settleHazardCombat(high);
+ const next=E.hazardFollowUp(high);
+ assert.equal(next.hero,'Aldric');
+ assert.deepEqual(high.encDiscard,[]);
+ assert.equal(E.completeHazardFollowUp(high,'invalid'),false);
+ assert.equal(E.completeHazardFollowUp(high,next.id),true);
+ assert.equal(E.completeHazardFollowUp(high,next.id),false);
+ assert.deepEqual(high.encDiscard.map(card=>card.id),['EN021']);
+});
+
+test('A Flooded Crossing drawn by a First Visit cache cannot open that cache before its follow-up',()=>{
+ const cache=require('../server/first-visit-cache-1061.js'),encounter=card('EN021'),g=fixture(encounter);
+ Object.assign(g.tiles['0,0'],{id:'L010',name:'Goblin Encampment',terrain:'Forest',revealed:true});
+ const opened={...pending(encounter,7),kind:'encounter',source:'First Visit',firstVisitTileKey:'0,0'};
+ const outcome=play(g,opened),game=outcome.game;
+ cache.bind(game,opened,outcome.result.spawned,env);
+ E.settleHazardCombat(game,{completedRound:1});
+ game.tiles['0,0'].enemies=[];
+ E.settleHazardCombat(game);
+ const entry=game.firstVisitCaches1061.entries.L010;
+ assert.equal(entry.stage,'waiting');
+ assert.equal(cache.settle(game,env).length,0);
+ const offer=E.hazardFollowUp(game);
+ assert.equal(E.completeHazardFollowUp(game,offer.id),true);
+ entry.followUpSerial=2;
+ entry.followUpHero='Rowan';
+ assert.equal(cache.settle(game,env).length,0);
+ const followUp={kind:'encounter',hero:'Rowan',card:card('EN020'),source:'Flooded Crossing Follow-up',
+  firstVisitCacheLocation1061:'L010',encounterSerial33621:2};
+ const resolved=cache.bind(game,followUp,[],{drawLoot:()=>null});
+ assert.equal(resolved.stage,'resolved');
+ assert.deepEqual(game.encDiscard.map(card=>card.id),['EN021']);
+ assert.equal(cache.settle(game,env).length,0);
 });

@@ -12,7 +12,7 @@
 
 const enemyNames=Object.freeze({
  Barricade:'Barricade', BurningTrail:'Burning Trail', CaveIn:'Cave-In', Charge:'Charge', Fire:'Fire',
- Flood:'Flood', Fracture:'Fracture', Gale:'Gale', Mirage:'Mirage', Shard:'Shard Hazard',
+ Flood:'Flood', Fracture:'Fracture', Gale:'Gale', Heat:'Heat Hazard', Mirage:'Mirage', Shard:'Shard Hazard',
  Snare:'Enemy Snare', TribalTotem:'Tribal Totem', WebZone:'Web Zone',
 });
 const heroDefinitions=Object.freeze({
@@ -76,7 +76,9 @@ function enemyAbility(p){
 }
 
 function enemyPiece(p){
- const details=enemyAbility(p);
+ const routeRules=p.sourceId==='EN076'?{source:'Black Squall · EN076',rules:'Leaving this Location costs 1 additional Action.'}:
+  p.sourceId==='EN104'?{source:'Falling Starfire · EN104',rules:'At Scorched Road, the first Move through each Round costs 1 additional Action at Sunfall 3 or higher. Leaving Sandstorm Pass costs 1 additional Action.'}:null;
+ const details=routeRules||enemyAbility(p);
  let duration={encounter:'Until encounter end',round:'Through the end of this Round',phase:'Through the end of this phase'}[p.duration];
  if(p.kind==='Charge'&&Number.isSafeInteger(p.dueRound))duration=`Through the end of the Enemy Phase in Round ${p.dueRound}`;
  if(p.consumeOnEntry===true&&duration)duration+=', or until it triggers';

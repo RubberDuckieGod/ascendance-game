@@ -755,7 +755,8 @@ function recordMove(h,from,forced,cost,free=false,source={}){
 }
 function availableMovementActions(g,h,cost){
  const unit=S.body(g,h),kind={Q055:'Gale',Q059:'Crushed'}[g?.campaign?.currentQuest];
- const scoped=cost.tower>0||kind&&cost.markers?.reasons?.some(reason=>reason.kind===kind);
+ const scoped=cost.tower>0||cost.markers?.reasons?.some(reason=>
+  reason.kind===kind||reason.kind==='Heat'||reason.source==='Encounter Deck!I77:J77');
  return num(unit?.actions)-(scoped?num(unit?.attackOnlyActions):0);
 }
 function wrapMove(name,hero){

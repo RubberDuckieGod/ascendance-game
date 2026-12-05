@@ -17,9 +17,9 @@
  if(node)module.exports=api;else root.ascEnemyMarkers1074=api;
 })(globalThis,function(S){
 'use strict';
-const native={Flood:'c56Flood',Gale:'c56Gale',Mirage:'c56Mirage',Crushed:'c56Crushed'};
+const native={Flood:'c56Flood',Gale:'c56Gale',Mirage:'c56Mirage',Crushed:'c56Crushed',Heat:'c56Heat'};
 const num=(v,d=0)=>Number.isFinite(Number(v))?Number(v):d;
-function kind(piece){const k=String(piece?.kind||'').toLowerCase().replace(/[^a-z]/g,'');return {cavein:'CaveIn',fracture:'Fracture',flood:'Flood',gale:'Gale',mirage:'Mirage',crushed:'Crushed',crushedroute:'Crushed',shard:'Shard',shardhazard:'Shard'}[k]||null}
+function kind(piece){const k=String(piece?.kind||'').toLowerCase().replace(/[^a-z]/g,'');return {cavein:'CaveIn',fracture:'Fracture',flood:'Flood',gale:'Gale',mirage:'Mirage',crushed:'Crushed',crushedroute:'Crushed',shard:'Shard',shardhazard:'Shard',heat:'Heat',heathazard:'Heat'}[k]||null}
 function key(value,g){if(typeof value==='string')return value;if(value?.key!=null)return String(value.key);if(Number.isFinite(Number(value?.x))&&Number.isFinite(Number(value?.y)))return Number(value.x)+','+Number(value.y);return Object.entries(g?.tiles||{}).find(([,t])=>t===value)?.[0]||null}
 function heroId(h){return typeof h==='string'?h:String(h?.id||h?.heroId||h?.name||'')}
 function heroKey(g,h){return key(typeof h==='object'&&h.key!=null?h:S?.position?.(g,heroId(h)),g)}
@@ -46,6 +46,10 @@ function reconcile(g,pieces=[]){let kept=pieces.filter(active);for(const [k,tile
  }return kept}
 function tileText(t){return [t?.terrain,t?.type,t?.name,...(Array.isArray(t?.traits)?t.traits:[t?.traits])].filter(Boolean).join(' ')}
 function caveRule(g,tile){if(g?.campaign?.currentQuest==='Q025')return {enter:1,leave:1,clear:1,source:'Quests!J26'};if(tile?.id==='L094')return {enter:0,leave:1,clear:1,source:'Locations!L96'};if(tile?.id==='L096')return {enter:0,leave:1,clear:null,source:'Locations!L98'};if(tile?.id==='L097')return {enter:1,leave:0,clear:1,source:'Locations!L99'};return {enter:0,leave:0,clear:null,source:null}}
+function heatActive(g,k,pieces){return !!g.tiles[k]?.c56Heat||at(pieces,k,'Heat').length>0}
+function scorchedRoadCost(g,k,pieces){
+ return g.tiles[k]?.id==='L208'&&Number(g.campaign?.c6Sunfall??2)>=3&&heatActive(g,k,pieces)&&receipts(g).scorchedRoadHeatRound!==round(g);
+}
 function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),reasons=[];if(!f||!t||f===t||!g?.tiles?.[f]||!g.tiles[t])return {cost:0,reasons};
  const add=(type,k,direction,amount,source)=>{if(amount>0)reasons.push({kind:type,key:k,direction,amount,source})};
  for(const [k,direction] of [[f,'leave'],[t,'enter']]){
@@ -53,7 +57,10 @@ function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),rea
   if(at(pieces,k,'CaveIn').length){const rule=caveRule(g,tile);add('CaveIn',k,direction,rule[direction],rule.source)}
   if(at(pieces,k,'Fracture').length)add('Fracture',k,direction,1,'World Events!D11');
   if(at(pieces,k,'Flood').length)add('Flood',k,direction,1,'World Events!D19');
-  if(direction==='leave'&&at(pieces,k,'Gale').length)add('Gale',k,direction,1,'Quests!J56');
+  const gales=direction==='leave'?at(pieces,k,'Gale'):[];
+  if(gales.length)add('Gale',k,direction,1,gales.some(p=>p.sourceId==='EN076')?'Encounter Deck!I77:J77':'Quests!J56');
+  if(scorchedRoadCost(g,k,pieces))add('Heat',k,direction,1,'Locations!L210');
+  if(direction==='leave'&&tile.id==='L217'&&heatActive(g,k,pieces))add('Heat',k,direction,1,'Locations!L219');
   if(direction==='enter'&&at(pieces,k,'Mirage').length&&!miragePaid(g,h,k))add('Mirage',k,direction,1,'World Events!D23');
  }
  if(g.campaign?.currentQuest==='Q059'){
@@ -63,6 +70,7 @@ function movementCost(g,h,from,to,pieces=[]){const f=key(from,g),t=key(to,g),rea
  return {cost:reasons.reduce((n,r)=>n+r.amount,0),reasons};
 }
 function entry(g,h,from,to,pieces=[],options={}){const f=key(from,g),t=key(to,g),effects=[];if(!f||!t||f===t||!g?.tiles?.[t])return effects;
+ if(!options.forced&&(scorchedRoadCost(g,f,pieces)||scorchedRoadCost(g,t,pieces)))receipts(g,true).scorchedRoadHeatRound=round(g);
  if(!options.forced&&at(pieces,t,'Mirage').length){const mk=mirageKey(g,h,t),r=receipts(g,true);(r.miragePaid??={})[mk]=true;if(g?.campaign?.parity3360)(g.campaign.parity3360.miragePaid??={})[mk]=true}
  const caves=at(pieces,t,'CaveIn');
  if(g?.campaign?.currentQuest==='Q026'&&caves.length&&/mine|cavern/i.test(tileText(g.tiles[t]))&&receipts(g).q026EntryRound!==round(g)){
