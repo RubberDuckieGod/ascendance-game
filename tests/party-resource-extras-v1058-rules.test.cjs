@@ -52,3 +52,20 @@ test('Unnatural Silence draws only from the eligible owner’s deck or discard',
  eq(g.heroRuntimeStates.Rowan.discard,[]);
  eq(g.seraphineHand,[]);
 });
+
+test('Old Kingdom Inscription draws from the searching Hero’s discard and honors recovery restrictions',()=>{
+ const g=fresh('Q003');
+ g.hp=10;
+ g.conditions=['Diseased'];
+ g.heroDiscard=[{id:'H001-002',uid:'inscription-recycled'}];
+ eq(C.oldKingdomInscription(g,'Aldric',{id:'L005'},()=>0.5),{drawn:1,recovered:0});
+ eq(g.heroHand.at(-1).uid,'inscription-recycled');
+ eq(g.heroDiscard,[]);
+ g.conditions=[];
+ g.noHealUntilTurnEnd=true;
+ eq(C.oldKingdomInscription(g,'Aldric',{id:'L005'}),{drawn:0,recovered:0});
+ g.noHealUntilTurnEnd=false;
+ eq(C.oldKingdomInscription(g,'Aldric',{id:'L005'}),{drawn:0,recovered:1});
+ eq(g.hp,11);
+ eq(g.heroHand.length,2);
+});

@@ -542,6 +542,47 @@ for(const online of [false,true])for(const fixed of [null,2]){
  });
 }
 
+for(const online of [false,true])for(const scenario of [
+ {site:'L005',name:'Ancient Ruins',recovered:1},
+ {site:'L032',name:'Ancient Crypt',recovered:0},
+]){
+ signalTest(`SD095 draws the searching Hero’s own card at ${scenario.name} in ${online?'a room':'solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[];
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD095',online,location:scenario.site,actions:1});
+  const peer=online?await browser.newPage():null;
+  const settlement=(game=g)=>{
+   const owner=game.heroRuntimeStates.Garruk,ally=game.heroRuntimeStates.Rowan;
+   const cardZones=hero=>hero&&({hp:hero.hp,hand:hero.hand.map(card=>card.uid),deck:hero.deck.map(card=>card.uid)});
+   return {owner:cardZones(owner),ally:cardZones(ally)??null,actions:owner.actions,
+    searchCount:game.tiles['0,0'].searchCount};
+  };
+  try{
+   if(peer){
+    fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(page,'Garruk');
+    await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD095','Old Kingdom Inscription');
+   const before=await page.evaluate(settlement);
+   expect(before.actions).toBe(0);
+   expect(before.owner.deck.length).toBeGreaterThan(0);
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch);
+   const expected={...before,owner:{hp:before.owner.hp+scenario.recovered,
+    hand:[...before.owner.hand,before.owner.deck[0]],deck:before.owner.deck.slice(1)},searchCount:1};
+   await expect.poll(()=>page.evaluate(settlement)).toEqual(expected);
+   if(peer)await expect.poll(async()=>peer.evaluate(settlement,(await canonical(peer)).game)).toEqual(expected);
+   await info.attach('old-kingdom-inscription', {contentType:'application/json',
+    body:JSON.stringify({online,location:scenario.site,drawn:before.owner.deck[0],recovered:scenario.recovered,searches:1})});
+   expect(errors).toEqual([]);
+  }finally{if(peer)await peer.close()}
+ });
+}
+
 signalTest('SD069 room pays one stocked Loot only after its last real Scout falls on the final Action', async ({ browser, server }, info) => {
   const errors = [];
   const actorContext = await browser.newContext(), peerContext = await browser.newContext();

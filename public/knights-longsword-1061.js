@@ -8,6 +8,12 @@
 })(globalThis,(status,world,healing)=>{
  'use strict';
  const field='knightsLongsword1061',weapon='EQ005',ability='EQ005.HoldTheLine',cost=1;
+ const directDamage={
+  'E097.DrowningToll':{name:'Drowning Toll',sourceId:'E097'},
+  'E087.FeedingPulse':{name:'Feeding Pulse',sourceId:'E087',location:'L161'},
+  'E106.Heartshock':{name:'Heartshock',sourceId:'E106',location:'L198'},
+  'E125.BurningHalo':{name:'Burning Halo',sourceId:'E125',location:'L235'},
+ };
  const scope=g=>world().scope(g),clone=value=>JSON.parse(JSON.stringify(value));
  const ready=(g,hero)=>status().wearWeapon(g,hero,weapon)&&Number(status().body(g,hero)?.hp)>0;
  const position=(g,hero)=>world().key(status().position(g,hero));
@@ -19,31 +25,45 @@
   const saved=g?.[field];
   return saved?.scope===scope(g)?saved.uses||[]:[];
  }
- function offer(g,hero,hit){
-  const S=status(),W=world(),victim=hit?.victim,unit=S.body(g,hero);
+ function eligibleHero(g,hero,victim){
+  const S=status(),W=world(),unit=S.body(g,hero),tile=position(g,hero);
   if(!g?.campaign?.currentQuest||g.campaign.downtime||g.campaign.campaignEnded||!ready(g,hero)||hero===victim||
      !W.party(g).includes(hero)||!W.party(g).includes(victim)||S.actionError(unit,{duringTurn:false})||
-     Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<cost||
-     !Number.isSafeInteger(hit.damage)||hit.damage<1||typeof hit.hitId!=='string'||!hit.hitId)return null;
-  const source=W.find(g,hit.sourceId,false),tile=position(g,hero);
-  if(!source||!(Number(source.en.hp)>0)||tile!==position(g,victim)||!g.tiles[tile])return null;
+     Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<cost||tile!==position(g,victim)||!g.tiles[tile])return null;
+  return {unit,tile};
+ }
+ function used(g,encounter,hitId){return uses(g).some(row=>row.encounter===encounter||row.hitId===hitId)}
+ function reaction(g,hero,hit){
+  const W=world(),victim=hit?.victim,wearer=eligibleHero(g,hero,victim);
+  if(!wearer||!Number.isSafeInteger(hit.damage)||hit.damage<1||typeof hit.hitId!=='string'||!hit.hitId)return null;
+  const {unit,tile}=wearer,source=W.find(g,hit.sourceId,false);
+  if(!source||!(Number(source.en.hp)>0))return null;
+  const token=Object.hasOwn(source.en,'roomDivineResolveEncounter1061')?
+   source.en.roomDivineResolveEncounter1061:source.en.encounterToken;
+  const encounter=healing().divineResolveEncounter(g,{encounterToken:token});
+  if(!encounter||used(g,encounter,hit.hitId))return null;
+  return {source,receipt:{scope:scope(g),hero,victim,sourceId:hit.sourceId,hitId:hit.hitId,tile,encounter,cost,beforeActions:Number(unit.actions)}};
+ }
+ function offer(g,hero,hit){
+  const W=world(),plan=reaction(g,hero,hit);
+  if(!plan)return null;
+  const {source,receipt}=plan,{tile,victim}=receipt;
   const context=W.context(g,source.en,{preview:true}),legal=W.B.legalHeroes(context);
   if(!legal.some(row=>row.id===hero)||!legal.some(row=>row.id===victim))return null;
   const distance=W.B.distance(context,source.key,tile);
   const range=W.B.attackRange(context,context.enemy,source.key,tile,distance,Number(hit.range??context.enemy.range));
   if(!(distance<=range))return null;
-  const token=Object.hasOwn(source.en,'roomDivineResolveEncounter1061')?
-   source.en.roomDivineResolveEncounter1061:source.en.encounterToken;
-  const encounter=healing().divineResolveEncounter(g,{encounterToken:token});
-  if(!encounter||uses(g).some(row=>row.encounter===encounter||row.hitId===hit.hitId))return null;
-  return {scope:scope(g),hero,victim,sourceId:hit.sourceId,hitId:hit.hitId,tile,encounter,cost,beforeActions:Number(unit.actions)};
+  return receipt;
  }
  function accept(g,hero,hit){
   const proof=offer(g,hero,hit);
   if(!proof)return null;
-  status().body(g,hero).actions-=cost;
-  append(g,proof);
-  return proof;
+  return pay(g,proof);
+ }
+ function pay(g,receipt){
+  status().body(g,receipt.hero).actions-=cost;
+  append(g,receipt);
+  return receipt;
  }
  function append(g,receipt){
   if(receipt.scope!==scope(g))return;
@@ -56,5 +76,59 @@
   if(prior?.scope===scope(next))next[field]=clone(prior);
   else delete next[field];
  }
- return {field,ability,cost,armor,offer,accept,uses,append,preserve};
+ function directRule(effect){
+  const rule=directDamage[effect?.ability];
+  return rule&&effect.type==='damage'&&effect.sourceId===rule.sourceId&&effect.amount===1&&!effect.unavoidable?rule:null;
+ }
+ function directOffer(g,hero,effect,damageOptions={}){
+  const rule=directRule(effect),W=world(),S=status();
+  if(!rule)return null;
+  const victim=effect.targetId,sourceId=effect.sourceUid;
+  const hitId=JSON.stringify([effect.ability,sourceId,Number(effect.round),effect.activationToken||null,victim]);
+  const plan=reaction(g,hero,{victim,sourceId,hitId,damage:effect.amount});
+  if(!plan)return null;
+  const {source,receipt}=plan,tile=g.tiles[receipt.tile];
+  if(W.enemyId(source.en)!==rule.sourceId||Number(effect.round)!==Number(g.round)||
+     tile.revealed===false||tile.unrevealed||tile.faceDown)return null;
+  if(rule.location?tile.id!==rule.location:source.key!==receipt.tile||!S.canEnemyTarget(g,hero)||
+     !S.canEnemyTarget(g,victim)||S.has(S.body(g,victim),'Inspired'))return null;
+  const damage={damageType:effect.damageType,minimumHealth:damageOptions.minimumHealth,enemyRules1074:true};
+  if(!S.heroDamage(clone(g),victim,effect.amount,damage))return null;
+  return {...receipt,directAbility:effect.ability};
+ }
+ function directAccept(g,hero,effect,damageOptions){
+  const receipt=directOffer(g,hero,effect,damageOptions);
+  if(!receipt)return null;
+  pay(g,receipt);
+  let replacement={...effect,targetId:hero};
+  if(effect.ability==='E097.DrowningToll'&&status().has(status().body(g,hero),'Inspired'))
+   replacement={...replacement,type:'removeStatus',statuses:['Inspired']};
+  return {receipt,effect:replacement};
+ }
+ const isDamageChoice=effect=>effect?.type==='choice'&&effect.sourceId===weapon&&effect.ability===ability&&!!directRule(effect.holdTheLineDamage1061);
+ function queueDamage(g,effect,available){
+  const W=world(),rule=directRule(effect);
+  if(!rule?.location)return false;
+  const receipt=W.party(g).filter(available).map(hero=>directOffer(g,hero,effect)).find(Boolean);
+  if(!receipt)return false;
+  const {hero}=receipt;
+  const id=JSON.stringify([ability,effect.sourceUid,effect.ability,effect.round,effect.targetId]);
+  const pending=W.state(g).pending;
+  if(pending.some(row=>row.id===id))return true;
+  pending.push({id,type:'choice',sourceId:weapon,sourceUid:effect.sourceUid,ability,targetId:hero,
+   round:effect.round,phaseToken:effect.phaseToken,activationToken:effect.activationToken,
+   holdTheLineDamage1061:clone(effect),holdTheLineReceipt1061:receipt,prompt:`Hold the Line — spend 1 saved Action to take ${rule.name} instead of ${effect.targetId}?`,
+   options:[{id:'redirect',label:'Redirect effect · 1 Action',effects:[]},{id:'decline',label:'Decline Reaction',effects:[]}]});
+  return true;
+ }
+ function acceptQueuedDamage(g,hero,choice){
+  if(!isDamageChoice(choice)||choice.targetId!==hero)return null;
+  const effect=choice.holdTheLineDamage1061,receipt=choice.holdTheLineReceipt1061;
+  const wearer=eligibleHero(g,hero,effect.targetId);
+  if(!receipt||!wearer||receipt.hero!==hero||receipt.scope!==scope(g)||receipt.tile!==wearer.tile||
+     receipt.beforeActions!==Number(wearer.unit.actions)||used(g,receipt.encounter,receipt.hitId))return null;
+  // A last objective can defeat the source after its pulse was already emitted.
+  return {receipt:pay(g,receipt),effect:{...effect,targetId:hero}};
+ }
+ return {field,ability,cost,armor,offer,accept,uses,append,preserve,directRule,directOffer,directAccept,isDamageChoice,queueDamage,acceptQueuedDamage};
 });

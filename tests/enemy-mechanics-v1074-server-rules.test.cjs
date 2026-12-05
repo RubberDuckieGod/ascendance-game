@@ -4341,6 +4341,84 @@ for(const condition of ['Bleeding',null])test(
  assert.equal(Ambush.blocked(stored),!condition);
 });
 
+for(const scenario of [
+ {site:'Ancient Ruins',id:'L005',terrain:'Ruins',hp:5,expectedHp:6,recovered:1},
+ {site:'Ancient Ruins at maximum Health',id:'L005',terrain:'Ruins',hp:8,expectedHp:8,recovered:0},
+ {site:'Ancient Crypt under Deathly Silence',id:'L032',terrain:'Crypt',hp:5,expectedHp:5,recovered:0},
+ {site:'Forgotten Forge by its Ancient keyword',id:'L035',terrain:'Forge',hp:6,expectedHp:7,recovered:1},
+])test(`SD095 settles its physical owned draw and recovery at ${scenario.site}`,{timeout:20000},async()=>{
+ const name='ENEMY1074-'+(++roomSerial),card=(id,uid)=>({id,uid,name:uid});
+ const game=fixture('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:scenario.id,name:scenario.site,terrain:scenario.terrain,keywords:['Ancient'],
+   searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  g.lyra.hp=scenario.hp;
+  g.hp=9;
+  g.hero.x=1;
+  g.heroDeck=[card('H001-001','inscription-aldric')];
+  g.lyraDeck=[card('H002-003','inscription-turn-one'),card('H002-004','inscription-turn-two'),
+   card('H002-001','inscription-reward'),card('H002-002','inscription-next')];
+  g.searchDeck=[{id:'SD095',name:'Old Kingdom Inscription',elig:['Ruins','Crypt','Ancient']}];
+ }});
+ const file=path.join(dir,name+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const join=async(hero,token)=>{
+  const client=await connect(name,hero);
+  await client.wait(client.send('JOIN',token?{rejoinToken3321:token}:{}),m=>m.type==='ROOM_STATE');
+  return client;
+ };
+ const owner=await join('Lyra'),ally=await join('Aldric');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const draw=await owner.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD095']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.id,'SD095');
+ const before=(await ally.canonical()).data;
+ assert.equal(before.game.lyra.actions,0);
+ assert.equal(before.game.lyra.hp,scenario.hp);
+ assert.deepEqual(before.game.lyraHand.map(c=>c.uid),['inscription-turn-one','inscription-turn-two']);
+ assert.equal((await ally.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ const resolve=()=>owner.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:`KINGDOM-INSCRIPTION-${scenario.id}`});
+ if(scenario.recovered){
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejection=await resolve();
+   assert.equal(rejection.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(rejection.data.reason,/could not be saved/);
+   const unsaved=(await ally.canonical()).data;
+   assert.equal(unsaved.explorationAuthority3305.pendingByHero.Lyra.card.id,'SD095');
+   assert.equal(unsaved.game.lyra.hp,before.game.lyra.hp);
+   assert.deepEqual(unsaved.game.lyraHand,before.game.lyraHand);
+   assert.deepEqual(unsaved.game.lyraDeck,before.game.lyraDeck);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const resolved=await resolve();
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ const assertCanonical=state=>{
+  assert.equal(state.lyra.hp,scenario.expectedHp);
+  assert.equal(state.hp,9);
+  assert.deepEqual(state.lyraHand.map(c=>c.uid),['inscription-turn-one','inscription-turn-two','inscription-reward']);
+  assert.deepEqual(state.lyraDeck.map(c=>c.uid),['inscription-next']);
+  assert.deepEqual(state.heroHand,[]);
+  assert.deepEqual(state.heroDeck.map(c=>c.uid),['inscription-aldric']);
+  assert.equal(state.lyra.actions,0);
+  assert.equal(state.tiles['0,0'].searchCount,1);
+ };
+ assertCanonical((await ally.canonical()).data.game);
+ assert.deepEqual(resolved.data.result.oldKingdomInscription1061,{drawn:1,recovered:scenario.recovered});
+ assert.ok(resolved.data.heroState?.heroes?.Lyra);
+ assert.equal((await resolve()).data.duplicate,true);
+ assertCanonical(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const restored=await ally.canonical();
+ const stale=copy(restored.data);
+ for(const key of ['lyraDeck','lyraHand','lyra'])stale.game[key]=copy(before.game[key]);
+ assert.ok(await patch(ally,stale));
+ assertCanonical((await owner.canonical()).data.game);
+ const token=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.close();await closed;
+ assertCanonical((await (await join('Lyra',token)).canonical()).data.game);
+});
+
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
  const {a,b,name}=await room('E004',{setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
@@ -5356,4 +5434,119 @@ test('EQ005 Hold the Line routes its optional paid redirect to the equipped Hero
  const resumed=await connect(name,'Aldric');
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(Sword.uses((await resumed.canonical()).data.game),[receipt]);
+});
+
+test('EQ005 Drowning Toll proves its printed current activation and lets only the wearer redirect its damage',async()=>{
+ const Sword=require('../public/knights-longsword-1061.js');
+ const {a,b}=await room('E097',{owner:'Lyra',peer:'Rowan',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'}});
+  g.partyHeroes=['Lyra','Rowan'];
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:12,maxHp:12,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ005',Accessory:[]};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,source=one(game),wearer=S.body(game,'Rowan');
+ const effect=W.activationStart(game,source,{activationPlan:plan=>plan}).effects.find(e=>e.ability==='E097.DrowningToll');
+ assert.equal(effect.targetId,'Lyra');
+ const proof={sourceId:effect.sourceUid,sourceKey:'0,0',hitId:Sword.directOffer(game,'Rowan',effect).hitId,
+  directEffect:effect,actions:wearer.actions,damage:1};
+ const request=(p,id,override={})=>p.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:'Rowan',
+  sourceUid:source.roomEnemyId3301,sourceHash1074:C.source.sha256,holdTheLine1061:{...proof,...override}});
+ const wrong='EQ005-TOLL-WRONG';
+ assert.equal((await b.wait(request(b,wrong),m=>m.data?.id===wrong)).type,'ENEMY_CHOICE_REJECTED1074');
+ const falseProof='EQ005-TOLL-WRONG-ROUND';
+ assert.equal((await a.wait(request(a,falseProof,{directEffect:{...effect,round:9}}),m=>m.data?.id===falseProof)).data.optionId,'decline');
+ const id='EQ005-TOLL-CURRENT',guestAt=b.messages.length,hostAt=request(a,id);
+ const offer=await b.wait(guestAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+ assert.match(offer.data.prompt,/Drowning Toll instead of Lyra/);
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'}),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'});
+ const answer=(await a.wait(hostAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id)).data;
+ assert.deepEqual([answer.holdTheLine.directAbility,answer.holdTheLine.victim,answer.holdTheLine.cost],['E097.DrowningToll','Lyra',1]);
+ const redirect=Sword.directAccept(game,'Rowan',effect);
+ assert.deepEqual(redirect.receipt,answer.holdTheLine);W.apply(game,redirect.effect);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(commit.type,'ROUND_RESOLVE_ACK',commit.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.deepEqual([S.body(saved,'Rowan').hp,saved.lyra.hp],[11,8]);
+ assert.deepEqual(Sword.uses(saved),[redirect.receipt]);
+});
+
+for(const [enemy,quest,event,location,op,arg,objective,ability,option] of [
+ ['E087','Q048','WE016','L161','Q048_BLOOM_ROOT_1074','rootId','L161#0','FeedingPulse','redirect'],
+ ['E106','Q060','WE020','L198','Q060_DAMAGE_CHAIN_1074','chainId','L198#0','Heartshock','decline'],
+ ['E125','Q072','WE024','L235','Q072_DAMAGE_WARD_1074','wardId','L235#0','BurningHalo','redirect'],
+])test(`EQ005 ${ability} authenticates its canonical objective decision and preserves it across rejoin`,async()=>{
+ const Sword=require('../public/knights-longsword-1061.js'),T=require('../public/quest-transition-rules-33626.js');
+ const name='EQ005-PULSE-'+quest;
+ const seed=fixture(enemy,{setup(g){
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+  g.partyHeroes=['Lyra','Rowan'];g.lyra.actions=2;
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:12,maxHp:12,actions:1,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ005',Accessory:[]};
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Rowan:true},actions:{Lyra:2,Rowan:1}};
+  Object.assign(g.tiles['0,0'],{id:location,revealed:true});
+  if(quest==='Q048')g.campaign.c34Quest={id:quest,flags:{},objectives:{[objective]:{loc:location,hp:2,max:2,kind:'Bloom Root'}}};
+  if(quest==='Q060')g.campaign.c56Quest={id:quest,resolved:false,flags:{revealed:{[location]:true},transformed:true,q060ChainCount:3,q060PartySize:2},
+   objectives:Object.fromEntries(Array.from({length:3},(_,i)=>[`${location}#${i}`,{loc:location,hp:2,max:2,kind:'Deep Chain'}]))};
+  if(quest==='Q072'){
+   g.campaign.c56Quest=T.fallenSunSetup(g).quest;
+   Object.assign(g.campaign.c56Quest.flags,{transformed:true,phase2Immediate:true});
+  }
+ }});
+ const file=path.join(dir,name+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const a=await connect(name,'Lyra'),b=await connect(name,'Rowan');
+ for(const player of [a,b])await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const command={id:'OBJECTIVE-'+quest,tileKey:'0,0',[arg]:objective};
+ const pulseBefore=(await a.canonical()).data.game;
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('MECHANICS_COMMAND',op,command)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const objectiveRollback=(await a.canonical()).data.game;
+ assert.deepEqual(W.state(objectiveRollback).pending,W.state(pulseBefore).pending);
+ assert.equal(objectiveRollback.lyra.actions,pulseBefore.lyra.actions);
+ const step=await a.rpc('MECHANICS_COMMAND',op,command);
+ assert.equal(step.type,'MECHANICS_COMMAND_ACK',step.data.reason);
+ assert.equal(step.data.result.damage,1);
+ const measure=g=>[g.lyra.hp,S.body(g,'Rowan').hp,S.body(g,'Rowan').actions];
+ const pending=(await a.canonical()).data.game,choice=W.state(pending).pending.find(Sword.isDamageChoice);
+ assert.deepEqual(measure(pending),[8,12,1]);assert.equal(choice.targetId,'Rowan');
+ assert.equal(choice.holdTheLineDamage1061.targetId,'Lyra');
+ assert.equal(choice.holdTheLineDamage1061.ability,enemy+'.'+ability);
+ const request=(p,id)=>p.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:choice.sourceUid,targetId:choice.targetId,
+  sourceHash1074:C.source.sha256,ability:Sword.ability});
+ const no='DENIED-'+quest;
+ assert.equal((await a.wait(request(a,no),m=>m.data?.id===no)).type,'ENEMY_CHOICE_REJECTED1074');
+ const original='PULSE-'+quest;
+ assert.equal((await b.wait(request(b,original),m=>m.data?.id===original)).type,'ENEMY_CHOICE_OFFER1074');
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const owner=await connect(name,'Rowan');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(W.state((await owner.canonical()).data.game).pending.find(Sword.isDamageChoice),choice);
+ const resumed='RESUMED-'+quest;
+ assert.equal((await owner.wait(request(owner,resumed),m=>m.data?.id===resumed)).type,'ENEMY_CHOICE_OFFER1074');
+ const answer=(id,type)=>owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:option}),m=>m.data?.id===id&&m.type===type);
+ if(option==='redirect'){
+  fs.mkdirSync(file+'.tmp');
+  try{assert.match((await answer(resumed,'ENEMY_CHOICE_REJECTED1074')).data.reason,/could not be saved/);}
+  finally{fs.rmdirSync(file+'.tmp');}
+  const rolledBack=(await a.canonical()).data.game;
+  assert.deepEqual(measure(rolledBack),[8,12,1]);assert.deepEqual(Sword.uses(rolledBack),[]);
+ }
+ assert.equal((await answer(resumed,'ENEMY_CHOICE_RESPONSE_ACK1074')).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+ assert.equal((await answer(resumed,'ENEMY_CHOICE_RESPONSE_ACK1074')).data.duplicate,true);
+ const after=(await a.canonical()).data.game;
+ assert.deepEqual(measure(after),option==='redirect'?[8,11,0]:[7,12,1]);
+ assert.equal(W.state(after).pending.some(Sword.isDamageChoice),false);
+ assert.equal(Sword.uses(after).length,option==='redirect'?1:0);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(measure(saved),measure(after));assert.deepEqual(Sword.uses(saved),Sword.uses(after));
 });
