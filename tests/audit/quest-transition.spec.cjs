@@ -2926,6 +2926,49 @@ test('Black Sun Key: hosted native Colossus defeat and final paid Anchor produce
  }finally{await connected.close()}
 });
 
+test('World Event: a rapid hosted Advance waits for the completed Quest Downtime save',async({browser},info)=>{
+ test.setTimeout(65000);
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,prepare:prepareBlackSunKey});
+ const [host,peer]=connected.pages;
+ const read=async page=>page.evaluate(inspectBlackSunKey,await canonical(page));
+ try{
+  await claimDeepheartTurn(host,'Aldric');
+  await earnNativeBlackSunKey(host,()=>read(host));
+  await expect(host.getByRole('button',{name:/^Proceed to Downtime/})).toBeVisible();
+  const before=await host.evaluate(()=>{
+   const cursor=questPackets.length,revision=mpRoomRevision;
+   window.worldEventAdvanceSent=[];
+   const send=mpSend;
+   mpSend=function(type,data){if(type==='WORLD_EVENT_ADVANCE_33627')worldEventAdvanceSent.push(data);return send.apply(this,arguments)};
+   const button=label=>[...document.querySelectorAll('#questTransition button')].find(control=>control.textContent.trim().startsWith(label));
+   button('Proceed to Downtime').click();
+   const advance=button('Advance to WE024');
+   if(!advance||advance.disabled)throw new Error('The normal Advance control is unavailable after Proceed.');
+   advance.click();
+   return {cursor,revision};
+  });
+  await host.waitForFunction(cursor=>questPackets.slice(cursor).some(({type})=>/^WORLD_EVENT_ADVANCE_(ACK|REJECTED)_33627$/.test(type)),before.cursor);
+  const observed=await host.evaluate(({cursor})=>questPackets.slice(cursor).flatMap(({type,revision,data})=>{
+   if(type==='STATE'&&data?.game?.campaign?.downtime===true)return [{type,revision,event:data.game.campaign.activeEvent}];
+   if(/^WORLD_EVENT_ADVANCE_(ACK|REJECTED)_33627$/.test(type))return [{type,revision,reason:data?.reason,receipt:data?.receipt}];
+   return [];
+  }),before);
+  const sent=await host.evaluate(()=>worldEventAdvanceSent);
+  await info.attach('rapid-hosted-world-event-advance',{body:JSON.stringify({before,observed,sent}),contentType:'application/json'});
+  const committed=observed.find(({type})=>type==='WORLD_EVENT_ADVANCE_ACK_33627');
+  const saved=observed.find(({type,event})=>type==='STATE'&&event==='WE023');
+  expect(observed).toEqual(expect.arrayContaining([
+   expect.objectContaining({type:'STATE',event:'WE023'}),
+   expect.objectContaining({type:'WORLD_EVENT_ADVANCE_ACK_33627'}),
+  ]));
+  expect(saved.revision).toBeGreaterThan(before.revision);
+  expect(committed.revision).toBeGreaterThan(saved.revision);
+  expect(sent).toEqual([expect.objectContaining({fromEvent:'WE023',fromQuest:'Q069',baseRevision:saved.revision})]);
+  await peer.waitForFunction(()=>g.campaign.activeEvent==='WE024'&&g.campaign.downtime===true);
+  expect(await read(peer)).toMatchObject({items:['LT189']});
+ }finally{await connected.close()}
+});
+
 test('Quest transition: Q054 Ghost Fleet aid cancels the first odd Bell reinforcement and persists in a solo save',async({page})=>{
  await open(page);
  await page.evaluate(source=>{
