@@ -10448,6 +10448,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        if(data[whetstoneField]===null)delete g[whetstoneField];
        else g[whetstoneField]=clone(data[whetstoneField]);
      }
+     window.ascScoutCompassRuntime1061?.sync(data.pathfinder1061,data.round);
      capture(reason);diag('HERO_STATE_APPLIED_3303',{reason,seq:heroSeq,round:data.round,heroes:Object.keys(data.heroes||{})});try{render()}catch(_){}return true
    }catch(e){diag('HERO_STATE_ERROR_3303',{error:String(e?.stack||e)});return false}
  }
@@ -10760,6 +10761,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      const authoritative=data.tiles||{};for(const k of Object.keys(g.tiles))if(!Object.prototype.hasOwnProperty.call(authoritative,k))delete g.tiles[k];
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
      scoutKitRoomScope1061=mpRoom;
+     window.ascScoutCompassRuntime1061?.sync(data.pathfinder1061,data.round);
      roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }
@@ -11439,6 +11441,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="enemy-abilities-v1074.js?v=1074"></script>
 <script src="enemy-hero-attack-v1074.js?v=1074"></script>
 <script src="enemy-markers-v1074.js?v=1074"></script>
+<script src="scout-compass-1061.js"></script>
 <script src="enemy-world-v1074.js?v=1074"></script>
 <script src="garruk-titan-unbound-1061.js"></script>
 <script src="garruk-relentless-fury-1061.js"></script>
@@ -11449,6 +11452,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="kael-beyond-motion-1061.js"></script>
 <script src="masters-hunt-rules-1061.js"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
+<script src="scout-compass-runtime-1061.js"></script>
 <script src="world-tree-bow-runtime-1061.js"></script>
 <script src="battlefield-inspector-rules-1061.js"></script>
 <script src="battlefield-inspector-runtime-1061.js"></script>

@@ -1,0 +1,188 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+const WebSocket=require('ws');
+const world=require('../public/enemy-world-v1074.js');
+const compass=require('../public/scout-compass-1061.js');
+const scoutPatrol=require('../public/scout-patrol-1061.js');
+
+const owner='Aldric',other='Lyra',room='PATHFINDER-ROOM';
+function fixture(){
+ const edges={N:1,E:1,S:1,W:1};
+ const tile=(id,name,visited,enc)=>({id,name,visited,enc,encounterLevel:1,terrain:'Forest',edges,revealResolved:true,enemies:[]});
+ return {partyHeroes:[owner,other],activeHero:owner,round:2,phase:'Hero Phase',hero:{x:0,y:0},hp:14,actions:3,
+  lyra:{x:0,y:0,hp:8,actions:3},heroDeck:[],heroHand:[],heroDiscard:[],lyraDeck:[],lyraHand:[],lyraDiscard:[],
+  xp:{Aldric:0,Lyra:0},levels:{Aldric:1,Lyra:1},equipped:{Aldric:{Accessory:['EQ100']},Lyra:{Accessory:[]}},
+  gold:20,inventory:{Aldric:[{id:'EQ100',key:'equipment:EQ100',kind:'equipment',qty:1}],Lyra:[]},partyQuestItems:[],
+  lootDeck:[],lootDiscard:[],equipmentDecks:{},pool:[],searchDeck:[],encDiscard:[],
+  encDeck:[{id:'EN009',name:'Abandoned Goblin Camp',type:'Discovery',a:'Gain 10 Gold',b:'Gain 10 Gold',c:'Gain 10 Gold',d:'Gain 10 Gold'},
+   {id:'EN030',name:'Quiet Road',type:'Respite',a:'Recover 1 Health each'},
+   {id:'EN028',name:'Hidden Trail',type:'Discovery',a:'No effect'}],
+  tiles:{'0,0':tile('L000','Stonebrook',true,false),'1,0':tile('L001','Forest Path',false,true),
+   '2,0':tile('L003','Woodland Clearing',true,false),'3,0':tile('L004','Open Plains',true,false)},
+  campaign:{instanceId32537:'authentic-pathfinder',currentQuest:'Q003',activeEvent:'WE001',day:1,history:[],questAttempt:1,questStatus:{Q003:'Available'}}};
+}
+
+async function openPort(){
+ const server=net.createServer().listen(0,'127.0.0.1');await once(server,'listening');
+ const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;
+}
+async function launch(port,dir){
+ const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),
+  env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',part=>{output=(output+part).slice(-4000)});
+ for(let attempt=0;attempt<150;attempt++){
+  if(child.exitCode!==null)throw Error(output);
+  try{if((await fetch(`http://127.0.0.1:${port}/health`)).ok)return child}catch{}
+  await new Promise(resolve=>setTimeout(resolve,35));
+ }
+ child.kill();throw Error(output||'The room server did not start.');
+}
+async function stop(child){
+ if(child&&child.exitCode===null&&child.signalCode===null){const closed=once(child,'exit');child.kill();await closed;}
+}
+
+async function connect(port,hero,token){
+ const ws=new WebSocket(`ws://127.0.0.1:${port}/ws`),inbox=[];
+ ws.on('message',message=>inbox.push(JSON.parse(String(message))));await once(ws,'open');
+ function send(type,data){const from=inbox.length;ws.send(JSON.stringify({type,room,from:hero,data}));return from;}
+ async function wait(from,match){
+  for(let attempt=0;attempt<250;attempt++){
+   const packet=inbox.slice(from).find(match);if(packet)return packet;
+   await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  throw Error('No expected packet: '+JSON.stringify(inbox.slice(from).map(packet=>[packet.type,packet.data?.reason])));
+ }
+ let sequence=0;
+ const at=send('JOIN',token?{rejoinToken3321:token}:{});
+ await wait(at,packet=>packet.type==='ROOM_STATE');
+ const credential=await wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+ return {ws,token:credential.data.token,send,wait,
+  async command(type,op,params={}){
+   const id=`${hero}-pathfinder-${Date.now()}-${++sequence}`,index=send(type,{hero,round:2,op,...params,id});
+   return wait(index,packet=>packet.data?.id===id&&/_(ACK|REJECTED)$/.test(packet.type));
+  },
+  async exploration(){return (await wait(send('REQUEST_EXPLORATION_STATE',{}),packet=>packet.type==='EXPLORATION_STATE')).data;},
+  async state(){return wait(send('REQUEST_STATE',{}),packet=>packet.type==='ROOM_STATE');}
+ };
+}
+const pathfinder=(client,offerId,choice,extra={})=>client.command('EXPLORATION_COMMAND',compass.op,{offerId,choice,...extra});
+const turn=(client,op,params)=>client.command('TURN_COMMAND',op,params);
+const move=(client,from,to)=>client.command('HERO_COMMAND',null,{
+ sourceHash1074:world.C.source.sha256,changes:[{hero:owner,to:{x:to,y:0}}],
+ enemyMoves1074:[{hero:owner,fromKey:`${from},0`,toKey:`${to},0`,forced:false,entryHpDelta:0,surcharge:0,ordinaryPaid1061:true}]
+});
+function ack(packet,branch){assert.equal(packet.type,branch+'_ACK',packet.data?.reason);return packet.data;}
+function reject(packet,branch){assert.equal(packet.type,branch+'_REJECTED');return packet.data.reason;}
+
+test('Scout’s Compass follows real room movement and First Visit, only shows the owner the actual next card, and preserves a zero-Action choice across restart',{timeout:22000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-eq100-')),file=path.join(dir,room+'.json'),port=await openPort();
+ const clients=[];let host;
+ t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true});});
+ fs.writeFileSync(file,JSON.stringify({state:{game:fixture(),adventureStarted32723:true}}));
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ host=await launch(port,dir);
+ const a=await connect(port,owner),b=await connect(port,other);clients.push(a,b);
+ ack(await turn(a,'CLAIM_TURN'),'TURN_COMMAND');
+ reject(await pathfinder(a,'2:Aldric:1','peek'),'EXPLORATION_COMMAND');
+ ack(await move(a,0,1),'HERO_COMMAND');
+ ack(await turn(a,'ADJUST_ACTIONS',{delta:-1}),'TURN_COMMAND');
+ assert.equal((await a.exploration()).pathfinder1061.Aldric,undefined);
+ const drawn=ack(await a.command('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+  source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}
+ }),'EXPLORATION_COMMAND').result.pending;
+ assert.equal(drawn.card.id,'EN009');
+ assert.equal(read().tiles['1,0'].visited,false);
+ reject(await pathfinder(a,'2:Aldric:1','peek'),'EXPLORATION_COMMAND');
+ ack(await a.command('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:drawn.encounterSerial33621,firstVisitTileKey:'1,0',spawnedEnemies:[]
+ }),'EXPLORATION_COMMAND');
+ assert.equal(read().tiles['1,0'].visited,true);
+ assert.equal((await a.exploration()).pathfinder1061.Aldric,undefined);
+ reject(await pathfinder(a,'2:Aldric:1','peek'),'EXPLORATION_COMMAND');
+ ack(await a.command('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature:'L001',action:'decline'}),'MECHANICS_COMMAND');
+ const first=(await a.exploration()).pathfinder1061.Aldric;
+ assert.equal(first.stage,'offer');
+ assert.equal(first[compass.privateKey],undefined);
+ ack(await pathfinder(a,first.id,'skip'),'EXPLORATION_COMMAND');
+
+ ack(await move(a,1,2),'HERO_COMMAND');
+ ack(await turn(a,'ADJUST_ACTIONS',{delta:-2}),'TURN_COMMAND');
+ const offer=(await a.exploration()).pathfinder1061.Aldric;
+ assert.notEqual(offer.id,first.id);
+ assert.equal(ack(await pathfinder(a,offer.id,'peek'),'EXPLORATION_COMMAND').turn.actions.Aldric,0);
+ const [ownView,peerView]=await Promise.all([a.exploration(),b.exploration()]);
+ assert.equal(ownView.pathfinder1061.Aldric[compass.privateKey].id,'EN030');
+ assert.equal(peerView.pathfinder1061.Aldric[compass.privateKey],undefined);
+ assert.equal((await b.state()).data.game[compass.field],undefined);
+ reject(await pathfinder(b,offer.id,'bottom',{hero:owner}),'EXPLORATION_COMMAND');
+ reject(await pathfinder(b,offer.id,'bottom'),'EXPLORATION_COMMAND');
+ assert.match(reject(await turn(a,'PASS'),'TURN_COMMAND'),/Scout’s Compass/);
+ reject(await a.command('EXPLORATION_COMMAND','EXPLORE_REORDER_ENCOUNTER',{encounterIds:['EN028','EN030']}),'EXPLORATION_COMMAND');
+ assert.deepEqual(read().encDeck.map(card=>card.id),['EN030','EN028']);
+
+ clients.forEach(client=>client.ws.terminate());await stop(host);host=await launch(port,dir);
+ const returning=await connect(port,owner,a.token);clients.push(returning);
+ assert.equal((await returning.exploration()).pathfinder1061.Aldric[compass.privateKey].id,'EN030');
+ const closed=once(returning.ws,'close');returning.ws.terminate();await closed;
+ const recovered=await connect(port,owner);clients.push(recovered);
+ assert.notEqual(recovered.token,returning.token);
+ assert.equal((await recovered.exploration()).pathfinder1061.Aldric[compass.privateKey].id,'EN030');
+ const settled=ack(await pathfinder(recovered,offer.id,'bottom'),'EXPLORATION_COMMAND');
+ assert.equal(settled.turn.actions.Aldric,0);
+ assert.deepEqual(settled.exploration.encDeck.map(card=>card.id),['EN028','EN030']);
+ assert.deepEqual(read().encDeck.map(card=>card.id),['EN028','EN030']);
+ assert.equal(read()[compass.field].heroes.Aldric.stage,'used');
+ reject(await pathfinder(recovered,offer.id,'bottom'),'EXPLORATION_COMMAND');
+});
+
+test('A committed EN003 choice retains the Encounter Deck ahead of the connected Scout’s Compass entry',{timeout:16000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-eq100-en003-')),file=path.join(dir,room+'.json'),port=await openPort();
+ const clients=[];let host;
+ t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true});});
+ const game=fixture();
+ game.encDeck[0]={id:'EN003',name:'Scout Patrol',type:'Combat',a:'1 E004',fixedSeverity:1};
+ Object.assign(game.tiles['1,0'],{enc:false,visited:true});
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ host=await launch(port,dir);
+ const a=await connect(port,owner),b=await connect(port,other);clients.push(a,b);
+ ack(await turn(a,'CLAIM_TURN'),'TURN_COMMAND');
+ const pending=ack(await a.command('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+  source:'Travel',origin:{x:0,y:0,hero:owner}
+ }),'EXPLORATION_COMMAND').result.pending;
+ assert.equal(pending.card.id,'EN003');
+ ack(await a.command('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:pending.encounterSerial33621
+ }),'EXPLORATION_COMMAND');
+ const trial=read(),[enemy]=trial.tiles['0,0'].enemies;
+ assert.equal(enemy.enemyId,'E004');
+ const hp=enemy.hp,beforeState=structuredClone(enemy.enemyState1074||{});
+ const attack={eventId:'pathfinder-scout-defeat',attackerId:owner,isAttack:true,ranged:false,melee:true,damageType:'Physical'};
+ const dealt=world.damageEnemy(trial,enemy,hp,attack);
+ assert.equal(enemy.hp,0);
+ ack(await turn(a,'ADJUST_ACTIONS',{delta:-1,combatPending33621:true}),'TURN_COMMAND');
+ ack(await a.command('COMBAT_COMMAND',null,{sourceHash1074:world.C.source.sha256,
+  changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-hp,remove:true}],
+  enemyEvents1074:[{enemyId:enemy.roomEnemyId3301,incoming:hp,attack,beforeState,afterDamage:dealt.damage}]
+ }),'COMBAT_COMMAND');
+ const patrol=scoutPatrol.offer(read(),owner);
+ assert.equal(patrol.top,'Quiet Road');
+ const arrival=ack(await move(a,0,1),'HERO_COMMAND');
+ assert.equal(arrival.heroState.heroes.Aldric.x,1);
+ ack(await turn(a,'ADJUST_ACTIONS',{delta:-1}),'TURN_COMMAND');
+ const entry=read()[compass.field].heroes.Aldric;
+ assert.equal((await a.exploration()).pathfinder1061.Aldric,undefined);
+ reject(await pathfinder(a,entry.id,'peek'),'EXPLORATION_COMMAND');
+ const scoutChoice={receipt:patrol.id,expected:patrol.expected,choice:'bottom'};
+ reject(await b.command('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',scoutChoice),'EXPLORATION_COMMAND');
+ ack(await a.command('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',scoutChoice),'EXPLORATION_COMMAND');
+ assert.deepEqual(read().encDeck.map(card=>card.id),['EN028','EN030']);
+ assert.equal((await a.exploration()).pathfinder1061.Aldric.id,entry.id);
+ ack(await pathfinder(a,entry.id,'peek'),'EXPLORATION_COMMAND');
+ assert.equal((await a.exploration()).pathfinder1061.Aldric[compass.privateKey].id,'EN028');
+ ack(await pathfinder(a,entry.id,'leave'),'EXPLORATION_COMMAND');
+ assert.deepEqual(read().encDeck.map(card=>card.id),['EN028','EN030']);
+});

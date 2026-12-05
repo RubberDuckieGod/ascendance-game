@@ -1,0 +1,138 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs'),net=require('node:net'),os=require('node:os'),path=require('node:path');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+
+const isolated=test.extend({server:async({},use)=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-eq100-native-'));
+ const listener=net.createServer().listen(0,'127.0.0.1');await once(listener,'listening');
+ const {port}=listener.address();await new Promise(resolve=>listener.close(resolve));
+ const url=`http://127.0.0.1:${port}/`;
+ const proc=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'../..'),
+  env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let output='';for(const stream of [proc.stdout,proc.stderr])stream.on('data',chunk=>{output=(output+chunk).slice(-6000)});
+ try{
+  await expect.poll(async()=>{if(proc.exitCode!==null)throw Error(output);try{return(await fetch(url+'health')).ok}catch{return false}},{timeout:12000}).toBe(true);
+  await use({url,dir});
+ }finally{
+  if(proc.exitCode===null&&proc.signalCode===null){const ended=once(proc,'exit');proc.kill();await ended;}
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+}});
+
+const panel='#scoutCompassPathfinder1061';
+const button=(page,choice)=>page.locator(`[data-pathfinder-choice="${choice}"]`);
+const deck=page=>page.evaluate(()=>g.encDeck.map(card=>card.id));
+
+async function open(page,url){
+ await page.goto(url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascScoutCompassRuntime1061&&window.ascEnemyRuntime1074?.ready());
+}
+async function state(page,{room=false}={}){
+ return page.evaluate(room=>{
+  init('Q003',['Aldric','Lyra']);lobbySetMultiplayerControls('local','PATHFINDERFIXTURE','Aldric');lobbyClose();
+  const origin={...g.tiles['0,0'],edges:{E:1},enc:false,visited:true,enemies:[]};
+  const destination={...structuredClone(LOCS.find(tile=>tile.id==='L001')),edges:{W:1,E:1},
+   enc:true,visited:false,revealed:true,revealResolved:true,encounterLevel:1,enemies:[]};
+  const next={...structuredClone(LOCS.find(tile=>tile.id==='L003')),edges:{W:1},
+   enc:false,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  g.tiles={'0,0':origin,'1,0':destination,'2,0':next};g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0});
+  const encounters=ascEncounterDeckRules33624.catalog(g);
+  g.encDeck=['EN009','EN030','EN028'].map(id=>encounters.find(card=>card.id===id));
+  g.encDeck[0].fixedSeverity=1;g.encDiscard=[];
+  addInventoryItem('Aldric','EQ100','equipment');equipInventoryItem('Aldric','equipment:EQ100');
+  if(!g.equipped.Aldric.Accessory.includes('EQ100'))throw Error('The fixture must wear a Scout’s Compass.');
+  g.campaign.instanceId32537='eq100-native';g.activeHero='Aldric';g.actions=room?1:2;
+  g.round=2;g.phase='Hero Phase';render();
+  const saved=serializableGameState();saved.adventureStarted32723=saved.game.adventureStarted32723=true;
+  if(room)saved.game.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',
+   started:{Aldric:true,Lyra:false},actions:{Aldric:1,Lyra:3},startSeqByHero:{Aldric:1,Lyra:0},
+   passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+  return saved;
+ },room);
+}
+
+async function join(page,code,hero){
+ await page.evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=false;mpConnect()},{code,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+}
+async function enterFirstVisit(page,{chooseArrival=false,phone=false}={}){
+ await page.locator('.tile[data-key="1,0"] .tname').click();
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN009');
+ await expect(page.locator(panel)).toHaveCount(0);
+ const resolve=phone?page.getByRole('region',{name:'Travel encounter resolution'}).getByRole('button',{name:'Resolve Encounter'}):page.locator('#resolveEnc');
+ await expect(resolve).toBeEnabled();
+ await resolve.click();
+ const arrival=page.locator('#firstVisitDialog1061');
+ await expect(arrival.getByRole('heading',{name:'Trailside Bearings'})).toBeVisible();
+ await expect(page.locator(panel)).toHaveCount(0);
+ if(chooseArrival){
+  await arrival.getByRole('button',{name:/Draw 1 Hero card/}).click();
+  const confirm=arrival.getByRole('button',{name:'Confirm selection'});
+  await expect(confirm).toBeVisible();
+  await arrival.locator('button[aria-pressed="false"]').first().click();
+  await confirm.click();
+ }else await arrival.getByRole('button',{name:'Decline this feature'}).click();
+ await expect(button(page,'peek')).toBeVisible();
+ await expect(page.locator('[data-pathfinder-card]')).toHaveCount(0);
+ await expect.poll(()=>deck(page)).toEqual(['EN030','EN028']);
+}
+
+isolated('EQ100 native solo Move resolves the original First Visit before Leave on top and allows one look this round',async({page,server})=>{
+ page.on('dialog',dialog=>dialog.dismiss());
+ await open(page,server.url);await state(page);
+ await expect(page.locator(panel)).toHaveCount(0);
+ await enterFirstVisit(page,{chooseArrival:true});
+ const before=await page.evaluate(()=>g.actions);
+ await button(page,'peek').click();
+ await expect(page.locator('[data-pathfinder-card]')).toHaveText('Quiet Road (EN030)');
+ await button(page,'leave').click();
+ await expect(page.locator(panel)).toHaveCount(0);
+ expect(await deck(page)).toEqual(['EN030','EN028']);
+ expect(await page.evaluate(()=>g.actions)).toBe(before);
+ await page.locator('.tile[data-key="2,0"] .tname').click();
+ await page.waitForFunction(()=>g.hero.x===2);
+ await expect(page.locator(panel)).toHaveCount(0);
+ expect(await page.evaluate(()=>[g.actions,g.tiles['1,0'].visited,g.encDiscard.map(card=>card.id)])).toEqual([before-1,true,['EN009']]);
+});
+
+isolated('EQ100 native room restores the zero-Action look on rejoin and commits exactly that top card to bottom',async({browser,server})=>{
+ const owner=await browser.newPage(),peer=await browser.newPage(),code='EQ100'+Date.now();
+ const file=path.join(server.dir,code+'.json');
+ const order=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game.encDeck.map(card=>card.id);
+ try{
+  owner.on('dialog',dialog=>dialog.dismiss());peer.on('dialog',dialog=>dialog.dismiss());
+  await Promise.all([open(owner,server.url),open(peer,server.url)]);
+  const saved=await state(owner,{room:true});fs.writeFileSync(file,JSON.stringify({room:code,state:saved}));
+  await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric'&&g.actions===1);
+  await enterFirstVisit(owner);
+  await expect.poll(()=>owner.evaluate(()=>[g.hero.x,g.actions,g.tiles['1,0'].visited])).toEqual([1,0,true]);
+  await button(owner,'peek').click();
+  await expect(owner.locator('[data-pathfinder-card]')).toHaveText('Quiet Road (EN030)');
+  await expect(peer.locator(panel)).toHaveCount(0);
+  expect(order()).toEqual(['EN030','EN028']);
+  await open(owner,server.url);await join(owner,code,'Aldric');
+  await expect(owner.locator('[data-pathfinder-card]')).toHaveText('Quiet Road (EN030)');
+  await button(owner,'bottom').click();
+  await expect(owner.locator(panel)).toHaveCount(0);
+  await expect.poll(()=>deck(peer)).toEqual(['EN028','EN030']);
+  expect(order()).toEqual(['EN028','EN030']);
+  expect(await owner.evaluate(()=>g.actions)).toBe(0);
+ }finally{await owner.close();await peer.close();}
+});
+
+isolated('EQ100 mobile Pathfinder stays operable on the phone map after a real First Visit',async({page,server})=>{
+ await page.setViewportSize({width:390,height:844});
+ page.on('dialog',dialog=>dialog.dismiss());
+ await open(page,server.url);await state(page);
+ await page.getByRole('button',{name:/Open full map/}).click();
+ await expect(page.locator('body')).toHaveClass(/ascPhoneMap1074/);
+ await enterFirstVisit(page,{phone:true});
+ await expect(page.locator(`#ascPhone1074 ${panel}`)).toBeVisible();
+ await button(page,'peek').click();
+ await expect(page.locator('[data-pathfinder-card]')).toHaveText('Quiet Road (EN030)');
+ await button(page,'bottom').click();
+ await expect.poll(()=>deck(page)).toEqual(['EN028','EN030']);
+ await expect(page.locator(panel)).toHaveCount(0);
+});
