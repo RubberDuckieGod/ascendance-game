@@ -16,7 +16,10 @@ const cases = [
   { id: 'LT108', name: 'Rare Wine', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 30 },
   { id: 'LT109', name: 'Ivory Carving', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 70 },
   { id: 'LT099', name: 'Ancient Coin', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 30 },
+  { id: 'LT110', name: 'Artisan Tools', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 20 },
+  { id: 'LT112', name: 'Ancient Map Fragment', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 25 },
   { id: 'LT114', name: 'Merchant Ledger', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 30 },
+  { id: 'LT115', name: 'Sealed Trade Contract', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 25 },
 ];
 
 let server;
