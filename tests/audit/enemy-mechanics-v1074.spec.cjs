@@ -3130,7 +3130,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an
    await button.click();
   }
   await end;
-  if(!multi)expect(prompts).toEqual([expect.stringContaining('redirect Spiderling’s Attack from Lyra to Rowan')]);
+  if(!multi)expect(prompts).toEqual([expect.stringContaining('redirect Spiderling’s Attack from Lyra Nightshade to Rowan Greenward')]);
   const measured=await read(owner);
   expect(measured.lyra).toBe(30);
   const damage=measured.lines.map(line=>line.match(/^Spiderling: (\d+) \+ Attack (\d+) − Rowan.* Armor (\d+) = (\d+) damage to Rowan/)).find(Boolean);
