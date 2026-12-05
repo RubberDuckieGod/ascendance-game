@@ -3823,3 +3823,101 @@ test('SD090 holds across the authenticated round transition and late Flooded Cro
  assert.equal(disk.gold,125);
  assert.deepEqual(disk.encDiscard.map(element=>element.id),['EN021','EN030']);
 });
+
+for(const tidal of [false,true])test(`Spell Reflection leaves the Owlbear hit, cancels Rending Claws and wounds the source${tidal?' before Stormwoven Tidal Pull':''} through rejoin`,async()=>{
+ const Rule=require('../public/spell-reflection-1061.js');
+ const Trident=require('../public/trident-of-the-tides-1061.js');
+ const card={id:Rule.cardId,uid:'rending-claws-reflection',name:'Spell Reflection',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E028',{owner:'Aldric',peer:'Vaelis',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['1,0'].traits=['Arcane'];
+  g.equipped.Vaelis={Weapon:'EQ019',Accessory:[]};g.inventory.Vaelis=[];
+  if(tidal)g.equipped.Aldric={Weapon:Trident.id,Armor:'EQ090',Accessory:[]};
+  g.heroRuntimeStates={Vaelis:{hp:7,maxHp:10,x:1,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const activationToken=`${W.phaseToken(game)}:${W.uid(game,enemy)}:1`;
+ const choiceId='REFLECT-RENDING-CLAWS',hit={id:activationToken+'/1',defender:'Aldric',before:12,after:7,heroKey:'0,0',sourceHp:18};
+ const offer={cardUid:card.uid,enemyKey:'0,0',activationToken,ability:Rule.rendingClaws,targets:['Aldric'],hit};
+ const send=(id,witness)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:'Vaelis',
+  sourceHash1074:C.source.sha256,sourceUid:enemyId,spellReflection1061:witness});
+ const reply=(id,witness)=>a.wait(send(id,witness),message=>message.data?.id===id);
+ assert.equal((await reply('REFLECT-ZERO-HIT',{...offer,hit:{...hit,after:12}})).data.optionId,'decline');
+ assert.equal((await reply('REFLECT-WRONG-TURN',{...offer,hit:{...hit,id:activationToken+'/2'}})).data.optionId,'decline');
+ assert.equal((await reply('REFLECT-WRONG-TARGET',{...offer,hit:{...hit,defender:'Vaelis',heroKey:'1,0'}})).data.optionId,'decline');
+ assert.equal((await reply('REFLECT-WRONG-HEALTH',{...offer,hit:{...hit,sourceHp:17}})).data.optionId,'decline');
+ const offered=b.messages.length;send(choiceId,offer);
+ const prompt=(await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data;
+ assert.equal(prompt.hero,'Vaelis');assert.equal(prompt.fallback,false);assert.match(prompt.prompt,/Owlbear.*Rending Claws.*Aldric/);
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'reflect'});
+ const proof=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.spellReflection1061;
+ assert.equal(proof.hitId,hit.id);
+ assert.equal(proof.retaliation.hpAfter,16);
+ assert.deepEqual(proof.retaliation.deepWounds,{enemyId,applied:true,wardSpent:false,rolls:{}});
+ game.phase='World Phase';
+ game.hp=hit.after;
+ W.activationStart(game,enemy);
+ const ctx=W.context(game,enemy),hitPlan=W.A.afterDamage(ctx,ctx.heroes.find(hero=>hero.id==='Aldric'),hit.before-hit.after);
+ assert.deepEqual(Rule.groups(game,hitPlan,hit),[{ability:Rule.rendingClaws,targets:['Aldric']}]);
+ assert.equal(Rule.play(game,proof),true);
+ W.applyPlan(game,enemy,hitPlan,{filterEffects:(_,effects)=>effects.filter(effect=>effect.ability!==proof.ability)});
+ assert.deepEqual(Rule.retaliate(game,enemy),proof.retaliation);
+ game[Rule.proofField]={[choiceId]:proof};
+ if(tidal){
+  const stormId='STORMWOVEN-AFTER-REFLECTION',tidalId='TIDAL-AFTER-REFLECTION';
+  const request=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Aldric',sourceUid:enemyId,
+   phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,...details});
+  const hpBefore=enemy.hp;
+  const checkpoint={enemyId,round:1,heroHpBefore:hit.before,heroHpAfter:hit.after,heroKey:'0,0',enemyKey:'0,0',
+   hitId:hit.id,enemyHpBefore:hpBefore,enemyHpAfter:hpBefore-1,beforeState:copy(enemy.enemyState1074),
+   heroConditions:[],enemyConditions:copy(enemy.conditions)};
+  const response=await a.wait(request(stormId,{stormwovenReprisal:checkpoint}),
+   message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.id===stormId);
+  assert.equal(response.data.used,true);assert.equal(response.data.tidalPullOffered,true);
+  const offered=await a.wait(request(tidalId,{phaseTidalPull1061:{sourceId:stormId}}),
+   message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data?.id===tidalId);
+  assert.equal(offered.data.hero,'Aldric');assert.equal(offered.data.ability,'EQ034.TidalPull');
+  const select={id:tidalId,optionId:'1,0'};
+  assert.equal((await b.wait(b.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.data?.id===tidalId)).type,'ENEMY_CHOICE_REJECTED1074');
+  const moved=await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',select),
+   message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.id===tidalId);
+  assert.deepEqual(moved.data.phaseTidalPull1061,{enemyId,destination:'1,0',turn:activationToken});
+  assert.equal(W.damageEnemy(game,enemy,1,{attackerId:'Aldric',attackerKind:'hero',isAttack:false,damageType:'Lightning'}).damage,1);
+  W.markStormwoven(game,'Aldric');
+  const move=Trident.record(game,'Aldric',enemy,{eventId:`${stormId}:tidal`,hpBefore,enemyTurn:activationToken});
+  assert.ok(move);
+  assert.equal(Trident.decide(game,'Aldric',{offerId:move.id,destination:'1,0'},{enemyTurn:activationToken}).moved,true);
+  game[Trident.phaseProofField]={[stormId]:moved.data.phaseTidalPull1061};
+ }
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const [claws]=hitPlan.effects;
+ assert.equal(W.apply(game,claws),true);
+ assert.match((await commit()).data.reason,/canceled Enemy ability/);
+ W.S.remove(W.S.body(game,'Aldric'),'Bleeding');
+ W.state(game).effects=W.state(game).effects.filter(effect=>effect.ability!==proof.ability);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.hp,7);
+ assert.equal(W.S.has(W.S.body(saved,'Aldric'),'Bleeding'),false);
+ assert.equal(one(saved).hp,tidal?15:16);
+ assert.equal(W.find(saved,enemyId,false)?.key,tidal?'1,0':'0,0');
+ assert.equal(one(saved).statusDurations33628.Bleeding.duration,'Until removed.');
+ assert.equal(saved.heroRuntimeStates.Vaelis.discard[0].uid,card.uid);
+ assert.equal(saved[Rule.proofField],undefined);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.hp,7);
+ assert.equal(one(joined).hp,tidal?15:16);
+ assert.equal(W.find(joined,enemyId,false)?.key,tidal?'1,0':'0,0');
+ assert.equal(one(joined).statusDurations33628.Bleeding.duration,'Until removed.');
+});

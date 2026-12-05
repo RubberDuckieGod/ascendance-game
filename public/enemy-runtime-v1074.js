@@ -452,17 +452,17 @@ function heroTarget(h){const p=window.heroPos(h);return {id:h,name:window.heroDi
 function choose(en,persist=false){const ctx=context(en),target=B.chooseTarget(ctx);if(persist&&target&&B.strategies[W.enemyId(en)]?.focus)(en.enemyState1074??={}).behaviorTargetId=target.id;return target?{...target,...heroTarget(target.id)}:null}
 function suppressed(h){return W.heroEffects(G(),h,'suppressDefense').length>0}
 function sourceEffects(en,hook,args=[],extra={}){return W.run(G(),en,hook,args,options(extra))}
-async function prepareSpellReflection1061(game,en,plan){
+async function prepareSpellReflection1061(game,en,plan,hit){
  const rule=window.ascSpellReflection1061,decisions=new Map(),source=W.find(game,en,false);
  const phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
  if(!online()||!phaseTxnId||!source||!en.roomEnemyId3301)return decisions;
- for(const group of rule.groups(game,plan)){
+ for(const group of rule.groups(game,plan,hit)){
   const offer=rule.offer(game,group.targets);
   if(!offer)continue;
   const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:rule.hero,sourceUid:en.roomEnemyId3301,
    sourceHash1074:C.source.sha256,spellReflection1061:{...group,cardUid:offer.cardUid,enemyKey:source.key,
-    activationToken:en.enemyState1074?.activationToken,
+    activationToken:en.enemyState1074?.activationToken,...(hit?{hit}:{}),
     ...(route?.token===phaseTxnId&&route.keys.at(-1)===source.key?{route:route.keys}:{})}});
   const answer=await wait;
   if(G()!==game)throw Error('The room changed before Spell Reflection could be settled.');
@@ -898,7 +898,18 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  const after=heroCurrentHp(target.id),dealt=Math.max(0,before-after);
  const tidalReprisal=dealt>0&&queueStormwoven(game,en,target.id,before,after);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
- enemyAfterDamage322(en,p,target,dealt);
+ const reflectClaws=dealt>0&&after>0&&handles(en)&&W.enemyId(en)==='E028'&&
+  online()&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&
+  window.ascSpellReflection1061.offer(game,[target.id]);
+ const hitId=reflectClaws&&enemyHitId1061(en);
+ if(hitId){
+  const ctx=context(en,{attack:{...enemyAttack.meta,damage:dealt}}),defender=ctx.heroes.find(hero=>hero.id===target.id);
+  const plan=A.afterDamage(ctx,defender,dealt);
+  const reflections=await prepareSpellReflection1061(game,en,plan,
+   {id:hitId,defender:target.id,before,after,heroKey:defender?.key,sourceHp:num(en.hp)});
+  W.applyPlan(game,en,plan,options({filterEffects:(source,effects)=>filterEffects(source,effects,reflections)}));
+  settleSpellReflection1061(game,en,reflections);
+ }else enemyAfterDamage322(en,p,target,dealt);
  if(tidalReprisal)await stormwovenReprisal(tidalReprisal);
  if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
