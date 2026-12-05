@@ -2871,7 +2871,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  if(JSON.stringify(cmd.state||{}).length>8*1024*1024)return {error:'Quest setup state is too large.'};
  if(questTransition33626.chapterContinuation(g,cmd.quest)){
   ensureExploreStore3305(r);
-  if(Object.keys(r.explorePending3305||{}).length)return {error:'Resolve the current prompt before continuing to Eldergrove.'};
+  if(Object.keys(r.explorePending3305||{}).length)return {error:'Resolve the current prompt before continuing.'};
  }
  const prepared=questTransition33626.validate(g,cmd.state,cmd);if(prepared.error)return prepared;
  ensureCombatStore3301(r);ensureHeroStore3303(r);ensureResourceStore3310(r);ensureExploreStore3305(r);ensurePhaseStore3311(r);

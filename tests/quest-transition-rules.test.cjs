@@ -877,3 +877,47 @@ test('only a same-instance settled Mountain Heart victory can continue to the au
   const invalid=clone(next);change(invalid);assert.ok(rules.validate(old,{game:invalid},cmd).error);
  }
 });
+
+test('only an earned same-campaign Goblin King victory can continue to the authored Q025 opening',()=>{
+ const {before}=fixture(),c=before.campaign;
+ const victory={quest:'Q012',event:'WE004',outcome:'Completed',day:3};
+ Object.assign(c,{currentQuest:'Q012',activeEvent:'WE004',day:4,downtime:true,campaignEnded:true,
+  questStatus:{Q012:'Completed'},history:[victory],lastQuestOutcome:victory,heroFates:{},
+  q012Trophies1061:{quest:'Q012',event:'WE004',instance:c.instanceId32537,day:3,source:'Q012-victory',
+   items:{LT094:{status:'awarded',hero:'Garruk'}}}});
+ before.inventory.Garruk=[{key:'loot:LT094',id:'LT094',kind:'loot',qty:1}];
+ before.partyQuestItems=['LT134','LT135'];
+ before.equipped.Garruk={Weapon:'EQ057',Accessory:[]};
+ before.explosiveCrossbow1061={EQ057:true};
+ for(const quest of ['Q001','Q013','Q024','Q026','Q036','Q037'])assert.equal(rules.available(before,quest),false,quest);
+ assert.equal(rules.available(before,'Q025'),true);
+ for(const change of [g=>delete g.campaign.q012Trophies1061,g=>g.campaign.instanceId32537='DIFFERENT',
+  g=>g.campaign.questStatus.Q012='Failed',g=>g.campaign.afterQuestExplore32920={active:true},g=>g.campaign.downtime=false]){
+  const ineligible=clone(before);change(ineligible);assert.equal(rules.available(ineligible,'Q025'),false);
+ }
+ const next=clone(before);Object.assign(next,rules.canonicalResources(before,'Q025').values);
+ next.round=1;next.tiles={'0,0':{id:'L088',name:'Ironhaven',enemies:[]}};
+ const mineIds=['L095','L096','L097'];
+ next.pool=['L089','L090','L091','L093','L094',...mineIds,'L098'].map(id=>({id}));
+ Object.assign(next.campaign,{currentQuest:'Q025',downtime:false,c34Quest:{id:'Q025',resolved:false,
+  counters:{collapse:0},flags:{optional:{},transformed:false,revealed:{L088:true}},
+  objectives:Object.fromEntries(mineIds.map(loc=>[`${loc}#0`,{loc,hp:1,max:1}]))}});
+ for(const st of Object.values(next.heroRuntimeStates))Object.assign(st,{x:0,y:0,hp:5});
+ rules.applyChapterContinuation(before,next,'Q025');
+ const command={fromQuest:'Q012',quest:'Q025'};
+ const accepted=rules.validate(before,{game:next},command);
+ assert.equal(accepted.error,undefined);
+ const game=accepted.state.game;
+ for(const field of ['partyHeroes','inventory','equipped','explosiveCrossbow1061','gold','levels','xp',
+  'equipmentDecks','lootDeck','lootDiscard','partyQuestItems'])assert.deepEqual(game[field],before[field],field);
+ assert.deepEqual(game.campaign.questStatus,{Q012:'Completed',Q025:'Available',Q026:'Available',Q027:'Available'});
+ assert.equal(game.campaign.c3Instability,2);
+ assert.equal(game.campaign.campaignEnded,false);
+ assert.deepEqual(game.campaign.q012Trophies1061,before.campaign.q012Trophies1061);
+ for(const change of [g=>g.pool.pop(),g=>g.campaign.c3Instability=0,g=>g.campaign.c34Quest.counters.collapse=1,
+  g=>g.campaign.c34Quest.objectives['L095#0'].hp=0,g=>g.inventory.Garruk=[]]){
+  const invalid=clone(next);change(invalid);assert.ok(rules.validate(before,{game:invalid},command).error);
+ }
+ const stale=clone(next);delete stale.explosiveCrossbow1061;
+ assert.deepEqual(rules.validate(before,{game:stale},command).state.game.explosiveCrossbow1061,{EQ057:true});
+});
