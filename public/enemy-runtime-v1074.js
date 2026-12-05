@@ -3243,6 +3243,20 @@ function localLucienStorm1061(request){
   return result;
  }finally{damageDepth--;scheduleDrain()}
 }
+function localPerfectSequence1061(request){
+ const game=G(),hero='Kael';
+ if(!game||boundObjectiveRoom()||controlledHero()!==hero)return {error:'Start Kael’s own Hero turn.'};
+ damageDepth++;
+ try{
+  const result=window.ascKaelPerfectSequence1061.resolve(game,hero,request,options({
+   turnHero:game.activeHero,pending:busy()||window.ascHealingSummonsRules33627?.hasPending(game,hero),
+   commandId:crypto.randomUUID(),credit:enemy=>window.creditKill3259(hero,enemy,'Perfect Sequence')}));
+  if(result.error)return result;
+  if(result.enemyDamage.some(hit=>hit.removed)){window.checkQ001Objective?.();window.checkGenericQuestObjective?.()}
+  render();mpScheduleState();
+  return result;
+ }finally{damageDepth--;scheduleDrain()}
+}
 async function kaelBeyondMotion1061(request){
  const gg=G(),hero='Kael';
  if(!gg||controlledHero()!==hero||boundObjectiveRoom()&&!online())return {error:'Start Kael’s own Hero turn.'};
@@ -3271,7 +3285,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,q072Ward,q072WardEligibility,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
