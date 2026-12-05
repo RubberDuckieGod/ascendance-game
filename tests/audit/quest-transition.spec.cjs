@@ -2772,6 +2772,108 @@ function prepareEclipseWithEarnedCovenant(source){
 }
 const oasisShrine=(page,id)=>page.locator(`#questObjectiveStatus button[data-q065-shrine="${id}"]`);
 
+function prepareFirstDawnPrism({afterGuard=false}={}){
+ const party=[...g.partyHeroes];
+ init('Q068',party);
+ const forge={event:'WE023',quest:'Q067',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'first-dawn-prism-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'first-dawn-prism-native',currentQuest:'Q068',activeEvent:'WE023',day:2,downtime:false,
+  questStatus:{Q067:'Completed',Q068:'Available',Q069:'Available'},lastQuestOutcome:forge,history:[forge],
+  afterQuestExplore32920:{active:false,quest:'Q067'},afterQuestExploreDismissed32920:{Q067:true},c6Sunfall:4});
+ g.activeHero='Aldric';g.round=3;g.phase='Hero Phase';g.actions=6;g.partyQuestItems=[];
+ g.tiles['0,0'].enemies=[];
+ if(afterGuard){
+  for(const id of ['L221','L225','L226']){
+   const index=g.pool.findIndex(tile=>tile.id===id),tile=g.pool[index];
+   const [placement]=legal(tile,heroPos('Aldric'));
+   if(!placement)throw Error(`Missing legal route to ${id}`);
+   g.tiles[key(placement.x,placement.y)]={...tile,edges:placement.edges,visited:true,revealed:true,revealResolved:true,enemies:[]};
+   g.pool.splice(index,1);g.hero={x:placement.x,y:placement.y};
+   g.campaign.c56Quest.flags.revealed[id]=true;
+  }
+  for(const id of ['L204#0','L221#0'])g.campaign.c56Quest.objectives[id].hp=0;
+ }else{
+  const observatory=g.pool.find(card=>card.id==='L221');
+  observatory.enc=false;
+ }
+}
+function inspectFirstDawnPrism(game=g){
+ const c=game.campaign;
+ return {quest:c.currentQuest,sunfall:c.c6Sunfall,objectives:Object.fromEntries(Object.entries(c.c56Quest.objectives).map(([id,row])=>[id,row.hp])),
+  items:game.partyQuestItems,status:c.questStatus.Q068,beacon:c.c6DawnBeaconRestored===true};
+}
+const dawnPrism=(page,id)=>page.locator(`#questObjectiveStatus button[data-q068-prism="${id}"]`);
+
+test('First Dawn Prism LT188: solo Explore links Temple to Observatory and both paid Prisms carry into Q069',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbySetMultiplayerControls('local','DAWN-PRISM-SOLO','Aldric');lobbyClose();render()},prepareFirstDawnPrism.toString());
+ await expect(dawnPrism(page,'L204#0')).toBeEnabled();
+ await dawnPrism(page,'L204#0').click({timeout:5000});
+ const found=await page.evaluate(()=>g.pool.filter(tile=>legal(tile,heroPos('Aldric')).length).map(tile=>tile.id));
+ expect(found).toEqual(['L221']);
+ await page.locator('#explore').click({timeout:5000});
+ await page.waitForFunction(()=>pLoc?.id==='L221',null,{timeout:5000}).catch(async error=>{
+  const trace=await page.evaluate(()=>({pending:pLoc?.id,at:g.hero,actions:g.actions,log:g.adventureLog.slice(0,10)}));
+  throw new Error('The Observatory Explore did not open: '+JSON.stringify(trace),{cause:error});
+ });
+ await page.locator('#placements button').first().click({timeout:5000});
+ const site=await page.evaluate(()=>Object.keys(g.tiles).find(key=>g.tiles[key].id==='L221'));
+ await page.locator(`#board .tile[data-key="${site}"] .tname`).click({timeout:5000});
+ await page.locator('#firstVisitDialog1061').getByRole('button',{name:'Decline this feature',exact:true}).click({timeout:5000});
+ await expect(dawnPrism(page,'L221#0')).toBeEnabled();
+ await dawnPrism(page,'L221#0').click({timeout:5000});
+ await expect.poll(()=>page.evaluate(inspectFirstDawnPrism)).toMatchObject({status:'Completed',sunfall:3,beacon:true,items:['LT188']});
+ await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click({timeout:5000});
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q069/}).click({timeout:5000});
+ await page.locator('#questNarrativeBegin3341').click({timeout:5000});
+ await expect.poll(()=>page.evaluate(inspectFirstDawnPrism)).toMatchObject({quest:'Q069',items:['LT188'],objectives:{'L227#0':1,'L227#1':2,'L229#0':2}});
+});
+
+test('First Dawn Prism LT188: room pays for the cleared Eclipse Stair and keeps one earned item across rejoin',async({browser})=>{
+ const party=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,
+  prepare:prepareFirstDawnPrism,prepareArgs:{afterGuard:true}});
+ const [host,peer]=party.pages;
+ try{
+  await claimBreakwaterTurn(host,'Aldric');
+  const view=async page=>page.evaluate(inspectFirstDawnPrism,await canonical(page));
+  expect(await view(host)).toMatchObject({status:'Available',sunfall:4,items:[],objectives:{'L204#0':0,'L221#0':0,'L226#0':1}});
+  await dawnPrism(host,'L226#0').click({timeout:5000});
+  const earned={status:'Completed',sunfall:3,beacon:true,items:['LT188'],objectives:{'L204#0':0,'L221#0':0,'L226#0':0}};
+  await expect.poll(()=>view(host),{timeout:12000}).toMatchObject(earned);
+  await rejoinBeaconOrChains(peer,party.code,'Q068');
+  await expect.poll(()=>view(peer)).toMatchObject(earned);
+ }finally{await party.close()}
+});
+
+function prepareFinalEclipseRecovery(){
+ init('Q072',[...g.partyHeroes]);
+ const core=LOCS.find(tile=>tile.id==='L234');
+ g.tiles={'0,0':{...core,revealed:true,visited:true,revealResolved:true,enemies:[]}};
+ Object.assign(g.campaign,{instanceId32537:'first-dawn-prism-finale-native',currentQuest:'Q072',activeEvent:'WE024',day:1,
+  questStatus:{Q072:'Available'},c6Sunfall:6,history:[],downtime:false});
+ g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0,hp:4});g.hp=5;g.partyQuestItems=['LT188'];
+ g.activeHero='Aldric';g.round=3;g.phase='Hero Phase';g.actions=3;
+}
+test('First Dawn Prism LT188: Q072 room Rest shows one cancellation and one ordinary reduction after rejoin',async({browser})=>{
+ const party=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,prepare:prepareFinalEclipseRecovery});
+ const [host,peer]=party.pages;
+ const rest=page=>page.getByRole('button',{name:'Rest · 2 Actions',exact:true});
+ const read=async page=>{
+  const {hp,lyra,campaign,partyQuestItems}=await canonical(page);
+  return {aldric:hp,lyra:lyra.hp,receipt:campaign.eclipseRecovery1061,items:partyQuestItems};
+ };
+ try{
+  await claimBreakwaterTurn(host,'Aldric');
+  await rest(host).click({timeout:5000});
+  await expect.poll(()=>read(host)).toMatchObject({aldric:8,lyra:4,receipt:{heroes:['Aldric'],prism:true},items:['LT188']});
+  await rejoinBeaconOrChains(peer,party.code,'Q072');
+  await host.locator('#pass32521').click({timeout:5000});
+  await claimBreakwaterTurn(peer,'Lyra');
+  await rest(peer).click({timeout:5000});
+  await expect.poll(()=>read(peer)).toMatchObject({aldric:8,lyra:6,receipt:{heroes:['Aldric','Lyra'],prism:true},items:['LT188']});
+ }finally{await party.close()}
+});
+
 test('Oasis Covenant Seal: solo paid Echo Shrines earn one Seal and remove one Palace Ward',async({page})=>{
  await open(page);
  await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareOasisCovenant.toString());

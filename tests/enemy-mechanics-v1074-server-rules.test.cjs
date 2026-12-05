@@ -34,6 +34,36 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+test('LT188 Q068 authenticates ordinary Explore on each authored Dawn Prism route link and repairs a saved pool',async()=>{
+ const file=path.resolve(__dirname,'../public/campaign56-3350.js');
+ const line=fs.readFileSync(file,'utf8').split('\n').find(row=>row.startsWith('const C56_LOCATIONS='));
+ const cards=Object.fromEntries(JSON.parse(line.slice('const C56_LOCATIONS='.length,-1)).map(card=>[card.id,card]));
+ for(const [from,to,blocked] of [['L204','L221','L226'],['L221','L225','L226'],['L225','L226','L227']]){
+  const {a}=await room('E001',{setup(g){
+   Object.assign(g.campaign,{currentQuest:'Q068',activeEvent:'WE023',c6Sunfall:4,questStatus:{Q068:'Available'}});
+   g.campaign.c56Quest={id:'Q068',resolved:false,flags:{revealed:{[from]:true}},
+    objectives:Object.fromEntries(['L204','L221','L226'].map(loc=>[loc+'#0',{loc,max:1,hp:1}]))};
+   g.tiles={'0,0':{...cards[from],visited:true,revealed:true,enemies:[]}};
+   g.pool=['L218','L221','L226','L227'].filter(id=>id!==from).map(id=>cards[id]);
+  }});
+  const initial=(await a.canonical()).data.game;
+  assert.equal(initial.pool.filter(tile=>tile.id==='L225').length,Number(from!=='L225'));
+  const draw=id=>a.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:[id]});
+  assert.equal((await draw(blocked)).type,'EXPLORATION_COMMAND_REJECTED');
+  const offer=await draw(to);
+  assert.equal(offer.type,'EXPLORATION_COMMAND_ACK',offer.data.reason);
+  const tile=offer.data.result.pending.tile,placement=require('../server/scout-kit-explore-1061.js').legalPlacements(initial,'Lyra',tile)[0];
+  assert.equal(tile.id,to);
+  const bad=await a.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:to,...placement,edges:{N:0,E:0,S:0,W:0}});
+  assert.equal(bad.type,'EXPLORATION_COMMAND_REJECTED');
+  const done=await a.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:to,...placement});
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  const after=(await a.canonical()).data.game;
+  assert.equal(after.tiles[`${placement.x},${placement.y}`].id,to);
+  assert.equal(after.lyra.actions,initial.lyra.actions-1);
+ }
+});
+
 test('LT188 Q068 authenticates the last paid Dawn Prism, save rollback and one completion',async()=>{
  const name='LT188-Q068-PAID',file=path.join(dir,name+'.json'),seed=fixture('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q068',activeEvent:'WE023',day:2,c6Sunfall:6,questStatus:{Q068:'Available'}});
