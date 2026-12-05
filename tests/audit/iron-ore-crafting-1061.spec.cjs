@@ -9,6 +9,8 @@ const { once } = require('node:events');
 
 const sword = { id: 'CR001', name: 'Iron Shortsword', result: 'EQ002', gold: 10,
   materials: [['LT031', 'Iron Ore', 2], ['LT034', 'Coal', 1]] };
+const mace = { id: 'CR004', name: 'Iron Mace', result: 'EQ021', gold: 12,
+  materials: [['LT031', 'Iron Ore', 2], ['LT041', 'Oak Timber', 1]] };
 const spear = { id: 'CR005', name: 'Iron Spear', result: 'EQ029', gold: 10,
   materials: [['LT031', 'Iron Ore', 1], ['LT041', 'Oak Timber', 2]] };
 const caltrops = { id: 'CR138', name: 'Caltrops', result: 'LT021', gold: 5,
@@ -97,7 +99,7 @@ function fixture(page, recipe, hero, party, siteId) {
 }
 
 function inspect(hero, game = g) {
-  const quantities = rows => Object.fromEntries(['LT031', 'LT034', 'LT032', 'LT041', 'LT049', 'EQ002', 'EQ029', 'LT021'].map(id => [id,
+  const quantities = rows => Object.fromEntries(['LT031', 'LT034', 'LT032', 'LT041', 'LT049', 'EQ002', 'EQ021', 'EQ029', 'LT021'].map(id => [id,
     (rows || []).filter(row => row.id === id).reduce((total, row) => total + Number(row.qty), 0),
   ]));
   return {
@@ -230,7 +232,22 @@ function request(page, data) {
   }), data);
 }
 
-roomTest('LT031 Iron Ore crafting settles once and persists across room rejoin', async ({ browser, server }) => {
+roomTest('CR004 Iron Mace solo Forge spends the printed inputs and transfers one physical Common card', async ({ page, server }) => {
+  await page.goto(server.url, { waitUntil: 'domcontentloaded' });
+  await ready(page);
+  await fixture(page, mace, 'Aldric', ['Aldric'], 'L000');
+  await openDowntime(page);
+  await chooseCraft(page, 'Aldric');
+  const card = await recipeCard(page, mace);
+  const before = await page.evaluate(inspect, 'Aldric');
+  const expected = resultOf(before, mace);
+  await card.getByRole('button', { name: 'Craft', exact: true }).click();
+  await expect.poll(() => page.evaluate(inspect, 'Aldric')).toEqual(expected);
+  expect(inspect('Aldric', (await exportSave(page)).state.game)).toEqual(expected);
+});
+
+for(const recipe of [sword,mace])roomTest(recipe===sword?'LT031 Iron Ore crafting settles once and persists across room rejoin':
+  'CR004 Iron Mace two-client Forge transfers one Common card and preserves its receipt on replay and rejoin', async ({ browser, server }) => {
   test.setTimeout(60000);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   try {
@@ -241,25 +258,25 @@ roomTest('LT031 Iron Ore crafting settles once and persists across room rejoin',
       if (message.type === 'DOWNTIME_COMMAND' && message.data.op === 'CRAFT_RECIPE') frames.push(message.data);
     }));
     await Promise.all([peer, actor].map(async page => { await page.goto(server.url, { waitUntil: 'domcontentloaded' }); await ready(page); }));
-    const saved = await fixture(peer, sword, 'Lyra', ['Aldric', 'Lyra'], 'L000');
+    const saved = await fixture(peer, recipe, 'Lyra', ['Aldric', 'Lyra'], 'L000');
     const code = `IRONORE${Date.now()}`, file = path.join(server.dir, `${code}.json`);
     fs.writeFileSync(file, JSON.stringify({ room: code, state: saved }));
     await join(peer, code, 'Aldric');
     await join(actor, code, 'Lyra');
     await openDowntime(actor);
     await chooseCraft(actor, 'Lyra');
-    const card = await recipeCard(actor, sword);
+    const card = await recipeCard(actor, recipe);
     const before = await actor.evaluate(inspect, 'Lyra');
-    const expected = resultOf(before, sword);
+    const expected = resultOf(before, recipe);
     await card.getByRole('button', { name: 'Craft', exact: true }).click();
     for (const page of [actor, peer]) await expect.poll(() => page.evaluate(inspect, 'Lyra')).toEqual(expected);
 
     const [command] = frames;
-    expect(command).toMatchObject({ hero: 'Lyra', type: 'CraftRecipe', recipeId: 'CR001' });
+    expect(command).toMatchObject({ hero: 'Lyra', type: 'CraftRecipe', recipeId: recipe.id });
     const persisted = () => JSON.parse(fs.readFileSync(file, 'utf8')).state.game;
     expect(inspect('Lyra', persisted())).toEqual(expected);
     expect(persisted().downtimeAuthority33622.commands[command.id].result).toMatchObject({
-      recipeId: 'CR001', goldSpent: 10, materials: [{ id: 'LT031', qty: 2 }, { id: 'LT034', qty: 1 }],
+      recipeId: recipe.id, goldSpent: recipe.gold, materials: recipe.materials.map(([id,,qty])=>({id,qty})),
     });
     expect((await request(peer, { ...command, id: `${command.id}-peer` })).type).toBe('DOWNTIME_COMMAND_REJECTED');
     expect((await request(actor, command)).data.duplicate).toBe(true);

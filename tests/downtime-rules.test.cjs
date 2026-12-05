@@ -755,6 +755,7 @@ test('Actual Craft spends materials and Gold atomically and creates the authored
 const stockedForgeRecipes=[
  ['CR001','EQ002','Common','I',10,2,[['LT031',2],['LT034',1]]],
  ['CR003','EQ014','Common','I',12,2,[['LT031',2],['LT041',1]]],
+ ['CR004','EQ021','Common','I',12,2,[['LT031',2],['LT041',1]]],
  ['CR005','EQ029','Common','I',10,2,[['LT031',1],['LT041',2]]],
  ['CR010','EQ004','Uncommon','II',30,3,[['LT039',2],['LT049',1]]],
  ['CR012','EQ022','Uncommon','II',35,3,[['LT039',2],['LT043',1]]],
