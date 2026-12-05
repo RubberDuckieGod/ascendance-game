@@ -8,7 +8,7 @@ const workbook=require('../audit/workbook-reference-v10.52.json');
 
 const ore='LT031';
 const recipes=workbook.sheets['Crafting Recipes'].filter(row=>row['Required Materials'].includes(ore));
-const stockedIronGear=new Set(['CR001','CR003','CR005','CR009']);
+const stockedIronGear=new Set(['CR001','CR003','CR004','CR005','CR009']);
 const loot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
 const quantity=(g,hero,id)=>g.inventory[hero].filter(row=>row.id===id).reduce((sum,row)=>sum+row.qty,0);
 function materials(row){
