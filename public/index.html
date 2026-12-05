@@ -2574,10 +2574,10 @@ function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
 function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.())}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
-function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
-function displayedRequiredConnection(t){if(g.campaign?.currentQuest==='Q003'&&t.id==='L049')return 'Ancient Ruins';return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
+function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)}
+function displayedRequiredConnection(t){if(g.campaign?.currentQuest==='Q003'&&t.id==='L049')return 'Ancient Ruins';if(g.campaign?.currentQuest==='Q047'&&t.id==='L159')return 'Reveal Briar Descent, Choking Rootway, and Spore Cavern';if(g.campaign?.currentQuest==='Q047'&&t.id==='L160')return 'Reach Bloom Gate, then connect here';return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
 function requiredSatisfied(t,x,y,e,origin){
- const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e);
+ const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e)??rules?.q045RequiredConnection(g,t,x,y,e)??rules?.q047RequiredConnection(g,t,x,y,e);
  if(route!=null)return route;
  if(!t.required)return true;
  for(let d of DIR){if(!e[d])continue;let [dx,dy]=V[d],n=g.tiles[key(x+dx,y+dy)];if(n&&(n.name===t.required||envTerms(n).includes(t.required)))return true}
@@ -2596,7 +2596,7 @@ function touchingLegal(t,x,y,e,exploreDir){
  }
  return true
 }
-function legal(t,origin=activePos()){if(window.ascQ004ScoutJournal1061?.available(g,t,{legacyAccepted:!!pLoc&&t===pLoc})===false)return [];if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
+function legal(t,origin=activePos()){if(window.ascQ004ScoutJournal1061?.available(g,t,{legacyAccepted:!!pLoc&&t===pLoc})===false)return [];if(window.ascLocationQuestRules33627?.q035LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q038LocationAvailable(g,t)===false||window.ascLocationQuestRules33627?.q047LocationAvailable(g,t)===false)return [];if(t?.id&&Object.values(g.tiles||{}).some(placed=>placed?.id===t.id))return [];let a=[],originTile=g.tiles[key(origin.x,origin.y)];if(!originTile)return a;DIR.forEach(d=>{
  if(!originTile.edges[d])return;
  let [dx,dy]=V[d],x=origin.x+dx,y=origin.y+dy;
  if(g.tiles[key(x,y)])return;
@@ -10291,6 +10291,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(moves.some(event=>event.towerCharge1061>0))window.ascRoomTurn33618?.commitSpent(mpRole,'tower-shield-move-payment');
      else if(window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&moves.some(event=>event.ordinaryPaid1061))
        window.ascRoomTurn33618?.commitSpent(mpRole,'skullcrusher-move-payment');
+     else if(moves.some(event=>event.q047Choked&&!event.moveGrant1061))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'q047-choked-move-payment');
      const data={id:commandId(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,enemyMoves1074,enemyDamageEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256,...(reinforcedVolatile1061?{reinforcedVolatile1061:reinforcedVolatile1061.used}:{})};if(reinforcedVolatile1061)volatileReinforcedClaims1061.delete(g);delete g.pendingEnemyMoves1074;delete g.pendingEnemyHeroEffects1074;sendBefore.call(this,'HERO_COMMAND',data);diag('HERO_COMMAND_SENT_3303',{id:data.id,round:data.round,reason,changes});baseline=scan();return true}finally{flushLock=false}
  }
  mpSend=function(type,data={}){if(type==='STATE'&&remote())flush('before-state');return sendBefore.apply(this,arguments)};

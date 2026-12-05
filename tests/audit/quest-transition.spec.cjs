@@ -4162,3 +4162,116 @@ test('Heartseed Ward: the distinct Free Spirits Allied record reaches Q048 with 
   await expect.poll(()=>peer.evaluate(inspectHollowBloom)).toMatchObject(expected);
  }finally{await connected.close()}
 });
+
+function prepareHeartseedCoreVictory(){
+ init('Q045',['Aldric']);
+ const campaign=g.campaign,cathedral=LOCS.find(location=>location.id==='L155');
+ const prior={event:'WE015',quest:'Q043',day:1,outcome:'Completed'};
+ Object.assign(campaign,{instanceId32537:'heartseed-core-victory',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'heartseed-core-victory',activeEvent:'WE015',day:2,downtime:false,
+  questStatus:{Q043:'Completed',Q044:'Available',Q045:'Available'},history:[prior],lastQuestOutcome:prior,c4Blight:3});
+ g.partyQuestItems=[];g.tiles['1,0']={...structuredClone(cathedral),enemies:[],revealed:true,visited:true,revealResolved:true};
+ genericQuestReveal(g.tiles['1,0'],1,0);
+ const hp=Object.values(campaign.c34Quest.objectives),boss=g.tiles['1,0'].enemies.find(e=>ascEnemyWorld1074.enemyId(e)==='E084');
+ if(!boss||hp.length!==3)throw Error('Expected the authored solo Green Cathedral boss and three Feeding Roots.');
+ for(const row of hp.slice(0,-1))row.hp=0;
+ g.tiles['1,0'].enemies=[boss];boss.hp=1;
+ g.hero={x:1,y:0};g.activeHero=g.turnHero='Aldric';g.actions=3;g.round=3;g.phase='Hero Phase';
+ g.equipped.Aldric.Weapon='EQ008';
+}
+
+function prepareHeartseedCoreRoute({checkpoint=true,core=true}={}){
+ if(checkpoint){
+  const heroes=[...g.partyHeroes];init('Q047',heroes);
+  g.campaign.instanceId32537='heartseed-core-saved-room';g.campaign.activeEvent='WE016';
+  g.campaign.questStatus.Q047='Available';g.partyQuestItems=core?['LT177']:[];
+ }
+ const quest=g.campaign.c34Quest;
+ for(const [location,tileKey] of [['L157','0,-1'],['L158','0,-2']]){
+  const tile=g.pool.find(row=>row.id===location);
+  if(!tile)throw Error('Missing the authored Briar Path tile '+location);
+  g.tiles[tileKey]={...structuredClone(tile),enemies:[],revealed:true,visited:true,revealResolved:true};
+  quest.flags.revealed[location]=true;
+ }
+ g.pool=g.pool.filter(tile=>!['L157','L158'].includes(tile.id));
+ g.hero={x:0,y:-1};
+ if(g.partyHeroes.includes('Lyra'))Object.assign(g.lyra,{x:0,y:-1});
+ ascPartyResourceExtras1058.ext(g).entered={'0,-1':true,'0,-2':true};
+ quest.counters.pursuit=1;g.round=g.partyHeroes.length===1?3:2;g.phase='Hero Phase';g.actions=3;
+}
+
+function heartseedCoreView(game=g){
+ const q=game.campaign.c34Quest;
+ return {quest:game.campaign.currentQuest,status:game.campaign.questStatus[game.campaign.currentQuest],
+  round:game.round,phase:game.phase,pursuit:q.counters?.pursuit,items:game.partyQuestItems,
+  where:[game.hero.x,game.hero.y],actions:game.actions,receipt:game.enemyRules1074?.markerReceipts?.heartseedCoreRoute??null,
+  choked:Object.values(game.tiles).filter(tile=>tile.c34Choked&&tile.enemyChoked1074).map(tile=>tile.id),
+  roots:Object.values(q.objectives).map(root=>root.hp),
+  e084:Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E084')?.hp??0};
+}
+
+const coreRouteReceipt=(round)=>({item:'LT177',round,hero:'Aldric',from:'0,-1',to:'0,0',markerId:'Q047-Pursuit-Choked-2',direction:'enter'});
+
+test('Heartseed Core: the actual Treant victory awards the Core, then its first Choked route waiver persists in a solo save',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{(0,eval)('('+source+')')();lobbyClose();render()},prepareHeartseedCoreVictory.toString());
+ const root=page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/});
+ await expect.poll(()=>page.evaluate(heartseedCoreView)).toMatchObject({quest:'Q045',roots:[0,0,1],e084:1,items:[],actions:3});
+ await root.click();
+ await expect.poll(()=>page.evaluate(heartseedCoreView)).toMatchObject({quest:'Q045',roots:[0,0,0],e084:1,items:[],actions:2});
+ await page.locator('#attack').click();
+ await expect.poll(async()=>{await declineEnemyReaction(page);return page.evaluate(heartseedCoreView)}).toMatchObject({quest:'Q045',status:'Completed',e084:0,items:['LT177']});
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click();
+ await page.locator('#questTransition').getByRole('button',{name:'Advance to WE016',exact:true}).click();
+ await beginBeaconOrChains(page,'Q047');
+ await page.evaluate(prepareHeartseedCoreRoute,{checkpoint:false});
+ await page.evaluate(()=>render());
+ await page.locator('#pass32521').click();
+ const measure=()=>page.evaluate(heartseedCoreView);
+ await expect.poll(measure).toMatchObject({quest:'Q047',round:4,pursuit:2,choked:['L156'],receipt:null});
+ const before=await measure();expect(before.actions).toBeGreaterThanOrEqual(3);
+ await page.evaluate(()=>move(0,0));
+ const used=coreRouteReceipt(4);
+ await expect.poll(measure).toMatchObject({where:[0,0],actions:before.actions-1,receipt:used,items:['LT177'],choked:['L156']});
+ const save=await page.evaluate(()=>buildSaveFile('The Briar Path — Heartseed Core used'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},save);
+ await expect.poll(measure).toMatchObject({where:[0,0],actions:before.actions-1,receipt:used});
+ await page.evaluate(()=>move(0,-1));
+ await expect.poll(measure).toMatchObject({where:[0,-1],actions:before.actions-3,receipt:used,items:['LT177']});
+});
+
+test('Heartseed Core: a real room pays the next Choked route tax and its one waiver survives command replay and peer rejoin',async({browser})=>{
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareHeartseedCoreRoute,restoreRound:2});
+ const [host,peer]=connected.pages;
+ const read=async()=>host.evaluate(heartseedCoreView,await canonical(host));
+ try{
+  await claimDeepheartTurn(host,'Aldric');
+  await finishDeepheartRound(connected);
+  await expect.poll(read).toMatchObject({round:3,pursuit:2,where:[0,-1],choked:['L156'],receipt:null});
+  const before=await read();
+  await host.evaluate(()=>{
+   const send=mpSocket.send;
+   mpSocket.send=function(packet){
+    const {type,data}=JSON.parse(packet);
+    if(type==='HERO_COMMAND'&&data.enemyMoves1074?.some(move=>move.q047Choked))window.heartseedCoreMove=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+   move(0,0);
+  });
+  const used=coreRouteReceipt(3);
+  await expect.poll(read).toMatchObject({where:[0,0],actions:before.actions-1,receipt:used,items:['LT177']});
+  await expect.poll(()=>peer.evaluate(heartseedCoreView)).toMatchObject({where:[0,0],receipt:used});
+  const replay=await host.evaluate(()=>{const at=questPackets.length,id=heartseedCoreMove.id;mpSend('HERO_COMMAND',heartseedCoreMove);return {at,id}});
+  await host.waitForFunction(({at,id})=>questPackets.slice(at).some(msg=>msg.type==='HERO_COMMAND_ACK'&&msg.data.id===id&&msg.data.duplicate),replay);
+  await host.evaluate(()=>move(0,-1));
+  await expect.poll(read).toMatchObject({where:[0,-1],actions:before.actions-3,receipt:used,items:['LT177'],choked:['L156']});
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpFreshNewGame32529=false;mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&mpConnected()&&g.campaign.currentQuest==='Q047');
+  await expect.poll(()=>peer.evaluate(heartseedCoreView)).toMatchObject({where:[0,-1],actions:before.actions-3,receipt:used,choked:['L156']});
+ }finally{await connected.close()}
+});
