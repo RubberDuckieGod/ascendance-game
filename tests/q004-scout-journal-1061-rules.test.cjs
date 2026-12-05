@@ -52,6 +52,40 @@ test('Q004 holds the one real War Camp until three distinct Forest reveals even 
  assert.equal(g.campaign.genericQuest.flags[Q.campField],undefined);
 });
 
+test('Legacy prepared Q004 saves repair the missing War Camp once and still require three Forest reveals',()=>{
+ const recoveryTile=require('../server/masterworks-recon-locations-1061.json').locations.L019;
+ const g=game();g.pool=g.pool.filter(tile=>tile.id!=='L019');
+ g.campaign.playerScaling32761={current:{kind:'QUEST',id:'Q004'}};
+ assert.equal(Q.prepare(g,{recoveryTile}),true);
+ assert.deepEqual(g.campaign.genericQuest.flags[Q.campField],recoveryTile);
+ assert.equal(Q.available(g,'L019'),false);
+ assert.equal(Q.prepare(g,{recoveryTile}),false);
+ for(const [i,id] of ['L002','L006','L007'].entries())reveal(g,`${i+1},0`,id,'Forest');
+ assert.deepEqual(g.pool.filter(tile=>tile.id==='L019'),[recoveryTile]);
+ const saved=structuredClone(g);
+ assert.equal(Q.prepare(saved,{recoveryTile}),false);
+ assert.deepEqual(saved,g);
+});
+
+test('War Camp recovery respects real held, board, pending, discarded and unprepared stock',()=>{
+ const recoveryTile=require('../server/masterworks-recon-locations-1061.json').locations.L019;
+ for(const [prepare,context] of [
+  [g=>{g.tiles['1,0']={...recoveryTile}},{}],
+  [g=>{g.explorationDiscard3304=[recoveryTile]},{}],
+  [()=>{}, {pendingByHero:{Aldric:{tile:recoveryTile}}}],
+  [()=>{}, {legacyPending:{explorationPlacement1061:{tile:recoveryTile}}}],
+  [()=>{}, {legacyPending:{scoutKitPlacement1061:{tile:recoveryTile}}}],
+  [()=>{}, {legacyPending:{skipLoc:[recoveryTile]}}],
+  [g=>{delete g.campaign.playerScaling32761},{}],
+ ]){
+  const g=game();g.pool=g.pool.filter(tile=>tile.id!=='L019');
+  g.campaign.playerScaling32761={current:{kind:'QUEST',id:'Q004'}};
+  prepare(g);Q.prepare(g,{...context,recoveryTile});
+  assert.equal(g.pool.some(tile=>tile.id==='L019'),false);
+  assert.equal(g.campaign.genericQuest.flags[Q.campField],undefined);
+ }
+});
+
 test('Only a real defeat of a Q004 opening Scout awards the physical Journal once, even across camp reveal and reload',()=>{
  const g=game();
  g.lootDeck.push('LT121');

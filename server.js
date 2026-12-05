@@ -88,6 +88,7 @@ const q002Strongbox1061=require('./server/q002-strongbox-1061.js');
 const captainsOrders1061=require('./public/captains-orders-1061.js');
 const owlbearHunt1061=require('./public/q004-owlbear-hunt-1061.js');
 const q004Journal1061=require('./public/q004-scout-journal-1061.js');
+const q004WarCampCard1061=require('./server/masterworks-recon-locations-1061.json').locations.L019;
 const towerShield1061=require('./public/tower-shield-1061.js');
 const owlbearFletching1061=require('./public/owlbear-fletching-1061.js');
 const goblinbaneOil1061=require('./public/goblinbane-oil-1061.js');
@@ -4099,7 +4100,7 @@ function ensureExploreStore3305(r){
   const game=gameFromRoom3300(r),context={pendingByHero:r.explorePending3305,legacyPending:r.latestState?.pending,saveVersion:r.latestState?.version};
   const deckRepair=encounterDeck33624.repair(game,{pendingByHero:context.pendingByHero,localPending:context.legacyPending?.pEnc});
   const locationRepair=locationQuest33627.repairLocationPool(game,context);
-  const q004TrailRepair=q004Journal1061.prepare(game,context);
+  const q004TrailRepair=q004Journal1061.prepare(game,{...context,recoveryTile:q004WarCampCard1061});
   const routeRepair=locationQuest33627.releaseQ055Chainworks(game,context);
   const beaconRepair=locationQuest33627.releaseQ056BeaconVault(game,context);
   const guardRepair=!!game&&enemyWorld1074.q055RecoverChainworksGuards(game);
