@@ -2912,10 +2912,13 @@ function applySerializedGameState(payload){
    window.ascDowntimeRules33622?.migrateExpandedMaterialStock(g);
    window.ascGoblinbaneOil1061?.restoreLocalCrafts(g);
    window.ascQuestRewardRules33622?.restoreMountainHeartLoot(g);
-   if(g.campaign?.currentQuest==='Q004')window.ascQ004ScoutJournal1061?.prepare(g,{
-    localPending:pendingExplore32738?.tile,skipped:pendingExplore32738?.skipped,legacyPending:payload.pending,
-    recoveryTile:LOCS.find(tile=>tile.id==='L019'),
-   });
+   if(g.campaign?.currentQuest==='Q004'){
+    window.ascQ004ScoutJournal1061?.prepare(g,{
+     localPending:pendingExplore32738?.tile,skipped:pendingExplore32738?.skipped,legacyPending:payload.pending,
+     recoveryTile:LOCS.find(tile=>tile.id==='L019'),
+    });
+    window.ascQ004ScoutJournal1061?.recoverChief(g,enemy=>window.ascEnemyWorld1074?.uid(g,enemy));
+   }
  }
  scoutKitLocal1061=null;
  if(!scoutKitRoomMode1061()&&!savedScoutPlacement&&payload.pending?.scoutKitChoice1061){
@@ -3136,7 +3139,7 @@ function q001CaptainAlive(){return Object.values(g.tiles||{}).some(t=>(t.enemies
 function q001RefreshCaptain(){let q=q001State();if(q.captainSpawned&&!q001CaptainAlive())q.captainDefeated=true}
 function q001AfterEnemyDefeat(){
  const quest=g?.campaign?.currentQuest;
- if(['Q005','Q027','Q033'].includes(quest)&&!(mpMode==='remote'&&mpRoom)){checkGenericQuestObjective();return}
+ if(['Q004','Q005','Q027','Q033'].includes(quest)&&!(mpMode==='remote'&&mpRoom)){checkGenericQuestObjective();return}
  if(quest==='Q001'){q001RefreshCaptain();checkQ001Objective()}
 }
 function heroActionCount(hero){return hero==='Lyra'?g.lyra.actions:hero==='Seraphine'?g.seraphine.actions:g.actions}
@@ -3304,7 +3307,7 @@ function spawnQuestEnemies(t,list){if(!t)return;list.forEach(([id,n])=>{for(let 
 function genericQuestReveal(t,x,y){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d||campaignDowntimeActive())return;let q=genericQuestState();
  if(qid==='Q004'){
   if(!(mpMode==='remote'&&mpRoom)){
-   window.ascQ004ScoutJournal1061?.reveal(g,key(x,y),{makeEnemy:encounterEnemy320,deferRelease:true,log});
+   window.ascQ004ScoutJournal1061?.reveal(g,key(x,y),{makeEnemy:encounterEnemy320,identifyEnemy:enemy=>window.ascEnemyWorld1074?.uid(g,enemy),deferRelease:true,log});
    checkGenericQuestObjective();
   }
   return;
@@ -3403,7 +3406,7 @@ function genericQuestAction(kind){let qid=g.campaign.currentQuest,q=genericQuest
  else if(qid==='Q009'&&kind==='primary'&&t?.id==='L023'&&!q.flags.rolandFreed){q.flags.rolandFreed=true;q.flags.rolandHero=h;spendHeroActions(h,1);spawnQuestEnemies(t,[['E011',1],['E002',1],['E001',1]]);log(`Q009: ${h} frees Captain Roland. Execution Track stops.`)}
  else {log(`${qid}: no workbook-defined 1-Action objective interaction is available here.`);return}checkGenericQuestObjective();render();mpScheduleState()}
 function genericQuestEndWorldPhase(){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d||campaignDowntimeActive())return;let q=genericQuestState();if(q.resolved)return;if(qid==='Q006'&&q.flags.pens&&!partyHeroes().some(h=>{let p=heroPos(h),e=questTileEntry('L023');return e&&p.x===e.x&&p.y===e.y})&&Math.floor(Math.random()*6)+1===6){q.counters.captive=Math.max(0,(q.counters.captive||0)-1);q.counters.executed=(q.counters.executed||0)+1;log(`Q006: a captive Prisoner is executed (${q.counters.executed}/4).`)}if(qid==='Q008'&&(q.counters.engines||0)>0){q.counters.wall=Math.max(0,(q.counters.wall??6)-(q.counters.engines||0));log(`Q008 BOMBARDMENT: Stonebrook Wall Track ${q.counters.wall}/6.`)}if(qid==='Q009'&&q.flags.roland&&!q.flags.rolandFreed){q.counters.execution=Math.max(0,(q.counters.execution??5)-1);log(`Q009 EXECUTION TRACK: ${q.counters.execution}/5.`)}checkGenericQuestObjective()}
-function checkGenericQuestObjective(){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d)return;let q=genericQuestState();if(q.resolved)return;if(partyAllDefeated()){q.resolved=true;log(`${qid} FAILED: all Heroes are defeated.`);resolveQuestAttempt('Failed');return}if(qid==='Q004'){let camp=questTileEntry('L019'),chief=camp&&(camp.t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E010'||/War Chief/i.test(e.name)));if(camp&&!chief){q.resolved=true;log('Q004 COMPLETE: Goblin War Camp revealed and War Chief defeated.');resolveQuestAttempt('Completed')}}if(qid==='Q005'&&!(mpMode==='remote'&&mpRoom)&&window.ascQ005Supply1061?.victory?.(g)){q.resolved=true;log('Q005 COMPLETE: all Supply Crates destroyed and the Goblin War Chief defeated.');resolveQuestAttempt('Completed')}if(qid==='Q006'){if((q.counters.executed||0)>=4){q.resolved=true;log('Q006 FAILED: 4 Prisoners executed.');resolveQuestAttempt('Failed')}else if((q.counters.rescued||0)>=4){let cap=Object.values(g.tiles).some(t=>(t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E006'||/Captain/i.test(e.name))));if(!cap){q.resolved=true;log('Q006 COMPLETE.');resolveQuestAttempt('Completed')}}}if(qid==='Q007'&&(q.counters.destroyed||0)>=3){q.resolved=true;log('Q007 COMPLETE: all 3 Supply Wagons destroyed.');resolveQuestAttempt('Completed')}if(qid==='Q008'&&(q.counters.wall??6)<=0){q.resolved=true;log('Q008 FAILED: Stonebrook Wall Track reaches 0.');resolveQuestAttempt('Failed')}if(qid==='Q009'){if(q.flags.rolandFreed&&q.counters.rolandHp===0){q.resolved=true;log('Q009 FAILED: Captain Roland is defeated.');resolveQuestAttempt('Failed')}else if((q.counters.execution??5)<=0&&!q.flags.rolandFreed){q.resolved=true;log('Q009 FAILED: Execution Track reaches 0.');resolveQuestAttempt('Failed')}else if(q.flags.rolandFreed){let p=heroPos(q.flags.rolandHero);if(p.x===0&&p.y===0){q.resolved=true;log('Q009 COMPLETE: Captain Roland reaches Stonebrook.');resolveQuestAttempt('Completed')}}}if(qid==='Q011'){let throne=questTileEntry('L021');if(throne&&livingEnemies(throne.t).length===0){q.resolved=true;log('Q011 COMPLETE: Throne Room reached and cleared.');resolveQuestAttempt('Completed')}}}
+function checkGenericQuestObjective(){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d)return;let q=genericQuestState();if(q.resolved)return;if(partyAllDefeated()){q.resolved=true;log(`${qid} FAILED: all Heroes are defeated.`);resolveQuestAttempt('Failed');return}if(qid==='Q004'&&window.ascQ004ScoutJournal1061?.chiefVictory(g)){q.resolved=true;log('Q004 COMPLETE: Goblin War Camp revealed and War Chief defeated.');resolveQuestAttempt('Completed')}if(qid==='Q005'&&!(mpMode==='remote'&&mpRoom)&&window.ascQ005Supply1061?.victory?.(g)){q.resolved=true;log('Q005 COMPLETE: all Supply Crates destroyed and the Goblin War Chief defeated.');resolveQuestAttempt('Completed')}if(qid==='Q006'){if((q.counters.executed||0)>=4){q.resolved=true;log('Q006 FAILED: 4 Prisoners executed.');resolveQuestAttempt('Failed')}else if((q.counters.rescued||0)>=4){let cap=Object.values(g.tiles).some(t=>(t.enemies||[]).some(e=>e.hp>0&&(e.enemyId==='E006'||/Captain/i.test(e.name))));if(!cap){q.resolved=true;log('Q006 COMPLETE.');resolveQuestAttempt('Completed')}}}if(qid==='Q007'&&(q.counters.destroyed||0)>=3){q.resolved=true;log('Q007 COMPLETE: all 3 Supply Wagons destroyed.');resolveQuestAttempt('Completed')}if(qid==='Q008'&&(q.counters.wall??6)<=0){q.resolved=true;log('Q008 FAILED: Stonebrook Wall Track reaches 0.');resolveQuestAttempt('Failed')}if(qid==='Q009'){if(q.flags.rolandFreed&&q.counters.rolandHp===0){q.resolved=true;log('Q009 FAILED: Captain Roland is defeated.');resolveQuestAttempt('Failed')}else if((q.counters.execution??5)<=0&&!q.flags.rolandFreed){q.resolved=true;log('Q009 FAILED: Execution Track reaches 0.');resolveQuestAttempt('Failed')}else if(q.flags.rolandFreed){let p=heroPos(q.flags.rolandHero);if(p.x===0&&p.y===0){q.resolved=true;log('Q009 COMPLETE: Captain Roland reaches Stonebrook.');resolveQuestAttempt('Completed')}}}if(qid==='Q011'){let throne=questTileEntry('L021');if(throne&&livingEnemies(throne.t).length===0){q.resolved=true;log('Q011 COMPLETE: Throne Room reached and cleared.');resolveQuestAttempt('Completed')}}}
 function renderQuestObjective(){
  let box=$('#questObjectiveStatus'),beacon=$('#lightBeacon'),fire=$('#q001Fire'),vill=$('#q001Villager'),wagon=$('#q002MoveWagon'),strongbox=$('#q002Strongbox'),ret=$('#campaignRetreatTop');if(!box)return;ensureCampaign();
  let qid=g.campaign.currentQuest||'Q003';

@@ -57,12 +57,13 @@ async function connect(port,room,hero,token){
  const index=send('JOIN',token?{rejoinToken:token}:{});
  await wait(index,packet=>packet.type==='ROOM_STATE');
  const credentials=await wait(index,packet=>packet.type==='REJOIN_CREDENTIAL');
- return {ws,token:credentials.data.token,send,wait,
+ const state=()=>wait(send('REQUEST_STATE',{}),packet=>packet.type==='ROOM_STATE');
+ return {ws,token:credentials.data.token,send,wait,state,
   async rpc(type,op,params={}){
    const id=params.id??`${hero}-journal-${++sequence}`,from=send(type,{hero,round:1,op,...params,id});
    return wait(from,packet=>packet.data?.id===id&&/_(ACK|REJECTED)$/.test(packet.type));
   },
-  async game(){return (await wait(send('REQUEST_STATE',{}),packet=>packet.type==='ROOM_STATE')).data.game}};
+  async game(){return (await state()).data.game}};
 }
 function accepted(reply,name){assert.equal(reply.type,name+'_ACK',reply.data?.reason);return reply.data.result}
 function refused(reply,name){assert.equal(reply.type,name+'_REJECTED');return reply.data.reason}
@@ -127,4 +128,95 @@ test('A room controls the real opening Scout and the one physical Journal, then 
  assert.deepEqual(durable.partyQuestItems,['LT121']);
  assert.deepEqual(durable.campaign[Q.recordField],atCamp.campaign[Q.recordField]);
  assert.equal(durable.campaign.genericQuest.counters.trails,3);
+});
+
+test('The hosted Q004 War Chief cannot win by moving or by a forged phase result, then settles once after actual lethal combat',{timeout:23000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q004-chief-room-')),room='MOVED-WAR-CHIEF';
+ const file=path.join(dir,room+'.json'),players=[];
+ let host;
+ t.after(async()=>{players.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const g=fixture();
+ // An older active save after the actual War Camp's reduced Chief moved into the neighboring Forest tile.
+ const camp=g.pool.shift(),forest=g.pool.shift(),enemyId='old-war-chief';
+ g.tiles['1,0']={...forest,revealed:true,visited:true,enemies:[{...W.C.byId.E010,enemyId:'E010',hp:1,roomEnemyId3301:enemyId,conditions:[]}]};
+ g.tiles['2,0']={...camp,revealed:true,visited:true};
+ g.hero={x:1,y:0};g.equipmentDecks.Rare=['EQ005'];
+ g.campaign.genericQuest={id:'Q004',resolved:false,revealed:{L019:true,L002:true},counters:{trails:3},flags:{campSpawned:true}};
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const a=await connect(port,room,'Aldric'),b=await connect(port,room,'Lyra');players.push(a,b);
+ const finish=state=>{
+  const c=state.game.campaign;
+  c.lastQuestOutcome={quest:'Q004',outcome:'Completed',day:1};
+  c.questStatus.Q004='Completed';c.day=2;c.genericQuest.resolved=true;
+  c.history.push({event:'WE002',...c.lastQuestOutcome});
+  return state;
+ };
+ const settleRound=async (round,aClaimed=false)=>{
+  if(!aClaimed)accepted(await turn(a,'CLAIM_TURN',{round}),'TURN_COMMAND');
+  const first=a.send('TURN_COMMAND',{id:`pass-a-${round}`,hero:'Aldric',round,op:'PASS'});
+  await a.wait(first,packet=>packet.type==='TURN_COMMAND_ACK');
+  accepted(await turn(b,'CLAIM_TURN',{round}),'TURN_COMMAND');
+  const last=b.send('TURN_COMMAND',{id:`pass-b-${round}`,hero:'Lyra',round,op:'PASS'});
+  await b.wait(last,packet=>packet.type==='TURN_COMMAND_ACK');
+  const [forA,forB]=await Promise.all([
+   a.wait(first,packet=>['ROUND_RESOLVE','ROUND_RESOLVE_WAIT'].includes(packet.type)),
+   b.wait(last,packet=>['ROUND_RESOLVE','ROUND_RESOLVE_WAIT'].includes(packet.type)),
+  ]);
+  const [resolver,job]=forA.type==='ROUND_RESOLVE'?[a,forA.data]:[b,forB.data];
+  return state=>resolver.wait(resolver.send('ROUND_RESOLVE_RESULT',{
+   token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:round,state,
+  }),packet=>/^ROUND_RESOLVE_(?:ACK|REJECTED)$/.test(packet.type));
+ };
+ accepted(await turn(a,'CLAIM_TURN'),'TURN_COMMAND');
+ const first=await a.state();
+ assert.equal(first.data.game[Q.chiefField].uid,enemyId);
+ assert.equal(first.data.game[Q.chiefField].tileKey,'2,0');
+ const claimed=finish(structuredClone(first.data));
+ claimed.game[Q.chiefField].defeat={round:1,hpBefore:1,hpAfter:0};
+ claimed.game.tiles['1,0'].enemies=[];
+ let sent=a.send('GAME_PATCH_3322',{baseRevision:first.revision,state:claimed});
+ const blocked=await a.wait(sent,packet=>packet.type==='GAME_PATCH_REJECTED_3322');
+ assert.match(blocked.data.reason,/confirmed defeat/);
+ const firstRound=await settleRound(1,true);
+ const resolving=await a.state();
+ W.state(resolving.data.game);
+ const fabricated=finish(structuredClone(resolving.data));
+ fabricated.game.phase='World Phase';fabricated.game.tiles['1,0'].enemies=[];
+ fabricated.game[Q.chiefField].defeat={round:1,hpBefore:1,hpAfter:0};
+ W.state(fabricated.game);
+ const forged=await firstRound(fabricated);
+ assert.equal(forged.type,'ROUND_RESOLVE_REJECTED');assert.match(forged.data.reason,/remain in play/);
+ const continued=structuredClone(resolving.data);
+ Object.assign(continued.game,{round:2,phase:'Hero Phase',actions:3,passedHeroes32521:{}});continued.game.lyra.actions=3;
+ W.state(continued.game);
+ assert.equal((await firstRound(continued)).type,'ROUND_RESOLVE_ACK');
+ assert.equal((await b.game()).campaign.questStatus.Q004,'Available');
+ accepted(await turn(a,'CLAIM_TURN',{round:2}),'TURN_COMMAND');
+ accepted(await turn(a,'ADJUST_ACTIONS',{round:2,delta:-1,combatPending33621:true}),'TURN_COMMAND');
+ const prior=await a.game(),chief=prior.tiles['1,0'].enemies.find(enemy=>enemy.roomEnemyId3301===enemyId);
+ const lethal={id:'exact-moved-war-chief-defeat',round:2,sourceHash1074:W.C.source.sha256,
+  changes:[{enemyId,hpDelta:-chief.hp,remove:true}],enemyEvents1074:[{enemyId,incoming:chief.hp,
+   afterDamage:chief.hp,beforeState:chief.enemyState1074||{},
+   attack:{eventId:'war-chief-hit',attackerId:'Aldric',attackerKind:'hero',isAttack:true,melee:true}}]};
+ accepted(await a.rpc('COMBAT_COMMAND',null,lethal),'COMBAT_COMMAND');
+ assert.deepEqual((await b.game())[Q.chiefField].defeat,{round:2,hpBefore:1,hpAfter:0});
+ assert.equal((await a.rpc('COMBAT_COMMAND',null,lethal)).data.duplicate,true);
+ const finalized=await b.game();
+ assert.equal(finalized.phase,'Hero Phase');assert.equal(finalized.campaign.questStatus.Q004,'Completed');
+ assert.equal(finalized.campaign.afterQuestExplore32920.active,true);
+ assert.equal(finalized.gold,g.gold+125);
+ assert.deepEqual(finalized.xp,{Aldric:150,Lyra:150});
+ const rewards=state=>Object.values(state.campaign.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q004');
+ assert.equal(rewards(finalized).length,1);
+ assert.deepEqual(rewards(finalized)[0].equipment,[{hero:'Aldric',id:'EQ005',rarity:'Rare'}]);
+ assert.deepEqual(finalized.equipmentDecks.Rare,[]);
+ const bothClosed=players.map(client=>once(client.ws,'close'));
+ players.forEach(client=>client.ws.terminate());await Promise.all(bothClosed);
+ await stop(host);host=await launch(port,dir);
+ const resumed=await connect(port,room,'Aldric',a.token);players.push(resumed);
+ const restored=await resumed.game();
+ assert.deepEqual(rewards(restored),rewards(finalized));
+ assert.deepEqual(restored[Q.chiefField],finalized[Q.chiefField]);
+ assert.equal(restored.campaign.history.filter(attempt=>attempt.quest==='Q004').length,1);
 });
