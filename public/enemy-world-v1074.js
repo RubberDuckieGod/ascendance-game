@@ -497,7 +497,11 @@ function partyHoldsQuestItem(g,id){
 function enemyArmor(g,en,attack={},options={}){
  const ctx=context(g,en,{...options,attack});
  const namesOfEmberdeep=ctx.enemy.id==='E065'&&ctx.tiles[ctx.enemy.key]?.id==='L108'&&!partyHoldsQuestItem(g,'LT169')?-1:0;
- return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep-sunderingArmorLoss(g,en);
+ const hero=attack.attackerId;
+ const armorPiercer=attack.isAttack&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
+  (attack.weaponId==='EQ053'||attack.weaponId==null&&attack.weaponAttack===true)&&
+  S.wearWeapon(g,hero,'EQ053')&&party(g).includes(hero)&&num(body(g,hero)?.hp)>0?1:0;
+ return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep-sunderingArmorLoss(g,en)-armorPiercer;
 }
 function enemyAttackPenalty(g,en,attack={},options={}){return num(A.attackPenalty?.(context(g,en,{...options,attack}),attack))}
 const elementalEnemyKeywords1061=new Set(['Arcane','Cold','Fire','Lightning','Nature','Poison','Radiant','Shadow']);
@@ -1219,6 +1223,10 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const reliquary=priestReliquaryDamage(g,hero,target,attack);
  if(reliquary)log(options,`PRIEST'S RELIQUARY: +1 damage after Armor against ${en.name}.`);
  const beast=target?.type==='Beast'||String(target?.traits||'').split(';').some(trait=>trait.trim()==='Beast');
+ const huntersEye=hit>0&&beast&&attack.isAttack===true&&!attack.equipmentRider1061&&
+  (attack.attackerKind==null||attack.attackerKind==='hero')&&party(g).includes(hero)&&
+  num(body(g,hero).hp)>0&&S.wearWeapon(g,hero,'EQ045');
+ if(huntersEye)log(options,`Hunting Bow — Hunter’s Eye: adds 1 damage against ${en.name}.`);
  const beastTouched=hit>0&&beast&&!attack.equipmentRider1061&&attack.attackerKind!=='enemy'&&attack.attackerKind!=='environment'&&
   party(g).includes(hero)&&num(body(g,hero).hp)>0&&g.equipped?.[hero]?.Armor==='EQ085';
  const backstab=attack.isAttack===true&&attack.weaponAttack===true&&!attack.equipmentRider1061&&
@@ -1230,7 +1238,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const runicDamage=attack.isAttack===true&&!attack.equipmentRider1061&&etched&&
   gear?.equippedAt(g,hero,etched.slot)?.instanceId===etched.instanceId&&
   !S.has(body(g,hero),'Disarmed')?gear.weaponEtchingDamage(g,hero,etched.weaponId,etched.slot):0;
- const incoming=hit+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+(beastTouched?1:0)+(backstab?2:0)+runicDamage,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
+ const incoming=hit+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+Number(huntersEye)+(beastTouched?1:0)+(backstab?2:0)+runicDamage,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
  const finale=finalePhases[g.campaign?.currentQuest];
  const transformedLegacyDuplicate=finale?.replaceDuplicateOpening&&g.campaign.c34Quest?.flags?.transformed===true;

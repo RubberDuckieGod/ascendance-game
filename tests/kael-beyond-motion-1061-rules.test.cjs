@@ -96,6 +96,19 @@ test('An etched Beyond Motion shot adds only to the loaded primary and keeps the
  assert.equal(Attack.crossbowUnloaded(game,hero),true);
 });
 
+test('Beyond Motion combines Light Crossbow Armor Piercer with Kael’s Empty Hand',()=>{
+ const {game}=state('EQ053');
+ game.tiles['1,0'].enemies=[enemy('first',40,3)];
+ assert.equal(move(game,'1,0').cost,0);
+ const preview=structuredClone(game);
+ const value=Attack.resolve(preview,hero,{key:'1,0'},{primaryWeaponOnly:true,enemy:preview.tiles['1,0'].enemies[0]}).attackValue;
+ const result=hit(game,'first');
+ assert.equal(result.enemyDamage[0].hpAfter,40-value); // Two points ignored, one Armor remaining, then +1 etching damage.
+ const record=Rules.receipt(game).attacks[0];
+ assert.equal(record.weaponId,'EQ053');
+ assert.equal(record.etched,true);
+});
+
 test('Each Beyond Motion Maul strike settles its own Earthbreaker choice before the next step',()=>{
  const {game,mount}=state('EQ023');
  game.tiles['1,0'].enemies=[enemy('first',40)];

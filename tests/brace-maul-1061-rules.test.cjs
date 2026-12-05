@@ -118,3 +118,36 @@ test('Authenticated Vampiric Brace replays immediate and ordinary damage and cre
   assert.equal(alreadySettled.effects.lifeDrain,null);
  }
 });
+
+test('EQ016 Brace replays only Aldric’s approved Greataxe and exact untyped Health loss',()=>{
+ const {game,hit,strike:prior}=fixture();
+ game.equipped.Aldric={Weapon:'EQ016',Shield:null};
+ game.equippedInstances1061={};
+ const enemy=game.tiles['0,0'].enemies[0];
+ const activationToken=W.phaseToken(game)+':'+enemy.roomEnemyId3301+':1',recklessHitId=activationToken+'/1';
+ const played=Brace.play(game,enemy.roomEnemyId3301,'paid-brace');
+ assert.equal(played.cardUid,'paid-brace');
+ const counter=Brace.counter(game,played,hit);
+ const approved={...counter,recklessHitId,recklessAssault1061:true};
+ assert.equal(Brace.canReckless(game,approved),true);
+ assert.equal(Brace.canReckless(game,{...approved,heroHpAfter:1}),false);
+ assert.equal(Brace.canReckless(game,{...approved,enemyKey:'1,0'}),false);
+ assert.equal(Brace.canReckless(game,{...approved,recklessHitId:recklessHitId.replace('original','different')}),false);
+ const {maulWeapon1061:unused,...strike}=prior;
+ Object.assign(strike,{enemyHpAfter:6,afterDamage:4,beforeState:{activationToken},
+  recklessAssault1061:{heroHpBefore:8,heroHpAfter:7}});
+ strike.attack.weaponAttack=false;
+ assert.deepEqual(Brace.settle(game,approved,strike).recklessBrace1061,
+  {eventId:'brace-hit',enemyId:enemy.roomEnemyId3301,heroHpBefore:8,heroHpAfter:7,enemyHpAfter:6});
+ assert.equal(game.hp,11);
+ assert.equal(game.actions,3);
+ assert.equal(enemy.hp,10);
+ assert.match(Brace.settle(game,counter,strike).error,/owner’s approved/);
+ assert.match(Brace.settle(game,approved,{...strike,beforeState:{}}).error,/current Enemy activation/);
+ assert.match(Brace.settle(game,approved,{...strike,recklessAssault1061:{heroHpBefore:8,heroHpAfter:8}}).error,/exact Health payment/);
+ assert.match(Brace.settle(game,approved,{...strike,heroConditions:['Disarmed']}).error,/able to attack/);
+ assert.match(Brace.settle(game,approved,{...strike,enemyHpAfter:8,afterDamage:2}).error,/Enemy’s defenses/);
+ const prevented={...strike,heroConditions:['Protected'],enemyHpAfter:8,afterDamage:2,
+  recklessAssault1061:{heroHpBefore:8,heroHpAfter:8}};
+ assert.equal(Brace.settle(game,approved,prevented).recklessBrace1061.heroHpAfter,8);
+});

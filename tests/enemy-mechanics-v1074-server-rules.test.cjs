@@ -41,6 +41,33 @@ function damagePacket(g,amount,options={}){
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
 
+test('Light Crossbow reduces real Armor in the owner-only Night Sovereign Attack and after room rejoin',async()=>{
+ const Night=require('../public/night-sovereign-1061.js');
+ const {a,b,name}=await room('E018',{enemy:{hp:40,max:40},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.xp.Lyra=13500;g.levels.Lyra=16;g.equipped.Lyra.Weapon='EQ053';
+ }});
+ const before=(await a.canonical()).data.game;
+ const command={id:'LIGHT-CROSSBOW-NIGHT-SOVEREIGN',weapon:Night.weapon(before),targetIds:[one(before).roomEnemyId3301]};
+ assert.equal(command.weapon.id,'EQ053');
+ assert.equal((await b.rpc('MECHANICS_COMMAND','NIGHT_SOVEREIGN_1061',command)).type,'MECHANICS_COMMAND_REJECTED');
+ const reply=await a.rpc('MECHANICS_COMMAND','NIGHT_SOVEREIGN_1061',command);
+ assert.equal(reply.type,'MECHANICS_COMMAND_ACK',reply.data.reason);
+ const [hit]=reply.data.result.attacks;
+ assert.equal(hit.armor,2);
+ assert.equal(hit.damage,hit.attackValue-2);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','NIGHT_SOVEREIGN_1061',command)).data.duplicate,true);
+ const after=(await b.canonical()).data.game;
+ assert.equal(one(after).hp,one(before).hp-hit.damage);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ a.ws.terminate();
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const resumed=(await owner.canonical()).data.game;
+ assert.equal(one(resumed).hp,one(after).hp);
+ assert.deepEqual(resumed.nightSovereign1061,after.nightSovereign1061);
+});
+
 test('Night Sovereign settles Divine Resolve on the first Undead defeat of each actual Encounter',async()=>{
  const Night=require('../public/night-sovereign-1061.js');
  const {a,b,name}=await room('E040',{enemy:{hp:1,encounterToken:'native-night-crypt'},setup(g){
@@ -4458,4 +4485,103 @@ test('EN011 remains in the physical Encounter Deck when a Forest draw reaches it
  assert.equal(game.activeMerchant??null,null);
  assert.deepEqual(game.encDeck.map(card=>card.id),['EN011']);
  assert.deepEqual(game.encDiscard.map(card=>card.id),['EN030']);
+});
+
+for(const granted of [false,true])test(`EQ045 Hunter’s Eye commits one additional Beast damage on a ${granted?'paid Coordinated Strike grant':'paid Basic Attack'}`,async()=>{
+ const card=grantCard('H001-013','hunting-bow-coordinated-strike'),owner=granted?'Aldric':'Rowan',peer=granted?'Rowan':'Aldric';
+ const {a,b,name}=await room('E020',{owner,peer,enemy:{hp:12},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[owner,peer];g.activeHero=owner;g.heroHand=granted?[card]:[];
+  g.equipped.Rowan={Weapon:'EQ045',Accessory:[]};g.inventory.Rowan=[];
+  g.heroRuntimeStates={Rowan:{hp:9,maxHp:9,x:granted?0:1,y:0,actions:3,conditions:[],deck:[],hand:[],discard:[]}};
+ }});
+ const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta:granted?-card.cost:-1,reason:granted?'granted-attack-card-payment':'basic-attack-payment',
+ });
+ assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ const before=(await a.canonical()).data.game;
+ const grant=granted?{cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'hunt-bow-granted-wolf'}:undefined;
+ const packet=damagePacket(before,2,{attackerId:'Rowan',attackerKind:'hero',weaponAttack:true,ranged:!granted,
+  melee:granted,...(grant?{grant}:{})});
+ assert.equal(packet.event.afterDamage,3);
+ const {enemyId}=packet.event,command={id:'HUNTING-BOW-EXACT-WOLF',changes:packet.changes,enemyEvents1074:[packet.event]};
+ const wrong=await a.rpc('COMBAT_COMMAND','',{...command,id:'HUNTING-BOW-WRONG-DAMAGE',
+  changes:[{enemyId,hpDelta:-2}],enemyEvents1074:[{...packet.event,afterDamage:2}]});
+ assert.equal(wrong.type,'COMBAT_COMMAND_REJECTED');
+ const result=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(one(saved).hp,9);
+ assert.equal(one(saved).enemyState1074.lastAttackerId,'Rowan');
+ assert.equal(saved.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,peer);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.equal(one((await resumed.canonical()).data.game).hp,9);
+});
+
+test('EQ016 phase Brace binds Aldric’s owner-only choice, two saved Actions, Health and damage through rollback and rejoin',async()=>{
+ const card={id:'H001-010',uid:'reckless-brace-card',name:'Brace',cost:2,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:20},setup(g){
+  g.activeHero='Aldric';g.heroHand=[card];g.equipped.Aldric={Weapon:'EQ016',Shield:null,Accessory:[]};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,game=prior.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const activationToken=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1`,recklessHitId=activationToken+'/1';
+ const request=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid:enemyId,
+  sourceHash1074:C.source.sha256,cardUid:card.uid,...details});
+ const offer=async(id,details)=>a.wait(request(id,details),m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+ const choose=(client,id,optionId)=>client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ const brace=await offer('reckless-brace-owner',{braceStage:'play',generalActions:3,damage:7});
+ assert.ok(brace.data.options.some(option=>option.id==='brace'&&option.label==='Use Brace — 2 Actions'));
+ assert.equal(brace.data.responderRole,'Aldric');
+ choose(a,brace.data.id,'brace');
+ await a.wait(0,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===brace.data.id);
+ const counter=await offer('reckless-brace-counter',{braceStage:'counter',hit:{heroHpBefore:12,heroHpAfter:8,
+  heroKey:'0,0',enemyKey:'0,0',recklessHitId}});
+ assert.equal(counter.data.responderRole,'Aldric');
+ assert.deepEqual(counter.data.options.map(option=>option.id),['counter','reckless-counter','decline']);
+ const unauthorized=await b.wait(choose(b,counter.data.id,'reckless-counter'),m=>m.type==='ENEMY_CHOICE_REJECTED1074');
+ assert.match(unauthorized.data.reason,/assigned Hero owner/);
+ choose(a,counter.data.id,'reckless-counter');
+ await a.wait(0,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===counter.data.id);
+ const state=copy(prior);
+ Object.assign(state.game,{phase:'Hero Phase',round:2,actions:1,hp:7,heroHand:[],heroDiscard:[card]});
+ one(state.game).hp=15;
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/must settle Aldric’s approved Reckless/);
+ const calc={enemyId,enemyHpBefore:20,enemyHpAfter:15,incoming:3,afterDamage:5,beforeState:{activationToken},
+  heroConditions:[],enemyConditions:[],attack:{attackerId:'Aldric',isAttack:true,ranged:false,damageType:'Physical',eventId:'reckless-brace-hit'}};
+ const settle=(id,health)=>a.wait(request(id,{braceStage:'settle',strike:{...calc,recklessAssault1061:health}}),m=>m.data?.id===id);
+ assert.match((await settle('reckless-brace-did-not-pay',{heroHpBefore:8,heroHpAfter:8})).data.reason,/exact Health payment/);
+ const proof=(await settle('reckless-brace-paid',{heroHpBefore:8,heroHpAfter:7})).data.recklessBrace1061;
+ assert.deepEqual(proof,{eventId:'reckless-brace-hit',enemyId,heroHpBefore:8,heroHpAfter:7,enemyHpAfter:15});
+ assert.match((await commit()).data.reason,/must retain Aldric’s approved Reckless/);
+ state.game.recklessBrace1061={[proof.eventId]:proof};
+ const blocked=path.join(dir,name+'.json.tmp');fs.mkdirSync(blocked);
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocked)}
+ const rollback=(await b.canonical()).data.game;
+ assert.equal(rollback.hp,game.hp);
+ assert.equal(one(rollback).hp,enemy.hp);
+ assert.equal(rollback.heroHand[0].uid,card.uid);
+ const accept=await commit();
+ assert.equal(accept.type,'ROUND_RESOLVE_ACK',accept.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.hp,7);
+ assert.equal(one(saved).hp,15);
+ assert.equal(saved.heroDiscard[0].uid,card.uid);
+ assert.equal(saved.recklessBrace1061,undefined);
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,'Lyra');await rejoined.wait(rejoined.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const resumed=(await rejoined.canonical()).data.game;
+ assert.equal(resumed.hp,7);
+ assert.equal(one(resumed).hp,15);
 });

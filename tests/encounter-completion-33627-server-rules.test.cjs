@@ -393,7 +393,9 @@ for(const scenario of [
  {severity:2,hidden:false,enemies:['E013']},
  {severity:5,hidden:false,enemies:['E013','E004']},
  {severity:7,hidden:true,enemies:['E013','E013','E004']},
-])test(`Wolf Rider Sweep room commits Severity ${scenario.severity} and awards its stocked 30 Gold once`,{timeout:25000},async()=>{
+ {severity:7,hidden:true,extraHeroes:['Rowan'],enemies:['E013','E013','E004','E004']},
+ {severity:7,hidden:true,extraHeroes:['Rowan','Elara'],enemies:['E013','E013','E004','E004','E004']},
+])test(`Wolf Rider Sweep room commits Severity ${scenario.severity} with ${2+(scenario.extraHeroes?.length||0)} Heroes and awards its stocked 30 Gold once`,{timeout:25000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-wolf-rider-sweep-')),port=await freePort(),room='WOLF-RIDER-SWEEP',clients=[];
  const W=require('../public/enemy-world-v1074.js'),E=require('../public/encounter-effects-v1070.js'),S=require('../public/status-rules-33627.js');
  const card=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN023');
@@ -403,6 +405,9 @@ for(const scenario of [
  save.encDeck=[{...card,fixedSeverity:scenario.severity}];save.encDiscard=[];save.activeEncounter320=null;
  save.actions=3;Object.assign(save.lyra,{actions:3,x:1,conditions:scenario.hidden?['Hidden']:[]});
  if(scenario.severity===5)save.heroHand=[{id:'H001-007',name:'Raise Shield',speed:'Reaction',cost:1,uid:'sweep-raise-shield'}];
+ const extraHeroes=scenario.extraHeroes||[];
+ save.partyHeroes.push(...extraHeroes);
+ save.heroRuntimeStates=Object.fromEntries(extraHeroes.map(hero=>[hero,{x:1,y:0,hp:8,maxHp:8,actions:3,conditions:[],hand:[],deck:[],discard:[]}]));
  const file=path.join(dir,room+'.json');
  fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
  let child;
@@ -415,6 +420,7 @@ for(const scenario of [
  try{
   child=await start(dir,port);
   let owner=await join('Aldric'),peer=await join('Lyra');
+  for(const hero of extraHeroes)await join(hero);
   assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
   const drawn=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
   assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
@@ -513,4 +519,52 @@ for(const scenario of [
   assert.deepEqual(restored.encDiscard.map(card=>card.id),['EN023']);
   assert.equal(E.pendingWolfRiderSweep(restored),undefined);
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+for(const site of [
+ {id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest']},
+ {id:'L052',name:"King's Road",terrain:'Road',traits:['Outdoor','Road']},
+ {id:'L040',name:'Stone Circle',terrain:'Plains',traits:['Outdoor','Ancient Monument']},
+ {id:'L012',name:'Cave Entrance',terrain:'Cave',traits:['Outdoor','Cave Entrance'],other:'EN030'},
+ {id:'L017',name:'Fallen Watchtower',terrain:'Ruins',traits:['Outdoor','Ruins'],other:'EN017'},
+ {id:'L009',name:'Rocky Pass',terrain:'Hills',traits:['Outdoor','Rocky'],other:'EN030',recycle:true},
+])test(`Wolf Rider Sweep room draw uses the printed ${site.terrain} eligibility and keeps skipped cards in order`,{timeout:15000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-en023-terrain-'));
+ const port=await freePort(),room='SWEEP-TERRAIN',save=fixture();
+ const catalogue=require('../public/encounter-deck-rules-33624.js').catalog(save);
+ const card=id=>({...catalogue.find(row=>row.id===id),fixedSeverity:2});
+ const sweep=card('EN023'),other=card(site.other||'EN017');
+ save.actions=3;save.lyra.actions=3;
+ const {id,name,terrain,traits}=site;
+ save.tiles['0,0']={id,name,terrain,traits,enc:true,visited:false,revealed:true,enemies:[]};
+ save.encDeck=site.recycle?[sweep,card('EN011')]:[sweep,other,card('EN008')];
+ save.encDiscard=site.recycle?[other]:[];save.activeEncounter320=null;
+ const file=path.join(dir,room+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
+ let child,actor;
+ try{
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');
+  await actor.wait(actor.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const request=()=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:0,y:0,hero:'Aldric'}});
+  if(site.recycle){
+   const blocker=file+'.tmp';fs.mkdirSync(blocker);
+   try{
+    const rejected=await request();
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(rejected.data.reason,/could not be saved/);
+    const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+    assert.deepEqual(saved.encDeck.map(card=>card.id),['EN023','EN011']);
+    assert.deepEqual(saved.encDiscard.map(card=>card.id),['EN030']);
+   }finally{fs.rmdirSync(blocker);}
+  }
+  const draw=await request();
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,site.other||sweep.id);
+  const game=(await actor.canonical()).data.game;
+  const expected=site.recycle?['EN023','EN011']:[site.other?sweep.id:other.id,'EN008'];
+  assert.deepEqual(game.encDeck.map(card=>card.id),expected);
+  assert.deepEqual(game.encDiscard,[]);
+ }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });

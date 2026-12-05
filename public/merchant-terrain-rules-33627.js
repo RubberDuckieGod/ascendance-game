@@ -118,7 +118,12 @@ function eligibleEncounterIndex(deck,location){
  const terrain=[location?.terrain,location?.type,location?.traits,location?.keywords].flat()
   .filter(Boolean).flatMap(value=>String(value).toLowerCase().split(';').map(tag=>tag.trim()));
  const permitsMerchant=terrain.includes('road')||terrain.includes('settlement');
- return (deck||[]).findIndex(card=>card.id!=='EN011'||permitsMerchant);
+ const permitsSweep=['road','plains','forest'].includes(String(location?.terrain||'').trim().toLowerCase());
+ return (deck||[]).findIndex(card=>{
+  if(card.id==='EN011')return permitsMerchant;
+  if(card.id==='EN023')return permitsSweep;
+  return true;
+ });
 }
 const bands=[[],['E001'],['E001','E001','E004'],['E006','E001','E001']];
 function guardedRoster(band,partySize){

@@ -122,6 +122,76 @@ function salvageCopy(game, hero, sequence, source) {
  return match.itemRef;
 }
 
+for(const {donor,material,rarity} of [
+ {donor:'EQ040',material:'LT064',rarity:'Epic'},
+ {donor:'EQ102',material:'LT064',rarity:'Rare'},
+ {donor:'EQ096',material:'LT069',rarity:'Rare'},
+]) for(const available of [1,0]){
+ test(`DT09 ${donor} ${available?'transfers the final stocked':'keeps the donor after exhausting'} ${material} in an authenticated room`,{timeout:16000},async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-runic-salvage-')),players=[];
+  let host;
+  try{
+   const port=await reservePort(),{game}=fixture(),file=path.join(dir,`${room}.json`);
+   game.inventory.Aldric=[item('equipment',donor)];
+   game.equipped.Aldric={Accessory:[]};
+   game.equipmentDecks[rarity]=[];
+   game.lootDeck=['LT031',...Array(available).fill(material)];
+   game.lootDiscard=Array(2-available).fill(material);
+   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+   host=await startHost(dir,port);
+   const owner=await connect(port,'Aldric'),peer=await connect(port,'Seraphine');players.push(owner,peer);
+   const before=(await owner.state()).data.game,authority=(await owner.available()).data;
+   const token=authority.downtime.preparation.token,seq=authority.resource.seq;
+   const preparation=salvage.availability(before,'Aldric',{resourceSequence:seq});
+   const optionFor=options=>options.find(entry=>entry.itemId===donor&&entry.source==='inventory');
+   if(!available){
+    assert.equal(optionFor(preparation.options),undefined);
+    assert.match(optionFor(preparation.unavailable).reason,/available Loot supply/);
+    const stocked=structuredClone(before);
+    stocked.lootDeck.push(stocked.lootDiscard.pop());
+    const reference=optionFor(salvage.options(stocked,'Aldric',{resourceSequence:seq})).itemRef;
+    const rejected=await owner.command({id:'dry-salvage',token,type:'DT09',itemRef:reference});
+    assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');
+    assert.match(rejected.data.reason,/unavailable|Loot supply/);
+    assert.deepEqual((await peer.state()).data.game,before);
+    return;
+   }
+   const option=optionFor(preparation.options);
+   assert.equal(option.materialId,material);
+   assert.equal(option.quantity,1);
+   const request={id:'salvage-rune-material',token,type:'DT09',itemRef:option.itemRef};
+   await fs.mkdir(file+'.tmp');
+   try{
+    assert.match((await owner.command(request)).data.reason,/could not be saved/);
+    assert.deepEqual((await peer.state()).data.game,before);
+   }finally{await fs.rmdir(file+'.tmp');}
+   const accepted=await owner.command(request);
+   assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+   const receipt={hero:'Aldric',activity:'DT09',details:{source:'inventory',itemId:donor,materialId:material,quantity:1}};
+   assert.deepEqual(accepted.data.result.receipt,receipt);
+   const visible=await peer.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
+   for(const player of players)player.socket.terminate();
+   await stopHost(host);
+   host=await startHost(dir,port);
+   const restored=await connect(port,'Aldric',owner.token);players.push(restored);
+   assert.equal((await restored.command(request)).data.duplicate,true);
+   const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+   for(const settled of [visible.data.game,(await restored.state()).data.game,saved]){
+    assert.deepEqual(settled.inventory.Aldric,[item('loot',material)]);
+    assert.deepEqual(settled.lootDeck,before.lootDeck.filter(id=>id!==material));
+    assert.deepEqual(settled.lootDiscard,before.lootDiscard);
+    assert.deepEqual(settled.equipmentDecks[rarity],[donor]);
+    assert.deepEqual(prep.state(settled).receipts,[receipt]);
+    for(const field of ['actions','gold','equipped'])assert.deepEqual(settled[field],before[field]);
+   }
+  }finally{
+   for(const player of players)player.socket.terminate();
+   await stopHost(host);
+   await fs.rm(dir,{recursive:true,force:true});
+  }
+ });
+}
+
 test('room Hall editing and Stash Salvaging preserve exact ownership, free memorials and receipts', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ascendance-masterworks-hall-'));
  const players = [];

@@ -51,6 +51,7 @@ const merchantTerrain33627=require('./public/merchant-terrain-rules-33627.js');
 const statusRules33627=require('./public/status-rules-33627.js');
 const searchShortcut1061=require('./public/search-shortcut-rules-1061.js');
 const scoutCompass1061=require('./public/scout-compass-1061.js');
+const scoutCompassPhase1061=require('./server/scout-compass-phase-1061.js');
 const lightingLoot1061=require('./public/lighting-loot-rules-1061.js');
 const locationQuest33627=require('./public/location-quest-rules-33627.js');
 const explorationRelics1061=locationQuest33627.explorationRelics1061;
@@ -75,6 +76,7 @@ const scoutPatrol1061=require('./public/scout-patrol-1061.js');
 const goblinSignal1061=require('./server/goblin-signal-1061.js');
 const encounterEffects1070=require('./public/encounter-effects-v1070.js');
 const searchGoldRewards1061=require('./public/search-gold-rewards-1061.js');
+const searchPackCache1061=require('./public/search-pack-cache-1061.js');
 const masterwork1066=require('./public/masterwork-rules-1066.js');
 const hotfix1067=require('./public/hotfix-rules-v1067.js');
 const battlefield1071=require('./public/battlefield-support-v1071.js');
@@ -2537,7 +2539,7 @@ function rememberEnemyChoice1074(r,choice){
 }
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
- if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061)&&!owner)return true;
+ if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061||c.phasePathfinder1061)&&!owner)return true;
  if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{})};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
@@ -2641,6 +2643,35 @@ function equipmentReactionJob1061(r,ws,cmd,g){
     !immediate&&(!turn?.resolving||job.token!==turn.resolveToken)||
     cmd.sourceHash1074!==enemyWorld1074.C.source.sha256||!party3300(g).includes(cmd.targetId))return null;
  return job;
+}
+function phasePathfinderChoice1061(r,rn,ws,id,cmd,g,reject){
+ const rules=scoutCompass1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.phasePathfinder1061,hero=cmd.targetId;
+ if(!job||job!==r.phaseTxn3320||!['offer','order'].includes(request?.stage)){
+  reject('Pathfinder needs the current Enemy Phase and its exact Reel In entry.');return;
+ }
+ const plays=job.scoutCompassPlays1061??=new Map();
+ let play,options,prompt;
+ if(request.stage==='offer'){
+  const source=scoutCompassPhase1061.witness(g,cmd.sourceUid,hero,request);
+  const unavailable=!source||[...plays.values()].some(prior=>prior.stage!=='finished'||
+   prior.source.hero===hero&&(prior.receipt||prior.source.activation===source.activation));
+  if(unavailable){send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});return;}
+  job.scoutCompassDeck1061??=clone3301(g.encDeck);
+  play={id,source,stage:'offered'};plays.set(id,play);
+  prompt=`${hero} entered ${g.tiles[source.to].name} through Reel In. Look at the top Encounter card with Pathfinder?`;
+  options=[{id:'look',label:'Look at top Encounter card'},{id:'decline',label:'Skip Pathfinder'}];
+ }else{
+  play=plays.get(request.lookId);
+  if(play?.stage!=='looked'||play.source.hero!==hero||play.source.sourceUid!==cmd.sourceUid){
+   reject('Finish the exact Scout’s Compass look approved for this Hero.');return;
+  }
+  play.stage='ordering';
+  prompt=rules.describe(job.scoutCompassDeck1061[0]);
+  options=[{id:'bottom',label:'Put on bottom'},{id:'decline',label:'Leave on top'}];
+ }
+ const choice={id,hero,ability:rules.phaseAbility,prompt,options,hand:[],jobToken:job.token,resolverRole:job.resolverRole,
+  phasePathfinder1061:{playId:play.id,stage:request.stage}};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=automaticCountermeasure1061,hero=rule.hero,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.automaticCountermeasure1061;
@@ -3422,12 +3453,17 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   play.counterRequested=true;
   const counter=roomBrace1061.counter(g,play,cmd.hit);
   if(counter.error){answer({optionId:'decline'});return}
-  offer(counter,[{id:'counter',label:'Make basic Attack'}],`Brace: ${play.enemyName} dealt ${counter.heroHpBefore-counter.heroHpAfter} damage. Make an immediate basic Attack against the attacker?`, 'H001-010.Counter');
+  const options=[{id:'counter',label:'Make basic Attack'}];
+  if(!immediate&&roomBrace1061.canReckless(g,{...counter,recklessHitId:cmd.hit?.recklessHitId})){
+   counter.recklessHitId=cmd.hit.recklessHitId;
+   options.push({id:'reckless-counter',label:'Reckless Assault — suffer 1 Health for +2 Damage on this basic Attack'});
+  }
+  offer(counter,options,`Brace: ${play.enemyName} dealt ${counter.heroHpBefore-counter.heroHpAfter} damage. Make an immediate basic Attack against the attacker?`, 'H001-010.Counter');
   return;
  }
  if(stage!=='settle'||!play.counter){reject('The affected Hero must accept the Brace counterattack first.');return}
  if(play.settled){
-  if((play.counter.maulWeapon||play.counter.vampiricWeapon||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
+  if((play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
   return;
  }
@@ -3442,7 +3478,8 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   else if(enemyWorld1074.bloodletterAxe(g,'Aldric')){
    play.bloodletterCounterRejected1061=true;reject(result.error);
   }
-  else if(play.counter.vampiricWeapon||cmd.strike?.vampiricWeapon1061!==undefined)reject(result.error);
+  else if(play.counter.vampiricWeapon||cmd.strike?.vampiricWeapon1061!==undefined||play.counter.recklessAssault1061||
+          cmd.strike?.recklessAssault1061!==undefined)reject(result.error);
   else if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
   else answer({used:false});
   return;
@@ -3476,6 +3513,22 @@ function validatePhaseVampiricCounter1061(job,before,next){
    return 'The Enemy job must include the attacker defeated by the Vampiric Longsword.';
  }
  delete next[field];
+ return null;
+}
+function validatePhaseRecklessBrace1061(job,before,next){
+ const selected=[...(job?.bracePlays?.values()||[])].filter(play=>play.counter?.recklessAssault1061);
+ if(selected.some(play=>!play.settled?.recklessBrace1061))
+  return 'The Enemy job must settle Aldric’s approved Reckless Assault.';
+ const proofs=selected.map(play=>play.settled.recklessBrace1061);
+ const expected=Object.fromEntries(proofs.map(proof=>[proof.eventId,proof]));
+ if(!isDeepStrictEqual(next.recklessBrace1061||{},expected))
+  return 'The Enemy job must retain Aldric’s approved Reckless Assault damage and Health payment.';
+ if(enemyWorld1074.scope(before)===enemyWorld1074.scope(next)){
+  const enemies=enemyMap3301(next);
+  if(proofs.some(proof=>proof.enemyHpAfter===0&&Number(enemies.get(proof.enemyId)?.enemy?.hp||0)>0))
+   return 'The Enemy job must include the attacker defeated by Reckless Assault.';
+ }
+ delete next.recklessBrace1061;
  return null;
 }
 function validateImmediateBrace1061(job,before,next){
@@ -3926,6 +3979,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'arcaneBarrier1061')){arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'automaticCountermeasure1061')){automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'phaseTidalPull1061')){phaseTidalPullChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'phasePathfinder1061')||cmd.ability===scoutCompass1061.phaseAbility){phasePathfinderChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'duelistRapierRiposte1061')){duelistRapierRiposteChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'steelLongswordRiposte1061')){steelLongswordRiposteChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'shieldBash')||cmd.ability==='EQ080.BrutalCounter'){shieldBashChoice1061(r,rn,ws,id,cmd,g,reject);return}
@@ -4053,6 +4107,19 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   }
   play.result={enemyId,destination:option.id,turn:play.offer.turn};result.phaseTidalPull1061=play.result;
  }
+ if(c.phasePathfinder1061){
+  const job=r.phaseTxn3320,{playId,stage}=c.phasePathfinder1061,play=job?.scoutCompassPlays1061?.get(playId);
+  if(job?.token!==c.jobToken||ws.role!==c.hero||!play||play.stage!==(stage==='offer'?'offered':'ordering')){
+   reject('Only the wearer may answer this Scout’s Compass choice.');return;
+  }
+  if(stage==='offer')play.stage=option.id==='look'?'looked':'finished';
+  else{
+   const choice=option.id==='bottom'?'bottom':'leave',deck=job.scoutCompassDeck1061;
+   if(choice==='bottom'&&deck.length>1)deck.push(deck.shift());
+   play.stage='finished';play.receipt={...play.source,id:play.id,choice};
+   result.phasePathfinder1061=play.receipt;
+  }
+ }
  if(c.phaseWandCurse1061){
   const {entry,result:counter}=c.phaseWandCurse1061;
   entry.receipt={...entry.proof,stat:option.id};
@@ -4090,7 +4157,10 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   const phase=braceJob,plays=phase.bracePlays;
   if(option.id==='brace')plays.set(c.braceProof.cardUid,c.braceProof);
   if(option.id==='raise-shield')(phase.braceShieldCards??=new Set()).add(c.braceProof.shieldUid);
-  if(option.id==='counter')plays.get(c.braceProof.cardUid).counter=c.braceProof;
+  if(option.id==='counter'||option.id==='reckless-counter'){
+   if(ws.role!=='Aldric'){reject('Only Aldric may choose his Brace counterattack.');return}
+   plays.get(c.braceProof.cardUid).counter={...c.braceProof,...(option.id==='reckless-counter'?{recklessAssault1061:true}:{})};
+  }
   if(option.id==='brace'||option.id==='raise-shield'){
    phase.braceActionsSpent=Number(phase.braceActionsSpent||0)+(option.id==='brace'?2:1);
   }
@@ -5441,6 +5511,10 @@ function mergeCanonicalExploration3305(r,incoming){
  for(const k of Object.keys(ig.tiles))if(!Object.prototype.hasOwnProperty.call(c.tiles||{},k))delete ig.tiles[k];
  for(const [k,ct] of Object.entries(c.tiles||{})){
    if(!ig.tiles[k])ig.tiles[k]=clone3301(ct);else for(const f of structural)if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);
+   if(ct.id==='L036'){
+     if(ct.wellStockedCabinUsed)ig.tiles[k].wellStockedCabinUsed=true;
+     else delete ig.tiles[k].wellStockedCabinUsed;
+   }
    if(ct.gatewayStabilized1063===true)ig.tiles[k].gatewayStabilized1063=true;
    else delete ig.tiles[k].gatewayStabilized1063;
    if(firstVisitCache1061.isCache(ct))for(const f of ['visited','revealed','unrevealed','faceDown']){
@@ -5622,7 +5696,8 @@ function drawSearch3305(r,hero,cmd){
  while((g.searchDeck||[]).length){
   const c=g.searchDeck.shift(),id=exploreCardKey3305(c);
   if(eligible.has(id)&&(!searchGoldRewards1061.handles(id)||local&&searchGoldRewards1061.eligible(id,tile))&&
-     (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))){card=c;break}
+     (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
+     (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))){card=c;break}
   skipped.push(c);
  }
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
@@ -5757,6 +5832,7 @@ function bindFirstVisitCache1061(r,pending,result){
 }
 function finishSearch3305(r,hero,cancel=false,cmd={}){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];if(!p||p.kind!=='search')return {error:'No room-owned Search is pending.'};
+ if(cancel&&p.packChoice1061)return {error:'Choose a hand card to discard or lose 5 Gold to finish Abandoned Pack.'};
  if(cancel&&p.source==='Weathered Headstone')return {error:'Resolve the Search chosen at the Weathered Headstone.'};
  const tile=g.tiles?.[p.tileKey],oldSupplyCrate=!cancel&&exploreCardKey3305(p.card)==='SD004';
  const poisonousSporesSearch=!cancel&&exploreCardKey3305(p.card)==='SD048'&&
@@ -5764,7 +5840,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  if(poisonousSporesSearch&&(p.hero!==hero||p.round!==Number(g.round)||p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero)))){
   return {error:'Resolve Poisonous Spores at the current Search Location.'};
  }
- const manifest=!cancel&&locationQuest33627.q002ManifestAvailable(g,tile);
+ const manifest=!cancel&&!p.packChoice1061&&locationQuest33627.q002ManifestAvailable(g,tile);
  if(manifest){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==`${position.x},${position.y}`){
@@ -5772,6 +5848,29 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const packCache=!cancel&&!manifest&&searchPackCache1061.handles(searchId);
+ const abandonedPack=packCache&&searchId===searchPackCache1061.packId;
+ let packCards,packPayment;
+ if(packCache){
+  const position=statusRules33627.position(g,hero);
+  if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
+     !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)||
+     !searchPackCache1061.eligible(searchId,tile))return {error:'Resolve the current Search at its eligible Location.'};
+  if(abandonedPack){
+   packCards=heroCardZones3310(g,hero);
+   if(!p.packChoice1061){
+    if(cmd.packChoice1061)return {error:'Open the current Abandoned Pack before choosing its cost.'};
+    const loot=searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count));
+    searchPackCache1061.prepareHand(packCards,()=>crypto.randomUUID());
+    writeHeroCardZones3310(g,hero,packCards);
+    p.packChoice1061={token:crypto.randomUUID(),loot};
+    if(loot.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+    return {changed:true,fullStateChanged:true,resourceChanged:true,pending:clone3301(p),packCacheReward1061:{loot}};
+   }
+   packPayment=searchPackCache1061.payment(p.packChoice1061,cmd.packChoice1061,packCards);
+   if(!packPayment)return {error:'Choose a current hand card or lose 5 Gold for this Abandoned Pack.'};
+  }
+ }
  const settlesStats=!cancel&&!manifest&&cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(searchId)&&getHeroActions3300(g,hero)===0;
  if(settlesStats&&(p.hero!==hero||p.round!==Number(g.round)||!tile||!p.free&&
     p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))))return {error:'Resolve the current Search at its Location.'};
@@ -5832,6 +5931,22 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  }
  if(crateReward?.kind==='gold')r.goldContext1067={source:'Search reward',hero,cardId:'SD004',detail:'Old Supply Crate'};
  if(crateReward?.dragonlordsHoard1061||hiddenCacheReward?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+ let packCacheReward;
+ if(packCache){
+  const roll=count=>crypto.randomInt(count);
+  if(abandonedPack){
+   const payment=searchPackCache1061.pay(g,packCards,packPayment);
+   writeHeroCardZones3310(g,hero,packCards);
+   packCacheReward={payment};
+   if(payment.kind==='gold')r.goldContext1067={source:'Search cost',hero,cardId:searchId,detail:p.card.name};
+  }else{
+   const recovered=withEnemyRules1074(g,()=>searchPackCache1061.recover(g,hero));
+   packCacheReward={recovered,loot:searchPackCache1061.drawLoot(g,hero,tile,roll)};
+  }
+  const cabinLoot=searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,roll);
+  if(cabinLoot)packCacheReward.cabinLoot=cabinLoot;
+  if(packCacheReward.loot?.dragonlordsHoard1061||cabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+ }
  if(!cancel&&p.consumeSearch!==false&&tile)tile.searchCount=Math.min(Number(tile.searchLimit??999),Number(tile.searchCount||0)+1);
  const hiddenCellar=!cancel&&tile?.id==='L075'&&p.hero===hero&&p.round===Number(g.round||1)&&
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
@@ -5871,6 +5986,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   {[warPartySearch?'goblinWarPartySearch1061':'ambushSearch1061']:true})}:{};
  return {
   changed:true,cancelled:cancel,...travelSearch,
+  ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
@@ -5937,7 +6053,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null){
   (g.adventureLog??=[]).unshift('Hidden Trail: Travel Encounter skipped.');
   return {changed:true,skipped:true,fullStateChanged:true};
  }
- const encounterLocation=g.tiles?.[`${origin.x??actor?.x??0},${origin.y??actor?.y??0}`];
+ const encounterLocation=g.tiles?.[firstVisitTileKey||searchPending?.tileKey||`${origin.x??actor?.x??0},${origin.y??actor?.y??0}`];
  const encounterDeck=g.encDeck||[];
  let index=merchantTerrain33627.eligibleEncounterIndex(encounterDeck,encounterLocation);
  if(index<0){
@@ -6416,7 +6532,7 @@ wss.on('connection',ws=>{
        ['Q039','Q060','Q069','Q072'].includes(resumedGame?.campaign?.currentQuest)&&(turnHero?turnHero===ws.role:ws===r.host)&&
        ['Q039','Q060','Q069','Q072'].includes(pendingActivation?.sourceId))announceEnemyActivation1074(r,rn,ws);
     for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
-     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061||c.phaseTidalPull1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.arcaneBarrier1061||c.spellReflection1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phasePathfinder1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
    }
@@ -8674,7 +8790,7 @@ wss.on('connection',ws=>{
     (['Q017','Q021'].includes(ledgerQuest)&&op==='EXPLORE_DIRECT_PLACE');
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     ['SD004','SD080'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
-    searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
+    searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
     oneDamageSearch1061.has(exploreCardKey3305(pending.card))&&party3300(g).some(h=>statusRules33627.armorDefenseReady1061(g,h,'EQ083'))||
     locationQuest33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey]));
@@ -8694,8 +8810,10 @@ wss.on('connection',ws=>{
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[cmd.origin?.firstVisitTileKey||
     enemyWorld1074.key(cmd.origin||statusRules33627.position(g,hero))];
-   const nextEncounter=op==='ENCOUNTER_DRAW'&&g.encDeck?.[merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation)];
-   const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter));
+   const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation):-1;
+   const nextEncounter=g.encDeck?.[drawIndex];
+   const sweepSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>card.id==='EN023');
+   const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(sweepSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
    const riteTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN068';
@@ -8944,11 +9062,13 @@ wss.on('connection',ws=>{
     (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)||validatePhaseWandCurse1061(phaseReactions,priorGame,resolvedGame)||validateElaraDefense1061(phaseReactions,priorGame,resolvedGame)));
    if(lyraError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:lyraError,turn:turnPublic3300(r)}});return}
    const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(phaseReactions));
-   const reactionError=(!failedQuestReset3302&&validateArcaneWardPhase1061(phaseReactions,priorGame,resolvedGame))||
+   const reactionError=(!failedQuestReset3302&&scoutCompassPhase1061.validate(phaseReactions,resolvedGame))||
+    (!failedQuestReset3302&&validateArcaneWardPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateArcaneBarrierPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateSpellReflectionPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame))||
-    (!failedQuestReset3302&&(validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame)||validatePhaseBloodletter1061(phaseReactions,priorGame,resolvedGame)))||
+    (!failedQuestReset3302&&(validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame)||validatePhaseBloodletter1061(phaseReactions,priorGame,resolvedGame)||
+     validatePhaseRecklessBrace1061(phaseReactions,priorGame,resolvedGame)))||
     equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards)||
     (!failedQuestReset3302&&validatePhaseSteelLongswordRiposte1061(phaseReactions,priorGame,resolvedGame,braceRewards))||
     (!failedQuestReset3302&&validatePhaseDuelistRapierRiposte1061(phaseReactions,priorGame,resolvedGame,braceRewards));
@@ -9012,7 +9132,7 @@ wss.on('connection',ws=>{
    const phaseSaveSource=(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
     (!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ081')?'Padded Gambeson':null)||
     (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
-    reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
+    reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
    const phaseSaveBaseline=phaseSaveSource||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory,q004ChiefDefeat});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}

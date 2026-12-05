@@ -2,6 +2,15 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const R=require('../public/merchant-terrain-rules-33627.js');
 const heroes=['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha'];
 const clone=x=>JSON.parse(JSON.stringify(x));
+test('Wolf Rider Sweep matches the printed Terrain and preserves Guarded Merchant eligibility',()=>{
+ const deck=['EN023','EN011','EN017','EN030'].map(id=>({id}));
+ for(const terrain of ['Road','Plains','Forest'])assert.equal(R.eligibleEncounterIndex(deck,{terrain}),0);
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Settlement'}),1);
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Cave',traits:['Outdoor','Forest']}),2);
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Ruins',type:'Settlement'}),1);
+ assert.equal(R.eligibleEncounterIndex(deck.slice(0,2),{terrain:'Hills'}),-1);
+ assert.deepEqual(deck.map(card=>card.id),['EN023','EN011','EN017','EN030']);
+});
 function fixture(h='Aldric'){
  const g={partyHeroes:[h],phase:'Hero Phase',round:4,gold:100,reputation:0,equipmentDecks:{Common:['EQ097']},hero:{x:0,y:0},hp:10,actions:3,lyra:{hp:8,actions:3,x:0,y:0},seraphine:{hp:11,actions:3,x:0,y:0},heroRuntimeStates:{},inventory:{[h]:[]},equipped:{[h]:{Accessory:['EQ098']}},campaign:{currentQuest:'Q002'},tiles:{'0,0':{id:'L001',traits:['Outdoor'],enemies:[]}}};
  for(const hero of heroes)g.heroRuntimeStates[hero]={hp:10,actions:3,x:0,y:0};

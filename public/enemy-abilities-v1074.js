@@ -749,7 +749,10 @@
    else for(const h of allHeroes(c).filter(h=>inRange(c,h))){if(id==='E068')remove(p,c,a,h,['Guarded']);else heroBuff(p,c,a,h,'attack',-1)}
   }
   if(id==='E056')allyCommand(p,c,'CommandTheForge',e=>['E053','E054','E055'].includes(eid(e)),'move',false,1);
-  if(id==='E060'){const h=choose(c,'ReelIn',heroes(c).filter(h=>distance(c,c.enemy.key,h.key)===1));if(h)moveHero(p,c,'ReelIn',h,c.enemy.key)}
+  if(id==='E060'){
+   const h=choose(c,'ReelIn',heroes(c).filter(h=>distance(c,c.enemy.key,h.key)===1));
+   if(h&&!has(h,'Immovable'))moveHero(p,c,'ReelIn',h,c.enemy.key);
+  }
   if(id==='E063'){const ally=choose(c,'HeartstoneChannel',others(c).filter(e=>tagged(e,/construct|ashen compact/)&&inRange(c,e)));if(ally)enemyBuff(p,c,'HeartstoneChannel',ally,'attack',1,'endSourceActivation')}
   if(id==='E064')allyCommand(p,c,'CompactOrders',e=>tagged(e,/ashen compact/),'move',true);
   const commands={E067:['CommandTheCore',e=>!tagged(e,/boss|legendary/)],E077:['ThornCommand',e=>tagged(e,/thorned circle|spirit/),'move'],E086:['VerdantCommand',e=>tagged(e,/plant|spirit|thorned circle/)],E100:['DrownedHymn',e=>tagged(e,/drowned/)],E105:['AdmiralsOrder',e=>tagged(e,/drowned|sea/)],E115:['BurningProphecy',()=>true],E120:['MirrorCommand',()=>true],E124:['RoyalDecree',e=>tagged(e,/solar|cinder/)]};

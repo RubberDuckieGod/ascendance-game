@@ -3,6 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const rules=require('../public/night-sovereign-1061.js');
 const S=require('../public/status-rules-33627.js');
+const W=require('../public/enemy-world-v1074.js');
 function enemy(id,hp=30,conditions=[]){
  return {id:'E001',roomEnemyId3301:id,name:'Goblin Raider',hp,maxHp:hp,attack:1,armor:1,conditions};
 }
@@ -89,6 +90,39 @@ test('Night Sovereign receives real ranged Weapon geometry and damage prevention
  assert.equal(result.attacks[0]?.damage,0);
  assert.equal(target.hp,30);
  assert.equal(S.has(g.lyra,'Stealth'),false);
+});
+
+test('Light Crossbow ignores up to 1 Armor on each Night Sovereign Basic Attack',()=>{
+ const g=game();
+ g.equipped.Lyra.Weapon='EQ053';
+ g.equippedInstances1061.Lyra.Weapon={id:'EQ053',instanceId:'light-crossbow-copy'};
+ const [exposed,unarmored]=g.tiles['0,0'].enemies,lookout=g.tiles['1,0'].enemies[0];
+ exposed.armor=3;
+ unarmored.armor=0;
+ lookout.armor=4;
+ const result=play(g,['adjacent','same-a','same-b']);
+ assert.equal(result.error,undefined);
+ assert.deepEqual(result.attacks.map(({weaponId,ranged,attackValue,armor,damage})=>[weaponId,ranged,attackValue,armor,damage]),[
+  ['EQ053',true,10,3,7],['EQ053',true,10,2,8],['EQ053',true,9,0,9]
+ ]);
+ assert.equal(g.lyra.actions,2);
+});
+
+test('Light Crossbow requires an actual Attack by its living wielder with a usable primary Weapon',()=>{
+ const g=game(),target=g.tiles['0,0'].enemies[1];
+ g.equipped.Lyra={Weapon:'EQ053',Offhand:null,Accessory:[]};
+ g.equippedInstances1061.Lyra.Weapon={id:'EQ053',instanceId:'light-crossbow-copy'};
+ g.equipped.Aldric={Weapon:'EQ038',Offhand:'EQ053',Accessory:[]};
+ const attack={attackerId:'Lyra',isAttack:true,weaponAttack:true};
+ assert.equal(W.enemyArmor(g,target,attack),-1);
+ for(const change of [{isAttack:false},{weaponAttack:false},{attackerId:'Aldric'},{weaponId:'EQ045'},{attackerKind:'enemy'}])
+  assert.equal(W.enemyArmor(g,target,{...attack,...change}),0);
+ g.lyra.conditions=['Disarmed'];
+ assert.equal(W.enemyArmor(g,target,attack),0);
+ assert.equal(play(g,['same-b']).attacks[0].armor,1);
+ g.lyra.conditions=[];
+ g.lyra.hp=0;
+ assert.equal(W.enemyArmor(g,target,attack),0);
 });
 
 test('Night Sovereign receipts survive routine snapshots and clear on an authenticated new Quest',()=>{

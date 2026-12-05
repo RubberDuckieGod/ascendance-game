@@ -253,6 +253,52 @@ test('actual room: printed Sacred Grove Hidden Cache draws one Ancient Bark from
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+for(const source of [
+ {item:'LT064',id:'L001',name:'Forest Path',type:'Trail',terrain:'Forest',traits:['Outdoor','Forest'],quest:'Q003',event:'WE001'},
+ {item:'LT064',id:'L068',name:"Scholar's Row",type:'District',terrain:'Urban',traits:['Urban','Academic','Arcane'],quest:'Q014',event:'WE005'},
+ {item:'LT065',id:'L045',name:'Ancient Oak',type:'Natural Landmark',terrain:'Forest',traits:['Outdoor','Ancient Tree'],quest:'Q004',event:'WE002'},
+ {item:'LT065',id:'L046',name:'Fey Crossing',type:'Magical Landmark',terrain:'Enchanted Forest',traits:['Outdoor','Fey'],quest:'Q004',event:'WE002'},
+ {item:'LT065',id:'L068',name:"Scholar's Row",type:'District',terrain:'Urban',traits:['Urban','Academic','Arcane'],quest:'Q014',event:'WE005'},
+ {item:'LT069',id:'L047',name:'Merchant Caravan',type:'Caravan',terrain:'Road',traits:['Outdoor','Caravan'],quest:'Q001',event:'WE001'},
+])test(`actual room: ${source.id} ${source.name} Hidden Cache transfers one finite ${source.item}`,{timeout:16000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-runic-hidden-cache-')),p=await port(),sockets=[];
+ const room=`RUNE-MATERIAL-${source.id}-${source.item}`,file=path.join(dir,room+'.json'),g=game(false);
+ const {item,id,name,type,terrain,traits,quest,event}=source;
+ Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+ // The fixture starts on a cleared, revealed location. L046 specifically tests eligibility if placed.
+ g.hero={x:1,y:0};g.activeHero='Aldric';g.lootDeck=[item,item];
+ if(item==='LT065')g.campaign.arcaneResinStock1061=2;
+ g.tiles['1,0']={id,name,type,terrain,traits,edges:{W:1},enemies:[],visited:true,revealResolved:true,searchCount:0,searchLimit:1};
+ g.searchDeck=[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}];
+ let child;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,p);
+  for(const hero of ['Aldric','Rowan'])sockets.push(await client(p,room,hero));
+  const [actor,peer]=sockets;
+  for(const socket of sockets)await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+  const turn=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
+  const starting=turn.data.turn.actions.Aldric;
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'SD001');
+  assert.equal(draw.data.turn.actions.Aldric,starting-1);
+  const resolve={id:'resolve-stocked-cache',canonicalHiddenCache1061:true};
+  const reward=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+  assert.equal(reward.type,'EXPLORATION_COMMAND_ACK',reward.data.reason);
+  assert.equal(reward.data.result.hiddenCacheReward.itemId,item);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve)).data.duplicate,true);
+  const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  for(const settled of [(await peer.canonical()).data.game,disk]){
+   assert.deepEqual(settled.lootDeck,[item]);
+   assert.deepEqual(settled.inventory.Aldric,[{key:'loot:'+item,id:item,kind:'loot',qty:1}]);
+   assert.equal(settled.tiles['1,0'].searchCount,1);
+   assert.equal(settled.roomAuthority3300.actions.Aldric,starting-1);
+  }
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 for(const scenario of [{card:'SD044',name:'Lucky Break',actions:1,hp:14},{card:'SD049',name:'Rotten Floorboards',actions:0,hp:13}])test(
  `actual room: ${scenario.card} resolves Health and Actions on the final paid Search`,{timeout:16000},async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-last-search-room-')),p=await port(),sockets=[];
