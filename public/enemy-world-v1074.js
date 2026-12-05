@@ -175,7 +175,8 @@ function normalEnemy(g,q){const en=q.en,r=C.byId[enemyId(en)]||{},s=en.enemyStat
 function context(g,source,options={}){
  const store=state(g),list=all(g,true),q=find(g,source)||{en:source||{hp:1,enemyState1074:{}},key:source?.key||Object.keys(g.tiles||{})[0],uid:source?.uid||'PIECES'},ens=list.map(x=>normalEnemy(g,x)),e=ens.find(x=>x.uid===q.uid)||normalEnemy(g,q),obs=objectives(g),tiles={};
  for(const [k,t] of Object.entries(g.tiles||{})){const traits=Array.isArray(t.traits)?t.traits:[t.traits].filter(Boolean);tiles[k]={id:t.id,name:t.name,terrain:t.terrain||t.type||traits.join(' '),traits:[...traits,...(t.c56Flood?['Flooded']:[]),...(t.c56Gale?['Storm']:[]),...(t.c56Mirage?['Mirage']:[])],revealed:t.revealed!==false,edges:edges(g,k),objectives:obs.filter(o=>o.key===k),pieces:store.pieces.filter(p=>p.key===k&&p.active!==false),difficult:traits.includes('Difficult Terrain'),blightPatches33624:num(t.blightPatches33624),c34Choked:!!t.c34Choked,c56Flood:!!t.c56Flood,c56Gale:!!t.c56Gale,c56Mirage:!!t.c56Mirage,c56Crushed:!!t.c56Crushed,directions:clone(t.edges||{})}}
- const quest=questState(g),text=String(options.questText||quest.rules||'');const allowedPieces=['Cave-In','Fracture','Gale','Flood','Mirage','Shard'].filter(k=>text.toLowerCase().includes(k.toLowerCase())||Object.values(g.tiles||{}).some(t=>t['c56'+k]||t['c34'+k]));
+ const quest=questState(g),text=String(options.questText||quest.rules||'');const allowedPieces=['Cave-In','Fracture','Gale','Flood','Mirage','Shard'].filter(k=>g.campaign?.currentQuest==='Q051'&&k==='Flood'||
+  text.toLowerCase().includes(k.toLowerCase())||Object.values(g.tiles||{}).some(t=>t['c56'+k]||t['c34'+k]));
  return {enemy:e,enemies:ens,heroes:party(g).map(h=>normalHero(g,h,options)),tiles,attackRange:(enemy,from,to,distance)=>B.attackRange({tiles},enemy,from,to,distance),blockers:Support.pieces(g).filter(p=>num(p.hp)>0).map(p=>({key:p.locationKey,hp:p.hp,blocksMovement:true})),scope:store.scope,encounter:encounter(g),round:num(g.round,1),phase:g.phase,phaseToken:phaseToken(g),activationToken:e.state.activationToken||e.state.activationSerial||0,quest:{id:g.campaign?.currentQuest||'',objectives:obs,allowedPieces,...options.quest},questState:clone(quest),questFlags:clone(quest.flags||{}),...options};
 }
 function remember(g,en,result){if(en&&result?.state)en.enemyState1074=clone(result.state)}
@@ -243,7 +244,8 @@ function apply(g,e,options={}){
  }
  case 'setState':if(q){Object.assign(q.en.enemyState1074??={},clone(e.values||{}));return true}return false;
  case 'piece':{
-  if(!g.tiles?.[e.key])return false;const id=e.id||'EP1074-'+(++store.sequence),piece={...clone(e),id,active:true,createdRound:num(g.round),createdPhase:phaseToken(g)};
+  if(!g.tiles?.[e.key]||M?.cancelRouteAidMarker(g,e,options.log))return false;
+  const id=e.id||'EP1074-'+(++store.sequence),piece={...clone(e),id,active:true,createdRound:num(g.round),createdPhase:phaseToken(g)};
   if(e.maxPerSource||e.replaceExisting)removePieces(g,p=>p.sourceUid===e.sourceUid&&p.kind===e.kind);
   if(!store.pieces.some(p=>p.id===id)){store.pieces.push(piece);M?.placed(g,piece)}return true;
  }

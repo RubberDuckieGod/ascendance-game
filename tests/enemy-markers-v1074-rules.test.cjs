@@ -63,3 +63,48 @@ test('undefined Shard has no invented damage, tax, lifetime, or generic removal;
 test('movement query ignores dead/inactive pieces and never charges a stationary or missing destination',()=>{
  const g=fixture(),p=piece('Flood');p.active=false;assert.equal(cost(g,[p]).cost,0);p.active=true;p.hp=0;assert.equal(cost(g,[p]).cost,0);delete p.hp;assert.equal(cost(g,[p],'1,0','1,0').cost,0);assert.equal(cost(g,[p],'1,0','9,9').cost,0);
 });
+
+test('Q051 Tideglass Chart cancels the Tempest Herald’s first real Flood Marker only',()=>{
+ const W=require('../public/enemy-world-v1074.js'),enemies=require('../server/encounter-core-enemies-v1070.js');
+ function withHerald(item){
+  const g=fixture('Q051');
+  Object.assign(g.campaign,{instanceId32537:'tideglass',activeEvent:'WE017'});
+  g.partyQuestItems=item?[item]:[];
+  g.phase='Enemy Phase';
+  g.tiles['0,0'].id='L174';
+  g.tiles['0,0'].edges={E:1};
+  g.tiles['1,0'].id='L175';
+  g.tiles['1,0'].edges={W:1};
+  g.tiles['0,0'].enemies=[structuredClone(enemies.E104)];
+  return g;
+ }
+ const normal=withHerald(null);
+ W.activationStart(normal,normal.tiles['0,0'].enemies[0]);
+ assert.equal(normal.tiles['1,0'].c56Flood,true);
+ assert.equal(W.state(normal).pieces[0].kind,'Flood');
+ const g=withHerald('LT179'),log=[];
+ W.activationStart(g,g.tiles['0,0'].enemies[0],{log:m=>log.push(m)});
+ assert.equal(g.tiles['1,0'].c56Flood,undefined);
+ assert.equal(W.state(g).pieces.length,0);
+ assert.equal(W.state(g).markerReceipts.routeAid.item,'LT179');
+ assert.ok(log.some(line=>line.includes('Tideglass Chart ignores the first Flood Marker')));
+ assert.deepEqual(g.partyQuestItems,['LT179']);
+
+ const resumed=clone(g),replacement=structuredClone(enemies.E104);
+ resumed.tiles['0,0'].enemies=[replacement];
+ resumed.round++;
+ W.activationStart(resumed,replacement);
+ assert.equal(resumed.tiles['1,0'].c56Flood,true);
+ assert.equal(W.state(resumed).pieces[0].kind,'Flood');
+ assert.equal(cost(resumed,W.state(resumed).pieces).cost,1);
+ assert.deepEqual(resumed.partyQuestItems,['LT179']);
+
+ const late=withHerald('LT179');
+ late.campaign.downtime=true;
+ assert.equal(W.apply(late,{type:'piece',id:'late-flood',kind:'Flood',key:'1,0'}),true);
+ assert.equal(W.state(late).markerReceipts?.routeAid,undefined);
+ const empty=withHerald('LT179');
+ empty.tiles['1,0'].revealed=false;
+ W.apply(empty,{type:'piece',id:'hidden-flood',kind:'Flood',key:'1,0'});
+ assert.equal(W.state(empty).markerReceipts?.routeAid,undefined);
+});

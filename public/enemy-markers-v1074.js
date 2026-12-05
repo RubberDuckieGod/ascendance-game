@@ -26,6 +26,33 @@ function heroKey(g,h){return key(typeof h==='object'&&h.key!=null?h:S?.position?
 function active(p){return p&&p.active!==false&&(p.hp==null||num(p.hp)>0)}
 function at(pieces,k,type){return (pieces||[]).filter(p=>active(p)&&String(p.key)===String(k)&&kind(p)===type)}
 function receipts(g,create=false){if(!create)return g?.enemyRules1074?.markerReceipts||{};g.enemyRules1074??={};return g.enemyRules1074.markerReceipts??={}}
+const routeAidByQuest={
+ Q051:{item:'LT179',name:'Tideglass Chart',marker:'Flood'},
+ Q063:{item:'LT185',name:'Sunscar Wayglass',marker:'Mirage'}
+};
+function hasPartyQuestItem(g,id){
+ return (g.partyQuestItems||[]).some(item=>typeof item==='string'?item===id:
+  item?.id===id&&(item.qty==null||num(item.qty)>0));
+}
+function cancelRouteAidMarker(g,e,log){
+ const c=g.campaign,aid=routeAidByQuest[c?.currentQuest],tile=g.tiles?.[e.key];
+ if(!aid||aid.marker!==kind(e)||c.downtime||c.campaignEnded||
+    (c.questStatus?.[c.currentQuest]||'Available')!=='Available'||c.c56Quest?.resolved||
+    !tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return false;
+ const id=e.id||(e.sourceUid&&e.activationToken!=null?
+  JSON.stringify([e.sourceUid,e.ability,e.activationToken,e.round,e.key]):null);
+ const prior=receipts(g).routeAid;
+ if(prior)return !!id&&prior.id===id;
+ if(!hasPartyQuestItem(g,aid.item))return false;
+ receipts(g,true).routeAid={id,item:aid.item,kind:aid.marker,key:e.key,sourceId:e.sourceId};
+ log?.(aid.name+' ignores the first '+aid.marker+' Marker.');
+ return true;
+}
+function routeAidUsed(before,next){
+ const first=receipts(next).routeAid;
+ return !receipts(before).routeAid&&first&&routeAidByQuest[next.campaign?.currentQuest]?.item===first.item?
+  routeAidByQuest[next.campaign.currentQuest].name:null;
+}
 function round(g){return String(g?.round??1)}
 function mirageKey(g,h,k){return round(g)+':'+heroId(h)+':'+k}
 function miragePaid(g,h,k){const mk=mirageKey(g,h,k);return !!(receipts(g).miragePaid?.[mk]||g?.campaign?.parity3360?.miragePaid?.[mk])}
@@ -86,5 +113,5 @@ function removalOptions(g,h,pieces=[]){const here=heroKey(g,h),tile=g?.tiles?.[h
  if(cost!=null)out.push({pieceId:p.id,cost,label:(type==='Mirage'?'Dispel ':'Clear ')+(type==='CaveIn'?'Cave-In':type==='Crushed'?'Crushed Route':type)+' — '+cost+' Action',allowed,source,...(!allowed?{reason:'An Enemy is present.'}:{})});
  }return out;
 }
-return {version:'10.74',kind,placed,removed,reconcile,movementCost,entry,removalOptions};
+return {version:'10.74',kind,placed,removed,reconcile,hasPartyQuestItem,cancelRouteAidMarker,routeAidUsed,movementCost,entry,removalOptions};
 });
