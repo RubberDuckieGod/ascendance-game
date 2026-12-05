@@ -1886,6 +1886,8 @@ function lootById(id){return LOOT_CARDS.find(x=>x.id===id)}
 function equipmentById(id){return EQUIPMENT_CARDS.find(x=>x.id===id)}
 function heroInventory(hero){ensureLootState();return g.inventory[hero]||(g.inventory[hero]=[])}
 function addInventoryItem(hero,id,kind='loot',qty=1){
+ if(kind==='loot'&&globalThis.ascStatusRules33627?.canGainArmorRelic(g,hero,id)===false)return;
+ if(kind==='loot'&&id==='LT146')qty=Math.min(1,qty);
  ensureLootState();let arr=heroInventory(hero),key=kind+':'+id,row=arr.find(x=>inventoryEntryMatches1061(x,key));
  let def=kind==='equipment'?equipmentById(id):lootById(id),limit=kind==='loot'?(def?.stack||1):1;
  while(qty>0){
@@ -1902,7 +1904,7 @@ function drawLootForHero(hero,source={}){
  ensureLootState();
  let pos=heroPos(hero),t=source.tile||g.tiles[key(pos.x,pos.y)];
  let tags=[...(source.tags||[]),'Exploration',t?.terrain,t?.type,t?.name,...(t?.traits||[])].filter(Boolean);
- const allowed=card=>!source.canGain||source.canGain(card);
+ const allowed=card=>globalThis.ascStatusRules33627?.canGainArmorRelic(g,hero,card.id)!==false&&(!source.canGain||source.canGain(card));
  let eligible=g.lootDeck.filter(id=>{const card=lootById(id);return lootEligible(card,{tags,tile:t})&&allowed(card)});
  if(!eligible.length)eligible=g.lootDeck.filter(id=>{let c=lootById(id);return c&&!c.quest&&(c.tags||[]).includes('Any')&&allowed(c)});
  if(!eligible.length){log('LOOT: no eligible normal Loot card remains.');return null}
@@ -2029,7 +2031,7 @@ function equippedIdAt(hero,slot,index=0){let s=g.equipped[hero];return slot==='A
 function merchantSellEquipped(hero,slot,index=0){if(!merchantAccess(hero).ok||window.ascEquipmentInstances1061?.equippedAt(g,hero,slot,index))return;let id=equippedIdAt(hero,slot,index),d=id&&equipmentById(id);if(!d)return;let price=sellPrice(d);if(price===null)return;takeEquippedCopy1061(hero,slot,index);g.gold+=price;log(`SHOP: ${hero} sells equipped ${d.name} for ${price} Party Gold (${reputationTier().name} Reputation). Equipped bonuses are removed.`);renderInventory();render();mpScheduleState()}
 function tradeTargets(from){return partyHeroes().filter(h=>h!==from&&!heroDefeated(h))}
 function tradeAllowed(from,to){if(!to||!tradeTargets(from).includes(to))return {ok:false,why:'No eligible party Hero to trade with.'};if(campaignDowntimeActive())return {ok:true,why:'Campaign Downtime'};if(!heroAtSameLocation(from,to))return {ok:false,why:'Heroes must be in the same Location.'};if(heroEngaged(from)||heroEngaged(to))return {ok:false,why:'Neither Hero may be Engaged.'};return {ok:true,why:'Heroes are together and not Engaged.'}}
-function tradeCarried(from,k,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}let row=heroInventory(from).find(x=>inventoryEntryMatches1061(x,k));if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(d?.quest)return;removeInventoryEntry(from,k);addInventoryItem(to,row.id,row.kind,1);log(`TRADE: ${from} gives ${d?.name||row.id} to ${to}.`);renderInventory();render();mpScheduleState()}
+function tradeCarried(from,k,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}let row=heroInventory(from).find(x=>inventoryEntryMatches1061(x,k));if(!row)return;let d=row.kind==='equipment'?equipmentById(row.id):lootById(row.id);if(d?.quest)return;if(row.kind==='loot'&&globalThis.ascStatusRules33627?.canGainArmorRelic(g,to,row.id)===false){log('TRADE: This Hero already carries an Armor Relic.');return}removeInventoryEntry(from,k);addInventoryItem(to,row.id,row.kind,1);log(`TRADE: ${from} gives ${d?.name||row.id} to ${to}.`);renderInventory();render();mpScheduleState()}
 function tradeEquipped(from,slot,index=0,to){let st=tradeAllowed(from,to);if(!st.ok){log(`TRADE: ${st.why}`);return}if(window.ascEquipmentInstances1061?.equippedAt(g,from,slot,index))return;let id=equippedIdAt(from,slot,index),d=id&&equipmentById(id);if(!d)return;takeEquippedCopy1061(from,slot,index);addInventoryItem(to,id,'equipment',1);log(`TRADE: ${from} unequips ${d.name} and gives it to ${to}.`);renderInventory();render();mpScheduleState()}
 window.merchantFilter3351=window.merchantFilter3351||{q:'',type:'All',rarity:'All',family:'All',affordable:false,sort:'name'};
 function merchantSearchBlob3351(e){return [e.id,e.name,e.type,e.slot,e.family,e.rarity,e.hands,e.damage,e.ability1,e.ability2].map(x=>String(x||'')).join(' ').toLowerCase()}
@@ -5224,13 +5226,12 @@ const _startEncounter320=startEncounter;startEncounter=function(source,origin=nu
 /* 3.21.0 Equipment + Loot mechanics audit */
 function eqIds321(hero){return equippedDefinitions(hero).map(x=>x.id)}
 function hasEq321(hero,id){return eqIds321(hero).includes(id)}
-function carriedLoot321(hero,id){return heroInventory(hero).some(x=>x.kind==='loot'&&x.id===id&&x.qty>0)}
 function heroHp321(hero){let st=searchHeroState(hero);return st?st.hp:0}
 function baseMaxHp321(hero){if(isRuntimeHero(hero))return runtimeHeroState(hero)?.maxHp||HERO_RUNTIME_DATA[hero]?.maxHp||9;if(hero==='Lyra')return g.lyra?.maxHp||8;if(hero==='Seraphine')return g.seraphine?.maxHp||11;return g.maxHp||12}
 const _heroMaxHp321=heroMaxHp;heroMaxHp=function(hero){return baseMaxHp321(hero)+(hasEq321(hero,'EQ097')?2:0)};
 function allySame321(hero){let p=heroPos(hero);return partyHeroes().some(h=>h!==hero&&!heroDefeated(h)&&heroPos(h).x===p.x&&heroPos(h).y===p.y)}
 function spearAlly321(hero){let p=heroPos(hero);return partyHeroes().some(h=>h!==hero&&!heroDefeated(h)&&heroPos(h).x===p.x&&heroPos(h).y===p.y&&equippedDefinitions(h).some(e=>['Spear','Polearm'].includes(e.family)))}
-function equipmentConditionalArmor321(hero){let n=0;if(hasEq321(hero,'EQ005')&&allySame321(hero))n++;if(hasEq321(hero,'EQ009')&&g.equipped?.[hero]?.Shield)n++;if(hasEq321(hero,'EQ031')&&spearAlly321(hero))n++;if(hasEq321(hero,'EQ102')&&heroHp321(hero)<=5)n++;if(hasEq321(hero,'EQ117')&&allySame321(hero))n++;if(carriedLoot321(hero,'LT146'))n++;return n}
+function equipmentConditionalArmor321(hero){let n=0;if(hasEq321(hero,'EQ005')&&allySame321(hero))n++;if(hasEq321(hero,'EQ009')&&g.equipped?.[hero]?.Shield)n++;if(hasEq321(hero,'EQ031')&&spearAlly321(hero))n++;if(hasEq321(hero,'EQ102')&&heroHp321(hero)<=5)n++;if(hasEq321(hero,'EQ117')&&allySame321(hero))n++;return n+(globalThis.ascStatusRules33627?.carriedRelicArmor(g,hero)||0)}
 const _equipmentArmor321=equipmentArmor;equipmentArmor=function(hero){return _equipmentArmor321(hero)+equipmentConditionalArmor321(hero)};
 function enemyTags321(e){return String([e?.type,e?.family,e?.traits,e?.name].flat().join(' ')).toLowerCase()}
 function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags321(e),b=0,ignore=0,post=0;

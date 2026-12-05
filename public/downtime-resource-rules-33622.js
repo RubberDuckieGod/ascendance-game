@@ -101,6 +101,7 @@
     if(!party.includes(h)){if(!same(beforeInventory[h],afterInventory[h])||!same(beforeEquipped[h],afterEquipped[h]))return {error:'Cannot change inventory outside the active party.'};continue}
     if(same(beforeInventory[h],afterInventory[h])&&same(beforeEquipped[h],afterEquipped[h]))continue;
     const beforeInv=parseInventory(beforeInventory[h]||[]),afterInv=parseInventory(afterInventory[h]||[]),beforeEq=parseEquipped(beforeEquipped[h]||{},h),afterEq=parseEquipped(afterEquipped[h]||{},h);
+    if((afterInv['loot:LT146']||0)>Math.max(1,beforeInv['loot:LT146']||0))return {error:'A Hero may carry only one Armor Relic.'};
     const totalDiff=differences(addCounts(beforeInv,beforeEq.counts),addCounts(afterInv,afterEq.counts));
     for(const {key}of totalDiff)if(!CATALOG[key])return {error:'Unknown items cannot be created, consumed, or transferred.'};
     changes.push({hero:h,totalDiff,equippedChanged:!same(beforeEq.slots,afterEq.slots)});

@@ -4069,7 +4069,7 @@ function settleOldSupplyCrate3305(g,hero,tile,choice){
 function drawSearchLoot3305(g,hero,tile,{cache=false,physical=false,itemOnly=false,sourceTag}={}){
  const definitions=encounterEffects1070.LOOT;
  const tags=new Set(['any','exploration',sourceTag,tile?.terrain,tile?.type,tile?.name,...(tile?.traits||[])].filter(Boolean).map(tag=>String(tag).toLowerCase()));
- const matches=id=>Object.hasOwn(definitions,id)&&!definitions[id].quest&&!definitions[id].rewardOnly&&
+ const matches=id=>Object.hasOwn(definitions,id)&&!definitions[id].quest&&!definitions[id].rewardOnly&&statusRules33627.canGainArmorRelic(g,hero,id)&&
   (itemOnly?definitions[id].category==='Consumable':
    definitions[id].tags.some(tag=>tags.has(tag.toLowerCase()))||id==='LT139'&&encounterEffects1070.forgottenKingCrownSource(tile));
  const deck=g.lootDeck||[];
