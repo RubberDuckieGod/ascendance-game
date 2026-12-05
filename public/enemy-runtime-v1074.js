@@ -16,6 +16,7 @@ const pendingAldricDefenses1061=new WeakSet();
 const dragonfirePhaseHits1061=new WeakMap();
 let uncannyStrike=null;
 const questEnemyChoice=source=>['Q030','Q039','Q054'].includes(source);
+const canonicalEnemyChoice=source=>questEnemyChoice(source)||source==='EQ005';
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 const enemyTurns=[],enemyTurnHistory1061=new WeakMap();
@@ -24,6 +25,7 @@ function options(extra={}){return {heroStats,filterEffects,move:true,defer:defer
  concussiveStrike:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
  sunderingBlow:!boundObjectiveRoom()||online()&&G()?.phase==='Hero Phase'&&!immediateWorker,
  damageHero:(h,n,label,opts)=>S.heroDamage(G(),h,n,{...opts,log},amount=>window.damageHeroBy(h,amount,label,opts)),
+ holdTheLineDamage:localHoldTheLineDamage1061,
  afterHeroDamage:queueStormwoven,afterEnemyHeal:queueDragonfireRecovery1061,
  spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
 function deferEnemyEffect1061(effect){
@@ -593,7 +595,14 @@ async function begin(en,{immediate=false}={}){
  const game=G();let groups=new Map();
  await W.activationStart(game,en,options({activationPlan:async plan=>{
   groups=await elaraProtection(en,'activationStart',plan);
-  return W.applyPlan(game,en,plan,aegisEffectOptions(game,groups));
+  const opts=aegisEffectOptions(game,groups),drowningToll=e=>e.type==='damage'&&e.ability==='E097.DrowningToll';
+  if(!plan.effects.some(drowningToll))return W.applyPlan(game,en,plan,opts);
+  const effects=opts.filterEffects(en,plan.effects),toll=effects.find(drowningToll);
+  if(toll){
+   const redirected=await drowningTollHoldTheLine1061(game,en,toll,{minimumHealth:opts.healthFloor?.(toll)});
+   if(redirected)effects[effects.indexOf(toll)]=redirected;
+  }
+  return W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
  }}));
  const turn={game,enemy:en,id:en.enemyState1074.activationToken,immediate,shieldWearers:new Set()};
  enemyTurns.push(turn);
@@ -886,6 +895,46 @@ async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack){
   if(!receipt||approved&&JSON.stringify(receipt)!==JSON.stringify(approved))throw Error('Hold the Line could not settle its approved Reaction.');
   log(`Hold the Line — ${heroDisplayName(hero)} spends 1 Action and becomes the target instead of ${heroDisplayName(victim)}.`);
   return hero;
+ }
+ return null;
+}
+function holdTheLineNamedPrompt1061(rules,hero,effect){
+ return `Hold the Line — spend 1 saved Action for ${heroDisplayName(hero)} to take ${rules.directRule(effect).name} instead of ${heroDisplayName(effect.targetId)}?`;
+}
+function logHoldTheLineNamed1061(hero,effect){
+ log(`Hold the Line — ${heroDisplayName(hero)} spends 1 Action and becomes the target of ${window.ascKnightsLongsword1061.directRule(effect).name}.`);
+}
+function localHoldTheLineDamage1061(effect,damageOptions){
+ const rules=window.ascKnightsLongsword1061,game=G();
+ if(boundObjectiveRoom()||!rules?.directRule(effect)?.location)return null;
+ for(const hero of W.party(game)){
+  if(!rules.directOffer(game,hero,effect,damageOptions)||!confirm(holdTheLineNamedPrompt1061(rules,hero,effect)))continue;
+  const result=rules.directAccept(game,hero,effect,damageOptions);
+  if(result){logHoldTheLineNamed1061(hero,effect);return result}
+ }
+ return null;
+}
+async function drowningTollHoldTheLine1061(game,en,effect,damageOptions){
+ const rules=window.ascKnightsLongsword1061;
+ if(effect.ability!=='E097.DrowningToll'||!rules?.directRule(effect))return null;
+ for(const hero of W.party(game)){
+  const offer=rules.directOffer(game,hero,effect,damageOptions);
+  if(!offer)continue;
+  let approval;
+  if(boundObjectiveRoom()){
+   const phaseTxnId=equipmentPhaseId(),source=W.find(game,en,false);
+   if(!online()||!phaseTxnId||!source||!en.roomEnemyId3301)continue;
+   const id=crypto.randomUUID(),route=enemyEntryRoutes1074.get(en);
+   const wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:en.roomEnemyId3301,targetId:hero,sourceHash1074:C.source.sha256,
+    holdTheLine1061:{sourceId:effect.sourceUid,sourceKey:source.key,hitId:offer.hitId,directEffect:effect,
+     route:route?.token===phaseTxnId?route.keys:undefined,actions:Number(S.body(game,hero).actions),damage:effect.amount}});
+   approval=(await wait).holdTheLine;
+   if(!approval||G()!==game)continue;
+  }else if(!confirm(holdTheLineNamedPrompt1061(rules,hero,effect)))continue;
+  const result=rules.directAccept(game,hero,effect,damageOptions);
+  if(!result||approval&&JSON.stringify(result.receipt)!==JSON.stringify(approval))throw Error('Hold the Line could not settle Drowning Toll.');
+  logHoldTheLineNamed1061(hero,effect);return result.effect;
  }
  return null;
 }
@@ -1426,8 +1475,13 @@ async function drain(elaraGroups){
   else if(e.type==='choice'){
    const choices=(e.options||[]).filter(o=>!o.effects.some(x=>x.type==='discard')||cardHand(e.targetId).length>0).filter(o=>!o.effects.some(x=>x.type==='actionLoss'&&x.timing==='now'&&num(S.body(G(),e.targetId)?.actions)<num(x.amount)));
    if(!choices.length)continue;let choice;
-   if(online())choice=await roomChoice(e,choices);else choice=promptChoice({hero:e.targetId,prompt:e.prompt,options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(e.targetId)});
-   if(choice.canonical){if(questEnemyChoice(e.sourceId)){questChoicesQueued.delete(W.scope(G())+'|'+e.id);syncQuestChoices()}continue}const selected=choices.find(o=>o.id===choice.optionId);if(!selected)throw Error('The selected Enemy choice is unavailable.');
+   if(online()){
+    try{choice=await roomChoice(e,choices)}catch(error){
+     if(e.sourceId!=='EQ005'||!error.message.startsWith('Hold the Line could not be saved.'))throw error;
+     log(error.message);questChoicesQueued.delete(W.scope(G())+'|'+e.id);syncQuestChoices();continue;
+    }
+   }else choice=promptChoice({hero:e.targetId,prompt:e.prompt,options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(e.targetId)});
+   if(choice.canonical){if(canonicalEnemyChoice(e.sourceId)){questChoicesQueued.delete(W.scope(G())+'|'+e.id);syncQuestChoices()}continue}const selected=choices.find(o=>o.id===choice.optionId);if(!selected)throw Error('The selected Enemy choice is unavailable.');
    if(questEnemyChoice(e.sourceId)){
     const resolve={Q030:W.q030ResolveChoice,Q039:W.q039ResolveChoice,Q054:W.q054ResolveChoice}[e.sourceId];
     const result=resolve(G(),e,choice.optionId,options({cardUid:choice.cardUid}));
@@ -1895,7 +1949,7 @@ async function dragonfireOverwatch(en,p,card,route){
 }
 async function roomChoice(effect,choices){
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject,sourceId:effect.sourceId,effectId:effect.id,scope:W.scope(G())}));
- if(G().phase==='Hero Phase'&&!immediateWorker&&!questEnemyChoice(effect.sourceId)){window.ascCombat33621?.flush('before-enemy-choice');mpSend('STATE',serializableGameState())}
+ if(G().phase==='Hero Phase'&&!immediateWorker&&!canonicalEnemyChoice(effect.sourceId)){window.ascCombat33621?.flush('before-enemy-choice');mpSend('STATE',serializableGameState())}
  const request={id,sourceUid:effect.sourceUid,ability:effect.ability,targetId:effect.targetId,sourceHash1074:C.source.sha256};
  if(effect.sourceId!=='Q054')Object.assign(request,{prompt:effect.prompt,options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(effect.targetId).map(c=>({uid:c.uid,id:c.id,name:c.name}))});
  mpSend('ENEMY_CHOICE_REQUEST1074',request);
@@ -2385,9 +2439,11 @@ function guardObjectives(){
 function syncQuestChoices(reconcile=false){
  const gg=G(),scope=gg&&W.scope(gg),quest=gg?.campaign?.currentQuest;
  const pendingChoices=quest==='Q030'?W.q030Pending(gg):quest==='Q054'?W.q054Pending(gg):quest==='Q039'?(gg.enemyRules1074?.pending||[]).filter(effect=>effect.sourceId==='Q039'):[];
- const choices=pendingChoices.filter(e=>e.type==='choice');
+ const protectedDamage=(gg?.enemyRules1074?.pending||[]).filter(e=>window.ascKnightsLongsword1061?.isDamageChoice(e));
+ const choices=[...pendingChoices.filter(e=>e.type==='choice'),...protectedDamage];
  const owned=e=>{
   const store=gg.enemyRules1074;
+  if(e.sourceId==='EQ005')return online()&&e.targetId===controlledHero();
   if(e.sourceId==='Q039')return !boundObjectiveRoom()||(online()&&store.q039?.choiceResolver===controlledHero());
   if(e.sourceId==='Q054')return !boundObjectiveRoom()||(online()&&store.q054?.choiceResolver===controlledHero());
   return !online()||(store.q030?.choiceResolver||store.q030?.swings?.[e.ordinal]?.actor)===controlledHero();
@@ -2395,8 +2451,8 @@ function syncQuestChoices(reconcile=false){
  if(reconcile){
   // A reconnect can leave a Promise waiting for a choice the room has already
   // committed, or transferred to another resolver.
-  for(const [id,wait]of choiceWaiters)if(questEnemyChoice(wait.sourceId)){const e=wait.scope===scope&&choices.find(e=>e.id===wait.effectId);if(!e||!owned(e)){choiceWaiters.delete(id);questChoicesQueued.delete(wait.scope+'|'+wait.effectId);wait.resolve({id,canonical:true,superseded:true})}}
-  for(let i=pending.length-1;i>=0;i--)if(questEnemyChoice(pending[i].sourceId)&&pending[i].type==='choice'&&!choices.some(e=>e.id===pending[i].id&&owned(e)))pending.splice(i,1);
+  for(const [id,wait]of choiceWaiters)if(canonicalEnemyChoice(wait.sourceId)){const e=wait.scope===scope&&choices.find(e=>e.id===wait.effectId);if(!e||!owned(e)){choiceWaiters.delete(id);questChoicesQueued.delete(wait.scope+'|'+wait.effectId);wait.resolve({id,canonical:true,superseded:true})}}
+  for(let i=pending.length-1;i>=0;i--)if(canonicalEnemyChoice(pending[i].sourceId)&&pending[i].type==='choice'&&!choices.some(e=>e.id===pending[i].id&&owned(e)))pending.splice(i,1);
   const active=new Set(choices.filter(owned).map(e=>scope+'|'+e.id));for(const id of questChoicesQueued)if(!active.has(id))questChoicesQueued.delete(id);
  }
  for(const e of choices){if(!owned(e))continue;const id=scope+'|'+e.id;if(questChoicesQueued.has(id)||pending.some(x=>x.id===e.id))continue;questChoicesQueued.add(id);pending.push(copy(e))}scheduleDrain();

@@ -2,6 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const Sword=require('../public/knights-longsword-1061.js');
 const W=require('../public/enemy-world-v1074.js');
+const S=require('../public/status-rules-33627.js');
 
 function fixture(){
  const raider=(id,encounterToken)=>({...W.C.get('E001'),enemyId:'E001',enemyUid1074:id,conditions:[],encounterToken});
@@ -59,4 +60,74 @@ test('EQ005 Hold the Line does not apply to non-damaging, out-of-reach or otherw
  g.hero.x=g.lyra.x;
  assert.equal(Sword.offer(g,'Aldric',hit),null);
  assert.deepEqual(Sword.uses(g),[]);
+});
+
+function namedFixture(id,quest,location){
+ const g=fixture();
+ g.campaign.currentQuest=quest;
+ Object.assign(g.tiles['0,0'],{id:location,enemies:[]});
+ const source={...W.C.get(id),enemyId:id,enemyUid1074:id+'-source',conditions:[],encounterToken:'travel-1'};
+ g.tiles['0,0'].enemies.push(source);
+ return {g,source};
+}
+
+test('EQ005 redirects Drowning Toll only to a printed legal Hero and applies that Hero’s Inspired branch',()=>{
+ const {g,source}=namedFixture('E097','Q051','L176');
+ const toll=()=>W.activationStart(g,source,{choices:{'E097.DrowningToll':'Lyra'},activationPlan:plan=>plan}).effects
+  .find(effect=>effect.ability==='E097.DrowningToll');
+ const effect=toll();
+ assert.deepEqual([effect.ability,effect.type,effect.targetId],['E097.DrowningToll','damage','Lyra']);
+ for(const status of ['Hidden','Stealth','Stunned']){
+  g.conditions=[status];assert.equal(Sword.directOffer(g,'Aldric',effect),null,status);
+ }
+ g.conditions=['Inspired'];g.lyra.conditions=['Protected'];
+ assert.equal(Sword.directOffer(g,'Aldric',effect),null);
+ g.lyra.conditions=['Inspired'];
+ assert.equal(toll().type,'removeStatus');
+ assert.equal(Sword.directOffer(g,'Aldric',effect),null);
+ g.lyra.conditions=[];
+ const redirect=Sword.directAccept(g,'Aldric',effect);
+ W.apply(g,redirect.effect);
+ assert.deepEqual([g.hp,g.lyra.hp,g.actions,S.has(g,'Inspired')],[12,8,1,false]);
+ assert.deepEqual(Sword.uses(g),[redirect.receipt]);
+ assert.equal(Sword.offer(g,'Aldric',{...hit,sourceId:effect.sourceUid}),null);
+});
+
+for(const [id,quest,location,kind,ability] of [
+ ['E087','Q048','L161','Bloom Root','FeedingPulse'],
+ ['E106','Q060','L198','Deep Chain','Heartshock'],
+ ['E125','Q072','L235','Solar Crown Ward','BurningHalo'],
+])test(`EQ005 ${ability} preserves its Location and direct damage when the wearer chooses to take it`,()=>{
+ const {g,source}=namedFixture(id,quest,location);
+ // These objective pulses choose a living Hero at the named Location even if Hidden.
+ g.conditions=['Hidden'];
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[source];
+ let receipt;
+ W.objectiveAfterDamage(g,{id:'objective',kind,key:'0,0'},1,'Lyra',{choices:{[id+'.'+ability]:'Lyra'},
+  holdTheLineDamage(effect){
+   assert.equal(effect.targetId,'Lyra');
+   assert.equal(Sword.directOffer(g,'Aldric',{...effect,ability:'E087.Unlisted'}),null);
+   g.tiles['0,0'].id='L001';assert.equal(Sword.directOffer(g,'Aldric',effect),null);g.tiles['0,0'].id=location;
+   g.hero.x=1;assert.equal(Sword.directOffer(g,'Aldric',effect),null);g.hero.x=0;
+   const result=Sword.directAccept(g,'Aldric',effect);receipt=result.receipt;return result;
+  }});
+ assert.deepEqual([g.hp,g.lyra.hp,g.actions],[11,8,1]);
+ assert.deepEqual(Sword.uses(g),[receipt]);
+ assert.equal(receipt.directAbility,id+'.'+ability);
+ assert.equal(g.tiles['1,0'].enemies[0],source);
+});
+
+test('EQ005 a saved objective pulse remains answerable after the source dies in the same objective action',()=>{
+ const {g,source}=namedFixture('E087','Q048','L161');
+ const objective={id:'objective',kind:'Bloom Root',key:'0,0'};
+ W.objectiveAfterDamage(g,objective,1,'Lyra',{choices:{'E087.FeedingPulse':'Lyra'},
+  holdTheLineDamage:effect=>({pending:Sword.queueDamage(g,effect,hero=>hero==='Aldric')})});
+ assert.deepEqual([g.hp,g.lyra.hp,g.actions],[12,8,2]);
+ g.tiles['0,0'].enemies=g.tiles['0,0'].enemies.filter(enemy=>enemy!==source);
+ const saved=JSON.parse(JSON.stringify(g)),choice=W.state(saved).pending.find(Sword.isDamageChoice);
+ assert.equal(Sword.acceptQueuedDamage(saved,'Lyra',choice),null);
+ const redirect=Sword.acceptQueuedDamage(saved,'Aldric',choice);
+ W.apply(saved,redirect.effect);
+ assert.deepEqual([saved.hp,saved.lyra.hp,saved.actions],[11,8,1]);
+ assert.equal(Sword.acceptQueuedDamage(saved,'Aldric',choice),null);
 });

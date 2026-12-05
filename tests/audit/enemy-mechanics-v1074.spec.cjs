@@ -2887,3 +2887,86 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Hold the Lin
   await info.attach('eq005-hold-the-line',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Feeding Pulse opens the wearer’s choice after a real paid Bloom Root action`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q048',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
+  heroes:{Lyra:{hp:8,maxHp:8},Rowan:{hp:12,maxHp:12}},equipped:{Rowan:{Weapon:'EQ005'}},
+  tiles:{'0,0':{id:'L161',name:'Hollow Bloom Core',revealed:true}},enemies:[{id:'E087'}],
+  questState:{activeEvent:'WE016',questStatus:{Q048:'Available'},c34Quest:{id:'Q048',resolved:false,flags:{},
+   objectives:{'L161#0':{loc:'L161',hp:2,max:2,kind:'Bloom Root',label:'Bloom Root'}}}}},multi);
+ const [actor,owner=actor]=room.pages,prompts=[];
+ const read=page=>page.evaluate(()=>({lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,
+  lyraActions:g.lyra.actions,rowanActions:runtimeHeroState('Rowan').actions,root:g.campaign.c34Quest.objectives['L161#0'].hp,
+  uses:ascKnightsLongsword1061.uses(g)}));
+ try{
+  if(!multi){
+   actor.removeAllListeners('dialog');
+   actor.on('dialog',dialog=>{
+    if(!dialog.message().includes('Hold the Line'))return dialog.dismiss();
+    prompts.push(dialog.message());return dialog.accept();
+   });
+  }
+  const before=await read(actor);
+  expect(before).toMatchObject({lyra:8,rowan:12,lyraActions:2,rowanActions:1,root:2,uses:[]});
+  await actor.locator('#questObjectiveStatus button[data-q048-root="L161#0"]').click();
+  if(multi){
+   const button=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect effect · 1 Action',exact:true});
+   await expect(button).toBeVisible();
+   await expect(owner.locator('#reactionText')).toContainText('Feeding Pulse instead of Lyra');
+   await expect(actor.getByRole('button',{name:'Redirect effect · 1 Action',exact:true})).toHaveCount(0);
+   expect(await read(owner)).toMatchObject({root:1,lyra:8,rowan:12,rowanActions:1,uses:[]});
+   await button.click();
+  }else expect(prompts).toEqual([expect.stringContaining('Feeding Pulse instead of Lyra')]);
+  const result={lyra:8,rowan:11,lyraActions:1,rowanActions:0,root:1,
+   uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',directAbility:'E087.FeedingPulse',cost:1})]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
+  await reload(room,multi?1:0);
+  expect(await read(owner)).toMatchObject(result);
+  await info.attach('eq005-feeding-pulse',{contentType:'application/json',body:JSON.stringify({before,after:await read(owner)},null,2)});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Drowning Toll redirects its Enemy activation damage with the wearer’s approval`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
+  heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},
+  tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},enemies:[{id:'E097',patch:{attack:0,move:0,range:0}}]},multi);
+ const [worker,owner=worker]=room.pages,prompts=[];
+ try{
+  await worker.evaluate(()=>{
+   const apply=ascEnemyWorld1074.applyPlan;
+   ascEnemyWorld1074.applyPlan=function(game,source,plan){
+    const toll=plan?.effects?.find(e=>e.ability==='E097.DrowningToll');
+    if(!toll)return apply.apply(this,arguments);
+    const hp=()=>Object.fromEntries(['Lyra','Rowan'].map(hero=>[hero,ascStatusRules33627.body(game,hero).hp]));
+    const before=hp(),result=apply.apply(this,arguments);
+    enemyAudit1074.drowningToll={before,after:hp(),target:toll.targetId,uses:ascKnightsLongsword1061.uses(game)};
+    return result;
+   };
+  });
+  if(!multi){
+   worker.removeAllListeners('dialog');
+   worker.on('dialog',dialog=>{
+    if(!dialog.message().includes('Hold the Line'))return dialog.dismiss();
+    prompts.push(dialog.message());return dialog.accept();
+   });
+  }
+  const end=multi?finishRound(room):worker.evaluate(async()=>{
+   g.phase='Enemy Phase';await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
+  });
+  if(multi){
+   const button=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect effect · 1 Action',exact:true});
+   await expect(button).toBeVisible();
+   await expect(owner.locator('#reactionText')).toContainText('Drowning Toll instead of Lyra');
+   await expect(worker.getByRole('button',{name:'Redirect effect · 1 Action',exact:true})).toHaveCount(0);
+   await button.click();
+  }
+  await end;
+  if(!multi)expect(prompts).toEqual([expect.stringContaining('Drowning Toll instead of Lyra')]);
+  const measured=await worker.evaluate(()=>enemyAudit1074.drowningToll);
+  expect(measured).toMatchObject({target:'Rowan',before:{Lyra:30,Rowan:40},after:{Lyra:30,Rowan:39},
+   uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',directAbility:'E097.DrowningToll',cost:1,beforeActions:1})]});
+  await reload(room,multi?1:0);
+  expect(await owner.evaluate(()=>ascKnightsLongsword1061.uses(g))).toEqual(measured.uses);
+  await info.attach('eq005-drowning-toll',{contentType:'application/json',body:JSON.stringify(measured,null,2)});
+ }finally{await room.close()}
+});

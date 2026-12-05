@@ -216,7 +216,13 @@ function expire(g,event,{hero,sourceUid,token}={}){
 function log(options,text){options.log?.(text)}
 function queue(g,e,options){if(options.defer)options.defer(e);else state(g).pending.push(clone(e))}
 function apply(g,e,options={}){
- if(!e)return false;const store=state(g),q=e.targetUid?find(g,e.targetUid):null,unit=e.targetId?body(g,e.targetId):q?.en,source=find(g,e.sourceUid)?.en;
+ if(!e)return false;
+ if(e.type==='damage'&&options.holdTheLineDamage){
+  const interrupt=options.holdTheLineDamage(e,{minimumHealth:options.healthFloor?.(e)});
+  if(interrupt?.pending)return true;
+  if(interrupt?.effect)e=interrupt.effect;
+ }
+ const store=state(g),q=e.targetUid?find(g,e.targetUid):null,unit=e.targetId?body(g,e.targetId):q?.en,source=find(g,e.sourceUid)?.en;
  switch(e.type){
  case 'expire':for(const old of [...store.effects])if((!e.duration||old.duration===e.duration)&&(!e.targetUid||old.targetUid===e.targetUid)&&(!e.stackingKey||/Expiry$/.test(e.ability||'')||old.stackingKey===e.stackingKey)&&(!['startNextSourceActivation','endSourceActivation'].includes(e.duration)||old.sourceUid===e.sourceUid))retire(g,old);return true;
  case 'status':{
