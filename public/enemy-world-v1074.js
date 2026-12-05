@@ -401,7 +401,7 @@ function lavaVentRoundError(before,next,{roundEnd=true}={}){
  }
  return null;
 }
-function activationStart(g,en,options={}){const s=en.enemyState1074??={};s.activationToken=phaseToken(g)+':'+uid(g,en)+':'+(num(s.activationSerial)+1);s.movedThisActivation=0;en.movedThisActivation322=0;expire(g,'activationStart',{sourceUid:uid(g,en),token:s.activationToken});return run(g,en,'activationStart',[],options)}
+function activationStart(g,en,options={}){const s=en.enemyState1074??={};s.activationToken=phaseToken(g)+':'+uid(g,en)+':'+(num(s.activationSerial)+1);s.movedThisActivation=0;en.movedThisActivation322=0;expire(g,'activationStart',{sourceUid:uid(g,en),token:s.activationToken});const plan=A.activationStart(context(g,en,options));return options.activationPlan?options.activationPlan(plan):applyPlan(g,en,plan,options)}
 function activationEnd(g,en,options={}){
  const r=run(g,en,'activationEnd',[],options);
  expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});
