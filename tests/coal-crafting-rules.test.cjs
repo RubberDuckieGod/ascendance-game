@@ -32,6 +32,7 @@ function fixture(recipe) {
   inventory: {Aldric: inventory}, partyQuestItems: [], lootDiscard: ['LT015'],
   lootDeck: ['LT004', ...(ingots[recipe.id] || stockedConsumables.has(recipe.id) ? [recipe.resultId] : [])],
  };
+ if (recipe.id === 'CR123') g.equipmentDecks = {Epic: ['EQ057']};
  assert.equal(crafting.act(g, 'Aldric', 'Craft').error, undefined);
  return g;
 }
@@ -64,6 +65,7 @@ test('All eleven Coal recipes consume the exact inventory, leave Hero Actions al
   assert.equal(g.gold, 500 - gold, recipe.id);
   assert.equal(g.actions, 3, recipe.id);
   assert.deepEqual(g.lootDeck, ['LT004'], recipe.id);
+  if (recipe.id === 'CR123') assert.deepEqual(g.equipmentDecks.Epic, []);
   assert.deepEqual(g.lootDiscard, ['LT015', ...recipe.materials.filter(({id}) => id.startsWith('LT'))
    .flatMap(({id, qty}) => Array(qty).fill(id))], recipe.id);
   if (recipe.resultId === 'Quest Item') {
@@ -75,6 +77,15 @@ test('All eleven Coal recipes consume the exact inventory, leave Hero Actions al
    assert.deepEqual(g.partyQuestItems, [], recipe.id);
   }
  }
+});
+
+test('CR123 leaves the Heavy Crossbow and all materials when the Epic stock is empty',()=>{
+ const recipe=crafting.recipe('CR123'),g=fixture(recipe);
+ g.equipmentDecks.Epic=[];
+ const before=structuredClone(g);
+ assert.match(crafting.craftState(g,'Aldric',recipe.id).error,/available card in the Epic Equipment Deck/);
+ assert.match(crafting.craft(g,'Aldric',recipe.id).error,/available card in the Epic Equipment Deck/);
+ assert.deepEqual(g,before);
 });
 
 for (const [recipeId, resultId] of Object.entries(ingots)) {

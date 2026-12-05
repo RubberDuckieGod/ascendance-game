@@ -28,7 +28,7 @@
  function score(g,key){return Math.max(-5,Math.min(6,Number(key==='general'?g.reputation:g.campaign?.factionReputation3342?.[key])||0))}
  function downtimeKey(g){return [g.campaign?.activeEvent||'NONE',g.campaign?.day||0,g.campaign?.currentQuest||'NONE',g.campaign?.history?.length||0].join(':')}
  function perkState(g){return g.campaign?.repPerks3360?.downtime?.[downtimeKey(g)]||{}}
- function reputation(g){const n=Math.max(-10,Math.min(10,Number(g.reputation)||0));return n<=-6?{buy:1,sell:.5,refuse:true}:n<=-3?{buy:1.2,sell:.4}:n<=-1?{buy:1.1,sell:.5}:n<=1?{buy:1,sell:.5}:n<=4?{buy:.95,sell:.5}:n<=7?{buy:.9,sell:.55}:{buy:.85,sell:.6}}
+ function reputation(g){const n=Math.max(-10,Math.min(10,Number(g.reputation)||0));return n<=-6?{buy:1,refuse:true}:n<=-3?{buy:1.2}:n<=-1?{buy:1.1}:n<=1?{buy:1}:n<=4?{buy:.95}:n<=7?{buy:.9}:{buy:.85}}
  function merchant(g,hero){
   const tile=g.tiles?.['0,0']||{id:'L000',traits:['Settlement']},rt=reputation(g);let access=null;
   const pos=hero==='Aldric'?g.hero:body(g,hero),active=g.activeMerchant;
@@ -53,7 +53,7 @@
   }
   return {price,marks:price>0?marks:[],travelMark};
  }
- function salePrice(g,def,id){if(!merchantRules().canSell(def,id))return null;return /sell for (its )?listed value/.test(String(def.effect||'').toLowerCase())?number(def.value):Math.floor(number(def.value)*reputation(g).sell)}
+ function salePrice(g,def,id){return merchantRules().salePrice(def,id)}
  function parseInventory(rows){
   if(!Array.isArray(rows))throw Error('Inventory must be an array.');const counts={};
   for(const row of rows){

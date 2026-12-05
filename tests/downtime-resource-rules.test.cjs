@@ -15,7 +15,7 @@ test('a canonical downtime purchase accepts its authored 40 Gold cost without a 
  assert.equal(R.validate(g,next,'Aldric',current),null);assert.equal(R.inspect(g,next,'Aldric',current).kind,'purchase');
  next.gold=175;assert.match(R.validate(g,next,'Aldric',current),/legal shop/);
 });
-test('positive Gold requires one owned sale at the authored Reputation price',()=>{
+test('positive Gold requires one owned sale at the authored merchant price',()=>{
  const {g,current,next}=setup();next.gold=225;assert.ok(R.validate(g,next,'Aldric',current));
  next.equipped.Aldric.Weapon=null;next.gold=220;assert.equal(R.validate(g,next,'Aldric',current),null);
  next.gold=240;assert.ok(R.validate(g,next,'Aldric',current));
@@ -35,9 +35,20 @@ test('LT113 Royal Seal cannot be sold for ordinary Gold but may transfer to anot
 });
 test('carried material stacks lose precisely one item when sold',()=>{
  const {g,current,next}=setup();current.inventory.Aldric=[loot('LT031',3)];next.inventory.Aldric=[loot('LT031',2)];
- const source=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');const catalog=JSON.parse(source.match(/const LOOT_CARDS=(\[[^\n]+\]);/)[1]);const def=catalog.find(x=>x.id==='LT031');
- next.gold+=Math.floor(Number(def.value)/2);assert.equal(R.validate(g,next,'Aldric',current),null);
+ assert.deepEqual(R.inspect(g,next,'Aldric',current),{kind:'sale',item:'loot:LT031',price:0});
+ next.gold+=4;assert.ok(R.validate(g,next,'Aldric',current));next.gold=current.gold;
  next.inventory.Aldric=[];assert.ok(R.validate(g,next,'Aldric',current));
+});
+test('ordinary sale client and authority use the same rounded prices at each permitted Reputation',()=>{
+ const C=require('../public/merchant-terrain-rules-33627.js');
+ for(const reputation of [-5,-2,0,3,6,9]){
+  for(const [id,price] of [['LT096',5],['LT097',20],['LT107',15],['LT099',30],['LT109',70],['LT114',30]]){
+   const {g,current,next}=setup();g.reputation=reputation;current.inventory.Aldric=[loot(id)];next.gold+=price;
+   assert.equal(C.salePrice(C.definition(id,'loot')),price);
+   assert.deepEqual(R.inspect(g,next,'Aldric',current),{kind:'sale',item:'loot:'+id,price});
+   next.gold+=1;assert.ok(R.validate(g,next,'Aldric',current));
+  }
+ }
 });
 test('equip, replacement and unequip preserve actor ownership and slot legality',()=>{
  const {g,current,next}=setup();current.inventory.Aldric=[equipment('EQ003')];next.inventory.Aldric=[equipment('EQ002')];next.equipped.Aldric.Weapon='EQ003';

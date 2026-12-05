@@ -22,7 +22,14 @@ function access(g,h){
  return null;
 }
 function definition(id,kind='equipment'){return CATALOG[`${kind}:${id}`]||null}
-function canSell(def,id=def?.id){return !!def&&id!=='LT113'&&!def.quest&&value(def.value)>0}
+const fullValueSales=new Set(['LT099','LT109','LT114']);
+function canSell(def,id=def?.id){return !!def&&id!=='LT113'&&!def.quest&&def.rarity!=='Artifact'&&value(def.value)>0}
+function salePrice(def,id=def?.id){
+ if(!canSell(def,id))return null;
+ const listed=value(def.value);
+ if(fullValueSales.has(id))return listed;
+ return Math.floor(listed/10)*5;
+}
 function quote(g,h,id,kind='equipment'){
  const def=definition(id,kind),a=access(g,h),active=offer(g,h);
  if(!def||!a||!a.rarities.includes(def.rarity)||value(def.value)<=0||def.quest||def.rewardOnly)return {error:'This item is not available from this merchant.'};
@@ -67,5 +74,5 @@ function completeGuardedOffer(g){
  const {enemyIds,encounterToken,...a}=p;g.activeMerchant=a;g.pendingMerchant320=null;return true;
 }
 function preserveOffers(before,after){for(const field of ['activeMerchant','pendingMerchant320']){if(Object.prototype.hasOwnProperty.call(before,field))after[field]=clone(before[field]);else delete after[field]}}
-return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,quote,purchaseContext,purchase,encounterOffer,searchOffer,completeGuardedOffer,preserveOffers};
+return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,salePrice,quote,purchaseContext,purchase,encounterOffer,searchOffer,completeGuardedOffer,preserveOffers};
 });

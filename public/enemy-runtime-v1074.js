@@ -11,6 +11,7 @@ const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
 let braceStrike=null,bracePrompt=null,immediateJobId=null;
+let uncannyStrike=null;
 const questEnemyChoice=source=>['Q030','Q039','Q054'].includes(source);
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
@@ -121,6 +122,10 @@ function incoming(en,amount,opts={}){
  }
  const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.weaponAttack&&!braceStrike.receipt;
  const enemyHpBefore=braceHit?num(en.hp):0,heroConditions=braceHit?copy(gg.conditions||[]):null;
+ const counter=uncannyStrike&&!uncannyStrike.receipt&&event.attackerId==='Lyra'&&event.isAttack&&!event.equipmentRider1061?uncannyStrike:null;
+ const counterBefore=counter&&{enemyId:en.roomEnemyId3301,enemyKey:W.find(gg,en).key,enemyHpBefore:num(en.hp),
+  enemyConditions:copy(en.conditions||[]),heroKey:W.key(S.position(gg,'Lyra')),heroHp:num(S.body(gg,'Lyra').hp),
+  heroConditions:copy(S.body(gg,'Lyra').conditions||[])};
  const deferNightglassEclipse=online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301?wearer=>{
   // Keep prior Hero-ledger visibility until the canonical Eclipse result arrives.
   // Its generic concealment delta otherwise races the server's Fade grant.
@@ -138,6 +143,10 @@ function incoming(en,amount,opts={}){
  }
  if(braceHit)braceStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType}};
+ if(counter)counter.receipt={...counterBefore,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
+  sourceConditions:counter.sourceConditions,payment:counter.payment,enemyHpAfter:num(en.hp),incoming:num(amount),
+  afterDamage:result.damage,beforeState:before,attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
+   weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType}};
  if(event.isAttack&&event.attackerId)globalThis.ascMechanicsRules33621?.markAttack(gg,event.attackerId);
  const extras=globalThis.ascPartyResourceExtras1058;
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack&&extras?.volcanicVent(gg,event.attackerId)){
@@ -150,7 +159,7 @@ function incoming(en,amount,opts={}){
   }
   if(online()&&gg.phase==='Hero Phase'&&!immediateWorker)event.lavaAttack1061=attackId;
  }
- if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
+ if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  if(result.defeated&&W.q039IsMatron(gg,en)&&!boundObjectiveRoom())queueMicrotask(()=>{
   if(G()===gg&&W.q039Victory(gg))window.checkGenericQuestObjective?.();
  });
@@ -384,7 +393,7 @@ async function resolveAttack(en,target,meta={}){
  await drain();
  if(G()===gg){
   if(lyraDamage)await lyraFeintAfterAttack1061(en,lyraDamage);
-  lyraUncannyAfter1061(en,lyraReaction);
+  if(resolvedAttack)await lyraUncannyAfter1061(en,lyraReaction);
   if(resolvedAttack)lavaVentAfterEnemyAttack(gg,en);
  }
 }
@@ -620,6 +629,23 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:enemy.roomEnemyId3301,sourceHash1074:C.source.sha256,
   lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid}))});
  return wait;
+}
+async function uncannyReflexesStrike(enemy,reaction){
+ const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false);
+ if(!online()||!phaseTxnId||!reaction.choiceId||!source?.en.roomEnemyId3301)return;
+ const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source.key,
+  sourceConditions:copy(enemy.conditions||[]),payment:reaction.payment,receipt:null};
+ uncannyStrike=exchange;
+ try{lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack')}finally{uncannyStrike=null}
+ if(!exchange.receipt||G()!==game)return;
+ const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+ mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:exchange.sourceEnemyId,
+  sourceHash1074:C.source.sha256,lyraStage:'settle-counter',priorId:reaction.choiceId,
+  cardUid:reaction.payment.cardUid,strike:exchange.receipt});
+ const result=await wait;
+ if(G()===game&&game.lyraTimingReceipts1061?.[reaction.choiceId]){
+  game.lyraTimingReceipts1061[reaction.choiceId].strike=result.strike;
+ }
 }
 async function aldricDefense(en,die,damage,calculation){
  const brace=findHandCard('Brace');
@@ -1274,7 +1300,7 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
-window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,chooseLyraTiming,uncannyReflexesStrike,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,chainLock,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};

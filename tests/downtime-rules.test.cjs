@@ -7,7 +7,8 @@ const rewards=require('../public/quest-rewards-rules-33622.js');
 const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT135','LT155','LT160','LT191'];
+const downtimeResources=require('../public/downtime-resource-rules-33622.js');
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT067','LT068','LT069','LT070','LT072','LT073','LT082','LT084','LT086','LT087','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -215,6 +216,39 @@ test('Gather preserves older held and spent gems and cannot mint any of their fo
  }
 });
 
+test('Gather preserves finite ingots and spices in stock, inventory and discard',()=>{
+ const cards=['LT096','LT097','LT107'];
+ const holdings=cards.map(id=>({key:'loot:'+id,kind:'loot',id,qty:1}));
+ for(const profession of rules.professions){
+  const g=game();
+  g.campaign.professionMastery3280={[profession]:10};
+  g.inventory.Rowan=structuredClone(holdings);
+  g.lootDeck=[...cards];
+  g.lootDiscard=[...cards];
+  assert.ok(rules.gatherPool(g,profession).every(id=>!cards.includes(id)));
+  const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0});
+  assert.equal(result.materialIds.length,2);
+  assert.ok(result.materialIds.every(id=>!cards.includes(id)));
+  assert.deepEqual(g.inventory.Rowan.filter(row=>cards.includes(row.id)),holdings);
+  assert.deepEqual(g.lootDeck,cards);
+  assert.deepEqual(g.lootDiscard,cards);
+ }
+});
+
+test('The lawful shop sale for each carried ingot or spice credits its rounded merchant price',()=>{
+ const g=game();
+ Object.assign(g,{hero:{x:0,y:0},hp:12,partyHeroes:['Aldric'],reputation:0,tiles:{'0,0':{id:'L000',traits:['Settlement'],enemies:[]}}});
+ for(const [id,price] of [['LT096',5],['LT097',20],['LT107',15]]){
+  const key='loot:'+id;
+  const before={inventory:{Aldric:[{key,kind:'loot',id,qty:1}]},equipped:{},gold:40};
+  const after={...before,inventory:{Aldric:[]},gold:40+price};
+  assert.deepEqual(downtimeResources.inspect(g,after,'Aldric',before),{kind:'sale',item:key,price});
+  assert.ok(downtimeResources.inspect(g,{...after,gold:41+price},'Aldric',before).error);
+  assert.ok(downtimeResources.inspect({...g,tiles:{'0,0':{id:'L005'}}},after,'Aldric',before).error);
+  assert.ok(downtimeResources.inspect({...g,reputation:-6},after,'Aldric',before).error);
+ }
+});
+
 test('Refined Iron expansion adds only the missing new cards and preserves prior stock, sales and spending',()=>{
  const g=game();
  g.lootDeck=['LT049'];
@@ -341,6 +375,7 @@ test('Stormwoven Mail needs the actual Arcane Forge, carried Scale Mail and one 
 
 test('Wood and textile expansions add one new card each without returning held or spent stock',()=>{
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
+ g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
   manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
@@ -587,6 +622,7 @@ test('A friendly Spirit Court is an actual Enchanter’s Loom and both Tailoring
 
 test('Fine Silk migration adds two cards once, preserves an old spent card and never opens a sealed deck',()=>{
  const g=spiritCourtCrafter('CR057');
+ g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
   manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
@@ -769,6 +805,41 @@ test('Actual Craft spends materials and Gold atomically and creates the authored
  assert.deepEqual(g.campaign.downtimeActivities3252.Rowan,choice);
  assert.equal(g.campaign.professionMastery3280,undefined);
  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR001'));
+});
+
+test('Arcane Resin adds the second printed copy once and leaves reserved Loot alone',()=>{
+ const g=game(),resin={key:'loot:LT065',kind:'loot',id:'LT065',qty:1};
+ g.inventory.Rowan=[resin];
+ g.lootDeck=['LT034'];
+ rules.migrateExpandedMaterialStock(g);
+ assert.equal(g.campaign.arcaneResinStock1061,2);
+ assert.equal(g.lootDeck.filter(id=>id==='LT065').length,1);
+ const once=structuredClone(g);
+ rules.migrateExpandedMaterialStock(g);
+ assert.deepEqual(g,once);
+ const spent=game();
+ spent.lootDeck=['LT065'];
+ spent.lootDiscard=['LT065'];
+ rules.migrateExpandedMaterialStock(spent);
+ assert.equal(spent.lootDeck.filter(id=>id==='LT065').length,1);
+ assert.deepEqual(spent.lootDiscard,['LT065']);
+ const sealed={...game(),lootDeck:['LT065'],sealedLootDeck:true},initial=structuredClone(sealed);
+ rules.migrateExpandedMaterialStock(sealed);
+ assert.deepEqual(sealed,initial);
+});
+
+test('CR154 transfers either available Arcane Resin copy and refuses an exhausted supply',()=>{
+ const g=crafter('CR154'),ingredients=structuredClone(g.inventory.Rowan);
+ g.campaign.professionMastery3280={Alchemy:4};
+ g.lootDeck=['LT065','LT065','LT034'];
+ for(const remaining of [1,0]){
+  assert.equal(rules.craft(g,'Rowan','CR154').goldSpent,25);
+  assert.equal(g.lootDeck.filter(id=>id==='LT065').length,remaining);
+  assert.equal(g.inventory.Rowan.find(row=>row.id==='LT065').qty,2-remaining);
+  g.inventory.Rowan.push(...structuredClone(ingredients));
+ }
+ assert.match(rules.craftState(g,'Rowan','CR154').error,/one available Arcane Resin/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR154'));
 });
 
 test('Ordinary consumable recipes transfer one stocked result and leave paid costs unchanged',()=>{
@@ -1028,6 +1099,7 @@ test('Arcane Forge requires High Forge while standard legacy Downtime services r
 
 test('L089 Arcane Forge opens during Downtime after Q025 and requires the Hero at the working site',()=>{
  const g=crafter('CR123');g.campaign.professionMastery3280={Blacksmithing:7};
+ g.equipmentDecks={Epic:['EQ057']};
  const site={id:'L089',name:'High Forge',revealed:true,enemies:[]};
  g.tiles={'0,0':{id:'L088',name:'Ironhaven',revealed:true,enemies:[]},'1,0':site};
  const rowan={x:1,y:0,hp:8};g.heroRuntimeStates={Rowan:rowan};
@@ -1621,6 +1693,7 @@ test('Goblin Tooth matches the existing Encampment only and preserves the prior 
 
 test('Goblin Tooth migration honors existing physical supply and seals the bounded update once',()=>{
  const g=game();
+ g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,
   goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2});
@@ -1733,6 +1806,7 @@ test('Dragon Scale and Mythril keep the existing Crystal of Creation Rare/Epic m
 
 test('Existing standard Loot gains exactly two scoped Dragon Scale cards once without opening sealed supplies',()=>{
  const g=game();
+ g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
   leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3,goblinToothStock1061:3,fineSilkStock1061:3,
   manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});

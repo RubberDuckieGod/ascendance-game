@@ -102,6 +102,7 @@ test('LT031 uses all three physically gathered cards for the unchanged Longsword
 
 test('LT031 migrates an older two-copy save only once, and cleared Chainworks Gathering transfers the third stock',()=>{
  const g=fixture();
+ g.campaign.arcaneResinStock1061=2;
  g.inventory.Aldric=[loot(ore,1)];
  g.inventory.Lyra=[];
  g.lootDeck=['LT015'];

@@ -43,10 +43,10 @@ const craftTest = test.extend({
 });
 
 async function seed(page, server, { completed = true, equipped = false, smelt = false, disabled = false,
-  stormwoven = false, stock = true, online = false } = {}) {
+  stormwoven = false, stock = true, online = false, earnResin = false } = {}) {
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.ascDowntime33622 && window.ascFirstVisitRuntime1061?.ready?.());
-  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online }) => {
+  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin }) => {
     init('Q025', online ? ['Aldric', 'Lyra'] : ['Aldric']);
     g.campaign.instanceId32537 = 'coal-arcane-forge-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
@@ -71,11 +71,13 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     g.lootDiscard = [];
     // The fixture starts with materials already carried into Downtime.
     const materials = stormwoven ? [['LT062', 1], ['LT064', 2], ['LT102', 1]]
-      : smelt ? [['LT031', 2], ['LT034', 2]] : [['LT039', 1], ['LT065', 2], ['LT034', 2], ['LT049', 1]];
+      : smelt ? [['LT031', 2], ['LT034', 2]]
+      : [['LT039', 1], ...(earnResin ? [] : [['LT065', 2]]), ['LT034', 2], ['LT049', 1]];
     for (const [id, count] of materials) {
       for (let copy = 0; copy < count; copy++) {
         const index = g.lootDeck.indexOf(id);
-        if (index >= 0) g.lootDeck.splice(index, 1);
+        if (index < 0) throw Error('Missing printed supporting material '+id);
+        g.lootDeck.splice(index, 1);
       }
       addInventoryItem('Aldric', id, 'loot', count);
     }
@@ -97,7 +99,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     const state = serializableGameState();
     state.adventureStarted32723 = true;
     return state;
-  }, { completed, equipped, smelt, disabled, stormwoven, stock, online });
+  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin });
 }
 
 async function openRecipe(page, id, name) {
@@ -126,8 +128,56 @@ const inspect = page => page.evaluate(() => {
     gold: g.gold, actions: g.actions, weapon: g.equipped.Aldric.Weapon,
     materials: Object.fromEntries(ids.map(id => [id, inventory.filter(row => row.id === id).reduce((sum, row) => sum + row.qty, 0)])),
     result: inventory.filter(row => row.id === 'EQ057').map(row => ({ id: row.id, kind: row.kind, qty: row.qty })),
-    discard: g.lootDiscard, deck: g.lootDeck,
+    discard: g.lootDiscard, deck: g.lootDeck, outputStock: g.equipmentDecks.Epic.filter(id => id === 'EQ057').length,
   };
+});
+
+craftTest('CR123 spends both stocked Arcane Resin copies earned at Crystal Fault', async ({page,server})=>{
+  await seed(page,server,{earnResin:true});
+  const legacySave=await page.evaluate(()=>buildSaveFile('Arcane Forge with legacy Resin stock'));
+  const legacy=legacySave.state.game;
+  expect(legacy.lootDeck.filter(id=>id==='LT065')).toHaveLength(2);
+  legacy.lootDeck.splice(legacy.lootDeck.indexOf('LT065'),1);
+  delete legacy.campaign.arcaneResinStock1061;
+  await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},legacySave);
+  const forgeSave=await page.evaluate(()=>buildSaveFile('Arcane Forge before Resin'));
+  expect(forgeSave.state.game.lootDeck.filter(id=>id==='LT065')).toHaveLength(2);
+  for(const [index,quest] of ['Q028','Q030'].entries()){
+    await page.evaluate(quest=>{
+      const prior=structuredClone({inventory:g.inventory,lootDeck:g.lootDeck,lootDiscard:g.lootDiscard});
+      init(quest,['Aldric']);
+      const fault=g.pool.find(tile=>tile.id==='L106'),cache=g.searchDeck.find(card=>card.id==='SD001');
+      if(!fault||!cache||!valid(cache,fault))throw Error(`Expected an authored Crystal Fault Search at ${quest}.`);
+      g.pool=g.pool.filter(tile=>tile!==fault);
+      g.tiles={'0,0':{...fault,revealed:true,revealResolved:true,visited:true,searchCount:0,enemies:[]}};
+      g.hero={x:0,y:0};
+      g.activeHero='Aldric';
+      g.actions=3;
+      g.inventory=prior.inventory;
+      g.lootDeck=prior.lootDeck.filter(id=>id==='LT065');
+      g.lootDiscard=[...prior.lootDiscard,...prior.lootDeck.filter(id=>id!=='LT065')];
+      g.searchDeck=[cache];
+      closeInventory();lobbyClose();render();
+    },quest);
+    await page.locator('#search').click();
+    await page.waitForFunction(()=>pSearch?.card?.id==='SD001');
+    await page.locator('#resolveSearch').click();
+    await expect.poll(()=>page.evaluate(()=>({
+      location:g.tiles['0,0'].id,actions:g.actions,stock:g.lootDeck.filter(id=>id==='LT065').length,
+      held:g.inventory.Aldric.find(row=>row.id==='LT065')?.qty,
+    }))).toEqual({location:'L106',actions:2,stock:1-index,held:1+index});
+  }
+  await page.evaluate(save=>{
+    Object.assign(save.state.game,{inventory:g.inventory,lootDeck:g.lootDeck,lootDiscard:g.lootDiscard});
+    closeInventory();applyLoadedSave(save);lobbyClose();
+  },forgeSave);
+  const before=await inspect(page);
+  expect(before).toMatchObject({gold:300,outputStock:1,materials:{EQ054:1,LT065:2}});
+  const {button}=await openCrossbowRecipe(page);
+  await button.click();
+  await expect.poll(()=>inspect(page)).toEqual({...before,gold:95,outputStock:0,
+    materials:{EQ054:0,LT039:0,LT065:0,LT034:0,LT049:1},
+    result:[{id:'EQ057',kind:'equipment',qty:1}],discard:[...before.discard,'LT039','LT065','LT065','LT034','LT034']});
 });
 
 craftTest('LT034 CR123 crafts at the real High Forge after Q025 and spends exactly 205 Gold', async ({ page, server }) => {
@@ -139,13 +189,13 @@ craftTest('LT034 CR123 crafts at the real High Forge after Q025 and spends exact
   await expect(card).toContainText('1 eligible in Inventory');
   const before = await inspect(page);
   expect(before).toMatchObject({
-    gold: 300, actions: 3, materials: { EQ054: 1, LT039: 1, LT065: 2, LT034: 2, LT049: 1 }, result: [], discard: [],
+    gold: 300, actions: 3, materials: { EQ054: 1, LT039: 1, LT065: 2, LT034: 2, LT049: 1 }, result: [], discard: [], outputStock: 1,
   });
   await expect(button).toBeEnabled();
   await button.click();
   await expect.poll(() => inspect(page)).toEqual({
     ...before, gold: 95, materials: { EQ054: 0, LT039: 0, LT065: 0, LT034: 0, LT049: 1 },
-    result: [{ id: 'EQ057', kind: 'equipment', qty: 1 }],
+    result: [{ id: 'EQ057', kind: 'equipment', qty: 1 }], outputStock: 0,
     discard: ['LT039', 'LT065', 'LT065', 'LT034', 'LT034'],
   });
   await expect(button).toBeDisabled();

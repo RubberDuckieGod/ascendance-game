@@ -150,7 +150,7 @@ test('an overlapping sale cannot consume a second copy or duplicate either rewar
 
  const salvagedFirst = fixture();
  const saleSnapshot = {inventory: {Aldric: [loot('LT031', 1)], Lyra: [], Seraphine: [equipment('EQ004')]},
-  equipped: salvagedFirst.equipped, gold: salvagedFirst.gold + 7};
+  equipped: salvagedFirst.equipped, gold: salvagedFirst.gold + 5};
  const saleBefore = {inventory: salvagedFirst.inventory, equipped: salvagedFirst.equipped, gold: salvagedFirst.gold};
  assert.equal(downtimeResources.validate(salvagedFirst, saleSnapshot, 'Aldric', saleBefore), null);
  const result = salvage.salvage(salvagedFirst, 'Aldric', choose(salvagedFirst));

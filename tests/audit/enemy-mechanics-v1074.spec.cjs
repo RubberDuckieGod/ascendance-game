@@ -31,7 +31,7 @@ async function observe(page){
   const activate=ascEnemyWorld1074.activationStart;ascEnemyWorld1074.activationStart=function(game,enemy){enemyAudit1074.activations.push({enemy:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,round:game.round,phase:game.phase});return activate.apply(this,arguments)};
   const reaction=spendExtraReaction;spendExtraReaction=function(hero,card){const before=heroActionCount(hero),out=reaction.apply(this,arguments),body=runtimeHeroState(hero);enemyAudit1074.reactions.push({hero,id:card.id,accepted:!!out,before,after:heroActionCount(hero),inHand:body.hand.some(c=>c.uid===card.uid),inDiscard:body.discard.some(c=>c.uid===card.uid)});return out};
   const receive=mpHandleMessage;mpHandleMessage=function(message){enemyAudit1074.packets.push(message);traceObjective('receive',message);return receive.apply(this,arguments)};
-  const send=WebSocket.prototype.send;WebSocket.prototype.send=function(text){try{const message=JSON.parse(text);traceObjective('send',message);if(['ROUND_RESOLVE_RESULT','ENEMY_ACTIVATION_RESULT1074'].includes(message.type))enemyAudit1074.sent.push(message);if(['COMBAT_COMMAND','HERO_COMMAND'].includes(message.type))enemyAudit1074.commands.push({message,stack:new Error('actual command dispatch').stack})}catch{}return send.apply(this,arguments)};
+  const send=WebSocket.prototype.send;WebSocket.prototype.send=function(text){try{const message=JSON.parse(text);traceObjective('send',message);if(['ROUND_RESOLVE_RESULT','ENEMY_ACTIVATION_RESULT1074'].includes(message.type)||message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data?.lyraStage==='settle-counter')enemyAudit1074.sent.push(message);if(['COMBAT_COMMAND','HERO_COMMAND'].includes(message.type))enemyAudit1074.commands.push({message,stack:new Error('actual command dispatch').stack})}catch{}return send.apply(this,arguments)};
   for(const [name,hero]of [['runtimeHeroReactionWindow',null],['lyraDeclaredReactionWindow','Lyra'],['reactionWindow','Aldric']]){
    const original=window[name];if(typeof original!=='function')continue;
    window[name]=function(enemy,target){const location=findE(enemy);enemyAudit1074.attacks.push({enemy:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,hero:hero||target?.id,key:location?location.x+','+location.y:null,round:g.round,...(name==='runtimeHeroReactionWindow'?{die:Number(arguments[2]),attackValue:Number(arguments[3]),rawDamage:Number(arguments[4])}:{})});
@@ -368,6 +368,17 @@ for (const scenario of [
     enemyAudit1074.lyraCounters.push({ enemyId, hp, before, after: enemy.hp });
     return result;
    };
+   const receive = mpHandleMessage;
+   mpHandleMessage = function (message) {
+    const original = enemyAudit1074.sent.find(sent => sent.data.lyraStage === 'settle-counter');
+    if (message.type === 'ENEMY_CHOICE_RESULT1074' && original && message.data.id === original.data.id) {
+     const { data } = original;
+     enemyAudit1074.uncannyReplays = { duplicate: crypto.randomUUID(), altered: crypto.randomUUID() };
+     mpSend(original.type, { ...data, id: enemyAudit1074.uncannyReplays.duplicate });
+     mpSend(original.type, { ...data, id: enemyAudit1074.uncannyReplays.altered, strike: { ...data.strike, incoming: data.strike.incoming + 1 } });
+    }
+    return receive.apply(this, arguments);
+   };
   });
   const read = () => {
    const king = g.tiles['0,0'].enemies.find(enemy => enemyId322(enemy) === 'E032');
@@ -418,7 +429,22 @@ for (const scenario of [
   if (scenario.counter) {
    expect(lyraCounters).toEqual([{ enemyId: before.enemyId, hp: expected.hp, before: jobEnemyHP, after: committed.enemyHp }]);
    expect(committed.enemyHp).toBeLessThan(jobEnemyHP);
+   const proof=await worker.evaluate(() => {
+    const request=enemyAudit1074.sent.find(message=>message.data.lyraStage==='settle-counter')?.data;
+    const receive=(type,id)=>enemyAudit1074.packets.find(message=>message.type===type&&message.data.id===id)?.data;
+    const replays=enemyAudit1074.uncannyReplays||{};
+    return {request,accepted:receive('ENEMY_CHOICE_RESULT1074',request?.id),
+     duplicate:receive('ENEMY_CHOICE_RESULT1074',replays.duplicate),altered:receive('ENEMY_CHOICE_REJECTED1074',replays.altered)};
+   });
+   expect(proof.request).toMatchObject({priorId:offers[1][0].id, sourceUid:before.enemyId, cardUid:before.hand[0],
+    strike:{payment:{cardUid:before.hand[0],before:1,after:0,attackOnly:0,discarded:true},heroHp:expected.hp}});
+   expect(proof.accepted?.strike).toEqual({hero:'Lyra',cardUid:before.hand[0],eventId:proof.request.strike.attack.eventId,
+    sourceEnemyId:before.enemyId,targetId:before.enemyId,beforeHp:jobEnemyHP,afterHp:committed.enemyHp,
+    damage:jobEnemyHP-committed.enemyHp});
+   expect(proof.duplicate?.strike).toEqual(proof.accepted.strike);
+   expect(proof.altered?.reason).toMatch(/already settled/);
   } else {
+   expect(await worker.evaluate(() => enemyAudit1074.sent.filter(message=>message.data.lyraStage==='settle-counter'))).toEqual([]);
    expect(lyraCounters).toEqual([]);
    expect(committed.enemyHp).toBe(jobEnemyHP);
   }

@@ -74,6 +74,7 @@ const materialStockVersions = {
  ironOreStock1061:3, refinedIronStock1061:4, steelIngotStock1061:6, obsidianStock1061:3, hardwoodStock1061:3,
  leatherHideStock1061:3, fineLeatherStock1061:3, linenClothStock1061:3, dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,
+ arcaneResinStock1061:2,
 };
 for (const [material, itemId, stockField, extraCopies, otherId, otherField, priorVersion] of [
  ['Iron Ore', 'LT031', 'ironOreStock1061', 1, 'LT038', 'refinedIronStock1061'],
@@ -85,6 +86,7 @@ for (const [material, itemId, stockField, extraCopies, otherId, otherField, prio
  ['Dwarven Steel Bar from a two-copy save', 'LT100', 'dwarvenSteelStock1061', 1, 'LT038', 'refinedIronStock1061', 2],
  ['Fine Silk', 'LT106', 'fineSilkStock1061', 2, 'LT038', 'refinedIronStock1061'],
  ['Mana Crystal', 'LT062', 'manaCrystalStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
+ ['Arcane Resin', 'LT065', 'arcaneResinStock1061', 1, 'LT062', 'manaCrystalStock1061'],
  ['Moonstone', 'LT105', 'moonstoneStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
  ['Spirit Essence', 'LT068', 'spiritEssenceStock1061', 1, 'LT070', 'blessedSilverStock1061'],
  ['Blessed Silver', 'LT070', 'blessedSilverStock1061', 1, 'LT068', 'spiritEssenceStock1061'],
@@ -1386,13 +1388,13 @@ test('CR123 room Arcane Forge upgrades one unequipped Heavy Crossbow after Q025'
   game.lyra.x = 0;
   const crossbow = {key: 'equipment:EQ054', kind: 'equipment', id: 'EQ054', qty: 1};
   const attached = {...crossbow, instanceId: 'mounted-crossbow', attachment: {id: 'XR013'}};
-  const materials = [item('LT039', 2), item('LT065', 3), item('LT034', 3)];
-  game.inventory = {Aldric: [attached, ...materials], Lyra: [crossbow, ...materials]};
+  const materials = [item('LT039', 2), item('LT065', 2), item('LT034', 3)];
+  game.inventory = {Aldric: [attached, ...materials], Lyra: [crossbow]};
   game.equipped.Aldric.Weapon = 'EQ054';
   game.gold = 260;
   game.lootDeck = ['LT034', 'LT039'];
   game.lootDiscard = ['LT015'];
-  game.equipmentDecks = {Uncommon: ['EQ030'], Epic: ['EQ058']};
+  game.equipmentDecks = {Uncommon: ['EQ030'], Epic: ['EQ057', 'EQ058']};
   assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
   assert.equal(legacy.act(game, 'Lyra', 'Craft').error, undefined);
   await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
@@ -1452,9 +1454,9 @@ test('CR123 room Arcane Forge upgrades one unequipped Heavy Crossbow after Q025'
    assert.equal(state.game.gold, initial.data.game.gold - 205);
    assert.equal(state.game.actions, initial.data.game.actions);
    assert.deepEqual(state.game.lootDeck, initial.data.game.lootDeck);
-   assert.deepEqual(state.game.equipmentDecks, initial.data.game.equipmentDecks);
+   assert.deepEqual(state.game.equipmentDecks, {Uncommon: ['EQ030'], Epic: ['EQ058']});
    assert.deepEqual(state.game.lootDiscard, ['LT015', 'LT039', 'LT065', 'LT065', 'LT034', 'LT034']);
-   assert.deepEqual(state.game.inventory.Aldric, [attached, item('LT039', 1), item('LT065', 1), item('LT034', 1),
+   assert.deepEqual(state.game.inventory.Aldric, [attached, item('LT039', 1), item('LT034', 1),
     {key: 'equipment:EQ057', kind: 'equipment', id: 'EQ057', qty: 1}]);
    assert.deepEqual(state.game.inventory.Lyra, initial.data.game.inventory.Lyra);
    assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId, 'CR123');
@@ -1488,6 +1490,7 @@ for (const trustedHistory of [false, true]) {
    game.gold = 260;
    game.inventory.Aldric = [{key: 'equipment:EQ054', kind: 'equipment', id: 'EQ054', qty: 1},
     item('LT039', 1), item('LT065', 2), item('LT034', 2)];
+   game.equipmentDecks = {Epic: ['EQ057']};
    assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
    await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
    host = await startHost(dir, port);
