@@ -1248,9 +1248,15 @@ function prepareEnemyCombat1074(g,cmd,hero){
      !attack.grant&&(emberHero!==hero||trial.roomAuthority3300?.turnHero!==emberHero||
       emberPayment?.activation!==enemyGrantActivation1074(trial,emberHero)||!(emberPayment.dragonfirePaid1061>0))))
    return {error:'Dragonfire Ember needs the carried relic and a successful paid or granted Attack this Round.'};
-  const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,{attackerId:attack.attackerId||null,isAttack:!!attack.isAttack,weaponAttack:attack.weaponAttack===true,ranged:!!attack.ranged,melee:!!attack.melee,damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,eventId},{afterHeroDamage,equipmentAttackId,dragonfireAttack:dragonfire}));
+  const curseClaim=attack.wandCurseHex1061;
+  const curseActor=attack.attackerKind==='hero'&&!attack.equipmentRider1061&&(attack.attackerId===hero||attack.grant);
+  const chooseWandCurseHex=curseActor?()=>curseClaim?.stat:undefined;
+  const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,{attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack:attack.weaponAttack===true,ranged:!!attack.ranged,melee:!!attack.melee,damageType:String(attack.damageType||''),equipmentRider1061:equipmentRider,eventId},{afterHeroDamage,equipmentAttackId,chooseWandCurseHex,dragonfireAttack:dragonfire}));
   if(dragonfire&&!result.dragonfire)return {error:'Dragonfire Ember requires at least 1 actual Attack damage and a surviving target.'};
   if(result.dragonfire&&!attack.grant)emberPayment.dragonfirePaid1061--;
+  if(result.curseHex?.error||!isDeepStrictEqual(result.curseHex,curseClaim)){
+   return {error:'Wand of Curses requires the exact first damaged Enemy and its chosen Hex.'};
+  }
   if(attack.isAttack&&damage>0&&!attack.equipmentRider1061)resolvedHits.add(hitKey);
   if(result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
   if(bolt){
@@ -1494,6 +1500,7 @@ function rememberEnemyChoice1074(r,choice){
 }
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
+ if(c.phaseWandCurse1061&&!owner)return true;
  if((c.braceStage||c.shieldBash1061||c.lyraStage||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.dragonfireOverwatch1061||c.postDamageCounter1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{})};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
@@ -1503,7 +1510,7 @@ function offerEnemyChoice1074(r,rn,c){
  const privateFallback=c.fallback&&c.questSource==='Q054';
  const options=privateFallback?c.options.filter(option=>option.id==='damage'):c.options;
  const hand=privateFallback?[]:c.hand;
- send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id:c.id,hero:c.hero,ability:c.ability,prompt:c.prompt,options,hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken,...(c.braceStage?{braceStage:c.braceStage}:{}),...(c.lyraStage?{lyraStage:c.lyraStage}:{}),...(c.maleficEcho1061?{maleficEcho1061:true}:{}),...(c.tooAngryToFall1061?{tooAngryToFall1061:true}:{}),...(c.postDamageCounter1061?{postDamageCounter1061:true}:{}),...(privateFallback?{requireConfirmation:true}:{})}});return true;
+ send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id:c.id,hero:c.hero,ability:c.ability,prompt:c.prompt,options,hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken,...(c.braceStage?{braceStage:c.braceStage}:{}),...(c.lyraStage?{lyraStage:c.lyraStage}:{}),...(c.phaseWandCurse1061?{phaseWandCurse1061:true}:{}),...(c.maleficEcho1061?{maleficEcho1061:true}:{}),...(c.tooAngryToFall1061?{tooAngryToFall1061:true}:{}),...(c.postDamageCounter1061?{postDamageCounter1061:true}:{}),...(privateFallback?{requireConfirmation:true}:{})}});return true;
 }
 function phaseEquipmentReactions1061(job){
  return [...(job?.shieldBashes1061?.values()||[]),...(job?.stormwovenReprisals1061?.values()||[])];
@@ -1702,6 +1709,50 @@ function commitPhaseReactions1061(game,job){
  for(const play of job.stormwovenReprisals1061?.values()||[])enemyWorld1074.markStormwoven(game,play.hero,play.round);
  for(const use of phaseDragonfireReceipts1061(job))(game[enemyWorld1074.dragonfireField]??={})[use.hero]=clone3301(use.receipt);
 }
+function offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject){
+ const proof=result.wandCurseProof1061;
+ if(!proof)return answer(result);
+ const entries=job.wandCurseChoices1061??=new Map(),prior=entries.get(proof.hero);
+ if(prior){
+  if(prior.proof.eventId!==proof.eventId)return answer(result);
+  if(!prior.receipt){if(prior.requestId!==id)reject('The Wand wielder is choosing this Hex.');return}
+  return answer({...result,wandCurseHex1061:prior.receipt});
+ }
+ const entry={proof,receipt:null,requestId:id};
+ entries.set(proof.hero,entry);
+ if(proof.afterHp===0){
+  entry.receipt={...proof,stat:null};
+  answer({...result,wandCurseHex1061:entry.receipt});return;
+ }
+ const enemy=enemyWorld1074.find(g,proof.targetId)?.en;
+ const choice={id:crypto.randomUUID(),forwardId:id,hero:proof.hero,ability:'EQ073.Hex',jobToken:job.token,resolverRole:job.resolverRole,
+  prompt:`Wand of Curses — choose one penalty for ${enemy.name} until the end of its next activation.`,
+  options:enemyWorld1074.wandCurseStats.map(stat=>({id:stat,label:'−2 '+stat})),hand:[],
+  phaseWandCurse1061:{entry,result}};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+}
+function validatePhaseWandCurse1061(job,before,next){
+ const W=enemyWorld1074;
+ if(W.scope(before)!==W.scope(next))return null;
+ const projected={...next,enemyRules1074:clone3301(before.enemyRules1074||{})};
+ for(const {receipt} of job?.wandCurseChoices1061?.values()||[]){
+  if(!receipt)return 'Wait for the Wand wielder’s Hex choice.';
+  W.settleWandCurseHex(projected,receipt);
+ }
+ const activeHex=(game,e)=>{
+  if(e.sourceId!=='EQ073')return false;
+  const target=W.find(game,e.targetUid,false);
+  return !!target&&W.enemyActivationSerial(target.en)<e.endActivation;
+ };
+ const hexes=game=>W.state(game).effects.filter(e=>activeHex(game,e)).sort((a,b)=>
+  `${a.targetUid}|${a.sourceHero}|${a.stat}`.localeCompare(`${b.targetUid}|${b.sourceHero}|${b.stat}`));
+ const expected=hexes(projected),actual=hexes(next);
+ if(!isDeepStrictEqual(expected,actual)||!isDeepStrictEqual(W.state(projected).receipts.wandCurseHex1061||{},
+    W.state(next).receipts.wandCurseHex1061||{}))return 'The Enemy phase must settle the Wand wielder’s exact Hex.';
+ const store=W.state(next);
+ store.effects=[...store.effects.filter(e=>e.sourceId!=='EQ073'),...expected];
+ return null;
+}
 function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  const job=r.phaseTxn3320,stage=cmd.braceStage;
  if(!job||cmd.phaseTxnId!==job.id||job.resolverRole!==ws.role||job.token!==r.turnAuthority3300?.resolveToken||
@@ -1737,13 +1788,20 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   return;
  }
  if(stage!=='settle'||!play.counter){reject('The affected Hero must accept the Brace counterattack first.');return}
- if(play.settled){answer(play.settled);return}
+ if(play.settled){
+  if(play.settled.wandCurseProof1061&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
+  offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);return;
+ }
  const priorUses=phaseDivineResolveUses1061(job);
  const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
  const result=roomBrace1061.settle(g,play.counter,cmd.strike,priorUses,{withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,allowDragonfire});
- if(result.error){answer({used:false});return}
- play.settled=result;
- answer(result);
+ if(result.error){
+  if(statusRules33627.wearWeapon(g,'Aldric','EQ073'))reject(result.error);
+  else answer({used:false});
+  return;
+ }
+ play.strike=clone3301(cmd.strike);play.settled=result;
+ offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
 }
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
 function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
@@ -1760,7 +1818,7 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   const play=plays.get(cmd.cardUid);
   if(!play||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid){reject('Lyra must accept this exact counterattack first.');return}
   if(play.settled){
-   if(isDeepStrictEqual(play.strike,cmd.strike))answer(play.settled);
+   if(isDeepStrictEqual(play.strike,cmd.strike))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
    else reject('This Uncanny Reflexes counterattack was already settled.');
    return;
   }
@@ -1768,7 +1826,7 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   const result=uncannyReflexes1061.settle(g,play,cmd.strike,{withRules:withEnemyRules1074,immediate,allowDragonfire});
   if(result.error){reject(result.error);return}
   play.strike=clone3301(cmd.strike);play.settled=result;
-  answer(result);return;
+  offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);return;
  }
  const cardId=stage==='declare'?'H002-010':'H002-009';
  const card=zones.hand.find(entry=>entry.uid===cmd.cardUid&&entry.id===cardId&&entry.cost===1&&entry.speed==='Reaction');
@@ -2019,6 +2077,11 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320;
   if(stageJob?.token!==c.jobToken||stageJob.tooAngryToFall1061){reject('Too Angry to Fall was already settled.');return}
   stageJob.tooAngryToFall1061=c.tooAngryToFall1061;
+ }
+ if(c.phaseWandCurse1061){
+  const {entry,result:counter}=c.phaseWandCurse1061;
+  entry.receipt={...entry.proof,stat:option.id};
+  Object.assign(result,counter,{wandCurseHex1061:entry.receipt});
  }
  if(c.dragonfireOverwatch1061&&option.id==='overwatch'){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,proof=c.dragonfireOverwatch1061,plays=stageJob?.dragonfireOverwatchPlays;
@@ -4016,7 +4079,17 @@ wss.on('connection',ws=>{
      // A reconnect reads the live authoritative room. Rebuilding it from the
      // saved Hero-Phase projection discards an outstanding resolver token and
      // can incorrectly issue a second Enemy phase while the first is running.
-     if(!r.latestState){const diskState=loadRoomState(rn);if(diskState)r.latestState=diskState}r.heroOwners32724={};if(r.latestState){delete r.latestState.heroOwners32724;if(r.latestState.game)delete r.latestState.game.heroOwners32724;ensureEnemyIds3301(r.latestState.game,r);ensureTurnAuthority3300(r);applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState)}if(r.latestState?.adventureStarted32723===true||(r.latestState?.adventureStarted32723==null&&r.latestState?.game?.adventureStarted32723===true))r.adventureStarted=true;
+     if(!r.latestState){const diskState=loadRoomState(rn);if(diskState)r.latestState=diskState}
+     r.heroOwners32724={};
+     if(r.latestState){
+      // A rejoining reaction owner must not change the active Enemy job's frozen game.
+      if(!r.enemyActivation1074){
+       delete r.latestState.heroOwners32724;
+       if(r.latestState.game)delete r.latestState.game.heroOwners32724;
+      }
+      ensureEnemyIds3301(r.latestState.game,r);ensureTurnAuthority3300(r);applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
+     }
+     if(r.latestState?.adventureStarted32723===true||(r.latestState?.adventureStarted32723==null&&r.latestState?.game?.adventureStarted32723===true))r.adventureStarted=true;
      if(r.latestState){
        if(!r.revision)r.revision=1;
        // 3.27.20: the ROOM creates every joining Hero in canonical state BEFORE ROOM_STATE.
@@ -4060,7 +4133,8 @@ wss.on('connection',ws=>{
     send(ws,{type:'TURN_STATE',room:rn,from:'SERVER',data:turnPublic3300(r)});
     const resumedGame=gameFromRoom3300(r),turnHero=r.turnAuthority3300?.turnHero;
     if(['Q039','Q060'].includes(resumedGame?.campaign?.currentQuest)&&(turnHero?turnHero===ws.role:ws===r.host)&&['Q039','Q060'].includes(pendingEnemyActivation1074(resumedGame)?.sourceId))announceEnemyActivation1074(r,rn,ws);
-    for(const c of new Set(r.enemyChoices1074?.values()||[]))if(c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)&&!c.result&&!c.cancelled)offerEnemyChoice1074(r,rn,c);
+    for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||c.phaseWandCurse1061&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
    }
@@ -4092,7 +4166,7 @@ wss.on('connection',ws=>{
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited);
    const reactionError=equipmentReactionResultError1061(prior,next,reactionDefeats);
    if(reactionError){reject(reactionError);return}
-   const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next);
+   const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next);
    if(reactionChoiceError){reject(reactionChoiceError);return}
    const reactionSource=job.stormwovenReprisals1061?.size?'Static Reprisal':
     phaseDragonfireReceipts1061(job).length?'Dragonfire Ember':reactionDefeats[0]?.reaction||
@@ -5854,7 +5928,7 @@ wss.on('connection',ws=>{
    }
    const phaseJob=r.phaseTxn3320,phaseReactions=failedQuestReset3302?null:phaseJob;
    const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame)||validateWandReaction1061(phaseReactions,resolvedGame)||
-    (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)));
+    (!failedQuestReset3302&&(validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame)||validatePhaseDragonfire1061(phaseReactions,priorGame,resolvedGame)||validatePhaseWandCurse1061(phaseReactions,priorGame,resolvedGame)));
    if(lyraError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:lyraError,turn:turnPublic3300(r)}});return}
    const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited);
    const reactionError=equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards);

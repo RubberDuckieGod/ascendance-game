@@ -137,6 +137,7 @@ function incoming(en,amount,opts={}){
  const counterHit=postDamageStrike?.enemy===en&&event.attackerId===postDamageStrike.hero&&event.isAttack&&!postDamageStrike.receipt;
  const phaseStrike=braceHit?braceStrike:overwatchHit?overwatchStrike:counterHit?postDamageStrike:null;
  const enemyHpBefore=phaseStrike?num(en.hp):0,heroConditions=phaseStrike?copy(S.body(gg,event.attackerId)?.conditions||[]):null;
+ const enemyStatusSerial=num(en.statusEnemySerial33627);
  const counter=uncannyStrike&&!uncannyStrike.receipt&&event.attackerId==='Lyra'&&event.isAttack&&!event.equipmentRider1061?uncannyStrike:null;
  const counterBefore=counter&&{enemyId:en.roomEnemyId3301,enemyKey:W.find(gg,en).key,enemyHpBefore:num(en.hp),
   enemyConditions:copy(en.conditions||[]),heroKey:W.key(S.position(gg,'Lyra')),heroHp:num(S.body(gg,'Lyra').hp),
@@ -148,8 +149,14 @@ function incoming(en,amount,opts={}){
  }:undefined;
  const roomBound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
  const dragonfireAttack=!roomBound||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!counter&&!!en.roomEnemyId3301;
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),dragonfireAttack}))}finally{damageDepth--}
+ const commitCurse=!boundObjectiveRoom()||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!!en.roomEnemyId3301;
+ const chooseWandCurseHex=commitCurse?()=>{
+  const pick=prompt('Wand of Curses — Hex: 1 = −2 Attack, 2 = −2 Armor, 3 = −2 Movement','1');
+  return W.wandCurseStats[Number(pick)-1]||'attack';
+ }:undefined;
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,recordQuickStrike:!online(),dragonfireAttack,chooseWandCurseHex}))}finally{damageDepth--}
  if(result.dragonfire)event.dragonfireEmber1061=true;
+ if(result.curseHex)event.wandCurseHex1061=result.curseHex;
  if(event.explosiveBolt1061){
   damageDepth++;
   let splashes;
@@ -176,9 +183,9 @@ function incoming(en,amount,opts={}){
   event.aldricDefeat1061=defeat;
   aldricDefeatPayment1061={game:gg,enemy:en,resolutionId:defeat.resolutionId};
  }
- if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,
+ if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount),afterDamage:result.damage,beforeState:before,heroConditions,...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId}};
- if(counter)counter.receipt={...counterBefore,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
+ if(counter)counter.receipt={...counterBefore,enemyStatusSerial,sourceEnemyId:counter.sourceEnemyId,sourceKey:counter.sourceKey,
   sourceConditions:counter.sourceConditions,payment:counter.payment,enemyHpAfter:num(en.hp),incoming:num(amount),
   afterDamage:result.damage,beforeState:before,attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType}};
@@ -653,9 +660,10 @@ function showEnemyReactionChoice(data){
   const overlay=document.getElementById('reactionOverlay'),use=document.getElementById('useReaction'),decline=document.getElementById('declineReaction');
   const choices=data.options.filter(option=>option.id!=='decline');
   document.getElementById('reactionText').textContent=data.prompt;
-  use.textContent=choices.length===1?choices[0].label:'Choose Defensive Reaction';
+  use.textContent=data.phaseWandCurse1061?'Choose Hex':choices.length===1?choices[0].label:'Choose Defensive Reaction';
+  decline.hidden=Boolean(data.phaseWandCurse1061);
   use.disabled=false;overlay.classList.remove('hidden');
-  const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;decline.onclick=null;enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
+  const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;decline.onclick=null;decline.hidden=false;enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
   promptState.finish=finish;
   use.onclick=()=>{
    const selected=choices.length===1?choices[0]:choices[Number(prompt(choices.map((choice,index)=>`${index+1}. ${choice.label}`).join('\n')))-1];
@@ -694,6 +702,7 @@ async function uncannyReflexesStrike(enemy,reaction){
  const result=await wait;
  if(G()===game&&game.lyraTimingReceipts1061?.[reaction.choiceId]){
   game.lyraTimingReceipts1061[reaction.choiceId].strike=result.strike;
+  if(result.wandCurseHex1061)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
   const target=result.dragonfire&&W.find(game,result.dragonfire.targetId,false)?.en;
   if(target)applyPhaseDragonfire(game,target,result.dragonfire,exchange.receipt);
  }
@@ -754,12 +763,13 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const cardUid=reaction.card.uid;
  const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey}});
  if(answer.optionId!=='counter'||G()!==game||en.hp<=0)return;
- const exchange={enemy:en,receipt:null};
+ const exchange={enemy:en,receipt:null,wandCurse:S.wearWeapon(game,'Aldric','EQ073')};
  braceStrike=exchange;
  try{aldricCardAttack(en,'Brace counterattack')}finally{braceStrike=null}
  log('Brace: Aldric immediately makes a basic Attack against the attacker.');
- if(!exchange.receipt||G()!==game||en.hp>0&&!W.dragonfireAvailable(game,'Aldric'))return;
+ if(!exchange.receipt||G()!==game||en.hp>0&&!exchange.wandCurse&&!W.dragonfireAvailable(game,'Aldric'))return;
  const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
+ if(result.wandCurseHex1061&&G()===game)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
  applyPhaseDragonfire(game,en,result.dragonfire,exchange.receipt);
  if(result.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,'Aldric',en,{encounter:result.encounter,log});
 }
@@ -1323,7 +1333,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.postDamageCounter1061||data.ability==='H005-017.Overwatch')?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||data.phaseWandCurse1061||data.postDamageCounter1061||data.ability==='H005-017.Overwatch')?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){

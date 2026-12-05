@@ -230,10 +230,12 @@ function rowanMarkTargets(g){
 function applyPredatorsMark(g,plan,context){
  const W=enemyRules1074(),S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
  const {en,uid}=plan.target,present=S.has(en,'Marked');
- const enemyContext=W.context(g,en,{statusHarmful:S.isHarmful('Marked'),randomRoll:1+Math.floor((context.random||Math.random)()*6)});
- const protection=W.A.statusApplication(enemyContext,enemyContext.enemy,'Marked');
- W.applyPlan(g,en,protection,context);
- if(!protection.allowed||!S.application(en,'Marked').allowed)return {marked:false,enemyChanged1074:true};
+ if(!W.lingeringWandCurse(g,en,'Rowan','Marked')){
+  const enemyContext=W.context(g,en,{statusHarmful:S.isHarmful('Marked'),randomRoll:1+Math.floor((context.random||Math.random)()*6)});
+  const protection=W.A.statusApplication(enemyContext,enemyContext.enemy,'Marked');
+  W.applyPlan(g,en,protection,context);
+  if(!protection.allowed||!S.application(en,'Marked').allowed)return {marked:false,enemyChanged1074:true};
+ }
  if(!present)(en.conditions??=[]).push('Marked');
  S.recordTemporaryApplication(en,'Marked',{source:'H005-007',duration:'Until the end of the round.',round:g.round,wasPresent:present});
  en.markedUntilRound=Number(g.round);

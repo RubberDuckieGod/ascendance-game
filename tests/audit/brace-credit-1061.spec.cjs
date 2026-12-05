@@ -29,18 +29,18 @@ async function roomServer(){
  return {url,dir,restart:async()=>{await stop();await start()},close:async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true})}};
 }
 
-function seedBraceEncounter(){
+function seedBraceEncounter(wand){
  const road=g.pool.find(tile=>tile.id==='L052');
  if(!road)throw Error('Expected the Campaign II fixture Location.');
  const first=encounterEnemy320('E040'),remaining=encounterEnemy320('E041');
  // A prepared high-damage attacker keeps Brace above its 2-Health threshold on every d6.
- Object.assign(first,{attack:8,hp:1,encounterToken:'brace-crypt-ambush',enemyUid1074:'brace-soldier'});
+ Object.assign(first,{attack:8,hp:wand?24:1,...(wand?{max:24,armor:0}:{}),encounterToken:'brace-crypt-ambush',enemyUid1074:'brace-soldier'});
  Object.assign(remaining,{hp:1,encounterToken:'brace-crypt-ambush',enemyUid1074:'brace-archer',conditions:['Stunned']});
  g.tiles={'0,0':{...road,revealed:true,visited:true,revealResolved:true,edges:{},enemies:[first,remaining]},
   '2,0':{...road,id:'L053',name:'Auditor’s isolated road',revealed:true,visited:true,revealResolved:true,edges:{},enemies:[]}};
  g.hero={x:0,y:0};
  if(g.lyra){g.lyra.x=2;g.lyra.y=0;g.lyraHand=[]}
- g.hp=11;
+ g.hp=wand?18:11;
  g.actions=3;
  g.conditions=[];
  const zones=[g.heroHand,g.heroDeck,g.heroDiscard];
@@ -50,7 +50,11 @@ function seedBraceEncounter(){
  g.heroHand=[brace];
  g.heroDeck=[];
  g.heroDiscard=[];
- g.equipped.Aldric={Weapon:'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ g.equipped.Aldric={Weapon:wand?'EQ073':'EQ024',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ if(wand){
+  const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ073');
+  if(index>=0)stock.splice(index,1);
+ }
  g.activeEncounter320={id:'EN039',name:'Gravebound Patrol',token:'brace-crypt-ambush',origin:{x:0,y:0}};
  g.encDeck=g.encDeck.filter(card=>card.id==='EN040');
 }
@@ -92,7 +96,9 @@ async function attack(page,enemyId){
 
 const enemies=game=>Object.values(game.tiles).flatMap(tile=>tile.enemies||[]);
 
-test('room Brace credits its real Undead counterattack to the Blessed Morningstar wearer once across restart',async({browser},info)=>{
+for(const wand of [false,true])test(wand?
+ 'room Brace owner chooses EQ073 Hex after actual positive damage and keeps it across restart':
+ 'room Brace credits its real Undead counterattack to the Blessed Morningstar wearer once across restart',async({browser},info)=>{
  test.setTimeout(75000);
  const server=await roomServer();
  const [wearerContext,peerContext]=await Promise.all([browser.newContext(),browser.newContext()]);
@@ -113,11 +119,11 @@ test('room Brace credits its real Undead counterattack to the Blessed Morningsta
    });
   }
   await Promise.all([open(wearer,server.url),open(peer,server.url)]);
-  await wearer.evaluate(seed=>{
+  await wearer.evaluate(({seed,wand})=>{
    window.braceFixtureInit=init;
-   init=function(){const out=braceFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')();return out};
+   init=function(){const out=braceFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')(wand);return out};
    init('Q013',['Aldric']);mpFreshNewGame32529=true;
-  },seedBraceEncounter.toString());
+  },{seed:seedBraceEncounter.toString(),wand});
   await connect(wearer,code,'Aldric');
   await connect(peer,code,'Lyra');
   for(const page of [wearer,peer])await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
@@ -129,8 +135,8 @@ test('room Brace credits its real Undead counterattack to the Blessed Morningsta
   const soldier=enemies(initial).find(enemy=>enemy.enemyUid1074==='brace-soldier');
   const guard=enemies(initial).find(enemy=>enemy.enemyUid1074==='brace-archer');
   const brace=initial.heroHand.find(card=>card.id==='H001-010');
-  expect(initial.hp).toBe(11);
-  expect(initial.equipped.Aldric.Weapon).toBe('EQ024');
+  expect(initial.hp).toBe(wand?18:11);
+  expect(initial.equipped.Aldric.Weapon).toBe(wand?'EQ073':'EQ024');
   expect(brace?.uid).toBeTruthy();
   expect(soldier?.roomEnemyId3301).toBeTruthy();
   expect(guard?.roomEnemyId3301).toBeTruthy();
@@ -155,12 +161,40 @@ test('room Brace credits its real Undead counterattack to the Blessed Morningsta
   const incoming=Number(counter.prompt.match(/dealt (\d+) damage/)?.[1]);
   expect(incoming).toBeGreaterThan(2);
   await reaction.getByRole('button',{name:/Make basic Attack/i}).click();
+  if(wand){
+   const hex=await offer(wearer,'EQ073.Hex');
+   expect(hex).toMatchObject({hero:'Aldric',responderRole:'Aldric',jobToken:counter.jobToken});
+   expect(hex.options.map(option=>option.id)).toEqual(['attack','armor','movement']);
+   await expect(peer.locator('#reactionOverlay')).toBeHidden();
+   await peer.evaluate(id=>mpSend('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'armor'}),hex.id);
+   await peer.waitForFunction(id=>bracePackets.some(message=>message.type==='ENEMY_CHOICE_REJECTED1074'&&message.data.id===id),hex.id);
+   await reaction.getByRole('button',{name:'Choose Hex'}).click();
+  }
   await wearer.waitForFunction(()=>bracePackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
   const after=await canonical(wearer);
-  expect(after.hp).toBe(initial.hp-incoming+2);
-  expect(after.divineResolve1061).toHaveLength(1);
+  expect(after.hp).toBe(initial.hp-incoming+(wand?0:2));
+  if(!wand)expect(after.divineResolve1061).toHaveLength(1);
   expect(after.heroHand.some(card=>card.uid===brace.uid)).toBe(false);
   expect(after.heroDiscard.filter(card=>card.uid===brace.uid)).toHaveLength(1);
+  if(wand){
+   const hit=enemies(after).find(enemy=>enemy.roomEnemyId3301===soldier.roomEnemyId3301);
+   expect(hit.hp).toBeLessThan(soldier.hp);
+   expect(hit.hp).toBeGreaterThan(0);
+   const hex=after.enemyRules1074.effects.filter(effect=>effect.sourceId==='EQ073');
+   expect(hex).toEqual([expect.objectContaining({sourceHero:'Aldric',targetUid:soldier.enemyUid1074||soldier.roomEnemyId3301,stat:'attack',amount:-2,endActivation:2})]);
+   expect(after.enemyRules1074.receipts.wandCurseHex1061).toEqual({Aldric:initial.round});
+   expect((await canonical(peer)).enemyRules1074).toEqual(after.enemyRules1074);
+   await server.restart();
+   await Promise.all([open(wearer,server.url),open(peer,server.url)]);
+   await connect(wearer,code,'Aldric');await connect(peer,code,'Lyra');
+   for(const page of [wearer,peer]){
+    const rejoined=await canonical(page);
+    expect(rejoined.enemyRules1074).toEqual(after.enemyRules1074);
+    expect(rejoined.heroDiscard.filter(card=>card.uid===brace.uid)).toHaveLength(1);
+   }
+   await info.attach('room-brace-wand-hex',{contentType:'application/json',body:JSON.stringify({hex,proof:after.enemyRules1074.receipts.wandCurseHex1061,incoming,card:brace.uid})});
+   return;
+  }
   expect(enemies(after).map(enemy=>enemy.roomEnemyId3301)).toEqual([guard.roomEnemyId3301]);
   expect((await canonical(peer)).hp).toBe(after.hp);
   expect(JSON.parse(fs.readFileSync(path.join(server.dir,code+'.json'),'utf8')).state.game.divineResolve1061).toEqual(after.divineResolve1061);

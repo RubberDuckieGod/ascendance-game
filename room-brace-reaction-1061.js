@@ -3,6 +3,7 @@
 const World=require('./public/enemy-world-v1074.js');
 const Status=require('./public/status-rules-33627.js');
 const Healing=require('./public/healing-summons-rules-33627.js');
+const Lighting=require('./public/lighting-loot-rules-1061.js');
 
 const hero='Aldric';
 const cardId='H001-010';
@@ -56,14 +57,17 @@ function settle(g,approved,strike,uses=[],options={}){
  const current=counter(g,approved,approved);
  if(current.error)return current;
  const allowsEmber=current.heroKey===current.enemyKey&&options.allowDragonfire!==false&&World.dragonfireAvailable(g,hero);
- if(!current.qualifies&&!allowsEmber)return unchanged();
+ const wand=Status.wearWeapon(g,hero,'EQ073');
+ if(!current.qualifies&&!wand&&!allowsEmber)return unchanged();
  const target=indexedEnemy(g,current.enemyId);
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions}=strike||{};
  const frame=strike?.attack||strike;
+ const ranged=current.heroKey!==current.enemyKey;
+ const invalidWeapon=wand?frame?.weaponAttack===true:frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies);
  if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
-    frame.weaponAttack!==true&&(!allowsEmber||current.qualifies)||
-    frame.ranged===true||typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
-  return {error:'The receipt must identify Aldric’s Blessed Morningstar counterattack on the original attacker.'};
+    invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand||
+    typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
+  return {error:'The receipt must identify Aldric’s Basic counterattack on the original attacker.'};
  }
  const max=Math.max(target.enemy.hp,Number(target.enemy.max||0),Number(target.enemy.maxHp||0),target.printed.maxHp);
  if(!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>max||!points(enemyHpAfter)||enemyHpAfter>enemyHpBefore||
@@ -76,6 +80,7 @@ function settle(g,approved,strike,uses=[],options={}){
  const enemy=original.enemy;
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
+ if(Number.isSafeInteger(strike.enemyStatusSerial))enemy.statusEnemySerial33627=strike.enemyStatusSerial;
  if(original.key!==current.enemyKey){
   const origin=trial.tiles[original.key];
   origin.enemies=origin.enemies.filter(unit=>unit!==enemy);
@@ -86,14 +91,24 @@ function settle(g,approved,strike,uses=[],options={}){
  trial.hp=current.heroHpAfter;
  trial.conditions=structuredClone(heroConditions);
  if(Status.has(trial,'Disarmed')||Status.actionError(trial,{duringTurn:false}))return unchanged();
+ if(wand){
+  const origin=trial.tiles[current.heroKey],destination=trial.tiles[current.enemyKey];
+  const distance=World.B.distance(World.context(trial,enemy),current.heroKey,current.enemyKey);
+  const range=Lighting.attackRange(trial,hero,1+Number(origin.id==='L017'),origin,destination);
+  if(Status.isConcealed(enemy)||distance>range)return {error:'Brace still requires the original attacker in Aldric’s Weapon range.'};
+ }
 
  const withRules=options.withRules||((_,apply)=>apply());
- const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged:false,melee:true,damageType:'Physical'};
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,damageType:'Physical'};
  const damage=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,attack,{dragonfireAttack:false}));
  if(damage.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
+
+ const wandCurseProof1061=wand?World.wandCurseCounterProof(g,trial,enemy,hero,{eventId:frame.eventId,
+  damage:damage.damage,enemyStatusSerial:strike.enemyStatusSerial}):null;
+ if(wandCurseProof1061?.error)return wandCurseProof1061;
  const ember=allowsEmber&&identifier(frame.eventId)&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.damage,frame.eventId));
- const result=ember?{...unchanged(),dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:current.enemyId,
-  baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:unchanged();
+ const result={...unchanged(),...(wandCurseProof1061?{wandCurseProof1061}:{}),...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:current.enemyId,
+  baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:{})};
  if(!current.qualifies||enemy.hp!==0)return result;
 
  const encounter=options.encounter?options.encounter(g,target.enemy):Healing.divineResolveEncounter(g,target.enemy);

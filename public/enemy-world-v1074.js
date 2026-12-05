@@ -192,8 +192,10 @@ function apply(g,e,options={}){
  case 'status':{
   if(!unit||num(unit.hp)<=0)return false;const wasPresent=S.has(unit,e.status),n=S.name(e.status);
   if(e.targetId){for(const a of all(g)){const r=A.statusApplication?.(context(g,a.en,options),normalHero(g,e.targetId,options),n);if(r?.prevented||r?.allowed===false||r?.effects?.some(x=>x.type==='preventStatus')){remember(g,a.en,r);return false}}}
-  if(q){const ctx=context(g,q.en,{...options,statusHarmful:S.isHarmful(n)}),rule=A.statusApplication(ctx,ctx.enemy,n);applyPlan(g,q.en,rule,options);if(rule.allowed!==true)return false;}
-  const permit=S.application(unit,n,{game:g,hero:e.targetId});if(!permit.allowed)return false;if(!S.has(unit,n))(unit.conditions??=[]).push(n);
+  const lingering=!e.targetId&&q&&lingeringWandCurse(g,q.en,e.sourceHero,n);
+  if(q&&!lingering){const ctx=context(g,q.en,{...options,statusHarmful:S.isHarmful(n)}),rule=A.statusApplication(ctx,ctx.enemy,n);applyPlan(g,q.en,rule,options);if(rule.allowed!==true)return false;}
+  if(!lingering&&!S.application(unit,n,{game:g,hero:e.targetId}).allowed)return false;
+  if(!S.has(unit,n))(unit.conditions??=[]).push(n);
   const granted=grant(g,{...e,status:n});S.recordTemporaryApplication(unit,n,{wasPresent,source:'enemy1074:'+effectKey(granted),round:g.round,token:unit.statusActivation33627?.start??null,duration:e.duration==='endNextHeroActivation'?'Until the end of your next activation.':e.duration==='startNextHeroActivation'?'Until the start of your next activation.':'Until removed.'});
   if(source&&A.afterApply)run(g,source,'afterApply',[e,true],options);log(options,(e.targetId||q?.en.name)+' gains '+n+' ('+e.ability+').');return true;
  }
@@ -395,7 +397,13 @@ function lavaVentRoundError(before,next,{roundEnd=true}={}){
  return null;
 }
 function activationStart(g,en,options={}){const s=en.enemyState1074??={};s.activationToken=phaseToken(g)+':'+uid(g,en)+':'+(num(s.activationSerial)+1);s.movedThisActivation=0;en.movedThisActivation322=0;expire(g,'activationStart',{sourceUid:uid(g,en),token:s.activationToken});return run(g,en,'activationStart',[],options)}
-function activationEnd(g,en,options={}){const r=run(g,en,'activationEnd',[],options);expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});S.expire(en,'end',{source:'LT022',token:en.statusActivation33627?.start});return r}
+function activationEnd(g,en,options={}){
+ const r=run(g,en,'activationEnd',[],options);
+ expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});
+ expireWandCurseHex(g,en);
+ S.expire(en,'end',{source:'LT022',token:en.statusActivation33627?.start});
+ return r;
+}
 function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};wandShadows()?.forfeit(g,h);for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});for(const effect of [...s.effects])if(effect.duration==='nextDarkHexHeroStart'&&effect.sourceHero===h)retire(g,effect);pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
 function heroEnd(g,h,options={}){const s=state(g),token=options.token??body(g,h)?.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.end===token)return false;(s.heroTokens[h]??={}).end=token;expire(g,'heroEnd',{hero:h,token});return true}
 function reconcileTethers(g){for(const e of [...state(g).effects])if(e.type==='tether'){const q=find(g,e.targetUid),b=body(g,e.targetId);if(!q||num(q.en.hp)<=0||num(b?.hp)<=0||q.key!==key(pos(g,e.targetId))||!S.has(b,'Restrained')){state(g).effects=state(g).effects.filter(x=>x!==e);releaseTether(g,e)}}}
@@ -515,6 +523,59 @@ function darkHex(g,hero,target,damage,attack,options){
  }
  return true;
 }
+const wandCurseStats=Object.freeze(['attack','armor','movement']);
+const enemyActivationSerial=en=>Math.max(num(en.enemyState1074?.activationSerial),num(en.statusEnemySerial33627));
+function expireWandCurseHex(g,en){
+ const targetUid=uid(g,en),serial=enemyActivationSerial(en);
+ for(const e of [...state(g).effects]){
+  if(e.duration==='endNextEnemyActivation'&&e.targetUid===targetUid&&e.endActivation<=serial)retire(g,e);
+ }
+}
+function wandCurseReady(g,hero){
+ const round=num(g.round,1),unit=body(g,hero);
+ return party(g).includes(hero)&&num(unit?.hp)>0&&S.wearWeapon(g,hero,'EQ073')&&
+  state(g).receipts.wandCurseHex1061?.[hero]!==round&&unit.equipmentLoot33612?.eq073Round!==round;
+}
+function wandCurseEffect(receipt){
+ const {hero,targetUid,stat,endActivation}=receipt;
+ return {type:'buff',targetUid,sourceId:'EQ073',sourceHero:hero,ability:'Wand of Curses — Hex',
+  stackingKey:'wandCurseHex1061:'+hero,stat,amount:-2,duration:'endNextEnemyActivation',endActivation};
+}
+function settleWandCurseHex(g,receipt,options={}){
+ const {hero,round,targetUid,stat}=receipt,store=state(g);
+ (store.receipts.wandCurseHex1061??={})[hero]=round;
+ const target=stat&&find(g,targetUid,false);
+ if(target&&enemyActivationSerial(target.en)<receipt.endActivation){
+  grant(g,wandCurseEffect(receipt));
+  log(options,`Wand of Curses — Hex: ${target.en.name} suffers −2 ${stat} until the end of its next activation.`);
+ }
+}
+function wandCurseCounterProof(g,trial,enemy,hero,{eventId,damage,enemyStatusSerial}){
+ if(damage<=0||!wandCurseReady(trial,hero))return null;
+ const source=find(g,enemy.roomEnemyId3301,false),afterHp=num(enemy.hp);
+ const activation=enemyActivationSerial(enemy);
+ const prior=source&&enemyActivationSerial(source.en),limit=enemyId(enemy)==='E032'?2:1;
+ if(!source||!Number.isSafeInteger(enemyStatusSerial)||enemyStatusSerial<0||
+    activation<prior||activation>prior+limit||typeof eventId!=='string'||!eventId||eventId.length>200){
+  return {error:'Wand of Curses needs the current counterattack and Enemy activation.'};
+ }
+ return {hero,round:num(g.round,1),targetId:enemy.roomEnemyId3301,targetUid:uid(trial,enemy),eventId,
+  endActivation:activation+1,afterHp};
+}
+function wandCurseHex(g,target,damage,attack,options){
+ const hero=attack.attackerId,round=num(g.round,1);
+ if(damage<=0||attack.attackerKind!=='hero'||attack.equipmentRider1061||
+    !options.chooseWandCurseHex||!wandCurseReady(g,hero))return null;
+ const survivor=num(target.en.hp)>0,stat=survivor?options.chooseWandCurseHex(target.en,hero):null;
+ if(survivor&&!wandCurseStats.includes(stat))return {error:'Choose the Wand of Curses Hex for the first Enemy damaged this round.'};
+ settleWandCurseHex(g,{hero,round,targetUid:target.uid,stat,endActivation:enemyActivationSerial(target.en)+1},options);
+ return {hero,round,targetId:target.en.roomEnemyId3301||target.uid,stat};
+}
+function lingeringWandCurse(g,en,hero,status){
+ const difficulty=C.byId[enemyId(en)]?.difficulty;
+ return (difficulty==='Boss'||difficulty==='Elite')&&S.isHarmful(status)&&party(g).includes(hero)&&
+  num(body(g,hero)?.hp)>0&&S.wearWeapon(g,hero,'EQ073');
+}
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};
  const hit=Math.max(0,num(amount)),hero=attack.attackerId,target=C.byId[enemyId(en)];
@@ -542,6 +603,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-num(r.damageReduction)),before=num(en.hp);const actual=originalDamage(en,Math.min(adjusted,Math.max(0,before-num(r.minimumHp))),{...attack,enemyRules1074:true});const damage=Math.max(0,before-num(en.hp));
  run(g,en,'receivedDamage',[{...attack,amount:incoming,afterDamage:damage}],options);
  darkHex(g,hero,q,damage,attack,options);
+ const curseHex=wandCurseHex(g,q,damage,attack,options);
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
@@ -566,7 +628,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const ember=attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind)&&
   options.dragonfireAttack!==false?resolveDragonfire(g,en,hero,damage,attack.eventId,options):null;
  return {damage:damage+(ember?.damage||0),defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074),
-  ...(ember?{dragonfire:{damage:ember.damage}}:{})};
+  ...(curseHex?{curseHex}:{}),...(ember?{dragonfire:{damage:ember.damage}}:{})};
 }
 const entryTokenCount1061=(location,field)=>{
  const count=Number(location?.[field]||0);
@@ -2459,5 +2521,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,dragonfireField,carriesDragonfire,dragonfireAvailable,resolveDragonfire,preserveDragonfire,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,steelDaggerEquipped,equipmentMeleeReachWeapon,equipmentMeleeReachTarget,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,dragonfireField,carriesDragonfire,dragonfireAvailable,resolveDragonfire,preserveDragonfire,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,steelDaggerEquipped,equipmentMeleeReachWeapon,equipmentMeleeReachTarget,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,wandCurseStats,enemyActivationSerial,expireWandCurseHex,settleWandCurseHex,wandCurseCounterProof,lingeringWandCurse,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

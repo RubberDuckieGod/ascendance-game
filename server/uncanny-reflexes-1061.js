@@ -71,6 +71,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  placeEnemy(trial,targetEntry,enemyKey);
  const actual=targetEntry.en;
  Object.assign(actual,{hp:enemyHpBefore,conditions:structuredClone(strike.enemyConditions),enemyState1074:structuredClone(beforeState)});
+ if(Number.isSafeInteger(strike.enemyStatusSerial))actual.statusEnemySerial33627=strike.enemyStatusSerial;
  if(Status.actionError(worker,{duringTurn:false})||!targetInRange(trial,sourceEntry.en,heroKey,sourceKey)){
   return invalid('The original attacking Enemy must still be a legal Basic Attack target.');
  }
@@ -85,11 +86,15 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  if(result.damage!==afterDamage||Number(actual.hp)!==enemyHpAfter){
   return invalid('The Uncanny Reflexes strike does not match the Enemy’s defenses.');
  }
+ const wandCurseProof1061=World.wandCurseCounterProof(game,trial,actual,hero,{eventId:attack.eventId,
+  damage:afterDamage,enemyStatusSerial:strike.enemyStatusSerial});
+ if(wandCurseProof1061?.error)return wandCurseProof1061;
  const verified={hero,cardUid,eventId:attack.eventId,sourceEnemyId:play.enemyId,targetId:enemyId,
   beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage};
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,actual,hero,verified.damage,verified.eventId));
- if(!ember)return {strike:verified};
- return {strike:verified,dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
+ const wand=wandCurseProof1061?{wandCurseProof1061}:{};
+ if(!ember)return {strike:verified,...wand};
+ return {strike:verified,...wand,dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
   baseHp:enemyHpAfter,afterHp:Number(actual.hp),damage:ember.damage}};
 }
 
