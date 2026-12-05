@@ -91,6 +91,11 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Weapon==='EQ045'){
+   const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ045');
+   if(index<0)throw Error('Expected a stocked Hunting Bow.');
+   stock.splice(index,1);
+  }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
   if(options.emberOwner===hero){
    const index=g.lootDeck.indexOf('LT147');
@@ -2324,4 +2329,62 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
   await info.attach('greataxe-heroic-charge-proof',{contentType:'application/json',
    body:JSON.stringify({multi,card,before,unmodified,expected,dialogs,grantProof})});
  }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ045 Hunter’s Eye modifies the actual Wolf Attack and excludes Goblin Beastmaster`,async({browser},info)=>{
+ test.setTimeout(75000);
+ const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},cards:{Rowan:['H005-001']},
+  equipped:{Rowan:{Weapon:'EQ045'}},enemies:[{id:'E020',key:'-1,0',patch:{hp:40,max:40}},{id:'E007',key:'1,0',patch:{hp:40,max:40}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  wolf:g.tiles['-1,0'].enemies[0]?.hp,beastmaster:g.tiles['1,0'].enemies[0]?.hp,
+  discarded:runtimeHeroState('Rowan').discard.filter(card=>card.id==='H005-001').length,
+ }));
+ try{
+  let next='Wolf';
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const line=dialog.message().split('\n').find(line=>line.includes(next));
+   return dialog.accept(line?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
+  });
+  await owner.evaluate(()=>{
+   const rules=ascEnemyWorld1074,damage=rules.damageEnemy;
+   enemyAudit1074.huntingBowHits=[];
+   rules.damageEnemy=function(game,enemy,amount,attack){
+    const result=damage.apply(this,arguments);
+    if(attack?.attackerId==='Rowan')enemyAudit1074.huntingBowHits.push({id:rules.enemyId(enemy),attack:attack.isAttack,
+     card:attack.equipmentCard1061||null,amount,damage:result.damage,eventId:attack.eventId});
+    return result;
+   };
+  });
+  const strike=async(index,id,button)=>{
+   await expect(button).toBeEnabled();
+   await button.evaluate(element=>element.click());
+   await expect.poll(()=>owner.evaluate(()=>enemyAudit1074.huntingBowHits.length)).toBe(index+1);
+   const hit=await owner.evaluate(i=>enemyAudit1074.huntingBowHits[i],index);
+   expect(hit).toMatchObject({id,attack:true,damage:hit.amount+Number(id==='E020')});
+   if(peer)await expect.poll(async()=>await owner.evaluate(eventId=>{
+    const command=enemyAudit1074.commands.find(row=>row.message.data?.enemyEvents1074?.some(event=>event.attack?.eventId===eventId))?.message.data;
+    return command&&enemyAudit1074.packets.some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===command.id);
+   },hit.eventId)).toBe(true);
+   return hit;
+  };
+  const first=await strike(0,'E020',owner.locator('#attack'));
+  const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Hunter.s Shot/}).first();
+  const second=await strike(1,'E020',card);
+  expect(second.card).toBe('H005-001');
+  next='Goblin Beastmaster';
+  const control=await strike(2,'E007',owner.locator('#attack'));
+  const expected={wolf:40-first.damage-second.damage,beastmaster:40-control.damage,discarded:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const hits=await owner.evaluate(()=>enemyAudit1074.huntingBowHits);
+  expect(hits).toHaveLength(3);
+  if(peer)expect((await canonical(owner)).tiles['-1,0'].enemies[0]?.hp).toBe(expected.wolf);
+  await reload(room,multi?1:0);
+  for(const page of room.pages)expect(await read(page)).toEqual(expected);
+  await info.attach('hunters-eye-hit-deltas',{body:JSON.stringify(hits,null,2),contentType:'application/json'});
+  await evidence(info,room,[{equipment:'EQ045',clauses:['paid Basic and Hunter’s Shot Attacks both add one Damage against Wolf',
+   'Goblin Beastmaster receives no bonus, even when its name contains Beast','the shared result survives save or rejoin']}]);
+ }finally{await room.close();}
 });

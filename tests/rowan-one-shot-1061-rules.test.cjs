@@ -140,3 +140,12 @@ test('One Shot, One Legend applies Heavy Impact to the Bodyguard that actually t
  assert.equal(guard.hp,50-shot.damage);
  assert.deepEqual(M.pending(game),[]);
 });
+
+test('One Shot, One Legend retains Hunting Bow’s damage against a Beast Quarry',()=>{
+ const {game,enemy}=setup('E020');
+ game.equipped.Rowan.Weapon='EQ045';
+ const shot=Q.resolve(game,'Rowan',Q.options(game,'Rowan'),{commandId:'hunting-bow-one-shot'}).shot;
+ assert.ok(shot);
+ assert.equal(shot.damage,shot.attackValue+1);
+ assert.equal(enemy.hp,50-shot.damage);
+});

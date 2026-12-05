@@ -84,3 +84,15 @@ test('A ranged Weapon can resolve Overwatch when the Enemy enters Rowan’s own 
  assert.equal(Overwatch.settle(game,approved,{...hit,attack:{...hit.attack,ranged:false}}).damage,1);
  assert.ok(Overwatch.settle(game,approved,hit).error);
 });
+
+test('Overwatch uses Hunter’s Eye against the entering Wolf before the separate Ember damage',()=>{
+ const game=state(),attacker=game.tiles['2,0'].enemies[0];
+ Object.assign(attacker,{id:'E020',workbookId:'E020',name:'Wolf'});
+ const approved=Overwatch.offer(game,request);
+ assert.equal(approved.enemyName,'Wolf');
+ assert.match(Overwatch.settle(game,approved,hit).error,/damage no longer matches/);
+ const result=Overwatch.settle(game,approved,{...hit,enemyHpAfter:2,afterDamage:4});
+ assert.equal(result.baseHp,2);
+ assert.equal(result.afterHp,1);
+ assert.equal(result.damage,1);
+});

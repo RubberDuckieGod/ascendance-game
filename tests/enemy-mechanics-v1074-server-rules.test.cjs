@@ -4459,3 +4459,38 @@ test('EN011 remains in the physical Encounter Deck when a Forest draw reaches it
  assert.deepEqual(game.encDeck.map(card=>card.id),['EN011']);
  assert.deepEqual(game.encDiscard.map(card=>card.id),['EN030']);
 });
+
+for(const granted of [false,true])test(`EQ045 Hunter’s Eye commits one additional Beast damage on a ${granted?'paid Coordinated Strike grant':'paid Basic Attack'}`,async()=>{
+ const card=grantCard('H001-013','hunting-bow-coordinated-strike'),owner=granted?'Aldric':'Rowan',peer=granted?'Rowan':'Aldric';
+ const {a,b,name}=await room('E020',{owner,peer,enemy:{hp:12},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[owner,peer];g.activeHero=owner;g.heroHand=granted?[card]:[];
+  g.equipped.Rowan={Weapon:'EQ045',Accessory:[]};g.inventory.Rowan=[];
+  g.heroRuntimeStates={Rowan:{hp:9,maxHp:9,x:granted?0:1,y:0,actions:3,conditions:[],deck:[],hand:[],discard:[]}};
+ }});
+ const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta:granted?-card.cost:-1,reason:granted?'granted-attack-card-payment':'basic-attack-payment',
+ });
+ assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ const before=(await a.canonical()).data.game;
+ const grant=granted?{cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId:'hunt-bow-granted-wolf'}:undefined;
+ const packet=damagePacket(before,2,{attackerId:'Rowan',attackerKind:'hero',weaponAttack:true,ranged:!granted,
+  melee:granted,...(grant?{grant}:{})});
+ assert.equal(packet.event.afterDamage,3);
+ const {enemyId}=packet.event,command={id:'HUNTING-BOW-EXACT-WOLF',changes:packet.changes,enemyEvents1074:[packet.event]};
+ const wrong=await a.rpc('COMBAT_COMMAND','',{...command,id:'HUNTING-BOW-WRONG-DAMAGE',
+  changes:[{enemyId,hpDelta:-2}],enemyEvents1074:[{...packet.event,afterDamage:2}]});
+ assert.equal(wrong.type,'COMBAT_COMMAND_REJECTED');
+ const result=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(one(saved).hp,9);
+ assert.equal(one(saved).enemyState1074.lastAttackerId,'Rowan');
+ assert.equal(saved.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,peer);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.equal(one((await resumed.canonical()).data.game).hp,9);
+});
