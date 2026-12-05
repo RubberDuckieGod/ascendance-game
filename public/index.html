@@ -8415,7 +8415,14 @@ if(typeof addHeroCondition==='function'){
      if(id==='H012-004'){q=chooseEnemy(h,0,`${c.name}: first Enemy`);if(!q)return false;atk(h,c,q,1);let more=livingEnemies(tileAtHero(h)).filter(en=>en!==q.en);if(more.length&&confirm(`${c.name}: Attack a second different Enemy with +1 Attack?`)){let q2=chooseEnemy(h,0,`${c.name}: second Enemy`,null,q.en);if(q2)atk(h,c,q2,1)}return true}
      if(['H011-005','H011-007','H011-017','H013-008','H014-004','H016-008'].includes(id)){let rr=id.startsWith('H011')?3:2;t=chooseLocation(h,rr,c.name,true);if(!t)return false;qs=livingEnemies(t.t).map(en=>({en,t:t.t,dist:t.d}));let bb={'H011-005':3,'H011-007':1,'H011-017':5,'H013-008':1,'H014-004':1,'H016-008':1}[id]||0;if(id==='H011-007')qs=qs.slice(0,3);area(h,c,qs,bb);if(id==='H011-017')damageHeroBy(h,2,'Meteor');return true}
      if(id==='H011-006'){qs=[];for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))qs.push({en,t:z.t,dist:z.d});area(h,c,qs,2);return true}
-     if(['H011-008','H012-008','H012-019','H016-006'].includes(id)){let bb={'H011-008':2,'H012-008':1,'H012-019':2,'H016-006':1}[id];qs=livingEnemies(tileAtHero(h)).map(en=>({en,t:tileAtHero(h),dist:0}));area(h,c,qs,bb);if(id==='H012-019')damageHeroBy(h,1,'Berserker Frenzy');return true}
+     if(['H011-008','H012-008','H012-019','H016-006'].includes(id)){
+      const location=tileAtHero(h),targets=livingEnemies(location);
+      if(!targets.length){log(`${c.name}: no Enemies are in ${heroDisplayName(h)}'s Location.`);return false}
+      const attackBonus={'H011-008':2,'H012-008':1,'H012-019':2,'H016-006':1}[id];
+      area(h,c,targets.map(en=>({en,t:location,dist:0})),attackBonus);
+      if(id==='H012-019')damageHeroBy(h,1,'Berserker Frenzy');
+      return true;
+     }
      if(id==='H013-020'){qs=[];for(const z of locationsWithin(h,2,true))for(const en of livingEnemies(z.t))if(hasHarmful(en))qs.push({en,t:z.t,dist:z.d});area(h,c,qs,3);return true}
      if(id==='H014-005'){let k=locKey(h);if(!(S().bone[k]>0)){log('Servant Assault: no Bone Servant in Mordren’s Location.');return false}q=chooseEnemy(h,0,c.name);if(!q)return false;q.en.hp=Math.max(0,q.en.hp-2);log(`Servant Assault: ${q.en.name} suffers 2 damage.`);return true}
      if(id==='H014-006'||id==='H014-020'){for(const [k,n] of Object.entries(S().bone)){if(!n)continue;let tt=g.tiles[k],en=livingEnemies(tt)[0];if(en){en.hp=Math.max(0,en.hp-(id==='H014-020'?3:2));log(`${c.name}: Bone Servant deals ${id==='H014-020'?3:2} damage to ${en.name}.`)}}if(id==='H014-020'){while(boneTotal()>0&&confirm('Death Unbound: remove a Bone Servant for draw 1 / recover 1 Health?')){removeBone();if(confirm('OK = draw 1 card. Cancel = recover 1 Health.'))drawCardsForHero(h,1);else healHeroBy(h,1,'Death Unbound')}}return true}
