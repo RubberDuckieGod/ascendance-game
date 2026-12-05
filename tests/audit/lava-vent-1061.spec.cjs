@@ -82,7 +82,7 @@ async function seed(page, spec) {
   }
   for (const spec of enemies) {
    const enemy = encounterEnemy320('E001');
-   Object.assign(enemy, {name: spec.name, hp: spec.hp, conditions: ['Stunned', ...(spec.conditions || [])]});
+   Object.assign(enemy, {name: spec.name, hp: spec.hp, conditions: [...(spec.active?[]:['Stunned']), ...(spec.conditions || [])]});
    g.tiles[spec.outside ? '2,0' : '0,0'].enemies.push(enemy);
   }
   for (const placed of bones) if (!ascBattlefieldSupport1071.place(g, placed)) throw Error(`Fixture could not place a Bone Servant at ${placed}.`);
@@ -199,4 +199,156 @@ test('Lava Vent Scorching Heat room damage and Fireproof survive a replayed Roun
   await join(fresh, room, 'Lyra');
   expect(state(await requestGame(fresh))).toEqual(after);
  } finally {await Promise.all([aldricContext.close(), lyraContext.close()]);}
+});
+
+async function setBurstDice(page) {
+ await page.evaluate(() => {
+  setInterval(()=>{
+   const overlay=document.getElementById('reactionOverlay');
+   if(overlay&&!overlay.classList.contains('hidden'))document.getElementById('declineReaction')?.click();
+  },20);
+  const random=Math.random;
+  Math.random=()=>{
+   const source=new Error().stack;
+   if(source.includes('lavaVentEnemyBurst')||source.includes('volcanicAttack'))return 0;
+   if(source.includes('resolveAttack'))return 0.5;
+   return random();
+  };
+ });
+}
+
+async function waitForBurnedRound(page,errors){
+ try{await page.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase',null,{timeout:10000})}
+ catch(error){
+  const state=await page.evaluate(()=>({round:g.round,phase:g.phase,hp:g.hp,log:g.adventureLog.slice(0,10),
+   roundReplies:heatWire.received.filter(message=>/^ROUND_RESOLVE_/.test(message.type)).slice(-5)
+    .map(message=>({type:message.type,reason:message.data?.reason,error:message.data?.error}))}));
+  throw Error(`${error.message}\n${JSON.stringify({errors,state})}`);
+ }
+}
+
+test('Lava Vent Enemy attacks roll separately from Volcanic Burst and respect Fireproof',async ({page})=>{
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ await open(page);
+ await seed(page,{
+  heroes:[{name:'Aldric',hp:14},{name:'Lyra',hp:8,outside:true}],
+  enemies:[
+   {name:'Exposed Attacker',hp:1,active:true},
+   {name:'Fireproof Attacker',hp:4,conditions:['Fireproof'],active:true},
+   {name:'Outside Attacker',hp:4,outside:true,active:true},
+  ],
+ });
+ await setBurstDice(page);
+ await page.evaluate(()=>{g.passedHeroes32521={Lyra:true};g.passRound32748=g.round;render()});
+ await page.locator('#pass32521').click();
+ await waitForBurnedRound(page,errors);
+ const result=await page.evaluate(()=>({
+  attacks:g.enemyRules1074.receipts.lavaEnemyBursts1061.attacks.map(({tileKey,roll,damage,before,after})=>({tileKey,roll,damage,before,after})),
+  enemies:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies).map(enemy=>[enemy.name,enemy.hp])),
+  logs:g.adventureLog.filter(line=>/d6 4|separate hazard d6/.test(line)),
+  kills:g.heroKills3259,
+ }));
+ expect(result.attacks).toEqual([
+  {tileKey:'0,0',roll:1,damage:1,before:1,after:0},
+  {tileKey:'0,0',roll:1,damage:0,before:4,after:4},
+ ]);
+ expect(result.enemies).toEqual({'Fireproof Attacker':4,'Outside Attacker':4});
+ expect(result.logs.filter(line=>/^ENEMY ATTACK/.test(line))).toEqual(expect.arrayContaining([
+  expect.stringContaining('Exposed Attacker'),expect.stringContaining('Fireproof Attacker'),expect.stringContaining('Outside Attacker'),
+ ]));
+ expect(result.logs.filter(line=>line.startsWith('Volcanic Burst'))).toHaveLength(2);
+ expect(result.kills?.Aldric??0).toBe(0);
+});
+
+test('Lava Vent connected Enemy phase commits one Volcanic Burst apart from round-end heat',async ({browser})=>{
+ const [hostContext,peerContext]=await Promise.all([browser.newContext(),browser.newContext()]);
+ try {
+  const [host,peer]=await Promise.all([hostContext.newPage(),peerContext.newPage()]);
+  const errors=[];for(const page of [host,peer])page.on('pageerror',error=>errors.push(error.message));
+  await Promise.all([open(host),open(peer)]);
+  const room='BURST'+Date.now();
+  const save=await seed(host,{
+   heroes:[{name:'Aldric',hp:14},{name:'Lyra',hp:8,outside:true}],
+   enemies:[{name:'Connected Attacker',hp:4,active:true}],
+  });
+  await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:save}));
+  await join(host,room,'Aldric');
+  await join(peer,room,'Lyra');
+  await Promise.all([setBurstDice(host),setBurstDice(peer)]);
+  await endHero(host,'Aldric');
+  await endHero(peer,'Lyra');
+  await Promise.all([host,peer].map(page=>waitForBurnedRound(page,errors)));
+  const resolver=(await host.evaluate(()=>heatWire.roundsSent.length))?host:peer;
+  const state=await requestGame(resolver);
+  const receipts=state.enemyRules1074.receipts.lavaEnemyBursts1061;
+  expect(receipts).toMatchObject({round:3,attacks:[{tileKey:'0,0',before:4}]});
+  const [burst]=receipts.attacks;
+  expect(burst.roll).toBeGreaterThanOrEqual(1);
+  expect(burst.roll).toBeLessThanOrEqual(6);
+  expect(burst.damage).toBe(burst.roll===1?1:0);
+  expect(burst.after).toBe(4-burst.damage);
+  expect(state.tiles['0,0'].enemies).toMatchObject([{name:'Connected Attacker',hp:burst.after-1}]);
+  expect(state.adventureLog).toEqual(expect.arrayContaining([
+   expect.stringMatching(/^ENEMY ATTACK.*Connected Attacker.*d6 [1-6]/),
+   expect.stringContaining(`Volcanic Burst — Connected Attacker: separate hazard d6 ${burst.roll}`),
+   'Scorching Heat: Connected Attacker suffers 1 Fire damage.',
+  ]));
+  const staleAfter=await resolver.evaluate(()=>{
+   const at=heatWire.received.length;
+   mpSocket.send(JSON.stringify(heatWire.roundsSent[0]));
+   return at;
+  });
+  await resolver.waitForFunction(at=>heatWire.received.slice(at).some(message=>message.type==='ROUND_RESOLVE_REJECTED'),staleAfter);
+  await peer.close();
+  const fresh=await peerContext.newPage();
+  await open(fresh);
+  await join(fresh,room,'Lyra');
+  const rejoined=await requestGame(fresh);
+  expect(rejoined.tiles['0,0'].enemies[0].hp).toBe(burst.after-1);
+  expect(rejoined.enemyRules1074.receipts.lavaEnemyBursts1061).toEqual(state.enemyRules1074.receipts.lavaEnemyBursts1061);
+ }finally{await Promise.allSettled([hostContext.close(),peerContext.close()])}
+});
+
+async function attackAndKeepBurst(page) {
+ const attack=page.locator('#attack');
+ await expect(attack).toBeEnabled();
+ await attack.evaluate(button=>button.click());
+ const keep=page.getByRole('button',{name:/^Keep Volcanic Burst roll: [1-6]$/});
+ await expect(keep).toBeEnabled();
+ await keep.evaluate(button=>button.click());
+ await page.waitForFunction(()=>!ascPartyResourceExtras1058.pending(g));
+}
+
+test('Lava Vent solo Hero attacks roll Volcanic Burst and honor Fireproof and Trailwise',async ({page})=>{
+ await open(page);
+ await seed(page,{heroes:[{name:'Aldric',hp:8,conditions:['Fireproof']}],enemies:[{name:'Training Raider',hp:30}]});
+ await setBurstDice(page);
+ await page.evaluate(()=>{g.equipped.Aldric.Armor='EQ085';render()});
+ await attackAndKeepBurst(page);
+ expect(await page.evaluate(()=>({hp:g.hp,receipt:g.equipmentLoot33612?.eq085Enc}))).toEqual({hp:8,receipt:undefined});
+ await page.evaluate(()=>{ascStatusRules33627.remove(g,'Fireproof');render()});
+ await attackAndKeepBurst(page);
+ expect(await page.evaluate(()=>({hp:g.hp,used:!!g.equipmentLoot33612?.eq085Enc}))).toEqual({hp:8,used:true});
+ await attackAndKeepBurst(page);
+ expect(await page.evaluate(()=>({hp:g.hp,actions:g.actions}))).toEqual({hp:7,actions:0});
+});
+
+test('Lava Vent room Hero Attack exposes one Burst roll to its owner and saves the settled protection',async ({browser})=>{
+ const [hostContext,peerContext]=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [host,peer]=await Promise.all([hostContext.newPage(),peerContext.newPage()]);
+  await Promise.all([open(host),open(peer)]);
+  const room='HEROBURST'+Date.now(),save=await seed(host,{
+   heroes:[{name:'Aldric',hp:8,conditions:['Fireproof']},{name:'Lyra',hp:8,outside:true}],
+   enemies:[{name:'Training Raider',hp:30}],
+  });
+  await fs.writeFile(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:save}));
+  await join(host,room,'Aldric');await join(peer,room,'Lyra');
+  await attackAndKeepBurst(host);
+  await expect.poll(async()=>{
+   const game=await requestGame(peer),rolls=game.partyResourceSources1058?.extra1058?.rolls||[];
+   const bursts=rolls.filter(row=>row.source==='L033_BURST');
+   return {hp:game.hp,bursts:bursts.map(row=>({actor:row.actor,resolved:row.resolved})),actions:game.actions};
+  }).toEqual({hp:8,actions:2,bursts:[{actor:'Aldric',resolved:true}]});
+ }finally{await Promise.allSettled([hostContext.close(),peerContext.close()])}
 });
