@@ -3565,6 +3565,93 @@ for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCar
  });
 }
 
+const armorBypassAttackCards=[
+ {hero:'Rowan',id:'H005-005',name:'Armor Piercer',range:3,cost:2,bonus:2,bypass:2,
+  rules:'Make an Attack with +2 Attack against one Enemy within 3 connections. Ignore 2 Armor when resolving this Attack.'},
+ {hero:'Kael',id:'H009-006',name:'Dragon Fist',range:0,cost:2,bonus:2,bypass:2,
+  rules:'Make an Attack with +2 Attack. Ignore 2 Armor.'},
+ {hero:'Mira',id:'H010-006',name:'Armor Breaker',range:3,cost:2,bonus:1,bypass:2,
+  rules:'Make an Attack with +1 Attack against one Enemy within 3 connections. Ignore 2 Armor.'},
+ {hero:'Garruk',id:'H012-003',name:'Crushing Blow',range:0,cost:2,bonus:3,bypass:1,
+  rules:'Make an Attack with +3 Attack. This Attack ignores 1 Armor.'},
+ {hero:'Mordren',id:'H014-002',name:'Bone Spear',range:2,cost:1,bonus:2,bypass:1,
+  rules:'Make an Attack with +2 Attack. This Attack ignores 1 Armor.'},
+];
+
+for(const multi of [false,true])for(const card of armorBypassAttackCards){
+ test(`${multi?'Room':'Solo'}: printed Armor bypass Attack for ${card.name}`,async({browser},info)=>{
+  test.setTimeout(55000);
+  const {hero,id,name,range,cost,bonus,bypass,rules}=card;
+  const targetKey=`${range+1},0`,decoyKey=`${range+2},0`,armor=bypass+2;
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,
+   turnActions:{[hero]:cost+1,Aldric:3},heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:[id]},
+   tiles:{'3,0':{edges:{W:1,E:1}},'4,0':{edges:{W:1,E:1}},'5,0':{edges:{W:1}}},
+   enemies:[{id:'E001',key:targetKey,patch:{hp:60,max:60,armor}},
+    {id:'E018',key:decoyKey,patch:{hp:40,max:40,armor:0}}]},multi);
+  const [actor,peer]=room.pages;
+  const button=actor.locator('#runtimeHeroHand button').filter({hasText:name}).first();
+  const read=page=>page.evaluate(({hero,targetKey,decoyKey})=>{
+   const body=runtimeHeroState(hero),target=g.tiles[targetKey].enemies[0];
+   return {actions:heroActionCount(hero),position:heroPos(hero),hp:target.hp,armor:effArmor(target),
+    decoy:g.tiles[decoyKey].enemies[0].hp,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    weapon:g.equipped[hero].Weapon};
+  },{hero,targetKey,decoyKey});
+  const legal=()=>actor.evaluate(({hero,id})=>{
+   const c=runtimeHeroState(hero).hand.find(card=>card.id===id);
+   return extraLegalEnemyTargets(hero,c).map(({x,y,dist})=>({key:`${x},${y}`,distance:dist}));
+  },{hero,id});
+  try{
+   const initial=await read(actor);
+   const held=await actor.evaluate(h=>runtimeHeroState(h).hand.map(({id,uid,name,cost,rules,range,target,category,speed})=>
+    ({id,uid,name,cost,rules,range,target,category,speed})),hero);
+   const printedRange=range===0?'Your Location':`Within ${range} Connections`;
+   expect(held).toHaveLength(1);
+   expect(held[0]).toMatchObject({id,name,cost,rules,range:printedRange,target:'One Enemy',category:'Attack',speed:'Action'});
+   const {uid}=held[0];
+   expect(initial).toEqual({actions:cost+1,position:{x:0,y:0},hp:60,armor,decoy:40,hand:[uid],discard:[],weapon:null});
+   expect(await legal()).toEqual([]);
+   await expect(button).toBeVisible();
+   const outOfRangeDisabled=await button.isDisabled();
+   if(!outOfRangeDisabled)await button.click();
+   for(const page of room.pages)expect(await read(page)).toEqual(initial);
+   if(peer)expect(await actor.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND'))).toEqual([]);
+
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   const ready={...initial,actions:cost,position:{x:1,y:0}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(ready);
+   expect(await legal()).toEqual([{key:targetKey,distance:range}]);
+   const base=await actor.evaluate(h=>extraAttack(h),hero);
+   const damage=base+bonus-(armor-bypass);
+   expect(damage).toBeGreaterThan(0);
+   await expect(button).toBeEnabled();
+   await button.click();
+   const expected={...ready,actions:0,hp:60-damage,hand:[],discard:[uid]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+
+   let combat=[];
+   if(peer){
+    combat=await actor.evaluate(id=>enemyAudit1074.commands.flatMap(({message})=>
+     (message.data.enemyEvents1074||[]).filter(event=>event.attack?.equipmentCard1061===id)
+      .map(event=>({id:message.data.id,enemyId:event.enemyId,card:event.attack.equipmentCard1061,
+       hero:event.attack.attackerId,damage:event.afterDamage}))),id);
+    const game=await canonical(peer),body=game.heroRuntimeStates[hero],target=game.tiles[targetKey].enemies[0];
+    expect(body.actions).toBe(0);
+    expect(body.discard.map(card=>card.uid)).toEqual([uid]);
+    expect(target).toMatchObject({hp:expected.hp,armor});
+    expect(game.tiles[decoyKey].enemies[0].hp).toBe(40);
+    expect(combat).toEqual([{id:expect.any(String),enemyId:target.roomEnemyId3301,card:id,hero,damage}]);
+    const commandId=combat[0].id;
+    expect(await actor.evaluate(id=>enemyAudit1074.packets.some(message=>
+     message.type==='COMBAT_COMMAND_ACK'&&message.data?.id===id),commandId)).toBe(true);
+   }
+   await reload(room,multi?1:0);
+   for(const page of room.pages)expect(await read(page)).toEqual(expected);
+   await info.attach('printed-armor-bypass-attacks',{body:JSON.stringify({card,held,initial,outOfRangeDisabled,
+    ready,base,armor,bypass,remainingArmor:armor-bypass,damage,expected,combat},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ });
+}
+
 const damageStatusAttackCards=[
  {hero:'Rowan',range:3,cards:[
   {id:'H005-003',name:'Pinning Arrow',status:'Rooted',rules:'Make an Attack against one Enemy within 3 connections. If the attack deals damage, the target gains Rooted until the end of its next activation.'},
