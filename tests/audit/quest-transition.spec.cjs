@@ -2819,6 +2819,107 @@ test('Oasis Covenant Seal: hosted earned Seal removes one Ward and waives one re
  }finally{await gateRoom.close()}
 });
 
+function prepareBlackSunKey(){
+ const party=[...g.partyHeroes];
+ init('Q069',party);
+ const forge={event:'WE023',quest:'Q067',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'black-sun-key-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'black-sun-key-native',currentQuest:'Q069',activeEvent:'WE023',day:2,downtime:false,c6Sunfall:3,
+  questStatus:{Q067:'Completed',Q068:'Available',Q069:'Available'},lastQuestOutcome:forge,history:[forge],
+  afterQuestExplore32920:{active:false,quest:'Q067'},afterQuestExploreDismissed32920:{Q067:true}});
+ const crownless=g.pool.splice(g.pool.findIndex(tile=>tile.id==='L229'),1)[0];
+ g.tiles['0,-1']={...crownless,revealed:true,visited:true,revealResolved:true,enemies:[]};
+ g.campaign.c56Quest.flags.revealed.L229=true;
+ const colossus=g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E123');
+ g.tiles['0,0'].enemies=[colossus];colossus.hp=1;
+ for(const [id,anchor] of Object.entries(g.campaign.c56Quest.objectives))anchor.hp=id==='L227#0'?1:0;
+ for(const hero of party){g.xp[hero]=9000;g.levels[hero]=13;}
+ g.equipped.Aldric={Weapon:'EQ008',Armor:'EQ093',Shield:'EQ079',Offhand:null,Accessory:[]};
+ g.inventory.Aldric=['EQ008','EQ093','EQ079'].map(id=>({key:'equipment:'+id,kind:'equipment',id,qty:1}));
+ g.partyQuestItems=[];g.equipmentDecks.Epic=['EQ057','EQ066'];g.gold=37;
+ g.round=4;g.phase='Hero Phase';g.actions=3;g.activeHero='Aldric';
+}
+function inspectBlackSunKey(game=g){
+ const c=game.campaign,q=c.c56Quest;
+ return {quest:c.currentQuest,status:c.questStatus.Q069,sunfall:c.c6Sunfall,items:game.partyQuestItems,
+  objectives:Object.values(q.objectives||{}).map(row=>row.hp),
+  boss:Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>enemy.enemyId==='E123')?.hp??0,
+  routes:Object.values(game.tiles).filter(tile=>tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown).map(tile=>tile.id).sort(),
+  ascent:q.counters?.ascent,pool:game.pool.map(tile=>tile.id).sort(),reserved:Object.keys(q.flags.gated||{}),
+  rewards:Object.values(c.questRewardReceipts33622||{}).filter(receipt=>receipt.quest==='Q069').map(receipt=>receipt.questItems)};
+}
+async function earnNativeBlackSunKey(page,read){
+ await page.evaluate(()=>{Math.random=()=>0.999});
+ await page.locator('#attack').click({timeout:5000});
+ await expect.poll(async()=>{await declineEnemyReaction(page);return read()},{timeout:10000})
+  .toMatchObject({quest:'Q069',status:'Available',boss:0,items:[]});
+ await page.locator('#questObjectiveStatus button[data-q069-anchor="L227#0"]').click({timeout:5000});
+ await expect.poll(read,{timeout:12000}).toMatchObject({quest:'Q069',status:'Completed',boss:0,sunfall:2,items:['LT189']});
+}
+async function openNativeZenithRoad(page){
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click({timeout:6000});
+ await page.locator('#questTransition').getByRole('button',{name:'Advance to WE024',exact:true}).click({timeout:8000});
+ await page.waitForFunction(()=>g.campaign.activeEvent==='WE024'&&g.campaign.downtime,null,{timeout:8000});
+ await beginBeaconOrChains(page,'Q071');
+}
+async function placeNativeZenithRoute(page){
+ const first=await deepCoastExplore(page,['L229','L231'],'N');
+ const second=first==='L229'?'L231':'L229';
+ return {first,second};
+}
+
+test('Black Sun Key: solo physical Q069 award opens the actual Q071 Crown Chamber with three route Locations',async({page})=>{
+ test.setTimeout(65000);
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbyClose();render()},prepareBlackSunKey.toString());
+ const read=()=>page.evaluate(inspectBlackSunKey);
+ await earnNativeBlackSunKey(page,read);
+ await openNativeZenithRoad(page);
+ expect(await read()).toMatchObject({quest:'Q071',items:['LT189'],routes:['L228'],reserved:['L233'],ascent:0});
+ const {second}=await placeNativeZenithRoute(page);
+ expect((await read()).reserved).toEqual(['L233']);
+ await deepCoastExplore(page,[second],'E');
+ await expect.poll(read).toMatchObject({routes:['L228','L229','L231'],reserved:[],pool:['L230','L232','L233'],items:['LT189']});
+ await expect.poll(async()=>{
+  await declineEnemyReaction(page);
+  return page.evaluate(()=>g.phase==='Hero Phase'&&heroActionCount('Aldric')>0);
+ },{timeout:12000}).toBe(true);
+ await deepCoastExplore(page,['L233'],'S');
+ await expect.poll(read).toMatchObject({routes:['L228','L229','L231','L233'],items:['LT189']});
+ const saved=await page.evaluate(()=>buildSaveFile('Road to Zenith — earned Black Sun Key'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ await expect.poll(read).toMatchObject({routes:['L228','L229','L231','L233'],items:['LT189']});
+});
+
+test('Black Sun Key: hosted native Colossus defeat and final paid Anchor produce one Key and real Crown Chamber placement',async({browser})=>{
+ test.setTimeout(75000);
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:4,prepare:prepareBlackSunKey});
+ const [host,peer]=connected.pages;
+ const read=async page=>page.evaluate(inspectBlackSunKey,await canonical(page));
+ try{
+  await claimDeepheartTurn(host,'Aldric');
+  await earnNativeBlackSunKey(host,()=>read(host));
+  expect(await read(peer)).toMatchObject({status:'Completed',items:['LT189'],rewards:[['LT189']]});
+  await openNativeZenithRoad(host);
+  await peer.waitForFunction(()=>g.campaign.currentQuest==='Q071',null,{timeout:10000});
+  await claimDeepheartTurn(host,'Aldric');
+  expect(await read(host)).toMatchObject({quest:'Q071',routes:['L228'],reserved:['L233'],items:['LT189']});
+  const {second}=await placeNativeZenithRoute(host);
+  expect((await read(host)).reserved).toEqual(['L233']);
+  await deepCoastExplore(host,[second],'E');
+  await expect.poll(()=>read(peer)).toMatchObject({routes:['L228','L229','L231'],reserved:[],pool:['L230','L232','L233']});
+  if(await host.evaluate(()=>heroActionCount('Aldric')<=0))await finishDeepheartRound(connected);
+  await deepCoastExplore(host,['L233'],'S');
+  const chamber={routes:['L228','L229','L231','L233'],reserved:[],pool:['L230','L232'],items:['LT189'],rewards:[['LT189']]};
+  await expect.poll(()=>read(peer)).toMatchObject(chamber);
+  await rejoinBeaconOrChains(peer,connected.code,'Q071');
+  await expect.poll(()=>read(peer)).toMatchObject(chamber);
+ }finally{await connected.close()}
+});
+
 test('Quest transition: Q054 Ghost Fleet aid cancels the first odd Bell reinforcement and persists in a solo save',async({page})=>{
  await open(page);
  await page.evaluate(source=>{

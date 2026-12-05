@@ -430,7 +430,7 @@ function preserve(before,next,context={}){
   return q059LocationAvailable(g,t)&&requiredExploreConnection(g,id==='L197'?q059Routes:['L197'],x,y,edges);
  }
  function q059RoutePlacementIssue(g,hero,t,x,y,edges){return routePlacementIssue(g,hero,t,x,y,edges,q059RequiredConnection(g,t,x,y,edges),'Q059');}
- function q059Reserved(g,context,id){
+ function reservedRouteLocation(g,context,id){
   const legacy=context.legacyPending,skipped=Array.isArray(legacy?.skipLoc)?legacy.skipLoc:[];
   return reservedLocationIds(g,context).has(id)||cardId(legacy?.pLoc)===id||skipped.some(t=>cardId(t)===id);
  }
@@ -439,7 +439,7 @@ function preserve(before,next,context={}){
   if(!flags||flags[field]||!q059GateScope(g)||!Array.isArray(g.pool))return false;
   const held=flags.gated?.[id],played=locationInPlay(g,id),inPool=g.pool.find(t=>cardId(t)===id);
   if(held?.id!==id&&!played&&!inPool)return false;
-  if(!played&&q059Reserved(g,context,id))return false;
+  if(!played&&reservedRouteLocation(g,context,id))return false;
   if(!played&&!inPool){
    delete held.c56GateNeed;
    g.pool.push(held);
@@ -463,7 +463,7 @@ function preserve(before,next,context={}){
   if(!q059GateScope(g)||!q?.flags||!Array.isArray(g.pool))return {changed:false};
   let reserved=false;
   for(const id of Object.keys(q059ReleaseFields)){
-   if(q059LocationAvailable(g,id)||q059Reserved(g,context,id))continue;
+   if(q059LocationAvailable(g,id)||reservedRouteLocation(g,context,id))continue;
    const index=g.pool.findIndex(t=>t?.id===id);
    if(index<0)continue;
    const [held]=g.pool.splice(index,1),gated=q.flags.gated??={};
@@ -487,6 +487,50 @@ function preserve(before,next,context={}){
   }
   if(prior.q059RouteNeed===2||prior.q059RouteNeed===3)flags.q059RouteNeed=prior.q059RouteNeed;
   else delete flags.q059RouteNeed;
+ }
+ const q071Routes=['L228','L229','L230','L231','L232'];
+ function q071Quest(g){
+  const c=g?.campaign;
+  return c?.currentQuest==='Q071'&&c.activeEvent==='WE024'&&c.c56Quest?.id==='Q071'?c.c56Quest:null;
+ }
+ function q071RouteNeed(g){
+  const key=(g?.partyQuestItems||[]).some(item=>cardId(item)==='LT189'&&(typeof item==='string'||item.qty==null||Number(item.qty)>0))||
+   party(g).some(hero=>(g.inventory?.[hero]||[]).some(item=>item.kind==='loot'&&item.id==='LT189'&&Number(item.qty)>0));
+  return key?3:4;
+ }
+ function q071RouteIds(g){
+  if(!q071Quest(g))return [];
+  const revealed=new Set(Object.values(g.tiles||{}).filter(explorationRevealed).map(cardId));
+  return q071Routes.filter(id=>revealed.has(id));
+ }
+ function q071LocationAvailable(g,tile){
+  const q=q071Quest(g),c=g?.campaign;
+  if(!q||cardId(tile)!=='L233')return true;
+  return !q.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q071??'Available')==='Available'&&Number(q.counters?.ascent||0)<8&&
+   q071RouteIds(g).length>=q071RouteNeed(g);
+ }
+ function q071RequiredConnection(g,tile,x,y,edges){
+  if(!q071Quest(g)||cardId(tile)!=='L233')return null;
+  return q071LocationAvailable(g,tile)&&requiredExploreConnection(g,q071Routes,x,y,edges);
+ }
+ function q071RoutePlacementIssue(g,hero,tile,x,y,edges,origin){
+  return routePlacementIssue(g,hero,tile,x,y,edges,q071RequiredConnection(g,tile,x,y,edges),'Q071',origin);
+ }
+ function releaseQ071CrownChamber(g,context={}){
+  const q=q071Quest(g),held=q?.flags?.gated?.L233;
+  if(cardId(held)!=='L233'||!Array.isArray(g.pool)||!q071LocationAvailable(g,held)||reservedRouteLocation(g,context,'L233'))return false;
+  if(!locationInPlay(g,'L233')&&!g.pool.some(item=>cardId(item)==='L233')){
+   delete held.c56GateNeed;
+   g.pool.push(held);
+  }
+  delete q.flags.gated.L233;
+  return true;
+ }
+ function preserveQ071Gate(before,next){
+  const prior=q071Quest(before),current=q071Quest(next),a=before?.campaign,b=next?.campaign;
+  if(!prior||!current||a.day!==b.day||a.instanceId32537!==b.instanceId32537)return;
+  if(prior.flags?.gated?.L233)((current.flags??={}).gated??={}).L233=copy(prior.flags.gated.L233);
+  else if(current.flags?.gated)delete current.flags.gated.L233;
  }
  function recoverQ054SaltCrypt(g,context){
   // Only the room knows whether every saved or live Explore reservation is clear.
@@ -951,5 +995,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q054SaltCryptPassage,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q054SaltCryptPassage,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });
