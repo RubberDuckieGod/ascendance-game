@@ -3019,3 +3019,58 @@ test('Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Cam
   expect(rejoined.campaign.c5FinaleState).toEqual(saved.campaign.c5FinaleState);
  }finally{await connected.close()}
 });
+
+test('LT149 room adds the exact sixth opening Hero card without Ascendance Tokens and replays only once',async({browser})=>{
+ test.setTimeout(90000);
+ const connected=await room(browser,2,{prepare:()=>{
+  g.round=10;g.phase='Hero Phase';
+  Object.assign(g.campaign,{currentQuest:'Q001',activeEvent:'WE001',day:2,downtime:true,
+   usesAscendanceTokens:false,ascendanceTokens:4,lastQuestOutcome:{quest:'Q001',outcome:'Completed',event:'WE001',day:1},
+   history:[{quest:'Q001',outcome:'Completed',event:'WE001',day:1}],afterQuestExploreDismissed32920:{Q001:true},
+   afterQuestExplore32920:{active:false,quest:'Q001'}});
+  g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.tiles['0,0'].enemies=[];
+  g.inventory.Lyra=[{key:'loot:LT149',kind:'loot',id:'LT149',qty:1}];
+  g.lootDeck=g.lootDeck.filter(id=>id!=='LT149');render();
+ }});
+ const [owner,peer]=connected.pages;
+ try{
+  await settleFixtureWrites(connected);
+  await owner.evaluate(()=>{
+   const send=mpSend;window.shardOpeningProbe=null;window.shardOpeningCommand=null;
+   mpSend=function(type,data){
+    if(type==='QUEST_TRANSITION_33626'&&data.state.game.lyraHand.length===6){
+     const proposed=structuredClone(data),g=proposed.state.game;
+     const sixth=g.lyraHand.pop();g.lyraDeck.unshift(sixth);delete g.relicShardQuest33612;
+     window.shardOpeningProbe={originalHand:g.lyraHand.map(card=>card.uid),top:sixth.uid,drawCount:g.lyraDeck.length};
+     window.shardOpeningCommand=proposed;
+     return send.call(this,type,proposed);
+    }
+    return send.apply(this,arguments);
+   };
+  });
+  await owner.getByRole('button',{name:/^Begin Q002/}).click();
+  await expect(owner.getByRole('dialog')).toContainText('Q002');
+  await owner.locator('#questNarrativeBegin3341').click();
+  await owner.waitForFunction(()=>!!ascQuestTransition33626.result()&&!ascQuestTransition33626.pending(),null,{timeout:9000}).catch(async error=>{
+   throw new Error(error.message+' '+JSON.stringify(await owner.evaluate(()=>({pending:ascQuestTransition33626.pending(),probe:shardOpeningProbe,packets:questPackets.slice(-12).map(packet=>[packet.type,packet.data?.reason]),recent:g.adventureLog?.slice(0,9),room:ascendancePartyLobby32759().players.map(p=>[p.hero,p.isHost])}))));
+  });
+  const result=await owner.evaluate(()=>ascQuestTransition33626.result());expect(result.accepted,result.reason).toBe(true);
+  const probe=await owner.evaluate(()=>shardOpeningProbe);
+  expect(probe.originalHand).toHaveLength(5);expect(probe.top).toBeTruthy();
+  const expected={quest:'Q002',tokenCount:4,hand:[...probe.originalHand,probe.top],deck:probe.drawCount-1,stock:0,held:1,marked:true};
+  const read=page=>page.evaluate(()=>({quest:g.campaign.currentQuest,tokenCount:g.campaign.ascendanceTokens,
+   hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.length,stock:g.lootDeck.filter(id=>id==='LT149').length,
+   held:countInventoryItem('Lyra','LT149'),marked:g.relicShardQuest33612?.['Q002:2:0']}));
+  await expect.poll(()=>read(owner)).toEqual(expected);await expect.poll(()=>read(peer)).toEqual(expected);
+  await owner.evaluate(()=>mpSend('QUEST_TRANSITION_33626',shardOpeningCommand));
+  await owner.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_TRANSITION_ACK_33626'&&packet.data.duplicate===true));
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game;
+  expect(saved.lyraHand.map(card=>card.uid)).toEqual(expected.hand);
+  expect(saved.lyraDeck).toHaveLength(expected.deck);
+  await peer.reload({waitUntil:'domcontentloaded'});
+  await peer.waitForFunction(()=>window.ascQuestTransition33626?.ready());
+  await peer.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},connected.code);
+  await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q002');
+  await expect.poll(()=>read(peer)).toEqual(expected);
+ }finally{await connected.close()}
+});

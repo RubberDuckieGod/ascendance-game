@@ -85,7 +85,7 @@ function beforeRoundEnd(){
 }
 function enemyStart(en,p){
  const gg=G();en.statusEnemyToken33627=`${scope()}:enemy:${en.statusEnemySerial33627=Number(en.statusEnemySerial33627||0)+1}`;
- const out=R.start(en,{token:en.statusEnemyToken33627,maxHp:en.max||en.maxHp});logEvents(en.name,out);if(out.alive&&!out.stunned&&R.has(en,'Knocked Down')){R.remove(en,'Knocked Down');out.standing=true}
+ const out=R.start(en,{token:en.statusEnemyToken33627,maxHp:en.max||en.maxHp});logEvents(en.name,out);if(out.alive&&!out.stunned&&R.has(en,'Knocked Down')&&R.remove(en,'Knocked Down')){out.removedStatus='Knocked Down';out.standing=true}
  if(!out.alive){const ref=findE(en)||p;if(ref?.t)ref.t.enemies=(ref.t.enemies||[]).filter(e=>e!==en);log(`${en.name} is Defeated by a start-of-activation status.`)}
  return out;
 }

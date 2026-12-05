@@ -232,6 +232,7 @@ caveTest('Q009 reveals Prison Pens from Goblin Mines, frees Roland for one Actio
     captive: true, freed: false, rescuer: null, execution: 5, health: 5,
     enemies: ['E001', 'E001', 'E002', 'E006'], actions: 2,
   });
+  await expect(page.locator('#questObjectiveStatus')).toContainText('Execution Track: 5/5');
   await page.locator('.tile[data-key="4,0"] .tname').click();
   await page.waitForFunction(() => heroPos('Aldric').x === 4);
   const rescue = page.locator('#questObjectiveStatus').getByRole('button', { name: 'Quest Interaction · 1 Action' });
@@ -241,6 +242,7 @@ caveTest('Q009 reveals Prison Pens from Goblin Mines, frees Roland for one Actio
     enemies: ['E001', 'E001', 'E001', 'E002', 'E002', 'E006', 'E011'], actions: 0,
   });
   await expect(page.locator('#questObjectiveStatus')).toContainText('Roland: Freed');
+  await expect(page.locator('#questObjectiveStatus')).not.toContainText('Execution Track:');
   const gold = await page.evaluate(() => {
     // Prepare the final escort step after combat, retaining the actual Rescue result and board.
     g.tiles['4,0'].enemies = [];

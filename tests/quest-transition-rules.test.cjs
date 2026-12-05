@@ -64,8 +64,34 @@ test('LT149 requires retained party loot ownership and never grants both the car
   if(source==='not-loot')before.inventory.Garruk=[{kind:'equipment',id:'LT149',qty:1}];
   state.game.inventory=clone(rules.canonicalResources(before,cmd.quest).values.inventory);const out=rules.validate(before,state,cmd);assert.equal(out.error,undefined);assert.equal(out.state.game.campaign.ascendanceTokens,7,source);assert.equal(out.state.game.relicShardQuest33612,undefined,source);
  }
- const {before,state,cmd}=fixture();before.inventory.Garruk=[{kind:'loot',id:'LT149',qty:1}];state.game.inventory.Garruk=clone(before.inventory.Garruk);before.campaign.usesAscendanceTokens=false;before.campaign.ascendanceTokens=7;state.game.heroRuntimeStates.Garruk.hand=['a','b','c','d','e','existing-shard-card'];
- const out=rules.validate(before,state,cmd).state.game;assert.equal(out.campaign.ascendanceTokens,7);assert.deepEqual(out.heroRuntimeStates.Garruk.hand,state.game.heroRuntimeStates.Garruk.hand);assert.equal(out.relicShardQuest33612['Q002:2:0'],true);
+ const {before,state,cmd}=fixture();before.inventory.Garruk=[{kind:'loot',id:'LT149',qty:1}];state.game.inventory.Garruk=clone(before.inventory.Garruk);before.campaign.usesAscendanceTokens=false;before.campaign.ascendanceTokens=7;
+ const actor=state.game.heroRuntimeStates.Garruk;
+ actor.hand=Array.from({length:5},(_,i)=>({id:'H012-001',uid:`opening-${i}`}));
+ const extra={id:'H012-002',uid:'actual-top'},next={id:'H012-003',uid:'actual-next'};
+ actor.deck=[extra,next];actor.discard=[];
+ const original=clone(state),result=rules.validate(before,state,cmd);assert.equal(result.error,undefined);
+ const out=result.state.game;assert.equal(out.campaign.ascendanceTokens,7);
+ assert.deepEqual(out.heroRuntimeStates.Garruk.hand,[...actor.hand,extra]);
+ assert.deepEqual(out.heroRuntimeStates.Garruk.deck,[next]);
+ assert.deepEqual(out.inventory.Garruk,before.inventory.Garruk);
+ assert.equal(out.relicShardQuest33612['Q002:2:0'],true);
+ assert.deepEqual(state,original);
+ const oldBrowser=rules.validate(before,result.state,cmd);assert.equal(oldBrowser.error,undefined);
+ assert.deepEqual(oldBrowser.state.game.heroRuntimeStates.Garruk,out.heroRuntimeStates.Garruk);
+ actor.deck=[extra,extra];assert.match(rules.validate(before,state,cmd).error,/one exact Hero card/);
+});
+
+
+test('LT149 never grants its opening Token or draw for Optional and Final Quests',()=>{
+ for(const quest of ['Q003','Q012','Q024','Q072'])for(const tokens of [false,true]){
+  const {before,state}=fixture(),actor=state.game.heroRuntimeStates.Garruk;
+  before.inventory.Garruk=[{id:'LT149',kind:'loot',qty:1}];before.campaign.usesAscendanceTokens=tokens;before.campaign.ascendanceTokens=7;
+  actor.hand=Array.from({length:6},(_,i)=>({id:'H012-001',uid:`opening-${i}`}));actor.deck=[{id:'H012-002',uid:'top'}];
+  const staleExtra=actor.hand[5],result=rules.applyShardSetup(before,state.game,quest);
+  assert.deepEqual(result,{shardOwner:'Garruk',shardToken:false,shardDraw:0});
+  assert.equal(state.game.campaign.ascendanceTokens,7);assert.equal(state.game.relicShardQuest33612,undefined);
+  assert.equal(actor.hand.length,5);assert.equal(actor.deck[0],staleExtra);
+ }
 });
 
 function regionalFixture(quest){

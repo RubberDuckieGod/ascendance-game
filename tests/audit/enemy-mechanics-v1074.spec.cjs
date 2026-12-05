@@ -434,6 +434,113 @@ for (const scenario of [
  } finally { await room.close(); }
 });
 
+for (const scenario of [
+ { label: 'reapplies the exact Staggered it consumed two real connections away', status: 'Staggered', distance: 2, accepted: true, offered: true },
+ { label: 'does not cross a fractured connection', status: 'Staggered', distance: 2, fractured: true },
+ { label: 'does not cross three connections', status: 'Staggered', distance: 3 },
+ { label: 'reapplies the exact Knocked Down the Enemy removed when standing', status: 'Knocked Down', distance: 1, accepted: true, offered: true },
+ { label: 'offers the exact removed status only to its connected owner', status: 'Staggered', distance: 2, accepted: true, offered: true, multi: true },
+ { label: 'preserves the room Action and physical card after the owner declines', status: 'Staggered', distance: 2, offered: true, multi: true },
+]) test(`H013-017 Malefic Echo ${scenario.label}`, async ({ browser }) => {
+ test.setTimeout(90000);
+ const room = await setup(browser, {
+  party: ['Lyra', 'Veyra'], actor: scenario.multi ? 'Veyra' : 'Lyra', turnActions: { Lyra: 3, Veyra: 1 },
+  heroes: { Veyra: { key: scenario.distance + ',0' } },
+  tiles: scenario.fractured ? { '1,0': { edges: { W: true, E: { fractured: true } } } } : {},
+  cards: { Veyra: ['H013-017'] },
+  enemies: [{ id: 'E001', patch: { conditions: [scenario.status, 'Marked'], hp: 20, attack: 0, move: 0 } }],
+ }, Boolean(scenario.multi));
+ const worker = room.pages[0], owner = room.pages[scenario.multi ? 1 : 0];
+ try {
+  const prompts = [[], []];
+  for (const [index, page] of room.pages.entries()) {
+   page.removeAllListeners('dialog');
+   page.on('dialog', dialog => {
+    if (/Reapply it|Malefic Echo/i.test(dialog.message())) {
+     prompts[index].push(dialog.message());
+     return page === owner && scenario.accepted ? dialog.accept() : dialog.dismiss();
+    }
+    return dialog.type() === 'prompt' ? dialog.accept('1') : dialog.dismiss();
+   });
+  }
+  await worker.evaluate(status => {
+   enemyAudit1074.echoEnds = [];
+   const end = ascStatus33627.enemyEnd;
+   ascStatus33627.enemyEnd = function (enemy) {
+    const veyra = ascStatusRules33627.body(g, 'Veyra');
+    const before = ascStatusRules33627.has(enemy, status);
+    const marker = structuredClone(enemy.statusDurations33628?.[status] || null);
+    const token = enemy.statusEnemyToken33627;
+    const result = end.apply(this, arguments);
+    enemyAudit1074.echoEnds.push({ status, token, before, marker, after: ascStatusRules33627.has(enemy, status),
+     actions: veyra.actions, hand: veyra.hand.map(card => card.uid), discard: veyra.discard.map(card => card.uid) });
+    return result;
+   };
+  }, scenario.status);
+  const before = await worker.evaluate(() => ({
+   actions: heroActionCount('Veyra'), uid: runtimeHeroState('Veyra').hand.find(card => card.id === 'H013-017').uid,
+  }));
+  if (scenario.multi) await finishRound(room);
+  else await worker.evaluate(async () => {
+   g.phase = 'World Phase';
+   await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
+  });
+  const ends = await worker.evaluate(() => enemyAudit1074.echoEnds);
+  expect(ends).toHaveLength(1);
+  expect(ends[0]).toMatchObject({
+   status: scenario.status, token: expect.any(String), before: Boolean(scenario.accepted), after: false,
+   actions: before.actions - Number(Boolean(scenario.accepted)),
+   hand: scenario.accepted ? [] : [before.uid], discard: scenario.accepted ? [before.uid] : [],
+  });
+  if (scenario.accepted) {
+   expect(JSON.stringify(ends[0].marker)).toContain('H013-017');
+   expect(JSON.stringify(ends[0].marker)).toContain(ends[0].token);
+  }
+  if (scenario.multi) expect(prompts[0]).toEqual([]);
+  expect(prompts[scenario.multi ? 1 : 0]).toHaveLength(scenario.offered ? 1 : 0);
+  for (const page of room.pages) {
+   expect(await page.evaluate(({ status, uid }) => ({
+    exactRemoved: !ascStatusRules33627.has(g.tiles['0,0'].enemies[0], status),
+    unrelated: ascStatusRules33627.has(g.tiles['0,0'].enemies[0], 'Marked'),
+    discarded: runtimeHeroState('Veyra').discard.filter(card => card.uid === uid).length,
+   }), { status: scenario.status, uid: before.uid })).toEqual({ exactRemoved: true, unrelated: true, discarded: scenario.accepted ? 1 : 0 });
+  }
+  if (scenario.multi) {
+   const result = await worker.evaluate(() => enemyAudit1074.sent.find(message => message.type === 'ROUND_RESOLVE_RESULT'));
+   expect(result?.data.token).toEqual(expect.any(String));
+   await worker.evaluate(message => mpSend(message.type, message.data), result);
+   await worker.waitForFunction(() => enemyAudit1074.packets.some(message =>
+    message.type === 'ROUND_RESOLVE_REJECTED' && message.data?.reason === 'Resolution token is no longer valid.'));
+   for (const page of room.pages) expect(await page.evaluate(uid => runtimeHeroState('Veyra').discard
+    .filter(card => card.uid === uid).length, before.uid)).toBe(scenario.accepted ? 1 : 0);
+  }
+ } finally { await room.close(); }
+});
+
+test('H013-017 Malefic Echo does not trigger when a Hero Attack consumes Exposed', async ({ browser }) => {
+ const room = await setup(browser, { party: ['Veyra', 'Lyra'], actor: 'Veyra',
+  cards: { Veyra: ['H013-017'] }, enemies: [{ id: 'E001', patch: { hp: 20, armor: 0, conditions: ['Exposed'] } }],
+ });
+ const [page] = room.pages;
+ try {
+  const prompts = [];
+  page.removeAllListeners('dialog');
+  page.on('dialog', dialog => { prompts.push(dialog.message()); return dialog.accept('1'); });
+  const read = () => {
+   const hero = runtimeHeroState('Veyra'), enemy = g.tiles['0,0'].enemies[0];
+   return { actions: hero.actions, hand: hero.hand.map(card => card.uid), discard: hero.discard.map(card => card.uid),
+    exposed: ascStatusRules33627.has(enemy, 'Exposed'), hp: enemy.hp };
+  };
+  const before = await page.evaluate(read);
+  expect(before).toMatchObject({ exposed: true, hand: [expect.any(String)], discard: [] });
+  await page.locator('#attack').click();
+  const after = await page.evaluate(read);
+  expect(after).toMatchObject({ actions: before.actions - 1, hand: before.hand, discard: [], exposed: false });
+  expect(after.hp).toBeLessThan(before.hp);
+  expect(prompts.some(prompt => /Reapply it|Malefic Echo/i.test(prompt))).toBe(false);
+ } finally { await room.close(); }
+});
+
 function chainFixture(prior,core=false){return {quest:'Q030',party:['Lyra','Mira'],partyQuestItems:core?['LT168']:[],tiles:{'0,0':{id:'L109',name:'Chain Relay Chamber'}},q030History:{destroyed:Array.from({length:prior},(_,i)=>'L109#'+i),swings:Object.fromEntries(Array.from({length:prior},(_,i)=>[i+1,{status:'resolved'}])),coreUsed:false,historyOrigin:'explicit-fixture-history'},questState:{c34Quest:{id:'Q030',resolved:false,counters:{},flags:{},objectives:Object.fromEntries([0,1,2].map(i=>['L109#'+i,{loc:'L109',hp:i<prior?0:1,max:2}]))}},enemies:[{id:'E060',patch:{hp:15,armor:0}}]}}
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E060 Health floor follows actual Chain Lock interaction and remains released after save/rejoin`,async({browser},info)=>{
  const room=await setup(browser,chainFixture(2),multi);

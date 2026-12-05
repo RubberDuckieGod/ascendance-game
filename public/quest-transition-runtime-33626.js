@@ -43,6 +43,15 @@
   if(mpMode==='remote'&&mpSocket?.readyState===WebSocket.OPEN&&mpJoinReady&&pending.attempts<retryLimit&&now-pending.lastSent>=retryDelay)sendPending();
   retryTimer=setTimeout(retryPending,250);
  }
+ function logShardStart(result){
+  if(result.shardToken)log('Shard of the Ascendant: +1 Ascendance Token.');
+  if(result.shardDraw)log(`Shard of the Ascendant: ${heroDisplayName(result.shardOwner)} draws 1 Hero card.`);
+ }
+ function retryShardStart(before,quest){
+  if(g?.campaign?.currentQuest!==quest||g.campaign.downtime)return;
+  const result=window.ascQuestTransitionRules33626.applyShardSetup(before,g,quest);
+  if(result.error)log(result.error);else logShardStart(result);
+ }
  function normalizeSetup(before,quest,choices={}){
   const rules=window.ascQuestTransitionRules33626,carry=rules.canonicalResources(before,quest);
   if(carry.error)throw new Error(carry.error);
@@ -79,6 +88,7 @@
     benefits=rules.applySetupBenefits(before,g,quest,choices);
    }
    if(benefits.error)throw new Error(benefits.error);
+   logShardStart(benefits);
    if(benefits.factionBlessing==='Guarded'&&first&&!guardedBefore){
     const body=searchHeroState(first);body.conditions=body.conditions.filter(n=>n!=='Guarded');
     addHeroCondition(first,'Guarded');
@@ -312,13 +322,15 @@
    if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=runSetup(delegate,this,arguments,{});
     if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
+    retryShardStart(before,qid);
     return out;
    }
    // Failed-Quest cleanup already belongs to the authenticated round worker's
    // atomic result. Keep that established path, including its room epoch.
    if(remote()&&window.ascRoomPhaseWorker33625?.executing?.()&&g?.campaign?.downtime&&g.campaign.lastQuestOutcome?.outcome==='Failed'&&g.campaign.lastQuestOutcome.quest===qid){
-    const authority=clone(g.questTransitionAuthority33626),out=delegate.apply(this,arguments);
-    if(authority)g.questTransitionAuthority33626=authority;
+    const before=clone(g),out=delegate.apply(this,arguments);
+    if(before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
+    retryShardStart(before,qid);
     return out;
    }
    if(pending||recoveryError){pendingUi();return false}
