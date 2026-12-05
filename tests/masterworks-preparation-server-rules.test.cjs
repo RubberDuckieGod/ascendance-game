@@ -1089,6 +1089,55 @@ test('CR175 preserves the authorized Stonebrook record through compatibility syn
  }
 });
 
+test('CR196 room pays the three physical materials and saves one Cataloged Dragonlord Hoard', {timeout: 20000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-hoard-catalog-room-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),game=silverIngotFixture(),file=path.join(dir,room+'.json');
+  const ingredients=['LT153','LT114','LT069'];
+  game.campaign.professionMastery3280={Artificing:7};
+  game.inventory.Aldric=ingredients.map(id=>item(id,1));
+  game.actions=2;
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=(await owner.state()).data.game;
+  const command={id:'catalog-hoard',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(before),recipeId:'CR196'};
+  await fs.mkdir(file+'.tmp');
+  try{
+   const rejected=await owner.command(command);
+   assert.match(rejected.data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await owner.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,0);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),ingredients.map(id=>[id,1]));
+  const verify=state=>{
+   assert.equal(state.gold,before.gold);
+   assert.equal(state.actions,before.actions);
+   assert.deepEqual(state.inventory,{...before.inventory,Aldric:[]});
+   assert.deepEqual(state.lootDiscard,[...before.lootDiscard,...ingredients]);
+   assert.deepEqual(state.lootDeck,before.lootDeck);
+   assert.deepEqual(state.craftedSpecials.map(({recipeId,resultId,name,owner})=>({recipeId,resultId,name,owner})),
+    [{recipeId:'CR196',resultId:'Campaign',name:'Cataloged Dragonlord Hoard',owner:'Aldric'}]);
+  };
+  verify((await peer.state()).data.game);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const restored=await connect(port,'Aldric',owner.token);players.push(restored);
+  const replay=await restored.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  verify((await restored.state()).data.game);
+  verify(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR199 room saves the Monument, Banner use, and resource spend together', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-stonebrook-monument-room-'));
  const players = [];
