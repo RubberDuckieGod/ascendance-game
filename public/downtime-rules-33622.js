@@ -73,6 +73,10 @@
  }
  const equipmentDeckRarities=new Set(['Common','Uncommon','Rare','Epic','Legendary']);
  const resourceRules=()=>typeof module==='object'&&module.exports?require('./downtime-resource-rules-33622.js'):root.ascDowntimeResourceRules33622;
+ function ordinaryEquipmentRarity(resultId){
+  const rarity=resourceRules()?.equipmentDefinition(resultId)?.rarity;
+  return equipmentDeckRarities.has(rarity)?rarity:null;
+ }
  const requiredWorkbenchStock={CR043:'Common',CR046:'Uncommon',CR049:'Common'};
  // An owned ordinary copy or another copy returned to the deck stays valid.
  const ordinaryEquipmentStock={CR001:'Common',CR003:'Common',CR004:'Common',CR005:'Common',
@@ -555,8 +559,7 @@
   const {resultId:id,result}=recipe,named=recipe.id===worldTreeBowRecipe;
   const rarity=named?worldTreeBowRarity:reservedEquipmentRarity(recipe);
   const legacyRarity=ordinaryEquipmentStock[recipe.id];
-  const printedRarity=resourceRules()?.equipmentDefinition(id)?.rarity;
-  const ordinaryRarity=legacyRarity||(!rarity&&equipmentDeckRarities.has(printedRarity)?printedRarity:null);
+  const ordinaryRarity=legacyRarity||(!rarity?ordinaryEquipmentRarity(id):null);
   if(ordinaryRarity){
    const supply=g.equipmentDecks;
    // Preserve the existing migration for the ordinary recipes that already used it.
@@ -650,5 +653,5 @@
   }
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(attachment?{attachment:attachment.receipt}:{}),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,portalCraftPlan,workPortalCraft,preservePortalCraft,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,ironwoodOption,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,equipmentResultStock,isRunicEquipmentUpgrade,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,portalCraftPlan,workPortalCraft,preservePortalCraft,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,ironwoodOption,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,equipmentResultStock,ordinaryEquipmentRarity,isRunicEquipmentUpgrade,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });
