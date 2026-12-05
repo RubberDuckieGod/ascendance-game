@@ -45,6 +45,53 @@ for (const [quest, event, id] of [
  assert.deepEqual(g, settled);
 });
 
+test('Q063 authenticates one Crownshard after both the Seals and Cinder Seer, and later shard records remain separate',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const {g,proposed}=attempt('Q063','WE021');
+ g.roomAuthority3300={turnHero:'Aldric'};
+ g.campaign.c56Quest={id:'Q063',resolved:false,counters:{},flags:{revealed:{L215:true}},
+  objectives:{'L215#0':{loc:'L215',hp:0,max:2},'L215#1':{loc:'L215',hp:1,max:2}}};
+ const seer={name:'Cinder Seer',enemyId:'E115',hp:15,max:30,armor:3,conditions:[]};
+ g.tiles={'0,0':{id:'L215',name:'Tomb of Kings',revealed:true,edges:{},enemies:[seer]}};
+ assert.match(rewards.awardTransition(g,proposed,{actor:'Aldric'}).error,/Solar Seals and defeat/);
+ assert.equal(W.damageEnemy(g,seer,30,{attackerId:'Aldric',isAttack:true}).defeated,false);
+ assert.equal(seer.hp,15);
+ g.campaign.c56Quest.objectives['L215#1'].hp=0;
+ assert.match(rewards.awardTransition(g,proposed,{actor:'Aldric'}).error,/Solar Seals and defeat/);
+ assert.deepEqual(g.partyQuestItems,[]);
+ assert.equal(W.damageEnemy(g,seer,30,{attackerId:'Aldric',isAttack:true}).defeated,true);
+ g.tiles['0,0'].enemies=[];
+ const earned=rewards.awardTransition(g,proposed,{actor:'Aldric'});
+ assert.deepEqual(earned.receipt.questItems,['LT186']);
+ assert.equal(proposed.campaign.c6FirstCrownshard,true);
+ assert.deepEqual(g.partyQuestItems,['LT186']);
+ assert.equal(rewards.awardTransition(g,proposed,{actor:'Aldric'}).duplicate,true);
+ g.campaign=structuredClone({...proposed.campaign,questRewardReceipts33622:g.campaign.questRewardReceipts33622});
+ for(const [id,field] of [['Q064','c6SecondCrownshard'],['Q066','c6ThirdCrownshard']]){
+  Object.assign(g.campaign,{currentQuest:id,activeEvent:'WE022'});
+  g.campaign.questStatus[id]='Available';
+  const later=structuredClone(g),c=later.campaign;
+  c.lastQuestOutcome={quest:id,outcome:'Completed',day:c.day};c.questStatus[id]='Completed';
+  c.history.push({...c.lastQuestOutcome,event:c.activeEvent});c.day++;
+  const settled=rewards.awardTransition(g,later,{actor:'Aldric'});
+  assert.deepEqual(settled.receipt.questItems,[]);
+  assert.equal(c[field],true);
+  assert.deepEqual(g.partyQuestItems,['LT186']);
+  g.campaign=structuredClone({...c,questRewardReceipts33622:g.campaign.questRewardReceipts33622});
+ }
+ const saved=structuredClone(g);
+ delete saved.campaign.c6FirstCrownshard;delete saved.campaign.c6ThirdCrownshard;
+ rewards.preserve(g,saved);
+ assert.equal(saved.campaign.c6FirstCrownshard,true);
+ assert.equal(saved.campaign.c6SecondCrownshard,true);
+ assert.equal(saved.campaign.c6ThirdCrownshard,true);
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ assert.equal(merchant.salePrice(merchant.definition('LT186','loot'),'LT186'),null);
+ const downtime=require('../public/downtime-resource-rules-33622.js');
+ saved.campaign.downtime=true;
+ assert.match(downtime.validate(saved,{partyQuestItems:[]},'Aldric',{partyQuestItems:['LT186']}),/cannot alter partyQuestItems/);
+});
+
 test('LT139 adds one general Reputation on a qualifying Main Quest settlement and none on a non-Reputation quest', () => {
  for (const [owned, expected] of [[false, 1], [true, 2]]) {
   const {g, proposed} = attempt('Q001', 'WE001');
