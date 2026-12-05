@@ -23,6 +23,9 @@ const resourceRollPending1058=g=>C1058.pending(g)||((g.partyResourceSources1058?
 const questRewards33622=require('./public/quest-rewards-rules-33622.js');
 const q012Banner1061=require('./server/q012-banner-1061.js');
 const blightOutcome33624=require('./server/blight-outcome-rules-33624.js');
+const tooAngryToFall1061=require('./public/too-angry-to-fall-1061.js');
+const garrukStatusReaction1061=require('./server/garruk-room-status-reaction-1061.js');
+const blightGarrukOfferField1061='blightGarrukOffer1061';
 const blightRules33624=require('./public/blight-encounter-rules-33624.js');
 const encounterDeck33624=require('./public/encounter-deck-rules-33624.js');
 const questTransition33626=require('./public/quest-transition-rules-33626.js');
@@ -384,15 +387,20 @@ function resetHeroTurnFlags33621(g,h){
   st.difficultPrepared=false;
  }
 }
-function startHeroTurn33621(r,hero){
- const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g)return {started:false,drawn:0,canActivate:false};
- if(t.started?.[hero])return {started:false,drawn:0,canActivate:!t.passed?.[hero]&&!heroDefeated3300(g,hero)&&!statusRules33627.has(statusRules33627.body(g,hero),'Stunned')};
+function prepareHeroTurnStatuses33621(g,t,hero){
  g.partyResourceSetupOpen1058=false;
  t.started[hero]=true;t.startSeqByHero=t.startSeqByHero||{};t.startSeqByHero[hero]=Number(t.startSeqByHero[hero]||0)+1;
  t.actions[hero]=3;setHeroActions3300(g,hero,3);resetHeroTurnFlags33621(g,hero);
- const statusToken=lightingLoot1061.roomActivationToken(g,hero,t);
- healingSummons33627.expireOnHeroStart?.(g,hero,{token:statusToken});
- const status=statusRules33627.heroStart(g,hero,{token:statusToken,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
+ const token=lightingLoot1061.roomActivationToken(g,hero,t);
+ healingSummons33627.expireOnHeroStart?.(g,hero,{token});
+ return token;
+}
+function startHeroTurn33621(r,hero,reaction=null){
+ const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g)return {started:false,drawn:0,canActivate:false};
+ if(t.started?.[hero])return {started:false,drawn:0,canActivate:!t.passed?.[hero]&&!heroDefeated3300(g,hero)&&!statusRules33627.has(statusRules33627.body(g,hero),'Stunned')};
+ const statusToken=prepareHeroTurnStatuses33621(g,t,hero);
+ const status=statusRules33627.heroStart(g,hero,{token:statusToken,random:reaction?.random,beforeStatusDefeat:reaction?.beforeStatusDefeat,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
+ status.actions=Math.max(0,status.actions-(reaction?.spent()||0));
  setHeroActions3300(g,hero,status.actions);
  enemyWorld1074.heroStart(g,hero,{token:statusToken});
  const canActivate=heroHpRead3303(g,hero)>0&&!statusRules33627.has(statusRules33627.body(g,hero),'Stunned');
@@ -411,18 +419,65 @@ function endActiveStunnedHero33627(r){
  t.actions[hero]=0;setHeroActions3300(g,hero,0);finishHeroStatuses33627(r,hero);
  t.passed[hero]=true;(g.passedHeroes32521??={})[hero]=true;t.turnHero=null;t.activationSeq=Number(t.activationSeq||0)+1;t.seq++;applyTurnAuthorityToGame3300(r);return true;
 }
-function finishHeroStatuses33627(r,hero){
+function finishHeroStatuses33627(r,hero,reaction=null){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g||!t.started?.[hero])return null;
  const token=lightingLoot1061.roomActivationToken(g,hero,t);
  whetstone1061.expire(g,hero);
  owlbearFletching1061.clear(g,hero);
- const out=statusRules33627.heroEnd(g,hero,{token});
+ const out=statusRules33627.heroEnd(g,hero,{token,beforeStatusDefeat:reaction?.beforeStatusDefeat});
+ if(reaction?.spent())t.actions[hero]=getHeroActions3300(g,hero);
  lightingLoot1061.expireHeroEnd(g,hero,token);
  enemyWorld1074.heroEnd(g,hero,{token});
  firstVisit1061.expireReserved(g,hero);
  if(!out.alive){t.actions[hero]=0;setHeroActions3300(g,hero,0);t.passed[hero]=true;(g.passedHeroes32521??={})[hero]=true;if(t.turnHero===hero)t.turnHero=null}
  if(!out.duplicate){ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1}
  return out;
+}
+function offerGarrukStatus1061(r,rn,ws,offer){
+ if(ws.role!==garrukStatusReaction1061.hero)return;
+ send(ws,{type:'GARRUK_STATUS_OFFER1061',room:rn,from:'SERVER',data:{
+  requestId:offer.requestId,source:offer.sourceId,command:{op:offer.op,id:offer.commandId,hero:ws.role,round:offer.round},
+ }});
+}
+function currentGarrukStatusOffer1061(r){
+ const A=garrukStatusReaction1061,g=gameFromRoom3300(r),t=r.turnAuthority3300,offer=g?.[A.field];
+ if(!offer||!t)return null;
+ return A.fingerprint(g,t,r.heroSeq3303,r.resourceSeq3310)===offer.fingerprint?offer:null;
+}
+function prepareGarrukStatusReaction1061(r,rn,ws,cmd,side){
+ if(ws.role!==garrukStatusReaction1061.hero)return {};
+ const A=garrukStatusReaction1061,g=gameFromRoom3300(r),t=r.turnAuthority3300;
+ const fingerprint=A.fingerprint(g,t,r.heroSeq3303,r.resourceSeq3310);
+ const existing=g[A.field];
+ if(existing?.fingerprint===fingerprint){
+  if(existing.op!==cmd.op||existing.commandId!==cmd.id)return {error:'Answer Garruk’s pending damage Reaction first.'};
+  const choice=cmd.garrukStatusChoice1061;
+  if(choice?.requestId!==existing.requestId||typeof choice.accept!=='boolean'){
+   offerGarrukStatus1061(r,rn,ws,existing);
+   return {waiting:true};
+  }
+  const reaction=A.resolution(g,side,existing.token,hit=>choice.accept&&A.sameHit(existing,hit)?hit.cardUid:null);
+  reaction.random=()=>existing.random;
+  return {reaction,baseline:{...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)},pending:true};
+ }
+ if(!A.possible(g,side))return {};
+ const trial=clone3301(g),turn=clone3301(t),random=crypto.randomInt(0,0x100000000)/0x100000000,hero=ws.role;
+ const token=side==='start'?prepareHeroTurnStatuses33621(trial,turn,hero):lightingLoot1061.roomActivationToken(trial,hero,turn);
+ if(side==='end'){whetstone1061.expire(trial,hero);owlbearFletching1061.clear(trial,hero)}
+ let hit=null;
+ const probe=A.resolution(trial,side,token,option=>{hit=option;return null});
+ const options={token,random:()=>random,beforeStatusDefeat:probe.beforeStatusDefeat};
+ if(side==='start')statusRules33627.heroStart(trial,hero,{...options,reduceHealing:n=>blightRules33624.reduceHealing(trial,hero,n)});
+ else statusRules33627.heroEnd(trial,hero,options);
+ if(!hit)return {};
+ const offer={...hit,requestId:crypto.randomUUID(),op:cmd.op,commandId:cmd.id,round:t.round,fingerprint,random};
+ g[A.field]=offer;
+ if(!saveRoomState(rn,r.latestState)){
+  if(existing)g[A.field]=existing;else delete g[A.field];
+  return {error:'The damage Reaction could not be saved. Retry from the current room state.'};
+ }
+ offerGarrukStatus1061(r,rn,ws,offer);
+ return {waiting:true};
 }
 function buildTurnAuthority3300(r,carrySeq=0){
  const g=gameFromRoom3300(r);if(!g)return null;
@@ -1139,7 +1194,7 @@ function rememberEnemyChoice1074(r,choice){
 }
 function offerEnemyChoice1074(r,rn,c){
  const live=[...r.clients].filter(p=>p.readyState===1&&p.joinReady),owner=live.find(p=>p.role===c.hero),resolver=live.find(p=>p.role===c.resolverRole),peer=owner||resolver||live.find(p=>p===r.host)||live[0];
- if((c.braceStage||c.shieldBash1061||c.lyraStage||c.maleficEcho1061)&&!owner){
+ if((c.braceStage||c.shieldBash1061||c.lyraStage||c.maleficEcho1061||c.tooAngryToFall1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?{reward:c.shieldBash1061.reward}:{})};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
   return true;
@@ -1148,7 +1203,7 @@ function offerEnemyChoice1074(r,rn,c){
  const privateFallback=c.fallback&&c.questSource==='Q054';
  const options=privateFallback?c.options.filter(option=>option.id==='damage'):c.options;
  const hand=privateFallback?[]:c.hand;
- send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id:c.id,hero:c.hero,ability:c.ability,prompt:c.prompt,options,hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken,...(c.braceStage?{braceStage:c.braceStage}:{}),...(c.lyraStage?{lyraStage:c.lyraStage}:{}),...(c.maleficEcho1061?{maleficEcho1061:true}:{}),...(privateFallback?{requireConfirmation:true}:{})}});return true;
+ send(peer,{type:'ENEMY_CHOICE_OFFER1074',room:rn,from:'SERVER',data:{id:c.id,hero:c.hero,ability:c.ability,prompt:c.prompt,options,hand,resolverRole:c.resolverRole,responderRole:c.responderRole,fallback:c.fallback,canonical:!!c.canonical,jobToken:c.jobToken,...(c.braceStage?{braceStage:c.braceStage}:{}),...(c.lyraStage?{lyraStage:c.lyraStage}:{}),...(c.maleficEcho1061?{maleficEcho1061:true}:{}),...(c.tooAngryToFall1061?{tooAngryToFall1061:true}:{}),...(privateFallback?{requireConfirmation:true}:{})}});return true;
 }
 function phaseEquipmentReactions1061(job){
  return [...(job?.shieldBashes1061?.values()||[]),...(job?.stormwovenReprisals1061?.values()||[])];
@@ -1226,6 +1281,7 @@ function equipmentReactionResultError1061(before,next,defeats,braceRewards=[]){
  return null;
 }
 function commitPhaseReactions1061(game,job){
+ if(job.tooAngryToFall1061)game[tooAngryToFall1061.field]={...job.tooAngryToFall1061};
  const uses=phaseDivineResolveUses1061(job);
  if(uses.length)(game.divineResolve1061??=[]).push(...uses);
  for(const play of job.stormwovenReprisals1061?.values()||[])enemyWorld1074.markStormwoven(game,play.hero,play.round);
@@ -1342,6 +1398,44 @@ function validateMaleficEcho1061(job,next){
  delete next.maleficEchoReceipts1061;
  return null;
 }
+function tooAngryToFallChoice1061(r,rn,ws,id,cmd,g,reject){
+ const job=equipmentReactionJob1061(r,ws,cmd,g),hero='Garruk';
+ if(!job||cmd.targetId!==hero){reject('Too Angry to Fall requires the current Enemy job and Garruk.');return}
+ const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
+ const proof=cmd.tooAngryToFall1061,source=enemyWorld1074.find(g,cmd.sourceUid,false),card=tooAngryToFall1061.option(g);
+ if(!source||!card||card.uid!==proof?.cardUid||job.tooAngryToFall1061||
+    r.enemyActivation1074&&enemyWorld1074.find(g,job.enemyId,false)?.en!==source.en){decline();return}
+ const trial=clone3301(g),unit=statusRules33627.body(trial,hero);
+ const witness=proof.witness;
+ if(!witness||!Number.isInteger(proof.before)||proof.before<1||proof.before>Number(unit.maxHp||unit.max||unit.hp)||
+    !Number.isInteger(witness.amount)||witness.amount<1||witness.amount>100||
+    !['','physical','arcane','fire','cold','lightning','poison','radiant','shadow'].includes(witness.type)||
+    !Array.isArray(witness.conditions)||witness.conditions.length>32||witness.conditions.some(condition=>
+     !(typeof condition==='string'&&condition.length<100)&&
+     !(condition?.name==='Barrier'&&[1,2].includes(condition.remaining)))){decline();return}
+ unit.hp=proof.before;unit.conditions=clone3301(witness.conditions);
+ const attempted=tooAngryToFall1061.decideAtLethalDamage(trial,{sourceId:cmd.sourceUid,lossId:id,choose:({cardUid})=>cardUid});
+ statusRules33627.damage(unit,witness.amount,{damageType:witness.type,beforeDefeat:attempted});
+ const receipt=trial[tooAngryToFall1061.field];
+ if(receipt?.lossId!==id||receipt.damage!==proof.damage){decline();return}
+ const c={id,hero,ability:'H012-014',prompt:source.en.name+' would reduce Garruk to 0 Health. Play Too Angry to Fall for 1 Action and remain at 1 Health?',
+  options:[{id:'survive',label:'Remain at 1 Health'},{id:'decline',label:'Decline Reaction'}],hand:[],
+  jobToken:job.token,resolverRole:job.resolverRole,tooAngryToFall1061:receipt};
+ rememberEnemyChoice1074(r,c);offerEnemyChoice1074(r,rn,c);
+}
+function validateTooAngryToFall1061(job,before,next,{immediate=false}={}){
+ const field=tooAngryToFall1061.field,receipt=job?.tooAngryToFall1061,prior=tooAngryToFall1061.priorUse(before);
+ if(!receipt)return next[field]&&!isDeepStrictEqual(next[field],before[field])?'Too Angry to Fall requires an accepted Garruk choice.':null;
+ if(prior||!isDeepStrictEqual(next[field],receipt))return 'The Enemy job did not settle its exact Too Angry to Fall receipt.';
+ const body=statusRules33627.body(next,'Garruk'),zones=heroCardZones3310(next,'Garruk');
+ const original=heroCardZones3310(before,'Garruk').hand.find(card=>card.uid===receipt.cardUid);
+ const discarded=zones.discard.filter(card=>card.uid===receipt.cardUid);
+ if(!original||discarded.length!==1||!isDeepStrictEqual(discarded[0],original)||
+    [...zones.hand,...zones.deck].some(card=>card.uid===receipt.cardUid)||
+    immediate&&Number(body?.actions||0)>getHeroActions3300(before,'Garruk')-receipt.cost)
+  return 'Too Angry to Fall must discard the approved physical card and pay its general Action.';
+ return null;
+}
 function enemyChoiceKey1074(e){return JSON.stringify([e.sourceUid,e.ability,e.targetId,e.round,e.phaseToken,e.activationToken])}
 const questEnemyChoice1074=source=>source==='Q030'||source==='Q054';
 function canonicalChoicePending1074(r){return [...(r.enemyChoices1074?.values()||[])].some(c=>c.canonical&&!c.result&&!c.cancelled)||(gameFromRoom3300(r)?.enemyRules1074?.pending||[]).some(e=>questEnemyChoice1074(e.sourceId)&&e.type==='choice')}
@@ -1374,6 +1468,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(cmd.braceStage){braceChoice1074(r,rn,ws,id,cmd,g,reject);return}
   if(cmd.lyraStage){lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'maleficEcho1061')){maleficEchoChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'tooAngryToFall1061')){tooAngryToFallChoice1061(r,rn,ws,id,cmd,g,reject);return}
   let hero=String(cmd.targetId||cmd.hero||''),options=cmd.options,hand=cmd.hand||[],canonical=false,sourceKey=null,ability=cmd.ability,prompt=cmd.prompt,questSource=null;
   if(job){if(ws.role!==job.resolverRole){reject('Only the current rules worker may request this Enemy choice.');return}}
   else {
@@ -1411,6 +1506,11 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,plays=stageJob?.maleficEchoPlays1061,receipt=c.maleficEcho1061;
   if(!plays||stageJob.token!==c.jobToken||plays.has(receipt.cardUid)){reject('This Malefic Echo was already settled.');return}
   plays.set(receipt.cardUid,{id,receipt});
+ }
+ if(c.tooAngryToFall1061&&option.id==='survive'){
+  const stageJob=r.enemyActivation1074||r.phaseTxn3320;
+  if(stageJob?.token!==c.jobToken||stageJob.tooAngryToFall1061){reject('Too Angry to Fall was already settled.');return}
+  stageJob.tooAngryToFall1061=c.tooAngryToFall1061;
  }
  if(c.shieldBash1061)result.reward=c.shieldBash1061.reward;
  if(c.braceStage&&r.phaseTxn3320?.token===c.jobToken){
@@ -1947,6 +2047,8 @@ function preserveCraftingDefeats1061(current,next){
 }
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false,startingQ005=false,roundEnd=false}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
+ if(!freshAttempt&&tooAngryToFall1061.scope(current)===tooAngryToFall1061.scope(next)&&r.latestState[blightGarrukOfferField1061])incoming[blightGarrukOfferField1061]=clone3301(r.latestState[blightGarrukOfferField1061]);
+ else delete incoming[blightGarrukOfferField1061];
  next.campaign=next.campaign||{};
  preserveLootStockVersions1061(current,next);
  preserveCraftingDefeats1061(current,next);
@@ -1999,6 +2101,8 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  // Quest receipts/epochs are server-owned even when an ordinary rules worker
  // returns a snapshot that predates this metadata. Never disable replay guards.
  if(current.questTransitionAuthority33626)next.questTransitionAuthority33626=clone3301(current.questTransitionAuthority33626);else delete next.questTransitionAuthority33626;
+ tooAngryToFall1061.preserve(current,next,{freshAttempt});
+ garrukStatusReaction1061.preserve(current,next,{freshAttempt});
  // Only an authenticated board reset can refresh the Scenario’s one use.
  mechanics33621.preserveSaintIcon(current,next,{freshAttempt});
  enemyWorld1074.preserveStormwoven(current,next,{freshAttempt});
@@ -2916,6 +3020,72 @@ function truePaths33621(r,hero,cmd){
  const offer=p.truePaths33621;if(!offer||offer.chosen!==null||!['original','reroll'].includes(cmd.keep))return {error:'Choose an offered True Paths roll once.'};
  offer.chosen=cmd.keep;p.baseRoll=offer[cmd.keep];p.severity=Math.max(1,p.baseRoll+p.worldModifier)+(p.ambush1061?.modifier||0);p.text=p.severity<=2?p.card.a:p.severity<=4?p.card.b:p.severity<=6?p.card.c:p.card.d;return {changed:true,pending:clone3301(p)};
 }
+function blightGarrukContext1061(r,actor,choice){
+ const g=gameFromRoom3300(r),p=r.explorePending3305?.[actor],t=ensureTurnAuthority3300(r);
+ if(!r.adventureStarted||p?.kind!=='encounter'||p.card?.id!=='EN061'||actor==='Garruk'||t?.resolving||
+    t?.turnHero!==actor&&p.firstVisit1063!==true||t?.phase!=='Hero Phase'||heroDefeated3300(g,actor))return null;
+ const preview=blightRules33624.preview(g,p,choice);
+ if(!preview.ok||preview.plan.actor!==actor)return null;
+ const expected=blightOutcome33624.canonicalTooAngry(g,preview.plan);
+ if(expected.error)return null;
+ return {p,receipt:expected.receipt,stamp:JSON.stringify([tooAngryToFall1061.scope(g),p.encounterSerial33621,expected.receipt])};
+}
+function offerBlightGarruk1061(rn,ws,offer){
+ if(ws?.role!=='Garruk')return;
+ send(ws,{type:'BLIGHT_GARRUK_CHOICE_OFFER1061',room:rn,from:'SERVER',data:{challenge:offer.challenge,actor:offer.actor}});
+}
+function replyBlightGarruk1061(rn,ws,id,offer,error){
+ if(!ws)return;
+ send(ws,{type:'BLIGHT_GARRUK_CHOICE_RESULT1061',room:rn,from:'SERVER',data:{id,...(error?{error}:{
+  challenge:offer?.challenge||null,cardUid:offer?.accepted===true?offer.receipt.cardUid:null,
+ })}});
+}
+function blightGarrukChoiceCommand1061(r,rn,ws,type,cmd){
+ const id=typeof cmd.id==='string'&&cmd.id.length<=200?cmd.id:null;
+ const existing=r.latestState?.[blightGarrukOfferField1061];
+ if(type==='BLIGHT_GARRUK_CHOICE_RESPONSE1061'){
+  if(ws.role!=='Garruk'||!existing||existing.challenge!==cmd.challenge||typeof cmd.accept!=='boolean')return;
+  const requester=[...r.clients].find(peer=>peer.joinReady&&peer.readyState===1&&peer.role===existing.actor);
+  const context=blightGarrukContext1061(r,existing.actor,existing.choice);
+  if(!context||context.stamp!==existing.stamp){replyBlightGarruk1061(rn,requester,existing.requestId,null,'The Blight hit changed before Garruk’s choice. Resolve the Encounter again.');return}
+  if(typeof existing.accepted==='boolean'){replyBlightGarruk1061(rn,requester,existing.requestId,existing);return}
+  const offer={...existing,accepted:cmd.accept};
+  r.latestState[blightGarrukOfferField1061]=offer;
+  if(!saveRoomState(rn,r.latestState)){
+   r.latestState[blightGarrukOfferField1061]=existing;
+   replyBlightGarruk1061(rn,requester,existing.requestId,null,'Garruk’s Reaction decision could not be saved.');
+   return;
+  }
+  replyBlightGarruk1061(rn,requester,offer.requestId,offer);
+  return;
+ }
+ if(!id)return;
+ ensureExploreStore3305(r);ensureResourceStore3310(r);ensureHeroStore3303(r);
+ const context=blightGarrukContext1061(r,ws.role,cmd.blightChoice||{});
+ if(!context||Number(cmd.encounterSerial33621)!==Number(context.p.encounterSerial33621)||
+    Number(cmd.baseExploreSeq)!==Number(r.exploreSeq3305)||Number(cmd.baseResourceSeq)!==Number(r.resourceSeq3310)||
+    Number(cmd.baseHeroSeq)!==Number(r.heroSeq3303)||cmd.proof?.cardUid!==context.receipt.cardUid||
+    cmd.proof.lossId!==context.receipt.lossId||cmd.proof.before!==context.receipt.before||cmd.proof.damage!==context.receipt.damage){
+  replyBlightGarruk1061(rn,ws,id,null,'Garruk’s pending lethal Blight hit changed. Resolve the Encounter again.');
+  return;
+ }
+ const owner=[...r.clients].find(peer=>peer.joinReady&&peer.readyState===1&&peer.role==='Garruk');
+ const previous=existing?.stamp===context.stamp&&existing.actor===ws.role?existing:null;
+ if(!owner&&!previous){replyBlightGarruk1061(rn,ws,id,null);return}
+ const offer=previous?{...previous,requestId:id}:{
+  actor:ws.role,challenge:crypto.randomUUID(),requestId:id,stamp:context.stamp,
+  receipt:context.receipt,choice:clone3301(cmd.blightChoice||{}),
+ };
+ if(!owner&&typeof offer.accepted!=='boolean')offer.accepted=false;
+ r.latestState[blightGarrukOfferField1061]=offer;
+ if(!saveRoomState(rn,r.latestState)){
+  if(existing)r.latestState[blightGarrukOfferField1061]=existing;else delete r.latestState[blightGarrukOfferField1061];
+  replyBlightGarruk1061(rn,ws,id,null,'The pending Blight Reaction could not be saved.');
+  return;
+ }
+ if(typeof offer.accepted==='boolean')replyBlightGarruk1061(rn,ws,id,offer);
+ else offerBlightGarruk1061(rn,owner,offer);
+}
 function finishEncounter3305(r,hero,cmd={}){
  let g=gameFromRoom3300(r);const p=r.explorePending3305?.[hero];if(!p||p.kind!=='encounter')return {error:'No room-owned Encounter is pending.'};
  if(p.truePaths33621&&p.truePaths33621.chosen===null)return {error:'Choose which True Paths roll to keep first.'};
@@ -2939,8 +3109,14 @@ function finishEncounter3305(r,hero,cmd={}){
    // with the discard/reward/patch and pending prompt, never as later snapshots.
    ensureResourceStore3310(r);ensureHeroStore3303(r);
    if(Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621)||Number(cmd.baseExploreSeq)!==Number(r.exploreSeq3305)||Number(cmd.baseResourceSeq)!==Number(r.resourceSeq3310)||Number(cmd.baseHeroSeq)!==Number(r.heroSeq3303))return {error:'The Encounter state changed. Review the current room state and resolve it again.'};
-   const outcome=blightOutcome33624.validate(g,p,cmd.blightChoice,cmd.blightOutcome);
+   const offer=r.latestState[blightGarrukOfferField1061],context=offer?.actor===hero&&blightGarrukContext1061(r,hero,cmd.blightChoice||{});
+   const exactOffer=context&&offer.stamp===context.stamp?offer:null;
+   if(exactOffer&&(typeof exactOffer.accepted!=='boolean'||cmd.blightGarrukApproval1061!==exactOffer.challenge))return {error:'Wait for Garruk’s exact Blight Reaction before committing the Encounter.'};
+   const authorizedBystander=exactOffer?.accepted?exactOffer.receipt:undefined;
+   if(authorizedBystander&&!isDeepStrictEqual(authorizedBystander,cmd.blightOutcome?.game?.[tooAngryToFall1061.field]))return {error:'Settle Garruk’s accepted Blight Reaction before committing the Encounter.'};
+   const outcome=blightOutcome33624.validate(g,p,cmd.blightChoice,cmd.blightOutcome,{authorizedBystander});
    if(outcome.error)return {error:outcome.error};
+   if(offer?.actor===hero)delete r.latestState[blightGarrukOfferField1061];
    g=outcome.trial;r.latestState.game=g;
    g.encDiscard=Array.isArray(g.encDiscard)?g.encDiscard:[];g.encDiscard.push(clone3301(p.card));
    if(p.firstVisitTileKey&&g.tiles?.[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
@@ -3224,6 +3400,7 @@ wss.on('connection',ws=>{
   // Chat is independent of turns, reactions, combat, downtime and phase jobs.
   if(partyChat1078.handle(r,rn,ws,m.type,m.data,send))return;
   if(m.type==='ENEMY_CHOICE_REQUEST1074'||m.type==='ENEMY_CHOICE_RESPONSE1074'){enemyChoiceCommand1074(r,rn,ws,m.type,m.data||{});return}
+  if(m.type==='BLIGHT_GARRUK_CHOICE_REQUEST1061'||m.type==='BLIGHT_GARRUK_CHOICE_RESPONSE1061'){blightGarrukChoiceCommand1061(r,rn,ws,m.type,m.data||{});return}
   if(m.type==='ENEMY_ACTIVATION_REQUEST1074'){
    const err=enemyProofSource1074(m.data||{}),out=err?{error:err}:startEnemyActivation1074(r,rn,ws);if(out.error)send(ws,{type:'ENEMY_ACTIVATION_REJECTED1074',room:rn,from:'SERVER',data:{reason:out.error}});return;
   }
@@ -3244,9 +3421,9 @@ wss.on('connection',ws=>{
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited);
    const reactionError=equipmentReactionResultError1061(prior,next,reactionDefeats);
    if(reactionError){reject(reactionError);return}
-   const reactionChoiceError=validateLyraTiming1061(job,next)||validateMaleficEcho1061(job,next);
+   const reactionChoiceError=validateLyraTiming1061(job,next)||validateMaleficEcho1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
-   const reactionSource=job.stormwovenReprisals1061?.size?'Static Reprisal':reactionDefeats[0]?.reaction||(job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null);
+   const reactionSource=job.stormwovenReprisals1061?.size?'Static Reprisal':reactionDefeats[0]?.reaction||(job.lyraPlays1061?.size?'Lyra’s Reaction':null)||(job.maleficEchoPlays1061?.size?'Malefic Echo':null)||(job.tooAngryToFall1061?'Too Angry to Fall':null);
    const reactionBaseline=reactionSource?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
    const t=ensureTurnAuthority3300(r);for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
    next.enemyRules1074.activationJobs={...(prior.enemyRules1074?.activationJobs||{}),[job.token]:{enemyId:job.enemyId,round:job.round,beforeDigest:job.beforeDigest}};const keys=Object.keys(next.enemyRules1074.activationJobs);for(const key of keys.slice(0,-100))delete next.enemyRules1074.activationJobs[key];
@@ -3994,7 +4171,11 @@ wss.on('connection',ws=>{
    }
    if(Number(cmd.round)!==Number(t.round)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`Round mismatch. Room is on Round ${t.round}.`,turn:turnPublic3300(r)}});return}
    if(t.resolving||t.phase!=='Hero Phase'){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'The room is already resolving the round.',turn:turnPublic3300(r)}});return}
-   let changed=false,bannerBaseline=null,aldricDefeatCredited=false;
+   const pendingStatus=currentGarrukStatusOffer1061(r);
+   if(pendingStatus&&(hero!==garrukStatusReaction1061.hero||op!==pendingStatus.op||id!==pendingStatus.commandId)){
+    send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Wait for Garruk’s pending damage Reaction.',turn:turnPublic3300(r)}});return;
+   }
+   let changed=false,bannerBaseline=null,aldricDefeatCredited=false,statusReaction=null;
    if(heroDefeated3300(g,hero)&&op!=='STATUS'){
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Downed Heroes cannot take Hero Phase Actions.',turn:turnPublic3300(r)}});return
    }
@@ -4008,7 +4189,13 @@ wss.on('connection',ws=>{
    if(op==='CLAIM_TURN'){
      if(t.passed?.[hero]){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'That Hero already completed their turn this Round.',turn:turnPublic3300(r)}});return}
      if(t.turnHero&&t.turnHero!==hero){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`It is ${t.turnHero}'s turn.`,turn:turnPublic3300(r)}});return}
-     if(!t.turnHero){const life=startHeroTurn33621(r,hero);lifecycleStarted33621=!!life.started;t.turnHero=life.canActivate?hero:null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true;debugEvent('ROOM_TURN_CLAIM_33621',{room:rn,hero,round:t.round,activationSeq:t.activationSeq,id,firstStart:lifecycleStarted33621,drawn:life.drawn})}
+     if(!t.turnHero){
+      if(!t.started?.[hero]){
+       statusReaction=prepareGarrukStatusReaction1061(r,rn,ws,cmd,'start');
+       if(statusReaction.waiting)return;
+       if(statusReaction.error){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:statusReaction.error,turn:turnPublic3300(r)}});return}
+      }
+      const life=startHeroTurn33621(r,hero,statusReaction?.reaction);lifecycleStarted33621=!!life.started;t.turnHero=life.canActivate?hero:null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true;debugEvent('ROOM_TURN_CLAIM_33621',{room:rn,hero,round:t.round,activationSeq:t.activationSeq,id,firstStart:lifecycleStarted33621,drawn:life.drawn})}
    }else if(op==='ADJUST_ACTIONS'){
      if(scoutKit1061.owned(r.explorePending3305?.[hero])){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish the current Scout’s Kit choice or placement first.',turn:turnPublic3300(r)}});return}
      if(C1058.pending(g)&&Number(cmd.delta)<0&&cmd.reaction!==true){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Keep or reroll the pending hazard before spending another Action.',turn:turnPublic3300(r)}});return}
@@ -4063,8 +4250,11 @@ wss.on('connection',ws=>{
      if(g.mechanics33621?.heroes?.[hero]?.rapidPendingId){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish Rapid Fire before ending the turn.',turn:turnPublic3300(r)}});return}
      if(!t.started?.[hero]){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:"Start this Hero's turn before ending it.",turn:turnPublic3300(r)}});return}
      if(t.turnHero&&t.turnHero!==hero){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`It is ${t.turnHero}'s turn.`,turn:turnPublic3300(r)}});return}
+     statusReaction=prepareGarrukStatusReaction1061(r,rn,ws,cmd,'end');
+     if(statusReaction.waiting)return;
+     if(statusReaction.error){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:statusReaction.error,turn:turnPublic3300(r)}});return}
      if(g.mechanics33621?.heroes?.[hero]?.combatPending){delete g.mechanics33621.heroes[hero].combatPending;t.pendingByHero[hero]=false}
-     lifecycleEnded33627=!!finishHeroStatuses33627(r,hero);
+     lifecycleEnded33627=!!finishHeroStatuses33627(r,hero,statusReaction.reaction);
      if(g.extraTurns33621?.active)delete g.extraTurns33621.active[hero];
      if(!t.passed[hero]){t.passed[hero]=true;g.passedHeroes32521=g.passedHeroes32521||{};g.passedHeroes32521[hero]=true;changed=true}
      if(t.turnHero===hero){t.turnHero=null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true}
@@ -4075,11 +4265,15 @@ wss.on('connection',ws=>{
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Unknown room command.',turn:turnPublic3300(r)}});return
    }
    rememberCommand3300(r,id,{op,hero,round:t.round});
-   if(changed){
-    t.seq++;applyTurnAuthorityToGame3300(r);
-    if(!saveRoomState(rn,r.latestState)&&bannerBaseline){
-     Object.assign(r,bannerBaseline);
-     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'The Banner destruction could not be saved. Retry from the current room state.',turn:turnPublic3300(r)}});return;
+   if(statusReaction?.pending)delete g[garrukStatusReaction1061.field];
+   if(changed||statusReaction?.pending){
+    if(changed)t.seq++;
+    applyTurnAuthorityToGame3300(r);
+    const baseline=bannerBaseline||statusReaction?.baseline;
+    if(!saveRoomState(rn,r.latestState)&&baseline){
+     Object.assign(r,baseline);
+     const source=bannerBaseline?'Banner destruction':'damage Reaction';
+     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'The '+source+' could not be saved. Retry from the current room state.',turn:turnPublic3300(r)}});return;
     }
    }
    if(lifecycleStarted33621||lifecycleEnded33627||lifecycleMetadataChanged33628){
@@ -4545,7 +4739,8 @@ wss.on('connection',ws=>{
    const relicPlacement=['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&party3300(g).some(h=>explorationRelics1061.owns(g,h,'LT138')||explorationRelics1061.owns(g,h,'LT145'));
    const sacredForgePlacement=['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L107';
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
-   const explorationBaseline=(scoutTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||cacheTransaction||searchRewardTransaction||hoardTransaction||beastTransaction||compassTransaction||relicPlacement||tomeChoice||sacredForgePlacement||oakTransaction)&&scoutRoomBaseline1061(r);
+   const blightReactionTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN061'&&!!r.latestState[blightGarrukOfferField1061];
+   const explorationBaseline=(scoutTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||cacheTransaction||searchRewardTransaction||hoardTransaction||beastTransaction||compassTransaction||relicPlacement||tomeChoice||sacredForgePlacement||oakTransaction||blightReactionTransaction)&&scoutRoomBaseline1061(r);
    let result;
    if(scoutOffer){
     if(pending)result={error:'This Hero already has a room-owned prompt pending.'};
@@ -4624,7 +4819,7 @@ wss.on('connection',ws=>{
    if(result?.changed||turnChanged33010){
     if(result?.changed)bumpExplore3305(r);
     if(!saveRoomState(rn,r.latestState)&&explorationBaseline){
-     Object.assign(r,explorationBaseline);reject(cacheTransaction?'The First Visit Encounter could not be saved. Retry the same action.':signalTransaction?'The Goblin Signal Flags step could not be saved. Retry the same action.':ambushSearchTransaction?'The Arrows in the Bark Search could not be saved. Retry the same action.':warPartySearchTransaction?'The Goblin War Party Search could not be saved. Retry the same action.':searchRewardTransaction?'The Search reward could not be saved. Retry the same action.':hoardTransaction?'The Dragonlord’s Hoard reward could not be saved. Retry the same action.':beastTransaction?'The Encounter could not be saved. Retry the same action.':compassTransaction?'The Explorer’s Compass draw could not be saved. Retry the same draw.':tomeChoice||relicPlacement?'The exploration relic action could not be saved. Retry the same action.':sacredForgePlacement?'Forge-Shrine discovery could not be saved. Retry the same placement.':oakTransaction?'The Ancient Oak effect could not be saved. Retry the same action.':'The Scout’s Kit step could not be saved. Retry the same action.');return;
+     Object.assign(r,explorationBaseline);reject(blightReactionTransaction?'The Blight Reaction could not be saved. Retry the same Encounter.':cacheTransaction?'The First Visit Encounter could not be saved. Retry the same action.':signalTransaction?'The Goblin Signal Flags step could not be saved. Retry the same action.':ambushSearchTransaction?'The Arrows in the Bark Search could not be saved. Retry the same action.':warPartySearchTransaction?'The Goblin War Party Search could not be saved. Retry the same action.':searchRewardTransaction?'The Search reward could not be saved. Retry the same action.':hoardTransaction?'The Dragonlord’s Hoard reward could not be saved. Retry the same action.':beastTransaction?'The Encounter could not be saved. Retry the same action.':compassTransaction?'The Explorer’s Compass draw could not be saved. Retry the same draw.':tomeChoice||relicPlacement?'The exploration relic action could not be saved. Retry the same action.':sacredForgePlacement?'Forge-Shrine discovery could not be saved. Retry the same placement.':oakTransaction?'The Ancient Oak effect could not be saved. Retry the same action.':'The Scout’s Kit step could not be saved. Retry the same action.');return;
     }
    }
    debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result,actions:t?.actions?.[hero]});
@@ -4678,7 +4873,8 @@ wss.on('connection',ws=>{
     }
    }
    const phaseJob=r.phaseTxn3320,phaseReactions=failedQuestReset3302?null:phaseJob;
-   const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame);
+   const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame)||
+    (!failedQuestReset3302&&validateTooAngryToFall1061(phaseReactions,priorGame,resolvedGame));
    if(lyraError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:lyraError,turn:turnPublic3300(r)}});return}
    const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited);
    const reactionError=equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards);
@@ -4716,7 +4912,7 @@ wss.on('connection',ws=>{
    const goblinVictory=bannerGame&&questRewards33622.goblinBannerVictoryReady(bannerGame);
    const huntPhase=owlbearHunt1061.record(priorGame)?.stage==='hunting'&&resolvedGame[owlbearHunt1061.field]?.stage==='defeated';
    const phaseSaveSource=goblinVictory?'Q012 victory':huntPhase?'The Owlbear Hunt':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
-    reactionDefeats[0]?.reaction||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null);
+    reactionDefeats[0]?.reaction||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null);
    const phaseSaveBaseline=phaseSaveSource?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}
@@ -4819,6 +5015,10 @@ wss.on('connection',ws=>{
   if(m.type==='REQUEST_STATE'){
    const diskState=loadRoomState(rn);if(diskState){r.latestState=diskState;if(!r.revision)r.revision=1}
    if(r.latestState){ensureHeroStore3303(r);ensureExploreStore3305(r)}
+   const statusOffer=currentGarrukStatusOffer1061(r);
+   if(statusOffer)offerGarrukStatus1061(r,rn,ws,statusOffer);
+   const blightOffer=r.latestState?.[blightGarrukOfferField1061];
+   if(blightOffer&&typeof blightOffer.accepted!=='boolean'&&blightGarrukContext1061(r,blightOffer.actor,blightOffer.choice)?.stamp===blightOffer.stamp)offerBlightGarruk1061(rn,ws,blightOffer);
    send(ws,{type:r.latestState?'ROOM_STATE':'ROOM_EMPTY',room:rn,from:'SERVER',revision:r.revision||0,data:r.latestState||null});if(r.latestState){send(ws,{type:'TURN_STATE',room:rn,from:'SERVER',data:turnPublic3300(r)});send(ws,{type:'HERO_STATE',room:rn,from:'SERVER',data:heroPublic3303(r)});send(ws,{type:'EXPLORATION_STATE',room:rn,from:'SERVER',data:explorationPublic3305(r)});send(ws,{type:'RESOURCE_STATE',room:rn,from:'SERVER',data:resourcePublic3310(r)});send(ws,{type:'PHASE_STATE',room:rn,from:'SERVER',data:phasePublic3311(r)});send(ws,{type:'CAMPAIGN_AUTH_STATE',room:rn,from:'SERVER',data:syncCampaignAuthority3321(r,rn,r.latestState)});send(ws,{type:'PHASE_JOB_STATE',room:rn,from:'SERVER',data:phaseJobPublic3320(r)})}return;
   }
   for(const peer of r.clients)if(peer!==ws)send(peer,m);
@@ -4827,7 +5027,8 @@ wss.on('connection',ws=>{
    const turn33618=ensureTurnAuthority3300(r);
    const settlingBell=Number(turn33618?.actions?.[ws.role])===0&&gameFromRoom3300(r)?.enemyRules1074?.pending?.some(e=>e.sourceId==='Q054'&&e.type==='choice');
    const settlingFinale=healingSummons33627.perfectFinaleReceipt(gameFromRoom3300(r),ws.role);
-   if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale){
+   const settlingStatus=ws.role===garrukStatusReaction1061.hero&&currentGarrukStatusOffer1061(r);
+   if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingStatus){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

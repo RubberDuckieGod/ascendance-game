@@ -57,12 +57,31 @@ function apply(g,p,choice={},options={}){
  let discarded=null;
  if(choice.discardUid){const z=zones(g,plan.actor),i=z.hand.findIndex(c=>String(c.uid)===String(choice.discardUid));discarded=z.hand.splice(i,1)[0];z.owner[z.discardKey]??=[];z.owner[z.discardKey].push(discarded);log(`Blight Spores: ${plan.actor} discards ${discarded.name||discarded.id}.`);}
  else if(plan.band===0&&!plan.cureIgnored)log('Blight Spores: the active Hero chooses no effect.');
- if(plan.damage)for(const h of plan.targets){const n=Number(options.damage(h,plan.damage,plan.unavoidable));dealt.push({hero:h,damage:Number.isFinite(n)?n:null});}
- if(plan.patchEligible){const t=g.tiles[plan.originKey];t.blightPatches33624=Math.max(0,Number(t.blightPatches33624)||0)+1;log(`Blight Spores: place 1 Blight Patch at ${t.name||plan.originKey}.`);}
- gainHerb(g,plan.actor);log(`Blight Spores reward: ${plan.actor} gains 1 Moonleaf (Herb material).`);
- const flags=questFlags(g,true);flags.firstSporeHazard33624=plan.quest;if(plan.cureIgnored)flags.firstCureHazard33624=plan.quest;
- ledger(g,true)[plan.token]=true;
- return {ok:true,plan,discarded:discarded?clone(discarded):null,damage:dealt,herbId:HERB_ID,patchPlaced:plan.patchEligible};
+ function damageFrom(index){
+  for(;plan.damage&&index<plan.targets.length;index++){
+   const hero=plan.targets[index],hit=options.damage(hero,plan.damage,plan.unavoidable);
+   if(hit&&typeof hit.resume==='function'){
+    let resumed=false;
+    return {ok:true,plan,pending:true,resume(answer){
+     if(resumed)return fail('This Blight choice was already resolved.',plan);
+     resumed=true;
+     record(hero,hit.resume(answer));
+     return damageFrom(index+1);
+    }};
+   }
+   record(hero,hit);
+  }
+  return complete();
+ }
+ function record(hero,hit){const n=Number(hit);dealt.push({hero,damage:Number.isFinite(n)?n:null})}
+ function complete(){
+  if(plan.patchEligible){const t=g.tiles[plan.originKey];t.blightPatches33624=Math.max(0,Number(t.blightPatches33624)||0)+1;log(`Blight Spores: place 1 Blight Patch at ${t.name||plan.originKey}.`);}
+  gainHerb(g,plan.actor);log(`Blight Spores reward: ${plan.actor} gains 1 Moonleaf (Herb material).`);
+  const flags=questFlags(g,true);flags.firstSporeHazard33624=plan.quest;if(plan.cureIgnored)flags.firstCureHazard33624=plan.quest;
+  ledger(g,true)[plan.token]=true;
+  return {ok:true,plan,discarded:discarded?clone(discarded):null,damage:dealt,herbId:HERB_ID,patchPlaced:plan.patchEligible};
+ }
+ return damageFrom(0);
 }
 function reduceHealing(g,h,n){const amount=Math.max(0,Number(n)||0),o=position(g,h),t=o&&g.tiles?.[o.x+','+o.y];if(!amount||!t||g.campaign?.activeEvent!=='WE014'||(Number(t.blightPatches33624)||0)<=0)return amount;const r=String(g.round??0);if(t.blightHealingSuppressedRound33624===r)return amount;t.blightHealingSuppressedRound33624=r;return Math.max(0,amount-1);}
 function cleanse(g,h,options={}){const o=position(g,h),st=body(g,h),t=o&&g.tiles?.[o.x+','+o.y];if(!st||!(g.partyHeroes||[]).includes(h)||Number(st.hp)<=0||!t||(Number(t.blightPatches33624)||0)<=0)return fail('No Blight Patch can be cleansed here.');if((t.enemies||[]).some(e=>Number(e.hp)>0))return fail('Defeat the Enemies here before cleansing a Blight Patch.');if(Number(st.actions||0)-Number(st.attackOnlyActions||0)<1)return fail('Cleansing a Blight Patch costs 1 general Action.');st.actions-=1;t.blightPatches33624=Math.max(0,Number(t.blightPatches33624)-1);if(typeof options.log==='function')options.log(`${h} spends 1 Action to cleanse 1 Blight Patch.`);return {ok:true,hero:h,originKey:o.x+','+o.y,patches:t.blightPatches33624};}

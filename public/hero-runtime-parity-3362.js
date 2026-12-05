@@ -325,7 +325,7 @@ function install(){
  if(globalThis.__heroParity3362Installed)return;globalThis.__heroParity3362Installed=true;
  // Damage: adjust before core zero-health handling, then fire post-damage triggers.
  if(typeof damageHeroBy==='function'){
-  _damage=damageHeroBy;damageHeroBy=function(h,n,label='Effect'){let before=heroCurrentHp(h),adj=incomingDamage(h,n,label);let out=_damage.call(this,h,adj,label);let dealt=Math.max(0,before-heroCurrentHp(h));afterDamage(h,dealt,label);return out};
+  _damage=damageHeroBy;damageHeroBy=function(h,n,label='Effect'){let before=heroCurrentHp(h),adj=incomingDamage(h,n,label);let out=_damage.call(this,h,adj,label);const status=globalThis.ascStatusRules33627,finish=()=>afterDamage(h,Math.max(0,before-heroCurrentHp(h)),label);if(status)status.afterHeroDamage(status.body(g,h),finish);else finish();return out};
  }
  if(typeof healHeroBy==='function'){
   const old=healHeroBy;healHeroBy=function(h,n,label='Effect'){if(String(label)==='Divine Grace'&&lvl('Elara')>=3)n=Math.max(2,Number(n||0));let out=old.call(this,h,n,label);onHeal(h,Number(out||0),label);return out};

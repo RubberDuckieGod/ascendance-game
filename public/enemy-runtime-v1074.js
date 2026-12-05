@@ -277,7 +277,28 @@ async function resolveAttack(en,target,meta={}){
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
- S.heroDamage(game,target.id,damage,{damageType,log},amount=>damageHero(target,amount));
+ const reaction=window.ascTooAngryToFall1061;
+ const phaseTxnId=target.id==='Garruk'&&online()&&equipmentPhaseId();
+ let pendingDefeat;
+ const deferDefeat=phaseTxnId&&en.roomEnemyId3301?(loss,settle)=>{
+  const card=reaction.option(game);
+  if(!card)return false;
+  pendingDefeat={loss,settle,card};
+  return true;
+ }:undefined;
+ S.heroDamage(game,target.id,damage,{damageType,log,deferDefeat},amount=>damageHero(target,amount));
+ if(pendingDefeat){
+  const {loss,settle,card}=pendingDefeat,lossId=crypto.randomUUID();
+  const wait=new Promise((resolve,reject)=>choiceWaiters.set(lossId,{resolve,reject}));
+  mpSend('ENEMY_CHOICE_REQUEST1074',{id:lossId,phaseTxnId,targetId:'Garruk',sourceUid:en.roomEnemyId3301,
+   sourceHash1074:C.source.sha256,tooAngryToFall1061:{cardUid:card.uid,before:loss.before,damage:loss.damage,witness:loss.witness}});
+  const answer=await wait;
+  if(G()!==game)throw Error('The room changed before Garruk’s damage could be settled.');
+  const decide=answer.optionId==='survive'?reaction.decideAtLethalDamage(game,{
+   sourceId:en.roomEnemyId3301,lossId,choose:()=>card.uid,
+  }):undefined;
+  settle(decide);
+ }
  const after=heroCurrentHp(target.id),dealt=Math.max(0,before-after);
  if(dealt>0)queueStormwoven(game,en,target.id,before,after);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
@@ -908,7 +929,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=data.braceStage?await showBraceChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=data.braceStage?await showBraceChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(bracePrompt?.id===data.id)bracePrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){

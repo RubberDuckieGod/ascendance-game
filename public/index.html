@@ -5787,7 +5787,21 @@ mpEnsureLocalHero3256=function(){
    if(h!=='Seraphine'&&gained>0&&isPartyHero('Seraphine')){let p=heroPos(h);if(p.x===g.seraphine.x&&p.y===g.seraphine.y)seraphineOathbound()}
    return gained;
  };
- damageHeroBy=function(h,n,label='Effect',damageOptions={}){let st=state32514(h);if(!st)return;const status=globalThis.ascStatusRules33627;if(status)n=status.damage(status.body(g,h),n,damageOptions);else st.hp=Math.max(0,st.hp-n);if(h==='Seraphine')g.seraphine.attackedSinceTurn=true;log(`${label}: ${heroDisplayName(h)} suffers ${n} Damage.`);handleHeroZero(h)};
+ damageHeroBy=function(h,n,label='Effect',damageOptions={}){
+   let st=state32514(h);if(!st)return;
+   const status=globalThis.ascStatusRules33627;
+   if(h==='Garruk'&&!(mpMode==='remote'&&mpRoom)&&!globalThis.ascApplyingRoom33621){
+    const sourceId=String(label||'Effect');
+    damageOptions={...damageOptions,fallbackBeforeDefeat:globalThis.ascTooAngryToFall1061?.soloChoice(g,sourceId)};
+   }
+   const unit=status?.body(g,h),before=Number(st.hp);
+   if(status)status.damage(unit,n,damageOptions);else st.hp=Math.max(0,st.hp-n);
+   const finish=()=>{
+    if(h==='Seraphine')g.seraphine.attackedSinceTurn=true;
+    log(`${label}: ${heroDisplayName(h)} suffers ${before-st.hp} Damage.`);handleHeroZero(h);
+   };
+   if(status)status.afterHeroDamage(unit,finish);else finish();
+ };
  revealHeroArmor=function(h,n){let st=state32514(h);if(!st)return;st.locationArmorBuff=(st.locationArmorBuff||0)+n;st.locationArmorBuffExpiresRound=g.round+1};
 
  // A granted basic Attack must use the chosen Hero's combat engine, not Aldric's legacy fallback.
@@ -8007,7 +8021,7 @@ if(typeof addHeroCondition==='function'){
     case'H016-009':return placeTotem(locKey(h));case'H016-010':{let w=chooseHeroSame(h,c.name);if(!w)return false;healHeroBy(w,2,c.name);return true}case'H016-011':{let w=chooseHeroSame(h,c.name);if(!w)return false;addHeroStatus(w,'Inspired');return true}case'H016-013':if(!moveOne(h,false,c.name))return false;if((S().totem[locKey(h)]||0)>0)drawCardsForHero(h,1);return true;case'H016-014':{let ks=Object.keys(S().totem).filter(k=>S().totem[k]>0&&graphDistance(heroPos(h).x,heroPos(h).y,...k.split(',').map(Number))<=2);if(!ks.length)return false;let k=ks[0];S().totem[k]--;S().totem[locKey(h)]=(S().totem[locKey(h)]||0)+1;return true}case'H016-017':for(const w of partyHeroes()){let k=locKey(w);if(w===h||(S().totem[k]||0)>0)healHeroBy(w,1,c.name)}return true;case'H016-018':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H016-019':if(!placeTotem(locKey(h),true))return false;for(const w of heroesAt(h,true))addHeroStatus(w,'Inspired');return true;case'H016-020':if(usedOnce(c))return false;for(const w of partyHeroes()){let p=heroPos(w),a=heroPos(h);if(graphDistance(a.x,a.y,p.x,p.y)<=1){healHeroBy(w,2,c.name);addHeroStatus(w,'Inspired')}}for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))addEnemyStatus(en,'Weakened');return true;
    }return false;
  }
- const prior=playExtraCard;playExtraCard=function(c){let h=controlledHero(),x=st(h);if(!mine(c)||!x)return prior.apply(this,arguments);if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return false}if(g.phase!=='Hero Phase'||busy()||heroDefeated(h))return false;let cost=extraCardActionCost32611(h,c,x);if(x.actions<cost){log(`${c.name}: ${heroDisplayName(h)} needs ${cost} Actions.`);return false}let ok=resolveAction(h,c);if(!ok)return false;return finish(h,c,cost)};
+ const prior=playExtraCard;playExtraCard=function(c){let h=controlledHero(),x=st(h);if(!mine(c)||!x)return prior.apply(this,arguments);if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return false}if(g.phase!=='Hero Phase'||busy()||heroDefeated(h))return false;let cost=extraCardActionCost32611(h,c,x);if(x.actions<cost){log(`${c.name}: ${heroDisplayName(h)} needs ${cost} Actions.`);return false}const apply=()=>resolveAction(h,c),lethal=globalThis.ascTooAngryToFall1061;let ok=h==='Garruk'&&lethal&&['H012-002','H012-012'].includes(c.id)?lethal.withActionReserved(g,cost,apply):apply();if(!ok)return false;return finish(h,c,cost)};
  // Persistent attack bonuses from Support/Signature cards.
  const atk0=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let x=st(h);if(x){b+=Number(x.turnAttackBonus||0);if(h==='Garruk'&&x.bloodrageBonus)b+=0}return atk0.call(this,h,c,q,b,ig)};
  // Mordren defeat triggers.
@@ -8015,7 +8029,7 @@ if(typeof addHeroCondition==='function'){
  // New-Hero reactions integrate into the existing enemy attack reaction window.
  const rw0=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw0.apply(this,arguments)||{},h=target.id,c,x=st(h);out.armor=out.armor||0;out.reduce=out.reduce||0;if(!x)return out;x.lastEnemyAttacker329=en;function offer(id,msg){let c=extraReactionOffer(h,id,msg);if(c&&spendExtraReaction(h,c))return c;return null}
    if(h==='Malachar'&&(c=offer('H011-014',`${en.name} would damage Malachar.`)))out.reduce+=3;
-   if(h==='Garruk'){if((c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;if(raw-out.reduce>=heroCurrentHp(h)&&(c=offer('H012-014',`${en.name} would reduce Garruk to 0 Health.`))){out.floorOne=true;S().used[`${g.campaign?.currentQuest}:H012-014`]=true}}
+   if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
    if(h==='Veyra'){if((c=offer('H013-014',`${en.name} declares an Attack.`)))addEnemyStatus(en,'Weakened');if((c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2}
    if(h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
    if(h==='Lucien'){if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;if((c=offer('H015-014',`${en.name} targets Lucien. Sidestep?`))){let before={...heroPos(h)};if(moveOne(h,true,'Sidestep')){let ep=findE(en),np=heroPos(h);if(ep&&graphDistance(ep.x,ep.y,np.x,np.y)>enemyRange)out.cancel=true}}if(!out.cancel&&Math.max(0,raw-(out.reduce||0)-(out.armor||0))===0){c=offer('H015-005',`${en.name}'s Attack will deal 0 damage. Riposte?`);if(c)out.counter=true}}
@@ -8025,7 +8039,8 @@ if(typeof addHeroCondition==='function'){
  const rw1=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw1.apply(this,arguments)||{};for(const ally of ['Mordren','Asha']){if(!isPartyHero(ally)||heroDefeated(ally)||ally===target.id)continue;let a=st(ally),tp=heroPos(target.id),ap=heroPos(ally),d=graphDistance(ap.x,ap.y,tp.x,tp.y),c;if(ally==='Mordren'&&(S().bone[key(tp.x,tp.y)]||0)>0){c=extraReactionOffer(ally,'H014-013',`${heroDisplayName(target.id)} would suffer damage where a Bone Servant is present.`);if(c&&spendExtraReaction(ally,c)){removeBone(key(tp.x,tp.y));out.reduce=(out.reduce||0)+3}}if(ally==='Asha'&&d===0){c=extraReactionOffer(ally,'H016-015',`${heroDisplayName(target.id)} would suffer damage in Asha's Location.`);if(c&&spendExtraReaction(ally,c))out.reduce=(out.reduce||0)+2}if(ally==='Asha'&&d<=1){c=extraReactionOffer(ally,'H016-016',`${heroDisplayName(target.id)} is targeted within Spirit Warning range.`);if(c&&spendExtraReaction(ally,c))out.armor=(out.armor||0)+1}}return out};
  // Post-damage reactions and damage-driven innates for the new Heroes.
  const dmg329=damageHeroBy;damageHeroBy=function(h,n,label='Effect'){
-   let before=heroCurrentHp(h);let r=dmg329.apply(this,arguments);let dealt=Math.max(0,before-heroCurrentHp(h));let x=st(h);
+   let before=heroCurrentHp(h);let r=dmg329.apply(this,arguments);let x=st(h);
+   const finish=()=>{let dealt=Math.max(0,before-heroCurrentHp(h));
    if(x&&dealt>0){
      if(h==='Garruk'&&!globalThis.ascHeroRuntime3362&&x.bloodrageRound!==g.round){x.bloodrageRound=g.round;x.bloodrageBonus=2;log('Bloodrage: Garruk’s next Attack this Round gains +2 Attack.')}
      let en=x.lastEnemyAttacker329,ep=en?findE(en):null;
@@ -8033,7 +8048,11 @@ if(typeof addHeroCondition==='function'){
      if(h==='Garruk'&&en&&ep&&ep.x===heroPos(h).x&&ep.y===heroPos(h).y){let c=extraReactionOffer(h,'H012-018',`${en.name} damaged Garruk in his Location.`);if(c&&spendExtraReaction(h,c))extraBasicAttackAgainst(h,{en,t:ep.t,dist:0},'Blood for Blood')}
      if(h==='Lucien'){let c=extraReactionOffer(h,'H015-018',`Lucien suffered ${dealt} damage.`);if(c&&spendExtraReaction(h,c))moveOne(h,true,'Acrobatic Escape')}
    }
-   if(x)x.lastEnemyAttacker329=null;return r;
+   if(x)x.lastEnemyAttacker329=null;
+   };
+   const status=globalThis.ascStatusRules33627;
+   if(status)status.afterHeroDamage(status.body(g,h),finish);else finish();
+   return r;
  };
  // Asha Spirit Guide: first local Status application each Round permits draw 1, discard 1.
  const addES329=addEnemyStatus;addEnemyStatus=function(en,n){let r=addES329(en,n);if(isPartyHero('Asha')&&!heroDefeated('Asha')){let a=st('Asha'),ep=findE(en),ap=heroPos('Asha');if(a&&ep&&ep.x===ap.x&&ep.y===ap.y&&a.spiritGuideRound!==g.round){a.spiritGuideRound=g.round;let who=chooseHeroSame('Asha','Spirit Guide: choose a Hero to draw 1, then discard 1');if(who){drawCardsForHero(who,1);discardOne(who)}}}return r};
@@ -8347,6 +8366,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script src="hero-reference-33628.js"></script>
 <script src="status-reference-33628.js"></script>
 <script src="status-rules-33627.js"></script>
+<script src="too-angry-to-fall-1061.js"></script>
 <script src="tower-shield-1061.js"></script>
 <script src="status-runtime-33627.js"></script>
 </body>

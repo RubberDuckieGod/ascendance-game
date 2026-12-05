@@ -39,3 +39,17 @@ test('Missing Patches, zero recovery, and other World Events preserve normal hea
 test('Cleanse spends one general Action to remove one Patch and leaves other tokens in play',()=>{const g=fixture();g.tiles['0,0'].blightPatches33624=2;assert.equal(rules.cleanse(g,'Rowan').ok,true);assert.equal(g.heroRuntimeStates.Rowan.actions,2);assert.equal(g.tiles['0,0'].blightPatches33624,1);});
 test('Cleanse refuses nonexistent Patches, living Enemies, insufficient Actions, and Downed Heroes without mutation',()=>{for(const configure of [g=>{},g=>{g.tiles['0,0'].blightPatches33624=1;g.tiles['0,0'].enemies=[{hp:1}]},g=>{g.tiles['0,0'].blightPatches33624=1;g.heroRuntimeStates.Rowan.actions=0},g=>{g.tiles['0,0'].blightPatches33624=1;g.heroRuntimeStates.Rowan.hp=0}]){const g=fixture();configure(g);unchanged(g,()=>rules.cleanse(g,'Rowan'));}});
 test('Attack-only Actions and a Hero outside the participating party cannot cleanse',()=>{const g=fixture();g.tiles['0,0'].blightPatches33624=1;g.heroRuntimeStates.Rowan.attackOnlyActions=3;unchanged(g,()=>rules.cleanse(g,'Rowan'));g.heroRuntimeStates.Rowan.attackOnlyActions=0;g.partyHeroes=['Aldric'];unchanged(g,()=>rules.cleanse(g,'Rowan'));});
+
+test('A pending bystander damage holds later targets, Patch, reward and Encounter receipt until the matching continuation',()=>{
+ const g=fixture(),p=pending(6),events=[];
+ const delayed=rules.apply(g,p,{},{damage:(h,n)=>{
+  if(h==='Rowan')return {resume:approved=>{events.push(['owner',approved]);return approved?0:damageFor(g)(h,n)}};
+  events.push(['next',h]);return damageFor(g)(h,n);
+ }});
+ assert.equal(delayed.pending,true);assert.deepEqual(events,[]);
+ assert.equal(g.hp,10);assert.equal(herbs(g),0);assert.equal(g.tiles['0,0'].blightPatches33624,undefined);
+ const settled=delayed.resume(true);
+ assert.equal(settled.ok,true);assert.deepEqual(events,[['owner',true],['next','Aldric']]);
+ assert.equal(herbs(g),1);assert.equal(g.hp,9);assert.equal(g.tiles['0,0'].blightPatches33624,1);
+ assert.equal(delayed.resume(true).ok,false);assert.equal(herbs(g),1);assert.equal(g.hp,9);
+});
