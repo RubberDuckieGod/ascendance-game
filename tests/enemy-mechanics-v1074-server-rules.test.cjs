@@ -7517,7 +7517,7 @@ for(const choice of ['keep','bottom'])test(`EN003 Scout Patrol authenticates the
   Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true});
   g.encDeck=[{id:'EN003',name:'Scout Patrol',type:'Combat',fixedSeverity:3,b:'2 E004'},
    {id:'EN030',name:'Quiet Road',type:'Respite'},{id:'EN020',name:'Forest Shrine',type:'Discovery'}];
-  g.gold=100;
+  g.gold=100;g.lootDeck=['LT066','LT076'];
  }});
  const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
  const pending=draw.data.result.pending;
@@ -7529,11 +7529,17 @@ for(const choice of ['keep','bottom'])test(`EN003 Scout Patrol authenticates the
  assert.equal(game.gold,100);
  const first=await hit(a,5);
  assert.equal(first.ack.type,'COMBAT_COMMAND_ACK',first.ack.data.reason);
- assert.equal((await b.canonical()).data.game.gold,100);
+ const waiting=(await b.canonical()).data.game;
+ assert.equal(waiting.gold,100);
+ assert.deepEqual(waiting.lootDeck,['LT066','LT076']);
+ assert.equal((waiting.inventory?.Lyra||[]).some(item=>item.id==='LT076'),false);
  const last=await hit(a,5);
  assert.equal(last.ack.type,'COMBAT_COMMAND_ACK',last.ack.data.reason);
  game=(await b.canonical()).data.game;
  assert.equal(game.gold,110);
+ const map={id:'LT076',kind:'loot',key:'loot:LT076',qty:1};
+ assert.deepEqual(game.lootDeck,['LT066']);
+ assert.deepEqual(game.inventory.Lyra.filter(item=>item.id==='LT076'),[map]);
  const chosen=require('../public/scout-patrol-1061.js').offer(game,'Lyra');
  assert.equal(chosen.top,'Quiet Road');
  const cmd={id:'SCOUT-PATROL-TOP-CARD',receipt:chosen.id,expected:chosen.expected,choice};
@@ -7552,6 +7558,8 @@ for(const choice of ['keep','bottom'])test(`EN003 Scout Patrol authenticates the
  assert.equal((await select(a)).data.duplicate,true);
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  assert.equal(saved.gold,110);
+ assert.deepEqual(saved.lootDeck,['LT066']);
+ assert.deepEqual(saved.inventory.Lyra.filter(item=>item.id==='LT076'),[map]);
  assert.deepEqual(saved.encDeck.map(card=>card.id),choice==='keep'?['EN030','EN020']:['EN020','EN030']);
  assert.equal(require('../public/scout-patrol-1061.js').offer(saved,'Lyra'),null);
 });
