@@ -84,7 +84,7 @@
   CR010:'Uncommon',CR012:'Uncommon',CR014:'Uncommon',CR047:'Uncommon',CR048:'Uncommon',
   ...requiredWorkbenchStock,CR051:'Uncommon',CR127:'Common'};
  // These Legendary Artifacts are supplied by their printed recipes, outside random Equipment decks.
- const worldTreeBowRecipe='CR122',craftedArtifacts={CR113:'EQ036',[worldTreeBowRecipe]:'EQ052'};
+ const worldTreeBowRecipe='CR122',craftedArtifacts={CR113:'EQ036',CR118:'EQ044',[worldTreeBowRecipe]:'EQ052'};
  const craftedArtifactRarity='Legendary Artifact';
  const masterworks=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061;
  const equipmentRules=()=>typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):root.ascEquipmentInstances1061;
