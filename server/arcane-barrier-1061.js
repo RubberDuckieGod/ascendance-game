@@ -1,5 +1,6 @@
 'use strict';
 
+const {randomInt}=require('node:crypto');
 const Barrier=require('../public/arcane-barrier-1061.js');
 const World=require('../public/enemy-world-v1074.js');
 const {hitFromActivation}=require('./dragonfire-counter-1061.js');
@@ -31,7 +32,7 @@ function offer(game,witness,{immediateEnemy,plays=[]}={}){
  return {...result,enemyId,enemyKey,hitId};
 }
 
-function settle(game,play,witness,{immediate=false,prior=[],withRules=(_,apply)=>apply()}={}){
+function settle(game,play,witness,{immediate=false,prior=[],ignitions=[],withRules=(_,apply)=>apply(),random=()=>randomInt(6)/6}={}){
  const {resolved,enemyHp,heroHp}=witness,source=World.find(game,play.enemyId,false);
  if(!source||witness.hitId!==play.hitId||typeof resolved!=='boolean'||!points(heroHp)||
     heroHp>Math.max(World.S.maxHp(game,Barrier.hero),Number(World.S.body(game,Barrier.hero)?.hp)||0)||
@@ -47,8 +48,15 @@ function settle(game,play,witness,{immediate=false,prior=[],withRules=(_,apply)=
    (trial.tiles[play.enemyKey].enemies??=[]).push(entry.en);
   }
   const vampiricTurn=play.hitId.slice(0,play.hitId.lastIndexOf('/'));
-  for(const use of prior)World.rememberVampiricBrace(trial,use);
-  retaliation=withRules(trial,()=>Barrier.retaliate(trial,entry.en,play,{vampiricTurn,deepWounds:false}));
+  for(const use of prior)if(use.vampiric)World.rememberVampiricBrace(trial,{hero:Barrier.hero,effects:use.vampiric.effects});
+  const protections=ignitions.concat(prior.filter(use=>use.deepWounds).map(use=>({enemyId:use.enemyId,...use.deepWounds})));
+  for(const {enemyId,applied,wardSpent,zeal} of protections){
+   if(enemyId!==play.enemyId)continue;
+   if(wardSpent)World.S.remove(entry.en,'Ward');
+   if(zeal)((entry.en.enemyState1074??={}).receipts??={}).Zeal=zeal;
+   if(applied&&!World.S.has(entry.en,'Bleeding'))(entry.en.conditions??=[]).push('Bleeding');
+  }
+  retaliation=withRules(trial,()=>Barrier.retaliate(trial,entry.en,play,{vampiricTurn,deepWounds:true,random}));
  }
  const receipt={cardUid:play.cardUid,defender:play.defender,enemyId:play.enemyId,hitId:play.hitId,resolved,retaliation};
  return {receipt,requiresAbsent:resolved&&play.arcane&&enemyHp===null};

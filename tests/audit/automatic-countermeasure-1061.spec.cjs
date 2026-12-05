@@ -19,42 +19,53 @@ test.afterAll(async()=>{
  await fs.rm(server.dir,{recursive:true,force:true});
 });
 async function open(page,wire=[],role='solo',accept=true){
- page.on('dialog',dialog=>dialog.type()==='confirm'&&dialog.message().includes('Play Automatic Countermeasure')&&accept?dialog.accept():dialog.dismiss());
+ page.on('dialog',dialog=>{
+  if(dialog.type()==='prompt'&&dialog.message().startsWith('Driving Assault — choose a connected Location'))return dialog.accept('1');
+  return dialog.type()==='confirm'&&dialog.message().includes('Play Automatic Countermeasure')&&accept?dialog.accept():dialog.dismiss();
+ });
  page.on('websocket',socket=>{
   for(const direction of ['framereceived','framesent'])socket.on(direction,frame=>{
    let packet;try{packet=JSON.parse(frame.payload)}catch{return;}
    if(packet.data?.automaticCountermeasure1061||packet.data?.ability==='H010-018.AutomaticCountermeasure'||packet.type==='ROUND_RESOLVE_REJECTED'||
-      packet.data?.op==='AUTOMATIC_COUNTERMEASURE_ENTRY_1061'||packet.data?.result?.countermeasure)
+      packet.data?.op==='AUTOMATIC_COUNTERMEASURE_ENTRY_1061'||packet.data?.result?.countermeasure||
+      packet.data?.result?.declined&&packet.data.result.sourceHero==='Aldric')
     wire.push({...packet,direction,role});
   });
  });
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascAutomaticCountermeasure1061);
 }
-function seed({room=false,enemyHp=2,earthbreaker=false}={}){
- init('Q003',room||earthbreaker?['Aldric','Mira']:['Mira']);lobbyClose();
+function seed({room=false,enemyHp=2,earthbreaker=false,drivingAssault=false}={}){
+ const aldricActing=room||earthbreaker||drivingAssault;
+ init('Q003',aldricActing?['Aldric','Mira']:['Mira']);lobbyClose();
  const hero='Mira',sword='EQ007',stock=g.equipmentDecks.Epic,index=stock.indexOf(sword);
  if(index<0)throw Error('Missing the one stocked Vampiric Longsword.');
  stock.splice(index,1);addInventoryItem(hero,sword,'equipment',1);equipInventoryItem(hero,'equipment:'+sword);
  const actor=ascStatusRules33627.body(g,hero),cards=[...actor.hand,...actor.deck,...actor.discard];
  const card=cards.find(row=>row.id==='H010-018');
  if(!card?.uid||card.cost!==0||g.equipped.Mira?.Weapon!==sword)throw Error('The actual Countermeasure card and finite sword are required.');
- const ids=['L068','L052','L053'],edges=[{E:true},{W:true,E:true},{W:true}];
+ const ids=drivingAssault?['L001','L003','L004']:['L068','L052','L053'],edges=[{E:true},{W:true,E:true},{W:true}];
  const tiles=ids.map(id=>LOCS.find(tile=>tile.id===id));
  if(tiles.some(tile=>!tile))throw Error('Missing a printed Location.');
  const original={...encounterEnemy320(earthbreaker?'E025':'E001'),enemyUid1074:'native-countermeasure-entrant',hp:enemyHp};
  g.tiles=Object.fromEntries(tiles.map((tile,index)=>[`${index},0`,{...tile,edges:edges[index],enc:false,revealed:true,visited:true,
-  revealResolved:true,enemies:index===0?[original]:[]} ]));
+  revealResolved:true,enemies:index===(drivingAssault?1:0)?[original]:[]} ]));
  g.campaign.instanceId32537='native-automatic-countermeasure';
- const active=room||earthbreaker?'Aldric':hero;
- Object.assign(g,{activeHero:active,turnHero:active,phase:'Hero Phase',round:1,hero:{x:earthbreaker?0:2,y:0},hp:9,conditions:[],actions:2,
+ const active=aldricActing?'Aldric':hero;
+ Object.assign(g,{activeHero:active,turnHero:active,phase:'Hero Phase',round:1,hero:{x:earthbreaker||drivingAssault?0:2,y:0},hp:9,conditions:[],actions:2,
   heroHand:[],heroDeck:[],heroDiscard:[],adventureLog:[]});
- Object.assign(actor,{x:1,y:0,hp:4,actions:2,conditions:[],hand:[card],deck:cards.filter(row=>row.id!=='H010-018'&&row.speed!=='Reaction'),discard:[]});
+ Object.assign(actor,{x:drivingAssault?2:1,y:0,hp:4,actions:2,conditions:[],hand:[card],deck:cards.filter(row=>row.id!=='H010-018'&&row.speed!=='Reaction'),discard:[]});
  if(earthbreaker){
   const rare=g.equipmentDecks.Rare,maul=rare.indexOf('EQ023');
   if(maul<0)throw Error('Expected one physical Maul of the Mountain.');
   rare.splice(maul,1);
   g.equipped.Aldric={Weapon:'EQ023',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ }
+ if(drivingAssault){
+  const printed=ALDRIC_CARDS.find(row=>row.id==='H001-005');
+  if(!printed)throw Error('Expected the printed Driving Assault card.');
+  g.heroHand=[{...printed,uid:'native-countermeasure-driving-assault'}];
+  original.armor=aldricBaseAttackValue()-1;
  }
  if(room){
   g.adventureStarted32723=true;
@@ -66,7 +77,7 @@ function seed({room=false,enemyHp=2,earthbreaker=false}={}){
   Math.random=()=>0.01;
  }
  render();const state=serializableGameState();if(room)state.adventureStarted32723=true;
- return {uid:card.uid,destination:g.tiles['1,0'].name,state};
+ return {uid:card.uid,destination:g.tiles[drivingAssault?'2,0':'1,0'].name,state};
 }
 function view(uid){
  const actor=ascStatusRules33627.body(g,'Mira');
@@ -181,6 +192,50 @@ test('Automatic Countermeasure room awaits Mira’s forced-entry choice across r
  }catch(error){
   const views=await Promise.all([aldric,mira].map(page=>page.evaluate(view,uid).catch(()=>null)));
   await info.attach('Automatic Countermeasure Hero entry',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()));}
+});
+
+async function driveEnemyToMira(page,destination){
+ await page.locator('#hand').getByRole('button',{name:/^Driving Assault/}).click();
+ const panel=page.getByRole('group',{name:'Driving Assault',exact:true});
+ await panel.getByRole('button',{name:'Choose Driving Assault target'}).click();
+ await panel.getByRole('button',{name:`Move Enemy to ${destination}`,exact:true}).click();
+}
+test('Automatic Countermeasure solo defeats the Enemy moved by the actual Driving Assault card',async({page})=>{
+ await open(page);
+ const {uid,destination}=await page.evaluate(seed,{drivingAssault:true,enemyHp:3});
+ await driveEnemyToMira(page,destination);
+ await expect.poll(()=>page.evaluate(view,uid)).toMatchObject({round:1,hp:5,kills:1,discard:1,held:false,enemies:[]});
+ await expect(page.getByRole('group',{name:'Driving Assault',exact:true})).toBeHidden();
+});
+test('Automatic Countermeasure room can decline the Enemy entry from the actual Driving Assault card',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [aldric,mira]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ let uid;
+ try{
+  await Promise.all([open(aldric,wire,'Aldric'),open(mira,wire,'Mira')]);
+  const seeded=await aldric.evaluate(seed,{room:true,drivingAssault:true,enemyHp:3});uid=seeded.uid;
+  const room='AUTOMATICDRIVINGCOUNTER'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
+  await join(aldric,room,'Aldric');await join(mira,room,'Mira');
+  await driveEnemyToMira(aldric,seeded.destination);
+  const choice=mira.getByRole('group',{name:'Automatic Countermeasure'});
+  await expect(aldric.getByRole('group',{name:'Automatic Countermeasure'})).toContainText('Waiting for Mira');
+  expect((await aldric.evaluate(view,uid)).enemies[0]).toMatchObject({key:'2,0',hp:2});
+  await choice.getByRole('button',{name:'Decline Reaction',exact:true}).click();
+  const declined=packet=>packet.type==='MECHANICS_COMMAND'&&packet.direction==='framesent'&&packet.role==='Mira';
+  await expect.poll(()=>wire.find(declined)?.data).toMatchObject({op:'AUTOMATIC_COUNTERMEASURE_ENTRY_1061',hero:'Mira',accept:false});
+  const sent=wire.find(declined);
+  await expect.poll(()=>wire.find(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.direction==='framereceived'&&packet.data?.id===sent.data.id)?.data.result)
+   .toMatchObject({declined:true,sourceHero:'Aldric'});
+  await expect(choice).toBeHidden();
+  expect(await aldric.evaluate(view,uid)).toMatchObject({round:1,hp:4,kills:0,discard:0,held:true,enemies:[{key:'2,0',hp:2}]});
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(saved.heroRuntimeStates.Mira.hand.some(card=>card.uid===uid)).toBe(true);
+ }catch(error){
+  const views=await Promise.all([aldric,mira].map(page=>page.evaluate(view,uid).catch(()=>null)));
+  await info.attach('Automatic Countermeasure Driving Assault',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()));}
 });

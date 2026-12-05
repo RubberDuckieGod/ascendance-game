@@ -29,12 +29,16 @@
   return proof;
  }
  function retaliate(game,enemy,proof,context={}){
-  const W=world(),caster=W.S.body(game,hero),entry=W.find(game,enemy,false);
+  const W=world(),S=W.S,caster=S.body(game,hero),entry=W.find(game,enemy,false);
   const enemyId=entry&&(entry.en.roomEnemyId3301||entry.uid);
   if(!proof?.arcane||!entry||enemyId!==proof.enemyId)return null;
   const hpBefore=Number(enemy.hp),heroHpBefore=Number(caster.hp);
   const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId};
-  const result=W.damageEnemy(game,enemy,1,attack,{...context,vampiricLongsword:false});
+  const ward=S.has(enemy,'Ward'),rolls={};
+  const result=W.damageEnemy(game,enemy,1,attack,{...context,vampiricLongsword:false,
+   recordDeepWoundsRoll1061:(kind,face)=>{rolls[kind]=face}});
+  const deepWounds=typeof result.deepWounds==='boolean'?{applied:result.deepWounds,wardSpent:ward&&!S.has(enemy,'Ward'),rolls,
+   ...(rolls.zeal?{zeal:enemy.enemyState1074?.receipts?.Zeal}:{})}:null;
   const weapon=W.vampiricSwordCopy(game,hero);
   const effects=weapon&&W.vampiricLongswordFollowThrough(game,enemy,hero,result.damage,attack,context);
   const hpAfter=Number(enemy.hp),credited=hpAfter===0&&!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074;
@@ -45,7 +49,7 @@
   if(hpAfter===0)entry.t.enemies=entry.t.enemies.filter(unit=>unit!==enemy);
   context.log?.(`Arcane Barrier: ${enemy.name} suffers ${result.damage} damage after its Attack.`);
   return {enemyId,hpBefore,hpAfter,damage:result.damage,credited,heroHpBefore,heroHpAfter:Number(caster.hp),
-   ...(effects?{vampiric:{weapon,effects}}:{})};
+   ...(effects?{vampiric:{weapon,effects}}:{}),...(deepWounds?{deepWounds}:{})};
  }
  return {hero,cardId,cost,armor,proofField,offer,play,retaliate};
 });

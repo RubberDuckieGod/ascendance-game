@@ -2682,11 +2682,10 @@ function arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject){
    if(!isDeepStrictEqual(entry.request,request)){reject('This Arcane Barrier has already resolved.');return;}
    answer({arcaneBarrier1061:entry.settled.receipt});return;
   }
-  const prior=[...plays.values()].flatMap(({settled})=>{
-   const effects=settled?.receipt.retaliation?.vampiric?.effects;
-   return effects?[{hero,effects}]:[];
-  });
-  const result=arcaneBarrierRoom1061.settle(g,entry.proof,request,{immediate,prior,withRules:withEnemyRules1074});
+  const prior=[...plays.values()].map(({settled})=>settled?.receipt.retaliation).filter(Boolean);
+  // Brace can consume a protection on the original attacker before Barrier's retaliation.
+  const ignitions=[...(job.bracePlays?.values()||[])].map(play=>play.igniteProtection1061).filter(Boolean);
+  const result=arcaneBarrierRoom1061.settle(g,entry.proof,request,{immediate,prior,ignitions,withRules:withEnemyRules1074});
   if(!result){reject('Arcane Barrier must resolve against its original attacking Enemy.');return;}
   entry.request=clone3301(request);entry.settled=result;
   answer({arcaneBarrier1061:result.receipt});return;
@@ -2713,7 +2712,7 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
   return 'The Enemy job must apply the exact approved Arcane Barrier reactions.';
  if(!plays.size)return null;
  const zones=heroCardZones3310(next,rule.hero),prior=heroCardZones3310(before,rule.hero);
- const enemies=enemyMap3301(next),defeats=[];
+ const enemies=enemyMap3301(next),defeats=[],deepWounds=new Map();
  let blood,drain;
  for(const {settled:{receipt,requiresAbsent}} of plays.values()){
   const {cardUid,retaliation}=receipt,card=prior.hand.find(row=>row.uid===cardUid),copies=zones.discard.filter(row=>row.uid===cardUid);
@@ -2724,10 +2723,25 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
   if(retaliation?.credited)defeats.push({hero:rule.hero,enemyId:retaliation.enemyId,reaction:'Arcane Barrier',reward:{}});
   blood=retaliation?.vampiric?.effects?.blood||blood;
   drain=retaliation?.vampiric?.effects?.lifeDrain||drain;
+  if(retaliation?.deepWounds){
+   const previous=deepWounds.get(receipt.enemyId),current=retaliation.deepWounds;
+   deepWounds.set(receipt.enemyId,{applied:previous?.applied||current.applied,wardSpent:previous?.wardSpent||current.wardSpent,
+    zeal:current.zeal||previous?.zeal});
+  }
  }
  if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-plays.size*rule.cost)
   return 'Vaelis must pay the approved Arcane Barrier Actions.';
  if(enemyWorld1074.scope(before)===enemyWorld1074.scope(next)){
+  for(const [id,{applied,wardSpent,zeal}] of deepWounds){
+   const enemy=enemies.get(id)?.enemy;
+   if(!enemy||!(enemy.hp>0))continue;
+   const bleeding=statusRules33627.conditions(enemy).filter(condition=>statusRules33627.name(condition)==='Bleeding');
+   const duration=enemy.statusDurations33628?.Bleeding;
+   const persistent=duration?.duration===statusRules33627.definitions.byName.Bleeding.Duration&&duration.sources===undefined;
+   if(bleeding.length!==Number(applied)||applied&&!persistent||wardSpent&&statusRules33627.has(enemy,'Ward')||
+      zeal&&enemy.enemyState1074?.receipts?.Zeal!==zeal)
+    return 'The Enemy job must retain Arcane Barrier’s approved Bloodletter Axe effects.';
+  }
   const store=enemyWorld1074.state(next);
   const effects=blood&&store.effects.filter(effect=>enemyWorld1074.effectKey(effect)===enemyWorld1074.effectKey(blood));
   if(blood&&(effects.length!==1||!isDeepStrictEqual(effects[0],blood))||drain&&store.receipts.lifeDrain1061?.[rule.hero]!==drain.turn)
@@ -3271,7 +3285,9 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  }
  const priorUses=phaseDivineResolveUses1061(job);
  const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
+ let igniteProtection;
  const result=roomBrace1061.settle(g,play.counter,cmd.strike,priorUses,{withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,allowDragonfire,
+  onIgniteProtection:protection=>{igniteProtection=protection},
   flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job)});
  if(result.error){
   if(play.counter.maulWeapon||cmd.strike?.maulWeapon1061!==undefined){play.maulProofRejected=true;reject(result.error);}
@@ -3282,6 +3298,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  }
  delete play.maulProofRejected;
  if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
+ if(igniteProtection)play.igniteProtection1061=igniteProtection;
  play.strike=clone3301(cmd.strike);play.settled=result;
  if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
 }
@@ -6210,9 +6227,11 @@ wss.on('connection',ws=>{
    send(ws,{type,room:rn,from:'SERVER',revision:r.revision,data:{id:m.data?.id,reason:'The Quest changed. Refresh the current room state before taking another Action.',...questTransitionSnapshots33626(r)}});return;
   }
   const activeGame=gameFromRoom3300(r),entryReaction=automaticCountermeasure1061.pendingForced(activeGame);
+  const entrySourceRetry=entryReaction&&ws.role===entryReaction.sourceHero&&activeGame.mechanicsProcessed33621?.includes(m.data?.id)&&(
+   m.data?.op==='MAUL_PUSH_1061'&&m.data.offerId===entryReaction.entryId||
+   m.data?.op==='DRIVING_ASSAULT_CHOICE_1061'&&m.data.id===entryReaction.entryId);
   const entryReactionCommand=entryReaction&&m.type==='MECHANICS_COMMAND'&&(m.data?.op===automaticCountermeasure1061.forcedChoice||
-   m.data?.op==='MAUL_PUSH_1061'&&m.data?.offerId===entryReaction.entryId&&ws.role===entryReaction.sourceHero&&
-   activeGame.mechanicsProcessed33621?.includes(m.data.id));
+   entrySourceRetry);
   if(epochTypes33626.has(m.type)&&entryReaction&&!entryReactionCommand){
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',revision:r.revision,data:{id:m.data?.id,reason:'Mira must answer Automatic Countermeasure first.',...questTransitionSnapshots33626(r)}});return;
@@ -6561,6 +6580,11 @@ wss.on('connection',ws=>{
       if(rampageMove)return garrukRampage1061.move(trial,hero,cmd,context);
       return garrukRampage1061.strike(trial,hero,cmd,context);
      });
+     if(drivingChoice&&result.forcedEnemyEntry){
+      const entry=result.forcedEnemyEntry,enemy=enemyWorld1074.find(trial,entry.enemyId,false)?.en;
+      if(enemy&&automaticCountermeasure1061.recordForced(trial,enemy,{...entry,entryId:id,sourceHero:hero}))
+       result.countermeasurePending=true;
+     }
      if(!result.error&&(rampageMove||drivingMove||kaelBeyond&&result.enemyEntries1074?.length)){
       const [move]=result.enemyEntries1074;
       const [x,y]=move.fromKey.split(',').map(Number),[tx,ty]=move.toKey.split(',').map(Number);

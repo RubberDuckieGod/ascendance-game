@@ -34,17 +34,17 @@ async function open(page,wire=[],role='solo',accept=true){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascArcaneBarrier1061);
 }
-function seed({room,arcane}){
+function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[]}){
  init('Q003',room?['Aldric','Vaelis']:['Vaelis']);lobbyClose();
- const hero='Vaelis',sword='EQ007',stock=g.equipmentDecks.Epic,index=stock.indexOf(sword);
- if(index<0)throw Error('Expected the single physical Vampiric Longsword.');
- stock.splice(index,1);addInventoryItem(hero,sword,'equipment',1);equipInventoryItem(hero,'equipment:'+sword);
+ const hero='Vaelis',stock=g.equipmentDecks.Epic,index=stock.indexOf(weapon);
+ if(index<0)throw Error('Expected the single physical weapon.');
+ stock.splice(index,1);addInventoryItem(hero,weapon,'equipment',1);equipInventoryItem(hero,'equipment:'+weapon);
  const caster=ascStatusRules33627.body(g,hero);
  const card=[...caster.hand,...caster.deck,...caster.discard].find(row=>row.id==='H004-007');
- if(!card?.uid||card.cost!==1||g.equipped.Vaelis?.Weapon!==sword)throw Error('Missing the physical Barrier card or Longsword.');
+ if(!card?.uid||card.cost!==1||g.equipped.Vaelis?.Weapon!==weapon)throw Error('Missing the physical Barrier card or weapon.');
  const row=LOCS.find(location=>location.id===(arcane?'L068':'L052'));
  if(!row||row.traits.includes('Arcane')!==arcane)throw Error('Expected the printed Arcane or ordinary Location.');
- const enemy={...encounterEnemy320('E001'),enemyUid1074:'barrier-native-original',hp:1};
+ const enemy={...encounterEnemy320('E001'),enemyUid1074:'barrier-native-original',hp:enemyHp,conditions};
  g.tiles={'0,0':{...structuredClone(row),edges:{},enc:false,revealed:true,visited:true,revealResolved:true,enemies:[enemy]}};
  g.campaign.instanceId32537='native-arcane-barrier';
  const active=room?'Aldric':hero;
@@ -68,7 +68,7 @@ function view(uid){
  const caster=ascStatusRules33627.body(g,'Vaelis');
  return {round:g.round,caster:caster.hp,aldric:g.hp,held:caster.hand.some(row=>row.uid===uid),
   discard:caster.discard.filter(row=>row.uid===uid).length,actions:caster.actions,kills:g.heroKills3259?.Vaelis||0,
-  enemies:Object.values(g.tiles).flatMap(tile=>tile.enemies).map(enemy=>({id:enemy.roomEnemyId3301,uid:enemy.enemyUid1074,hp:enemy.hp})),
+  enemies:Object.values(g.tiles).flatMap(tile=>tile.enemies).map(enemy=>({id:enemy.roomEnemyId3301,uid:enemy.enemyUid1074,hp:enemy.hp,conditions:enemy.conditions})),
   blood:(g.enemyRules1074?.effects||[]).filter(effect=>effect.sourceId==='EQ007'&&effect.targetId==='Vaelis'),
   drain:g.enemyRules1074?.receipts?.lifeDrain1061?.Vaelis??null,log:g.adventureLog.slice(0,24)};
 }
@@ -132,6 +132,62 @@ test('Arcane Barrier native room protects Aldric and gives the original attacker
  }catch(error){
   const views=await Promise.all([aldric,vaelis].map(page=>page.evaluate(view,uid).catch(()=>null)));
   await info.attach('Arcane Barrier room',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()));}
+});
+
+for(const {label,enemyHp,conditions,afterHp,afterConditions,deepWounds} of [
+ {label:'wounds a surviving Goblin',enemyHp:3,conditions:[],afterHp:2,afterConditions:['Bleeding'],
+  deepWounds:{applied:true,wardSpent:false,rolls:{}}},
+ {label:'consumes Ward without applying Bleeding',enemyHp:3,conditions:['Ward'],afterHp:2,afterConditions:[],
+  deepWounds:{applied:false,wardSpent:true,rolls:{}}},
+ {label:'credits a lethal retaliation without applying Bleeding',enemyHp:1,conditions:[],afterHp:0,afterConditions:[]},
+])test(`Arcane Barrier native room Bloodletter Axe ${label}`,async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [aldric,vaelis]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ let uid;
+ try{
+  await Promise.all([open(aldric,wire,'Aldric'),open(vaelis,wire,'Vaelis')]);
+  const seeded=await aldric.evaluate(seed,{room:true,arcane:true,weapon:'EQ019',enemyHp,conditions});
+  uid=seeded.uid;
+  const room=`BLOODLETTERBARRIER-${Date.now()}`,file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
+  await join(aldric,room,'Aldric');await join(vaelis,room,'Vaelis');
+  const before=await aldric.evaluate(view,uid),original=before.enemies[0].id;
+  await pass(aldric);await vaelis.evaluate(()=>ascRoomTurn33618.claim());
+  await vaelis.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
+  const savedActions=(await vaelis.evaluate(view,uid)).actions;
+  await pass(vaelis);
+  const choice=vaelis.locator('#reactionOverlay');
+  await expect(choice).toContainText('attacks Aldric in Vaelis’s Location');
+  await expect(aldric.locator('#reactionOverlay')).toBeHidden();
+  await choice.getByRole('button',{name:'Play Arcane Barrier (1 Action)'}).click();
+  const defenderChoice=aldric.locator('#reactionOverlay');
+  await expect(defenderChoice).toContainText('is attacking Aldric');
+  expect(await aldric.evaluate(view,uid)).toMatchObject({actions:savedActions-1,discard:1,held:false,caster:6,kills:0});
+  await defenderChoice.locator('#declineReaction').click();
+  const expected={round:2,caster:6,kills:afterHp===0?1:0,discard:1,held:false,
+   enemies:afterHp>0?[{id:original,hp:afterHp,conditions:afterConditions}]:[]};
+  await expect.poll(()=>aldric.evaluate(view,uid),{timeout:18000}).toMatchObject(expected);
+  const final=await aldric.evaluate(view,uid),hit=effectiveAttack(final.log);
+  expect(hit?.armor).toBe(seeded.armor+2);
+  expect(final.aldric).toBe(before.aldric-hit.damage);
+  const receipt=wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.arcaneBarrier1061?.retaliation)?.data.arcaneBarrier1061;
+  expect(receipt).toMatchObject({cardUid:uid,defender:'Aldric',enemyId:original,resolved:true,
+   retaliation:{enemyId:original,hpBefore:enemyHp,hpAfter:afterHp,damage:1,credited:afterHp===0,heroHpBefore:6,heroHpAfter:6}});
+  expect(receipt.retaliation.deepWounds).toEqual(deepWounds);
+  expect(wire.some(packet=>packet.type==='ROUND_RESOLVE_REJECTED')).toBe(false);
+  await vaelis.reload({waitUntil:'domcontentloaded'});await join(vaelis,room,'Vaelis');
+  await expect.poll(()=>vaelis.evaluate(view,uid)).toMatchObject(expected);
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(saved.arcaneBarrierProof1061).toBeUndefined();
+  const enemies=Object.values(saved.tiles).flatMap(tile=>tile.enemies);
+  expect(enemies.map(({hp,conditions})=>({hp,conditions})))
+   .toEqual(afterHp>0?[{hp:afterHp,conditions:afterConditions}]:[]);
+  expect(enemies[0]?.statusDurations33628?.Bleeding?.duration).toEqual(deepWounds?.applied?'Until removed.':undefined);
+ }catch(error){
+  const views=await Promise.all([aldric,vaelis].map(page=>page.evaluate(view,uid).catch(()=>null)));
+  await info.attach('Bloodletter Axe Arcane Barrier room',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()));}
 });

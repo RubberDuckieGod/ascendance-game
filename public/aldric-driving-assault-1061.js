@@ -107,7 +107,8 @@
   if(moved)context.log?.(`Driving Assault: ${target.en.name} moves to ${g.tiles[request.tileKey].name}.`);
   const hpAfter=Number(target.en.hp);
   return {drivingAssault:stage,enemyChanged1074:true,enemyDamage:moved?[{enemyId:stage.enemyId,hpBefore:beforeHp,
-   hpAfter,tileBefore:from,tileAfter:request.tileKey,removed:hpAfter===0}]:[]};
+   hpAfter,tileBefore:from,tileAfter:request.tileKey,removed:hpAfter===0}]:[],
+   ...(moved?{forcedEnemyEntry:{enemyId:stage.enemyId,from,to:request.tileKey}}:{})};
  }
  function preserve(before,after,{freshAttempt=false}={}){
   const stage=receipt(before);

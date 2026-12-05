@@ -623,6 +623,128 @@ test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original att
  assert.equal((await resumed.canonical()).data.game.heroRuntimeStates.Vaelis.hp,5);
 });
 
+for(const protectedTarget of [false,true])test(`Arcane Barrier verifies Bloodletter Axe in an authenticated Enemy phase with ${protectedTarget?'Ward':'a surviving attacker'}`,async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js');
+ const card={id:Barrier.cardId,uid:'bloodletter-barrier-room-card',name:'Arcane Barrier',cost:1,speed:'Reaction'};
+ const conditions=protectedTarget?['Ward','Slowed']:['Slowed'];
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{hp:3,conditions},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].traits=['Arcane'];
+  g.equipped.Vaelis={Weapon:'EQ019',Accessory:[]};g.inventory.Vaelis=[];
+  g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const choiceId='BLOODLETTER-ARCANE-BARRIER',hitId=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`;
+ const request=(socket,id,witness)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Vaelis',phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,arcaneBarrier1061:witness});
+ const offered=b.messages.length;
+ request(a,choiceId,{stage:'offer',cardUid:card.uid,enemyId,enemyKey:'0,0',defender:'Aldric',hitId});
+ assert.equal((await b.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data.hero,'Vaelis');
+ const accepted=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'barrier'});
+ await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId);
+ const witness={stage:'settle',choiceId,hitId,resolved:true,enemyHp:3,heroHp:4};
+ const settle=async(id,value)=>a.wait(request(a,id,value),m=>m.data?.id===id);
+ const proof=(await settle('BLOODLETTER-ARCANE-HIT',witness)).data.arcaneBarrier1061;
+ assert.equal(proof.retaliation.damage,1);
+ assert.equal(proof.retaliation.hpAfter,2);
+ assert.deepEqual(proof.retaliation.deepWounds,{applied:!protectedTarget,wardSpent:protectedTarget,rolls:{}});
+ assert.deepEqual((await settle('BLOODLETTER-ARCANE-REPLAY',witness)).data.arcaneBarrier1061,proof);
+ assert.equal((await settle('BLOODLETTER-ARCANE-CHANGED',{...witness,enemyHp:2})).type,'ENEMY_CHOICE_REJECTED1074');
+ const cast=Barrier.play(game,'Aldric',card.uid);
+ assert.deepEqual(Barrier.retaliate(game,enemy,{...cast,enemyId},{deepWounds:true}),proof.retaliation);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ game[Barrier.proofField]={[choiceId]:proof};
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const correctConditions=copy(enemy.conditions);
+ enemy.conditions=protectedTarget?['Slowed','Bleeding']:['Slowed'];
+ assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+ if(protectedTarget){
+  enemy.conditions=['Ward','Slowed'];
+  assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+ }
+ enemy.conditions=correctConditions;
+ if(!protectedTarget){
+  const duration=enemy.statusDurations33628.Bleeding;
+  const temporary='Until the start of its next activation.';
+  enemy.statusDurations33628.Bleeding={...duration,duration:temporary};
+  assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+  enemy.statusDurations33628.Bleeding={...duration,sources:[{duration:temporary}]};
+  assert.match((await commit()).data.reason,/approved Bloodletter Axe effects/);
+  enemy.statusDurations33628.Bleeding=duration;
+ }
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Barrier could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(one(rolledBack).hp,3);
+ assert.deepEqual(one(rolledBack).conditions,conditions);
+ assert.equal(rolledBack.heroRuntimeStates.Vaelis.hand[0].uid,card.uid);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(one(saved).hp,2);
+ assert.deepEqual(one(saved).conditions,protectedTarget?['Slowed']:['Slowed','Bleeding']);
+ assert.equal(one(saved).statusDurations33628?.Bleeding?.duration,protectedTarget?undefined:'Until removed.');
+ assert.equal(saved[Barrier.proofField],undefined);
+ assert.equal(saved.heroRuntimeStates.Vaelis.discard[0].uid,card.uid);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(one((await resumed.canonical()).data.game).conditions,one(saved).conditions);
+});
+
+test('A hosted Arcane Barrier Deep Wound follows Brace Ignite’s already spent Ward and Zeal',async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js');
+ const card={id:Barrier.cardId,uid:'barrier-after-brace',name:'Arcane Barrier',cost:1,speed:'Reaction'};
+ const brace={id:'H001-010',uid:'brace-before-barrier',name:'Brace',cost:2,speed:'Reaction'};
+ const {a,b}=await room('E109',{owner:'Aldric',peer:'Vaelis',enemy:{hp:9,conditions:['Ward']},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].traits=['Arcane'];
+  g.heroHand=[brace];g.equipped.Aldric.Weapon='EQ006';g.equipped.Vaelis={Weapon:'EQ019',Accessory:[]};g.inventory.Vaelis=[];
+  g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const game=(await a.canonical()).data.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const hitId=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`;
+ const request=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid:enemyId,
+  sourceHash1074:C.source.sha256,...details});
+ const choose=async(owner,id,option,at)=>{
+  await owner.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+  const resultAt=a.messages.length;
+  owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:option});
+  return a.wait(resultAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id);
+ };
+ const offerAt=b.messages.length;
+ request('SAME-HIT-BARRIER',{targetId:'Vaelis',arcaneBarrier1061:{stage:'offer',cardUid:card.uid,enemyId,enemyKey:'0,0',defender:'Aldric',hitId}});
+ await choose(b,'SAME-HIT-BARRIER','barrier',offerAt);
+ const braceAt=request('BEFORE-BARRIER-BRACE',{braceStage:'play',cardUid:brace.uid,generalActions:2,damage:7});
+ await choose(a,'BEFORE-BARRIER-BRACE','brace',braceAt);
+ const braceCounter=request('BEFORE-BARRIER-COUNTER',{braceStage:'counter',cardUid:brace.uid,hit:{heroHpBefore:12,heroHpAfter:8,heroKey:'0,0',enemyKey:'0,0'}});
+ await choose(a,'BEFORE-BARRIER-COUNTER','counter',braceCounter);
+ const expectedResult=(id,details)=>a.wait(request(id,details),m=>m.data?.id===id);
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Physical'};
+ const strike={enemyId,enemyHpBefore:9,enemyHpAfter:5,incoming:4,afterDamage:4,beforeState:{},heroConditions:[],
+  enemyConditions:['Ward'],attack,flamingLongswordRolls1061:{zeal:2}};
+ const ignition=await expectedResult('BEFORE-BARRIER-IGNITE',{braceStage:'settle',cardUid:brace.uid,strike});
+ assert.equal(ignition.data.flamingLongsword?.ignite,false);
+ const result=await expectedResult('SAME-HIT-WOUND',{targetId:'Vaelis',arcaneBarrier1061:{stage:'settle',choiceId:'SAME-HIT-BARRIER',hitId,
+  resolved:true,enemyHp:5,heroHp:4}});
+ assert.equal(result.type,'ENEMY_CHOICE_RESULT1074',result.data.reason);
+ assert.deepEqual(result.data.arcaneBarrier1061.retaliation.deepWounds,{applied:true,wardSpent:false,rolls:{}});
+ assert.equal(result.data.arcaneBarrier1061.retaliation.hpAfter,4);
+});
+
 test('A paid Arcane Ward verifies its Enemy entry, credited defeat, recovery and persisted round charge',async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
  const card={id:Ward.cardId,uid:'ROOM-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};

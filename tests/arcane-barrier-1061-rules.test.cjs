@@ -73,7 +73,70 @@ test('The room uses one Life Drain per Enemy activation across two paid Barrier 
  const initial=Room.settle(g,first,{hitId:first.hitId,resolved:true,enemyHp:2,heroHp:4}).receipt.retaliation;
  assert.equal(initial.heroHpAfter,5);assert.equal(initial.vampiric.effects.lifeDrain.healed,1);
  const follow=Room.settle(g,second,{hitId:second.hitId,resolved:true,enemyHp:1,heroHp:5},
-  {prior:[{hero:'Vaelis',effects:initial.vampiric.effects}]}).receipt.retaliation;
+  {prior:[initial]}).receipt.retaliation;
  assert.equal(follow.heroHpAfter,5);assert.equal(follow.vampiric.effects.lifeDrain,null);
  assert.equal(follow.vampiric.effects.blood.amount,1);assert.equal(follow.credited,true);
+});
+
+test('Arcane Barrier’s authorized Deep Wounds uses only Vaelis’s actual damage to its surviving attacker',()=>{
+ for(const {hp,conditions,wearer,expectedHealth,expected} of [
+  {hp:3,conditions:[],wearer:'Vaelis',expectedHealth:2,expected:{applied:true,wardSpent:false,rolls:{}}},
+  {hp:3,conditions:['Ward'],wearer:'Vaelis',expectedHealth:2,expected:{applied:false,wardSpent:true,rolls:{}}},
+  {hp:3,conditions:['Sanctified'],wearer:'Vaelis',expectedHealth:2,expected:{applied:false,wardSpent:false,rolls:{sanctified:6}}},
+  {hp:3,conditions:['Barrier'],wearer:'Vaelis',expectedHealth:3},
+  {hp:3,conditions:['Bleeding'],wearer:'Vaelis',expectedHealth:2},
+  {hp:3,conditions:[],wearer:'Aldric',expectedHealth:2},
+  {hp:1,conditions:[],wearer:'Vaelis',expectedHealth:0},
+ ]){
+  const {g,cast,enemy,neighbor}=setup({hp});
+  g.equipped.Vaelis={};g.equipped[wearer].Weapon='EQ019';
+  enemy.conditions=conditions;g.roomAuthority3300={};
+  const play=Room.offer(g,cast),witness={hitId:play.hitId,resolved:true,enemyHp:hp,heroHp:4};
+  const {receipt:{retaliation}}=Room.settle(g,play,witness,{random:()=>0.99});
+  assert.deepEqual(retaliation.deepWounds,expected);
+  assert.equal(retaliation.hpAfter,expectedHealth);
+  assert.equal(retaliation.credited,expectedHealth===0);
+  assert.equal(enemy.hp,hp);
+  assert.equal(W.S.has(neighbor,'Bleeding'),false);
+  const live=Barrier.retaliate(g,enemy,play,{deepWounds:true,deepWoundsRolls1061:retaliation.deepWounds?.rolls});
+  assert.deepEqual(live,retaliation);
+ }
+});
+
+test('A second Arcane Barrier cannot redo a first Deep Wounds and can apply after the first consumed Ward',()=>{
+ for(const guarded of [false,true]){
+  const {g,cast,enemy}=setup({hp:4});
+  g.equipped.Vaelis.Weapon='EQ019';
+  if(guarded)enemy.conditions=['Ward'];
+  const first=Room.offer(g,cast),second={...first,hitId:first.hitId.replace('/1','/2')};
+  const initial=Room.settle(g,first,{hitId:first.hitId,resolved:true,enemyHp:4,heroHp:4}).receipt.retaliation;
+  assert.equal(initial.deepWounds.applied,!guarded);
+  const follow=Room.settle(g,second,{hitId:second.hitId,resolved:true,enemyHp:3,heroHp:4},{prior:[initial]}).receipt.retaliation;
+  assert.equal(follow.hpAfter,2);
+  assert.deepEqual(follow.deepWounds,guarded?{applied:true,wardSpent:false,rolls:{}}:undefined);
+ }
+});
+
+
+test('Brace Ignite’s preceding Ward and Zeal consumption is projected into the same Enemy’s Arcane Barrier retaliation',()=>{
+ const Brace=require('../room-brace-reaction-1061.js');
+ const {g,cast,enemy}=setup({hp:9});
+ Object.assign(enemy,structuredClone(W.C.get('E109')),{enemyId:'E109',hp:9,conditions:['Ward']});
+ g.equipped.Vaelis.Weapon='EQ019';g.equipped.Aldric.Weapon='EQ006';
+ g.actions=2;g.heroHand=[{id:'H001-010',uid:'physical-brace'}];
+ const castPlay=Room.offer(g,cast),brace=Brace.play(g,cast.enemyId,'physical-brace');
+ const counter=Brace.counter(g,brace,{heroHpBefore:9,heroHpAfter:6,heroKey:'0,0',enemyKey:'0,0'});
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Physical'};
+ const strike={enemyId:cast.enemyId,enemyHpBefore:9,enemyHpAfter:5,incoming:4,afterDamage:4,beforeState:{},
+  heroConditions:[],enemyConditions:['Ward'],attack,flamingLongswordRolls1061:{zeal:2}};
+ const ignitions=[];
+ const result=Brace.settle(g,counter,strike,[],{onIgniteProtection:proof=>ignitions.push(proof)});
+ assert.equal(result.flamingLongsword.ignite,false);
+ assert.deepEqual(ignitions,[{enemyId:cast.enemyId,wardSpent:true,zeal:W.scope(g)}]);
+ const witness={hitId:cast.hitId,resolved:true,enemyHp:5,heroHp:4};
+ const approved=Room.settle(g,castPlay,witness,{ignitions,random:()=>assert.fail('Zeal was spent by Ignite')}).receipt.retaliation;
+ assert.deepEqual(approved.deepWounds,{applied:true,wardSpent:false,rolls:{}});
+ assert.equal(W.damageEnemy(g,enemy,4,attack,{flamingLongswordRolls:{zeal:2}}).damage,4);
+ assert.deepEqual(Barrier.retaliate(g,enemy,castPlay,{deepWounds:true}),approved);
+ assert.deepEqual(enemy.conditions,['Bleeding']);
 });

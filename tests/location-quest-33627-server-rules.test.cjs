@@ -217,29 +217,34 @@ test('actual room: Hidden Cache at Q003 Ancient Ruins transfers either printed E
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-test('actual room: each stocked gem comes from one paid Ancient Ruins Hidden Cache', { timeout: 28000 }, async () => {
+test('actual room: each stocked gem and LT113 Royal Seal come from one paid source-matched Hidden Cache', { timeout: 28000 }, async () => {
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-gem-source-room-')),p=await port(),sockets=[];
  const gems=['LT101','LT102','LT103','LT104'];
+ const sources=gems.map(item=>({item,tile:{id:'L005',name:'Ancient Ruins',type:'Ruins',terrain:'Ruins'}}));
+ sources.push({item:'LT113',quest:'Q011',tile:{id:'L025',name:'Treasure Vault',type:'Vault',terrain:'Fortress'}});
  let child;
  try {
-  for(const item of gems){
+  for(const {item,quest,tile} of sources){
    const g=game(false);
+   if(quest==='Q011'){
+    Object.assign(g.campaign,{currentQuest:quest,activeEvent:'WE004',questStatus:{[quest]:'Available'}});
+    g.tiles['0,0']={id:'L020',name:'Goblin Fortress Gate',terrain:'Fortress',edges:{E:true},enemies:[],revealed:true};
+   }
    g.activeHero='Aldric';
    g.lootDeck=[item];
-   g.tiles['1,0']={id:'L005',name:'Ancient Ruins',type:'Ruins',terrain:'Ruins',edges:{W:1},enemies:[],
-    visited:true,revealResolved:true,searchCount:0,searchLimit:2};
+   g.tiles['1,0']={...tile,edges:{W:1},enemies:[],revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:2};
    g.searchDeck=[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}];
    fs.writeFileSync(path.join(dir,item+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
   }
   child=await start(dir,p);
-  for(const item of gems){
+  for(const {item} of sources){
    const actor=await client(p,item,'Aldric');sockets.push(actor);
    const peer=await client(p,item,'Rowan');sockets.push(peer);
    for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
    assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
    const draw=()=>actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001']});
    assert.equal((await draw()).data.result.pending.card.id,'SD001');
-   const args={canonicalHiddenCache1061:true,id:'gem-cache-'+item};
+   const args={canonicalHiddenCache1061:true,id:'source-matched-cache-'+item};
    const reward=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args);
    assert.equal(reward.type,'EXPLORATION_COMMAND_ACK',reward.data.reason);
    assert.equal(reward.data.result.hiddenCacheReward.itemId,item);
@@ -256,6 +261,7 @@ test('actual room: each stocked gem comes from one paid Ancient Ruins Hidden Cac
    assert.equal(unchanged.actions,1);
    assert.deepEqual(unchanged.inventory.Aldric,paid.inventory.Aldric);
    assert.deepEqual(unchanged.lootDeck,[]);
+   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,item+'.json'),'utf8')).state.game.inventory.Aldric,paid.inventory.Aldric);
    for(const socket of [actor,peer])socket.close();
   }
  } finally {
