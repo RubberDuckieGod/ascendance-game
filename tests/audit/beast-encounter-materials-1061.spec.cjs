@@ -242,3 +242,106 @@ test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Gobl
   oil:{id:'LT193',kind:'loot',qty:1}});
  for(const id of ['LT075','LT056','LT065'])expect(await held(page,id)).toBe(0);
 });
+
+async function openBear(page){
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready()&&window.ascEnemyRuntime1074?.ready());
+}
+function stageBear({online=false}={}){
+ init('Q003',online?['Aldric','Lyra']:['Aldric']);
+ const forest=g.pool.find(tile=>tile.id==='L001'),card=ENCS.find(row=>row.id==='EN014');
+ const placement=legal(forest,heroPos('Aldric')).find(row=>row.dir==='E');
+ g.tiles['1,0']={...forest,edges:placement.edges,enc:false,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ g.pool=g.pool.filter(tile=>tile!==forest);
+ g.hero={x:1,y:0};g.actions=3;g.gold=400;
+ const weapons=g.equipmentDecks.Legendary;
+ if(!weapons.includes('EQ008'))throw Error('The prepared Hero needs the one physical Dragonsteel Longsword.');
+ weapons.splice(weapons.indexOf('EQ008'),1);
+ if(g.equipped.Aldric.Weapon)addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+ g.equipped.Aldric.Weapon='EQ008';
+ if(!g.lootDeck.includes('LT088'))throw Error('The fresh physical Cave Bear Paw is required.');
+ // Keep one matching copy in this prepared deck to isolate the result of the physical draw.
+ g.lootDeck=['LT084','LT088','LT001'];g.lootDiscard=[];
+ g.encDeck=[{...structuredClone(card),fixedSeverity:3}];g.encDiscard=[];
+ g.campaign.instanceId32537='native-bear-territory';g.adventureStarted32723=true;
+ if(!online)lobbySetMultiplayerControls('local','LOCAL-BEAR-TERRITORY','Aldric');
+ lobbyClose();render();
+ return serializableGameState();
+}
+async function bearDraw(page){
+ await page.evaluate(()=>startEncounter('Travel',{x:1,y:0,hero:'Aldric'}));
+ await expect(page.locator('#encName')).toHaveText('Bear Territory');
+ await expect(page.locator('#severity')).toContainText('3 (Fixed');
+ await page.locator('#resolveEnc').click();
+ await expect.poll(()=>page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>[enemy.workbookId,enemy.hp]))).toEqual([['E025',18]]);
+ await expect(page.locator('#beastEncounterReward1061')).toBeHidden();
+}
+const bearHealth=page=>page.evaluate(()=>g.tiles['1,0'].enemies.find(enemy=>enemy.workbookId==='E025')?.hp||0);
+async function bearAttack(page,witness=page){
+ for(let last=18,i=0;i<3&&last>0;i++){
+  await expect(page.locator('#attack')).toBeEnabled();
+  await page.locator('#attack').click();
+  await expect.poll(()=>bearHealth(witness)).toBeLessThan(last);
+  last=await bearHealth(witness);
+ }
+ expect(await bearHealth(witness)).toBe(0);
+}
+const bearReceipt=page=>page.evaluate(()=>Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN014'));
+async function bearJoin(page,room,hero){
+ await page.evaluate(({room,hero})=>{
+  lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect();
+ },{room,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+}
+
+test('Bear Territory pays 30 Gold after a normal solo Cave Bear fight and restores the settled choice',async({page})=>{
+ await openBear(page);await page.evaluate(stageBear,{});
+ await bearDraw(page);
+ await bearAttack(page);
+ const reward=page.locator('#beastEncounterReward1061');
+ await expect(reward).toContainText('Bear Territory reward');
+ await reward.getByRole('button',{name:'Gain 30 Gold',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>g.gold)).toBe(430);
+ await expect(reward).toBeHidden();
+ expect((await bearReceipt(page)).reward).toEqual({choice:'gold',gold:30,lootIds:[]});
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084','LT088','LT001']);
+ const saved=await page.evaluate(()=>buildSaveFile('Bear Territory settled'));
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+ await expect(reward).toBeHidden();
+ expect(await page.evaluate(()=>g.gold)).toBe(430);
+ expect((await bearReceipt(page)).stage).toBe('resolved');
+});
+
+test('Bear Territory shows the Loot choice only to its room owner and persists one Cave Bear Paw',async({browser})=>{
+ test.setTimeout(60000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const room='NATIVE-BEAR-'+Date.now();
+ try{
+  await Promise.all([openBear(owner),openBear(peer)]);
+  const state=await owner.evaluate(stageBear,{online:true});
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await bearJoin(owner,room,'Aldric');await bearJoin(peer,room,'Lyra');
+  await expect.poll(async()=>{
+   await owner.evaluate(()=>{if(!ascRoomTurn33618.state()?.turnHero)ascRoomTurn33618.claim()});
+   return owner.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  }).toBe('Aldric');
+  await bearDraw(owner);
+  await expect.poll(()=>bearHealth(peer)).toBe(18);
+  await bearAttack(owner,peer);
+  const reward=owner.locator('#beastEncounterReward1061');
+  await expect(reward.getByRole('button',{name:'Gain 30 Gold',exact:true})).toBeEnabled();
+  await expect(peer.locator('#beastEncounterReward1061')).toBeHidden();
+  await reward.getByRole('button',{name:'Draw one source-matched Loot card',exact:true}).click();
+  await expect.poll(()=>held(peer,'LT088')).toBe(1);
+  await expect(reward).toBeHidden();
+  expect((await bearReceipt(peer)).reward).toEqual({choice:'loot',gold:0,lootIds:['LT088']});
+  expect(await peer.evaluate(()=>({gold:g.gold,stock:g.lootDeck}))).toEqual({gold:400,stock:['LT084','LT001']});
+  await owner.reload({waitUntil:'domcontentloaded'});
+  await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  await bearJoin(owner,room,'Aldric');
+  await expect(owner.locator('#beastEncounterReward1061')).toBeHidden();
+  expect(await held(owner,'LT088')).toBe(1);
+  expect((await bearReceipt(owner)).stage).toBe('resolved');
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
