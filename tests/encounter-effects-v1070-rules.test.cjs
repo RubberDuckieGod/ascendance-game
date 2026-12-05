@@ -309,6 +309,22 @@ test('Wolf Pack awards one available source-matched Wolf Pelt or Fang only after
  }
 });
 
+test('Wolf Pack ignores unmatched Forest and Any stock even if no Wolf trophy remains',()=>{
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ assert.equal(merchant.salePrice(merchant.definition('LT079','loot')),5);
+ assert.equal(merchant.salePrice(merchant.definition('LT080','loot')),0);
+ const c=card('EN004'),g=fixture(c),sealed={id:'LT079',qty:1,sealed:true};
+ Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor']});
+ g.lootDeck=['LT041','LT001','LT084',sealed];
+ const battle=play(g,pending(c,3)).game;
+ for(const enemy of battle.tiles['0,0'].enemies)enemy.hp=0;
+ const [effect]=E.settleBeastRewards(battle,{random:()=>0});
+ assert.deepEqual(effect.lootIds,[]);
+ assert.deepEqual(battle.lootDeck,g.lootDeck);
+ assert.deepEqual(battle.inventory,g.inventory);
+ assert.deepEqual(E.settleBeastRewards(battle),[]);
+});
+
 test('Beastmaster Hunt grants 35 Gold and one matched physical trophy after its printed roster, with scoped Beast Movement',()=>{
  const encounter=card('EN025'),W=require('../public/enemy-world-v1074.js');
  const lineups=[
