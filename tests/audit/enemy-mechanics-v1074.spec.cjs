@@ -98,7 +98,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -780,6 +780,44 @@ for(const scenario of [
    expect(choices[1]).toContain('First Other Raider');
   }
   await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,final:await read(owner),choices,firstTyped},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ116 Channel adds the printed Attack at the caster’s current Location`,async({browser},info)=>{
+ const hero='Vaelis',weapon='EQ116',channel=multi?2:1;
+ const room=await setup(browser,{quest:multi?'Q014':'Q003',party:multi?[hero,'Aldric']:[hero],
+  turnActions:{Vaelis:5},equipped:{Vaelis:{Weapon:weapon}},searchLocation:multi?'L068':undefined,
+  cards:{Vaelis:['H004-001','H004-001']},enemies:[{id:'E001',patch:{hp:45,max:45}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const hero='Vaelis',unit=runtimeHeroState(hero),tile=g.tiles[ascEnemyWorld1074.key(ascStatusRules33627.position(g,hero))];
+  const enemy=ascEnemyWorld1074.all(g).find(q=>q.en.enemyUid1074==='fixture-E001-0')?.en;
+  return {round:g.round,tile:tile.id,traits:tile.traits,actions:unit.actions,weapon:g.equipped[hero].Weapon,
+   receipt:g.enemyRules1074?.receipts?.channelAttack1061?.[hero]??null,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),hp:enemy?.hp,
+   base:enemy?Math.max(0,extraAttack(hero)+Number(extraArcaneHere(hero))-effArmor(enemy)):null};
+ });
+ const bolt=()=>owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Bolt/}).first();
+ try{
+  const start=await read(owner);
+  expect(start).toMatchObject({weapon,hp:45,actions:5,receipt:null});
+  if(multi)expect(start).toMatchObject({tile:'L068',traits:expect.arrayContaining(['Arcane'])});
+  await owner.locator('#attack').click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:4,receipt:null});
+  const basic=await read(owner);
+  expect(basic.hp).toBeLessThan(start.hp);
+  await bolt().click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:3,hp:basic.hp-basic.base-channel,
+   discard:[start.hand[0]],receipt:{round:start.round,cardUid:start.hand[0]}});
+  const first=await read(owner);
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({hp:first.hp,receipt:first.receipt});
+  await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject({hp:first.hp,receipt:first.receipt,discard:[start.hand[0]]});
+  await bolt().click();
+  const final={actions:2,hp:first.hp-first.base,receipt:first.receipt,discard:start.hand};
+  await expect.poll(()=>read(owner)).toMatchObject(final);
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({hp:final.hp,receipt:first.receipt,discard:start.hand});
+  await info.attach('channeling-staff-native',{body:JSON.stringify({start,basic,first,final},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

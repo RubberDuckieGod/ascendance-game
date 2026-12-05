@@ -39,6 +39,7 @@ function fixture(kind){
  for(const h of partyHeroes()){const p=h==='Aldric'?g.hero:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:runtimeHeroState(h);p.x=1;p.y=0}
  Object.assign(q003State(),{watchtowerRevealed:true,spawned:true,beaconLit:kind==='victory',resolved:false,armoryOpened3304:false,vaultKeyClaimed3304:false});
  g.partyQuestItems=[];g.lootDeck=g.lootDeck.filter(id=>id!=='LT118');g.equipmentDecks={Common:['EQ001'],Uncommon:[],Rare:[],Epic:[],Legendary:[]};
+ if(kind==='beacon')g.lootDeck=g.lootDeck.filter(id=>id!=='LT126');
  g.pool=g.pool.filter(t=>t.id!=='L017');
 }
 async function open(page,url,errors){
@@ -175,6 +176,48 @@ async function rejoin(room,server){
  await page.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Rowan');mpConnect()},room.code);
  await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1');return page;
 }
+for(const mode of ['offline solo','online two clients'])test(`Q003 Beacon Crystal: ${mode}, pay, earn, then clear the Watchtower and restore the save`,async({browser},info)=>{
+ test.setTimeout(75000);const server=await isolatedServer();let room;
+ const summary=()=>({
+  actions:heroActionCount('Rowan'),lit:g.campaign.q003.beaconLit,receipt:g.campaign.q003.beaconReceipt1061,
+  status:g.campaign.questStatus.Q003,crystals:g.partyQuestItems.filter(id=>id==='LT126').length,
+  defenders:g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).length,
+ });
+ try{
+  room=await setup(browser,server,mode,'beacon');let page=room.pages[0];
+  const button=page.locator('#lightBeacon');
+  await expect(button).toHaveText('Light Beacon · 2 Actions');await expect(button).toBeEnabled();
+  expect(await page.evaluate(summary)).toMatchObject({actions:3,lit:false,status:'Available',crystals:0,defenders:1});
+  await button.click();
+  await expect.poll(()=>page.evaluate(summary)).toMatchObject({actions:1,lit:true,status:'Available',crystals:1,defenders:1,
+   receipt:{hero:'Rowan',tileKey:'1,0',cost:2,crystal:'awarded'}});
+  await expect(button).toBeDisabled();
+  await page.evaluate(()=>openInventory());await expect(page.locator('#questItemsList')).toContainText('Beacon Crystal');
+  await page.evaluate(()=>closeInventory());
+  if(room.online){
+   await expect.poll(()=>room.pages[1].evaluate(summary)).toMatchObject({lit:true,crystals:1,defenders:1,status:'Available'});
+   expect((await canonical(page)).campaign.q003BeaconCrystal1061).toMatchObject({item:'LT126',source:'reserved',cost:2});
+  }
+  await expect(page.locator('#attack')).toBeEnabled();await page.locator('#attack').click();
+  await expect.poll(()=>page.evaluate(summary)).toMatchObject({lit:true,status:'Completed',crystals:1,defenders:0});
+  if(room.online){
+   page=await rejoin(room,server);
+   const saved=await canonical(page);
+   expect(saved.campaign.questStatus.Q003).toBe('Completed');expect(saved.partyQuestItems.filter(id=>id==='LT126')).toEqual(['LT126']);
+  }else{
+   const saved=await page.evaluate(()=>buildSaveFile('Paid Beacon audit'));
+   await page.reload();await page.waitForFunction(()=>window.ascLocationQuest33627?.renderBeacon);
+   await page.evaluate(save=>applyLoadedSave(save),saved);
+  }
+  await expect.poll(()=>page.evaluate(summary)).toMatchObject({lit:true,status:'Completed',crystals:1,defenders:0});
+  expect(room.errors).toEqual([]);
+ }finally{
+  if(room)for(const [i,page] of room.pages.entries())if(!page.isClosed())
+   await info.attach('beacon-client-'+i,{body:JSON.stringify(await page.evaluate(summary).catch(error=>({error:String(error)}))),contentType:'application/json'});
+  await info.attach('isolated-server',{body:server.log(),contentType:'text/plain'});
+  if(room)await room.close();await server.close();
+ }
+});
 for(const mode of ['offline solo','online one Hero','online two clients'])for(const kind of ['armory','victory'])test(`Q003 armory: ${mode}, ${kind==='victory'?'last Raider completes Quest before opening':'open during active Quest'}`,async({browser},info)=>{
  test.setTimeout(75000);const server=await isolatedServer();let room;const measured={mode,kind};
  try{

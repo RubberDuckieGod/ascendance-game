@@ -99,6 +99,30 @@ test('A counter Basic Attack with the equipped Hexwood Wand carries Shadow damag
  assert.equal(Counter.settle(game,approved,proof).damage,3);
 });
 
+test('EQ116 Channel applies once to damage from each authenticated post-damage Reaction card',()=>{
+ for(const [hero,arcane,immediate] of [['Kael',false,false],['Garruk',true,false],['Lucien',true,true]]){
+  const game=state(hero,false);
+  game.equipped[hero].Weapon='EQ116';
+  if(arcane)Object.assign(game.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane']});
+  const offered=Counter.offer(game,{...request(game,hero),immediate}),bonus=arcane?2:1;
+  const proof=strike(hero);
+  proof.attack.channelAttack1061={round:2,cardUid:offered.cardUid,minimum:0,withoutBonus:3};
+  proof.enemyHpAfter-=bonus;proof.afterDamage+=bonus;
+  const before=structuredClone(game),settled=Counter.settle(game,offered,proof);
+  const receipt={round:2,cardUid:offered.cardUid,eventId:proof.attack.eventId};
+  assert.equal(settled.error,undefined);
+  assert.equal(settled.afterHp,proof.enemyHpAfter);
+  assert.deepEqual(settled.channelAttack1061,{hero,scope:World.scope(game),receipt});
+  assert.deepEqual(game,before);
+  assert.match(Counter.settle(game,offered,strike(hero)).error,/Channel requires/);
+  const forged=structuredClone(proof);forged.attack.channelAttack1061.cardUid='other-copy';
+  assert.match(Counter.settle(game,offered,forged).error,/Channel requires/);
+  World.takeChannelAttack(game,hero,receipt,receipt.eventId);
+  assert.match(Counter.settle(game,offered,proof).error,/Channel requires/);
+  assert.equal(Counter.settle(game,offered,strike(hero)).afterHp,3);
+ }
+});
+
 test('No Ember receipt is created if the base counter deals zero or already defeats its Enemy',()=>{
  const hero='Lucien',game=state(hero),approved=Counter.offer(game,request(game,hero)),proof=strike(hero);
  for(const damage of [0,6]){

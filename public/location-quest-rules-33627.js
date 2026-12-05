@@ -10,6 +10,9 @@
 })(globalThis,(enemyWorld,lootDefinitions,lootStockRules)=>{
 'use strict';
 const keyId='LT118',questId='Q003',locationId='L017';
+const crystalId='LT126',beaconOp='LIGHT_Q003_BEACON',beaconReceiptField='beaconReceipt1061',crystalReceiptField='q003BeaconCrystal1061';
+const beaconTravelEffect='Q003: during WE002 reduce the first Travel Encounter by 1 Goblin Scout.';
+const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g?.lyra:h==='Seraphine'?g?.seraphine:g?.heroRuntimeStates?.[h]||g?.extraHeroes?.[h];
 const pos=(g,h)=>h==='Aldric'?g?.hero:body(g,h);
@@ -33,6 +36,99 @@ function q054SaltCryptPassage(g,fromKey,toKey){
   world.edges(g,fromKey).some(edge=>edge.key===toKey&&!edge.blocked&&!edge.fractured);
 }
 function append(g,message){g.adventureLog??=[];g.adventureLog.unshift(message);if(g.adventureLog.length>1000)g.adventureLog.length=1000}
+function beaconActive(g){return active(g)&&(g.campaign.questStatus?.Q003??'Available')==='Available'&&!qstate(g)?.resolved}
+function beaconTile(g){
+ return Object.entries(g?.tiles||{}).find(([,tile])=>tile.id===locationId&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown);
+}
+function beaconLit(g){return !!(qstate(g)?.beaconLit||beaconTile(g)?.[1].beaconLit)}
+function beaconCost(g){return Number(g.round)>0&&g.q003BeaconDiscountRound===Number(g.round)?1:2}
+function grantBeaconInstructions(g){
+ if(!beaconActive(g))return false;
+ g.q003BeaconDiscountRound=Number(g.round||1);
+ append(g,'Beacon Instructions: Fallen Watchtower Beacon costs 1 fewer Action this round.');
+ return true;
+}
+function beaconEligibility(g,h){
+ if(!beaconActive(g))return {reason:'The Watchtower Beacon can be lit during an active Q003 attempt.'};
+ if(beaconLit(g))return {reason:'The Watchtower Beacon is already lit.'};
+ const hero=body(g,h),position=pos(g,h),tower=beaconTile(g);
+ if(!party(g).includes(h)||!hero||Number(hero.hp||0)<=0)return {reason:'A living participating Hero is required.'};
+ if(g.phase!=='Hero Phase'||g.passedHeroes32521?.[h])return {reason:'Light the Beacon during your Hero turn.'};
+ const statusError=statusRules()?.actionError(hero);if(statusError)return {reason:statusError};
+ if(!tower||!qstate(g)?.watchtowerRevealed)return {reason:'Fallen Watchtower has not been revealed.'};
+ if(!position||tower[0]!==`${position.x},${position.y}`)return {reason:'Move to Fallen Watchtower to light the Beacon.'};
+ const cost=beaconCost(g);
+ if(Number(hero.actions||0)-Number(hero.attackOnlyActions||0)<cost)return {reason:`Lighting the Beacon requires ${cost} general Action${cost===1?'':'s'}.`};
+ return {cost,tileKey:tower[0]};
+}
+function isCrystal(item){return (typeof item==='string'?item:item?.id)===crystalId}
+function crystalOutsideStock(g){
+ const stash=(g.campaign.partyStash1061?.items||[]).map(row=>row?.item);
+ return [g.partyQuestItems,g.lootDiscard,stash,...Object.values(g.inventory||{})]
+  .some(rows=>Array.isArray(rows)&&rows.some(isCrystal));
+}
+function crystalStock(g){
+ if(g.fixedLootDeck||g.sealedLootDeck||g.scriptedLootDeck)return null;
+ const deck=Array.isArray(g.lootDeck)?g.lootDeck:[],indices=Object.keys(deck).filter(index=>isCrystal(deck[index]));
+ // Standard Loot Decks omit Quest Items. This named source has one reserved copy.
+ if(!indices.length)return {source:'reserved'};
+ if(indices.length!==1)return null;
+ const index=Number(indices[0]),row=deck[index];
+ if(typeof row==='object'&&(row.sealed||row.scripted||row.fixed||Number(row.qty??1)!==1))return null;
+ return {source:'deck',index};
+}
+function lightBeacon(g,h,commandId){
+ const allowed=beaconEligibility(g,h);if(allowed.reason)return {error:allowed.reason};
+ const {cost,tileKey}=allowed,q=qstate(g),round=Number(g.round||1),hero=body(g,h);
+ const held=!!g.campaign[crystalReceiptField]||crystalOutsideStock(g),stock=held?null:crystalStock(g);
+ hero.actions=Number(hero.actions)-cost;
+ q.beaconLit=true;g.tiles[tileKey].beaconLit=true;
+ const receipt={commandId,hero:h,round,tileKey,cost,crystal:stock?'awarded':held?'already accounted for':'unavailable'};
+ q[beaconReceiptField]=receipt;
+ append(g,`Q003 OBJECTIVE: ${h} spends ${cost} Action${cost===1?'':'s'} and lights the Beacon. Goblin Scouts lose 1 Movement for the remainder of the Quest.`);
+ if(stock){
+  if(stock.source==='deck')g.lootDeck.splice(stock.index,1);
+  (g.partyQuestItems??=[]).push(crystalId);
+  g.campaign[crystalReceiptField]={...receipt,item:crystalId,source:stock.source};
+  append(g,'QUEST ITEM FOUND — LT126 Beacon Crystal.');
+ }
+ return {cost,beacon:copy(receipt),item:stock?crystalId:null,heroChanged:true,patchChanged:true,resourceChanged:!!stock};
+}
+function beaconLightReceipt(g){return qstate(g)?.[beaconReceiptField]||null}
+function beaconVictory(g){
+ const tower=beaconTile(g);
+ return !!(beaconActive(g)&&qstate(g)?.watchtowerRevealed&&beaconLit(g)&&tower&&!(tower[1].enemies||[]).some(enemy=>Number(enemy.hp)>0));
+}
+function constrainBeaconCrystal(before,next){
+ function retain(old,rows){
+  const prior=Array.isArray(old)?old:[],proposed=Array.isArray(rows)?rows:[];
+  if(!prior.some(isCrystal)&&!proposed.some(isCrystal))return rows;
+  const kept=proposed.filter(item=>!isCrystal(item));
+  for(const [index,item] of prior.entries())if(isCrystal(item))kept.splice(index,0,copy(item));
+  return kept;
+ }
+ for(const field of ['partyQuestItems','lootDeck','lootDiscard']){
+  const rows=retain(before[field],next[field]);if(rows!==undefined)next[field]=rows;
+ }
+ for(const h of new Set([...Object.keys(before.inventory||{}),...Object.keys(next.inventory||{})])){
+  const rows=retain(before.inventory?.[h],next.inventory?.[h]);if(rows!==undefined)(next.inventory??={})[h]=rows;
+ }
+}
+function preserveBeacon(before,next,{freshAttempt=false}={}){
+ if(!next.campaign)return;
+ const sameCampaign=!!before?.campaign&&String(before.campaign.instanceId32537||'')===String(next.campaign.instanceId32537||'');
+ if(sameCampaign&&before.campaign[crystalReceiptField])next.campaign[crystalReceiptField]=copy(before.campaign[crystalReceiptField]);
+ else delete next.campaign[crystalReceiptField];
+ if(sameCampaign)constrainBeaconCrystal(before,next);
+ const sameAttempt=sameCampaign&&!freshAttempt&&before.campaign.currentQuest===questId&&next.campaign.currentQuest===questId;
+ if(sameAttempt&&before.q003BeaconDiscountRound===Number(next.round))next.q003BeaconDiscountRound=before.q003BeaconDiscountRound;
+ else delete next.q003BeaconDiscountRound;
+ if(next.campaign.currentQuest!==questId)return;
+ const q=next.campaign.q003??={},lit=sameAttempt&&beaconLit(before),receipt=sameAttempt&&beaconLightReceipt(before);
+ q.beaconLit=lit;
+ if(receipt)q[beaconReceiptField]=copy(receipt);else delete q[beaconReceiptField];
+ for(const tile of Object.values(next.tiles||{}))if(tile.id===locationId){if(lit)tile.beaconLit=true;else delete tile.beaconLit}
+}
 function awardRaiderKey(g,hero,en,context={}){
  if(!active(g)||!raider(en))return {awarded:false};
  if(context.beforeHp!=null&&!(Number(context.beforeHp)>0)||Number(en.hp)>0&&!context.removed)return {awarded:false};
@@ -149,7 +245,7 @@ function constrainKeyResources(g,res){
  return res;
 }
 function preserve(before,next,context={}){
- if(next)preserveExplorationRelics(before,next,context);
+ if(next){preserveExplorationRelics(before,next,context);preserveBeacon(before,next,context)}
  if(!before||!next||before.campaign?.currentQuest!==next.campaign?.currentQuest||String(before.campaign?.instanceId32537||'')!==String(next.campaign?.instanceId32537||''))return next;
  // Only the server's validated failed-Quest reset may start a fresh attempt
  // with the same campaign and Quest IDs. Completion also advances the Day,
@@ -1021,5 +1117,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
+return {q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,beaconOp,beaconTravelEffect,beaconLit,beaconCost,grantBeaconInstructions,beaconEligibility,lightBeacon,beaconLightReceipt,beaconVictory,constrainBeaconCrystal,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,metadata,constrainKeyResources,preserve};
 });

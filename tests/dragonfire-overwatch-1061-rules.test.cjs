@@ -80,6 +80,24 @@ test('The approved Overwatch uses Shadow damage when Rowan wields the Hexwood Wa
  assert.equal(Overwatch.settle(game,approved,{...hit,attack:{...hit.attack,weaponAttack:true,damageType:'Shadow'}}).baseHp,3);
 });
 
+test('EQ116 Overwatch uses Channel on its exact Reaction when no Dragonfire Ember is carried',()=>{
+ const game=state(),hero='Rowan';
+ game.equipped[hero].Weapon='EQ116';game.inventory[hero]=[];
+ Object.assign(game.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+ const approved=Overwatch.offer(game,request);
+ assert.equal(approved.channelOverwatch1061,true);
+ const proof=structuredClone(hit),receipt={round:2,cardUid:card.uid,eventId:proof.attack.eventId};
+ proof.enemyHpAfter=1;proof.afterDamage=5;
+ proof.attack.channelAttack1061={round:2,cardUid:card.uid,minimum:0,withoutBonus:3};
+ const result=Overwatch.settle(game,approved,proof);
+ assert.deepEqual(result,{targetId:'raider',baseHp:1,afterHp:1,channelAttack1061:{hero,scope:World.scope(game),receipt}});
+ assert.match(Overwatch.settle(game,approved,hit).error,/Channel requires/);
+ proof.attack.channelAttack1061.cardUid='another-copy';
+ assert.match(Overwatch.settle(game,approved,proof).error,/Channel requires/);
+ World.takeChannelAttack(game,hero,receipt,receipt.eventId);
+ assert.deepEqual(Overwatch.settle(game,approved,hit),{targetId:'raider',baseHp:3,afterHp:3});
+});
+
 test('Zero damage and a lethal base Overwatch leave Dragonfire unused',()=>{
  const game=state(),approved=Overwatch.offer(game,request);
  assert.equal(Overwatch.settle(game,approved,{...hit,enemyHpAfter:6,incoming:0,afterDamage:0}),null);
