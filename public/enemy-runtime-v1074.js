@@ -717,9 +717,13 @@ async function resolveAttack(en,target,meta={}){
  d=distance(p.x,p.y,target.x,target.y);const effectiveEnemyRange=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
  const h=ctx.heroes.find(h=>h.id===target.id),ranged=B.attackKind?B.attackKind(ctx.enemy,d)==='ranged':range>0;
  const attack={...meta,isAttack:true,ranged,melee:!ranged,damageType:W.enemyAttackDamageType1061(en,meta)};
- const mods=W.attackMods(gg,en,h,attack,options());
+ const attackAgainst=defender=>{
+  const mods=W.attackMods(gg,en,defender,attack,options());
+  return {mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),
+   ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor)};
+ };
  let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false,barrier=null;
- const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor),before:heroCurrentHp(target.id)};S.breakConcealment(en);
+ const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,...attackAgainst(h),before:heroCurrentHp(target.id)};S.breakConcealment(en);
  const armorFor=(id,baseArmor)=>{
   const ignoreArmor=enemyArmorIgnore322(en,p);
   const defenseSuppressed=suppressed(id);
@@ -740,8 +744,15 @@ async function resolveAttack(en,target,meta={}){
    if(d<=effectiveEnemyRange){
    let targetTile=g.tiles[key(target.x,target.y)],hasCover=ranged&&locationGrantsCover(targetTile);
    if(hasCover)log(`COVER: ${target.name} has terrain Cover at ${targetTile.name}.`);
-   const die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6)),atk=enemyAttackValue322(en,p,target);
-   const incomingArmor=armorFor(target.id,heroArmorValue(target.id));
+   const die=(enemyAttack.lastDie=1+Math.floor(Math.random()*6));
+   let atk=enemyAttackValue322(en,p,target),incomingArmor=armorFor(target.id,heroArmorValue(target.id));
+   const redirect=await knightsLongswordRedirect1061(gg,en,target.id,Math.max(1,die+atk-incomingArmor.armor),range,attack);
+   if(redirect){
+    target=heroTarget(redirect);
+    Object.assign(enemyAttack,attackAgainst(ctx.heroes.find(hero=>hero.id===redirect)),
+     {targetId:redirect,before:heroCurrentHp(redirect)});
+    atk=enemyAttackValue322(en,p,target);incomingArmor=armorFor(target.id,heroArmorValue(target.id));
+   }
    const beforeBarrier=Math.max(1,die+atk-incomingArmor.armor);
    if(hasCond(en,'Staggered')){
     removeCond(en,'Staggered');
@@ -844,6 +855,39 @@ async function resolveAttack(en,target,meta={}){
   if(resolvedAttack&&duelistRiposte)await offerDuelistRapierRiposte1061(gg,en,duelistRiposte);
   if(resolvedAttack)lavaVentAfterEnemyAttack(gg,en);
  }
+}
+async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack){
+ const rules=window.ascKnightsLongsword1061;
+ if(!rules)return null;
+ const owners=W.party(game).filter(hero=>hero!==victim&&S.wearWeapon(game,hero,'EQ005'));
+ if(!owners.length)return null;
+ const source=W.find(game,en,false),hitId=enemyHitId1061(en);
+ if(!source||!hitId)return null;
+ const loss={victim,hitId,sourceId:en.roomEnemyId3301||source.uid,range,damage};
+ const incoming={damageType:attack.damageType,isAttack:true,rangedAttack:attack.ranged,
+  meleeAttack:attack.melee,armorSuppressed:suppressed(victim),
+  minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,victim,attack.aegis)};
+ if(!S.heroDamage(copy(game),victim,damage,incoming))return null;
+ for(const hero of owners){
+  if(!rules.offer(game,hero,loss))continue;
+  let approved;
+  if(boundObjectiveRoom()){
+   const phaseTxnId=equipmentPhaseId();
+   if(!online()||!phaseTxnId||!en.roomEnemyId3301)continue;
+   const id=crypto.randomUUID(),route=enemyEntryRoutes1074.get(en);
+   const wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:en.roomEnemyId3301,targetId:hero,sourceHash1074:C.source.sha256,
+    holdTheLine1061:{...loss,sourceKey:source.key,route:route?.token===phaseTxnId?route.keys:undefined,
+     actions:Number(S.body(game,hero).actions)}});
+   approved=(await wait).holdTheLine;
+   if(!approved||G()!==game)continue;
+  }else if(!confirm(`Hold the Line — spend 1 saved Action to redirect ${en.name}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}?`))continue;
+  const receipt=rules.accept(game,hero,loss);
+  if(!receipt||approved&&JSON.stringify(receipt)!==JSON.stringify(approved))throw Error('Hold the Line could not settle its approved Reaction.');
+  log(`Hold the Line — ${heroDisplayName(hero)} spends 1 Action and becomes the target instead of ${heroDisplayName(victim)}.`);
+  return hero;
+ }
+ return null;
 }
 async function arcaneBarrierChoice1061(game,en,defender){
  const rule=window.ascArcaneBarrier1061,offer=rule?.offer(game,defender);
@@ -2742,7 +2786,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-009.SpellReflection','H005-017.Overwatch','H010-018.AutomaticCountermeasure','EQ034.TidalPull','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
