@@ -3395,10 +3395,12 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   const heldActions=Number(r.turnAuthority3300.actions.Aldric||0)-Number(job.braceActionsSpent||0)-Number(g.attackOnlyActions||0);
   const generalActions=Number.isSafeInteger(cmd.generalActions)?Math.min(heldActions,cmd.generalActions):0;
   if(generalActions<1||[...r.enemyChoices1074.values()].some(c=>c.jobToken===job.token&&c.braceStage==='play'&&!c.result)){answer({optionId:'decline'});return}
-  const held=generalActions>=2&&cmd.cardUid&&!plays.has(cmd.cardUid)&&(!immediate||immediateEnemyId===cmd.sourceUid)?roomBrace1061.play(g,cmd.sourceUid,cmd.cardUid):null;
-  const brace=held&&!held.error&&(immediate?roomBrace1061.immediatePlay(g,held,cmd.immediate):held);
+  // Enemy range checks initialize runtime fields. Keep them off the frozen immediate-job state.
+  const defenseGame=immediate?clone3301(g):g;
+  const held=generalActions>=2&&cmd.cardUid&&!plays.has(cmd.cardUid)&&(!immediate||immediateEnemyId===cmd.sourceUid)?roomBrace1061.play(defenseGame,cmd.sourceUid,cmd.cardUid):null;
+  const brace=held&&!held.error&&(immediate?roomBrace1061.immediatePlay(defenseGame,held,cmd.immediate):held);
   const canBrace=brace&&!brace.error;
-  const shield=cmd.shieldUid&&!job.braceShieldCards?.has(cmd.shieldUid)&&roomBrace1061.raiseShield(g,cmd.sourceUid,cmd.shieldUid,cmd.attack,{immediateEnemyId});
+  const shield=cmd.shieldUid&&!job.braceShieldCards?.has(cmd.shieldUid)&&roomBrace1061.raiseShield(defenseGame,cmd.sourceUid,cmd.shieldUid,cmd.attack,{immediateEnemyId});
   if(!canBrace&&!shield){answer({optionId:'decline'});return}
   const hitId=shield?.hitId??brace?.immediate?.hitId;
   const hits=job.aldricDefenseHits1061??=new Set();

@@ -402,6 +402,7 @@ for(const scenario of [
  save.tiles['1,0']={id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor'],edges:{W:true},enemies:[]};
  save.encDeck=[{...card,fixedSeverity:scenario.severity}];save.encDiscard=[];save.activeEncounter320=null;
  save.actions=3;Object.assign(save.lyra,{actions:3,x:1,conditions:scenario.hidden?['Hidden']:[]});
+ if(scenario.severity===5)save.heroHand=[{id:'H001-007',name:'Raise Shield',speed:'Reaction',cost:1,uid:'sweep-raise-shield'}];
  const file=path.join(dir,room+'.json');
  fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
  let child;
@@ -447,6 +448,17 @@ for(const scenario of [
     assert.equal(job.enemyId,group[i].roomEnemyId3301);
     assert.equal(job.effect.sourceId,'EN023');
     const state=structuredClone(job.state),game=state.game,enemy=W.find(game,job.enemyId).en;
+    if(i===0){
+     const sourceUid=enemy.enemyUid1074||enemy.roomEnemyId3301;
+     const choiceId='wolf-rider-raise-shield';
+     const hitId=`${W.phaseToken(game)}:${sourceUid}:1/1`;
+     const defense=(await owner.wait(owner.send('ENEMY_CHOICE_REQUEST1074',{id:choiceId,
+      phaseTxnId:job.token,sourceHash1074:job.sourceHash1074,sourceUid:job.enemyId,braceStage:'play',
+      shieldUid:'sweep-raise-shield',generalActions:3,damage:1,attack:{hitId,heroKey:'0,0',enemyKey:'0,0'}}),
+     match('ENEMY_CHOICE_OFFER1074'))).data;
+     assert.ok(defense.options.some(option=>option.id==='raise-shield'));
+     await owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',{id:choiceId,optionId:'decline'}),match('ENEMY_CHOICE_RESULT1074'));
+    }
     const serial=enemy.statusEnemySerial33627=Number(enemy.statusEnemySerial33627||0)+1;
     const turnToken=`wolf-rider-test:${job.enemyId}:${serial}`;
     S.start(enemy,{token:turnToken,round:game.round});

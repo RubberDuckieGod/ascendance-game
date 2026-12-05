@@ -381,7 +381,11 @@ function seedWolfRiderSweep({hidden,hosted}){
  g.tiles['2,0']={...other,edges:{W:true},enc:false,visited:true,revealed:true,revealResolved:true,enemies:[unrelated]};
  g.pool=g.pool.filter(tile=>![forest.id,other.id].includes(tile.id));
  g.encDeck=[{...card,fixedSeverity:hidden?7:5}];g.encDiscard=[];
- g.gold=100;g.hp=heroMaxHp('Aldric');g.actions=3;g.heroHand=[];
+ g.gold=100;g.hp=heroMaxHp('Aldric');g.actions=3;
+ const defenseIds=new Set(['H001-007','H001-010']);
+ const defense=[...g.heroHand,...g.heroDeck].filter(card=>defenseIds.has(card.id));
+ if(defense.length<2)throw Error('Aldric’s printed defense cards are missing.');
+ g.heroHand=defense;g.heroDeck=g.heroDeck.filter(card=>!defenseIds.has(card.id));
  g.campaign.activeEvent='WE001';g.campaign.instanceId32537='wolf-rider-sweep-native';
  if(hosted){
   const rowan=runtimeHeroState('Rowan');
@@ -401,6 +405,8 @@ function wolfRiderView(){
   rows,hidden:partyHeroes().includes('Rowan')&&heroHasCondition('Rowan','Hidden'),
   activations:game.adventureLog.filter(message=>message.includes('immediately activates (Wolf Rider Sweep)')),
   returned:(window.promptPackets||[]).filter(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074').length,
+  defenseOffers:(window.promptPackets||[]).filter(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.braceStage==='play').length,
+  attacks:game.adventureLog.filter(message=>message.includes('ENEMY ATTACK')&&message.includes('Goblin Wolf Rider')),
   errors:(window.promptPackets||[]).filter(packet=>['ENEMY_ACTIVATION_REJECTED1074','ENEMY_ACTIVATION_ERROR1074'].includes(packet.type)).map(packet=>packet.data.reason||packet.data.error)};
 }
 
@@ -423,6 +429,14 @@ for(const scenario of [
  try{
   await open(owner,server,errors);
   if(peer)await open(peer,server,errors);
+  for(const page of peer?[owner,peer]:[owner])await page.evaluate(()=>{
+   window.sweepOutgoing=[];
+   const sendBefore=mpSend;
+   mpSend=function(type,data){
+    if(/ENEMY_ACTIVATION|REACTION|HERO_STATE|TURN_COMMAND/.test(type))sweepOutgoing.push({type,error:data?.error});
+    return sendBefore.apply(this,arguments);
+   };
+  });
   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEncounterEffectsRuntime1070?.ready());
   const state=await owner.evaluate(seedWolfRiderSweep,scenario);
   if(scenario.hosted){
@@ -453,7 +467,9 @@ for(const scenario of [
    returned:scenario.hosted?2:0});
   const early=await read();
   expect(early.activations).toHaveLength(2);
-  expect(early.hp).toBeLessThan(state.game.hp);
+  expect(early.hp).toBeLessThanOrEqual(state.game.hp);
+  expect(early.attacks.length).toBeGreaterThan(0);
+  if(scenario.hosted)expect(early.defenseOffers).toBeGreaterThan(0);
   expect(early.errors).toEqual([]);
   const arrival=owner.locator('#firstVisitDialog1061');
   if(await arrival.isVisible())await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
@@ -471,5 +487,13 @@ for(const scenario of [
   expect(normal.errors).toEqual([]);
   expect(errors).toEqual([]);
   await info.attach('wolf-rider-native-activations',{body:JSON.stringify({early,normal}),contentType:'application/json'});
+ }catch(error){
+  const clients=await Promise.allSettled((peer?[owner,peer]:[owner]).map(page=>page.evaluate(view=>({
+   view:(0,eval)('('+view+')')(),outgoing:sweepOutgoing,
+   dialogs:['#reactionOverlay','#firstVisitDialog1061'].map(selector=>({selector,visible:!!document.querySelector(selector)?.getClientRects().length,text:document.querySelector(selector)?.textContent?.trim()})),
+   incoming:promptPackets.filter(p=>/ENEMY_ACTIVATION|REACTION|HERO_STATE|TURN_COMMAND/.test(p.type)).map(p=>({type:p.type,reason:p.data?.reason,changedFields:p.data?.changedFields})),
+  }),wolfRiderView.toString())));
+  await info.attach('wolf-rider-native-diagnostic',{body:JSON.stringify({clients,errors,server:server.log(),events:(await (await fetch(server.url+'api/debug/events')).json()).events.filter(event=>event.kind.startsWith('ENEMY_ACTIVATION'))}),contentType:'application/json'});
+  throw error;
  }finally{await ownerContext.close();if(peerContext)await peerContext.close();await server.close()}
 });
