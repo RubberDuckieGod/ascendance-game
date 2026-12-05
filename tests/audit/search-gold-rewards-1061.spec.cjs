@@ -85,6 +85,9 @@ test('two clients finish Sealed Coffer after moving twice, and rejoin with its G
      traits:['Outdoor','Ruins'],searchCount:0,searchLimit:1,visited:true,revealed:true,enemies:[]});
     g.tiles['1,0']={id:'L001',name:'Forest Path',terrain:'Forest',type:'Wilderness',traits:['Outdoor','Forest'],
      edges:{W:true},visited:true,revealed:true,searchCount:0,searchLimit:1,enemies:[]};
+    // The room starts on a previously visited tile with its First Visit already used.
+    const travel=window.ascFirstVisit1061.store(g);
+    travel.entries.L005={id:'L005',key:'0,0',hero:'Rowan',stage:'used',round:1,arrived:true};
     g.gold=25;g.lootDeck=['LT133','LT033','LT002','LT002'];g.inventory.Rowan=[];
     g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD028'))];
     return result;
