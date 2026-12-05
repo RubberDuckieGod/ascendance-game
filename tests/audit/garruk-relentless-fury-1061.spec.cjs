@@ -1,0 +1,165 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs/promises'),os=require('node:os'),net=require('node:net'),path=require('node:path');
+const {spawn}=require('node:child_process'),{once}=require('node:events');
+let server;
+test.beforeAll(async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-relentless-fury-'));
+ const listener=net.createServer().listen(0,'127.0.0.1');await once(listener,'listening');
+ const port=listener.address().port;await new Promise(resolve=>listener.close(resolve));
+ const child=spawn(process.execPath,['--preserve-symlinks','server.js'],{cwd:path.join(__dirname,'../..'),
+  env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let output='';
+ for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{output=(output+data).slice(-8000)});
+ server={dir,child,url:`http://127.0.0.1:${port}/`};
+ await expect.poll(async()=>{if(child.exitCode!==null)throw Error(output);try{return (await fetch(server.url+'health')).ok}catch(_){return false}}).toBe(true);
+});
+test.afterAll(async()=>{
+ if(!server)return;
+ if(server.child.exitCode===null&&server.child.signalCode===null){const done=once(server.child,'exit');server.child.kill();await done}
+ await fs.rm(server.dir,{recursive:true,force:true});
+});
+async function visit(page){
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascLevel3360&&window.ascGarrukRelentlessFury1061);
+ await page.evaluate(()=>{
+  window.furyPackets=[];
+  const before=mpHandleMessage;
+  mpHandleMessage=function(packet){furyPackets.push(packet);return before.apply(this,arguments)};
+ });
+}
+async function join(page,room,hero){
+ await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+}
+function setup({local,useCard}){
+ init('Q003',['Garruk','Aldric']);lobbyClose();
+ if(local)lobbySetMultiplayerControls('local','LOCAL-RELENTLESS-FURY','Garruk');
+ Object.assign(g.campaign,{instanceId32537:'native-relentless-fury',downtime:false});
+ g.xp.Garruk=4400;g.levels.Garruk=9;g.activeHero='Garruk';g.round=2;g.adventureStarted32723=true;
+ const tile=g.tiles['0,0'];
+ const enemy=name=>({...encounterEnemy320('E001'),name,hp:50,max:50,maxHp:50,armor:0});
+ Object.assign(tile,{edges:{E:true},revealed:true,revealResolved:true,visited:true,
+  enemies:[enemy('Primary Raider'),enemy('Extra Raider')]});
+ const forest=LOCS.find(location=>location.id==='L001');
+ g.tiles['1,0']={...structuredClone(forest),edges:{W:true},revealed:true,revealResolved:true,visited:true,enemies:[enemy('Adjacent Raider')]};
+ g.pool=g.pool.filter(location=>location.id!=='L001');
+ const hero=runtimeHeroState('Garruk');
+ Object.assign(hero,{x:0,y:0,actions:1,hp:Math.floor(heroMaxHp('Garruk')/2),conditions:[]});
+ if(useCard){
+  const available=[...hero.hand,...hero.deck].find(card=>card.id==='H012-001');
+  if(!available)throw Error('The fixture needs an actual Savage Chop card.');
+  const otherCopies=hero.hand.filter(card=>card.id==='H012-001'&&card!==available);
+  hero.hand=hero.hand.filter(card=>!otherCopies.includes(card));
+  if(!hero.hand.includes(available)){
+   hero.deck=hero.deck.filter(card=>card!==available);
+   hero.hand.push(available);
+  }
+  hero.deck.push(...otherCopies);
+ }
+ const deck=g.equipmentDecks.Uncommon;
+ if(!deck.includes('EQ004'))throw Error('The fixture needs the available Steel Longsword.');
+ deck.splice(deck.indexOf('EQ004'),1);
+ const equipped=g.equipped.Garruk??={};
+ if(equipped.Weapon)addInventoryItem('Garruk',equipped.Weapon,'equipment',1);
+ Object.assign(equipped,{Weapon:'EQ004',Offhand:null,Shield:null,Accessory:[]});
+ Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
+  professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
+ const enemies=tile.enemies;tile.enemies=[];tile.facilities=['Enchanting Table'];
+ g.gold=50;
+ g.inventory.Garruk.push({key:'loot:LT069',id:'LT069',kind:'loot',qty:2},{key:'loot:LT064',id:'LT064',kind:'loot',qty:1});
+ if(ascDowntimeRules33622.act(g,'Garruk','Craft').error)throw Error('The etched weapon fixture needs the actual Craft activity.');
+ const target=ascDowntimeRules33622.craftState(g,'Garruk','CR183').targets?.find(row=>row.slot==='Weapon');
+ const mount=ascDowntimeRules33622.craft(g,'Garruk','CR183',{targetReference:target?.reference});
+ if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Garruk','EQ004')!==1)throw Error(mount.error||'The sword was not etched.');
+ g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;tile.enemies=enemies;
+ enemies[0].hp=1;
+ g.roomAuthority3300={version:'3.36.21',round:g.round,phase:'Hero Phase',turnHero:'Garruk',seq:4,activationSeq:1,
+  actions:{Garruk:1,Aldric:3},started:{Garruk:true,Aldric:false},passed:{Garruk:false,Aldric:false},
+  startSeqByHero:{Garruk:1,Aldric:0}};
+ render();
+ const state=serializableGameState();state.adventureStarted32723=true;
+ return state;
+}
+function state(){
+ return {fury:g.garrukRelentlessFury1061,kills:Number(g.heroKills3259?.Garruk||0),actions:runtimeHeroState('Garruk').actions,weapon:g.equipped.Garruk.Weapon,instance:g.equippedInstances1061.Garruk.Weapon.instanceId,
+  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp])))};
+}
+async function attack(page,followup,useCard){
+ const options=[];
+ let handled;
+ const extra=new Promise(resolve=>{handled=resolve});
+ const handler=async dialog=>{
+  const message=dialog.message(),isExtra=message.startsWith('Relentless Fury —');
+  options.push(message);
+  const name=isExtra?followup:'Primary Raider';
+  const choice=name===null?'0':message.split(/\r?\n|\\n/).find(line=>line.includes(name))?.match(/^\s*(\d+)\./)?.[1];
+  if(dialog.type()!=='prompt'){await dialog.dismiss();return;}
+  if(!choice){await dialog.dismiss();return;}
+  await dialog.accept(choice);
+  if(isExtra)handled(message);
+ };
+ page.on('dialog',handler);
+ try{
+  const button=useCard?page.locator('#runtimeHeroHand').getByRole('button',{name:/Savage Chop/}):page.locator('#attack');
+  await expect(button).toBeEnabled();
+  await button.click();
+  try{
+   await expect.poll(()=>options.some(message=>message.startsWith('Relentless Fury —')),{message:`Waiting for follow-up on ${followup||'decline'}`}).toBe(true);
+  }catch(error){error.message+='\nObserved dialogs: '+JSON.stringify(options);throw error}
+  const message=await extra;
+  expect(message).toContain('Extra Raider');
+  expect(message).not.toContain('Primary Raider');
+  expect(message).not.toContain('Adjacent Raider');
+ }finally{page.off('dialog',handler)}
+}
+for(const [online,useCard] of [[false,false],[true,false],[true,true]])test(`Relentless Fury holds a real last-Action ${useCard?'Savage Chop':'Basic Attack'} defeat and makes one exact etched Basic in ${online?'two clients':'solo'}`,async({browser},info)=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [garruk,peer]=await Promise.all(contexts.map(context=>context.newPage())),sent=[],errors=[];
+ garruk.on('pageerror',error=>errors.push(String(error)));
+ try{
+  garruk.on('websocket',socket=>socket.on('framesent',frame=>{
+   const packet=JSON.parse(frame.payload);
+   if(packet.type==='MECHANICS_COMMAND'&&packet.data.op==='GARRUK_RELENTLESS_FURY_1061')sent.push(packet.data);
+  }));
+  await visit(garruk);
+  const seed=await garruk.evaluate(setup,{local:!online,useCard}),room='RELENTLESSFURY'+Date.now();
+  if(peer){
+   await visit(peer);
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:seed}));
+   await join(garruk,room,'Garruk');await join(peer,room,'Aldric');
+  }
+  const before=await garruk.evaluate(state);
+  expect(before.actions).toBe(1);
+  const firstAttack=await garruk.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Garruk',{key:'0,0'}));
+  expect(firstAttack.breakdown.progression).toBe(1); // Pain into Power applies only to the original paid hit.
+  const unetchedFollowUp=firstAttack.attackValue-1;
+  const cardUid=useCard?await garruk.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-001')?.uid):null;
+  await attack(garruk,'Extra Raider',useCard);
+  await expect.poll(async()=>(await garruk.evaluate(state)).fury?.attack?.damage).toBeGreaterThan(0);
+  const after=await garruk.evaluate(state);
+  expect(after).toMatchObject({actions:0,weapon:'EQ004',instance:before.instance,
+   hp:{'Extra Raider':50-unetchedFollowUp-1,'Adjacent Raider':50},
+   fury:{offer:null,attack:{damage:unetchedFollowUp+1,etched:true,weapon:{id:'EQ004',instanceId:before.instance}}}});
+  expect(after.hp['Primary Raider']).toBeUndefined();
+  expect(after.kills).toBe(before.kills+1);
+  if(useCard)await expect.poll(()=>garruk.evaluate(uid=>runtimeHeroState('Garruk').discard.filter(card=>card.uid===uid).length,cardUid)).toBe(1);
+  expect(errors).toEqual([]);
+  if(peer){
+   expect(sent).toHaveLength(1);
+   expect(sent[0]).toMatchObject({offerId:after.fury.attack.primaryId,targetId:after.fury.attack.enemyId});
+   await expect.poll(()=>peer.evaluate(state)).toEqual(after);
+   await visit(garruk);await join(garruk,room,'Garruk');
+   await expect.poll(()=>garruk.evaluate(state)).toEqual(after);
+   await garruk.evaluate(command=>mpSend('MECHANICS_COMMAND',command),sent[0]);
+   await garruk.waitForFunction(id=>furyPackets.some(packet=>packet.data?.id===id&&
+    (packet.type==='MECHANICS_COMMAND_REJECTED'||packet.type==='MECHANICS_COMMAND_ACK'&&packet.data.duplicate)),sent[0].id);
+   await expect.poll(()=>peer.evaluate(state)).toEqual(after);
+  }
+ }catch(error){
+  const snapshot=await garruk.evaluate(()=>({log:g.adventureLog.slice(0,15),fury:g.garrukRelentlessFury1061,
+   turn:g.roomAuthority3300})).catch(()=>null);
+  await info.attach('Relentless Fury diagnostics',{contentType:'application/json',body:JSON.stringify({errors,snapshot})});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
