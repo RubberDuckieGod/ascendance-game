@@ -515,3 +515,62 @@ for(const scenario of [
   throw error;
  }finally{await ownerContext.close();if(peerContext)await peerContext.close();await server.close()}
 });
+
+for(const hosted of [false,true])test(`Watchtower Patrol native ${hosted?'hosted':'solo'} earns the printed deck reorder by defeating its Scout`,async({browser},info)=>{
+ const server=await isolatedServer(),errors=[],room='WATCHTOWERNATIVE'+Date.now();
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await open(owner,server,errors);if(peer)await open(peer,server,errors);
+  await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const state=await owner.evaluate(hosted=>{
+   init('Q003',hosted?['Aldric','Rowan']:['Aldric']);
+   const clearing=g.pool.find(tile=>tile.id==='L003'),pass=g.pool.find(tile=>tile.id==='L009');
+   g.tiles['0,0']={...clearing,visited:true,revealed:true,revealResolved:true,enemies:[]};
+   const route=legal(pass,heroPos('Aldric')).find(option=>option.dir==='E');
+   if(!route)throw Error('No authored Woodland Clearing–Rocky Pass connection.');
+   g.tiles['1,0']={...pass,edges:route.edges,enc:true,visited:false,revealed:true,revealResolved:true,enemies:[]};
+   g.pool=g.pool.filter(tile=>![clearing.id,pass.id].includes(tile.id));
+   const card=id=>structuredClone(ENCS.find(row=>row.id===id));
+   g.encDeck=[{...card('EN022'),fixedSeverity:1},card('EN030'),card('EN020'),card('EN017')];g.encDiscard=[];
+   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD001'))];
+   g.gold=37;g.campaign.activeEvent='WE001';g.campaign.instanceId32537='watchtower-patrol-native';
+   lobbyClose();render();
+   const checkpoint=serializableGameState();checkpoint.adventureStarted32723=checkpoint.game.adventureStarted32723=true;
+   return checkpoint;
+  },hosted);
+  if(hosted){
+   fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(owner,room,'Aldric');await join(peer,room,'Rowan');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  }else await owner.evaluate(()=>{lobbySetMultiplayerControls('local','WATCHTOWER-LOCAL','Aldric');lobbyClose()});
+  const snapshot=(game=g)=>({gold:game.gold,deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id),
+   roster:game.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.workbookId),owner:ascScoutPatrol1061.offer(game,'Aldric')?.cardId||null});
+  const read=()=>owner.evaluate(snapshot);
+  await owner.locator('.tile[data-key="1,0"] .tname').click();
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN022'&&pEnc.severity===1);
+  await owner.locator('#resolveEnc').click();
+  await expect.poll(read).toMatchObject({gold:37,roster:['E004'],deck:['EN030','EN020','EN017'],discard:[],owner:null});
+  const started=await read(),arrival=owner.locator('#firstVisitDialog1061');
+  if(await arrival.isVisible())await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
+  const scoutHealth=()=>owner.evaluate(()=>g.tiles['1,0'].enemies.find(enemy=>enemy.workbookId==='E004')?.hp||0);
+  for(let hp=await scoutHealth(),attacks=0;hp>0&&attacks<2;attacks++){
+   await expect(owner.locator('#attack')).toBeEnabled();
+   await owner.locator('#attack').click();
+   await expect.poll(scoutHealth).toBeLessThan(hp);
+   hp=await scoutHealth();
+  }
+  const panel=owner.locator('[data-scout-patrol-choice]');
+  await expect(panel).toContainText('Watchtower Patrol · Quiet Road → Forest Shrine');
+  await expect.poll(read).toMatchObject({gold:62,roster:[],deck:['EN030','EN020','EN017'],discard:[],owner:'EN022'});
+  const earned=await read();
+  if(peer)await expect(peer.locator('[data-scout-patrol-choice]')).toBeHidden();
+  await panel.getByRole('button',{name:'Swap cards',exact:true}).click();
+  await expect.poll(read).toMatchObject({gold:62,roster:[],deck:['EN020','EN030','EN017'],discard:['EN022'],owner:null});
+  const resolved=await read();
+  if(peer)expect(await peer.evaluate(snapshot,await canonical(peer))).toEqual(resolved);
+  expect(errors).toEqual([]);
+  await info.attach('watchtower-patrol-native-order',{body:JSON.stringify({started,earned,resolved}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close();}
+});

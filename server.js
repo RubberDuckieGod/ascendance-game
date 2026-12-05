@@ -742,6 +742,7 @@ function allHeroesFinished3300(r){
  if(g.campaign?.downtime===true||resourceRollPending1058(g)||questRewards33622.mountainHeartReady(g)||questRewards33622.hollowBloomReady(g)||questRewards33622.drownedTideReady(g)||questRewards33622.fallenSunReady(g))return false;
  const crossing=encounterEffects1070.hazardFollowUp(g);
  if(crossing&&encounterEffects1070.hazardFollowUpHero(g,crossing))return false;
+ if(scoutPatrol1061.watchtowerPending(g))return false;
  const heroes=party3300(g).filter(h=>!heroDefeated3300(g,h)),roomPending=r.explorePending3305||{};
  if(!heroes.length)return party3300(g).length>0&&!Object.keys(roomPending).length;
  return heroes.every(h=>t.passed?.[h]===true&&!t.pendingByHero?.[h]&&!roomPending[h]&&!firstVisit1061.blocking(g,h)&&!scoutCompass1061.candidate(g,h));
@@ -6009,6 +6010,7 @@ function quietRoadRollBonus3305(g){
 }
 function drawEncounter3305(r,hero,cmd,searchPending=null){
  const g=gameFromRoom3300(r),prior=r.explorePending3305?.[hero];if(prior&&prior!==searchPending)return {error:'This Hero already has a room-owned prompt pending.'};
+ if(scoutPatrol1061.watchtowerPending(g))return {error:'Finish the Watchtower Patrol Encounter Deck choice before drawing.'};
  const source=String(cmd.source||'Encounter'),origin=clone3301(cmd.origin||{}),firstVisitTileKey=source==='First Visit'?String(origin.firstVisitTileKey||`${Math.trunc(Number(origin.x)||0)},${Math.trunc(Number(origin.y)||0)}`):'';
  const actor=locationQuest33627.pos(g,hero);
  if(g.campaign?.currentQuest==='Q035'&&g.tiles?.[firstVisitTileKey]?.id==='L122'){
@@ -8697,6 +8699,9 @@ wss.on('connection',ws=>{
    if(scoutCompass1061.deckPending(g)&&['ENCOUNTER_DRAW','EXPLORE_REORDER_ENCOUNTER','SCOUT_PATROL_TOP_CARD_1061'].includes(op)){
     reject('Finish the Scout’s Compass choice before changing the Encounter Deck.');return;
    }
+   if(op==='EXPLORE_REORDER_ENCOUNTER'&&scoutPatrol1061.watchtowerPending(g)){
+    reject('Finish the Watchtower Patrol Encounter Deck choice before reordering.');return;
+   }
    if(garrukRampage1061.current(g,ws.role)&&!fvEntry1063&&!crossingFollowUp&&!crossingFollowUpOwned){reject('Resolve the current Rampage Attack before exploring or searching.');return}
    if(drivingAssault1061.current(g,hero)&&!fvEntry1063&&!crossingFollowUp&&!crossingFollowUpOwned&&['EXPLORE_DRAW','SEARCH_DRAW'].includes(op)){reject('Finish Driving Assault before exploring or searching.');return}
    if(undertow?.actor===hero&&!undertowContinue&&
@@ -8727,11 +8732,14 @@ wss.on('connection',ws=>{
      g.resourceAuthority3310={...r.latestState.resourceAuthority3310};
     }
     rememberExploreCommand3305(r,id);bumpExplore3305(r);r.revision++;
-    if(!saveRoomState(rn,r.latestState)){Object.assign(r,before);reject('The Scout Patrol choice could not be saved.');return;}
+    if(!saveRoomState(rn,r.latestState)){
+     Object.assign(r,before);reject(result.watchtowerOrder?'The Watchtower Patrol choice could not be saved.':'The Scout Patrol choice could not be saved.');return;
+    }
     send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,result,state:r.latestState,
      exploration:explorationPublic3305(r),resource:resourcePublic3310(r)}});
     for(const peer of r.clients)if(peer!==ws)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
     if(awards.length||cacheAwards.length)broadcastResources3310(r,rn,{reason:'scout-patrol-reward'});
+    if(result.watchtowerOrder)maybeRequestRoundResolution3300(r,rn,'watchtower-patrol-choice');
     return;
    }
    if(op==='HAZARD_OWNER_CHOICE_1070'){
@@ -8806,14 +8814,14 @@ wss.on('connection',ws=>{
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
    const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
     (['EN020','EN023'].includes(pending?.card?.id)||encounterEffects1070.protectedHazard(pending?.card?.id));
-   const tracksEncounter=card=>['EN020','EN023'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+   const tracksEncounter=card=>['EN020','EN022','EN023'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[cmd.origin?.firstVisitTileKey||
     enemyWorld1074.key(cmd.origin||statusRules33627.position(g,hero))];
    const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation):-1;
    const nextEncounter=g.encDeck?.[drawIndex];
-   const sweepSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>card.id==='EN023');
-   const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(sweepSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
+   const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN022','EN023'].includes(card.id));
+   const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
    const riteTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN068';

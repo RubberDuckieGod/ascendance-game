@@ -16,7 +16,7 @@ function prepared(severity=3,id='EN003'){
   activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:12,actions:3,lyra:{x:0,y:0,hp:8,actions:3},
   encDeck:structuredClone(deck),tiles:{'0,0':{name:'Forest Path',terrain:'Forest',enemies:[]}}};
  const pending={kind:'encounter',hero:'Aldric',encounterSerial33621:1,severity,source:'Search Card',
-  card:{id,name:id==='EN026'?"Chieftain's Scouts":'Scout Patrol',type:'Combat'},origin:{x:0,y:0,hero:'Aldric'}};
+  card:{id,name:{EN003:'Scout Patrol',EN022:'Watchtower Patrol',EN026:"Chieftain's Scouts"}[id],type:'Combat'},origin:{x:0,y:0,hero:'Aldric'}};
  const out=Encounter.resolve(state,pending,{}, {makeEnemy:id=>({...W.C.get(id),type:id,enemyId:id})});
  assert.equal(out.error,undefined,out.error);
  return out.game;
@@ -25,6 +25,52 @@ const defeat=(game,enemy)=>{
  patrol.recordDefeats(game,[{enemyId:enemy.roomEnemyId3301,hpBefore:enemy.hp,hpAfter:0}]);
  game.tiles['0,0'].enemies=game.tiles['0,0'].enemies.filter(unit=>unit!==enemy);
 };
+
+test('Watchtower Patrol uses all four printed rosters and scales single-identity ordinary bodies',()=>{
+ const expected=[['E004'],['E002','E004'],['E006','E002'],['E006','E002','E002','E004']];
+ for(const [index,band] of expected.entries()){
+  assert.deepEqual(prepared(index*2+1,'EN022').tiles['0,0'].enemies.map(W.enemyId),band);
+ }
+ assert.deepEqual(patrol.roster(0,1,'EN022'),['E004']);
+ assert.deepEqual(patrol.roster(0,3,'EN022'),['E004','E004']);
+ assert.deepEqual(patrol.roster(0,4,'EN022'),['E004','E004','E004']);
+ assert.deepEqual(patrol.roster(2,1,'EN022'),['E006']);
+ assert.deepEqual(patrol.roster(2,3,'EN022'),['E006','E002','E002']);
+ assert.deepEqual(patrol.roster(2,4,'EN022'),['E006','E002','E002','E002']);
+ for(const size of [1,3,4])for(const band of [1,3])assert.deepEqual(patrol.roster(band,size,'EN022'),expected[band]);
+});
+
+test('Watchtower Patrol earns only the bound victory Gold and holds the exact two-card reorder once',()=>{
+ const g=prepared(3,'EN022'),[first,last]=g.tiles['0,0'].enemies;
+ defeat(g,first);
+ assert.deepEqual(patrol.settle(g),[]);assert.equal(g.gold,100);
+ defeat(g,last);
+ assert.equal(patrol.settle(g)[0].gold,25);assert.equal(g.gold,125);
+ assert.equal(patrol.watchtowerPending(g),true);assert.equal(Encounter.blocksSearchReward(g,1),true);
+ const offer=patrol.offer(g,'Aldric'),request={choice:'swap',expected:offer.expected,receipt:offer.id};
+ assert.deepEqual(offer.cards,['Quiet Road','Forest Shrine']);
+ assert.deepEqual(g.encDiscard||[],[]);
+ assert.ok(patrol.choose(g,'Lyra',request).error);
+ assert.ok(patrol.choose(g,'Aldric',{...request,expected:'changed'}).error);
+ assert.ok(patrol.choose(g,'Aldric',{...request,choice:'bottom'}).error);
+ assert.equal(patrol.choose(g,'Aldric',request).changed,true);
+ assert.deepEqual(g.encDeck.map(card=>card.id),['EN020','EN030','EN017']);
+ assert.deepEqual(g.encDiscard.map(card=>card.id),['EN022']);
+ assert.ok(patrol.choose(g,'Aldric',request).error);assert.deepEqual(patrol.settle(g),[]);
+ assert.equal(patrol.watchtowerPending(g),false);assert.equal(g.gold,125);
+});
+
+test('Watchtower Patrol leaves the remaining top card unchanged and has no Scout escape modifier',()=>{
+ const g=prepared(1,'EN022');g.encDeck.length=1;
+ defeat(g,g.tiles['0,0'].enemies[0]);patrol.settle(g);
+ const offer=patrol.offer(g,'Aldric'),request={expected:offer.expected,receipt:offer.id};
+ assert.deepEqual(offer.cards,['Quiet Road']);
+ assert.ok(patrol.choose(g,'Aldric',{...request,choice:'swap'}).error);
+ assert.equal(patrol.choose(g,'Aldric',{...request,choice:'keep'}).changed,true);
+ assert.deepEqual(g.encDeck.map(card=>card.id),['EN030']);
+ const escaped=prepared(1,'EN022');escaped.tiles['0,0'].enemies=[];
+ assert.deepEqual(patrol.settle(escaped),[]);assert.equal(patrol.rollBonus(escaped),0);assert.equal(escaped.gold,100);
+});
 
 test('Scout Patrol uses all four printed bands and adjusts only an ordinary Scout for party size',()=>{
  assert.deepEqual([0,1,2,3].map(band=>patrol.roster(band,2)),[
