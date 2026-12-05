@@ -89,6 +89,17 @@ test('EQ057 native solo unloaded crossbow still permits the held Fire Bolt Spell
  await expect.poll(()=>read(page,'Malachar')).toMatchObject({actions:2,neighbor:30,frail:2,other:30,unloaded:true});
  expect((await read(page,'Malachar')).hp).toBeLessThan(30);
 });
+test('EQ057 native Bolt splashes when protection absorbs the whole primary hit',async({page})=>{
+ answer='1';await open(page);await page.evaluate(arena,{});
+ await page.evaluate(()=>{
+  const target=g.tiles['1,0'].enemies[0];
+  target.armor=99;
+  target.conditions=['Protected'];
+  render();
+ });
+ await bolt(page).click();
+ await expect.poll(()=>read(page)).toMatchObject({hp:30,actions:2,neighbor:28,frail:0,other:30,unloaded:true});
+});
 test('EQ057 authenticated Bolt and Reload commit exact target damage and load state through rejoin',async({browser})=>{
  test.setTimeout(65000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
