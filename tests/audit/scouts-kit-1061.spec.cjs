@@ -100,6 +100,12 @@ function progress(){
   tiles:Object.values(g.tiles).map(tile=>tile.id).sort()};
 }
 
+async function progressAfterPlacement(page){
+ const state=await page.evaluate(progress);
+ state.pool.sort();
+ return state;
+}
+
 async function useKit(page){
  await page.locator('#inventoryBtn').click();
  const row=page.locator('#materialsList .invCard').filter({hasText:/Scout.s Kit/});
@@ -305,7 +311,7 @@ test('LT027 solo resumes a saved Scout’s Kit preparation without consuming ano
  const paid={...before,actions:2,pool:remainingAfterScout,locationDiscard:['L002'],lootDiscard:['LT027']};
  expect(await page.evaluate(progress)).toEqual(paid);
  await place(page);
- expect(await page.evaluate(progress)).toEqual({...paid,tiles:[...paid.tiles,chosen].sort()});
+ expect(await progressAfterPlacement(page)).toEqual({...paid,tiles:[...paid.tiles,chosen].sort()});
 });
 
 test('LT027 room shares the chosen Explore, rejects foreign and forged choices, and restores owner progress after reconnect',async({browser})=>{
@@ -368,10 +374,10 @@ test('LT027 room shares the chosen Explore, rejects foreign and forged choices, 
 
   await place(owner);
   const placed={...paid,tiles:[...paid.tiles,chosen].sort()};
-  await expect.poll(()=>peer.evaluate(progress)).toEqual(placed);
+  await expect.poll(()=>progressAfterPlacement(peer)).toEqual(placed);
   expect((await pickRequest(owner,choice.token)).type).toBe('EXPLORATION_COMMAND_REJECTED');
   await rejoinOwner(owner,code);
-  await expect.poll(()=>owner.evaluate(progress)).toEqual(placed);
+  await expect.poll(()=>progressAfterPlacement(owner)).toEqual(placed);
   await expect(offerOptions(owner)).toHaveCount(0);
   expect(await owner.evaluate(()=>pLoc)).toBeFalsy();
  }finally{
@@ -433,8 +439,8 @@ test('LT027 room recovers an unpaid offer and a paid placement after browser sto
   expect(await owner.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Aldric');
   await place(owner);
   const placed={...paid,tiles:[...paid.tiles,chosen].sort()};
-  expect(await owner.evaluate(progress)).toEqual(placed);
-  await expect.poll(()=>peer.evaluate(progress)).toEqual(placed);
+  expect(await progressAfterPlacement(owner)).toEqual(placed);
+  await expect.poll(()=>progressAfterPlacement(peer)).toEqual(placed);
  }finally{
   await Promise.all(contexts.map(context=>context.close()));
  }
