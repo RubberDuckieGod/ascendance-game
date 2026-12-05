@@ -1477,7 +1477,7 @@ function equipmentRange(hero){
  if(r.includes('ranged'))return 1;
  return 0
 }
-function equipmentRangeLabel(hero){if(window.ascEnemyWorld1074?.equipmentMeleeReachWeapon(g,hero)==='EQ029')return 'Melee · Reach 1';let n=equipmentRange(hero);return n===0?'Melee':n===1?'Ranged':'Long Range'}
+function equipmentRangeLabel(hero){if(['EQ029','EQ111'].includes(window.ascEnemyWorld1074?.equipmentMeleeReachWeapon(g,hero)))return 'Melee · Reach 1';let n=equipmentRange(hero);return n===0?'Melee':n===1?'Ranged':'Long Range'}
 function equippedAbilityText(hero){
  return equippedDefinitions(hero).flatMap(e=>[e.ability1,e.ability2].filter(Boolean).map(x=>`${e.name}: ${x}`))
 }
