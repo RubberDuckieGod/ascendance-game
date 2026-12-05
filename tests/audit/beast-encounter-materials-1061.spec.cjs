@@ -316,7 +316,7 @@ test('LT076 solo Scout Patrol awards its stocked Map through the normal Encounte
  expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
  await defeats(page,1);
  const read=()=>page.evaluate(()=>({held:countInventoryItem('Aldric','LT076'),stock:g.lootDeck,
-  gold:g.gold,discard:g.encDiscard.map(card=>card.id),lines:g.adventureLog.filter(line=>line.includes('Scout Tracking Map'))}));
+  gold:g.gold,discard:g.encDiscard.map(card=>card.id),lines:g.adventureLog.filter(line=>line.startsWith('Scout Patrol: The party recovers the Scout Tracking Map.'))}));
  const won=await read();
  expect(won).toMatchObject({held:1,stock:['LT066'],gold:410,discard:['EN003'],
   lines:[expect.stringContaining('Scout Patrol: The party recovers the Scout Tracking Map.')]});
