@@ -6,7 +6,12 @@ const Healing=require('../public/healing-summons-rules-33627.js');
 const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
 const Overwatch=require('./dragonfire-overwatch-1061.js');
 
-const counters={Garruk:{id:'H012-018',name:'Blood for Blood',requiresDamage:true},Lucien:{id:'H015-005',name:'Riposte',requiresDamage:false}};
+const counters={
+ Kael:{id:'H009-018',name:'Counter Strike',cost:0,requiresDamage:false},
+ Garruk:{id:'H012-018',name:'Blood for Blood',cost:1,requiresDamage:true},
+ Lucien:{id:'H015-005',name:'Riposte',cost:1,requiresDamage:false},
+};
+const rule=hero=>Object.hasOwn(counters,hero)?counters[hero]:null;
 const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=300;
 const coordinate=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+$/.test(value);
 const points=value=>Number.isSafeInteger(value)&&value>=0;
@@ -38,16 +43,17 @@ function hitFromActivation(game,target,hitId,immediate){
 }
 
 function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false}={}){
- const counter=Object.hasOwn(counters,hero)&&counters[hero];
+ const counter=rule(hero);
  if(!counter||!identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
   return {error:'A living Hero and the current resolved Enemy Attack are required for this Reaction.'};
  }
  const unit=Status.body(game,hero),actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
- if(Status.actionError(unit,{duringTurn:false})||!points(actions)||!points(attackOnly)||actions-attackOnly<1){
-  return {error:`${counter.name} requires one saved general Action and a Hero able to React.`};
+ if(Status.actionError(unit,{duringTurn:false})||!points(actions)||!points(attackOnly)||actions-attackOnly<counter.cost){
+  const requirement=counter.cost?'one saved general Action and a Hero':'a Hero';
+  return {error:`${counter.name} requires ${requirement} able to React.`};
  }
  const held=(Array.isArray(unit.hand)?unit.hand:[]).filter(card=>card?.uid===cardUid);
- if(!identifier(cardUid)||held.length!==1||held[0].id!==counter.id||held[0].speed!=='Reaction'||held[0].cost!==1){
+ if(!identifier(cardUid)||held.length!==1||held[0].id!==counter.id||held[0].speed!=='Reaction'||held[0].cost!==counter.cost){
   return {error:`${hero} must hold the exact ${counter.name} Reaction.`};
  }
  const target=indexedEnemy(game,enemyId);
@@ -59,7 +65,7 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false}={}){
  if(attackResolved!==true||!points(heroHpBefore)||!points(heroHpAfter)||heroHpAfter===0||heroHpBefore>max||heroHpAfter>heroHpBefore||
     (heroHpBefore>heroHpAfter)!==counter.requiresDamage){
   return {error:counter.requiresDamage?'Blood for Blood requires actual damage that Garruk survived.':
-   'Riposte requires a resolved Enemy Attack that dealt zero damage to Lucien.'};
+   `${counter.name} requires a resolved Enemy Attack that dealt zero damage to ${hero}.`};
  }
  if(!coordinate(heroKey)||heroKey!==World.key(Status.position(game,hero))||heroKey!==enemyKey||
     !revealed(game.tiles[heroKey])||!revealed(game.tiles[target.key])){
@@ -92,7 +98,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   return {error:'The Basic Attack receipt does not match the Enemy’s Health and damage.'};
  }
 
- trial.phase='World Phase';
+ if(!current.immediate)trial.phase='World Phase';
  const unit=Status.body(trial,hero),[x,y]=hit.heroKey.split(',').map(Number);
  Object.assign(unit,{x,y,hp:hit.heroHpAfter,conditions:structuredClone(heroConditions)});
  if(Status.actionError(unit,{duringTurn:false}))return {error:'The Hero could not make this Basic Attack while Stunned.'};
@@ -132,4 +138,4 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
 }
 
-module.exports={offer,settle};
+module.exports={rule,offer,settle};

@@ -7,6 +7,7 @@ const reference=require('../audit/workbook-reference-v10.52.json');
 
 const ore='LT032';
 const recipes=reference.sheets['Crafting Recipes'].filter(row=>row['Required Materials'].includes(ore));
+const stockedGear=new Map(reference.sheets.Equipment.map(row=>[row['Card ID'],row.Rarity]));
 const loot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
 const site=(id,name,extra={})=>({id,name,revealed:true,enemies:[],...extra});
 const stonebrook=()=>site('L000','Stonebrook');
@@ -23,6 +24,8 @@ function fixture(id,location){
   tiles:{'0,0':location},equipped:{Aldric:{Weapon:'EQ001'}},
   inventory:{Aldric:recipe.materials.map(input=>loot(input.id,input.qty)),Lyra:[loot('LT049',1)]}};
  if(id==='CR138'||id==='CR143')g.lootDeck.push(recipe.resultId);
+ const rarity=stockedGear.get(recipe.resultId);
+ if(rarity)g.equipmentDecks={[rarity]:[recipe.resultId]};
  assert.equal(crafting.act(g,'Aldric','Craft').error,undefined);
  return g;
 }
@@ -79,6 +82,7 @@ test('LT032 proven Downtime recipes discard exact ingredients and grant one resu
   assert.deepEqual(g.lootDiscard,['LT015',...recipe.materials.flatMap(input=>Array(input.qty).fill(input.id))],id);
   const kind=recipe.resultId.startsWith('EQ')?'equipment':'loot';
   assert.deepEqual(g.lootDeck,['LT039'],id);
+  if(stockedGear.has(recipe.resultId))assert.deepEqual(g.equipmentDecks[stockedGear.get(recipe.resultId)],[],id);
   assert.deepEqual(g.inventory.Aldric,[{key:kind+':'+recipe.resultId,kind,id:recipe.resultId,qty:1}],id);
   assert.deepEqual(g.inventory.Lyra,before.inventory.Lyra,id);
   assert.deepEqual(g.equipped,before.equipped,id);

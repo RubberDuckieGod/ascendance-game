@@ -71,6 +71,12 @@
   if(row.tool==='Arcane Forge'&&row.resultId.startsWith('EQ'))return 'Epic';
   return reservedEquipmentRarities[row.id];
  }
+ const equipmentDeckRarities=new Set(['Common','Uncommon','Rare','Epic','Legendary']);
+ const equipmentCatalog=()=>typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):root.ascMerchantTerrainRules33627;
+ function ordinaryEquipmentRarity(resultId){
+  const rarity=equipmentCatalog()?.definition(resultId,'equipment')?.rarity;
+  return equipmentDeckRarities.has(rarity)?rarity:null;
+ }
  const requiredWorkbenchStock={CR043:'Common',CR046:'Uncommon',CR049:'Common'};
  // An owned ordinary copy or another copy returned to the deck stays valid.
  const ordinaryEquipmentStock={CR001:'Common',CR003:'Common',CR004:'Common',CR005:'Common',
@@ -227,6 +233,7 @@
   if(row.id==='CR179'&&owlbearHunt()?.victory(g))return null;
   if(requiresGoblinKingVictory(row.id))return questRewards()?.goblinTrophyVictory?.(g)?null:u;
   if(row.tool==='Sacred Forge'&&['Access to Sacred crafting','Access to a Sacred forge or priest'].includes(u))return site?.id==='L107'?null:u;
+  if(row.id==='CR061'&&u==='Access to Sacred crafting')return site?.id==='L129'?null:'Use the Reflection Offering at the friendly Spirit Court’s Sacred Bench.';
   if(row.id==='CR166')return c.goblinSignalMethods1061===true?null:'Discover Goblin signal methods by resolving the Travel Encounter from Goblin Signal Flags.';
   if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
   const chargeSite={CR168:'L019',CR169:'L031'}[row.id];
@@ -306,7 +313,8 @@
   if(!c||(tool===enchantersLoom||tool===masterWorkbench||forgeVisitSites[tool])&&c.downtime!==true)return null;
   const visiting=craftSite!=null&&craftSite===forgeVisitSites[tool]&&g.partyHeroes?.includes(hero);
   if(craftSite!=null&&!visiting)return null;
-  const pos=mechanics?.pos(g,hero),position=pos&&`${pos.x},${pos.y}`;
+  const pos=mechanics?.pos(g,hero);
+  const position=tool==='Sacred Bench'&&c.downtime===true&&g.tiles?.['0,0']?.id==='L129'?'0,0':pos&&`${pos.x},${pos.y}`;
   const [key,tile]=visiting?(Object.entries(g.tiles||{}).find(([,t])=>t?.id===craftSite)||
    [craftSite,{id:craftSite,name:visitSiteNames[craftSite],revealed:true,enemies:[]}]) : [position,g.tiles?.[position]];
   if(!tile?.id||tile.revealed===false||tile.unrevealed||tile.faceDown||c.craftingPermitted===false||tile.craftingPermitted===false)return null;
@@ -331,7 +339,7 @@
   const printed=(tile.id==='L000'&&['Forge','Stonebrook','Bowyer Bench'].includes(tool))||
    (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
    (tile.id==='L089'&&(tool==='Master Forge'||tool==='Forge'&&!disabled.includes('Master Forge')))||
-   (tile.id==='L129'&&[enchantersLoom,'Enchanting Table'].includes(tool))||(tool==='Ancient Portal'&&firstVisitRules()?.isRevealedPortal(g,tile));
+   (tile.id==='L129'&&[enchantersLoom,'Enchanting Table','Sacred Bench'].includes(tool))||(tool==='Ancient Portal'&&firstVisitRules()?.isRevealedPortal(g,tile));
   const supplied=[tile.facilities,changes?.added].some(list=>Array.isArray(list)&&list.includes(tool));
   return printed||supplied?tile:null;
  }
@@ -351,6 +359,7 @@
   if(state(g).activities[hero]?.type!=='Craft')return {error:'Choose Craft as this Hero\'s Downtime Activity.'};
   const row=recipe(id);if(!row)return {error:'Choose a known crafting recipe.'};
   const legendary=row.tool==='Legendary Forge',sacred=row.tool==='Sacred Forge';
+  const sacredBench=id==='CR061'&&firstVisit?.site==='L129';
   if(craftSite!=null&&(craftSite!==forgeVisitSites[row.tool]||firstVisit))return {error:'Choose a valid crafting site.'};
   const profession=coreProfession(row),rank=Object.keys(TIER_AT);
   if(rank.indexOf(tier(g,profession))<rank.indexOf(row.tier))return {error:`${profession} Tier ${row.tier} required.`};
@@ -359,10 +368,11 @@
   const reservedRarity=reservedEquipmentRarity(row);
   const stockedSiteRequired=reservedRarity&&!legendary&&id!=='CR030'&&!runicEquipmentStock[id];
   const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||['CR101','CR171','CR175','CR179','CR185','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
-  const heroSite=needsSite||legendary?craftingToolAt(g,hero,row.tool,craftSite):null;
+  const heroSite=needsSite||legendary||sacredBench?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'&&!reservedRarity?null:heroSite;
   if(needsHighForge&&site?.id!=='L089')return {error:legendaryForgeRequirement};
   if(sacred&&!site)return {error:sacredForgeRequirement};
+  if(sacredBench&&site?.id!=='L129')return {error:'Requires the Sacred Bench at a functioning, friendly Spirit Court.'};
   if(id==='CR175'&&site?.id!=='L000')return {error:'Travel to Stonebrook.'};
   if(row.tool===enchantersLoom&&!site)return {error:"Requires Enchanter's Loom at a functioning, friendly Spirit Court."};
   if(row.tool===masterWorkbench&&!site)return {error:masterWorkbenchRequirement};
@@ -408,7 +418,7 @@
   if(isOrdinaryConsumableResult(row.resultId)){
    const stock=consumableResultStock(g,row);if(stock.error)return stock;
   }
-  if(reservedRarity||ordinaryEquipmentStock[id]||id===worldTreeBowRecipe){
+  if(/^EQ\d+$/i.test(row.resultId)){
    const stock=equipmentResultStock(g,row);if(stock.error)return stock;
   }
   const attachment=upgrade?attachmentForge()?.craftedQuote(g,hero,id):null;
@@ -547,18 +557,20 @@
  }
  function equipmentResultStock(g,recipe){
   const {resultId:id,result}=recipe,named=recipe.id===worldTreeBowRecipe;
-  const ordinaryRarity=ordinaryEquipmentStock[recipe.id];
+  const rarity=named?worldTreeBowRarity:reservedEquipmentRarity(recipe);
+  const legacyRarity=ordinaryEquipmentStock[recipe.id];
+  const ordinaryRarity=legacyRarity||(!rarity?ordinaryEquipmentRarity(id):null);
   if(ordinaryRarity){
    const supply=g.equipmentDecks;
-   // Older saves without this rarity deck use the existing legacy craft path.
-   if(!Object.hasOwn(supply||{},ordinaryRarity)&&!requiredWorkbenchStock[recipe.id])return {};
+   // Preserve the existing migration for the ordinary recipes that already used it.
+   if(legacyRarity&&!Object.hasOwn(supply||{},ordinaryRarity)&&!requiredWorkbenchStock[recipe.id])return {};
    const deck=supply?.[ordinaryRarity];
    if(!Array.isArray(deck))return {error:`The ${ordinaryRarity} Equipment Deck is unavailable.`};
    const index=deck.indexOf(id);
    if(index<0)return {error:`${result} requires an available card in the ${ordinaryRarity} Equipment Deck.`};
    return {deck,index};
   }
-  const rarity=named?worldTreeBowRarity:reservedEquipmentRarity(recipe);
+  if(!rarity)return {};
   if(named&&g.craftedSpecials?.some?.(record=>record?.recipeId===worldTreeBowRecipe&&record.resultId===worldTreeBowId))
    return {error:`The only printed ${result} has already been crafted.`};
   const matches=row=>row===id||row?.id===id||row?.key===`equipment:${id}`;
@@ -606,14 +618,12 @@
    strongbox=locationQuestRules().settleQ002StrongboxRepair(trial,hero,options);
    if(strongbox.error)return strongbox;
   }else if(/^EQ\d+$/i.test(rid)){
-   if(reservesEquipment||ordinaryEquipmentStock[id]){
-    const {deck,index,named,error}=equipmentResultStock(trial,row);
-    if(error)return {error};
-    if(deck){deck.splice(index,1);equipmentStockMoved=true;}
-    if(named){
-     trial.craftedSpecials=Array.isArray(trial.craftedSpecials)?trial.craftedSpecials:[];
-     trial.craftedSpecials.push({recipeId:id,resultId:rid,name:row.result,owner:hero,at});
-    }
+   const {deck,index,named,error}=equipmentResultStock(trial,row);
+   if(error)return {error};
+   if(deck){deck.splice(index,1);equipmentStockMoved=true;}
+   if(named){
+    trial.craftedSpecials=Array.isArray(trial.craftedSpecials)?trial.craftedSpecials:[];
+    trial.craftedSpecials.push({recipeId:id,resultId:rid,name:row.result,owner:hero,at});
    }
    addResult(rows,rid,'equipment');
   }
@@ -643,5 +653,5 @@
   }
   return {...plan,type:'CraftRecipe',choice:clone(state(g).activities[hero]),...(attachment?{attachment:attachment.receipt}:{}),...(strongbox?{strongboxLootId:strongbox.itemId}:{})};
  }
- return {version:VERSION,token,state,tier,gatherPool,portalCraftPlan,workPortalCraft,preservePortalCraft,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,ironwoodOption,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,isRunicEquipmentUpgrade,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
+ return {version:VERSION,token,state,tier,gatherPool,portalCraftPlan,workPortalCraft,preservePortalCraft,migrateRefinedIronStock,migrateSteelIngotStock,migrateObsidianStock,migrateDwarvenSteelStock,migrateExpandedMaterialStock,expandedStockMarkers,validate,act,recipe,ironwoodOption,listRecipes:()=>CRAFT_RECIPES.map(clone),craftState,craft,equipmentResultStock,ordinaryEquipmentRarity,isRunicEquipmentUpgrade,isStockRefinement,firstVisitRecipes,firstVisitCraft,availableTool:craftingToolAt,arcaneForgeUnlocked,legendaryForgeUnlocked,ingredientQuantity,professions:[...PROFESSIONS],types:[...TYPES]};
 });

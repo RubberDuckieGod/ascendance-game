@@ -348,3 +348,63 @@ test('Encounter batch: deterministic RNG and clock cannot collapse two identical
   for(const p of [a,b])await expect.poll(()=>p.evaluate(()=>({enemies:g.tiles['0,0'].enemies.map(e=>e.workbookId||e.enemyId||e.type).sort(),unique:new Set(g.tiles['0,0'].enemies.map(e=>e.roomEnemyId3301)).size,discard:g.encDiscard.filter(c=>c.id==='EN001').length}))).toEqual({enemies:['E001','E001','E003'],unique:3,discard:1});
  }finally{await room.close()}
 });
+
+test('EQ006 room Blazing Strike follows Mira’s actual Arc Cannon secondary damage after an absorbed primary Attack',async({browser})=>{
+ test.setTimeout(75000);
+ const configure=()=>{
+  const primary=encounterEnemy320('E031'),secondary=encounterEnemy320('E002');
+  Object.assign(primary,{name:'Arc Cannon protected primary',hp:20,maxHp:20,armor:0});
+  Object.assign(secondary,{name:'Arc Cannon secondary',hp:10,maxHp:10,armor:0});
+  g.tiles['0,0'].enemies=[primary,secondary];
+  g.equipped.Mira.Weapon='EQ006';
+  g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ006');
+ };
+ const room=await nativeRoom(browser,'Mira','H010-007',configure),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ peer.on('dialog',dialog=>dialog.dismiss());
+ try{
+  await actor.evaluate(()=>{
+   window.arcCannonCombatEvents=[];
+   const send=mpSocket.send;
+   mpSocket.send=function(payload){
+    const message=JSON.parse(payload);
+    if(message.type==='COMBAT_COMMAND')arcCannonCombatEvents.push(...(message.data.enemyEvents1074||[]));
+    return send.apply(this,arguments);
+   };
+  });
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Arc Cannon/}).click();
+  await expect.poll(()=>peer.evaluate(()=>({
+   hp:g.tiles['0,0'].enemies.map(enemy=>enemy.hp),
+   burning:g.tiles['0,0'].enemies.some(enemy=>ascStatusRules33627.has(enemy,'Burning')),
+   actions:heroActionCount('Mira'),
+  }))).toEqual({hp:[20,7],burning:false,actions:1});
+  const events=await actor.evaluate(()=>arcCannonCombatEvents);
+  expect(events).toContainEqual(expect.objectContaining({incoming:2,afterDamage:3,attack:expect.objectContaining({
+   attackerId:'Mira',attackerKind:'hero',isAttack:false,weaponAttack:false,
+  })}));
+  const canonical=await summonRoomSave(peer);
+  expect(canonical.enemyRules1074.receipts.flamingLongsword1061).toMatchObject({blazing:['EQ006'],ignite:{}});
+ }finally{await room.close()}
+});
+
+test('EQ006 solo Blazing Strike can follow Arcane Missile’s direct second hit',async({page})=>{
+ await solo(page,'Vaelis','H004-002',['Vaelis']);
+ page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ await page.evaluate(()=>{
+  const primary=encounterEnemy320('E031'),secondary=encounterEnemy320('E002');
+  Object.assign(primary,{name:'Arcane Missile protected primary',hp:20,maxHp:20,armor:0});
+  Object.assign(secondary,{name:'Arcane Missile secondary',hp:10,maxHp:10,armor:0});
+  Object.assign(g.tiles['0,0'],{enemies:[],traits:['Arcane']});
+  g.tiles['1,0'].enemies=[primary,secondary];
+  g.equipped.Vaelis.Weapon='EQ006';
+  g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ006');
+  render();
+ });
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Missile/}).click();
+ await expect.poll(()=>page.evaluate(()=>({
+  hp:g.tiles['1,0'].enemies.map(enemy=>enemy.hp),
+  burning:g.tiles['1,0'].enemies.some(enemy=>ascStatusRules33627.has(enemy,'Burning')),
+  receipt:g.enemyRules1074.receipts.flamingLongsword1061,
+ }))).toMatchObject({hp:[20,8],burning:false,receipt:{blazing:['EQ006'],ignite:{}}});
+
+});
