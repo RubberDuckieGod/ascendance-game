@@ -1,5 +1,6 @@
 'use strict';
 
+const {isDeepStrictEqual}=require('node:util');
 const Bloodletter=require('./bloodletter-axe-1061.js');
 const Channel=require('./arcane-channeling-1061.js');
 const World=require('../public/enemy-world-v1074.js');
@@ -167,9 +168,20 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const card=unit.hand.find(item=>item.id===current.cardId&&item.uid===current.cardUid);
  const channel=Channel.settle(trial,hero,card,frame,attack.channelAttack1061,incoming);
  if(channel.error)return channel;
+ const counterWeapon=World.starterCounterBonus(trial,hero,enemy,frame);
+ const quote=attack.starterRiposte1061;
+ let starterDamage=0,starterRiposte1061;
+ if(counterWeapon||quote!==undefined){
+  const extra=counterWeapon&&quote&&World.roundAttackBonusDamage(incoming,quote);
+  if(typeof extra!=='number'||!isDeepStrictEqual(quote,{weapon:counterWeapon,round:Number(trial.round),
+   cardUid:current.cardUid,minimum:0,withoutBonus:quote.withoutBonus}))
+   return {error:`${rule(hero).name} requires its exact starter weapon and unused Round bonus on this Enemy.`};
+  starterDamage=extra;
+  starterRiposte1061={hero,scope:World.scope(trial),weapon:counterWeapon,receipt:{round:Number(trial.round),eventId:frame.eventId}};
+ }
  let missingRoll=false;
  const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
- const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming,frame,{...rules,dragonfireAttack:false,maulAttack:!!maulWeapon,
+ const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming+starterDamage,frame,{...rules,dragonfireAttack:false,maulAttack:!!maulWeapon,
   flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(game):null,
   vampiricLongsword:false,
   flamingLongswordRolls:rolls,recordFlamingLongswordRolls:(kind,roll)=>{if(rolls?.[kind]!==roll)missingRoll=true},
@@ -193,6 +205,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const resolve=enemy.hp===0?divineResolve?.(trial,hero,enemy):null;
  return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,
   ...(channel.proof?{channelAttack1061:channel.proof}:{}),
+  ...(starterRiposte1061?{starterRiposte1061}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(approved.heavyCrossbowCopy&&!heavyCrossbow&&Status.has(unit,'Disarmed')?{heavyCrossbowDisarmed:true}:{}),
   ...(wound.proof?{deepWounds:wound.proof}:{}),...(dragonfire?{dragonfire}:{}),...(resolve?{divineResolve:resolve}:{}),

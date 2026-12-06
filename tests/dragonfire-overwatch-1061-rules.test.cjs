@@ -98,6 +98,24 @@ test('EQ116 Overwatch uses Channel on its exact Reaction when no Dragonfire Embe
  assert.deepEqual(Overwatch.settle(game,approved,hit),{targetId:'raider',baseHp:3,afterHp:3});
 });
 
+test('EQ136 alone routes Rowan’s paid Overwatch and preserves its one Open Channel receipt',()=>{
+ const game=state(),hero='Rowan';
+ game.equipped[hero].Armor='EQ136';game.inventory[hero]=[];
+ const approved=Overwatch.offer(game,request);
+ assert.equal(approved.robeOverwatch1061,true);
+ const quote={round:game.round,cardUid:card.uid,minimum:0,withoutBonus:hit.incoming};
+ const boosted={...hit,enemyHpAfter:2,afterDamage:4,attack:{...hit.attack,openChannelOverwatch1061:quote}};
+ assert.match(Overwatch.settle(game,approved,hit).error,/exact Overwatch card/);
+ assert.deepEqual(Overwatch.settle(game,approved,boosted),{targetId:'raider',baseHp:2,afterHp:2,
+  openChannelOverwatch1061:{hero,scope:World.scope(game),weapon:'EQ136',receipt:{round:2,eventId:hit.attack.eventId}}});
+ const wrong={...boosted,attack:{...boosted.attack,openChannelOverwatch1061:{...quote,cardUid:'another-copy'}}};
+ assert.match(Overwatch.settle(game,approved,wrong).error,/exact Overwatch card/);
+ World.recordStarterAttackBonuses(game,hero,['EQ136'],hit.attack.eventId);
+ const saved=JSON.parse(JSON.stringify(game));
+ assert.match(Overwatch.settle(saved,approved,boosted).error,/unused Robes bonus/);
+ assert.deepEqual(Overwatch.settle(saved,approved,hit),{targetId:'raider',baseHp:3,afterHp:3});
+});
+
 test('Zero damage and a lethal base Overwatch leave Dragonfire unused',()=>{
  const game=state(),approved=Overwatch.offer(game,request);
  assert.equal(Overwatch.settle(game,approved,{...hit,enemyHpAfter:6,incoming:0,afterDamage:0}),null);

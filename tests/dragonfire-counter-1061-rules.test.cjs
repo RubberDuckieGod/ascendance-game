@@ -89,6 +89,34 @@ test('A Basic counter works without an Ember or Weapon and cannot substitute a f
  }
 });
 
+for(const hero of ['Lucien','Kael','Garruk'])for(const weapon of ['EQ133','EQ134'])test(
+ `${weapon} applies its unused printed bonus to the legal ${Counter.rule(hero).name}`,()=>{
+ const game=state(hero,false),choice=request(game,hero),proof=strike(hero);
+ game.equipped[hero].Weapon=weapon;
+ const approved=Counter.offer(game,choice);
+ const quote={weapon,round:game.round,cardUid:choice.cardUid,minimum:0,withoutBonus:proof.incoming};
+ assert.match(Counter.settle(game,approved,proof).error,/unused Round bonus/);
+ const boosted={...proof,enemyHpAfter:2,afterDamage:4,attack:{...proof.attack,starterRiposte1061:quote}};
+ const settled=Counter.settle(game,approved,boosted);
+ assert.equal(settled.damage,4);
+ assert.deepEqual(settled.starterRiposte1061,{hero,scope:World.scope(game),weapon,receipt:{round:2,eventId:proof.attack.eventId}});
+ const wrongCard={...boosted,attack:{...boosted.attack,starterRiposte1061:{...quote,cardUid:'another-copy'}}};
+ assert.match(Counter.settle(game,approved,wrongCard).error,/unused Round bonus/);
+ const blocked=structuredClone(game);
+ if(weapon==='EQ133')blocked.tiles['0,0'].enemies.push({...raider,roomEnemyId3301:'other-raider'});
+ else{
+  const ally=hero==='Kael'?'Lucien':'Kael';
+  blocked.partyHeroes.push(ally);
+  blocked.heroRuntimeStates[ally]={x:0,y:0,hp:9,conditions:[]};
+ }
+ assert.match(Counter.settle(blocked,approved,boosted).error,/unused Round bonus/);
+ assert.equal(Counter.settle(blocked,approved,proof).damage,3);
+ World.recordStarterAttackBonuses(game,hero,[weapon],proof.attack.eventId);
+ const saved=JSON.parse(JSON.stringify(game));
+ assert.match(Counter.settle(saved,approved,boosted).error,/unused Round bonus/);
+ assert.equal(Counter.settle(saved,approved,proof).damage,3);
+});
+
 test('A counter Basic Attack with the equipped Hexwood Wand carries Shadow damage',()=>{
  const hero='Lucien',game=state(hero,false),proof=strike(hero);
  game.equipped[hero].Weapon='EQ123';

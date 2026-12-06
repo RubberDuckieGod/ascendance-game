@@ -1,5 +1,6 @@
 'use strict';
 
+const {isDeepStrictEqual}=require('node:util');
 const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const Healing=require('../public/healing-summons-rules-33627.js');
@@ -68,8 +69,9 @@ function offer(game,{enemyId,cardUid,route}={}){
   return {error:'Overwatch requires a visible living Enemy and a living Rowan who can react.'};
  }
  const channel=Status.wearWeapon(game,hero,'EQ116');
- if(!heavyCrossbow&&!channel&&!World.dragonfireAvailable(game,hero))
-  return {error:'This Overwatch requires a loaded Heavy Crossbow or an available Dragonfire Ember.'};
+ const robes=game.equipped?.[hero]?.Armor==='EQ136';
+ if(!heavyCrossbow&&!channel&&!robes&&!World.dragonfireAvailable(game,hero))
+  return {error:'This Overwatch requires qualifying Equipment or an available Dragonfire Ember.'};
  const actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
  if(!points(actions)||!points(attackOnly)||actions-attackOnly<1)return {error:'Overwatch requires one saved general Action.'};
  const held=(unit.hand||[]).filter(card=>card?.uid===cardUid);
@@ -82,7 +84,8 @@ function offer(game,{enemyId,cardUid,route}={}){
  const weapon=Fletching.rangedAttack(game,hero,{tileKey,card:held[0],allowOverwatch:true});
  if(!revealed(game.tiles[rowanKey])||!weapon)return {error:'The Enemy must enter a Location Rowan can target with his ranged Weapon.'};
  return {hero,enemyId,cardUid,tileKey,rowanKey,weaponId:weapon.weaponId,route:keys,enemyName:target.printed.name,
-  scope:World.phaseToken(game),...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),...(channel?{channelOverwatch1061:true}:{})};
+  scope:World.phaseToken(game),...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),...(channel?{channelOverwatch1061:true}:{}),
+  ...(robes?{robeOverwatch1061:true}:{})};
 }
 
 function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true}={}){
@@ -90,7 +93,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const current=offer(game,approved);
  if(current.error)return current;
  if(current.tileKey!==approved.tileKey||current.rowanKey!==approved.rowanKey||current.weaponId!==approved.weaponId||
-    current.heavyCrossbowCopy!==approved.heavyCrossbowCopy){
+    current.heavyCrossbowCopy!==approved.heavyCrossbowCopy||current.robeOverwatch1061!==approved.robeOverwatch1061){
   return {error:'This Overwatch must use the original Enemy entry and Rowan’s ranged Weapon.'};
  }
  const {enemyId,enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
@@ -130,17 +133,27 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(current.heavyCrossbowCopy?{weaponId:current.weaponId}:{})};
  const channel=Channel.settle(trial,hero,held,frame,attack.channelAttack1061,incoming);
  if(channel.error)return channel;
- const result=withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming,frame,{dragonfireAttack:false}));
+ const robe=World.openChannelOverwatch(trial,hero,held),quote=attack.openChannelOverwatch1061;
+ let extra=0,openChannelOverwatch1061;
+ if(robe||quote!==undefined){
+  const damage=robe&&quote&&World.roundAttackBonusDamage(channel.incoming,quote);
+  if(typeof damage!=='number'||!isDeepStrictEqual(quote,{round:Number(trial.round),cardUid:held.uid,
+   minimum:0,withoutBonus:quote.withoutBonus}))return {error:'Open Channel needs the exact Overwatch card and the unused Robes bonus.'};
+  extra=damage;
+  openChannelOverwatch1061={hero,scope:World.scope(trial),weapon:'EQ136',receipt:{round:Number(trial.round),eventId:frame.eventId}};
+ }
+ const result=withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming+extra,frame,{dragonfireAttack:false}));
  if(result.error||result.damage!==afterDamage||enemy.hp!==enemyHpAfter){
   return {error:'The Overwatch damage no longer matches the Enemy’s defenses.'};
  }
  const heavyCrossbowCopy=current.heavyCrossbowCopy;
  if(heavyCrossbowCopy&&!HeroAttack.crossbowUnloaded(trial,hero))return {error:'Overwatch must unload the approved Heavy Crossbow.'};
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,result.damage,attack.eventId));
- if(!ember&&!heavyCrossbowCopy&&!current.channelOverwatch1061)return null;
+ if(!ember&&!heavyCrossbowCopy&&!current.channelOverwatch1061&&!current.robeOverwatch1061)return null;
  return {targetId:enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),
   ...(ember?{hero,receipt:trial[World.dragonfireField][hero],damage:ember.damage}:{}),
   ...(channel.proof?{channelAttack1061:channel.proof}:{}),
+  ...(openChannelOverwatch1061?{openChannelOverwatch1061}:{}),
   ...(heavyCrossbowCopy?{heavyCrossbowCopy}:{})};
 }
 
