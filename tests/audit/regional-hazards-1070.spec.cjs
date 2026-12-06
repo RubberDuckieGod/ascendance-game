@@ -42,7 +42,7 @@ async function join(page,room,hero){
  },{room,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-function setup({id,severity,online=false,third=false,track=3}){
+function setup({id,severity,online=false,third=false,track=3,phoenixHeart=false}){
  const coastal=['EN076','EN084'].includes(id),party=third?['Aldric','Lyra','Rowan']:['Aldric','Lyra'];
  init(coastal?'Q050':'Q062',party);lobbyClose();
  const source=coastal?'L173':'L208',other=coastal?'L172':'L207';
@@ -57,11 +57,19 @@ function setup({id,severity,online=false,third=false,track=3}){
  g.lyra.hp=8;g.conditions=[];g.lyra.conditions=['Protected'];
  g.campaign.instanceId32537='regional-hazard-native';
  g.campaign[coastal?'c5Doomtide':'c6Sunfall']=track;
- const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ085');
- if(index<0)throw Error('Missing the physical Warden’s Hide.');
- deck.splice(index,1);
- if(g.equipped.Aldric.Armor)addInventoryItem('Aldric',g.equipped.Aldric.Armor,'equipment',1);
- g.equipped.Aldric.Armor='EQ085';
+ if(phoenixHeart){
+  const stock=g.lootDeck.indexOf('LT157');
+  if(stock<0)throw Error('Missing the physical Phoenix Heart.');
+  g.lootDeck.splice(stock,1);
+  addInventoryItem('Lyra','LT157','loot',1);
+  g.hp=1;g.conditions=['Weakened'];
+ }else{
+  const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ085');
+  if(index<0)throw Error('Missing the physical Warden’s Hide.');
+  deck.splice(index,1);
+  if(g.equipped.Aldric.Armor)addInventoryItem('Aldric',g.equipped.Aldric.Armor,'equipment',1);
+  g.equipped.Aldric.Armor='EQ085';
+ }
  const card=ENCS.find(row=>row.id===id);
  if(!card)throw Error('Missing authored '+id+'.');
  g.encDeck=[structuredClone(card)];
@@ -106,6 +114,71 @@ gameTest('EN076 actual solo Black Squall at Severity 4 uses ordinary Trailwise a
  await expect.poll(()=>page.evaluate(evidence)).toEqual({
   ...before,spent:expect.stringMatching(/^ENC1070-/),visited:true,discard:['EN076'],
  });
+});
+
+function blackSquallHeartState(game=g){
+ return {hp:game.hp,max:window.ascStatusRules33627.maxHp(game,'Aldric'),actions:game.actions,lyraHp:game.lyra.hp,
+  weakened:window.ascStatusRules33627.has(game,'Weakened'),spent:game.campaign.phoenixHeartSpent33612===true,
+  held:(game.inventory.Lyra||[]).filter(row=>row.id==='LT157').reduce((total,row)=>total+Number(row.qty),0),
+  receipt:game.campaign.blackSquallPhoenixHeart1061||null,gale:!!game.tiles['0,0'].c56Gale,
+  discard:game.encDiscard.map(row=>row.id)};
+}
+
+gameTest('LT157 solo Black Squall uses the carried Heart at Severity 4 and restores the saved Hero',async({page,server})=>{
+ await open(page,server);
+ const prompts=[];
+ page.on('dialog',dialog=>{
+  const prompt=dialog.message(),use=prompt.match(/^(\d+)\. Use Phoenix Heart$/m);
+  if(!use)return dialog.dismiss();
+  prompts.push(prompt);return dialog.accept(use[1]);
+ });
+ await page.evaluate(setup,{id:'EN076',severity:4,phoenixHeart:true});
+ await draw(page,'Black Squall',4);
+ const before=await page.evaluate(blackSquallHeartState);
+ expect(before).toMatchObject({hp:1,held:1,weakened:true,spent:false,gale:false,discard:[]});
+ await resolve(page);
+ const expected={...before,hp:before.max,spent:true,discard:['EN076'],
+  receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:'Q050',health:before.max})};
+ await expect.poll(()=>page.evaluate(blackSquallHeartState)).toEqual(expected);
+ expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Lyra may prevent Aldric');
+ const saved=await page.evaluate(()=>buildSaveFile('Black Squall Phoenix Heart'));
+ await open(page,server);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+ await expect.poll(()=>page.evaluate(blackSquallHeartState)).toEqual(expected);
+});
+
+gameTest('LT157 room Black Squall restores the holder’s Severity 4 choice through rejoin and saves the Hero',async({browser,server})=>{
+ test.setTimeout(65000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,holder]=await Promise.all(contexts.map(context=>context.newPage())),room='BLACKSQUALLHEART'+Date.now();
+ const file=path.join(server.dir,room+'.json');
+ try{
+  for(const page of [actor,holder])page.on('dialog',dialog=>dialog.dismiss());
+  await Promise.all([open(actor,server),open(holder,server)]);
+  const state=await actor.evaluate(setup,{id:'EN076',severity:4,online:true,phoenixHeart:true});
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(holder,room,'Lyra');await claim(actor);
+  await draw(actor,'Black Squall',4);
+  const button=page=>page.getByRole('button',{name:'Use Phoenix Heart',exact:true});
+  await expect(button(actor)).toHaveCount(0);
+  await expect(button(holder)).toBeEnabled();
+  const before=await actor.evaluate(blackSquallHeartState);
+  expect(before).toMatchObject({hp:1,held:1,weakened:true,spent:false,gale:false,discard:[]});
+  await button(holder).click();
+  const holderChoice=page=>page.evaluate(()=>ascHazardEncounterPending1070().find(p=>p.hero==='Aldric')?.hazardChoices1070?.Lyra);
+  await expect.poll(()=>holderChoice(actor)).toBe('use-phoenix-heart');
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Lyra).toBe('use-phoenix-heart');
+  await open(holder,server);await join(holder,room,'Lyra');
+  await expect(button(holder)).toBeDisabled();
+  await expect.poll(()=>holder.evaluate(blackSquallHeartState)).toEqual(before);
+  await resolve(actor);
+  const expected={...before,hp:before.max,spent:true,discard:['EN076'],
+   receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:'Q050',health:before.max})};
+  for(const page of [actor,holder])await expect.poll(()=>page.evaluate(blackSquallHeartState)).toEqual(expected);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.campaign.blackSquallPhoenixHeart1061).toEqual(expected.receipt);
+  expect(saved.hp).toBe(before.max);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
 for(const [id,name,marker,field] of [['EN076','Black Squall','Gale','gale'],['EN104','Falling Starfire','Heat','heat']]){
