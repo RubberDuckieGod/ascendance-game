@@ -267,6 +267,34 @@ test('H004-012 hosted Arcane Intellect requires co-location and skips the discar
  }finally{await r.close()}
 });
 
+test('H004-012 hosted Vaelis can reconnect to his own discard after paying the last Action', {timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{}});
+ let resumed;
+ try{
+  const read=async()=>(await r.b.canonical()).data.game;
+  const before=await read(),actor='Vaelis';
+  assert.equal((await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-R.body(before,actor).actions})).type,'TURN_COMMAND_ACK');
+  const cast=await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,{id:'self-intellect-start',cardUid:'intellect-two',recipient:actor});
+  assert.equal(cast.type,'MECHANICS_COMMAND_ACK',cast.data.reason);
+  const committed=await read(),offer=R.currentArcaneIntellect1061(committed);
+  assert.equal(offer?.recipient,actor);
+  assert.deepEqual(uids(R.body(committed,actor).hand),['intellect-one']);
+  const rejoinToken3321=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  assert.equal((await r.b.turn()).turnHero,actor);
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,actor);
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(R.currentArcaneIntellect1061(await read()),offer);
+  const choice={id:'self-intellect-discard',offerId:offer.id,discardUid:'intellect-one'};
+  const answer=await resumed.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,choice);
+  assert.equal(answer.type,'MECHANICS_COMMAND_ACK',answer.data.reason);
+  const settled=await read();
+  assert.equal(R.currentArcaneIntellect1061(settled),null);
+  assert.deepEqual(uids(R.body(settled,actor).discard),['intellect-two','intellect-one']);
+  assert.equal((await resumed.turn()).passed[actor],true);
+ }finally{resumed?.close();await r.close()}
+});
+
 test('H008-010 Distracting Tune authenticates a single local target and publishes only its time-bounded Weakened effect',{timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),W=require('../public/enemy-world-v1074.js'),S=W.S;
  const r=await room({rousingVerse:'distracting-tune'}),file=path.join(r.dir,r.name+'.json');
