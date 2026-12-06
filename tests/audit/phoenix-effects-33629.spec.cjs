@@ -22,24 +22,41 @@ function readAsh(){
  return {actor:get('Aldric'),selected:get('Elara'),distant:get('Rowan'),actions:g.actions,
   qty:g.inventory.Aldric.find(row=>row.key==='ash-oracle')?.qty??0,discard:[...g.lootDiscard]};
 }
+async function openAshChoice(page){
+ await page.locator('#inventoryBtn').click();
+ const inventory=page.locator('#inventoryOverlay');
+ await inventory.locator('#invTabInventory').click();
+ const item=inventory.locator('#materialsList .invCard').filter({hasText:'Phoenix Ash'});
+ await item.getByRole('button',{name:'Use',exact:true}).click();
+ return page.getByRole('dialog',{name:'Phoenix Ash',exact:true});
+}
 test('LT030 Phoenix Ash removes all 40 authored harmful Conditions before recovering 3 Health and consumes one item',async({page})=>{
  const prompts=await open(page);
  await page.evaluate(({source,harmful})=>(0,eval)('('+source+')')([...harmful.map(name=>({name})), 'Guarded','Inspired','Wet','Exhausted']),{source:ashFixture.toString(),harmful});
  const before=await page.evaluate(readAsh);
- await page.evaluate(()=>useConsumable('Aldric','ash-oracle'));
- expect(harmful).toHaveLength(40);expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Elara');expect(prompts[0]).not.toContain('Rowan');
+ const picker=await openAshChoice(page);
+ const selected=picker.getByRole('button',{name:'Sister Elara Dawnbringer',exact:true});
+ await expect(selected).toBeVisible();
+ await expect(picker.getByRole('button',{name:/\bRowan\b/})).toHaveCount(0);
+ expect(await page.evaluate(readAsh)).toEqual(before);
+ await selected.click();
+ expect(harmful).toHaveLength(40);expect(prompts).toEqual([]);
  expect(before.actor).toEqual({hp:5,conditions:['Weakened']});expect(before.distant).toEqual({hp:2,conditions:['Bleeding']});
- expect(await page.evaluate(readAsh)).toEqual({...before,selected:{hp:4,conditions:['Exhausted','Guarded','Inspired','Wet']},actions:2,qty:0,discard:['LT010','LT030']});
+ await expect.poll(()=>page.evaluate(readAsh)).toEqual({...before,selected:{hp:4,conditions:['Exhausted','Guarded','Inspired','Wet']},actions:2,qty:0,discard:['LT010','LT030']});
  await page.evaluate(()=>useConsumable('Aldric','ash-oracle'));
  expect(await page.evaluate(readAsh)).toMatchObject({actions:2,qty:0,discard:['LT010','LT030']});
 });
 
-for(const {label,answer,actions} of [{label:'a canceled choice',answer:null,actions:3},{label:'an unoffered target',answer:'3',actions:3},{label:'no available Action',answer:'2',actions:0}])
+for(const {label,choice,actions} of [{label:'a canceled choice',choice:'keep',actions:3},{label:'a Hero who leaves the Location',choice:'move',actions:3},{label:'no available Action',choice:'use',actions:0}])
  test(`LT030 preserves Health, Conditions, Actions and discard with ${label}`,async({page})=>{
-  await open(page,answer);
+  const prompts=await open(page);
   await page.evaluate(({source,actions})=>{(0,eval)('('+source+')')(['Bleeding','Burning']);g.actions=actions},{source:ashFixture.toString(),actions});
   const before=await page.evaluate(readAsh);
-  await page.evaluate(()=>useConsumable('Aldric','ash-oracle'));
+  const picker=await openAshChoice(page);
+  if(choice==='move')await page.evaluate(()=>{ascStatusRules33627.body(g,'Elara').x=1});
+  await picker.getByRole('button',{name:choice==='keep'?'Keep item':'Sister Elara Dawnbringer',exact:true}).click();
+  await expect(picker).toHaveCount(0);
+  expect(prompts).toEqual([]);
   expect(before).toMatchObject({actions,qty:1,discard:['LT010']});expect(await page.evaluate(readAsh)).toEqual(before);
  });
 test('EQ075 Rebirth cleanses harmful Conditions and stands while discarding the usable Wand',async({page})=>{

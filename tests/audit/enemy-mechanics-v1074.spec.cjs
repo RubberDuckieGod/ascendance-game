@@ -2394,7 +2394,6 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Catacly
  owner.removeAllListeners('dialog');
  owner.on('dialog',dialog=>{
   const message=dialog.message();dialogs.push(message);
-  if(message.startsWith('Cataclysm: Overload'))return dialog.accept();
   if(dialog.type()!=='prompt')return dialog.dismiss();
   const chosen=message.split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(second));
   return chosen?dialog.accept(chosen.match(/^\s*(\d+)/)[1]):dialog.dismiss();
@@ -2417,14 +2416,22 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Catacly
     return heroDamage.apply(this,arguments);
    };
   });
-  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Cataclysm/}).click();
+  const cast=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Cataclysm/});
+  const overload=owner.getByRole('dialog',{name:'Cataclysm: Arcane Overload'});
+  await cast.click();
+  await expect(overload).toContainText('even if Arcane Overload was already used this Round');
+  await expect(overload.getByRole('button',{name:'Cast without Overload'})).toBeEnabled();
+  expect(await read(owner)).toEqual(opening);
+  await overload.getByRole('button',{name:'Keep Card'}).click();
+  await expect(overload).toBeHidden();
+  expect(await read(owner)).toEqual(opening);
+  await cast.click();
+  await overload.getByRole('button',{name:'Overload Cataclysm'}).click();
   const settled={actions:2,hp:6,oldOverloadRound:opening.round,questUse:true,ready:false,
    enemies:{[prevented]:20,[connected]:11,[second]:11,[distant]:20},discard:[card],receipt:{cardUid:card,round:opening.round}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(settled);
   expect((await read(owner)).enemies[first]).toBeUndefined();
-  expect(dialogs.filter(message=>message.startsWith('Cataclysm: Overload'))).toEqual([
-   expect.stringContaining('even if Arcane Overload was already used this Round'),
-  ]);
+  expect(dialogs.filter(message=>message.startsWith('Cataclysm: Overload'))).toEqual([]);
   const hits=await owner.evaluate(()=>enemyAudit1074.cataclysm);
   const claim=hits[0].claim;
   expect(claim).toEqual({cardUid:card,castId:expect.any(String)});

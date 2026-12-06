@@ -44,13 +44,14 @@ function fixture({allPrevented=false,actions=6}={}){
   heroRuntimeStates:{[hero]:unit},equipped:{[hero]:{Weapon:'EQ121'}},campaign:{currentQuest:'Q003'}};
 }
 
-function play(g,overload){
+function play(g,overload,{named=false}={}){
  const trace=[],body=S.body(g,hero);
  const result=vm.runInNewContext(dispatch,{
   hero,card:body.hand[0],__ascGetGame:()=>g,runtimeHeroState:()=>body,heroPos:()=>body,ascStatusRules33627:S,
   graphDistance:(x,y,tx,ty)=>W.B.distance(W.context(g,null),`${x},${y}`,`${tx},${ty}`),
   livingEnemies:t=>t.enemies.filter(en=>en.hp>0),
   logx(){},renderx(){},
+  ascTakeHandCataclysmOverload:(who,card)=>named&&who===hero&&card===body.hand[0]?overload:undefined,
   confirm(message){trace.push({type:'choice',allowedAfterPrevious:message.includes('already used this Round')});return overload;},
   discardExtraCard(who,card){body.discard.push(body.hand.splice(body.hand.indexOf(card),1)[0]);},
   damageHeroBy(who,amount,label){trace.push({type:'self-damage',amount,label});S.damage(body,amount);},
@@ -97,4 +98,14 @@ test('a paid all-prevented Cataclysm resolves once, preserves the Ember Wand bon
  const next=W.damageEnemy(game,target,5,{attackerId:hero,attackerKind:'hero',isAttack:true,damageType:'Fire',
   equipmentCard1061:'H011-001',kindledFocus1061:{cardUid:'later-bolt',castId:'the-later-bolt'}});
  assert.equal(next.damage,6);assert.equal(W.kindledFocusReceipt(game,hero)?.cardUid,'later-bolt');
+});
+
+test('a named Cataclysm choice feeds either exact cast to the resolver without a native confirmation',()=>{
+ for(const overload of [false,true]){
+  const game=fixture(),{trace,body}=play(game,overload,{named:true});
+  assert.equal(trace.some(event=>event.type==='choice'),false);
+  assert.equal(body.actions,3);assert.equal(body.hp,overload?6:7);
+  assert.deepEqual(body.discard,[cataclysm]);
+  assert.deepEqual(trace.filter(event=>event.type==='attack').map(event=>event.bonus),Array(4).fill(overload?5:3));
+ }
 });
