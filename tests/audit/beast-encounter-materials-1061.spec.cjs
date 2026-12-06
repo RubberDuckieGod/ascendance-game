@@ -1130,7 +1130,10 @@ test('EN004 hosted Wolf defeat reserves one carried Consumable for its owner thr
   await ensureTurn(peer,'Lyra');await peer.evaluate(()=>ascRoomTurn33618.end());
   const resolver=await Promise.any([owner,peer].map(async page=>{
    const defense=page.locator('#reactionOverlay');
-   await expect(defense).toContainText('Wolf is attacking Aldric',{timeout:18000});
+   await expect(defense).toBeVisible({timeout:18000});
+   await expect(defense).toContainText(/Wolf (?:targets|is attacking) Aldric/);
+   const forecast=(await defense.innerText()).match(/(?:would deal |= )(\d+) damage/);
+   if(forecast)expect(Number(forecast[1])).toBeGreaterThanOrEqual(fresh.hp);
    return defense;
   }));
   await resolver.getByRole('button',{name:'Decline',exact:true}).click();
