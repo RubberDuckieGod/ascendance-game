@@ -1460,6 +1460,9 @@ async function namedHoldTheLine1061(game,en,effect,damageOptions,resonantTollCho
  }
  return null;
 }
+function confirmEnemyReaction1074(title,message,acceptLabel){
+ return window.ascGameChoice.confirm({title,message,acceptLabel,declineLabel:'Decline Reaction'});
+}
 async function arcaneBarrierChoice1061(game,en,defender){
  const rule=window.ascArcaneBarrier1061,offer=rule?.offer(game,defender);
  if(!offer)return null;
@@ -1476,7 +1479,9 @@ async function arcaneBarrierChoice1061(game,en,defender){
   const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'arcaneBarrier1061',{stage:'offer',...proof});
   if(answer.optionId!=='barrier'||!answer.arcaneBarrier1061)return null;
   witness.choiceId=answer.arcaneBarrier1061.choiceId;
- }else if(!confirm(`${en.name} targets ${heroDisplayName(defender)} in Vaelis’s Location.\n\nPlay Arcane Barrier for ${offer.cost===0?'0 Actions':'1 Action'}?`))return null;
+ }else if(!await confirmEnemyReaction1074('Arcane Barrier',
+  `${en.name} targets ${heroDisplayName(defender)} in Vaelis’s Location.`,
+  `Play Arcane Barrier (${offer.cost===0?'0 Actions':'1 Action'})`))return null;
  if(G()!==game||!rule.play(game,defender,offer.cardUid,{log}))throw Error('Vaelis’s Arcane Barrier is no longer available.');
  return witness;
 }
@@ -1528,7 +1533,8 @@ async function resolveSoulShield1061(game,en,offer,witness,phaseTxnId){
   approved=answer.soulShield1061;choiceId=answer.id;
   if(!approved)return damage;
  }
- else if(!confirm(`${en.name} would damage Veyra. Play Soul Shield for 1 Action to prevent up to ${offer.reduction} damage?`))return damage;
+ else if(!await confirmEnemyReaction1074('Soul Shield',`${en.name} would damage Veyra.`,
+  `Prevent up to ${offer.reduction} damage (1 Action)`))return damage;
  if(G()!==game)throw Error('The room changed before Soul Shield could resolve.');
  const spent=rule.play(game,en,approved||offer);
  if(!spent)throw Error('Soul Shield could not settle the approved damage and physical card.');
@@ -1608,7 +1614,8 @@ async function playDodgeRoll1061(game,attacker,proof,request,phaseTxnId){
   if(receipt.cardUid!==proof.cardUid||receipt.enemyId!==proof.enemyId||receipt.hitId!==proof.hitId)
    throw Error('The approved Dodge Roll belongs to another Attack.');
   choiceId=approved.id;
- }else if(!confirm(`${attacker} targets Rowan.\n\nPlay Dodge Roll for 0 Actions?`))return null;
+ }else if(!await confirmEnemyReaction1074('Dodge Roll',`${attacker} targets Rowan.`,
+  'Play Dodge Roll (0 Actions)'))return null;
  if(G()!==game)throw Error('The room changed before Dodge Roll could resolve.');
  const effect=rule.play(game,proof);
  if(!effect)throw Error('The approved Dodge Roll could not resolve.');
@@ -1738,7 +1745,8 @@ async function approveTemporalStasis1061(current,loss,effect){
    ...(effect?{effect}:{}),...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})});
   approved=answer.temporalStasis1061;
   if(!approved)return null;
- }else if(!confirm(`${heroDisplayName(target)} would be defeated.\n\nPlay Temporal Stasis for ${plan.cost} Action${plan.cost===1?'':'s'}?`))return null;
+ }else if(!await confirmEnemyReaction1074('Temporal Stasis',`${heroDisplayName(target)} would be defeated.`,
+  `Play Temporal Stasis (${plan.cost} Action${plan.cost===1?'':'s'})`))return null;
  if(G()!==game)throw Error('The room changed before Temporal Stasis could resolve.');
  return hit=>{
   const caster=S.body(game,rule.hero),card=caster.hand.find(card=>card.uid===plan.cardUid);

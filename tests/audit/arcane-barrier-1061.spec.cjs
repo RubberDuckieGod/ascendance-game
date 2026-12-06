@@ -19,11 +19,8 @@ test.afterAll(async()=>{
  if(server.child.exitCode===null){const ended=once(server.child,'exit');server.child.kill();await ended;}
  await fs.rm(server.dir,{recursive:true,force:true});
 });
-async function open(page,wire=[],role='solo',accept=true){
- page.on('dialog',dialog=>{
-  if(dialog.type()==='confirm'&&dialog.message().includes('Play Arcane Barrier'))return accept?dialog.accept():dialog.dismiss();
-  return dialog.dismiss();
- });
+async function open(page,wire=[],role='solo'){
+ page.on('dialog',dialog=>dialog.dismiss());
  page.on('websocket',socket=>{
   for(const direction of ['framereceived','framesent'])socket.on(direction,frame=>{
    let packet;try{packet=JSON.parse(frame.payload)}catch{return;}
@@ -99,10 +96,15 @@ function effectiveAttack(log){
 }
 
 for(const [arcane,accept] of [[true,true],[false,true],[true,false]])test(`Arcane Barrier native solo ${arcane?accept?'retaliates from Arcane ground':'decline pays nothing':'grants Armor on ordinary ground'}`,async({page})=>{
- await open(page,[],'solo',accept);
+ await open(page);
  const {uid,armor}=await page.evaluate(seed,{room:false,arcane});
  expect(await page.evaluate(view,uid)).toMatchObject({caster:8,held:true,actions:2,kills:0});
  await pass(page);
+ const barrier=page.getByRole('dialog',{name:'Arcane Barrier',exact:true});
+ const reaction=barrier.getByRole('button',{name:accept?'Play Arcane Barrier (1 Action)':'Decline Reaction',exact:true});
+ await expect(reaction).toBeVisible();
+ expect(await page.evaluate(view,uid)).toMatchObject({caster:8,held:true,actions:2});
+ await reaction.click();
  await expect.poll(async()=>(await page.evaluate(view,uid)).round).toBe(2);
  const after=await page.evaluate(view,uid),hit=effectiveAttack(after.log);
  expect(hit?.armor).toBe(armor+(accept?2:0));
@@ -202,6 +204,8 @@ test('Arcane Barrier Tidal Pull solo moves the surviving attacker after the real
  await open(page);
  const {uid,destination}=await page.evaluate(seed,{room:false,arcane:true,weapon:'EQ034',enemyHp:3,tidal:true});
  await pass(page);
+ const barrier=page.getByRole('dialog',{name:'Arcane Barrier',exact:true});
+ await barrier.getByRole('button',{name:'Play Arcane Barrier (1 Action)',exact:true}).click();
  const overlay=page.locator('#reactionOverlay');
  await expect(overlay).toContainText('Tidal Pull');
  expect(await page.evaluate(view,uid)).toMatchObject({round:1,actions:1,held:false,discard:1,enemies:[{key:'0,0',hp:2}]});

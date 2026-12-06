@@ -622,7 +622,6 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Apprentice’s Wan
  try{
   owner.removeAllListeners('dialog');
   owner.on('dialog',dialog=>{
-   if(dialog.type()==='confirm'&&dialog.message().includes('Play Arcane Barrier'))return multi?dialog.dismiss():dialog.accept();
    if(dialog.type()==='prompt'){
     const king=dialog.message().split('\n').find(line=>line.includes('Goblin King'));
     return dialog.accept(king?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
@@ -630,8 +629,9 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Apprentice’s Wan
    return dialog.dismiss();
   });
   await owner.locator('#attack').click();
+  const barrier=multi?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Arcane Barrier',exact:true});
+  await barrier.getByRole('button',{name:'Play Arcane Barrier (1 Action)',exact:true}).click();
   if(multi){
-   await owner.locator('#reactionOverlay').getByRole('button',{name:'Play Arcane Barrier (1 Action)'}).click();
    await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
   }
   await expect.poll(()=>read(owner)).toMatchObject({round:3,actions:2,discard:['H004-007'],receipt:'H004-007'});
@@ -664,7 +664,6 @@ for(const multi of [false,true])for(const harmful of [false,true])test(
   owner.removeAllListeners('dialog');
   owner.on('dialog',dialog=>{
    const text=dialog.message();dialogs.push(text);
-   if(dialog.type()==='confirm'&&text.includes('Play Soul Shield'))return multi?dialog.dismiss():dialog.accept();
    if(dialog.type()==='prompt'){
     const row=text.split(/\\n|\n/).find(line=>line.includes('Goblin King')&&/^\s*\d+[.)]/.test(line));
     const selected=row?.match(/^\s*(\d+)/)?.[1];
@@ -677,12 +676,10 @@ for(const multi of [false,true])for(const harmful of [false,true])test(
   expect(before).toMatchObject({round:3,actions:4,king:16,discard:[],receipt:null});
   expect(before.conditions.includes('Marked')).toBe(harmful);
   await owner.locator('#attack').click();
-  if(multi){
-   await owner.locator('#reactionOverlay').getByRole('button',{name:`Prevent up to ${reduction} damage (1 Action)`}).click();
-   await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
-  }else{
-   await expect.poll(()=>dialogs.find(text=>text.includes('Play Soul Shield'))).toContain(`prevent up to ${reduction} damage`);
-  }
+  const soulShield=multi?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Soul Shield',exact:true});
+  await soulShield.getByRole('button',{name:`Prevent up to ${reduction} damage (1 Action)`,exact:true}).click();
+  if(multi)await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  expect(dialogs.filter(text=>text.includes('Play Soul Shield'))).toEqual([]);
   const receipt={cardId:'H013-015',cardUid:shield,round:3};
   await expect.poll(()=>read(owner)).toMatchObject({round:3,actions:2,hand:[bolt],discard:[shield],receipt});
   const reaction=await owner.evaluate(()=>enemyAudit1074.attacks.find(hit=>hit.enemy==='E032'&&hit.hero==='Veyra'));
@@ -777,22 +774,17 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
    staff:caster.apprenticeStaffUsedEncounter32611,wand:g.enemyRules1074.apprenticeWandCasts1061?.Vaelis};
  });
  try{
-  const confirms=[];
-  host.removeAllListeners('dialog');
-  host.on('dialog',dialog=>{
-   if(!multi&&dialog.type()==='confirm'&&dialog.message().includes('Play Temporal Stasis')){
-    confirms.push(dialog.message());return dialog.accept();
-   }
-   return dialog.dismiss();
-  });
   const phase=finishRound(room);
   if(multi){
    await expect(owner.locator('#reactionOverlay')).toContainText('would reduce Lyra to 0 Health');
    await expect(host.locator('#reactionOverlay')).toBeHidden();
    await owner.locator('#reactionOverlay').getByRole('button',{name:'Play Temporal Stasis (2 Actions)'}).click();
+  }else{
+   const stasis=owner.getByRole('dialog',{name:'Temporal Stasis',exact:true});
+   await expect(stasis).toContainText('Lyra would be defeated.');
+   await stasis.getByRole('button',{name:'Play Temporal Stasis (1 Action)',exact:true}).click();
   }
   await phase;
-  if(!multi)expect(confirms).toEqual([expect.stringContaining('for 1 Action?')]);
   await expect.poll(()=>read(owner)).toMatchObject({x:9999,y:9999,hp:1,hidden:true,marker:{from:'0,0',draw:true},used:expect.any(String)});
   const waiting=await read(owner);
   await reload(room,0);
@@ -8168,14 +8160,8 @@ function rowanDodgeState(){
 test('H005-018 Solo Dodge Roll reacts for zero Actions and preserves existing Guarded without adding a second Armor',async({browser},info)=>{
  const room=await setup(browser,{party:['Rowan'],turnActions:{Rowan:3},cards:{Rowan:['H005-018']},
   keepStartingEquipment:'Rowan',heroes:{Rowan:{hp:9,maxHp:9,conditions:['Guarded']}},enemies:[{id:'E001'}]},false);
- const [page]=room.pages,prompts=[];
+ const [page]=room.pages;
  try{
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{
-   const message=dialog.message();
-   if(!message.includes('Play Dodge Roll'))return dialog.dismiss();
-   prompts.push(message);return dialog.accept();
-  });
   await observeDodgeRoll(page);
   await page.evaluate(()=>ascStatusRules33627.recordApplication(runtimeHeroState('Rowan'),'Guarded',{
    round:g.round,duration:'Until removed.',sourceToken:'existing-rowan-guard',
@@ -8183,13 +8169,16 @@ test('H005-018 Solo Dodge Roll reacts for zero Actions and preserves existing Gu
   const before=await page.evaluate(rowanDodgeState);
   expect(before).toMatchObject({hp:9,actions:3,guarded:true,temporary:false,discard:[]});
   expect(before.hand).toHaveLength(1);
-  await page.evaluate(async()=>{
+  const resolve=page.evaluate(async()=>{
    g.phase='Enemy Phase';
    const random=Math.random;Math.random=()=>0.5;
    try{await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);}
    finally{Math.random=random;}
   });
-  expect(prompts).toEqual([expect.stringContaining('Play Dodge Roll for 0 Actions')]);
+  const dodge=page.getByRole('dialog',{name:'Dodge Roll',exact:true});
+  await expect(dodge).toContainText('Goblin Raider targets Rowan.');
+  await dodge.getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true}).click();
+  await resolve;
   const after=await page.evaluate(rowanDodgeState),observed=await page.evaluate(()=>enemyAudit1074.dodgeRoll);
   expect(observed).toEqual([{before:3,after:3,cardUid:before.hand[0],guarded:true,armor:3}]);
   expect(after).toMatchObject({hp:5,actions:3,guarded:true,guardSource:before.guardSource,temporary:false,hand:[],discard:before.hand});
@@ -8977,19 +8966,12 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
   heroes:{Lyra:{key:'0,0',hp:1},Vaelis:{key:'1,0'}},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
   tiles:{'0,0':{id:'L134',revealed:true},'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],revealed:true}},
   cards:{Vaelis:['H004-011']},activeEncounterToken:'stasis-rot-cloud',enemies:[{id:'E069',patch:{hp:1}}]},multi);
- const [attacker,owner=attacker]=room.pages,prompts=[];
+ const [attacker,owner=attacker]=room.pages;
  const read=page=>page.evaluate(()=>({round:g.round,hp:g.lyra.hp,at:ascEnemyWorld1074.key(heroPos('Lyra')),alive:ascEnemyWorld1074.all(g).length,
   stasis:g.lyra.temporalStasis33611,card:runtimeHeroState('Vaelis').discard.find(card=>card.id==='H004-011')?.uid,
   actions:runtimeHeroState('Vaelis').actions,staff:runtimeHeroState('Vaelis').apprenticeStaffUsedEncounter32611,
   wand:g.enemyRules1074.apprenticeWandCasts1061?.Vaelis}));
  try{
-  if(!multi){
-   attacker.removeAllListeners('dialog');
-   attacker.on('dialog',dialog=>{
-    if(!dialog.message().includes('Play Temporal Stasis'))return dialog.dismiss();
-    prompts.push(dialog.message());return dialog.accept();
-   });
-  }
   const before=await read(owner);
   expect(before).toMatchObject({round:3,hp:1,at:'0,0',alive:1,actions:2});
   await attacker.locator('#attack').click();
@@ -9000,12 +8982,15 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
    expect(await read(owner)).toMatchObject({hp:1,at:'0,0',alive:0,actions:2});
    await reload(room,1);
    await overlay.getByRole('button',{name:'Play Temporal Stasis (2 Actions)',exact:true}).click();
+  }else{
+   const stasis=owner.getByRole('dialog',{name:'Temporal Stasis',exact:true});
+   await stasis.getByRole('button',{name:'Play Temporal Stasis (1 Action)',exact:true}).click();
   }
   await expect.poll(()=>read(owner)).toMatchObject({round:3,hp:1,at:'9999,9999',alive:0,actions:multi?0:1,card:expect.any(String),
    stasis:{from:'0,0',draw:true}});
   const saved=await read(owner);
   if(multi)expect(saved.wand).toEqual({cardId:'H004-011',cardUid:saved.card,round:3});
-  else{expect(prompts).toEqual([expect.stringContaining('for 1 Action?')]);expect(saved.staff).toBe('stasis-rot-cloud')}
+  else expect(saved.staff).toBe('stasis-rot-cloud');
   await reload(room,multi?1:0);
   expect(await read(owner)).toEqual(saved);
   await info.attach('temporal-stasis-rot-cloud',{body:JSON.stringify({before,saved}),contentType:'application/json'});
