@@ -2877,7 +2877,8 @@ function wrapAttack(name,identify){
   const overwatch=overwatchUid&&S.body(G(),info.hero)?.discard?.find(row=>row.uid===overwatchUid);
   const uncannyBallista=info.label==='Uncanny Reflexes counterattack'?uncannyStrike?.arcaneBallista:null;
   const coordinated=activeGrant?.coordinated===true&&activeGrant.cardId===Coordinated.cardId;
-  const ballista=(!activeGrant||coordinated)&&(uncannyBallista||(overwatchUid?gear?.arcaneBallistaOverwatch(G(),info.hero,{tileKey:ballistaTarget,card:overwatch}):
+  const charged=activeGrant?.heroicCharge===true&&activeGrant.cardId===Charge.cardId;
+  const ballista=(!activeGrant||coordinated||charged)&&(uncannyBallista||(overwatchUid?gear?.arcaneBallistaOverwatch(G(),info.hero,{tileKey:ballistaTarget,card:overwatch}):
    G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
     basic:basicAttack||!!twin||!!inheritBallista||(!printedId&&info.weaponAttack===true),
     card:info.card?.uid?info.card:held.length===1?held[0]:null,tileKey:ballistaTarget,

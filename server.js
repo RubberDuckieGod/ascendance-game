@@ -2274,13 +2274,16 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   const twinBladesHit=twinBlades?.hits.includes(ev);
   const ballistaClaim=attack.arcaneBallista1061;
   const ballistaCopy=heroAttackValue1074.arcaneBallistaCopy(trial,crossbowOwner);
+  const coordinatedGrant=attack.grant?.cardId===coordinatedStrike1061.cardId;
+  const chargeGrant=attack.grant?.cardId===heroicCharge1061.cardId;
   let ballista=false;
-  if(ballistaCopy&&attack.grant?.cardId===coordinatedStrike1061.cardId){
+  if(ballistaCopy&&(coordinatedGrant||chargeGrant)){
    const plan=heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic:true});
    if(heroAttackValue1074.arcaneBallistaExhausted(trial,crossbowOwner))return {error:heroAttackValue1074.arcaneBallistaError};
    if(!plan||!isDeepStrictEqual(plan,ballistaClaim)||sourceCardId!=='BASIC'||attack.weaponId!=='EQ058'||
       attack.damageType!=='Force'||attack.weaponAttack!==true)
-    return {error:'Coordinated Strike requires the allied Hero’s exact equipped Arcane Ballista and Force Attack.'};
+    return {error:coordinatedGrant?'Coordinated Strike requires the allied Hero’s exact equipped Arcane Ballista and Force Attack.':
+     'Heroic Charge requires the acting Hero’s exact equipped Arcane Ballista and Force Attack.'};
    ballista=true;
   }else if(ballistaCopy&&attack.isAttack===true&&!attack.grant&&!attack.equipmentRider1061){
    const basic=!sourceCardId||sourceCardId==='BASIC';

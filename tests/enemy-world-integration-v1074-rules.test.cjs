@@ -213,6 +213,32 @@ test('EQ058 Coordinated Strike offers a ready Ballista only against an Enemy at 
  assert.equal(Coordinated.current(g).enemyId,'source');
 });
 
+for(const wearer of ['Aldric','Lyra'])test(`EQ058 Heroic Charge moves and Inspires ${wearer} while their Exhausted Ballista cannot fire`,()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),Charge=require('../public/heroic-charge-1061.js');
+ const {g,enemy}=fixture('E001','Q003'),card={id:Charge.cardId,uid:'heroic-charge-printed-card'};
+ g.lyra.x=0;g.lyra.actions=0;g.heroHand=[card];
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ g.equipped={[wearer]:{Weapon:'EQ058'}};
+ A.exhaustArcaneBallista(g,wearer);
+ const paid=Charge.start(g,'Aldric',{id:'charge-eq058-move',cardUid:card.uid,allies:['Lyra'],destination:'1,0'},{turnHero:'Aldric'});
+ assert.equal(paid.cost,2);
+ for(const hero of ['Aldric','Lyra']){
+  assert.equal(W.key(W.S.position(g,hero)),'1,0');
+  const unit=W.S.body(g,hero);
+  assert.ok(W.S.has(unit,'Inspired')||unit.inspired);
+  assert.equal(unit.actions,hero==='Aldric'?1:0);
+ }
+ const charge=Charge.current(g),chooser=wearer==='Aldric'?'Lyra':'Aldric';
+ const choice=W.state(g).pending.find(Charge.isChoice);
+ assert.equal(choice.targetId,chooser);
+ assert.deepEqual(Charge.targets(g,charge,wearer),[]);
+ assert.deepEqual(choice.options.map(option=>option.id),['source','decline']);
+ assert.equal(Charge.answer(g,choice,'decline'),true);
+ assert.equal(Charge.current(g),null);
+ assert.equal(A.arcaneBallistaExhausted(g,wearer),true);
+ assert.equal(enemy.hp,C.get('E001').hp);
+});
+
 test('Fortress Plate adds exactly one Armor against two living Enemies sharing the wearer’s Location',()=>{
  const {g,enemy}=fixture('E010','Q003');
  g.equipped={Aldric:{Armor:'EQ093'}};
