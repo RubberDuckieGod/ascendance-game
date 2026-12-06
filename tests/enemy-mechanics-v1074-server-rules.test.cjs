@@ -22315,3 +22315,41 @@ for(const route of ['two named Moves','Finish after one','no qualifying payment'
  assert.deepEqual(view((await resumed.canonical()).data.game),observed);
  t.diagnostic(JSON.stringify({eventId:hit.eventId,first:firstMove.data.result,finished:settled.data.result,after:observed}));
 });
+
+test('EQ042 paid Shadowfang handles the authenticated nonlethal Throwing Knife from a connected Location',async()=>{
+ const rules=require('../public/shadowfang-fade-away-1061.js'),hero='Lyra';
+ const card={id:'H002-006',name:'Throwing Knife',uid:'shadowfang-exact-knife',category:'Attack',speed:'Action',cost:1};
+ const {a,b}=await room('E001',{enemy:{hp:7,max:7,armor:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.equipped[hero].Weapon='EQ042';
+  game.lyraHand=[card];
+  game.tiles['0,0'].enemies=[];
+  game.tiles['1,0'].enemies=[enemy];
+  const escape=copy(game.tiles['1,0']);
+  Object.assign(escape,{id:'L007',name:'North Path',edges:{S:1},enemies:[]});
+  game.tiles['0,-1']=escape;
+  game.tiles['0,0'].edges.N=1;
+ }});
+ const before=(await a.canonical()).data.game,enemy=before.tiles['1,0'].enemies[0],enemyId=enemy.roomEnemyId3301;
+ const target=(cardUid,eventId)=>({changes:[],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:3,beforeState:enemy.enemyState1074||{},
+  attack:{attackerId:hero,attackerKind:'hero',eventId,isAttack:true,ranged:true,melee:false,equipmentCard1061:card.id,
+   throwingKnifeCard1061:{cardUid,selectedEnemyId:enemyId}}
+ }]});
+ assert.equal((await a.rpc('COMBAT_COMMAND','',target('unowned-knife','wrong-knife'))).type,'COMBAT_COMMAND_REJECTED');
+ const paid=await a.rpc('COMBAT_COMMAND','',target(card.uid,'qualified-fade-away'));
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ const ready=(await b.canonical()).data.game,offer=rules.offer(ready,hero);
+ assert.equal(ready.tiles['1,0'].enemies[0].hp,4);
+ assert.equal(S.body(ready,hero).actions,S.body(before,hero).actions-1);
+ assert.equal(ready.lyraHand.some(cardInHand=>cardInHand.uid===card.uid),false);
+ assert.equal(ready.lyraDiscard.some(discarded=>discarded.uid===card.uid),true);
+ assert.equal(offer?.eventId,'qualified-fade-away');
+ const escape=await a.rpc('MECHANICS_COMMAND',rules.op,{eventId:offer.eventId,step:0,tileKey:'0,-1'});
+ assert.equal(escape.type,'MECHANICS_COMMAND_ACK',escape.data.reason);
+ assert.equal(escape.data.result.cost,0);
+ const after=(await b.canonical()).data.game;
+ assert.equal(S.position(after,hero).y,-1);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,4);
+ assert.equal(S.body(after,hero).actions,S.body(ready,hero).actions);
+});
