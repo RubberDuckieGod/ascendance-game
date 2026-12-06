@@ -1,7 +1,8 @@
 const {test,expect}=require('@playwright/test');
 
 async function launch(page){
- page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ page.on('dialog',dialog=>dialog.type()==='prompt'?
+  dialog.accept(dialog.message().includes('Scorching Ray: Attack 2')?'2':'1'):dialog.dismiss());
  await page.goto('/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEquipmentLootParity33612&&window.ascHeroRuntime3362&&window.ascEnemyRuntime1074?.ready());
 }
@@ -75,6 +76,24 @@ test('EQ136 and EQ139 independently boost Malachar’s first eligible paid cards
  const damage=(result,index)=>result.states[0].hp[index]-result.states[1].hp[index];
  expect(damage(equipped,0)+damage(equipped,1)).toBe(damage(control,0)+damage(control,1)+1);
 });
+
+for(const [id,name] of [['H011-003','Scorching Ray'],['H011-007','Arc Lightning']]){
+ test(`EQ136 and EQ139 keep their bonus through each qualifying hit of ${name} only`,async({page})=>{
+  await launch(page);
+  const scenario={hero:'Malachar',cardIds:[id,'H011-001'],foes:[1,1]};
+  const equipped=await auditCards(page,scenario);
+  const control=await auditCards(page,{...scenario,remove:['EQ136','EQ139']});
+  expect(equipped.opening).toMatchObject({Armor:'EQ136',Accessory:['EQ139','EQ140']});
+  expect(equipped.states.map(({actions,discard,bonuses})=>({actions,discard,bonuses}))).toEqual([
+   {actions:1,discard:['starter-card-1'],bonuses:['EQ136','EQ139']},
+   {actions:0,discard:['starter-card-1','starter-card-2'],bonuses:['EQ136','EQ139']},
+  ]);
+  for(const index of [0,1]){
+   expect(equipped.states[0].hp[index]).toBe(control.states[0].hp[index]-2);
+   expect(equipped.states[1].hp[index]).toBe(control.states[1].hp[index]-2);
+  }
+ });
+}
 
 test('EQ139 boosts Mordren’s first Arcane card and preserves the second physical copy’s ordinary Attack',async({page})=>{
  await launch(page);

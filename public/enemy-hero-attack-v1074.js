@@ -52,7 +52,7 @@
  const arcaneBallistaId='EQ058',arcaneBallistaField='arcaneBallistaExhausted1061';
  const ballistaMiraCards=new Set(['H010-001','H010-002','H010-007']);
  const arcaneBallistaMiraCard=id=>ballistaMiraCards.has(id);
- const ballistaCardShots=new Set(['H005-001','H005-002','H005-003','H005-005',...ballistaMiraCards]);
+ const ballistaCardShots=new Set(['H005-001','H005-002','H005-003','H005-005','H005-006',...ballistaMiraCards]);
  const ballistaKey=instance=>instance?.id===arcaneBallistaId&&typeof instance.instanceId==='string'?
   arcaneBallistaId+':copy:'+instance.instanceId:arcaneBallistaId;
  function arcaneBallistaCopy(g,h){
