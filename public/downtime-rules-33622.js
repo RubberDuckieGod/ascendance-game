@@ -42,6 +42,7 @@
   if(recipe.id==='CR177')recipe.resultId='LT194';
   if(recipe.id==='CR179')recipe.resultId='LT192';
   if(recipe.id==='CR025')recipe.materials.find(material=>material.id==='LT070').qty=1;
+  if(recipe.id==='CR191')recipe.retained=['LT155'];
   if(ironwoodRecipes.has(recipe.id))recipe.ironwoodAlternative=ironwoodAlternative;
   const thickHide=recipe.materials.find(material=>material.id===thickBeastHide.replaces);
   if(thickHide)recipe.materialAlternatives=[{...thickBeastHide,qty:thickHide.qty}];

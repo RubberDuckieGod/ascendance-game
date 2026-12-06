@@ -17,6 +17,8 @@
   CR151: ['Transfers the single available Blessed Silver from the Loot Deck. Salvage draws from the same supply.'],
   CR173: ['Draws one eligible Merchant or Caravan Loot card.'],
   CR187: [fragmentCost, 'CR200 also requires that copy.'],
+  CR191: ['Records the Phoenix Heart Reliquary in Campaign Trophies.'],
+  CR192: ['Records the Protected Codex of Eternity in Campaign Trophies.'],
   CR194: ['Records the World Tree Reliquary in Campaign Trophies.'],
   CR196: ['Records the Cataloged Dragonlord Hoard in Campaign Trophies.'],
   CR197: ['Records the Focused Crystal of Creation in Campaign Trophies.'],

@@ -1668,6 +1668,14 @@ for(const {id,carried,recipeName,product,craftTime,ingredients} of [
   await expect(branch.locator(`[data-crafting-tree-ingredient="${id}"]`)).toHaveAttribute('data-quantity',String(quantity));
  const restored=await read();
  expect(restored).toEqual(expected);
+ if(id==='CR191'){
+  const retained=branch.locator('[data-crafting-tree-retained="LT155"]');
+  await expect(retained).toHaveAttribute('data-quantity','1');
+  await retained.getByRole('button',{name:'Eternal Forge Ember',exact:true}).click();
+  const tree=page.locator('#craftingTreeDialog1061');
+  await expect(tree.getByRole('heading',{name:'Eternal Forge Ember',exact:true})).toBeVisible();
+  await expect(tree.getByRole('button',{name:'Phoenix Heart Reliquary',exact:true})).toBeVisible();
+ }
  await info.attach(`${id}-legendary-treasure-native`,{contentType:'application/json',body:JSON.stringify({before,restored},null,2)});
 });
 
