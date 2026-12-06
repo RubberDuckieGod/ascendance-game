@@ -3556,3 +3556,83 @@ for(const scenario of [
    ...(scenario.rejoin?{wrongOwnerRejected:true,rollback:true,rejoined:true,retainedThroughPass:1,followingRoundBeforeClaim:0,escort:true}:{})}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+for(const scenario of [
+ {name:'swap the top two and retry after failed persistence',site:lookoutSearchSite,order:'swap',restart:true},
+ {name:'keep the top two in their original order',site:lookoutSearchSite,order:'keep'},
+ {name:'inspect the single available Search card',site:lookoutSearchSite,order:'keep',single:true},
+ {name:'skip the card without the Outdoor Trait and refund the Action',
+  site:{id:'L015',name:'Warg Den',terrain:'Cave',type:'Beast Lair',traits:['Underground','Beast Lair']},forbidden:true},
+])test(`SD010 paid Traveler’s Journal can ${scenario.name}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-journal-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-TRAVELERS-JOURNAL',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');
+  clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD010',site:scenario.site},'Q003','WE001');
+  g.searchDeck[0]={...g.searchDeck[0],uid:'journal-physical'};
+  const cards=(scenario.forbidden?[]:scenario.single?['SD001']:['SD001','SD002','SD003']).map((id,index)=>
+   ({...printedSearchCards.find(card=>card.id===id),uid:'journal-peek-'+index}));
+  g.searchDeck.push(...cards);
+  g.partySearchDiscard1058=[{...printedSearchCards.find(card=>card.id==='SD007'),uid:'journal-old-discard'}];
+  g.encDeck=regionalEncounterCards.catalog(g).filter(card=>card.id==='EN020');
+  g.pool=[{id:'L003',name:'Woodland Clearing',terrain:'Forest'}];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD010']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(scenario.forbidden){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.turn.actions.Aldric,3);
+   assert.deepEqual(read().game.searchDeck.map(card=>card.uid),['journal-physical']);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);
+   t.diagnostic(JSON.stringify({site:scenario.site.id,eligible:false,actions:[3,3],searches:0}));return;
+  }
+  assert.equal(paid.data.result.pending.card.uid,'journal-physical');
+  assert.equal(paid.data.turn.actions.Aldric,2);
+  const before=read(),expected=cards.slice(0,2).map(card=>card.uid);
+  assert.equal(before.game.tiles['0,0'].searchCount,0);
+  assert.deepEqual(before.game.searchDeck.map(card=>card.uid),cards.map(card=>card.uid));
+  const command={id:'travelers-journal-choice',journalSearchChoice1061:{expected,order:scenario.order}};
+  if(scenario.restart){
+   const stale=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{journalSearchChoice1061:{expected:[...expected].reverse(),order:'swap'}});
+   assert.equal(stale.type,'EXPLORATION_COMMAND_REJECTED');assert.match(stale.data.reason,/current top Search/);
+   const wrongOwner=await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+   assert.equal(wrongOwner.type,'EXPLORATION_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),before);
+    assert.deepEqual((await peer.canonical()).data.game.searchDeck,before.game.searchDeck);
+   }finally{fs.rmdirSync(file+'.tmp')}
+   actor.close();peer.close();await stop(child);await open();
+   const resumed=(await actor.canonical()).data;
+   assert.equal(resumed.game.actions,2);assert.equal(resumed.game.tiles['0,0'].searchCount,0);
+   assert.equal(resumed.explorationAuthority3305.pendingByHero.Aldric.card.uid,'journal-physical');
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);assert.equal(done.data.result.journalSearch1061,true);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const afterOrder=(scenario.order==='swap'?[cards[1],cards[0],...cards.slice(2)]:cards).map(card=>card.uid);
+  const assertState=({game,explorationAuthority3305})=>{
+   assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(game.searchDeck.map(card=>card.uid),afterOrder);
+   assert.deepEqual(game.partySearchDiscard1058.map(card=>card.uid),['journal-old-discard','journal-physical']);
+   assert.deepEqual(game.pool,before.game.pool);assert.deepEqual(game.encDeck,before.game.encDeck);
+   assert.equal(game.gold,before.game.gold);assert.deepEqual(game.lootDeck,before.game.lootDeck);
+   assert.equal(explorationAuthority3305.pendingByHero.Aldric,undefined);
+  };
+  assertState(read());assertState((await peer.canonical()).data);
+  if(scenario.restart){actor.close();peer.close();await stop(child);await open();assertState((await peer.canonical()).data)}
+  t.diagnostic(JSON.stringify({site:scenario.site.id,inspected:expected,order:scenario.order,afterOrder,actions:[3,2,2],
+   searchCount:[0,0,1],discard:['journal-old-discard','journal-physical'],unrelatedDecksUnchanged:true,
+   ...(scenario.restart?{wrongOwnerRejected:true,invalidExpectedRejected:true,rollback:true,rejoinedBeforeAndAfter:true}:{})}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

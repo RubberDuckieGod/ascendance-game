@@ -5405,6 +5405,13 @@ function chooseSearchGoldInspection1061(rules,id){
  const valid=order?.length===current.length&&new Set(order).size===current.length&&order.every(index=>current.includes(index));
  return {expected:offer.expected,order:valid?order:current};
 }
+function chooseJournalOrder1061(){
+ const {expected,names}=window.ascPartyResourceExtras1058.journalInspection(g);
+ const swap=names.length===2&&confirm(`Traveler’s Journal — top Search cards:\n1. ${names[0]}\n2. ${names[1]}\n\nOK: Swap them. Cancel: Keep this order.`);
+ if(names.length===1)alert('Traveler’s Journal — top Search card: '+names[0]);
+ if(!names.length)log('Traveler’s Journal: the Search Deck is empty.');
+ return {expected,order:swap?'swap':'keep'};
+}
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const searchRewards=window.ascSearchGoldRewards1061;
  if(searchRewards?.handles(id)){
@@ -5422,7 +5429,6 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD004':if(confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.'))g.gold+=20;else drawSearchLootForHero(h,t);break;
  case'SD005':case'SD006':case'SD021':case'SD032':case'SD079':searchRevealNote(c);if(id==='SD021'&&/Goblin Structure|Goblin Camp|Fortress/i.test(t?.terrain+' '+(t?.traits||[]).join(' ')))drawSearchLootForHero(h,t);break;
  case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
- case'SD010':searchLookExploration(2);break;
  case'SD012':drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Hidden Compartment: two Loot cards drawn; choose one to keep from Inventory and discard the other manually if needed.');break;
  case'SD016':searchRemoveNegative(h);break;case'SD017':if(confirm('Old Battlefield Spoils: OK = 30 Gold; Cancel = draw Common Equipment.'))g.gold+=30;else searchDrawEquipment(h,['Common']);break;
  case'SD018':drawSearchLootForHero(h,t);break;case'SD019':searchDrawTwoEquipmentChoose(h);break;
@@ -5687,7 +5693,7 @@ resolveSearch=function(packChoice){
  if(!pSearch||pSearch.scatteredDebris1061?.cards)return false;
  const state=pSearch,c=state.card||state,t=g.tiles[key(state.x,state.y)],rules=window.ascSearchPackCache1061;
  const hunter=window.ascSearchWoundedHunter1061;
- const hunterSearch=c.id===hunter?.cardId,recoverySearch=window.ascSearchRecovery1061?.handles(c.id);
+ const hunterSearch=c.id===hunter?.cardId,recoverySearch=window.ascSearchRecovery1061?.handles(c.id),journalSearch=c.id==='SD010';
  const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
  const prisonRoute=c.id==='SD096'&&!q002Manifest?beginLocalHiddenPrisonRoute1061(state,c):null;
  if(prisonRoute===false)return false;
@@ -5697,7 +5703,10 @@ resolveSearch=function(packChoice){
  }
  let trigger=false;
  if(q002Manifest)logQ002ManifestAward1061();
- else if(hunterSearch){
+ else if(journalSearch){
+  const extras=window.ascPartyResourceExtras1058;
+  if(!extras.orderJournalSearch(g,chooseJournalOrder1061()))return false;
+ }else if(hunterSearch){
   if(!resolveLocalWoundedHunter1061(state,hunter))return false;
  }else if(recoverySearch){
   const choice=chooseSearchRecovery1061(state);
@@ -5744,7 +5753,8 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
+ }else if(journalSearch&&!q002Manifest)window.ascPartyResourceExtras1058.discardJournalSearch(g,c,skipSearch,shuffle);
+ else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
  else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
  skipSearch=[];pSearch=null;
@@ -11648,6 +11658,27 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }finally{resolvingPackCache1061=false}
  }
  let answeringRations1061=false;
+ async function resolveJournalSearch1061(){
+   const pending=ownPending();
+   if(!remote()||!pSearch.roomAuthority3305||cardKey(pending?.card)!=='SD010')return false;
+   if(resolvingJournal1061)return false;
+   resolvingJournal1061=true;
+   try{
+    const at=g.tiles?.[pending.tileKey];
+    const manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,at);
+    const choice=manifest?null:chooseJournalOrder1061();
+    const ack=await sendCommand('SEARCH_RESOLVE',choice?{journalSearchChoice1061:choice}:{},true);
+    if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
+    if(applyManifestSearch1061(ack))return true;
+    if(!ack.result?.journalSearch1061)return false;
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+    if(ack.exploration)apply(ack.exploration,'search-journal');
+    if(ack.result.journalCabinLoot)showSearchLootReward(pending.hero,ack.result.journalCabinLoot);
+    return true;
+   }finally{resolvingJournal1061=false}
+ }
+ let resolvingJournal1061=false;
  function paintRationsOffer1061(){
    const ownerPanel=$('#ownerRationsOffer1061'),partyPanel=$('#partyRationsOffer1061');
    for(const panel of [ownerPanel,partyPanel]){panel.replaceChildren();panel.classList.add('hidden')}
@@ -11765,6 +11796,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveGoblinSignalSearch1061();
    if(cardKey(pSearch?.card)==='SD076'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomWoundedHunter1061();
    if(cardKey(pSearch?.card)==='SD096'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomHiddenPrisonRoute1061();
+   if(cardKey(pSearch?.card)==='SD010'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveJournalSearch1061();
    if(cardKey(pSearch?.card)==='SD081'&&pSearch.roomAuthority3305&&!remote()){
     log('Reconnect before resolving Village Scout.');return false;
    }

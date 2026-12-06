@@ -7458,6 +7458,69 @@ test('A paid Arcane Ward verifies its Enemy entry, credited defeat, recovery and
  assert.equal((await entry(a,'WARD-STALE-ENTRY',evidence)).type,'ENEMY_CHOICE_REJECTED1074');
 });
 
+for(const blocked of [false,true])test(`EQ015 Arcane Ward authenticates ${blocked?'fully prevented':'actual surviving'} Enemy entry damage`,async()=>{
+ const Ward=require('../public/arcane-ward-1061.js'),field=W.steelBattleAxeField;
+ const card={id:Ward.cardId,uid:'STEEL-ARCANE-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
+ const conditions=blocked?[{name:'Barrier',remaining:2}]:[],startingHp=6;
+ const {a,b,name}=await room('E040',{owner:'Vaelis',enemy:{hp:startingHp,armor:2,encounterToken:'steel-ward-crypt',conditions},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
+  g.heroRuntimeStates={Vaelis:{hp:6,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Vaelis={Weapon:'EQ015',Accessory:[]};g.inventory.Vaelis=[];
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+ }});
+ const wardId='STEEL-WARD-PLACEMENT',place=await a.rpc('MECHANICS_COMMAND',Ward.op,{id:wardId,cardUid:card.uid,tileKey:'1,0'});
+ assert.equal(place.type,'MECHANICS_COMMAND_ACK',place.data.reason);
+ assert.equal(place.data.result.cost,2);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const evidence={wardId,enemyId,tileKey:'1,0',route:['2,0','1,0'],beforeHp:startingHp};
+ const ask=(id,hit=evidence,client=a)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{
+  id,phaseTxnId:job.phaseTxnId,targetId:'Vaelis',sourceHash1074:C.source.sha256,sourceUid:enemyId,arcaneWardEntry1061:hit,
+ }),m=>m.data.id===id);
+ assert.equal((await ask('STEEL-WARD-FOREIGN-WORKER',evidence,b)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await ask('STEEL-WARD-WRONG-ROUTE',{...evidence,route:['0,0','1,0']})).data.wardEntry,null);
+ const proof=(await ask('STEEL-WARD-APPROVED')).data.wardEntry,damage=blocked?0:2;
+ assert.equal(proof.damage,damage);
+ assert.equal(proof.ward.triggers,1);
+ if(blocked)assert.equal(proof.sunderingBlow,undefined);
+ else assert.deepEqual(proof.sunderingBlow,{hero:'Vaelis',enemyId,eventId:`arcane-ward:${wardId}:1:${enemyId}`,
+  applied:true,encounter:require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,enemy)});
+ assert.deepEqual((await ask('STEEL-WARD-ENTRY-REPLAY')).data.wardEntry,proof);
+ assert.equal((await ask('STEEL-WARD-OTHER-ENTRY',{...evidence,beforeHp:5})).data.wardEntry,null);
+ game.phase='World Phase';
+ game.tiles['2,0'].enemies=[];game.tiles['1,0'].enemies=[enemy];
+ const applied=Ward.enter(game,enemy,'2,0','1,0',{sunderingBlow:!!proof.sunderingBlow});
+ assert.deepEqual(applied,proof);
+ const ledger=copy(game[field]);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ if(ledger){
+  delete game[field];assert.match((await commit()).data.reason,/Arcane Ward Sundering Blow/);
+  game[field]=copy(ledger);Object.values(game[field].uses)[0].enemyId='wrong-enemy';
+  assert.match((await commit()).data.reason,/Arcane Ward Sundering Blow/);
+  game[field]=ledger;
+ }
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Ward could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game[field],undefined);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const returning=await connect(name,'Vaelis');await returning.wait(returning.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const saved=(await returning.canonical()).data.game,target=W.find(saved,enemyId,false).en;
+ assert.equal(target.hp,startingHp-damage);assert.equal(target.armor,2);
+ assert.equal(W.enemyArmor(saved,target),blocked?0:-1);
+ assert.deepEqual(saved[field],ledger);assert.equal(Ward.active(saved).triggers,1);
+ assert.deepEqual(S.body(saved,'Vaelis').discard,[card]);
+});
+
 test('A paid Arcane Ward proves the exact owned Vampiric Longsword defeat without Life Drain through phase rollback',async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
  const card={id:Ward.cardId,uid:'VAMPIRIC-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'},weapon='vaelis-ward-sword';
@@ -15722,4 +15785,58 @@ for(const severity of [1,7])test(`Falling Scree severity ${severity} saves Mordr
  const restored=await connect(roomName,hero);
  await restored.wait(restored.send('JOIN',{rejoinToken3321:credentials}),message=>message.type==='ROOM_STATE');
  assert.deepEqual(snapshot((await restored.canonical()).data.game),expected);
+});
+
+test('Dead Interpose authenticates an ally’s second start tick before that Hero gains Actions',async()=>{
+ const Battlefield=require('../public/battlefield-support-v1071.js'),hero='Mordren',victim='Aldric';
+ const card={id:'H014-013',uid:'status-start-interpose',name:'Dead Interpose',cost:1,speed:'Reaction'};
+ const {a:owner,b:actor,name:roomName}=await room('E001',{owner:hero,peer:victim,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,victim];g.activeHero=hero;g.levels[hero]=2;g.conditions=['Bleeding','Poisoned'];
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  assert.ok(Battlefield.place(g,'0,0'));assert.ok(Battlefield.place(g,'0,0'));
+  Battlefield.damage(g,Battlefield.pieces(g)[0].id,1);
+ }});
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const snapshot=game=>({actions:S.body(game,hero).actions,targetActions:game.actions,hp:game.hp,
+  hand:S.body(game,hero).hand,discard:S.body(game,hero).discard,bones:Battlefield.pieces(game),
+  retired:game.boneRetired1071||[]});
+ const before=snapshot((await actor.canonical()).data.game),[wounded,chosen]=before.bones;
+ assert.equal(before.targetActions,0);
+ const command={id:'BONE-START-TWO-TICKS',op:'CLAIM_TURN',hero:victim,round:1};
+ const startAccept=owner.messages.length;actor.send('TURN_COMMAND',command);
+ const first=(await owner.wait(startAccept,m=>m.type==='BONE_END_STATUS_OFFER1071')).data;
+ assert.equal(first.status,'Bleeding');assert.equal(first.victim,victim);
+ const answer=async (data,optionId)=>{
+  const actorAt=actor.messages.length,ownerAt=owner.send('BONE_END_STATUS_CHOICE1071',{id:data.id,optionId});
+  const replied=await owner.wait(ownerAt,m=>m.data?.id===data.id&&/ACK1071|REJECTED1071/.test(m.type));
+  assert.equal(replied.type,'BONE_END_STATUS_CHOICE_ACK1071',replied.data.reason);
+  assert.deepEqual((await actor.wait(actorAt,m=>m.type==='BONE_END_STATUS_RESUME1071')).data.command,command);
+ };
+ await answer(first,'decline');
+ const at=owner.messages.length;actor.send('TURN_COMMAND',command);
+ const second=(await owner.wait(at,m=>m.type==='BONE_END_STATUS_OFFER1071')).data;
+ assert.equal(second.status,'Poisoned');assert.notEqual(second.id,first.id);
+ assert.deepEqual(snapshot((await actor.canonical()).data.game),before);
+ await answer(second,second.options.find(option=>option.label.includes('2/2 Health')).id);
+ const file=path.join(dir,roomName+'.json');fs.mkdirSync(file+'.tmp');
+ const finish=()=>actor.wait(actor.send('TURN_COMMAND',command),m=>
+  m.data?.id===command.id&&['TURN_COMMAND_ACK','TURN_COMMAND_REJECTED'].includes(m.type));
+ try{
+  const failure=await finish();
+  assert.equal(failure.type,'TURN_COMMAND_REJECTED');
+  assert.match(failure.data.reason,/Bone Servant Reaction could not be saved/);
+  assert.deepEqual(snapshot((await actor.canonical()).data.game),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal((await finish()).type,'TURN_COMMAND_ACK');
+ const after={actions:before.actions-1,targetActions:3,hp:before.hp-1,hand:[],discard:[card],bones:[wounded],retired:[chosen.id]};
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(snapshot(saved),after);
+ assert.equal((await finish()).data.duplicate,true);
+ const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(owner.ws,'close');owner.ws.terminate();await ended;
+ const restored=await connect(roomName,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(snapshot((await restored.canonical()).data.game),after);
 });

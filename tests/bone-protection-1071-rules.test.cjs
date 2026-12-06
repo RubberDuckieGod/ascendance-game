@@ -95,3 +95,22 @@ test('Dead Interpose can use Mordren’s retained Action during Aldric’s real 
  assert.deepEqual(after.events[0],{status:'Burning',kind:'damage',amount:1});
  assert.equal(game.hp,7);assert.equal(mordren.actions,2);assert.deepEqual(battlefield.pieces(game),[wounded,remote]);
 });
+
+test('Dead Interpose can use retained Actions on a different Hero’s second start-of-turn damage tick',()=>{
+ const Status=require('../public/status-rules-33627.js');
+ const {game,mordren,interpose,wounded,healthy,remote}=fixture();
+ game.phase='Hero Phase';game.conditions=['Bleeding','Poisoned'];game.actions=0;
+ const offered=[];
+ const reaction=battlefield.boneStatusReaction(game,'Aldric',({status,choices})=>{
+  offered.push(status);
+  if(status==='Poisoned')return choices.find(choice=>choice.pieceId===healthy.id).id;
+ });
+ const result=Status.heroStart(game,'Aldric',{token:'aldric-real-start',baseActions:3,beforeStatusDamage:reaction.beforeStatusDamage});
+ assert.deepEqual(offered,['Bleeding','Poisoned']);
+ assert.deepEqual(result.events.filter(event=>event.kind==='damage'),[
+  {status:'Bleeding',kind:'damage',amount:1},{status:'Poisoned',kind:'damage',amount:0},
+ ]);
+ assert.equal(game.hp,7);assert.equal(result.actions,3);
+ assert.equal(mordren.actions,2);assert.deepEqual(mordren.discard,[interpose]);
+ assert.deepEqual(battlefield.pieces(game),[wounded,remote]);
+});

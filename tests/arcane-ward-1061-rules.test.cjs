@@ -74,6 +74,32 @@ test('Arcane Ward direct damage uses Enemy protection and credits an actual defe
  assert.equal(prevented.damage,0);assert.equal(prevented.credited,false);assert.equal(guarded.hp,2);
  assert.equal(Ward.active(protectedGame).triggers,1);
 });
+test('The paid Ward keeps one Sundering Blow across its prevented, surviving and lethal entries',()=>{
+ for(const [phase,hosted,context] of [
+  ['Hero Phase',true,{}],['World Phase',false,{}],['World Phase',true,{sunderingBlow:true}],
+ ]){
+  const g=scenario();
+  g.equipped.Vaelis.Weapon='EQ015';
+  assert.equal(place(g).cost,2);
+  g.phase=phase;
+  if(hosted)g.roomAuthority3300={};
+  const tile=g.tiles['3,0'],protectedEnemy=foe('E040',7),survivor=foe('E040',8),last=foe('E041',2);
+  protectedEnemy.conditions=[{name:'Barrier',remaining:2}];
+  tile.enemies.push(protectedEnemy,survivor,last);
+  const enter=enemy=>Ward.enter(g,enemy,'0,0','3,0',context);
+  const prevented=enter(protectedEnemy);
+  assert.equal(prevented.damage,0);assert.equal(prevented.sunderingBlow,undefined);
+  g.round=2;
+  const credited=enter(survivor);
+  assert.equal(credited.damage,2);assert.equal(credited.sunderingBlow.applied,true);
+  assert.equal(credited.sunderingBlow.enemyId,survivor.enemyUid1074);
+  assert.equal(World.enemyArmor(g,survivor),-1);
+  g.round=3;
+  const killed=enter(last);
+  assert.equal(killed.credited,true);assert.equal(killed.ward,null);assert.equal(killed.sunderingBlow,undefined);
+  assert.equal(Object.keys(g[World.steelBattleAxeField].uses).length,1);
+ }
+});
 test('A paid Ward gives a wielder Blood Hunger only for its exact credited defeat',()=>{
  const g=scenario(),caster=g.heroRuntimeStates.Vaelis,target=g.tiles['3,0'];
  g.equipped.Vaelis.Weapon='EQ007';
