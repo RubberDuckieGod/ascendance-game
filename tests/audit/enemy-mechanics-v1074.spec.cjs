@@ -105,7 +105,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ015','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -4655,6 +4655,50 @@ const searchReferences=[
  {card:'SD049',site:'L005',name:'Rotten Floorboards on the final Action',start:1,remaining:0,hp:8,peerHp:7},
  {card:'SD051',site:'L005',name:'Falling Debris on the final Action',start:1,remaining:0,hp:8,peerHp:6},
 ];
+for(const multi of [false,true])test(`SD052 ${multi?'room':'solo'} native paid Search follows its printed Condition expiry`,async({browser},info)=>{
+ const scenario={id:'SD052',site:'L012',status:'Slowed'};
+ const room=await setup(browser,{party:['Aldric','Lyra','Rowan'],threeClients:true,searchCard:scenario.id,searchLocation:scenario.site,
+  encounterCard:'EN001',heroes:{Rowan:{key:'1,0'}}},multi);
+ const [owner]=room.pages;
+ const snapshot=page=>page.evaluate(({status})=>({round:g.round,actions:heroActionCount('Aldric'),searches:g.tiles['0,0'].searchCount,
+  affected:partyHeroes().filter(hero=>ascStatusRules33627.has(ascStatusRules33627.body(g,hero),status)),
+  discard:(g.partySearchDiscard1058||[]).map(card=>card.id),encounters:g.encDeck.map(card=>card.id)}),scenario);
+ const finishPlayedRound=async()=>{
+  if(multi)return finishRound(room);
+  const round=await owner.evaluate(()=>g.round);
+  for(const hero of room.party){
+   await owner.evaluate(({hero,round})=>{
+    if(g.round!==round)return;
+    if(controlledHero()!==hero)switchHero(hero);
+    passHero32521();
+   },{hero,round});
+  }
+  await owner.waitForFunction(previous=>g.round===previous+1&&g.phase==='Hero Phase',round);
+ };
+ try{
+  const before=await snapshot(owner);
+  expect(before).toEqual({round:3,actions:3,searches:0,affected:[],discard:[],encounters:['EN001']});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(id=>pSearch?.card?.id===id,scenario.id);
+  await owner.locator('#resolveSearch').click();
+  const after={...before,actions:2,searches:1,affected:['Aldric','Lyra'],discard:[scenario.id]};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(after);
+  if(multi){
+   const canonicalGame=await canonical(owner);
+   expect(canonicalGame.conditions).toContain(scenario.status);
+   expect(canonicalGame.partySearchDiscard1058.map(card=>card.id)).toEqual([scenario.id]);
+  }
+  await reload(room);
+  await expect.poll(()=>snapshot(owner)).toEqual(after);
+  await finishPlayedRound();
+  const next=await snapshot(owner);
+  expect(next).toMatchObject({round:4,affected:['Aldric'],discard:[scenario.id],encounters:['EN001']});
+  if(multi)await claim(room,'Aldric');
+  await finishPlayedRound();
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toMatchObject({round:5,affected:[]});
+  await info.attach('paid-search-conditions-and-turn-expiry',{body:JSON.stringify({before,after,next},null,2),contentType:'application/json'});
+ }finally{await room.close();}
+});
 function inspectSearchReference(game=g){
  return {location:game.tiles['0,0'].id,searches:game.tiles['0,0'].searchCount,
   actions:game.roomAuthority3300?.actions?.Garruk??game.heroRuntimeStates.Garruk.actions,armor:game.equipped.Garruk.Armor,
@@ -9508,5 +9552,53 @@ for(const multi of [false,true])test(
    await expect.poll(()=>snapshot(owner)).toMatchObject(settled);
    await info.attach('saved-forced-entry-rejoin',{contentType:'application/json',body:JSON.stringify(await snapshot(owner))});
   }
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen interrupts a genuine Earthbreaker Push before another Action`,async({browser},info)=>{
+ const hero='Mordren',cardId='H014-018',room=await setup(browser,{quest:'Q003',party:['Aldric',hero],actor:'Aldric',
+  turnActions:{Aldric:3,[hero]:2},heroXp:{[hero]:200},heroLevels:{[hero]:2},
+  heroes:{Aldric:{key:'0,0',hp:18,maxHp:18},[hero]:{key:'2,0'}},cards:{[hero]:[cardId]},equipped:{Aldric:{Weapon:'EQ023'}},
+  boneServants:['1,0','2,0'],activeEncounterToken:'command-the-fallen-after-earthbreaker',
+  enemies:[{id:'E001',key:'0,0',patch:{hp:20,max:20,move:0,range:0}}]},multi);
+ const [actor,owner=actor]=room.pages;
+ const read=page=>page.evaluate(cardId=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,'Mordren'),enemy=W.find(g,'fixture-E001-0',false);
+  return {round:g.round,hand:unit.hand.filter(card=>card.id===cardId).map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id===cardId).map(card=>card.uid),actions:unit.actions,
+   enemy:enemy?{id:enemy.en.roomEnemyId3301??null,key:enemy.key,hp:enemy.en.hp}:null,
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp,locationKey})=>({id,hp,locationKey}))};
+ },cardId);
+ try{
+  const before=await read(owner),[held]=before.hand,[chosen]=before.bones;
+  expect(before).toMatchObject({actions:2,enemy:{key:'0,0',hp:20},discard:[],bones:[
+   {locationKey:'1,0'},{locationKey:'2,0'}]});
+  await actor.locator('#attack').click();
+  const push=actor.getByRole('group',{name:'Earthbreaker choice'});
+  await expect(push).toBeVisible();
+  const attacked=await read(actor);
+  expect(attacked.enemy.hp).toBeGreaterThan(2);
+  await push.getByRole('button',{name:'Push to Enemy rules road 1',exact:true}).click();
+  const choices=multi?owner.getByRole('group',{name:'Command the Fallen',exact:true}):
+   owner.getByRole('group',{name:'Bone Servant Reaction choices'});
+  const button=choices.getByRole('button',{name:/Command the Fallen.*2\/2 Health/});
+  await expect(button).toBeVisible();
+  expect((await read(actor)).enemy).toMatchObject({key:'1,0',hp:attacked.enemy.hp});
+  if(multi){
+   await expect(actor.getByRole('group',{name:'Command the Fallen',exact:true})).toContainText('Waiting for Mordren');
+   await reload(room,1,{claimTurn:false});await expect(button).toBeVisible();
+  }
+  await button.click();
+  const result={...before,actions:1,hand:[],discard:[held],enemy:{...before.enemy,key:'1,0',hp:attacked.enemy.hp-2}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(result);
+  let receipt=null;
+  if(multi){
+   receipt=await owner.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&
+    packet.data?.result?.commandTheFallen)?.data.result.commandTheFallen);
+   expect(receipt).toMatchObject({cardUid:held,pieceId:chosen.id,from:'0,0',to:'1,0',cost:1,damage:2});
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(result);
+  await info.attach('command-the-fallen-native-push',{contentType:'application/json',body:JSON.stringify({before,attacked,result,receipt})});
  }finally{await room.close()}
 });

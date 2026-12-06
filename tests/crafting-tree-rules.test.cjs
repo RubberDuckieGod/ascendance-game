@@ -84,6 +84,15 @@ test('Party quest results and live Masterworks get distinct recipe nodes, with r
   [['XR999', 1, true]]);
 });
 
+test('Legendary restoration trophies expose their recipe and the Reliquary’s retained Ember', () => {
+ const reliquary = view.recipe('CR191');
+ assert.deepEqual(reliquary.retained, [{id: 'LT155', name: 'Eternal Forge Ember'}]);
+ assert.deepEqual(reliquary.materials.map(row => row.id), ['LT157', 'LT070', 'LT103']);
+ assert.ok(view.item('LT155').uses.some(({recipe, qty, retained}) => recipe.id === 'CR191' && qty === 1 && retained));
+ assert.ok(reliquary.notes.includes('Records the Phoenix Heart Reliquary in Campaign Trophies.'));
+ assert.ok(view.recipe('CR192').notes.includes('Records the Protected Codex of Eternity in Campaign Trophies.'));
+});
+
 test('Mapped Gathering shows authored sites and does not invent a site for Gold Ore', () => {
  const gathering = require('../public/masterworks-downtime-rules-1061.js');
  assert.deepEqual(gathering.mappedGatherSources('LT035').map(({locationId, name}) => [locationId, name]),

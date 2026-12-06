@@ -2405,6 +2405,50 @@ test('CR194 demands the unlocked Legendary Forge and pays exactly for the saved 
 });
 
 
+for(const {id,product,materials,craftTime,unlock,needsEmber,shortfall} of [
+ {id:'CR191',product:'Phoenix Heart Reliquary',materials:[['LT157',1],['LT070',2],['LT103',1]],
+  craftTime:8,unlock:'Own LT157 and LT155',needsEmber:true,shortfall:/Blessed Silver: 1\/2/},
+ {id:'CR192',product:'Protected Codex of Eternity',materials:[['LT158',1],['LT106',2],['LT070',1]],
+  craftTime:7,unlock:'Own LT158',needsEmber:false,shortfall:/Fine Silk: 1\/2/},
+])test(`${id} crafts the carried Legendary Treasure only at the earned Legendary Forge`,()=>{
+ const g=legendaryCrafter(id),site={craftSite:'L089'},recipe=rules.recipe(id);
+ const requirements=needsEmber?[{key:'loot:LT155',kind:'loot',id:'LT155',qty:1}]:[];
+ g.inventory.Rowan.push(...requirements);
+ assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),materials);
+ assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.unlock,recipe.resultId,recipe.result],
+  ['Artifact Restoration','V','Legendary Forge',craftTime,0,unlock,'Legendary Treasure',product]);
+ g.tiles['0,0']={id:'L147',name:'Hollow Grove Edge',revealed:true,enemies:[],facilities:['Legendary Forge']};
+ g.lootDeck=['LT015'];g.lootDiscard=[];g.partyQuestItems=[];
+ assert.match(rules.craftState(g,'Rowan',id).error,/functioning High Forge after completing Q036/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+ for(const [mutate,reason] of [
+  [game=>game.campaign.downtime=false,/Craft during Campaign Downtime/],
+  [game=>delete game.campaign.questStatus.Q036,/functioning High Forge/],
+  [game=>game.campaign.serviceAccess.L089=false,/functioning High Forge/],
+  [game=>game.campaign.professionMastery3280.Enchanting=9,/Tier V/],
+  [game=>game.inventory.Rowan.shift(),new RegExp(unlock)],
+  [game=>game.inventory.Rowan[1].qty=1,shortfall],
+  ...(needsEmber?[[game=>game.inventory.Rowan.pop(),new RegExp(unlock)]]:[]),
+ ]){
+  const trial=structuredClone(g);
+  mutate(trial);
+  assert.match(rules.craftState(trial,'Rowan',id,null,'L089').error,reason);
+  unchangedAfterError(trial,()=>rules.craft(trial,'Rowan',id,site));
+ }
+ const before=structuredClone(g),at='2026-12-06T08:30:00.000Z';
+ const result=rules.craft(g,'Rowan',id,{...site,now:at});
+ assert.equal(result.error,undefined,result.error);
+ assert.equal(result.goldSpent,0);
+ assert.deepEqual(result.materials.map(({id,qty})=>[id,qty]),materials);
+ assert.deepEqual(g.inventory.Rowan,requirements);
+ assert.deepEqual(g.lootDiscard,materials.flatMap(([id,qty])=>Array(qty).fill(id)));
+ assert.deepEqual(g.craftedSpecials,[{recipeId:id,resultId:'Legendary Treasure',name:product,owner:'Rowan',at}]);
+ for(const field of ['actions','heroRuntimeStates','gold','tiles','equipmentDecks','partyQuestItems','lootDeck'])
+  assert.deepEqual(g[field],before[field],field);
+ const restored=JSON.parse(JSON.stringify(g));
+ unchangedAfterError(restored,()=>rules.craft(restored,'Rowan',id,site));
+});
+
 test('Beast Heart remains a one-copy sourced material and CR177 requires a Warg defeat before paid crafting',()=>{
  const row=rules.recipe('CR177');
  assert.deepEqual([row.profession,row.tier,row.tool,row.actions,row.gold,row.unlock,row.resultId],

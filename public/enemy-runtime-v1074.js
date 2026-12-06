@@ -171,6 +171,11 @@ function playRoomMordrenArea1061(card,dispatch){
  return false;
 }
 let mordrenSpellPlay1061=null,mordrenSpellPending1061=null,currentMordrenSpell1061=null;
+let archmageEchoPlay1061=null;
+function archmageEchoFreeCard1061(hero,card){
+ const current=archmageEchoPlay1061;
+ return !!current&&current.game===G()&&current.hero===hero&&current.cardUid===card?.uid;
+}
 const pendingSacrificialAttacks1061=new Set();
 function reserveSacrificialAttack1061(id){pendingSacrificialAttacks1061.add(id)}
 function withMordrenSpell1061(game,card,selected,resolve){
@@ -202,7 +207,9 @@ function playRoomMordrenSpell1061(card,dispatch){
   if(play.spell?.hit)Object.assign(body,before);
  }
  if(!play.spell?.hit)return result;
- (game.pendingWeaponAttack33621??={}).mordrenSpell1061={cardUid:card.uid,selectedEnemyId:play.spell.selected.roomEnemyId3301};
+ const echo=archmageEchoFreeCard1061(hero,card)?archmageEchoPlay1061.offer:null;
+ (game.pendingWeaponAttack33621??={}).mordrenSpell1061={cardUid:card.uid,selectedEnemyId:play.spell.selected.roomEnemyId3301,
+  ...(echo?{spellEchoId:echo.id}:{})};
  mordrenSpellPending1061={game,id:null};
  if(window.ascCombat33621?.flush('mordren-spell'))return true;
  mordrenSpellPending1061=null;
@@ -2129,10 +2136,10 @@ function roomEquipmentDamage(hero,phaseTxnId,field,evidence){
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId,sourceUid:evidence.enemyId,sourceHash1074:C.source.sha256,[field]:evidence});
  return wait;
 }
-async function commandTheFallen(en,route){
+async function commandTheFallen(en,route,entryId){
  const game=G(),rule=window.ascCommandTheFallen1061,hosted=boundObjectiveRoom();
  const turn=en.enemyState1074?.activationToken||(!hosted&&W.phaseToken(game));
- const offer=rule?.offer(game,en,route,turn);
+ const offer=rule?.offer(game,en,route,turn,undefined,entryId);
  if(!offer)return;
  const {options:choices,...entry}=offer;
  const label=`${en.name} enters ${game.tiles[entry.to].name}. Choose a Bone Servant to deal damage.`;
@@ -2153,7 +2160,7 @@ async function commandTheFallen(en,route){
  const turnHero=game.phase==='Hero Phase'?(game.roomAuthority3300?.turnHero||game.activeHero):null;
  damageDepth++;
  let result;
- try{result=rule.play(game,en,route,turn,entry.cardUid,answer.optionId,options({turnHero}))}
+ try{result=rule.play(game,en,route,turn,entry.cardUid,answer.optionId,options({turnHero,entryId}))}
  finally{damageDepth--}
  if(approved){
   if(JSON.stringify(approved)!==JSON.stringify(result))throw Error('Command the Fallen no longer matches the approved Enemy entry.');
@@ -2223,6 +2230,7 @@ function localForcedCountermeasure(game,enemy,{entryId,sourceHero,from,to}){
  damageDepth++;
  try{result=rule.resolveForced(game,rule.hero,{entryId,accept},options());}finally{damageDepth--;}
  if(result.countermeasure?.hpAfter===0)window.q001AfterEnemyDefeat?.();
+ return true;
 }
 let settlingForcedCountermeasure=false;
 function renderForcedCountermeasure(){
@@ -2245,6 +2253,32 @@ function renderForcedCountermeasure(){
    settlingForcedCountermeasure=true;renderForcedCountermeasure();
    try{await ascMechanics33621.command(rule.forcedChoice,{entryId:pending.entryId,accept},rule.hero);}
    finally{settlingForcedCountermeasure=false;render();}
+  };
+  group.append(button);
+ }
+ host.append(group);
+}
+let settlingForcedFallen=false;
+function renderForcedFallen(){
+ document.getElementById('commandTheFallenChoice1061')?.remove();
+ const game=G(),rule=window.ascCommandTheFallen1061,pending=rule?.pendingForced(game);
+ const host=document.getElementById('questObjectiveStatus');
+ if(!online()||!pending||!host)return;
+ const group=document.createElement('div');group.id='commandTheFallenChoice1061';group.className='panel';
+ group.setAttribute('role','group');group.setAttribute('aria-label',rule.name);
+ const owner=controlledHero()===rule.hero,enemy=W.find(game,pending.enemyId,false)?.en;
+ const title=document.createElement('b');
+ title.textContent=owner?`${enemy?.name||'An Enemy'} enters ${game.tiles[pending.to].name}.`:'Waiting for Mordren’s Command the Fallen choice.';
+ group.append(title);
+ const choices=owner&&rule.offer(game,enemy,[pending.from,pending.to],pending.turn,pending.cardUid,pending.entryId)?.options;
+ if(owner)for(const choice of [...(choices||[]),{id:null,label:'Decline Reaction'}]){
+  const button=document.createElement('button');button.type='button';button.textContent=choice.label;
+  button.disabled=settlingForcedFallen;
+  button.onclick=async()=>{
+   if(settlingForcedFallen||rule.pendingForced(G())?.entryId!==pending.entryId)return;
+   settlingForcedFallen=true;renderForcedFallen();
+   try{await ascMechanics33621.command(rule.forcedChoice,{entryId:pending.entryId,pieceId:choice.id},rule.hero)}
+   finally{settlingForcedFallen=false;render()}
   };
   group.append(button);
  }
@@ -3208,6 +3242,16 @@ function runicCardCombatPending(){
   !!meteorShardGame1061&&meteorShardGame1061===G()||
   activeRunicCardPlays.size>0&&G()?.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)===true;
 }
+function arcaneMissilePrimary1061(play,enemyId){
+ return (play.game.pendingEnemyEvents1074||[]).slice(play.firstEvent).find(event=>
+  (!enemyId||event.enemyId===enemyId)&&event.attack?.isAttack===true&&
+  event.attack.attackerId==='Vaelis'&&event.attack.equipmentCard1061==='H004-002');
+}
+function claimArcaneMissile1061(play,primary,secondary){
+ primary.attack.arcaneMissileCardUid1061=play.cardUid;
+ (play.game.pendingWeaponAttack33621??={}).arcaneMissile1061={cardUid:play.cardUid,
+  primaryEventId:primary.attack.eventId,...(secondary?{secondaryEventId:secondary.attack.eventId}:{})};
+}
 function arcaneMissileDamage1061(hero,card,original,target){
  const game=G(),origin=W.arcaneMissileOrigin(game,hero);
  if(!origin||card?.id!=='H004-002'||original===target||!W.arcaneMissileTarget(game,origin,target))return null;
@@ -3216,16 +3260,12 @@ function arcaneMissileDamage1061(hero,card,original,target){
  const play=arcaneMissilePlay1061;
  if(play?.game!==game||play.cardUid!==card.uid||!target.roomEnemyId3301||!original.roomEnemyId3301)return null;
  const events=game.pendingEnemyEvents1074||[];
- const primary=events.slice(play.firstEvent).find(event=>event.enemyId===original.roomEnemyId3301&&
-  event.attack?.isAttack===true&&event.attack.attackerId===hero&&event.attack.equipmentCard1061===card.id);
+ const primary=arcaneMissilePrimary1061(play,original.roomEnemyId3301);
  if(!primary)return null;
  const result=incoming(target,1,{...frame,arcaneMissileSecond1061:true});
  const secondary=events.at(-1);
  if(result===null||!secondary?.attack?.arcaneMissileSecond1061)return null;
- primary.attack.arcaneMissileCardUid1061=card.uid;
- (game.pendingWeaponAttack33621??={}).arcaneMissile1061={
-  cardUid:card.uid,primaryEventId:primary.attack.eventId,secondaryEventId:secondary.attack.eventId,
- };
+ claimArcaneMissile1061(play,primary,secondary);
  return result;
 }
 function renderTimeStop1061(){
@@ -3245,6 +3285,46 @@ function renderTimeStop1061(){
  }
  const decline=document.createElement('button');decline.type='button';decline.dataset.timeStopDecline='true';decline.textContent='Decline';
  decline.onclick=()=>window.ascMechanics33621.command('RUNIC_TIME_STOP_DECLINE_1061',{offerId:offer.id},'Vaelis');
+ panel.append(decline);
+}
+function playArchmageEcho1061(hero,offerId,cardUid){
+ const game=G(),rules=window.ascArchmageSpellEcho1061;
+ const card=cardHand(hero).find(held=>held.uid===cardUid),offer=rules.choice(game,hero,offerId,card);
+ if(archmageEchoPlay1061||!offer)return false;
+ archmageEchoPlay1061={game,hero,cardUid:card.uid,offer};
+ try{
+  const result=window.playExtraCard(card);
+  if(!boundObjectiveRoom()&&G()===game&&!cardHand(hero).some(held=>held.uid===card.uid)){
+   rules.spend(game,offer,card);
+   log(`Archmage's Staff — Spell Echo: ${card.name} resolves for 0 Actions.`);
+   render();mpScheduleState();
+  }
+  return result;
+ }finally{archmageEchoPlay1061=null}
+}
+function renderArchmageEcho1061(){
+ const parent=document.querySelector('#extraDeckPanel'),game=G(),hero=controlledHero(),rules=window.ascArchmageSpellEcho1061;
+ if(!parent||!game||!rules)return;
+ let panel=parent.querySelector('#archmageSpellEchoOffer1061');
+ const offer=rules.offer(game,hero);
+ if(!offer){panel?.remove();return}
+ if(!panel){panel=document.createElement('section');panel.id='archmageSpellEchoOffer1061';parent.prepend(panel)}
+ const disabled=!!busy();
+ if(panel.dataset.offer===offer.id){for(const button of panel.querySelectorAll('button'))button.disabled=disabled;return}
+ panel.dataset.offer=offer.id;panel.replaceChildren();
+ const title=document.createElement('p');title.textContent='Spell Echo · Play one additional Arcane card for 0 Actions';
+ panel.append(title);
+ for(const card of rules.cards(game,hero)){
+  const button=document.createElement('button');button.type='button';button.textContent=`${card.name} · 0 Actions`;
+  button.disabled=disabled;
+  button.onclick=()=>playArchmageEcho1061(hero,offer.id,card.uid);panel.append(button);
+ }
+ const decline=document.createElement('button');decline.type='button';decline.textContent='Decline Spell Echo';
+ decline.disabled=disabled;
+ decline.onclick=()=>{
+  if(boundObjectiveRoom())return window.ascMechanics33621.command(rules.declineOp,{offerId:offer.id},hero);
+  if(!rules.decline(G(),hero,offer.id).error){render();mpScheduleState()}
+ };
  panel.append(decline);
 }
 function etchedWandCastUsed(hero,token){
@@ -3661,8 +3741,9 @@ function renderMaulChoice(){
       const ward=resolveArcaneWard1061(G(),unit,offer.from,result.tileKey);
       if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(G(),'Vaelis',unit,{log});
      }
-     if(result?.moved&&unit?.hp>0)localForcedCountermeasure(G(),unit,
-      {entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey});
+     if(result?.moved&&unit?.hp>0&&!localForcedCountermeasure(G(),unit,
+      {entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
+      await commandTheFallen(unit,[offer.from,result.tileKey],offer.id);
      window.ascLucienStorm1061?.finishIfNoTarget(G(),offer.hero);
      if(result?.moved)log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
     }
@@ -3702,7 +3783,8 @@ function renderTidalPull(){
        const ward=resolveArcaneWard1061(game,target,offer.from,result.tileKey);
        if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(game,'Vaelis',target,{log});
       }
-      if(target?.hp>0)localForcedCountermeasure(game,target,{entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey});
+      if(target?.hp>0&&!localForcedCountermeasure(game,target,{entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
+       await commandTheFallen(target,[offer.from,result.tileKey],offer.id);
       log(`Tidal Pull: ${target?.name||'the Enemy'} moves to ${game.tiles[result.tileKey].name}.`);
      }
     }
@@ -4433,7 +4515,10 @@ function installRoom(){
   if(message.type==='ADVENTURE_RESUME'||arcaneMissileSettlement1061&&data.id===arcaneMissileSettlement1061.id&&
      ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
    arcaneMissileSettlement1061=null;
-   if(message.type==='COMBAT_COMMAND_REJECTED'&&data.reason)log(data.reason);
+   if(message.type==='COMBAT_COMMAND_REJECTED'&&data.reason){
+    log(data.reason);
+    if(online()&&S.wearWeapon(G(),'Vaelis','EQ067'))mpSend('REQUEST_STATE',{});
+   }
   }
   if(message.type==='ADVENTURE_RESUME'||mordrenAreaPending1061?.id&&data.id===mordrenAreaPending1061.id&&
      ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
@@ -4454,6 +4539,7 @@ function installRoom(){
  const out=receive.apply(this,arguments);
  if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE','ADVENTURE_RESUME'].includes(message.type)){
   ensure();
+  if(message.type==='COMBAT_COMMAND_ACK')renderArchmageEcho1061();
   if(message.type==='ADVENTURE_RESUME')coordinatedRoomAttempts.clear();
   syncQuestChoices(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type));syncCoordinatedStrike1061();syncHeroicCharge1061();
   if(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type)&&W.q039Victory(G())&&
@@ -4463,7 +4549,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return !!Coordinated.current(G())||!!Charge.current(G())||!!W.pendingArcLightning(G()).length||!!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||mordrenSpellPending1061?.game===G()||mordrenAreaPending1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||paidLocalStrikePending1061?.game===G()&&!!paidLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId)||e.ability===window.ascTemporalStasis1061?.ability)||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!Coordinated.current(G())||!!Charge.current(G())||!!W.pendingArcLightning(G()).length||!!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||mordrenSpellPending1061?.game===G()||mordrenAreaPending1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||paidLocalStrikePending1061?.game===G()&&!!paidLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||!!window.ascCommandTheFallen1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId)||e.ability===window.ascTemporalStasis1061?.ability)||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -4539,9 +4625,16 @@ function install(){
    game.enemyRules1074?.apprenticeWandCasts1061?.[hero]?.round!==game.round?{cardId:card.id,cardUid:card.uid,round:game.round}:undefined;
   const claims=unknown?(quickCast?{quickCast}:null):{wand,staff,quickCast,spellweaver:firstSpell,progression,parallel,vaelis};
   const wearsRune=online()&&globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,game?.equipped?.[hero]?.Weapon);
-  const arcaneMissile=hero==='Vaelis'&&card.id==='H004-002'&&online()&&game.phase==='Hero Phase'&&
-   (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'))&&!free&&!realityClaim&&
-   window.extraCardActionCost32611?.(hero,card,S.body(game,hero))===1;
+  const ownMissile=hero==='Vaelis'&&card.id==='H004-002'&&online()&&game.phase==='Hero Phase'&&!free&&!realityClaim;
+  if(ownMissile&&arcaneMissileSettlement1061?.game===game)return false;
+  const caster=ownMissile&&S.body(game,hero);
+  const missileCost=caster&&window.extraCardActionCost32611?.(hero,card,caster);
+  const archmageMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid)&&
+   window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
+  const arcaneMissile=archmageMissile||caster&&missileCost===1&&
+   (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'));
+  const priorMissile=archmageMissile&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
+   archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound};
   if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0};
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
@@ -4567,6 +4660,11 @@ function install(){
    kindledCast1061=priorKindled;
    channelCast1061=priorChannel;
    duelistTempo1061=priorTempo;
+   if(archmageMissile&&G()===game&&!caster.hand.some(held=>held.uid===card.uid)){
+    const primary=arcaneMissilePrimary1061(arcaneMissilePlay1061);
+    if(primary&&!game.pendingWeaponAttack33621?.arcaneMissile1061)claimArcaneMissile1061(arcaneMissilePlay1061,primary);
+    if(primary)Object.assign(caster,priorMissile);
+   }
    const roomMissile=arcaneMissile&&game.pendingWeaponAttack33621?.arcaneMissile1061?.cardUid===card.uid;
    unverifiedEtchingCardCosts.delete(key);
    activeRunicCasts.delete(key);
@@ -4630,12 +4728,21 @@ function install(){
  };
  const playWithAttackReceipts=window.playExtraCard;
  if(playWithAttackReceipts)window.playExtraCard=function(card){
-  if(boundObjectiveRoom()&&controlledHero()==='Mordren'){
+  const game=G(),hero=controlledHero(),echo=window.ascArchmageSpellEcho1061;
+  if(echo?.offer(game,hero)&&!archmageEchoFreeCard1061(hero,card)){
+   log('Choose or decline Spell Echo first.');return false;
+  }
+  if(boundObjectiveRoom()&&hero==='Mordren'){
    if(Object.hasOwn(mordrenAreaCards1061,card?.id))return playRoomMordrenArea1061(card,()=>playWithAttackReceipts.apply(this,arguments));
    if(window.ascMechanicsRules33621?.mordrenSpell1061(card?.id))
     return playRoomMordrenSpell1061(card,()=>playWithAttackReceipts.apply(this,arguments));
   }
-  return playWithAttackReceipts.apply(this,arguments);
+  const held=hero==='Mordren'&&cardHand(hero).includes(card);
+  const result=playWithAttackReceipts.apply(this,arguments);
+  if(held&&G()===game&&!cardHand(hero).some(row=>row.uid===card.uid)&&echo?.arm(game,hero,card,crypto.randomUUID())){
+   render();mpScheduleState();
+  }
+  return result;
  };
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],weaponAttack:true,replace:e=>{a[1]=e}}));
  wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],label:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
@@ -4745,7 +4852,7 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderArchmageEcho1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
@@ -5054,6 +5161,6 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
-Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061});
+Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

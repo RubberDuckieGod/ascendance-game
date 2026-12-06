@@ -43,7 +43,7 @@ async function join(page,code,hero){
  },{code,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-function seed({online,archmage=false}){
+function seed({online,archmage=false,spellEcho=false}){
  const hero='Mordren';
  if(online)init('Q003',[hero,'Aldric']);
  else{
@@ -74,15 +74,21 @@ function seed({online,archmage=false}){
  g.equipped[hero]={Weapon:archmage?'EQ067':null,Offhand:null,Armor:null,Accessory:[]};
  g.inventory[hero]=[];
  const mordren=runtimeHeroState(hero),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
- const copies=cards.filter(card=>card.id==='H014-004'),touch=cards.find(card=>card.id==='H014-003');
- if(copies.length!==2||!touch||new Set([...copies,touch].map(card=>card.uid)).size!==3)
+ const copies=cards.filter(card=>card.id==='H014-004'),touches=cards.filter(card=>card.id==='H014-003');
+ const held=[...copies,...touches.slice(0,spellEcho?2:1)];
+ if(copies.length!==2||touches.length!==2||new Set(held.map(card=>card.uid)).size!==held.length)
   throw Error('Expected the two physical Grave Burst copies and a separate direct Attack.');
- Object.assign(mordren,{x:0,y:0,hp:heroMaxHp(hero),actions:3,conditions:['Hidden'],hand:[...copies,touch],
-  deck:cards.filter(card=>card.id!=='H014-004'&&card!==touch),discard:[]});
+ Object.assign(mordren,{x:0,y:0,hp:heroMaxHp(hero),actions:3,conditions:['Hidden'],hand:held,
+  deck:cards.filter(card=>!held.includes(card)),discard:[]});
  Object.assign(g,{round:3,phase:'Hero Phase',activeHero:hero,turnHero:hero,adventureStarted32723:true,
   actions:3,hp:heroMaxHp('Aldric'),hero:{x:3,y:0},heroCreatedPieces3294:[],heroCreatedPiecesMigrated3294:true,
   asc329:{bone:{},totem:{},used:{},turn:{},round:{}}});
  g.campaign.downtime=false;
+ if(spellEcho){
+  const token='native-archmage-echo-encounter';
+  g.activeEncounter320={id:'EN001',token};
+  for(const enemy of [...origin.enemies,...focus.enemies])enemy.encounterToken=token;
+ }
  if(!ascBattlefieldSupport1071.place(g,'2,0'))throw Error('Expected a physical Servant in the burst Location.');
  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
  if(online)g.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:hero,seq:4,activationSeq:1,
@@ -101,6 +107,7 @@ function snapshot(game=g){
   enemy.name,{id:enemy.roomEnemyId3301??null,key,hp:enemy.hp,conditions:enemy.conditions||[]},
  ]));
  return {round:game.round,phase:game.phase,actions:hero.actions,archmageRound:hero.archmageStaffRound32612??null,
+  spellEcho:game.archmageSpellEcho1061??null,
   hand:hero.hand.map(card=>card.uid),
   discard:hero.discard.map(card=>card.uid),concealed:hero.conditions.map(condition=>condition?.name||condition).includes('Hidden'),
   enemies:Object.fromEntries(enemies),counts:game.asc329.bone,retired:game.boneRetired1071??[],
@@ -211,6 +218,74 @@ for(const online of [false,true])for(const empty of [false,true])test(
   await expect.poll(()=>read(owner)).toEqual(after);
   await info.attach('grave-burst-paid-location-and-attack-roster',{body:JSON.stringify({before,after,base,outcomes,
    prompts:wire.prompts,receipt},null,2),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const online of [false,true])test(`${online?'Room':'Solo'}: EQ067 Spell Echo chooses a different held card after nonlethal Grave Burst`,async({browser},info)=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const pages=await Promise.all(contexts.map(context=>context.newPage())),[owner,peer]=pages,wire=watch(owner);
+ try{
+  await Promise.all(pages.map(page=>open(page)));
+  const state=await owner.evaluate(seed,{online,archmage:true,spellEcho:true});
+  const code='SPELLECHO'+randomUUID().slice(0,8).toUpperCase(),saveFile=path.join(server.dir,code+'.json');
+  if(peer){
+   await fs.writeFile(saveFile,JSON.stringify({room:code,state}));
+   await join(owner,code,'Mordren');await join(peer,code,'Aldric');
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mordren');
+  }
+  const read=page=>page.evaluate(snapshot),before=await read(owner),[grave,nextGrave,touch,nextTouch]=before.hand;
+  const hand=owner.locator('#runtimeHeroHand'),offer=owner.locator('#archmageSpellEchoOffer1061');
+  const options=offer.getByRole('button',{name:'Deathly Touch · 0 Actions',exact:true});
+  const base=await owner.evaluate(()=>heroAttackValueFor('Mordren'));
+  await expect(offer).toHaveCount(0);
+  wire.select('Grave Burst boundary site');
+  await hand.getByRole('button',{name:'Grave Burst · 1',exact:true}).first().click();
+  await expect(offer).toBeVisible();
+  await expect(options).toHaveCount(2);
+  await expect(offer.getByRole('button',{name:/Grave Burst/})).toHaveCount(0);
+  const offered=await read(owner),offerId=offered.spellEcho.offer.id;
+  expect(offered).toMatchObject({round:3,actions:2,hand:[nextGrave,touch,nextTouch],discard:[grave],
+   spellEcho:{offer:{sourceUid:grave}},enemies:{'Burst Raider':{hp:60-base}}});
+  wire.select(null);
+  await options.nth(1).click();
+  await expect.poll(()=>wire.prompts.length).toBe(2);
+  expect(await read(owner)).toEqual(offered);
+  wire.select('Direct visible Raider');
+  await options.nth(1).click();
+  await expect(offer).toHaveCount(0);
+  const expectedEnemies=structuredClone(offered.enemies);
+  expectedEnemies['Direct visible Raider'].hp-=base+2;
+  const spent={...offered,hand:[nextGrave,touch],discard:[grave,nextTouch],enemies:expectedEnemies,
+   spellEcho:{scope:offered.spellEcho.scope,used:{sourceUid:grave,cardUid:nextTouch}}};
+  for(const page of pages)await expect.poll(()=>read(page)).toEqual(spent);
+  if(peer){
+   const enemyId=before.enemies['Direct visible Raider'].id;
+   const sent=()=>wire.commands.find(message=>message.data?.weaponAttack33621?.mordrenSpell1061?.spellEchoId===offerId);
+   await expect.poll(sent).toBeTruthy();
+   expect(sent().data.weaponAttack33621.mordrenSpell1061).toEqual({cardUid:nextTouch,selectedEnemyId:enemyId,spellEchoId:offerId});
+   await expect.poll(()=>wire.replies.find(message=>message.data?.id===sent().data.id)?.type).toBe('COMBAT_COMMAND_ACK');
+  }
+  wire.select('Grave Burst boundary site');
+  await hand.getByRole('button',{name:'Grave Burst · 2',exact:true}).click();
+  await expect.poll(async()=>(await read(owner)).actions).toBe(0);
+  await expect(offer).toHaveCount(0);
+  const after=await read(owner);
+  expect(after).toMatchObject({round:3,actions:0,hand:[touch],discard:[grave,nextTouch,nextGrave],spellEcho:spent.spellEcho});
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(after);
+   expect(snapshot(JSON.parse(await fs.readFile(saveFile,'utf8')).state.game)).toEqual(after);
+   await open(owner,true);await join(owner,code,'Mordren');
+  }else{
+   const save=await owner.evaluate(()=>buildSaveFile('Archmage Spell Echo'));
+   expect(snapshot(save.state.game)).toEqual(after);
+   await open(owner,true);
+   await owner.evaluate(payload=>{
+    lobbySetMultiplayerControls('local','','Mordren');applyLoadedSave(payload);lobbyClose();
+   },save);
+  }
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('eq067-spell-echo-exact-card',{body:JSON.stringify({before,offered,spent,after,prompts:wire.prompts,
+   commands:wire.commands,replies:wire.replies},null,2),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 

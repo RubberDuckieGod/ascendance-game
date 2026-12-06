@@ -9,6 +9,7 @@
  'use strict';
  const hero='Mordren',cardId='H014-018',name='Command the Fallen',cost=1;
  const proofField='commandTheFallenProof1061',receiptField='commandTheFallenEntries1061';
+ const forcedChoice='COMMAND_THE_FALLEN_ENTRY_1061',forcedField='commandTheFallenEntry1061';
  function offer(game,enemy,route,turn,cardUid,entryId){
   const W=world(),S=W.S,unit=S.body(game,hero);
   if(!game?.partyHeroes?.includes(hero)||game.campaign?.downtime||game.campaign?.campaignEnded||
@@ -52,5 +53,36 @@
   if(context.log)context.log(message);else (game.adventureLog??=[]).unshift(message);
   return {...entry,pieceId,cost,hpBefore,hpAfter,damage:result.damage,credited};
  }
- return {hero,cardId,name,cost,proofField,receiptField,offer,play};
+ function pendingForced(game){
+  const pending=game?.[forcedField];
+  return pending&&game.phase==='Hero Phase'&&!game.campaign?.downtime&&!game.campaign?.campaignEnded&&
+   pending.round===Number(game.round)&&pending.scope===world().scope(game)?pending:null;
+ }
+ function preserveForced(before,next){
+  const pending=pendingForced(before);
+  if(pending&&next?.phase==='Hero Phase'&&pending.scope===world().scope(next)&&pending.round===Number(next.round))
+   next[forcedField]={...pending};
+  else if(next)delete next[forcedField];
+ }
+ function recordForced(game,enemy,{entryId,sourceHero,from,to}){
+  const W=world(),turnHero=game.roomAuthority3300?.turnHero||game.activeHero;
+  if(game.phase!=='Hero Phase'||!entryId||!game.partyHeroes?.includes(turnHero)||
+     !game.partyHeroes.includes(sourceHero)||pendingForced(game))return null;
+  const turn=W.S.activationToken(game,turnHero),plan=offer(game,enemy,[from,to],turn,undefined,entryId);
+  if(!plan)return null;
+  const {options,...entry}=plan;
+  return game[forcedField]={...entry,entryId,sourceHero,turnHero,round:Number(game.round),scope:W.scope(game)};
+ }
+ function resolveForced(game,actor,{entryId,pieceId},context={}){
+  const pending=pendingForced(game);
+  if(actor!==hero||!pending||entryId!==pending.entryId||pieceId!==null&&typeof pieceId!=='string')
+   return {error:'Only Mordren may answer the current Command the Fallen entry.'};
+  const target=world().find(game,pending.enemyId,false)?.en;
+  const reaction=pieceId&&target&&play(game,target,[pending.from,pending.to],pending.turn,pending.cardUid,pieceId,
+   {...context,entryId,turnHero:pending.turnHero});
+  if(pieceId!==null&&!reaction)return {error:'Choose a living Bone Servant at the current Enemy entry.'};
+  delete game[forcedField];
+  return {sourceHero:pending.sourceHero,declined:pieceId===null,...(reaction?{commandTheFallen:reaction}:{})};
+ }
+ return {hero,cardId,name,cost,proofField,receiptField,forcedChoice,pendingForced,preserveForced,recordForced,resolveForced,offer,play};
 });

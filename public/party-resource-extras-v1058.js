@@ -66,6 +66,36 @@ function discardCompletedSearch(g,card,skipped,shuffle){
  (g.partySearchDiscard1058??=[]).push(card);
  if(skipped.length)g.searchDeck=shuffle([...(g.searchDeck||[]),...skipped]);
 }
+const searchConditionCards={
+ SD052:{elig:['River','Cave','Marsh'],condition:'Slowed',duration:'Until the end of your next turn.'},
+};
+const handlesSearchCondition=id=>Object.hasOwn(searchConditionCards,id);
+const searchConditionEligible=(id,tile)=>eligible(searchConditionCards[id],tile);
+function applySearchCondition(g,id,tileKey,{gain,random,log,turnToken}={}){
+ const {condition,duration}=searchConditionCards[id];
+ const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const targets=living(g).filter(hero=>at(pos(g,hero))===tileKey);
+ return targets.flatMap(hero=>{
+  const unit=status.body(g,hero);
+  if(!unit||Number(unit.hp)<=0||status.offBoard(unit))return [];
+  const prior=status.has(unit,condition),metadata=unit.statusDurations33628?.[condition];
+  if(gain){
+   const applied=gain(hero,condition);
+   if(applied===false||!status.has(unit,condition))return [];
+   if(prior&&unit.statusDurations33628){
+    if(metadata)unit.statusDurations33628[condition]=metadata;
+    else delete unit.statusDurations33628[condition];
+   }
+  }else{
+   if(!status.application(unit,condition,{game:g,hero,random}).allowed)return [];
+   if(!prior)(unit.conditions??=[]).push(condition);
+   if(!prior&&status.hollowPressure(g,hero,condition,{random,log})?.lost)return [];
+  }
+  status.recordTemporaryApplication(unit,condition,{source:id,duration,round:g.round,wasPresent:prior,
+   token:turnToken?.(hero)??unit.statusActivation33627?.start??status.activationToken(g,hero)});
+  return [hero];
+ });
+}
 const villageScoutField='villageScout1061';
 function villageScoutCount(g){
  const pending=g?.[villageScoutField];
@@ -242,5 +272,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

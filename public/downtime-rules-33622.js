@@ -42,6 +42,7 @@
   if(recipe.id==='CR177')recipe.resultId='LT194';
   if(recipe.id==='CR179')recipe.resultId='LT192';
   if(recipe.id==='CR025')recipe.materials.find(material=>material.id==='LT070').qty=1;
+  if(recipe.id==='CR191')recipe.retained=['LT155'];
   if(ironwoodRecipes.has(recipe.id))recipe.ironwoodAlternative=ironwoodAlternative;
   const thickHide=recipe.materials.find(material=>material.id===thickBeastHide.replaces);
   if(thickHide)recipe.materialAlternatives=[{...thickBeastHide,qty:thickHide.qty}];
@@ -303,7 +304,7 @@
  }
  const mountainHeartChoices=['Seal','Harmonize','Shatter'];
  const highForgeLegendaryRecipes=new Set(['CR104','CR108','CR112','CR113','CR117','CR121',worldTreeBowRecipe,
-  'CR130','CR133','CR187','CR190','CR194','CR195','CR200']);
+  'CR130','CR133','CR187','CR190','CR191','CR192','CR194','CR195','CR200']);
  const legendaryForgeRequirement='Requires Legendary Forge at a functioning High Forge after completing Q036.';
  const forgeVisitSites={'Arcane Forge':'L089','Legendary Forge':'L089','Sacred Forge':'L107','Master Workbench':'L088'};
  const visitSiteNames={L088:'Ironhaven',L089:'High Forge',L107:'Forge-Shrine'};
