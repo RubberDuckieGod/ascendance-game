@@ -9102,6 +9102,11 @@ if(typeof addHeroCondition==='function'){
   const v=isPartyHero('Veyra')&&st('Veyra');
   if(en&&v&&v.hexRound!==g.round){v.hexRound=g.round;v.hexTarget=en;v.hexBonus=2}
  }
+ window.ascVeyraWardingHexStatus1061=function(en){
+  const applied=addCond(en,'Weakened')!==false&&globalThis.ascStatusRules33627.has(en,'Weakened');
+  if(applied)noteVeyraHex(en);
+  return applied;
+ };
  function addEnemyStatus(en,n){addCond(en,n);if(n)noteVeyraHex(en)}
  function addHeroStatus(h,n){let a=conds(h);if(!a.some(x=>(typeof x==='string'?x:x.name)===n))a.push(n)}
  function chooseHeroSame(h,label){let a=heroesAt(h,true);if(!a.length)return null;if(a.length===1)return a[0];let r=prompt(label+'\\n'+a.map((x,i)=>`${i+1}. ${heroDisplayName(x)}`).join('\\n'));return a[parseInt(r,10)-1]||null}
@@ -9414,7 +9419,7 @@ if(typeof addHeroCondition==='function'){
    if(h==='Malachar'&&(c=offer('H011-014',`${en.name} would damage Malachar.`)))out.reduce+=3;
    if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
    if(h==='Veyra'){
-    const ward=offer('H013-014',`${en.name} declares an Attack.`);
+    const ward=!arguments[6]?.typedWardingHex1061&&offer('H013-014',`${en.name} declares an Attack.`);
     if(ward)addEnemyStatus(en,'Weakened');
     // The legacy Warding Hex has no room receipt for its status yet.
     out.soulShieldLegacy1061=!!ward;

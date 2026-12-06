@@ -1082,6 +1082,34 @@ function lavaVentAfterEnemyAttack(game,en){
   window.q001AfterEnemyDefeat?.();
  }
 }
+function wardingHexOffer1061(game,en){
+ const hero='Veyra',unit=S.body(game,hero);
+ if(!game.partyHeroes?.includes(hero)||!(unit?.hp>0)||S.actionError(unit,{duringTurn:false})||
+    num(unit.actions)-num(unit.attackOnlyActions)<1)return null;
+ const card=unit.hand?.find(held=>held.id==='H013-014'&&held.speed==='Reaction'&&held.cost===1&&typeof held.uid==='string'&&held.uid);
+ if(!card)return null;
+ const from=W.key(S.position(game,hero)),site=W.find(game,en,false);
+ return from&&site&&B.distance(context(en),from,site.key)<=2?card:null;
+}
+async function wardingHexReaction1061(game,en,defender,card=wardingHexOffer1061(game,en)){
+ if(!card)return null;
+ const accepted=await window.ascGameChoice.confirm({title:'Warding Hex',
+  message:`${en.name} declares an Attack against ${heroDisplayName(defender)}. Spend 1 saved Action to Weaken it for this Attack?`,
+  acceptLabel:'Play Warding Hex (1 Action)',declineLabel:'Decline Warding Hex'});
+ if(!accepted||G()!==game||!heroCanBeEnemyTarget(defender))return null;
+ const held=wardingHexOffer1061(game,en);
+ if(held?.uid!==card.uid||!spendExtraReaction('Veyra',held))return null;
+ const wasPresent=S.has(en,'Weakened'),previous=en.statusDurations33628?.Weakened;
+ const applied=window.ascVeyraWardingHexStatus1061(en);
+ if(wasPresent){
+  if(previous)(en.statusDurations33628??={}).Weakened=previous;
+  else if(en.statusDurations33628)delete en.statusDurations33628.Weakened;
+ }
+ if(!applied)return null;
+ const source=`H013-014:${enemyHitId1061(en)}`;
+ S.recordTemporaryApplication(en,'Weakened',{source,wasPresent,round:game.round,duration:'Until the triggering Attack ends.'});
+ return source;
+}
 async function resolveAttack(en,target,meta={}){
  const gg=G();let p=findE(en);if(!p||num(en.hp)<=0||!target)return;const range=Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(meta.range));let d=distance(p.x,p.y,target.x,target.y);
  if(d>range)return;
@@ -1110,8 +1138,9 @@ async function resolveAttack(en,target,meta={}){
   return {mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),
    ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor)};
  };
- let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false,barrier=null,blinkEndedAttack=false,dodgeRoll=null;
- const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,...attackAgainst(h),before:heroCurrentHp(target.id)};S.breakConcealment(en);
+ let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false,barrier=null,blinkEndedAttack=false,dodgeRoll=null,wardingHex=null;
+ const typedWardingHex1061=!boundObjectiveRoom()&&!!window.ascGameChoice&&!!window.ascVeyraWardingHexStatus1061;
+ const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,before:heroCurrentHp(target.id)};
  const armorFor=(id,baseArmor,{borrowedDamage=false}={})=>{
   const ignoreArmor=enemyArmorIgnore322(en,p);
   const defenseSuppressed=suppressed(id);
@@ -1131,6 +1160,10 @@ async function resolveAttack(en,target,meta={}){
   if(shieldWall)log(`IRON SHIELD — Shield Wall: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
  };
  try{
+   const wardingCard=typedWardingHex1061&&d<=effectiveEnemyRange&&wardingHexOffer1061(gg,en);
+   if(wardingCard)wardingHex=await wardingHexReaction1061(gg,en,declaredHero,wardingCard);
+   if(G()!==gg)return;
+   Object.assign(enemyAttack,attackAgainst(h));S.breakConcealment(en);
    if(d<=effectiveEnemyRange){
    if(target.id==='Rowan')dodgeRoll=await dodgeRollReaction1061(en,target);
    let targetTile=g.tiles[key(target.x,target.y)],hasCover=ranged&&locationGrantsCover(targetTile);
@@ -1247,7 +1280,7 @@ async function resolveAttack(en,target,meta={}){
    }
    else{
     let a=armor,d2=Math.max(1,die+atk-a);
-    let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange,{typedAttack:true});
+    let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange,{typedAttack:true,typedWardingHex1061});
     const beforeShadow=W.key(S.position(gg,target.id));
     await settleShadowReactions();
     const defender=heroTarget(target.id);
@@ -1289,11 +1322,17 @@ async function resolveAttack(en,target,meta={}){
    }
   }
  }finally{
-  if(dodgeRoll)finishDodgeRoll1061(gg,dodgeRoll);
-  duelistRiposte=enemyAttack.duelistRiposte;
-  const actual=enemyAttack.phaseShiftDamage??Math.max(0,enemyAttack.before-heroCurrentHp(target.id));
-  if(!blinkEndedAttack&&!enemyAttack.phaseShiftEndedAttack)sourceEffects(en,'afterAttack',[context(en).heroes.find(h=>h.id===target.id)],{attack:{...enemyAttack.meta,damage:actual,beforeArmor:num(enemyAttack.lastDie)+num(enemyAttack.attack)}});
-  enemyAttack=previous;
+  try{
+   if(dodgeRoll)finishDodgeRoll1061(gg,dodgeRoll);
+   duelistRiposte=enemyAttack.duelistRiposte;
+   if(G()===gg&&!blinkEndedAttack&&!enemyAttack.phaseShiftEndedAttack){
+    const actual=enemyAttack.phaseShiftDamage??Math.max(0,enemyAttack.before-heroCurrentHp(target.id));
+    sourceEffects(en,'afterAttack',[context(en).heroes.find(h=>h.id===target.id)],{attack:{...enemyAttack.meta,damage:actual,beforeArmor:num(enemyAttack.lastDie)+num(enemyAttack.attack)}});
+   }
+  }finally{
+   if(wardingHex)S.expire(en,'source',{source:wardingHex});
+   enemyAttack=previous;
+  }
  }
  await drain();
  if(G()===gg){
