@@ -2192,6 +2192,25 @@ function verifySunhammerArcCannon1061(g,cmd,hero,events,changes){
  const targets=new Set(hitEvents.map(event=>event.enemyId));
  return changes.some(change=>(change?.remove||Number(change?.hpDelta)<0)&&!targets.has(change.enemyId))?fail:null;
 }
+function planShockCartridge1061(g,cmd,hero,events,changes){
+ const receipt=healingSummons33627.grandReceipt(g,hero);
+ if(!receipt?.attack1069||receipt.card?.id!=='H010-003')return null;
+ const shockStatus=value=>statusRules33627.name(value)==='Shocked';
+ const affected=[...changes.filter(change=>Array.isArray(change?.addConditions)&&change.addConditions.some(shockStatus)),
+  ...events.filter(event=>event?.kind==='statusApplication'&&shockStatus(event.status))];
+ if(!events.length&&!affected.length)return null;
+ const error='Shock Cartridge needs Mira’s paid card and the Enemy that actually takes its Attack.';
+ const chosen=healingSummons33627.miraTarget(g,receipt.targets?.[0]);
+ if(!chosen||receipt.id!==cmd.weaponAttack33621?.grandInventionId)return {error};
+ const redirected=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,chosen.en),{isAttack:true}).redirectUid;
+ const target=redirected?enemyWorld1074.find(g,redirected,false)?.en:chosen.en;
+ const hits=events.filter(event=>!event?.kind||event.kind==='damage'),[hit]=hits,attack=hit?.attack;
+ if(!target?.roomEnemyId3301||hits.length!==1||hit.enemyId!==target.roomEnemyId3301||
+    attack?.equipmentCard1061!==receipt.card.id||attack.equipmentCardUid1061!==receipt.card.uid||
+    attack.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.grant||attack.equipmentRider1061||
+    affected.some(row=>row.enemyId!==hit.enemyId||hit.afterDamage<=0))return {error};
+ return {hit};
+}
 const overloadedReactorError1061='Overloaded Reactor needs Mira’s exact paid card and one Attack for each eligible Enemy in her Location.';
 function planOverloadedReactor1061(g,cmd,hero,events,changes){
  const receipt=healingSummons33627.grandReceipt(g,hero);
@@ -2347,6 +2366,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  if(mordrenSpell?.error)return mordrenSpell;
  if([mordrenSpell,corpseExplosion,graveBurst].filter(Boolean).length>1)return {error:'Resolve one Mordren Spell at a time.'};
  const mordrenArea=corpseExplosion||graveBurst;
+ const shockCartridge=planShockCartridge1061(g,cmd,hero,events,changes);
+ if(shockCartridge?.error)return shockCartridge;
  const arcCannonError=verifySunhammerArcCannon1061(g,cmd,hero,events,changes);
  if(arcCannonError)return {error:arcCannonError};
  const overloadedReactor=planOverloadedReactor1061(g,cmd,hero,events,changes);
@@ -3133,7 +3154,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   }
   if(attack.isAttack&&damage>0&&!attack.equipmentRider1061)resolvedHits.add(hitKey);
   if(result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
-  const printedStatus=attack.equipmentCard1061==='H004-006'&&!meteorShard?.arcane?null:
+  const printedStatus=attack.equipmentCard1061==='H004-006'&&!meteorShard?.arcane||
+   attack.equipmentCard1061==='H010-003'&&shockCartridge?.hit!==ev?null:
    statusRules33627.printedAttackStatus(attack.equipmentCard1061);
   if(printedStatus&&attack.isAttack===true&&attack.attackerId===hero&&attack.equipmentCardUid1061&&
      !attack.equipmentRider1061&&result.damage>0&&q.enemy.hp>0){

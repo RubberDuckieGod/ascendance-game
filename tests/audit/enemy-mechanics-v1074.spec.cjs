@@ -1267,6 +1267,68 @@ for(const scenario of [
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H010-003 Shock Cartridge pays for the real interceptor and expires at Round end`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const hero='Mira',card='H010-003';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{[hero]:2},cards:{[hero]:[card,card]},
+  deckCards:{[hero]:['H010-001','H010-002','H010-004','H010-005','H010-006','H010-007','H010-008']},
+  enemies:[
+   {id:'E031',key:'1,0',patch:{name:'Ethereal Forest Spirit',hp:20,max:20,armor:0,move:0}},
+   {id:'E010',key:'2,0',patch:{name:'Shielded War Chief',hp:4,max:4,armor:0,move:0}},
+   {id:'E018',key:'2,0',patch:{name:'Intercepting Bodyguard',hp:24,max:24,armor:0,move:0}},
+   {id:'E001',key:'3,0',patch:{name:'Three-Connection Raider',hp:16,max:16,armor:0,move:0}},
+  ]},multi);
+ const [owner,peer]=room.pages,prompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{prompts.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,card})=>{
+  const S=ascStatusRules33627,body=S.body(g,hero);
+  return {round:g.round,actions:heroActionCount(hero),
+   hand:body.hand.filter(row=>row.id===card).map(row=>row.uid),discard:body.discard.filter(row=>row.id===card).map(row=>row.uid),
+   foes:Object.fromEntries(ascEnemyWorld1074.all(g,true).map(({en})=>[en.name,{
+    hp:en.hp,shocked:S.has(en,'Shocked'),duration:en.statusDurations33628?.Shocked?.sources?.find(row=>row.source===card)||null,
+   }]))};
+ },{hero,card});
+ const play=async label=>{
+  const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Shock Cartridge/}).first();
+  await expect(button).toBeEnabled();
+  await button.evaluate(element=>element.click());
+  const table=owner.getByRole('dialog',{name:'Shock Cartridge: choose an Enemy',exact:true});
+  await expect(table.getByRole('button',{name:/^Intercepting Bodyguard/})).toBeVisible();
+  await expect(table.getByRole('button',{name:/^Three-Connection Raider/})).toHaveCount(0);
+  await table.getByRole('button',{name:label}).click();
+ };
+ try{
+  const before=await read(owner);
+  expect(before.hand).toHaveLength(2);
+  expect(new Set(before.hand).size).toBe(2);
+  await play(/^Ethereal Forest Spirit/);
+  const paidOnce={actions:1,discard:[before.hand[0]],hand:[before.hand[1]],foes:before.foes};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(paidOnce);
+  await play(/^Shielded War Chief/);
+  const bodyguard='Intercepting Bodyguard',grant={source:card,round:before.round,duration:'Until triggered or end of round.'};
+  const paidTwice={actions:0,discard:before.hand,hand:[],foes:{
+   'Ethereal Forest Spirit':before.foes['Ethereal Forest Spirit'],
+   'Shielded War Chief':before.foes['Shielded War Chief'],
+   'Three-Connection Raider':before.foes['Three-Connection Raider'],
+   [bodyguard]:{shocked:true,duration:grant},
+  }};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(paidTwice);
+  const struck=await read(owner);
+  expect(struck.foes[bodyguard].hp).toBeLessThan(before.foes[bodyguard].hp);
+  await reload(room,peer?1:0,{claimTurn:false});
+  expect(await read(peer||owner)).toMatchObject(paidTwice);
+  await finishRound(room);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({
+   round:before.round+1,discard:before.hand,foes:{[bodyguard]:{shocked:false,duration:null}},
+  });
+  expect(prompts).toEqual([]);
+  await info.attach('printed-shock-cartridge-consumer',{contentType:'application/json',body:JSON.stringify({
+   before,struck,after:await read(peer||owner),
+  },null,2)});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Stormcleaver chains once and Staggers only the defeated Enemy’s Location`,async({browser},info)=>{
  const hero='Garruk',weapon='EQ018';
  const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],
