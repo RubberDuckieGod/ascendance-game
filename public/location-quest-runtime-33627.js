@@ -75,9 +75,9 @@ async function roomQ001Objective(kind){
   window.checkQ001Objective?.();render();return true;
  }finally{q001Pending=false;renderQ001Controls()}
 }
-function q002EscortAvailability(){
+function q002EscortAvailability(allowPending=false){
  const h=controlledHero(),turn=window.ascRoomTurn33618?.state?.(),online=remote();
- if(q002Pending)return {reason:'Waiting for the Wagon move to finish.'};
+ if(q002Pending&&!allowPending)return {reason:'Waiting for the Wagon move to finish.'};
  if(!R.q002Active(g))return {reason:'The Merchant Caravan objective is unavailable.'};
  if(pLoc)return {reason:'Place the revealed Location before escorting a Wagon.'};
  if(pSearch)return {reason:'Finish the pending Search before escorting a Wagon.'};
@@ -110,13 +110,24 @@ function renderQ002Control(){
 async function moveQ002(){
  const a=q002EscortAvailability();
  if(!a.ok){log(a.reason);renderQ002Control();return false}
- const {h,online}=a;
- const choose=(title,rows,format)=>{if(rows.length===1)return rows[0];const raw=prompt(title+'\n'+rows.map((x,i)=>(i+1)+'. '+format(x)).join('\n'));if(raw===null)return null;const n=Number(raw);return Number.isInteger(n)?rows[n-1]:null};
- const wagon=choose('Choose Wagon to escort (1 Action)',a.wagons,w=>'Wagon '+w.id+' — '+w.supply+' Supply');if(!wagon)return false;
- const dest=choose('Choose connected Location',a.destinations,d=>d.name);if(!dest)return false;
+ const {h,online,from}=a,round=g.round,room=mpRoom,scope=window.ascPartyResources1058.scope(g);
  q002Pending=true;renderQ002Control();
  try{
-  const args={wagonId:wagon.id,from:a.from,to:dest.key};
+  const wagonId=a.wagons.length===1?String(a.wagons[0].id):await window.ascGameChoice.choose({
+   title:'Choose a Wagon to escort',message:'Escorting a Wagon costs 1 general Action.',cancelLabel:'Cancel',
+   options:a.wagons.map(w=>({id:String(w.id),label:`Wagon ${w.id}`,description:`${w.supply} Supply`}))});
+  if(wagonId===null)return false;
+  const to=a.destinations.length===1?a.destinations[0].key:await window.ascGameChoice.choose({
+   title:'Choose a connected Location',cancelLabel:'Cancel',options:a.destinations.map(d=>({id:d.key,label:d.name}))});
+  if(to===null)return false;
+  const current=q002EscortAvailability(true);
+  const wagon=current.wagons?.find(w=>String(w.id)===wagonId);
+  if(!current.ok||current.h!==h||current.online!==online||current.from!==from||g.round!==round||mpRoom!==room||
+     window.ascPartyResources1058.scope(g)!==scope||
+     !wagon||!current.destinations.some(d=>d.key===to)){
+   log(current.reason||'Wagon escort options changed. Choose again.');return false;
+  }
+  const args={wagonId:wagon.id,from,to};
   const result=online?await window.ascMechanics33621.command('Q002_MOVE_WAGON_1080',args,h):R.moveQ002Wagon(g,h,args,{turnHero:h});
   if(!result||result.error){if(!online&&result?.error)log(result.error);return false}
   if(!online){window.checkQ002Objective?.();render();mpScheduleState()}else render();

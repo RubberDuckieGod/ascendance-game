@@ -197,13 +197,10 @@ function rootVeinState(game){
   pending:W.pending.filter(effect=>effect.sourceId==='Q039').length};
 }
 const rootView=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),rootVeinState.toString());
-function chooseSporeDamage(page,choices){
- page.on('dialog',dialog=>{
-  const damage=dialog.message().match(/^([0-9]+)\. Suffer 1 damage$/m);
-  if(!damage||!dialog.message().includes('Root Vein Spore Burst'))return dialog.dismiss();
-  choices.push(dialog.message());
-  return dialog.accept(damage[1]);
- });
+async function chooseSporeDamage(page,hero){
+ const choice=page.getByRole('dialog',{name:new RegExp(hero)}).filter({hasText:'Root Vein Spore Burst'});
+ await expect(choice).toBeVisible();
+ await choice.getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
 }
 async function damageFirstVein(page){
  const button=page.locator('#questObjectivePanel').getByRole('button',{name:/^Damage Root Vein 1/});
@@ -216,12 +213,10 @@ async function damageFirstVein(page){
 }
 gameTest('EQ085 Trailwise prevents the chosen first Q039 Root Vein Spore Burst in solo and persists through reload',async({page,server})=>{
  await open(page,server);
- const choices=[];
- chooseSporeDamage(page,choices);
  await page.evaluate(prepareRootVein,false);
  const before=await damageFirstVein(page),expected={...before,actions:before.actions-2,vein:0,spent:expect.stringContaining('Q039')};
+ await chooseSporeDamage(page,'Aldric');
  await expect.poll(()=>rootView(page)).toMatchObject(expected);
- expect(choices).toHaveLength(1);
  const save=await page.evaluate(()=>buildSaveFile('Trailwise after the Root Vein'));
  await open(page,server);
  await page.evaluate(payload=>{
@@ -234,11 +229,9 @@ gameTest('EQ085 Trailwise protects only the wearer in two native Q039 Spore Burs
  test.setTimeout(100000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
- const code=`WARDEN-VEIN-${Date.now()}`,actorChoices=[],peerChoices=[];
+ const code=`WARDEN-VEIN-${Date.now()}`;
  try{
   await Promise.all([open(actor,server),open(peer,server)]);
-  chooseSporeDamage(actor,actorChoices);
-  chooseSporeDamage(peer,peerChoices);
   const state=await actor.evaluate(prepareRootVein,true);
   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
   await join(actor,code,'Aldric');await join(peer,code,'Lyra');
@@ -247,11 +240,10 @@ gameTest('EQ085 Trailwise protects only the wearer in two native Q039 Spore Burs
    return actor.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
   },{timeout:18000}).toBe('Aldric');
   const before=await damageFirstVein(actor);
+  await Promise.all([chooseSporeDamage(actor,'Aldric'),chooseSporeDamage(peer,'Lyra')]);
   const expected={...before,lyraHp:before.lyraHp-1,actions:before.actions-2,vein:0,spent:expect.stringContaining('Q039')};
   for(const page of [actor,peer])await expect.poll(()=>rootView(page),{timeout:15000}).toMatchObject(expected);
   expect(rootVeinState(await canonicalGame(peer))).toMatchObject(expected);
-  expect(actorChoices).toHaveLength(1);
-  expect(peerChoices).toHaveLength(1);
   await actor.evaluate(()=>mpSocket.close());
   await actor.waitForFunction(()=>!mpConnected());
   await open(actor,server);await join(actor,code,'Aldric');

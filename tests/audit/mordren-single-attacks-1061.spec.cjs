@@ -112,16 +112,11 @@ function observeCommands(page){
  });
  return {commands,replies};
 }
-function chooseTarget(page){
- const prompts=[];
- let label;
- page.on('dialog',dialog=>{
-  if(dialog.type()!=='prompt')return dialog.dismiss();
-  const message=dialog.message();prompts.push(message);
-  const row=label&&message.split(/\\n|\n/).find(line=>line.includes(label)&&/^\s*\d+\./.test(line));
-  return row?dialog.accept(row.match(/^\s*(\d+)/)[1]):dialog.dismiss();
- });
- return {prompts,select:name=>{label=name}};
+function spellTarget(page,title){
+ return page.getByRole('dialog',{name:`${title}: choose an Enemy`,exact:true});
+}
+function targetButton(dialog,name){
+ return dialog.getByRole('button',{name:new RegExp(`^${name}\\b`)});
 }
 async function checkRoomCast(wire,before,{name,actual=name,cardUid,cardId,incoming,damage,ranged}){
  const {id:selectedEnemyId}=before.enemies[name],{id:enemyId}=before.enemies[actual];
@@ -144,7 +139,8 @@ for(const online of [false,true])for(const prevented of [false,true])test(
  `${online?'Room':'Solo'}: Deathly Touch pays the chosen copy and Life Drain ${prevented?'cannot heal through an intercepted and prevented Attack':'heals after its two-connection Attack'}`,async({browser},info)=>{
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const pages=await Promise.all(contexts.map(context=>context.newPage())),[owner,peer]=pages;
- const selection=chooseTarget(owner),wire=observeCommands(owner);
+ const wire=observeCommands(owner),choices=[];
+ const touchChoice=spellTarget(owner,'Deathly Touch'),drainChoice=spellTarget(owner,'Life Drain');
  const names={touchTarget,touchDecoy,drainTarget,leaderTarget,guardTarget,concealedTarget,farTarget,blockedTarget};
  try{
   await Promise.all(pages.map(page=>open(page)));
@@ -164,17 +160,18 @@ for(const online of [false,true])for(const prevented of [false,true])test(
   const baseAttack=()=>owner.evaluate(()=>heroAttackValueFor('Mordren'));
   await expect(touch).toHaveCount(2);
   await touch.nth(1).click();
-  await expect.poll(()=>selection.prompts.length).toBe(1);
-  expect(selection.prompts[0]).toContain(touchTarget);
-  expect(selection.prompts[0]).toContain(touchDecoy);
+  await expect(targetButton(touchChoice,touchTarget)).toBeVisible();
+  await expect(targetButton(touchChoice,touchDecoy)).toBeVisible();
   for(const name of [drainTarget,leaderTarget,guardTarget,concealedTarget,farTarget,blockedTarget])
-   expect(selection.prompts[0]).not.toContain(name);
+   await expect(targetButton(touchChoice,name)).toHaveCount(0);
+  choices.push(await touchChoice.getByRole('button').allTextContents());
+  await touchChoice.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of pages)expect(await page.evaluate(snapshot)).toEqual(before);
   expect(wire.commands).toEqual([]);
 
-  selection.select(touchTarget);
   const touchDamage=await baseAttack()+3-1;
   await touch.nth(1).click();
+  await targetButton(touchChoice,touchTarget).click();
   const receipts=[];
   if(peer)receipts.push(await checkRoomCast(wire,before,{name:touchTarget,cardUid:second,cardId:'H014-003',
    incoming:touchDamage,damage:touchDamage,ranged:false}));
@@ -182,18 +179,18 @@ for(const online of [false,true])for(const prevented of [false,true])test(
    [touchTarget]:{...before.enemies[touchTarget],hp:before.enemies[touchTarget].hp-touchDamage}}};
   for(const page of pages)await expect.poll(()=>page.evaluate(snapshot)).toEqual(afterTouch);
 
-  selection.select(null);
   await drain.click();
-  await expect.poll(()=>selection.prompts.length).toBe(3);
-  expect(selection.prompts[2]).toContain(prevented?leaderTarget:drainTarget);
-  for(const name of [concealedTarget,farTarget,blockedTarget])expect(selection.prompts[2]).not.toContain(name);
+  await expect(targetButton(drainChoice,prevented?leaderTarget:drainTarget)).toBeVisible();
+  for(const name of [concealedTarget,farTarget,blockedTarget])await expect(targetButton(drainChoice,name)).toHaveCount(0);
+  choices.push(await drainChoice.getByRole('button').allTextContents());
+  await drainChoice.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of pages)expect(await page.evaluate(snapshot)).toEqual(afterTouch);
   expect(wire.commands).toHaveLength(online?1:0);
 
   const selected=prevented?leaderTarget:drainTarget,actual=prevented?guardTarget:drainTarget;
   const drainIncoming=prevented?1:await baseAttack()+2-1,drainDamage=prevented?0:drainIncoming;
-  selection.select(selected);
   await drain.click();
+  await targetButton(drainChoice,selected).click();
   if(peer)receipts.push(await checkRoomCast(wire,before,{name:selected,actual,cardUid:drainUid,cardId:'H014-008',
    incoming:drainIncoming,damage:drainDamage,ranged:true}));
   const final={...afterTouch,hp:before.hp+Number(!prevented),actions:0,hand:[first],discard:[second,drainUid],
@@ -217,7 +214,7 @@ for(const online of [false,true])for(const prevented of [false,true])test(
   }
   await expect.poll(()=>owner.evaluate(snapshot)).toEqual(final);
   await info.attach('mordren-attack-custody-and-damage',{contentType:'application/json',
-   body:JSON.stringify({before,afterTouch,final,prompts:selection.prompts,receipts},null,2)});
+   body:JSON.stringify({before,afterTouch,final,choices,receipts},null,2)});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
@@ -225,7 +222,7 @@ for(const online of [false,true])for(const drainFirst of [false,true])test(
  `${online?'Room':'Solo'}: EQ069 adds one Attack to the first ${drainFirst?'Life Drain':'Deathly Touch'} and remembers it through reload`,async({browser},info)=>{
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const pages=await Promise.all(contexts.map(context=>context.newPage())),[owner,peer]=pages;
- const selection=chooseTarget(owner),wire=observeCommands(owner);
+ const wire=observeCommands(owner);
  const names={touchTarget,touchDecoy,drainTarget,leaderTarget,guardTarget,concealedTarget,farTarget,blockedTarget};
  try{
   await Promise.all(pages.map(page=>open(page)));
@@ -245,8 +242,8 @@ for(const online of [false,true])for(const drainFirst of [false,true])test(
   let expected=before;
   for(const [index,spell] of spells.entries()){
    const damage=baseAttack+spell.bonus-1+Number(index===0);
-   selection.select(spell.name);
    await owner.locator('#runtimeHeroHand').getByRole('button',{name:spell.label,exact:true}).nth(spell.copy).click();
+   await targetButton(spellTarget(owner,spell.label.split(' · ')[0]),spell.name).click();
    if(peer)receipts.push(await checkRoomCast(wire,before,{...spell,incoming:damage,damage}));
    expected={...expected,actions:expected.actions-spell.cost,hp:expected.hp+Number(spell===drain),
     hand:expected.hand.filter(uid=>uid!==spell.cardUid),discard:[...expected.discard,spell.cardUid],

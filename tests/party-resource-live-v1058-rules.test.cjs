@@ -20,7 +20,8 @@ function registerTests(test,assert,api){
   const r={latestState:{game:clone(g)},adventureStarted:true,resourceSeq3310:0,exploreSeq3305:0,explorePending3305:pEnc?{Mordren:clone(pEnc)}:{}};
   const other=clone(g);
   const env={g,mpMode:'remote',mpRoom:remote?'LORE-TEST':'',mpSocket:remote&&!disconnected?{readyState:1}:null,mpJoinReady:true,pEnc,pLoc:null,pSearch:null,skipSearch:[],document:doc,ascPartyResources1058:R,ascPartyResourceSources1058:S,ascPartyResourceExtras1058:C,ascRoomTurn33618:{state:()=>t},Math:Object.assign(Object.create(Math),{random:()=>((roll-0.5)/6)}),setTimeout:()=>1,clearTimeout(){},
-   controlledHero:()=>env.g.activeHero,heroDefeated:h=>h==='Mordren'?env.g.heroRuntimeStates.Mordren.hp<=0:env.g.hp<=0,heroHasCondition:()=>false,mpConnected:()=>!!env.mpSocket,heroMaxHp:()=>12,shuffle:a=>a,render(){},mpHandleMessage(){},mpScheduleState(){},alert:m=>notices.push(String(m)),prompt:(m)=>{prompts.push(m);return queue.length?queue.shift():null},
+   controlledHero:()=>env.g.activeHero,heroDefeated:h=>h==='Mordren'?env.g.heroRuntimeStates.Mordren.hp<=0:env.g.hp<=0,heroHasCondition:()=>false,mpConnected:()=>!!env.mpSocket,heroMaxHp:()=>12,shuffle:a=>a,render(){},mpHandleMessage(){},mpScheduleState(){},alert:m=>notices.push(String(m)),
+   ascGameChoice:{async choose({options}){prompts.push(options.map(option=>option.label).join('\n'));return queue.length?queue.shift():null}},
    mpSend(type,cmd){sent.push({type,cmd:clone(cmd)});const result=Room.handle(r,cmd,{actor:'Mordren',turn:t,downed:()=>false,stunned:()=>false,roll:()=>roll,shuffle:a=>a,maxHealth:()=>12});
     if(result.changed){r.resourceSeq3310++;if(result.exploration)r.exploreSeq3305++;env.g=clone(r.latestState.game);Object.assign(other,clone(r.latestState.game));if(result.exploration)env.mpHandleMessage({room:env.mpRoom,type:'EXPLORATION_STATE',data:{seq:r.exploreSeq3305,pendingByHero:clone(r.explorePending3305)}})}
     env.mpHandleMessage({room:env.mpRoom,type:result.error?'PARTY_LORE_REJECTED':'PARTY_LORE_ACK',data:result.error?{id:cmd.id,reason:result.error}:{id:cmd.id,...result}});
@@ -33,18 +34,18 @@ function registerTests(test,assert,api){
   return {env,r,t,other,notices,prompts,sent,button:use=>find(root,use),use:use=>env.ascPartyResourceCommand1058(use),board:()=>env.g};
  }
  test('fresh solo session with remote preference enables all ordinary Lore buttons and does not use network',async()=>{
-  const b=boot({answers:['1','3,1,2']});assert.equal(b.button('DECIPHER').disabled,false);assert.equal(b.button('ARCHIVE_RECALL').disabled,false);
+  const b=boot({answers:['search',2,0]});assert.equal(b.button('DECIPHER').disabled,false);assert.equal(b.button('ARCHIVE_RECALL').disabled,false);
   await b.use('DECIPHER');assert.equal(b.board().partyLore1058,10);assert.deepEqual(b.board().searchDeck.map(x=>x.id),['S3','S1','S2','S4']);assert.equal(b.board().heroRuntimeStates.Mordren.actions,3);assert.equal(b.sent.length,0);assert.equal(b.button('DECIPHER').disabled,true);
  });
  test('Decipher can reorder the Location stack; cancel and invalid order spend no Lore',async()=>{
   for(const remote of [false,true]){
-   const b=boot({remote,answers:['2','2,3,1']});await b.use('DECIPHER');assert.equal(b.board().partyLore1058,10);assert.deepEqual(b.board().pool.map(x=>x.id),['L2','L3','L1','L4']);
-   for(const choice of [null,'1,1,2']){const n=boot({remote,answers:['1',choice]});await n.use('DECIPHER');assert.equal(n.board().partyLore1058,12);assert.deepEqual(n.board().searchDeck.map(x=>x.id),['S1','S2','S3','S4'])}
+   const b=boot({remote,answers:['location',1,2]});await b.use('DECIPHER');assert.equal(b.board().partyLore1058,10);assert.deepEqual(b.board().pool.map(x=>x.id),['L2','L3','L1','L4']);
+   for(const choices of [[null],[0,0]]){const n=boot({remote,answers:['search',...choices]});await n.use('DECIPHER');assert.equal(n.board().partyLore1058,12);assert.deepEqual(n.board().searchDeck.map(x=>x.id),['S1','S2','S3','S4'])}
   }
  });
  test('Archive Recall recognizes real Spell Traits and Ultimate metadata in both modes',async()=>{
   for(const remote of [false,true]){
-   const b=boot({remote,answers:['1','1']});await b.use('ARCHIVE_RECALL');
+   const b=boot({remote,answers:['Mordren',0]});await b.use('ARCHIVE_RECALL');
    const z=R.zones(b.board(),'Mordren');assert.equal(b.board().partyLore1058,9);assert.deepEqual(z.hand.map(x=>x.id),['hand','ordinary']);assert.deepEqual(z.discard.map(x=>x.id),['spell','ult','spellUpper']);assert.equal(z.actions,3);assert.ok(!b.prompts.at(-1).includes('spell'));assert.ok(!b.prompts.at(-1).includes('ult'));
   }
   const g=game(),cmd={id:'forged',use:'ARCHIVE_RECALL',target:'Mordren',index:1};const peek=R.preview(g,cmd);assert.deepEqual(peek.cards.map(c=>c.id),['ordinary']);assert.ok(R.execute(g,cmd,{actor:'Mordren',peek}).error);assert.equal(g.partyLore1058,12);
@@ -73,10 +74,10 @@ function registerTests(test,assert,api){
   }
  });
  test('Read Ahead remains available and reorders only two cards',async()=>{
-  for(const remote of [false,true]){const b=boot({remote,answers:['2,1']});await b.use('READ_AHEAD');assert.equal(b.board().partyLore1058,11);assert.deepEqual(b.board().encDeck.map(x=>x.id),['E2','E1','E3'])}
+  for(const remote of [false,true]){const b=boot({remote,answers:[1]});await b.use('READ_AHEAD');assert.equal(b.board().partyLore1058,11);assert.deepEqual(b.board().encDeck.map(x=>x.id),['E2','E1','E3'])}
  });
  test('remote actions update both clients, reject foreign Hero and stale scope, and replay cannot spend twice',async()=>{
-  const b=boot({remote:true,answers:['1','3,1,2']});await b.use('DECIPHER');assert.equal(b.sent.length,2);assert.equal(b.other.partyLore1058,10);assert.deepEqual(b.other.searchDeck,b.board().searchDeck);
+  const b=boot({remote:true,answers:['search',2,0]});await b.use('DECIPHER');assert.equal(b.sent.length,2);assert.equal(b.other.partyLore1058,10);assert.deepEqual(b.other.searchDeck,b.board().searchDeck);
   const cmd=b.sent.at(-1).cmd,env={actor:'Mordren',turn:b.t,downed:()=>false,shuffle:x=>x,roll:()=>6};
   assert.equal(Room.handle(b.r,cmd,env).duplicate,true);
   assert.ok(Room.handle(b.r,{...cmd,id:'wrong',hero:'Aldric'},env).error);
@@ -96,7 +97,7 @@ function registerTests(test,assert,api){
   assert.ok(R.execute(g,{id:'bad2',use:'FOREWARNED'},{actor:'Mordren',pending:{...pendingEncounter(),resolved:true}}).error);assert.equal(g.partyLore1058,12);
  });
  test('legacy HUD is a compatibility loader and updated service worker caches canonical controls',()=>{
-  assert.ok(!legacy.includes('online actions are not enabled'));assert.ok(legacy.includes('party-resource-controls-v1058.js'));assert.ok(sw.includes('ascendance-v1080-downtime-lifecycle'));assert.ok(sw.includes('./party-resource-controls-v1058.js'));assert.ok(sw.includes('./encounter-effects-v1070.js?v=1070'));assert.ok(sw.includes('./party-resources-runtime-v1058.js'));assert.ok(controls.includes('1058-lore-live-1'));
+  assert.ok(!legacy.includes('online actions are not enabled'));assert.ok(legacy.includes('party-resource-controls-v1058.js'));assert.ok(sw.includes('ascendance-v1080-clickable-choices'));assert.ok(sw.includes('./game-choice.js'));assert.ok(sw.includes('./game-choice.css'));assert.ok(sw.includes('./party-resource-controls-v1058.js'));assert.ok(sw.includes('./encounter-effects-v1070.js?v=1070'));assert.ok(sw.includes('./party-resources-runtime-v1058.js'));assert.ok(controls.includes('1058-lore-live-1'));
  });
 }
 registerTests(test,assert,{R:require('../public/party-resources-v1058.js'),S:require('../public/party-resource-sources-v1058.js'),C:require('../public/party-resource-extras-v1058.js'),Room:require('../server/party-resource-room-v1058.js'),controls:read('public/party-resource-controls-v1058.js'),legacy:read('public/party-resources-runtime-v1058.js'),sw:read('public/sw-3365.js')});

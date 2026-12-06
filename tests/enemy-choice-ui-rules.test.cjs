@@ -1,0 +1,58 @@
+'use strict';
+
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const runtime=fs.readFileSync(path.join(__dirname,'../public/enemy-runtime-v1074.js'),'utf8');
+const select=runtime.slice(runtime.indexOf('async function chooseEnemyOption1074('),runtime.indexOf('function showEnemyReactionChoice('));
+const answer=runtime.slice(runtime.indexOf('async function answerRoomEnemyChoice1074('),runtime.indexOf('function installRoom('));
+const plain=value=>JSON.parse(JSON.stringify(value));
+const cards=[{uid:'H004-001-A',id:'H004-001',name:'Arcane Bolt'},{uid:'H004-001-B',id:'H004-001',name:'Arcane Bolt'}];
+const toll={id:'TOLL',hero:'Vaelis',ability:'E096.ResonantToll',prompt:'Choose a card discard or damage.',
+ options:[{id:'discard',label:'Discard 1 card',requiresCard:true},{id:'damage',label:'Suffer 1 damage'}],hand:cards};
+
+function chooser(choose,confirm=()=>{throw Error('Unexpected confirmation');}){
+ const sent=[],enemyChoicePickers=new Map();
+ const scope={window:{ascGameChoice:{choose,confirm}},heroDisplayName:hero=>hero,choiceAnswers:new Map(),enemyChoicePickers,
+  AbortController,Coordinated:{},Charge:{},mpRoom:'room',log:reason=>{throw Error(reason);},
+  mpSend:(type,packet)=>{assert.equal(type,'ENEMY_CHOICE_RESPONSE1074');sent.push(plain(packet));}};
+ vm.createContext(scope);
+ vm.runInContext(select+answer,scope);
+ return {scope,sent,enemyChoicePickers};
+}
+
+test('Enemy decisions present named options and return the selected physical discard UID',async()=>{
+ const shown=[];
+ const {scope}=chooser(options=>{shown.push(plain(options));return shown.length===1?'discard':cards[1].uid;});
+ const picked=plain(await scope.chooseEnemyOption1074(toll));
+ assert.deepEqual(picked,{optionId:'discard',cardUid:cards[1].uid});
+ assert.equal(shown[0].cancelLabel,null);
+ assert.deepEqual(shown[0].options.map(({id,label})=>[id,label]),[['discard','Discard 1 card'],['damage','Suffer 1 damage']]);
+ assert.deepEqual(shown[1].options.map(({id,description})=>[id,description]),
+  [[cards[0].uid,'H004-001 · Copy 1 of 2'],[cards[1].uid,'H004-001 · Copy 2 of 2']]);
+});
+
+test('Enemy decisions neither assume a missing selection nor grant an offline fallback without confirmation',async()=>{
+ const {scope,sent}=chooser(()=>null,options=>{assert.equal(options.declineLabel,'Keep pending');return false;});
+ assert.equal(await scope.chooseEnemyOption1074(toll),null);
+ await scope.answerRoomEnemyChoice1074({...toll,requireConfirmation:true,fallback:true,options:[toll.options[1]],hand:[]});
+ assert.deepEqual(sent,[]);
+});
+
+test('A hosted Enemy choice shares its in-flight picker and suppresses the result after cancellation',async()=>{
+ const complete=[];
+ const {scope,sent,enemyChoicePickers}=chooser(({signal})=>new Promise(resolve=>{
+  complete.push(resolve);
+  signal.addEventListener('abort',()=>resolve(null),{once:true});
+ }));
+ const first=scope.answerRoomEnemyChoice1074(toll);
+ await scope.answerRoomEnemyChoice1074(toll);
+ assert.equal(complete.length,1);
+ complete[0]('damage');
+ await first;
+ assert.deepEqual(sent,[{id:toll.id,optionId:'damage',cardUid:null}]);
+ const pending=scope.answerRoomEnemyChoice1074({...toll,id:'TOLL-CANCELLED'});
+ enemyChoicePickers.get('TOLL-CANCELLED').abort();
+ await pending;
+ assert.deepEqual(sent,[{id:toll.id,optionId:'damage',cardUid:null}]);
+ assert.equal(enemyChoicePickers.has('TOLL-CANCELLED'),false);
+});

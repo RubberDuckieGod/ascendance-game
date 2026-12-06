@@ -1,6 +1,7 @@
 'use strict';
 
 const {test,expect}=require('@playwright/test');
+const {finishTwinBlades}=require('./legacy-hand-choices.cjs');
 const fs=require('node:fs/promises'),net=require('node:net'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 
@@ -276,9 +277,6 @@ test('CR183 uses explicit basic Attack instructions on native Movement and Signa
    {id:'H002-004',name:'Twin Blades',stealth:false},
   ]){
    await open(page);
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>dialog.type()==='prompt'&&dialog.message().startsWith('Twin Blades')
-    ? dialog.accept('1'):dialog.dismiss());
    const state=await page.evaluate(({fn,id,stealth})=>{
     (0,eval)('('+fn+')')({online:true,hero:'Lyra'});
     const target=ascDowntimeRules33622.craftState(g,'Lyra','CR183').targets?.find(row=>row.slot==='Weapon');
@@ -306,6 +304,7 @@ test('CR183 uses explicit basic Attack instructions on native Movement and Signa
    const actions=(await inspect(page,'Lyra')).actions;
    const start=await page.evaluate(()=>runePackets.length);
    await page.getByRole('button',{name:new RegExp(name)}).first().click();
+   if(id==='H002-004')await finishTwinBlades(page,'same',1);
    const result=await page.waitForFunction(start=>runePackets.slice(start).find(message=>
     ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)),start,{timeout:15000});
    const packet=await result.jsonValue();

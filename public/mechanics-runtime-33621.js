@@ -8,13 +8,34 @@ const boundRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoo
 const roomReady=()=>typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
 const owned=(h,id)=>R.owns(G(),h,id),eq=(h,id)=>R.equipped(G(),h,id),S=h=>R.hero(G(),h);
 function fail(message){log(message);return {error:message}}
+let mechanicChoiceInFlight=false;
+function mechanicChoiceScope(h){
+ const game=G(),campaign=game?.campaign,position=heroPos(h),turn=remote()?window.ascRoomTurn33618?.state():null;
+ return JSON.stringify([boundRoom()?mpRoom:null,campaign?.instanceId32537,campaign?.currentQuest,campaign?.day,
+  game?.questTransitionAuthority33626?.epoch,game?.phase,game?.round,R.encounter(game),R.turn(game,h),turn?.activationSeq,position?.x,position?.y]);
+}
+async function askMechanic(h,method,data){
+ if(mechanicChoiceInFlight||!canAct(h))return null;
+ const choice=window.ascGameChoice;
+ if(!choice?.[method]){fail('Choices are still loading. Try again.');return null}
+ const scope=mechanicChoiceScope(h);
+ mechanicChoiceInFlight=true;
+ try{
+  const answer=await choice[method](data);
+  return canAct(h)&&mechanicChoiceScope(h)===scope?answer:null;
+ }finally{mechanicChoiceInFlight=false}
+}
+const actionCostLabel=cost=>cost===0?'0 Actions':`${cost} Action${cost===1?'':'s'}`;
+const heroChoice=h=>({id:h,label:heroDisplayName(h),description:`${R.body(G(),h).hp}/${heroMaxHp(h)} HP`});
 async function useRope1061(h,key){
  if(!canAct(h))return fail('Start your own living Hero’s turn before using Rope & Grapnel.');
  if(pLoc||pSearch||pEnc)return fail('Resolve the current prompt before using Rope & Grapnel.');
  const offer=R.ropeMoves1061(G(),h,key);if(offer.error)return fail(offer.error);
- const raw=prompt('Rope & Grapnel — choose a connected revealed Location:\n'+offer.moves.map((move,i)=>`${i+1}. ${move.name} · ${move.cost} Action${move.cost===1?'':'s'}`).join('\n'));
- if(raw===null||!/^\d+$/.test(raw.trim()))return {cancelled:true};
- const move=offer.moves[Number(raw)-1];if(!move)return {cancelled:true};
+ const tileKey=await askMechanic(h,'choose',{title:'Rope & Grapnel',message:'Choose a connected revealed Location.',
+  options:offer.moves.map(move=>({id:move.tileKey,label:move.name,description:actionCostLabel(move.cost)})),cancelLabel:'Cancel'});
+ const move=offer.moves.find(option=>option.tileKey===tileKey);if(!move)return {cancelled:true};
+ const current=R.ropeMoves1061(G(),h,key);
+ if(!current.moves?.some(option=>option.tileKey===tileKey&&option.cost===move.cost))return fail('That Rope & Grapnel move changed. Choose it again.');
  const result=await command('ROPE_GRAPNEL_1061',{itemKey:key,tileKey:move.tileKey},h);
  if(!result?.error){renderInventory();await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
  return result;
@@ -27,10 +48,13 @@ async function useLightingLoot(h,itemKey){
  const quote=window.ascLightingLoot1061?.options(G(),h,itemKey);
  if(!quote||quote.error)return fail(quote?.error||'Torch and Lantern Oil are unavailable.');
  const item=lootById(quote.itemId);
- const raw=prompt(`${item.name} — choose an effect (Cancel keeps the item):\n`+quote.options.map((choice,i)=>`${i+1}. ${choice.label}`).join('\n'));
- if(raw===null||!/^\d+$/.test(raw.trim()))return {cancelled:true};
- const choice=quote.options[Number(raw)-1];
+ const choiceId=await askMechanic(h,'choose',{title:item.name,message:`Choose an effect. ${actionCostLabel(quote.cost)}.`,
+  options:quote.options.map(({id,label})=>({id,label})),cancelLabel:'Keep item'});
+ const choice=quote.options.find(option=>option.id===choiceId);
  if(!choice)return {cancelled:true};
+ const current=window.ascLightingLoot1061.options(G(),h,itemKey);
+ if(current.cost!==quote.cost||!current.options?.some(option=>option.id===choice.id&&option.restrictionId===choice.restrictionId))
+  return fail('That lighting choice changed. Choose it again.');
  lightingPending1061=true;
  try{
   const result=await command('USE_LIGHTING_LOOT_1061',{itemKey,choiceId:choice.id},h);
@@ -50,7 +74,11 @@ async function useWhetstone(h,itemKey){
   return fail('Resolve the current effect before using Whetstone.');
  const quote=window.ascWhetstone1061?.options(G(),h,itemKey);
  if(!quote||quote.error)return fail(quote?.error||'Whetstone is unavailable.');
- if(!confirm(`Use Whetstone on ${quote.weaponName}?`))return {cancelled:true};
+ if(!await askMechanic(h,'confirm',{title:'Whetstone',message:`Sharpen ${quote.weaponName} for your next Weapon Attack. ${actionCostLabel(quote.cost)}.`,
+  acceptLabel:'Use Whetstone',declineLabel:'Keep Whetstone'}))return {cancelled:true};
+ const current=window.ascWhetstone1061.options(G(),h,itemKey);
+ if(current.cost!==quote.cost||current.weaponId!==quote.weaponId||current.instanceId!==quote.instanceId)
+  return fail('The Whetstone target or cost changed. Choose it again.');
  const result=await command('USE_WHETSTONE_1061',{itemKey,weaponId:quote.weaponId},h);
  if(!result?.error){renderInventory();renderAdventureLog()}
  return result;
@@ -75,9 +103,12 @@ async function useHealingPotion1082(h,key){
  const quote=R.healingPotionOptions1082(G(),h,key);if(quote.error)return fail(quote.error);
  let target=quote.targets[0];
  if(quote.targets.length>1){
-  const raw=prompt(quote.name+' — '+(quote.free?'Free consumable':'1 Action')+'\nChoose a Hero:\n'+quote.targets.map((who,i)=>(i+1)+'. '+heroDisplayName(who)+' — '+R.body(G(),who).hp+'/'+heroMaxHp(who)+' HP').join('\n'));
-  if(raw===null)return {cancelled:true};const n=Number(raw);target=Number.isInteger(n)?quote.targets[n-1]:null;if(!target)return {cancelled:true};
+  target=await askMechanic(h,'choose',{title:quote.name,message:`Choose a Hero. ${actionCostLabel(quote.cost)}.`,
+   options:quote.targets.map(heroChoice),cancelLabel:'Keep potion'});
  }
+ if(!quote.targets.includes(target))return {cancelled:true};
+ const current=R.healingPotionOptions1082(G(),h,key);
+ if(current.cost!==quote.cost||!current.targets?.includes(target))return fail('The potion target or cost changed. Choose it again.');
  potionPending1082=true;
  try{
   const out=await command('HEALING_POTION_1082',{itemKey:key,targetHero:target},h);
@@ -93,12 +124,12 @@ async function useRecoveryConsumable(h,itemKey){
  const quote=R.recoveryLootOptions(G(),h,itemKey);if(quote.error)return fail(quote.error);
  let targetHero=quote.targets[0];
  if(quote.targets.length>1){
-  const raw=prompt(quote.name+' — choose a Hero at this Location:\n'+quote.targets.map((hero,i)=>
-   (i+1)+'. '+heroDisplayName(hero)+' — '+R.body(G(),hero).hp+'/'+heroMaxHp(hero)+' HP').join('\n'));
-  if(raw===null)return {cancelled:true};
-  const index=Number(raw)-1;if(!Number.isInteger(index)||!quote.targets[index])return {cancelled:true};
-  targetHero=quote.targets[index];
+  targetHero=await askMechanic(h,'choose',{title:quote.name,message:`Choose a Hero at this Location. ${actionCostLabel(quote.cost)}.`,
+   options:quote.targets.map(heroChoice),cancelLabel:'Keep item'});
  }
+ if(!quote.targets.includes(targetHero))return {cancelled:true};
+ const current=R.recoveryLootOptions(G(),h,itemKey);
+ if(current.cost!==quote.cost||!current.targets?.includes(targetHero))return fail('The consumable target or cost changed. Choose it again.');
  recoveryLootPending=true;
  try{
   const result=await command('RECOVERY_CONSUMABLE',{itemKey,targetHero},h);
@@ -109,7 +140,17 @@ async function useRecoveryConsumable(h,itemKey){
 async function useDamageConsumable1089(h,key,itemId){
  if(!canAct(h))return fail('Start your own living Hero’s turn before using a Consumable.');
  if(pLoc||pSearch||pEnc||requests.size)return fail('Resolve the current action before using a Consumable.');
- const item=lootById(itemId),target=chooseItemEnemy(h,item.name,itemId!=='LT018'&&itemId!=='LT020');
+ const item=lootById(itemId),connected=itemId!=='LT018'&&itemId!=='LT020',targets=itemEnemyTargets(h,connected);
+ if(!targets.length)return fail(`ITEM: ${item.name} has no legal Enemy target.`);
+ let target=targets[0];
+ if(targets.length>1){
+  const byId=new Map(targets.map((row,index)=>[row.en.roomEnemyId3301||`local:${index}`,row]));
+  const chosen=await askMechanic(h,'choose',{title:item.name,message:'Choose an Enemy.',
+   options:[...byId].map(([id,row])=>({id,label:row.en.name,description:`${row.t.name} · ${row.en.hp} HP`})),cancelLabel:'Keep item'});
+  const selected=byId.get(chosen);
+  target=selected&&itemEnemyTargets(h,connected).find(row=>row.en===selected.en||
+   !!selected.en.roomEnemyId3301&&row.en.roomEnemyId3301===selected.en.roomEnemyId3301);
+ }
  if(!target)return {cancelled:true};
  const enemyId=target.en.roomEnemyId3301;
  const localTarget=!boundRoom();
@@ -124,8 +165,9 @@ async function useSaintIcon(h,itemKey){
   return fail('Resolve the current effect before using Saint’s Icon.');
  const quote=R.saintIconOptions(G(),h,itemKey);
  if(quote.error)return fail(quote.error);
- const choices=quote.targets.map(row=>row.hero),targetHero=choices.length===1?choices[0]:chooseHeroFromList(choices,'Saint’s Icon — choose Hero');
- if(!targetHero)return {cancelled:true};
+ const choices=quote.targets.map(row=>row.hero),targetHero=choices.length===1?choices[0]:await askMechanic(h,'choose',{
+  title:'Saint’s Icon',message:'Choose a Hero.',options:choices.map(heroChoice),cancelLabel:'Keep item'});
+ if(!choices.includes(targetHero))return {cancelled:true};
  const result=await command('USE_SAINT_ICON_1061',{itemKey,targetHero},h);
  if(!result?.error)renderInventory();
  return result;
@@ -139,10 +181,11 @@ async function useWorldTreeHeart(h,itemKey){
  for(const {hero,conditions} of quote.targets){
   if(!conditions.length)continue;
   if(conditions.length===1){cleanses[hero]=conditions[0];continue}
-  const choice=prompt(`Heart of the World Tree — choose a Condition to remove from ${heroDisplayName(hero)}:\n`+
-   conditions.map((condition,index)=>`${index+1}. ${condition}`).join('\n'));
-  if(choice===null||!/^\d+$/.test(choice.trim())||!conditions[Number(choice)-1])return {cancelled:true};
-  cleanses[hero]=conditions[Number(choice)-1];
+  const condition=await askMechanic(h,'choose',{title:'Heart of the World Tree',
+   message:`Choose a Condition to remove from ${heroDisplayName(hero)}.`,
+   options:conditions.map(name=>({id:name,label:name})),cancelLabel:'Keep item'});
+  if(!conditions.includes(condition))return {cancelled:true};
+  cleanses[hero]=condition;
  }
  const result=await command('USE_WORLD_TREE_HEART_1061',{itemKey,cleanses},h);
  if(!result?.error){await window.ascHealingSummons33627?.resolvePassives(h);renderInventory()}
@@ -320,23 +363,78 @@ function freeMoveAllowed(h){const allowed=R.freeMoveAllowed(g,h);if(!allowed)log
 async function rapidFire(h=controlledHero()){
  if(!canAct(h)||!eq(h,'EQ055'))return fail('Equip Repeating Crossbow and start your turn.');const s=S(h);
  if((s.rapidUses||0)>=3)return fail('Reload before using Rapid Fire again.');if(heroActionCount(h)<1)return fail('Rapid Fire needs 1 Action.');
- let q=chooseWeaponTarget(h);if(!q)return {cancelled:true};
- if(remote()){const targetId=q.en.roomEnemyId3301,r=await command('RAPID_FIRE',{},h);if(r.error)return r;let refreshed=null;for(const t of Object.values(g.tiles||{})){const en=(t.enemies||[]).find(en=>en.roomEnemyId3301===targetId&&en.hp>0);if(en){refreshed={...q,en,t};break}}q=refreshed||chooseWeaponTarget(h)}else{spendHeroActions(h,1);s.rapidUses=(s.rapidUses||0)+1}
- try{const fire=ref=>window.equipmentGrantedAttack33621(h,ref,'Rapid Fire',-1);if(q)fire(q);const next=chooseWeaponTarget(h);if(next)fire(next);render();mpScheduleState();return {shots:2}}finally{if(remote()){window.ascCombat33621?.flush('rapid-fire-finished');mpScheduleState();await command('FINISH_RAPID',{},h)}}
+ const pick=title=>window.chooseClickableAttackTarget(h,title);
+ let first=await pick('Rapid Fire — first target');
+ if(!first||!canAct(h)||!eq(h,'EQ055')||heroActionCount(h)<1||(S(h).rapidUses||0)>=3)return {cancelled:true};
+ const hosted=remote(),targetId=first.en.roomEnemyId3301;
+ if(hosted){
+  const result=await command('RAPID_FIRE',{},h);
+  if(result.error)return result;
+ }else{
+  spendHeroActions(h,1);
+  s.rapidUses=(s.rapidUses||0)+1;
+ }
+ try{
+  const fire=target=>window.equipmentGrantedAttack33621(h,target,'Rapid Fire',-1);
+  if(hosted)first=enemiesInWeaponRange(h).find(target=>target.en.roomEnemyId3301===targetId)??await pick('Rapid Fire — first target');
+  if(first)fire(first);
+  const second=await pick('Rapid Fire — second target');
+  if(second)fire(second);
+  render();mpScheduleState();return {shots:2};
+ }finally{
+  if(hosted){window.ascCombat33621?.flush('rapid-fire-finished');mpScheduleState();await command('FINISH_RAPID',{},h)}
+ }
 }
 function craftPlan(recipe,h){return R.craftPlan(recipe,heroInventory(h),lootById,owned(h,'LT159'))}
 function encounterUI(p){if(!pEnc)return;Object.assign(pEnc,p);pEnc.roll=p.severity;pEnc.roomAuthority3305=remote();document.querySelector('#severity').textContent=`${p.severity} (d6 ${p.baseRoll})`;document.querySelector('#encEffect').textContent=p.text||''}
+let truePathsInFlight=false;
 async function truePaths(){
  const h=controlledHero();if(!canAct(h)||!eq(h,'EQ103')||!pEnc||pEnc.severityMode!=='rolled'||pEnc.ancientWisdom1061)return fail('True Paths needs an eligible rolled Travel Encounter.');
- let offer=pEnc.truePaths33621;
+ if(truePathsInFlight)return {cancelled:true};
+ const encounter=pEnc,scope=mechanicChoiceScope(h),serial=encounter.encounterSerial33621,cardId=encounter.card?.id;
+ const sameEncounter=()=>pEnc===encounter||boundRoom()&&serial!=null&&pEnc?.encounterSerial33621===serial&&pEnc.card?.id===cardId;
+ let offer=encounter.truePaths33621;
  if(offer&&offer.chosen!==null)return fail('True Paths was already used for this Encounter.');
- if(offer){}
- else if(remote()){const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_REROLL');if(a.error)return fail(a.error);offer=a.result.pending.truePaths33621;encounterUI(a.result.pending)}
- else{offer=pEnc.truePaths33621={original:pEnc.baseRoll,reroll:1+Math.floor(Math.random()*6),chosen:null}}
- const keep=confirm(`True Paths: original ${offer.original}, reroll ${offer.reroll}. OK keeps the reroll; Cancel keeps the original.`)?'reroll':'original';
- if(remote()){const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_KEEP',{keep});if(a.error)return fail(a.error);encounterUI(a.result.pending)}else{offer.chosen=keep;pEnc.baseRoll=offer[keep];pEnc.severity=Math.max(1,pEnc.baseRoll+(pEnc.worldModifier||0));const reduction=window.ascPartyResourceExtras1058.travelReductionTotal(pEnc);if(reduction){pEnc.severity=window.ascPartyResourceExtras1058.reduceVillageScoutSeverity(pEnc.severity+(pEnc.ambush1061?.modifier||0)+(pEnc.regionalPressure1070||0),reduction)}pEnc.text=encResult(pEnc.card,pEnc.severity);encounterUI(pEnc)}render();return {keep};
+ truePathsInFlight=true;
+ try{
+  if(!offer&&remote()){
+   const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_REROLL');if(a.error)return fail(a.error);
+   if(!canAct(h)||!sameEncounter()||mechanicChoiceScope(h)!==scope)return {cancelled:true};
+   encounterUI(a.result.pending);offer=pEnc.truePaths33621;
+  }else if(!offer)offer=pEnc.truePaths33621={original:pEnc.baseRoll,reroll:1+Math.floor(Math.random()*6),chosen:null};
+  const reroll=await askMechanic(h,'confirm',{title:'True Paths',message:'Choose which Travel Encounter roll to keep.',
+   acceptLabel:`Keep reroll (${offer.reroll})`,declineLabel:`Keep original (${offer.original})`});
+  const current=pEnc?.truePaths33621;
+  if(reroll===null||!sameEncounter()||mechanicChoiceScope(h)!==scope||current?.chosen!==null||
+     current.original!==offer.original||current.reroll!==offer.reroll)return {cancelled:true};
+  const keep=reroll?'reroll':'original';
+  if(remote()){
+   const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_KEEP',{keep});if(a.error)return fail(a.error);
+   if(sameEncounter()&&mechanicChoiceScope(h)===scope)encounterUI(a.result.pending);
+  }else{
+   current.chosen=keep;pEnc.baseRoll=current[keep];pEnc.severity=Math.max(1,pEnc.baseRoll+(pEnc.worldModifier||0));
+   const reduction=window.ascPartyResourceExtras1058.travelReductionTotal(pEnc);
+   if(reduction)pEnc.severity=window.ascPartyResourceExtras1058.reduceVillageScoutSeverity(pEnc.severity+(pEnc.ambush1061?.modifier||0)+(pEnc.regionalPressure1070||0),reduction);
+   pEnc.text=encResult(pEnc.card,pEnc.severity);encounterUI(pEnc);
+  }
+  render();return {keep};
+ }finally{truePathsInFlight=false}
 }
-function refreshWorldheart(){const h=controlledHero(),options=R.cooldowns(g,h);if(!options.length)return fail('No Ability is on cooldown.');const i=options.length===1?0:Number(prompt('Refresh which Ability?\n'+options.map((q,i)=>`${i+1}. ${q.name}`).join('\n')))-1;return options[i]?command('REFRESH',options[i]):{cancelled:true}}
+async function chooseWorldheartStance(h){
+ const stances=['Flame','Frost','Storm','Life'];
+ const stance=await askMechanic(h,'choose',{title:'Worldheart Staff',message:'Choose your stance for this Encounter.',
+  options:stances.map(label=>({id:label,label})),cancelLabel:'Cancel'});
+ if(!stances.includes(stance)||S(h).stanceEncounter===R.encounter(g))return {cancelled:true};
+ return command('STANCE',{stance},h);
+}
+async function refreshWorldheart(){
+ const h=controlledHero(),options=R.cooldowns(g,h);if(!options.length)return fail('No Ability is on cooldown.');
+ const byId=new Map(options.map(row=>[`${row.kind}:${row.key}`,row]));
+ const selected=options.length===1?options[0]:byId.get(await askMechanic(h,'choose',{title:'Worldheart’s Gift',
+  message:'Choose which Ability to refresh.',options:[...byId].map(([id,row])=>({id,label:row.name})),cancelLabel:'Cancel'}));
+ if(!selected||!R.cooldowns(g,h).some(row=>row.kind===selected.kind&&row.key===selected.key))return {cancelled:true};
+ return command('REFRESH',selected,h);
+}
 
 function bonePending1059(h){
  const p=globalThis.ascPartyResourceExtras1058?.pending?.(g),w=g.partyResourceSources1058?.scope===globalThis.ascPartyResources1058?.scope(g)?g.partyResourceSources1058?.witness:null;
@@ -348,15 +446,22 @@ function boneOptions1059(h){
  if(!canAct(h)||requests.size||t?.pendingByHero?.[h])return {error:'Start or finish the current Hero action first.'};
  return R.boneCommandOptions(g,h,{turnHero:remote()?t?.turnHero:h,requireRoomId:remote(),pending:bonePending1059(h)});
 }
-function boneChoose1059(title,rows){
- if(!rows.length)return null;if(rows.length===1)return rows[0];
- const answer=prompt(title+'\n'+rows.map((r,i)=>(i+1)+'. '+r.label).join('\n')+'\nCancel to leave the Action unspent.','1');
- if(answer===null||!/^\d+$/.test(answer.trim()))return null;return rows[Number(answer)-1]||null;
+async function boneChoose1059(h,title,rows){
+ if(rows.length<2)return rows[0]||null;
+ const selected=await askMechanic(h,'choose',{title,options:rows.map(({id,label,description})=>({id,label,description})),cancelLabel:'Cancel'});
+ return rows.find(row=>row.id===selected)||null;
 }
 async function commandBone1059(){
  const h=controlledHero(),q=boneOptions1059(h);if(q.error)return fail(q.error);
- const from=boneChoose1059('Choose Bone Servant',q.locations.map(x=>({...x,label:x.name+' · '+x.count+' Servant'+(x.count===1?'':'s')})));if(!from)return {cancelled:true};
- const picked=boneChoose1059('Command Bone Servant · 1 Action',[...from.targets.map(x=>({label:'Deal damage to '+x.name+' ('+x.hp+' HP)',mode:'damage',enemyId:x.id})),...from.moves.map(x=>({label:'Move to '+x.name,mode:'move',to:x.key}))]);if(!picked)return {cancelled:true};
+ const from=await boneChoose1059(h,'Choose a Bone Servant Location',q.locations.map(x=>({...x,id:x.key,label:x.name,
+  description:`${x.count} Servant${x.count===1?'':'s'}`})));if(!from)return {cancelled:true};
+ const picked=await boneChoose1059(h,'Command Bone Servant · 1 Action',[
+  ...from.targets.map(x=>({id:`damage:${x.id}`,label:`Deal damage to ${x.name}`,description:`${x.hp} HP`,mode:'damage',enemyId:x.id})),
+  ...from.moves.map(x=>({id:`move:${x.key}`,label:`Move to ${x.name}`,mode:'move',to:x.key})),
+ ]);if(!picked)return {cancelled:true};
+ const current=boneOptions1059(h).locations?.find(location=>location.key===from.key);
+ if(!current||(picked.mode==='damage'?!current.targets.some(enemy=>enemy.id===picked.enemyId):!current.moves.some(move=>move.key===picked.to)))
+  return fail('The Bone Servant choice changed. Choose it again.');
  const result=await command('COMMAND_BONE_SERVANT',{from:from.key,mode:picked.mode,enemyId:picked.enemyId,to:picked.to},h);
  if(!result||result.error||result.duplicate)return result;
  if(result.mode==='move')log('Command Bone Servant: moves from '+result.fromName+' to '+result.toName+'.');
@@ -403,18 +508,30 @@ window.ascWandSpellClaim1061=(h,cards)=>{
  if(waitingShadowCast===cast)waitingShadowCast=null;
  return cast.claim;
 };
+async function chooseMovementEntry(h,entry){
+ const choices={};
+ if(entry.fog){
+  const hidden=await askMechanic(h,'confirm',{title:'Foggy Meadow — Hidden Movement',message:'Choose the benefit of entering Foggy Meadow.',
+   acceptLabel:'Gain Hidden',declineLabel:'Gain +1 Armor'});
+  if(hidden===null)return null;
+  choices.fog=hidden?'Hidden':'Armor';
+ }
+ if(entry.wildGrowth){
+  const regrow=await askMechanic(h,'confirm',{title:'Wild Growth',message:`Give ${heroDisplayName(h)} Regenerating?`,
+   acceptLabel:'Give Regenerating',declineLabel:'Skip Wild Growth'});
+  if(regrow===null)return null;
+  choices.wildGrowth=regrow;
+ }
+ return choices;
+}
 function renderControls(){
  const attack=document.querySelector('#attack');if(!attack||!G())return;let panel=document.querySelector('#mechanicsActions33621');if(!panel){panel=document.createElement('div');panel.id='mechanicsActions33621';panel.className='mechanicsActions';attack.parentElement.appendChild(panel)}panel.replaceChildren();
  const h=controlledHero(),add=(label,fn,allowPending=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=!canAct(h)||(!allowPending&&!!(pLoc||pSearch||pEnc))||!!(S(h).rapidPendingId&&label!=='Finish Rapid Fire');b.onclick=()=>Promise.resolve(fn()).catch(e=>fail(e.message));panel.appendChild(b)};
  const quick=window.ascQuickStrike1061,offer=quick?.offer(g,h),moves=offer?quick.moves(g,h):[];
  if(moves.length){
   const chooseQuickStrike=async(tileKey)=>{
-   const choices={};
-   if(tileKey!==null){
-    const entry=quick.entryOptions(g,h,tileKey);
-    if(entry.fog)choices.fog=confirm('Foggy Meadow — Hidden Movement: OK to gain Hidden, or Cancel to gain +1 Armor.')?'Hidden':'Armor';
-    if(entry.wildGrowth)choices.wildGrowth=confirm(`Wild Growth: give ${heroDisplayName(h)} Regenerating?`);
-   }
+   const choices=tileKey===null?{}:await chooseMovementEntry(h,quick.entryOptions(g,h,tileKey));
+   if(!choices)return {cancelled:true};
    const result=await command('QUICK_STRIKE_1061',{enemyId:offer.enemyId,tileKey,decline:tileKey===null,choices},h);
    if(result?.enemyEntries1074?.length){await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
    return result;
@@ -429,12 +546,8 @@ function renderControls(){
  const wand=window.ascWandShadows1061,shadow=wand?.offer(g,h);
  if(shadow){
   const chooseShadow=async tileKey=>{
-   const choices={};
-   if(tileKey!==null){
-    const entry=quick.entryOptions(g,h,tileKey);
-    if(entry.fog)choices.fog=confirm('Foggy Meadow — Hidden Movement: OK to gain Hidden, or Cancel to gain +1 Armor.')?'Hidden':'Armor';
-    if(entry.wildGrowth)choices.wildGrowth=confirm(`Wild Growth: give ${heroDisplayName(h)} Regenerating?`);
-   }
+   const choices=tileKey===null?{}:await chooseMovementEntry(h,quick.entryOptions(g,h,tileKey));
+   if(!choices)return {cancelled:true};
    const result=await command('SHADOW_STEP_1061',{offerId:shadow.id,tileKey,choices},h);
    if(result?.enemyEntries1074?.length){await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
   };
@@ -464,7 +577,7 @@ function renderControls(){
   if(crossbow.crossbowUnloaded(g,h))add(`Reload ${reloadableCrossbow.name} · 1 Action`,()=>command(heavy?'RELOAD_HEAVY_CROSSBOW_1061':'RELOAD_EXPLOSIVE_CROSSBOW_1061',{},h));
   else if(!heavy)add('Explosive Bolt · 1 Action',()=>window.ascEnemyRuntime1074?.fireExplosiveBolt());
  }
- if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>{const stance=prompt('Flame, Frost, Storm, or Life?','Flame');return stance?command('STANCE',{stance}):null},true);add('Worldheart’s Gift',refreshWorldheart,true)}
+ if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>chooseWorldheartStance(h),true);add('Worldheart’s Gift',refreshWorldheart,true)}
  if(eq(h,'EQ103')&&pEnc?.severityMode==='rolled'&&!pEnc.ancientWisdom1061&&(!pEnc.truePaths33621||pEnc.truePaths33621.chosen===null))add(pEnc.truePaths33621?'Choose True Paths Roll':'True Paths · Reroll',truePaths,true);
  if(R.orbAvailable(g,h))add('End turn / Orb of Ages',()=>window.extraTurn33621(h));
  globalThis.ascBlightPatch33624?.render?.();

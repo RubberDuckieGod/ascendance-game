@@ -1,6 +1,7 @@
 'use strict';
 
 const {test,expect}=require('@playwright/test');
+const {cardTargetDialog}=require('./legacy-hand-choices.cjs');
 const fs=require('node:fs/promises');
 const net=require('node:net');
 const os=require('node:os');
@@ -126,6 +127,7 @@ test(`EQ112 ${controls?'respects Barrier and the non-Goblin control':'adds one D
   const final={actions:1,weapon:'EQ112',cards:[cardUid],
    enemies:afterBasic.enemies.map((enemy,index)=>index===cardTarget?{...enemy,hp:enemy.hp-cardDamage}:enemy)};
   await actor.locator('#lyraHand').getByRole('button',{name:/^Quick Strike/}).click();
+  await cardTargetDialog(actor,'Quick Strike').getByRole('button',{name:new RegExp(target)}).click();
   for(const page of pages)await expect.poll(()=>page.evaluate(view)).toMatchObject(final);
   const after=await actor.evaluate(view);
   if(controls)expect(after.cleaves).toHaveLength(0);

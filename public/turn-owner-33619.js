@@ -251,6 +251,7 @@
   document.addEventListener('click',ev=>{
     if(!online()||!inHeroPhase()||myTurn())return;
     const el=ev.target?.closest?.('button,.tile,.handCard,.card');if(!el||safeControl(el))return;
+    if(el.closest?.('dialog.asc-game-choice'))return;
     const id=String(el.id||'').toLowerCase(),txt=String(el.textContent||'').toLowerCase();
     const actionish=el.classList.contains('tile')||el.closest?.('#hand,#lyraHand,#seraphineHand,#runtimeHeroHand')||/attack|move|search|explore|extinguish|escort|wagon|strongbox|beacon|play|potion|heal|destroy|sabotage|ability|totem|craft/.test(id+' '+txt);
     if(!actionish)return;

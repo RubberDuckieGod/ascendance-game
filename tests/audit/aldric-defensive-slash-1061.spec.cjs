@@ -1,4 +1,5 @@
 const {expect,test}=require('@playwright/test');
+const {cardTargetDialog}=require('./legacy-hand-choices.cjs');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const {randomUUID}=require('node:crypto');
@@ -101,6 +102,7 @@ for(const {label,values} of [
   await open(page);await page.evaluate(fixture,values);
   const before=await look(page);
   await clickSlash(page);
+  if(values.multiple)await cardTargetDialog(page,'Defensive Slash').getByRole('button',{name:'Keep Card',exact:true}).click();
   expect(await look(page)).toEqual(before);
   expect(before).toMatchObject({hand:1,actions:3,slash:0,oldArmor:2});
  });
@@ -331,14 +333,10 @@ for(const online of [false,true])test(`Native Throwing Knife ${online?'room':'so
  const room='THROWING-KNIFE-'+randomUUID().slice(0,8).toUpperCase();
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
- const prompts=[];let selection=null;
+ const prompts=[];
  try{
   if(peer)await open(peer);
-  await open(page,dialog=>{
-   const message=dialog.message();prompts.push(message);
-   const key=selection&&message.match(new RegExp(`^(\\d+)\\. ${selection} —`,`m`));
-   return message.startsWith('Throwing Knife: choose Enemy')&&key?dialog.accept(key[1]):dialog.dismiss();
-  });
+  await open(page,dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
   const seed=await page.evaluate(throwingKnifeFixture,online);
   if(peer){
    fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
@@ -348,10 +346,15 @@ for(const online of [false,true])test(`Native Throwing Knife ${online?'room':'so
   const read=(actor=page)=>actor.evaluate(throwingKnifeState);
   const before=await read(),[uid]=before.hand;
   expect(before).toMatchObject({actions:3,concealed:true,hand:[expect.any(String)],discard:[]});
-  await play();expect(await read()).toEqual(before);
-  expect(prompts.at(-1)).toMatch(/Ordinary Raider[\s\S]*Exposed Raider/);
-  expect(prompts.at(-1)).not.toMatch(/Same Location|Hidden Raider|Far Raider|Sealed Raider/);
-  selection='Exposed Raider';await play();
+  await play();
+  const chooser=cardTargetDialog(page,'Throwing Knife');
+  await expect(chooser.getByRole('button',{name:/Ordinary Raider/})).toBeVisible();
+  await expect(chooser.getByRole('button',{name:/Exposed Raider/})).toBeVisible();
+  await expect(chooser.getByRole('button',{name:/Same Location|Hidden Raider|Far Raider|Sealed Raider/})).toHaveCount(0);
+  await chooser.getByRole('button',{name:'Keep Card',exact:true}).click();expect(await read()).toEqual(before);
+  await play();
+  await chooser.getByRole('button',{name:/Exposed Raider/}).click();
+  expect(prompts).toEqual([]);
   const expected={actions:2,concealed:false,hand:[],discard:[uid],
    targets:{...before.targets,'Exposed Raider':{hp:24-before.base-2,exposed:false}}};
   await expect.poll(()=>read()).toMatchObject(expected);

@@ -3,6 +3,7 @@
 'use strict';
 const requests=new Map();
 const selections=new Map();
+const stripChoicesInFlight=new Set();
 let sequence=0,roomKey='',lastSequence=-1,installed=false,receiveBefore=null,forgeVisit=null;
 const G=()=>typeof g==='undefined'?null:g;
 const R=()=>window.ascDowntimeRules33622;
@@ -311,6 +312,26 @@ function changeMasterwork(hero,type,choice){
  if(typeof mpScheduleState==='function')mpScheduleState();
  return result;
 }
+async function confirmMasterworkStrip(hero,row,item,enhancement){
+ if(stripChoicesInFlight.has(hero))return {pending:true};
+ const choice=window.ascGameChoice;
+ if(!choice)return fail('Choices are still loading. Try again.');
+ const room=currentRoom(),token=preparation().token(G());
+ const installSequence=()=>G()?.campaign?.[forge().field]?.receipts?.findLast(receipt=>
+  receipt.targetId===row.targetId&&receipt.operation==='install')?.sequence;
+ const installation=installSequence();
+ stripChoicesInFlight.add(hero);
+ try{
+  const accepted=await choice.confirm({title:'Remove Masterwork enhancement',
+   message:`Destroy ${enhancement} and keep ${item}? There is no refund.`,
+   acceptLabel:'Destroy enhancement',declineLabel:'Keep enhancement'});
+  if(!accepted)return {cancelled:true};
+  if(currentRoom()!==room||preparation().token(G())!==token||installSequence()!==installation||!forge().playerStripChoices(G(),hero).some(target=>
+   target.targetId===row.targetId&&target.recipeId===row.recipeId&&target.itemId===row.itemId))
+   return fail('The selected enhancement changed. Choose it again.');
+  return await changeMasterwork(hero,'MasterworksStrip',{targetId:row.targetId});
+ }finally{stripChoicesInFlight.delete(hero)}
+}
 function preparationGroup(title){
  const group=document.createElement('fieldset'),label=document.createElement('legend');
  label.textContent=title;group.style.minWidth='0';group.append(label);
@@ -552,9 +573,7 @@ function renderForge(card,hero,allowed,disabled){
  for(const row of mounted){
   const item=window.equipmentById?.(row.itemId)?.name||row.itemId;
   const enhancement=catalog.recipes.find(recipe=>recipe.id===row.recipeId).name;
-  activityButton(group,`Remove ${enhancement} from ${item}`,disabled,()=>{
-   if(confirm(`Destroy ${enhancement} and keep ${item}? There is no refund.`))return changeMasterwork(hero,'MasterworksStrip',{targetId:row.targetId});
-  });
+  activityButton(group,`Remove ${enhancement} from ${item}`,disabled,()=>confirmMasterworkStrip(hero,row,item,enhancement));
  }
 }
 function renderPending(){

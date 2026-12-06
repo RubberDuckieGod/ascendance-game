@@ -36,7 +36,8 @@ function choose(list,label,allowDone=false){if(!list?.length)return null;if(list
 function chooseLocation(h,r,label,enemyOnly=false){return choose(refsWithin(h,r,enemyOnly),label,false)}
 function enemyRefsIn(t){let tr=tileRef(t);return (globalThis.livingEnemies?.(t)||[]).map(en=>({en,t,dist:tr?dist(pos(globalThis.controlledHero?.()||''),tr):0,name:`${en.name} — ${t.name}`}))}
 function chooseEnemyAt(t,label,exclude=new Set()){return choose(enemyRefsIn(t).filter(q=>!exclude.has(q.en)),label,false)}
-function chooseEnemyWithin(h,r,label,filter=()=>true){let out=[];for(const q of refsWithin(h,r,true))for(const en of (globalThis.livingEnemies?.(q.t)||[]))if(filter(en,q))out.push({en,t:q.t,dist:q.d,name:`${en.name} — ${q.t.name}`});return choose(out,label,false)}
+function enemiesWithin(h,r,filter=()=>true){let out=[];for(const q of refsWithin(h,r,true))for(const en of (globalThis.livingEnemies?.(q.t)||[]))if(filter(en,q))out.push({en,t:q.t,dist:q.d,name:`${en.name} — ${q.t.name}`});return out}
+function chooseEnemyWithin(h,r,label,filter=()=>true){return choose(enemiesWithin(h,r,filter),label,false)}
 let perfectFormAttackFrame=null,perfectFormCombatPending=null;
 function perfectFormAttackProof(h,card){
  const claim=perfectFormAttackFrame;
@@ -191,13 +192,28 @@ function manualCard(h,c){
    let vines=Object.entries(G().tiles||{}).filter(([k,t])=>t.vineTerrain32526).map(([k,t])=>{let[x,y]=k.split(',').map(Number);return{k,t,x,y,name:t.name}});let d=choose(vines,c.name,false);if(!d){logx(`${c.name}: no revealed Vine Terrain Location.`);return true}globalThis.enterHeroLocation?.(h,d.x,d.y,c.name);finishManual(h,c);return true;
  }
  if(id==='H011-007'){
-   t=chooseLocation(h,3,c.name,true);if(!t)return true;let pool=enemyRefsIn(t.t),used=new Set();while(pool.length&&used.size<3){q=choose(pool.filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${used.size+1} of up to 3`,used.size>0);if(!q)break;used.add(q.en);attack(h,c,q,1,0)}if(!used.size)return true;finishManual(h,c);return true;
+   const declared=globalThis.ascTakeHandLocationAttack?.(h,c);
+   t=declared?.site||chooseLocation(h,3,c.name,true);if(!t)return true;
+   const pool=declared?.targets||enemyRefsIn(t.t),used=new Set();
+   while(pool.length&&used.size<3){
+    q=declared?pool[used.size]:choose(pool.filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${used.size+1} of up to 3`,used.size>0);
+    if(!q)break;used.add(q.en);attack(h,c,q,1,0);
+   }
+   if(!used.size)return true;finishManual(h,c);return true;
  }
  if(id==='H011-020'){
    G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}let overload=confirm('Cataclysm: Overload this card for +2 Attack to every Cataclysm Attack, then Malachar suffers 1 damage?\n\nThis is allowed even if Arcane Overload was already used this Round.');let bonus=3+(overload?2:0);for(const z of refsWithin(h,2,true))for(const en of [...(globalThis.livingEnemies?.(z.t)||[])])attack(h,c,{en,t:z.t,dist:z.d},bonus,0);if(overload){s.overloadRound=G().round;ownEffectDamage(h,1,'Cataclysm — Arcane Overload')}G().asc329.used[once]=true;finishManual(h,c);return true;
  }
  if(id==='H013-006'){
-   t=chooseLocation(h,2,c.name,true);if(!t)return true;let used=new Set();for(let i=0;i<2;i++){q=choose(enemyRefsIn(t.t).filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${i+1} of up to 2`,i>0);if(!q)break;used.add(q.en);let r=attack(h,c,q,1,0);if(r.damage>0&&q.en.hp>0)globalThis.addCond?.(q.en,'Marked')}if(!used.size)return true;finishManual(h,c);return true;
+   const declared=globalThis.ascTakeHandLocationAttack?.(h,c);
+   t=declared?.site||chooseLocation(h,2,c.name,true);if(!t)return true;
+   const used=new Set();
+   for(let i=0;i<2;i++){
+    q=declared?declared.targets[i]:choose(enemyRefsIn(t.t).filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${i+1} of up to 2`,i>0);
+    if(!q)break;used.add(q.en);
+    const result=attack(h,c,q,1,0);if(result.damage>0&&q.en.hp>0)globalThis.addCond?.(q.en,'Marked');
+   }
+   if(!used.size)return true;finishManual(h,c);return true;
  }
  if(id==='H014-006'){
    const servants=G().asc329?.bone||{};
@@ -249,7 +265,13 @@ function install(){
  }
  // Basic Attack parity hooks are called directly by the core Basic Attack path so later wrappers cannot bypass them.
  globalThis.ascBeastLoreBonus1061=beastLoreBonus;
- globalThis.heroCardChooseBasicTarget33611=function(h){let s=st(h);if(h==='Kael'&&s?.connectedAttackThisTurn)return chooseEnemyWithin(h,1,'Crane Stance: choose Enemy in your Location or a connected Location');return undefined};
+ globalThis.heroCardBasicTargetOptions33611=function(h){if(h==='Kael'&&st(h)?.connectedAttackThisTurn)return enemiesWithin(h,1);return undefined};
+ globalThis.heroCardChooseBasicTarget33611=function(h){
+  const options=globalThis.heroCardBasicTargetOptions33611(h);
+  if(!options)return undefined;
+  const selected=globalThis.takeSelectedBasicAttackTarget?.(h,options);
+  return selected===undefined?choose(options,'Crane Stance: choose Enemy in your Location or a connected Location'):selected;
+ };
  globalThis.heroCardBasicAttackMods33611=function(h,en,q){let s=st(h),bonus=0,ignore=0;if(!s||!en)return{bonus,ignore};
   let savedNext=Number(s.nextAttackBonus||0),marked=enemyMarkedBonus(en)?1:0,beast=beastLoreBonus(en)?1:0;if(savedNext){bonus+=savedNext;s.nextAttackBonus=0}
   bonus+=marked+beast+Number(globalThis.ascHealingSummonsRules33627?.takeRocketBootsBonus(G(),h)||0);

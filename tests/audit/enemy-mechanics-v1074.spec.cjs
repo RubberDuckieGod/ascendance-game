@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {finishTwinBlades}=require('./legacy-hand-choices.cjs');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 
@@ -22,6 +23,10 @@ async function open(page){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
  await observe(page);
+}
+async function chooseAttackTarget(page,title,name){
+ const chooser=page.getByRole('dialog',{name:title,exact:true});
+ await chooser.getByRole('button',{name:new RegExp(`^${name}\\b`)}).click();
 }
 async function observe(page){
  await page.evaluate(()=>{
@@ -99,13 +104,13 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   for(const item of [g.equipped[hero].Shield,g.equipped[hero].Armor]){
-   if(!['EQ077','EQ081','EQ137','EQ138'].includes(item))continue;
+   if(!['EQ077','EQ081','EQ082','EQ137','EQ138'].includes(item))continue;
    const stock=g.equipmentDecks.Common,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -721,13 +726,13 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
  });
  try{
   const before=await read(owner),draw=await owner.evaluate(()=>runtimeHeroState('Vaelis').deck[0].uid);
-  const confirmed=[];
+  const browserBlinkDialogs=[];
   owner.removeAllListeners('dialog');
   owner.on('dialog',dialog=>{
    const message=dialog.message();
-   if(dialog.type()==='confirm'&&message.includes('Play Blink')){confirmed.push(message);return dialog.accept();}
+   if(/Blink/.test(message)){browserBlinkDialogs.push(message);return dialog.dismiss();}
    if(dialog.type()==='prompt'){
-    const line=message.split('\n').find(line=>line.includes(message.includes('Blink:')?'Scholar’s Row':'Goblin King'));
+    const line=message.split('\n').find(line=>line.includes('Goblin King'));
     return dialog.accept(line?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
    }
    return dialog.dismiss();
@@ -736,11 +741,14 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
   if(multi){
    await owner.locator('#reactionOverlay').getByRole('button',{name:'Blink to Scholar’s Row (1 Action)'}).click();
    await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  }else{
+   const blink=owner.getByRole('dialog',{name:'Blink',exact:true});
+   await blink.getByRole('button',{name:'Blink to Scholar’s Row (0 Actions)',exact:true}).click();
   }
   const first=before.hand[0],moved={...before,x:1,actions:multi?2:0,kingHp:13,hand:[...before.hand.slice(1),draw],discard:[first],
    staff:multi?undefined:'native-blink-encounter',wand:multi?{cardId:'H004-008',cardUid:first,round:3}:undefined};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(moved);
-  if(!multi)expect(confirmed).toEqual([expect.stringContaining('for 0 Actions?')]);
+  expect(browserBlinkDialogs).toEqual([]);
   await reload(room,0);
   expect(await read(owner)).toEqual(moved);
   if(multi){
@@ -1155,12 +1163,10 @@ for(const [hero,cardId,title,multi,twoTargets] of [
  owner.removeAllListeners('dialog');
  owner.on('dialog',dialog=>{
   const title=dialog.message();
-  if(dialog.type()==='confirm')return twoTargets&&title.includes('Attack a second different Enemy')?dialog.accept():dialog.dismiss();
   if(dialog.type()!=='prompt')return dialog.dismiss();
-  const target=planned[choices.length];
-  const option=title.split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(target));
+  const option=title.split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(spare));
   if(!option)return dialog.dismiss();
-  choices.push(target);
+  choices.push(spare);
   return dialog.accept(option.match(/^\s*(\d+)/)[1]);
  });
  try{
@@ -1190,6 +1196,15 @@ for(const [hero,cardId,title,multi,twoTargets] of [
    };
   },{hero,cardId});
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)}).click();
+  await chooseAttackTarget(owner,`${title}: choose the first Enemy`,first);
+  choices.push(first);
+  const next=owner.getByRole('dialog',{name:`${title}: choose a second Enemy`,exact:true});
+  await expect(next).toBeVisible();
+  await expect(next.getByRole('button',{name:/^First Tempo Raider\b/})).toHaveCount(0);
+  expect((await read(owner)).hp).toEqual(opening.hp);
+  expect((await read(owner)).actions).toBe(4);
+  if(twoTargets){await chooseAttackTarget(owner,`${title}: choose a second Enemy`,second);choices.push(second)}
+  else await next.getByRole('button',{name:'Attack first Enemy only',exact:true}).click();
   const capture=()=>owner.evaluate(()=>enemyAudit1074.tempoDamage);
   await expect.poll(capture).toHaveLength(selected.length);
   const hits=await capture();
@@ -1212,6 +1227,9 @@ for(const [hero,cardId,title,multi,twoTargets] of [
    return Math.max(1,extraAttack(hero)-effArmor(target));
   },{name:spare,hero});
   await owner.locator('#attack').click();
+  if(await owner.getByRole('dialog',{name:'Choose attack target',exact:true}).isVisible()){
+   await chooseAttackTarget(owner,'Choose attack target',spare);choices.push(spare);
+  }
   const final={...cast,actions:1,receipt,hp:{...cast.hp,[spare]:30-ordinary}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   expect(choices).toEqual(planned);
@@ -1270,6 +1288,15 @@ for(const [hero,id,title,multi,grouped] of [
   const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)});
   await expect(button).toBeEnabled();
   await button.evaluate(element=>element.click());
+  if(id==='H015-004'){
+   await chooseAttackTarget(owner,`${title}: choose the first Enemy`,'Channel First Raider');
+   await chooseAttackTarget(owner,`${title}: choose a second Enemy`,'Channel Second Raider');
+   clicks.push('Channel First Raider','Channel Second Raider');
+  }else if(id==='H011-007'){
+   await chooseAttackTarget(owner,`${title}: choose an Enemy`,'Channel First Raider');
+   await chooseAttackTarget(owner,`${title}: choose another Enemy`,'Channel Second Raider');
+   clicks.push('Channel First Raider','Channel Second Raider');
+  }
   const captured=()=>owner.evaluate(()=>enemyAudit1074.channelHits);
   await expect.poll(captured).toHaveLength(2);
   const hits=await captured();
@@ -1538,6 +1565,7 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focu
   const first=owner.locator('#runtimeHeroHand').getByRole('button',{name:multi?/Fire Bolt/:/Scorching Ray/}).first();
   await expect(first).toBeEnabled();
   await first.evaluate(button=>button.click());
+  if(multi){await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy','Immune Magma Whelp');targets.push('Immune Magma Whelp')}
   await expect.poll(captured).toHaveLength(multi?1:2);
   await expect.poll(()=>read(owner)).toMatchObject({actions:initial.actions-(multi?1:2),discard:[initial.hand[0]]});
   const firstHits=await captured();
@@ -1555,6 +1583,8 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focu
   const second=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).first();
   await expect(second).toBeEnabled();
   await second.evaluate(button=>button.click());
+  await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy','Second Fire Target');
+  targets.push('Second Fire Target');
   await expect.poll(captured).toHaveLength(multi?2:3);
   const hits=await captured(),last=hits.at(-1);
   expect(last.damage).toBe(last.amount+Number(multi));
@@ -1622,6 +1652,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 Combustion a
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
   expect((await read(owner)).hp[primary]).toBeUndefined();
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',other);
+  chosen.push(other);
   const final={...cast,actions:2,discard:opening.hand,hp:{[secondary]:18,[decoy]:20,[other]:20-baseline.fireBolt}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   const hits=await owner.evaluate(()=>enemyAudit1074.combustionHits);
@@ -1798,6 +1830,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
   expect((await read(owner)).hp[lethal]).toBeUndefined();
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',adjacent);
   const final={...cast,actions:1,discard:opening.hand,hp:{[immune]:9,[adjacent]:9,[distant]:20}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   const hits=await owner.evaluate(()=>enemyAudit1074.infernoHits);
@@ -1901,6 +1934,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Catacly
    expect(await read(peer)).toMatchObject(settled);
   }
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',second);
   const final={...settled,actions:1,discard:[card,bolt],enemies:{...settled.enemies,[second]:6}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   await reload(room);
@@ -1939,7 +1973,6 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Meteor 
    const line=message.split(/\r?\n|\\n/).find(row=>row.includes(local)&&/^\d+\./.test(row));
    return line?dialog.accept(line.match(/^\d+/)[0]):dialog.dismiss();
   }
-  if(message.startsWith('Meteor Shard: choose Enemy'))return dialog.accept('1');
   return dialog.dismiss();
  });
  try{
@@ -1959,11 +1992,15 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Meteor 
    };
   });
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Meteor Shard/}).click();
+  await expect(owner.getByRole('dialog',{name:'Meteor Shard: choose a Location',exact:true})).toHaveCount(0);
+  await chooseAttackTarget(owner,'Meteor Shard: choose an Enemy',immune);
+  await chooseAttackTarget(owner,'Meteor Shard: choose another Enemy',first);
+  await chooseAttackTarget(owner,'Meteor Shard: choose another Enemy',second);
   const result={round:before.round,actions:1,ready:false,receipt:{cardUid:meteor,round:before.round},discard:[bolt,meteor],
    enemies:{...before.enemies,[first]:{hp:1,burning:true,source:'H004-006'},
     [second]:{hp:16,burning:true,source:'H004-006'}}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
-  expect(dialogs.some(message=>message.startsWith('Meteor Shard: choose Location'))).toBe(false);
+  expect(dialogs.some(message=>message.startsWith('Meteor Shard'))).toBe(false);
   expect(await owner.evaluate(()=>enemyAudit1074.meteorHits)).toEqual([
    {name:immune,amount:expect.any(Number),damage:0,ready:true},
    {name:first,amount:3,damage:4,ready:false},
@@ -3489,7 +3526,7 @@ for (const scenario of [
    await reload(room,1);
    await owner.waitForFunction(id=>enemyAudit1074.packets.some(message=>
     message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id),curseOffer.id);
-   await chooser.getByRole('button',{name:'Choose Hex'}).click({timeout:10000});
+   await chooser.getByRole('button',{name:'−2 armor',exact:true}).click({timeout:10000});
   }
   await worker.waitForFunction(() => enemyAudit1074.packets.some(message =>
    message.type === 'ENEMY_ACTIVATION_ACK1074' && !message.data?.duplicate), null, { timeout: 15000 });
@@ -3523,7 +3560,7 @@ for (const scenario of [
   expect(offers[1]).toEqual(stages.map(stage => expect.objectContaining({
    hero: 'Lyra', responderRole: 'Lyra', resolverRole: 'Aldric', lyraStage: stage, jobToken: expect.any(String),
   })));
-  expect(ownerPrompts).toHaveLength(stages.length + Number(Boolean(scenario.wandCurse)));
+  expect(ownerPrompts).toHaveLength(stages.length);
   expect(workerPrompts.every(prompt => !/Feint|Uncanny Reflexes/.test(prompt))).toBe(true);
   expect(committed.enemyConditions?.includes('Exposed') || false).toBe(scenario.prevented && !scenario.draw);
   if (scenario.counter) {
@@ -3970,21 +4007,24 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Hidden E004
 });
 
 test('Two clients: E028 Terrifying Roar asks the affected Hero owner, preserves their different choices, and never repeats after rejoin',async({browser},info)=>{
- const room=await setup(browser,{party:['Mira','Lyra'],heroes:{Mira:{key:'1,0'},Lyra:{key:'1,0'}},enemies:[{id:'E028'}]},true),prompts=[];
+ const room=await setup(browser,{party:['Mira','Lyra'],heroes:{Mira:{key:'1,0'},Lyra:{key:'1,0'}},enemies:[{id:'E028'}]},true),decisions=[];
  try{
-  for(const [index,page]of room.pages.entries()){
-   page.removeAllListeners('dialog');page.on('dialog',dialog=>{
-    if(dialog.type()==='prompt'&&/Action Token|suffer 2 damage/i.test(dialog.message())){prompts.push({owner:room.party[index],text:dialog.message(),choice:index===0?'action':'damage'});return dialog.accept(index===0?'1':'2')}
-    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
-   });
-  }
-  await finishRound(room);
-  expect(prompts).toHaveLength(2);expect(prompts.map(p=>p.owner).sort()).toEqual(['Lyra','Mira']);
-  expect(prompts.find(p=>p.owner==='Lyra').text).toContain('Lyra');expect(prompts.find(p=>p.owner==='Mira').text).toContain('Mira');
+  const end=finishRound(room);
+  await Promise.all(room.pages.map(async(page,index)=>{
+   const owner=room.party[index],choice=index===0?'action':'damage';
+   const dialog=page.getByRole('dialog',{name:new RegExp(owner)});
+   const button=dialog.getByRole('button',{name:index===0?'Discard 1 Action Token':'Suffer 2 damage',exact:true});
+   await expect(button).toBeVisible();
+   decisions.push({owner,choice,text:await dialog.innerText()});
+   await button.click();
+  }));
+  await end;
+  expect(decisions.map(decision=>decision.owner).sort()).toEqual(['Lyra','Mira']);
   for(const page of room.pages)expect(await page.evaluate(()=>g.lyra.hp)).toBe(78);
   expect(await room.pages[0].evaluate(()=>enemyAudit1074.attacks.filter(a=>a.enemy==='E028').map(a=>a.hero))).toEqual(['Mira']);
-  await reload(room,1);const offered=prompts.length;await finishRound(room);expect(prompts).toHaveLength(offered);
-  await info.attach('affected-owners-choice-responses',{body:JSON.stringify(prompts,null,2),contentType:'application/json'});
+  await reload(room,1);await finishRound(room);
+  for(const page of room.pages)await expect(page.getByRole('button',{name:'Suffer 2 damage',exact:true})).toHaveCount(0);
+  await info.attach('affected-owners-choice-responses',{body:JSON.stringify(decisions,null,2),contentType:'application/json'});
   await evidence(info,room,[{enemy:'E028',clauses:['Terrifying Roar choice is delivered to each affected Hero owner','resolver and peer can choose different legal options','peer-selected 2 damage reaches canonical Hero Health','once-encounter receipt survives peer rejoin and prevents repeated Roar']}]);
  }finally{await room.close()}
 });
@@ -5255,8 +5295,7 @@ for(const {enemyId,enemyName,ability,weapon,cost} of [
   for(const page of room.pages){
    page.removeAllListeners('dialog');
    page.on('dialog',dialog=>{
-    const message=dialog.message();
-    if(page===owner&&message.includes('Choose a card discard or damage.')){dialogs.push(message);return dialog.accept('2');}
+    dialogs.push(dialog.message());
     return dialog.dismiss();
    });
    await page.evaluate(()=>{Math.random=()=>0.05;});
@@ -5277,11 +5316,12 @@ for(const {enemyId,enemyName,ability,weapon,cost} of [
   },ability);
   const uid=await owner.evaluate(()=>runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-010').uid);
   const phase=finishRound(room),picker=owner.locator('#reactionOverlay');
+  if(enemyId==='E096')await owner.getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
   await expect(picker).toContainText(enemyName+' would damage Vaelis');
   await expect(worker.locator('#reactionOverlay')).toBeHidden();
   await picker.getByRole('button',{name:`Play and stay (${cost} Action${cost===1?'':'s'})`}).click();
   await phase;
-  expect(dialogs).toHaveLength(enemyId==='E096'?1:0);
+  expect(dialogs).toEqual([]);
   const measured=await worker.evaluate(()=>enemyAudit1074.toll);
   expect(measured).toEqual({settled:[],played:[{before:5,after:5,actions:0,result:expect.objectContaining({cardUid:uid,cost,damage:1,reduced:0})}]});
   const submitted=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.type==='ROUND_RESOLVE_RESULT'&&message.data.state.game.phaseShiftProof1061));
@@ -5294,6 +5334,45 @@ for(const {enemyId,enemyName,ability,weapon,cost} of [
   expect(unit.apprenticeStaffUsedEncounter32611).toBe(weapon==='EQ061'?encounter:undefined);
   expect(game.enemyRules1074.apprenticeWandCasts1061?.Vaelis).toEqual(weapon==='EQ069'?{cardId:'H004-010',cardUid:uid,round:3}:undefined);
   await info.attach('phase-shift-approved-toll',{body:JSON.stringify({receipt,measured,dialogs},null,2),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: E096 Resonant Toll uses decision and exact discard buttons`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q051',party:['Aldric','Vaelis'],actor:'Aldric',turnActions:{Aldric:2,Vaelis:1},
+  heroes:{Aldric:{key:'3,0'},Vaelis:{key:'0,0',hp:30,maxHp:30}},cards:{Vaelis:['H004-001','H004-012']},
+  activeEncounterToken:'native-resonant-toll-choice',tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},
+  enemies:[{id:'E096',patch:{attack:0,move:0,range:0}}],questState:{c56Quest:{id:'Q051',resolved:false,
+   flags:{revealed:{L176:true},optional:{}},counters:{},objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1,max:2}}}}},multi);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss();});
+  }
+  const initial=await owner.evaluate(()=>runtimeHeroState('Vaelis').hand.map(({id,uid})=>({id,uid})));
+  const bolt=initial.find(card=>card.id==='H004-001'),intellect=initial.find(card=>card.id==='H004-012');
+  expect(bolt.uid).not.toBe(intellect.uid);
+  const end=multi?finishRound(room):worker.evaluate(()=>{
+   g.phase='Enemy Phase';return ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
+  });
+  const discard=owner.getByRole('button',{name:'Discard 1 card',exact:true});
+  await expect(discard).toBeVisible();
+  if(multi)await expect(worker.getByRole('button',{name:'Discard 1 card',exact:true})).toHaveCount(0);
+  await discard.click();
+  await owner.getByRole('dialog',{name:'Choose a card to discard',exact:true})
+   .getByRole('button',{name:/^Arcane Intellect/}).click();
+  await end;
+  expect(dialogs).toEqual([]);
+  const receipt=page=>page.evaluate(()=>{
+   const body=runtimeHeroState('Vaelis');
+   return {hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid)};
+  });
+  for(const page of room.pages)await expect.poll(()=>receipt(page)).toEqual({hand:[bolt.uid],discard:[intellect.uid]});
+  await reload(room,multi?1:0);
+  expect(await receipt(owner)).toEqual({hand:[bolt.uid],discard:[intellect.uid]});
+  await info.attach('resonant-toll-exact-physical-discard',{
+   body:JSON.stringify({initial,after:await receipt(owner)},null,2),contentType:'application/json',
+  });
  }finally{await room.close();}
 });
 
@@ -6189,19 +6268,12 @@ test('EQ087 saves Overlapping Plates for real damage when Blink cancels a ranged
  });
  const [page]=room.pages;
  try{
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{
-   const message=dialog.message();
-   if(message.includes('Play Blink for'))return dialog.accept();
-   if(message.includes('Blink: choose connected')){
-    const choice=message.split('\n').find(line=>line.endsWith('Enemy rules road 2'));
-    return choice?dialog.accept(choice.split('.')[0]):dialog.dismiss();
-   }
-   return dialog.dismiss();
-  });
   await trackIncomingArmor(room,'Vaelis');
   const before=await page.evaluate(()=>heroCurrentHp('Vaelis'));
-  await finishRound(room);
+  const end=finishRound(room);
+  const blink=page.getByRole('dialog',{name:'Blink',exact:true});
+  await blink.getByRole('button',{name:/^Blink to Enemy rules road 2/}).click();
+  await end;
   expect(await page.evaluate(()=>({
    hp:heroCurrentHp('Vaelis'),x:heroPos('Vaelis').x,armor:ascStatusRules33627.body(g,'Vaelis').armorDefense1061?.rounds.EQ087,
    hits:enemyAudit1074.armorHits,log:g.adventureLog,
@@ -6314,6 +6386,7 @@ for(const multi of [false,true])for(const printed of printedLucienCards){
   const enemies=isAttack?[
    {id:'E002',patch:{name:'Unselected local target',hp:20,max:20,armor:1}},
    {id:'E001',patch:{name:'Selected local target',hp:20,max:20,armor:1}},
+   {id:'E039',patch:{name:'Hidden local target',hp:20,max:20,armor:1,conditions:['Hidden']}},
    {id:'E020',key:'1,0',patch:{name:'Connected offsite target',hp:20,max:20,armor:1}},
   ]:[];
   const room=await setup(browser,{party:['Lucien','Aldric'],actor:'Lucien',turnActions:{Lucien:3,Aldric:3},
@@ -6341,32 +6414,36 @@ for(const multi of [false,true])for(const printed of printedLucienCards){
    await expect(cards).toHaveCount(copies);
    const button=cards.nth(copies-1);
    await expect(button).toBeEnabled();
-   let chosenTarget=null,baseAttack=null;
+   const chosenTarget='Selected local target';
+   let baseAttack=null;
    actor.removeAllListeners('dialog');
    actor.on('dialog',dialog=>{
-    const message=dialog.message();
-    prompts.push(message);
-    const choice=chosenTarget&&message.split(/\n|\\n/).find(line=>line.includes(chosenTarget));
-    return dialog.type()==='prompt'&&choice?dialog.accept(choice.match(/^\s*(\d+)\./)[1]):dialog.dismiss();
+    prompts.push(dialog.message());
+    return dialog.dismiss();
    });
    const expected={...before,actions:3-cost,hand:before.hand.filter(uid=>uid!==chosenUid),discard:[chosenUid]};
+   const dialog=actor.getByRole('dialog',{name:`${name}: choose an Enemy`});
    if(isAttack){
     await button.click();
-    await expect.poll(()=>prompts.length).toBe(1);
-    expect(prompts[0]).toContain('Unselected local target');
-    expect(prompts[0]).toContain('Selected local target');
-    expect(prompts[0]).not.toContain('Connected offsite target');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button',{name:/^Unselected local target\b/})).toBeVisible();
+    await expect(dialog.getByRole('button',{name:/^Selected local target\b/})).toBeVisible();
+    await expect(dialog.getByRole('button',{name:/Hidden local target|Connected offsite target/})).toHaveCount(0);
+    if(peer)await expect(peer.getByRole('dialog',{name:`${name}: choose an Enemy`})).toHaveCount(0);
+    if(multi)await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+    else await actor.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
     for(const page of room.pages)expect(await page.evaluate(lucienState)).toEqual(before);
     expect(await actor.evaluate(()=>enemyAudit1074.commands)).toEqual([]);
-    chosenTarget='Selected local target';
     baseAttack=await actor.evaluate(()=>heroAttackValueFor('Lucien'));
     // The in-game balance override is 3. These cards add their printed bonus to that value.
     expect(baseAttack).toBe(3);
     expected.enemies={...before.enemies,[chosenTarget]:before.enemies[chosenTarget]-(baseAttack+bonus-1)};
    }else expected.hp=9;
    await button.click();
+   if(isAttack)await dialog.getByRole('button',{name:/^Selected local target\b/}).click();
    for(const page of room.pages)await expect.poll(()=>page.evaluate(lucienState)).toEqual(expected);
-   expect(prompts).toHaveLength(isAttack?2:0);
+   expect(prompts).toEqual([]);
    if(peer){
     if(isAttack){
      const commands=await actor.evaluate(()=>enemyAudit1074.commands.map(item=>item.message));
@@ -6385,6 +6462,31 @@ for(const multi of [false,true])for(const printed of printedLucienCards){
   }finally{await room.close()}
  });
 }
+
+test('Room: a stale Quick Thrust target choice cannot Attack after Lucien passes',async({browser})=>{
+ const hero='Lucien',id='H015-001';
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:3,Aldric:3},cards:{[hero]:[id]},enemies:[
+  {id:'E001',patch:{name:'Stale choice Raider',hp:20,max:20}},
+  {id:'E002',patch:{name:'Stale choice Archer',hp:20,max:20}},
+ ]},true);
+ const [actor,peer]=room.pages;
+ const snapshot=game=>({
+  hand:game.heroRuntimeStates[hero].hand.map(card=>card.uid),
+  discard:game.heroRuntimeStates[hero].discard.map(card=>card.uid),
+  enemyHealth:game.tiles['0,0'].enemies.map(enemy=>enemy.hp),
+ });
+ try{
+  const before=snapshot(await canonical(peer));
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:'Quick Thrust · 1',exact:true}).click();
+  const dialog=actor.getByRole('dialog',{name:'Quick Thrust: choose an Enemy'});
+  await expect(dialog).toBeVisible();
+  await actor.evaluate(()=>ascRoomTurn33618.end());
+  await peer.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Lucien===true);
+  await expect(dialog).toBeHidden();
+  expect(snapshot(await canonical(peer))).toEqual(before);
+  expect(await actor.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND'))).toEqual([]);
+ }finally{await room.close()}
+});
 
 const printedDrawCards={
  overcharge:{hero:'Malachar',id:'H011-019',name:'Overcharged Casting',control:'H011-005',
@@ -7257,7 +7359,7 @@ test(`Q010 ${multi?'Room':'Solo'} native Brace protects Aldric for one ranged Fo
   completion=finishRound(room);completion.catch(()=>{});
   const overlay=owner.locator('#reactionOverlay'),use=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
   if(priorId){
-   const name=redirect?(multi?'Use Interpose — 1 Action':'Use Interpose'):'Choose Defensive Reaction';
+   const name=redirect?(multi?'Use Interpose — 1 Action':'Use Interpose'):'Use Raise Shield — 1 Action';
    const firstReaction=overlay.getByRole('button',{name,exact:true});
    await expect(firstReaction).toBeVisible();
    if(redirect)await expect(overlay.locator('#reactionText')).toContainText('Lyra');
@@ -7378,7 +7480,7 @@ test(`H001-010 Room native Brace rechecks after ${redirect?'Interpose':'Raise Sh
   expect(first).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:victim});
   if(redirect)expect(first.prompt).toContain(`targets ${victim}.`);
   await expect(worker.locator('#reactionOverlay')).toBeHidden();
-  await overlay.getByRole('button',{name:redirect?'Use Interpose — 1 Action':'Choose Defensive Reaction',exact:true}).click();
+  await overlay.getByRole('button',{name:redirect?'Use Interpose — 1 Action':'Use Raise Shield — 1 Action',exact:true}).click();
   const second=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
   await expect(second).toBeVisible();
   const reserved=await read(worker);
@@ -7951,23 +8053,24 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Tol
   worker.removeAllListeners('dialog');
   worker.on('dialog',dialog=>{
    const message=dialog.message();
-   if(message.includes('Choose a card discard or damage.')){dialogs.push(message);return dialog.accept('2')}
    if(!multi&&message.includes('Hold the Line')){dialogs.push(message);return dialog.accept()}
+   dialogs.push(message);
    return dialog.dismiss();
   });
   const end=multi?finishRound(room):worker.evaluate(async()=>{
    g.phase='Enemy Phase';await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
   });
+  await worker.getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
   if(multi){
    const button=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect effect · 1 Action',exact:true});
    await expect(button).toBeVisible();
-   expect(dialogs).toEqual([expect.stringContaining('Discard 1 card')]);
+   expect(dialogs).toEqual([]);
    await expect(owner.locator('#reactionText')).toContainText('Resonant Toll instead of Lyra');
    await expect(worker.getByRole('button',{name:'Redirect effect · 1 Action',exact:true})).toHaveCount(0);
    await button.click();
   }
   await end;
-  if(!multi)expect(dialogs).toEqual([expect.stringContaining('Discard 1 card'),expect.stringContaining('Resonant Toll instead of Lyra')]);
+  if(!multi)expect(dialogs).toEqual([expect.stringContaining('Resonant Toll instead of Lyra')]);
   const measured=await worker.evaluate(()=>enemyAudit1074.resonantToll);
   expect(measured).toMatchObject({target:'Rowan',before:{Lyra:30,Rowan:40},after:{Lyra:30,Rowan:39},
    uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',directAbility:'E096.ResonantToll',cost:1,beforeActions:1})]});
@@ -9094,25 +9197,21 @@ test(`${weapon} ${multi?'Room':'Solo'} native Twin Blades stops after the first 
   hand:g.lyraHand.filter(card=>card.id==='H002-004').map(card=>card.uid),discard:g.lyraDiscard.filter(card=>card.id==='H002-004').map(card=>card.uid)}));
  try{
   owner.removeAllListeners('dialog');
-  owner.on('dialog',dialog=>{
-   const message=dialog.message();prompts.push(message);
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   if(message.startsWith('Twin Blades — choose:'))return dialog.accept(mode==='same'?'1':'2');
-   if(message.startsWith('Twin Blades: choose one or two'))return dialog.accept('2,1');
-   return dialog.accept('1');
-  });
+  owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
   const before=await view(owner);
   expect(before).toEqual({actions:4,hp:[24,24],barriers:ballista?[barrier,barrier]:[null,null],unavailable:null,
    hand:[expect.any(String),expect.any(String)],discard:[]});
   await button.first().click();
+  await finishTwinBlades(owner,mode,2,mode==='same'?[0]:[1,0]);
   const hp=[24,24];hp[mode==='same'?0:1]-=ballista?10:7;
   const reason=ballista?/Arcane Ballista is Exhausted/:/Reload the Heavy Crossbow/;
   for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({actions:2,hp,barriers:before.barriers,
    unavailable:expect.stringMatching(reason),hand:[before.hand[1]],discard:[before.hand[0]]});
-  const after=await view(owner),promptCount=prompts.length;
+  const after=await view(owner);
   await button.click();
   await expect(owner.locator('#log')).toContainText(reason);
-  expect(prompts).toHaveLength(promptCount);
+  await expect(owner.getByRole('dialog',{name:/Twin Blades/})).toHaveCount(0);
+  expect(prompts).toEqual([]);
   for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(after);
   if(multi){
    const cast=await owner.evaluate(()=>enemyAudit1074.commands.find(row=>row.message.data?.weaponAttack33621?.twinBlades1061)?.message.data);
@@ -9688,7 +9787,7 @@ test(`${multi?'Room':'Solo'}: ${ability} offers paid Bone protection for the cho
   worker.removeAllListeners('dialog');
   worker.on('dialog',dialog=>{
    const text=dialog.message();dialogs.push(text);
-   return resonant&&text.includes('Choose a card discard or damage.')?dialog.accept('2'):dialog.dismiss();
+   return dialog.dismiss();
   });
   await worker.evaluate(({ability,resonant})=>{
    const world=ascEnemyWorld1074,store=enemyAudit1074;
@@ -9715,6 +9814,7 @@ test(`${multi?'Room':'Solo'}: ${ability} offers paid Bone protection for the cho
    {id:expect.any(String),hp:2,locationKey:'0,0'}]);
   completion=multi?finishRound(room):worker.evaluate(()=>{g.phase='Enemy Phase';return ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0])});
   completion.catch(()=>{});
+  if(resonant)await worker.getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
   const choices=owner.getByRole('group',{name:'Bone Servant Reaction choices'});
   await expect(choices).toBeVisible();
   if(multi)await expect(worker.getByRole('group',{name:'Bone Servant Reaction choices'})).toHaveCount(0);
@@ -9724,7 +9824,7 @@ test(`${multi?'Room':'Solo'}: ${ability} offers paid Bone protection for the cho
   const observed=await worker.evaluate(()=>enemyAudit1074.bonePaidToll);
   const health=resonant?30:40;
   expect(observed).toEqual({victim,before:health,after:health,incoming:0,settled:true});
-  if(resonant)expect(dialogs.some(text=>text.includes('Choose a card discard or damage.'))).toBe(true);
+  if(resonant)expect(dialogs.some(text=>text.includes('Choose a card discard or damage.'))).toBe(false);
   if(multi){
    const receipt=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>
     packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.boneProtection1071)?.data);
@@ -9826,9 +9926,11 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
 for(const multi of [false,true])for(const [enemy,ability,label] of [
  ['E021','E021.SavagePounce','Knocked Down'],['E024','E024.BoarCharge','Knockback'],
 ])test(`H006-018 ${multi?'hosted':'solo'} Stand Firm prevents ${label} after an actual ${enemy} charge`,async({browser},info)=>{
- const hero='Seraphine',cardId='H006-018';
+ const hero='Seraphine',cardId='H006-018',needsGuaranteedPounce=multi&&enemy==='E021';
  const room=await setup(browser,{quest:'Q004',party:['Aldric',hero],turnActions:{Aldric:3,[hero]:0},
   heroes:{Aldric:{key:'3,0'}},cards:{[hero]:[cardId,cardId]},deckCards:{[hero]:['H006-001','H006-002','H006-003']},
+  // A minimum Dire Wolf roll still deals damage against Leather Jerkin without Parry.
+  equipped:needsGuaranteedPounce?{[hero]:{Weapon:'EQ001',Armor:'EQ082',Shield:null}}:undefined,
   tiles:{'1,0':{edges:{W:true,E:false}},'2,0':{edges:{W:false,E:false}},'3,0':{edges:{W:false,E:false}}},
   enemies:[{id:enemy,key:'-2,0'}]},multi);
  const [worker,owner=worker]=room.pages;
@@ -9843,6 +9945,14 @@ for(const multi of [false,true])for(const [enemy,ability,label] of [
   const before=await read(owner);
   expect(before).toMatchObject({position:{x:0,y:0},condition:false,discard:[],enemy:{key:'-2,0'}});
   expect(before.hand).toHaveLength(2);
+  const loadout=needsGuaranteedPounce?await owner.evaluate(()=>({
+   weapon:g.equipped.Seraphine.Weapon,armor:g.equipped.Seraphine.Armor,
+   shield:g.equipped.Seraphine.Shield,armorValue:seraphineArmor(),
+  })):null;
+  if(needsGuaranteedPounce){
+   expect(loadout).toMatchObject({weapon:'EQ001',armor:'EQ082',shield:null});
+   expect(loadout.armorValue).toBeLessThan(6);
+  }
   if(!multi)await worker.evaluate(()=>{Math.random=()=>0.6});
   completion=finishRound(room);completion.catch(()=>{});
   const use=owner.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true});
@@ -9860,7 +9970,7 @@ for(const multi of [false,true])for(const [enemy,ability,label] of [
   const receipt=multi?await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.standFirmEnemy1061)?.data):null;
   if(multi)expect(receipt).toMatchObject({answeredBy:hero,standFirmEnemy1061:{cardUid:before.hand[0],ability,from:'0,0'}});
   await reload(room,multi?1:0,{claimTurn:false});await expect.poll(()=>read(owner)).toEqual(settled);
-  await info.attach('stand-firm-after-actual-charge',{contentType:'application/json',body:JSON.stringify({before,afterDamage,savedActions,settled,receipt})});
+  await info.attach('stand-firm-after-actual-charge',{contentType:'application/json',body:JSON.stringify({before,loadout,afterDamage,savedActions,settled,receipt})});
  }finally{await room.close();await completion?.catch(()=>{})}
 });
 
