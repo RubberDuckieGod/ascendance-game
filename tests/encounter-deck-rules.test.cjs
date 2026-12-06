@@ -100,3 +100,13 @@ test('Regional repair retains non-authored extension cards and does not guess un
 test('World Event fallback and explicit Quest campaign take precedence over stale event',()=>{
  assert.equal(rules.campaign({campaign:{activeEvent:'WE024'}}),6);assert.equal(rules.campaign({campaign:{currentQuest:'Q001',activeEvent:'WE024'}}),1);
 });
+test('Case the Area validates the current top cards and reorders exactly those physical copies',()=>{
+ const first={id:'EN001',uid:'first-copy'},second={id:'EN001',uid:'second-copy'},third={id:'EN004'},tail={id:'EN005'};
+ const deck=[first,second,third,tail],top=rules.caseAreaTop(deck);
+ assert.deepEqual(rules.caseAreaOrder(deck,top,[2,1,0]),[third,second,first,tail]);
+ for(const order of [[0,0,2],[0,1,3],[2,1,'0'],[2,0]])assert.equal(rules.caseAreaOrder(deck,top,order),null);
+ assert.equal(rules.caseAreaOrder([second,first,third,tail],top,[0,1,2]),null);
+ assert.deepEqual(rules.caseAreaOrder([first],rules.caseAreaTop([first]),[0]),[first]);
+ assert.equal(rules.caseAreaOrder([],[],[]),null);
+ assert.deepEqual(deck,[first,second,third,tail]);
+});

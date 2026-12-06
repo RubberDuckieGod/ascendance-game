@@ -57,19 +57,92 @@ test('Spirit Wolf: remains at its placed Location through owner movement, render
  await page.evaluate(()=>{const saved=serializableGameState();applySerializedGameState(saved);render();render()});
  expect(await page.evaluate(()=>({legacy:!!runtimeHeroState('Thorne').spiritWolf32526,pieces:g.heroCreatedPieces3294.filter(p=>p.type==='wolf').length}))).toEqual({legacy:false,pieces:0});expect(page.healSummonErrors).toEqual([]);
 });
-async function nativeRoom(browser,hero,id,configure=null,configuration=null){
- const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage())),code='HEALSUMMON'+Date.now()+Math.floor(Math.random()*10000);
+async function nativeRoom(browser,hero,id,configure=null,configuration=null,guests=['Aldric']){
+ const contexts=await Promise.all([hero,...guests].map(()=>browser.newContext())),pages=await Promise.all(contexts.map(c=>c.newPage())),code='HEALSUMMON'+Date.now()+Math.floor(Math.random()*10000);
  for(const p of pages)await open(p);
  await pages[0].evaluate(({code,hero,id,prepare,configure,configuration})=>{const old=init;init=function(){const result=old.apply(this,arguments);(0,eval)('('+prepare+')')({hero,id});if(configure)(0,eval)('('+configure+')')(configuration);return result};init('Q003',[hero]);lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=true;mpConnect()},{code,hero,id,prepare:prepare.toString(),configure:configure?.toString()||null,configuration});
  await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===mpRole));
- await pages[1].evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');mpConnect()},code);
- await pages[1].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
+ for(const [index,guest] of guests.entries()){
+  const page=pages[index+1];
+  await page.evaluate(({code,guest})=>{lobbySetMultiplayerControls('remote',code,guest);mpConnect()},{code,guest});
+  await page.waitForFunction(guest=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===guest),guest);
+ }
  for(const p of pages)await p.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
- await expect.poll(()=>pages[0].evaluate(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).length)).toBe(2);
+ await expect.poll(()=>pages[0].evaluate(()=>ascendancePartyLobby32759().players.filter(p=>p.ready).length)).toBe(pages.length);
  await pages[0].evaluate(()=>partyStart32716());await pages[0].waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
  return {pages,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
+function blessFixture(holy){
+ const elara=runtimeHeroState('Elara'),all=buildHeroRuntimeDeck('Elara');
+ const copies=all.filter(card=>card.id==='H003-012');
+ if(copies.length!==2||new Set(copies.map(card=>card.uid)).size!==2)throw Error('Bless requires two physical authored cards.');
+ elara.hand=copies;elara.deck=all.filter(card=>card.id!=='H003-012');elara.discard=[];
+ delete elara.supportInnateRound;
+ g.levels.Elara=1;g.xp.Elara=0;g.tiles['0,0'].consecratedUntilRound=holy?g.round:0;
+ Object.assign(g.lyra,{x:0,y:0,hp:5,conditions:[],inspired:false});
+ render();
+}
+
+function blessView(){
+ const elara=runtimeHeroState('Elara'),party=['Elara','Aldric','Lyra'],uids=rows=>rows.map(card=>card.uid);
+ return {actions:heroActionCount('Elara'),held:uids(elara.hand),deck:uids(elara.deck),spent:uids(elara.discard),
+  hp:party.map(hero=>ascStatusRules33627.body(g,hero).hp),inspired:party.map(hero=>heroHasCondition(hero,'Inspired')),
+  divineGrace:elara.supportInnateRound??null,round:g.round,
+  copies:uids([...elara.hand,...elara.discard].filter(card=>card.id==='H003-012'))};
+}
+
+for(const hosted of [false,true])test(`H003-012 ${hosted?'three clients Consecrated':'solo ordinary ground'} Blessed allies, exact paid copies and Divine Grace persist`,async({browser,page})=>{
+ test.setTimeout(60000);
+ const room=hosted?await nativeRoom(browser,'Elara','H003-012',blessFixture,true,['Aldric','Lyra']):null;
+ if(!room){await solo(page,'Elara','H003-012',['Elara','Aldric','Lyra']);await page.evaluate(blessFixture,false)}
+ const [elara,peer]=room?.pages??[page],players=room?.pages??[page],native=[];
+ for(const client of players)client.on('dialog',dialog=>{native.push(dialog.message());void dialog.dismiss()});
+ const card=elara.locator('#runtimeHeroHand').getByRole('button',{name:/^Bless\b/});
+ const choose=elara.getByRole('dialog',{name:'Bless: Choose allied Heroes',exact:true});
+ const second=elara.getByRole('dialog',{name:'Bless: Choose a second ally',exact:true});
+ const grace=elara.getByRole('dialog',{name:'Divine Grace: Choose a Hero here to recover Health',exact:true});
+ try{
+  for(const client of players)await expect.poll(()=>client.evaluate(()=>[...g.partyHeroes].sort())).toEqual(['Aldric','Elara','Lyra']);
+  const before=await elara.evaluate(blessView),[firstCopy,secondCopy]=before.copies;
+  expect(before.copies).toHaveLength(2);
+  await card.first().click();
+  await expect(choose.getByRole('button',{name:/Elara/})).toHaveCount(0);
+  for(const ally of players.slice(1))await expect(ally.locator('dialog.asc-game-choice')).toHaveCount(0);
+  await choose.getByRole('button',{name:/Aldric/}).click();
+  await expect(second.getByRole('button',{name:/Aldric/})).toHaveCount(0);
+  await second.getByRole('button',{name:'Keep Card',exact:true}).click();
+  await expect(second).toBeHidden();
+  expect(await elara.evaluate(blessView)).toEqual(before);
+
+  await card.first().click();
+  await choose.getByRole('button',{name:/Aldric/}).click();
+  await second.getByRole('button',{name:peer?/Lyra/:'Bless the selected Hero'}).click();
+  await grace.getByRole('button',{name:peer?/Elara/:/Lyra/}).click();
+  const committed={actions:before.actions-1,divineGrace:before.round,spent:[firstCopy],
+   hp:peer?[before.hp[0]+2,before.hp[1],before.hp[2]]:[before.hp[0],before.hp[1],before.hp[2]+1],
+   inspired:[false,true,!!peer],held:[...before.held.filter(uid=>uid!==firstCopy),...(peer?[before.deck[0]]:[])],
+   deck:peer?before.deck.slice(1):before.deck};
+  for(const client of players)await expect.poll(()=>client.evaluate(blessView)).toMatchObject(committed);
+
+  await card.click();
+  await choose.getByRole('button',{name:'Bless without choosing a Hero',exact:true}).click();
+  const settled={...committed,actions:before.actions-2,spent:[firstCopy,secondCopy],
+   held:[...committed.held.filter(uid=>uid!==secondCopy),...(peer?[committed.deck[0]]:[])],
+   deck:peer?committed.deck.slice(1):committed.deck};
+  for(const client of players)await expect.poll(()=>client.evaluate(blessView)).toMatchObject(settled);
+  if(peer){await reconnectRestorationRecipient(peer);await expect.poll(()=>peer.evaluate(blessView)).toMatchObject(settled)}
+  else{
+   const save=await elara.evaluate(()=>buildSaveFile('Both Bless copies played'));
+   await elara.reload({waitUntil:'domcontentloaded'});
+   await elara.waitForFunction(()=>window.ascHealingSummons33627);
+   await elara.evaluate(save=>{lobbyClose();applyLoadedSave(save)},save);
+   await expect.poll(()=>elara.evaluate(blessView)).toMatchObject(settled);
+  }
+  expect(native).toEqual([]);
+ }finally{await room?.close()}
+});
+
 test('Shepherd the Faithful: two native clients share only the acting Hero’s chosen recipient, movement, cost and discard',async({browser},info)=>{
  test.setTimeout(45000);const room=await nativeRoom(browser,'Elara','H003-016'),[a,b]=room.pages,actingPrompts=[],otherPrompts=[];
  a.on('dialog',d=>{actingPrompts.push(d.message());return d.accept(d.message().includes('recovers 1 Health')?'2':'1')});b.on('dialog',d=>{otherPrompts.push(d.message());return d.dismiss()});

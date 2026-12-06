@@ -39,11 +39,11 @@ function indexedEnemy(g,enemyId){
  return Object.hasOwn(World.C.byId,id)?{...found,printed:World.C.byId[id]}:null;
 }
 
-function legacySpiderlingAttack(g,enemyId,witness){
+function legacySpiderlingAttack(g,enemyId,witness,defender=hero){
  const target=World.find(g,enemyId,false),{hitId,heroKey,enemyKey,route}=witness||{};
  if(!target||target.en.roomEnemyId3301!==enemyId||!Sword.legacyEnemy(target.en)||
-    hitId!==Sword.legacyHitId(g,target.en)||heroKey!==World.key(Status.position(g,hero))||
-    enemyKey!==heroKey||!revealed(g.tiles?.[heroKey])||!Status.canEnemyTarget(g,hero)||
+    hitId!==Sword.legacyHitId(g,target.en)||heroKey!==World.key(Status.position(g,defender))||
+    enemyKey!==heroKey||!revealed(g.tiles?.[heroKey])||!Status.canEnemyTarget(g,defender)||
     (route===undefined?target.key!==enemyKey:Sword.legacyRoute(g,target,route)?.at(-1)!==enemyKey))return null;
  return {hitId,heroKey,enemyKey};
 }
@@ -482,4 +482,4 @@ function settleArcaneBallista(g,approved,current,strike,options){
   ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:targetId,hpBefore:strike.enemyHpBefore}}:{})};
 }
 
-module.exports={play,playBallista,immediatePlay,defenseAttack,raiseShield,raiseShieldBallista,interpose,interposeBallista,shieldDiscardError,counter,canReckless,settle};
+module.exports={play,playBallista,immediatePlay,defenseAttack,raiseShield,raiseShieldBallista,interpose,interposeBallista,shieldDiscardError,counter,canReckless,settle,legacySpiderlingAttack};

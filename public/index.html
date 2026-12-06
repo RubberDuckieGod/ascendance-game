@@ -1160,6 +1160,62 @@ async function thievesToolsResolve(card){
   legacyHandChoicePending1061=false;
  }
 }
+async function caseAreaResolve1061(card){
+ const picker=window.ascGameChoice,rules=window.ascEncounterDeckRules33624;
+ if(!picker||!rules||legacyHandChoicePending1061||card.id!=='H002-019'||!card.uid)return false;
+ const mode=mpMode,room=mpRoom,round=g.round,scope=window.ascPartyResources1058.scope(g),{x,y}=g.lyra;
+ const hosted=mode==='remote'&&!!room,turnActivation=hosted?window.ascRoomTurn33618?.state()?.activationSeq:null;
+ const stealth=lyraStealth(),top=rules.caseAreaTop(g.encDeck),inspected=g.encDeck.slice(0,3);
+ const canReveal=()=>g.pool.some(tile=>legal(tile,{x,y}).length);
+ const current=()=>{
+  const turn=window.ascRoomTurn33618?.state(),held=g.lyraHand.find(entry=>entry.uid===card.uid&&entry.id===card.id);
+  return held&&held.cost===1&&g.lyra.actions-Number(g.lyra.attackOnlyActions||0)>=1&&g.phase==='Hero Phase'&&g.round===round&&mpMode===mode&&mpRoom===room&&
+   window.ascPartyResources1058.scope(g)===scope&&g.lyra.x===x&&g.lyra.y===y&&lyraStealth()===stealth&&
+   controlledHero()==='Lyra'&&mpCanControl('Lyra')&&!heroDefeated('Lyra')&&!window.ascStatusRules33627?.actionError(g.lyra)&&!busy()&&
+   (!hosted||mpJoinReady&&mpConnected()&&turn?.turnHero==='Lyra'&&turn.activationSeq===turnActivation&&!turn.passed?.Lyra&&!turn.resolving)?held:null;
+ };
+ if(!current())return false;
+ const options=[];
+ if(canReveal())options.push({id:'reveal',label:'Reveal up to two connected Locations'});
+ if(inspected.length)options.push({id:'inspect',label:'Inspect and reorder the top Encounter cards'});
+ if(stealth&&options.length===2)options.push({id:'both',label:'Reveal Locations and reorder Encounters (Stealth)'});
+ if(!options.length){log('Case the Area: no connected Location or Encounter card is available.');return false}
+ const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ legacyHandChoicePending1061=true;
+ try{
+  const choice=await picker.choose({title:'Case the Area',options,cancelLabel:'Keep Card',signal:controller.signal});
+  if(!options.some(option=>option.id===choice)||!current())return false;
+  const inspect=choice!=='reveal',reveal=choice!=='inspect',order=[];
+  if(inspect){
+   const remaining=inspected.map((entry,index)=>({id:String(index),label:entry.name,
+    description:inspected.filter(card=>card.name===entry.name).length>1?`Deck position ${index+1}`:undefined}));
+   if(remaining.length===1&&await picker.choose({title:'Case the Area: Reorder Encounters',
+    message:'Return this Encounter to the top.',options:remaining,cancelLabel:'Keep Card',signal:controller.signal})!=='0')return false;
+   while(remaining.length>1){
+    const next=await picker.choose({title:'Case the Area: Reorder Encounters',message:'Choose the next Encounter to return to the top.',
+     options:[...remaining,{id:'keep',label:'Keep remaining order'}],cancelLabel:'Keep Card',signal:controller.signal});
+    if(!current())return false;
+    if(next==='keep')break;
+    const index=remaining.findIndex(option=>option.id===next);
+    if(index<0)return false;
+    order.push(Number(remaining.splice(index,1)[0].id));
+   }
+   order.push(...remaining.map(entry=>Number(entry.id)));
+  }
+  const held=current(),ordered=inspect?rules.caseAreaOrder(g.encDeck,top,order):null;
+  if(!held||inspect&&!ordered||reveal&&!canReveal())return false;
+  if(hosted)return window.ascRoomCaseArea1061?.('CASE_AREA_1061',{cardUid:held.uid,choice,top,order});
+  if(ordered)g.encDeck=ordered;
+  g.lyra.actions--;
+  discardLyraCard(held);
+  log('Case the Area resolves and enters Lyra’s discard pile.');
+  if(reveal){g.caseAreaRevealsRemaining=2;return caseAreaRevealOne()}
+  render();mpScheduleState();return true;
+ }finally{
+  clearInterval(monitor);
+  legacyHandChoicePending1061=false;
+ }
+}
 function chooseTwinBladesTargets(enemies){
  const visible=enemies.filter(en=>!window.ascStatusRules33627?.isConcealed(en));
  if(visible.length<2)return visible;
@@ -1250,17 +1306,8 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
    if(p==='1'||p==='3')scoutAheadReveal();
  }else if(c.id==='H002-018'){
    return thievesToolsResolve(c);
- }else if(c.name==='Case the Area'){
-   let p=prompt(`Case the Area — choose:\n1. Reveal up to 2 connected Locations\n2. Look at the top 3 cards of the Encounter Deck and return them in any order${lyraStealth()?'\n3. Do both (Stealth)':''}`,'2');
-   if(p===null)return;
-   if(!['1','2','3'].includes(p)||(p==='3'&&!lyraStealth()))return;
-   if((p==='1'||p==='3')&&!g.pool.some(x=>legal(x,{x:g.lyra.x,y:g.lyra.y}).length)){log('Case the Area: no legal connected Location can be revealed. Card was not played.');render();return}
-   g.lyra.actions-=c.cost;
-   if(p==='2'||p==='3')reorderTopEncounterCards('Case the Area');
-   if(p==='1'||p==='3'){
-     g.caseAreaRevealsRemaining=2;
-     caseAreaRevealOne();
-   }
+ }else if(c.id==='H002-019'){
+   return caseAreaResolve1061(c);
  }else return;
  discardLyraCard(c);log(`${c.name} resolves and enters Lyra's discard pile.`);render();
 }
@@ -3096,7 +3143,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||g?.caseAreaRevealsRemaining||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
@@ -4344,19 +4391,6 @@ let inStasis=window.ascStatusRules33627?.offBoard(window.ascStatusRules33627.bod
  mapButton.onclick=()=>window.ascScoutTrackingMapRuntime1061?.use(mapHero,mapRow?.key);
  renderLocationFacilities();let legalDraws=g.pool.filter(x=>legal(x,activePos()).length);
 $('#status').textContent=inStasis?'This Hero is in Temporal Stasis until Vaelis starts a turn.':pSearch?'SEARCH PENDING: resolve the Search card in the right panel before Explore, Move, Attack, or End Turn.':pEnc?'Resolve the Encounter.':activeEngaged()?`${activeName()} is Engaged with ${livingEnemies(t).length} Enem${livingEnemies(t).length===1?'y':'ies'}: ${livingEnemies(t).map(e=>e.name).join(', ')}.`:`${t.name}: normal Actions available. ${legalDraws.length?legalDraws.length+' Location tile(s) currently have a legal Explore placement.':'No remaining Quest Location tile currently has a legal placement from this Location.'}`;refreshEnemyInspection1072()}
-function reorderTopEncounterCards(label='Case the Area'){
- let count=Math.min(3,g.encDeck.length);
- if(count<=0){log(`${label}: Encounter Deck has no cards to inspect.`);return}
- let looked=g.encDeck.splice(0,count),ordered=[];
- alert(`${label}: top ${count} Encounter card${count===1?'':'s'}:\n`+looked.map((x,i)=>`${i+1}. ${x.name}`).join('\n'));
- while(looked.length){
-   let raw=prompt(`${label}: choose the next card to place on top of the Encounter Deck:\n`+looked.map((x,i)=>`${i+1}. ${x.name}`).join('\n'));
-   let n=parseInt(raw,10)-1;if(raw===null||!looked[n])n=0;
-   ordered.push(looked.splice(n,1)[0]);
- }
- g.encDeck=ordered.concat(g.encDeck);
- log(`${label}: inspected and reordered the top ${count} Encounter card${count===1?'':'s'}.`);
-;mpScheduleState()}
 async function heroCardRevealLocation(hero,label){
  let origin=heroPos(hero),skipped=[];
  if(!g.pool.some(x=>legal(x,origin).length)){log(`${label}: no legal unrevealed Location can be connected.`);return false}
@@ -4369,13 +4403,13 @@ async function heroCardRevealLocation(hero,label){
 async function caseAreaRevealOne(){
  let origin={x:g.lyra.x,y:g.lyra.y},skipped=[];
  if(!g.pool.some(x=>legal(x,origin).length)){log("Case the Area: no legal unrevealed Location can be connected to Lyra's Location.");return false}
- placeExploreDrawPanel();placeExploreDrawPanel();$('#locDraw').classList.remove('hidden');
+ placeExploreDrawPanel();$('#locDraw').classList.remove('hidden');
  while(g.pool.length){
   let t=g.pool.shift(),p=legal(t,origin);
   $('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';
   $('#placeInfo').innerHTML=`Case the Area reveal.<br>Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;
   if(p.length){
-   pLoc=t;skipLoc=skipped;g.caseAreaRevealPending=true;
+   pLoc=t;skipLoc=skipped;g.caseAreaRevealPending=true;g.pendingExploreHero3257='Lyra';
    $('#locSkipped').textContent='Skipped: '+skipped.map(x=>x.name).join(', ');
    $('#placeInfo').innerHTML+=`<br><span class="good">Legal Case the Area draw. Choose where/how to place it.</span>`;
    p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});
@@ -4711,8 +4745,20 @@ async function explore(options={}){if(!mpCanControl(activeName())){log(`MULTIPLA
  if(!options?.skipScoutLegacy1061&&scoutKitLegacy1061(explorer)&&useScoutKit1061(explorer,null,true))return;
  g.pendingExploreHero3257=explorer;g.difficultPrepared=false;if(explorer==='Lyra')g.lyra.difficultPrepared=false;spendActiveAction(1);skipLoc=[];$('#locDraw').classList.remove('hidden');
  while(g.pool.length){let t=g.pool.shift();$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;let p=legal(t,origin);if(p.length){pLoc=t;$('#placeInfo').innerHTML+=`<br><span class="good">Legal draw. Choose where/how to place it.</span>`;p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render();return}skipLoc.push(t);$('#locSkipped').textContent='Skipped: '+skipLoc.map(x=>x.name).join(', ');log(`${t.id} ${t.name} has no legal placement from ${g.tiles[key(origin.x,origin.y)].name}; temporarily set aside.`);await new Promise(r=>setTimeout(r,120))}g.pool=shuffle(skipLoc);skipLoc=[];if(explorer==='Lyra')g.lyra.actions++;else g.actions++;g.pendingExploreHero3257=null;$('#locDraw').classList.add('hidden');render();}
+async function chooseSecondCaseAreaReveal1061(){
+ const game=g,round=g.round,position=key(g.lyra.x,g.lyra.y);
+ const canReveal=()=>g===game&&g.round===round&&g.caseAreaRevealsRemaining===1&&
+  key(g.lyra.x,g.lyra.y)===position&&g.pool.some(tile=>legal(tile,g.lyra).length);
+ if(!canReveal()){game.caseAreaRevealsRemaining=0;if(g===game)render();return}
+ if(pSearch||pEnc){setTimeout(()=>{if(canReveal())void chooseSecondCaseAreaReveal1061();},100);return;}
+ const choice=await window.ascGameChoice.choose({title:'Case the Area: Reveal another Location?',
+  options:[{id:'reveal',label:'Reveal another Location'},{id:'finish',label:'Finish after one reveal'}],cancelLabel:'Finish'});
+ if(choice==='reveal'&&canReveal())return caseAreaRevealOne();
+ game.caseAreaRevealsRemaining=0;
+ if(g===game){render();mpScheduleState();}
+}
 function place(o){
- let wasCase=!!g.caseAreaRevealPending,specialReveal=g.specialLocationReveal,placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
+ let wasCase=!!g.caseAreaRevealPending,roomCase=!!pLoc.caseAreaRoom1061,specialReveal=g.specialLocationReveal,placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
  const hiddenPrisonRoute=!!pLoc.hiddenPrisonRoute1061,roomPlacement=scoutKitRoomMode1061();
  const trailMarker=!!pLoc.trailMarkerDirection1061,weatheredMap=!!pLoc.weatheredMapDirection1061;
  const routeSearch=pLoc.hiddenPrisonRouteSearch1061||pLoc.trailMarkerSearch1061||pLoc.weatheredMapSearch1061;
@@ -4727,9 +4773,10 @@ function place(o){
  delete pLoc.hiddenPrisonRouteSearch1061;
  delete pLoc.trailMarkerDirection1061;delete pLoc.trailMarkerSearch1061;
  delete pLoc.weatheredMapDirection1061;delete pLoc.weatheredMapSearch1061;
+ delete pLoc.caseAreaRoom1061;
  if(weatheredMap){pLoc.weatheredMapReveal1061=true;pLoc.revealResolved=false;}
  pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,pLoc))pLoc.enc=false;g.tiles[key(o.x,o.y)]=pLoc;
- log(`${specialReveal?.label||(hiddenPrisonRoute?'Hidden Prison Route':trailMarker?'Forgotten Trail Marker':weatheredMap?'Weathered Map':wasCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
+ log(`${specialReveal?.label||(hiddenPrisonRoute?'Hidden Prison Route':trailMarker?'Forgotten Trail Marker':weatheredMap?'Weathered Map':wasCase||roomCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
  if(!weatheredMap)resolveLocationReveal(revealedTile,o.x,o.y,revealingHero);
  if(revealedTile.id==='L017')setupQ003Watchtower(revealedTile,o.x,o.y);
  if(revealedTile.id==='L006')setupQ001Lookout(revealedTile,o.x,o.y,true);
@@ -4761,10 +4808,8 @@ function place(o){
  mpScheduleState();
  if(wasCase&&g.caseAreaRevealsRemaining>0){
    g.caseAreaRevealsRemaining--;
-   if(g.caseAreaRevealsRemaining>0&&g.pool.some(x=>legal(x,{x:g.lyra.x,y:g.lyra.y}).length)){
-     if(confirm(`Case the Area: reveal another connected Location? (${g.caseAreaRevealsRemaining} reveal remaining)`))caseAreaRevealOne();
-     else {g.caseAreaRevealsRemaining=0;log('Case the Area: Lyra stops after the first reveal.');render()}
-   }else g.caseAreaRevealsRemaining=0;
+   if(g.caseAreaRevealsRemaining>0)void chooseSecondCaseAreaReveal1061();
+   else {render();mpScheduleState();}
  }
 }
 function move(x,y){if(g.locationMovementEndedRound===g.round){log('MOVE: Aldric movement has ended for this turn.');return}if(!mpCanControl('Aldric')){log(`MULTIPLAYER: ${mpRole} cannot move ${'Aldric'}.`);return}let from=cur();if(paidMoveBlockedByEngagement33627('Aldric',from,key(x,y))){log('Aldric cannot voluntarily Move while Engaged.');return}if(!spendDifficultMove33627('Aldric',from))return;if(g.actions<1)return;g.actions--;g.difficultPrepared=false;enterHeroLocation('Aldric',x,y,'MOVE');render()}
@@ -5331,13 +5376,13 @@ async function lyraDeclaredReactionWindow(enemy,effectiveRange,baseRange=effecti
  }
  return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
 }
-async function lyraAcrobaticEscape1061(enemy,hit){
+async function lyraAcrobaticEscape1061(enemy,hit,{legacySpiderling=false}={}){
  const game=g,card=lyraTimingCard1061('H002-011');
  if(!card||!(hit.before>hit.after&&hit.after>0))return false;
  const rules=window.ascEncounterEffects1070,mode=mpMode,room=mode==='remote'&&mpRoom;
  let answer,option;
  if(room){
-  answer=await chooseLyraTiming1061({lyraStage:'escape',enemy,cardUid:card.uid,escapeHit:hit});
+  answer=await chooseLyraTiming1061({lyraStage:'escape',enemy,cardUid:card.uid,escapeHit:hit,legacySpiderling});
   option=answer.escapeOption;
  }else{
   const options=rules.arrowsReactionChoices(game,'Lyra',card.uid,0,{includeUnvisited:true});
@@ -5551,7 +5596,7 @@ async function endTurn(){
         lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
         const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,lyraDmg));
         let afterDamage=heroCurrentHp(target.id);
-        if(await lyraAcrobaticEscape1061(en,{before:beforeDamage33628,after:afterDamage}))afterDamage++;
+        if(await lyraAcrobaticEscape1061(en,{before:beforeDamage33628,after:afterDamage},{legacySpiderling}))afterDamage++;
         lyraDmg=Math.max(0,beforeDamage33628-afterDamage);markEnemyHeroDamage(en,'Lyra',lyraDmg);enemyAfterDamage322(en,p,target,lyraDmg);log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
         await lyraFeintAfterAttack1061(en,{before:beforeDamage33628,after:afterDamage,damage:lyraDmg});
       }
@@ -5912,7 +5957,7 @@ function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  if(id==='H003-014'){heroesAt(h,true).forEach(who=>{let pick=prompt(`${c.name} — ${heroDisplayName(who)}: 1 Heal 2; 2 Remove Condition; 3 Inspired`);if(pick==='1')healHeroBy(who,2,c.name);else if(pick==='2')removeOneHarmful(who);else if(pick==='3')addHeroCondition(who,'Inspired')});return true}
  if(id==='H003-021'){heroesAt(h,true).forEach(who=>{healHeroBy(who,2,c.name);removeOneHarmful(who);addHeroCondition(who,'Inspired')});return true}
  if(id==='H004-012'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who){drawCardsForHero(who,2);if(who===h)discardOneHeroRuntime(h)}return true}
- if(id==='H004-013'){let who=chooseHeroHere(h,false,c.name+': choose allied Hero');if(who){let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextAttackBonus=(q.nextAttackBonus||0)+1}return true}
+ if(id==='H004-013'){let who=window.ascHeroCardParity33611?.arcaneInfusionRecipient?.(h,c);if(!who)return false;let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextAttackBonus=(q.nextAttackBonus||0)+1;return true}
  if(id==='H004-014'){heroesAt(h,true).forEach(who=>{let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextCardDiscount=1});st.arcaneUntilRound=g.round+1;return true}
  if(['H003-015','H004-015','H005-015','H007-015','H008-016','H009-015','H010-015','H010-016'].includes(id)){moveExtraByCard(h,c,/up to 2/i.test(c.rules)?2:1,true);if(id==='H010-016'||id==='H009-016')st.nextAttackBonus=(st.nextAttackBonus||0)+1;return true}
  if(id==='H004-016'||id==='H003-016'){let ally=chooseHeroHere(h,false,c.name+': choose ally');let before=heroPos(h);moveExtraByCard(h,c,1,true);if(ally){let p=heroPos(h);if(p.x!==before.x||p.y!==before.y)enterHeroLocation(ally,p.x,p.y,c.name)}return true}
@@ -8113,7 +8158,7 @@ mpEnsureLocalHero3256=function(){
       return true;
     }
     if(c.id==='H004-013'){
-      let who=chooseHeroHere(h,false,'Arcane Infusion: choose allied Hero');if(!who)return false;
+      let who=window.ascHeroCardParity33611?.arcaneInfusionRecipient?.(h,c);if(!who)return false;
       let q=st(who);q.nextAttackBonus=(q.nextAttackBonus||0)+1;q.arcaneInfusion32525={source:'Vaelis',expiresAfterHeroTurn:true};
       if(extraArcaneHere(h)){addHeroCondition(who,'Inspired');q.arcaneInfusionInspired32525=true;log(`Arcane Infusion: ${heroDisplayName(who)} gains Inspired because Vaelis is in an Arcane Location.`)}
       return true;
@@ -12179,7 +12224,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'titan-basic-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.lavaAttack1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'volcanic-burst-attack-payment');
-     else if(enemyEvents1074.some(event=>event.attack?.dragonfireEmber1061&&event.attack.attackerId===mpRole&&!event.attack.grant))
+     else if(enemyEvents1074.some(event=>(event.attack?.dragonfireEmber1061||event.attack?.emberEquipmentFollowUp1061)&&
+       event.attack.attackerId===mpRole&&!event.attack.grant))
        window.ascRoomTurn33618?.commitSpent(mpRole,'dragonfire-attack-payment');
      else if(!weaponAttack33621?.mastersHunt1061&&enemyEvents1074.some(event=>event.attack?.etchedWeapon1061&&event.attack.attackerId===mpRole&&!event.attack.grant))
        window.ascRoomTurn33618?.commitSpent(mpRole,'runic-weapon-attack-payment');
@@ -12717,6 +12763,34 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    for(const field of ['weatheredMapReveal1061','caltrops','traps','wellStockedCabinUsed'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
  }
  function ownPending(){return roomPending?.[mpRole]||null}
+ let roomCaseArea1061=null,waitingCaseArea1061=false,choosingCaseArea1061=false;
+ window.ascRoomCaseArea1061=async function(op,details){
+  if(!remote()||mpRole!=='Lyra'||waitingCaseArea1061)return false;
+  waitingCaseArea1061=true;
+  try{
+   const ack=await sendCommand(op,details);
+   if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
+   if(ack.result?.caseAreaPaid1061&&ack.state?.game){
+    g.lyraHand=clone(ack.state.game.lyraHand);
+    g.lyraDiscard=clone(ack.state.game.lyraDiscard);
+   }
+   if(ack.turn)mpHandleMessage({type:'TURN_STATE',room:mpRoom,from:'SERVER',data:ack.turn});
+   return apply(ack.exploration,'case-the-area');
+  }finally{waitingCaseArea1061=false;}
+ };
+ async function restoreRoomCaseArea1061(){
+  const follow=roomCaseArea1061,room=mpRoom;
+  const current=()=>remote()&&mpRoom===room&&mpRole==='Lyra'&&follow&&roomCaseArea1061?.token===follow.token&&
+   roomCaseArea1061?.tileKey===follow.tileKey&&g.tiles[follow.tileKey]?.revealResolved&&!ownPending()&&!pLoc&&!pSearch&&!pEnc;
+  if(!current()||waitingCaseArea1061||choosingCaseArea1061)return;
+  const continues=follow.remaining&&!heroDefeated('Lyra')&&g.pool.some(card=>legal(card,g.lyra).length);
+  choosingCaseArea1061=true;
+  try{
+   const choice=continues?await window.ascGameChoice.choose({title:'Case the Area: Reveal another Location?',
+    options:[{id:'reveal',label:'Reveal another Location'},{id:'finish',label:'Finish after one reveal'}],cancelLabel:'Finish'}):'finish';
+   if(current())await window.ascRoomCaseArea1061('CASE_AREA_CONTINUE_1061',{token:follow.token,choice:choice==='reveal'?'reveal':'finish'});
+  }finally{choosingCaseArea1061=false;}
+ }
  let revealRetryTimer1061;
  function weatheredMapFirstVisit1061(hero){
    const pos=heroPos(hero),tile=pos&&g.tiles?.[key(pos.x,pos.y)];
@@ -12733,6 +12807,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     const turn=window.ascRoomTurn33618?.state();
     if(!remote()||turn?.turnHero!==mpRole||turn.phase!=='Hero Phase'||Number(turn.round)!==Number(g.round)||
        pLoc||pSearch||pEnc||ownPending()||waitingSearch)return;
+    if(mpRole==='Lyra'&&roomCaseArea1061){
+     const tile=g.tiles?.[roomCaseArea1061.tileKey];
+     if(tile&&!tile.revealResolved){const [x,y]=roomCaseArea1061.tileKey.split(',').map(Number);resolveLocationReveal(tile,x,y,mpRole);}
+     else void restoreRoomCaseArea1061();
+     return;
+    }
     const found=Object.entries(g.tiles||{}).find(([,tile])=>(tile.id==='L005'||tile.weatheredMapReveal1061)&&tile.revealResolved===false&&
      !tile.firstReveal33627&&tile.revealingHero33627===mpRole&&(tile.weatheredMapReveal1061||tile.revealedRound33627===turn.round));
     if(found){
@@ -12850,6 +12930,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        if(p.hiddenPrisonRoute1061)pLoc.hiddenPrisonRoute1061=p.hiddenPrisonRoute1061;
        if(p.trailMarkerDirection1061)pLoc.trailMarkerDirection1061=p.trailMarkerDirection1061;
        if(p.weatheredMapDirection1061)pLoc.weatheredMapDirection1061=p.weatheredMapDirection1061;
+       if(p.caseArea1061)pLoc.caseAreaRoom1061=true;
        $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(pLoc)}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
        const direction=explorePaidDirection1061(pLoc);
        for(const o of legal(pLoc,origin).filter(option=>!direction||option.dir===direction)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
@@ -12859,6 +12940,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function apply(data,reason='server'){
    if(!data||!g)return false;const incoming=Number(data.seq||0);if(incoming<exploreSeq){diag('EXPLORATION_STATE_OLD_IGNORED_3305',{incoming,current:exploreSeq,reason});return false}exploreSeq=Math.max(exploreSeq,incoming);
    try{
+     roomCaseArea1061=clone(data.caseAreaFollowUp1061||null);
      g.pool=clone(data.pool||[]);g.searchDeck=clone(data.searchDeck||[]);if(Array.isArray(data.partySearchDiscard1058))g.partySearchDiscard1058=clone(data.partySearchDiscard1058);g.encDeck=clone(data.encDeck||[]);g.encDiscard=clone(data.encDiscard||[]);g.tiles=g.tiles||{};
      if(Array.isArray(data.explorationDiscard3304))g.explorationDiscard3304=clone(data.explorationDiscard3304);
      if(Object.hasOwn(data,'compassUsed1061'))(g.relicQuest3304??={}).compassUsed=clone(data.compassUsed1061);
@@ -12948,6 +13030,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(ack.exploration)apply(ack.exploration,'explore-place-ack');
    const q004Location=g.campaign?.currentQuest==='Q004'&&ack.state?.game?.tiles?.[ack.result?.placed?.tileKey];
    pLoc=committedLookout?clone(committedLookout):committedHeat?clone(placed):savedTile;
+   if(p?.caseArea1061)g.pendingExploreHero3257=p.hero;
    if(q004Location?.id===pLoc.id)pLoc.enemies=clone(q004Location.enemies||[]);
    skipLoc=[];
    const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);

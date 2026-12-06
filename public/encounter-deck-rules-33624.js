@@ -65,5 +65,15 @@ function suppressedSearchTravel(g,cardId){
  if(g?.campaign?.activeEvent!=='WE004'||!suppressibleSearchTravelCards.has(cardId))return null;
  return {cardId,gold:cardId==='SD057'?10:0};
 }
-return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,isBeastEncounter,beastTerritoryDrawIndex,suppressesOrdinaryTravel,suppressedSearchTravel};
+function caseAreaTop(deck){
+ return (deck||[]).slice(0,3).map(card=>JSON.stringify([card.uid??null,card.id,card.fixedSeverity??card.severity??null]));
+}
+function caseAreaOrder(deck,expected,order){
+ const top=caseAreaTop(deck);
+ if(!top.length||!Array.isArray(expected)||!Array.isArray(order)||expected.length!==top.length||
+    order.length!==top.length||!expected.every((card,index)=>card===top[index])||
+    new Set(order).size!==top.length||!order.every(index=>Number.isInteger(index)&&index>=0&&index<top.length))return null;
+ return [...order.map(index=>deck[index]),...deck.slice(top.length)];
+}
+return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,isBeastEncounter,beastTerritoryDrawIndex,suppressesOrdinaryTravel,suppressedSearchTravel,caseAreaTop,caseAreaOrder};
 });

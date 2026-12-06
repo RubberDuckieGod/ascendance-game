@@ -83,10 +83,10 @@ function equipmentAttackRiders(h,q,mods){
  if(mods?.post)directEnemy(h,q,mods.post,'Equipment bonus damage');
  if(mods?.firebolt)directEnemy(h,q,1,'Equipment bonus damage','Fire');
 }
-function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0,previous){
+function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0,previous,namedBasic=false){
  if(!q?.en||q.en.hp<=0)return false;
- const resolve=etched=>resolveFreeBasic(h,q,label,finalDamageMod,etched);
- return globalThis.ascEnemyRuntime1074?.withEtchedEquipmentAttack?.(h,label,q.en,previous,resolve)??resolve(false);
+ const resolve=sharedDamage=>resolveFreeBasic(h,q,label,finalDamageMod,sharedDamage);
+ return globalThis.ascEnemyRuntime1074?.withEtchedEquipmentAttack?.(h,label,q.en,previous,resolve,namedBasic)??resolve(false);
 }
 function basicWeaponFollowUpKind1061(hero){
  const game=G(),status=globalThis.ascStatusRules33627;
@@ -100,17 +100,17 @@ function runBasicWeaponFollowUp1061(hero,resolve,followUp){
  basicWeaponFollowUp1061={game:G(),hero,followUp};
  try{return resolve()}finally{basicWeaponFollowUp1061=prior}
 }
-function resolveRapidShot1061(hero,target,previous){
+function resolveRapidShot1061(hero,target,previous,namedBasic=false){
  const inFlight=hero+':EQ048';
  markOnce(hero,'eq048','round');
  equipmentFollowupsInFlight.add(inFlight);
- try{return freeBasic33612(hero,target,'Rapid Shot',-1,previous)}
+ try{return freeBasic33612(hero,target,'Rapid Shot',-1,previous,namedBasic)}
  finally{equipmentFollowupsInFlight.delete(inFlight);markOnce(hero,'eq048','round')}
 }
-function resolveCleave1061(hero,target,previous){
+function resolveCleave1061(hero,target,previous,namedBasic=false){
  const inFlight=hero+':EQ011';
  equipmentFollowupsInFlight.add(inFlight);
- try{return freeBasic33612(hero,target,'Cleave',0,previous)}
+ try{return freeBasic33612(hero,target,'Cleave',0,previous,namedBasic)}
  finally{equipmentFollowupsInFlight.delete(inFlight)}
 }
 function chooseBasicRapidShot1061(hero,primary,attempt){
@@ -136,7 +136,7 @@ async function chooseBasicWeaponAttack1061(hero,primary,{game,followUp},rule){
  const world=globalThis.ascEnemyWorld1074,status=globalThis.ascStatusRules33627;
  const targets=rule.available();
  if(!targets.length||!followUp.isCurrent())return;
- const attack=globalThis.ascEnemyRuntime1074.retainBasicAttackFrame1061(target=>rule.resolve(hero,target,primary.en));
+ const attack=globalThis.ascEnemyRuntime1074.retainBasicAttackFrame1061(target=>rule.resolve(hero,target,primary.en,true));
  const weaponCopy=()=>globalThis.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
  const copyId=weaponCopy(),origin=world.key(pos(hero)),scope=world.scope(game);
  const activation=status.activationToken(game,hero),actions=status.body(game,hero)?.actions,hp=primary.en.hp;
@@ -172,14 +172,14 @@ async function chooseBasicWeaponAttack1061(hero,primary,{game,followUp},rule){
   if(followUp.abandoned)followUp.discardPayment?.();
  }
 }
-function resolveFreeBasic(h,q,label,finalDamageMod,etched){
+function resolveFreeBasic(h,q,label,finalDamageMod,sharedDamage){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
  let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)??q.en.armor??0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
  const weaponAttack=['EQ006','EQ009','EQ015','EQ024','EQ112'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
  const sundering=globalThis.ascEnemyWorld1074?.steelBattleAxe?.(G(),h);
  const bloodletter=globalThis.ascEnemyWorld1074?.bloodletterAxe(G(),h);
- if((ctx.whetstoneWeaponId||weaponAttack||etched||sundering||bloodletter)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
+ if((ctx.whetstoneWeaponId||weaponAttack||sharedDamage||sundering||bloodletter)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
  logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
  equipmentAttackRiders(h,q,ctx);let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}
@@ -536,9 +536,13 @@ function installDefenseHealing(){
  if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions){n=Number(n||0);let s=es(h),txt=String(label||''),hp=heroHp(h);
    if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
    if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
-   if(n>0&&eq(h,'EQ135')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.")}
    const status=globalThis.ascStatusRules33627;
    const scopedDamage=status?.currentHeroDamageOptions?.(status.body(G(),h));
+   if(n>0&&eq(h,'EQ135')&&!status?.fireBombSpellguardUsed1061?.(G(),h)&&
+      !status?.isFireBombDamage1061?.(damageOptions)&&!status?.isFireBombDamage1061?.(scopedDamage)&&
+      /magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){
+    n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.");
+   }
    if(scopedDamage?.weatheredSource1061===undefined){
     const source=damageOptions?.weatheredSource1061??/hazard|environment|beast|wolf|bear|spider|warg|owlbear/i.test(txt);
     n=status?.weatheredDamage1061?.(G(),h,n,{...scopedDamage,...damageOptions,weatheredSource1061:source,log:logx})??n;
