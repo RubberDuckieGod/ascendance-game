@@ -94,6 +94,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       if(followUp.equipment)g.equipmentDecks={Rare:[followUp.equipment]};
     }
     g.searchDeck = [search,...nextSearch].map(id=>structuredClone(SEARCH.find(card=>card.id===id)));
+    if(search==='SD014')g.searchDeck[0].uid='sd014-physical-search';
     if (!valid(g.searchDeck[0], tile)) throw Error(`${tileId} must be eligible for ${search}.`);
     if(lantern){
       const stock=g.lootDeck.indexOf('LT137');
@@ -683,6 +684,12 @@ function suppressedSearchState(game = g) {
   };
 }
 
+function smugglerStashSearchCards(game=g){
+  const physical=({id,uid})=>({id,uid});
+  return {deck:game.searchDeck.map(physical),discard:(game.partySearchDiscard1058||[]).map(physical)};
+}
+const paidSmugglerStash={deck:[],discard:[{id:'SD014',uid:'sd014-physical-search'}]};
+
 const preDrawSearchCases=[
   {search:'SD014',name:"Smuggler's Stash",location:'L012',gold:25,loot:1,earlier:{quest:'Q003',event:'WE001',location:'L017'}},
   {search:'SD050',name:'Goblin Trap',location:'L006',damage:1,earlier:{quest:'Q004',event:'WE002',location:'L006'}},
@@ -749,6 +756,7 @@ for(const scenario of [
       const expected=withSearchEffects(before,scenario);
       for(const client of [page,peer].filter(Boolean)){
         await expect.poll(()=>client.evaluate(suppressedSearchState)).toEqual(expected);
+        if(scenario.search==='SD014')await expect.poll(()=>client.evaluate(smugglerStashSearchCards)).toEqual(paidSmugglerStash);
         await expect.poll(async()=>{
           const settled=await client.evaluate(()=>({search:!!pSearch,encounter:!!pEnc,round:g.round,
             phase:g.phase,actions:heroActionCount('Garruk')}));
@@ -765,7 +773,8 @@ for(const scenario of [
       }
       expect(encounterCommands).toEqual([]);
       expect(errors).toEqual([]);
-      await info.attach('we004-search-receipt',{body:JSON.stringify({before,after:await page.evaluate(suppressedSearchState),encounterCommands}),contentType:'application/json'});
+      const searchCards=scenario.search==='SD014'?await page.evaluate(smugglerStashSearchCards):undefined;
+      await info.attach('we004-search-receipt',{body:JSON.stringify({before,after:await page.evaluate(suppressedSearchState),encounterCommands,searchCards}),contentType:'application/json'});
     }finally{if(peer)await peer.close();}
   });
 }
@@ -794,13 +803,23 @@ for(const scenario of preDrawSearchCases)for(const online of [false,true]){
         const read=async()=>peer?suppressedSearchState((await canonical(peer)).game):page.evaluate(suppressedSearchState);
         await expect.poll(read).toEqual(beforeSetup);
         await expect.poll(()=>page.evaluate(suppressedSearchState)).toEqual(beforeSetup);
+        const beforeTravelCards=scenario.search==='SD014'?await page.evaluate(smugglerStashSearchCards):undefined;
+        if(beforeTravelCards){
+          expect(beforeTravelCards).toEqual(paidSmugglerStash);
+          if(peer)expect(smugglerStashSearchCards((await canonical(peer)).game)).toEqual(paidSmugglerStash);
+        }
         expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(0);
         await page.locator('#resolveEnc').click();
         await page.waitForFunction(()=>!pEnc);
         const after=await read();
         expect(after).toMatchObject({gold:beforeSetup.gold,potionCount:beforeSetup.potionCount,searches:1,encDiscard:[{id:'EN030'}]});
         expect(errors).toEqual([]);
-        await info.attach('predraw-search-receipt',{body:JSON.stringify({before,beforeSetup,after}),contentType:'application/json'});
+        const afterTravelCards=scenario.search==='SD014'?await page.evaluate(smugglerStashSearchCards):undefined;
+        if(afterTravelCards){
+          expect(afterTravelCards).toEqual(paidSmugglerStash);
+          if(peer)expect(smugglerStashSearchCards((await canonical(peer)).game)).toEqual(paidSmugglerStash);
+        }
+        await info.attach('predraw-search-receipt',{body:JSON.stringify({before,beforeSetup,after,beforeTravelCards,afterTravelCards}),contentType:'application/json'});
       }finally{if(peer)await peer.close();}
     });
 }
