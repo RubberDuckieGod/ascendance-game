@@ -3583,6 +3583,91 @@ for(const scenario of [
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+for(const scenario of [
+ {id:'SD052',site:caveSearchSite,status:'Slowed',recipients:['Aldric','Lyra']},
+ {id:'SD052',site:recoveryRiverSearchSite,status:'Slowed',recipients:['Aldric'],remote:true},
+ {id:'SD052',site:caveSearchSite,status:'Slowed',recipients:['Aldric','Lyra'],prior:true},
+ {id:'SD052',site:caveSearchSite,status:'Slowed',recipients:['Aldric','Lyra'],legacy:true},
+ {id:'SD052',site:regionalEncounterSites.FOREST,status:'Slowed',ineligible:true},
+])test(`SD052 paid Search Condition at ${scenario.site.name}${scenario.prior?' with an existing grant':scenario.legacy?' from a saved active turn':''}`,
+ {timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-condition-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-CONDITION',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const ack=(command,type)=>assert.equal(command.type,type,command.data.reason);
+ async function join(){
+  child=await start(dir,port,{confirmListeningChild:true});
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,scenario,'Q009','WE003');
+  if(scenario.remote){g.lyra.x=1;g.tiles['1,0']={...regionalEncounterSites.FOREST,revealed:true,visited:true,enemies:[]};}
+  if(scenario.prior){g.lyra.conditions=['Slowed'];g.lyra.statusDurations33628={Slowed:{source:'earlier-effect',duration:'Until removed.',round:1}};}
+  if(scenario.legacy){
+   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
+    started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},
+    passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+   g.statusActivation33627={start:'saved-short-start-token'};
+  }
+  g.encDeck=[regionalEncounterCards.catalog(g).find(card=>card.id==='EN001')];g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await join();ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND_ACK');
+  const drawn=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[scenario.id]});
+  ack(drawn,'EXPLORATION_COMMAND_ACK');
+  if(scenario.ineligible){
+   assert.equal(drawn.data.result.noEligible,true);assert.equal(drawn.data.turn.actions.Aldric,3);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);return;
+  }
+  assert.equal(drawn.data.result.pending.card.id,scenario.id);assert.equal(drawn.data.turn.actions.Aldric,2);
+  const command={id:'exact-search-condition'};
+  ack(await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command),'EXPLORATION_COMMAND_REJECTED');
+  const reserved=read();fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+   ack(failed,'EXPLORATION_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/i);
+   assert.deepEqual(read(),reserved);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const resolved=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  ack(resolved,'EXPLORATION_COMMAND_ACK');
+  assert.deepEqual(resolved.data.result.conditionSearch1061,scenario.recipients);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const settled=read().game;
+  assert.equal(settled.tiles['0,0'].searchCount,1);assert.equal(settled.actions,2);
+  assert.deepEqual(settled.partySearchDiscard1058.map(card=>card.id),[scenario.id]);
+  assert.deepEqual(settled.encDeck.map(card=>card.id),['EN001']);
+  for(const name of ['Aldric','Lyra']){
+   const unit=statusRules.body(settled,name),affected=scenario.recipients.includes(name);
+   assert.equal(statusRules.has(unit,scenario.status),affected);
+   if(affected)assert.ok(unit.statusDurations33628[scenario.status].sources.some(source=>source.source===scenario.id));
+  }
+  actor.close();peer.close();await stop(child);await join();
+  assert.equal(statusRules.has((await peer.canonical()).data.game,scenario.status),true);
+  ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND_ACK');
+  ack(await actor.rpc('TURN_COMMAND','PASS'),'TURN_COMMAND_ACK');
+  assert.equal(statusRules.has(read().game,scenario.status),true);
+  ack(await peer.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND_ACK');
+  const from=[actor.messages.length,peer.messages.length];
+  ack(await peer.rpc('TURN_COMMAND','PASS'),'TURN_COMMAND_ACK');
+  assert.equal(statusRules.has(read().game.lyra,'Slowed'),!!scenario.prior);
+  const job=(await Promise.race([actor.wait(from[0],message=>message.type==='ROUND_RESOLVE'),
+   peer.wait(from[1],message=>message.type==='ROUND_RESOLVE')])).data;
+  const worker=job.resolverRole==='Lyra'?peer:actor,state=(await worker.canonical()).data;
+  Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+  const rolled=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+   beforeDigest:job.beforeDigest,fromRound:1,state}),message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+  ack(rolled,'ROUND_RESOLVE_ACK');
+  ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN',{round:2}),'TURN_COMMAND_ACK');
+  assert.equal(statusRules.has(read().game,'Slowed'),true);
+  ack(await actor.rpc('TURN_COMMAND','PASS',{round:2}),'TURN_COMMAND_ACK');
+  assert.equal(statusRules.has(read().game,'Slowed'),false);
+  if(scenario.prior)assert.deepEqual(read().game.lyra.statusDurations33628.Slowed.sources.map(source=>source.source),['earlier-effect']);
+  t.diagnostic(JSON.stringify({row:scenario.id,site:scenario.site.id,recipients:scenario.recipients,
+   ownerExpiredAfterNextTurn:true,otherExpiredOnce:true,heldThroughRestart:true,rollback:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 const prisonerMessagePens={id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Outdoor','Prison']};
 for(const scenario of [
  {site:encampmentSearchSite,quest:'Q006',event:'WE002',gain:true},

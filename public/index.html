@@ -5405,6 +5405,9 @@ function searchStartEncounter(state,c,mod=0,after=null){
 const _resolveEnc319=resolveEnc;resolveEnc=function(){let after=g.searchEncounterAfter;g.searchEncounterAfter=null;_resolveEnc319();if(after){if(after.gold){g.gold+=after.gold;log(`SEARCH FOLLOW-UP: +${after.gold} Gold.`)}if(after.loot)for(let i=0;i<after.loot;i++)drawLootForHero(after.hero||controlledHero(),{tags:['Exploration']});render()}}
 function searchRevealNote(c){log(`${c.name}: connected unrevealed-Location inspection/reveal is recorded, but the current scenario map draws locations through the Explore placement interface; no location is auto-placed or Reveal Effect invented.`)}
 function drawSearchLootForHero(hero,tile,tags=[]){return drawLootForHero(hero,{tile,tags:['Exploration',...tags]})}
+function describeSearchCondition1061(card,recipients){
+ for(const hero of recipients)log(`${card.name}: ${heroDisplayName(hero)} gains Slowed.`);
+}
 function chooseSearchGoldInspection1061(rules,id){
  const offer=rules.inspect(g,id);
  if(!offer)return null;
@@ -5436,6 +5439,12 @@ function chooseSearchDeckInspection1061(id){
  return {expected,order};
 }
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
+ const extras=window.ascPartyResourceExtras1058;
+ if(extras?.handlesSearchCondition(id)){
+  const recipients=extras.applySearchCondition(g,id,key(state.x,state.y),{gain:addHeroCondition});
+  describeSearchCondition1061(c,recipients);
+  return null;
+ }
  const searchRewards=window.ascSearchGoldRewards1061;
  if(searchRewards?.handles(id)){
   searchRewards.applyInspection(g,id,chooseSearchGoldInspection1061(searchRewards,id));
@@ -5474,7 +5483,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
   trigger={mod:0};break;
  }
  case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
- case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
+ case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD064':case'SD065':case'SD067':trigger={mod:0};break;case'SD066':trigger={mod:-1};break;
  case'SD068':trigger={mod:0};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;
@@ -5808,7 +5817,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||
-   c.id===rules?.alcoveId||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD039'].includes(c.id)))
+   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD039'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
@@ -12012,7 +12021,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }
    if(cardKey(pSearch.card)==='SD004')return resolveOldSupplyCrate();
    if(cardKey(pSearch.card)==='SD001')return resolveHiddenCache();
-   const searchId=cardKey(pSearch.card);
+   const searchCard=pSearch.card,searchId=cardKey(searchCard);
    if(window.ascSearchPackCache1061?.handles(searchId))return resolvePackCache1061(packChoice);
    const searchRewards=window.ascSearchGoldRewards1061;
    if(searchRewards?.handles(searchId)&&!searchRewards.beforeTravel(searchId)){
@@ -12105,6 +12114,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      log(`${name}: ${heroDisplayName(row.hero)} suffers ${row.amount} damage ignoring Armor.`);
     }
     if(actions)log(`${name}: ${heroDisplayName(searchingHero)} ${actions>0?'gains':'loses'} ${Math.abs(actions)} Action.`);
+    return true;
+   }
+   if(ack.result?.conditionSearch1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.exploration)apply(ack.exploration,'search-condition');
+    describeSearchCondition1061(searchCard,ack.result.conditionSearch1061);
     return true;
    }
    let queuedEncounter=null,deferredState=false;const startNow=window.startEncounter,scheduleNow=window.mpScheduleState;

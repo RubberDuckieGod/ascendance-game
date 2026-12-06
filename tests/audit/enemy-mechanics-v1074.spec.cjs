@@ -4655,6 +4655,50 @@ const searchReferences=[
  {card:'SD049',site:'L005',name:'Rotten Floorboards on the final Action',start:1,remaining:0,hp:8,peerHp:7},
  {card:'SD051',site:'L005',name:'Falling Debris on the final Action',start:1,remaining:0,hp:8,peerHp:6},
 ];
+for(const multi of [false,true])test(`SD052 ${multi?'room':'solo'} native paid Search follows its printed Condition expiry`,async({browser},info)=>{
+ const scenario={id:'SD052',site:'L012',status:'Slowed'};
+ const room=await setup(browser,{party:['Aldric','Lyra','Rowan'],threeClients:true,searchCard:scenario.id,searchLocation:scenario.site,
+  encounterCard:'EN001',heroes:{Rowan:{key:'1,0'}}},multi);
+ const [owner]=room.pages;
+ const snapshot=page=>page.evaluate(({status})=>({round:g.round,actions:heroActionCount('Aldric'),searches:g.tiles['0,0'].searchCount,
+  affected:partyHeroes().filter(hero=>ascStatusRules33627.has(ascStatusRules33627.body(g,hero),status)),
+  discard:(g.partySearchDiscard1058||[]).map(card=>card.id),encounters:g.encDeck.map(card=>card.id)}),scenario);
+ const finishPlayedRound=async()=>{
+  if(multi)return finishRound(room);
+  const round=await owner.evaluate(()=>g.round);
+  for(const hero of room.party){
+   await owner.evaluate(({hero,round})=>{
+    if(g.round!==round)return;
+    if(controlledHero()!==hero)switchHero(hero);
+    passHero32521();
+   },{hero,round});
+  }
+  await owner.waitForFunction(previous=>g.round===previous+1&&g.phase==='Hero Phase',round);
+ };
+ try{
+  const before=await snapshot(owner);
+  expect(before).toEqual({round:3,actions:3,searches:0,affected:[],discard:[],encounters:['EN001']});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(id=>pSearch?.card?.id===id,scenario.id);
+  await owner.locator('#resolveSearch').click();
+  const after={...before,actions:2,searches:1,affected:['Aldric','Lyra'],discard:[scenario.id]};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(after);
+  if(multi){
+   const canonicalGame=await canonical(owner);
+   expect(canonicalGame.conditions).toContain(scenario.status);
+   expect(canonicalGame.partySearchDiscard1058.map(card=>card.id)).toEqual([scenario.id]);
+  }
+  await reload(room);
+  await expect.poll(()=>snapshot(owner)).toEqual(after);
+  await finishPlayedRound();
+  const next=await snapshot(owner);
+  expect(next).toMatchObject({round:4,affected:['Aldric'],discard:[scenario.id],encounters:['EN001']});
+  if(multi)await claim(room,'Aldric');
+  await finishPlayedRound();
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toMatchObject({round:5,affected:[]});
+  await info.attach('paid-search-conditions-and-turn-expiry',{body:JSON.stringify({before,after,next},null,2),contentType:'application/json'});
+ }finally{await room.close();}
+});
 function inspectSearchReference(game=g){
  return {location:game.tiles['0,0'].id,searches:game.tiles['0,0'].searchCount,
   actions:game.roomAuthority3300?.actions?.Garruk??game.heroRuntimeStates.Garruk.actions,armor:game.equipped.Garruk.Armor,
