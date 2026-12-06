@@ -830,6 +830,10 @@ function broadcastTurn3300(r,rn,extra={}){const data={...turnPublic3300(r),...ex
 function pruneProcessed3300(r){if(!r.processedCommands3300)r.processedCommands3300=new Map();while(r.processedCommands3300.size>1500){const first=r.processedCommands3300.keys().next().value;r.processedCommands3300.delete(first)}}
 function commandSeen3300(r,id){return !!id&&r.processedCommands3300?.has(id)}
 function rememberCommand3300(r,id,result){if(!id)return;if(!r.processedCommands3300)r.processedCommands3300=new Map();r.processedCommands3300.set(id,result||true);pruneProcessed3300(r)}
+function unresolvedAncientRuinsReveal3305(g,hero,tile){
+ return tile?.id==='L005'&&tile.revealResolved===false&&tile.revealingHero33627===hero&&
+  tile.revealedRound33627===Number(g.round||1);
+}
 function autoCompleteSpentHero3300(r,settledHero=null){
  if(aldricGrantPending1061(gameFromRoom3300(r)))return false;
  const t=ensureTurnAuthority3300(r),g=gameFromRoom3300(r);if(!t||!g||t.phase!=='Hero Phase'||t.resolving||!t.turnHero)return false;
@@ -837,6 +841,7 @@ function autoCompleteSpentHero3300(r,settledHero=null){
  if(scoutCompass1061.candidate(g,h))return false;
  if(currentGarrukStatusOffer1061(r)?.extraTurnSource)return false;
  if(merchantTerrain33627.hasLostMerchantChoice(g,h))return false;
+ if(Object.values(g.tiles||{}).some(tile=>unresolvedAncientRuinsReveal3305(g,h,tile)))return false;
  if(Number(t.actions?.[h]||0)>0||t.pendingByHero?.[h]||lucienStorm1061.pending(g,h)||noWitnesses1061.pending(g,h)||kaelBeyond1061.pending(g,h)||garrukRampage1061.current(g,h)||drivingAssault1061.current(g,h)||garrukTitan1061.pending(g,h)||garrukFury1061.pending(g,h)||runicRealityPending1061(g,h)||roomPending[h]||resourceRollPending1058(g)||firstVisit1061.blocking(g,h)||searchShortcut1061.canMove(g,h)||searchShortcut1061.pathfinderCanMove(g,h)||quickStrike1061.moves(g,h).length||wandShadows1061.offer(g,h)||worldTreeBow1061.pending(g,h))return false;
  if(h==='Kael'&&!kaelSequence1061.offer(g,h,{turnHero:h,room:true}).error)return false;
  const nightKey=`${h}:EQ044:${mechanics33621.encounter(g)}`;
@@ -8415,7 +8420,7 @@ function drawSearch3305(r,hero,cmd){
  const pending={kind:'search',hero,round:Number(g.round||1),tileKey,free:!!cmd.free,consumeSearch,source:String(cmd.source||'Search')};
  // Ancient Ruins can be Searched by the revealing Hero while they remain at the Explore origin.
  const ruinsRevealSearch=cmd.free===true&&consumeSearch&&pending.source==='Forgotten Remains'&&revealed&&
-  tile.id==='L005'&&tile.revealingHero33627===hero&&tile.revealedRound33627===pending.round&&tile.revealResolved===false;
+  unresolvedAncientRuinsReveal3305(g,hero,tile);
  if(scatteredDebris1061.applies(tile,consumeSearch)){
   if(!local)return {error:'Search Old Battlefield at the searching Hero’s current Location.'};
   const site=scatteredDebris1061.site(tile);
@@ -12633,7 +12638,8 @@ wss.on('connection',ws=>{
    if(result?.combatChanged)broadcastCombat3301(r,rn,{reason:'encounter-resolve',by:hero});
    if(result?.combatChanged&&encounterEffects1070.pendingWolfRiderSweep(gameFromRoom3300(r)))announceEnemyActivation1074(r,rn,ws);
    // If resolving/cancelling/placing this prompt was the final blocker, immediately re-check the room.
-   if(scoutCancel||mapOrder||tomeChoice||['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_RESOLVE','SEARCH_CANCEL','ENCOUNTER_RESOLVE','FIRST_VISIT'].includes(op))setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'exploration-prompt-cleared'),0);
+   if(scoutCancel||mapOrder||tomeChoice||op==='REVEAL_RESOLVE'&&revealReceipt33627&&revealTile33627.id==='L005'&&result?.changed||
+      ['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_RESOLVE','SEARCH_CANCEL','ENCOUNTER_RESOLVE','FIRST_VISIT'].includes(op))setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'exploration-prompt-cleared'),0);
    return;
   }
   if(m.type==='REQUEST_CAMPAIGN_AUTH'){restoreClaims3321(r);send(ws,{type:'CAMPAIGN_AUTH_STATE',room:rn,from:'SERVER',data:syncCampaignAuthority3321(r,rn,r.latestState)||null});return}

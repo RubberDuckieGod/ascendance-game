@@ -11295,6 +11295,22 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    for(const field of ['caltrops','traps','wellStockedCabinUsed'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
  }
  function ownPending(){return roomPending?.[mpRole]||null}
+ let ruinsRevealRetryTimer1061;
+ function scheduleAncientRuinsReveal1061(){
+   if(ruinsRevealRetryTimer1061)return;
+   // A normal placement resolves its Reveal synchronously. This check also restores it on rejoin.
+   ruinsRevealRetryTimer1061=setTimeout(()=>{
+    ruinsRevealRetryTimer1061=null;
+    const turn=window.ascRoomTurn33618?.state();
+    if(!remote()||turn?.turnHero!==mpRole||turn.phase!=='Hero Phase'||Number(turn.round)!==Number(g.round)||
+       pLoc||pSearch||pEnc||ownPending()||waitingSearch)return;
+    const found=Object.entries(g.tiles||{}).find(([,tile])=>tile.id==='L005'&&tile.revealResolved===false&&
+     !tile.firstReveal33627&&tile.revealingHero33627===mpRole&&tile.revealedRound33627===turn.round);
+    if(!found)return;
+    const [tileKey,tile]=found,[x,y]=tileKey.split(',').map(Number);
+    resolveLocationReveal(tile,x,y,mpRole);
+   },0);
+ }
  window.ascRoomScoutKitPending1061=()=>scoutKitRoomMode1061()&&scoutKitRoomScope1061===mpRoom&&ownPending()?.kind==='scoutKit1061';
  window.ascRoomTrackingMapPending1061=()=>scoutKitRoomMode1061()&&scoutKitRoomScope1061===mpRoom&&ownPending()?.kind==='scoutTrackingMap1061';
  function restoreRoomScoutKit1061(pending){
@@ -11412,7 +11428,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
      scoutKitRoomScope1061=mpRoom;
      window.ascScoutCompassRuntime1061?.sync(data.pathfinder1061,data.round);
-     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintScatteredDebris1061();paintPackSearchChoice1061();paintRationsOffer1061();paintHopeOffer1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
+     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintScatteredDebris1061();paintPackSearchChoice1061();paintRationsOffer1061();paintHopeOffer1061();scheduleAncientRuinsReveal1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
@@ -12050,7 +12066,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(m?.room===mpRoom&&m.type==='EXPLORATION_COMMAND_REJECTED'){
      const req=requests.get(m.data?.id);const payload={...m.data,rejected:true};if(req){requests.delete(m.data.id);req.resolve(payload)}if(m.data?.exploration)apply(m.data.exploration,'exploration-rejected');diag('EXPLORATION_COMMAND_REJECTED_3305',{id:m.data?.id,op:m.data?.op,reason:m.data?.reason});return;
    }
-   const out=handleBefore.apply(this,arguments);if(m?.room===mpRoom&&m.type==='RESOURCE_STATE'&&pSearch?.packChoice1061)paintPackSearchChoice1061();if(m?.room===mpRoom&&['ROOM_STATE','STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','ROUND_RESOLVE_ACK'].includes(m.type))setTimeout(()=>{if(remote())sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{})},0);return out;
+   const out=handleBefore.apply(this,arguments);if(m?.room===mpRoom&&m.type==='TURN_STATE')scheduleAncientRuinsReveal1061();if(m?.room===mpRoom&&m.type==='RESOURCE_STATE'&&pSearch?.packChoice1061)paintPackSearchChoice1061();if(m?.room===mpRoom&&['ROOM_STATE','STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','ROUND_RESOLVE_ACK'].includes(m.type))setTimeout(()=>{if(remote())sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{})},0);return out;
  };
  function bindRoomExplorationUi3306(){
    // Several legacy buttons captured old function objects during initial page boot. Rebind

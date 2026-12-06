@@ -2760,3 +2760,60 @@ for(const online of [false,true])signalTest(`SD010 actual Ancient Ruins Reveal f
     body:JSON.stringify({online,dialogs,before,pending,restored:await (peer??page).evaluate(journalAtRuinsView)})});
   }finally{if(peerContext)await peerContext.close()}
  });
+
+for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal resumes ${accepts?'Journal Search':'decline'} after owner rejoin`,
+ async({page,browser,server},info)=>{
+  const errors=[],peerContext=await browser.newContext(),peer=await peerContext.newPage();
+  const hostContext=page.context(),file=path.join(server.dir,room+'.json'),dialogs=[];
+  let resumed;
+  const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  try{
+   await open(page,server.url,errors,dialog=>{
+    if(dialog.type()==='confirm'&&dialog.message().startsWith('Forgotten Remains'))return Promise.resolve();
+   });
+   await open(peer,server.url,errors);
+   const initial=await seed(page,{search:'SD010',location:'L003',online:true,actions:1,searchLimit:1,
+    nextSearch:['SD001','SD002','SD003']});
+   initial.game.pool=await page.evaluate(()=>{
+    const ruins=g.pool.find(tile=>tile.id==='L005');
+    if(!ruins)throw Error('Q003 must supply its printed Ancient Ruins.');
+    g.pool=[ruins];return structuredClone(g.pool);
+   });
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await join(page,'Garruk');await join(peer,'Rowan');
+   const before=await page.evaluate(journalAtRuinsView);
+   expect(before).toMatchObject({actions:1,position:[0,0],originSearches:0,ruins:null,search:['SD010','SD001','SD002','SD003']});
+   await page.locator('#explore').click();await page.waitForFunction(()=>pLoc?.id==='L005');
+   const firstOffer=page.waitForEvent('dialog');
+   const placement=page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click().catch(()=>null);
+   expect((await firstOffer).message()).toContain('Forgotten Remains: immediately Search Ancient Ruins');
+   expect(saved().roomAuthority3300).toMatchObject({turnHero:'Garruk',actions:{Garruk:0}});
+   expect(saved().tiles['1,0'].revealResolved).toBe(false);
+   await page.close();await placement;
+   resumed=await hostContext.newPage();
+   await open(resumed,server.url,errors,dialog=>{
+    const message=dialog.message();
+    if(!/^(Forgotten Remains|Traveler’s Journal)/.test(message))return;
+    dialogs.push(message);
+    return accepts?dialog.accept():dialog.dismiss();
+   });
+   await join(resumed,'Garruk');
+   if(accepts){
+    await expect(resumed.locator('#searchName')).toHaveText("Traveler's Journal");
+    await expect.poll(()=>saved().roomAuthority3300.turnHero).toBe('Garruk');
+    await resumed.locator('#resolveSearch').click();
+   }
+   await expect.poll(()=>saved().roomAuthority3300.turnHero).toBeNull();
+   const final=saved();
+   expect(final.roomAuthority3300.round).toBe(10);
+   expect(final.tiles['1,0']).toMatchObject({searchCount:Number(accepts),revealResolved:true});
+   expect(final.heroRuntimeStates.Garruk).toMatchObject({actions:0,x:0,y:0});
+   expect(final.searchDeck.map(card=>card.id)).toEqual(accepts?['SD002','SD001','SD003']:before.search);
+   expect((final.partySearchDiscard1058||[]).map(card=>card.id)).toEqual(accepts?['SD010']:[]);
+   expect(dialogs).toHaveLength(accepts?2:1);expect(dialogs[0]).toContain('Forgotten Remains: immediately Search Ancient Ruins');
+   if(accepts)expect(dialogs[1]).toContain('1. Hidden Cache\n2. Forgotten Coin Purse');
+   expect(errors).toEqual([]);
+   await info.attach('last-action-ancient-ruins-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({accepts,before,dialogs,final:await peer.evaluate(journalAtRuinsView,final),released:true,round:10})});
+  }finally{if(resumed)await resumed.close();await peerContext.close()}
+ });
