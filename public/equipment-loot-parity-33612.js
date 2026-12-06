@@ -108,10 +108,8 @@ function basicWeaponFollowUpKind1061(hero,card){
  if(card){
   const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
   const paid=globalThis.ascHealingSummonsRules33627?.grandReceipt(game,hero);
-  if(hero!=='Mira'||card.id!=='H010-001'||!paid?.attack1069||paid.card.uid!==card.uid)return null;
-  if(status?.wearWeapon(game,hero,'EQ041')&&!twinStrikeUsed1061(hero)&&
-     !globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,'EQ041'))return 'twinfang-precision-bolt';
-  return !hosted&&status?.wearWeapon(game,hero,'EQ011')?'vanguard-cleave':null;
+  return !hosted&&hero==='Mira'&&card.id==='H010-001'&&paid?.card.uid===card.uid&&
+   status?.wearWeapon(game,hero,'EQ011')?'vanguard-cleave':null;
  }
  if(status?.wearWeapon(game,hero,'EQ011'))return 'vanguard-cleave';
  if(status?.wearWeapon(game,hero,'EQ041')&&!twinStrikeUsed1061(hero))return 'twinfang-blades';
@@ -140,13 +138,13 @@ function resolveTwinStrike1061(hero,target,previous,namedBasic=false){
  if(!namedBasic&&globalThis.ascHealingSummonsRules33627?.ordinaryFreeMoves1061(G(),hero).length&&
     confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(hero,'Flurry',1);
 }
-function chooseBasicTwinStrike1061(hero,primary,attempt,retainedAttack){
+function chooseBasicTwinStrike1061(hero,primary,attempt){
  const status=globalThis.ascStatusRules33627;
  const available=()=>curTile(hero)===primary.t&&globalThis.livingEnemies?.(primary.t).includes(primary.en)&&
   !status.isConcealed(primary.en)?[primary]:[];
  return chooseBasicWeaponAttack1061(hero,primary,attempt,{weapon:'EQ041',available,resolve:resolveTwinStrike1061,
   eligible:()=>!twinStrikeUsed1061(hero),title:'Twinfang Blades — Twin Strike',decline:'Decline Twin Strike',
-  message:'Make a second Attack against the same Enemy at −1 Damage.',retainedAttack});
+  message:'Make a second Attack against the same Enemy at −1 Damage.'});
 }
 function resolveCleave1061(hero,target,previous,namedBasic=false){
  const inFlight=hero+':EQ011';
@@ -178,17 +176,6 @@ function holdsPaidCleaveDefeat1061(hero,card,primary){
  const attempt=basicWeaponFollowUp1061;
  return attempt?.game===G()&&attempt.hero===hero&&attempt.paid?.card.id===card?.id&&
   attempt.paid.card.uid===card.uid&&cleaveTargets1061(hero,primary).length>0;
-}
-function finishPaidTwinStrike1061(hero,receipt,finish){
- const attempt=basicWeaponFollowUp1061;
- if(attempt?.game!==G()||attempt.hero!==hero||attempt.paid!==receipt||attempt.followUp.weaponKind!=='twinfang-precision-bolt')return;
- const twin=attempt.twin;
- const resolved=twin?chooseBasicTwinStrike1061(hero,twin.primary,attempt,twin.attack):Promise.resolve();
- return resolved.then(result=>{
-  if(result===false)return false;
-  attempt.followUp.releasing=true;
-  return finish();
- });
 }
 function finishPaidCleave1061(hero,receipt,finish){
  const attempt=basicWeaponFollowUp1061;
@@ -564,12 +551,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
     !equipmentFollowupsInFlight.has(h+':EQ041')&&!twinStrikeUsed1061(h)){
   const named=basicWeaponFollowUp1061;
   if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicTwinStrike1061(h,q,named);
-  if(named?.hero===h&&named.game===G()&&named.followUp.weaponKind==='twinfang-precision-bolt'&&
-     named.paid.card.id===c.id&&named.paid.card.uid===c.uid){
-   if(curTile(h)===q.t&&!globalThis.ascStatusRules33627.isConcealed(en))
-    named.twin={primary:q,attack:globalThis.ascEnemyRuntime1074.retainBasicAttackFrame1061(target=>resolveTwinStrike1061(h,target,en,true))};
-   return;
-  }
   if(confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`))
    resolveTwinStrike1061(h,q,en);
  }
@@ -588,7 +569,7 @@ function installAttackPipeline(){
  globalThis.equipmentGrantedAttack33621=freeBasic33612;
  globalThis.equipmentDragonsteelAttack1061=dragonsteelAttack;
  globalThis.ascBasicWeaponFollowUp1061={kind:basicWeaponFollowUpKind1061,resolve:runBasicWeaponFollowUp1061,
-  holdsPaidCleaveDefeat1061,finishPaidCleave1061,finishPaidTwinStrike1061,
+  holdsPaidCleaveDefeat1061,finishPaidCleave1061,
   waiting:game=>!!game&&waitingWeaponFollowUp1061===game,
   release:game=>{if(waitingWeaponFollowUp1061===game)waitingWeaponFollowUp1061=null}};
  // Basic Attack gets its own equipment channel so the combat log does not mislabel Equipment as a Hero Card.
