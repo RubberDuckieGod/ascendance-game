@@ -15,6 +15,38 @@ for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('EN008 Severity 3–4 offers the donation and resolves exactly 10 Gold for 1 Reputation',()=>{
+ const refugees=card('EN008');
+ for(const severity of [3,4]){
+  const g=fixture(refugees),p=pending(refugees,severity);
+  g.gold=10;g.reputation=2;
+  const before=structuredClone(g),offer=E.resolve(g,p,{},env);
+  assert.deepEqual(offer.choice.options,[{value:'pay',label:'Give 10 Gold for +1 Reputation'},
+   {value:'continue',label:'Continue without giving Gold'}]);
+  assert.deepEqual(g,before);
+  const accepted=E.resolve(g,p,{'refugee-donation':'pay'},env);
+  assert.equal(accepted.game.gold,0);
+  assert.equal(accepted.game.reputation,3);
+  assert.deepEqual(accepted.game.encDiscard,[refugees]);
+  assert.deepEqual(accepted.result.spawned,[]);
+  assert.match(E.resolve(accepted.game,p,{'refugee-donation':'pay'},env).error,/already resolved/);
+  const declined=E.resolve(g,p,{'refugee-donation':'continue'},env);
+  assert.equal(declined.game.gold,10);
+  assert.equal(declined.game.reputation,2);
+  assert.deepEqual(declined.game.encDiscard,[refugees]);
+ }
+});
+test('EN008 refuses a stale donation after the party drops below 10 Gold',()=>{
+ const refugees=card('EN008'),g=fixture(refugees),p=pending(refugees,3);
+ g.gold=9;
+ const before=structuredClone(g);
+ assert.match(E.resolve(g,p,{'refugee-donation':'pay'},env).error,/available option/);
+ assert.deepEqual(g,before);
+ const result=E.resolve(g,p,{},env);
+ assert.equal(result.game.gold,9);
+ assert.deepEqual(result.game.encDiscard,[refugees]);
+ for(const severity of [1,5,7])assert.equal(E.supports(pending(refugees,severity)),false);
+});
 test('EQ142 Oasis Echo recovery does not spend the exploring Hero’s Pilgrim Symbol',()=>{
  const oasis=card('EN096'),g=fixture(oasis);
  g.equipped.Aldric={Accessory:['EQ142']};
