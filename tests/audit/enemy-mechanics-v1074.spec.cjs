@@ -8841,3 +8841,93 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Static
   await info.attach('eq015-drowning-toll-paid-reprisal',{contentType:'application/json',body:JSON.stringify({before,payment,after:await read(owner),offers})});
  }finally{await room.close()}
 });
+
+test('EQ015 room native paid Static Reprisal follows Barrier, Tidal Pull and Caltrops at three connections',async({browser},info)=>{
+ const room=await setup(browser,{
+  party:['Vaelis','Malachar'],turnActions:{Vaelis:1,Malachar:1},
+  heroes:{Vaelis:{key:'0,0'},Malachar:{key:'0,0'}},equipped:{Vaelis:{Weapon:'EQ034',Armor:'EQ081'},Malachar:{Weapon:'EQ015'}},
+  cards:{Vaelis:['H004-007'],Malachar:['H011-018']},deckCards:{Malachar:['H011-001','H011-002','H011-003','H011-004','H011-005']},
+  tiles:{'0,0':{traits:['Arcane']},'3,0':{caltrops:1}},activeEncounterToken:'eq015-native-trident-caltrops',
+  enemies:[{id:'E034',key:'2,0',patch:{hp:7,max:7,armor:1,move:0,attack:8}}],
+ },true);
+ const [vaelis,malachar]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,hero=W.S.body(g,'Malachar'),caster=W.S.body(g,'Vaelis');
+  const source=W.all(g).find(row=>W.enemyId(row.en)==='E034');
+  return {hp:hero.hp,actions:hero.actions,barrierActions:caster.actions,held:hero.hand.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   discard:hero.discard.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   barrierDiscard:caster.discard.filter(card=>card.id==='H004-007').map(card=>card.uid),caltrops:g.tiles['3,0'].caltrops||0,
+   target:{id:source?.en.roomEnemyId3301,key:source?.key,hp:source?.en.hp,effectiveArmor:source&&source.en.armor+W.enemyArmor(g,source.en)},
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ });
+ try{
+  const before=await read(malachar),[cardUid]=before.held;
+  expect(before).toMatchObject({caltrops:1,actions:1,barrierActions:1,target:{key:'2,0',hp:7,effectiveArmor:1},uses:[]});
+  const round=finishRound(room),barrier=vaelis.locator('#reactionOverlay'),reprisal=malachar.locator('#reactionOverlay');
+  await expect(barrier).toContainText('attacks Malachar in Vaelis’s Location');
+  await expect(reprisal).toBeHidden();
+  await barrier.getByRole('button',{name:'Play Arcane Barrier (1 Action)',exact:true}).click();
+  await expect(barrier).toContainText('Tidal Pull');
+  await barrier.getByRole('button',{name:'Push to Enemy rules road 3',exact:true}).click();
+  await expect(reprisal).toContainText('Crossbow Thug damaged Malachar');
+  await expect(barrier).toBeHidden();
+  const landed=await read(vaelis);
+  expect(landed).toMatchObject({caltrops:0,barrierActions:0,actions:1,target:{id:before.target.id,key:'3,0',hp:5,effectiveArmor:1}});
+  expect(landed.hp).toBeLessThan(before.hp);
+  await reprisal.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  await round;
+  const expected={caltrops:0,held:[],discard:[cardUid],target:{id:before.target.id,key:'3,0',hp:3,effectiveArmor:0},
+   uses:[{hero:'Malachar',enemyId:before.target.id,applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  expect(await vaelis.evaluate(()=>enemyAudit1074.reactions.filter(row=>row.id==='H011-018'))).toEqual([
+   {hero:'Malachar',id:'H011-018',accepted:true,before:1,after:0,inHand:false,inDiscard:true},
+  ]);
+  await reload(room,1);
+  await expect.poll(()=>read(malachar)).toMatchObject(expected);
+  await info.attach('paid-reprisal-tidal-caltrops',{contentType:'application/json',body:JSON.stringify({before,landed,after:await read(malachar)})});
+ }finally{await room.close()}
+});
+
+for(const [hero,id,label,cost,needsZero] of [
+ ['Kael','H009-018','Counter Strike',0,true],['Garruk','H012-018','Blood for Blood',1,false],['Lucien','H015-005','Riposte',1,true],
+])test(`EQ015 room native ${hero} ${label} spends Sundering on the approved Basic`,async({browser},info)=>{
+ const room=await setup(browser,{
+  party:['Aldric',hero],turnActions:{Aldric:1,[hero]:cost+1},
+  heroes:{Aldric:{key:'3,0'},[hero]:{key:'0,0',conditions:needsZero?[{name:'Barrier',remaining:2}]:[]}},
+  equipped:{[hero]:{Weapon:'EQ015'}},cards:{[hero]:[id]},activeEncounterToken:`eq015-native-${id}`,
+  enemies:[{id:'E001',patch:{hp:12,max:12,armor:2,move:0,attack:1}}],
+ },true);
+ const [worker,owner]=room.pages;
+ const read=page=>page.evaluate(({hero,id})=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,hero),target=g.tiles['0,0'].enemies[0];
+  return {hp:unit.hp,actions:unit.actions,held:unit.hand.filter(card=>card.id===id).map(card=>card.uid),
+   spent:unit.discard.filter(card=>card.id===id).map(card=>card.uid),
+   target:{id:target?.roomEnemyId3301,hp:target?.hp,effectiveArmor:target&&target.armor+W.enemyArmor(g,target)},
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ },{hero,id});
+ try{
+  await worker.evaluate(()=>{Math.random=()=>0;});
+  const before=await read(owner),[cardUid]=before.held;
+  expect(before).toMatchObject({actions:cost+1,target:{hp:12,effectiveArmor:2},uses:[]});
+  const round=finishRound(room),choice=owner.locator('#reactionOverlay');
+  await expect(choice).toContainText('Make a Basic Attack against it?');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  const afterHit=await read(worker);
+  if(needsZero)expect(afterHit.hp).toBe(before.hp);
+  else expect(afterHit.hp).toBeLessThan(before.hp);
+  await choice.getByRole('button',{name:`Use ${label} (${cost} Action${cost===1?'':'s'})`,exact:true}).click();
+  await round;
+  const proof=await worker.evaluate(hero=>enemyAudit1074.packets.find(packet=>
+   packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.sunderingBlow?.hero===hero)?.data,hero);
+  expect(proof).toMatchObject({enemyId:before.target.id,sunderingBlow:{hero,enemyId:before.target.id,applied:true}});
+  expect(proof.damage).toBeGreaterThan(0);
+  const expected={held:[],spent:[cardUid],target:{id:before.target.id,hp:12-proof.damage,effectiveArmor:1},
+   uses:[{hero,enemyId:before.target.id,applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const payment=await worker.evaluate(id=>enemyAudit1074.reactions.filter(row=>row.id===id),id);
+  expect(payment).toEqual([{hero,id,accepted:true,before:cost+1,after:1,inHand:false,inDiscard:true}]);
+  await reload(room,1);
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await info.attach('eq015-paid-basic-sundering',{contentType:'application/json',body:JSON.stringify({before,afterHit,payment,proof,after:await read(owner)})});
+ }finally{await room.close()}
+});

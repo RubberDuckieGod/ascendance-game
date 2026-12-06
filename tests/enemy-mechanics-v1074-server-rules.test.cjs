@@ -16617,3 +16617,183 @@ test('Sacrificial Power boosts the shared Q010 Fortress Basic Attack once',async
  assert.equal(normal.data.result.damage,1);
  assert.deepEqual((await b.canonical()).data.game.campaign.genericQuest.counters.ballistas,[1,2]);
 });
+
+for(const spentEarlier of [false,true])test(`EQ015 paid Static Reprisal follows Arcane Barrier and Tidal Pull at distance three ${spentEarlier?'after a prior Caltrops entry':'into fresh Caltrops'}`,async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js'),Trident=require('../public/trident-of-the-tides-1061.js');
+ const caster='Vaelis',hero='Malachar',ward={id:Barrier.cardId,uid:'tidal-chain-barrier',name:'Arcane Barrier',cost:1,speed:'Reaction'};
+ const card={id:'H011-018',uid:'tidal-chain-reprisal',name:'Static Reprisal',cost:1,speed:'Reaction'};
+ const token='tidal-paid-reprisal',field=W.steelBattleAxeField;
+ const {a,b,name}=await room('E034',{owner:caster,peer:hero,enemy:{hp:7,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[caster,hero];g.activeHero=caster;g.tiles['0,0'].traits=['Arcane'];
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);g.tiles['2,0'].edges.E=1;
+  g.tiles['3,0']={...copy(g.tiles['2,0']),edges:{W:1},enemies:[],caltrops:1};
+  if(spentEarlier){
+   g.tiles['3,0'].edges.E=1;
+   const prior={...C.byId.E001,enemyId:'E001',enemyUid1074:'earlier-caltrops-raider',hp:6,conditions:[]};
+   g.tiles['4,0']={...copy(g.tiles['3,0']),edges:{W:1},enemies:[prior],caltrops:0};
+  }
+  g.heroRuntimeStates={[caster]:{hp:10,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[ward],discard:[]},
+   [hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[caster]={Weapon:Trident.id,Accessory:[]};g.inventory[caster]=[];
+  g.equipped[hero]={Weapon:'EQ015',Accessory:[]};g.inventory[hero]=[];
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ game.phase='World Phase';
+ if(spentEarlier){
+  const prior=W.find(game,'earlier-caltrops-raider',false).en;
+  W.activationStart(game,prior);
+  assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:prior.roomEnemyId3301,fromKey:'4,0',toKey:'3,0'}),true);
+  assert.equal(prior.hp,5);
+  W.activationEnd(game,prior);
+ }
+ W.activationStart(game,enemy);
+ const turn=enemy.enemyState1074.activationToken,hitId=turn+'/1';
+ const request=(id,targetId,detail)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid:enemyId,...detail});
+ const reply=(id,targetId,detail)=>a.wait(request(id,targetId,detail),m=>m.data?.id===id);
+ const choose=async(id,owner,target,detail,option)=>{
+  const ownerAt=owner.messages.length,workerAt=request(id,target,detail);
+  const offer=(await owner.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+  assert.ok(offer.options.some(row=>row.id===option));
+  owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:option});
+  return (await a.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+ };
+ const barrierId='TIDAL-CHAIN-BARRIER';
+ await choose(barrierId,a,caster,{arcaneBarrier1061:{stage:'offer',cardUid:ward.uid,enemyId,
+  enemyKey:'2,0',defender:hero,hitId}},'barrier');
+ const chamber=Barrier.play(game,hero,ward.uid);
+ assert.ok(chamber);
+ const offer=await reply('TIDAL-CHAIN-BARRIER-HIT',caster,{arcaneBarrier1061:{stage:'settle',choiceId:barrierId,hitId,
+  resolved:true,enemyHp:7,heroHp:10}});
+ assert.equal(offer.data.tidalPullOffered,true,offer.data.reason);
+ const barrierProof=offer.data.arcaneBarrier1061;
+ const retaliation=Barrier.retaliate(game,enemy,{...chamber,enemyId,hitId},{vampiricTurn:turn});
+ assert.deepEqual(retaliation,barrierProof.retaliation);
+ assert.equal(enemy.hp,6);
+ game[Barrier.proofField]={[barrierId]:barrierProof};
+ const move=(await choose('TIDAL-CHAIN-EXACT-MOVE',a,caster,{phaseTidalPull1061:{sourceId:barrierId,enemyId}},'3,0')).phaseTidalPull1061;
+ const planned=Trident.record(game,caster,enemy,{eventId:`${barrierId}:tidal`,hpBefore:7,enemyTurn:turn});
+ assert.equal(Trident.decide(game,caster,{offerId:planned.id,destination:move.destination},{enemyTurn:turn}).moved,true);
+ game[Trident.phaseProofField]={[barrierId]:move};
+ const arrivalHp=spentEarlier?6:5;
+ assert.equal(enemy.hp,arrivalHp);assert.equal(game.tiles['3,0'].caltrops,0);
+ assert.equal(W.B.distance(W.context(game,enemy),'0,0',W.find(game,enemy,false).key),3);
+ const unit=game.heroRuntimeStates[hero],hit={heroHpBefore:8,heroHpAfter:7,heroKey:'0,0',enemyKey:'2,0',attackResolved:true};
+ const detail=details=>({postDamageCounter1061:{cardUid:card.uid,hitId,...details}});
+ await choose('TIDAL-CHAIN-REAL-REPRISAL',b,hero,detail({stage:'offer',hit}),'counter');
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:'tidal-actual-reprisal'};
+ const strike={enemyId,enemyHpBefore:arrivalHp,enemyHpAfter:arrivalHp-2,incoming:2,afterDamage:2,
+  beforeState:copy(enemy.enemyState1074),heroConditions:[],enemyConditions:copy(enemy.conditions),attack};
+ const settle=(id,receipt)=>reply(id,hero,detail({stage:'settle',strike:receipt}));
+ const staleHp=spentEarlier?4:6;
+ const rejected=await settle('TIDAL-CHAIN-WRONG-ARRIVAL-HEALTH',{...strike,enemyHpBefore:staleHp,enemyHpAfter:staleHp-2});
+ assert.equal(rejected.type,'ENEMY_CHOICE_REJECTED1074');
+ assert.match(rejected.data.reason,/approved Tidal Pull and its actual arrival damage/);
+ const valid=await settle('TIDAL-CHAIN-HONOR-ENTRY-DAMAGE',strike);
+ assert.equal(valid.type,'ENEMY_CHOICE_RESULT1074',valid.data.reason);
+ assert.equal(valid.data.afterHp,arrivalHp-2);assert.equal(valid.data.sunderingBlow?.enemyId,enemyId);
+ assert.deepEqual((await settle('TIDAL-CHAIN-SAME-STRIKE',strike)).data.sunderingBlow,valid.data.sunderingBlow);
+ S.heroDamage(game,hero,1);unit.discard.push(unit.hand.shift());unit.actions--;
+ assert.equal(W.damageEnemy(game,enemy,2,attack).damage,2);W.rememberSteelDamage(game,valid.data);
+ W.activationEnd(game,enemy);Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ game.tiles['3,0'].caltrops=1;
+ assert.match((await commit()).data.reason,/approved Tidal Pull Caltrops entry/);
+ game.tiles['3,0'].caltrops=0;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Static Reprisal could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(one((await b.canonical()).data.game).hp,7);
+ const savedRound=await commit();assert.equal(savedRound.type,'ROUND_RESOLVE_ACK',savedRound.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.tiles['3,0'].caltrops,0);
+ assert.equal(W.find(saved,enemyId,false).en.hp,arrivalHp-2);
+ assert.equal(W.find(saved,enemyId,false).key,'3,0');
+ assert.equal(saved.heroRuntimeStates[hero].discard[0].uid,card.uid);
+ assert.equal(Object.values(saved[field].uses)[0].enemyId,enemyId);
+});
+
+for(const [hero,id,cost,loss,guarded] of [
+ ['Kael','H009-018',0,0,false],['Garruk','H012-018',1,2,false],['Lucien','H015-005',1,0,true],
+])test(`EQ015 authenticates ${hero}’s Basic counter and saves Sundering on ${guarded?'the Bodyguard':'the original attacker'}`,async()=>{
+ const Counter=require('../server/dragonfire-counter-1061.js'),label=Counter.rule(hero).name;
+ const card={id,uid:`steel-basic-reaction-${hero}`,name:label,cost,speed:'Reaction'};
+ const token=`steel-basic-${hero}`,field=W.steelBattleAxeField;
+ const {a,b,name}=await room(guarded?'E006':'E001',{owner:'Aldric',peer:hero,enemy:{hp:6,max:6,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:cost,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ015',Accessory:[]};g.inventory[hero]=[];
+  if(guarded)g.tiles['0,0'].enemies.push({...copy(C.byId.E018),enemyId:'E018',enemyUid1074:'steel-basic-defender',
+   hp:6,max:6,conditions:[],encounterToken:token,enemyState1074:{}});
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=game.heroRuntimeStates[hero];
+ const source=one(game),sourceUid=source.roomEnemyId3301,actual=guarded?W.find(game,'steel-basic-defender',false).en:source;
+ const enemyId=actual.roomEnemyId3301;
+ game.phase='World Phase';W.activationStart(game,source);
+ const hitId=source.enemyState1074.activationToken+'/1';
+ const request=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,
+  sourceUid,targetId:hero,postDamageCounter1061:{cardUid:card.uid,hitId,...details}});
+ const reply=(id,details)=>a.wait(request(id,details),m=>m.data?.id===id);
+ const hit={heroHpBefore:8,heroHpAfter:8-loss,heroKey:'0,0',enemyKey:'0,0',attackResolved:true};
+ assert.equal((await reply('AXE-MISREAD-TRIGGER',{stage:'offer',hit:{...hit,heroHpAfter:loss?8:6}})).data.optionId,'decline');
+ const choice='AXE-ORIGINAL-PAID-CHOICE',ownerAt=b.messages.length,workerAt=request(choice,{stage:'offer',hit});
+ const asked=(await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choice)).data;
+ assert.equal(asked.hero,hero);assert.equal(asked.options[0].label,`Use ${label} (${cost} Action${cost===1?'':'s'})`);
+ const response={id:choice,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',response),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choice);
+ b.send('ENEMY_CHOICE_RESPONSE1074',response);
+ await a.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choice);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ015',ranged:false,
+  damageType:'Physical',eventId:`steel-basic-actual-${hero}`};
+ const strike={enemyId,sourceEnemyId:sourceUid,enemyHpBefore:6,enemyHpAfter:3,incoming:3,afterDamage:3,
+  beforeState:copy(actual.enemyState1074||{}),heroConditions:[],enemyConditions:copy(actual.conditions||[]),attack};
+ const settle=(id,receipt)=>reply(id,{stage:'settle',strike:receipt});
+ assert.match((await settle('AXE-OMITTED-BASIC',null)).data.reason,/Basic Attack receipt/);
+ assert.match((await settle('AXE-WRONG-ATTACKER',{...strike,sourceEnemyId:'wrong-original'})).data.reason,/original attacker and current defenses/);
+ if(guarded)assert.match((await settle('AXE-IGNORES-BODYGUARD',{...strike,enemyId:sourceUid})).data.reason,/original Enemy or its legal Bodyguard/);
+ const result=await settle('AXE-ACTUAL-BASIC',strike);
+ assert.equal(result.type,'ENEMY_CHOICE_RESULT1074',result.data.reason);
+ assert.equal(result.data.afterHp,3);
+ const encounter=require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,actual);
+ assert.deepEqual(result.data.sunderingBlow,{hero,enemyId,eventId:attack.eventId,applied:true,encounter});
+ assert.deepEqual((await settle('AXE-REPEATED-BASIC',strike)).data.sunderingBlow,result.data.sunderingBlow);
+ if(loss)S.heroDamage(game,hero,loss);
+ unit.discard.push(unit.hand.shift());unit.actions-=cost;
+ assert.equal(W.damageEnemy(game,actual,3,attack).damage,3);W.rememberSteelDamage(game,result.data);
+ const expected=copy(game[field]);
+ W.activationEnd(game,source);Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ delete game[field];assert.match((await commit()).data.reason,/approved Basic counter Sundering Blow/);
+ game[field]=expected;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(W.find((await b.canonical()).data.game,enemyId,false).en.hp,6);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const recovered=(await resumed.canonical()).data.game;
+ assert.equal(recovered.heroRuntimeStates[hero].hp,8-loss);
+ assert.equal(recovered.heroRuntimeStates[hero].discard[0].uid,card.uid);
+ assert.equal(W.find(recovered,enemyId,false).en.hp,3);
+ assert.equal(W.find(recovered,sourceUid,false).en.hp,guarded?6:3);
+ assert.deepEqual(recovered[field],expected);
+});

@@ -694,6 +694,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   ...(braceHit&&braceStrike.arcaneBallista?{sourceEnemyId:braceStrike.sourceEnemyId,sourceActivationToken:braceStrike.sourceActivationToken}:{}),
   ...(braceHit&&braceStrike.steelBrace?{sourceEnemyId:braceStrike.sourceEnemyId}:{}),
   ...(counterHit&&postDamageStrike.arcaneBallista?{sourceEnemyId:postDamageStrike.sourceEnemyId,payment:postDamageStrike.payment}:{}),
+  ...(counterHit&&postDamageStrike.steelBasicCounter?{sourceEnemyId:postDamageStrike.sourceEnemyId}:{}),
   ...(phaseStrike.vampiric?{vampiricWeapon1061:phaseStrike.vampiric}:{}),
   ...(braceHit&&event.recklessAssault1061?{recklessAssault1061:{heroHpBefore:heroHpBefore.Aldric,heroHpAfter:gg.hp}}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
@@ -2973,7 +2974,9 @@ async function postDamageCounter1061(en,hero,hit){
  if(!target||frame&&target.key!==location.key)return;
  const actionsBefore=num(unit.actions),attackOnly=num(unit.attackOnlyActions);
  if(!window.spendExtraReaction(hero,card,payment))return;
+ const steelBasicCounter=!rule.direct&&[game.equipped?.[hero]?.Weapon,game.equipped?.[hero]?.Offhand].includes('EQ015');
  const strike={hero,enemy:defender,receipt:null,direct:rule.direct,card,vampiric:!rule.direct&&W.vampiricSwordCopy(game,hero),
+  ...(steelBasicCounter?{steelBasicCounter,sourceEnemyId:sourceUid}:{}),
   ...(ballista?{arcaneBallista:ballista.copy,sourceEnemyId:sourceUid,
    payment:{cardUid:card.uid,before:actionsBefore,after:num(unit.actions),attackOnly,discarded:unit.discard.some(row=>row.uid===card.uid)}}:{})};
  const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
@@ -2996,13 +2999,13 @@ async function postDamageCounter1061(en,hero,hit){
  if(bound){
   const result=await request('settle',{strike:strike.receipt,...(phaseWand?{arcLightningRoutes1061:routes}:{})});
   if(ballista&&result.arcaneBallistaCopy!==ballista.copy)throw Error('Riposte must settle the approved Arcane Ballista Attack.');
-  if(rule.direct&&G()===game)applyPhaseSundering1061(game,en,result);
+  if((rule.direct||steelBasicCounter)&&G()===game)applyPhaseSundering1061(game,strike.enemy,result);
   if(phaseWand)applyPhaseArcLightning1061(game,en,hero,strike.receipt?.afterDamage,result,card);
-  if(strike.receipt)applyPhaseDragonfire(game,defender,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
-  rememberPhaseStrikeDamage1061(game,defender,result);
+  if(strike.receipt)applyPhaseDragonfire(game,strike.enemy,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
+  rememberPhaseStrikeDamage1061(game,strike.enemy,result);
   if(strike.vampiric)applyPhaseVampiricCounter(game,hero,en,strike.receipt,result.vampiricCounter);
   applyPhaseMaulChoice1061(game,hero,sourceUid,result);
-  applyPhaseDivineResolve1061(game,hero,defender,result.divineResolve);
+  applyPhaseDivineResolve1061(game,hero,strike.enemy,result.divineResolve);
  }else if(maul)await chooseLocalPhaseMaul1061(game,hero);
 }
 async function dragonfireOverwatch(en,p,card,route){
@@ -3400,6 +3403,7 @@ function wrapAttack(name,identify){
    }
    const en=redirect(info.enemy,frame);if(!en)return false;
    if(braceStrike?.steelBrace&&braceStrike.enemy===selectedEnemy)braceStrike.enemy=en;
+   if(postDamageStrike?.steelBasicCounter&&postDamageStrike.enemy===selectedEnemy)postDamageStrike.enemy=en;
    if(overwatchStrike?.enemy===selectedEnemy&&overwatchUid&&frame.arcaneBallista1061)overwatchStrike.enemy=en;
    if(online()&&info.hero==='Mira'&&printedId==='H010-008'&&selectedEnemy.roomEnemyId3301){
     const receipt=globalThis.ascHealingSummonsRules33627?.grandReceipt(G(),info.hero);
