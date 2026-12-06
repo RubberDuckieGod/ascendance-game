@@ -2,9 +2,10 @@
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./status-rules-33627.js'):root.ascStatusRules33627,
-  ()=>node?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061);
+  ()=>node?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061,
+  ()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074);
  if(node)module.exports=api;else root.ascQ004OwlbearHunt1061=api;
-})(globalThis,function(status,materials){
+})(globalThis,function(status,materials,enemyWorld){
  'use strict';
  const field='owlbearHunt1061',victoryField='owlbearHuntVictory1061';
  const enemyId='E028',featherId='LT089',talonId='LT090',tileId='L022';
@@ -42,7 +43,7 @@
   enemy.encounterToken=`Owlbear Hunt:${enemyUid}`;
   const entry={scope:scope(g),uid:enemyUid,tileKey,hero,commandId,stage:'hunting'};
   g[field]=entry;
-  (g.tiles[tileKey].enemies??=[]).push(enemy);
+  enemyWorld().placeEnemy1061(g,tileKey,enemy,{triggerCloseGuard:true});
   addLog(g,`${hero} begins the Owlbear Hunt at Hidden Grove.`);
   return {changed:true,enemyChanged1074:true,tileKey,enemyId,cost:0};
  }

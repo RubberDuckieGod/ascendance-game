@@ -1212,6 +1212,82 @@ test('actual Q063 room: a reserved or discarded Scorched Road is never restored 
  }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('Q005 room crate alarms apply EQ138 and EQ084 once while preserving the exact Sabotage Charge choice',{timeout:18000},async()=>{
+ const W=require('../public/enemy-world-v1074.js'),supply=require('../public/q005-supply-rules-1061.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q005-paid-armor-entry-')),p=await port(),room='Q005-PAID-ENTRY';
+ const file=path.join(dir,room+'.json'),g=game(false),clients=[];
+ const coat={name:'Hidden',sourceId:'EQ084'},independent={name:'Hidden',sourceId:'independent-source'};
+ Object.assign(g.campaign,{currentQuest:'Q005',activeEvent:'WE002',questStatus:{Q005:'Available'},
+  genericQuest:{id:'Q005',resolved:false,flags:{camp:true},revealed:{L019:true},counters:{crates:3}}});
+ g.tiles['1,0']={id:'L019',name:'Goblin War Camp',edges:{W:true},visited:true,revealResolved:true,revealed:true,enemies:[]};
+ g.equipped.Rowan.Armor='EQ138';g.equipped.Aldric.Armor='EQ084';g.conditions=[coat,independent];
+ g.partyQuestItems=[supply.charge];g.lootDeck=['LT093','LT089','LT090'];
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ let host;
+ async function join(hero,token){
+  const joined=await client(p,room,hero);clients.push(joined);
+  await joined.wait(joined.send('JOIN',token?{rejoinToken3321:token}:{}),packet=>packet.type==='ROOM_STATE');
+  return joined;
+ }
+ try{
+  host=await start(dir,p);
+  const actor=await join('Rowan'),wearer=await join('Aldric');
+  const credential=(await actor.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const before=(await wearer.canonical()).data.game;
+  const op='Q005_SUPPLY_CRATE_1061',fields={id:'destroy-ordered-pair',tileKey:'1,0',useCharge:true};
+  const use=(socket,args=fields)=>socket.rpc('MECHANICS_COMMAND',op,args);
+  assert.equal((await use(wearer)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(before.conditions,[coat,independent]);
+  const checkRolledBack=state=>{
+   assert.deepEqual(state.tiles['1,0'].enemies,[]);assert.deepEqual(state.conditions,before.conditions);
+   assert.equal(state[W.closeGuardField],undefined);
+   assert.equal(state.campaign.genericQuest.counters.crates,3);
+   assert.equal(state.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+   assert.deepEqual(state.partyQuestItems,[supply.charge]);assert.deepEqual(state.lootDeck,before.lootDeck);
+  };
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejected=await use(actor);
+   assert.equal(rejected.type,'MECHANICS_COMMAND_REJECTED');
+   assert.match(rejected.data.reason,/could not be saved/);
+   checkRolledBack((await wearer.canonical()).data.game);
+   checkRolledBack(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const accepted=await use(actor);
+  assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.cost,1);assert.equal(accepted.data.result.destroyed,2);
+  const after=(await wearer.canonical()).data.game,enemies=after.tiles['1,0'].enemies;
+  assert.deepEqual(enemies.map(W.enemyId),['E002','E013','E010','E016','E001']);
+  assert.equal(enemies[2].q005WarChief1061,true);
+  assert.deepEqual(enemies.map(enemy=>W.closeGuardArmor(after,'Rowan',enemy)),[1,0,0,0,0]);
+  assert.deepEqual(after.conditions,[independent]);
+  assert.equal(after.campaign.genericQuest.counters.crates,1);
+  assert.equal(after.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions-1);
+  assert.deepEqual(after.partyQuestItems,[]);assert.deepEqual(after.lootDeck,before.lootDeck);
+  assert.deepEqual(after.inventory,before.inventory);
+  assert.match((await use(actor,{...fields,useCharge:false})).data.reason,/different sabotage action/);
+  const last=await use(actor,{id:'destroy-last-crate-manually',tileKey:'1,0',useCharge:false});
+  assert.equal(last.type,'MECHANICS_COMMAND_ACK',last.data.reason);
+  const final=(await wearer.canonical()).data.game;
+  assert.deepEqual(last.data.result.spawned,['E013','E002']);
+  assert.equal(final.campaign.genericQuest.counters.crates,0);
+  assert.equal(final.campaign.questStatus.Q005,'Available');
+  assert.deepEqual(final[W.closeGuardField],after[W.closeGuardField]);
+  assert.deepEqual(final.tiles['1,0'].enemies.map(W.enemyId),[...enemies.map(W.enemyId),'E013','E002']);
+  for(const player of clients)player.ws.terminate();
+  await stop(host);host=await start(dir,p);
+  const resumed=await join('Rowan',credential);
+  assert.equal((await use(resumed)).data.duplicate,true);
+  const restored=(await resumed.canonical()).data.game;
+  assert.deepEqual(restored.tiles['1,0'].enemies,final.tiles['1,0'].enemies);
+  assert.deepEqual(restored[W.closeGuardField],final[W.closeGuardField]);
+  assert.deepEqual(restored.conditions,final.conditions);
+  assert.deepEqual(restored.partyQuestItems,[]);
+  assert.deepEqual(restored.lootDeck,before.lootDeck);
+ }finally{for(const player of clients)player.ws.terminate();await stop(host);fs.rmSync(dir,{force:true,recursive:true})}
+});
+
 for(const op of ['SET_AWAY','LEAVE_PARTY'])test(`actual room: stale ${op} cannot remove the Q005 War Chief`,{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q005-away-')),p=await port(),room='Q005-CANONICAL-AWAY';
  let server,host,guest;
