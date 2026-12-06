@@ -3730,7 +3730,10 @@ for (const scenario of [
      const drawn=await owner.evaluate(uid=>enemyAudit1074.packets.filter(message=>
       message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.lyraStage==='feint-discard').at(-1)?.data.hand.find(card=>card.uid===uid),before.deck[1]);
      expect(drawn?.uid).toBe(before.deck[1]);
-     await feint.getByRole('button',{name:`${drawn.name} ${drawn.id}`,exact:true}).click();
+     const discard=feint.getByRole('button',{name:drawn.name,exact:true})
+      .filter({has:owner.getByText(drawn.id,{exact:true})});
+     await expect(discard).toHaveAccessibleDescription(drawn.id);
+     await discard.click();
     }
    }
   }

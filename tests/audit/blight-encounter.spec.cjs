@@ -131,15 +131,19 @@ function blightPicker(page){
  return page.getByRole('dialog',{name:'Blight Spores',exact:true});
 }
 async function discardBlightCard(page,uid){
- const buttonName=await page.evaluate(uid=>{
+ const cardOption=await page.evaluate(uid=>{
   const hand=ascBlightEncounterRules33624.preview(g,pEnc,{}).plan.hand;
   const card=hand.find(row=>row.uid===uid),copies=hand.filter(row=>row.id===card?.id);
   if(!card)return null;
   const description=copies.length>1?`${card.id} · Copy ${copies.indexOf(card)+1} of ${copies.length}`:card.id;
-  return `${card.name||card.id} ${description}`;
+  return {name:card.name||card.id,description};
  },uid);
- expect(buttonName).toBeTruthy();
- await blightPicker(page).getByRole('button',{name:buttonName,exact:true}).click();
+ expect(cardOption).toBeTruthy();
+ const {name,description}=cardOption;
+ const button=blightPicker(page).getByRole('button',{name,exact:true})
+  .filter({has:page.getByText(description,{exact:true})});
+ await expect(button).toHaveAccessibleDescription(description);
+ await button.click();
 }
 function blightSurvivalPicker(page){
  return page.getByRole('dialog',{name:'Too Angry to Fall',exact:true});

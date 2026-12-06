@@ -120,7 +120,10 @@ for (const scenario of [
       if(scenario.cancelDiscard)await feint.getByRole('button',{name:'Cancel Feint',exact:true}).click();
       else{
         const card=await page.evaluate(()=>g.lyraDeck.find(row=>row.uid==='draw-b'));
-        await feint.getByRole('button',{name:`${card.name} ${card.id}`,exact:true}).click();
+        const discard=feint.getByRole('button',{name:card.name,exact:true})
+         .filter({has:page.getByText(card.id,{exact:true})});
+        await expect(discard).toHaveAccessibleDescription(card.id);
+        await discard.click();
       }
     }
   }
@@ -278,7 +281,10 @@ for (const scenario of [
       else{
         const chosen=offers.find(offer=>offer.lyraStage==='feint-discard')?.hand.find(card=>card.uid==='draw-b');
         expect(chosen?.uid).toBe('draw-b');
-        await feint.getByRole('button',{name:`${chosen.name} ${chosen.id}`,exact:true}).click();
+        const discard=feint.getByRole('button',{name:chosen.name,exact:true})
+         .filter({has:owner.getByText(chosen.id,{exact:true})});
+        await expect(discard).toHaveAccessibleDescription(chosen.id);
+        await discard.click();
       }
     }
     if(scenario.stage==='declare'){
