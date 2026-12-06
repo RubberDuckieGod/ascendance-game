@@ -922,7 +922,8 @@ async function begin(en,{immediate=false}={}){
   if(toll){
    const redirected=await namedHoldTheLine1061(game,en,toll,{minimumHealth:opts.healthFloor?.(toll)});
    const actual=redirected||toll;
-   const pendingToll=await phaseShiftTollDamage1061(game,en,toll,actual,opts);
+   const shifted=await phaseShiftTollDamage1061(game,en,toll,actual,opts);
+   const pendingToll=await boneProtectionToll1071(game,en,toll,shifted);
    effects.splice(effects.indexOf(toll),1,...(pendingToll?[pendingToll]:[]));
    const hero=actual.targetId,before=heroCurrentHp(hero);
    const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
@@ -1696,10 +1697,19 @@ async function settleAbilityStasis1061({current,loss,settle,effect}){
  if(after<loss.before)queueStormwoven(game,en,target,loss.before,after);
  if(after<=0&&!effect.deferHeroFate)for(const row of W.all(game))sourceEffects(row.en,'heroDefeat',[W.normalHero(game,target,options())]);
 }
-async function boneProtectionWindow1071(game,en,victim,damage){
+async function boneProtectionToll1071(game,en,original,effect,resonantTollChoiceId){
+ if(effect?.type!=='damage'||effect.unavoidable||!(effect.amount>0))return effect;
+ const source=W.find(game,en,false),phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
+ if(!source)return effect;
+ const witness={enemyKey:source.key,hitId:window.ascKnightsLongsword1061.directHitId(original),
+  directEffect:original,resonantTollChoiceId,...(route&&route.token===phaseTxnId?{route:route.keys}:{})};
+ const amount=await boneProtectionWindow1071(game,en,effect.targetId,effect.amount,witness);
+ return {...effect,amount,boneProtectionResolved1071:true};
+}
+async function boneProtectionWindow1071(game,en,victim,damage,directWitness){
  const rules=window.ascBattlefieldSupport1071,hero='Mordren',used=[],hosted=boundObjectiveRoom();
  const phaseTxnId=hosted&&equipmentPhaseId();
- const witness=phaseTxnId&&aldricDefenseWitness1061(game,en,false).attack;
+ const witness=phaseTxnId&&(directWitness||aldricDefenseWitness1061(game,en,false).attack);
  if(hosted&&(!online()||!witness||!en.roomEnemyId3301))return damage;
  while(damage>0){
   const choices=rules.boneProtectionChoices(game,victim,damage,used);
@@ -2371,7 +2381,8 @@ async function drain(elaraGroups){
     const opts=aegisEffectOptions(gg,elaraGroups);
     const toll=effect.type==='damage'&&effect.ability==='E096.ResonantToll'?W.find(gg,effect.sourceUid,false):null;
     const redirected=toll&&await namedHoldTheLine1061(gg,toll.en,effect,{minimumHealth:opts.healthFloor?.(effect)},choice.id);
-    const pendingToll=toll?await phaseShiftTollDamage1061(gg,toll.en,effect,redirected||effect,opts,choice.id):effect;
+    const shifted=toll?await phaseShiftTollDamage1061(gg,toll.en,effect,redirected||effect,opts,choice.id):effect;
+    const pendingToll=toll?await boneProtectionToll1071(gg,toll.en,effect,shifted,choice.id):shifted;
     if(pendingToll)W.apply(gg,pendingToll,{...opts,discardIndex});
    }
   }else if(e.type==='pendingStatusRoll'){const en=W.find(gg,e.targetUid)?.en;if(en)addCond(en,e.status)}

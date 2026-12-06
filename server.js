@@ -4376,7 +4376,7 @@ function validateBlinkPhase1061(job,before,next,{immediate=false}={}){
 function boneProtectionChoice1071(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.boneProtection1071,hero='Mordren';
  if(!job||cmd.targetId!==hero||!request||request.enemyId!==cmd.sourceUid){
-  reject('Mordren may choose a Bone Servant Reaction only during the current Enemy Attack.');return;
+  reject('Mordren may choose a Bone Servant Reaction only during the current Enemy damage.');return;
  }
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
  if([...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&
@@ -4385,7 +4385,11 @@ function boneProtectionChoice1071(r,rn,ws,id,cmd,g,reject){
  const immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  if(immediate&&!immediateEnemy){decline();return;}
  const plays=job.boneProtectionPlays1071??=new Map();
- const proof=boneProtectionRoom1071.offer(g,request,plays.values(),immediateEnemy);
+ const original=r.enemyChoices1074.get(request.resonantTollChoiceId);
+ const toll={choice:original?.jobToken===job.token?original:null,
+  redirect:job.holdTheLine1061?.get(request.hitId),
+  shift:[...(job.phaseShiftPlays1061?.values()||[])].find(play=>play.hitId===request.hitId&&play.enemyId===request.enemyId)};
+ const proof=boneProtectionRoom1071.offer(g,request,plays.values(),immediateEnemy,toll);
  if(!proof){decline();return;}
  const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
  const choice={id,hero,ability:'Mordren.BoneProtection',

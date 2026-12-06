@@ -9076,3 +9076,115 @@ for(const [hero,id,label,cost,needsZero] of [
   await info.attach('eq015-paid-basic-sundering',{contentType:'application/json',body:JSON.stringify({before,afterHit,payment,proof,after:await read(owner)})});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])for(const [enemyId,ability]of [['E096','E096.ResonantToll'],['E097','E097.DrowningToll']])
+test(`${multi?'Room':'Solo'}: ${ability} offers paid Bone protection for the chosen direct damage before Health loss`,async({browser},info)=>{
+ const hero='Mordren',workerHero='Lyra',resonant=enemyId==='E096',victim=resonant?workerHero:hero;
+ const cardId=resonant?'H014-013':'H014-012',cardName=resonant?'Dead Interpose':'Bone Shield';
+ const room=await setup(browser,{quest:'Q051',party:[workerHero,hero],actor:workerHero,turnActions:{[workerHero]:2,[hero]:2},
+  heroXp:{[hero]:200},heroLevels:{[hero]:2},heroes:{
+   [workerHero]:{hp:30,maxHp:30,key:resonant?'0,0':'2,0'},[hero]:{hp:40,maxHp:40}},
+  cards:{[workerHero]:['H002-001'],[hero]:[cardId]},boneServants:['2,0','0,0'],firstServantWounded:true,
+  tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},enemies:[{id:enemyId,patch:{attack:0,move:0,range:0}}],
+  questState:{c56Quest:{id:'Q051',resolved:false,flags:{revealed:{L176:true},optional:{}},counters:{},
+   objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1,max:2}}}},
+ },multi);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ let completion;
+ const read=page=>page.evaluate(()=>{
+  const m=runtimeHeroState('Mordren');
+  return {hand:m.hand.map(card=>card.uid),discard:m.discard.map(card=>card.uid),
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp,locationKey})=>({id,hp,locationKey})),
+   retired:g.boneRetired1071||[]};
+ });
+ try{
+  worker.removeAllListeners('dialog');
+  worker.on('dialog',dialog=>{
+   const text=dialog.message();dialogs.push(text);
+   return resonant&&text.includes('Choose a card discard or damage.')?dialog.accept('2'):dialog.dismiss();
+  });
+  await worker.evaluate(({ability,resonant})=>{
+   const world=ascEnemyWorld1074,store=enemyAudit1074;
+   const capture=(game,effect,apply)=>{
+    if(effect?.ability!==ability||effect.type!=='damage')return apply();
+    const hp=heroCurrentHp(effect.targetId),result=apply();
+    store.bonePaidToll={victim:effect.targetId,before:hp,after:heroCurrentHp(effect.targetId),
+     incoming:effect.amount,settled:effect.boneProtectionResolved1071};
+    return result;
+   };
+   if(resonant){
+    const apply=world.apply;
+    world.apply=function(game,effect){return capture(game,effect,()=>apply.apply(this,arguments))};
+   }else{
+    const applyPlan=world.applyPlan;
+    world.applyPlan=function(game,source,plan){
+     const effect=plan?.effects?.find(effect=>effect.ability===ability);
+     return capture(game,effect,()=>applyPlan.apply(this,arguments));
+    };
+   }
+  },{ability,resonant});
+  const before=await read(owner),[wounded,chosen]=before.bones,[card]=before.hand;
+  expect(before.bones).toEqual([{id:expect.any(String),hp:1,locationKey:'2,0'},
+   {id:expect.any(String),hp:2,locationKey:'0,0'}]);
+  completion=multi?finishRound(room):worker.evaluate(()=>{g.phase='Enemy Phase';return ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0])});
+  completion.catch(()=>{});
+  const choices=owner.getByRole('group',{name:'Bone Servant Reaction choices'});
+  await expect(choices).toBeVisible();
+  if(multi)await expect(worker.getByRole('group',{name:'Bone Servant Reaction choices'})).toHaveCount(0);
+  await expect(owner.locator('#reactionText')).toContainText('would deal 1 damage to '+victim);
+  await choices.getByRole('button',{name:new RegExp(cardName+' .*2/2 Health')}).click();
+  await completion;
+  const observed=await worker.evaluate(()=>enemyAudit1074.bonePaidToll);
+  const health=resonant?30:40;
+  expect(observed).toEqual({victim,before:health,after:health,incoming:0,settled:true});
+  if(resonant)expect(dialogs.some(text=>text.includes('Choose a card discard or damage.'))).toBe(true);
+  if(multi){
+   const receipt=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>
+    packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.boneProtection1071)?.data);
+   expect(receipt).toMatchObject({answeredBy:hero,boneProtection1071:{victim,cardUid:card,pieceId:chosen.id,cost:1,prevented:1,damage:0}});
+  }
+  const after={hand:[],discard:[card],bones:[wounded],retired:[chosen.id]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('mordren-approved-direct-toll',{contentType:'application/json',body:JSON.stringify({observed,before,after,dialogs})});
+ }finally{await room.close();await completion?.catch(()=>{})}
+});
+
+test('Solo: Drowning Toll removes the redirecting Mordren’s Inspired without offering Bone Shield',async({browser},info)=>{
+ const hero='Mordren',room=await setup(browser,{quest:'Q051',party:['Lyra',hero],turnActions:{Lyra:2,[hero]:2},
+  heroes:{Lyra:{hp:30,maxHp:30},[hero]:{hp:40,maxHp:40,conditions:['Inspired']}},
+  cards:{[hero]:['H014-012']},equipped:{[hero]:{Weapon:'EQ005'}},boneServants:['0,0'],
+  tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},enemies:[{id:'E097',patch:{move:0,range:0}}]},false);
+ const [page]=room.pages,prompts=[];
+ const read=()=>page.evaluate(()=>{
+  const status=ascStatusRules33627,unit=status.body(g,'Mordren');
+  return {health:unit.hp,inspired:status.has(unit,'Inspired'),actions:unit.actions,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp})=>({id,hp})),uses:ascKnightsLongsword1061.uses(g)};
+ });
+ try{
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   prompts.push(dialog.message());
+   return dialog.message().includes('Hold the Line')?dialog.accept():dialog.dismiss();
+  });
+  const before=await read();
+  expect(before).toMatchObject({health:40,inspired:true,actions:2,hand:[expect.any(String)],discard:[],
+   bones:[{id:expect.any(String),hp:2}],uses:[]});
+  const activation=page.evaluate(()=>{
+   g.phase='Enemy Phase';
+   return ascEnemyRuntime1074.begin(g.tiles['0,0'].enemies[0]);
+  }).then(()=>false);
+  const choices=page.getByRole('group',{name:'Bone Servant Reaction choices'});
+  const offered=await Promise.race([activation,choices.waitFor({state:'visible',timeout:15000}).then(()=>true)]);
+  if(offered)await choices.getByRole('button',{name:'Decline Reaction'}).click();
+  await activation;
+  const after=await read();
+  expect(offered).toBe(false);
+  expect(prompts).toEqual([expect.stringContaining('Drowning Toll instead of Lyra')]);
+  expect(after).toEqual({...before,inspired:false,actions:1,uses:[expect.objectContaining({hero,victim:'Lyra',
+   directAbility:'E097.DrowningToll',cost:1})]});
+  await info.attach('mordren-toll-inspired-removal',{contentType:'application/json',body:JSON.stringify({before,after,prompts})});
+ }finally{await room.close()}
+});

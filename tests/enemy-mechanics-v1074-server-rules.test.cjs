@@ -17127,3 +17127,111 @@ test('Grave Burst lets the first chosen Attack spend Sacrificial Power, even aga
  assert.equal(saved.sacrificialPower1061,undefined);assert.equal(S.body(saved,hero).actions,0);
  assert.deepEqual(S.body(saved,hero).discard.map(card=>card.uid),[power.uid,burst.uid]);
 });
+
+for(const [enemyId,ability]of [['E096','E096.ResonantToll'],['E097','E097.DrowningToll']])
+test(`${ability} authenticates Mordren’s exact protection against its own approved direct damage`,async()=>{
+ const Battlefield=require('../public/battlefield-support-v1071.js'),Sword=require('../public/knights-longsword-1061.js'),hero='Mordren';
+ const card={id:'H014-013',uid:'direct-toll-interpose',name:'Dead Interpose',cost:1,speed:'Reaction'};
+ const spare={id:'H001-001',uid:'direct-toll-discardable',name:'Longsword Strike',cost:1,speed:'Action'};
+ const {a,b,name}=await room(enemyId,{owner:'Aldric',peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{},objectives:{'L176#0':{id:'L176#0',loc:'L176',kind:'Bell Lock',hp:2,max:2}}}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.tiles['0,0'].id='L176';g.hp=5;g.levels[hero]=2;
+  g.activeEncounter320={token:'direct-toll-bone-attack',id:'EN001'};
+  g.heroHand=[spare];g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:2,conditions:[],deck:[],hand:[card],discard:[]}};
+  assert.ok(Battlefield.place(g,'0,0'));assert.ok(Battlefield.place(g,'0,0'));
+  Battlefield.damage(g,Battlefield.pieces(g)[0].id,1);
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data,prior=(await a.canonical()).data;
+ const state=copy(prior),game=state.game,enemy=one(game),sourceUid=enemy.roomEnemyId3301,[wounded,chosen]=Battlefield.pieces(game);
+ const declared=W.activationStart(game,enemy,{activationPlan:plan=>plan}).effects.find(effect=>effect.ability===ability);
+ assert.ok(declared,ability);
+ const victim=declared.targetId,originalOwner=victim===hero?b:a,enemyName=enemy.name;
+ const resonant=enemyId==='E096',directEffect=resonant?declared.options.find(option=>option.id==='damage').effects[0]:declared;
+ const hitId=Sword.directHitId(directEffect),witness={enemyId:sourceUid,enemyKey:'0,0',hitId,victim,damage:1,directEffect};
+ const ask=(id,proof)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId:job.phaseTxnId,sourceUid,
+  sourceHash1074:C.source.sha256,boneProtection1071:proof});
+ const declined=(id,proof)=>a.wait(ask(id,proof),m=>m.data?.id===id);
+ if(resonant){
+  assert.equal((await declined('UNAPPROVED-RESONANT-TOLL',witness)).data.optionId,'decline');
+  const id='OWNER-TAKES-RESONANT-TOLL',at=originalOwner.messages.length;
+  const replyAt=a.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:declared.sourceUid,ability,targetId:victim,
+   sourceHash1074:C.source.sha256,prompt:declared.prompt,
+   options:declared.options.map(option=>({id:option.id,label:option.label,requiresCard:option.id==='discard'})),
+   hand:(victim===hero?[card]:[spare]).map(({uid,id,name})=>({uid,id,name}))});
+  await originalOwner.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+  originalOwner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'damage'});
+  const result=(await a.wait(replyAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+  assert.equal(result.answeredBy,victim);
+  witness.resonantTollChoiceId=result.id;
+ }
+ assert.equal((await declined('FORGED-BONE-TOLL-DAMAGE',{...witness,damage:2})).data.optionId,'decline');
+ assert.equal((await declined('FORGED-BONE-TOLL-EFFECT',{...witness,directEffect:{...directEffect,amount:2}})).data.optionId,'decline');
+ const id='BONE-REAL-DIRECT-TOLL',at=b.messages.length;ask(id,witness);
+ const offer=(await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+ assert.match(offer.prompt,new RegExp(enemyName));assert.equal(offer.hero,hero);
+ const pick=offer.options.find(option=>option.label.includes('2/2 Health'));
+ assert.ok(pick);
+ const answered=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:pick.id});
+ const proof=(await a.wait(answered,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.boneProtection1071;
+ assert.deepEqual(proof,Battlefield.useBoneProtection(game,{victim,damage:1,cardUid:card.uid,pieceId:chosen.id}));
+ assert.equal(proof.prevented,1);assert.equal(proof.damage,0);
+ game.boneProtectionPhase1071={[id]:proof};
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const done=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(S.body(saved,victim).hp,S.body(prior.game,victim).hp);
+ assert.deepEqual(S.body(saved,hero).discard,[card]);
+ assert.deepEqual(Battlefield.pieces(saved),[wounded]);
+ assert.deepEqual(saved.boneRetired1071,[chosen.id]);
+});
+
+test('Drowning Toll does not spend Bone Shield after an Inspired Mordren redirects the effect',async()=>{
+ const Battlefield=require('../public/battlefield-support-v1071.js'),Sword=require('../public/knights-longsword-1061.js'),hero='Mordren';
+ const card={id:'H014-012',uid:'inspired-mordren-bone-shield',name:'Bone Shield',cost:1,speed:'Reaction'};
+ const {a,b}=await room('E097',{owner:'Aldric',peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.tiles['0,0'].id='L176';g.hp=5;
+  g.activeEncounter320={token:'inspired-mordren-drowning-toll',id:'EN001'};
+  g.equipped[hero]={Weapon:'EQ005',Accessory:[]};
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:2,conditions:['Inspired'],deck:[],hand:[card],discard:[]}};
+  assert.ok(Battlefield.place(g,'0,0'));
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data,state=(await a.canonical()).data;
+ const {game}=state,enemy=one(game),sourceUid=enemy.roomEnemyId3301,piece=Battlefield.pieces(game)[0];
+ const effect=W.activationStart(game,enemy,{activationPlan:plan=>plan}).effects.find(row=>row.ability==='E097.DrowningToll');
+ assert.equal(effect.targetId,'Aldric');
+ const hitId=Sword.directHitId(effect),request={phaseTxnId:job.phaseTxnId,sourceUid,targetId:hero,sourceHash1074:C.source.sha256};
+ const redirectId='REDIRECT-DROWNING-TOLL-TO-INSPIRED-MORDREN',guestAt=b.messages.length;
+ const hostAt=a.send('ENEMY_CHOICE_REQUEST1074',{...request,id:redirectId,holdTheLine1061:{sourceId:effect.sourceUid,
+  sourceKey:'0,0',hitId,directEffect:effect,actions:S.body(game,hero).actions,damage:1}});
+ await b.wait(guestAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===redirectId);
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:redirectId,optionId:'redirect'});
+ const approved=(await a.wait(hostAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===redirectId)).data;
+ const redirect=Sword.directAccept(game,hero,effect);
+ assert.deepEqual(approved.holdTheLine,redirect.receipt);
+ assert.equal(redirect.effect.type,'removeStatus');
+ const id='NO-BONE-SHIELD-FOR-INSPIRED-REMOVAL';
+ const declined=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...request,id,boneProtection1071:{
+  enemyId:sourceUid,enemyKey:'0,0',hitId,victim:hero,damage:1,directEffect:effect},}),m=>m.data?.id===id);
+ assert.equal(declined.type,'ENEMY_CHOICE_RESULT1074');
+ assert.equal(declined.data.optionId,'decline');
+ W.apply(game,redirect.effect);Object.assign(game,{round:2,phase:'Hero Phase'});
+ const done=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=(await b.canonical()).data.game,unit=S.body(saved,hero);
+ assert.equal(unit.hp,8);assert.equal(S.has(unit,'Inspired'),false);
+ assert.deepEqual(unit.hand,[card]);assert.deepEqual(unit.discard,[]);
+ assert.deepEqual(Battlefield.pieces(saved),[piece]);assert.deepEqual(Sword.uses(saved),[redirect.receipt]);
+});
