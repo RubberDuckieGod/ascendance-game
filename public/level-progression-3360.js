@@ -139,7 +139,76 @@ function levelChoiceCurrent(hero,hosted){
  };
 }
 
-async function perfectSequenceAttack1061(h){
+let perfectSequenceChoicePending=false;
+async function perfectSequenceChoice1061(h){
+ const rules=window.ascKaelPerfectSequence1061,W=window.ascEnemyWorld1074,picker=window.ascGameChoice;
+ const mode=mpMode,hosted=mode==='remote'&&!!mpRoom;
+ if(!rules||!W||!picker||perfectSequenceChoicePending||g?.phase!=='Hero Phase'||controlledHero()!==h||!mpCanControl(h))return;
+ const sameTurn=levelChoiceCurrent(h,hosted),scope=W.scope(g);
+ const recorded=()=>[...new Set([
+  ...(hosted?window.ascRoomTurn33618?.state()?.kaelSequenceActions1061||[]:[]),...rules.types(g),
+ ])];
+ const repeatable=types=>types.filter(type=>type!=='Attack'||!W.wargHunterAttackBlocked(g,h));
+ const current=()=>{
+  const turn=hosted?window.ascRoomTurn33618?.state():null;
+  const owner=hosted?turn?.turnHero:g.activeHero;
+  return sameTurn()&&mpMode===mode&&W.scope(g)===scope&&owner===h&&
+   (!hosted||mpConnected()&&!turn.resolving&&!turn.passed?.[h])&&
+   !heroDefeated(h)&&!busy()&&!g.passedHeroes32521?.[h]&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&!used(h,15);
+ };
+ if(!current())return;
+ const types=recorded();
+ if(types.length<3)return logL('Perfect Sequence requires three different Actions this turn.');
+ const controller=new AbortController(),{signal}=controller;
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ function stillAvailable(type){
+  if(signal.aborted||!current())return false;
+  const types=recorded();
+  return types.length>=3&&repeatable(types).includes(type);
+ }
+ perfectSequenceChoicePending=true;
+ try{
+  const type=await picker.choose({title:'Perfect Sequence',message:'Repeat one of this turn’s Actions for free.',
+   options:repeatable(types).map(id=>({id,label:`Repeat ${id}`})),cancelLabel:'Keep Ability',signal});
+  if(!type||!stillAvailable(type))return;
+  if(type==='Attack'){
+   const weapon=g.equipped?.[h]?.Weapon,physical=g.equippedInstances1061?.[h]?.Weapon?.instanceId;
+   if(['EQ054','EQ114'].includes(weapon))return await perfectSequenceAttack1061(h,signal);
+   const attackTargets=()=>legalEnemies(h,equipmentRange?.(h)||1);
+   const targets=attackTargets();
+   if(!targets.length)return logL('Perfect Sequence — free Basic Attack: no legal Enemy.');
+   const index=targets.length===1?'0':await picker.choose({title:'Perfect Sequence — choose a Basic Attack target',
+    options:targets.map((row,i)=>({id:String(i),label:row.en.name,description:`${row.t.name} · ${row.en.hp} Health`})),
+    cancelLabel:'Keep Ability',signal});
+   if(index===null||!stillAvailable(type)||weapon!==g.equipped?.[h]?.Weapon||
+      physical!==g.equippedInstances1061?.[h]?.Weapon?.instanceId)return;
+   const picked=targets[index],target=picked&&attackTargets().find(row=>row.en===picked.en&&row.t===picked.t);
+   if(!target||!use(h,15))return;
+   directAttack(h,target,'Perfect Sequence');
+  }else if(type==='Move'){
+   if(window.heroMayMoveFree33621?.(h)===false)return;
+   const {x,y}=pos(h),destinations=neighbors(x,y);
+   if(!destinations.length)return;
+   const id=await picker.choose({title:'Perfect Sequence — choose a connected Location',
+    options:destinations.map(row=>({id:key(row.x,row.y),label:g.tiles[key(row.x,row.y)]?.name||'Location'})),
+    cancelLabel:'Keep Ability',signal});
+   if(!id||!stillAvailable(type)||pos(h).x!==x||pos(h).y!==y||window.heroMayMoveFree33621?.(h)===false)return;
+   const destination=neighbors(x,y).find(row=>key(row.x,row.y)===id);
+   if(!destination||!use(h,15))return;
+   enterHeroLocation(h,destination.x,destination.y,'Perfect Sequence',{freeMoveAction:true});
+  }else{
+   if(!use(h,15))return;
+   if(type==='Draw')drawCardsForHero(h,1);
+   else{
+    const unit=st(h);unit.actions=Math.min(3,unit.actions+1);
+    logL(`Perfect Sequence: ${type} gets one temporary free Action to resolve manually.`);
+   }
+  }
+  sync();
+ }finally{clearInterval(monitor);perfectSequenceChoicePending=false}
+}
+
+async function perfectSequenceAttack1061(h,signal){
  const rules=window.ascKaelPerfectSequence1061,remote=mpMode==='remote'&&!!mpRoom;
  const turn=remote?window.ascRoomTurn33618?.state():null;
  if(controlledHero()!==h||!mpCanControl(h))return logL('Start Kael’s own Hero turn.');
@@ -150,9 +219,9 @@ async function perfectSequenceAttack1061(h){
  if(offer.error)return logL(offer.error);
  const targets=offer.targets,current=levelChoiceCurrent(h,remote);
  const selection=targets.length===1?0:await window.ascGameChoice.choose({title:'Perfect Sequence — choose a Basic Attack target',
-  options:targets.map((row,id)=>({id,label:row.en.name,description:row.t.name}))});
+  options:targets.map((row,id)=>({id,label:row.en.name,description:row.t.name})),cancelLabel:'Keep Ability',signal});
  const target=selection===null?null:targets[selection];
- if(!target||!current())return;
+ if(!target||signal?.aborted||!current())return;
  const request={targetId:String(target.en.roomEnemyId3301||target.uid),copy:offer.copy};
  if(remote)return window.ascMechanics33621?.command(rules.op,request,h);
  const result=window.ascEnemyRuntime1074?.localPerfectSequence1061(request);
@@ -456,24 +525,7 @@ function useAbility(h,L){
   case'Seraphine': if(L===15){return logL('Sacred Dominion is a passive ability and is active automatically.')}else{if(!spend(h,1))return;use(h,L);x.buff.oathRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a)&&same(a,h))){addHeroCondition(a,'Guarded');addHeroCondition(a,'Inspired')}logL('Oath Incarnate is active through end of round.')}break;
   case'Thorne': if(L===15){use(h,L);x.buff.avatarUntilRound=g.round+1;logL('Primal Avatar: +3 Attack, +2 Armor, +1 Move through end of Thorne\'s next turn.')}else{use(h,L);let p=pos(h),ks=[key(p.x,p.y),...neighbors(p.x,p.y).map(n=>key(n.x,n.y))].filter(k=>g.tiles[k]);for(let i=0;i<3&&ks.length;i++){let raw=prompt('Worldroot Eternal: choose Location '+(i+1)+' of up to 3\n'+ks.map((k,j)=>`${j+1}. ${g.tiles[k].name}`).join('\n')+(i?'\n0. Done':''));if(Number(raw)===0||raw===null)break;let k=ks.splice(Number(raw)-1,1)[0];if(k)markNature(k,'Worldroot')}logL('Worldroot Eternal markers placed.')}break;
   case'Cassian': if(L===15){let a=chooseHero(partyHeroes().filter(a=>a!==h&&!heroDefeated(a)),'Legendary Performance — choose Hero');if(!a)return;use(h,L);let s=st(a);s.actions=Math.min(3,Number(s.actions||0)+1);logL(`${heroDisplayName(a)} gains 1 additional Action.`)}else{if(!spend(h,1))return;use(h,L);x.buff.songRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a))){addHeroCondition(a,'Inspired');drawCardsForHero(a,2);hs(a).buff.songReturnRound=g.round;hs(a).buff.songReturned=false}logL('Song That Remains: all living Heroes Inspired, draw 2, and their first Hero card this round returns to hand.')}break;
-  case'Kael': {
-   if(L!==15)return beyondMotion1061();
-   const roomActions=worldAuthority3360()?window.ascRoomTurn33618?.state()?.kaelSequenceActions1061:[];
-   const types=[...new Set([...(roomActions||[]),...(x.round.actionTypes||[])])];
-   if(types.length<3)return logL('Perfect Sequence requires three different Actions this turn.');
-   const canAttack=!window.ascEnemyWorld1074?.wargHunterAttackBlocked(g,h);
-   const repeatable=types.filter(type=>type!=='Attack'||canAttack);
-   const choice=prompt('Perfect Sequence — repeat which Action for free?\n'+repeatable.map((a,i)=>`${i+1}. ${a}`).join('\n'));
-   const type=repeatable[Number(choice)-1];
-   if(!type)return;
-   if(type==='Attack'&&['EQ054','EQ114'].includes(g.equipped?.[h]?.Weapon))return perfectSequenceAttack1061(h);
-   use(h,L);
-   if(type==='Attack'){q=chooseEnemy(h,'Perfect Sequence — free Basic Attack',equipmentRange?.(h)||1);if(q)directAttack(h,q,'Perfect Sequence')}
-   else if(type==='Move')freeMove(h,1,'Perfect Sequence');
-   else if(type==='Draw')drawCardsForHero(h,1);
-   else{let s=st(h);s.actions=Math.min(3,s.actions+1);logL(`Perfect Sequence: ${type} gets one temporary free Action to resolve manually.`)}
-   break;
-  }
+  case'Kael': return L===15?perfectSequenceChoice1061(h):beyondMotion1061();
   case'Mira': if(L===15){use(h,L);let k=key(pos(h).x,pos(h).y);root().constructs=root().constructs||[];root().constructs.push({id:'GrandConstruct-'+Date.now(),owner:h,k,hp:8,maxHp:8,armor:3,move:1,attack:heroAttackDisplay(h),lastRound:0});logL(`Grand Construct created at ${g.tiles[k]?.name||k}: 8 HP, 3 Armor, Attack ${heroAttackDisplay(h)}.`)}else{if(!spend(h,1))return;use(h,L);for(const c of root().constructs||[])c.lastRound=0;logL('Impossible Workshop: all Mira Constructs/Gadgets refreshed. Use their Activate controls immediately.')}break;
   case'Malachar': if(L===15){use(h,L);x.buff.worldfire=true;logL('Worldfire armed: next damaging Spell gains +3 and splashes every Enemy in its target Location.')}else{if(!spend(h,1))return;use(h,L);x.buff.stormbornRound=g.round;logL('Stormborn Ascendant: damaging Spells gain +2 through end of this turn.')}break;
   case'Garruk': {
