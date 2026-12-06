@@ -411,9 +411,16 @@ function queueDefeatedEnemyObjectives1061(game,enemy){
  });
 }
 let basicWandCapture1061=null,basicWandPending1061=null;
-function namedBasicWandFollowUpType1061(hero){
+function namedBasicWandFollowUpType1061(hero,card){
  const game=G();
  if(!window.ascGameChoice||game?.phase!=='Hero Phase')return null;
+ if(card){
+  if(hero!=='Vaelis'||card.id!=='H004-001'||!W.wandCurseReady(game,hero))return null;
+  if(boundObjectiveRoom()&&(card._free3360||timeStopOfferFor1061(hero)||realityEchoCard1061(hero,card)||
+     window.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,'EQ073')||
+     window.extraCardActionCost32611?.(hero,card,S.body(game,hero))!==1))return null;
+  return 'wand-of-curses-card';
+ }
  const weapon=W.secondaryLightningWeapon(game,hero);
  if(weapon==='EQ070')return 'wand-of-sparks';
  if(weapon==='EQ018'&&W.secondaryLightningAbility(game,{attackerId:hero})==='Chain Lightning')return 'stormcleaver';
@@ -429,7 +436,11 @@ async function namedBasicWandFollowUp1061(hero,resolve,followUp){
  if(!capture.hex)return result;
  const {enemy,receipt,event}=capture.hex,hp=num(enemy.hp);
  const current=followUp.isCurrent;
- followUp.isCurrent=()=>current()&&(hp===0||W.find(game,receipt.targetUid,false)?.en===enemy&&num(enemy.hp)===hp);
+ const card=followUp.card;
+ followUp.isCurrent=()=>current()&&W.wandCurseReady(game,hero)&&
+  window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId===copyId&&
+  (!card||S.body(game,hero)?.discard?.some(row=>row.uid===card.uid&&row.id===card.id))&&
+  (hp===0||W.find(game,receipt.targetUid,false)?.en===enemy&&num(enemy.hp)===hp);
  followUp.waiting=true;
  followUp.abandoned=true;
  basicWandPending1061=capture;
@@ -815,13 +826,23 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const paidBloodletterCounter=Boolean(braceHit||counterHit||counter);
  const commitCurse=!boundObjectiveRoom()||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!!en.roomEnemyId3301;
  const capture=basicWandCapture1061;
- const namedCurse=capture?.game===gg&&capture.hero===event.attackerId&&capture.followUp.kind==='wand-of-curses'?capture:null;
+ const namedCurse=capture?.game===gg&&capture.hero===event.attackerId&&
+  ['wand-of-curses','wand-of-curses-card'].includes(capture.followUp.kind)?capture:null;
+ const curseCard=namedCurse?.followUp.card;
+ const namedCurseHit=curseCard?event.equipmentCard1061===curseCard.id&&cardHand(event.attackerId).includes(curseCard):
+  heroAttack?.owlbearBasic1061;
+ if(namedCurseHit&&curseCard&&commitCurse&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
+    namedCurse.followUp.namedArcaneBolt){
+  const {target}=namedCurse.followUp;
+  event.namedArcaneBolt1061={cardUid:curseCard.uid,targetId:target.roomEnemyId3301,copyId:namedCurse.copyId??null};
+  namedCurse.followUp.attackEvent=event;
+ }
  const chooseWandCurseHex=commitCurse&&!namedCurse?.hex?()=>{
   const pick=prompt('Wand of Curses — Hex: 1 = −2 Attack, 2 = −2 Armor, 3 = −2 Movement','1');
   return W.wandCurseStats[Number(pick)-1]||'attack';
  }:undefined;
  const deferWandCurseHex=commitCurse&&namedCurse&&
-  heroAttack?.owlbearBasic1061&&event.isAttack&&!event.grant&&!counter&&!phaseStrike?(enemy,receipt)=>{
+  namedCurseHit&&event.isAttack&&!event.grant&&!counter&&!phaseStrike?(enemy,receipt)=>{
    if(namedCurse.hex)return false;
    namedCurse.hex={enemy,receipt,event};
    return true;

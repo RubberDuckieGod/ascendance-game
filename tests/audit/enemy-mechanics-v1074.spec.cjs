@@ -2025,6 +2025,76 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H010-003 Shock Car
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt holds paid damage for the owner’s named Hex`,async({browser},info)=>{
+ const hero='Vaelis',card='H004-001',weapon='EQ073',primary='Hex Target Raider',other='Uncursed Raider';
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1},
+  cards:{[hero]:[card]},equipped:{[hero]:{Weapon:weapon}},enemies:[
+   {id:'E001',key:'0,0',patch:{name:primary,hp:30,max:30,armor:2}},
+   {id:'E001',key:'0,0',patch:{name:other,hp:30,max:30,armor:2}},
+  ]},multi);
+ const [owner,peer]=room.pages,legacyDialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{legacyDialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,hero='Vaelis',body=runtimeHeroState(hero);
+  return {phase:g.phase,round:g.round,actions:body.actions,hand:body.hand.map(row=>row.uid),
+   discard:body.discard.map(row=>row.uid),foes:Object.fromEntries(W.all(g).map(({en,uid})=>[en.name,{
+    id:W.arcLightningTargetId(g,en),hp:en.hp,stats:W.wandCurseStats.map(stat=>W.buffs(g,uid,stat)),
+   }])),hexes:W.state(g).effects.filter(effect=>effect.sourceId==='EQ073')};
+ });
+ try{
+  if(!multi)await owner.evaluate(()=>{g.campaign.instanceId32537||='native-arcane-bolt-named-hex';ascStatus33627.syncSolo()});
+  const before=await read(owner),cardUid=before.hand[0];
+  expect(before).toMatchObject({phase:'Hero Phase',actions:1,hand:[expect.any(String)],discard:[],hexes:[]});
+  const start=await owner.evaluate(()=>({commands:enemyAudit1074.commands.length,packets:enemyAudit1074.packets.length}));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Bolt\b/}).click();
+  const chooseTarget=owner.getByRole('dialog',{name:'Arcane Bolt: choose an Enemy',exact:true});
+  await chooseTarget.getByRole('button',{name:primary,exact:true}).click();
+  const hex=owner.getByRole('dialog',{name:'Wand of Curses',exact:true});
+  await expect(hex.getByRole('button')).toHaveCount(3);
+  for(const stat of ['Attack','Armor','Movement'])await expect(hex.getByRole('button',{name:`−2 ${stat}`,exact:true})).toBeVisible();
+  const waiting=await read(owner);
+  expect(waiting).toMatchObject({round:before.round,phase:'Hero Phase',actions:0,hand:[],discard:[cardUid],hexes:[]});
+  expect(waiting.foes[primary].hp).toBeLessThan(before.foes[primary].hp);
+  expect(waiting.foes[other]).toEqual(before.foes[other]);
+  if(peer){
+   expect(await read(peer)).toMatchObject(before);
+   await expect(peer.getByRole('dialog',{name:'Wand of Curses',exact:true})).toHaveCount(0);
+   const unpaid=await owner.evaluate(({hero,start})=>({actions:ascRoomTurn33618.state()?.actions?.[hero],
+    sent:enemyAudit1074.commands.slice(start.commands).filter(row=>row.message.type==='COMBAT_COMMAND').length}),{hero,start});
+   expect(unpaid).toEqual({actions:1,sent:0});
+  }else{
+   const saved=await owner.evaluate(()=>{
+    if(!ascendanceCampaignSaves32542.save(true))throw Error('Could not save the pre-Hex game.');
+    return ascendanceCampaignSaves32542.list().find(save=>save.id===g.campaign.instanceId32537).game;
+   });
+   expect(saved.heroRuntimeStates.Vaelis).toMatchObject({actions:1,hand:[expect.objectContaining({uid:cardUid})],discard:[]});
+  }
+  await hex.getByRole('button',{name:'−2 Movement',exact:true}).click();
+  const observer=peer||owner,expected={actions:0,hand:[],discard:[cardUid],foes:{
+   [primary]:{...waiting.foes[primary],stats:[0,0,-2]},[other]:before.foes[other],
+  },hexes:[expect.objectContaining({sourceHero:hero,stat:'movement',amount:-2,duration:'endNextEnemyActivation'})]};
+  await expect.poll(()=>read(observer)).toMatchObject(expected);
+  if(peer){
+   const wire=()=>owner.evaluate(({commands,packets})=>enemyAudit1074.commands.slice(commands).map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND').flatMap(({data})=>(data.enemyEvents1074||[])
+     .filter(event=>event.attack?.equipmentCard1061==='H004-001').map(event=>({
+      enemyId:event.enemyId,hex:event.attack.wandCurseHex1061,paidCard:event.attack.namedArcaneBolt1061,
+      acknowledged:enemyAudit1074.packets.slice(packets)
+       .some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===data.id),
+     }))),start);
+   const receipt={hero,round:before.round,targetId:before.foes[primary].id,stat:'movement'};
+   await expect.poll(wire).toEqual([{enemyId:receipt.targetId,hex:receipt,
+    paidCard:expect.objectContaining({cardUid,targetId:receipt.targetId}),acknowledged:true}]);
+   await reload(room,1,{claimTurn:false});
+   expect(await read(peer)).toMatchObject(expected);
+  }
+  expect(legacyDialogs).toEqual([]);
+  await info.attach('paid-arcane-bolt-named-hex',{contentType:'application/json',
+   body:JSON.stringify({before,waiting,settled:await read(observer)},null,2)});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Stormcleaver chains once and Staggers only the defeated Enemy’s Location`,async({browser},info)=>{
  const hero='Garruk',weapon='EQ018';
  const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],
