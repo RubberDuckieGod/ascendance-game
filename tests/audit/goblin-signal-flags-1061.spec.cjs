@@ -2556,3 +2556,58 @@ for(const online of [false,true])signalTest(`SD093 actual paid Supply Route Sear
    body:JSON.stringify({online,before,settled,restored:await (peer??page).evaluate(supplyRouteGoldView)})});
  }finally{if(peerContext)await peerContext.close()}
 });
+
+function journalSearchView(game=g){
+ return {actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,gold:game.gold,
+  search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  locations:game.pool.map(tile=>tile.id),encounters:game.encDeck.map(card=>card.id),loot:game.lootDeck};
+}
+
+for(const order of ['swap','keep'])for(const online of [false,true])signalTest(
+ `SD010 actual paid Traveler’s Journal ${order} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json');
+  try{
+   await open(page,server.url,errors);
+   const initial=await seed(page,{search:'SD010',online,actions:2,searchLimit:1,nextSearch:['SD001','SD002','SD003']});
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(journalSearchView);
+   expect(before).toMatchObject({actions:2,searches:0,search:['SD010','SD001','SD002','SD003'],discard:[]});
+   await drawSearch(page,'SD010',"Traveler's Journal");
+   const pending=await page.evaluate(journalSearchView);
+   expect(pending).toEqual({...before,actions:1,search:['SD001','SD002','SD003']});
+   page.removeAllListeners('dialog');
+   const dialogReady=page.waitForEvent('dialog');
+   const clicking=page.locator('#resolveSearch').click();
+   const dialog=await dialogReady;
+   const inspected=dialog.message();
+   if(order==='swap')await dialog.accept();else await dialog.dismiss();
+   await clicking;
+   expect(dialog.type()).toBe('confirm');
+   expect(inspected).toContain('1. Hidden Cache\n2. Forgotten Coin Purse');
+   expect(inspected).not.toContain('Abandoned Pack');
+   const expected={...pending,searches:1,discard:['SD010'],search:order==='swap'?['SD002','SD001','SD003']:pending.search};
+   const check=client=>expect.poll(()=>client.evaluate(journalSearchView)).toEqual(expected);
+   await check(page);
+   expect(await page.evaluate(()=>!pSearch)).toBe(true);
+   const settled=await page.evaluate(journalSearchView);
+   if(peer){
+    await check(peer);
+    const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(journalSearchView,disk.game)).toEqual(expected);
+    expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+   }else{
+    const save=path.join(server.dir,'travelers-journal.ascendance.json');
+    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('travelers-journal-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({order,online,inspected,before,pending,settled,restored:await (peer??page).evaluate(journalSearchView)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });
