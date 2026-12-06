@@ -1,4 +1,4 @@
-/* Abandoned Pack and Hunter's Cache, Workbook Search Deck rows 4 and 9. */
+/* Abandoned Pack, Hunter's Cache and Hidden Alcove Search loot. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(
@@ -10,17 +10,18 @@
  if(node)module.exports=api;else root.ascSearchPackCache1061=api;
 })(globalThis,(encounters,stockRules,firstVisit,status)=>{
 'use strict';
-const packId='SD003',cacheId='SD008';
+const packId='SD003',cacheId='SD008',alcoveId='SD018';
 const terrain={
  [packId]:['forest','road','plains'],
- [cacheId]:['forest','hills','cave']
+ [cacheId]:['forest','hills','cave'],
+ [alcoveId]:['cave','ruins','crypt'],
 };
 const handles=id=>Object.hasOwn(terrain,id);
 function eligible(id,tile){
  if(!handles(id)||!tile)return false;
  const tags=[tile.terrain,tile.type,tile.traits,tile.keywords,tile.poi,tile.resources].flat().filter(Boolean)
   .flatMap(field=>String(field).split(/[;|]/)).map(tag=>tag.trim().toLowerCase());
- return tags.some(tag=>terrain[id].includes(tag==='cavern'?'cave':tag));
+ return tags.some(tag=>terrain[id].includes(tag==='cavern'&&id!==alcoveId?'cave':tag));
 }
 function drawLoot(game,hero,tile,roll){
  const E=encounters(),M=stockRules(),stock=M.lootStock(game);
@@ -88,5 +89,5 @@ function recover(game,hero){
  if(amount)unit.hp=hp+amount;
  return amount;
 }
-return {packId,cacheId,handles,eligible,drawLoot,cabinLoot,prepareHand,payment,pay,recover};
+return {packId,cacheId,alcoveId,handles,eligible,drawLoot,cabinLoot,prepareHand,payment,pay,recover};
 });

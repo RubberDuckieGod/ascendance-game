@@ -8847,7 +8847,7 @@ function drawSearch3305(r,hero,cmd){
   if(eligible.has(id)&&(!searchGoldRewards1061.handles(id)||local&&searchGoldRewards1061.eligible(id,tile))&&
      (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
      (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
-     (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))&&
+     (!searchPackCache1061.handles(id)||(local||id===searchPackCache1061.alcoveId&&ruinsRevealSearch)&&searchPackCache1061.eligible(id,tile))&&
      (!searchRecovery1061.handles(id)||(local||id==='SD039'&&ruinsRevealSearch)&&searchRecovery1061.eligible(id,tile))&&
      (!C1058.handlesSearchInspection(id)||(local||ruinsRevealSearch)&&C1058.searchInspectionEligible(id,tile))&&
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
@@ -8862,6 +8862,7 @@ function drawSearch3305(r,hero,cmd){
  }
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
  pending.card=clone3301(card);pending.skipped=clone3301(skipped);
+ if(ruinsRevealSearch&&exploreCardKey3305(card)===searchPackCache1061.alcoveId)pending.hiddenAlcoveReveal1061=true;
  if(exploreCardKey3305(card)===goblinSignal1061.searchCardId)pending[goblinSignal1061.tokenKey]=crypto.randomUUID();
  assignSearchRecoveryToken3305(pending);
  r.explorePending3305[hero]=pending;return {changed:true,pending:clone3301(pending)};
@@ -9127,10 +9128,12 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  }
  const packCache=!cancel&&!manifest&&searchPackCache1061.handles(searchId);
  const abandonedPack=packCache&&searchId===searchPackCache1061.packId;
+ const hiddenAlcove=packCache&&searchId===searchPackCache1061.alcoveId;
  let packCards,packPayment;
  if(packCache){
   const position=statusRules33627.position(g,hero);
-  if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
+  const reveal=hiddenAlcove&&p.hiddenAlcoveReveal1061&&p.free&&p.source==='Forgotten Remains'&&tile?.id==='L005';
+  if(p.hero!==hero||p.round!==Number(g.round||1)||!position||!reveal&&p.tileKey!==enemyWorld1074.key(position)||
      !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)||
      !searchPackCache1061.eligible(searchId,tile))return {error:'Resolve the current Search at its eligible Location.'};
   if(abandonedPack){
@@ -9334,10 +9337,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    writeHeroCardZones3310(g,hero,packCards);
    packCacheReward={payment};
    if(payment.kind==='gold')r.goldContext1067={source:'Search cost',hero,cardId:searchId,detail:p.card.name};
-  }else{
-   const recovered=withEnemyRules1074(g,()=>searchPackCache1061.recover(g,hero));
-   packCacheReward={recovered,loot:searchPackCache1061.drawLoot(g,hero,tile,roll)};
-  }
+  }else packCacheReward={...(hiddenAlcove?{}:{recovered:withEnemyRules1074(g,()=>searchPackCache1061.recover(g,hero))}),
+   loot:searchPackCache1061.drawLoot(g,hero,tile,roll)};
   const cabinLoot=searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,roll);
   if(cabinLoot)packCacheReward.cabinLoot=cabinLoot;
   if(packCacheReward.loot?.dragonlordsHoard1061||cabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
@@ -9347,7 +9348,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD039'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);

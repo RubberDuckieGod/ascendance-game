@@ -2718,6 +2718,93 @@ function journalAtRuinsView(game=g){
   search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id)};
 }
 
+function hiddenAlcoveView(game=g){
+ const hero=game.heroRuntimeStates.Garruk;
+ const site=game.tiles['1,0']?.id==='L005'?game.tiles['1,0']:game.tiles['0,0'];
+ return {actions:hero.actions,position:[hero.x,hero.y],hp:hero.hp,gold:game.gold,
+  site:{id:site.id,searches:site.searchCount},originSearches:game.tiles['0,0'].searchCount,
+  cardStock:game.searchDeck.map(card=>card.id),cardDiscard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  loot:game.lootDeck,inventory:game.inventory.Garruk.map(item=>[item.id,item.qty]),
+  encounterDeck:game.encDeck.map(card=>card.id),encounterDiscard:game.encDiscard.map(card=>card.id),
+  encounter:game.activeEncounter320?.id??null};
+}
+
+for(const scenario of [
+ {location:'L012',quest:'Q009',event:'WE003',encounter:'EN030'},
+ {location:'L005',quest:'Q003',event:'WE001',encounter:'EN030'},
+ {location:'L079',quest:'Q018',event:'WE006',encounter:'EN041',empty:true},
+ {location:'L003',quest:'Q003',event:'WE001',encounter:'EN030',reveal:true},
+])for(const online of [false,true])signalTest(
+ `SD018 actual Hidden Alcove ${scenario.reveal?'through the offsite Ancient Ruins Reveal':'at '+scenario.location} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],dialogs=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ const contained={id:'LT002',qty:1,sealed:true};
+ const stock=scenario.empty?[contained,'LT118']:[{id:'LT002',qty:2},contained,'LT118'];
+ try{
+  await open(page,server.url,errors,dialog=>{
+   if(dialog.type()!=='confirm'||!dialog.message().startsWith('Forgotten Remains'))return;
+   dialogs.push(dialog.message());return dialog.accept();
+  });
+  // Seed the authored deck and map state. During the free branch, draw SD018
+  // only after the actual Explore places Ancient Ruins next to the Hero.
+  const initial=await seed(page,{search:scenario.reveal?'SD002':'SD018',location:scenario.location,
+   quest:scenario.quest,event:scenario.event,encounter:scenario.encounter,actions:2,online});
+  const snapshot=await page.evaluate(({reveal,stock})=>{
+   g.lootDeck=stock;
+   if(reveal){
+    const ruins=g.pool.find(tile=>tile.id==='L005');
+    if(!ruins)throw Error('Q003 must supply its printed Ancient Ruins.');
+    g.pool=[ruins];g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD018'))];
+   }
+   return {lootDeck:g.lootDeck,pool:g.pool,searchDeck:g.searchDeck};
+  },{reveal:!!scenario.reveal,stock});
+  Object.assign(initial.game,snapshot);
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(hiddenAlcoveView);
+  expect(before).toMatchObject({actions:2,position:[0,0],cardStock:['SD018'],cardDiscard:[],loot:stock,encounter:null});
+  if(scenario.reveal){
+   await page.locator('#explore').click();
+   await page.waitForFunction(()=>pLoc?.id==='L005');
+   await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
+   await page.waitForFunction(()=>pSearch?.card?.id==='SD018');
+   expect(await page.evaluate(()=>({source:pSearch.source,free:pSearch.free,x:pSearch.x,y:pSearch.y})))
+    .toEqual({source:'Forgotten Remains',free:true,x:1,y:0});
+  }else await drawSearch(page,'SD018','Hidden Alcove');
+  await page.locator('#resolveSearch').click();
+  await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const inventory=structuredClone(before.inventory);
+  if(!scenario.empty){
+   const potion=inventory.find(row=>row[0]==='LT002');
+   if(potion)potion[1]++;
+   else inventory.push(['LT002',1]);
+  }
+  const expected={...before,actions:1,site:{id:scenario.reveal?'L005':scenario.location,searches:1},
+   originSearches:scenario.reveal?0:1,cardStock:[],cardDiscard:['SD018'],
+   loot:scenario.empty?stock:[{id:'LT002',qty:1},contained,'LT118'],inventory};
+  const check=client=>expect.poll(()=>client.evaluate(hiddenAlcoveView)).toEqual(expected);
+  await check(page);
+  if(peer){
+   await check(peer);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(hiddenAlcoveView,disk.game)).toEqual(expected);
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+  }else{
+   const save=path.join(server.dir,'hidden-alcove.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+  }
+  expect(dialogs).toHaveLength(scenario.reveal?1:0);
+  expect(errors).toEqual([]);
+  await info.attach('hidden-alcove-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({scenario,online,before,expected,restored:await (peer??page).evaluate(hiddenAlcoveView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
 for(const online of [false,true])signalTest(`SD010 actual Ancient Ruins Reveal free Search ${online?'in two clients':'in solo'}`,
  async({page,browser,server},info)=>{
   const errors=[],peerContext=online?await browser.newContext():null;

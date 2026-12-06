@@ -5454,7 +5454,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
  case'SD012':drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Hidden Compartment: two Loot cards drawn; choose one to keep from Inventory and discard the other manually if needed.');break;
  case'SD017':if(confirm('Old Battlefield Spoils: OK = 30 Gold; Cancel = draw Common Equipment.'))g.gold+=30;else searchDrawEquipment(h,['Common']);break;
- case'SD018':drawSearchLootForHero(h,t);break;case'SD019':searchDrawTwoEquipmentChoose(h);break;
+ case'SD019':searchDrawTwoEquipmentChoose(h);break;
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
  case'SD022':log('Secret Footpath: one free Move is available now.');searchHeroState(h).freeMoveSearch=1;break;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
@@ -5798,7 +5798,7 @@ resolveSearch=function(packChoice){
    if(!payment)return false;
    reward={payment:rules.pay(g,cards,payment)};
    delete state.packChoice1061;
-  }else reward={recovered:rules.recover(g,hero),loot:rules.drawLoot(g,hero,t,roll)};
+  }else reward={...(c.id===rules.cacheId?{recovered:rules.recover(g,hero)}:{}),loot:rules.drawLoot(g,hero,t,roll)};
   const cabinLoot=rules.cabinLoot(g,hero,t,state.consumeSearch,roll);
   describePackSearchReward1061(hero,{...reward,cabinLoot});
  }else if(!trailMarker&&!weatheredMap)trigger=searchResolveWorkbook(state,c,t);
@@ -5808,7 +5808,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||
-   window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD039'].includes(c.id)))
+   c.id===rules?.alcoveId||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD039'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
@@ -11987,6 +11987,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  window.resolveSearch=async function(packChoice){
    if(pSearch?.scatteredDebris1061?.cards)return false;
+   if(pSearch?.roomAuthority3305&&cardKey(pSearch.card)===window.ascSearchPackCache1061?.alcoveId&&!remote()){
+    log('Reconnect before resolving Hidden Alcove.');return false;
+   }
    if(window.ascSearchRecovery1061?.handles(cardKey(pSearch?.card))&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
     return resolveRoomSearchRecovery1061();
    if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveGoblinSignalSearch1061();
