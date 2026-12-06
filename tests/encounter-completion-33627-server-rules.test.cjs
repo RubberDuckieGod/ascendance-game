@@ -280,6 +280,9 @@ test('WE004 skips an ordinary Travel or First Visit draw while the prior World E
    assert.deepEqual(read(),before);
    const wrongSite=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:0,y:0}});
    assert.equal(wrongSite.type,'EXPLORATION_COMMAND_REJECTED');
+   const remoteVisit=await actor.rpc('EXPLORATION_COMMAND','FIRST_VISIT',{tileKey:'0,0'});
+   assert.equal(remoteVisit.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.deepEqual(read(),before);
    fs.mkdirSync(file+'.tmp');
    try{
     const failed=await enter();

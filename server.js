@@ -7967,9 +7967,6 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const firstVisitTileKey=source==='First Visit'?encounterTileKey:'';
  if(encounterDeck33624.suppressesOrdinaryTravel(g,source)){
   if(!firstVisitTileKey)return {changed:false,skipped:true};
-  const tile=g.tiles?.[firstVisitTileKey];
-  if(!actor||`${actor.x},${actor.y}`!==firstVisitTileKey||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)
-   return {error:'Enter the revealed Location to finish its First Visit.'};
   return firstVisit3305(r,{hero,tileKey:firstVisitTileKey});
  }
  if(g.campaign?.currentQuest==='Q035'&&g.tiles?.[firstVisitTileKey]?.id==='L122'){
@@ -8240,6 +8237,11 @@ function firstVisit3305(r,cmd){
  const g=gameFromRoom3300(r),k=String(cmd.tileKey||''),t=g.tiles?.[k],hero=String(cmd.hero||'');
  if(!t)return {error:'First Visit tile is not revealed.'};
  const suppressed=encounterDeck33624.suppressesOrdinaryTravel(g,'First Visit');
+ if(suppressed){
+  const actor=locationQuest33627.pos(g,hero);
+  if(!actor||`${actor.x},${actor.y}`!==k||t.revealed===false||t.unrevealed||t.faceDown)
+   return {error:'Enter the revealed Location to finish its First Visit.'};
+ }
  if(g.campaign?.currentQuest==='Q035'&&t.id==='L122'&&enemyWorld1074.key(statusRules33627.position(g,hero))!==k){
   return {error:'Enter the Worldforge Core before resolving its First Visit.'};
  }
@@ -11288,7 +11290,7 @@ wss.on('connection',ws=>{
     if(!result?.error&&result?.firstVisitTileKey)firstVisit1061.finish(gameFromRoom3300(r),result.firstVisitTileKey);
     if(cacheResolve&&!result?.error)result=bindFirstVisitCache1061(r,pending,result);
    }
-   else if(op==='FIRST_VISIT')result=firstVisit3305(r,cmd);
+   else if(op==='FIRST_VISIT')result=firstVisit3305(r,{...cmd,hero});
    else if(op==='REVEAL_RESOLVE'){const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile||tile.revealingHero33627!==hero)result={error:'Only the revealing Hero may commit this first-Reveal receipt.'};else if(tile.revealResolved)result={changed:false};else{partyResourceSources1058.migrate(g);locationQuest33627.markReveal(g,tileKey,hero);const before=partyResources1058.balances(g).evidence,gain=partyResourceSources1058.reveal(g,tile,cmd.resourceChoice1058),extra=C1058.revealExtra(g,tile,cmd.resourceChoice1058),suspicion=C1058.evidenceGain(g,before,'reveal');let spawn=partyResourceSources1058.onRevealQuest(g,tile)+partyResourceSources1058.exposeKiller(g);if(spawn)spawn+=C1058.reinforcement(g,[tile]);if(spawn)ensureEnemyIds3301(g,r);let pending=null;if(extra.searchChoice&&!r.explorePending3305?.[hero]){const offer=C1058.drawTwo(g,hero,tileKey,shuffle3305);if(offer.pending)r.explorePending3305[hero]=pending=offer.pending;}result={changed:true,resourceChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed,combatChanged:spawn>0,fullStateChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed||spawn>0||['Q015','Q016'].includes(g.campaign?.currentQuest),...(pending?{pending}:{})}}}
    else {reject('Unknown exploration command.');return}
    if(result?.error){if(debrisTransaction||villageScoutDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||poisonousSporesTransaction||mapTransaction||quietRoadTransaction||hiddenTrailTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||beastTransaction||compassTransaction)Object.assign(r,explorationBaseline);reject(result.error);return}

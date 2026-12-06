@@ -1281,7 +1281,7 @@ function triggerFirstVisitIfEligible(t,x,y,who){
  t.visited=true;
  log(`FIRST VISIT: ${t.name} (${who}).`);
  if(t.enc&&!window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,t)&&
-    !window.ascEncounterDeck33624?.suppressesOrdinaryTravel(g,'First Visit')){startEncounter('First Visit',{x,y,hero:who});return true}
+    !window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,'First Visit')){startEncounter('First Visit',{x,y,hero:who});return true}
  return false;
 }
 function locationHeavyAttackCheck(t,label,isHeavy=false){if(!isHeavy||t?.id!=='L017'||t.unstableStructureUsedRound===g.round)return false;t.unstableStructureUsedRound=g.round;let roll=1+Math.floor(Math.random()*6);log(`FALLEN WATCHTOWER — Unstable Structure: first Heavy attack this round rolls ${roll}.`);if(roll===6){if(g.hero.x===heroPos('Aldric').x){};livingEnemies(t).forEach(e=>{e.hp=Math.max(0,e.hp-1)});for(let who of partyHeroes()){let p=heroPos(who);let found=Object.entries(g.tiles).find(([k,v])=>v===t);if(found){let [x,y]=found[0].split(',').map(Number);if(p.x===x&&p.y===y)damageHeroBy(who,1,'Unstable Structure')}}log('Unstable Structure: all figures here suffer 1 damage.')}return roll===6}
@@ -4200,7 +4200,7 @@ function ambushSeverityLabel1061(ambush){
  return ambush?(ambush.bearer?' · Lantern of the First Watch ignores +1 Ambush Severity':' · +1 Ambush Severity from Arrows in the Bark'):'';
 }
 function startEncounter(source,origin=null){
- if(window.ascEncounterDeck33624?.suppressesOrdinaryTravel(g,source))return false;
+ if(window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
  const ctx=origin||activePos(),location=g.tiles[key(ctx.x,ctx.y)],merchant=window.ascMerchantTerrainRules33627;
  let index=merchant?merchant.eligibleEncounterIndex(g.encDeck,location):g.encDeck.length?0:-1;
  if(index<0){
@@ -11489,6 +11489,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        // the room-owned Encounter. The Encounter command carries the tile key and commits
        // visited=true only after all local Encounter effects/spawns are applied.
        t.visited=false;diag('FIRST_VISIT_WAITING_FOR_ENCOUNTER_3306',{tileKey:key(x,y),hero:who});
+     }else if(window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,'First Visit')){
+       const room=mpRoom,tileKey=key(x,y);
+       queueMicrotask(()=>{
+         if(!remote()||room!==mpRoom||who!==mpRole)return;
+         window.ascHeroLedger33621?.flush('first-visit-entry');
+         sendCommand('FIRST_VISIT',{tileKey},false);
+       });
      }else sendCommand('FIRST_VISIT',{tileKey:key(x,y)},false);
    }
    return r;

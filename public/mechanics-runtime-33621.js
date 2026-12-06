@@ -491,7 +491,7 @@ function install(){
  const heal=window.healHeroBy;window.healHeroBy=function(h,n,label){const healer=G()?.equipmentLootActingHero33612||controlledHero();if(n>0&&eq(healer,'EQ068')&&S(healer).stanceEncounter===R.encounter(g)&&S(healer).stance==='Life')n+=2;return heal.call(this,h,n,label)};
  const draw=window.startEncounter;
  window.startEncounter=function(source){
-  if(!remote()&&window.ascEncounterDeck33624?.suppressesOrdinaryTravel(g,source))return false;
+  if(!remote()&&window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
   if(!remote())R.state(g).encounterSerial=Number(R.state(g).encounterSerial||0)+1;
   const result=draw.apply(this,arguments);
   for(const hero of partyHeroes())if(eq(hero,'EQ068')){delete S(hero).stanceEncounter;delete S(hero).giftEncounter}
