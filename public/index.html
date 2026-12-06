@@ -10566,10 +10566,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
          if(offer?.activation===turn.start)turn[quickField]=offer;else delete turn[quickField];
        }
      }
-     const crossbowField=window.ascEnemyHeroAttack1074?.explosiveCrossbowField;
-     if(crossbowField&&Object.hasOwn(data,crossbowField)){
-       if(data[crossbowField])g[crossbowField]=structuredClone(data[crossbowField]);
-       else delete g[crossbowField];
+     const weaponRules=window.ascEnemyHeroAttack1074;
+     for(const field of [weaponRules?.explosiveCrossbowField,weaponRules?.arcaneBallistaField]){
+       if(!field||!Object.hasOwn(data,field))continue;
+       if(data[field])g[field]=structuredClone(data[field]);else delete g[field];
      }
      const dragonfireField=window.ascEnemyWorld1074?.dragonfireField;
      if(dragonfireField&&Object.hasOwn(data,dragonfireField)){

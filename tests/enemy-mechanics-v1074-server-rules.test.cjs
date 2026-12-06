@@ -935,6 +935,9 @@ test('Arcane Ballista pays one Basic Attack, preserves Barrier, and readies only
  assert.equal(one(exhausted).hp,34);
  assert.deepEqual(one(exhausted).conditions,[{name:'Barrier',remaining:2}]);
  assert.equal(Attack.arcaneBallistaExhausted(exhausted,'Lyra'),true);
+ assert.deepEqual(accepted.data.combat[Attack.arcaneBallistaField],{EQ058:true});
+ const observation=await b.wait(b.send('REQUEST_COMBAT_STATE',{}),message=>message.type==='COMBAT_STATE');
+ assert.deepEqual(observation.data[Attack.arcaneBallistaField],{EQ058:true});
  assert.match((await fire(a,packetFor(exhausted,'EXHAUSTED-BALLISTA'))).data.reason,/Exhausted/);
  const reload=await a.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061');
  assert.equal(reload.type,'MECHANICS_COMMAND_REJECTED');assert.equal((await read(b)).lyra.actions,exhausted.lyra.actions);
@@ -959,9 +962,15 @@ test('Arcane Ballista pays one Basic Attack, preserves Barrier, and readies only
  const settled=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',result),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
  assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
  assert.equal(Attack.arcaneBallistaExhausted(await read(owner),'Lyra'),true);
+ const beforeOwnerTurn=b.messages.length;
  const claim=await owner.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
  assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
  assert.equal(Attack.arcaneBallistaExhausted(await read(owner),'Lyra'),false);
+ const turnUpdate=await b.wait(beforeOwnerTurn,message=>message.type==='STATE'&&message.statusOnly33627&&
+  message.data.game.roomAuthority3300.turnHero==='Lyra');
+ assert.equal(turnUpdate.data.game[Attack.arcaneBallistaField],undefined);
+ const ready=await b.wait(b.send('REQUEST_COMBAT_STATE',{}),message=>message.type==='COMBAT_STATE');
+ assert.equal(ready.data[Attack.arcaneBallistaField],null);
  assert.equal((await pay(owner,2)).type,'TURN_COMMAND_ACK');
  const fresh=await fire(owner,packetFor(await read(owner),'BALLISTA-NEXT-TURN'));
  assert.equal(fresh.type,'COMBAT_COMMAND_ACK',fresh.data.reason);
@@ -1189,6 +1198,7 @@ for(const lethal of [true,false])test(`EQ058 pays Master’s Hunt once when its 
  }
  const ack=await send();assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
  assert.deepEqual(ack.data.mastersHunt1061,{originalUid:original.uid,followUid:null,defeated:lethal,paid:2});
+ assert.deepEqual(ack.data.combat[A.arcaneBallistaField],{[copyKey]:true});
  const after=await read(),body=after.heroRuntimeStates[hero];
  assert.equal(body.actions,before.heroRuntimeStates[hero].actions-2);
  assert.deepEqual(body.hand.map(card=>card.uid),[follow.uid]);

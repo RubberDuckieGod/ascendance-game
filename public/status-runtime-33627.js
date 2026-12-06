@@ -22,6 +22,7 @@ function applyRoomMetadata(message){
  if(message.statusOnly33627===true){
   globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
   globalThis.ascEnemyWorld1074?.preserveFlowingArmor(source,gg);
+  globalThis.ascEnemyHeroAttack1074?.preserveArcaneBallista(source,gg);
   R.preserveSmoke?.(source,gg);
   R.preserveHollowPressure(source,gg);
   R.preserveArmorDefense1061(source,gg);
