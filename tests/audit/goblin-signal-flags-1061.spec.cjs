@@ -1898,3 +1898,74 @@ for(const online of [false,true])signalTest('SD088 actual paid Search draws one 
    body:JSON.stringify({online,before,settled,next,expired:await page.evaluate(inspiredSearchView)})});
  }finally{if(peerContext)await peerContext.close()}
 });
+
+for(const online of [false,true])signalTest('SD084 actual paid Search gives the chosen off-site Hero Inspired until their own next turn ends in '+
+ (online?'two clients':'solo'),async({page,browser,server},info)=>{
+ const errors=[],prompts=[];
+ const peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),stock=['LT001','LT002'];
+ try{
+  await open(page,server.url,errors);
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   if(dialog.type()==='alert')errors.push(dialog.message());
+   if(!dialog.message().startsWith('Old Soldier:'))return dialog.dismiss();
+   const text=dialog.message(),option=text.split('\n').find(line=>line.includes('Rowan'))?.match(/^(\d+)\./)?.[1];
+   prompts.push(text);return option?dialog.accept(option):dialog.dismiss();
+  });
+  const initial=await seed(page,{search:'SD084',location:'L000',actions:2,searchLimit:1,online,party:['Garruk','Rowan']});
+  const staged=await page.evaluate(stock=>{
+   const tile=structuredClone(LOCS.find(loc=>loc.id==='L003'));
+   Object.assign(tile,{revealed:true,visited:true,revealResolved:true,enemies:[]});
+   g.tiles['1,0']=tile;
+   Object.assign(runtimeHeroState('Rowan'),{x:1,y:0});
+   g.lootDeck=stock;
+   render();return structuredClone({rowan:runtimeHeroState('Rowan'),tile});
+  },stock);
+  initial.game.lootDeck=stock;initial.game.heroRuntimeStates.Rowan=staged.rowan;initial.game.tiles['1,0']=staged.tile;
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);
+   await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(inspiredSearchView),base=before.owners.Rowan.attack;
+  expect(before).toMatchObject({round:10,actions:2,searches:0,stock,owners:{Garruk:{inspired:false},Rowan:{inspired:false}}});
+  expect(await page.evaluate(()=>({searcher:runtimeHeroState('Garruk').x,recipient:runtimeHeroState('Rowan').x}))).toEqual({searcher:0,recipient:1});
+  await drawSearch(page,'SD084','Old Soldier');
+  await page.locator('#resolveSearch').click();
+  await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const check=(client,expected)=>expect.poll(()=>client.evaluate(inspiredSearchView)).toMatchObject(expected);
+  const inspired={inspired:true,attack:base+1,duration:'Until the end of your next turn.'};
+  const retired={inspired:false,attack:base,duration:null};
+  await check(page,{actions:1,searches:1,stock,owners:{Garruk:before.owners.Garruk,Rowan:inspired}});
+  const settled=await page.evaluate(inspiredSearchView);
+  expect(settled.inventory).toEqual(before.inventory);
+  if(peer){
+   await check(peer,{stock,owners:{Garruk:before.owners.Garruk,Rowan:inspired}});
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+   await check(peer,{stock,owners:{Rowan:inspired}});
+   expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+   await claimInspiredSearchTurn(peer,'Rowan',10);
+  }else{
+   await page.evaluate(()=>passHero32521());
+   await check(page,{round:10,owners:{Rowan:inspired}});
+   await page.evaluate(()=>switchHero('Rowan'));
+  }
+  const next=await (peer??page).evaluate(inspiredSearchView);
+  expect(next).toMatchObject({round:10,activeHero:'Rowan',owners:{Rowan:inspired}});
+  if(peer)expect(await peer.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+  else await page.evaluate(()=>passHero32521());
+  await check(page,{stock,owners:{Garruk:before.owners.Garruk,Rowan:retired}});
+  if(peer){
+   await check(peer,{owners:{Rowan:retired}});
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(inspiredSearchView,disk.game)).toMatchObject({stock,searches:1,owners:{Rowan:retired}});
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+  }
+  expect(prompts).toEqual([expect.stringContaining('Rowan')]);
+  expect(errors).toEqual([]);
+  await info.attach('old-soldier-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({online,before,settled,next,expired:await page.evaluate(inspiredSearchView),recipientLocation:'1,0',prompts})});
+ }finally{if(peerContext)await peerContext.close()}
+});

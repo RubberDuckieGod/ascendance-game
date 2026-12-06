@@ -16,6 +16,7 @@ const cards={
  SD024:{elig:['Battlefield','Ruins','Settlement'],recovery:1},
  SD031:{elig:['Any'],recovery:1},
  SD034:{elig:['River','Water','Cave'],recovery:2},
+ SD084:{elig:['Road','Battlefield','Settlement']},
  SD088:{elig:['Plains','Road','Forest']},
 };
 const tokenKey='searchRecoveryToken1061';
@@ -27,18 +28,22 @@ function choices(game,hero,id){
  if(id==='SD024')return ['draw'];
  if(id==='SD031')return ['draw','recover','decline'];
  if(id==='SD088')return [hero];
- if(id!=='SD034')return [];
  const S=statuses();
+ if(id==='SD084')return (game.partyHeroes||[]).filter(recipient=>{
+  const unit=S.body(game,recipient);
+  return Number(unit?.hp)>0&&!S.offBoard(unit);
+ });
+ if(id!=='SD034')return [];
  return S.has(S.body(game,hero),'Poisoned')?['recover','cure']:['recover'];
 }
 function settle(game,hero,id,choice,{random,drawLoot}={}){
  const S=statuses(),unit=S.body(game,hero);
  if(!unit||Number(unit.hp)<=0||!choices(game,hero,id).includes(choice))return {error:'Choose an available benefit for the searching Hero.'};
  const result={cardId:id,choice};
- if(id==='SD088'){
-  const loot=drawLoot();
-  const inspired=locations().grantNextTurnInspired(game,hero,'search:'+id,{actor:hero,random});
-  return {...result,loot,recipient:hero,inspired};
+ if(id==='SD084'||id==='SD088'){
+  const loot=id==='SD088'?{loot:drawLoot()}:{};
+  const inspired=locations().grantNextTurnInspired(game,choice,'search:'+id,{actor:hero,random});
+  return {...result,...loot,recipient:choice,inspired};
  }
  if(choice==='draw'){
   result.drawn=healingSummons().draw(game,hero,1,{random});
