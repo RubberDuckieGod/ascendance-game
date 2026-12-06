@@ -101,6 +101,7 @@
   return !!ward&&fromKey!==toKey&&ward.locationKey===toKey&&Number(ward.roundTriggered||0)<round&&
    Number.isSafeInteger(round)&&round>0&&(round===g.round||round+1===g.round)&&!g.campaign?.downtime&&!g.campaign?.campaignEnded;
  }
+ const damageEventId=(wardId,round,enemyId)=>`arcane-ward:${wardId}:${round}:${enemyId}`;
  function enter(g,enemy,fromKey,toKey,context={}){
   const round=context.entryRound??g.round;
   if(!ready(g,fromKey,toKey,round)||!(Number(enemy?.hp)>0)||!g.tiles[toKey].enemies?.includes(enemy))return null;
@@ -109,7 +110,7 @@
   const next={...ward,triggers:ward.triggers+1,roundTriggered:round};
   sync(g,next.triggers===3?null:next);
   const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId,
-   ...(context.sunderingBlow===true?{eventId:`arcane-ward:${ward.id}:${round}:${enemyId}`}:{})};
+   ...(context.sunderingBlow===true?{eventId:damageEventId(ward.id,round,enemyId)}:{})};
   const result=W.damageEnemy(g,enemy,2,attack,{...context,vampiricLongsword:false,deepWounds:false});
   const afterHp=Number(enemy.hp),killed=beforeHp>0&&afterHp===0,credited=killed&&!enemy._killOwner32521;
   let vampiricDefeat1061;
@@ -144,5 +145,5 @@
   const arrivals=q058CrisisArrivals(g);
   return arrivals?.enemies.length?enter(g,arrivals.enemies[0],null,arrivals.tileKey,{...context,entryRound:arrivals.round}):null;
  }
- return {field,hero,cardId,op,active,sync,restore,preserve,locations,place,ready,enter,q058CrisisArrivals,enterQ058CrisisWave};
+ return {field,hero,cardId,op,active,sync,restore,preserve,locations,place,ready,enter,q058CrisisArrivals,enterQ058CrisisWave,damageEventId};
 });

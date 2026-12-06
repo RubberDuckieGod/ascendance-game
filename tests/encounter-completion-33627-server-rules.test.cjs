@@ -3,8 +3,18 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 function fixture(){return {partyHeroes:['Aldric','Lyra'],activeHero:'Aldric',hp:14,maxHp:14,actions:0,hero:{x:0,y:0},heroDeck:[],heroHand:[],heroDiscard:[],conditions:[],lyra:{hp:8,maxHp:8,actions:0,x:0,y:0,conditions:[]},lyraDeck:[],lyraHand:[],lyraDiscard:[],round:1,phase:'Hero Phase',gold:37,reputation:0,inventory:{Aldric:[],Lyra:[]},equipped:{Aldric:{Weapon:'EQ003',Armor:'EQ086',Accessory:[]},Lyra:{Weapon:'EQ037',Armor:'EQ082',Accessory:[]}},lootDeck:['LT001'],lootDiscard:[],equipmentDecks:{Common:[]},partyQuestItems:[],xp:{Aldric:0,Lyra:0},levels:{Aldric:1,Lyra:1},tiles:{'0,0':{id:'L000',name:'Stonebrook',visited:true,enemies:[{id:'E001',type:'Raider',name:'Last Encounter Raider',hp:1,maxHp:4,armor:0,conditions:[],encounterToken:'COMPLETION-FINAL-ACTION'}]}},activeEncounter320:{token:'COMPLETION-FINAL-ACTION',id:'EN008',name:'Roadside Ambush',severity:7,reward:'15 Gold; Reputation as listed',origin:{x:0,y:0}},campaign:{instanceId32537:'ISOLATED-COMPLETION-33627',currentQuest:'Q002',activeEvent:'WE001',day:1,downtime:false,questStatus:{Q002:'Available'},heroFates:{},q002:{resolved:false,wagons:[]}}}}
 async function freePort(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const port=s.address().port;s.close(()=>resolve(port))})})}
-async function start(dir,port){
+async function start(dir,port,{confirmListeningChild=false}={}){
  const source=process.env.ASCENDANCE_ENCOUNTER_COMPLETION_TEST_SERVER||path.resolve(__dirname,'../server.js'),child=spawn(process.execPath,[source],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const stream of[child.stdout,child.stderr])stream.on('data',s=>log=(log+s).slice(-10000));
+ if(confirmListeningChild){
+  // An unrelated fixture can answer /health before our child binds the port.
+  const readyLine=`running on port ${port}; persistent saves ENABLED at ${dir}`;
+  for(let attempt=0;attempt<200;attempt++){
+   if(child.exitCode!==null)throw Error(log);
+   if(log.includes(readyLine))return child;
+   await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  child.kill();throw Error(log||'The spawned fixture server did not own the listening port.');
+ }
  for(let n=0;n<200;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${port}/health`)).ok)return child}catch(_){}await new Promise(r=>setTimeout(r,25))}child.kill();throw Error(log||'Local server startup deadline');
 }
 async function stop(child){if(child?.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}}
@@ -3815,7 +3825,7 @@ for(const resumesLive of [true,false])for(const accepts of [true,false])test(`La
  const freeSearch={tileKey:'1,0',eligibleCardIds:cards.map(card=>card.id),free:true,source:'Forgotten Remains',consumeSearch:true};
  const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
  async function open(){
-  child=await start(dir,port);
+  child=await start(dir,port,{confirmListeningChild:true});
   actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');clients.push(actor,peer);
   for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
  }
@@ -4132,3 +4142,179 @@ for(const scenario of [{decision:'leave'},{decision:'reveal'},{decision:'no rout
    leftInOrder:scenario.decision==='leave',placedAtSelectedEdge:scenario.decision==='reveal',heroStayed:true}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
  });
+
+for(const locationId of ['L005','L043'])test(
+ `SD005 paid Weathered Map holds ${locationId}’s printed Reveal until the actual entrant`,{timeout:15000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-weathered-map-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-WEATHERED-MAP',file=path.join(dir,room+'.json');
+ const site={id:'L003',name:'Woodland Clearing',terrain:'Forest',can:['Forest','Road','Meadow','Hills','Ruins'],
+  traits:['Outdoor','Forest'],type:'Wilderness',edges:{N:1,E:1,S:1,W:1}};
+ const edges={N:1,E:1,S:0,W:1};
+ const optionalSearch=locationId==='L005';
+ const location={id:locationId,edges,searchCount:0,searchLimit:1,enemies:[],...(optionalSearch?{
+  name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',can:['Forest','Hills','Road','Ruins'],traits:['Outdoor','Ruins'],
+  reveal:'Forgotten Remains — The revealing Hero may immediately Search this Location without spending an Action.',
+ }:{name:'Foggy Meadow',terrain:'Meadow',type:'Wilderness',can:['Forest','Meadow','Plains','Marsh','Goblin Camp'],
+  traits:['Outdoor','Meadow','Fog','Low Visibility'],reveal:'Blanketing Fog — The revealing Hero gains +1 Armor until the start of their next turn.'})};
+ const enemyWorld=require('../public/enemy-world-v1074.js');
+ const revealArmor=(game,hero)=>enemyWorld.heroEffects(game,hero).filter(effect=>effect.stackingKey==='locationReveal:L043');
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ let child;
+ try{
+  configureTravelSearch(g,{id:'SD005',site},'Q003','WE001');
+  g.pool=[location];if(optionalSearch)g.searchDeck.push(printedSearchCards.find(card=>card.id==='SD039'));
+  g.encDeck=[];g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);
+  const mapOwner=await connect(port,room,'Aldric');
+  let entrant=await connect(port,room,'Lyra');clients.push(mapOwner,entrant);
+  for(const client of clients)await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  const credential=(await entrant.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  assert.ok(credential);
+  assert.equal((await mapOwner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await mapOwner.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD005']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.pending.card.id,'SD005');assert.equal(paid.data.turn.actions.Aldric,2);
+  const chosen=await mapOwner.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{weatheredMapDirection1061:'E'});
+  assert.equal(chosen.type,'EXPLORATION_COMMAND_ACK',chosen.data.reason);
+  const reserved=read();
+  t.diagnostic(JSON.stringify({phase:'after selecting a legal Weathered Map edge',pending:chosen.data.result.pending,
+   actions:reserved.game.actions,remainingLocations:reserved.game.pool.map(tile=>tile.id),board:Object.keys(reserved.game.tiles),
+   searches:reserved.game.tiles['0,0'].searchCount,discard:reserved.game.partySearchDiscard1058?.map(card=>card.id)}));
+  assert.equal(chosen.data.result.pending?.tile?.id,locationId,'Weathered Map must reserve the connected Location for its printed placement.');
+  assert.equal(reserved.game.tiles['0,0'].searchCount,0);
+  assert.deepEqual(reserved.game.partySearchDiscard1058??[],[]);
+  const invalid=await mapOwner.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:locationId,x:0,y:-1,edges});
+  assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');assert.deepEqual(read(),reserved);
+  const placed=await mapOwner.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:locationId,x:1,y:0,edges});
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  const hold=read().game;
+  assert.equal(hold.tiles['1,0'].weatheredMapReveal1061,true);assert.equal(hold.tiles['1,0'].revealResolved,false);
+  assert.equal(hold.tiles['1,0'].revealingHero33627,undefined);assert.deepEqual(hold.hero,{x:0,y:0});
+  assert.equal(hold.tiles['0,0'].searchCount,1);assert.deepEqual(hold.partySearchDiscard1058.map(card=>card.id),['SD005']);
+  const premature=await mapOwner.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey:'1,0'});
+  assert.equal(premature.type,'EXPLORATION_COMMAND_REJECTED');
+  if(optionalSearch){
+   const prematureSearch=await mapOwner.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD039'],free:true,source:'Forgotten Remains',consumeSearch:true});
+   assert.equal(prematureSearch.type,'EXPLORATION_COMMAND_REJECTED');
+  }else{
+   assert.deepEqual(revealArmor(hold,'Aldric'),[]);assert.deepEqual(revealArmor(hold,'Lyra'),[]);
+  }
+  assert.equal((await mapOwner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await entrant.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await entrant.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
+  const moved=await entrant.rpc('HERO_COMMAND','',{sourceHash1074:enemyWorld.C.source.sha256,
+   changes:[{hero:'Lyra',to:{x:1,y:0}}],enemyMoves1074:[{
+   hero:'Lyra',fromKey:'0,0',toKey:'1,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]});
+  assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+  const entered=read().game;
+  assert.equal(entered.tiles['1,0'].revealingHero33627,'Lyra');assert.equal(entered.tiles['1,0'].revealResolved,false);
+  assert.equal((await entrant.rpc('EXPLORATION_COMMAND','FIRST_VISIT',{tileKey:'1,0'})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await entrant.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:1,y:0}})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal(read().game.tiles['1,0'].visited,undefined);
+  const closed=once(entrant.ws,'close');entrant.close();await closed;
+  entrant=await connect(port,room,'Lyra');clients.push(entrant);
+  const rejoined=await entrant.wait(entrant.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  assert.equal(rejoined.data.game.roomAuthority3300.turnHero,'Lyra');
+  assert.equal(rejoined.data.game.tiles['1,0'].weatheredMapReveal1061,true);
+  assert.deepEqual([entered.lyra.x,entered.lyra.y,entered.lyra.actions],[1,0,2]);
+  const peerBefore=(await mapOwner.canonical()).data.game;
+  assert.equal(peerBefore.tiles['1,0'].revealingHero33627,'Lyra');
+  const wrong=await mapOwner.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey:'1,0'});
+  assert.equal(wrong.type,'EXPLORATION_COMMAND_REJECTED');
+  if(!optionalSearch){
+   assert.deepEqual(revealArmor(read().game,'Lyra'),[]);
+   const reveal=await entrant.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey:'1,0'});
+   assert.equal(reveal.type,'EXPLORATION_COMMAND_ACK',reveal.data.reason);
+   const saved=read().game;
+   const armor=revealArmor(saved,'Lyra');assert.equal(armor.length,1);
+   assert.equal(armor[0].stat,'armor');assert.equal(armor[0].amount,1);
+   assert.deepEqual(revealArmor(saved,'Aldric'),[]);
+   assert.equal(saved.tiles['1,0'].visited,true);
+   const repeated=await entrant.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey:'1,0'});
+   assert.equal(repeated.type,'EXPLORATION_COMMAND_ACK',repeated.data.reason);
+   assert.equal(repeated.data.result.changed,false);assert.deepEqual(revealArmor(read().game,'Lyra'),armor);
+   t.diagnostic(JSON.stringify({locationId,entrant:'Lyra',revealArmor:armor,originSearches:saved.tiles['0,0'].searchCount,visited:true}));
+   return;
+  }
+  const free=await entrant.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD039'],free:true,source:'Forgotten Remains',consumeSearch:true});
+  assert.equal(free.type,'EXPLORATION_COMMAND_ACK',free.data.reason);
+  assert.equal(free.data.result.pending.card.id,'SD039');assert.equal(free.data.turn.actions.Lyra,2);
+  const reveal=await entrant.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey:'1,0'});
+  assert.equal(reveal.type,'EXPLORATION_COMMAND_ACK',reveal.data.reason);
+  assert.equal(read().game.tiles['1,0'].visited,undefined);
+  const token=free.data.result.pending.searchRecoveryToken1061;
+  const done=await entrant.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{searchRecoveryToken1061:token,searchRecoveryChoice1061:'Lyra'});
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  const resolved=read().game;
+  assert.equal(resolved.tiles['1,0'].weatheredMapReveal1061,undefined);
+  assert.equal(resolved.tiles['1,0'].firstReveal33627.hero,'Lyra');
+  assert.equal(resolved.tiles['1,0'].visited,true);
+  assert.equal(resolved.tiles['1,0'].searchCount,1);
+  assert.equal(statusRules.has(resolved.lyra,'Inspired'),true);assert.equal(statusRules.has(resolved,'Inspired'),false);
+  assert.deepEqual(resolved.partySearchDiscard1058.map(card=>card.id),['SD005','SD039']);
+  t.diagnostic(JSON.stringify({phase:'after legal placement and later actual Move',actions:[3,2,2],paidBy:'Aldric',enteredBy:'Lyra',
+   beforeReveal:hold.tiles['1,0'],firstReveal:resolved.tiles['1,0'].firstReveal33627,discard:resolved.partySearchDiscard1058.map(card=>card.id)}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+for(const mode of ['heal','cleanse','only eligible','forbidden terrain'])test(
+ `SD020 paid Shrine Offering chooses one co-located Hero, ${mode}`,{timeout:15000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-shrine-offering-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-SHRINE-OFFERING',file=path.join(dir,room+'.json');
+ const ruins={id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins'],edges:{N:1,E:1,S:0,W:1}};
+ const forest={id:'L003',name:'Woodland Clearing',terrain:'Forest',type:'Wilderness',traits:['Outdoor','Forest'],edges:{N:1,E:1,S:1,W:1}};
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ let child;
+ try{
+  configureTravelSearch(g,{id:'SD020',site:mode==='forbidden terrain'?forest:ruins},'Q003','WE001');
+  Object.assign(g.lyra,{hp:5,conditions:['Poisoned','Bleeding']});g.hp=10;g.conditions=['Diseased'];
+  if(mode==='only eligible'){
+   g.lyra.x=1;g.tiles['1,0']={...forest,visited:true,revealed:true,enemies:[]};g.conditions.push('Cursed','Rooted');
+  }
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);
+  const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of clients)await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD020']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(mode==='forbidden terrain'){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.turn.actions.Aldric,3);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);assert.deepEqual(read().game.searchDeck.map(card=>card.id),['SD020']);return;
+  }
+  assert.equal(paid.data.result.pending.card.id,'SD020');assert.equal(paid.data.turn.actions.Aldric,2);
+  const token=paid.data.result.pending.searchRecoveryToken1061;
+  const send=(client,choice)=>client.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{searchRecoveryToken1061:token,searchRecoveryChoice1061:choice});
+  assert.equal((await send(peer,{recipient:'Lyra',condition:null})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await send(actor,{recipient:'Aldric',condition:'Diseased'})).type,'EXPLORATION_COMMAND_REJECTED');
+  if(mode==='only eligible'){
+   assert.equal((await send(actor,{recipient:'Lyra',condition:'Poisoned'})).type,'EXPLORATION_COMMAND_REJECTED');
+   assert.equal((await send(actor,{recipient:'Aldric',condition:'Rooted'})).type,'EXPLORATION_COMMAND_REJECTED');
+  }
+  const choice={recipient:mode==='only eligible'?'Aldric':'Lyra',condition:mode==='cleanse'?'Poisoned':null};
+  const held=read();assert.equal(held.game.tiles['0,0'].searchCount,0);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejected=await send(actor,choice);assert.match(rejected.data.reason,/could not be saved/i);assert.deepEqual(read(),held);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const done=await send(actor,choice);assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  const game=read().game;
+  assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+  assert.deepEqual(game.partySearchDiscard1058.map(card=>card.id),['SD020']);
+  assert.equal(game.hp,mode==='only eligible'?11:10);
+  assert.equal(game.lyra.hp,mode==='heal'?7:5);
+  assert.equal(statusRules.has(game.lyra,'Poisoned'),mode!=='cleanse');
+  assert.equal(statusRules.has(game.lyra,'Bleeding'),true);
+  const credential=(await peer.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(peer.ws,'close');peer.close();await closed;
+  const restored=await connect(port,room,'Lyra');clients.push(restored);
+  await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  const snapshot=state=>({hp:state.hp,lyra:state.lyra,conditions:state.conditions,actions:state.actions,
+   tile:state.tiles['0,0'],deck:state.searchDeck,discard:state.partySearchDiscard1058});
+  assert.deepEqual(snapshot((await restored.canonical()).data.game),snapshot(game));
+  assert.equal((await send(actor,choice)).type,'EXPLORATION_COMMAND_REJECTED');
+  t.diagnostic(JSON.stringify({mode,paid:[3,2],health:[game.hp,game.lyra.hp],accepted:done.data.result.searchRecovery1061,
+   poison:statusRules.has(game.lyra,'Poisoned'),bleeding:statusRules.has(game.lyra,'Bleeding'),rollback:true,rejoined:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

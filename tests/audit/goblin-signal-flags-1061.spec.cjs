@@ -3030,3 +3030,139 @@ for(const reveal of [false,true])for(const online of [false,true])signalTest(
     body:JSON.stringify({online,reveal,dialogs,before,held,restored:await (peer??page).evaluate(trailMarkerSearchView)})});
   }finally{if(peerContext)await peerContext.close()}
  });
+
+function weatheredMapView(game=g){
+ const tile=game.tiles['1,0'];
+ return {round:game.round,originSearches:game.tiles['0,0'].searchCount,
+  heroes:Object.fromEntries(Object.entries(game.heroRuntimeStates).map(([hero,body])=>[hero,{
+   actions:body.actions,position:[body.x,body.y],inspired:!!body.conditions?.some(value=>value==='Inspired'||value?.name==='Inspired'),
+  }])),tile:tile?{id:tile.id,visited:!!tile.visited,resolved:!!tile.revealResolved,
+   waiting:!!tile.weatheredMapReveal1061,firstReveal:tile.firstReveal33627?.hero??null,searches:tile.searchCount}:null,
+  search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id)};
+}
+
+for(const accept of [false,true])for(const online of [false,true])signalTest(
+ `SD005 actual paid Weathered Map delays Forgotten Remains until entry, ${accept?'accept':'decline'} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],prompts=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json'),save=path.join(server.dir,'weathered-map.ascendance.json');
+  const handle=(hero,dialog)=>{
+   const message=dialog.message();
+   if(message.startsWith('Weathered Map:')){prompts.push({hero,message});return dialog.accept('2');}
+   if(message.startsWith('Forgotten Remains:')){prompts.push({hero,message});return accept?dialog.accept():dialog.dismiss();}
+  };
+  try{
+   await open(page,server.url,errors,dialog=>handle('Garruk',dialog));
+   const initial=await seed(page,{search:'SD005',nextSearch:['SD039'],location:'L003',online,party:['Garruk','Rowan'],actions:2,searchLimit:1});
+   initial.game.pool=await page.evaluate(()=>{
+    g.pool=['L005','L036','L049'].map(id=>g.pool.find(tile=>tile.id===id));
+    return structuredClone(g.pool);
+   });
+   if(peer){
+    initial.game.heroRuntimeStates.Rowan.actions=3;
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors,dialog=>handle('Rowan',dialog));await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(weatheredMapView);
+   await drawSearch(page,'SD005','Weathered Map');
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>pLoc?.id==='L005');
+   await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
+   const waiting={id:'L005',visited:false,resolved:false,waiting:true,firstReveal:null,searches:0};
+   const held=(client)=>expect.poll(()=>client.evaluate(weatheredMapView)).toMatchObject({originSearches:1,
+    heroes:{Garruk:{actions:1,position:[0,0],inspired:false}},tile:waiting,search:['SD039'],discard:['SD005']});
+   await held(page);
+   expect(prompts).toEqual([{hero:'Garruk',message:expect.stringContaining('Weathered Map: choose an open edge')}]);
+   if(peer){
+    await held(peer);await peer.close();peer=await peerContext.newPage();
+    await open(peer,server.url,errors,dialog=>handle('Rowan',dialog));await join(peer,'Rowan');await held(peer);
+    expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+    await claimInspiredSearchTurn(peer,'Rowan',10);
+   }else{
+    await saveFile(page,save);await loadFileAfterReload(page,save);await held(page);
+   }
+   const entrant=peer??page,hero=peer?'Rowan':'Garruk',movesBefore=await entrant.evaluate(h=>runtimeHeroState(h).actions,hero);
+   await entrant.locator('#board .tile[data-key="1,0"]').click();
+   if(accept){
+    await entrant.waitForFunction(()=>pSearch?.card?.id==='SD039');
+    await entrant.locator('#resolveSearch').click();
+   }
+   if(peer)await expect.poll(()=>JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero[hero]).toMatchObject({
+    kind:'encounter',source:'First Visit',firstVisitTileKey:'1,0',card:{id:'EN030'},
+   });
+   else await entrant.waitForFunction(()=>pEnc?.source==='First Visit'&&pEnc.card?.id==='EN030');
+   await encounterPending(entrant,'EN030','Quiet Road');
+   const inFirstVisit=await entrant.evaluate(weatheredMapView);
+   expect(inFirstVisit.heroes[hero].inspired).toBe(accept);
+   if(peer)expect(inFirstVisit.tile.visited).toBe(false);
+   await entrant.locator('#resolveEnc').click();
+   const afterMatch={originSearches:1,heroes:{[hero]:{actions:movesBefore-1,position:[1,0]}},
+    tile:{...waiting,visited:true,resolved:true,waiting:false,firstReveal:hero,searches:accept?1:0},
+    search:accept?[]:['SD039'],discard:accept?['SD005','SD039']:['SD005']};
+   const settled=client=>expect.poll(()=>client.evaluate(weatheredMapView)).toMatchObject(afterMatch);
+   await settled(entrant);
+   if(peer)await settled(page);
+   expect(prompts.map(entry=>entry.hero)).toEqual(['Garruk',hero]);
+   expect(prompts[1].message).toContain('Forgotten Remains:');
+   expect(errors).toEqual([]);
+   await info.attach('weathered-map-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,accept,hero,before,prompts,inFirstVisit,after:await entrant.evaluate(weatheredMapView)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });
+
+function shrineOfferingView(game=g){
+ const owners={};
+ for(const hero of ['Garruk','Rowan']){
+  const body=game.heroRuntimeStates[hero];
+  owners[hero]={hp:body.hp,actions:body.actions,position:[body.x,body.y],conditions:body.conditions};
+ }
+ return {owners,searches:game.tiles['0,0'].searchCount,search:game.searchDeck.map(card=>card.id),
+  discard:(game.partySearchDiscard1058||[]).map(card=>card.id)};
+}
+
+for(const cleanup of [false,true])for(const online of [false,true])signalTest(
+ `SD020 actual paid Shrine Offering ${cleanup?'removes a chosen condition':'recovers Health'} for one other local Hero ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],dialogs=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json');
+  try{
+   await open(page,server.url,errors,dialog=>{
+    const message=dialog.message();if(!message.startsWith('Shrine Offering:'))return;
+    dialogs.push(message);
+    if(message.includes('choose one Hero'))return dialog.accept('2');
+    return dialog.accept(cleanup?'2':'1');
+   });
+   const initial=await seed(page,{search:'SD020',location:'L005',online,party:['Garruk','Rowan'],actions:2,searchLimit:1});
+   initial.game.heroRuntimeStates.Rowan=await page.evaluate(()=>{
+    const body=runtimeHeroState('Rowan');body.hp=5;body.conditions=['Poisoned','Bleeding'];return structuredClone(body);
+   });
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(shrineOfferingView);
+   await drawSearch(page,'SD020','Shrine Offering');
+   await page.locator('#resolveSearch').click();
+   const after={...before,owners:{Garruk:{...before.owners.Garruk,actions:1},Rowan:{...before.owners.Rowan,
+    hp:cleanup?5:7,conditions:cleanup?['Bleeding']:['Poisoned','Bleeding']}},searches:1,search:[],discard:['SD020']};
+   const check=client=>expect.poll(()=>client.evaluate(shrineOfferingView)).toEqual(after);
+   await check(page);
+   if(peer){
+    await check(peer);
+    const state=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(shrineOfferingView,state.game)).toEqual(after);
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+   }else{
+    const save=path.join(server.dir,'shrine-offering.ascendance.json');
+    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+   }
+   expect(dialogs).toHaveLength(2);
+   expect(dialogs[0]).toContain('Rowan');expect(dialogs[1]).toContain('1. Recover 2 Health');
+   expect(dialogs[1]).toContain('2. Remove Poisoned');expect(dialogs[1]).toContain('3. Remove Bleeding');
+   expect(errors).toEqual([]);
+   await info.attach('shrine-offering-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,cleanup,before,dialogs,restored:await (peer??page).evaluate(shrineOfferingView)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });

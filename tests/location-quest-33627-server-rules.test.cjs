@@ -553,6 +553,85 @@ for(const [severity,use] of [[1,true],[1,false],[3,true],[7,false]])test(`LT157 
  }finally{for(const socket of clients)socket.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+for(const use of [true,false])test(`LT157 room Black Squall at Wreckers’ Beach saves the holder’s ${use?'use':'decline'}`,{timeout:20000},async()=>{
+ const locations=authoredCampaignLocations('campaign56-3350.js','C56_LOCATIONS');
+ const tile=(id,edges)=>({...locations[id],edges,enemies:[],revealed:true,revealResolved:true,visited:true});
+ const g=game(false),heart={id:'LT157',key:'loot:LT157',kind:'loot',qty:1};
+ Object.assign(g,{activeHero:'Aldric',hp:1,conditions:['Weakened'],hero:{x:0,y:0},tiles:{
+  '0,0':tile('L173',{S:true}),'0,1':tile('L172',{N:true}),
+ },pool:[],inventory:{Aldric:[],Rowan:[heart]}});
+ Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:1});
+ Object.assign(g.campaign,{currentQuest:'Q050',activeEvent:'WE017',questStatus:{Q050:'Available'},c5Doomtide:2});
+ const squall=require('../public/encounter-deck-rules-33624.js').catalog(g).find(row=>row.id==='EN076');
+ assert.equal(squall.b,'Suffer 1 damage');g.encDeck=[{...squall,fixedSeverity:4}];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-phoenix-black-squall-room-')),p=await port(),room='BLACK-SQUALL-HEART',clients=[];
+ const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const join=async(hero,token)=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const exploration=(actor,op,args)=>actor.rpc('EXPLORATION_COMMAND',op,args);
+ let host;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  host=await start(dir,p);
+  const actor=await join('Aldric'),holder=await join('Rowan');
+  assert.equal((await actor.socket.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await exploration(actor.socket,'ENCOUNTER_DRAW',{source:'Travel',origin:{}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending,serial=pending.encounterSerial33621;
+  assert.equal(pending.card.id,'EN076');assert.equal(pending.severity,4);
+  assert.deepEqual(pending.origin,{x:0,y:0,hero:'Aldric'});
+  const resolve={id:'settle-black-squall',encounterSerial33621:serial};
+  const choice=use?'use-phoenix-heart':'decline-phoenix-heart';
+  const decision={id:'black-squall-holder-choice',encounterActor:'Aldric',encounterSerial33621:serial,choice};
+  const decide=(socket,args=decision)=>exploration(socket,'HAZARD_OWNER_CHOICE_1070',args);
+  assert.match((await exploration(actor.socket,'ENCOUNTER_RESOLVE',{...resolve,encounterChoices1070:{'phoenix-heart':'use-phoenix-heart'}})).data.reason,/Wait for Rowan’s Phoenix Heart choice/);
+  assert.equal((await decide(actor.socket,{...decision,id:'not-owner'})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await decide(holder.socket,{...decision,id:'stale-choice',encounterSerial33621:serial-1})).type,'EXPLORATION_COMMAND_REJECTED');
+  const savedBeforeChoice=read();fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await decide(holder.socket)).data.reason,/choice could not be saved/);
+   assert.deepEqual(read(),savedBeforeChoice);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  assert.equal((await decide(holder.socket)).type,'EXPLORATION_COMMAND_ACK');
+  assert.equal((await decide(holder.socket)).data.duplicate,true);
+  const revisedChoice=use?'decline-phoenix-heart':'use-phoenix-heart';
+  assert.equal((await decide(holder.socket,{...decision,id:'change-choice',choice:revisedChoice})).type,'EXPLORATION_COMMAND_REJECTED');
+  await stop(host);host=await start(dir,p);
+  const owner=(await join('Aldric',actor.token)).socket,peer=(await join('Rowan',holder.token)).socket;
+  const rejoined=read();assert.equal(rejoined.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Rowan,choice);
+  assert.equal(rejoined.game.hp,1);assert.equal(rejoined.game.campaign.phoenixHeartSpent33612,undefined);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await exploration(owner,'ENCOUNTER_RESOLVE',resolve)).data.reason,/could not be saved/);
+   assert.deepEqual(read(),rejoined);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const settled=await exploration(owner,'ENCOUNTER_RESOLVE',resolve);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.equal((await exploration(owner,'ENCOUNTER_RESOLVE',resolve)).data.duplicate,true);
+  const fullHealth=require('../public/status-rules-33627.js').maxHp(g,'Aldric');
+  const check=state=>{
+   const result=state.game;
+   assert.equal(result.hp,use?fullHealth:0);
+   assert.equal(result.campaign.heroFates?.Aldric?.status,use?undefined:'Lost');
+   assert.equal(result.campaign.phoenixHeartSpent33612,use?true:undefined);
+   assert.deepEqual(result.campaign.blackSquallPhoenixHeart1061,use?{owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:serial,
+    quest:'Q050',health:fullHealth}:undefined);
+   assert.equal(result.campaign.magmaVentPhoenixHeart1061,undefined);
+   assert.deepEqual(result.inventory.Rowan,[heart]);assert.equal(result.heroRuntimeStates.Rowan.hp,9);
+   assert.deepEqual(result.conditions,['Weakened']);assert.equal(result.tiles['0,0'].c56Gale,undefined);
+   assert.deepEqual(result.encDiscard.map(card=>card.id),['EN076']);
+   assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
+  };
+  check(read());check((await peer.canonical()).data);
+  await stop(host);host=await start(dir,p);
+  check((await (await join('Rowan',holder.token)).socket.canonical()).data);
+ }finally{for(const socket of clients)socket.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('LT111: Q013 Roadside Shrine awards the only Dragon Incense and Valewatch buys it for 35 Gold in Downtime', {timeout:20000}, async t=>{
  const locations=authoredCampaignLocations('campaign2-3330.js','C2_LOCATIONS');
  const tile=(id,visited)=>({...locations[id],visited,revealed:true,revealResolved:visited,enemies:[],searchCount:0});

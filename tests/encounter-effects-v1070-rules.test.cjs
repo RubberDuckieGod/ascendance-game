@@ -110,6 +110,62 @@ for(const [severity,amount] of [[3,1],[7,2]])test(`LT157 Magma Vent severity ${s
  assert.match(E.resolve(replay,p,{},room).error,/already resolved/);
 });
 
+test('LT157 Black Squall offers its holder the exact otherwise lethal Severity 4 hit',()=>{
+ const squall=card('EN076'),g=fixture(squall),room={...env,room:true};
+ const p={...pending(squall,4),kind:'encounter'},heart={key:'loot:LT157',kind:'loot',id:'LT157',qty:1};
+ g.campaign.currentQuest='Q050';g.tiles['0,0'].id='L173';g.tiles['0,0'].terrain='Coast';
+ g.hp=1;g.inventory.Rowan=[heart];
+ const before=structuredClone(g);
+ assert.match(E.resolve(g,p,{},env).choice.label,/Rowan may prevent Aldric’s Defeat/);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Rowan').map(option=>option.value),['use-phoenix-heart','decline-phoenix-heart']);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Aldric'),[]);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Aldric','use-phoenix-heart'),false);
+ assert.match(E.resolve(g,p,{'phoenix-heart':'use-phoenix-heart'},room).error,/Wait for Rowan’s Phoenix Heart choice/);
+ assert.deepEqual(g,before);
+ const blocked=structuredClone(g);blocked.conditions.push('Protected');
+ assert.deepEqual(E.hazardOwnerOptions(blocked,p,'Rowan'),[]);
+ const unharmed=E.resolve(blocked,p,{},room).game;
+ assert.equal(unharmed.hp,1);assert.ok(!S.has(unharmed,'Protected'));
+ assert.equal(unharmed.campaign.phoenixHeartSpent33612,undefined);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','use-phoenix-heart'),true);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','decline-phoenix-heart'),false);
+ const saved=E.resolve(g,p,{},room).game;
+ assert.equal(saved.hp,S.maxHp(g,'Aldric'));assert.equal(saved.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp);
+ assert.deepEqual(saved.conditions,before.conditions);assert.equal(saved.actions,before.actions);
+ assert.deepEqual(saved.inventory.Rowan,[heart]);assert.equal(saved.campaign.phoenixHeartSpent33612,true);
+ assert.deepEqual(saved.campaign.blackSquallPhoenixHeart1061,{owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:1,
+  quest:'Q050',health:S.maxHp(g,'Aldric')});
+ assert.equal(saved.campaign.magmaVentPhoenixHeart1061,undefined);
+ assert.equal(saved.tiles['0,0'].c56Gale,undefined);
+ assert.deepEqual(saved.encDiscard.map(card=>card.id),['EN076']);
+ const canonical=structuredClone(g);E.preservePhoenixHeart(saved,canonical);
+ assert.deepEqual(canonical.campaign.blackSquallPhoenixHeart1061,saved.campaign.blackSquallPhoenixHeart1061);
+ const vent=card('EN056'),later={...pending(vent,1),kind:'encounter',encounterSerial33621:2};
+ canonical.campaign.currentQuest='Q029';
+ assert.deepEqual(E.hazardOwnerOptions(canonical,later,'Rowan'),[]);
+ assert.equal(E.resolve(canonical,later,{},room).game.hp,0);
+});
+
+test('LT157 Black Squall keeps higher bands outside the Severity 3–4 offer',()=>{
+ const squall=card('EN076'),g=fixture(squall),heart={key:'loot:LT157',kind:'loot',id:'LT157',qty:1};
+ g.campaign.currentQuest='Q050';g.tiles['0,0'].id='L173';g.tiles['0,0'].terrain='Coast';
+ g.hp=1;g.heroRuntimeStates.Rowan.hp=1;g.inventory.Rowan=[heart];g.conditions.push('Protected');
+ const group={...pending(squall,6),kind:'encounter'};
+ assert.deepEqual(E.hazardOwnerOptions(g,group,'Rowan'),[]);
+ const protectedResult=E.resolve(g,group,{},env).game;
+ assert.equal(protectedResult.hp,1);assert.equal(protectedResult.heroRuntimeStates.Rowan.hp,0);
+ assert.ok(!S.has(protectedResult,'Protected'));assert.equal(protectedResult.tiles['0,0'].c56Gale,true);
+ assert.equal(protectedResult.campaign.phoenixHeartSpent33612,undefined);
+ const high={...pending(squall,7),kind:'encounter'};
+ assert.deepEqual(E.hazardOwnerOptions(g,high,'Rowan'),[]);
+ const settled=E.resolve(g,high,{},env).game;
+ assert.equal(settled.hp,0);assert.equal(settled.heroRuntimeStates.Rowan.hp,0);
+ assert.ok(S.has(settled,'Protected'));assert.equal(settled.tiles['0,0'].c56Gale,true);
+ assert.deepEqual(settled.inventory.Rowan,[heart]);
+ assert.equal(settled.campaign.phoenixHeartSpent33612,undefined);
+ assert.equal(settled.campaign.blackSquallPhoenixHeart1061,undefined);
+});
+
 test('Runic Ink matches the authored Scholar’s Row alongside the existing Merchant and Ruins sources',()=>{
  const ink=E.LOOT.LT069;
  const scholarsRow={id:'L068',name:"Scholar's Row",terrain:'Urban',type:'District',traits:['Urban','Academic','Arcane']};
