@@ -6880,6 +6880,63 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an
  }finally{await room.close()}
 });
 
+test('Solo: Q051’s paid last Bell Lock resolves Brace against the living Bell-Keeper',async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q051',party:['Aldric','Lyra'],cards:{Aldric:['H001-010']},
+  deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{hp:12,maxHp:14},Lyra:{key:'2,0'}},
+  tiles:{'0,0':{id:'L176',name:'Drowned Bell Vault',revealed:true}},enemies:[{id:'E097'}],
+  questState:{activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{id:'Q051',resolved:false,counters:{},
+   flags:{revealed:{L176:true},optional:{}},objectives:{'L176#0':{loc:'L176',hp:0,max:2},
+    'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2},
+   }}}});
+ const [page]=room.pages,dialogs=[];
+ const read=()=>page.evaluate(()=>{
+  const boss=g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E097');
+  const cardUids=zone=>zone.filter(card=>card.id==='H001-010').map(card=>card.uid);
+  return {locks:Object.values(g.campaign.c56Quest.objectives).map(lock=>lock.hp),round:g.round,phase:g.phase,
+   alder:g.hp,armor:heroArmorValue('Aldric'),actions:g.actions,held:cardUids(g.heroHand),discarded:cardUids(g.heroDiscard),
+   bossHp:boss?.hp,activatedRound:boss?.activatedRound??null};
+ });
+ try{
+  const before=await read(),[uid]=before.held;
+  expect(before).toMatchObject({locks:[0,0,1],alder:12,actions:3,bossHp:26,discarded:[],phase:'Hero Phase'});
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   dialogs.push(dialog.message());
+   return dialog.message().includes('Brace: the Attack dealt')?dialog.accept():dialog.dismiss();
+  });
+  await page.evaluate(uid=>{
+   Math.random=()=>0.55;
+   const confirmAttack=window.confirm;
+   window.confirm=function(message){
+    if(message.includes('Brace: the Attack dealt'))enemyAudit1074.bellBrace={hp:g.hp,actions:g.actions,
+     held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.some(card=>card.uid===uid)};
+    return confirmAttack.call(this,message);
+   };
+  },uid);
+  await page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const use=page.locator('#reactionOverlay').getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
+  await expect(use).toBeVisible();
+  expect(await read()).toMatchObject({locks:[0,0,0],actions:2,alder:12,bossHp:26,held:[uid],discarded:[]});
+  await use.click();
+  await expect.poll(read).toMatchObject({locks:[0,0,0],round:before.round,phase:before.phase,actions:0,
+   armor:before.armor,held:[],discarded:[uid],activatedRound:before.round});
+  const after=await read(),counter=await page.evaluate(()=>enemyAudit1074.bellBrace);
+  expect(before.alder-after.alder).toBeGreaterThan(2);
+  expect(after.alder).toBeGreaterThan(0);
+  expect(after.bossHp).toBeLessThan(before.bossHp);
+  expect(counter).toEqual({hp:after.alder,actions:0,held:true,discarded:false});
+  expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toEqual([
+   expect.stringMatching(/Make an immediate basic Attack against Morcant Bell-Keeper/),
+  ]);
+  const scored=await page.evaluate(()=>g.adventureLog.find(line=>line.includes('Q051 final Bell Lock: Morcant Bell-Keeper rolls')));
+  expect(scored).toContain(`− Armor ${before.armor+3} = ${before.alder-after.alder} damage`);
+  await reload(room,0);
+  expect(await read()).toEqual(after);
+  await info.attach('q051-solo-brace',{contentType:'application/json',body:JSON.stringify({before,after,counter,dialogs,scored},null,2)});
+ }finally{await room.close()}
+});
+
 test('Room: Q051’s last Bell Lock queues one Bell-Keeper Attack and Rowan can rejoin to redirect it',async({browser},info)=>{
  const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],turnActions:{Lyra:1,Rowan:1},
   heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},
