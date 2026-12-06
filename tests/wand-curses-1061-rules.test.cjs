@@ -70,3 +70,53 @@ for(const enemyId of ['E032','E114','E109'])test(`EQ073 exact source tests harmf
  assert.equal(W.apply(fresh.game,{...effect,sourceHero:'Lyra'},{randomRoll:1}),false);
  assert.equal(S.has(fresh.target,'Marked'),false);
 });
+
+for(const scenario of [{name:'a named Armor selection',choice:'armor'},{name:'a stale attack',choice:'armor',stale:true}])
+ test(`EQ073 holds the same actual ordinary strike through ${scenario.name}`,async()=>{
+  const fs=require('node:fs'),vm=require('node:vm');
+  const source=fs.readFileSync(require.resolve('../public/enemy-runtime-v1074.js'),'utf8');
+  const {game,target,other}=fixture();
+  const event={...hit,eventId:'exact-original-strike'};
+  const selection=[];
+  const scope={G:()=>game,W,num:Number,options:()=>({}),scheduleDrain(){},prompt:()=>assert.fail('The Basic Attack used a browser prompt.'),
+   window:{ascGameChoice:{choose(input){return new Promise(resolve=>selection.push({input,resolve}))}}}};
+  vm.createContext(scope);
+  vm.runInContext(source.slice(source.indexOf('let basicWandCapture1061='),source.indexOf('function incoming(')),scope);
+  const defer=source.slice(source.indexOf(' const capture=basicWandCapture1061;'),source.indexOf(' const consecrationCard33627='));
+  vm.runInContext(`function attackOptions(gg,event){const commitCurse=true,counter=null,phaseStrike=null,heroAttack={owlbearBasic1061:true};${defer}
+    return {chooseWandCurseHex,deferWandCurseHex};}`,scope);
+  const followUp={controller:new AbortController(),isCurrent:()=>!scenario.stale};
+  const strike=scope.namedBasicWandCurse1061('Aldric',()=>{
+   const result=W.damageEnemy(game,target,3,event,scope.attackOptions(game,event));
+   assert.equal(result.damage,3);
+   assert.equal(result.curseHex,undefined);
+   const later={...hit,eventId:'another-strike'};
+   assert.equal(W.damageEnemy(game,other,2,later,scope.attackOptions(game,later)).curseHex,undefined);
+   return result.damage;
+  },followUp);
+  assert.equal(selection.length,1);
+  assert.deepEqual(Array.from(selection[0].input.options,option=>option.label),['−2 Attack','−2 Armor','−2 Movement']);
+  assert.equal(selection[0].input.cancelLabel,null);
+  assert.equal(followUp.waiting,true);
+  assert.equal(event.wandCurseHex1061,undefined);
+  assert.equal(target.hp,9);
+  assert.equal(penalty(game,target,'armor'),0);
+  assert.equal(W.state(game).receipts.wandCurseHex1061,undefined);
+
+  selection[0].resolve(scenario.choice);
+  if(scenario.stale){
+   assert.equal(await strike,false);
+   assert.equal(followUp.abandoned,true);
+   assert.equal(event.wandCurseHex1061,undefined);
+   assert.equal(W.state(game).receipts.wandCurseHex1061,undefined);
+  }else{
+   assert.equal(await strike,3);
+   assert.equal(followUp.abandoned,false);
+   assert.deepEqual(JSON.parse(JSON.stringify(event.wandCurseHex1061)),
+    {hero:'Aldric',round:3,targetId:'target',stat:'armor'});
+   assert.equal(W.state(game).receipts.wandCurseHex1061.Aldric,3);
+   assert.equal(target.hp,9);
+   assert.equal(penalty(game,target,'armor'),-2);
+   assert.equal(penalty(game,other,'armor'),0);
+  }
+ });

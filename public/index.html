@@ -1827,15 +1827,49 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
   return getOptions().find(target=>target.en===enemy)??null;
  }finally{if(pendingAttackTargetChoice===pending)pendingAttackTargetChoice=null}
 }
+async function resolveBasicAttackHex1061(hero,resolve){
+ const runtime=window.ascEnemyRuntime1074;
+ if(legacyAttackFollowUp1061||!runtime?.namedBasicWandReady1061?.(hero))return resolve();
+ const game=g,round=g.round,mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room;
+ const turn=hosted?window.ascRoomTurn33618?.state():null;
+ if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero))return false;
+ const followUp={hero,game,actionsBefore:heroActionCount(hero),deferredPayment:true,
+  controller:new AbortController(),saveBefore:hosted?null:JSON.parse(JSON.stringify(game)),
+  isCurrent:()=>{
+   const liveTurn=hosted?window.ascRoomTurn33618?.state():null;
+   return g===game&&g.round===round&&g.phase==='Hero Phase'&&mpMode===mode&&mpRoom===room&&controlledHero()===hero&&
+    (!hosted||mpJoinReady&&mpConnected()&&liveTurn?.turnHero===hero&&liveTurn?.activationSeq===turn.activationSeq);
+  },
+ };
+ legacyAttackFollowUp1061=followUp;
+ try{return await runtime.namedBasicWandCurse1061(hero,resolve,followUp)}
+ finally{
+  try{
+   if(g===game&&!followUp.abandoned){
+    followUp.releasing=true;
+    window.ascRoomTurn33618?.commitSpent(hero,'wand-of-curses-attack-payment');
+    window.ascCombat33621?.flush('wand-of-curses-attack');
+    window.ascHeroLedger33621?.flush('wand-of-curses-attack');
+   }
+  }finally{
+   legacyAttackFollowUp1061=null;
+   if(g===game){
+    render();
+    if(!followUp.abandoned)mpScheduleState();
+    else if(hosted&&mpRoom===room&&mpConnected())mpSend('REQUEST_STATE',{});
+   }
+  }
+ }
+}
 async function withBasicAttackTarget(hero,resolve){
  const mechanics=window.ascMechanics33621;
  if(mechanics?.needsWorldheartStance(hero)&&
     (!await mechanics.prepareWorldheartAttack(hero)||!basicAttackTargetOptions(hero).length))return false;
- if(basicAttackTargetOptions(hero).length<=1)return resolve();
+ if(basicAttackTargetOptions(hero).length<=1)return resolveBasicAttackHex1061(hero,resolve);
  const target=await chooseClickableAttackTarget(hero,'Choose attack target',()=>basicAttackTargetOptions(hero));
  if(!target||document.getElementById('attack')?.disabled)return false;
  selectedBasicAttackTarget={game:g,hero,enemy:target.en};
- try{return resolve()}finally{selectedBasicAttackTarget=null}
+ try{return resolveBasicAttackHex1061(hero,resolve)}finally{selectedBasicAttackTarget=null}
 }
 function chooseWeaponTarget(hero,label='Choose target'){
  let a=enemiesInWeaponRange(hero);
@@ -8272,7 +8306,9 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
  function write42(x){try{localStorage.setItem(KEY,JSON.stringify(x));return true}catch(e){alert('Campaign saves could not be written in this browser.');return false}}
  function current42(){
    if(!g)return null;
-   const c=g.campaign||{};
+   const held=legacyAttackFollowUp1061;
+   const saveGame=held?.game===g&&held.waiting&&held.saveBefore?held.saveBefore:g;
+   const c=saveGame.campaign||{};
    const id=c.instanceId32537||c.instanceId32535;
    if(!id)return null;
    return {
@@ -8283,7 +8319,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
     roster:[...new Set((Array.isArray(g.campaignRoster32534)&&g.campaignRoster32534.length?g.campaignRoster32534:(g.partyHeroes||[])).filter(h=>HEROES.includes(h)))],
     away:[...new Set((Array.isArray(g.awayHeroes32534)?g.awayHeroes32534:[]).filter(h=>HEROES.includes(h)))],
     ...(!scoutKitRoomMode1061()&&(pSearch?.scatteredDebris1061||pSearch?.packChoice1061)?{searchChoice1061:clone42({pSearch,skipSearch})}:{}),
-    game:clone42(g)
+    game:clone42(saveGame)
    };
  }
  function saveCurrent42(silent=false){
