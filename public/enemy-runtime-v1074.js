@@ -171,6 +171,11 @@ function playRoomMordrenArea1061(card,dispatch){
  return false;
 }
 let mordrenSpellPlay1061=null,mordrenSpellPending1061=null,currentMordrenSpell1061=null;
+let archmageEchoPlay1061=null;
+function archmageEchoFreeCard1061(hero,card){
+ const current=archmageEchoPlay1061;
+ return !!current&&current.game===G()&&current.hero===hero&&current.cardUid===card?.uid;
+}
 const pendingSacrificialAttacks1061=new Set();
 function reserveSacrificialAttack1061(id){pendingSacrificialAttacks1061.add(id)}
 function withMordrenSpell1061(game,card,selected,resolve){
@@ -202,7 +207,9 @@ function playRoomMordrenSpell1061(card,dispatch){
   if(play.spell?.hit)Object.assign(body,before);
  }
  if(!play.spell?.hit)return result;
- (game.pendingWeaponAttack33621??={}).mordrenSpell1061={cardUid:card.uid,selectedEnemyId:play.spell.selected.roomEnemyId3301};
+ const echo=archmageEchoFreeCard1061(hero,card)?archmageEchoPlay1061.offer:null;
+ (game.pendingWeaponAttack33621??={}).mordrenSpell1061={cardUid:card.uid,selectedEnemyId:play.spell.selected.roomEnemyId3301,
+  ...(echo?{spellEchoId:echo.id}:{})};
  mordrenSpellPending1061={game,id:null};
  if(window.ascCombat33621?.flush('mordren-spell'))return true;
  mordrenSpellPending1061=null;
@@ -3280,6 +3287,46 @@ function renderTimeStop1061(){
  decline.onclick=()=>window.ascMechanics33621.command('RUNIC_TIME_STOP_DECLINE_1061',{offerId:offer.id},'Vaelis');
  panel.append(decline);
 }
+function playArchmageEcho1061(hero,offerId,cardUid){
+ const game=G(),rules=window.ascArchmageSpellEcho1061;
+ const card=cardHand(hero).find(held=>held.uid===cardUid),offer=rules.choice(game,hero,offerId,card);
+ if(archmageEchoPlay1061||!offer)return false;
+ archmageEchoPlay1061={game,hero,cardUid:card.uid,offer};
+ try{
+  const result=window.playExtraCard(card);
+  if(!boundObjectiveRoom()&&G()===game&&!cardHand(hero).some(held=>held.uid===card.uid)){
+   rules.spend(game,offer,card);
+   log(`Archmage's Staff — Spell Echo: ${card.name} resolves for 0 Actions.`);
+   render();mpScheduleState();
+  }
+  return result;
+ }finally{archmageEchoPlay1061=null}
+}
+function renderArchmageEcho1061(){
+ const parent=document.querySelector('#extraDeckPanel'),game=G(),hero=controlledHero(),rules=window.ascArchmageSpellEcho1061;
+ if(!parent||!game||!rules)return;
+ let panel=parent.querySelector('#archmageSpellEchoOffer1061');
+ const offer=rules.offer(game,hero);
+ if(!offer){panel?.remove();return}
+ if(!panel){panel=document.createElement('section');panel.id='archmageSpellEchoOffer1061';parent.prepend(panel)}
+ const disabled=!!busy();
+ if(panel.dataset.offer===offer.id){for(const button of panel.querySelectorAll('button'))button.disabled=disabled;return}
+ panel.dataset.offer=offer.id;panel.replaceChildren();
+ const title=document.createElement('p');title.textContent='Spell Echo · Play one additional Arcane card for 0 Actions';
+ panel.append(title);
+ for(const card of rules.cards(game,hero)){
+  const button=document.createElement('button');button.type='button';button.textContent=`${card.name} · 0 Actions`;
+  button.disabled=disabled;
+  button.onclick=()=>playArchmageEcho1061(hero,offer.id,card.uid);panel.append(button);
+ }
+ const decline=document.createElement('button');decline.type='button';decline.textContent='Decline Spell Echo';
+ decline.disabled=disabled;
+ decline.onclick=()=>{
+  if(boundObjectiveRoom())return window.ascMechanics33621.command(rules.declineOp,{offerId:offer.id},hero);
+  if(!rules.decline(G(),hero,offer.id).error){render();mpScheduleState()}
+ };
+ panel.append(decline);
+}
 function etchedWandCastUsed(hero,token){
  return G()?.enemyRules1074?.runicWandCasts1061?.[hero]?.encounter===token;
 }
@@ -4492,6 +4539,7 @@ function installRoom(){
  const out=receive.apply(this,arguments);
  if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE','ADVENTURE_RESUME'].includes(message.type)){
   ensure();
+  if(message.type==='COMBAT_COMMAND_ACK')renderArchmageEcho1061();
   if(message.type==='ADVENTURE_RESUME')coordinatedRoomAttempts.clear();
   syncQuestChoices(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type));syncCoordinatedStrike1061();syncHeroicCharge1061();
   if(['ROOM_STATE','STATE','ADVENTURE_RESUME'].includes(message.type)&&W.q039Victory(G())&&
@@ -4680,12 +4728,21 @@ function install(){
  };
  const playWithAttackReceipts=window.playExtraCard;
  if(playWithAttackReceipts)window.playExtraCard=function(card){
-  if(boundObjectiveRoom()&&controlledHero()==='Mordren'){
+  const game=G(),hero=controlledHero(),echo=window.ascArchmageSpellEcho1061;
+  if(echo?.offer(game,hero)&&!archmageEchoFreeCard1061(hero,card)){
+   log('Choose or decline Spell Echo first.');return false;
+  }
+  if(boundObjectiveRoom()&&hero==='Mordren'){
    if(Object.hasOwn(mordrenAreaCards1061,card?.id))return playRoomMordrenArea1061(card,()=>playWithAttackReceipts.apply(this,arguments));
    if(window.ascMechanicsRules33621?.mordrenSpell1061(card?.id))
     return playRoomMordrenSpell1061(card,()=>playWithAttackReceipts.apply(this,arguments));
   }
-  return playWithAttackReceipts.apply(this,arguments);
+  const held=hero==='Mordren'&&cardHand(hero).includes(card);
+  const result=playWithAttackReceipts.apply(this,arguments);
+  if(held&&G()===game&&!cardHand(hero).some(row=>row.uid===card.uid)&&echo?.arm(game,hero,card,crypto.randomUUID())){
+   render();mpScheduleState();
+  }
+  return result;
  };
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],weaponAttack:true,replace:e=>{a[1]=e}}));
  wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],label:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
@@ -4795,7 +4852,7 @@ function install(){
  };
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderArchmageEcho1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
@@ -5104,6 +5161,6 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
-Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061});
+Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

@@ -17367,6 +17367,96 @@ for(const [hero,id,cost,loss,guarded] of [
  assert.deepEqual(recovered[field],expected);
 });
 
+for(const decline of [false,true])test(`EQ067 Spell Echo ${decline?'declines without spending its Encounter use':'plays a separate held Deathly Touch after a surviving Grave Burst target'}`,async()=>{
+ const hero='Mordren',token='archmage-echo-active-encounter',field='archmageSpellEcho1061';
+ const card=(id,name,cost,copyNumber)=>({id,name,cost,uid:`echo-${id}-${copyNumber}`,speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell'});
+ const grave=card('H014-004','Grave Burst',2,1),touch=card('H014-003','Deathly Touch',1,1);
+ const nextGrave=card('H014-004','Grave Burst',2,2),nextTouch=card('H014-003','Deathly Touch',1,2);
+ const {a,b,name}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=2;
+  g.equipped[hero]={Weapon:'EQ067',Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[grave,touch,nextGrave,nextTouch],deck:[],discard:[]}};
+  g.activeEncounter320={id:'EN001',token};
+  Object.assign(enemy,{hp:20,max:20,armor:1,encounterToken:token});
+ }});
+ const packet=(game,c,id,offerId)=>{
+  const enemy=one(game),enemyId=enemy.roomEnemyId3301,area=c.id==='H014-004';
+  const weaponAttack33621=area?{graveBurst1061:{cardUid:c.uid,locationKey:'0,0',targets:[enemyId]}}:
+   {mordrenSpell1061:{cardUid:c.uid,selectedEnemyId:enemyId,...(offerId?{spellEchoId:offerId}:{})}};
+  const attack={eventId:id,attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,
+   ranged:false,melee:true,damageType:'Physical',equipmentCard1061:c.id,...(area?{graveBurstArea1061:true,graveBurstTarget1061:enemyId}:
+    {equipmentCardUid1061:c.uid,mordrenSelectedEnemy1061:enemyId})};
+  return {id,weaponAttack33621,enemyEvents1074:[{enemyId,incoming:2,afterDamage:2,
+   beforeState:enemy.enemyState1074||{},attack}],changes:[{enemyId,hpDelta:-2}]};
+ };
+ const view=game=>({actions:S.body(game,hero).actions,hp:one(game).hp,
+  hand:S.body(game,hero).hand.map(c=>c.uid),discard:S.body(game,hero).discard.map(c=>c.uid),echo:game[field]});
+ const before=(await a.canonical()).data.game;
+ const cast=packet(before,grave,'echo-first-grave');
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,cast)).type,'COMBAT_COMMAND_ACK');
+ const middle=(await b.canonical()).data.game,offered=view(middle);
+ assert.equal(offered.hp,18);assert.equal(offered.actions,2);
+ assert.equal(offered.echo?.offer?.sourceUid,grave.uid);
+ const offerId=offered.echo.offer.id;
+ const forged=await a.rpc('COMBAT_COMMAND',undefined,packet(middle,touch,'echo-forged','not-the-offer'));
+ assert.equal(forged.type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(view((await b.canonical()).data.game),offered);
+ const declinedWithoutOffer=await a.rpc('MECHANICS_COMMAND','ARCHMAGE_SPELL_ECHO_DECLINE_1061',{offerId:'not-the-offer'});
+ assert.equal(declinedWithoutOffer.type,'MECHANICS_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');
+ if(decline){
+  const declineCommand={id:'decline-archmage-offer',offerId};
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await a.rpc('MECHANICS_COMMAND','ARCHMAGE_SPELL_ECHO_DECLINE_1061',declineCommand);
+   assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+   assert.deepEqual(view((await b.canonical()).data.game),offered);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const passed=await a.rpc('MECHANICS_COMMAND','ARCHMAGE_SPELL_ECHO_DECLINE_1061',declineCommand);
+  assert.equal(passed.type,'MECHANICS_COMMAND_ACK',passed.data.reason);
+  const skipped=(await b.canonical()).data.game;
+  assert.deepEqual(view(skipped),{...offered,echo:undefined});
+  const next=await a.rpc('COMBAT_COMMAND',undefined,packet(skipped,nextGrave,'echo-after-decline'));
+  assert.equal(next.type,'COMBAT_COMMAND_ACK',next.data.reason);
+  const reoffered=(await b.canonical()).data.game,available=view(reoffered);
+  assert.equal(available.actions,0);assert.equal(available.echo.offer.sourceUid,nextGrave.uid);
+  const free=await a.rpc('COMBAT_COMMAND',undefined,packet(reoffered,touch,'echo-at-zero',available.echo.offer.id));
+  assert.equal(free.type,'COMBAT_COMMAND_ACK',free.data.reason);
+  const used=view((await b.canonical()).data.game);
+  assert.deepEqual(used.echo.used,{sourceUid:nextGrave.uid,cardUid:touch.uid});
+  assert.equal(used.actions,0);assert.equal(used.hp,14);
+  return;
+ }
+ const echo=packet(middle,touch,'echo-second-held-touch',offerId);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await a.rpc('COMBAT_COMMAND',undefined,echo);
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),offered);
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),offered);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const accepted=await a.rpc('COMBAT_COMMAND',undefined,echo);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const echoed=(await b.canonical()).data.game,spent=view(echoed);
+ assert.deepEqual({...spent,echo:undefined},{actions:2,hp:16,hand:[nextGrave.uid,nextTouch.uid],discard:[grave.uid,touch.uid],echo:undefined});
+ assert.deepEqual(spent.echo.used,{sourceUid:grave.uid,cardUid:touch.uid});
+ assert.equal(spent.echo.offer,undefined);
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,echo)).data.duplicate,true);
+ const second=await a.rpc('COMBAT_COMMAND',undefined,packet(echoed,nextGrave,'echo-after-first-use'));
+ assert.equal(second.type,'COMBAT_COMMAND_ACK',second.data.reason);
+ const after=(await b.canonical()).data.game;
+ assert.deepEqual(view(after),{actions:0,hp:14,hand:[nextTouch.uid],discard:[grave.uid,touch.uid,nextGrave.uid],echo:spent.echo});
+ const stale=await a.rpc('COMBAT_COMMAND',undefined,packet(after,nextTouch,'echo-stale-offer',offerId));
+ assert.equal(stale.type,'COMBAT_COMMAND_REJECTED');
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(view((await owner.canonical()).data.game),view(after));
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),view(after));
+});
+
 for(const [cardId,cardName,printed] of [['H014-004','Grave Burst',2],['H014-003','Deathly Touch',1]])test(`EQ067 pays exactly one fewer Action for the first ${cardName} each Round`,async()=>{
  const hero='Mordren',area=cardId==='H014-004',locationKey=area?'2,0':'0,0',initial=3;
  const cards=[1,2].map(index=>({id:cardId,name:cardName,uid:`archmage-mordren-card-${index}`,cost:printed,

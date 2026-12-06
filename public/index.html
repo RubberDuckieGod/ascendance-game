@@ -5054,7 +5054,8 @@ function apprenticeStaffDiscountAvailable32611(h,c){
 const vaelisParallelApplied1061=Symbol('vaelisParallelApplied1061');
 const vaelisArcaneConduitApplied3279=Symbol(),apprenticeStaffCostApplied3279=Symbol(),archmageStaffCostApplied3279=Symbol();
 function extraCardActionCost32611(h,c,s){
- if(window.ascEnemyRuntime1074?.timeStopFreeCard1061(h,c)||window.ascEnemyRuntime1074?.realityEchoCard1061(h,c))return 0;
+ if(window.ascEnemyRuntime1074?.timeStopFreeCard1061(h,c)||window.ascEnemyRuntime1074?.realityEchoCard1061(h,c)||
+    window.ascEnemyRuntime1074?.archmageEchoFreeCard1061?.(h,c))return 0;
  let cost=Number(c?.cost||0);
  if(cost>0&&!c?.[vaelisParallelApplied1061]&&window.ascEnemyRuntime1074?.runicVaelisParallel1061(h,c))cost--;
  // Preserve Vaelis's existing first-Spell-per-round discount.
@@ -5084,14 +5085,6 @@ function playExtraCard(c){let h=controlledHero();if(heroDefeated(h)){log(`${h} i
  if(staffPending32611)consumeApprenticeStaff32611(h,c);
  if(typeof window.consumeEquipmentSpellCost32612==='function')window.consumeEquipmentSpellCost32612(h,c);
  if(typeof window.consumeArcaneConduitFree32612==='function')window.consumeArcaneConduitFree32612(h,c);
- let echo32612=typeof window.spellEchoAvailable32612==='function'&&window.spellEchoAvailable32612(h,c);
- if(echo32612&&confirm(`Archmage's Staff — Spell Echo: resolve ${c.name} one additional time for 0 Actions?`)){
-   window.consumeSpellEcho32612(h,c);
-   // Reuse the resolved card's generic effect without paying/discarding it a second time.
-   if(String(c.category||'')==='Attack'){let q=chooseExtraEnemy(h,c);if(q)runtimeHeroAttackEnemy(h,c,q)}
-   else if(String(c.category||'')==='Movement'){let ns=neighbors(s.x,s.y);if(ns.length){let raw=prompt(`${c.name} (Spell Echo): choose connected Location\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n)enterHeroLocation(h,n.x,n.y,`${c.name} — Spell Echo`)}}
-   else genericExtraSupport(h,c);
- }
  if(typeof window.arcaneConduitAvailable32612==='function'&&window.arcaneConduitAvailable32612(h,c))window.arcaneConduitChoose32612(h,c);
  log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()
 }
@@ -8313,16 +8306,6 @@ window.consumeEquipmentSpellCost32612=function(h,c){
    s.wandTimeEncounter32612=token;
    log(`WAND OF TIME — Accelerate: ${c.name} costs 0 Actions as the first Spell of this Encounter.`);
  }
-};
-window.spellEchoAvailable32612=function(h,c){
- const s=st32612(h),token=enc32612();
- return !!(spell32612(c)&&eq32612(h,'EQ067')&&token&&s&&s.archmageStaffEchoEncounter32612!==token);
-};
-window.consumeSpellEcho32612=function(h,c){
- const s=st32612(h),token=enc32612();if(!s||!token)return false;
- s.archmageStaffEchoEncounter32612=token;
- log(`ARCHMAGE'S STAFF — Spell Echo: ${c.name} resolves one additional time without spending Actions.`);
- return true;
 };
 window.arcaneConduitAvailable32612=function(h,c){
  const s=st32612(h);
@@ -12494,6 +12477,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="maul-of-the-mountain-1061.js"></script>
 <script src="trident-of-the-tides-1061.js"></script>
 <script src="wand-shadows-1061.js"></script>
+<script src="archmage-spell-echo-1061.js"></script>
 <script src="mechanics-runtime-33621.js?v=33625"></script>
 <script src="downtime-rules-33622.js"></script>
 <script src="downtime-runtime-33622.js"></script>
