@@ -11206,9 +11206,16 @@ wss.on('connection',ws=>{
    const err=validateResources3310(g,proposedResources1075)||equipmentInstances1061.validateTransition(g,proposedResources1075,hero);if(err){reject(err);return}
    if(q002Strongbox1061.opensThroughResourceSync(g,proposedResources1075)){reject('Use the Merchant Strongbox action to spend its key.');return}
    if(rebasedResources1075?.noop){rememberResource3310(r,id);send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,rebased:true,noop:true,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});return}
+   let downtimePurchaseBaseline=null;
    if(downtime33622Active){
-    const before=resourceSnapshot3310(g),error=downtimeResources33622.validate(g,cmd.resources,hero,before);
-    if(error){reject(error);return}
+    const before=resourceSnapshot3310(g),plan=downtimeResources33622.inspect(g,cmd.resources,hero,before);
+    if(plan.error){reject(plan.error);return}
+    if(plan.stock){
+     downtimePurchaseBaseline={...scoutRoomBaseline1061(r),processedResource3310:new Map(r.processedResource3310)};
+     const equipmentDecks=clone3301(before.equipmentDecks);
+     equipmentDecks[plan.stock.rarity].splice(plan.stock.index,1);
+     proposedResources1075={...proposedResources1075,equipmentDecks};
+    }
     downtimeResources33622.commit(g,cmd.resources,hero,before);
    }
    const wandClaim=cmd.wandSpell1061,spend=enemyStore1074(g).heroActionSpends?.[hero];
@@ -11257,7 +11264,7 @@ wss.on('connection',ws=>{
     proposedResources1075.equipped?.[hero]?.Armor==='EQ083'&&statusRules33627.armorDefenseReady1061(g,hero,'EQ083');
    const armedVolatile=hero==='Malachar'&&t?.turnHero===hero&&
     statusRules33627.volatileMagicCard1061(heroCardZones3310(g,hero),proposedResources1075.cards?.[hero]);
-   const equipmentBaseline=(resourceEcho||vaelisCast||vaelisFree||timeStopCard||boundWandCast||boundReinforced||armedVolatile||runicEquipmentCasts.length||runicSpellweaver||apprenticeQuickCast)&&{...scoutRoomBaseline1061(r),processedResource3310:new Map(r.processedResource3310)};
+   const equipmentBaseline=downtimePurchaseBaseline||(resourceEcho||vaelisCast||vaelisFree||timeStopCard||boundWandCast||boundReinforced||armedVolatile||runicEquipmentCasts.length||runicSpellweaver||apprenticeQuickCast)&&{...scoutRoomBaseline1061(r),processedResource3310:new Map(r.processedResource3310)};
    const priorVigor=party3300(g).filter(h=>mechanics33621.equipped(g,h,'EQ097'));
    const weaponIdentity=h=>JSON.stringify([g.equipped?.[h]?.Weapon,equipmentInstances1061.equippedAt(g,h,'Weapon')?.instanceId]);
    const sharpened=party3300(g).filter(h=>g[whetstone1061.field]?.[h]||statusRules33627.body(g,h)?.firstVisitWhetstone1063);
@@ -11312,7 +11319,9 @@ wss.on('connection',ws=>{
    const echoChanged=!!resourceEcho||!!runicReality1061(g)&&(!!vaelisFree||!!vaelisCast||runicEquipmentCasts.length>0);
    if(echoChanged&&!timeStopCard)r.revision++;
    if(!saveRoomState(rn,r.latestState)&&equipmentBaseline){
-    Object.assign(r,equipmentBaseline);reject('The card and its Equipment effect could not be saved.');return;
+    Object.assign(r,equipmentBaseline);
+    reject(downtimePurchaseBaseline?'The Settlement Shop purchase could not be saved. Retry the same purchase.':
+     'The card and its Equipment effect could not be saved.');return;
    }
    debugEvent('ROOM_RESOURCE_COMMAND_3310',{room:rn,hero,id,round,resourceSeq:r.resourceSeq3310,reason:String(cmd.reason||'sync')});
    send(ws,{type:'RESOURCE_COMMAND_ACK',room:rn,from:'SERVER',data:{id,resourceSeq:r.resourceSeq3310,resource:resourcePublic3310(r)}});broadcastResources3310(r,rn,{reason:'resource-command',by:hero});

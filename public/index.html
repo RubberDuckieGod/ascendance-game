@@ -2042,8 +2042,16 @@ function merchantMaySell(hero){const shop=merchantAccess(hero);return shop.ok&&s
 function merchantPrice(a,e){let base=numericValue(e.value),price=reputationBuyPrice(base);if(a.source==='Traveling Merchant'&&g.activeMerchant&&!g.activeMerchant.closed){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)return 0;if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)price=Math.max(0,price-g.activeMerchant.discount)}return price}
 function merchantBuyEquipment(hero,id){
  let a=merchantAccess(hero),e=equipmentById(id);if(!a.ok||!e||!a.rarities.includes(e.rarity))return;
- let base=numericValue(e.value);if(!base)return;let price=merchantPrice(a,e);
+ let base=numericValue(e.value);if(!base)return;
+ const settlementDowntime=campaignDowntimeActive()&&a.source==='Settlement Shop';
+ const plan=settlementDowntime&&window.ascDowntimeResourceRules33622?.buyPlan(g,hero,e);
+ if(settlementDowntime&&!plan){
+  const error='The Settlement Shop has no eligible copy available.';log(error);return {error};
+ }
+ const price=plan?.price??merchantPrice(a,e);
  if(partyGold()<price){log(`SHOP: party needs ${price} Gold to buy ${e.name}; party has ${partyGold()}.`);return}
+ // A room receives only the inventory and Gold change. Its authority debits the protected Equipment Deck.
+ if(plan?.stock&&!(mpMode==='remote'&&mpRoom))g.equipmentDecks[plan.stock.rarity].splice(plan.stock.index,1);
  g.gold-=price;addInventoryItem(hero,id,'equipment',1);
  if(g.activeMerchant&&a.source==='Traveling Merchant'){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)g.activeMerchant.freeUsed=true;else if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)g.activeMerchant.discountUsed=true}
  log(`SHOP: ${hero} buys ${e.name} for ${price} Party Gold${price!==base?` (listed ${base}; ${reputationTier().name} Reputation)`:''}.`);renderInventory();render();mpScheduleState()
@@ -2078,7 +2086,10 @@ function renderMerchant(){
  s.textContent=st.ok?`${st.source}: ${st.name} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name}) · ${rt.label}${special}`:`${st.reason} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name})`;
  list.innerHTML='';if(count)count.textContent='';if(!st.ok){document.getElementById('merchantFilters3351')?.classList.add('hidden');return}document.getElementById('merchantFilters3351')?.classList.remove('hidden');
  const merchantRules=window.ascMerchantTerrainRules33627,finiteOffer=['SD080','EN011','EN029'].includes(merchantRules?.offer(g,hero)?.sourceCard);
- let base=EQUIPMENT_CARDS.filter(e=>st.rarities.includes(e.rarity)&&numericValue(e.value)>0&&(!finiteOffer||!merchantRules.quote(g,hero,e.id).error));merchantSyncControls3351(base);let f=window.merchantFilter3351||{};let q=String(f.q||'').trim().toLowerCase();
+ const settlementDowntime=campaignDowntimeActive()&&st.source==='Settlement Shop';
+ let base=EQUIPMENT_CARDS.filter(e=>st.rarities.includes(e.rarity)&&numericValue(e.value)>0&&
+  (!finiteOffer||!merchantRules.quote(g,hero,e.id).error)&&
+  (!settlementDowntime||window.ascDowntimeResourceRules33622?.buyPlan(g,hero,e)));merchantSyncControls3351(base);let f=window.merchantFilter3351||{};let q=String(f.q||'').trim().toLowerCase();
  let rows=base.filter(e=>{let price=merchantPrice(st,e);return(!q||merchantSearchBlob3351(e).includes(q))&&(f.type==='All'||e.type===f.type||e.slot===f.type)&&(f.rarity==='All'||e.rarity===f.rarity)&&(f.family==='All'||e.family===f.family)&&(!f.affordable||partyGold()>=price)});
  rows.sort((a,b)=>{let pa=merchantPrice(st,a),pb=merchantPrice(st,b);if(f.sort==='priceAsc')return pa-pb||a.name.localeCompare(b.name);if(f.sort==='priceDesc')return pb-pa||a.name.localeCompare(b.name);if(f.sort==='rarity')return merchantRarityRank3351(a.rarity)-merchantRarityRank3351(b.rarity)||a.name.localeCompare(b.name);return a.name.localeCompare(b.name)});
  if(count)count.textContent=`Showing ${rows.length} of ${base.length} items`;
@@ -11896,6 +11907,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="quest-transition-runtime-33626.js"></script>
 
 <script src="merchant-terrain-rules-33627.js"></script>
+<script src="downtime-resource-rules-33622.js"></script>
 <script src="merchant-terrain-runtime-33627.js"></script>
 <script src="location-quest-rules-33627.js"></script>
 <script src="q005-supply-rules-1061.js"></script>
