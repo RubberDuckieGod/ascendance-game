@@ -4663,12 +4663,31 @@ for(const multi of [false,true])for(const redirect of [true,false])test(
   });}
   const health=page=>page.evaluate(()=>({Aldric:heroCurrentHp('Aldric'),Mira:heroCurrentHp('Mira')}));
   const before=await health(owner),choice=owner.getByRole('dialog',{name:'Unyielding Stand',exact:true});
-  await Promise.all([finishRound(room),(async()=>{
+  const advancing=finishRound(room);
+  await Promise.all([advancing,(async()=>{
    await expect(choice).toContainText('Goblin Saboteur');
    await expect(choice).toContainText('Mira');
    if(multi)await expect(worker.getByRole('dialog',{name:'Unyielding Stand',exact:true})).toHaveCount(0);
    await choice.getByRole('button',{name:redirect?'Redirect to Aldric':'Keep original target',exact:true}).click();
-  })()]);
+   if(redirect){
+    // Aldric's ordinary defense window follows the redirect, even with an empty Reaction hand.
+    const defense=Promise.any(room.pages.map(async page=>{
+     const decline=page.locator('#reactionOverlay #declineReaction');
+     await decline.waitFor({state:'visible',timeout:12000});
+     return decline;
+    })).catch(()=>null);
+    const decline=await Promise.race([advancing.then(()=>null),defense]);
+    if(decline)await decline.click();
+   }
+  })()]).catch(async error=>{
+   const state=await Promise.all(room.pages.map(page=>page.evaluate(()=>({
+    sends:enemyAudit1074.sent.slice(-6).map(packet=>({type:packet.type,id:packet.data?.id})),
+    receives:enemyAudit1074.packets.slice(-20).map(packet=>({type:packet.type,reason:packet.data?.reason,ability:packet.data?.ability})),
+    round:g.round,phase:g.phase,log:g.adventureLog.slice(0,7),
+   })).catch(()=>null)));
+   await info.attach('unyielding-phase-diagnostic',{body:JSON.stringify(state,null,2),contentType:'application/json'});
+   throw error;
+  });
   const harmed=redirect?'Aldric':'Mira',safe=redirect?'Mira':'Aldric';
   for(const page of room.pages){
    const after=await health(page);
