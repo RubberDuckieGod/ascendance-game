@@ -708,6 +708,10 @@ function reconcileTethers(g){for(const e of [...state(g).effects])if(e.type==='t
 const encounterEffects=()=>typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
 const scoutCompass=()=>typeof module==='object'&&module.exports?require('./scout-compass-1061.js'):globalThis.ascScoutCompass1061;
 function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);wandShadows()?.forfeit(g,h);
+ if(g.tiles?.[to]?.weatheredMapReveal1061){
+  const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
+  locations?.activateWeatheredMapReveal(g,h,fromKey,to);
+ }
  // Both grants cover the same next Move Action.
  if(!forced&&(options.moveGrant1061==='SD033'||options.moveGrant1061==='LT140'))movementRules()?.consume(g,h);
  if(!forced&&options.arrowsMove)encounterEffects()?.settleArrowsMove(g,h,fromKey,to,options.arrowsMove);

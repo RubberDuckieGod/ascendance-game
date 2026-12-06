@@ -128,7 +128,13 @@ async function processEntry(receipt){
  if(globalThis.ascPartyResourceExtras1058?.pending?.(g))return;
  const t=g.tiles?.[receipt.tileKey];if(!t)return;entryInFlight.add(receipt.id);
  try{
-  const [x,y]=receipt.tileKey.split(',').map(Number),triggered=triggerFirstVisitIfEligible(t,x,y,receipt.actor);
+  const [x,y]=receipt.tileKey.split(',').map(Number);
+  if(t.weatheredMapReveal1061&&!t.revealResolved){
+   if(remote()||t.revealingHero33627!==receipt.actor)return;
+   resolveLocationReveal(t,x,y,receipt.actor);
+   if(!t.revealResolved||pSearch||pEnc)return;
+  }
+  const triggered=triggerFirstVisitIfEligible(t,x,y,receipt.actor);
   if(!remote())R.completeEntry(g,receipt.actor,{tileKey:receipt.tileKey,entryId:receipt.id},{authoritativeFirstVisit:true});
   else if(!triggered&&!pEnc)await globalThis.ascMechanics33621.command('CARD_ENTRY_COMPLETE',{tileKey:receipt.tileKey,entryId:receipt.id},receipt.actor);
  }finally{entryInFlight.delete(receipt.id)}

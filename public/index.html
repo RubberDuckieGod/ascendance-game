@@ -1325,7 +1325,7 @@ function graphDistance(ax,ay,bx,by){
  return Infinity;
 }
 function triggerFirstVisitIfEligible(t,x,y,who){
- if(!t||t.visited)return false;
+ if(!t||t.visited||t.weatheredMapReveal1061&&!t.revealResolved)return false;
  if(livingEnemies(t).length){
    log(`FIRST VISIT PENDING: ${t.name} already contains an Enemy, so First Visit is not triggered or consumed.`);
    return false;
@@ -1381,10 +1381,13 @@ function drawItemLootForHero(hero){
 
 function enterHeroLocation(who,x,y,label){
  let hero=who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:(isRuntimeHero(who)?runtimeHeroState(who):g.hero);
+ const from=key(hero.x,hero.y);
  hero.x=x;hero.y=y;
  let t=g.tiles[key(x,y)];
  log(`${label}: ${who} enters ${t.name}.`);
- let triggered=triggerFirstVisitIfEligible(t,x,y,who);
+ const deferredReveal=!scoutKitRoomMode1061()&&window.ascLocationQuestRules33627?.activateWeatheredMapReveal(g,who,from,key(x,y));
+ if(deferredReveal)resolveLocationReveal(t,x,y,who);
+ let triggered=(!deferredReveal||!pSearch)&&triggerFirstVisitIfEligible(t,x,y,who);
  foggyMeadowEntry(who,t);
  mpScheduleState();
  return triggered;
@@ -3965,7 +3968,7 @@ function scoutKitLegacy1061(hero){return g?.scoutKitPrepared?.hero===hero&&g.sco
 function scoutKitItem1061(hero,itemKey){
  return heroInventory(hero).some(row=>row.key===itemKey&&row.kind==='loot'&&row.id==='LT027'&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0);
 }
-function explorePaidDirection1061(tile){return tile?.hiddenPrisonRoute1061||tile?.trailMarkerDirection1061||tile?.scoutTrackingMapDirection1061||tile?.scoutKitLocal1061||tile?.scoutKitRoom1061;}
+function explorePaidDirection1061(tile){return tile?.hiddenPrisonRoute1061||tile?.trailMarkerDirection1061||tile?.weatheredMapDirection1061||tile?.scoutTrackingMapDirection1061||tile?.scoutKitLocal1061||tile?.scoutKitRoom1061;}
 function scoutKitExploreIssue1061(hero,itemName="Scout’s Kit"){
  const body=window.ascStatusRules33627?.body(g,hero)||searchHeroState(hero);
  if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||hero!==controlledHero()||
@@ -4170,7 +4173,8 @@ async function explore(options={}){if(!mpCanControl(activeName())){log(`MULTIPLA
 function place(o){
  let wasCase=!!g.caseAreaRevealPending,specialReveal=g.specialLocationReveal,placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
  const hiddenPrisonRoute=!!pLoc.hiddenPrisonRoute1061,roomPlacement=scoutKitRoomMode1061();
- const trailMarker=!!pLoc.trailMarkerDirection1061,routeSearch=pLoc.hiddenPrisonRouteSearch1061||pLoc.trailMarkerSearch1061;
+ const trailMarker=!!pLoc.trailMarkerDirection1061,weatheredMap=!!pLoc.weatheredMapDirection1061;
+ const routeSearch=pLoc.hiddenPrisonRouteSearch1061||pLoc.trailMarkerSearch1061||pLoc.weatheredMapSearch1061;
  const paidDirection=!scoutKitRoomMode1061()&&explorePaidDirection1061(pLoc);
  if(paidDirection){
   const verified=legal(pLoc,heroPos(revealingHero)).find(option=>
@@ -4181,9 +4185,11 @@ function place(o){
  delete pLoc.scoutKitLocal1061;delete pLoc.scoutKitRoom1061;delete pLoc.scoutTrackingMapDirection1061;delete pLoc.hiddenPrisonRoute1061;
  delete pLoc.hiddenPrisonRouteSearch1061;
  delete pLoc.trailMarkerDirection1061;delete pLoc.trailMarkerSearch1061;
+ delete pLoc.weatheredMapDirection1061;delete pLoc.weatheredMapSearch1061;
+ if(weatheredMap){pLoc.weatheredMapReveal1061=true;pLoc.revealResolved=false;}
  pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,pLoc))pLoc.enc=false;g.tiles[key(o.x,o.y)]=pLoc;
- log(`${specialReveal?.label||(hiddenPrisonRoute?'Hidden Prison Route':trailMarker?'Forgotten Trail Marker':wasCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
- resolveLocationReveal(revealedTile,o.x,o.y,revealingHero);
+ log(`${specialReveal?.label||(hiddenPrisonRoute?'Hidden Prison Route':trailMarker?'Forgotten Trail Marker':weatheredMap?'Weathered Map':wasCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
+ if(!weatheredMap)resolveLocationReveal(revealedTile,o.x,o.y,revealingHero);
  if(revealedTile.id==='L017')setupQ003Watchtower(revealedTile,o.x,o.y);
  if(revealedTile.id==='L006')setupQ001Lookout(revealedTile,o.x,o.y,true);
  if(revealedTile.id==='L047')q002SetupCaravan(revealedTile,o.x,o.y);genericQuestReveal(revealedTile,o.x,o.y);
@@ -4195,14 +4201,14 @@ function place(o){
  if(routeSearch&&!roomPlacement){
   const origin=g.tiles[routeSearch.tileKey];
   if(routeSearch.consumeSearch&&origin){origin.searchCount++;log(`${origin.name} Search ${origin.searchCount}/${origin.searchLimit}.`);}
-  if(trailMarker)window.ascPartyResourceExtras1058.discardCompletedSearch(g,routeSearch.card,routeSearch.skipped,shuffle);
+  if(trailMarker||weatheredMap)window.ascPartyResourceExtras1058.discardCompletedSearch(g,routeSearch.card,routeSearch.skipped,shuffle);
   else{g.searchDeck.push(...routeSearch.skipped,routeSearch.card);shuffle(g.searchDeck);}
  }
  if(skipLoc.length){g.pool.push(...skipLoc);shuffle(g.pool);log('Skipped tiles returned and reshuffled.')}
  if(!(mpMode==='remote'&&mpRoom)){
   window.ascQ004ScoutJournal1061?.prepare(g);
   const oldGold=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
-  const relics=window.ascLocationQuestRules33627?.explorationRelics1061.record(g,revealingHero,key(o.x,o.y),{ordinaryExplore:!wasCase&&!specialReveal&&!hiddenPrisonRoute&&!trailMarker});
+  const relics=window.ascLocationQuestRules33627?.explorationRelics1061.record(g,revealingHero,key(o.x,o.y),{ordinaryExplore:!wasCase&&!specialReveal&&!hiddenPrisonRoute&&!trailMarker&&!weatheredMap});
   if(relics?.gold)window.ascHotfix1067?.ledger(g,oldGold,{source:'Location reveal',hero:revealingHero,cardId:'LT138',detail:'Cartographer’s Journal'});
  }
  pLoc=null;skipLoc=[];g.caseAreaRevealPending=false;g.specialLocationReveal=null;g.pendingExploreHero3257=null;$('#locDraw').classList.add('hidden');render();
@@ -5692,18 +5698,18 @@ function chooseSearchRevealEdge1061(hero,label){
  const choices=directions.map((direction,index)=>`${index+1}. ${names[direction]}`);
  return directions[Number(prompt(`${label}: choose an open edge\n`+choices.join('\n')))-1]??false;
 }
-function beginLocalHiddenPrisonRoute1061(state,card){
+function beginLocalSearchLocation1061(state,card,{label,directionField,searchField}){
  const hero=state.hero;
- const direction=chooseSearchRevealEdge1061(hero,'Hidden Prison Route');
- if(!direction){if(direction===null)log('Hidden Prison Route: no connected unrevealed Location can be placed.');return direction;}
+ const direction=chooseSearchRevealEdge1061(hero,label);
+ if(!direction){if(direction===null)log(`${label}: no connected unrevealed Location can be placed.`);return direction;}
  const origin=heroPos(hero);
  const index=g.pool.findIndex(tile=>legal(tile,origin).some(option=>option.dir===direction));
  if(index<0){
-  g.pool=shuffle(g.pool);log('Hidden Prison Route: choose another open edge.');return false;
+  g.pool=shuffle(g.pool);log(`${label}: choose another open edge.`);return false;
  }
  const drawn=g.pool.splice(0,index+1);
  const selected=drawn.pop();skipLoc=drawn;
- pLoc={...selected,hiddenPrisonRoute1061:direction,hiddenPrisonRouteSearch1061:{
+ pLoc={...selected,[directionField]:direction,[searchField]:{
   tileKey:key(state.x,state.y),card,skipped:skipSearch,consumeSearch:state.consumeSearch!==false,
  }};
  g.pendingExploreHero3257=hero;
@@ -5733,9 +5739,10 @@ resolveSearch=function(packChoice){
  const extras=window.ascPartyResourceExtras1058,inspectedSearch=extras.handlesSearchInspection(c.id);
  const hunterSearch=c.id===hunter?.cardId,recoverySearch=window.ascSearchRecovery1061?.handles(c.id);
  const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
- const trailMarker=c.id==='SD006'&&!q002Manifest;
- const searchReveal=q002Manifest?null:trailMarker?beginLocalTrailMarker1061(state,c):
-  c.id==='SD096'?beginLocalHiddenPrisonRoute1061(state,c):null;
+ const trailMarker=c.id==='SD006'&&!q002Manifest,weatheredMap=c.id==='SD005'&&!q002Manifest;
+ const route=c.id==='SD096'?{label:'Hidden Prison Route',directionField:'hiddenPrisonRoute1061',searchField:'hiddenPrisonRouteSearch1061'}:
+  weatheredMap?{label:'Weathered Map',directionField:'weatheredMapDirection1061',searchField:'weatheredMapSearch1061'}:null;
+ const searchReveal=q002Manifest?null:trailMarker?beginLocalTrailMarker1061(state,c):route?beginLocalSearchLocation1061(state,c,route):null;
  if(searchReveal===false)return false;
  if(searchReveal){
   pSearch=null;skipSearch=[];$('#searchDraw').classList.add('hidden');
@@ -5790,13 +5797,13 @@ resolveSearch=function(packChoice){
   }else reward={recovered:rules.recover(g,hero),loot:rules.drawLoot(g,hero,t,roll)};
   const cabinLoot=rules.cabinLoot(g,hero,t,state.consumeSearch,roll);
   describePackSearchReward1061(hero,{...reward,cabinLoot});
- }else if(!trailMarker)trigger=searchResolveWorkbook(state,c,t);
+ }else if(!trailMarker&&!weatheredMap)trigger=searchResolveWorkbook(state,c,t);
  if(state.consumeSearch!==false){t.searchCount++;log(`${t.name} Search ${t.searchCount}/${t.searchLimit}.`)}
  else log(`${state.source||'Reveal Effect'}: Search card resolved without consuming ${t.name}'s Search limit (${t.searchCount}/${t.searchLimit}).`);
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&(trailMarker||inspectedSearch||['SD016','SD039'].includes(c.id)))extras.discardCompletedSearch(g,c,skipSearch,shuffle);
+ }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||['SD016','SD039'].includes(c.id)))extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
  else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
@@ -11361,23 +11368,32 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function tileCoreApply(dst,src){
    if(!dst||!src)return;const fields=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','ritualTokens','ritualRound1061','ritualReveal1061','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627'];
    for(const f of fields)if(Object.prototype.hasOwnProperty.call(src,f))dst[f]=clone(src[f]);
-   for(const field of ['caltrops','traps','wellStockedCabinUsed'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
+   for(const field of ['weatheredMapReveal1061','caltrops','traps','wellStockedCabinUsed'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
  }
  function ownPending(){return roomPending?.[mpRole]||null}
- let ruinsRevealRetryTimer1061;
- function scheduleAncientRuinsReveal1061(){
-   if(ruinsRevealRetryTimer1061)return;
+ let revealRetryTimer1061;
+ function weatheredMapFirstVisit1061(hero){
+   const pos=heroPos(hero),tile=pos&&g.tiles?.[key(pos.x,pos.y)];
+   if(pLoc||pSearch||pEnc||!tile?.firstReveal33627?.weatheredMap1061||tile.visited||
+      tile.firstReveal33627.hero!==hero||livingEnemies(tile).length||g.healingEntries33627?.[hero])return;
+   triggerFirstVisitIfEligible(tile,pos.x,pos.y,hero);
+ }
+ function scheduleOwnedReveal1061(){
+   if(revealRetryTimer1061)return;
    // A normal placement resolves its Reveal synchronously. This check also restores it on rejoin.
-   ruinsRevealRetryTimer1061=setTimeout(()=>{
-    ruinsRevealRetryTimer1061=null;
+   revealRetryTimer1061=setTimeout(()=>{
+    revealRetryTimer1061=null;
+    if(!scoutKitRoomMode1061()){weatheredMapFirstVisit1061(controlledHero());return;}
     const turn=window.ascRoomTurn33618?.state();
     if(!remote()||turn?.turnHero!==mpRole||turn.phase!=='Hero Phase'||Number(turn.round)!==Number(g.round)||
        pLoc||pSearch||pEnc||ownPending()||waitingSearch)return;
-    const found=Object.entries(g.tiles||{}).find(([,tile])=>tile.id==='L005'&&tile.revealResolved===false&&
-     !tile.firstReveal33627&&tile.revealingHero33627===mpRole&&tile.revealedRound33627===turn.round);
-    if(!found)return;
-    const [tileKey,tile]=found,[x,y]=tileKey.split(',').map(Number);
-    resolveLocationReveal(tile,x,y,mpRole);
+    const found=Object.entries(g.tiles||{}).find(([,tile])=>(tile.id==='L005'||tile.weatheredMapReveal1061)&&tile.revealResolved===false&&
+     !tile.firstReveal33627&&tile.revealingHero33627===mpRole&&(tile.weatheredMapReveal1061||tile.revealedRound33627===turn.round));
+    if(found){
+     const [tileKey,tile]=found,[x,y]=tileKey.split(',').map(Number);
+     resolveLocationReveal(tile,x,y,mpRole);
+    }
+    weatheredMapFirstVisit1061(mpRole);
    },0);
  }
  window.ascRoomScoutKitPending1061=()=>scoutKitRoomMode1061()&&scoutKitRoomScope1061===mpRoom&&ownPending()?.kind==='scoutKit1061';
@@ -11474,6 +11490,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        if(p.scoutTrackingMapDirection1061)pLoc.scoutTrackingMapDirection1061=p.scoutTrackingMapDirection1061;
        if(p.hiddenPrisonRoute1061)pLoc.hiddenPrisonRoute1061=p.hiddenPrisonRoute1061;
        if(p.trailMarkerDirection1061)pLoc.trailMarkerDirection1061=p.trailMarkerDirection1061;
+       if(p.weatheredMapDirection1061)pLoc.weatheredMapDirection1061=p.weatheredMapDirection1061;
        $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(pLoc)}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
        const direction=explorePaidDirection1061(pLoc);
        for(const o of legal(pLoc,origin).filter(option=>!direction||option.dir===direction)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
@@ -11498,7 +11515,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
      scoutKitRoomScope1061=mpRoom;
      window.ascScoutCompassRuntime1061?.sync(data.pathfinder1061,data.round);
-     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintScatteredDebris1061();paintPackSearchChoice1061();paintRationsOffer1061();paintHopeOffer1061();scheduleAncientRuinsReveal1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
+     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintScatteredDebris1061();paintPackSearchChoice1061();paintRationsOffer1061();paintHopeOffer1061();scheduleOwnedReveal1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
@@ -11559,7 +11576,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  };
  const placeBefore=window.place;
  window.place=async function(o){
-   if(!remote())return pLoc?.scoutKitRoom1061||(pLoc?.hiddenPrisonRoute1061||pLoc?.trailMarkerDirection1061)&&pLoc.roomAuthority3305?false:placeBefore.apply(this,arguments);
+   if(!remote())return pLoc?.scoutKitRoom1061||(pLoc?.hiddenPrisonRoute1061||pLoc?.trailMarkerDirection1061||pLoc?.weatheredMapDirection1061)&&pLoc.roomAuthority3305?false:placeBefore.apply(this,arguments);
    if(!pLoc)return;
    const savedTile=clone(pLoc),savedSkip=clone(skipLoc||[]),p=ownPending(),standard=p?.kind==='explore'&&cardKey(p.tile)===cardKey(savedTile),op=standard?'EXPLORE_PLACE':'EXPLORE_DIRECT_PLACE';
    const direction=explorePaidDirection1061(pLoc);
@@ -11896,6 +11913,19 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     return apply(ack.exploration,'trail-marker-choice');
    }finally{resolvingTrailMarker1061=false}
  }
+ async function resolveRoomWeatheredMap1061(){
+   if(!remote())return false;
+   const pending=ownPending();
+   if(!pending||cardKey(pending.card)!=='SD005'||!pSearch.roomAuthority3305)return false;
+   const manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey]);
+   const direction=manifest?null:chooseSearchRevealEdge1061(pending.hero,'Weathered Map');
+   if(direction===false)return false;
+   const ack=await sendCommand('SEARCH_RESOLVE',direction?{weatheredMapDirection1061:direction}:{},true);
+   if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
+   if(applyManifestSearch1061(ack))return true;
+   if(ack.result?.weatheredMapStage1061==='retry')log('Weathered Map: choose another open edge.');
+   return apply(ack.exploration,'weathered-map');
+ }
  async function resolveRoomHiddenPrisonRoute1061(){
    if(!remote()||resolvingHiddenPrisonRoute1061)return false;
    const direction=chooseSearchRevealEdge1061(pSearch.hero,'Hidden Prison Route');
@@ -11945,6 +11975,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch?.card)==='SD076'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomWoundedHunter1061();
    if(cardKey(pSearch?.card)==='SD096'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomHiddenPrisonRoute1061();
    if(cardKey(pSearch?.card)==='SD006'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomTrailMarker1061();
+   if(cardKey(pSearch?.card)==='SD005'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomWeatheredMap1061();
    const inspectionId=cardKey(pSearch?.card);
    if(window.ascPartyResourceExtras1058.handlesSearchInspection(inspectionId)&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
     return resolveSearchDeckInspection1061(inspectionId);
@@ -12130,7 +12161,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }finally{resolvingEncounter3306=false;window.mpScheduleState=scheduleNow}
  };
  const renderBeforePrompt33026=window.render;
- window.render=function(){const out=renderBeforePrompt33026.apply(this,arguments);if(remote()&&pEnc){const b=$('#resolveEnc');if(b)b.disabled=!!(resolvingEncounter3306||pEnc.roomWaiting3305||!pEnc.card||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole)}return out};
+ window.render=function(){const out=renderBeforePrompt33026.apply(this,arguments);if(Object.values(g?.tiles||{}).some(tile=>tile.weatheredMapReveal1061||tile.firstReveal33627?.weatheredMap1061&&!tile.visited))scheduleOwnedReveal1061();if(remote()&&pEnc){const b=$('#resolveEnc');if(b)b.disabled=!!(resolvingEncounter3306||pEnc.roomWaiting3305||!pEnc.card||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole)}return out};
  const firstVisitBefore=window.triggerFirstVisitIfEligible;
  window.triggerFirstVisitIfEligible=function(t,x,y,who){
    let before=!!t?.visited,r=firstVisitBefore.apply(this,arguments);
@@ -12164,7 +12195,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(m?.room===mpRoom&&m.type==='EXPLORATION_COMMAND_REJECTED'){
      const req=requests.get(m.data?.id);const payload={...m.data,rejected:true};if(req){requests.delete(m.data.id);req.resolve(payload)}if(m.data?.exploration)apply(m.data.exploration,'exploration-rejected');diag('EXPLORATION_COMMAND_REJECTED_3305',{id:m.data?.id,op:m.data?.op,reason:m.data?.reason});return;
    }
-   const out=handleBefore.apply(this,arguments);if(m?.room===mpRoom&&m.type==='TURN_STATE')scheduleAncientRuinsReveal1061();if(m?.room===mpRoom&&m.type==='RESOURCE_STATE'&&pSearch?.packChoice1061)paintPackSearchChoice1061();if(m?.room===mpRoom&&['ROOM_STATE','STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','ROUND_RESOLVE_ACK'].includes(m.type))setTimeout(()=>{if(remote())sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{})},0);return out;
+   const out=handleBefore.apply(this,arguments);if(m?.room===mpRoom&&m.type==='TURN_STATE')scheduleOwnedReveal1061();if(m?.room===mpRoom&&m.type==='RESOURCE_STATE'&&pSearch?.packChoice1061)paintPackSearchChoice1061();if(m?.room===mpRoom&&['ROOM_STATE','STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','ROUND_RESOLVE_ACK'].includes(m.type))setTimeout(()=>{if(remote())sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{})},0);return out;
  };
  function bindRoomExplorationUi3306(){
    // Several legacy buttons captured old function objects during initial page boot. Rebind
