@@ -3381,3 +3381,90 @@ for(const cleanup of [false,true])for(const online of [false,true])signalTest(
     body:JSON.stringify({online,cleanup,before,dialogs,restored:await (peer??page).evaluate(shrineOfferingView)})});
   }finally{if(peerContext)await peerContext.close()}
  });
+
+function armorySearchView(game=g){
+ return {actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,gold:game.gold,
+  stock:game.equipmentDecks,held:game.inventory.Garruk.filter(row=>row.kind==='equipment').map(row=>row.id),
+  search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  encounters:game.encDeck.map(card=>card.id)};
+}
+
+for(const scenario of [
+ {name:'selects one of two cards and returns the other',site:'L005',quest:'Q003',event:'WE001',mode:'choice',
+  stock:{Common:['EQ001'],Uncommon:['EQ004'],'Legendary Artifact':['EQ012']},kept:'EQ004',gold:100},
+ {name:'keeps the sole qualifying card',site:'L023',quest:'Q009',event:'WE003',
+  stock:{Common:['EQ001'],Rare:['EQ005'],'Legendary Artifact':['EQ012']},kept:'EQ001',gold:100},
+ {name:'returns both physical cards and grants the printed Gold',site:'L031',quest:'Q009',event:'WE003',
+  stock:{Rare:['EQ005','EQ010'],'Mythic Artifact':['EQ076']},kept:null,gold:130},
+])for(const online of [false,true])signalTest(
+ `SD019 actual paid Forgotten Armory ${scenario.name} in ${online?'two clients':'solo'}`,async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null;
+  const peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json');
+  try{
+   await open(page,server.url,errors);
+   const actions=online?1:2;
+   const needsUnlock=scenario.site==='L023';
+   const initial=await seed(page,{search:'SD019',location:scenario.site,quest:scenario.quest,event:scenario.event,
+    online,actions:actions+Number(needsUnlock),searchLimit:1,party:['Garruk','Rowan']});
+   initial.game.pool=await page.evaluate(({site,stock})=>{
+    g.equipmentDecks=stock;
+    g.pool=g.pool.filter(tile=>tile.id!==site);
+    render();return structuredClone(g.pool);
+   },scenario);
+   initial.game.equipmentDecks=scenario.stock;
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   if(needsUnlock){
+    await page.getByRole('button',{name:'Unlock · 1 Action',exact:true}).click();
+    await expect.poll(()=>page.evaluate(()=>ascMechanicsRules33621.restriction(g.tiles['0,0']))).toBeNull();
+   }
+   const before=await page.evaluate(armorySearchView);
+   expect(before).toMatchObject({actions,searches:0,gold:100,stock:scenario.stock,search:['SD019'],discard:[]});
+   await drawSearch(page,'SD019','Forgotten Armory');
+   await page.locator('#resolveSearch').click();
+   const offer=page.getByRole('dialog',{name:'Forgotten Armory',exact:true});
+   let held=null;
+   if(scenario.mode==='choice'){
+    await expect(offer).toBeVisible();
+    await expect(offer.getByRole('button',{name:'Rusted Shortsword',exact:true})).toBeVisible();
+    await expect(offer.getByRole('button',{name:'Steel Longsword',exact:true})).toBeVisible();
+    await expect(offer.getByRole('button',{name:'Blade of Ascendance',exact:true})).toHaveCount(0);
+    expect(await page.evaluate(armorySearchView)).toEqual({...before,actions:actions-1,search:[],
+     stock:{...scenario.stock,Common:[],Uncommon:[]}});
+    if(peer){
+     await expect(peer.getByRole('dialog',{name:'Forgotten Armory',exact:true})).toHaveCount(0);
+     held=JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Garruk.forgottenArmoryOffer1061;
+     await page.reload({waitUntil:'domcontentloaded'});await join(page,'Garruk');
+    }else{
+     const saved=path.join(server.dir,'forgotten-armory-held.ascendance.json');
+     // Build the actual save while the required choice covers the save button.
+     const payload=await page.evaluate(()=>buildSaveFile('Forgotten Armory'));
+     held=payload.state.pending.pSearch.forgottenArmoryOffer1061;
+     fs.writeFileSync(saved,JSON.stringify(payload));await loadFileAfterReload(page,saved);
+    }
+    expect(held.cards.map(card=>card.id).sort()).toEqual(['EQ001','EQ004']);
+    await page.waitForFunction(()=>pSearch?.card?.id==='SD019');
+    await page.locator('#resolveSearch').click();
+    await offer.getByRole('button',{name:'Steel Longsword',exact:true}).click();
+   }
+   await page.waitForFunction(()=>!pSearch&&!pEnc);
+   const after=await page.evaluate(armorySearchView);
+   expect(after).toMatchObject({actions:actions-1,searches:1,gold:scenario.gold,search:[],discard:['SD019'],encounters:before.encounters});
+   expect(after.held).toEqual(scenario.kept?[...before.held,scenario.kept]:before.held);
+   if(scenario.kept)expect(after.stock).toEqual({...scenario.stock,[scenario.mode==='choice'?'Uncommon':'Common']:[]});
+   else expect({...after.stock,Rare:[...after.stock.Rare].sort()}).toEqual(scenario.stock);
+   if(peer){
+    expect(await peer.evaluate(armorySearchView,(await canonical(peer)).game)).toEqual(after);
+    expect(await peer.evaluate(armorySearchView,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(after);
+   }else{
+    const saved=path.join(server.dir,'forgotten-armory-settled.ascendance.json');
+    await saveFile(page,saved);await loadFileAfterReload(page,saved);
+    expect(await page.evaluate(armorySearchView)).toEqual(after);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('forgotten-armory-native-receipt',{contentType:'application/json',body:JSON.stringify({online,scenario,before,held,after})});
+  }finally{if(peerContext)await peerContext.close();}
+ });

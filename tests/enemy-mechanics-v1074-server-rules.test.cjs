@@ -89,6 +89,85 @@ for(const [enemyId,ability] of [['E021','E021.SavagePounce'],['E024','E024.BoarC
   rejectedWrongOwner:true,rejectedUnsupportedEffect:true,rolledBack:true,proof:approved.standFirmEnemy1061}));
 });
 
+for(const use of [false,true])for(const [enemyId,ability] of [
+ ['E022','E022.WebShot'],['E077','E077.GraspingCrown'],
+])test(`H006-018 authenticated ${ability} ${use?'spends the exact eligible Reaction':'can be declined'}`,async t=>{
+ const hero='Seraphine',web=enemyId==='E022',beforeHp=11,afterHp=web?beforeHp:8;
+ const card={id:'H006-018',uid:'H006-018-0',name:'Stand Firm',cost:0,speed:'Reaction'},other={...card,uid:'H006-018-1'};
+ const {a:worker,b:owner,name}=await room(enemyId,{peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:web?'Q004':'Q042',activeEvent:'WE002',questStatus:{}});
+  Object.assign(g,{partyHeroes:['Lyra',hero],seraphine:{hp:beforeHp,maxHp:beforeHp,actions:0,x:0,y:0,conditions:[]},
+   seraphineHand:[card,other],seraphineDeck:[],seraphineDiscard:[]});
+  g.tiles['-1,0']={id:'L011',name:'Isolated Grove',terrain:'Forest',traits:[],edges:{},visited:true,revealResolved:true,enemies:[]};
+  g.lyra.x=-1;g.equipped[hero]={Weapon:'EQ001',Armor:'EQ082',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,source=one(game),id=source.roomEnemyId3301;
+ const activationToken=`${W.phaseToken(game)}:${source.enemyUid1074}:${Number(source.enemyState1074.activationSerial||0)+1}`;
+ const proof={enemyId:id,enemyKey:'0,0',cardUid:card.uid,ability,activationToken,
+  ...(web?{}:{hitId:activationToken+'/1',heroHpBefore:beforeHp,heroHpAfter:afterHp})};
+ const request=(idName,sent)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id:idName,sourceUid:id,targetId:hero,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,standFirmEnemy1061:sent});
+ const result=idName=>message=>message.data?.id===idName&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type);
+ for(const [invalid,sent] of [
+  ['wrong-copy',{...proof,cardUid:'H006-006-0'}],
+  ['wrong-activation',{...proof,activationToken:activationToken+'-other'}],
+  ['off-board',{...proof,enemyKey:'-1,0'}],
+  ['wrong-timing',web?{...proof,hitId:activationToken+'/1'}:{...proof,heroHpAfter:beforeHp}],
+ ]){
+  assert.equal((await worker.wait(request(invalid,sent),result(invalid))).data.optionId,'decline');
+ }
+ const decision='stand-firm-rooted',ownerAt=owner.messages.length,workerAt=request(decision,proof);
+ const offer=await Promise.race([owner.wait(ownerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===decision),
+  worker.wait(workerAt,result(decision))]);
+ assert.equal(offer.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offer.data));assert.equal(offer.data.responderRole,hero);
+ const response={id:decision,optionId:use?'standFirm':'decline'};
+ assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),result(decision))).type,'ENEMY_CHOICE_REJECTED1074');
+ const replyAt=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+ const approved=(await worker.wait(replyAt,result(decision))).data;
+ assert.equal(approved.optionId,response.optionId);
+ if(use)assert.deepEqual(approved.standFirmEnemy1061,{cardUid:card.uid,enemyId:id,
+  hitId:web?activationToken+'/web-shot':proof.hitId,activationToken,ability,from:'0,0',sourceUid:source.enemyUid1074,status:'Rooted'});
+ else assert.equal(approved.standFirmEnemy1061,undefined);
+ const combatState=copy(game);
+ const attacker=one(combatState);W.activationStart(combatState,attacker);combatState.seraphine.hp=afterHp;
+ const context=W.context(combatState,attacker),target=context.heroes.find(row=>row.id===hero);
+ const plan=web?W.A.actionPlan(context,W.B.chooseTarget(context)):W.A.afterDamage(context,target,beforeHp-afterHp);
+ assert.equal(plan.effects.some(row=>row.ability===ability&&row.targetId===hero&&row.status==='Rooted'),true);
+ function settle({ignoreRider}){
+  const staged=copy(combatState),enemy=one(staged);
+  W.applyPlan(staged,enemy,plan,{filterEffects:(_,effects)=>ignoreRider?effects.filter(row=>row.ability!==ability):effects});
+  W.activationEnd(staged,enemy);staged.round=2;staged.phase='Hero Phase';staged.passedHeroes32521={};
+  if(use){staged.seraphineHand=[other];staged.seraphineDiscard=[card];staged.standFirmEnemyReceipts1061={[decision]:approved.standFirmEnemy1061}}
+  return staged;
+ }
+ const commit=staged=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:1,state:{...state,game:staged}}),
+  message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ if(use)assert.match((await commit(settle({ignoreRider:false}))).data.reason,/ignore the triggering Enemy effect/);
+ const done=await commit(settle({ignoreRider:use}));assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const credential=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const saved=(await rejoined.canonical()).data.game;
+ assert.deepEqual(saved.seraphineHand,use?[other]:[card,other]);
+ assert.deepEqual(saved.seraphineDiscard,use?[card]:[]);
+ assert.equal(saved.seraphine.hp,afterHp);
+ assert.equal(S.has(saved.seraphine,'Rooted'),!use);
+ const granted=W.heroEffects(saved,hero).find(row=>row.ability===ability);
+ if(!use){
+  assert.equal(granted.duration,'endNextHeroActivation');
+  assert.equal(granted.removalActionCost,web?1:undefined);
+ }
+ if(!web)assert.equal(one(saved).enemyState1074.receipts.GraspingCrown,'1');
+ t.diagnostic(JSON.stringify({ability,accepted:use,hp:[beforeHp,afterHp],rooted:!use,grant:granted,proof:approved.standFirmEnemy1061}));
+});
+
 test('EQ107 Vanguard follows the paid wearer’s entry and first Attack in the canonical room',async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
  const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:28,max:28,armor:0},setup(g,enemy){
@@ -7304,20 +7383,33 @@ test(`Shared declaration Reactions let both owners put ${first} first and save e
  assert.deepEqual(S.body(final,'Vaelis').discard,[barrier]);
 });
 
-test('Unetched Apprentice’s Staff authorizes and saves a 0-Action Arcane Barrier in a real room phase',async()=>{
- const Barrier=require('../public/arcane-barrier-1061.js'),token='barrier-staff-live-encounter';
+for(const [weapon,name,stamp,receiptField] of [
+ ['EQ061','Apprentice’s Staff','apprenticeStaffUsedEncounter32611','staffEncounter'],
+ ['EQ074','Wand of Time','wandTimeEncounter32612','wandEncounter'],
+])test(`Unetched ${name} authorizes and saves a 0-Action Arcane Barrier in a real room phase`,async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js'),token=`barrier-${weapon}-live-encounter`;
  const first={id:Barrier.cardId,uid:'staff-barrier-first',name:'Arcane Barrier',cost:1,speed:'Reaction',traits:'Arcane; Spell'};
  const second={...first,uid:'staff-barrier-second'};
- const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{encounterToken:token},setup(g,enemy){
+ const {a,b,name:roomName}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{encounterToken:token},setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.activeEncounter320={token,id:'EN001'};
-  g.equipped.Vaelis={Weapon:'EQ061',Accessory:[]};g.inventory.Vaelis=[];
+  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.inventory.Vaelis=[];
   g.heroRuntimeStates={Vaelis:{hp:7,maxHp:7,x:0,y:0,actions:0,conditions:[],deck:[],hand:[first,second],discard:[]}};
   g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-staff-raider'});
  }});
+ const declineTimeShift=async targetHero=>{
+  if(weapon!=='EQ074')return;
+  const state=(await b.canonical()).data.game,offer=state.temporalShift1061?.offers?.Vaelis;
+  assert.equal(offer?.targetHero,targetHero);
+  const result=await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{offerId:offer.id,targetHero,choice:'decline'});
+  assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+  assert.equal(result.data.result.declined,true);
+ };
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ await declineTimeShift('Aldric');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-3,reason:'spend-before-reaction'})).type,'TURN_COMMAND_ACK');
+ await declineTimeShift('Vaelis');
  const job=(await a.wait(0,m=>m.type==='ROUND_RESOLVE')).data;
  const state=(await a.canonical()).data,game=state.game,body=game.heroRuntimeStates.Vaelis;
  assert.equal(body.actions,0);
@@ -7337,7 +7429,7 @@ test('Unetched Apprentice’s Staff authorizes and saves a 0-Action Arcane Barri
  const proof=(await a.wait(send(settled,{stage:'settle',choiceId,hitId:initial.hitId,resolved:true,enemyHp:null,heroHp:7}),
   m=>m.data?.id===settled)).data.arcaneBarrier1061;
  assert.equal(proof.cost,0);
- assert.equal(proof.staffEncounter,token);
+ assert.equal(proof[receiptField],token);
  const another='STAFF-BARRIER-NEXT';
  assert.equal((await a.wait(send(another,offer(other,second)),m=>m.data?.id===another)).data.optionId,'decline');
  Object.assign(game,{round:2,phase:'Hero Phase'});
@@ -7346,11 +7438,21 @@ test('Unetched Apprentice’s Staff authorizes and saves a 0-Action Arcane Barri
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
- const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.equal(saved.heroRuntimeStates.Vaelis.apprenticeStaffUsedEncounter32611,token);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,roomName+'.json'),'utf8')).state.game;
+ assert.equal(saved.heroRuntimeStates.Vaelis[stamp],token);
  assert.equal(saved.heroRuntimeStates.Vaelis.discard[0].uid,first.uid);
  assert.equal(saved.heroRuntimeStates.Vaelis.hand[0].uid,second.uid);
  assert.equal(saved[Barrier.proofField],undefined);
+ if(weapon==='EQ074'){
+  const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(b.ws,'close');b.ws.terminate();await closed;
+  const resumed=await connect(roomName,'Vaelis');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  const restored=(await resumed.canonical()).data.game.heroRuntimeStates.Vaelis;
+  assert.equal(restored[stamp],token);
+  assert.deepEqual(restored.hand.map(card=>card.uid),[second.uid]);
+  assert.deepEqual(restored.discard.map(card=>card.uid),[first.uid]);
+ }
 });
 
 test('Enemy-turn Tidal Pull follows Vaelis’s owner-approved Arcane Barrier damage against its surviving attacker',async()=>{

@@ -100,6 +100,7 @@ async function draw(page,name,severity){
 async function resolve(page){
  await page.locator('#resolveEnc').click();
 }
+function encounterPicker(page,name){return page.getByRole('dialog',{name,exact:true})}
 async function claim(page){
  await expect.poll(async()=>{
   await page.evaluate(()=>{if(!ascRoomTurn33618.state()?.turnHero)ascRoomTurn33618.claim()});
@@ -131,21 +132,17 @@ const activeHeroPhoenixHazards=[
 ];
 for(const hazard of activeHeroPhoenixHazards)gameTest(`LT157 solo ${hazard.name} uses the carried Heart at Severity ${hazard.severity} and restores the saved Hero`,async({page,server})=>{
  await open(page,server);
- const prompts=[];
- page.on('dialog',dialog=>{
-  const prompt=dialog.message(),use=prompt.match(/^(\d+)\. Use Phoenix Heart$/m);
-  if(!use)return dialog.dismiss();
-  prompts.push(prompt);return dialog.accept(use[1]);
- });
  await page.evaluate(setup,{id:hazard.id,severity:hazard.severity,phoenixHeart:true});
  await draw(page,hazard.name,hazard.severity);
  const before=await page.evaluate(activeHeroHeartState);
  expect(before).toMatchObject({hp:1,held:1,weakened:true,spent:false,gale:false,heat:false,discard:[]});
  await resolve(page);
+ const choice=encounterPicker(page,hazard.name);
+ await expect(choice).toContainText('Lyra may prevent Aldric');
+ await choice.getByRole('button',{name:'Use Phoenix Heart',exact:true}).click();
  const expected={...before,hp:before.max,spent:true,discard:[hazard.id],
   receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:hazard.quest,health:before.max})};
  await expect.poll(()=>page.evaluate(activeHeroHeartState)).toEqual(expected);
- expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Lyra may prevent Aldric');
  const saved=await page.evaluate(name=>buildSaveFile(name+' Phoenix Heart'),hazard.name);
  await open(page,server);
  await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
@@ -235,12 +232,6 @@ gameTest('EN104 actual room Severity 4 lets the acting player choose two distinc
  test.setTimeout(65000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='STARFIRECHOICE'+Date.now();
- let selections=0;
- owner.on('dialog',dialog=>{
-  const desired=selections++===0?'Rowan':'Lyra';
-  const option=dialog.message().match(new RegExp('^([0-9]+)\\. '+desired+'$','m'));
-  return option?dialog.accept(option[1]):dialog.dismiss();
- });
  try{
   await Promise.all([open(owner,server),open(peer,server)]);
   const state=await owner.evaluate(setup,{id:'EN104',severity:4,online:true,third:true});
@@ -249,9 +240,12 @@ gameTest('EN104 actual room Severity 4 lets the acting player choose two distinc
   await expect.poll(()=>peer.evaluate(()=>g.actions)).toBe(3);
   const before=await peer.evaluate(evidence);
   await draw(owner,'Falling Starfire',4);await resolve(owner);
+  const choice=encounterPicker(owner,'Falling Starfire');
+  await choice.getByRole('button',{name:'Rowan',exact:true}).click();
+  await expect(choice.getByRole('button',{name:'Rowan',exact:true})).toHaveCount(0);
+  await choice.getByRole('button',{name:'Lyra',exact:true}).click();
   const expected={...before,rowan:before.rowan-1,protected:false,visited:true,discard:['EN104']};
   await expect.poll(()=>peer.evaluate(evidence)).toEqual(expected);
-  expect(selections).toBe(2);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
@@ -259,10 +253,6 @@ gameTest('EN084 native two-client Undertow moves both Heroes for no Actions and 
  test.setTimeout(65000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='UNDERTOW'+Date.now();
- owner.on('dialog',dialog=>{
-  const option=dialog.message().match(/^([0-9]+)\. Aldric$/m);
-  return option?dialog.accept(option[1]):dialog.dismiss();
- });
  try{
   await Promise.all([open(owner,server),open(peer,server)]);
   const state=await owner.evaluate(setup,{id:'EN084',severity:7,online:true,track:2});
@@ -274,6 +264,13 @@ gameTest('EN084 native two-client Undertow moves both Heroes for no Actions and 
   await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
   await expect(owner.locator('#encName')).toHaveText('Undertow');
   await owner.locator('#resolveEnc').click();
+  const choice=encounterPicker(owner,'Undertow');
+  await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(owner.locator('#encName')).toHaveText('Undertow');
+  expect(await peer.evaluate(()=>({x:g.hero.x,actions:g.actions,discard:g.encDiscard.length})))
+   .toEqual({x:0,actions:3,discard:0});
+  await owner.locator('#resolveEnc').click();
+  await choice.getByRole('button',{name:'Aldric',exact:true}).click();
   const examine=page=>page.evaluate(()=>({owner:g.hero.x,peer:g.lyra.x,hp:g.hp,lyra:g.lyra.hp,
    actions:g.actions,peerActions:g.lyra.actions,spent:g.equipmentLoot33612?.eq085Enc,discard:g.encDiscard.map(c=>c.id)}));
   const expected={owner:1,peer:0,hp:8,lyra:8,actions:3,peerActions:0,spent:expect.stringMatching(/^ENC1070-/),discard:['EN084']};
@@ -287,10 +284,6 @@ gameTest('EN084 native two-client Undertow moves both Heroes for no Actions and 
 
 gameTest('EN084 native Undertow resolves the intermediate First Visit before resuming without spending Actions',async({page,server})=>{
  await open(page,server);
- page.on('dialog',dialog=>{
-  const option=dialog.message().match(/^([0-9]+)\. Final coast$/m);
-  return option?dialog.accept(option[1]):dialog.dismiss();
- });
  await page.evaluate(setup,{id:'EN084',severity:1,track:6});
  await page.evaluate(()=>{
   g.tiles['0,0'].visited=true;
@@ -312,6 +305,7 @@ gameTest('EN084 native Undertow resolves the intermediate First Visit before res
  if(await feature.isVisible())await feature.getByRole('button',{name:/Decline this feature|No eligible option — continue/}).click();
  await expect(resume).toBeEnabled();
  await resume.click();
+ await encounterPicker(page,'Undertow').getByRole('button',{name:'Final coast',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>({x:g.hero.x,actions:g.actions,waiting:!!g.undertow1070,
   discard:g.encDiscard.map(c=>c.id)}))).toEqual({x:2,actions:3,waiting:false,discard:['EN080','EN084']});
 });
@@ -320,11 +314,6 @@ gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced
  test.setTimeout(65000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='UNDERTOWENTRY'+Date.now();
- owner.on('dialog',dialog=>{
-  const desired=dialog.message().includes('legal forced connection')?'Off-turn caves':'Aldric';
-  const option=dialog.message().match(new RegExp('^([0-9]+)\\. '+desired+'$','m'));
-  return option?dialog.accept(option[1]):dialog.dismiss();
- });
  try{
   await Promise.all([open(owner,server),open(peer,server)]);
   const state=await owner.evaluate(setup,{id:'EN084',severity:7,online:true,track:2});
@@ -340,6 +329,8 @@ gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced
   await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
   await expect(owner.locator('#encName')).toHaveText('Undertow');
   await owner.locator('#resolveEnc').click();
+  const choice=encounterPicker(owner,'Undertow');
+  await choice.getByRole('button',{name:'Off-turn caves',exact:true}).click();
   await expect(peer.locator('#encName')).toHaveText('Ghost Signal',{timeout:15000});
   const nextMove=owner.getByRole('button',{name:'Continue Undertow',exact:true});
   await expect(nextMove).toBeDisabled();
@@ -350,6 +341,7 @@ gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced
   if(await feature.isVisible())await feature.getByRole('button',{name:/Decline this feature|No eligible option — continue/}).click();
   await expect(nextMove).toBeEnabled();
   await nextMove.click();
+  await choice.getByRole('button',{name:'Aldric',exact:true}).click();
   await expect.poll(()=>peer.evaluate(()=>({actor:g.hero.x,ally:g.lyra.x,actions:g.actions,undertow:!!g.undertow1070,
    discard:g.encDiscard.map(c=>c.id),spent:g.equipmentLoot33612?.eq085Enc}))).toEqual({
    actor:1,ally:2,actions:3,undertow:false,discard:['EN080','EN084'],spent:expect.stringMatching(/^ENC1070-/),

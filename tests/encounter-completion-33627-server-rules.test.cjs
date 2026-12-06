@@ -2243,6 +2243,57 @@ for(const [material,title] of [
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+for(const use of [true,false])test(`H006-018 hosted EN012 travel ${use?'settles the physical Stand Firm':'keeps the webs after decline'}`,{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-webs-stand-firm-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SPIDER-WEBS-REACTION',file=path.join(dir,room+'.json'),hero='Seraphine';
+ const web={...regionalEncounterCards.catalog(g).find(card=>card.id==='EN012'),fixedSeverity:5};
+ const held={id:'H006-018',uid:'H006-018-1',name:'Stand Firm',speed:'Reaction',cost:0},other={...held,uid:'H006-018-0'};
+ Object.assign(g,{partyHeroes:[hero,'Lyra'],activeHero:hero,seraphine:{x:0,y:0,hp:11,maxHp:11,actions:3,conditions:[]},
+  seraphineHand:[held,other],seraphineDeck:[],seraphineDiscard:[],encDeck:[web],encDiscard:[],activeEncounter320:null});
+ g.tiles={'0,0':{...regionalEncounterSites.FOREST,visited:true,revealed:true,enemies:[]}};
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const ack=(message,type)=>assert.equal(message.type,type,message.data.reason);
+ async function join(){
+  child=await start(dir,port,{confirmListeningChild:true});
+  actor=await connect(port,room,hero);peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ }
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await join();ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero}});
+  ack(draw,'EXPLORATION_COMMAND_ACK');const pending=draw.data.result.pending;
+  assert.equal(pending.card.id,'EN012');assert.equal(pending.severity,5);
+  const before=read(),stock=before.game.lootDeck;
+  const choice={id:'webs-stand-firm-resolve',encounterSerial33621:pending.encounterSerial33621,
+   encounterChoices1070:{'webs-stand-firm':use?held.uid:'decline'}};
+  ack(await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',choice),'EXPLORATION_COMMAND_REJECTED');
+  const noChoice=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+  ack(noChoice,'EXPLORATION_COMMAND_REJECTED');assert.match(noChoice.data.reason,/Play Stand Firm/);
+  assert.deepEqual(read(),before);
+  if(use){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',choice);
+    ack(failed,'EXPLORATION_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+    assert.deepEqual(read(),before);
+   }finally{fs.rmdirSync(file+'.tmp');}
+  }
+  ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',choice),'EXPLORATION_COMMAND_ACK');
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',choice)).data.duplicate,true);
+  const assertGame=game=>{
+   assert.deepEqual(game.seraphineHand,use?[other]:[held,other]);assert.deepEqual(game.seraphineDiscard,use?[held]:[]);
+   assert.equal(game.seraphine.actions,before.game.seraphine.actions);
+   assert.equal(statusRules.has(game.seraphine,'Rooted'),!use);assert.deepEqual(game.lyra.conditions,[]);
+   assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E022','E022']);
+   assert.deepEqual(game.lootDeck,stock);assert.deepEqual(game.encDiscard.map(card=>card.id),['EN012']);
+  };
+  assertGame(read().game);assertGame((await peer.canonical()).data.game);
+  actor.close();peer.close();await stop(child);await join();assertGame((await peer.canonical()).data.game);
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('LT091 Spider Matriarch Fang transfers once after the bound EN012 E023 is defeated and survives room rejoin',{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-spider-matriarch-fang-')),port=await freePort(),room='MATRIARCH-FANG-LOOT',clients=[];
  const save=fixture(),sealed={id:'LT091',qty:1,sealed:true},otherBossLoot=['LT030','LT037','LT062','LT066','LT103'];

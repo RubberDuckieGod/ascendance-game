@@ -73,6 +73,27 @@ test('Arcane Barrier and Spell Reflection share a single Arcane Focus until the 
  assert.equal(caster.actions,0);
  assert.deepEqual(caster.discard,[card,reflection]);
 });
+test('Wand of Time Accelerate makes only the first Arcane Barrier free in the live Encounter',()=>{
+ const {g,card,cast,enemy,caster}=setup({arcane:false});
+ const token='wand-barrier-first',second={...card,uid:'wand-second-barrier'};
+ g.equipped.Vaelis.Weapon='EQ074';g.activeEncounter320={id:'EN001',token};
+ caster.actions=0;caster.hand.push(second);
+ assert.equal(Barrier.offer(g,'Aldric'),null);
+ enemy.encounterToken=token;
+ const first=Room.offer(g,cast);
+ assert.equal(first.cost,0);assert.equal(first.wandEncounter,token);
+ const next={...cast,cardUid:second.uid,hitId:cast.hitId.replace('/1','/2')};
+ assert.equal(Room.offer(g,next,{plays:[first]}),null);
+ caster.actions=1;
+ assert.equal(Room.offer(g,next,{plays:[first]}).cost,undefined);
+ const played=Barrier.play(g,cast.defender,cast.cardUid);
+ assert.equal(played.cost,0);assert.equal(caster.actions,1);
+ assert.equal(caster[Barrier.wandUseField],token);assert.deepEqual(caster.discard,[card]);
+ g.round++;
+ assert.equal(Barrier.offer(g,'Aldric',second.uid).cost,undefined);
+ g.activeEncounter320.token=enemy.encounterToken='wand-barrier-second';
+ assert.equal(Barrier.offer(g,'Aldric',second.uid).wandEncounter,'wand-barrier-second');
+});
 test('Arcane Barrier and Spell Reflection keep the first accepted Apprentice’s Wand Spell',()=>{
  const Reflection=require('../public/spell-reflection-1061.js'),Wand=require('../public/apprentice-wand-1061.js');
  for(const order of ['barrier','reflection']){
