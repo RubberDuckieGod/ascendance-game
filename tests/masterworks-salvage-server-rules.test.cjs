@@ -430,6 +430,7 @@ test('Stonebrook Downtime buys the one physical EQ143 through protected resource
   const port=await reservePort(),{game}=fixture(),id='EQ143';
   game.gold=150;
   game.equipmentDecks.Common=[id];
+  game.equipped.Lucien={Weapon:'EQ133',Armor:'EQ138',Shield:null,Offhand:null,Accessory:[id]};
   const saveFile=path.join(dir,room+'.json');
   await fs.writeFile(saveFile,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);

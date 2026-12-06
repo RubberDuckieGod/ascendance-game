@@ -46,7 +46,9 @@
   const access=merchant(g,hero);if(!access||!def||!access.rarities.includes(def.rarity)||number(def.value)<=0)return null;
   const settlement=access.source==='Settlement Shop';
   if(settlement&&g.campaign?.activeEvent==='WE001'&&def.rarity!=='Common')return null;
-  const stock=settlement&&firstVisit()?.ordinaryRewardEquipment(g).find(copy=>copy.id===id);
+  // Legacy setup fills plain starter slots for every Hero before a campaign chooses its party.
+  const ownsEquippedHero=owner=>g.partyHeroes?.includes(owner)||g.awayHeroes32534?.[owner]?.away===true;
+  const stock=settlement&&firstVisit()?.ordinaryRewardEquipment(g,ownsEquippedHero).find(copy=>copy.id===id);
   if(settlement&&!stock)return null;
   let price=Math.ceil(number(def.value)*reputation(g).buy),travelMark=null;
   if(access.source==='Traveling Merchant'&&g.activeMerchant){

@@ -119,6 +119,8 @@ for(const hosted of [false,true])test(`Stonebrook Downtime EQ143 native ${hosted
   if(peer){await join(actor,room,'Aldric');await join(peer,room,'Rowan')}
   const opening=await read(actor);
   expect(opening).toMatchObject({gold:100,stock:['EQ143'],held:[],downtime:true,event:'WE001',outcome:'Retreated'});
+  expect(await actor.evaluate(()=>({lucienInParty:partyHeroes().includes('Lucien'),lucienTemplate:g.equipped.Lucien.Accessory})))
+   .toEqual({lucienInParty:false,lucienTemplate:['EQ143']});
   await expect(await buyButton()).toBeVisible();
   await reconnect();
   await expect.poll(()=>read(actor)).toEqual(opening);
@@ -142,7 +144,8 @@ for(const hosted of [false,true])test(`Stonebrook Downtime EQ143 native ${hosted
  }catch(error){
   await info.attach('downtime-settlement-stock-debug',{body:JSON.stringify(await actor.evaluate(()=>{
    const item='EQ143',R=window.ascDowntimeResourceRules33622;
-   return {downtime:g?.campaign?.downtime,phase:g?.phase,shop:merchantAccess('Aldric'),stock:g?.equipmentDecks?.Common,
+   return {downtime:g?.campaign?.downtime,phase:g?.phase,party:g?.partyHeroes,away:g?.awayHeroes32534,
+    shop:merchantAccess('Aldric'),stock:g?.equipmentDecks?.Common,
     equipped:Object.fromEntries(Object.entries(g?.equipped||{}).filter(([,slots])=>Object.values(slots||{}).flat().includes(item))),
     candidates:window.ascFirstVisit1061?.ordinaryRewardEquipment(g),plan:R?.buyPlan(g,'Aldric',equipmentById(item)),
     packets:effect33627Packets.slice(-5).map(m=>[m.type,m.data?.reason])};

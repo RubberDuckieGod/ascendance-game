@@ -26,6 +26,27 @@ test('Stonebrook Downtime cannot price unstocked Equipment or sell above Common 
  g.equipmentDecks.Common=[];current.equipmentDecks=clone(g.equipmentDecks);next.equipmentDecks=clone(g.equipmentDecks);
  assert.match(R.validate(g,next,'Aldric',current),/legal shop/);
 });
+test('Stonebrook stock excludes roster-owned Equipment without counting unused starter slots',()=>{
+ const {g}=setup(),id='EQ143',definition=R.equipmentDefinition(id);
+ g.equipped.Lucien={Weapon:'EQ133',Armor:'EQ138',Shield:null,Offhand:null,Accessory:[id]};
+ const quote=()=>R.buyPlan(g,'Aldric',definition,id);
+ assert.equal(quote().price,50);
+ g.partyHeroes.push('Lucien');
+ assert.equal(quote(),null);
+ g.partyHeroes.pop();
+ g.awayHeroes32534={Lucien:{away:true}};
+ assert.equal(quote(),null);
+ delete g.awayHeroes32534;
+ const marked={...equipment(id),instanceId:'Lucien-token',attachment:{id:'XR014'}};
+ g.equippedInstances1061={Lucien:{'Accessory:0':marked}};
+ assert.equal(quote(),null);
+ delete g.equippedInstances1061;
+ g.inventory.Lucien=[equipment(id)];
+ assert.equal(quote(),null);
+ delete g.inventory.Lucien;
+ g.campaign.partyStash1061={items:[{item:equipment(id)}]};
+ assert.equal(quote(),null);
+});
 test('positive Gold requires one owned sale at the authored merchant price',()=>{
  const {g,current,next}=setup();next.gold=225;assert.ok(R.validate(g,next,'Aldric',current));
  next.equipped.Aldric.Weapon=null;next.gold=220;assert.equal(R.validate(g,next,'Aldric',current),null);

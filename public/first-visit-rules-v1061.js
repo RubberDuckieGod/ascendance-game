@@ -333,12 +333,13 @@ const rootsName=tile=>tile?.id==='L045'?afterEncounterRewards.L045.name:null;
 const afterEncounterRewardName=tile=>afterEncounterReward(tile?.id)?.name??null;
 const ordinaryRewardRarities=['Common','Uncommon','Rare','Epic','Legendary'];
 const depositGold=75;
-function ordinaryRewardEquipment(g){
+function ordinaryRewardEquipment(g,ownsEquippedHero=()=>true){
  const carried=Object.values(g.inventory||{}).flat().map(row=>lootId(row));
- const equipped=[g.equipped,g[equipmentStock()?.field]].flatMap(heroes=>
-  Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat().map(row=>lootId(row))));
+ const equipped=Object.entries(g.equipped||{}).filter(([hero])=>ownsEquippedHero(hero)).map(([,slots])=>slots);
+ const marked=Object.values(g[equipmentStock()?.field]||{});
+ const equippedIds=[...equipped,...marked].flatMap(slots=>Object.values(slots||{}).flat().map(row=>lootId(row)));
  const stashed=cards(g.campaign?.partyStash1061?.items).map(row=>lootId(row?.item));
- const used=new Set([...carried,...equipped,...stashed]);
+ const used=new Set([...carried,...equippedIds,...stashed]);
  const count=new Map();
  for(const row of Object.values(g.equipmentDecks||{}).flat()){
   const id=lootId(row);
