@@ -240,6 +240,73 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('WE004 skips an ordinary Travel or First Visit draw while the prior World Event still draws', {timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we004-travel-')),port=await freePort(),clients=[];
+ let child;
+ try{
+  for(const [room,quest,event] of [['GATE','Q010','WE004'],['GATE-ENTRY','Q010','WE004'],['OUTDOOR','Q003','WE001']]){
+   const g=fixture();
+   Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+   g.hero.x=1;g.actions=3;g.lyra.actions=3;
+   const destination=room==='GATE-ENTRY'?{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine']}:
+    regionalEncounterSites.FOREST;
+   g.tiles={'0,0':{id:'L000',name:'Stonebrook',terrain:'Village',traits:['Settlement'],visited:true,revealed:true,edges:{E:1},enemies:[]},
+    '1,0':{...destination,visited:false,revealed:true,enc:true,edges:{W:1},enemies:[]}};
+   const deck=regionalEncounterCards.catalog(g);
+   g.encDeck=[deck.find(card=>card.id==='EN030'),deck.find(card=>card.id==='EN003')];
+   g.encDiscard=[deck.find(card=>card.id==='EN028')];g.activeEncounter320=null;
+   fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  }
+  child=await start(dir,port);
+  for(const room of ['GATE','GATE-ENTRY','OUTDOOR']){
+   const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+   for(const c of [actor,peer])await c.wait(c.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   const turn=await actor.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
+   const visit={id:'ordinary-visit',source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}};
+   const enter=()=>room==='GATE-ENTRY'?actor.rpc('EXPLORATION_COMMAND','FIRST_VISIT',{id:visit.id,tileKey:'1,0'}):
+    actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',visit);
+   if(room==='OUTDOOR'){
+    const drawn=await enter();
+    assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+    assert.equal(drawn.data.result.pending.card.id,'EN030');
+    assert.equal(read().encDeck.length,1);
+    continue;
+   }
+   const before=read();
+   const travel=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{}});
+   assert.equal(travel.type,'EXPLORATION_COMMAND_ACK',travel.data.reason);
+   assert.equal(travel.data.result.skipped,true);
+   assert.deepEqual(read(),before);
+   const wrongSite=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:0,y:0}});
+   assert.equal(wrongSite.type,'EXPLORATION_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await enter();
+    assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(failed.data.reason,/First Visit could not be saved/);
+    assert.deepEqual(read(),before);
+   }finally{fs.rmdirSync(file+'.tmp');}
+   const saved=await enter();
+   assert.equal(saved.type,'EXPLORATION_COMMAND_ACK',saved.data.reason);
+   assert.equal(saved.data.result.skipped,true);
+   assert.equal(saved.data.result.pending,undefined);
+   const replay=await enter();
+   assert.equal(replay.data.duplicate,true);
+   const canonical=read(),other=(await peer.canonical()).data.game;
+   for(const game of [canonical,other]){
+    assert.equal(game.tiles['1,0'].visited,true);
+    assert.equal(game.actions,before.actions);
+    assert.deepEqual(game.encDeck,before.encDeck);
+    assert.deepEqual(game.encDiscard,before.encDiscard);
+    assert.equal(game.gold,before.gold);
+    assert.deepEqual(game.lootDeck,before.lootDeck);
+    if(room==='GATE-ENTRY')assert.equal(game.firstVisit1061?.entries?.L018,undefined);
+   }
+  }
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 const terrainReceiptCases=[
  {id:'EN030',quest:'Q003',event:'WE001',site:'FOREST',blocked:{id:'L079',name:'Forgotten Crypt',terrain:'Crypt',traits:['Underground','Crypt']},severity:7,heal:[2,2]},
  {id:'EN061',quest:'Q039',event:'WE013',site:'GROVE',blocked:regionalEncounterSites.VERDANT_HUB,severity:5},

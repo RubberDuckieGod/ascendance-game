@@ -17,6 +17,14 @@ for(let n=1;n<=6;n++)test(`Campaign ${n}: every Quest uses its authored regional
   assert.equal(g.gold,47);assert.equal(g.hp,9);assert.equal(g.actions,2);assert.equal(g.tiles['0,0'].enemies[0].hp,20);
  }
 });
+test('WE004 suppresses ordinary Travel and First Visit without replacing explicit sources',()=>{
+ const g=game('Q010');
+ g.campaign.activeEvent='WE004';
+ for(const source of ['First Visit','Travel',undefined])assert.equal(rules.suppressesOrdinaryTravel(g,source),true);
+ for(const source of ['Scripted Quest','Search Card','First Visit Follow-up'])assert.equal(rules.suppressesOrdinaryTravel(g,source),false);
+ g.campaign.activeEvent='WE001';
+ assert.equal(rules.suppressesOrdinaryTravel(g,'First Visit'),false);
+});
 test('Regional repair preserves legal deck/discard order, duplicate copies, and is idempotent',()=>{
  const g=game('Q001');g.encDeck=[{id:'EN003',uid:'a'},{id:'EN097'},{id:'EN003',uid:'b'},{id:'EN002'}];g.encDiscard=[{id:'EN061'},{id:'EN001'}];
  const first=rules.repair(g);assert.deepEqual(g.encDeck.map(c=>c.uid||c.id),['a','b','EN002']);assert.deepEqual(g.encDiscard,[{id:'EN001'}]);

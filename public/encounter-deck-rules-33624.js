@@ -48,5 +48,8 @@ function repair(g,options={}){
  g.encounterDeckRepair33624=clone(report);
  return {changed:true,campaign:scope,removed,replaced,report};
 }
-return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair};
+function suppressesOrdinaryTravel(g,source){
+ return g?.campaign?.activeEvent==='WE004'&&['Travel','First Visit','Encounter'].includes(String(source||'Encounter'));
+}
+return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,suppressesOrdinaryTravel};
 });
