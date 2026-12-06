@@ -2333,6 +2333,21 @@ function finishAldricDefense1061(pick){
  discardHeroCard(pick.card);
  log(`REACTION: Aldric discards ${pick.name} after it resolves.`);
 }
+async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage}){
+ const game=G();
+ const reaction=await aldricDefense(en,die,damage,{armor,attack});
+ try{
+  if(G()!==game)return null;
+  const effectiveArmor=armor+num(reaction?.bonus),before=heroCurrentHp('Aldric');
+  applyDamage(reaction?Math.max(1,die+attack-effectiveArmor):damage);
+  const after=heroCurrentHp('Aldric'),dealt=Math.max(0,before-after);
+  if(reaction?.name==='Brace'&&dealt>2&&G()===game)await braceCounter(en,reaction,before,after);
+  return {armor:effectiveArmor,damage:dealt};
+ }finally{
+  if(G()===game)finishAldricDefense1061(reaction);
+  else if(reaction?.card)pendingAldricDefenses1061.delete(reaction.card);
+ }
+}
 function queueDragonfireRecovery1061({effect,source,target,tileKey,beforeHp,afterHp}){
  const game=G(),phaseTxnId=equipmentPhaseId(),proof=dragonfirePhaseHits1061.get(target);
  if(!online()||immediateWorker||!phaseTxnId||proof?.phaseTxnId!==phaseTxnId||
@@ -2457,20 +2472,20 @@ function fireBraceArcaneBallista1061(game,en,card,plan){
  return exchange;
 }
 async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
- const game=G(),maul=globalThis.ascMaulOfTheMountain1061;
+ const game=G(),target=W.find(game,en,false);
+ if(heroHpAfter<=0||!target||target.t.revealed===false||target.t.unrevealed||target.t.faceDown||
+    S.actionError(game,{duringTurn:false})||S.isConcealed(en)||!enemiesInWeaponRange('Aldric').some(row=>row.en===en))return;
+ const maul=globalThis.ascMaulOfTheMountain1061;
  const channel=game.equipped?.Aldric?.Weapon==='EQ116';
  const starter=['EQ133','EQ134'].includes(game.equipped?.Aldric?.Weapon);
  const heroAttacks=window.ascEnemyHeroAttack1074,heavyCrossbow=heroAttacks?.reloadableCrossbow(game,'Aldric','EQ054');
- const ballistaCopy=heroAttacks?.arcaneBallistaCopy(game,'Aldric'),enemyKey=W.find(game,en)?.key;
+ const ballistaCopy=heroAttacks?.arcaneBallistaCopy(game,'Aldric'),enemyKey=target.key;
  const ballista=ballistaCopy&&heroAttacks.arcaneBallistaPlan(game,'Aldric',{tileKey:enemyKey,basic:true});
- if(ballistaCopy&&(!ballista||heroAttacks.arcaneBallistaExhausted(game,'Aldric')||S.isConcealed(en)))return;
+ if(ballistaCopy&&(!ballista||heroAttacks.arcaneBallistaExhausted(game,'Aldric')))return;
  if(heavyCrossbow&&heroAttacks.crossbowUnloaded(game,'Aldric'))return;
  if(!reaction.room){
   const localMaul=maul?.weapon(game,'Aldric')&&!boundObjectiveRoom();
   const localVampiric=!boundObjectiveRoom()&&W.vampiricSwordCopy(game,'Aldric');
-  const localGreataxe=!boundObjectiveRoom()&&S.wearWeapon(game,'Aldric','EQ016');
-  if((localMaul||localVampiric||localGreataxe||heavyCrossbow||ballista||channel||starter)&&(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||
-     !enemiesInWeaponRange('Aldric').some(target=>target.en===en&&!S.isConcealed(en))))return;
   if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
    if(ballista){fireBraceArcaneBallista1061(game,en,reaction.card,ballista);return;}
    if(localMaul||localVampiric||channel||starter)braceStrike={enemy:en,receipt:null,card:reaction.card,vampiric:localVampiric};
@@ -2481,7 +2496,6 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
   return;
  }
  const heroKey=W.key(S.position(game,'Aldric'));
- if(heroHpAfter<=0||S.actionError(game,{duringTurn:false})||!enemiesInWeaponRange('Aldric').some(target=>target.en===en))return;
  const cardUid=reaction.card.uid;
  const recklessHitId=!immediateWorker&&W.recklessAssaultReady(game,'Aldric')?enemyHitId1061(en):null;
  const hitId=reaction.hitId||(ballista?enemyHitId1061(en):null),route=ballista&&enemyEntryRoutes1074.get(en);
@@ -4551,7 +4565,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,q010BallistaRedirect1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,q010BallistaRedirect1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};

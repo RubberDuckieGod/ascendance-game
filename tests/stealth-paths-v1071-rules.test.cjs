@@ -147,6 +147,55 @@ test('C56 immediate activation attacks a Bone Servant when every Hero is conceal
  B.remove(g,'0,0');await R.c56ImmediateActivation(en);assert.equal(damage.length,0);assert.equal(g.lyra.hp,20);
 });
 
+for(const mode of ['accepted','declined','exactly two damage','invalid attacker'])test(`Q051’s paid final Bell Lock resolves Brace with ${mode}`,async()=>{
+ const g=game(),card={id:'H001-010',uid:'q051-physical-brace',name:'Brace',speed:'Reaction',cost:2};
+ const boss={...W.C.byId.E097,enemyId:'E097',conditions:[]};
+ Object.assign(g,{partyHeroes:['Aldric'],heroHand:[card],heroDiscard:[],reactionsUsed:0,actions:3,hp:12,conditions:[]});
+ g.tiles={'0,0':{id:'L176',name:'Drowned Bell Vault',revealed:true,edges:{},enemies:[boss]}};
+ Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{
+  id:'Q051',flags:{revealed:{L176:true},optional:{}},counters:{},objectives:{
+   'L176#0':{loc:'L176',hp:0,max:2},'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2},
+  }}});
+ const {c,damage}=context(g),tasks=[],attackWindows=[],shots=[],elements=new Map();
+ const hit=mode==='exactly two damage'?2:4;
+ c.Math.random=()=>hit===2?0.2:0.55;
+ Object.assign(c,{ascEnemyWorld1074:W,ascEnemyAbilities1074:W.A,ascEnemyBehavior1074:W.B,ascEnemyCatalog1074:W.C,
+  heroArmorValue:()=>3,aldricArmor:()=>3,heroCurrentHp:()=>g.hp,controlledHero:()=> 'Aldric',effAttack:enemy=>enemy.attack,
+  partyAllDefeated:()=>false,findHandCard:name=>g.heroHand.find(row=>row.name===name),setTimeout:callback=>tasks.push(callback),
+  discardHeroCard:used=>{g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
+  enemiesInWeaponRange:()=>mode==='invalid attacker'?[]:[{en:boss}],
+  confirm:message=>{attackWindows.push({message,hp:g.hp,actions:g.actions,held:g.heroHand.includes(card)});return mode==='accepted'},
+  aldricCardAttack(enemy){shots.push(enemy);enemy.hp--},
+  $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
+ });
+ c.document.readyState='loading';
+ const index=source('index.html'),start=index.indexOf('async function reactionWindow('),end=index.indexOf('function allyProtectionWindow(',start);
+ vm.runInContext(index.slice(start,end),c);
+ vm.runInContext(source('enemy-runtime-v1074.js'),c);
+ const path=modulePaths(c,'campaign56-3350.js',['action']);
+ tasks.length=0;
+ path.action();
+ assert.equal(g.actions,2);
+ assert.equal(g.campaign.c56Quest.objectives['L176#2'].hp,0);
+ assert.equal(tasks.length,1);
+ const resolution=tasks.shift()();
+ await Promise.resolve();await Promise.resolve();await Promise.resolve();
+ assert.equal(elements.get('#useReaction').textContent,'Use Brace — 2 Actions');
+ elements.get('#useReaction').onclick();
+ await resolution;
+ assert.deepEqual(damage,[{hero:'Aldric',damage:hit}]);
+ const offered=['accepted','declined'].includes(mode);
+ assert.equal(attackWindows.length,Number(offered));
+ if(offered){
+  assert.match(attackWindows[0].message,/Brace: the Attack dealt 4 damage.*Bell-Keeper/);
+  assert.deepEqual(attackWindows.map(({hp,actions,held})=>({hp,actions,held})),[{hp:8,actions:0,held:true}]);
+ }
+ assert.deepEqual(shots,mode==='accepted'?[boss]:[]);
+ assert.equal(boss.hp,mode==='accepted'?25:26);
+ assert.deepEqual(g.heroHand,[]);
+ assert.deepEqual(g.heroDiscard,[card]);
+});
+
 test('Q052 pressure can pass concealed Heroes, while a visible Hero or Bone Servant blocks pursuit',()=>{
  for(const blocker of ['concealed','visible','bone']){
   const g=game(),en={enemyId:'E090',name:'Drowned Corsair',hp:8,move:1,range:0};

@@ -422,3 +422,57 @@ test('room Party Stash claims an exact balance, retries a failed save, and repla
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+test('Stonebrook Downtime buys the one physical EQ143 through protected resources and stays sold out after rejoin',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-stonebrook-stock-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),{game}=fixture(),id='EQ143';
+  game.gold=150;
+  game.equipmentDecks.Common=[id];
+  game.equipped.Lucien={Weapon:'EQ133',Armor:'EQ138',Shield:null,Offhand:null,Accessory:[id]};
+  const saveFile=path.join(dir,room+'.json');
+  await fs.writeFile(saveFile,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Seraphine');
+  players.push(owner,peer);
+  const view=g=>({gold:g.gold,stock:g.equipmentDecks.Common,
+   held:g.inventory.Aldric.filter(row=>row.id===id).length,downtime:g.campaign.downtime});
+  const buy=async(player,commandId,changeStock=false)=>{
+   const {resource}=(await player.available()).data;
+   const {lore,evidence,partyResources1058,goldLedger1067,...resources}=structuredClone(resource.resources);
+   resources.inventory.Aldric.push(item('equipment',id));resources.gold-=50;
+   if(changeStock)resources.equipmentDecks.Common=[];
+   return player.command({id:commandId,round:game.round,baseSeq:resource.seq,resources,reason:'inventory-change'},'RESOURCE_COMMAND');
+  };
+  assert.equal((await buy(owner,'inadmissible-client-debit',true)).type,'RESOURCE_COMMAND_REJECTED');
+  assert.deepEqual(view((await peer.state()).data.game),{gold:150,stock:[id],held:0,downtime:true});
+  await fs.mkdir(saveFile+'.tmp');
+  try{
+   const failed=await buy(owner,'ordinary-downtime-eq143');
+   assert.equal(failed.type,'RESOURCE_COMMAND_REJECTED',failed.data.reason);
+   assert.match(failed.data.reason,/Settlement Shop purchase could not be saved/);
+   assert.deepEqual(view((await peer.state()).data.game),{gold:150,stock:[id],held:0,downtime:true});
+   assert.deepEqual(view(JSON.parse(await fs.readFile(saveFile,'utf8')).state.game),{gold:150,stock:[id],held:0,downtime:true});
+  }finally{await fs.rmdir(saveFile+'.tmp')}
+  const first=await buy(owner,'ordinary-downtime-eq143');
+  assert.equal(first.type,'RESOURCE_COMMAND_ACK',first.data.reason);
+  assert.equal((await buy(owner,'ordinary-downtime-eq143')).data.duplicate,true);
+  const settled=view((await peer.state()).data.game);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',owner.token);
+  players.push(rejoined);
+  const afterJoin=view((await rejoined.state()).data.game);
+  const repeat=await buy(rejoined,'new-downtime-eq143');
+  const persisted=view(JSON.parse(await fs.readFile(saveFile,'utf8')).state.game);
+  const observed={settled,afterJoin,repeat:repeat.type,persisted};
+  t.diagnostic(JSON.stringify(observed));
+  const expected={gold:100,stock:[],held:1,downtime:true};
+  assert.deepEqual(observed,{settled:expected,afterJoin:expected,repeat:'RESOURCE_COMMAND_REJECTED',persisted:expected});
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
