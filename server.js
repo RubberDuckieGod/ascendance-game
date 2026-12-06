@@ -706,7 +706,7 @@ function send(ws,obj){
    return ws.joinReady&&ws.rejoinToken3321&&value?.hero===ws.role&&
     value.claim===hashRejoin3321(ws.rejoinToken3321)?value.card:undefined;
   }
-  if(key===encounterEffects1070.wardenPatrolPrivateKey){
+  if(key===encounterEffects1070.wardenPatrolPrivateKey||key===encounterEffects1070.crownWhispersPrivateKey){
    const claim=rooms.get(obj.room)?.rejoinClaims3321?.[value?.hero]?.hash;
    return ws.joinReady&&ws.rejoinToken3321&&value?.hero===ws.role&&claim===hashRejoin3321(ws.rejoinToken3321)?
     {token:value.token,options:value.options}:undefined;
@@ -10801,7 +10801,7 @@ function blightGarrukChoiceCommand1061(r,rn,ws,type,cmd){
  if(typeof offer.accepted==='boolean')replyBlightGarruk1061(rn,ws,id,offer);
  else offerBlightGarruk1061(rn,owner,offer);
 }
-function finishEncounter3305(r,hero,cmd={},wardenReply=null){
+function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply}={}){
  let g=gameFromRoom3300(r);const p=r.explorePending3305?.[hero];if(!p||p.kind!=='encounter')return {error:'No room-owned Encounter is pending.'};
  if(firstForgeMasterCraft1061.awaiting(g,p))return {error:'The equipped Hero must choose Master’s Craft before resolving the Encounter.'};
  if(p.truePaths33621&&p.truePaths33621.chosen===null)return {error:'Choose which True Paths roll to keep first.'};
@@ -10823,12 +10823,27 @@ function finishEncounter3305(r,hero,cmd={},wardenReply=null){
   if(p.card?.id==='EN056'&&cmd.encounterSerial33621!==p.encounterSerial33621)return {error:'Resolve the current Magma Vent Encounter.'};
   if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
   const boneOwnerAvailable1071=[...r.clients].some(peer=>peer.joinReady&&peer.readyState===1&&peer.role==='Mordren');
-  const wardenOffer=p.wardenPatrol1061;
+  const wardenOffer=p.wardenPatrol1061,crownOffer=p.crownWhispers1061,crownKey=encounterEffects1070.crownWhispersPrivateKey;
   if(wardenOffer&&!wardenReply)return {error:'Wait for the chosen Hero to finish Warden Patrol.'};
-  const choices=wardenReply?{...wardenOffer.choices,'warden-discard':wardenReply.discard}:cmd.encounterChoices1070||{};
+  if(crownOffer&&!crownReply)return {error:'Wait for each Hero to finish their own Crown Whispers choice.'};
+  let choices=wardenReply?{...wardenOffer.choices,'warden-discard':wardenReply.discard}:cmd.encounterChoices1070||{};
+  let crownWhispersReplies=null;
+  if(crownReply){
+   const recipients=crownOffer.recipients.map(row=>row.hero===crownReply.hero?
+    {...row,done:true,[crownKey]:{hero:row.hero,discard:crownReply.discard}}:row);
+   if(recipients.some(row=>!row.done)){
+    crownOffer.recipients=recipients;
+    return {changed:true,crownWhispersWaiting1061:true};
+   }
+   crownWhispersReplies=Object.fromEntries(recipients.map(row=>[row.hero,row[crownKey].discard]));
+   choices={...crownOffer[crownKey].choices,...Object.fromEntries(recipients.map(row=>['omen-'+row.hero,row[crownKey].discard]))};
+  }else if(p.card.id==='EN105'&&p.severity>=5&&p.severity<=6&&Object.keys(choices).some(key=>
+     key.startsWith('omen-')&&key!=='omen-'+hero)){
+   return {error:'Each Hero must make their own Crown Whispers choice.'};
+  }
   const out=encounterEffects1070.resolve(g,p,choices,{
    room:true,makeEnemy:encounterEnemy1070,undertowOwner:roomHoldTheLineOwner1061(r),boneOwnerAvailable1071,
-   authoritativeWardenPatrol:true,wardenPatrolReply:wardenReply,
+   authoritativeWardenPatrol:true,wardenPatrolReply:wardenReply,authoritativeCrownWhispers:true,crownWhispersReplies,
    random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
   if(out.wardenPatrol){
    if(Object.hasOwn(choices,'warden-discard'))return {error:'Only the chosen Hero may select their Warden Patrol discard.'};
@@ -10837,6 +10852,13 @@ function finishEncounter3305(r,hero,cmd={},wardenReply=null){
     [encounterEffects1070.wardenPatrolPrivateKey]:{hero:recipient,token:crypto.randomUUID(),options}};
    p.roomWaiting3305=true;
    return {changed:true,wardenPatrolWaiting1061:true};
+  }
+  if(out.crownWhispers){
+   const actorChoice=choices['omen-'+hero];
+   p.crownWhispers1061={[crownKey]:{hero,choices:actorChoice===undefined?{}:{['omen-'+hero]:actorChoice}},
+    recipients:out.crownWhispers.recipients.map(({hero,options})=>({hero,done:false,[crownKey]:{hero,token:crypto.randomUUID(),options}}))};
+   p.roomWaiting3305=true;
+   return {changed:true,crownWhispersWaiting1061:true};
   }
   if(out.screePending1071){
    p.screeBoneProtection1071=out.screePending1071;
@@ -14121,7 +14143,9 @@ wss.on('connection',ws=>{
   if(m.type==='EXPLORATION_COMMAND'){
    const cmd=m.data||{},id=String(cmd.id||''),op=String(cmd.op||''),requester=String(cmd.hero||ws.role||''),round=Number(cmd.round);
    const wardenReply=op==='ENCOUNTER_RESOLVE'&&cmd.wardenPatrolReply1061;
-   const hero=wardenReply?String(wardenReply.actor||''):requester;
+   const crownReply=op==='ENCOUNTER_RESOLVE'&&cmd.crownWhispersReply1061;
+   const ownerReply=wardenReply||crownReply,replyName=crownReply?'Crown Whispers':'Warden Patrol';
+   const hero=ownerReply?String(ownerReply.actor||''):requester;
    ensureExploreStore3305(r);const g=gameFromRoom3300(r),t=ensureTurnAuthority3300(r);
    const scoutOffer=op==='EXPLORE_DRAW'&&(cmd.scoutKitKey1061!==undefined||cmd.scoutKitLegacy1061===true);
    const scoutPick=op==='EXPLORE_SCOUT_PICK_1061',scoutCancel=op==='EXPLORE_SCOUT_CANCEL_1061',scoutDraw=scoutOffer||scoutPick;
@@ -14149,10 +14173,11 @@ wss.on('connection',ws=>{
    const reject=reason=>send(ws,{type:'EXPLORATION_COMMAND_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id,op,reason,exploration:explorationPublic3305(r),...(cmd.blightOutcome?{state:r.latestState,resource:resourcePublic3310(r),heroState:heroPublic3303(r)}:{})}});
    if(!r.adventureStarted||!g){reject('Adventure is not active.');return}
    if(!id){reject('Missing exploration command id.');return}
-   const wardenSignature=wardenReply&&JSON.stringify([hero,round,cmd.encounterSerial33621,wardenReply.token,wardenReply.discard]);
-   if(wardenReply&&(!ws.joinReady||!ws.rejoinToken3321||requester!==ws.role||!party3300(g).includes(requester)||
+   const ownerSignature=ownerReply&&JSON.stringify([hero,round,cmd.encounterSerial33621,ownerReply.token,ownerReply.discard]);
+   if(wardenReply&&crownReply){reject('Choose one Encounter response at a time.');return}
+   if(ownerReply&&(!ws.joinReady||!ws.rejoinToken3321||requester!==ws.role||!party3300(g).includes(requester)||
       restoreClaims3321(r)[requester]?.hash!==hashRejoin3321(ws.rejoinToken3321))){
-    reject('Only the authenticated Hero may choose their Warden Patrol discard.');return;
+    reject(`Only the authenticated Hero may make their ${replyName} choice.`);return;
    }
    if(op===scoutCompass1061.op){
     if(!ws.rejoinToken3321||hero!==ws.role||!party3300(g).includes(hero)||t?.resolving||round!==Number(t?.round)||g.phase!=='Hero Phase'){
@@ -14187,26 +14212,31 @@ wss.on('connection',ws=>{
    if(scoutPrior){
     if(requester!==ws.role||scoutPrior.hero!==requester||scoutPrior.op!==op||
        scoutPrior[scoutKit1061.claimKey]!==hashRejoin3321(ws.rejoinToken3321)||
-       (scoutPrior.wardenPatrolSignature1061||false)!==(wardenSignature||false)){
-     reject(wardenReply?'That Warden Patrol command belongs to another choice.':caseAreaCommand?
+       (scoutPrior.wardenPatrolSignature1061||false)!==(wardenReply?ownerSignature:false)||
+       (scoutPrior.crownWhispersSignature1061||false)!==(crownReply?ownerSignature:false)){
+     reject(ownerReply?`That ${replyName} command belongs to another choice.`:caseAreaCommand?
       'That Case the Area command belongs to a different choice.':'That Scout’s Kit command belongs to a different choice.');return;
     }
     send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,duplicate:true,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});return;
    }
-   if(wardenReply){
-    const offer=pending?.wardenPatrol1061,privateOffer=offer?.[encounterEffects1070.wardenPatrolPrivateKey];
-    if(!offer||pending.card?.id!=='EN094'||offer.recipient!==requester||t?.turnHero!==hero||t.passed?.[hero]||
+   if(ownerReply){
+    const warden=pending?.wardenPatrol1061;
+    const crown=pending?.crownWhispers1061?.recipients.find(row=>row.hero===requester&&!row.done);
+    const privateOffer=wardenReply?warden?.[encounterEffects1070.wardenPatrolPrivateKey]:crown?.[encounterEffects1070.crownWhispersPrivateKey];
+    if(!privateOffer||pending.card?.id!==(wardenReply?'EN094':'EN105')||privateOffer.hero!==requester||
+       t?.turnHero!==hero||t.passed?.[hero]||
        pending.round!==round||pending.encounterSerial33621!==cmd.encounterSerial33621||
-       typeof wardenReply.token!=='string'||privateOffer?.token!==wardenReply.token||
-       !privateOffer.options.some(option=>option.value===wardenReply.discard)||r.processedExplore3305.has(id)){
-     reject('Only the chosen Hero may discard one card for the current Warden Patrol.');return;
+       typeof ownerReply.token!=='string'||privateOffer.token!==ownerReply.token||
+       !privateOffer.options.some(option=>option.value===ownerReply.discard)||r.processedExplore3305.has(id)){
+     reject(wardenReply?'Only the chosen Hero may discard one card for the current Warden Patrol.':
+      'Only the participating Hero may submit their own Crown Whispers choice.');return;
     }
    }
    if(op!==C1058.enemyScoutsOp&&r.processedExplore3305.has(id)){send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,duplicate:true,exploration:explorationPublic3305(r)}});return}
    if(enemyWorld1074.q058NeedsChoice(g)&&(mapStart||scoutPick||['EXPLORE_DRAW','EXPLORE_DIRECT_PLACE','SEARCH_DRAW'].includes(op))){
     reject('Choose three Ashenport Sites before exploring or searching.');return;
    }
-   if(!wardenReply&&(hero!==String(ws.role||'')||!party3300(g).includes(hero))){reject('A player may only resolve exploration prompts for their own Hero.');return}
+   if(!ownerReply&&(hero!==String(ws.role||'')||!party3300(g).includes(hero))){reject('A player may only resolve exploration prompts for their own Hero.');return}
    const pendingReveal=locationQuest33627.revealChoiceSite(g,hero);
    if(locationQuest33627.recoveryRevealTitle(pendingReveal?.[1].id)&&(op!=='REVEAL_RESOLVE'||pendingReveal[0]!==cmd.tileKey)){
     reject('Choose the pending Location Reveal reward first.');return;
@@ -14372,7 +14402,7 @@ wss.on('connection',ws=>{
    if(signalEncounter&&(!goblinSignal1061.matches(g,pending,hero)||cmd.encounterSerial33621!==pending.encounterSerial33621)){
     reject('Resolve the current Goblin Signal Flags Encounter.');return;
    }
-   const savedExploreReceipt=scoutTransaction||caseAreaCommand||assessmentTransaction||wardenReply;
+   const savedExploreReceipt=scoutTransaction||caseAreaCommand||assessmentTransaction||ownerReply;
    const claim=savedExploreReceipt&&ws.rejoinToken3321?hashRejoin3321(ws.rejoinToken3321):null;
    if(scoutTransaction&&(id.length>200||!claim||pending?.[scoutKit1061.claimKey]&&pending[scoutKit1061.claimKey]!==claim)){reject(mapTransaction?'Reconnect as the owner of this Scout Tracking Map choice.':'Reconnect as the owner of this Scout’s Kit choice.');return;}
    if((mapStart||scoutDraw)&&(resourceRollPending1058(g)||g.mechanics33621?.heroes?.[hero]?.rapidPendingId||g.mechanics33621?.heroes?.[hero]?.combatPending)){reject(mapTransaction?'Resolve the current effect before using Scout Tracking Map.':'Resolve the current effect before using Scout’s Kit.');return;}
@@ -14426,9 +14456,9 @@ wss.on('connection',ws=>{
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
    const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
-    (['EN009','EN020','EN023','EN027','EN056','EN094'].includes(pending?.card?.id)||['EN008','EN019'].includes(pending?.card?.id)&&encounterEffects1070.supports(pending)||
+    (['EN009','EN020','EN023','EN027','EN056','EN094','EN105'].includes(pending?.card?.id)||['EN008','EN019'].includes(pending?.card?.id)&&encounterEffects1070.supports(pending)||
      encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.regionalTerrainEncounter(pending?.card?.id));
-   const tracksEncounter=card=>['EN009','EN015','EN019','EN020','EN022','EN023','EN027','EN056','EN094'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+   const tracksEncounter=card=>['EN009','EN015','EN019','EN020','EN022','EN023','EN027','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id)||merchantTerrain33627.regionalTerrainEncounter(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[
     encounterDrawTileKey3305(cmd.source,cmd.origin,locationQuest33627.pos(g,hero))];
@@ -14576,7 +14606,8 @@ wss.on('connection',ws=>{
    else if(op==='ENCOUNTER_REROLL'||op==='ENCOUNTER_KEEP')result=truePaths33621(r,hero,cmd);
    else if(op==='ENCOUNTER_RESOLVE'){
     const oldToken=g.activeEncounter320?.token;
-    result=finishEncounter3305(r,hero,cmd,wardenReply?{hero:requester,discard:wardenReply.discard}:null);
+    result=finishEncounter3305(r,hero,cmd,{wardenReply:wardenReply?{hero:requester,discard:wardenReply.discard}:null,
+     crownReply:crownReply?{hero:requester,discard:crownReply.discard}:null});
     if(!result?.error&&result?.firstVisitTileKey)firstVisit1061.finish(gameFromRoom3300(r),result.firstVisitTileKey);
     if(!result?.error&&firstForgeMasterCraft1061.opening(gameFromRoom3300(r),pending)&&
        r.explorePending3305[hero]!==pending){
@@ -14588,7 +14619,7 @@ wss.on('connection',ws=>{
      const token=active?.id===pending.card.id&&active.token!==oldToken?active.token:tokens.size===1?[...tokens][0]:null;
      firstForgeMasterCraft1061.finish(resolved,pending,token);
     }
-    if(cacheResolve&&!result?.error&&!result.wardenPatrolWaiting1061)result=bindFirstVisitCache1061(r,pending,result);
+    if(cacheResolve&&!result?.error&&!result.wardenPatrolWaiting1061&&!result.crownWhispersWaiting1061)result=bindFirstVisitCache1061(r,pending,result);
    }
    else if(op==='FIRST_VISIT')result=firstVisit3305(r,{...cmd,hero});
    else if(op==='REVEAL_RESOLVE'){
@@ -14698,7 +14729,7 @@ wss.on('connection',ws=>{
    rememberExploreCommand3305(r,id);
    if(savedExploreReceipt){
     r.exploreScoutReceipts1061.push({id,hero:requester,op,[scoutKit1061.claimKey]:claim,
-     ...(wardenReply?{wardenPatrolSignature1061:wardenSignature}:{})});
+     ...(wardenReply?{wardenPatrolSignature1061:ownerSignature}:crownReply?{crownWhispersSignature1061:ownerSignature}:{})});
     r.exploreScoutReceipts1061=r.exploreScoutReceipts1061.slice(-96);
    }
    if(result?.resourceChanged){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310}}

@@ -2411,6 +2411,143 @@ test('EN094 authenticated Warden Patrol settles printed inspection, reward, cycl
  }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(directory,{recursive:true,force:true});}
 });
 
+const crownWhispersSite={id:'L226',name:'Eclipse Stair',terrain:'Ruins',keywords:['Eclipse','Route']};
+test('EN105 authentic World Event 024 leaves the physical Crown Whispers undrawn at all three finale Locations',{timeout:16000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-crown-whispers-finale-')),port=await freePort(),clients=[];
+ const finaleLocations=[['L233','Crown Chamber','Ruins'],['L234','Fallen Sun Core','Solar'],['L235','Zenith Throne','Solar']];
+ let host;
+ try{
+  const card=regionalEncounterCards.catalog({campaign:{currentQuest:'Q070'}}).find(row=>row.id==='EN105');
+  assert.ok(card);
+  for(const [id,name,terrain] of finaleLocations){
+   const game=fixture();
+   Object.assign(game.campaign,{currentQuest:'Q070',activeEvent:'WE024',questStatus:{Q070:'Available'}});
+   Object.assign(game,{actions:3,activeEncounter320:null,encDeck:[{...card,uid:'crown-whispers-copy'}],encDiscard:[]});
+   game.tiles={'0,0':{id,name,terrain,edges:{},enemies:[],visited:true,revealed:true}};
+   fs.writeFileSync(path.join(dir,id+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  host=await start(dir,port,{confirmListeningChild:true});
+  for(const [id] of finaleLocations){
+   const actor=await connect(port,id,'Aldric');clients.push(actor);
+   await actor.wait(actor.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const discarded=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+   assert.equal(discarded.type,'EXPLORATION_COMMAND_REJECTED',id);
+   assert.match(discarded.data.reason,/finale Location has no random Travel Encounter/i);
+   const game=(await actor.canonical()).data.game;
+   assert.deepEqual(game.encDeck.map(row=>row.uid),['crown-whispers-copy']);
+   assert.deepEqual(game.encDiscard,[]);
+   assert.equal(game.actions,3);
+  }
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('EN105 authentic Severity 5 keeps each Hero’s Crown Whispers discard under its own authority',{timeout:22000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-crown-whispers-owner-')),port=await freePort(),clients=[];
+ const room='CROWN-WHISPERS',file=path.join(dir,room+'.json');
+ let host;
+ try{
+  const game=fixture();
+  Object.assign(game.campaign,{currentQuest:'Q070',activeEvent:'WE024',questStatus:{Q070:'Available'}});
+  const card=regionalEncounterCards.catalog(game).find(row=>row.id==='EN105');
+  assert.ok(card);
+  Object.assign(game,{actions:3,activeEncounter320:null,encDeck:[{...card,uid:'crown-whispers-copy',fixedSeverity:5}],encDiscard:[],
+   heroHand:[{id:'H001-001',uid:'crown-held-aldric',name:'Shield Bash'}],conditions:['Inspired']});
+  game.lyraHand=[{id:'H002-001',uid:'crown-held-lyra',name:'Quick Strike'}];
+  game.lyra.conditions=['Inspired'];
+  game.partyHeroes.push('Seraphine');
+  game.seraphine={x:0,y:0,hp:11,maxHp:11,actions:3,conditions:['Inspired']};
+  game.seraphineHand=[{id:'H006-001',uid:'crown-held-seraphine',name:'Blessed Strike'}];
+  game.seraphineDeck=[];game.seraphineDiscard=[];
+  game.inventory.Seraphine=[];game.equipped.Seraphine={Accessory:[]};
+  game.tiles={'0,0':{...crownWhispersSite,edges:{},enemies:[],visited:true,revealed:true}};
+  fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await start(dir,port,{confirmListeningChild:true});
+  let actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra'),third=await connect(port,room,'Seraphine');
+  clients.push(actor,peer,third);
+  for(const client of clients)await client.wait(client.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending,before=(await peer.canonical()).data.game;
+  assert.equal(pending.card.uid,'crown-whispers-copy');
+  const forged=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'crown-other-hero-discard',
+   encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:{'omen-Aldric':'alternative','omen-Lyra':'0:crown-held-lyra'}});
+  assert.equal(forged.type,'EXPLORATION_COMMAND_REJECTED',forged.data.reason);
+  assert.match(forged.data.reason,/own Crown Whispers choice/i);
+  const after=(await peer.canonical()).data.game;
+  assert.deepEqual(after.heroHand,before.heroHand);
+  assert.deepEqual(after.lyraHand,before.lyraHand);
+  assert.deepEqual(after.encDiscard,before.encDiscard);
+  const resolve={id:'crown-actor-chooses',encounterSerial33621:pending.encounterSerial33621,
+   encounterChoices1070:{'omen-Aldric':'0:crown-held-aldric'}};
+  const opened=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve);
+  assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+  assert.equal(opened.data.result.crownWhispersWaiting1061,true);
+  const choicesFor=async socket=>{
+   const at=socket.send('REQUEST_EXPLORATION_STATE',{});
+   return (await socket.wait(at,message=>message.type==='EXPLORATION_STATE')).data.pendingByHero.Aldric?.crownWhispers1061?.recipients;
+  };
+  const privateKey=regionalEncounterEffects.crownWhispersPrivateKey;
+  const actorProjection=opened.data.exploration.pendingByHero.Aldric.crownWhispers1061;
+  assert.ok(actorProjection.recipients.every(row=>row[privateKey]===undefined));
+  assert.doesNotMatch(JSON.stringify(actorProjection),/crown-held-aldric|Shield Bash/);
+  const lyraOffer=await choicesFor(peer),seraphineOffer=await choicesFor(third);
+  assert.deepEqual(lyraOffer.find(row=>row.hero==='Lyra')[privateKey].options.map(option=>option.value),['0:crown-held-lyra','alternative']);
+  assert.deepEqual(seraphineOffer.find(row=>row.hero==='Seraphine')[privateKey].options.map(option=>option.value),['0:crown-held-seraphine','alternative']);
+  assert.equal(lyraOffer.find(row=>row.hero==='Seraphine')[privateKey],undefined);
+  assert.equal(seraphineOffer.find(row=>row.hero==='Lyra')[privateKey],undefined);
+  const reply=(id,token,discard)=>({id,encounterSerial33621:pending.encounterSerial33621,
+   crownWhispersReply1061:{actor:'Aldric',token,discard}});
+  const lyraAnswer=reply('crown-lyra-discards',lyraOffer.find(row=>row.hero==='Lyra')[privateKey].token,'0:crown-held-lyra');
+  const seraphineAnswer=reply('crown-seraphine-loses-inspired',seraphineOffer.find(row=>row.hero==='Seraphine')[privateKey].token,'alternative');
+  assert.equal((await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',lyraAnswer)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',seraphineAnswer)).type,'EXPLORATION_COMMAND_REJECTED');
+  const partial=await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',lyraAnswer);
+  assert.equal(partial.type,'EXPLORATION_COMMAND_ACK',partial.data.reason);
+  assert.equal(partial.data.result.crownWhispersWaiting1061,true);
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',lyraAnswer)).data.duplicate,true);
+  const held=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.deepEqual(held.lyraHand,before.lyraHand);
+  assert.deepEqual(held.encDiscard,before.encDiscard);
+  assert.deepEqual(held.conditions,before.conditions);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const refused=await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',seraphineAnswer);
+   assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED',refused.data.reason);
+   assert.match(refused.data.reason,/could not be saved/i);
+   assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game,held);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  for(const client of clients)client.close();
+  await stop(host);
+  host=await start(dir,port,{confirmListeningChild:true});
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');third=await connect(port,room,'Seraphine');
+  clients.push(actor,peer,third);
+  for(const client of [actor,peer,third])await client.wait(client.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+  const restoredOffers=await choicesFor(third);
+  assert.equal(restoredOffers.find(row=>row.hero==='Lyra').done,true);
+  assert.deepEqual(restoredOffers.find(row=>row.hero==='Seraphine')[privateKey],seraphineOffer.find(row=>row.hero==='Seraphine')[privateKey]);
+  const accepted=await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',seraphineAnswer);
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  assert.equal(await choicesFor(actor),undefined);
+  assert.equal((await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',seraphineAnswer)).data.duplicate,true);
+  const resources=require('../public/party-resources-v1058.js');
+  for(const final of [(await actor.canonical()).data.game,(await peer.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+   assert.deepEqual(final.heroHand,[]);
+   assert.deepEqual(final.heroDiscard.map(card=>card.uid),['crown-held-aldric']);
+   assert.deepEqual(final.lyraHand,[]);
+   assert.deepEqual(final.lyraDiscard.map(card=>card.uid),['crown-held-lyra']);
+   assert.deepEqual(final.seraphineHand,before.seraphineHand);
+   assert.equal(statusRules.has(final,'Inspired'),true);
+   assert.equal(statusRules.has(final.lyra,'Inspired'),true);
+   assert.equal(statusRules.has(final.seraphine,'Inspired'),false);
+   assert.deepEqual(final.encDiscard.map(card=>card.uid),['crown-whispers-copy']);
+   assert.equal(resources.balances(final).lore,resources.balances(before).lore+1);
+   assert.equal(final.actions,before.actions);
+  }
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 const beaconSearchRuins={id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:['Outdoor','Ruins'],keywords:['Ancient','Cover']};
 const beaconSearchOutpost={id:'L041',name:'Ranger Outpost',terrain:'Forest',traits:['Outdoor','Outpost']};
 for(const scenario of [

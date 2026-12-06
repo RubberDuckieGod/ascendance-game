@@ -12510,6 +12510,96 @@ test('EN040 earns one source-matched Loot after paid Basic Attacks defeat its bo
  assert.deepEqual(rejoined.inventory,game.inventory);
 });
 
+function setupCrownWhispers(g, severity){
+ Object.assign(g.campaign,{currentQuest:'Q070',activeEvent:'WE024',questStatus:{Q070:'Available'}});
+ Object.assign(g.tiles['0,0'],{id:'L226',name:'Eclipse Stair',terrain:'Ruins',keywords:['Eclipse','Route'],enemies:[],visited:true,revealed:true});
+ const card=require('../public/encounter-deck-rules-33624.js').catalog(g).find(entry=>entry.id==='EN105');
+ g.encDeck=[{...card,uid:'crown-whispers-exact',fixedSeverity:severity}];
+ g.encDiscard=[];
+}
+
+for(const {severity,choice,paid} of [
+ {severity:1,paid:false},{severity:3,choice:'0:crown-whispers-held',paid:true},{severity:4,choice:'alternative',paid:false},
+])test(`EN105 authentic Severity ${severity} grants one resolution Lore and obeys the actor’s own discard clause`,async()=>{
+ const resources=require('../public/party-resources-v1058.js');
+ const {a,b}=await room('E001',{owner:'Aldric',peer:'Lyra',setup(g){
+  setupCrownWhispers(g,severity);
+  g.heroHand=[{id:'H001-001',name:'Shield Bash',uid:'crown-whispers-held'}];
+  g.lyraHand=[{id:'H002-001',name:'Quick Strike',uid:'crown-whispers-ally-held'}];
+ }});
+ const begin=(await a.canonical()).data.game;
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;
+ assert.equal(pending.card.uid,'crown-whispers-exact');
+ assert.equal(resources.balances((await b.canonical()).data.game).lore,resources.balances(begin).lore);
+ const cmd={id:'crown-whispers-resolve-'+severity,encounterSerial33621:pending.encounterSerial33621,
+  ...(choice?{encounterChoices1070:{'omen-Aldric':choice}}:{})};
+ const resolve=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd);
+ assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd)).data.duplicate,true);
+ const final=(await b.canonical()).data.game;
+ assert.equal(resources.balances(final).lore,resources.balances(begin).lore+1);
+ assert.deepEqual(final.heroHand,paid?[]:begin.heroHand);
+ assert.deepEqual(final.heroDiscard,paid?[...begin.heroDiscard,...begin.heroHand]:begin.heroDiscard);
+ assert.deepEqual(final.lyraHand,begin.lyraHand);
+ assert.deepEqual(final.encDiscard.map(entry=>entry.uid),['crown-whispers-exact']);
+});
+
+test('EN105 authentic Severity 7 removes both Guarded statuses and awards its Lore only after paid defeat of the bound Eclipse Priest',async()=>{
+ const resources=require('../public/party-resources-v1058.js'),attackRules=require('../public/enemy-hero-attack-v1074.js');
+ const hero='Aldric',weaponId='EQ020';
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',setup(g,other){
+  setupCrownWhispers(g,7);
+  g.equipped[hero]={Weapon:weaponId,Accessory:[]};
+  g.levels.Aldric=16;g.xp.Aldric=13500;
+  g.conditions=['Guarded'];g.lyra.conditions=['Guarded'];
+  g.tiles['2,0'].enemies=[other];
+ }});
+ const before=(await a.canonical()).data.game;
+ const initialLore=resources.balances(before).lore;
+ assert.equal(S.has(before,'Guarded'),true);assert.equal(S.has(before.lyra,'Guarded'),true);
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;
+ const resolved=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ let game=(await b.canonical()).data.game;
+ assert.equal(S.has(game,'Guarded'),false);assert.equal(S.has(game.lyra,'Guarded'),false);
+ const priest=game.tiles['0,0'].enemies[0],enemyId=priest.roomEnemyId3301,other=game.tiles['2,0'].enemies[0];
+ assert.equal(W.enemyId(priest),'E118');
+ assert.equal(game.tiles['0,0'].enemies.length,1);
+ const battle=game.partyResourceSources1058.battles[pending.encounterSerial33621];
+ assert.deepEqual(battle.remaining,[enemyId]);
+ assert.equal(resources.balances(game).lore,initialLore);
+ const attack={attackerId:hero,attackerKind:'hero',weaponAttack:true,weaponId,ranged:false,melee:true,damageType:'Physical'};
+ const damage=attackRules.preview(game,hero,{key:'0,0'},{enemy:priest}).attackValue-W.effectiveEnemyArmor(game,priest,attack);
+ const turns=Math.ceil(priest.hp/damage),actions=S.body(game,hero).actions;
+ assert.ok(turns>=2&&turns<=actions,`Expected a paid multi-hit defeat: ${priest.hp} Health, ${damage} Damage, ${actions} Actions.`);
+ for(let strike=1;strike<=turns;strike++){
+  const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+  assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+  const hit=damagePacket((await a.canonical()).data.game,damage,attack,enemyId);
+  const cmd={id:'crown-whispers-priest-attack-'+strike,changes:hit.changes,enemyEvents1074:[hit.event]};
+  const ack=await a.rpc('COMBAT_COMMAND','',cmd);
+  assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+  game=(await b.canonical()).data.game;
+  assert.equal(S.body(game,hero).actions,actions-strike);
+  assert.equal(game.tiles['2,0'].enemies[0].hp,other.hp);
+  assert.equal(resources.balances(game).lore,initialLore+(strike===turns?1:0));
+  if(strike<turns)assert.deepEqual(game.partyResourceSources1058.battles[pending.encounterSerial33621].remaining,[enemyId]);
+  else{
+   assert.deepEqual(game.tiles['0,0'].enemies,[]);
+   assert.equal(game.partyResourceSources1058.battles[pending.encounterSerial33621],undefined);
+   assert.equal((await a.rpc('COMBAT_COMMAND','',cmd)).data.duplicate,true);
+  }
+ }
+ assert.deepEqual(game.encDiscard.map(entry=>entry.uid),['crown-whispers-exact']);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(resources.balances(saved).lore,initialLore+1);
+ assert.deepEqual(saved.encDiscard.map(entry=>entry.uid),['crown-whispers-exact']);
+});
+
 test('Arrows of the Dead creates canonical arrivals, spends the actual Ward once, and supports rollback and rejoin',async()=>{
  const EncounterDeck=require('../public/encounter-deck-rules-33624.js'),Ward=require('../public/arcane-ward-1061.js');
  const card={id:'H004-019',uid:'en040-ward-card',name:'Arcane Ward',cost:2,speed:'Action'};
