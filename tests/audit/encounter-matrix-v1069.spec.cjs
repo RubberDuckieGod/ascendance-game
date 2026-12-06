@@ -12,9 +12,27 @@ function prepare({card,campaign,severity}){
  if(g.partyHeroes.includes('Rowan'))Object.assign(runtimeHeroState('Rowan'),{x:0,y:0,hp:5,actions:3,conditions:['Poisoned']});
  g.campaign.activeEvent='WE'+String(4*(campaign-1)+1).padStart(3,'0');
  g.campaign.c3Instability=2;g.campaign.c4Blight=2;g.campaign.c5Doomtide=2;g.campaign.c6Sunfall=2;
- const t=g.tiles['0,0'];
- Object.assign(t,{visited:true,enc:false,enemies:[],traits:['Outdoor'],edges:{N:1,E:1,S:1,W:1},special:'None.',ongoing:'None.',reveal:'None.'});
- g.tiles={'0,0':t,'1,0':{...structuredClone(t),id:'L003',name:'Audit adjacent',edges:{W:1},enemies:[]}};
+ const printedSites={
+  EN009:['L001','L003'],
+  EN012:['L001','L003'],
+  EN040:['L082','L080'],
+  EN084:['L180','L181'],
+  EN094:['L208','L209'],
+  EN105:['L226','L221'],
+ };
+ const sites=printedSites[card.id];
+ if(sites){
+  const [origin,destination]=sites.map(id=>LOCS.find(tile=>tile.id===id));
+  if(!origin?.edges.E||!destination?.edges.W||ascMerchantTerrainRules33627.eligibleEncounterIndex([card],origin)!==0)
+   throw Error(`${card.id} requires its printed Travel terrain and a connected Location.`);
+  const occupied=tile=>({...structuredClone(tile),revealed:true,visited:true,revealResolved:true,enc:false,enemies:[]});
+  g.tiles={'0,0':occupied(origin),'1,0':occupied(destination)};
+  g.pool=g.pool.filter(tile=>!sites.includes(tile.id));
+ }else{
+  const t=g.tiles['0,0'];
+  Object.assign(t,{visited:true,enc:false,enemies:[],traits:['Outdoor'],edges:{N:1,E:1,S:1,W:1},special:'None.',ongoing:'None.',reveal:'None.'});
+  g.tiles={'0,0':t,'1,0':{...structuredClone(t),id:'L003',name:'Audit adjacent',edges:{W:1},enemies:[]}};
+ }
  g.activeEncounter320=null;g.encDiscard=[];g.encDeck=[{...card,fixedSeverity:severity},...ascEncounterDeckRules33624.catalog(g).filter(c=>c.id!==card.id).slice(0,4)];
  g.searchEncounterAfter=null;g.forceNextEncounterSeverity320=null;g.skipNextTravelEncounter320=false;
  g.lootDeck=(g.lootDeck||[]).slice().sort();for(const v of Object.values(g.equipmentDecks||{}))if(Array.isArray(v))v.sort();
