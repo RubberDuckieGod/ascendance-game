@@ -2548,6 +2548,169 @@ test('EN105 authentic Severity 5 keeps each Hero’s Crown Whispers discard unde
  }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+const floodedPassageSewer={id:'L076',name:'Sewer Junction',terrain:'Underground',traits:['Underground','Sewer'],keywords:['Difficult Terrain','Dark']};
+const floodedPassageRiver={id:'L004',name:'River Crossing',terrain:'Forest',traits:['Outdoor','Water'],keywords:['River','Difficult Terrain']};
+function floodedPassageGame(site=floodedPassageSewer,fixedSeverity){
+ const game=fixture();
+ Object.assign(game.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+ const card=regionalEncounterCards.catalog(game).find(row=>row.id==='EN037');
+ assert.ok(card);
+ Object.assign(game,{hp:10,actions:3,activeEncounter320:null,encDeck:[{...card,uid:'flooded-passage-copy',fixedSeverity}],encDiscard:[]});
+ game.tiles={
+  '0,0':{...site,edges:{E:1},enemies:[],visited:true,revealed:true},
+  '1,0':{id:'L078',name:'Smuggler Tunnel',terrain:'Underground',edges:{W:1},enemies:[],visited:true,revealed:true},
+ };
+ return game;
+}
+test('EN037 authenticated safe, paid departure and enemy bands use printed terrain and WE007 only on eligible rolls',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-flooded-passage-bands-')),port=await freePort(),clients=[];
+ const scenarios=[
+  {id:'SAFE',severity:2},{id:'PAID',severity:3},{id:'SPAWN',severity:7},
+  {id:'UNDERGROUND-ROLL',modifier:1},{id:'RIVER-ROLL',site:floodedPassageRiver,modifier:0},
+  {id:'INELIGIBLE',site:regionalEncounterSites.FOREST},
+ ];
+ let host;
+ try{
+  for(const {id,site,severity} of scenarios){
+   const game=floodedPassageGame(site,severity);
+   fs.writeFileSync(path.join(dir,id+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  host=await start(dir,port,{confirmListeningChild:true});
+  for(const {id,severity,modifier} of scenarios){
+   const actor=await connect(port,id,'Aldric');clients.push(actor);
+   await actor.wait(actor.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const before=(await actor.canonical()).data.game;
+   const drawAt=origin=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin,worldModifier:90,fixedSeverity:99});
+   if(id==='INELIGIBLE'){
+    assert.match((await drawAt({x:0,y:0})).data.reason,/No eligible Travel Encounter/);
+    assert.match((await drawAt({x:1,y:0})).data.reason,/Enter the revealed Location/);
+    assert.deepEqual((await actor.canonical()).data.game.encDeck,before.encDeck);
+    continue;
+   }
+   const draw=await drawAt({x:0,y:0});
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   const pending=draw.data.result.pending;
+   assert.equal(pending.card.uid,'flooded-passage-copy');
+   if(!severity){
+    assert.equal(pending.severityMode,'rolled');assert.equal(pending.fixedSeverity,null);
+    assert.ok(pending.baseRoll>=1&&pending.baseRoll<=6);
+    assert.equal(pending.worldModifier,modifier);assert.equal(pending.severity,pending.baseRoll+modifier);
+    continue;
+   }
+   assert.deepEqual([pending.severityMode,pending.worldModifier,pending.severity],['fixed',0,severity]);
+   const settled=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+   assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+   const after=(await actor.canonical()).data.game;
+   assert.deepEqual(after.encDiscard.map(row=>row.uid),['flooded-passage-copy']);
+   assert.deepEqual([after.hp,after.lyra.hp],[before.hp-Number(severity===7),before.lyra.hp-Number(severity===7)]);
+   assert.deepEqual(after.tiles['0,0'].enemies.map(row=>row.workbookId),severity===7?['E039']:[]);
+   assert.equal(after.gold,before.gold);assert.deepEqual(after.lootDeck,before.lootDeck);
+   const surcharge=regionalEncounterEffects.tax(after,'0,0','1,0').cost;
+   assert.equal(surcharge,Number(severity===3));
+   if(severity===3){
+    const command={id:'flooded-passage-paid-exit',tileKey:'1,0'};
+    const moved=await actor.rpc('MECHANICS_COMMAND','MOVE_ENCOUNTER_HAZARD',command);
+    assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+    assert.equal(moved.data.result.cost,2);
+    const paid=(await actor.canonical()).data.game;
+    assert.equal(paid.actions,after.actions-2);assert.equal(paid.hero.x,1);
+    assert.equal(regionalEncounterEffects.tax(paid,'0,0','1,0').cost,0);
+    assert.equal((await actor.rpc('MECHANICS_COMMAND','MOVE_ENCOUNTER_HAZARD',command)).data.duplicate,true);
+   }
+  }
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('EN037 authenticated Severity 5 keeps each Hero’s physical Loot choice private, atomic and durable',{timeout:22000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-flooded-passage-owners-')),port=await freePort(),clients=[];
+ const room='FLOODED-PASSAGE',file=path.join(dir,room+'.json'),key=regionalEncounterEffects.floodedPassagePrivateKey;
+ let host,actor,peer,third;
+ async function open(){
+  host=await start(dir,port,{confirmListeningChild:true});
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');third=await connect(port,room,'Seraphine');
+  clients.push(actor,peer,third);
+  for(const client of [actor,peer,third])await client.wait(client.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+ }
+ const offers=async client=>{
+  const at=client.send('REQUEST_EXPLORATION_STATE',{});
+  return (await client.wait(at,message=>message.type==='EXPLORATION_STATE')).data.pendingByHero.Aldric?.floodedPassage1061?.recipients;
+ };
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ try{
+  const game=floodedPassageGame(floodedPassageSewer,5);
+  game.partyHeroes.push('Seraphine');
+  game.seraphine={x:0,y:0,hp:11,maxHp:11,actions:3,conditions:[]};
+  game.seraphineHand=[];game.seraphineDeck=[];game.seraphineDiscard=[];
+  game.equipped.Seraphine={Accessory:[]};
+  game.inventory.Aldric=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}];
+  game.inventory.Lyra=[{key:'loot:LT031',kind:'loot',id:'LT031',qty:2},{key:'loot:LT157',kind:'loot',id:'LT157',qty:1}];
+  game.inventory.Seraphine=[];game.lootDeck=['LT001','LT031'];
+  game.partyQuestItems=['LT116'];
+  fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  await open();
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const serial=draw.data.result.pending.encounterSerial33621,before=(await actor.canonical()).data.game;
+  const finish={encounterSerial33621:serial};
+  const forged=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...finish,encounterChoices1070:{'cross-Lyra':'item:LT031'}});
+  assert.match(forged.data.reason,/each Hero must make their own/i);
+  const opened=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish);
+  assert.equal(opened.data.result.floodedPassageWaiting1061,true);
+  const projected=await Promise.all([actor,peer,third].map(offers));
+  const selected=['Aldric','Lyra','Seraphine'].map((hero,i)=>{
+   const rows=projected[i],own=rows.find(row=>row.hero===hero);
+   assert.equal(rows.length,3);assert.ok(rows.every(row=>row.hero===hero||row[key]===undefined));
+   return own[key];
+  });
+  assert.deepEqual(selected.map(offer=>offer.options.map(option=>option.value)),
+   [['item:LT001','damage'],['item:LT031','damage'],['damage']]);
+  const reply=(id,token,discard)=>({id,...finish,floodedPassageReply1061:{actor:'Aldric',token,discard}});
+  const discardPotion=reply('flooded-potion',selected[0].token,'item:LT001');
+  const discardOre=reply('flooded-ore',selected[1].token,'item:LT031');
+  const takeDamage=reply('flooded-damage',selected[2].token,'damage');
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',discardPotion)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply('wrong-copy',selected[1].token,'item:LT157'))).type,'EXPLORATION_COMMAND_REJECTED');
+  for(const [client,answer] of [[actor,discardPotion],[peer,discardOre]]){
+   const result=await client.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',answer);
+   assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+   assert.equal(result.data.result.floodedPassageWaiting1061,true);
+   assert.equal((await client.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',answer)).data.duplicate,true);
+   const saved=read();
+   assert.deepEqual(saved.inventory,before.inventory);
+   assert.deepEqual(saved.lootDiscard,before.lootDiscard);
+   assert.equal(saved.seraphine.hp,before.seraphine.hp);
+  }
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const refused=await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',takeDamage);
+   assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(refused.data.reason,/could not be saved/i);
+   assert.deepEqual(read().inventory,before.inventory);
+   assert.equal((await offers(third)).find(row=>row.hero==='Seraphine').done,false);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  for(const client of clients)client.close();
+  await stop(host);await open();
+  const restored=await offers(third);
+  assert.deepEqual(restored.map(row=>row.done),[true,true,false]);
+  assert.deepEqual(restored.find(row=>row.hero==='Seraphine')[key],selected[2]);
+  const resolved=await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',takeDamage);
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  assert.equal(await offers(actor),undefined);
+  assert.equal((await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',takeDamage)).data.duplicate,true);
+  for(const final of [read(),(await actor.canonical()).data.game,(await peer.canonical()).data.game]){
+   assert.equal(final.inventory.Aldric[0].qty,1);assert.equal(final.inventory.Lyra.find(row=>row.id==='LT031').qty,1);
+   assert.deepEqual(final.inventory.Lyra.find(row=>row.id==='LT157'),before.inventory.Lyra.find(row=>row.id==='LT157'));
+   assert.deepEqual(final.lootDeck,before.lootDeck);assert.deepEqual(final.lootDiscard,['LT001','LT031']);
+   assert.equal(final.hp,before.hp);assert.equal(final.lyra.hp,before.lyra.hp);
+   assert.equal(final.seraphine.hp,before.seraphine.hp-1);assert.equal(final.actions,before.actions);
+   assert.deepEqual(final.partyQuestItems,before.partyQuestItems);
+   assert.deepEqual(final.encDiscard.map(row=>row.uid),['flooded-passage-copy']);
+  }
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 const beaconSearchRuins={id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:['Outdoor','Ruins'],keywords:['Ancient','Cover']};
 const beaconSearchOutpost={id:'L041',name:'Ranger Outpost',terrain:'Forest',traits:['Outdoor','Outpost']};
 for(const scenario of [

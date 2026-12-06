@@ -234,6 +234,72 @@ gameTest('EN105 two clients choose their own Crown Whispers payments and settle 
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
+function setupFloodedPassage(hosted){
+ init('Q019',['Aldric','Lyra']);lobbyClose();
+ const sewer=LOCS.find(tile=>tile.id==='L076'),card=ENCS.find(row=>row.id==='EN037');
+ if(!sewer||!card)throw Error('Missing authored Sewer Junction or Flooded Passage.');
+ g.tiles={'0,0':{...structuredClone(sewer),edges:{},revealed:true,revealResolved:true,visited:true,enemies:[]}};
+ Object.assign(g,{hero:{x:0,y:0},actions:3,hp:10,conditions:[],round:3,phase:'Hero Phase',activeHero:'Aldric',
+  encDeck:[{...card,fixedSeverity:5}],encDiscard:[],lootDiscard:[],adventureStarted32723:true});
+ Object.assign(g.lyra,{x:0,y:0,hp:8,actions:3,conditions:[]});
+ Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+ for(const [hero,id,qty] of [['Aldric','LT031',2],['Lyra','LT001',1]]){
+  for(let copy=0;copy<qty;copy++){
+   const at=g.lootDeck.indexOf(id);
+   if(at<0)throw Error('Missing the stocked physical '+id);
+   g.lootDeck.splice(at,1);
+  }
+  addInventoryItem(hero,id,'loot',qty);
+ }
+ if(!hosted)lobbySetMultiplayerControls('local','LOCAL-FLOODED-PASSAGE','Aldric');
+ render();return serializableGameState();
+}
+function floodedCustody(game=g){
+ const held=(hero,id)=>game.inventory[hero].filter(row=>row.id===id).reduce((sum,row)=>sum+Number(row.qty),0);
+ return {ore:held('Aldric','LT031'),potion:held('Lyra','LT001'),hp:game.hp,lyraHp:game.lyra.hp,actions:game.actions,
+  stock:game.lootDeck.slice(),lootDiscard:game.lootDiscard.slice(),encounter:game.encDiscard.map(row=>row.id)};
+}
+for(const hosted of [false,true])gameTest(`EN037 ${hosted?'room':'solo'} named Flooded Passage choices preserve physical custody through cancel and resume`,async({browser,server},info)=>{
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='FLOODEDCHOICES'+Date.now();
+ try{
+  await Promise.all([actor,peer].filter(Boolean).map(page=>open(page,server)));
+  const state=await actor.evaluate(setupFloodedPassage,hosted);
+  if(hosted){
+   fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  }
+  const read=page=>page.evaluate(floodedCustody);
+  const response=page=>page.getByRole('button',{name:'Choose how to cross',exact:true});
+  const picker=page=>encounterPicker(page,'Flooded Passage');
+  const ore=picker(actor).getByRole('button',{name:'Discard Iron Ore',exact:true});
+  const before=await read(actor);
+  expect(before).toMatchObject({hp:10,lyraHp:8,actions:3,ore:2,potion:1,encounter:[],lootDiscard:[]});
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(actor.locator('#encName')).toHaveText('Flooded Passage');
+  await resolve(actor);
+  if(hosted)await response(actor).click();
+  await expect(picker(actor).getByRole('button',{name:'Discard Minor Healing Potion',exact:true})).toHaveCount(0);
+  await ore.click();
+  const chooser=peer||actor;
+  if(hosted)await response(chooser).click();
+  await expect(picker(chooser).getByRole('button',{name:'Discard Minor Healing Potion',exact:true})).toBeVisible();
+  await expect(picker(chooser).getByRole('button',{name:'Discard Iron Ore',exact:true})).toHaveCount(0);
+  await picker(chooser).getByRole('button',{name:hosted?'Choose later':'Cancel',exact:true}).click();
+  expect(await read(actor)).toEqual(before);
+  if(hosted){
+   await open(peer,server);await join(peer,room,'Lyra');
+   await expect(response(actor)).toHaveCount(0);
+   await response(peer).click();
+  }else{await resolve(actor);await ore.click();}
+  await picker(chooser).getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
+  const after={...before,ore:1,lyraHp:7,lootDiscard:['LT031'],encounter:['EN037']};
+  for(const page of [actor,peer].filter(Boolean))await expect.poll(()=>read(page)).toEqual(after);
+  await expect(actor.locator('#encPanel')).toBeHidden();
+  await info.attach('flooded-passage-custody',{body:JSON.stringify({before,after}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 gameTest('EN076 actual solo Black Squall at Severity 4 uses ordinary Trailwise and places no Gale',async({page,server})=>{
  await open(page,server);await page.evaluate(setup,{id:'EN076',severity:4});
  const before=await page.evaluate(evidence);

@@ -121,7 +121,9 @@ function install(){
    const env={room:online(),boneOwnerAvailable1071:false,makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
    const preview=await choosePlan(p.card.name,choices,provided=>R.resolve(g,p,provided,env),current);
    if(preview.cancelled||!current())return {cancelled:true};
-   if(preview?.error||preview?.choice||!preview?.game&&!preview?.wardenPatrol&&!preview?.crownWhispers){const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}}
+   if(preview?.error||preview?.choice||!preview?.game&&!preview?.wardenPatrol&&!preview?.crownWhispers&&!preview?.floodedPassage){
+    const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}
+   }
    let result;
    if(online()){
     const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{encounterChoices1070:choices,encounterSerial33621:p.encounterSerial33621},true);
@@ -131,6 +133,7 @@ function install(){
     if(result?.screeWaiting1071){log('Wait for Mordren’s Falling Scree Reactions, then resolve the Encounter.');return result;}
     if(result?.wardenPatrolWaiting1061){log('Wait for the selected Hero to discard a card for Warden Patrol.');return result;}
     if(result?.crownWhispersWaiting1061){log('Wait for each Hero to finish their Crown Whispers choice.');return result;}
+    if(result?.floodedPassageWaiting1061){log('Each Hero chooses how to cross Flooded Passage.');return result;}
    }else{
     const old=g.goldLedger1067||window.ascHotfix1067.ledger(g);
     const costSource=localSearchGold?.searchId==='SD065'&&preview.result.tollPaid?'Encounter payment':'Encounter reward / cost';
@@ -301,6 +304,7 @@ function install(){
   for(const pending of window.ascHazardEncounterPending1070?.()||[]){
    if(pending.wardenPatrol1061){wardenPatrolControl(panel,pending);continue}
    if(pending.crownWhispers1061){crownWhispersControls(panel,pending);continue}
+   if(pending.floodedPassage1061){floodedPassageControls(panel,pending);continue}
    const options=R.hazardOwnerOptions(g,pending,mpRole);if(!options.length)continue;
    const line=document.createElement('div');line.textContent=pending.card.name+' · '+mpRole+' ';
    const selected=pending.hazardChoices1070?.[mpRole];
@@ -340,6 +344,17 @@ function install(){
     title:'The Crown Whispers',status:`${heroDisplayName(hero)} must choose one card or lose Inspired.`,
     buttonLabel:'Answer Crown Whispers',message:'Discard one card or lose Inspired.',replyKey:'crownWhispersReply1061',
     privateOffer:row=>row.crownWhispers1061?.recipients.find(recipient=>recipient.hero===hero&&!recipient.done)?.[R.crownWhispersPrivateKey],
+   });
+  }
+ }
+ function floodedPassageControls(panel,pending){
+  for(const {hero,done} of pending.floodedPassage1061.recipients){
+   if(done)continue;
+   encounterDiscardControl(panel,pending,hero,{
+    title:'Flooded Passage',status:`${heroDisplayName(hero)} must choose how to cross.`,
+    buttonLabel:'Choose how to cross',message:'Discard one Consumable or Crafting Material, or suffer 1 damage.',
+    replyKey:'floodedPassageReply1061',
+    privateOffer:row=>row.floodedPassage1061?.recipients.find(recipient=>recipient.hero===hero&&!recipient.done)?.[R.floodedPassagePrivateKey],
    });
   }
  }

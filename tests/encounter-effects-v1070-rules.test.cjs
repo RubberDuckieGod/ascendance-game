@@ -21,6 +21,34 @@ for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+for(const severity of [5,6])test(`EN037 Severity ${severity} accepts each Hero’s eligible Loot and does not resolve its use`,()=>{
+ const flooded=card('EN037'),g=fixture(flooded),p=pending(flooded,severity);
+ g.tiles['0,0'].terrain='Underground';
+ const row=(id,qty=1,kind='loot')=>({key:kind+':'+id,kind,id,qty});
+ g.inventory.Aldric=[row('LT001',2),row('LT031',2),row('LT116'),row('EQ001',1,'equipment')];
+ g.inventory.Rowan=[row('LT002'),row('LT157')];
+ g.lootDiscard=['LT004'];
+ const before=structuredClone(g);
+ const first=E.resolve(g,p,{},env);
+ assert.deepEqual(first.choice,{key:'cross-Aldric',label:'Aldric: discard one eligible Loot card or suffer 1 damage',options:[
+  {value:'item:LT001',label:'Discard Minor Healing Potion'},{value:'item:LT031',label:'Discard Iron Ore'},{value:'damage',label:'Suffer 1 damage'},
+ ]});
+ const material={'cross-Aldric':'item:LT031'};
+ assert.match(E.resolve(g,p,{'cross-Aldric':'item:LT116'},env).error,/Invalid or stale choice/);
+ const second=E.resolve(g,p,material,env);
+ assert.deepEqual(second.choice.options,[{value:'item:LT002',label:'Discard Healing Potion'},{value:'damage',label:'Suffer 1 damage'}]);
+ assert.deepEqual(g,before);
+ const settled=E.resolve(g,p,{...material,'cross-Rowan':'item:LT002'},env).game;
+ assert.deepEqual(settled.inventory,{Aldric:[row('LT001',2),row('LT031'),row('LT116'),row('EQ001',1,'equipment')],Rowan:[row('LT157')]});
+ assert.deepEqual(settled.lootDeck,before.lootDeck);
+ assert.deepEqual(settled.lootDiscard,['LT004','LT031','LT002']);
+ assert.equal(settled.hp,before.hp);assert.equal(settled.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp);
+ assert.deepEqual(settled.encDiscard,[flooded]);
+ const damage=E.resolve(g,p,{...material,'cross-Rowan':'damage'},env).game;
+ assert.equal(damage.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp-1);
+ assert.deepEqual(damage.inventory.Rowan,before.inventory.Rowan);
+ assert.deepEqual(damage.lootDiscard,['LT004','LT031']);
+});
 test('EN008 Severity 3–4 offers the donation and resolves exactly 10 Gold for 1 Reputation',()=>{
  const refugees=card('EN008');
  for(const severity of [3,4]){
