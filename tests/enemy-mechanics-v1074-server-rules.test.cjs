@@ -2174,7 +2174,7 @@ for(const hasTargets of [true,false])test(`L001 Fresh Tracks authenticates ${has
  const initial=(await b.canonical()).data.game,tileKey='1,0',request={tileKey,freshTracksEnemy1061:null};
  assert.equal(initial.lyra.actions,0);
  assert.equal(initial.roomAuthority3300.turnHero,'Lyra');
- assert.equal(Rules.freshTracksSite(initial,'Lyra')[0],tileKey);
+ assert.equal(Rules.revealChoiceSite(initial,'Lyra')[0],tileKey);
  const targets=Rules.freshTracksTargets(initial,tileKey);
  assert.equal(targets.length,Number(hasTargets));
  const chosen=targets[0]?.id??null;
@@ -2210,6 +2210,83 @@ for(const hasTargets of [true,false])test(`L001 Fresh Tracks authenticates ${has
   assert.equal(W.normalEnemy(after,target).move,base-1);
   assert.equal(W.normalEnemy({...after,round:2},target).move,base);
  }
+});
+
+for(const choice of ['damage','end-movement','barrier'])test(`L009 Loose Stones authenticates ${choice==='damage'?'one Damage':choice==='barrier'?'ordinary damage prevention':'the one-turn movement stop and actual Forced Movement'}`,async()=>{
+ const hero='Garruk',Rules=require('../public/location-quest-rules-33627.js');
+ const {a,b,name}=await room('E001',{owner:hero,setup(g){
+  unstableGroundRoomFixture(g);
+  Object.assign(g.campaign,{currentQuest:'Q054',activeEvent:'WE018',questStatus:{Q054:'Available'},c5Doomtide:2});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.hero={x:3,y:0};
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:choice==='barrier'?[{name:'Barrier',remaining:2}]:[],hand:[],deck:[],discard:[]}};
+  Object.assign(g.tiles['0,0'],{id:'L180',name:'Sea Caves',terrain:'Cave',traits:['Storm Coast','Sea Cave'],edges:{E:1,S:1}});
+  g.tiles['0,1']={id:'L185',name:'Undertow Channel',terrain:'Sea',traits:['Storm Coast'],edges:{N:1},enemies:[],visited:true,revealed:true};
+  g.tiles['3,0']={id:'L184',name:'Far Coast',terrain:'Road',edges:{},enemies:[],visited:true,revealed:true};
+  delete g.tiles['1,0'];delete g.tiles['2,0'];
+  g.pool=[{id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Pass',traits:['Outdoor','Rocky'],
+   can:['Hills','Mountain','Forest','Road','Cave'],edges:{N:1,E:0,S:1,W:0},enemies:[],searchCount:0,searchLimit:1}];
+  const card=require('../public/encounter-deck-rules-33624.js').catalog(g).find(e=>e.id==='EN084');
+  g.encDeck=[{...card,uid:'L009-REAL-UNDERTOW',fixedSeverity:1}];
+  g.searchDeck=[{id:'SD067',name:'Echoing Growl',elig:['Cave','Mine']}];
+ }});
+ const rpc=(client,op,args)=>client.rpc('EXPLORATION_COMMAND',op,args);
+ const tileKey='1,0',draw=await rpc(a,'EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:['L009']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const placed=await rpc(a,'EXPLORE_PLACE',{tileId:'L009',x:1,y:0,edges:{N:0,E:1,S:0,W:1}});
+ assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+ const before=(await b.canonical()).data.game;
+ assert.equal(S.body(before,hero).actions,2);
+ assert.equal(Rules.revealChoiceSite(before,hero)[0],tileKey);
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Loose Stones/);
+ assert.match((await rpc(a,'REVEAL_RESOLVE',{tileKey})).data.reason,/Choose whether/);
+ const request={id:'L009-LOOSE-STONES',tileKey,looseStonesChoice1061:choice==='barrier'?'damage':choice};
+ assert.equal((await rpc(b,'REVEAL_RESOLVE',{...request,hero})).type,'EXPLORATION_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await rpc(a,'REVEAL_RESOLVE',request)).data.reason,/Loose Stones could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(rolledBack.tiles[tileKey].revealResolved,false);
+ assert.deepEqual(S.body(rolledBack,hero),S.body(before,hero));
+ assert.equal(W.movementEnded(rolledBack,hero),false);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal((await owner.canonical()).data.game.roomAuthority3300.turnHero,hero);
+ const resolved=await rpc(owner,'REVEAL_RESOLVE',request);
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ assert.deepEqual(resolved.data.result.looseStones1061,{choice:request.looseStonesChoice1061,damage:Number(choice==='damage')});
+ assert.equal((await rpc(owner,'REVEAL_RESOLVE',request)).data.duplicate,true);
+ const after=(await b.canonical()).data.game,saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(saved.tiles[tileKey].firstReveal33627,{location:'L009',hero,round:1});
+ assert.equal(saved.tiles[tileKey].searchCount,0);
+ assert.equal(S.body(saved,hero).hp,9-Number(choice==='damage'));
+ assert.equal(saved.hp,before.hp);
+ assert.equal(S.body(saved,hero).actions,2);
+ assert.deepEqual(S.body(saved,hero).conditions,choice==='barrier'?[{name:'Barrier',remaining:1}]:[]);
+ assert.equal(W.movementEnded(saved,hero),choice==='end-movement');
+ assert.equal(W.movementEnded(after,'Aldric'),false);
+ if(choice!=='end-movement')return;
+ const blocked=await owner.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0,
+ }]});
+ assert.equal(blocked.type,'HERO_COMMAND_REJECTED');
+ assert.match(blocked.data.reason,/Movement has ended/);
+ assert.equal(W.key(S.position((await b.canonical()).data.game,hero)),'0,0');
+ assert.equal((await rpc(owner,'SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD067']})).type,'EXPLORATION_COMMAND_ACK');
+ const encounter=(await rpc(owner,'SEARCH_RESOLVE',{})).data.result.pending;
+ assert.equal(encounter.card.uid,'L009-REAL-UNDERTOW');
+ const wave=await rpc(owner,'ENCOUNTER_RESOLVE',{encounterSerial33621:encounter.encounterSerial33621,
+  encounterChoices1070:{[`undertow-move-${hero}-1`]:'0,1'}});
+ assert.equal(wave.type,'EXPLORATION_COMMAND_ACK',wave.data.reason);
+ const forced=(await b.canonical()).data.game;
+ assert.equal(W.key(S.position(forced,hero)),'0,1');
+ assert.equal(S.body(forced,hero).actions,1);
+ assert.equal(W.movementEnded(forced,hero),true);
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const ended=(await b.canonical()).data.game;
+ assert.equal(ended.round,1);
+ assert.equal(W.movementEnded(ended,hero),false);
 });
 
 test('LT188 Q068 authenticates ordinary Explore on each authored Dawn Prism route link and repairs a saved pool',async()=>{

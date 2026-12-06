@@ -1040,7 +1040,7 @@ function autoCompleteSpentHero3300(r,settledHero=null){
  if(scoutCompass1061.candidate(g,h))return false;
  if(currentGarrukStatusOffer1061(r)?.extraTurnSource)return false;
  if(merchantTerrain33627.hasLostMerchantChoice(g,h))return false;
- if(locationQuest33627.freshTracksSite(g,h)||pendingWeatheredMapReveal3305(g,h)||Object.values(g.tiles||{}).some(tile=>unresolvedAncientRuinsReveal3305(g,h,tile)))return false;
+ if(locationQuest33627.revealChoiceSite(g,h)||pendingWeatheredMapReveal3305(g,h)||Object.values(g.tiles||{}).some(tile=>unresolvedAncientRuinsReveal3305(g,h,tile)))return false;
  if(Number(t.actions?.[h]||0)>0||t.pendingByHero?.[h]||lucienStorm1061.pending(g,h)||noWitnesses1061.pending(g,h)||kaelBeyond1061.pending(g,h)||garrukRampage1061.current(g,h)||drivingAssault1061.current(g,h)||garrukTitan1061.pending(g,h)||garrukFury1061.pending(g,h)||garrukMomentum1061.pending(g,h)||runicRealityPending1061(g,h)||roomPending[h]||h==='Lyra'&&g.caseAreaFollowUp1061||resourceRollPending1058(g)||firstVisit1061.blocking(g,h)||searchShortcut1061.canMove(g,h)||searchShortcut1061.pathfinderCanMove(g,h)||quickStrike1061.moves(g,h).length||wandShadows1061.offer(g,h)||archmageEcho1061.offer(g,h)||worldTreeBow1061.pending(g,h))return false;
  if(h==='Kael'&&!kaelSequence1061.offer(g,h,{turnHero:h,room:true}).error)return false;
  const nightKey=`${h}:EQ044:${mechanics33621.encounter(g)}`;
@@ -10477,8 +10477,8 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const actor=locationQuest33627.pos(g,hero),encounterTileKey=encounterDrawTileKey3305(source,origin,actor,searchPending?.tileKey);
  const firstVisitTileKey=source==='First Visit'?encounterTileKey:'';
  const firstVisitTile=g.tiles?.[firstVisitTileKey];
- if(firstVisitTileKey&&locationQuest33627.freshTracksPending(g,firstVisitTile?.revealingHero33627,firstVisitTile))
-  return {error:'Finish the Fresh Tracks Reveal before drawing the First Visit Encounter.'};
+ if(firstVisitTileKey&&locationQuest33627.revealChoicePending(g,firstVisitTile?.revealingHero33627,firstVisitTile))
+  return {error:`Finish ${locationQuest33627.revealChoiceTitle(firstVisitTile.id)} before drawing the First Visit Encounter.`};
  if(firstVisitTileKey&&g.tiles?.[firstVisitTileKey]?.weatheredMapReveal1061)
   return {error:'Finish the Weathered Map Location’s deferred Reveal before drawing its First Visit Encounter.'};
  if(encounterDeck33624.suppressesOrdinaryTravel(g,source)){
@@ -10766,7 +10766,7 @@ function finishEncounter3305(r,hero,cmd={}){
 function firstVisit3305(r,cmd){
  const g=gameFromRoom3300(r),k=String(cmd.tileKey||''),t=g.tiles?.[k],hero=String(cmd.hero||'');
  if(!t)return {error:'First Visit tile is not revealed.'};
- if(locationQuest33627.freshTracksPending(g,t.revealingHero33627,t))return {error:'Finish the Fresh Tracks Reveal before its First Visit.'};
+ if(locationQuest33627.revealChoicePending(g,t.revealingHero33627,t))return {error:`Finish ${locationQuest33627.revealChoiceTitle(t.id)} before its First Visit.`};
  if(t.weatheredMapReveal1061)return {error:'Finish the Weathered Map Location’s deferred Reveal before its First Visit.'};
  const suppressed=encounterDeck33624.suppressesOrdinaryTravel(g,'First Visit');
  if(suppressed){
@@ -12866,7 +12866,8 @@ wss.on('connection',ws=>{
      changed=true;
      debugEvent('ROOM_ACTION_COMMAND_3300',{room:rn,hero,delta,before,after,id,round:t.round});
    }else if(op==='PASS'){
-     if(locationQuest33627.freshTracksSite(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose the Enemy for Fresh Tracks before ending the turn.',turn:turnPublic3300(r)}});return}
+     const pendingReveal=locationQuest33627.revealChoiceSite(g,hero);
+     if(pendingReveal){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`Resolve ${locationQuest33627.revealChoiceTitle(pendingReveal[1].id)} before ending the turn.`,turn:turnPublic3300(r)}});return}
      if(archmageEcho1061.offer(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose or decline Spell Echo before ending the turn.',turn:turnPublic3300(r)}});return}
      if(runicTimeStopOffer1061(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose or decline the additional Time Stop card before ending the turn.',turn:turnPublic3300(r)}});return}
      if(maulOfTheMountain1061.pending(g).length){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the Earthbreaker choice before ending the turn.',turn:turnPublic3300(r)}});return}
@@ -13927,7 +13928,7 @@ wss.on('connection',ws=>{
    const revealTile33627=g?.tiles?.[String(cmd.tileKey||'')];
    const revealReceipt33627=op==='REVEAL_RESOLVE'&&revealTile33627?.revealingHero33627===hero&&
     (Number(revealTile33627.revealedRound33627)===round||revealTile33627.weatheredMapReveal1061&&Number(t?.round)===round);
-   const freshTracksReveal=op==='REVEAL_RESOLVE'&&revealTile33627?.id==='L001';
+   const namedRevealTitle=op==='REVEAL_RESOLVE'&&locationQuest33627.revealChoiceTitle(revealTile33627?.id);
    const reject=reason=>send(ws,{type:'EXPLORATION_COMMAND_REJECTED',room:rn,from:'SERVER',revision:r.revision,data:{id,op,reason,exploration:explorationPublic3305(r),...(cmd.blightOutcome?{state:r.latestState,resource:resourcePublic3310(r),heroState:heroPublic3303(r)}:{})}});
    if(!r.adventureStarted||!g){reject('Adventure is not active.');return}
    if(!id){reject('Missing exploration command id.');return}
@@ -13970,9 +13971,9 @@ wss.on('connection',ws=>{
     reject('Choose three Ashenport Sites before exploring or searching.');return;
    }
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only resolve exploration prompts for their own Hero.');return}
-   if(freshTracksReveal&&(!ws.rejoinToken3321||!revealReceipt33627||t?.resolving||t?.turnHero!==hero||
-      Number(t.round)!==round||!locationQuest33627.freshTracksPending(g,hero,revealTile33627))){
-    reject('Only the revealing Hero may resolve Fresh Tracks during their current turn.');return;
+   if(namedRevealTitle&&(!ws.rejoinToken3321||!revealReceipt33627||t?.resolving||t?.turnHero!==hero||
+      Number(t.round)!==round||!locationQuest33627.revealChoicePending(g,hero,revealTile33627))){
+    reject(`Only the revealing Hero may resolve ${namedRevealTitle} during their current turn.`);return;
    }
    if(!revealReceipt33627&&Number.isFinite(round)&&t&&round!==Number(t.round)){reject(`Round mismatch. Room is on Round ${t.round}.`);return}
    if(!revealReceipt33627&&(t?.resolving||String(g.phase||'')!=='Hero Phase')){reject('Exploration/Search/Encounter commands are only accepted during Hero Phase.');return}
@@ -14216,8 +14217,8 @@ wss.on('connection',ws=>{
    const villageScoutDraw=encounterDrawStep&&C1058.villageScoutCount(g)>0;
    const patrolScheduleDraw=encounterDrawStep&&C1058.travelReductionCount(g,'SD042')>0;
    const supplyRouteDraw=encounterDrawStep&&C1058.travelReductionCount(g,'SD093')>0;
-   const freshTracksPlacement=['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L001';
-   const explorationBaseline=(freshTracksReveal||freshTracksPlacement||caseAreaTransaction||assessmentTransaction||debrisTransaction||villageScoutDraw||patrolScheduleDraw||supplyRouteDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||q004Placement||lookoutPlacement||crossingFollowUp||crossingFollowUpOwned||undertowContinue||suppressedFirstVisit||explicitEncounterDraw||explicitEncounterResolve||scoutTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||poisonousSporesTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||hoardTransaction||beastTransaction||compassTransaction||relicPlacement||tomeChoice||sacredForgePlacement||oakTransaction||lavaPlacement||blightReactionTransaction||riteTransaction||quietRoadTransaction||hiddenTrailTransaction)&&scoutRoomBaseline1061(r);
+   const namedRevealPlacement=['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&locationQuest33627.revealChoiceTitle(cmd.tileId);
+   const explorationBaseline=(namedRevealTitle||namedRevealPlacement||caseAreaTransaction||assessmentTransaction||debrisTransaction||villageScoutDraw||patrolScheduleDraw||supplyRouteDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||q004Placement||lookoutPlacement||crossingFollowUp||crossingFollowUpOwned||undertowContinue||suppressedFirstVisit||explicitEncounterDraw||explicitEncounterResolve||scoutTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||poisonousSporesTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||hoardTransaction||beastTransaction||compassTransaction||relicPlacement||tomeChoice||sacredForgePlacement||oakTransaction||lavaPlacement||blightReactionTransaction||riteTransaction||quietRoadTransaction||hiddenTrailTransaction)&&scoutRoomBaseline1061(r);
    let result;
    if(caseAreaCommand)result=resolveCaseArea1061(r,hero,t,cmd,pending);
    else if(assessmentStart||assessmentDiscard)result=resolveBattlefieldAssessment1061(r,hero,t,cmd,pending,claim);
@@ -14338,8 +14339,10 @@ wss.on('connection',ws=>{
     if(!tile||tile.revealingHero33627!==hero||weatheredMapReveal&&!revealReceipt33627)result={error:'Only the revealing Hero may commit this first-Reveal receipt.'};
     else if(tile.revealResolved)result={changed:false};
     else{
-     const tracks=freshTracksReveal?locationQuest33627.applyFreshTracks(g,tileKey,hero,cmd.freshTracksEnemy1061):null;
-     if(tracks?.error){reject(tracks.error);return;}
+     const tracks=tile.id==='L001'?locationQuest33627.applyFreshTracks(g,tileKey,hero,cmd.freshTracksEnemy1061):null;
+     const stones=tile.id==='L009'?withEnemyRules1074(g,()=>locationQuest33627.applyLooseStones(g,tileKey,hero,cmd.looseStonesChoice1061)):null;
+     const revealError=tracks?.error||stones?.error;
+     if(revealError){reject(revealError);return;}
      let deferredChange=false;
      if(weatheredMapReveal){
       const lava=enemyWorld1074.lavaVentReveal(g,tileKey,hero);
@@ -14349,7 +14352,7 @@ wss.on('connection',ws=>{
       const armor=locationQuest33627.grantRevealArmor(g,hero,tile.id);
       deferredChange=!!(lava||oak||ritual||inspired||armor);
      }
-     partyResourceSources1058.migrate(g);locationQuest33627.markReveal(g,tileKey,hero);const before=partyResources1058.balances(g).evidence,gain=partyResourceSources1058.reveal(g,tile,cmd.resourceChoice1058),extra=C1058.revealExtra(g,tile,cmd.resourceChoice1058),suspicion=C1058.evidenceGain(g,before,'reveal');let spawn=partyResourceSources1058.onRevealQuest(g,tile)+partyResourceSources1058.exposeKiller(g);if(spawn)spawn+=C1058.reinforcement(g,[tile]);if(spawn)ensureEnemyIds3301(g,r);let pending=null;if(extra.searchChoice&&!r.explorePending3305?.[hero]){const offer=C1058.drawTwo(g,hero,tileKey,shuffle3305);if(offer.pending)r.explorePending3305[hero]=pending=offer.pending;}result={changed:true,...(deferredChange?{heroChanged:true}:{}),resourceChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed,combatChanged:spawn>0||!!tracks?.enemyId,fullStateChanged:freshTracksReveal||deferredChange||gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed||spawn>0||['Q015','Q016'].includes(g.campaign?.currentQuest),...(pending?{pending}:{})}}}
+     partyResourceSources1058.migrate(g);locationQuest33627.markReveal(g,tileKey,hero);const before=partyResources1058.balances(g).evidence,gain=partyResourceSources1058.reveal(g,tile,cmd.resourceChoice1058),extra=C1058.revealExtra(g,tile,cmd.resourceChoice1058),suspicion=C1058.evidenceGain(g,before,'reveal');let spawn=partyResourceSources1058.onRevealQuest(g,tile)+partyResourceSources1058.exposeKiller(g);if(spawn)spawn+=C1058.reinforcement(g,[tile]);if(spawn)ensureEnemyIds3301(g,r);let pending=null;if(extra.searchChoice&&!r.explorePending3305?.[hero]){const offer=C1058.drawTwo(g,hero,tileKey,shuffle3305);if(offer.pending)r.explorePending3305[hero]=pending=offer.pending;}result={changed:true,...(deferredChange||stones?{heroChanged:true}:{}),...(stones?{looseStones1061:stones}:{}),resourceChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed,combatChanged:spawn>0||!!tracks?.enemyId,fullStateChanged:!!namedRevealTitle||deferredChange||gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed||spawn>0||['Q015','Q016'].includes(g.campaign?.currentQuest),...(pending?{pending}:{})}}}
    else {reject('Unknown exploration command.');return}
    if(result?.error){if(caseAreaTransaction||assessmentTransaction||debrisTransaction||villageScoutDraw||patrolScheduleDraw||supplyRouteDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||poisonousSporesTransaction||mapTransaction||quietRoadTransaction||hiddenTrailTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||beastTransaction||compassTransaction)Object.assign(r,explorationBaseline);reject(result.error);return}
    const goblinSearchToll=result?.tollPaid&&travelRewardLink?.searchId==='SD065';
@@ -14445,7 +14448,10 @@ wss.on('connection',ws=>{
       reject(`${assessmentTransaction?'Battlefield Assessment':'Case the Area'} could not be saved. Retry the same step.`);return;
      }
      const hazardName=pending?.card?.name||result?.pending?.card?.name||'Regional Hazard';
-     Object.assign(r,explorationBaseline);reject(freshTracksReveal||freshTracksPlacement?'Fresh Tracks could not be saved. Retry the same step.':result?.woundedHunter1061?'The Wounded Hunter choice could not be saved. Try again.':supplyRouteDraw||result?.supplyRoute1061?'The Supply Route step could not be saved. Try again.':result?.keptGoblinWarPlans1061?'The Goblin War Plans Search could not be saved. Try again.':patrolScheduleDraw||result?.goblinPatrolSchedule1061?'The Goblin Patrol Schedule step could not be saved. Try again.':villageScoutDraw||result?.villageScout1061?'The Village Scout step could not be saved. Try again.':debrisTransaction?'The Old Battlefield Search could not be saved. Retry the same step.':enemyScoutsSetup?'The Enemy Scouts Encounter could not be saved. Retry setup.':guardedMerchantTransaction?'The Merchant Under Guard Encounter could not be saved. Retry the same Encounter.':scoutPatrolRoll||scoutPatrolTransaction?'The Scout Patrol step could not be saved. Retry the same Encounter.':searchTravelGoldTransaction?'The Search Encounter could not be saved. Retry the same Encounter.':ledgerTransaction?'The Guildhall or Cathedral step could not be saved. Retry the same action.':undertowContinue?'Undertow could not be saved. Retry the same movement.':suppressedFirstVisit?'The First Visit could not be saved. Retry the same action.':explicitEncounterDraw||explicitEncounterResolve?hazardName+' could not be saved. Retry the same Encounter action.':blightReactionTransaction?'The Blight Reaction could not be saved. Retry the same Encounter.':quietRoadTransaction?'The Quiet Road Encounter could not be saved. Retry the same action.':hiddenTrailTransaction?'The Hidden Trail Encounter could not be saved. Retry the same action.':riteTransaction?'The Ash Druid Rite could not be saved. Retry the same Encounter.':poisonousSporesTransaction?'The Spore Hazard could not be saved. Retry the same action.':cacheTransaction?'The First Visit Encounter could not be saved. Retry the same action.':signalTransaction?'The Goblin Signal Flags step could not be saved. Retry the same action.':ambushSearchTransaction?'The Arrows in the Bark Search could not be saved. Retry the same action.':warPartySearchTransaction?'The Goblin War Party Search could not be saved. Retry the same action.':searchRewardTransaction?'The Search reward could not be saved. Retry the same action.':hoardTransaction?'The Dragonlord’s Hoard reward could not be saved. Retry the same action.':beastTransaction?'The Encounter could not be saved. Retry the same action.':compassTransaction?'The Explorer’s Compass draw could not be saved. Retry the same draw.':tomeChoice||relicPlacement?'The exploration relic action could not be saved. Retry the same action.':sacredForgePlacement?'Forge-Shrine discovery could not be saved. Retry the same placement.':lavaPlacement?'The Lava Vent reveal could not be saved. Retry the same placement.':oakTransaction?'The Ancient Oak effect could not be saved. Retry the same action.':lookoutPlacement?'The Goblin Lookout could not be saved. Retry the same placement.':q004Placement?'The Q004 Location placement could not be saved. Retry the same placement.':mapTransaction?'The Scout Tracking Map step could not be saved. Retry the same action.':'The Scout’s Kit step could not be saved. Retry the same action.');return;
+     if(namedRevealTitle||namedRevealPlacement){
+      Object.assign(r,explorationBaseline);reject(`${namedRevealTitle||namedRevealPlacement} could not be saved. Retry the same step.`);return;
+     }
+     Object.assign(r,explorationBaseline);reject(result?.woundedHunter1061?'The Wounded Hunter choice could not be saved. Try again.':supplyRouteDraw||result?.supplyRoute1061?'The Supply Route step could not be saved. Try again.':result?.keptGoblinWarPlans1061?'The Goblin War Plans Search could not be saved. Try again.':patrolScheduleDraw||result?.goblinPatrolSchedule1061?'The Goblin Patrol Schedule step could not be saved. Try again.':villageScoutDraw||result?.villageScout1061?'The Village Scout step could not be saved. Try again.':debrisTransaction?'The Old Battlefield Search could not be saved. Retry the same step.':enemyScoutsSetup?'The Enemy Scouts Encounter could not be saved. Retry setup.':guardedMerchantTransaction?'The Merchant Under Guard Encounter could not be saved. Retry the same Encounter.':scoutPatrolRoll||scoutPatrolTransaction?'The Scout Patrol step could not be saved. Retry the same Encounter.':searchTravelGoldTransaction?'The Search Encounter could not be saved. Retry the same Encounter.':ledgerTransaction?'The Guildhall or Cathedral step could not be saved. Retry the same action.':undertowContinue?'Undertow could not be saved. Retry the same movement.':suppressedFirstVisit?'The First Visit could not be saved. Retry the same action.':explicitEncounterDraw||explicitEncounterResolve?hazardName+' could not be saved. Retry the same Encounter action.':blightReactionTransaction?'The Blight Reaction could not be saved. Retry the same Encounter.':quietRoadTransaction?'The Quiet Road Encounter could not be saved. Retry the same action.':hiddenTrailTransaction?'The Hidden Trail Encounter could not be saved. Retry the same action.':riteTransaction?'The Ash Druid Rite could not be saved. Retry the same Encounter.':poisonousSporesTransaction?'The Spore Hazard could not be saved. Retry the same action.':cacheTransaction?'The First Visit Encounter could not be saved. Retry the same action.':signalTransaction?'The Goblin Signal Flags step could not be saved. Retry the same action.':ambushSearchTransaction?'The Arrows in the Bark Search could not be saved. Retry the same action.':warPartySearchTransaction?'The Goblin War Party Search could not be saved. Retry the same action.':searchRewardTransaction?'The Search reward could not be saved. Retry the same action.':hoardTransaction?'The Dragonlord’s Hoard reward could not be saved. Retry the same action.':beastTransaction?'The Encounter could not be saved. Retry the same action.':compassTransaction?'The Explorer’s Compass draw could not be saved. Retry the same draw.':tomeChoice||relicPlacement?'The exploration relic action could not be saved. Retry the same action.':sacredForgePlacement?'Forge-Shrine discovery could not be saved. Retry the same placement.':lavaPlacement?'The Lava Vent reveal could not be saved. Retry the same placement.':oakTransaction?'The Ancient Oak effect could not be saved. Retry the same action.':lookoutPlacement?'The Goblin Lookout could not be saved. Retry the same placement.':q004Placement?'The Q004 Location placement could not be saved. Retry the same placement.':mapTransaction?'The Scout Tracking Map step could not be saved. Retry the same action.':'The Scout’s Kit step could not be saved. Retry the same action.');return;
     }
    }
    debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result,actions:t?.actions?.[hero]});
@@ -14459,7 +14465,7 @@ wss.on('connection',ws=>{
    if(result?.combatChanged)broadcastCombat3301(r,rn,{reason:'encounter-resolve',by:hero});
    if(result?.combatChanged&&encounterEffects1070.pendingWolfRiderSweep(gameFromRoom3300(r)))announceEnemyActivation1074(r,rn,ws);
    // If resolving/cancelling/placing this prompt was the final blocker, immediately re-check the room.
-   if(caseAreaCommand||assessmentTransaction||scoutCancel||mapOrder||tomeChoice||op==='REVEAL_RESOLVE'&&revealReceipt33627&&['L001','L005'].includes(revealTile33627.id)&&result?.changed||
+   if(caseAreaCommand||assessmentTransaction||scoutCancel||mapOrder||tomeChoice||op==='REVEAL_RESOLVE'&&revealReceipt33627&&(namedRevealTitle||revealTile33627.id==='L005')&&result?.changed||
       ['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_RESOLVE','SEARCH_CANCEL','ENCOUNTER_RESOLVE','FIRST_VISIT'].includes(op))setTimeout(()=>maybeRequestRoundResolution3300(r,rn,'exploration-prompt-cleared'),0);
    return;
   }
@@ -14782,7 +14788,7 @@ wss.on('connection',ws=>{
     healingSummons33627.passiveChoices(game,ws.role).some(choice=>choice.type==='livingArrowBloom'||healingSummons33627.isLyraStrikeMove1061(choice));
    const settlingEagleEye=ws.role==='Rowan'&&healingSummons33627.currentEagleEye1061(game);
    const settlingArcaneIntellect=ws.role==='Vaelis'&&healingSummons33627.currentArcaneIntellect1061(game);
-   if(turn33618?.turnHero===ws.role&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!locationQuest33627.freshTracksSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
+   if(turn33618?.turnHero===ws.role&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

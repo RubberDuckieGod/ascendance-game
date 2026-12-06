@@ -945,7 +945,7 @@ function moveUnit(g,e,options={}){
  const from=e.type==='moveHero'?key(pos(g,e.targetId)):find(g,e.targetUid)?.key,to=String(e.toKey||'');if(!from||!g.tiles?.[to]||from===to||!edges(g,from).some(x=>x.key===to&&!x.blocked&&!x.fractured))return false;
  if(goblinbreakerPreventsPush(g,e)){log(options,goblinbreakerPushBlocked);return false}
  if(e.type==='moveHero'&&e.forced&&e.sourceUid&&find(g,e.sourceUid,true)&&legendaryBastion()?.lastCitadel?.active(g,e.targetId))return false;
- if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||e.forced&&(towerShield()?.protectsPush(g,e.targetId,e.ability)||e.targetId==='Garruk'&&titanUnbound()?.active(g)||legendaryBastion()?.active(g,e.targetId)))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
+ if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||!e.forced&&movementEnded(g,e.targetId)||e.forced&&(towerShield()?.protectsPush(g,e.targetId,e.ability)||e.targetId==='Garruk'&&titanUnbound()?.active(g)||legendaryBastion()?.active(g,e.targetId)))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
  const q=find(g,e.targetUid);if(!q||num(q.en.hp)<=0)return false;
  const ctx=context(g,q.en,options),breakwater=e.breakwaterSection&&ctx.quest.id==='Q052';
  const engaged=breakwater?B.engagedAt(ctx,from):ctx.heroes.some(h=>h.hp>0&&h.key===from)||ctx.blockers.some(b=>b.key===from);

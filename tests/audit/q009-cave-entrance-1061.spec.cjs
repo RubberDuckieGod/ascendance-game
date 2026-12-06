@@ -169,7 +169,8 @@ caveTest('Q009 starts at Stonebrook and opens a paid route through Rocky Pass to
   await explore.click();
   await expect(page.locator('#locName')).toHaveText('L009 — Rocky Pass');
   await page.locator('#placements').getByRole('button', { name: 'Place E · rotate 90°', exact: true }).click();
-  await page.waitForFunction(() => !pLoc && g.tiles['1,0']?.id === 'L009');
+  await page.getByRole('dialog', { name: 'Loose Stones', exact: true }).getByRole('button', { name: 'Suffer 1 Damage', exact: true }).click();
+  await page.waitForFunction(() => !pLoc && g.tiles['1,0']?.id === 'L009' && g.tiles['1,0'].revealResolved);
   expect(await page.evaluate(() => ({ edges: g.tiles['1,0'].edges, actions: heroActionCount('Aldric') })))
     .toEqual({ edges: { N: 0, E: 1, S: 0, W: 1 }, actions: 2 });
 

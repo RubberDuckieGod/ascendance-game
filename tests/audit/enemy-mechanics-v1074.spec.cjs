@@ -63,9 +63,9 @@ function fixture(options={}){
  g.tiles={};
  for(let x=-2;x<=3;x++)g.tiles[x+',0']={...structuredClone(base),name:'Enemy rules road '+x,edges:{W:x>-2,E:x<3}};
  for(const [key,patch]of Object.entries(options.tiles||{}))Object.assign(g.tiles[key]??=structuredClone(base),patch);
- if(options.freshTracks1061){
+ if(options.exploreRevealLocation1061){
   delete g.tiles['1,0'];
-  g.pool=[structuredClone(LOCS.find(tile=>tile.id==='L001'))];
+  g.pool=[structuredClone(LOCS.find(tile=>tile.id===options.exploreRevealLocation1061))];
  }
  if(options.searchLocation){
   const tile=LOCS.find(location=>location.id===options.searchLocation);
@@ -332,7 +332,7 @@ async function canonical(page){
 
 for(const multi of [false,true])test(`L001 Fresh Tracks selects the named Enemy and reduces only its same-Round movement in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q003',party:multi?['Aldric','Lyra']:['Aldric'],actor:'Aldric',
-  round:1,freshTracks1061:true,heroes:{Lyra:{key:'-2,0',stealth:true,vanishUntargetable:true}},
+  round:1,exploreRevealLocation1061:'L001',heroes:{Lyra:{key:'-2,0',stealth:true,vanishUntargetable:true}},
   tiles:{'0,0':{edges:{E:1}},'2,0':{edges:{W:1}},'1,1':{id:'L004',name:'Southern Road',edges:{N:1}}},
   enemies:[{id:'E001',key:'2,0',patch:{move:1,range:0}},{id:'E003',key:'1,1',patch:{move:0,range:0}}],
  },multi);
@@ -380,6 +380,50 @@ for(const multi of [false,true])test(`L001 Fresh Tracks selects the named Enemy 
   expect(nativePrompts).toEqual([]);
   if(peer)await expect.poll(()=>read(peer)).toEqual(next);
   await info.attach('l001-fresh-tracks-reveal',{body:JSON.stringify({before,pending,settled,slowed,next}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
+for(const multi of [false,true])for(const stop of [false,true])test(`L009 Loose Stones ${stop?'ends the owner’s movement only for that turn':'deals one Damage to the revealing Hero'} in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:multi?['Garruk','Aldric']:['Garruk'],actor:'Garruk',round:1,
+  exploreRevealLocation1061:'L009',heroes:{Garruk:{hp:9,maxHp:9},Aldric:{key:'-2,0'}},
+  tiles:{'0,0':{edges:{E:1}},'2,0':{edges:{W:1}}},
+ },multi);
+ const [owner,peer]=room.pages,modal=owner.getByRole('dialog',{name:'Loose Stones',exact:true});
+ const site=owner.locator('#board .tile[data-key="1,0"] .tname');
+ const snapshot=page=>page.evaluate(()=>{
+  const tile=g.tiles['1,0'];
+  return {round:g.round,hp:heroCurrentHp('Garruk'),actions:heroActionCount('Garruk'),position:heroPos('Garruk'),
+   stopped:ascEnemyWorld1074.movementEnded(g,'Garruk'),alt:ascEnemyWorld1074.movementEnded(g,'Aldric'),
+   site:tile?{resolved:tile.revealResolved,receipt:tile.firstReveal33627??null,searches:tile.searchCount||0}:null};
+ });
+ const prompts=[];owner.on('dialog',dialog=>{if(dialog.message().includes('Loose Stones'))prompts.push(dialog.message());});
+ try{
+  const before=await snapshot(owner);
+  await owner.locator('#explore').click();
+  await owner.locator('#placements').getByRole('button',{name:'Place E · rotate 90°',exact:true}).click();
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('button')).toHaveCount(2);
+  await owner.keyboard.press('Escape');
+  await expect(modal).toBeVisible();
+  const waiting={...before,actions:before.actions-1,site:{resolved:false,receipt:null,searches:0}};
+  await expect.poll(()=>snapshot(owner)).toEqual(waiting);
+  if(peer)await expect(peer.getByRole('dialog',{name:'Loose Stones',exact:true})).toHaveCount(0);
+  await reload(room,0,{claimTurn:false});
+  await modal.getByRole('button',{name:stop?'End movement for this turn':'Suffer 1 Damage',exact:true}).click();
+  const settled={...waiting,hp:before.hp-Number(!stop),stopped:stop,
+   site:{resolved:true,receipt:{location:'L009',hero:'Garruk',round:1},searches:0}};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(settled);
+  if(stop){
+   await site.click();
+   await expect.poll(()=>owner.evaluate(()=>g.adventureLog.some(line=>typeof line==='string'&&/Movement has ended/.test(line)))).toBe(true);
+   expect(await snapshot(owner)).toEqual(settled);
+   await finishRound(room);
+   await expect.poll(()=>snapshot(owner)).toMatchObject({round:2,stopped:false,position:before.position});
+  }
+  await site.click();
+  await expect.poll(()=>snapshot(owner)).toMatchObject({position:{x:1,y:0},hp:settled.hp,stopped:false});
+  expect(prompts).toEqual([]);
+  await info.attach('l009-loose-stones-reveal',{body:JSON.stringify({before,waiting,settled,moved:await snapshot(owner)}),contentType:'application/json'});
  }finally{await room.close();}
 });
 
