@@ -29,8 +29,8 @@ function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{nam
   if(bloomward)g.partyQuestItems=['LT173'];
   if(blightMove){g.lyra.x=1;Object.assign(g.tiles['0,0'],{revealed:true,visited:false,enc:true});}
   if(physicalDiscard){
-   g.lyraHand=['blight-first-copy','blight-second-copy'].map(uid=>({id:'H002-001',uid,name:'Quick Slash',cost:1,speed:'Action'}));
-   g.heroHand=[{id:'H001-001',uid:'blight-other-hero',name:'Slash',cost:1,speed:'Action'}];
+   g.lyraHand=['blight-first-copy','blight-second-copy'].map(uid=>({id:'H002-001',uid,name:'Quick Strike',cost:1,speed:'Action'}));
+   g.heroHand=[{id:'H001-001',uid:'blight-other-hero',name:'Shield Bash',cost:1,speed:'Action'}];
   }
   for(const tile of Object.values(g.tiles))tile.enemies=[];
  }

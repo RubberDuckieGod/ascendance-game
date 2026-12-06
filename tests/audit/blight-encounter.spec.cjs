@@ -141,12 +141,28 @@ async function discardBlightCard(page,uid){
  expect(buttonName).toBeTruthy();
  await blightPicker(page).getByRole('button',{name:buttonName,exact:true}).click();
 }
-async function drawAndResolve(page,severity,{discardUid,noEffect=false,peer}={}){
+function blightSurvivalPicker(page){
+ return page.getByRole('dialog',{name:'Too Angry to Fall',exact:true});
+}
+async function answerBlightSurvival(page,accept){
+ const button=blightSurvivalPicker(page).getByRole('button',{
+  name:accept?'Play Too Angry to Fall (1 Action)':'Decline Reaction',exact:true,
+ });
+ await button.click();
+}
+async function drawAndResolve(page,severity,{discardUid,noEffect=false,peer,survival}={}){
  await draw(page,severity);
  await expect(page.locator('#resolveEnc')).toBeEnabled();await page.locator('#resolveEnc').click();
  if(peer&&discardUid)await expect(blightPicker(peer)).toHaveCount(0);
  if(discardUid)await discardBlightCard(page,discardUid);
  if(noEffect)await blightPicker(page).getByRole('button',{name:'Resolve without discarding',exact:true}).click();
+ if(survival){
+  const chooser=blightSurvivalPicker(survival.page);
+  await expect(chooser).toContainText('Blight Spores would reduce Garruk to 0 Health.');
+  if(survival.page!==page)await expect(blightSurvivalPicker(page)).toHaveCount(0);
+  await survival.beforeAnswer?.();
+  await answerBlightSurvival(survival.page,survival.accept);
+ }
  try{await page.waitForFunction(()=>!pEnc,null,{timeout:10000})}
  catch(error){const detail=await page.evaluate(()=>({runtime:!!window.ascBlightEncounter33624,pending:pEnc?.card?.id,log:g.adventureLog.slice(0,4),rejections:blightPackets.filter(m=>m.type.endsWith('_REJECTED')).slice(-4).map(m=>({type:m.type,reason:m.data?.reason}))}));throw Error(`${error.message}\nBlight resolution diagnostic: ${JSON.stringify(detail)}`)}
 }
@@ -371,8 +387,9 @@ test('Blight Spores: the same browser can resolve another Encounter after a serv
  }finally{await info.attach('blight-actual-effects',{body:JSON.stringify(measured),contentType:'application/json'});await info.attach('isolated-blight-server',{body:server.log(),contentType:'text/plain'});if(room)await room.close();await server.close()}
 });
 
-for (const severity of [4,7]) {
- test(`H012-014 Too Angry to Fall observes the actual EN061 Severity ${severity} damage rule`, async ({browser}, info) => {
+for(const [severity,accept] of [[4,true],[4,false],[7,true]]){
+ const usesCard=severity===4&&accept;
+ test(`H012-014 Too Angry to Fall observes the actual EN061 Severity ${severity} damage rule${accept?'':' when declined'}`, async ({browser}, info) => {
   const server = await isolatedServer();
   let room;
   try {
@@ -383,13 +400,17 @@ for (const severity of [4,7]) {
    const page=room.pages[0],before=await snapshot(page);
    const card=await page.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-014'));
    expect(before.heroes.Garruk.hp).toBe(1);
-   await drawAndResolve(page,severity);
+   const survival=severity===4?{page,accept,beforeAnswer:async()=>{
+    expect(await snapshot(page)).toEqual(before);
+   }}:undefined;
+   await drawAndResolve(page,severity,{survival});
+   await expect(blightSurvivalPicker(page)).toHaveCount(0);
    const after=await snapshot(page);
    const receipt=await page.evaluate(()=>g.tooAngryToFall1061||null);
    await info.attach('exact-encounter-damage-and-card-payment',{
     body:JSON.stringify({before,after,card,receipt,dialogs:room.dialogs}),contentType:'application/json',
    });
-   if(severity===4){
+   if(usesCard){
     expect(after.heroes.Garruk).toMatchObject({hp:1,actions:before.heroes.Garruk.actions-1,
      hand:before.heroes.Garruk.hand.filter(uid=>uid!==card.uid),discard:[...before.heroes.Garruk.discard,card.uid]});
     expect(receipt).toMatchObject({cardId:'H012-014',cardUid:card.uid,sourceId:'EN061',before:1,damage:1,health:1,cost:1});
@@ -399,7 +420,7 @@ for (const severity of [4,7]) {
    }
    expect(after.herbCount).toBe(1);
    expect(after.discard).toBe(1);
-   expect(room.dialogs.filter(dialog=>dialog.message.includes('Too Angry to Fall'))).toHaveLength(severity===4?1:0);
+   expect(room.dialogs.filter(dialog=>dialog.message.includes('Too Angry to Fall'))).toEqual([]);
    expect(room.errors).toEqual([]);
   }finally{
    if(room)await room.close();
@@ -420,7 +441,10 @@ test('H012-014 Too Angry to Fall pays the owned EN061 Reaction in the room and s
   const page=room.pages[0],before=await savedSnapshot(page);
   const card=await page.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-014'));
   expect(before.heroes.Garruk.hp).toBe(1);
-  await drawAndResolve(page,4);
+  await drawAndResolve(page,4,{survival:{page,accept:true,beforeAnswer:async()=>{
+   expect(await savedSnapshot(page)).toEqual(before);
+   expect(room.resolveCommands).toEqual([]);
+  }}});
   const committed=await canonical(page);
   const after=inspectBlight(committed);
   expect(after.heroes.Garruk).toMatchObject({hp:1,actions:before.heroes.Garruk.actions-1,
@@ -433,7 +457,7 @@ test('H012-014 Too Angry to Fall pays the owned EN061 Reaction in the room and s
   expect(inspectBlight(rejoined)).toEqual(after);
   expect(rejoined.tooAngryToFall1061).toEqual(committed.tooAngryToFall1061);
   expect(server.savedState(room.code).game.tooAngryToFall1061).toEqual(committed.tooAngryToFall1061);
-  expect(room.dialogs.filter(dialog=>dialog.message.includes('Too Angry to Fall'))).toHaveLength(1);
+  expect(room.dialogs.filter(dialog=>dialog.message.includes('Too Angry to Fall'))).toEqual([]);
   expect(room.errors).toEqual([]);
   await info.attach('owned-encounter-reaction-saved-state',{
    body:JSON.stringify({before,after,receipt:committed.tooAngryToFall1061,dialogs:room.dialogs}),contentType:'application/json',
@@ -454,21 +478,17 @@ for(const scenario of [
  let room;
  try{
   room=await setup(browser,server,'online two clients',{bystanderGarruk:true,bystanderConditions:scenario.conditions,severity:6});
-  const [actor,owner]=room.pages,prompts=[[],[]];
-  for(const [i,page] of room.pages.entries()){
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){
-     prompts[i].push(dialog.message());return i===1&&scenario.accept?dialog.accept():dialog.dismiss();
-    }
-    return dialog.dismiss();
-   });
-  }
+  const [actor,owner]=room.pages;
   const before=await savedSnapshot(actor),uid=await owner.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-014').uid);
   expect(before.heroes.Garruk).toMatchObject({hp:1,x:0,y:0,actions:3});
-  await drawAndResolve(actor,6);
+  const survival=scenario.offered?{page:owner,accept:scenario.accept,beforeAnswer:async()=>{
+   expect(await savedSnapshot(actor)).toEqual(before);
+   expect(room.resolveCommands).toEqual([]);
+  }}:undefined;
+  await drawAndResolve(actor,6,{survival});
+  await expect(blightSurvivalPicker(owner)).toHaveCount(0);
   const game=server.savedState(room.code).game,after=inspectBlight(game),played=scenario.offered&&scenario.accept;
-  expect(prompts.map(group=>group.length)).toEqual([0,Number(scenario.offered)]);
+  expect(room.dialogs.filter(dialog=>dialog.message.includes('Too Angry to Fall'))).toEqual([]);
   expect(after.heroes.Rowan.hp).toBe(before.heroes.Rowan.hp-1);
   expect(after.heroes.Garruk.hp).toBe(played||!scenario.offered?1:0);
   expect(after.heroes.Garruk.actions).toBe(played?2:scenario.offered?0:3);
@@ -484,7 +504,7 @@ for(const scenario of [
   const at=await actor.evaluate(command=>{const at=blightPackets.length;mpSend('EXPLORATION_COMMAND',command);return at},command);
   await actor.waitForFunction(({at,id})=>blightPackets.slice(at).some(packet=>packet.type==='EXPLORATION_COMMAND_ACK'&&packet.data?.id===id&&packet.data?.duplicate),{at,id:command.id});
   expect(inspectBlight(server.savedState(room.code).game)).toEqual(after);
-  await info.attach('blight-bystander-authority',{body:JSON.stringify({before,after,prompts,receipt:game.tooAngryToFall1061}),contentType:'application/json'});
+  await info.attach('blight-bystander-authority',{body:JSON.stringify({before,after,dialogSource:scenario.offered?'Garruk':null,receipt:game.tooAngryToFall1061}),contentType:'application/json'});
   expect(room.errors).toEqual([]);
  }finally{if(room)await room.close();await server.close()}
 });
@@ -498,6 +518,7 @@ test('H012-014 bystander Blight Spores resumes an accepted choice after the init
   await owner.evaluate(()=>{
    const receive=mpHandleMessage;
    mpHandleMessage=function(message){if(message.type==='BLIGHT_GARRUK_CHOICE_OFFER1061'){window.heldBystanderChoice=message;return}return receive.apply(this,arguments)};
+   window.releaseBystanderChoice=()=>receive.call(window,window.heldBystanderChoice);
   });
   await draw(actor,6);
   await actor.locator('#resolveEnc').click();
@@ -517,7 +538,8 @@ test('H012-014 bystander Blight Spores resumes an accepted choice after the init
   await owner.waitForFunction(at=>blightPackets.slice(at).some(packet=>
    packet.type==='PARTY_ROSTER'&&packet.data?.heroes?.includes('Garruk')&&!packet.data.heroes.includes('Rowan')
   ),beforeDisconnect);
-  await owner.evaluate(challenge=>mpSend('BLIGHT_GARRUK_CHOICE_RESPONSE1061',{challenge,accept:true}),challenge);
+  await owner.evaluate(()=>window.releaseBystanderChoice());
+  await answerBlightSurvival(owner,true);
   await expect.poll(()=>server.savedState(room.code).blightGarrukOffer1061.accepted).toBe(true);
   const approved=server.savedState(room.code);
   const pending=intact.explorationAuthority3305.pendingByHero.Rowan;
