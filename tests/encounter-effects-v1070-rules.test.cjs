@@ -686,6 +686,20 @@ test('EN004 records an exact bound Wolf or Dire Wolf defeat and discards one cho
  }
 });
 
+test('EN004 can discard an exact crafted physical Consumable without spending its use effect',()=>{
+ const encounter=card('EN004'),g=play(fixture(encounter),pending(encounter,1)).game;
+ const [source]=g.tiles['0,0'].enemies;
+ g.inventory.Aldric=['LT192','LT193','LT194'].map(id=>({id,key:'loot:'+id,kind:'loot',qty:1}));
+ const offered=E.wolfPackConsumables(g,'Aldric');
+ assert.deepEqual(offered.map(({name})=>name),['Owlbear Fletching Bundle','Goblinbane Oil','Warg-Hunter Salve']);
+ S.heroDamage(g,'Aldric',g.hp);
+ const current=E.beginWolfPackLoss(g,'Aldric',source,{hpBefore:1,hitId:'wolf/crafted'});
+ assert.deepEqual(E.discardWolfPackConsumable(g,'Aldric',current.id,offered[2].id),{discarded:'LT194'});
+ assert.deepEqual(g.inventory.Aldric.map(({id})=>id),['LT192','LT193']);
+ assert.deepEqual(g.lootDiscard,['LT194']);
+ assert.equal(g.wargHunterSalve1061,undefined);
+});
+
 test('EN004 recognizes an older active physical Wolf token and offers nothing without a carried Consumable',()=>{
  const encounter=card('EN004'),g=play(fixture(encounter),pending(encounter,1)).game;
  const [source]=g.tiles['0,0'].enemies;

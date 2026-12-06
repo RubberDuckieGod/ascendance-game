@@ -138,9 +138,14 @@ const beastmasterLootTags={
 const beastRows=g=>Object.values(g?.[beastRewardKey]||{});
 const beastCombatActive=g=>beastRows(g).some(row=>row.stage==='combat');
 const wolfPackLossField='wolfPackDefeatLosses1061';
+const craftedConsumables=typeof module==='object'&&module.exports?[
+ {id:require('./owlbear-fletching-1061.js').itemId,name:'Owlbear Fletching Bundle',consumable:true},
+ require('./goblinbane-oil-1061.js').definition,
+ require('./warg-hunter-salve-1061.js').definition,
+]:[];
 function wolfPackConsumables(g,hero){
  return (g.inventory?.[hero]||[]).flatMap((item,index)=>{
-  const def=LOOT[item.id],qty=Number(item.qty);
+  const def=globalThis.lootById?.(item.id)||LOOT[item.id]||craftedConsumables.find(row=>row.id===item.id),qty=Number(item.qty);
   if(item.kind!=='loot'||def?.consumable!==true||!Number.isSafeInteger(qty)||qty<1)return [];
   return [{id:item.instanceId?`instance:${item.instanceId}`:item.key||`loot:${item.id}:${index}`,name:def.name,qty,index}];
  });

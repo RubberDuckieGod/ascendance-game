@@ -551,6 +551,9 @@ test('EN004 solo Wolf defeat waits for Aldric to discard one named physical Cons
  expect(fresh).toMatchObject({hp:1,stock:['LT080'],held:[['LT001',2],['LT002',1],['LT079',1]],discard:[],loss:[]});
  await expect(page.locator('#pass32521')).toBeEnabled();
  await page.locator('#pass32521').click();
+ const defense=page.locator('#reactionOverlay');
+ await expect(defense).toContainText('Wolf is attacking Aldric');
+ await defense.getByRole('button',{name:'Decline',exact:true}).click();
  const picker=page.getByRole('dialog',{name:'Wolf Pack — Discard a Consumable',exact:true});
  await expect(picker).toBeVisible();
  await expect(picker.getByRole('button')).toHaveCount(2);
