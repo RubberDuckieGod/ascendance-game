@@ -99,12 +99,13 @@ function locationLootFilter(tile,sourceTags=[]){
  const tags=new Set(lootLocationTags(tile,sourceTags).map(value=>String(value).toLowerCase()));
  return (def,id)=>!!def&&!def.quest&&!def.rewardOnly&&(def.tags.some(tag=>tags.has(String(tag).toLowerCase()))||id==='LT139'&&forgottenKingCrownSource(tile));
 }
+const goblinCampLootFilter=(tile,severityBand)=>locationLootFilter(tile,severityBand===2?['Goblin Camp']:[]);
 function dragonHoardEncounterReady(g,p){
  if(p?.card?.id!=='EN009'||!supports(p))return false;
  const origin=p.origin||pos(g,p.hero),tile=g.tiles?.[at(origin)];
  if(!tile)return false;
- const matches=locationLootFilter(tile);
- return (g.lootDeck||[]).find(id=>matches(LOOT[id]))==='LT153';
+ const severityBand=band(p),matches=goblinCampLootFilter(tile,severityBand),count=severityBand===2?2:1;
+ return (g.lootDeck||[]).filter(id=>matches(LOOT[id],id)).slice(0,count).includes('LT153');
 }
 const body=(g,h)=>S.body(g,h),pos=(g,h)=>S.position(g,h),at=p=>p?.x+','+p?.y;
 const living=g=>(g.partyHeroes||[]).filter(h=>Number(body(g,h)?.hp)>0);
@@ -1083,7 +1084,24 @@ function resolve(current,p,choices={},env={}){
     }
     break;
    }
-   case 'EN009':loot(actor);if(n===2)item(actor);if(n===3){equip(actor,'Common');spawn('E011');const e=t.enemies.at(-1);e.encounterFirstAttack1070=1;}break;
+   case 'EN009':{
+    const matches=goblinCampLootFilter(t,n);
+    take(actor,matches);
+    if(n===2)take(actor,matches);
+    if(n===3){
+     const equipmentRules=firstVisitRules(),stock=equipmentRules.ordinaryRewardEquipment(g);
+     if(stock.length){
+      const picked=stock[Math.floor(ctx.random()*stock.length)];
+      const name=merchantRules()?.definition?.(picked.id,'equipment')?.name||picked.id;
+      const holder=hero('goblin-camp-equipment:'+picked.id,`Choose which Hero takes ${name}.`);
+      const reward=equipmentRules.drawRewardEquipment(g,holder,()=>0,[picked]);
+      if(reward.error)throw reward;
+      log(`${holder} gains ${name}.`);
+     }else log('No eligible Equipment Card remains.');
+     spawn('E011',1,k,enemy=>{enemy.encounterFirstAttack1070=1;});
+    }
+    break;
+   }
    case 'EN010':{
     if(n===1){
      const targets=[];

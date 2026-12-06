@@ -3181,6 +3181,65 @@ for(const site of [
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+for(const severity of [5,7])test(`EN009 actual hosted Severity ${severity} settles its finite Loot and Equipment separately`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-goblin-camp-')),port=await freePort(),game=fixture(),clients=[];
+ const room='ABANDONED-CAMP',file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001'});
+ game.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enc:true,
+  revealed:true,visited:false,revealResolved:true,enemies:[]};
+ const printed=regionalEncounterCards.catalog(game).find(card=>card.id==='EN009');
+ game.encDeck=[{...printed,uid:'goblin-camp-physical',fixedSeverity:severity}];
+ game.encDiscard=[];game.activeEncounter320=null;game.inventory.Aldric=[];game.inventory.Lyra=[];
+ game.lootDeck=['LT017','LT073','LT006','LT001'];
+ game.equipmentDecks={Rare:['EQ005'],'Mythic Artifact':['EQ076']};
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ let child,actor,peer;
+ const open=async()=>{
+  child=await start(dir,port);actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');
+  clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ };
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ await open();
+ assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:0,y:0,hero:'Aldric'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;
+ assert.equal(pending.card.uid,'goblin-camp-physical');assert.equal(pending.severity,severity);
+ const command={id:'settle-goblin-camp',encounterSerial33621:pending.encounterSerial33621,
+  ...(severity===7?{encounterChoices1070:{'goblin-camp-equipment:EQ005':'Lyra'}}:{})};
+ const before=read();
+ assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+ if(severity===7){
+  const unchosen=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'camp-recipient-required',encounterChoices1070:{}});
+  assert.equal(unchosen.type,'EXPLORATION_COMMAND_REJECTED');assert.match(unchosen.data.reason,/Choose which Hero takes/);
+  assert.deepEqual(read(),before);
+ }
+ const blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const failed=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/i);
+  assert.deepEqual(read(),before);
+  assert.deepEqual((await peer.canonical()).data.game.lootDeck,before.game.lootDeck);
+ }finally{fs.rmdirSync(blocker);}
+ const settled=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ const repeat=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+ assert.ok(repeat.type==='EXPLORATION_COMMAND_REJECTED'||repeat.data.duplicate);
+ const verify=state=>{
+  assert.deepEqual(state.lootDeck,severity===5?['LT017','LT001']:['LT017','LT073','LT006']);
+  assert.deepEqual(state.inventory.Aldric.map(item=>item.id),severity===5?['LT073','LT006']:['LT001']);
+  assert.deepEqual(state.inventory.Lyra.map(item=>item.id),severity===7?['EQ005']:[]);
+  assert.deepEqual(state.equipmentDecks,severity===7?{Rare:[],'Mythic Artifact':['EQ076']}:game.equipmentDecks);
+  assert.deepEqual(state.encDiscard.map(card=>card.uid),['goblin-camp-physical']);
+  assert.deepEqual(state.tiles['0,0'].enemies.map(enemy=>[enemy.enemyId??enemy.workbookId,enemy.encounterFirstAttack1070]),
+   severity===7?[['E011',1]]:[]);
+ };
+ verify(read().game);
+ actor.close();peer.close();await stop(child);await open();
+ verify((await peer.canonical()).data.game);
+});
+
 const goblinKingEvidenceStronghold={id:'L019',name:'Goblin War Camp',terrain:'Camp',traits:['Outdoor','Goblin Stronghold']};
 for(const scenario of [
  {site:fortressSearchSite,quest:'Q010',event:'WE004',finale:true},

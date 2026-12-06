@@ -270,6 +270,26 @@ test('Warg Hunt earns the single physical Beast Heart and pays the Greataxe or W
  verifySalveHit(await page.evaluate(salveFightState));
 });
 
+test('EN009 pays two source-matched Loot cards at the actual Forest Path First Visit',async({page},info)=>{
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+ await page.evaluate(stageBeastEncounter,{id:'EN009',severity:5,loot:['LT017','LT073','LT006','LT001'],carried:[]});
+ await page.locator('.tile[data-key="1,0"] .tname').click();
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN009');
+ await expect(page.locator('#encEffect')).toHaveText('Draw 2 source-matched Loot cards.');
+ await page.locator('#resolveEnc').click();
+ const read=()=>page.evaluate(()=>({pending:pEnc?.card?.id??null,actions:g.actions,site:g.tiles['1,0'].visited,
+  deck:g.lootDeck,inventory:g.inventory.Aldric.map(item=>item.id),discard:g.encDiscard.map(card=>card.id)}));
+ const result={pending:null,actions:2,site:true,deck:['LT017','LT001'],inventory:['LT073','LT006'],discard:['EN009']};
+ await expect.poll(read).toEqual(result);
+ const save=await page.evaluate(()=>buildSaveFile('Abandoned Goblin Camp paid Loot'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+ await page.evaluate(saved=>{lobbySetMultiplayerControls('local','LOCAL-EN009','Aldric');applyLoadedSave(saved);lobbyClose()},save);
+ await expect.poll(read).toEqual(result);
+ await info.attach('goblin-camp-physical-loot',{body:JSON.stringify(result),contentType:'application/json'});
+});
+
 test('Spider Webs draws both stocked Venom Sacs after its high-Severity battle and crafts Venomfang',async({page})=>{
  await openEncounter(page,'EN012',5,['LT084','LT084','LT087'],[['LT064',1],['EQ038',1]]);
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E022','E022']);
