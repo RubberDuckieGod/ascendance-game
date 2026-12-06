@@ -12337,6 +12337,137 @@ test('Tideglass Storm Surge cancellation persists through an authenticated round
 });
 
 
+const cryptArrowsSite={id:'L080',name:'Ossuary',terrain:'Crypt',traits:['Underground','Crypt']};
+const plazaArrowsSite={id:'L082',name:'Buried Plaza',terrain:'Ruins',traits:['Underground','Buried City']};
+const surfaceArrowsSite={id:'L017',name:'Fallen Watchtower',terrain:'Ruins',traits:['Outdoor','Ruins']};
+function seedArrowsEvidence(g,site,{fixedSeverity,activeEvent='WE007'}={}){
+ const deck=require('../public/encounter-deck-rules-33624.js');
+ Object.assign(g.campaign,{currentQuest:'Q019',activeEvent,questStatus:{Q019:'Available'}});
+ Object.assign(g.tiles['0,0'],{...site,enc:true,visited:false,enemies:[]});
+ const card=deck.catalog(g).find(row=>row.id==='EN040');
+ assert.ok(card,'Campaign II includes the printed EN040 card');
+ g.encDeck=[{...card,...(fixedSeverity===undefined?{}:{fixedSeverity})}];
+}
+const arrowsDraw=(actor,origin={x:0,y:0},worldModifier=73)=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+ source:'First Visit',origin:{...origin,hero:actor.hero},worldModifier,
+});
+const arrowsCombat=g=>Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN040');
+
+test('EN040 WE007 authenticates the rolled die at qualifying Locations and leaves fixed Severity intact',async()=>{
+ for(const [site,worldModifier,activeEvent] of [
+  [cryptArrowsSite,1],
+  [plazaArrowsSite,1],
+  [surfaceArrowsSite,0],
+  [cryptArrowsSite,0,'WE006'],
+ ]){
+  const {a,b}=await room('E041',{setup:g=>seedArrowsEvidence(g,site,{activeEvent})});
+  const draw=await arrowsDraw(a);
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending;
+  assert.equal(pending.card.id,'EN040');
+  assert.equal(pending.severityMode,'rolled');
+  assert.ok(Number.isInteger(pending.baseRoll)&&pending.baseRoll>=1&&pending.baseRoll<=6);
+  assert.equal(pending.worldModifier,worldModifier);
+  assert.equal(pending.severity,pending.baseRoll+worldModifier);
+  assert.equal(pending.fixedSeverity,null);
+  const visible=(await b.canonical()).data.explorationAuthority3305.pendingByHero.Lyra;
+  assert.deepEqual(visible,pending);
+ }
+ for(const [fixedSeverity,roster] of [
+  [2,['E041']],[4,['E041','E041']],[5,['E041','E041','E040']],[7,['E041','E041','E044']],
+ ]){
+  const {a,b}=await room('E041',{setup:g=>seedArrowsEvidence(g,cryptArrowsSite,{fixedSeverity})});
+  const draw=await arrowsDraw(a);
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending;
+  assert.deepEqual([pending.severityMode,pending.baseRoll,pending.worldModifier,pending.severity],
+   ['fixed',null,0,fixedSeverity]);
+  const resolve=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+  assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+  const game=(await b.canonical()).data.game,arrivals=game.tiles['0,0'].enemies,combat=arrowsCombat(game);
+  assert.deepEqual(arrivals.map(W.enemyId),roster);
+  assert.deepEqual(combat.enemyIds,arrivals.map(enemy=>enemy.roomEnemyId3301));
+  assert.equal(combat.stage,'combat');
+  assert.equal(combat.severity,fixedSeverity);
+  assert.equal(combat.reward,undefined);
+ }
+});
+
+test('EN040 stays in the deck at Road and cannot be drawn from an unentered Crypt',async()=>{
+ const {a,b}=await room('E041',{setup(g){
+  seedArrowsEvidence(g,{id:'L003',name:'Old Road',terrain:'Road',traits:['Outdoor']});
+  Object.assign(g.tiles['1,0'],{...cryptArrowsSite,enc:true,visited:false});
+ }});
+ assert.match((await arrowsDraw(a)).data.reason,/No eligible Travel Encounter/);
+ assert.match((await arrowsDraw(a,{x:1,y:0})).data.reason,/Enter the revealed Location/);
+ const state=(await b.canonical()).data;
+ assert.deepEqual(state.game.encDeck.map(card=>card.id),['EN040']);
+ assert.equal(state.explorationAuthority3305?.pendingByHero.Lyra,undefined);
+});
+
+test('EN040 earns one source-matched Loot after paid Basic Attacks defeat its bound Crypt Archer',async()=>{
+ const hero='Aldric',Attack=require('../public/enemy-hero-attack-v1074.js');
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',setup(g,other){
+  seedArrowsEvidence(g,cryptArrowsSite,{fixedSeverity:2});
+  g.equipped[hero]={Weapon:'EQ004',Accessory:[]};
+  g.tiles['2,0'].enemies=[other];
+  g.lootDeck=['LT052','LT068','LT068'];
+ }});
+ const draw=await arrowsDraw(a);
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;
+ const resolve=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+ let game=(await b.canonical()).data.game;
+ const cryptArcher=game.tiles['0,0'].enemies[0],enemyId=cryptArcher.roomEnemyId3301;
+ const other=game.tiles['2,0'].enemies[0];
+ assert.equal(W.enemyId(cryptArcher),'E041');
+ assert.ok(other.hp>0);
+ assert.deepEqual(arrowsCombat(game).enemyIds,[enemyId]);
+ const stock=['LT052','LT068','LT068'];
+ assert.deepEqual(game.lootDeck,stock);
+ assert.deepEqual(game.inventory[hero],[]);
+ const options={attackerId:hero,attackerKind:'hero',weaponAttack:true,weaponId:'EQ004'};
+ const damage=Attack.preview(game,hero,{key:'0,0'},{enemy:cryptArcher}).attackValue-W.effectiveEnemyArmor(game,cryptArcher,options);
+ assert.equal(damage,3);
+ assert.equal(cryptArcher.hp,9);
+ const startingActions=S.body(game,hero).actions;
+ assert.ok(startingActions>=3);
+ for(const strike of [1,2,3]){
+  const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+  assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+  const before=(await a.canonical()).data.game;
+  const hit=damagePacket(before,damage,options,enemyId);
+  const cmd={id:'EN040-PAID-ATTACK-'+strike,changes:hit.changes,enemyEvents1074:[hit.event]};
+  const ack=await a.rpc('COMBAT_COMMAND','',cmd);
+  assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+  game=(await b.canonical()).data.game;
+  assert.equal(game.tiles['2,0'].enemies[0].hp,other.hp);
+  assert.equal(S.body(game,hero).actions,startingActions-strike);
+  if(strike<3){
+   assert.equal(game.tiles['0,0'].enemies[0].hp,cryptArcher.hp-damage*strike);
+   assert.equal(arrowsCombat(game).stage,'combat');
+   assert.deepEqual(game.lootDeck,stock);
+   assert.deepEqual(game.inventory[hero],[]);
+  }else{
+   assert.deepEqual(game.tiles['0,0'].enemies,[]);
+   assert.equal(arrowsCombat(game).stage,'resolved');
+   assert.deepEqual(arrowsCombat(game).reward,{hero,itemId:'LT068'});
+   assert.deepEqual(game.lootDeck,['LT052','LT068']);
+   assert.deepEqual(game.inventory[hero],[{key:'loot:LT068',kind:'loot',id:'LT068',qty:1}]);
+   assert.deepEqual(game.inventory.Lyra,[]);
+   assert.equal((await a.rpc('COMBAT_COMMAND','',cmd)).data.duplicate,true);
+  }
+ }
+ a.ws.terminate();
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const rejoined=(await resumed.canonical()).data.game;
+ assert.deepEqual(arrowsCombat(rejoined),arrowsCombat(game));
+ assert.deepEqual(rejoined.lootDeck,game.lootDeck);
+ assert.deepEqual(rejoined.inventory,game.inventory);
+});
+
 test('Arrows of the Dead creates canonical arrivals, spends the actual Ward once, and supports rollback and rejoin',async()=>{
  const EncounterDeck=require('../public/encounter-deck-rules-33624.js'),Ward=require('../public/arcane-ward-1061.js');
  const card={id:'H004-019',uid:'en040-ward-card',name:'Arcane Ward',cost:2,speed:'Action'};

@@ -3765,7 +3765,9 @@ function encounterSeverityResolution(source,origin={},card=null){
  let explicit=origin.fixedSeverity??origin.severity??card?.fixedSeverity??card?.severity,
      fixed=normalizeFixedEncounterSeverity(explicit);
  if(fixed!==null){return {mode:'fixed',severity:fixed,baseRoll:null,modifier:0,label:`Fixed Severity ${explicit}`}}
- let baseRoll=1+Math.floor(Math.random()*6),modifier=worldEncounterSeverityModifier(),severity=Math.max(1,baseRoll+modifier);
+ const arrows=card?.id==='EN040'&&window.ascMerchantTerrainRules33627;
+ const modifier=arrows?arrows.arrowsWorldModifier(g,g.tiles[key(origin.x,origin.y)]):worldEncounterSeverityModifier();
+ const baseRoll=1+Math.floor(Math.random()*6),severity=Math.max(1,baseRoll+modifier);
  return {mode:'rolled',severity,baseRoll,modifier,label:`Severity Roll ${baseRoll}${modifier?` ${modifier>0?'+':''}${modifier}`:''} = ${severity}`}
 }
 function questStatus(id){ensureCampaign();return g.campaign.questStatus[id]||'Available'}

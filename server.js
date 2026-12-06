@@ -10576,6 +10576,9 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const searchId=exploreCardKey3305(searchPending?.card);
  if(searchId==='SD073')index=encounterDeck33624.beastTerritoryDrawIndex(g.encDeck,index,
   deck=>merchantTerrain33627.eligibleEncounterIndex(deck,encounterLocation));
+ const arrows=encounterEffects1070.arrowsOfDead(g.encDeck[index]?.id);
+ if(arrows&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
+  return {error:'Enter the revealed Location before drawing Arrows of the Dead.'};
  const [card]=g.encDeck.splice(index,1),printedHazard=['EN007','EN010','EN021'].includes(card.id);
  if(merchantTerrain33627.regionalTerrainEncounter(card.id)){
   const [x,y]=encounterTileKey.split(',').map(Number);
@@ -10586,7 +10589,12 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  // Canonical Search continuations already include this saved roll modifier.
  const quietRoadBonus=fixed===null&&!searchPending?quietRoadRollBonus3305(g):0;
  const event=g.campaign?.activeEvent||'WE001';
- const worldModifier=printedHazard&&!searchPending?Number(event==='WE001'):Math.trunc(Number(cmd.worldModifier||0));
+ let worldModifier=printedHazard&&!searchPending?Number(event==='WE001'):Math.trunc(Number(cmd.worldModifier||0));
+ if(arrows){
+  const eventModifier=merchantTerrain33627.arrowsWorldModifier(g,encounterLocation);
+  if(!searchPending)worldModifier=eventModifier;
+  else if(searchId==='SD062'&&event==='WE007')worldModifier+=eventModifier;
+ }
  const mod=fixed===null?worldModifier+quietRoadBonus+scoutPatrol1061.takeRollBonus(g):0;
  if(quietRoadBonus)g.searchNextEncounterMod=0;
  if(fixed===null)scoutPatrol1061.forgetQuietRoadIncreases(g);

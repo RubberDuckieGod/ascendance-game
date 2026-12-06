@@ -378,6 +378,29 @@ function arrowsView(){
   archerIds:destination.enemies.map(enemy=>enemy.roomEnemyId3301),uses:g.divineResolve1061||[],deck:g.lootDeck,
   pending:pEnc?.card?.id,discard:g.encDiscard.map(card=>card.id),lastLog:g.adventureLog.slice(0,14)};
 }
+test('EN040 applies WE007 to an actual solo Travel roll when entering Ossuary',async({page},info)=>{
+ const wire=[];
+ await open(page,wire);
+ await page.evaluate(seedArrows,false);
+ await page.evaluate(()=>{delete g.encDeck[0].fixedSeverity});
+ await page.locator('.tile[data-key="1,0"] .tname').click();
+ await expect(page.locator('#encName')).toHaveText('Arrows of the Dead');
+ const roll=await page.evaluate(()=>({
+  event:g.campaign.activeEvent,card:pEnc.card.id,base:pEnc.baseRoll,modifier:pEnc.worldModifier,
+  severity:pEnc.severity,mode:pEnc.severityMode,origin:pEnc.origin,site:g.tiles['1,0'].id,
+ }));
+ expect(roll).toMatchObject({event:'WE007',card:'EN040',modifier:1,mode:'rolled',origin:{x:1,y:0},site:'L080'});
+ expect(Number.isInteger(roll.base)&&roll.base>=1&&roll.base<=6).toBe(true);
+ expect(roll.severity).toBe(roll.base+1);
+ await expect(page.locator('#severity')).toContainText(`d6 ${roll.base} +1 World Event`);
+ await page.locator('#resolveEnc').click();
+ const roster=roll.severity<=2?['E041']:roll.severity<=4?['E041','E041']:
+  ['E041','E041',roll.severity<=6?'E040':'E044'];
+ const settled=await page.evaluate(arrowsView);
+ expect(settled.enemies.map(([id])=>id)).toEqual(roster);
+ expect(settled.deck).toEqual(['LT002']);
+ await info.attach('Actual solo EN040 roll and roster',{body:JSON.stringify({roll,settled,wire}),contentType:'application/json'});
+});
 for(const online of [false,true])test(`Arrows of the Dead arrivals trigger Arcane Ward through authentic Travel in ${online?'two-client play':'solo play'}`,async({browser},info)=>{
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [vaelis,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
