@@ -126,7 +126,16 @@ async function startRoom(browser,server,{weapon,push=false,trophy=false,onDialog
   await Promise.all([open(wearer,server.url,onDialog),open(peer,server.url)]);
   await wearer.evaluate(({seed,weapon,push,trophy})=>{
    window.shieldFixtureInit=init;
-   init=function(){const out=shieldFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')(weapon,push,trophy);return out};
+   init=function(){
+    const originalRandom=Math.random;
+    let out;
+    // Leave the deck in order during Q013's starter grant so it cannot deal the shield first.
+    if(trophy)Math.random=()=>0.999999;
+    try{out=shieldFixtureInit.apply(this,arguments)}
+    finally{Math.random=originalRandom}
+    (0,eval)('('+seed+')')(weapon,push,trophy);
+    return out;
+   };
    init('Q013',['Aldric']);mpFreshNewGame32529=true;
   },{seed:seedSpikedEncounter.toString(),weapon,push,trophy});
   await connect(wearer,code,'Aldric');await connect(peer,code,'Lyra');
