@@ -1632,7 +1632,14 @@ for(const {id,carried,recipeName,product,craftTime,ingredients} of [
  await open(page);
  await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});
  await page.evaluate(materials=>{
-  for(const [id,,qty] of materials)g.inventory.Rowan.push({key:`loot:${id}`,kind:'loot',id,qty});
+  for(const [id,,qty] of materials){
+   for(let copy=0;copy<qty;copy++){
+    const index=g.lootDeck.indexOf(id);
+    if(index<0)throw Error(`Expected ${qty} printed copies of ${id} to stage the held ingredients.`);
+    g.lootDeck.splice(index,1);
+   }
+   g.inventory.Rowan.push({key:`loot:${id}`,kind:'loot',id,qty});
+  }
  },ingredients);
  await earnMountainEmber(page);
  const read=()=>page.evaluate(({recipeId,materials})=>{
