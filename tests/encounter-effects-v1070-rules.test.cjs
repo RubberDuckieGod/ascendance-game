@@ -646,6 +646,62 @@ test('Wolf Pack awards one available source-matched Wolf Pelt or Fang only after
  }
 });
 
+test('EN004 records an exact bound Wolf or Dire Wolf defeat and discards one chosen carried Consumable',()=>{
+ const encounter=card('EN004');
+ for(const [severity,type] of [[1,'E020'],[5,'E021']]){
+  const g=play(fixture(encounter),pending(encounter,severity)).game;
+  const source=g.tiles['0,0'].enemies.find(enemy=>enemy.workbookId===type);
+  const unrelated={...source,roomEnemyId3301:'unrelated-wolf'};
+  g.inventory.Aldric.push(
+   {key:'loot:LT002',kind:'loot',id:'LT002',qty:1},
+   {key:'loot:LT079',kind:'loot',id:'LT079',qty:1},
+   {key:'equipment:EQ005',kind:'equipment',id:'EQ005',qty:1},
+  );
+  g.inventory.Rowan=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:1}];
+  const first={hpBefore:1,hitId:`${type}/first`};
+  assert.equal(E.beginWolfPackLoss(g,'Aldric',source,first),null);
+  S.heroDamage(g,'Aldric',g.hp);
+  assert.equal(g.hp,0);
+  assert.equal(E.beginWolfPackLoss(g,'Aldric',unrelated,first),null);
+  assert.equal(E.beginWolfPackLoss(g,'Aldric',source,{...first,hpBefore:0}),null);
+  assert.equal(E.beginWolfPackLoss(g,'Rowan',source,first),null);
+  const offer=E.beginWolfPackLoss(g,'Aldric',source,first);
+  assert.equal(offer?.stage,'pending');
+  assert.deepEqual(E.wolfPackConsumables(g,'Aldric').map(({id,qty})=>[id,qty]),[['loot:LT001',2],['loot:LT002',1]]);
+  const restored=structuredClone(g),before=structuredClone(restored);
+  assert.deepEqual(E.pendingWolfPackLoss(restored,'Aldric'),offer);
+  assert.match(E.discardWolfPackConsumable(restored,'Rowan',offer.id,'loot:LT001').error,/defeated Hero/);
+  assert.match(E.discardWolfPackConsumable(restored,'Aldric',offer.id,'loot:LT079').error,/currently carried/);
+  assert.deepEqual(restored,before);
+  assert.deepEqual(E.discardWolfPackConsumable(restored,'Aldric',offer.id,'loot:LT001'),{discarded:'LT001'});
+  assert.deepEqual(restored.inventory.Aldric.map(({id,qty})=>[id,qty]),[['LT001',1],['LT002',1],['LT079',1],['EQ005',1]]);
+  assert.deepEqual(restored.inventory.Rowan,before.inventory.Rowan);
+  assert.deepEqual(restored.lootDiscard,['LT001']);
+  assert.deepEqual(restored.lootDeck,before.lootDeck);
+  assert.deepEqual(restored[E.beastRewardKey],before[E.beastRewardKey]);
+  assert.equal(E.pendingWolfPackLoss(restored,'Aldric'),null);
+  assert.equal(E.beginWolfPackLoss(restored,'Aldric',source,first),null);
+  assert.match(E.discardWolfPackConsumable(restored,'Aldric',offer.id,'loot:LT001').error,/current Wolf Pack discard/);
+  assert.deepEqual(restored.lootDiscard,['LT001']);
+ }
+});
+
+test('EN004 recognizes an older active physical Wolf token and offers nothing without a carried Consumable',()=>{
+ const encounter=card('EN004'),g=play(fixture(encounter),pending(encounter,1)).game;
+ const [source]=g.tiles['0,0'].enemies;
+ delete g[E.beastRewardKey];
+ S.heroDamage(g,'Aldric',g.hp);
+ const hit={hpBefore:1,hitId:'older-wolf/first'};
+ assert.equal(E.beginWolfPackLoss(g,'Aldric',{...source,encounterToken:'different physical card'},hit),null);
+ const offer=E.beginWolfPackLoss(g,'Aldric',source,hit);
+ assert.equal(offer?.pack,g.activeEncounter320.token);
+ const other=play(fixture(encounter),pending(encounter,1)).game;
+ other.inventory.Aldric=[{key:'loot:LT079',kind:'loot',id:'LT079',qty:1}];
+ S.heroDamage(other,'Aldric',other.hp);
+ assert.equal(E.beginWolfPackLoss(other,'Aldric',other.tiles['0,0'].enemies[0],hit),null);
+ assert.deepEqual(other.lootDiscard??[],[]);
+});
+
 test('Wolf Pack ignores unmatched Forest and Any stock even if no Wolf trophy remains',()=>{
  const merchant=require('../public/merchant-terrain-rules-33627.js');
  assert.equal(merchant.salePrice(merchant.definition('LT079','loot')),5);

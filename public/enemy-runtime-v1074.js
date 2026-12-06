@@ -2291,6 +2291,19 @@ async function standFirmEnemyDamage1061(game,en,target,before,after){
  await applyStandFirmEnemyPlan1061(game,en,plan,options(),{hit:{hitId:enemyHitId1061(en),heroHpBefore:before,heroHpAfter:after}});
  return true;
 }
+async function soloWolfPackDefeat1061(game,hero,enemy,hpBefore){
+ const rules=window.ascEncounterEffects1070,picker=window.ascGameChoice;
+ if(boundObjectiveRoom()||!rules?.beginWolfPackLoss||!picker)return;
+ const hitId=enemyHitId1061(enemy)||crypto.randomUUID();
+ const loss=rules.beginWolfPackLoss(game,hero,enemy,{hpBefore,hitId});
+ if(!loss)return;
+ const options=rules.wolfPackConsumables(game,hero).map(({id,name,qty})=>({id,label:name,description:`${qty} carried`}));
+ const item=await picker.choose({title:'Wolf Pack — Discard a Consumable',
+  message:`${heroDisplayName(hero)} must discard one carried Consumable before recovering.`,options,cancelLabel:null});
+ if(game!==G()||item===null)return;
+ const result=rules.discardWolfPackConsumable(game,hero,loss.id,item,{log});
+ if(result.error)throw Error(result.error);
+}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
  if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
@@ -2358,6 +2371,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
   if(mark)markEnemyHeroDamage(en,target.id,dealt);
   return {before,after,dealt};
  }
+ if(before>0&&after===0)await window.ascEnemyRuntime1074?.soloWolfPackDefeat1061?.(game,target.id,en,before);
  const equipmentReprisal=dealt>0&&queueStormwoven(game,en,target.id,before,after,true);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
  const reflectClaws=dealt>0&&after>0&&handles(en)&&W.enemyId(en)==='E028'&&
@@ -6099,6 +6113,7 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
 Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,finishBasicWandLightning1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
+window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;
 Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
 Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicDragonStrikeDecision1061});
 Object.assign(window.ascEnemyRuntime1074,{basicRecklessAssaultPlan1061,stageBasicRecklessAssault1061});

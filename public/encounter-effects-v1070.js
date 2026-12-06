@@ -128,6 +128,54 @@ const beastmasterLootTags={
 };
 const beastRows=g=>Object.values(g?.[beastRewardKey]||{});
 const beastCombatActive=g=>beastRows(g).some(row=>row.stage==='combat');
+const wolfPackLossField='wolfPackDefeatLosses1061';
+function wolfPackConsumables(g,hero){
+ return (g.inventory?.[hero]||[]).flatMap((item,index)=>{
+  const def=LOOT[item.id],qty=Number(item.qty);
+  if(item.kind!=='loot'||def?.consumable!==true||!Number.isSafeInteger(qty)||qty<1)return [];
+  return [{id:item.instanceId?`instance:${item.instanceId}`:item.key||`loot:${item.id}:${index}`,name:def.name,qty,index}];
+ });
+}
+function wolfPackEncounter(g,enemy){
+ if(!enemy||!['E020','E021'].includes(enemyRules()?.enemyId(enemy)))return null;
+ const member=enemy.roomEnemyId3301||enemy.enemyUid1074;
+ const bound=beastRows(g).find(row=>row.cardId==='EN004'&&row.stage==='combat'&&member&&row.enemyIds?.includes(member));
+ if(bound)return bound.id;
+ const active=g.activeEncounter320;
+ const hasRoster=active?.token&&beastRows(g).some(row=>row.cardId==='EN004'&&`ENC1070-${row.id}`===active.token);
+ return !hasRoster&&active?.id==='EN004'&&active.token&&enemy.encounterToken===active.token?active.token:null;
+}
+function wolfPackLosses(g){
+ const store=g?.[wolfPackLossField];
+ return store?.scope===R.scope(g)?store.rows:null;
+}
+function pendingWolfPackLoss(g,hero){
+ return Object.values(wolfPackLosses(g)||{}).find(row=>row.hero===hero&&row.stage==='pending')||null;
+}
+function beginWolfPackLoss(g,hero,enemy,{hpBefore,hitId}={}){
+ const pack=wolfPackEncounter(g,enemy),unit=body(g,hero);
+ if(!pack||!g.partyHeroes?.includes(hero)||!(Number(hpBefore)>0)||!unit||Number(unit.hp)!==0||
+    S.offBoard(unit)||typeof hitId!=='string'||!hitId||!wolfPackConsumables(g,hero).length)return null;
+ const id=JSON.stringify([pack,hero,hitId]);
+ const rows=wolfPackLosses(g)||(g[wolfPackLossField]={scope:R.scope(g),rows:{}}).rows;
+ const row=rows[id]??={id,hero,pack,stage:'pending'};
+ return row.stage==='pending'?row:null;
+}
+function discardWolfPackConsumable(g,hero,lossId,itemId,{log}={}){
+ const loss=wolfPackLosses(g)?.[lossId];
+ if(loss?.hero!==hero||loss.stage!=='pending'||Number(body(g,hero)?.hp)!==0)
+  return {error:'Resolve the current Wolf Pack discard for the defeated Hero.'};
+ const options=wolfPackConsumables(g,hero),option=options.find(row=>row.id===itemId);
+ if(!options.length){loss.stage='empty';return {discarded:null};}
+ if(!option)return {error:'Choose a Consumable currently carried by the defeated Hero.'};
+ const inventory=g.inventory[hero],item=inventory[option.index];
+ if(--item.qty===0)inventory.splice(option.index,1);
+ (g.lootDiscard??=[]).push(item.id);
+ loss.stage='resolved';loss.itemId=item.id;
+ const message=`Wolf Pack: ${hero} discards ${option.name} before recovering.`;
+ if(log)log(message);else (g.adventureLog??=[]).unshift(message);
+ return {discarded:item.id};
+}
 function beastEligibleLoot(g,row){
  const tile=g.tiles?.[row.tileKey];if(!tile)return [];
  const stock=typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):globalThis.ascMasterworksDowntime1061;
@@ -1375,5 +1423,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,pendingWolfPackLoss,beginWolfPackLoss,discardWolfPackConsumable,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });
