@@ -11,21 +11,27 @@ let busy=false,installed=false;
 const bystanderWaiters=new Map(),answeredBystanderOffers=new Map();
 function fail(message){log(`Blight Spores: ${message}`);if(typeof showLootNotice==='function')showLootNotice('Blight Spores not resolved',message);return {error:message}}
 function heroOf(p){return p.roomHero3300||p.hero||p.origin?.hero||controlledHero()}
-function cardZones(game,h){if(h==='Aldric')return {hand:game.heroHand||[],discard:game.heroDiscard||[]};if(h==='Lyra')return {hand:game.lyraHand||[],discard:game.lyraDiscard||[]};if(h==='Seraphine')return {hand:game.seraphineHand||[],discard:game.seraphineDiscard||[]};const st=game.heroRuntimeStates?.[h]||game.extraHeroes?.[h];return {hand:st?.hand||[],discard:st?.discard||[]}}
 function body(game,h){return h==='Aldric'?game:h==='Lyra'?game.lyra:h==='Seraphine'?game.seraphine:game.heroRuntimeStates?.[h]||game.extraHeroes?.[h]}
-function choose(p){
- const h=heroOf(p),plan=rules().preview(g,p,{}).plan,choice={};
- if(plan?.cureIgnored)return choice;
- if(plan?.requiresChoice||plan?.band===0){
-  const hand=plan?.hand||cardZones(g,h).hand;
-  if(hand.length){
-   const raw=prompt(`Blight Spores — choose 1 card to discard, or 0 for no effect:\n${hand.map((c,i)=>`${i+1}. ${c.name||c.id}`).join('\n')}`,'1');
-   if(raw===null)return {cancelled:true};
-   const n=Number(raw);if(!Number.isInteger(n)||n<0||n>hand.length)return {error:'Choose a listed card, or 0 for no effect.'};
-   if(n)choice.discardUid=String(hand[n-1].uid||'');else choice.noEffect=true;
-  }else choice.noEffect=true;
- }
- return choice;
+async function chooseBlightDiscard(p){
+ const {plan}=rules().preview(g,p,{});
+ if(!plan||plan.cureIgnored||plan.band!==0)return {};
+ if(!plan.hand.length)return {noEffect:true};
+ const hand=plan.hand.filter(card=>card.uid!=null&&String(card.uid));
+ const copies=new Map(),numbered=new Map();
+ for(const card of hand)copies.set(card.id,(copies.get(card.id)||0)+1);
+ const options=hand.map(card=>{
+  const copy=(numbered.get(card.id)||0)+1,total=copies.get(card.id);
+  numbered.set(card.id,copy);
+  return {id:`discard:${card.uid}`,label:card.name||card.id,
+   description:total>1?`${card.id} · Copy ${copy} of ${total}`:card.id};
+ });
+ options.push({id:'no-effect',label:'Resolve without discarding'});
+ const selected=await window.ascGameChoice.choose({title:'Blight Spores',message:'Choose one card to discard, or resolve without discarding.',
+  options,cancelLabel:'Keep Encounter pending'});
+ if(selected==null)return {cancelled:true};
+ if(selected==='no-effect')return {noEffect:true};
+ const card=hand.find(row=>`discard:${row.uid}`===selected);
+ return card?{discardUid:String(card.uid)}:{error:'Choose one listed card or resolve without discarding.'};
 }
 function renderPlan(){
  const panel=document.querySelector('#encPanel');let note=document.querySelector('#blightSeverityNote33624');
@@ -133,12 +139,18 @@ function applyPacket(packet){
 async function resolve(){
  if(busy)return {pending:true};if(!pEnc||pEnc.card?.id!=='EN061')return null;
  if(!rules()?.apply)return fail('Rules are still loading. Try again.');
- if(remote()&&(!mpConnected()||!mpJoinReady))return fail('Reconnect before resolving this Encounter.');
- const pending=pEnc,choice=choose(pending);if(choice.cancelled)return choice;if(choice.error)return fail(choice.error);
- const base={encounterSerial33621:pending.encounterSerial33621||g.mechanics33621?.encounterSerial,baseExploreSeq:window.ascendance3305?.().exploreSeq,baseResourceSeq:window.ascendance3312?.().resourceSeq,baseHeroSeq:window.ascendance3303?.().heroSeq};
- let staged=stage(pending,choice);if(staged.error)return fail(staged.error);
+ const live=g,initial=pEnc,hero=heroOf(initial),room=remote()?mpRoom:null,token=rules().token(live,initial);
+ if(remote()&&(!room||!mpConnected()||!mpJoinReady||mpRole!==hero))return fail('Reconnect as the resolving Hero before resolving this Encounter.');
+ const current=()=>g===live&&pEnc?.card?.id==='EN061'&&heroOf(pEnc)===hero&&rules().token(g,pEnc)===token&&
+  (!room||mpRoom===room&&mpRole===hero&&mpConnected()&&mpJoinReady);
  busy=true;
  try{
+  const choice=await chooseBlightDiscard(initial);
+  if(choice.cancelled||!current())return {cancelled:true};
+  if(choice.error)return fail(choice.error);
+  const pending=pEnc;
+  const base={encounterSerial33621:pending.encounterSerial33621||g.mechanics33621?.encounterSerial,baseExploreSeq:window.ascendance3305?.().exploreSeq,baseResourceSeq:window.ascendance3312?.().resourceSeq,baseHeroSeq:window.ascendance3303?.().heroSeq};
+  let staged=stage(pending,choice);if(staged.error)return fail(staged.error);
   let approval=null;
   if(staged.proof){
    const answer=await requestBystander(base,choice,staged.proof);

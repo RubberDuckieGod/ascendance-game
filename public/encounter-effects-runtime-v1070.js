@@ -51,30 +51,41 @@ function install(){
   const scouting=window.ascPartyResourceExtras1058,offer=scouting?.enemyScoutsOffer(g,pending);
   if(offer){
    if(busy)return {pending:true};
-   if(boundRoom()&&(!online()||pending.roomAuthority3305!==true||offer.owner!==mpRole)){
-    log('Reconnect as the searching Hero before choosing the Enemy Scouts draw.');return {pending:true};
+   const room=boundRoom()?mpRoom:null,hero=controlledHero();
+   if(hero!==offer.owner||room&&(!online()||pending.roomAuthority3305!==true||offer.owner!==mpRole)){
+    log(room?'Reconnect as the searching Hero before choosing the Enemy Scouts draw.':
+     'Return to the searching Hero before choosing the Enemy Scouts draw.');return {pending:true};
    }
    if(pending.truePaths33621?.chosen===null){
     log('Choose which True Paths roll to keep before settling Enemy Scouts.');return {pending:true};
    }
-   const options=[null,...offer.heroes];
-   const answer=prompt('Enemy Scouts — one Hero may draw 1 Hero card before setup.\n'+
-    options.map((hero,index)=>`${index+1}. ${hero?heroDisplayName(hero):'Decline the draw'}`).join('\n'),'1');
-   if(answer===null)return {pending:true};
-   const index=Number(answer)-1;
-   if(!Number.isInteger(index)||index<0||index>=options.length){log('Choose one listed Hero or decline.');return {pending:true}}
-   const recipient=options[index];
+   if(!window.ascGameChoice)return {pending:true};
+   const game=g,round=g.round,phase=g.phase,original=pending,serial=pending.encounterSerial33621;
+   const cardId=pending.card?.id,socket=room?mpSocket:null;
+   const current=()=>g===game&&g.round===round&&g.phase===phase&&controlledHero()===hero&&
+    (boundRoom()?mpRoom:null)===room&&!!pEnc&&pEnc.card?.id===cardId&&pEnc.encounterSerial33621===serial&&
+    pEnc.enemyScouts1061?.owner===hero&&(room?online()&&mpSocket===socket&&mpRole===hero&&
+     pEnc.roomAuthority3305===true&&pEnc.roomHero3300===hero:pEnc===original);
    busy=true;
    try{
-    if(online()){
-     const ack=await window.ascExplorationCommand33615(scouting.enemyScoutsOp,{
-      encounterSerial33621:pending.encounterSerial33621,recipient},true);
+    const picked=await window.ascGameChoice.choose({title:'Enemy Scouts',
+     message:'One Hero may draw 1 Hero card before setup.',
+     options:[...offer.heroes.map(id=>({id,label:heroDisplayName(id)})),{id:'decline',label:'Decline the draw'}]});
+    if(picked===null||!current()||pEnc.truePaths33621?.chosen===null)return {pending:true};
+    const latest=scouting.enemyScoutsOffer(g,pEnc);
+    if(!latest||latest.severity!==offer.severity||latest.count!==offer.count||
+       picked!=='decline'&&!latest.heroes.includes(picked))return {pending:true};
+    const recipient=picked==='decline'?null:picked;
+    pending=pEnc;
+    if(room){
+     const ack=await window.ascExplorationCommand33615(scouting.enemyScoutsOp,{encounterSerial33621:serial,recipient},true);
+     if(!current())return {pending:true};
      if(!ack||ack.rejected){log(ack?.reason||'The room did not save the Enemy Scouts choice.');return {pending:true}}
      applyEncounterAck(ack);
+     if(!current())return {pending:true};
      pending=pEnc;
-     if(!pending)return {pending:true};
     }else{
-     const choice=scouting.chooseEnemyScouts(g,pending,offer.owner,recipient,'solo-enemy-scouts');
+     const choice=scouting.chooseEnemyScouts(g,pending,hero,recipient,'solo-enemy-scouts');
      if(choice.error){log(choice.error);return {pending:true}}
     }
    }finally{busy=false}

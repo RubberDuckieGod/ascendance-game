@@ -7,7 +7,7 @@ const Blight=require('../public/blight-encounter-rules-33624.js'),EncounterDeck=
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let proc,port,dir,serial=0,commandSerial=0;const clients=[];
 
-function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{name:'SE102'},'Guarded'],legacy=true,hazard=false,blightSeverity=null,emptyHerbStock=false,bloomward=false,blightMove=false}={}){
+function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{name:'SE102'},'Guarded'],legacy=true,hazard=false,blightSeverity=null,emptyHerbStock=false,bloomward=false,blightMove=false,physicalDiscard=false}={}){
  const g={round:1,phase:'Hero Phase',activeHero:'Lyra',partyHeroes:['Lyra','Aldric'],hero:{x:0,y:0},hp:12,maxHp:12,actions:0,conditions:[],heroDeck:[],heroHand:[],heroDiscard:[],
   lyra:{hp:8,maxHp:8,actions:0,x:0,y:0,conditions:structuredClone(conditions)},lyraDeck:[],lyraHand:[],lyraDiscard:[],
   equipped:{Lyra:{Accessory:[]},Aldric:{Accessory:[]}},inventory:{Lyra:[],Aldric:[]},levels:{Lyra:1,Aldric:1},xp:{Lyra:0,Aldric:0},gold:0,reputation:0,
@@ -28,6 +28,10 @@ function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{nam
   if(emptyHerbStock)g.inventory.Lyra=[{key:'loot:LT055',kind:'loot',id:'LT055',qty:1}];
   if(bloomward)g.partyQuestItems=['LT173'];
   if(blightMove){g.lyra.x=1;Object.assign(g.tiles['0,0'],{revealed:true,visited:false,enc:true});}
+  if(physicalDiscard){
+   g.lyraHand=['blight-first-copy','blight-second-copy'].map(uid=>({id:'H002-001',uid,name:'Quick Slash',cost:1,speed:'Action'}));
+   g.heroHand=[{id:'H001-001',uid:'blight-other-hero',name:'Slash',cost:1,speed:'Action'}];
+  }
   for(const tile of Object.values(g.tiles))tile.enemies=[];
  }
  return g;
@@ -123,12 +127,13 @@ test('old-save ROOM_STATE and HERO_STATE agree on canonical legacy flags before 
 for(const scenario of [
  {severity:1},{severity:3},{severity:5},{severity:7},
  {severity:2,projectSearchDiscard:true,label:' with an empty Search discard projected from the room'},
+ {severity:2,physicalDiscard:true,label:' with the exact physical duplicate selected by its owner'},
  {severity:5,blightMove:true,label:' after a paid Move and failed save'},
  {severity:7,emptyHerbStock:true,label:' with exhausted physical stock'},
  {severity:7,bloomward:true,label:' with Bloomward prevention'},
 ])test('actual EN061 room command accepts a Hero snapshot projected onto an omitted-flag save at Severity '+scenario.severity+(scenario.label||''),{timeout:20000},async()=>{
- const {severity,emptyHerbStock,bloomward,blightMove,projectSearchDiscard}=scenario;
- const {a,b,name}=await room({conditions:[],legacy:false,blightSeverity:severity,emptyHerbStock,bloomward,blightMove});
+ const {severity,emptyHerbStock,bloomward,blightMove,projectSearchDiscard,physicalDiscard}=scenario;
+ const {a,b,name}=await room({conditions:[],legacy:false,blightSeverity:severity,emptyHerbStock,bloomward,blightMove,physicalDiscard});
  if(blightMove){
   assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
   const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',to:{x:0,y:0}}]});
@@ -150,10 +155,30 @@ for(const scenario of [
   assert.deepEqual(exploration.partySearchDiscard1058,[]);
   game.partySearchDiscard1058=structuredClone(exploration.partySearchDiscard1058);
  }
- const effect=Blight.apply(game,pending,{}, {damage:(hero,n)=>{const target=S.body(game,hero),hp=target.hp;target.hp=Math.max(0,hp-n);return hp-target.hp}});
- assert.equal(effect.ok,true);
+ const choice=physicalDiscard?{discardUid:'blight-second-copy'}:{};
+ const wrongCopyGame=physicalDiscard?structuredClone(game):null;
+ const effect=Blight.apply(game,pending,choice,{damage:(hero,n)=>{const target=S.body(game,hero),hp=target.hp;target.hp=Math.max(0,hp-n);return hp-target.hp}});
+ assert.equal(effect.ok,true,effect.error);
  const command={id:'resolve-blight',encounterSerial33621:pending.encounterSerial33621,baseExploreSeq:exploration.seq,
-  baseResourceSeq:resources.seq,baseHeroSeq:heroes.seq,blightChoice:{},blightOutcome:{game}};
+  baseResourceSeq:resources.seq,baseHeroSeq:heroes.seq,blightChoice:choice,blightOutcome:{game}};
+ if(physicalDiscard){
+  const copies=canonical.lyraHand.filter(card=>card.id==='H002-001');
+  assert.deepEqual(copies.map(card=>card.uid),['blight-first-copy','blight-second-copy']);
+  assert.equal(effect.discarded.uid,'blight-second-copy');
+  const wrongCopy=Blight.apply(wrongCopyGame,pending,{discardUid:'blight-first-copy'});
+  assert.equal(wrongCopy.ok,true);
+  for(const [player,update] of [[b,{hero:'Lyra'}],[a,{blightChoice:{discardUid:'blight-other-hero'}}],
+   [a,{blightOutcome:{game:wrongCopyGame}}]]){
+   const rejected=await player.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',
+    {...command,...update,id:`reject-blight-${++commandSerial}`});
+   assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');
+   const current=(await a.canonical()).data.game;
+   assert.deepEqual(current.lyraHand,canonical.lyraHand);
+   assert.deepEqual(current.lyraDiscard,canonical.lyraDiscard);
+   assert.deepEqual(current.heroHand,canonical.heroHand);
+   assert.deepEqual(current.lootDeck,canonical.lootDeck);
+  }
+ }
  const resolve=()=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
  const file=path.join(dir,name+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  if(blightMove){
@@ -182,10 +207,15 @@ for(const scenario of [
   assert.equal(committed.lyra.stealth,false);assert.equal(committed.stealth,false);
   if(projectSearchDiscard)assert.equal(Object.hasOwn(committed,'partySearchDiscard1058'),false);
   if(bloomward)assert.deepEqual(committed.partyQuestItems,['LT173']);
+  if(physicalDiscard){
+   assert.deepEqual(committed.lyraHand,canonical.lyraHand.filter(card=>card.uid!==choice.discardUid));
+   assert.deepEqual(committed.lyraDiscard,[...canonical.lyraDiscard,canonical.lyraHand.find(card=>card.uid===choice.discardUid)]);
+   assert.deepEqual(committed.heroHand,canonical.heroHand);
+  }
  };
  for(const client of [a,b])check((await client.canonical()).data.game);
  check(read());
- if(blightMove)check((await (await rejoin(b)).canonical()).data.game);
+ if(blightMove||physicalDiscard)check((await (await rejoin(b)).canonical()).data.game);
 });
 
 test('normal paid movement keeps concealment and spends one Action in the canonical room',{timeout:20000},async()=>{
