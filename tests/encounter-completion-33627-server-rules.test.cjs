@@ -3870,11 +3870,11 @@ for(const resumesLive of [true,false])for(const accepts of [true,false])test(`La
 });
 
 for(const scenario of [
- {site:lookoutSearchSite,conditions:['Poisoned','Exposed','Diseased','Guarded'],choice:'Exposed',removed:true},
- {site:lookoutSearchSite,conditions:['Poisoned','Exposed','Cursed'],choice:'no-treatment'},
- {site:lookoutSearchSite,conditions:['Diseased','Infected','Guarded'],choice:'no-treatment'},
- {site:caveSearchSite,conditions:['Exposed'],forbidden:true},
-])test(`SD016 paid Makeshift Bedroll at ${scenario.site.name} ${scenario.choice??'rejects terrain'}`,
+ {site:lookoutSearchSite,conditions:['Poisoned','Exposed','Diseased','Guarded'],choice:'Exposed',removed:true,result:'removes the chosen Exposed'},
+ {site:lookoutSearchSite,conditions:['Poisoned','Exposed','Cursed'],choice:'no-treatment',result:'respects Cursed'},
+ {site:lookoutSearchSite,conditions:['Diseased','Infected','Guarded'],choice:'no-treatment',result:'preserves conditions that need specific treatment'},
+ {site:caveSearchSite,conditions:['Exposed'],forbidden:true,result:'rejects terrain'},
+])test(`SD016 paid Makeshift Bedroll at ${scenario.site.name} ${scenario.result}`,
  {timeout:15000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-bedroll-')),port=await freePort(),g=fixture(),clients=[];
  const room='SEARCH-BEDROLL',file=path.join(dir,room+'.json');

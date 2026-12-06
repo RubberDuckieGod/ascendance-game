@@ -441,6 +441,15 @@ function graspingDeadTargets(g){
   .filter(enemy=>Number(enemy.hp)>0&&!world.S.isConcealed(enemy))
   .map(enemy=>({enemy,locationKey,distance})));
 }
+const mordrenSingleSpells1061=Object.freeze({
+ 'H014-003':Object.freeze({name:'Deathly Touch',cost:1,range:0,attackBonus:3}),
+ 'H014-008':Object.freeze({name:'Life Drain',cost:2,range:2,attackBonus:2})
+});
+function mordrenSpell1061(id){return Object.hasOwn(mordrenSingleSpells1061,id)?mordrenSingleSpells1061[id]:null}
+function mordrenSpellTargets1061(g,id){
+ const rule=mordrenSpell1061(id);
+ return rule?graspingDeadTargets(g).filter(({distance})=>distance<=rule.range):[];
+}
 function playGraspingDead(g,h,args={}){
  const payment=boneCardPayment(g,h,args,'H014-017','Grasping Dead');
  if(payment.error)return payment;
@@ -989,5 +998,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,graveRecallOptions,harvestEssenceOptions,graspingDeadTargets,servantAssaultOptions,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,graveRecallOptions,harvestEssenceOptions,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

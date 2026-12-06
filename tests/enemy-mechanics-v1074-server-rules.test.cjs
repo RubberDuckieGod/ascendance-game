@@ -16141,3 +16141,93 @@ for(const killedByBarrier of [false,true])test(`EQ015 paid Static Reprisal follo
  assert.equal(one(joined).hp,3);
  assert.deepEqual(joined[field],expected);
 });
+
+for(const prevented of [false,true])test(`Mordren’s paid Deathly Touch and Life Drain ${prevented?'save the prevented interception':'save damage and recovery'} atomically`,async()=>{
+ const hero='Mordren',createCard=(id,name,cost,uid)=>({id,name,cost,uid,speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell'});
+ const first=createCard('H014-003','Deathly Touch',1,'touch-copy-one'),second={...first,uid:'touch-copy-two'};
+ const drain=createCard('H014-008','Life Drain',2,'drain-only-copy');
+ const {a,b,name}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:5,maxHp:8,x:0,y:0,actions:3,conditions:['Hidden'],hand:[first,second,drain],deck:[],discard:[]}};
+  Object.assign(enemy,{hp:20,max:20,armor:1});
+  const row=(id,uid,hp,conditions=[])=>({...copy(C.get(id)),enemyId:id,enemyUid1074:uid,hp,max:hp,conditions});
+  g.tiles['2,0'].enemies=prevented?[row('E010','spell-leader',20),row('E018','spell-guard',6,['Protected'])]:[row('E002','spell-limit',20)];
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...g.tiles['2,0'],edges:{W:true},enemies:[row('E002','spell-far',12)]};
+ }});
+ const before=(await a.canonical()).data.game,[local]=before.tiles['0,0'].enemies;
+ const [limit,guard]=before.tiles['2,0'].enemies,[far]=before.tiles['3,0'].enemies;
+ const view=game=>{
+  const unit=S.body(game,hero);
+  return {hp:unit.hp,actions:unit.actions,hidden:S.isConcealed(unit),hand:unit.hand.map(card=>card.uid),
+   discard:unit.discard.map(card=>card.uid),enemies:['0,0','2,0','3,0'].flatMap(key=>game.tiles[key].enemies.map(enemy=>
+    [enemy.roomEnemyId3301,enemy.hp,enemy.conditions]))};
+ };
+ function request(id,card,selected,actual,incoming,damage){
+  const enemyId=actual.roomEnemyId3301,selectedEnemyId=selected.roomEnemyId3301;
+  return {id,weaponAttack33621:{mordrenSpell1061:{cardUid:card.uid,selectedEnemyId}},
+   enemyEvents1074:[{enemyId,incoming,afterDamage:damage,beforeState:actual.enemyState1074||{},attack:{
+    eventId:id+'-hit',attackerId:hero,attackerKind:'hero',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,
+    mordrenSelectedEnemy1061:selectedEnemyId,isAttack:true,weaponAttack:false,ranged:actual!==local,melee:actual===local,damageType:'Physical',
+   }}],changes:[{enemyId,hpDelta:-damage}]};
+ }
+ const touch=request('same-site-touch',second,local,local,4,4),actual=guard||limit;
+ const life=request('two-connection-drain',drain,limit,actual,prevented?1:3,prevented?0:3);
+ for(const [player,rejected] of [[b,touch],[a,request('outside-touch',second,limit,actual,1,0)],
+  [a,request('distant-life',drain,far,far,3,3)],[a,request('wrong-copy',{...second,uid:'absent'},local,local,4,4)],
+  [a,{...touch,id:'missing-card-claim',weaponAttack33621:{}}],
+  ...(guard?[[a,request('unredirected-life',drain,limit,limit,3,3)]]:[]),
+ ]){
+  assert.equal((await player.rpc('COMBAT_COMMAND',undefined,rejected)).type,'COMBAT_COMMAND_REJECTED',rejected.id);
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }
+ const accepted=await a.rpc('COMBAT_COMMAND',undefined,touch);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const afterTouch=view((await b.canonical()).data.game);
+ assert.deepEqual(afterTouch,{...view(before),actions:2,hidden:false,hand:[first.uid,drain.uid],discard:[second.uid],
+  enemies:[[local.roomEnemyId3301,16,[]],...view(before).enemies.slice(1)]});
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const failed=await a.rpc('COMBAT_COMMAND',undefined,life);
+  assert.match(failed.data.reason,/Life Drain could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),afterTouch);
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),afterTouch);
+ }finally{fs.rmdirSync(blocker)}
+ const retry=await a.rpc('COMBAT_COMMAND',undefined,life);
+ assert.equal(retry.type,'COMBAT_COMMAND_ACK',retry.data.reason);
+ const expected={...afterTouch,hp:prevented?5:6,actions:0,hand:[first.uid],discard:[second.uid,drain.uid],
+  enemies:afterTouch.enemies.map(row=>row[0]===actual.roomEnemyId3301?[row[0],prevented?6:17,[]]:row)};
+ assert.deepEqual(view((await b.canonical()).data.game),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,life)).data.duplicate,true);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+});
+
+test('Mordren’s paid Life Drain preserves the equipped Wand of Shadows spell offer',async()=>{
+ const hero='Mordren',wand=require('../public/wand-shadows-1061.js');
+ const card={id:'H014-008',uid:'wand-mordren-drain',name:'Life Drain',cost:2,speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell'};
+ const {a,b}=await room('E002',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ072',Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:5,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles['2,0'].enemies=[enemy];
+ }});
+ const enemy=(await a.canonical()).data.game.tiles['2,0'].enemies[0],enemyId=enemy.roomEnemyId3301;
+ const result=await a.rpc('COMBAT_COMMAND',undefined,{weaponAttack33621:{mordrenSpell1061:{cardUid:card.uid,selectedEnemyId:enemyId}},
+  enemyEvents1074:[{enemyId,incoming:1,afterDamage:1,beforeState:enemy.enemyState1074||{},attack:{
+   eventId:'mordren-wand-attack',attackerId:hero,attackerKind:'hero',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,
+   mordrenSelectedEnemy1061:enemyId,isAttack:true,weaponAttack:false,ranged:true,melee:false,damageType:'Physical',
+  }}],changes:[{enemyId,hpDelta:-1}]});
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const game=(await b.canonical()).data.game,offer=wand.offer(game,hero);
+ assert.equal(offer.cardUid,card.uid);assert.equal(offer.cardId,card.id);
+ const turn=await b.wait(b.send('REQUEST_TURN_STATE',{}),message=>message.type==='TURN_STATE');
+ assert.equal(turn.data.pendingByHero[hero],true);
+ assert.deepEqual(wand.moves(game,hero).map(location=>location.tileKey),['1,0']);
+ assert.equal(S.body(game,hero).hp,6);
+});
