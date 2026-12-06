@@ -1665,7 +1665,7 @@ for(const {id,carried,recipeName,product,craftTime,ingredients} of [
  for(const text of ['Legendary Forge','0 Gold listed',`${craftTime} Actions printed Craft Time`,`Records the ${product} in Campaign Trophies.`])
   await expect(branch).toContainText(text);
  for(const [id,,quantity] of ingredients)
-  await expect(branch.locator(`[data-crafting-tree-ingredient="${id}"]`)).toHaveAttribute('data-quantity',String(quantity));
+  await expect(branch.locator(`:scope > ul > [data-crafting-tree-ingredient="${id}"]`)).toHaveAttribute('data-quantity',String(quantity));
  const restored=await read();
  expect(restored).toEqual(expected);
  if(id==='CR191'){
