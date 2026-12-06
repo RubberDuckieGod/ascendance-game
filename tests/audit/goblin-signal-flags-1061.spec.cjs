@@ -47,9 +47,11 @@ const signalTest = test.extend({
   },
 });
 
-async function open(page, url, errors) {
+async function open(page, url, errors, handleDialog) {
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => {
+    const handled=handleDialog?.(dialog);
+    if(handled)return handled;
     if (dialog.type() === 'prompt') return dialog.accept('1');
     if (dialog.type() === 'alert') errors.push(dialog.message());
     return dialog.dismiss();
@@ -2570,7 +2572,12 @@ for(const order of ['swap','keep'])for(const online of [false,true])signalTest(
   let peer=peerContext?await peerContext.newPage():null;
   const file=path.join(server.dir,room+'.json');
   try{
-   await open(page,server.url,errors);
+   let inspected='';
+   await open(page,server.url,errors,dialog=>{
+    if(dialog.type()!=='confirm'||!dialog.message().startsWith('Traveler’s Journal'))return;
+    inspected=dialog.message();
+    return order==='swap'?dialog.accept():dialog.dismiss();
+   });
    const initial=await seed(page,{search:'SD010',online,actions:2,searchLimit:1,nextSearch:['SD001','SD002','SD003']});
    if(peer){
     fs.writeFileSync(file,JSON.stringify({room,state:initial}));
@@ -2581,14 +2588,7 @@ for(const order of ['swap','keep'])for(const online of [false,true])signalTest(
    await drawSearch(page,'SD010',"Traveler's Journal");
    const pending=await page.evaluate(journalSearchView);
    expect(pending).toEqual({...before,actions:1,search:['SD001','SD002','SD003']});
-   page.removeAllListeners('dialog');
-   const dialogReady=page.waitForEvent('dialog');
-   const clicking=page.locator('#resolveSearch').click();
-   const dialog=await dialogReady;
-   const inspected=dialog.message();
-   if(order==='swap')await dialog.accept();else await dialog.dismiss();
-   await clicking;
-   expect(dialog.type()).toBe('confirm');
+   await page.locator('#resolveSearch').click();
    expect(inspected).toContain('1. Hidden Cache\n2. Forgotten Coin Purse');
    expect(inspected).not.toContain('Abandoned Pack');
    const expected={...pending,searches:1,discard:['SD010'],search:order==='swap'?['SD002','SD001','SD003']:pending.search};
