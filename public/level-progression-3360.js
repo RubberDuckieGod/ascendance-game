@@ -82,17 +82,17 @@ function enemyBoss(en){return /Boss|Legendary/i.test(enemyTags(en))||['E097','E1
 function enemyElite(en){return enemyBoss(en)||/Elite/i.test(enemyTags(en))}
 function enemyArmor(en){try{return Number(effArmor(en)||0)}catch(_){return Number(en?.armor||0)}}
 function credit(h,q,label){let hooked=false;try{if(typeof recordKill32521==='function'){recordKill32521(h,q.en,label);hooked=true}else if(typeof creditKill3259==='function')creditKill3259(h,q.en,label)}catch(_){}q.t.enemies=q.t.enemies.filter(x=>x!==q.en);try{q001AfterEnemyDefeat?.()}catch(_){};if(!hooked)onKill(h,q,label)}
-function directAttack(h,q,label,bonus=0,ignore=0,{tempoForBasic=false}={}){
+function directAttack(h,q,label,bonus=0,ignore=0,{starterBonusesForBasic=false}={}){
  if(!q||q.en.hp<=0)return false;
  const world=window.ascEnemyWorld1074,banner=world?.bannerAttackBonus(g,h)||0;
  const weapon=g.equipped?.[h]?.Weapon,range=window.ascEnemyHeroAttack1074?.equipment[weapon]?.range;
  const melee=!!q.equipmentReach1061||q.t===tileAtHero(h)&&!/ranged|long range/i.test(range||'');
- const tempo=tempoForBasic&&world?.starterAttackBonuses(g,h,q.en,{isAttack:true,melee}).includes('EQ143');
- const av=Number(heroAttackDisplay(h)||0)+Number(bonus||0)+banner+Number(!!tempo);
- const tempoEvent=tempo?(globalThis.crypto?.randomUUID?.()||`no-witnesses:${world.scope(g)}`):null;
- if(tempoEvent){
-  world.recordStarterAttackBonuses(g,h,['EQ143'],tempoEvent);
-  logL(world.starterAttackMessages.EQ143);
+ const starterBonuses=starterBonusesForBasic&&world?world.starterAttackBonuses(g,h,q.en,{isAttack:true,melee}):[];
+ const av=Number(heroAttackDisplay(h)||0)+Number(bonus||0)+banner+starterBonuses.length;
+ const starterEvent=starterBonuses.length?(globalThis.crypto?.randomUUID?.()||`free-basic:${world.scope(g)}`):null;
+ if(starterEvent){
+  world.recordStarterAttackBonuses(g,h,starterBonuses,starterEvent);
+  for(const id of starterBonuses)logL(world.starterAttackMessages[id]);
  }
  const arm=Math.max(0,enemyArmor(q.en)-Number(ignore||0));
  let dmg=Math.max(0,av-arm);
@@ -102,7 +102,7 @@ function directAttack(h,q,label,bonus=0,ignore=0,{tempoForBasic=false}={}){
   const target=world.find(g,q.en),from=world.key(world.pos(g,h));
   dmg=status.damage(q.en,dmg,{attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:false,
    ranged:target?.key!==from,damageType:'Physical',equipmentRider1061:false,
-   ...(tempoEvent?{eventId:tempoEvent}:{})});
+   ...(starterEvent?{eventId:starterEvent}:{})});
  }else{
   q.en.hp=Math.max(0,q.en.hp-dmg);
   world?.recordBannerAttack(g,h);
@@ -173,7 +173,7 @@ async function perfectSequenceChoice1061(h){
   if(!type||!stillAvailable(type))return;
   if(type==='Attack'){
    const weapon=g.equipped?.[h]?.Weapon,physical=g.equippedInstances1061?.[h]?.Weapon?.instanceId;
-   if(['EQ054','EQ114'].includes(weapon))return await perfectSequenceAttack1061(h,signal);
+   if(['EQ054','EQ114','EQ134'].includes(weapon))return await perfectSequenceAttack1061(h,signal);
    const attackTargets=()=>legalEnemies(h,equipmentRange?.(h)||1);
    const targets=attackTargets();
    if(!targets.length)return logL('Perfect Sequence — free Basic Attack: no legal Enemy.');
@@ -354,7 +354,7 @@ function afterLocalKill(hero,enemy){
   if(id===null||!current()||pos(hero).x!==x||pos(hero).y!==y)return;
   const picked=options[Number(id)];
   const target=picked&&enemiesInWeaponRange(hero).find(row=>row.en===picked.en&&row.t===picked.t);
-  if(target)directAttack(hero,target,'No Witnesses',0,0,{tempoForBasic:true});
+  if(target)directAttack(hero,target,'No Witnesses',0,0,{starterBonusesForBasic:true});
  })().catch(error=>logL(`No Witnesses: ${error.message}`)).finally(()=>{
   clearInterval(watch);
   if(localNoWitnessesChoice===pending)localNoWitnessesChoice=null;

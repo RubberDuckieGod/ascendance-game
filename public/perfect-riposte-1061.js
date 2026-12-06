@@ -48,7 +48,7 @@
   attack.eventId=eventId;
   const attackValue=A.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
   const armor=attack.arcaneBallista1061?W.effectiveEnemyArmor(g,target.en,attack):
-   Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+W.enemyArmor(g,target.en,attack));
+   W.judgmentArmor1061(g,attack,Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+W.enemyArmor(g,target.en,attack)));
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
   const value=attackValue-W.enemyAttackPenalty(g,target.en,attack)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
   const etching=A.etchedWeaponAttack(g,hero,{tileKey:target.key,basic:true});

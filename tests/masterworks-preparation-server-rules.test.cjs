@@ -4191,3 +4191,46 @@ test('CR168 room pays for one Sabotage Charges item after revealing Goblin War C
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+test('EQ134 DT09 returns the physical Balanced Daggers and transfers one stocked Iron Ore',{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-eq134-dt09-')),players=[];
+ let host;
+ try{
+  const game=fixture(),port=await reservePort(),file=path.join(dir,room+'.json');
+  game.equipmentDecks.Common=[];
+  game.inventory.Aldric=[{key:'equipment:EQ134',kind:'equipment',id:'EQ134',qty:1}];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');
+  players.push(owner,peer);
+  const before=(await owner.state()).data.game,token=prep.token(before),source=salvage.options(before,'Aldric')[0];
+  assert.deepEqual([source.itemId,source.materialId,source.quantity],['EQ134','LT031',1]);
+  const equipped=structuredClone(before);
+  equipped.inventory.Aldric=[];equipped.equipped.Aldric.Weapon='EQ134';
+  const blocked=salvage.availability(equipped,'Aldric');
+  assert.ok(blocked.unavailable.some(row=>row.itemId==='EQ134'&&row.reason==='Unequip this item before Salvaging.'));
+  const command={id:'eq134-physical-salvage',type:'DT09',token,itemRef:source.itemRef};
+  assert.equal((await peer.command(command)).type,'DOWNTIME_COMMAND_REJECTED');
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  }finally{await fs.rmdir(file+'.tmp')}
+  const accepted=await owner.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal((await owner.command(command)).data.duplicate,true);
+  assert.equal((await owner.command({...command,id:'eq134-repeated-salvage'})).type,'DOWNTIME_COMMAND_REJECTED');
+  for(const settled of [(await peer.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   assert.deepEqual(settled.equipmentDecks.Common,['EQ134']);
+   assert.deepEqual(settled.lootDeck,['LT034','LT031']);
+   assert.deepEqual(settled.inventory.Aldric,[item('LT031',1)]);
+   assert.deepEqual(prep.state(settled).receipts,[{hero:'Aldric',activity:'DT09',
+    details:{source:'inventory',itemId:'EQ134',materialId:'LT031',quantity:1}}]);
+   assert.equal(settled.gold,before.gold);
+  }
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});

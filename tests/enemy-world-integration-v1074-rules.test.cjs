@@ -8,6 +8,32 @@ function fixture(id,quest='Q024'){
  return {g,enemy};
 }
 
+test('EQ026 Judgment checks effective Armor 3, while Protector’s Oath only protects a local ally of its ready wielder',()=>{
+ const {g,enemy}=fixture('E037','Q003'),S=W.S;
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true};
+ g.equipped={Aldric:{Weapon:'EQ026'},Lyra:{}};
+ assert.equal(W.effectiveEnemyArmor(g,enemy,attack),2);
+ enemy.conditions.push('Guarded');
+ assert.equal(W.effectiveEnemyArmor(g,enemy),3);
+ assert.equal(W.effectiveEnemyArmor(g,enemy,attack),0);
+ assert.equal(W.effectiveEnemyArmor(g,enemy,{...attack,equipmentRider1061:true}),3);
+ assert.equal(W.effectiveEnemyArmor(g,enemy,{...attack,attackerId:'Lyra'}),3);
+ g.conditions=['Disarmed'];
+ assert.equal(W.effectiveEnemyArmor(g,enemy,attack),3);
+ g.conditions=[];
+ assert.equal(W.normalHero(g,'Aldric').armor,0);
+ assert.equal(W.normalHero(g,'Lyra').armor,0);
+ g.lyra.x=0;
+ assert.equal(W.normalHero(g,'Lyra').armor,1);
+ assert.equal(W.normalHero(g,'Lyra',{heroStats:()=>({armor:5})}).armor,5);
+ g.conditions.push({id:'SE013'});
+ assert.equal(W.normalHero(g,'Lyra').armor,0);
+ S.remove(g,'Exhausted');
+ assert.equal(W.normalHero(g,'Lyra').armor,1);
+ g.equipmentLoot33612={exhausted:true};
+ assert.equal(W.normalHero(g,'Lyra').armor,0);
+});
+
 test('SD005 Weathered Map grants Blanketing Fog after the real forced Crushing Blow, until Lyra starts her next turn',()=>{
  const {g,enemy}=fixture('E010','Q005');
  g.phase='World Phase';

@@ -7,6 +7,7 @@ const Healing=require('../public/healing-summons-rules-33627.js');
 const Fletching=require('../public/owlbear-fletching-1061.js');
 const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
 const Channel=require('./arcane-channeling-1061.js');
+const Starter=require('./starter-counter-1061.js');
 
 const hero='Rowan';
 const cardId='H005-017';
@@ -72,7 +73,8 @@ function offer(game,{enemyId,cardUid,route}={}){
  }
  const channel=Status.wearWeapon(game,hero,'EQ116');
  const robes=game.equipped?.[hero]?.Armor==='EQ136';
- if(!heavyCrossbow&&!arcaneBallistaCopy&&!channel&&!robes&&!World.dragonfireAvailable(game,hero))
+ const starter=Status.wearWeapon(game,hero,'EQ134');
+ if(!heavyCrossbow&&!arcaneBallistaCopy&&!channel&&!robes&&!starter&&!World.dragonfireAvailable(game,hero))
   return {error:'This Overwatch requires qualifying Equipment or an available Dragonfire Ember.'};
  const actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
  if(!points(actions)||!points(attackOnly)||actions-attackOnly<1)return {error:'Overwatch requires one saved general Action.'};
@@ -84,12 +86,13 @@ function offer(game,{enemyId,cardUid,route}={}){
  if(!keys)return {error:'Overwatch requires the Enemy’s connected, revealed entry route.'};
  const tileKey=keys.at(-1),rowanKey=World.key(Status.position(game,hero));
  const ballista=arcaneBallistaCopy&&HeroAttack.arcaneBallistaOverwatch(game,hero,{tileKey,card:held[0]});
- const weaponId=arcaneBallistaCopy?(ballista?HeroAttack.arcaneBallistaId:null):Fletching.rangedAttack(game,hero,{tileKey,card:held[0],allowOverwatch:true})?.weaponId;
+ if(starter&&tileKey!==rowanKey)return {error:'Balanced Daggers can only target an Enemy in Rowan’s Location.'};
+ const weaponId=starter?'EQ134':arcaneBallistaCopy?(ballista?HeroAttack.arcaneBallistaId:null):Fletching.rangedAttack(game,hero,{tileKey,card:held[0],allowOverwatch:true})?.weaponId;
  if(!revealed(game.tiles[rowanKey])||!weaponId)return {error:'The Enemy must enter a Location Rowan can target with his ranged Weapon.'};
  return {hero,enemyId,cardUid,tileKey,rowanKey,weaponId,route:keys,enemyName:target.printed.name,
   scope:World.phaseToken(game),...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(ballista?{arcaneBallistaCopy:ballista.copy}:{}),...(channel?{channelOverwatch1061:true}:{}),
-  ...(robes?{robeOverwatch1061:true}:{})};
+  ...(robes?{robeOverwatch1061:true}:{}),...(starter?{starterOverwatch1061:true}:{})};
 }
 
 function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true}={}){
@@ -98,8 +101,10 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  if(current.error)return current;
  if(current.tileKey!==approved.tileKey||current.rowanKey!==approved.rowanKey||current.weaponId!==approved.weaponId||
     current.heavyCrossbowCopy!==approved.heavyCrossbowCopy||current.arcaneBallistaCopy!==approved.arcaneBallistaCopy||
-    current.robeOverwatch1061!==approved.robeOverwatch1061){
-  return {error:'This Overwatch must use the original Enemy entry and Rowan’s ranged Weapon.'};
+    current.robeOverwatch1061!==approved.robeOverwatch1061||current.starterOverwatch1061!==approved.starterOverwatch1061){
+  return {error:approved.starterOverwatch1061?
+   'This Overwatch must use the original Enemy entry and Rowan’s Balanced Daggers.':
+   'This Overwatch must use the original Enemy entry and Rowan’s ranged Weapon.'};
  }
  const {enemyId,enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
  const arcaneBallistaCopy=current.arcaneBallistaCopy,ranged=current.rowanKey!==current.tileKey;
@@ -146,16 +151,20 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(current.heavyCrossbowCopy||arcaneBallistaCopy?{weaponId:current.weaponId}:{})};
  const channel=Channel.settle(trial,hero,held,frame,attack.channelAttack1061,incoming);
  if(channel.error)return channel;
+ const starter=current.starterOverwatch1061?
+  Starter.settle(trial,hero,enemy,frame,held.uid,0,channel.incoming,attack.starterRiposte1061,'Overwatch'):{damage:0};
+ if(starter.error)return starter;
+ const incomingWithStarter=channel.incoming+starter.damage;
  const robe=World.openChannelOverwatch(trial,hero,held),quote=attack.openChannelOverwatch1061;
  let extra=0,openChannelOverwatch1061;
  if(robe||quote!==undefined){
-  const damage=robe&&quote&&World.roundAttackBonusDamage(channel.incoming,quote);
+  const damage=robe&&quote&&World.roundAttackBonusDamage(incomingWithStarter,quote);
   if(typeof damage!=='number'||!isDeepStrictEqual(quote,{round:Number(trial.round),cardUid:held.uid,
    minimum:0,withoutBonus:quote.withoutBonus}))return {error:'Open Channel needs the exact Overwatch card and the unused Robes bonus.'};
   extra=damage;
   openChannelOverwatch1061={hero,scope:World.scope(trial),weapon:'EQ136',receipt:{round:Number(trial.round),eventId:frame.eventId}};
  }
- const result=withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming+extra,frame,{dragonfireAttack:false}));
+ const result=withRules(trial,()=>World.damageEnemy(trial,enemy,incomingWithStarter+extra,frame,{dragonfireAttack:false}));
  if(result.error||result.damage!==afterDamage||enemy.hp!==enemyHpAfter){
   return {error:'The Overwatch damage no longer matches the Enemy’s defenses.'};
  }
@@ -163,11 +172,11 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  if(heavyCrossbowCopy&&!HeroAttack.crossbowUnloaded(trial,hero))return {error:'Overwatch must unload the approved Heavy Crossbow.'};
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,result.damage,attack.eventId));
  if(arcaneBallistaCopy&&!HeroAttack.arcaneBallistaExhausted(trial,hero))return {error:'Overwatch must exhaust the approved Arcane Ballista.'};
- if(!ember&&!heavyCrossbowCopy&&!arcaneBallistaCopy&&!current.channelOverwatch1061&&!current.robeOverwatch1061)return null;
+ if(!ember&&!heavyCrossbowCopy&&!arcaneBallistaCopy&&!current.channelOverwatch1061&&!current.robeOverwatch1061&&!current.starterOverwatch1061)return null;
  return {targetId:enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),
   ...(ember?{hero,receipt:trial[World.dragonfireField][hero],damage:ember.damage}:{}),
   ...(channel.proof?{channelAttack1061:channel.proof}:{}),
-  ...(openChannelOverwatch1061?{openChannelOverwatch1061}:{}),
+  ...(openChannelOverwatch1061?{openChannelOverwatch1061}:{}),...(starter.proof?{starterRiposte1061:starter.proof}:{}),
   ...(heavyCrossbowCopy?{heavyCrossbowCopy}:{}),...(arcaneBallistaCopy?{arcaneBallistaCopy}:{})};
 }
 
