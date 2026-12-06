@@ -2233,21 +2233,22 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   if(heroAttackValue1074.arcaneBallistaCopy(trial,crossbowOwner)&&attack.isAttack===true&&!attack.grant&&!attack.equipmentRider1061){
    const basic=!sourceCardId||sourceCardId==='BASIC';
    const zones=basic?null:heroCardZones3310(trial,crossbowOwner),cards=zones&&[...zones.hand,...zones.discard];
-   const paidMira=miraBallista?.primary===ev;
-   const card=paidMira?miraBallista.card:cards?.find(row=>row.id===sourceCardId&&(ballistaClaim?.cardUid==null||row.uid===ballistaClaim.cardUid));
-   const huntFollow=mastersHuntPlan&&attack.mastersHunt1061&&sourceCardId==='H005-006';
-   const plan=!huntFollow&&heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic,card});
-   if(basic||plan||ballistaClaim||attack.weaponId==='EQ058'){
+   const paidMira=miraBallista?.primary===ev,paidHunt=mastersHuntPlan?.primary===eventIndex&&attack.mastersHunt1061===mastersHuntPlan.original.uid;
+   const card=paidMira?miraBallista.card:paidHunt?mastersHuntPlan.original:
+    cards?.find(row=>row.id===sourceCardId&&(ballistaClaim?.cardUid==null||row.uid===ballistaClaim.cardUid));
+   const plan=heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic,card});
+   if(basic||plan||ballistaClaim||attack.weaponId==='EQ058'||sourceCardId==='H005-019'){
     if(heroAttackValue1074.arcaneBallistaExhausted(trial,crossbowOwner))return {error:heroAttackValue1074.arcaneBallistaError};
     const payment=store.heroActionSpends?.[crossbowOwner];
     const cost=basic?1:Math.max(1,Number(card?.cost||1)-Math.max(0,Number(statusRules33627.body(trial,crossbowOwner).nextCardDiscount)||0));
-    const paid=paidMira||card?.id!=='H010-007'&&payment?.activation===enemyGrantActivation1074(trial,hero)&&
+    const dedicatedPayment=paidMira||paidHunt;
+    const paid=dedicatedPayment||!['H010-007','H005-019'].includes(sourceCardId)&&payment?.activation===enemyGrantActivation1074(trial,hero)&&
      payment.arcaneBallistaPaid1061>=cost&&(basic||card?.uid&&payment.arcaneBallistaCards1061?.includes(card.uid));
     if(!plan||!isDeepStrictEqual(plan,ballistaClaim)||hero!==crossbowOwner||trial.phase!=='Hero Phase'||
        trial.roomAuthority3300?.turnHero!==hero||!paid){
      return {error:'Arcane Bolt requires the current paid Attack with the exact equipped Arcane Ballista.'};
     }
-    if(!paidMira)payment.arcaneBallistaPaid1061-=cost;
+    if(!dedicatedPayment)payment.arcaneBallistaPaid1061-=cost;
     ballista=true;
    }
   }else if(ballistaClaim||attack.weaponId==='EQ058')return {error:'This Attack did not fire the equipped Arcane Ballista.'};
@@ -6045,7 +6046,7 @@ function combatPublic3301(r){
  const tiles={};for(const [k,t] of Object.entries(g.tiles||{}))tiles[k]=(t?.enemies||[]).map(clone3301);
  const heroes=party3300(g);
  const quickStrike=Object.fromEntries(heroes.map(h=>[h,statusRules33627.body(g,h)?.statusActivation33627?.[quickStrike1061.field]||null]));
- return {[preparedAmbush1061.field]:clone3301(g[preparedAmbush1061.field]||null),dragonsteelLongsword1061:clone3301(g[enemyWorld1074.dragonsteelField]||null),duelistRapier1061:clone3301(g[enemyWorld1074.preciseStrikeField]||null),quickStrike1061:clone3301(quickStrike),maulOfTheMountain1061:clone3301(g[maulOfTheMountain1061.field]||null),[tridentOfTheTides1061.field]:clone3301(g[tridentOfTheTides1061.field]||null),version:ROOM_COMBAT_VERSION_3301,seq:Number(r.combatSeq3301||0),round:Number(g.round||1),tiles,heroKills3259:{Aldric:Number(g.heroKills3259?.Aldric||0)},verifiedAttackTurns1061:Object.fromEntries(heroes.map(h=>[h,verifiedAttackTurn1061(g,h)])),staggerTurns1061:Object.fromEntries(heroes.map(h=>[h,g.mechanics33621?.heroes?.[h]?.staggerTurn||null])),[whetstone1061.field]:clone3301(g[whetstone1061.field]||null),[heroAttackValue1074.deepQuiverField]:clone3301(g[heroAttackValue1074.deepQuiverField]||null),[heroAttackValue1074.explosiveCrossbowField]:clone3301(g[heroAttackValue1074.explosiveCrossbowField]||null),[enemyWorld1074.dragonfireField]:clone3301(g[enemyWorld1074.dragonfireField]||null),[enemyWorld1074.steelBattleAxeField]:clone3301(g[enemyWorld1074.steelBattleAxeField]||null),...enemyMetadata1074(g)};
+ return {[preparedAmbush1061.field]:clone3301(g[preparedAmbush1061.field]||null),dragonsteelLongsword1061:clone3301(g[enemyWorld1074.dragonsteelField]||null),duelistRapier1061:clone3301(g[enemyWorld1074.preciseStrikeField]||null),quickStrike1061:clone3301(quickStrike),maulOfTheMountain1061:clone3301(g[maulOfTheMountain1061.field]||null),[tridentOfTheTides1061.field]:clone3301(g[tridentOfTheTides1061.field]||null),version:ROOM_COMBAT_VERSION_3301,seq:Number(r.combatSeq3301||0),round:Number(g.round||1),tiles,heroKills3259:{Aldric:Number(g.heroKills3259?.Aldric||0)},verifiedAttackTurns1061:Object.fromEntries(heroes.map(h=>[h,verifiedAttackTurn1061(g,h)])),staggerTurns1061:Object.fromEntries(heroes.map(h=>[h,g.mechanics33621?.heroes?.[h]?.staggerTurn||null])),[whetstone1061.field]:clone3301(g[whetstone1061.field]||null),[heroAttackValue1074.deepQuiverField]:clone3301(g[heroAttackValue1074.deepQuiverField]||null),[heroAttackValue1074.explosiveCrossbowField]:clone3301(g[heroAttackValue1074.explosiveCrossbowField]||null),[heroAttackValue1074.arcaneBallistaField]:clone3301(g[heroAttackValue1074.arcaneBallistaField]||null),[enemyWorld1074.dragonfireField]:clone3301(g[enemyWorld1074.dragonfireField]||null),[enemyWorld1074.steelBattleAxeField]:clone3301(g[enemyWorld1074.steelBattleAxeField]||null),...enemyMetadata1074(g)};
 }
 function broadcastCombat3301(r,rn,extra={}){
  const combat=combatPublic3301(r);if(!combat)return;

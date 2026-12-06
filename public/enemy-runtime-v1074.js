@@ -2772,7 +2772,7 @@ function wrapAttack(name,identify){
    !printedId&&heroicChargeBasicActor===info.hero;
   const inheritBallista=!printedId&&prior?.attackerId===info.hero&&prior.arcaneBallista1061&&!prior.arcaneBallista1061.cardUid;
   const mastersHunt=globalThis.ascHeroCardParity33611?.mastersHuntProof?.(info.hero);
-  const ballista=!activeGrant&&!(mastersHunt&&printedId==='H005-006')&&G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
+  const ballista=!activeGrant&&G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
    basic:basicAttack||!!inheritBallista||(!printedId&&info.weaponAttack===true),
    card:info.card?.uid?info.card:held.length===1?held[0]:null,
    tileKey:info.enemy?W.find(G(),info.enemy)?.key:W.key(S.position(G(),info.hero)),

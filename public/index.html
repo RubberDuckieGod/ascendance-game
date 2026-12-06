@@ -10482,7 +10482,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'deep-quiver-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.rowanQuarry1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'rowan-quarry-attack-payment');
-     else if(!weaponAttack33621?.grandInventionId&&enemyEvents1074.some(event=>event.attack?.arcaneBallista1061&&event.attack.attackerId===mpRole))
+     else if(!weaponAttack33621?.grandInventionId&&!weaponAttack33621?.mastersHunt1061&&enemyEvents1074.some(event=>event.attack?.arcaneBallista1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'arcane-ballista-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.explosiveBolt1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'explosive-crossbow-attack-payment');
@@ -10566,10 +10566,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
          if(offer?.activation===turn.start)turn[quickField]=offer;else delete turn[quickField];
        }
      }
-     const crossbowField=window.ascEnemyHeroAttack1074?.explosiveCrossbowField;
-     if(crossbowField&&Object.hasOwn(data,crossbowField)){
-       if(data[crossbowField])g[crossbowField]=structuredClone(data[crossbowField]);
-       else delete g[crossbowField];
+     const weaponRules=window.ascEnemyHeroAttack1074;
+     for(const field of [weaponRules?.explosiveCrossbowField,weaponRules?.arcaneBallistaField]){
+       if(!field||!Object.hasOwn(data,field))continue;
+       if(data[field])g[field]=structuredClone(data[field]);else delete g[field];
      }
      const dragonfireField=window.ascEnemyWorld1074?.dragonfireField;
      if(dragonfireField&&Object.hasOwn(data,dragonfireField)){
