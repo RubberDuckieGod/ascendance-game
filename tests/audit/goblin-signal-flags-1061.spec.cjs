@@ -242,10 +242,18 @@ for(const scenario of [
 
 function inspectionSearchView(game=g){
  return {gold:game.gold,actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
-  searchDeck:game.searchDeck.map(card=>card.id),deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+  searchDeck:game.searchDeck.map(card=>card.id),searchDiscard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
 }
 
 for(const scenario of [
+ {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q003',event:'WE001',location:'L001',answer:'skip',gold:20,discarded:true},
+ {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q004',event:'WE002',location:'L010',answer:'keep',gold:20,discarded:true},
+ {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q010',event:'WE004',location:'L006',answer:'bottom',deck:['EN030','EN003','EN004','EN001'],gold:20,discarded:true},
+ {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q003',event:'WE001',location:'L001',empty:true,gold:20,discarded:true},
+ {id:'SD041',name:'Trail Signs',quest:'Q003',event:'WE001',location:'L001',answer:'keep',gold:0,discarded:true},
+ {id:'SD041',name:'Trail Signs',quest:'Q007',event:'WE003',location:'L047',answer:'bottom',deck:['EN030','EN003','EN004','EN001'],gold:0,discarded:true},
+ {id:'SD041',name:'Trail Signs',quest:'Q010',event:'WE004',location:'L009',empty:true,gold:0,discarded:true},
  {id:'SD086',name:'Signs of the Uprising',quest:'Q003',event:'WE001',location:'L001',answer:'bottom',deck:['EN030','EN003','EN004','EN001']},
  {id:'SD086',name:'Signs of the Uprising',quest:'Q004',event:'WE002',location:'L001',answer:'keep'},
  {id:'SD086',name:'Signs of the Uprising',quest:'Q008',event:'WE003',location:'L001'},
@@ -255,11 +263,14 @@ for(const scenario of [
  async({page,browser,server},info)=>{
  const errors=[],prompts=[],peerContext=online?await browser.newContext():null;
  let peer=peerContext?await peerContext.newPage():null;
- const file=path.join(server.dir,room+'.json'),starting=['EN001','EN030','EN003','EN004'];
+ const file=path.join(server.dir,room+'.json'),starting=scenario.empty?[]:['EN001','EN030','EN003','EN004'];
  try{
   page.on('pageerror',error=>errors.push(error.message));
   page.on('dialog',dialog=>{
    const message=dialog.message();
+   if(message==='Abandoned Goblin Satchel: look at the top Encounter card?'){
+    prompts.push(message);return scenario.answer==='skip'?dialog.dismiss():dialog.accept();
+   }
    if(message.startsWith('Top Encounter: ')){
     prompts.push(message);return scenario.answer==='bottom'?dialog.accept():dialog.dismiss();
    }
@@ -280,17 +291,23 @@ for(const scenario of [
    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
   }
   const before=await page.evaluate(inspectionSearchView);
-  expect(before).toEqual({gold:100,actions:2,searches:0,searchDeck:[scenario.id],deck:starting,discard:[]});
+  expect(before).toEqual({gold:100,actions:2,searches:0,searchDeck:[scenario.id],searchDiscard:[],deck:starting,discard:[]});
   await drawSearch(page,scenario.id,scenario.name);
   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
-  const expected={...before,gold:110,actions:1,searches:1,deck:scenario.deck??starting};
+  const expected={...before,gold:100+(scenario.gold??10),actions:1,searches:1,deck:scenario.deck??starting};
+  if(scenario.discarded){expected.searchDeck=[];expected.searchDiscard=[scenario.id]}
   const check=client=>expect.poll(()=>client.evaluate(inspectionSearchView)).toEqual(expected);
   await check(page);
   const settled=await page.evaluate(inspectionSearchView);
   if(scenario.id==='SD094'){
    expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Goblin Roadblock');
    expect(prompts[0]).toContain('Quiet Road');expect(prompts[0]).toContain('Scout Patrol');expect(prompts[0]).not.toContain('Wolf Pack');
-  }else expect(prompts).toEqual(scenario.answer?['Top Encounter: Goblin Roadblock. Put it on the bottom?']:[]);
+  }else{
+   const expectedPrompts=[];
+   if(scenario.id==='SD025'&&!scenario.empty)expectedPrompts.push('Abandoned Goblin Satchel: look at the top Encounter card?');
+   if(scenario.answer&&scenario.answer!=='skip')expectedPrompts.push('Top Encounter: Goblin Roadblock. Put it on the bottom?');
+   expect(prompts).toEqual(expectedPrompts);
+  }
   if(peer){
    await check(peer);
    const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;

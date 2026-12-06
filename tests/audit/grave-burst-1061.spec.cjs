@@ -43,7 +43,7 @@ async function join(page,code,hero){
  },{code,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-function seed(online){
+function seed({online,archmage=false}){
  const hero='Mordren';
  if(online)init('Q003',[hero,'Aldric']);
  else{
@@ -68,9 +68,10 @@ function seed(online){
   enemy('E039','Direct Hidden Stalker',1,['Hidden'])];
  focus.enemies=[enemy('E001','Burst Raider'),enemy('E039','Burst Hidden Stalker',0,['Hidden']),
   enemy('E002','Burst Protected Archer',20,['Protected'])];
+ if(archmage)focus.enemies=[{...focus.enemies[0],hp:60,max:60,maxHp:60}];
  nearby.enemies=[enemy('E001','Adjacent control Raider')];
  far.enemies=[enemy('E002','Distant control Archer')];
- g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[]};
+ g.equipped[hero]={Weapon:archmage?'EQ067':null,Offhand:null,Armor:null,Accessory:[]};
  g.inventory[hero]=[];
  const mordren=runtimeHeroState(hero),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
  const copies=cards.filter(card=>card.id==='H014-004'),touch=cards.find(card=>card.id==='H014-003');
@@ -99,7 +100,8 @@ function snapshot(game=g){
  const enemies=Object.entries(game.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>[
   enemy.name,{id:enemy.roomEnemyId3301??null,key,hp:enemy.hp,conditions:enemy.conditions||[]},
  ]));
- return {round:game.round,phase:game.phase,actions:hero.actions,hand:hero.hand.map(card=>card.uid),
+ return {round:game.round,phase:game.phase,actions:hero.actions,archmageRound:hero.archmageStaffRound32612??null,
+  hand:hero.hand.map(card=>card.uid),
   discard:hero.discard.map(card=>card.uid),concealed:hero.conditions.map(condition=>condition?.name||condition).includes('Hidden'),
   enemies:Object.fromEntries(enemies),counts:game.asc329.bone,retired:game.boneRetired1071??[],
   servants:game.heroCreatedPieces3294.filter(piece=>piece.type==='bone'&&piece.owner==='Mordren')
@@ -143,7 +145,7 @@ for(const online of [false,true])for(const empty of [false,true])test(
  const pages=await Promise.all(contexts.map(context=>context.newPage())),[owner,peer]=pages,wire=watch(owner);
  try{
   await Promise.all(pages.map(page=>open(page)));
-  const state=await owner.evaluate(seed,online),code='GRAVEBURST'+randomUUID().slice(0,8).toUpperCase();
+  const state=await owner.evaluate(seed,{online}),code='GRAVEBURST'+randomUUID().slice(0,8).toUpperCase();
   const saveFile=path.join(server.dir,code+'.json');
   if(peer){
    await fs.writeFile(saveFile,JSON.stringify({room:code,state}));
@@ -209,5 +211,74 @@ for(const online of [false,true])for(const empty of [false,true])test(
   await expect.poll(()=>read(owner)).toEqual(after);
   await info.attach('grave-burst-paid-location-and-attack-roster',{body:JSON.stringify({before,after,base,outcomes,
    prompts:wire.prompts,receipt},null,2),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const online of [false,true])test(`${online?'Room':'Solo'}: EQ067 charges 1 then 2 for two Grave Bursts in one Round`,async({browser},info)=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const pages=await Promise.all(contexts.map(context=>context.newPage())),[owner,peer]=pages,wire=watch(owner);
+ try{
+  await Promise.all(pages.map(page=>open(page)));
+  const state=await owner.evaluate(seed,{online,archmage:true}),code='ARCHMAGE'+randomUUID().slice(0,8).toUpperCase();
+  const saveFile=path.join(server.dir,code+'.json');
+  if(peer){
+   await fs.writeFile(saveFile,JSON.stringify({room:code,state}));
+   await join(owner,code,'Mordren');await join(peer,code,'Aldric');
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mordren');
+  }
+  const read=page=>page.evaluate(snapshot);
+  const savedRoom=async()=>snapshot(JSON.parse(await fs.readFile(saveFile,'utf8')).state.game);
+  const before=await read(owner),[first,second,touch]=before.hand;
+  expect(before).toMatchObject({round:3,phase:'Hero Phase',actions:3,archmageRound:null,concealed:true,discard:[],
+   enemies:{'Burst Raider':{hp:60}}});
+  expect(new Set(before.hand).size).toBe(3);
+  const hand=owner.locator('#runtimeHeroHand');
+  const discounted=hand.getByRole('button',{name:'Grave Burst · 1',exact:true});
+  const printed=hand.getByRole('button',{name:'Grave Burst · 2',exact:true});
+  await expect(discounted).toHaveCount(2);
+  await expect(printed).toHaveCount(0);
+  const base=await owner.evaluate(()=>heroAttackValueFor('Mordren'));
+  const expectedAfter=(previous,{cost,hand,discard})=>{
+   const enemies=structuredClone(previous.enemies);
+   enemies['Burst Raider'].hp-=base;
+   return {...previous,actions:previous.actions-cost,archmageRound:before.round,hand,discard,concealed:false,enemies};
+  };
+  const receipts=[];
+  const cast=async(cardUid,button,expected)=>{
+   wire.select('Grave Burst boundary site');
+   await button.click();
+   for(const page of pages)await expect.poll(()=>read(page)).toEqual(expected);
+   if(peer){
+    const enemyId=before.enemies['Burst Raider'].id;
+    const receipt=await castReceipt(wire,{cardUid,locationKey:'2,0',targets:[enemyId]});
+    expect(receipt.events).toMatchObject([{enemyId,incoming:base,afterDamage:base,attack:{attackerId:'Mordren',
+     isAttack:true,equipmentCard1061:'H014-004',graveBurstArea1061:true,graveBurstTarget1061:enemyId}}]);
+    receipts.push(receipt);
+    await expect.poll(savedRoom).toEqual(expected);
+   }
+  };
+  const middle=expectedAfter(before,{cost:1,hand:[second,touch],discard:[first]});
+  await cast(first,discounted.first(),middle);
+  await expect(discounted).toHaveCount(0);
+  await expect(printed).toHaveCount(1);
+  await expect(printed).toBeEnabled();
+  const after=expectedAfter(middle,{cost:2,hand:[touch],discard:[first,second]});
+  await cast(second,printed,after);
+  expect(wire.prompts).toHaveLength(2);
+  if(peer){
+   await open(owner,true);await join(owner,code,'Mordren');
+  }else{
+   const save=await owner.evaluate(()=>buildSaveFile('Archmage Staff'));
+   expect(snapshot(save.state.game)).toEqual(after);
+   await open(owner,true);
+   await owner.evaluate(payload=>{
+    lobbySetMultiplayerControls('local','','Mordren');
+    applyLoadedSave(payload);
+    lobbyClose();
+   },save);
+  }
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('eq067-grave-burst-round-pricing',{body:JSON.stringify({before,middle,after,base,prompts:wire.prompts,receipts},null,2),
+   contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

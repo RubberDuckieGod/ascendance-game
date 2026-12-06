@@ -976,6 +976,7 @@ async function moveEnemy(en,to,opts={}){
  if(!opts.noReactions)enemyEntryRoutes1074.set(en,{token,keys:route});
  q.t.enemies=q.t.enemies.filter(e=>e!==en);(gg.tiles[to].enemies??=[]).push(en);en.movedThisActivation322=num(en.movedThisActivation322)+1;
  W.militiaSpearEntry(gg,en,to);
+ if(!opts.noReactions)W.closeGuardEntry(gg,en,to);
  log(en.name+' moves to '+gg.tiles[to].name+'.');
  if(!opts.forced)await settleSnareEntry1061(gg,en,route);
  const loot=entryLoot(en);
@@ -1085,14 +1086,15 @@ async function resolveAttack(en,target,meta={}){
  };
  let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false,barrier=null,blinkEndedAttack=false,dodgeRoll=null;
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,...attackAgainst(h),before:heroCurrentHp(target.id)};S.breakConcealment(en);
- const armorFor=(id,baseArmor)=>{
+ const armorFor=(id,baseArmor,{borrowedDamage=false}={})=>{
   const ignoreArmor=enemyArmorIgnore322(en,p);
   const defenseSuppressed=suppressed(id);
   const runeArmor=defenseSuppressed?0:globalThis.ascEquipmentInstances1061?.protectiveRuneArmor?.(gg,id)||0;
   const shieldWall=S.shieldWallArmor1061(gg,id,{rangedAttack:ranged,armorSuppressed:defenseSuppressed});
   const sanctuary=defenseSuppressed?0:window.ascHealingSummonsRules33627.sanctuaryArmor(gg,id,meta.sanctuary);
   const citadel=defenseSuppressed?0:window.ascAldricLegendaryBastion1061?.lastCitadel?.armor(gg,id)||0;
-  const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary+citadel+
+  const closeGuard=borrowedDamage?0:W.closeGuardArmor(gg,id,en,{armorSuppressed:defenseSuppressed});
+  const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary+citadel+closeGuard+
    (barrier?.defender===id?window.ascArcaneBarrier1061.armor:0);
   const result=Tower?.incomingArmor?.(gg,id,{baseArmor:attackArmor,ignoreArmor,ranged,defenseSuppressed})||
    {armor:Math.max(0,attackArmor-ignoreArmor),coverSource:null};
@@ -1203,7 +1205,7 @@ async function resolveAttack(en,target,meta={}){
          if(defense.brace&&blocked.dealt>2&&blocked.after>0&&en.hp>0)await braceCounter(en,defense.brace,blocked.before,blocked.after);
         }finally{finishAldricDefenses1061(gg,defense.picks);}
       }else if(protect){
-        const redirected=armorFor('Aldric',aldricArmor()+protect.bonus);
+        const redirected=armorFor('Aldric',aldricArmor()+protect.bonus,{borrowedDamage:true});
         reportArmorSupport('Aldric',redirected);
         let d2=Math.max(1,die+currentAtk-redirected.armor);
         d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false,actualTarget:false})).dealt;
@@ -1739,6 +1741,10 @@ async function boneProtectionWindow1071(game,en,victim,damage,directWitness){
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
  if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
+ if(actualTarget&&enemyAttack?.en===en&&enemyAttack.targetId===target.id){
+  const bonus=W.closeGuardArmor(game,target.id,en,{armorSuppressed:suppressed(target.id)});
+  if(W.spendCloseGuard(game,target.id,en)&&bonus)log('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.');
+ }
  if(damage>0)damage=await boneProtectionWindow1071(game,en,target.id,damage);
  const salve=window.ascWargHunterSalve1061;
  const wargSalve=salve&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&W.enemyId(en)==='E029'

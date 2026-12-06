@@ -94,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   for(const item of [g.equipped[hero].Shield,g.equipped[hero].Armor]){
-   if(!['EQ077','EQ081','EQ137'].includes(item))continue;
+   if(!['EQ077','EQ081','EQ137','EQ138'].includes(item))continue;
    const stock=g.equipmentDecks.Common,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
@@ -727,6 +727,53 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ111 uses Reach a
    expect(saved.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===before.enemy||enemy.roomEnemyId3301===before.enemy).hp).toBe(settled);
   }
   await info.attach('militia-spear-native',{body:JSON.stringify({before,firstHp,armed,bracedHp,settled},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ138 Close Guard protects the wearer against the first entering Enemy once`,async({browser},info)=>{
+ const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Aldric'],round:3,
+  heroes:{Lyra:{key:'-2,0'}},equipped:{Aldric:{Armor:'EQ138'}},
+  enemies:[{id:'E001',key:'1,0'}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const foe=ascEnemyWorld1074.all(g).find(({en})=>enemyId322(en)==='E001');
+  return {round:g.round,hp:g.hp,key:foe?.key,uid:foe?.uid,inherentArmor:equipmentArmor('Aldric'),
+   armor:aldricArmor(),guard:g.brigandineCloseGuard1061||null,
+   lines:g.adventureLog.filter(line=>line.startsWith('ENEMY ATTACK —')||line.includes('Brigandine Vest — Close Guard'))};
+ });
+ const completeRound=async()=>{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.99});
+  const end=finishRound(room),decline=owner.locator('#reactionOverlay #declineReaction');
+  if(await Promise.race([end.then(()=>false),decline.waitFor({state:'visible',timeout:10000}).then(()=>true)]))
+   await decline.click();
+  await end;
+ };
+ const check=damageLine=>damageLine?.match(/d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/)?.slice(1).map(Number);
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({round:3,key:'1,0',inherentArmor:2,guard:null});
+  await completeRound();
+  const first=await read(owner),attacks=first.lines.filter(line=>line.startsWith('ENEMY ATTACK — Goblin Raider'));
+  expect(attacks).toHaveLength(1);
+  const [die,attack,armor,damage]=check(attacks[0])||[];
+  expect(armor).toBe(before.armor+1);
+  expect(damage).toBe(Math.max(1,die+attack-armor));
+  expect(first).toMatchObject({round:4,key:'0,0',hp:before.hp-damage});
+  expect(Object.values(first.guard.byHero.Aldric)).toEqual([{enemy:before.uid,round:3,spent:true}]);
+  expect(first.lines.filter(line=>line.includes('Brigandine Vest — Close Guard'))).toHaveLength(1);
+  if(peer){
+   const committed=await canonical(peer);
+   expect(committed.brigandineCloseGuard1061).toEqual(first.guard);
+   expect(committed.hp).toBe(first.hp);
+  }
+  await reload(room,multi?1:0);
+  expect(await read(peer||owner)).toMatchObject({hp:first.hp,guard:first.guard});
+  await completeRound();
+  const second=await read(owner),latest=second.lines.find(line=>line.startsWith('ENEMY ATTACK — Goblin Raider'));
+  expect(check(latest)?.[2]).toBe(first.armor);
+  expect(second).toMatchObject({round:5,hp:first.hp-check(latest)[3],guard:first.guard});
+  expect(second.lines.filter(line=>line.includes('Brigandine Vest — Close Guard'))).toHaveLength(1);
+  await info.attach('brigandine-close-guard-native',{contentType:'application/json',body:JSON.stringify({before,first,second},null,2)});
  }finally{await room.close()}
 });
 
