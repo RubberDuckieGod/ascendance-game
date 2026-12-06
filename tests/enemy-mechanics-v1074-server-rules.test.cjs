@@ -4703,7 +4703,7 @@ for(const arcane of [true,false])test(`EQ121 paid Meteor Shard's positive select
  const {a,b,file,canonical,restored}=await starterAttackRoom(arcane?'EMBER-WAND-METEOR-ARCANE':'EMBER-WAND-METEOR-ORDINARY',g=>{
   S.body(g,hero).hand=[card];
   g.equipped[hero]={Weapon:'EQ121',Accessory:[]};
-  g.tiles['0,0'].traits=arcane?['Arcane']:[];
+  g.tiles['0,0'].arcaneUntilRound=arcane?g.round:0;
   g.tiles['0,0'].enemies=[enemy('E001','At the caster')];
   g.tiles['1,0'].enemies=[enemy('E061','Immune'),enemy('E001','First'),enemy('E001','Second'),enemy('E001','Unselected')];
   g.tiles['2,0'].enemies=[enemy('E001','Distant')];
@@ -4790,7 +4790,7 @@ for(const mode of ['ordinary','arcane','parallel'])test(`EQ116 Channel settles t
    const unit=g.heroRuntimeStates[hero];unit.discard=[intellect];unit.playedSpellRound=g.round;
    W.state(g).runicVaelisSpells1061={round:g.round,resolved:[{cardId:intellect.id,cardUid:intellect.uid}]};
   }
-  if(arcane)Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+  if(arcane)Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:g.round});
   g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
  }});
  const read=async client=>(await client.canonical()).data.game;
@@ -6010,7 +6010,7 @@ for(const gear of ['EQ116','EQ136','EQ134','EQ134+EQ136'])test(gear==='EQ116'?'E
   g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';
   if(daggers)g.hero.x=2;
   g.tiles[daggers?'1,0':'2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
-  Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+  Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:g.round});
   g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
   g.equipped[hero]={Weapon:robes?'EQ045':item,Armor:robes||dual?'EQ136':null,Accessory:[]};g.inventory[hero]=[];
  }});
@@ -6271,7 +6271,7 @@ for(const [hero,id,label,cost,heroHpAfter] of [
   Object.assign(g.campaign,{currentQuest:arcane?'Q014':'Q003',activeEvent:arcane?'WE005':'WE001',questStatus:{[arcane?'Q014':'Q003']:'Available'}});
   g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:cost,conditions:[],deck:[],hand:[card],discard:[]}};
   g.equipped[hero]={Weapon:'EQ116',Armor:null,Accessory:[]};g.inventory[hero]=[];
-  if(arcane)Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+  if(arcane)Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:g.round});
  }});
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
@@ -7917,7 +7917,7 @@ test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original att
  const card={id:Barrier.cardId,uid:'paid-barrier-room-card',name:'Arcane Barrier',cost:1,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{hp:1},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].traits=['Arcane'];
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].arcaneUntilRound=g.round;
   g.equipped.Vaelis={Weapon:'EQ007',Accessory:[]};g.inventory.Vaelis=[];
   g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
  }});
@@ -7988,7 +7988,7 @@ test(`EQ015 authenticated ${first} spends the shared Sundering opportunity on ${
  const {a,b,name}=await room('E005',{owner:'Aldric',peer:'Vaelis',enemy:{hp:lethal?2:6,armor:2},setup(g,hexer){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';
-  g.tiles['1,0'].traits=['Arcane'];
+  g.tiles['1,0'].arcaneUntilRound=g.round;
   g.equipped.Vaelis={Weapon:'EQ015',Accessory:[]};g.inventory.Vaelis=[];
   g.heroRuntimeStates={Vaelis:{hp:8,maxHp:10,x:1,y:0,actions:2,conditions:[],deck:[],hand:[barrier,reflection],discard:[]}};
   hexer.encounterToken=encounterToken;
@@ -8244,7 +8244,7 @@ test('Enemy-turn Tidal Pull follows Vaelis’s owner-approved Arcane Barrier dam
  const card={id:barrier.cardId,uid:'tidal-arcane-barrier',name:'Arcane Barrier',cost:1,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{hp:3},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].traits=['Arcane'];
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].arcaneUntilRound=g.round;
   g.equipped.Vaelis={Weapon:trident.id,Accessory:[]};g.inventory.Vaelis=[];
   g.heroRuntimeStates={Vaelis:{hp:8,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
  }});
@@ -8505,8 +8505,8 @@ for(const {weapon,startX,destination,ap,endsAttack,blinkFirst=false} of [
   g.activeEncounter320={token,id:'EN001'};
   g.tiles['2,0'].edges.E=1;
   g.tiles['3,0']={id:'L005',name:'Arcane Road',traits:[],edges:{W:1},visited:true,revealResolved:true,enc:false,enemies:[]};
-  g.tiles[destination].traits=['Arcane'];
-  if(blinkFirst)g.tiles['2,0'].traits=['Arcane'];
+  g.tiles[destination].arcaneUntilRound=g.round;
+  if(blinkFirst)g.tiles['2,0'].arcaneUntilRound=g.round;
   g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
   g.heroRuntimeStates={[hero]:{hp:4,maxHp:8,x:startX,y:0,actions:0,conditions:[],
    deck:blinkFirst?[...opening,card]:[],hand:blinkFirst?[blink]:[card],discard:[]}};
@@ -8707,7 +8707,7 @@ for(const {enemyId,weapon,actions,redirect=false,inspired=false,protectedNow=fal
   Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'},
    c56Quest:{id:'Q051',flags:{},objectives:{'L176#0':{id:'L176#0',loc:'L176',kind:'Bell Lock',hp:2,max:2}}}});
   g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=redirect?0:2;
-  g.tiles['0,0'].id='L176';g.tiles['1,0'].traits=['Arcane'];
+  g.tiles['0,0'].id='L176';g.tiles['1,0'].arcaneUntilRound=g.round;
   g.activeEncounter320={token,id:'EN001'};
   if(resonant)g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-resonant-thrall'});
   if(resonant&&redirect)g.heroHand=[spare];
@@ -8871,7 +8871,7 @@ for(const protectedTarget of [false,true])test(`Arcane Barrier verifies Bloodlet
  const conditions=protectedTarget?['Ward','Slowed']:['Slowed'];
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{hp:3,conditions},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].traits=['Arcane'];
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].arcaneUntilRound=g.round;
   g.equipped.Vaelis={Weapon:'EQ019',Accessory:[]};g.inventory.Vaelis=[];
   g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
  }});
@@ -8948,7 +8948,7 @@ test('A hosted Arcane Barrier Deep Wound follows Brace Ignite’s already spent 
  const brace={id:'H001-010',uid:'brace-before-barrier',name:'Brace',cost:2,speed:'Reaction'};
  const {a,b}=await room('E109',{owner:'Aldric',peer:'Vaelis',enemy:{hp:9,conditions:['Ward']},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].traits=['Arcane'];
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['0,0'].arcaneUntilRound=g.round;
   g.heroHand=[brace];g.equipped.Aldric.Weapon='EQ006';g.equipped.Vaelis={Weapon:'EQ019',Accessory:[]};g.inventory.Vaelis=[];
   g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
  }});
@@ -12027,7 +12027,7 @@ for(const [weapon,expectedCost] of [['EQ061',0],['EQ069',1]])test(`${weapon} Bli
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
   g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.activeEncounter320={id:'EN001',token};
   g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
-  g.tiles['1,0'].id='L068';g.tiles['1,0'].name='Scholar’s Row';g.tiles['1,0'].traits=['Arcane'];
+  g.tiles['1,0'].id='L068';g.tiles['1,0'].name='Scholar’s Row';g.tiles['1,0'].arcaneUntilRound=g.round;
   g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,actions:0,x:0,y:0,conditions:[],deck:[...openingDraws,drawn],hand:[card,second,...carried],discard:[]}};
  }});
  if(!expectedCost)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
@@ -12510,7 +12510,7 @@ for(const weapon of ['EQ007','EQ019','EQ115'])test(`Paid Arcane Missile with ${w
   g.partyHeroes=['Vaelis','Lyra'];g.activeHero='Vaelis';
   g.heroRuntimeStates={Vaelis:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H004-002',name:'Arcane Missile',uid,cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'}],discard:[],deck:[]}};
   g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.levels.Vaelis=1;g.xp.Vaelis=0;g.inventory.Vaelis=[];
-  Object.assign(g.tiles['0,0'],{id:'L068',traits:['City','Academic','Arcane'],enemies:[]});
+  Object.assign(g.tiles['0,0'],{id:'L068',traits:['City','Academic','Arcane'],arcaneUntilRound:g.round,enemies:[]});
   if(sunhammer)g.tiles['0,0'].consecratedUntilRound=1;
   const second=C.get('E002');
   g.tiles['1,0'].enemies=[enemy,{...copy(second),enemyId:'E002',enemyUid1074:'missile-secondary',hp:secondHp,
@@ -12584,7 +12584,7 @@ for(const weapon of ['EQ067','EQ061','EQ074'])for(const arcane of [false,true])t
   game.heroRuntimeStates={[hero]:{x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:[card,spare],deck:[],discard:[]}};
   game.equipped[hero]={Weapon:weapon,Accessory:[]};game.inventory[hero]=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
   game.levels[hero]=1;game.xp[hero]=0;
-  if(arcane)game.tiles['0,0'].traits=['Arcane'];
+  if(arcane)game.tiles['0,0'].arcaneUntilRound=game.round;
   if(encounter){
    game.activeEncounter320={token:encounter,id:'EN001',name:'Goblin Ambush',severity:3,origin:{x:0,y:0,hero}};
    enemy.encounterToken=encounter;
@@ -13589,7 +13589,7 @@ for(const wand of [false,true])test(wand?'Spell Reflection keeps the Apprentice�
  const card={id:Rule.cardId,uid:'paid-room-spell-reflection',name:'Spell Reflection',cost:1,speed:'Reaction',traits:'Arcane; Abjuration; Spell'};
  const {a,b,name}=await room('E005',{owner:'Aldric',peer:'Vaelis',enemy:{hp:6},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['1,0'].traits=['Arcane'];
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['1,0'].arcaneUntilRound=g.round;
   g.equipped.Vaelis={Weapon:wand?'EQ069':'EQ019',Accessory:[]};g.inventory.Vaelis=[];
   g.heroRuntimeStates={Vaelis:{hp:7,maxHp:10,x:1,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
  }});
@@ -15655,7 +15655,7 @@ for(const tidal of [false,true])test(`Spell Reflection leaves the Owlbear hit, c
  const card={id:Rule.cardId,uid:'rending-claws-reflection',name:'Spell Reflection',cost:1,speed:'Reaction'};
  const {a,b,name}=await room('E028',{owner:'Aldric',peer:'Vaelis',setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['1,0'].traits=['Arcane'];
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.tiles['1,0'].arcaneUntilRound=g.round;
   g.equipped.Vaelis={Weapon:'EQ019',Accessory:[]};g.inventory.Vaelis=[];
   if(tidal)g.equipped.Aldric={Weapon:Trident.id,Armor:'EQ090',Accessory:[]};
   g.heroRuntimeStates={Vaelis:{hp:7,maxHp:10,x:1,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
@@ -17279,7 +17279,7 @@ test(`Temporal Stasis saves Lyra from ${via} and returns her only on Vaelis’s 
  const {a,b,name}=await room(enemyId,{peer:hero,setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Lyra',hero];g.lyra.hp=1;g.lyraDeck=[...opening,bonus];
-  g.tiles['1,0'].id='L068';g.tiles['1,0'].traits=['Urban','Arcane'];
+  g.tiles['1,0'].id='L068';g.tiles['1,0'].arcaneUntilRound=g.round;
   g.heroRuntimeStates={[hero]:{x:1,y:0,hp:7,maxHp:7,actions:0,conditions:[],hand:[card],deck:[],discard:[]}};
   g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
  }});
@@ -18358,7 +18358,7 @@ for(const weapon of ['EQ061','EQ069'])test(`${weapon} Rot Cloud holds the final 
  const cost=weapon==='EQ061'?1:2;
  const seed=fixture('E069',{enemy:{hp:1,encounterToken:token},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q034',activeEvent:'WE012',questStatus:{Q034:'Available'}});
-  Object.assign(g.tiles['1,0'],{id:'L068',traits:['Arcane'],revealed:true});
+  Object.assign(g.tiles['1,0'],{id:'L068',arcaneUntilRound:g.round,revealed:true});
   g.partyHeroes=['Lyra','Vaelis'];g.lyra.hp=1;g.lyra.actions=2;
   g.heroRuntimeStates={Vaelis:{x:1,y:0,hp:6,maxHp:6,actions:cost,conditions:[],hand:[card],deck:[],discard:[],
    statusActivation33627:{start:'vaelis-earlier-activation'}}};
@@ -19481,7 +19481,7 @@ for(const killedByBarrier of [false,true])test(`EQ015 paid Static Reprisal follo
  const token='eq015-paid-reprisal-encounter',fullHp=killedByBarrier?1:6;
  const {a,b,name}=await room('E001',{owner:caster,peer:hero,enemy:{hp:fullHp,encounterToken:token},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.partyHeroes=[caster,hero];g.activeHero=caster;g.tiles['0,0'].traits=['Arcane'];
+  g.partyHeroes=[caster,hero];g.activeHero=caster;g.tiles['0,0'].arcaneUntilRound=g.round;
   g.heroRuntimeStates={[caster]:{hp:10,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[ward],discard:[]},
    [hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
   g.equipped[caster]={Weapon:null,Accessory:[]};g.inventory[caster]=[];
@@ -20085,7 +20085,7 @@ for(const spentEarlier of [false,true])test(`EQ015 paid Static Reprisal follows 
  const token='tidal-paid-reprisal',field=W.steelBattleAxeField;
  const {a,b,name}=await room('E034',{owner:caster,peer:hero,enemy:{hp:7,encounterToken:token},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.partyHeroes=[caster,hero];g.activeHero=caster;g.tiles['0,0'].traits=['Arcane'];
+  g.partyHeroes=[caster,hero];g.activeHero=caster;g.tiles['0,0'].arcaneUntilRound=g.round;
   g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);g.tiles['2,0'].edges.E=1;
   g.tiles['3,0']={...copy(g.tiles['2,0']),edges:{W:1},enemies:[],caltrops:1};
   if(spentEarlier){
@@ -21350,7 +21350,7 @@ test('EQ116 Channel prices only the first authenticated Basic from the paid Twin
  const {a,b,canonical,restored}=await starterAttackRoom('CHANNEL-TWIN-'+(++roomSerial),(g,enemy)=>{
   g.lyra.actions=3;g.roomAuthority3300.actions.Lyra=3;g.lyraHand=[card];
   g.equipped.Lyra={Weapon:'EQ116'};
-  Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+  Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:g.round});
   enemy.hp=enemy.max=24;
   g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'twin-channel-second'});
  },hero);

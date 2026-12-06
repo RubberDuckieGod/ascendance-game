@@ -14,7 +14,7 @@ function setup({weapon='EQ061',arcane=true}={}){
   heroRuntimeStates:{Vaelis:caster},partyHeroes:['Aldric',hero],campaign:{instanceId32537:'temporal-stasis',currentQuest:'Q003'},
   activeEncounter320:{id:'EN001',token},equipped:{Vaelis:{Weapon:weapon}},tiles:{
    '0,0':{id:'L003',revealed:true,edges:{E:1},enemies:[enemy]},
-   '1,0':{id:'L068',traits:arcane?['Arcane']:[],revealed:true,edges:{W:1,E:1},enemies:[]},
+   '1,0':{id:'L068',arcaneUntilRound:arcane?1:undefined,revealed:true,edges:{W:1,E:1},enemies:[]},
    '2,0':{id:'L003',revealed:true,edges:{W:1},enemies:[]}}};
  const cast=(target,amount,options={})=>{
   let play;
@@ -51,7 +51,7 @@ test('Temporal Stasis keeps the casting location for its draw and can return Vae
  assert.equal(cast('Vaelis',9).cost,2);
  assert.equal(caster.hp,1);assert.equal(S.canEnemyTarget(g,'Vaelis'),false);
  assert.deepEqual(g.enemyRules1074.apprenticeWandCasts1061.Vaelis,{cardId:card.id,cardUid:card.uid,round:1});
- g.tiles['1,0'].traits=['Arcane'];
+ g.tiles['1,0'].arcaneUntilRound=g.round;
  let count=0;
  assert.deepEqual(Stasis.returnAtStart(g,'Vaelis','vaelis-return',{draw:()=>count++}),[{target:'Vaelis',from:'1,0',draw:false}]);
  assert.equal(caster.x,1);assert.equal(caster.hp,1);assert.equal(count,0);

@@ -2064,9 +2064,7 @@ function startRunicTimeStop1061(g,hero,cmd){
  (g.campaign.signatureUses32525??={})[runicTimeStopCard1061]=true;
  g.campaign.runicTimeStopUse1061={commandId:cmd.id,cardUid:card.uid};
  g.timeStop32525={hero,round:g.round,attackBonus:Object.fromEntries(party3300(g).filter(h=>!heroDefeated3300(g,h)).map(h=>[h,true]))};
- const tile=mechanics33621.tile(g,hero);
- const locationArcane=(tile?.traits||[]).some(trait=>/arcane/i.test(String(trait)))||Number(tile?.arcaneUntilRound||0)>=g.round||
-  arcaneWard1061.active(g)?.locationKey===enemyWorld1074.key(statusRules33627.position(g,hero));
+ const locationArcane=enemyWorld1074.arcaneLocation(g,enemyWorld1074.key(statusRules33627.position(g,hero)));
  if(locationArcane)healingSummons33627.draw(g,hero,2);
  grantRunicEcho1061(g,hero,card);
  const legal=heroCardZones3310(g,hero).hand.some(runicTimeStopEligible1061);

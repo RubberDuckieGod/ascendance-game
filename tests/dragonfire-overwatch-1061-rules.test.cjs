@@ -83,7 +83,7 @@ test('The approved Overwatch uses Shadow damage when Rowan wields the Hexwood Wa
 test('EQ116 Overwatch uses Channel on its exact Reaction when no Dragonfire Ember is carried',()=>{
  const game=state(),hero='Rowan';
  game.equipped[hero].Weapon='EQ116';game.inventory[hero]=[];
- Object.assign(game.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+ Object.assign(game.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:game.round});
  const approved=Overwatch.offer(game,request);
  assert.equal(approved.channelOverwatch1061,true);
  const proof=structuredClone(hit),receipt={round:2,cardUid:card.uid,eventId:proof.attack.eventId};

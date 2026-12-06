@@ -53,7 +53,8 @@ function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[],tidal=false,st
   enemy.armor=2;
   g.activeEncounter320={id:'EN001',token:enemy.encounterToken,origin:{x:0,y:0}};
  }
- g.tiles={'0,0':{...structuredClone(row),edges:{},enc:false,revealed:true,visited:true,revealResolved:true,enemies:[enemy]}};
+ g.tiles={'0,0':{...structuredClone(row),edges:{},enc:false,revealed:true,visited:true,revealResolved:true,enemies:[enemy],
+  ...(arcane?{arcaneUntilRound:1}:{})}};
  const adjacent=tidal&&LOCS.find(location=>location.id==='L003');
  if(adjacent){
   g.tiles['0,0'].edges.E=1;

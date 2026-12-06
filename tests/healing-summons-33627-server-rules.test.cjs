@@ -105,7 +105,8 @@ function arcaneIntellectFixture(g,{arcane=false,adjacent=false,weapon='EQ069',le
  g.heroHand=[{id:'H001-001',uid:'aldric-old',name:'Shield Bash'}];
  g.heroDeck=['draw-top','draw-next','deck-bottom'].map(uid=>({id:'H001-001',uid,name:'Shield Bash'}));
  if(arcane){
-  g.tiles['0,0'].traits=['Arcane'];
+  Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']});
+  g.heroRuntimeStates.Vaelis.hand.push({id:'H004-019',uid:'intellect-ward',name:'Arcane Ward',cost:2,speed:'Action'});
   g.heroRuntimeStates.Vaelis.deck=['H004-001','H004-004','H004-002','H004-006','H004-007','H004-008']
    .map(id=>({id,uid:`vaelis-draw-${id}`,name:id}));
  }
@@ -415,8 +416,14 @@ test('H004-012 hosted Arcane Intellect binds exact payment and persists the reci
 });
 
 test('H004-012 hosted Arcane Intellect requires co-location and skips the discard at Arcane Locations', {timeout:20000},async()=>{
- const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{arcane:true,adjacent:true,weapon:'EQ001'}});
+ const R=require('../public/healing-summons-rules-33627.js'),Ward=require('../public/arcane-ward-1061.js');
+ const W=require('../public/enemy-world-v1074.js'),r=await room({arcaneIntellect:{arcane:true,adjacent:true,weapon:'EQ001'}});
  try{
+  const ordinary=(await r.b.canonical()).data.game;
+  assert.equal(W.arcaneLocation(ordinary,'0,0'),false);
+  const marked=await r.a.rpc('MECHANICS_COMMAND',Ward.op,{cardUid:'intellect-ward',tileKey:'0,0'});
+  assert.equal(marked.type,'MECHANICS_COMMAND_ACK',marked.data.reason);
+  assert.equal(marked.data.result.cost,2);
   const before=R.body((await r.b.canonical()).data.game,'Vaelis');
   assert.ok(before.deck.length>=2,'the saved Arcane deck has two physical draws left after the turn starts');
   const op=R.arcaneIntellectCastOp1061,args={id:'arcane-intellect-self',cardUid:'intellect-two',recipient:'Aldric'};
@@ -428,7 +435,7 @@ test('H004-012 hosted Arcane Intellect requires co-location and skips the discar
   const canonical=(await r.b.canonical()).data.game;
   assert.equal(R.currentArcaneIntellect1061(canonical),null);
   assert.deepEqual(uids(R.body(canonical,'Vaelis').hand),[...uids(before.hand).filter(uid=>uid!==args.cardUid),...uids(before.deck.slice(0,2))]);
-  assert.deepEqual(uids(R.body(canonical,'Vaelis').discard),['intellect-two']);
+  assert.deepEqual(uids(R.body(canonical,'Vaelis').discard),['intellect-ward','intellect-two']);
   assert.deepEqual(uids(canonical.heroDeck),['draw-top','draw-next','deck-bottom']);
   assert.equal((await r.a.turn()).pendingByHero.Vaelis,false);
  }finally{await r.close()}

@@ -30,7 +30,7 @@ function cast({arcane=true,neighbor=true}={}){
  const legal=[fireproof,enemy('First eligible'),enemy('Second eligible'),enemy('Unselected')];
  const body={x:0,y:0,hp:8,actions:3,playedSpellRound:1,hand:[card],discard:[]};
  const tiles={
-  '0,0':{name:'Vaelis Location',edges:{E:true},enemies:[local],traits:arcane?['Arcane']:[]},
+  '0,0':{name:'Vaelis Location',edges:{E:true},enemies:[local],arcaneUntilRound:arcane?1:undefined},
   '1,0':{name:'Connected Location',edges:{W:true,E:true},enemies:neighbor?legal:[]},
   '2,0':{name:'Distant Location',edges:{W:true},enemies:[distant]},
  };
@@ -42,7 +42,7 @@ function cast({arcane=true,neighbor=true}={}){
   card,g,playExtraCard(){},controlledHero:()=>actor,runtimeHeroState:()=>body,
   key:(x,y)=>x+','+y,graphDistance:(x,y,tx,ty)=>Math.abs(tx-x)+Math.abs(ty-y),
   livingEnemies:tile=>tile.enemies.filter(en=>en.hp>0),
-  extraTileForHero:()=>tiles['0,0'],extraArcaneHere:()=>tiles['0,0'].traits.includes('Arcane'),ascEnemyWorld1074:W,
+  extraTileForHero:()=>tiles['0,0'],extraArcaneHere:()=>W.arcaneLocation(g,'0,0'),ascEnemyWorld1074:W,
   heroPos:()=>body,
   hasCond:S.has,busy:()=>false,vaelisArcaneConduitApplied3279:Symbol('discount'),window:{},
   log(){},render(){},mpScheduleState(){},clearHiddenOnAttack(){},q001AfterEnemyDefeat(){},

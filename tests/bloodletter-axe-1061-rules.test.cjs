@@ -112,7 +112,7 @@ test('Shield Bash can spend Ward before Arcane Barrier applies Deep Wounds to th
  game.partyHeroes=['Aldric',hero];
  game.equipped[hero]={Weapon:'EQ019',Shield:'EQ080'};
  game.heroRuntimeStates={[hero]:{x:0,y:0,hp:4,maxHp:9,actions:1,conditions:[],hand:[card],discard:[]}};
- game.roomAuthority3300={};game.tiles['0,0'].traits=['Arcane'];enemy.roomEnemyId3301=enemyId;
+ game.roomAuthority3300={};game.tiles['0,0'].arcaneUntilRound=game.round;enemy.roomEnemyId3301=enemyId;
  const turnId=`${W.phaseToken(game)}:${W.uid(game,enemy)}:1`,hitId=`${turnId}/1`;
  const approvedBarrier=BarrierRoom.offer(game,{cardUid:card.uid,defender:hero,enemyId,enemyKey:'0,0',hitId});
  assert.ok(approvedBarrier);

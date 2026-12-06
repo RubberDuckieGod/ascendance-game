@@ -222,7 +222,11 @@ test('H004-012 preserves its resolving physical card through a self draw and wai
  const g=game(),card={id:'H004-012',uid:'paid-intellect'},old={id:'H004-001',uid:'pending-draw'};
  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
  g.heroRuntimeStates.Vaelis={x:0,y:0,hp:7,actions:3,hand:[card],deck:[],discard:[old]};
- const arcane=structuredClone(g);arcane.tiles['0,0'].traits=['Arcane'];arcane.heroDeck=[old,{...old,uid:'other'}];
+ const arcane=structuredClone(g);arcane.tiles['0,0'].tempArcane33612UntilRound=arcane.round;arcane.heroDeck=[old,{...old,uid:'other'}];
+ const labeled=structuredClone(arcane);
+ Object.assign(labeled.tiles['0,0'],{id:'L068',name:'Scholar’s Row',traits:['Urban','Academic','Arcane'],
+  keywords:['Arcane','Investigation'],tempArcane33612UntilRound:labeled.round-1,arcaneWard32527:{triggers:0}});
+ assert.deepEqual(R.drawArcaneIntellect1061(labeled,'Aldric',card.uid),{cardsDrawn:2,awaitingDiscard:true});
  assert.deepEqual(R.drawArcaneIntellect1061(arcane,'Aldric',card.uid),{cardsDrawn:2,waived:true});
  assert.deepEqual(arcane.heroHand,[old,{...old,uid:'other'}]);assert.deepEqual(arcane.heroDeck,[]);
  assert.equal(R.currentArcaneIntellect1061(arcane),null);

@@ -57,7 +57,7 @@ for(const immediate of [false,true])test(`EQ015 Uncanny Reflexes protects first 
 test('EQ116 Channel verifies Lyra’s physical Uncanny Reflexes with the current Round limit',()=>{
  const {game,play,strike}=fixture(),hero='Lyra';
  game.equipped[hero].Weapon='EQ116';
- Object.assign(game.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane']});
+ Object.assign(game.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane'],arcaneUntilRound:game.round});
  const receipt={round:game.round,cardUid:play.receipt.cardUid,eventId:strike.attack.eventId};
  const boosted=structuredClone(strike);
  Object.assign(boosted,{enemyHpAfter:4,afterDamage:4});

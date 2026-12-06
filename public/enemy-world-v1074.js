@@ -260,12 +260,9 @@ function activeArcaneWardAt(g,origin){
 function arcaneLocation(g,origin){
  const tile=g.tiles?.[origin];
  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return false;
- const traits=Array.isArray(tile.traits)?tile.traits:[tile.traits];
- const legacyWard=g.arcaneWard3259;
- const arcane=traits.some(trait=>/arcane/i.test(String(trait)))||Number(tile.arcaneUntilRound||0)>=Number(g.round||1)||
-  tile.arcaneSources32521?.length||activeArcaneWardAt(g,origin)||
-  legacyWard?.locationKey===origin&&Number(legacyWard.triggers)<3;
- return Boolean(arcane);
+ const round=Number(g.round||1);
+ return Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
+  activeArcaneWardAt(g,origin);
 }
 function arcaneMissileOrigin(g,hero,origin=key(pos(g,hero))){
  return hero==='Vaelis'&&arcaneLocation(g,origin)?origin:null;
@@ -492,11 +489,7 @@ function fortressPlateArmor(g,hero){
 }
 function runedBattlerobesArmor(g,hero){
  if(g.equipped?.[hero]?.Armor!=='EQ096'||g.campaign?.downtime||S.offBoard(body(g,hero)))return 0;
- const origin=key(pos(g,hero)),tile=g.tiles?.[origin];
- if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return 0;
- const round=Number(g.round||1);
- return Number(Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
-  activeArcaneWardAt(g,origin));
+ return Number(arcaneLocation(g,key(pos(g,hero))));
 }
 function fortressPlatePreventsMove(g,hero,kind){
  return wearsFortressPlate(g,hero)&&/\b(?:push(?:ed)?|pull(?:ed)?|shove(?:d)?|knock(?:ed)?\s*back)\b|(?:^|\.)(?:Boar\s*Charge|Crushing\s*Blow|Crushing\s*Command|Reel\s*In|Chain\s*Lash)$/i.test(String(kind||''));

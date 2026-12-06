@@ -126,7 +126,7 @@ test('Paid Arcane reactions share the first actual Sundering Blow in a connected
  g.equipped={Aldric:{},Vaelis:{Weapon:'EQ015'}};
  g.roomAuthority3300={};
  g.phase='World Phase';
- g.tiles['0,0'].traits=['Arcane'];
+ g.tiles['0,0'].arcaneUntilRound=g.round;
  const held=(rule,uid)=>({id:rule.cardId,uid,speed:'Reaction',cost:1});
  const caster=g.heroRuntimeStates={Vaelis:{hp:9,x:0,y:0,actions:3,conditions:[],discard:[],
   hand:[held(Barrier,'barrier-blocked'),held(Reflection,'reflection-first'),held(Barrier,'barrier-next')]}};

@@ -58,6 +58,7 @@ function seed(options){
  };
  const arcane=options?.arcane!==false,origin=tile(arcane?'L068':'L001',{E:true}),destination=tile('L052',{W:true});
  if(!!origin.traits.includes('Arcane')!==arcane)throw Error('The source Location must have its authored traits.');
+ if(arcane)origin.arcaneUntilRound=g.round;
  destination.enemies=[
   {...encounterEnemy320(freeMissile?'E001':'E031'),name:'Missile protected primary',enemyUid1074:'missile-primary',hp:20,maxHp:20,armor:0},
   {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:freeMissile?20:1,maxHp:freeMissile?20:1,armor:0},

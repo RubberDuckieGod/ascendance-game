@@ -1009,7 +1009,7 @@ function drawArcaneIntellect1061(g,recipient,cardUid,context={}){
     !body(g,actor).hand?.some(card=>card.id==='H004-012'&&card.uid===cardUid))
   return {error:'Choose a living Hero in Vaelis’s Location and the current Arcane Intellect card.'};
  const cardsDrawn=draw(g,recipient,2,context);
- const waived=enemyRules1074().arcaneLocation(g,tileKey)||!!g.tiles[tileKey].arcaneWard32527;
+ const waived=enemyRules1074().arcaneLocation(g,tileKey);
  if(waived){
   log(g,'Arcane Intellect: Vaelis is in an Arcane Location, so the chosen Hero does not discard.',context);
   return {cardsDrawn,waived};
