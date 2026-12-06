@@ -158,9 +158,29 @@ function refreshCombatPortraits(){
   wirePortrait(card.querySelector('img'),[root+'.jpg',root+'.svg']);
  }
 }
+function renderRelayApproach(){
+ const parent=document.getElementById('questObjectivePanel');
+ if(!parent)return;
+ const hero=controlledHero(),room=remote(),turn=window.ascRoomTurn33618?.state?.();
+ const options=R.q027RelayOptions(g,hero,room?turn?.turnHero??null:hero);
+ let panel=parent.querySelector('[data-q027-relay-approach]');
+ if(!options){if(panel)panel.hidden=true;return;}
+ if(!panel){panel=document.createElement('div');panel.dataset.q027RelayApproach='';parent.append(panel);}
+ panel.hidden=false;panel.replaceChildren();
+ const runtime=window.ascEncounterEffectsRuntime1070;
+ const pending=!runtime||runtime.pending()||pLoc||pSearch||pEnc||room&&(!roomReady()||turn?.resolving);
+ for(const [action,label] of [['clear','Clear Relay Vault Obstruction · 1 Action'],['bypass','Bypass with Deepdelver Survey Map']]){
+  if(action==='bypass'&&!options.bypass)continue;
+  const button=document.createElement('button');
+  button.type='button';button.textContent=label;button.disabled=!!pending||!options.ready;
+  button.onclick=()=>runtime.useRelayApproach(hero,{action,from:options.from,to:options.to});
+  panel.append(button);
+ }
+}
 function renderStatus(){
  renderQ001Controls();renderQ002Control();refreshCombatPortraits();
  if(typeof g==='undefined'||!g)return;
+ renderRelayApproach();
  const current=activeTile?.(),labels=document.querySelectorAll('#locPanel .locationRuleTitle33614');
  for(const el of labels)if(/^(?:First )?Reveal(?: Effect)?/.test(el.textContent||'')){const home=current?.id==='L000'&&!!g.revealRuntime33615?.homeBaseStamp;el.textContent=`First Reveal · ${current?.revealResolved||current?.firstReveal33627||home?'Resolved once':'On placement only'}`;el.title='Resolve once when this Location is first revealed. Entering or revisiting does not repeat this effect.'}
  let button=document.getElementById('q003Armory3304'),panel=document.getElementById('questObjectivePanel');

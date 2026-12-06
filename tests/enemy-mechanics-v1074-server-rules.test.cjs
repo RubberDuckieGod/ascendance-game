@@ -1049,7 +1049,7 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
@@ -1107,8 +1107,11 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   take(runtime,'function aldricDefenseWitness1061(', 'async function aldricProtectionChoice1061('),
   take(runtime,'function enemyHitId1061(', 'async function postDamageCounter1061('),
  ])vm.runInContext(source,ctx);
- if(closeGuard){
+ if(closeGuard||cloak){
   Object.assign(box,{
+   ascCloakVanish1061:require('../public/cloak-vanish-1061.js'),
+   ascQuickStrike1061:require('../public/quick-strike-rules-1061.js'),
+   lyraArmor:()=>1+box.equipmentArmor('Lyra'),
    temporalStasisWindow1061:()=>null,
    boneProtectionWindow1071:(_game,_enemy,_hero,damage)=>damage,
    damageHero(target,damage){const unit=S.body(game,target.id);unit.hp=Math.max(0,unit.hp-damage)},
@@ -23200,4 +23203,100 @@ for(const scenario of ['equipped at source','carried at source','equipped at tar
  assert.equal(saved.lyra.actions,initial.lyra.actions-1);
  assert.deepEqual(saved.lyraHand,[]);
  assert.deepEqual(saved.lyraDiscard.map(row=>row.uid),[card.uid]);
+});
+
+for(const mode of ['movement','Stay','blocked'])test(`EQ108 hosted ordinary Attack settles ${mode} for the physical Cloak wearer and commits one use`,async()=>{
+ const move=mode==='movement',blockedMove=mode==='blocked';
+ const Cloak=require('../public/cloak-vanish-1061.js'),roomRule=require('../server/cloak-vanish-1061.js');
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',setup(g,en){
+  g.hero.x=2;
+  g.campaign.currentQuest='Q003';g.campaign.questStatus={Q003:'Available'};
+  g.equipped.Lyra={Accessory:['EQ108']};
+  if(blockedMove)g.lyra.locationMovementEndedRound=g.round;
+  if(move)g.equippedInstances1061={Lyra:{'Accessory:0':{id:'EQ108',key:'equipment:EQ108',kind:'equipment',qty:1,
+   instanceId:'actual-lyra-cloak',attachment:{id:'XR014'}}}};
+  g.tiles['1,0'].name='Forest Path';g.tiles['1,0'].id='L001';g.tiles['1,0'].terrain='Forest';
+  en.encounterToken='cloak-first-travel';
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,message=>message.type==='ROUND_RESOLVE')).data;
+ const snapshot=await a.canonical(),state=snapshot.data,game=state.game,lyra=game.lyra,round=game.round;
+ const physicalCopy=move?'actual-lyra-cloak':'EQ108';
+ assert.equal(Cloak.copyId(game,'Lyra'),physicalCopy);
+ const health=lyra.hp,actions=lyra.actions;
+ let owner=b;
+ game.phase='World Phase';
+ const played=await resolvePrintedDodgeAttack(game,{target:'Lyra',cloak:true,async requestChoice(hero,_phase,field,request){
+  assert.equal(hero,'Lyra');assert.equal(field,'cloakVanish1061');
+  assert.equal(request.copy,physicalCopy);
+  assert.equal(request.before,health);assert.ok(request.after<health);
+  const payload={targetId:hero,sourceUid:request.enemyId,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256};
+  const decision=id=>message=>message.data?.id===id&&/^ENEMY_CHOICE_(RESULT|REJECTED)1074$/.test(message.type);
+  const invalid='VANISH-WRONG-COPY';
+  const denied=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...payload,id:invalid,[field]:{...request,copy:'unworn-cloak'}}),decision(invalid));
+  assert.equal(denied.data.cloakVanish1061,undefined);
+  const id='VANISH-REAL-ATTACK',offerAt=owner.messages.length;
+  const resultAt=a.send('ENEMY_CHOICE_REQUEST1074',{...payload,id,[field]:request});
+  if(blockedMove){
+   const stay=(await a.wait(resultAt,decision(id))).data;
+   assert.equal(stay.optionId,'stay');
+   assert.equal(stay.cloakVanish1061.tileKey,null);
+   assert.equal(owner.messages.slice(offerAt).some(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.id===id),false);
+   return stay;
+  }
+  const offered=await owner.wait(offerAt,packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.id===id);
+  assert.equal(offered.data.ability,roomRule.ability);
+  assert.deepEqual(offered.data.options,[{id:'stay',label:'Stay here'},{id:'1,0',label:'Forest Path'}]);
+  const blocked=await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'1,0'}),decision(id));
+  assert.equal(blocked.type,'ENEMY_CHOICE_REJECTED1074');
+  if(move){
+   const broken=await owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'2,0'}),decision(id));
+   assert.equal(broken.type,'ENEMY_CHOICE_REJECTED1074');
+   const token=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+   const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+   owner=await connect(name,'Lyra');
+   const at=owner.send('JOIN',{rejoinToken3321:token});
+   await owner.wait(at,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id);
+  }
+  const response={id,optionId:move?'1,0':'stay'};
+  owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+  const settled=(await a.wait(resultAt,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===id)).data;
+  const repeated=await owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',response),
+   message=>message.type==='ENEMY_CHOICE_RESPONSE_ACK1074'&&message.data.id===id);
+  assert.equal(repeated.data.duplicate,true);
+  assert.equal(settled.answeredBy,'Lyra');
+  return settled;
+ }});
+ assert.deepEqual(played.prompts,[]);
+ assert.equal(S.has(lyra,'Hidden'),true);
+ assert.equal(lyra.x,move?1:0);
+ assert.equal(lyra.actions,actions);
+ const proof=game[roomRule.proofField];
+ Object.assign(game,{round:round+1,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:round,state}),
+  message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+ if(move){
+  delete game[roomRule.proofField];
+  assert.match((await commit()).data.reason,/approved Cloak of Vanishing choices/);
+  game[roomRule.proofField]=proof;
+  lyra.x=0;
+  assert.match((await commit()).data.reason,/approved destination/);
+  lyra.x=1;
+  const store=path.join(dir,name+'.json');
+  fs.mkdirSync(store+'.tmp');
+  try{assert.match((await commit()).data.reason,/Cloak of Vanishing could not be saved/);}
+  finally{fs.rmdirSync(store+'.tmp');}
+  assert.equal((await owner.canonical()).data.game[Cloak.field],undefined);
+ }
+ const accepted=await commit();
+ assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const shared=(await owner.canonical()).data.game;
+ assert.equal(S.has(shared.lyra,'Hidden'),true);
+ assert.equal(shared.lyra.x,move?1:0);
+ assert.equal(shared.lyra.hp,lyra.hp);
+ assert.equal(shared[Cloak.field].uses.Lyra.length,1);
+ assert.equal(shared[roomRule.proofField],undefined);
 });

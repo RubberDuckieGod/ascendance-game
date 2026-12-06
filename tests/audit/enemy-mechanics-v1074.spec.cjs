@@ -110,9 +110,9 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
   }
-  if(g.equipped[hero].Accessory.includes('EQ107')){
-   const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ107');
-   if(index<0)throw Error('Missing the physical Belt of the Vanguard.');
+  for(const item of ['EQ107','EQ108'])if(g.equipped[hero].Accessory.includes(item)){
+   const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
+   if(index<0)throw Error('Missing the physical Epic accessory '+item+'.');
    stock.splice(index,1);
   }
   if(g.equipped[hero].Weapon==='EQ016'){
@@ -12988,3 +12988,45 @@ for(const multi of [false,true])test(`EN085 native ${multi?'hosted Loot':'solo G
   await info.attach('tempest-herald-physical-choice',{body:JSON.stringify({initial,after}),contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const {multi,choice} of [{multi:false,choice:'Forest Path'},{multi:true,choice:'Forest Path'},{multi:true,choice:'Stay here'}]){
+ test(`EQ108 ${multi?'hosted':'solo'} native Cloak of Vanishing offers ${choice} after an ordinary Goblin Raider hit`,async({browser},info)=>{
+  const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Lyra'],actor:multi?'Aldric':'Lyra',
+   heroes:{Lyra:{hp:24,maxHp:24},...(multi?{Aldric:{key:'-2,0'}}:{})},
+   equipped:{Lyra:{Accessory:['EQ108']}},cards:{Lyra:[],...(multi?{Aldric:[]}:{})},
+   deckCards:{Lyra:['H002-001','H002-002','H002-003']},
+   tiles:{'1,0':{id:'L001',name:'Forest Path',terrain:'Forest',revealed:true},'-1,0':{sealed:true}},
+   enemies:[{id:'E001',key:'0,0',patch:{move:0}}]},multi);
+  const worker=room.pages[0],wearer=room.pages[multi?1:0],dialogs=[];
+  for(const page of room.pages)page.on('dialog',dialog=>dialogs.push(dialog.message()));
+  const read=page=>page.evaluate(()=>({round:g.round,hp:g.lyra.hp,x:g.lyra.x,hidden:ascStatusRules33627.has(g.lyra,'Hidden'),
+   uses:g.cloakVanish1061?.uses?.Lyra?.length||0,worn:g.equipped.Lyra.Accessory}));
+  let advance;
+  try{
+   const before=await read(wearer);
+   expect(before).toMatchObject({hp:24,x:0,hidden:false,uses:0,worn:['EQ108']});
+   advance=finishRound(room);advance.catch(()=>{});
+   const picker=wearer.getByRole('dialog').filter({hasText:'Cloak of Vanishing'});
+   await expect(picker.getByRole('button',{name:'Forest Path',exact:true})).toBeVisible();
+   await expect(picker.getByRole('button',{name:'Stay here',exact:true})).toBeVisible();
+   if(multi)await expect(worker.getByRole('dialog').filter({hasText:'Cloak of Vanishing'})).toHaveCount(0);
+   await picker.getByRole('button',{name:choice,exact:true}).click();
+   await advance;
+   const after=await read(wearer);
+   expect(after.hp).toBeLessThan(before.hp);
+   expect(after).toMatchObject({round:before.round+1,x:choice==='Stay here'?0:1,hidden:true,uses:1,worn:['EQ108']});
+   expect(dialogs.filter(message=>/Cloak of Vanishing|Vanish: choose/.test(message))).toEqual([]);
+   if(multi){
+    const offers=await wearer.evaluate(()=>enemyAudit1074.packets.filter(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='EQ108.Vanish')
+     .map(packet=>({hero:packet.data.hero,options:packet.data.options.map(option=>option.label)})));
+    expect(offers).toEqual([{hero:'Lyra',options:['Stay here','Forest Path']}]);
+    await reload(room,1,{claimTurn:false});
+   }
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   await info.attach('cloak-of-vanishing-native',{contentType:'application/json',body:JSON.stringify({before,after,choice})});
+  }finally{
+   await advance?.catch(()=>{});
+   await room.close();
+  }
+ });
+}
