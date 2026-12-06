@@ -11427,6 +11427,117 @@ for(const weapon of ['EQ061','EQ074'])test(`LT147 ${weapon} Arcane Missile carri
  });
 });
 
+const timeShiftWearer='Vaelis',timeShiftFinisher='Aldric',timeShiftToken='wand-of-time-real-turn-end';
+function timeShiftRoom({enemyTile='2,0',reverse=false}={}){
+ const wearer=timeShiftWearer,finisher=timeShiftFinisher;
+ const [owner,peer]=reverse?[wearer,finisher]:[finisher,wearer];
+ return room('E001',{owner,peer,enemy:{hp:20,max:20,armor:1},setup(g,enemy){
+  g.partyHeroes=[owner,peer];g.activeHero=owner;
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroRuntimeStates={[wearer]:{x:0,y:0,hp:7,maxHp:7,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped[wearer]={Weapon:'EQ074',Accessory:[]};g.inventory[wearer]=[];g.levels[wearer]=1;g.xp[wearer]=0;
+  g.equipped[finisher]={Weapon:'EQ003',Accessory:[]};
+  g.activeEncounter320={token:timeShiftToken,id:'EN001',name:'Goblin Ambush',severity:3,origin:{x:0,y:0,hero:finisher}};
+  enemy.encounterToken=timeShiftToken;
+  g.tiles['0,0'].enemies=[];g.tiles[enemyTile].enemies=[enemy];
+ }});
+}
+test('EQ074 Temporal Shift offers a free connected Move immediately after another Hero passes',async()=>{
+ const wearer=timeShiftWearer,finisher=timeShiftFinisher;
+ const {a,b,name}=await timeShiftRoom();
+ const current=async()=>(await b.canonical()).data.game;
+ const before=await current();
+ assert.equal(before.roomAuthority3300.turnHero,finisher);
+ assert.equal(before.equipped[wearer].Weapon,'EQ074');
+ assert.equal(before.activeEncounter320.token,timeShiftToken);
+ assert.match((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{targetHero:finisher,choice:'move',tileKey:'1,0'})).data.reason,/no longer available/);
+ assert.equal(await a.rpc('TURN_COMMAND','PASS').then(reply=>reply.type),'TURN_COMMAND_ACK');
+ const afterEnd=await current();
+ assert.equal(afterEnd.roomAuthority3300.turnHero,null);
+ assert.equal(afterEnd.passedHeroes32521[finisher],true);
+ assert.equal(W.key(S.position(afterEnd,finisher)),'0,0');
+ assert.equal(afterEnd.actions,3);
+ const base={
+  id:'EQ074-CONNECTED-MOVE',targetHero:finisher,choice:'move',tileKey:'1,0',
+  offerId:afterEnd.temporalShift1061?.offers?.[wearer]?.id,
+ };
+ assert.ok(base.offerId);
+ assert.match((await a.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{...base,id:'EQ074-FOREIGN-OWNER'})).data.reason,/Wand wielder/);
+ assert.match((await b.rpc('TURN_COMMAND','CLAIM_TURN')).data.reason,/Temporal Shift/);
+ assert.match((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{...base,id:'EQ074-TWO-LOCATIONS',tileKey:'2,0'})).data.reason,/legal connected Location/);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',base)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(W.key(S.position(await current(),finisher)),'0,0');
+ const answer=await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',base);
+ assert.equal(answer.type,'MECHANICS_COMMAND_ACK',`Temporal Shift receipt after genuine Aldric PASS: ${answer.data.reason}`);
+ const moved=await current();
+ assert.equal(W.key(S.position(moved,finisher)),'1,0');
+ assert.equal(W.key(S.position(moved,wearer)),'0,0');
+ assert.equal(moved.actions,afterEnd.actions);
+ assert.equal(S.body(moved,wearer).actions,S.body(afterEnd,wearer).actions);
+ assert.equal(moved.passedHeroes32521[finisher],true);
+ assert.equal((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',base)).data.duplicate,true);
+ assert.match((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{...base,id:'EQ074-SECOND-USE'})).data.reason,/no longer available/);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,wearer);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const saved=(await rejoined.canonical()).data.game;
+ assert.equal(W.key(S.position(saved,finisher)),'1,0');
+ assert.deepEqual(saved.temporalShift1061.used[wearer],moved.temporalShift1061.used[wearer]);
+ assert.equal((await rejoined.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await rejoined.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const nextEnd=(await rejoined.canonical()).data.game;
+ assert.equal(nextEnd.activeEncounter320.token,timeShiftToken);
+ assert.deepEqual(nextEnd.temporalShift1061.offers,{});
+ assert.equal(nextEnd.roomAuthority3300.resolving,true);
+});
+
+test('EQ074 Temporal Shift can give the final passing ally one Basic Attack after the wearer declines their own offer',async()=>{
+ const wearer=timeShiftWearer,finisher=timeShiftFinisher;
+ const {a,b}=await timeShiftRoom({enemyTile:'0,0',reverse:true});
+ const canonical=async()=>(await b.canonical()).data.game;
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const own=(await canonical()).temporalShift1061.offers[wearer];
+ assert.equal(own.targetHero,wearer);
+ const decline=await a.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{offerId:own.id,targetHero:wearer,choice:'decline'});
+ assert.equal(decline.type,'MECHANICS_COMMAND_ACK',decline.data.reason);
+ assert.equal(decline.data.result.declined,true);
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const before=await canonical(),offer=before.temporalShift1061.offers[wearer],target=one(before);
+ assert.equal(offer.targetHero,finisher);
+ assert.equal(before.roomAuthority3300.resolving,false);
+ assert.deepEqual(before.passedHeroes32521,{[wearer]:true,[finisher]:true});
+ assert.equal(before.temporalShift1061.used[wearer],undefined);
+ const expected=require('../public/enemy-hero-attack-v1074.js').resolve(before,finisher,{key:'0,0'},{primaryWeaponOnly:true,enemy:target}).attackValue;
+ const result=await a.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{offerId:offer.id,targetHero:finisher,choice:'attack',enemyId:target.roomEnemyId3301});
+ assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+ assert.equal(result.data.result.enemyDamage[0].hpAfter,20-Math.max(1,expected-1));
+ const after=await canonical();
+ assert.equal(one(after).hp,20-Math.max(1,expected-1));
+ assert.equal(after.actions,before.actions);
+ assert.equal(S.body(after,wearer).actions,S.body(before,wearer).actions);
+ assert.equal(after.roomAuthority3300.resolving,true);
+ assert.equal(after.temporalShift1061.used[wearer].targetHero,finisher);
+});
+
+test('EQ074 Temporal Shift also follows an authenticated Hero’s automatic last-Action finish',async()=>{
+ const {a,b}=await timeShiftRoom();
+ for(let action=0;action<3;action++)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-test-ordinary-spend'})).type,'TURN_COMMAND_ACK');
+ const before=(await b.canonical()).data.game,offer=before.temporalShift1061.offers[timeShiftWearer];
+ assert.equal(offer.targetHero,timeShiftFinisher);
+ assert.equal(before.actions,0);
+ assert.equal(before.passedHeroes32521[timeShiftFinisher],true);
+ const moved=await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{offerId:offer.id,targetHero:timeShiftFinisher,choice:'move',tileKey:'1,0'});
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+ const after=(await b.canonical()).data.game;
+ assert.equal(after.actions,0);
+ assert.equal(W.key(S.position(after,timeShiftFinisher)),'1,0');
+});
+
 test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the two-Action charge',async()=>{
  const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
  const physical={id:'H015-014',uid:'room-arrows-sidestep',name:'Sidestep',cost:1,speed:'Reaction'};

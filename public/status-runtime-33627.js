@@ -34,6 +34,7 @@ function applyRoomMetadata(message){
   battlefield?.copyStand(source,gg);
   globalThis.ascEnemyWorld1074?.preserveFlowingArmor(source,gg);
   globalThis.ascEnemyHeroAttack1074?.preserveArcaneBallista(source,gg);
+  globalThis.ascWandTimeShift1061?.preserve(source,gg);
   R.preserveSmoke?.(source,gg);
   R.preserveHollowPressure(source,gg);
   R.preserveArmorDefense1061(source,gg);
@@ -117,7 +118,7 @@ function heroStart(h,{extra=false}={}){
  if(!out.alive||out.stunned){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
  return out;
 }
-function heroEnd(h){
+function heroEnd(h,offerTimeShift=true){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!state?.started?.[h]||state.ended[h]||!b||online())return null;
  state.ended[h]=true;
  const token=state.tokens[h];
@@ -128,7 +129,9 @@ function heroEnd(h){
  window.ascMechanicsRules33621?.expireDeathPatience?.(gg,h);
  window.ascMechanicsRules33621?.expireSacrificialPower?.(gg,h);
  window.ascWhetstone1061?.expire(gg,h);
- logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;return out;
+ logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;
+ if(offerTimeShift&&!out.duplicate)window.ascWandTimeShift1061?.afterTurn(gg,h,token);
+ return out;
 }
 function syncSolo(){
  const gg=G();if(syncing||online()||!gg||gg.phase!=='Hero Phase'||gg.campaign?.downtime)return;
@@ -143,7 +146,11 @@ function beforeRoundEnd(){
  if(online()||G()?.phase!=='Hero Phase')return;
  // Ending the round finalizes real activations only. Selecting another Hero is
  // what starts that Hero's activation; a round boundary must not invent one.
- for(const h of partyHeroes())heroEnd(h);
+ for(const h of partyHeroes()){
+  if(partyHeroes().some(owner=>window.ascWandTimeShift1061?.pending(G(),owner)))return true;
+  heroEnd(h);
+ }
+ return partyHeroes().some(owner=>window.ascWandTimeShift1061?.pending(G(),owner));
 }
 function enemyStart(en,p){
  const gg=G();en.statusEnemyToken33627=`${scope()}:enemy:${en.statusEnemySerial33627=Number(en.statusEnemySerial33627||0)+1}`;
@@ -226,14 +233,25 @@ function install(){
  const max0=window.heroMaxHp;if(typeof max0==='function')window.heroMaxHp=function(h){const base=Number(max0.apply(this,arguments));return R.woundActive(G(),h)?Math.max(1,base-1):base};
  const render0=window.render;window.render=function(){if(!online())R.woundReconcile(G());syncSolo();return render0.apply(this,arguments)};
  const end0=window.endTurn;window.endTurn=async function(){
-  const gg=G(),round=gg?.round;beforeRoundEnd();const out=await end0.apply(this,arguments);
+  const gg=G(),round=gg?.round;if(beforeRoundEnd()){render();return}const out=await end0.apply(this,arguments);
   if(G()===gg&&Number(gg.round)>Number(round)){
    R.expireRound(gg,round);
    for(const hero of gg.partyHeroes||[]){const unit=R.body(gg,hero);if(R.offBoard(unit))unit.actions=0;}
   }
   syncSolo();return out;
  };
- const pass0=window.passHero32521;window.passHero32521=function(){if(!online()&&(window.ascTridentOfTheTides1061?.pending(G()).length||window.ascGarrukTitan1061?.pending(G(),controlledHero())||window.ascGarrukRampage1061?.current(G(),controlledHero())))return;if(!online())heroEnd(controlledHero());return pass0.apply(this,arguments)};
+ const pass0=window.passHero32521;
+ window.passHero32521=function(){
+  if(online())return pass0.apply(this,arguments);
+  const game=G(),hero=controlledHero(),shift=window.ascWandTimeShift1061;
+  if(window.ascTridentOfTheTides1061?.pending(game).length||window.ascGarrukTitan1061?.pending(game,hero)||
+     window.ascGarrukRampage1061?.current(game,hero)||partyHeroes().some(owner=>shift?.pending(game,owner)))return;
+  const wasPassed=game?.passedHeroes32521?.[hero],end=heroEnd(hero,false),result=pass0.apply(this,arguments);
+  if(!wasPassed&&end&&!end.duplicate&&G()===game&&game.passedHeroes32521?.[hero]&&shift?.afterTurn(game,hero,ledger()?.tokens[hero])){
+   render();mpScheduleState();
+  }
+  return result;
+ };
  for(const name of ['attack','explore','search','playExtraCard'])wrap(name,()=>controlledHero());
  for(const [name,h]of [['playHandCard','Aldric'],['playLyraCard','Lyra'],['playSeraphineCard','Seraphine'],['spendLyraReaction','Lyra'],['spendSeraphineReaction','Seraphine']])wrap(name,h);
  wrap('heroBasicAttackFor',h=>h);
