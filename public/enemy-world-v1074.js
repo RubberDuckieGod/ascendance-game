@@ -2269,6 +2269,17 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(kindledBonus&&!kindledFocusReceipt(g,hero))
   (state(g).receipts.kindledFocus1061??={})[hero]={...kindled,round:Number(g.round)};
  const actual=originalDamage(en,Math.min(ceiling,ordinary+(maul?.bonus||0)+cleaverBonus+kindledBonus),damageOptions);
+ let forgefire=0;
+ if(attack.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
+    party(g).includes(hero)&&num(body(g,hero)?.hp)>0&&S.wearWeapon(g,hero,'EQ028')&&
+    num(en.hp)>num(r.minimumHp)&&r.damageOverride!==0){
+  const fire={...attack,isAttack:false,equipmentRider1061:true,damageType:'Fire',amount:1};
+  const protection=A.defense(context(g,en,{...options,attack:fire}),fire);
+  if(protection.damageOverride!==0){
+   forgefire=originalDamage(en,1,{...damageOptions,isAttack:false,equipmentRider1061:true,damageType:'Fire'});
+   if(forgefire)log(options,`Relic of the First Forge — Forgefire: ${en.name} suffers ${forgefire} Fire damage.`);
+  }
+ }
  if(kindledBonus&&actual>baseDamage)log(options,`Ember Wand — Kindled Focus: ${en.name} suffers 1 additional damage.`);
  if(maul?.bonus&&actual>baseDamage)log(options,`Maul of the Mountain — Heavy Impact: ${en.name} suffers 1 additional damage.`);
  if(cleaverBonus&&actual>baseDamage)log(options,`Goblin Cleaver: ${en.name} suffers 1 additional damage.`);
@@ -2280,7 +2291,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  darkHex(g,hero,q,damage,attack,options);
  const curseHex=wandCurseHex(g,q,damage,attack,options);
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
- if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
+ if(forgefire||actual>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
  if(q060Stage)q060BossAfterDamage(g,q,q060Stage,before,options);
  if(q072Stage)q072BossAfterDamage(g,q,q072Stage,before,options);

@@ -12167,6 +12167,33 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const fireproof of [false,true]){
+ test(`EQ028 native Forgefire ${fireproof?'respects Fireproof':'adds one Fire damage'} on a paid ${multi?'hosted':'solo'} Basic Attack`,async({browser},info)=>{
+  const hero='Aldric';
+  const room=await setup(browser,{party:multi?[hero,'Lyra']:[hero],equipped:{Aldric:{Weapon:'EQ028'}},
+   turnActions:{Aldric:2},enemies:[{id:'E001',patch:{hp:20,max:20,armor:0,conditions:fireproof?['Fireproof']:[]}}]},multi);
+  const [owner,peer]=room.pages;
+  const view=game=>{const enemy=game.tiles['0,0'].enemies[0];return {weapon:game.equipped.Aldric.Weapon,actions:game.actions,
+   health:enemy.hp,fire:enemy.enemyState1074?.fireSinceActivation===true};};
+  const read=page=>page.evaluate(source=>(0,eval)(`(${source})`)(g),view.toString());
+  try{
+   const initial=await read(owner);
+   expect(initial).toEqual({weapon:'EQ028',actions:2,health:20,fire:false});
+   expect(await owner.evaluate(()=>aldricBaseAttackValue())).toBe(6);
+   await owner.locator('#attack').click();
+   const expected={weapon:'EQ028',actions:1,health:fireproof?14:13,fire:!fireproof};
+   await expect.poll(()=>read(owner)).toEqual(expected);
+   if(peer){
+    await expect.poll(()=>read(peer)).toEqual(expected);
+    expect(view(await canonical(owner))).toEqual(expected);
+    await reload(room);
+    await expect.poll(()=>read(owner)).toEqual(expected);
+   }
+   await info.attach('forgefire-typed-damage',{body:JSON.stringify({initial,expected,fireproof}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
  `${multi?'Room':'Solo'}: EQ116 Channel applies only to the first Basic of a paid Twin Blades card`,async({browser},info)=>{
  const hero='Lyra',room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{Lyra:3},

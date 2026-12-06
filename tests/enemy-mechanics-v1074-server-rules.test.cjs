@@ -21514,3 +21514,26 @@ test('Q036 room advertises Mountain Heart choices after the paid E068 Attack set
  t.diagnostic(JSON.stringify({early:early.data.reason,late:choice.type,revisions:[pending.revision,settled.revision,result.revision],
   paidAttack:accepted.data.applied,room:settledTurn}));
 });
+
+for(const [enemyId,fireproof,damage] of [['E001',false,3],['E001',true,2],['E061',false,2]])
+ test(`EQ028 Forgefire confirms typed Fire damage against ${enemyId}${fireproof?' with Fireproof':''} in a room`,async()=>{
+  const hero='Aldric';
+  const {a,b,name}=await room(enemyId,{owner:hero,peer:'Lyra',enemy:{hp:8,armor:0,conditions:fireproof?['Fireproof']:[]},setup(game){
+   game.equipped[hero].Weapon='EQ028';
+  }});
+  const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const game=(await a.canonical()).data.game;
+  const strike=damagePacket(game,2,{attackerId:hero,attackerKind:'hero',weaponAttack:true});
+  const settled=await a.rpc('COMBAT_COMMAND','',{id:'EQ028-FORGEFIRE',changes:strike.changes,enemyEvents1074:[strike.event]});
+  assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+  assert.equal(settled.data.applied[0].hpAfter,8-damage);
+  const replay=await a.rpc('COMBAT_COMMAND','',{id:'EQ028-FORGEFIRE',changes:strike.changes,enemyEvents1074:[strike.event]});
+  assert.equal(replay.data.duplicate,true);
+  const after=(await b.canonical()).data.game;
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+  for(const g of [after,saved]){
+   assert.equal(one(g).hp,8-damage);
+   assert.equal(one(g).enemyState1074.fireSinceActivation===true,damage===3);
+  }
+ });
