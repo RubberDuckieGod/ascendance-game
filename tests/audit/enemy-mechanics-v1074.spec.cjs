@@ -365,7 +365,7 @@ test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on
   activeEncounterToken:'staff-first-encounter',encounterCard:'EN001',
   cards:{Vaelis:['H004-019','H004-004','H004-006','H004-003']},
   tiles:{'0,0':{id:'L001'},'1,0':{id:'L007',enc:true,visited:false,firstVisitUsed:false,firstVisitTriggered:false}},
-  enemies:[{id:'E001',patch:{hp:1,max:1}}]},true);
+  enemies:[{id:'E001',patch:{hp:1,max:1}},{id:'E001',key:'2,0',patch:{name:'Connected Staff target',hp:20,max:20}}]},true);
  const [owner,peer]=room.pages;
  const card=name=>owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(name)});
  const history=async()=>{
@@ -1460,6 +1460,107 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno
   await reload(room);
   await expect.poll(()=>read(owner)).toMatchObject(final);
   await info.attach('ember-wand-inferno-native',{body:JSON.stringify({opening,hits,final:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Meteor Shard uses its connected target cap and one-shot Arcane Burning at Enemy activation start`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const hero='Vaelis',immune='Meteor-resistant Whelp',first='Meteor’s first Raider',
+  second='Meteor’s second Raider',unselected='Meteor’s unselected Raider',local='Ordinary Burning control',distant='Distant Raider';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{Vaelis:4},equipped:{Vaelis:{Weapon:'EQ121'}},
+  cards:{Vaelis:['H004-001','H004-006']},tiles:{'0,0':{traits:['Arcane']}},
+  enemies:[
+   {id:'E001',key:'0,0',patch:{name:local,hp:30,max:30,armor:1,conditions:['Burning']}},
+   {id:'E061',key:'1,0',patch:{name:immune,hp:9,max:9}},
+   {id:'E001',key:'1,0',patch:{name:first,hp:5,max:5,armor:1}},
+   {id:'E001',key:'1,0',patch:{name:second,hp:20,max:20,armor:1}},
+   {id:'E001',key:'1,0',patch:{name:unselected,hp:20,max:20,armor:1}},
+   {id:'E001',key:'2,0',patch:{name:distant,hp:20,max:20,armor:1}},
+  ]},multi);
+ const [owner,peer]=room.pages,dialogs=[];
+ const read=page=>page.evaluate(()=>{
+  const actor='Vaelis',R=ascStatusRules33627,W=ascEnemyWorld1074,body=R.body(g,actor);
+  return {round:g.round,actions:body.actions,ready:W.kindledFocusReady(g,actor),receipt:W.kindledFocusReceipt(g,actor),
+   hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   enemies:Object.fromEntries(W.all(g).map(({en})=>[en.name,{hp:en.hp,burning:R.has(en,'Burning'),
+    ...(en.statusDurations33628?.Burning?.source?{source:en.statusDurations33628.Burning.source}:{})}]))};
+ });
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  const message=dialog.message();dialogs.push(message);
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  if(message.startsWith('Arcane Bolt: choose Enemy')){
+   const line=message.split(/\r?\n|\\n/).find(row=>row.includes(local)&&/^\d+\./.test(row));
+   return line?dialog.accept(line.match(/^\d+/)[0]):dialog.dismiss();
+  }
+  if(message.startsWith('Meteor Shard: choose Enemy'))return dialog.accept('1');
+  return dialog.dismiss();
+ });
+ try{
+  const opening=await read(owner),[bolt,meteor]=opening.hand;
+  expect(opening).toMatchObject({actions:4,ready:true,receipt:null});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Bolt/}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:3,ready:true,discard:[bolt]});
+  const before=await read(owner);
+  await owner.evaluate(()=>{
+   const W=ascEnemyWorld1074,damage=W.damageEnemy;
+   enemyAudit1074.meteorHits=[];
+   W.damageEnemy=function(game,enemy,amount,attack){
+    const result=damage.apply(this,arguments);
+    if(attack?.attackerId==='Vaelis'&&attack.equipmentCard1061==='H004-006')
+     enemyAudit1074.meteorHits.push({name:enemy.name,amount,damage:result.damage,ready:W.kindledFocusReady(game,'Vaelis')});
+    return result;
+   };
+  });
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Meteor Shard/}).click();
+  const result={round:before.round,actions:1,ready:false,receipt:{cardUid:meteor,round:before.round},discard:[bolt,meteor],
+   enemies:{...before.enemies,[first]:{hp:1,burning:true,source:'H004-006'},
+    [second]:{hp:16,burning:true,source:'H004-006'}}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
+  expect(dialogs.some(message=>message.startsWith('Meteor Shard: choose Location'))).toBe(false);
+  expect(await owner.evaluate(()=>enemyAudit1074.meteorHits)).toEqual([
+   {name:immune,amount:expect.any(Number),damage:0,ready:true},
+   {name:first,amount:3,damage:4,ready:false},
+   {name:second,amount:3,damage:4,ready:false},
+  ]);
+  let wire;
+  if(peer){
+   const commands=await owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'&&
+    message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061==='H004-006')));
+   expect(commands).toHaveLength(1);wire=commands[0].message.data;
+   expect(wire.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061==='H004-006')).toHaveLength(3);
+   expect((await canonical(peer)).tiles['1,0'].enemies.slice(1,3).map(en=>en.statusDurations33628?.Burning?.source))
+    .toEqual(['H004-006','H004-006']);
+  }
+  await reload(room);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
+  for(const page of room.pages)await page.evaluate(()=>{
+   const rules=ascStatusRules33627;
+   enemyAudit1074.burnEvents=[];
+   for(const phase of ['start','end']){
+    const resolve=rules[phase];
+    rules[phase]=function(unit){
+     const result=resolve.apply(this,arguments);
+     for(const event of result.events.filter(event=>event.status==='Burning'))
+      enemyAudit1074.burnEvents.push({name:unit.name,phase,kind:event.kind,amount:event.amount});
+     return result;
+    };
+   }
+  });
+  await finishRound(room);
+  const final=await read(owner);
+  expect(final.enemies[first]).toBeUndefined();
+  expect(final.enemies[second]).toEqual({hp:15,burning:false});
+  expect(final.enemies[local]).toEqual({hp:before.enemies[local].hp-1,burning:true});
+  expect(final.enemies[unselected].hp).toBe(20);
+  const events=(await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.burnEvents)))).flat();
+  expect(events).toEqual(expect.arrayContaining([
+   {name:first,phase:'start',kind:'damage',amount:1},
+   {name:second,phase:'start',kind:'damage',amount:1},
+   {name:local,phase:'end',kind:'damage',amount:1},
+  ]));
+  expect(events.some(event=>[first,second].includes(event.name)&&event.phase==='end')).toBe(false);
+  await info.attach('ember-wand-meteor-native',{body:JSON.stringify({opening,before,result,wire,events,final}),contentType:'application/json'});
  }finally{await room.close()}
 });
 

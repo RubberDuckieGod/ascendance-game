@@ -10,7 +10,12 @@ test('EQ062 Firebolt is Fire damage and Kindling Flame affects a paid Fire Bolt 
   const body=ascStatusRules33627.body(g,hero);
   body.actions=3;g.activeHero=g.turnHero=hero;
   const target={...encounterEnemy320('E001'),name:'Staff target',hp:40,maxHp:40,armor:0,conditions:fireproof?['Fireproof']:[]};
-  Object.assign(g.tiles['0,0'],{revealed:true,visited:true,enemies:[target]});
+  const origin=g.tiles['0,0'];
+  Object.assign(origin,{revealed:true,visited:true,enemies:hero==='Vaelis'?[]:[target]});
+  if(hero==='Vaelis'){
+   origin.edges.E=true;
+   g.tiles['1,0']={...structuredClone(origin),edges:{W:true},enemies:[target]};
+  }
   g.equipped[hero]={Weapon:staff?'EQ062':'EQ002',Armor:null,Offhand:null,Shield:null,Accessory:[]};
   const spell={Malachar:'H011-001',Vaelis:'H004-006'}[hero];
   if(spell){
@@ -21,7 +26,7 @@ test('EQ062 Firebolt is Fire damage and Kindling Flame affects a paid Fire Bolt 
   render();
  };
  const view=()=>{
-  const enemy=g.tiles['0,0'].enemies[0];
+  const enemy=g.tiles[controlledHero()==='Vaelis'?'1,0':'0,0'].enemies[0];
   return {damage:40-enemy.hp,burning:ascStatusRules33627.has(enemy,'Burning'),
    fire:enemy.enemyState1074?.fireSinceActivation===true,actions:heroActionCount(controlledHero())};
  };
