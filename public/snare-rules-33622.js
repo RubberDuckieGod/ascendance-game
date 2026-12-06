@@ -1,6 +1,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ascSnareRules33622=api})(globalThis,()=>{
 'use strict';
 const cardId='H005-009';
+const revealed=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
 function identity(g,en){
  if(en.roomEnemyId3301)return String(en.roomEnemyId3301);
  if(!en.snareEnemyId33622){g.snareEnemySequence33622=Number(g.snareEnemySequence33622||0)+1;en.snareEnemyId33622='SE33622-'+g.snareEnemySequence33622}
@@ -64,7 +65,7 @@ function placeCard(g,h,args,context){
  if(!(g.partyHeroes||[]).includes(h))return {error:'A participating Hero is required.'};
  if(g.campaign?.downtime===true)return {error:'Play Set Snare during a Quest.'};
  const b=context.body,targets=context.neighbors||[],target=targets.find(x=>x.key===String(args.tileKey||''));
- if(!target||target.t?.revealed===false)return {error:'Set Snare requires a different, connected, revealed Location.'};
+ if(!revealed(target?.t))return {error:'Set Snare requires a different, connected, revealed Location.'};
  if(target.t.snare32526)return {error:'That Location already has a Snare.'};
  const hand=Array.isArray(b.hand)?b.hand:[],index=hand.findIndex(c=>c?.id===cardId&&(!args.cardUid||String(c.uid||'')===String(args.cardUid)));
  if(index<0)return {error:'Set Snare must be in your own hand.'};
@@ -76,5 +77,5 @@ function placeCard(g,h,args,context){
  b.actions-=cost;hand.splice(index,1);b.discard??=[];b.discard.push(card);
  return {...result,cost,cardId};
 }
-return {cardId,identity,capture,arm,enter,resolveEntries,reconcilePieces,placeCard};
+return {cardId,revealed,identity,capture,arm,enter,resolveEntries,reconcilePieces,placeCard};
 });

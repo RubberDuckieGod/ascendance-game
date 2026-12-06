@@ -50,6 +50,41 @@ function markers(){
   el.setAttribute('role','img');el.setAttribute('aria-label','Snare: the first Enemy entering suffers 2 damage and gains Rooted');el.title=el.getAttribute('aria-label');
  }
 }
+function snareTargets(game,hero){
+ const position=R.pos(game,hero);
+ return position?R.neighbors(game,position).filter(({t})=>S.revealed(t)&&!t.snare32526):[];
+}
+async function placeSnareCard(card){
+ if(pending)return {error:'Set Snare is awaiting its choice.'};
+ const h=controlledHero(),game=g,online=boundRoom(),socket=online?mpSocket:null;
+ const held=()=>R.body(g,h)?.hand?.some(row=>row.id===card.id&&(card.uid?row.uid===card.uid:row===card));
+ if(!held())return {error:'Set Snare must be in your own hand.'};
+ const options=snareTargets(game,h).map(({key,t})=>({key,tileId:t.id,label:t.name||t.id||key}));
+ if(!options.length){
+  log('Set Snare: choose a different connected revealed Location without a Snare.');
+  return {error:'No legal Snare target.'};
+ }
+ const mechanics=window.ascMechanics33621;
+ pending=true;
+ try{
+  const selected=options.length===1?options[0].key:await mechanics.choose(h,{
+   title:'Set Snare',
+   message:'Choose a connected revealed Location without a Snare.',
+   options:options.map(({key,label})=>({id:key,label})),
+   cancelLabel:'Cancel',
+  });
+  if(!selected||h!==controlledHero()||boundRoom()!==online||(online?mpSocket!==socket:g!==game)||!held())return {cancelled:true};
+  const original=options.find(q=>q.key===selected);
+  const target=original&&snareTargets(g,h).find(q=>q.key===selected&&q.t.id===original.tileId);
+  if(!target)return {cancelled:true};
+  const result=await mechanics.command('PLACE_SNARE',{tileKey:target.key,cardUid:card.uid||null},h);
+  if(!result?.error){
+   log(`Set Snare placed at ${target.t.name}. The first Enemy entering suffers 2 damage and gains Rooted.`);
+   instrument();render();
+  }
+  return result;
+ }finally{pending=false}
+}
 function install(){
  if(window.ascSnare33622)return;
  if(!window.ascMechanics33621){setTimeout(install,25);return}
@@ -58,16 +93,7 @@ function install(){
  const playBefore=window.playExtraCard;
  window.playExtraCard=function(card){
   if(card?.id!==S.cardId)return playBefore.apply(this,arguments);
-  if(pending)return Promise.resolve({error:'Set Snare is awaiting the room.'});
-  const h=controlledHero(),pos=R.pos(g,h),options=pos?R.neighbors(g,pos).filter(q=>q.t?.revealed!==false&&!q.t.snare32526):[];
-  if(!options.length){log('Set Snare: choose a different connected revealed Location without a Snare.');return Promise.resolve({error:'No legal Snare target.'})}
-  let target=options[0];
-  if(options.length>1){const answer=prompt('Set Snare: choose a connected revealed Location\n'+options.map((q,i)=>`${i+1}. ${q.t.name}`).join('\n'));target=options[Number(answer)-1];if(!target)return Promise.resolve({cancelled:true})}
-  pending=true;
-  return Promise.resolve(window.ascMechanics33621.command('PLACE_SNARE',{tileKey:target.key,cardUid:card.uid||null},h)).then(result=>{
-   if(!result?.error){log(`Set Snare placed at ${target.t.name}. The first Enemy entering suffers 2 damage and gains Rooted.`);instrument();render()}
-   return result;
-  }).finally(()=>{pending=false});
+  return placeSnareCard(card);
  };
  // These functions can batch several inserted Enemies before their caller renders.
  for(const name of ['encSpawn320','spawnQuestEnemies','spawn']){

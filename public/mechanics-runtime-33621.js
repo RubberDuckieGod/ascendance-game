@@ -708,7 +708,7 @@ function install(){
  window.commandBoneServant1059=commandBone1059;
  window.restHero33621=restHero1061;window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
- window.ascMechanics33621={commandPending:()=>requests.size>0,extraTurnAwaitingReaction1061,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,useWorldTreeHeart,useOwlbearFletching,useGoblinbaneOil,useWargHunterSalve,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,needsWorldheartStance,prepareWorldheartAttack,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
+ window.ascMechanics33621={commandPending:()=>requests.size>0,extraTurnAwaitingReaction1061,command,choose:(hero,options)=>askMechanic(hero,'choose',options),useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,useWorldTreeHeart,useOwlbearFletching,useGoblinbaneOil,useWargHunterSalve,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,needsWorldheartStance,prepareWorldheartAttack,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};
  const use=window.useConsumable;
  window.useConsumable=function(h,key){
