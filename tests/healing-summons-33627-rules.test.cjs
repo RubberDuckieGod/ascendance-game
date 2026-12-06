@@ -3,6 +3,35 @@ const assert=require('node:assert/strict');
 const R=require('../public/healing-summons-rules-33627.js');
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
 
+test('Distracting Tune spends the held copy for one visible local Enemy and Weakened lasts through its next activation',()=>{
+ const S=require('../public/status-rules-33627.js'),g=game();
+ const enemy=(uid,conditions=[],hp=7)=>({name:'Goblin Scout',id:'E001',enemyUid1074:uid,hp,maxHp:7,conditions});
+ const chosen=enemy('local-chosen'),other=enemy('local-other'),hidden=enemy('local-hidden',['Hidden']),dead=enemy('local-dead',[],0),away=enemy('adjacent');
+ const cassian={x:0,y:0,hp:5,maxHp:9,actions:3,conditions:[],discard:[],hand:[0,1].map(i=>({id:'H008-010',uid:`H008-010-${i}`,speed:'Action',cost:1}))};
+ Object.assign(g,{partyHeroes:['Cassian','Aldric'],activeHero:'Cassian',levels:{Cassian:1}});
+ g.heroRuntimeStates.Cassian=cassian;g.tiles['0,0'].enemies=[chosen,other,hidden,dead];g.tiles['1,0'].enemies=[away];
+ assert.deepEqual(R.distractingTuneTargets1061(g).map(row=>row.uid),['local-chosen','local-other']);
+ const args={cardId:'H008-010',cardUid:'H008-010-1',enemyId:chosen.enemyUid1074,verseHero:'Aldric'},untouched=structuredClone(g);
+ for(const invalid of [{enemyId:away.enemyUid1074},{enemyId:hidden.enemyUid1074},{enemyId:dead.enemyUid1074},{cardUid:'unheld'},{verseHero:'Cassian'}]){
+  assert.match(R.playCard(g,'Cassian',{...args,...invalid}).error,/Choose|must be in/);
+  assert.deepEqual(g,untouched);
+ }
+ S.start(chosen,{round:1,token:'previous-activation'});S.end(chosen,{round:1,token:'previous-activation'});
+ const played=R.playCard(g,'Cassian',args);
+ assert.equal(played.cost,1);assert.equal(played.enemyId,chosen.enemyUid1074);assert.equal(played.weakened,true);
+ assert.equal(cassian.actions,2);assert.deepEqual(cassian.hand.map(c=>c.uid),['H008-010-0']);
+ assert.deepEqual(cassian.discard.map(c=>c.uid),['H008-010-1']);assert.equal(S.has(g,'Inspired'),true);
+ assert.equal(S.has(chosen,'Weakened'),true);assert.equal(S.has(other,'Weakened'),false);assert.equal(S.has(away,'Weakened'),false);
+ assert.deepEqual([chosen.hp,other.hp,away.hp],[7,7,7]);
+ assert.equal(chosen.statusDurations33628.Weakened.sources[0].source,'H008-010');
+ const resumed=structuredClone(chosen);
+ g.round=2;S.start(resumed,{round:2,token:'next-activation'});
+ assert.equal(S.has(resumed,'Weakened'),true);
+ S.end(resumed,{round:2,token:'next-activation'});
+ assert.equal(S.has(resumed,'Weakened'),false);
+ assert.match(R.playCard(g,'Cassian',{...args,enemyId:other.enemyUid1074}).error,/must be in/);
+});
+
 test('Song of Rest and Rousing Verse preserve local healing, pending owner, physical cards, and next-turn Inspired',()=>{
  const S=require('../public/status-rules-33627.js');
  for(const rank of [1,2,3]){
