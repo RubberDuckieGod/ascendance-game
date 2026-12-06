@@ -337,6 +337,7 @@ const suppressedTravelSearches=[
  {id:'SD067',site:caveSearchSite,control:{quest:'Q009',event:'WE003',encounter:'EN012',modifier:0}},
  {id:'SD068',encounter:'EN004',linkedEffects:true,
   control:{quest:'Q003',event:'WE001',encounter:'EN004',modifier:0,fixed:1,guarded:true,beastRoster:['E020']}},
+ {id:'SD069',site:lookoutSearchSite,encounter:'EN003',linkedEffects:true,goblinSignal:true},
  {id:'SD070',site:stonebrookSearchSite,encounter:'EN008',linkedEffects:true,
   control:{quest:'Q007',event:'WE003',site:caravanSearchSite,encounter:'EN030',modifier:0,fixed:1,gold:15}},
  {id:'SD071',linkedEffects:true,control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:1,fixed:2,heroCards:true}},
@@ -396,6 +397,17 @@ for(const expected of suppressedTravelSearches)test(
   assert.equal(paid.data.turn.actions.Aldric,0);
   const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
   const pending=read(),command={id:'settle-suppressed-search'};
+  if(expected.goblinSignal){
+   const token=paid.data.result.pending.goblinSignalSearchToken1061;
+   assert.ok(token);
+   assert.notEqual(token,cancelled.data.result.pending.goblinSignalSearchToken1061);
+   for(const proof of [{},{goblinSignalSearchToken1061:cancelled.data.result.pending.goblinSignalSearchToken1061}]){
+    const refused=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',proof);
+    assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(refused.data.reason,/current Goblin Signal Flags Search/);
+   }
+   command.goblinSignalSearchToken1061=token;
+  }
   assert.equal(pending.game.gold,100);assert.equal(pending.game.tiles['0,0'].searchCount,0);
   if(expected.linkedEffects)assert.equal(pending.game.searchTravelGold1061.entries['17'].status,'combat');
   if(expected.lantern){
@@ -420,6 +432,7 @@ for(const expected of suppressedTravelSearches)test(
   assert.equal(resolved.data.result.unnaturalSilenceDraws1061,undefined);
   assert.equal(resolved.data.result.scatteredBones1061,undefined);
   if(expected.lootBeforeTravel)assert.deepEqual(resolved.data.result.searchGoldReward,{cardId:'SD014',name:"Smuggler's Stash",gold:25,loot:['LT001']});
+  if(expected.goblinSignal)assert.equal(resolved.data.result.goblinSignalSearch1061,undefined);
   if(expected.damageBeforeTravel)assert.deepEqual(resolved.data.result.searchStats1061,
    {name:'Goblin Trap',damage:[{hero:'Aldric',amount:1}],actions:0});
   assert.equal((await settle()).data.duplicate,true);
@@ -442,6 +455,10 @@ for(const expected of suppressedTravelSearches)test(
    assert.equal(state.game.actions,0);
    assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
    assert.deepEqual(state.game.searchTravelGold1061,pending.game.searchTravelGold1061);
+   if(expected.goblinSignal){
+    assert.equal(state.game.campaign.goblinSignalMethods1061,pending.game.campaign.goblinSignalMethods1061);
+    assert.deepEqual(state.game.goblinSignalBattles1061,pending.game.goblinSignalBattles1061);
+   }
   };
   check(read());check((await peer.canonical()).data);
   for(const c of clients)c.close();
@@ -457,11 +474,13 @@ for(const expected of suppressedTravelSearches)test(
    lanternCarriedUntriggered:expected.lantern?true:undefined,
    hpBeforeAfter:expected.damageBeforeTravel?[pending.game.hp,restoredState.game.hp]:undefined,
    heldLoot:expected.lootBeforeTravel?restoredState.game.inventory.Aldric:undefined,
+   retainedSignalUnlock:expected.goblinSignal?!!restoredState.game.campaign.goblinSignalMethods1061:undefined,
+   trackedSignalBattles:expected.goblinSignal?Object.keys(restoredState.game.goblinSignalBattles1061??{}).length:undefined,
    preparedAmbush:preparedAmbush.blocked(restoredState.game),retainedHeroDecks:true,persistedAfterRestart:true}));
  }finally{for(const c of clients)c.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-for(const id of ['SD050','SD062','SD068','SD072'])test(`${id} WE004 skips its card at the printed-ineligible Watchtower without spending an Action`,async()=>{
+for(const id of ['SD050','SD062','SD068','SD069','SD072'])test(`${id} WE004 skips its card at the printed-ineligible Watchtower without spending an Action`,async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we004-search-terrain-')),port=await freePort(),g=fixture();
  const room='WE004-SEARCH-TERRAIN',file=path.join(dir,room+'.json');
  let child,actor;

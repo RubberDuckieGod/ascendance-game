@@ -8119,7 +8119,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  }
  const special=manifest?null:(C1058.settleSearch(g,p,cancel,shuffle3305)||C1058.settleDirect(g,p,cancel,shuffle3305));if(special?.error)return special;if(special?.pending){r.explorePending3305[hero]=special.pending;return {...special,resourceChanged:true};}
  let signalEncounter;
- if(signal&&!cancel){
+ if(signal&&!cancel&&!suppressedTravelSearch){
   const [x,y]=p.tileKey.split(',').map(Number);
   signalEncounter=drawEncounter3305(r,hero,{source:'Search Card',origin:{x,y,hero,searchSeverityMod:1},worldModifier:goblinSignal1061.rolledModifier(g,tile)},p);
   if(signalEncounter.error)return signalEncounter;

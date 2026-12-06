@@ -495,6 +495,8 @@ function suppressedSearchState(game = g) {
     site:game.tiles['0,0'].id, searches:game.tiles['0,0'].searchCount, searchLimit:game.tiles['0,0'].searchLimit,
     encDeck:game.encDeck, encDiscard:game.encDiscard, lootDeck:game.lootDeck,
     linkedSearches:Object.values(game.searchTravelGold1061?.entries||{}),
+    goblinSignalMethods:game.campaign.goblinSignalMethods1061===true,
+    goblinSignalBattles:Object.keys(game.goblinSignalBattles1061||game.goblinSignalLocalBattles1061||[]),
     lantern:(game.inventory?.Garruk||[]).filter(row=>row.id==='LT137').reduce((total,row)=>total+row.qty,0),
     lanternAmbush:game.lanternAmbush1061??null,
     enemies:game.tiles['0,0'].enemies,
@@ -532,6 +534,7 @@ for(const scenario of [
   { search:'SD066', name:'Broken Barricade', location:'L006' },
   { search:'SD067', name:'Echoing Growl', location:'L012' },
   { search:'SD068', name:'Scattered Bones', encounter:'EN004', fixed:1 },
+  { search:'SD069', name:'Goblin Signal Flags', location:'L006', encounter:'EN003', fixed:3 },
   { search:'SD070', name:'Ransacked Wagon', location:'L000', encounter:'EN008', fixed:1 },
   { search:'SD071', name:'Unnatural Silence', fixed:2 },
   { search:'SD072', name:'Goblin War Party', location:'L020', encounter:'EN003' },
@@ -560,6 +563,7 @@ for(const scenario of [
       const before=await page.evaluate(suppressedSearchState);
       expect(before).toMatchObject({quest:'Q010',event:'WE004',gold:100,searches:0,searchLimit:1,site:scenario.location??'L001',
         encDeck:[{id:scenario.encounter??'EN030'}],encDiscard:[],linkedSearches:[],preparedAmbush:false,
+        goblinSignalMethods:false,goblinSignalBattles:[],
         lantern:Number(!!scenario.lantern),lanternAmbush:null,enemies:[],guarded:scenario.damage?['Garruk']:[]});
       const openingRound=await page.evaluate(()=>g.round);
       expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(1);

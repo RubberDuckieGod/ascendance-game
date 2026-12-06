@@ -11322,8 +11322,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const ack=await sendCommand('SEARCH_RESOLVE',{goblinSignalSearchToken1061:pending.goblinSignalSearchToken1061});
    if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
    if(applyManifestSearch1061(ack))return true;
-   if(!ack.result?.goblinSignalSearch1061)return false;
+   const suppressed=ack.result?.suppressedTravelSearch?.cardId==='SD069';
+   if(!ack.result?.goblinSignalSearch1061&&!suppressed)return false;
    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+   if(suppressed)log('WE004 suppresses the Travel Encounter.');
    return apply(ack.exploration,'goblin-signal-search');
  }
  let resolvingEncounterSearch1061=false;
