@@ -44,9 +44,9 @@
   const enemyId=entry&&(entry.en.roomEnemyId3301||entry.uid);
   if(!proof?.arcane||!entry||enemyId!==proof.enemyId)return null;
   const hpBefore=Number(enemy.hp),heroHpBefore=Number(caster.hp);
-  const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId};
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId,eventId:proof.hitId};
   const ward=S.has(enemy,'Ward'),rolls={};
-  const result=W.damageEnemy(game,enemy,1,attack,{...context,vampiricLongsword:false,
+  const result=W.damageEnemy(game,enemy,1,attack,{...context,vampiricLongsword:false,sunderingBlow:true,
    recordDeepWoundsRoll1061:(kind,face)=>{rolls[kind]=face}});
   const deepWounds=typeof result.deepWounds==='boolean'?{applied:result.deepWounds,wardSpent:ward&&!S.has(enemy,'Ward'),rolls,
    ...(rolls.zeal?{zeal:enemy.enemyState1074?.receipts?.Zeal}:{})}:null;
@@ -60,7 +60,8 @@
   if(hpAfter===0)entry.t.enemies=entry.t.enemies.filter(unit=>unit!==enemy);
   context.log?.(`Arcane Barrier: ${enemy.name} suffers ${result.damage} damage after its Attack.`);
   return {enemyId,hpBefore,hpAfter,damage:result.damage,credited,heroHpBefore,heroHpAfter:Number(caster.hp),
-   ...(effects?{vampiric:{weapon,effects}}:{}),...(deepWounds?{deepWounds}:{})};
+   ...(effects?{vampiric:{weapon,effects}}:{}),...(deepWounds?{deepWounds}:{}),
+   ...(result.sunderingBlow?{sunderingBlow:result.sunderingBlow}:{})};
  }
  return {hero,cardId,cost,armor,proofField,offer,play,retaliate};
 });

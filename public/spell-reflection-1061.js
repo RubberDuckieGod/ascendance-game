@@ -56,8 +56,9 @@
   if(!entry)return null;
   const hpBefore=Number(enemy.hp),ward=S.has(enemy,'Ward'),rolls={};
   // Arcane describes the Location requirement. The card assigns no damage type.
-  const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId};
-  const result=W.damageEnemy(game,enemy,2,attack,{...context,deepWounds:true,vampiricLongsword:false,
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId,
+   eventId:enemy.enemyState1074?.activationToken};
+  const result=W.damageEnemy(game,enemy,2,attack,{...context,deepWounds:true,vampiricLongsword:false,sunderingBlow:true,
    recordDeepWoundsRoll1061:(kind,face)=>{rolls[kind]=face}});
   const hpAfter=Number(enemy.hp),enemyId=enemy.roomEnemyId3301||entry.uid;
   const deepWounds=typeof result.deepWounds==='boolean'?{enemyId,applied:result.deepWounds,
@@ -72,7 +73,8 @@
   if(hpAfter===0)entry.t.enemies=entry.t.enemies.filter(unit=>unit!==enemy);
   context.log?.(`Spell Reflection: ${enemy.name} suffers ${result.damage} damage.`);
   return {enemyId,hpBefore,hpAfter,damage:result.damage,credited,
-   ...(effects?{vampiric:{weapon,effects}}:{}),...(deepWounds?{deepWounds}:{})};
+   ...(effects?{vampiric:{weapon,effects}}:{}),...(deepWounds?{deepWounds}:{}),
+   ...(result.sunderingBlow?{sunderingBlow:result.sunderingBlow}:{})};
  }
  return {hero,cardId,cost,proofField,rendingClaws,groups,offer,play,retaliate};
 });

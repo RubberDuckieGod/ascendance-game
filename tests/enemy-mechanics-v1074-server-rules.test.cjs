@@ -6507,6 +6507,111 @@ test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original att
  assert.equal((await resumed.canonical()).data.game.heroRuntimeStates.Vaelis.hp,5);
 });
 
+for(const [first,lethal] of [['Arcane Barrier',false],['Spell Reflection',false],['Spell Reflection',true]])
+test(`EQ015 authenticated ${first} spends the shared Sundering opportunity on ${lethal?'lethal damage':'the original surviving Enemy'}`,async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js'),Reflection=require('../public/spell-reflection-1061.js');
+ const barrier={id:Barrier.cardId,uid:'steel-barrier',name:'Arcane Barrier',cost:1,speed:'Reaction'};
+ const reflection={id:Reflection.cardId,uid:'steel-reflection',name:'Spell Reflection',cost:1,speed:'Reaction'};
+ const encounterToken='vaelis-steel-crypt';
+ const {a,b,name}=await room('E005',{owner:'Aldric',peer:'Vaelis',enemy:{hp:lethal?2:6,armor:2},setup(g,hexer){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';
+  g.tiles['1,0'].traits=['Arcane'];
+  g.equipped.Vaelis={Weapon:'EQ015',Accessory:[]};g.inventory.Vaelis=[];
+  g.heroRuntimeStates={Vaelis:{hp:8,maxHp:10,x:1,y:0,actions:2,conditions:[],deck:[],hand:[barrier,reflection],discard:[]}};
+  hexer.encounterToken=encounterToken;
+  const raider={...copy(C.get('E001')),enemyId:'E001',enemyUid1074:'steel-barrier-raider',
+   encounterToken,hp:7,max:7,armor:2,conditions:[],enemyState1074:{}};
+  g.tiles['1,0'].enemies=[raider];
+  g.activeEncounter320={id:'EN001',token:encounterToken,origin:{x:0,y:0}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,field=W.steelBattleAxeField;
+ const [hexer]=game.tiles['0,0'].enemies,[raider]=game.tiles['1,0'].enemies;
+ const activation=enemy=>`${W.phaseToken(game)}:${W.uid(game,enemy)}:1`;
+ const barrierHit=`${activation(raider)}/1`,reflectionActivation=activation(hexer);
+ const request=(id,enemy,kind,witness)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Vaelis',
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemy.roomEnemyId3301,[kind]:witness});
+ const select=async(id,enemy,kind,witness,optionId)=>{
+  const at=b.messages.length;
+  request(id,enemy,kind,witness);
+  const offer=(await b.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+  assert.equal(offer.hero,'Vaelis');assert.equal(offer.fallback,false);
+  const answer=a.messages.length;
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+  return (await a.wait(answer,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data[kind];
+ };
+ const playBarrier=async()=>{
+  const choiceId='STEEL-BARRIER',kind='arcaneBarrier1061';
+  const offer={stage:'offer',cardUid:barrier.uid,enemyId:raider.roomEnemyId3301,enemyKey:'1,0',defender:'Vaelis',hitId:barrierHit};
+  const choice=await select(choiceId,raider,kind,offer,'barrier');
+  assert.equal(choice.choiceId,choiceId);
+  const settlement={stage:'settle',choiceId,hitId:barrierHit,resolved:true,enemyHp:raider.hp,heroHp:8};
+  const settle=async id=>(await a.wait(request(id,raider,kind,settlement),m=>m.data.id===id)).data[kind];
+  const approved=await settle('STEEL-BARRIER-SETTLE');
+  assert.equal(approved.retaliation.damage,1);
+  assert.deepEqual(await settle('STEEL-BARRIER-REPLAY'),approved);
+  const paid=Barrier.play(game,'Vaelis',barrier.uid);
+  const applied=Barrier.retaliate(game,raider,{...paid,enemyId:raider.roomEnemyId3301,hitId:barrierHit});
+  assert.deepEqual(applied,approved.retaliation);
+  game[Barrier.proofField]={[choiceId]:approved};
+  return approved.retaliation;
+ };
+ const playReflection=async()=>{
+  const choiceId='STEEL-REFLECTION',kind='spellReflection1061';
+  const offer={cardUid:reflection.uid,enemyKey:'0,0',activationToken:reflectionActivation,ability:'E005.CrudeHex',targets:['Aldric']};
+  const approved=await select(choiceId,hexer,kind,offer,'reflect');
+  assert.equal(approved.retaliation.damage,2);
+  assert.equal(Reflection.play(game,approved),true);
+  W.activationStart(game,hexer);
+  const context=W.context(game,hexer),plan=W.A.actionPlan(context,W.B.chooseTarget(context));
+  W.applyPlan(game,hexer,plan,{filterEffects:(_,effects)=>effects.filter(effect=>effect.ability!==approved.ability)});
+  assert.deepEqual(Reflection.retaliate(game,hexer),approved.retaliation);
+  game[Reflection.proofField]={[choiceId]:approved};
+  return approved.retaliation;
+ };
+ game.phase='World Phase';
+ const [initial,later]=first==='Arcane Barrier'?[playBarrier,playReflection]:[playReflection,playBarrier];
+ const damage=await initial(),target=first==='Arcane Barrier'?raider:hexer;
+ assert.deepEqual(damage.sunderingBlow,{
+  hero:'Vaelis',enemyId:target.roomEnemyId3301,eventId:first==='Arcane Barrier'?barrierHit:reflectionActivation,
+  applied:!lethal,encounter:Object.keys(game[field]?.uses||{})[0],
+ });
+ assert.equal(JSON.parse(damage.sunderingBlow.encounter).at(-1),encounterToken);
+ assert.equal((await later()).sunderingBlow,undefined);
+ assert.equal(W.enemyArmor(game,target),lethal?0:-1);
+ const approved=copy(game[field]);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ delete game[field];
+ assert.match((await commit()).data.reason,/Sundering Blow/);
+ game[field]=copy(approved);Object.values(game[field].uses)[0].enemyId=target===raider?hexer.roomEnemyId3301:raider.roomEnemyId3301;
+ assert.match((await commit()).data.reason,/Sundering Blow/);
+ game[field]=approved;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal((await b.canonical()).data.game[field],undefined);
+ const accepted=await commit();
+ assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Vaelis');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ for(const saved of [JSON.parse(fs.readFileSync(file,'utf8')).state.game,(await resumed.canonical()).data.game]){
+  assert.deepEqual(saved[field],approved);
+  assert.deepEqual(S.body(saved,'Vaelis').discard.map(card=>card.uid),first==='Arcane Barrier'?[barrier.uid,reflection.uid]:[reflection.uid,barrier.uid]);
+  const survivor=W.find(saved,target.roomEnemyId3301,false)?.en;
+  if(lethal){assert.equal(survivor,undefined);assert.equal(saved.heroKills3259.Vaelis,1);}
+  else{assert.equal(survivor.armor,2);assert.equal(W.enemyArmor(saved,survivor),-1);}
+ }
+});
+
 for(const [first,defenseId] of [['Aldric','H001-007'],['Vaelis','H001-010']])
 test(`Shared declaration Reactions let both owners put ${first} first and save each paid card`,async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js');

@@ -3504,13 +3504,23 @@ function phaseShieldBashSteel1061(job,game){
 function phaseCountermeasureSteel1061(job,game){
  return job?.automaticCountermeasureScope1061===enemyWorld1074.scope(game)?[...job.automaticCountermeasurePlays1061.values()]:[];
 }
-function validateShieldBashSundering1061(job,before,next){
+function phaseArcaneSundering1061(job,game){
+ if(job?.arcaneSunderingScope1061!==enemyWorld1074.scope(game))return [];
+ const barriers=[...(job.arcaneBarrierPlays1061?.values()||[])].map(play=>play.settled?.receipt.retaliation);
+ const reflections=[...(job.spellReflectionPlays1061?.values()||[])].map(play=>play.retaliation);
+ return barriers.concat(reflections).filter(hit=>hit?.sunderingBlow);
+}
+function phaseSunderingDamage1061(job,game){
+ return [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game),...phaseArcaneSundering1061(job,game)];
+}
+function validatePhaseSundering1061(job,before,next){
  const W=enemyWorld1074,field=W.steelBattleAxeField;
- const plays=phaseShieldBashSteel1061(job,before);
- if(!plays.length||W.scope(before)!==W.scope(next))return null;
+ const shield=phaseShieldBashSteel1061(job,before).length;
+ if((!shield&&!phaseArcaneSundering1061(job,before).length)||W.scope(before)!==W.scope(next))return null;
  const expected={...before,[field]:clone3301(before[field])};
- for(const {sunderingBlow} of [...plays,...phaseCountermeasureSteel1061(job,before)])W.rememberSteelDamage(expected,{sunderingBlow});
- if(!isDeepStrictEqual(next[field],expected[field]))return 'The Enemy job must retain the exact approved Shield Bash Sundering Blow.';
+ for(const {sunderingBlow} of phaseSunderingDamage1061(job,before))W.rememberSteelDamage(expected,{sunderingBlow});
+ if(!isDeepStrictEqual(next[field],expected[field]))return shield?'The Enemy job must retain the exact approved Shield Bash Sundering Blow.':
+  'The Enemy job must retain the exact approved Arcane Barrier or Spell Reflection Sundering Blow.';
  return null;
 }
 function q004ChiefPhaseDefeat1061(g,job,{immediate=false}={}){
@@ -3957,7 +3967,8 @@ function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
  trial.tiles[entry.tileKey].enemies=trial.tiles[entry.tileKey].enemies.filter(other=>other!==enemy);
  (trial.tiles[route.at(-1)].enemies??=[]).push(enemy);
  enemy.hp=request.enemyHp;caster.hp=request.heroHp;
- for(const proof of phaseShieldBashSteel1061(job,g))enemyWorld1074.rememberSteelDamage(trial,proof);
+ for(const proof of [...phaseShieldBashSteel1061(job,g),...phaseArcaneSundering1061(job,g)])
+  enemyWorld1074.rememberSteelDamage(trial,proof);
  for(const proof of prior){
   const index=caster.hand.findIndex(card=>card.uid===proof.cardUid);
   if(index<0){decline();return;}
@@ -4256,9 +4267,13 @@ function arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject){
   const onRetaliation=immediate||movedBefore==null?undefined:(trial,enemy,damage,turn)=>{
    tidalOffer=phaseTidalPullOffer1061(job,trial,hero,enemy,{source:request.choiceId,hpBefore:damage.hpBefore,turn,movedBefore});
   };
-  const result=arcaneBarrierRoom1061.settle(g,entry.proof,request,{immediate,prior,ignitions,withRules:withEnemyRules1074,onRetaliation});
+  const priorSundering=phaseSunderingDamage1061(job,g).map(play=>play.sunderingBlow).filter(Boolean);
+  const result=arcaneBarrierRoom1061.settle(g,entry.proof,request,{
+   immediate,prior,ignitions,priorSundering,withRules:withEnemyRules1074,onRetaliation,
+  });
   if(!result){reject('Arcane Barrier must resolve against its original attacking Enemy.');return;}
   entry.request=clone3301(request);entry.settled=result;
+  if(result.receipt.retaliation?.sunderingBlow)job.arcaneSunderingScope1061=enemyWorld1074.scope(g);
   if(tidalOffer)(job.phaseTidalPulls1061??=new Map()).set(request.choiceId,tidalOffer);
   answer({arcaneBarrier1061:result.receipt,...(tidalOffer?{tidalPullOffered:true}:{})});return;
  }
@@ -4513,7 +4528,7 @@ function shieldBashChoice1061(r,rn,ws,id,cmd,g,reject){
  const play=spikedShield1061.verify(g,hero,cmd.shieldBash,{
   withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,priorUses:phaseDivineResolveUses1061(job),
   phaseToken:enemyWorld1074.phaseToken(g),immediate:!!immediate,activeEnemyId,
-  sunderingBlow:true,priorSteelDamage:[...phaseShieldBashSteel1061(job,g),...phaseCountermeasureSteel1061(job,g)],
+  sunderingBlow:true,priorSteelDamage:phaseSunderingDamage1061(job,g),
  });
  if(play.error){
   if(enemyWorld1074.bloodletterAxe(g,hero)||cmd.shieldBash?.deepWoundsRolls1061!==undefined)reject(play.error);
@@ -5376,8 +5391,7 @@ function commitPhaseReactions1061(game,job){
  if(Object.keys(crossbowLoads).length)Object.assign(game[crossbowField]??={},crossbowLoads);
  projectPhaseArcaneBallista1061(game,job);
  if(job.perfectRiposte1061)game[perfectRiposte1061.field]=clone3301(job.perfectRiposte1061.receipt);
- for(const proof of [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game)])
-  enemyWorld1074.rememberSteelDamage(game,proof);
+ for(const proof of phaseSunderingDamage1061(job,game))enemyWorld1074.rememberSteelDamage(game,proof);
  if(job.flamingLongswordScope1061===enemyWorld1074.scope(game))
   for(const proof of phaseFlamingLongswordUses1061(job))enemyWorld1074.rememberFlamingLongsword(game,proof);
 }
@@ -6120,7 +6134,8 @@ function spellReflectionChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const immediateEnemy=job===r.enemyActivation1074?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  if(job===r.enemyActivation1074&&!immediateEnemy){decline();return;}
- const proof=spellReflectionRoom1061.offer(g,cmd.sourceUid,witness,{immediateEnemy,prior,withRules:withEnemyRules1074,
+ const priorSundering=phaseSunderingDamage1061(job,g).map(play=>play.sunderingBlow).filter(Boolean);
+ const proof=spellReflectionRoom1061.offer(g,cmd.sourceUid,witness,{immediateEnemy,prior,priorSundering,withRules:withEnemyRules1074,
   otherReactions:[...(job.arcaneBarrierPlays1061?.values()||[])].map(entry=>entry.proof).concat(phaseBlinkPlays1061(job),phaseShiftPlays1061(job)),
   priorPosition:job.vaelisReactionPosition1061});
  if(!proof){decline();return;}
@@ -6467,6 +6482,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    reject('Arcane Focus was already used in this Encounter.');return;
   }
   plays.set(id,proof);
+  if(proof.retaliation?.sunderingBlow)stageJob.arcaneSunderingScope1061=enemyWorld1074.scope(g);
   rememberPhaseQuickCast1061(stageJob,g,spellReflection1061.hero,proof.cardUid);
   result.spellReflection1061=proof;
  }
@@ -9535,7 +9551,7 @@ wss.on('connection',ws=>{
     validateTemporalStasisPhase1061(job,prior,next,{immediate:true})||
     validateSpellReflectionPhase1061(job,prior,next,{immediate:true})||
     validatePhaseShift1061(job,prior,next,{immediate:true})||
-    validateAutomaticCountermeasurePhase1061(job,prior,next)||validateShieldBashSundering1061(job,prior,next)||validatePhaseArcLightning1061(job,next)||
+    validateAutomaticCountermeasurePhase1061(job,prior,next)||validatePhaseSundering1061(job,prior,next)||validatePhaseArcLightning1061(job,next)||
     equipmentReactionResultError1061(prior,next,reactionDefeats)||validatePhaseSteelLongswordRiposte1061(job,prior,next)||
     validatePhaseDuelistRapierRiposte1061(job,prior,next,null,{immediate:true})||
     validateImmediateBrace1061(job,prior,next)||validatePhaseVampiricCounter1061(job,prior,next)||validatePhaseBloodletter1061(job,prior,next);
@@ -12580,7 +12596,7 @@ wss.on('connection',ws=>{
     (!failedQuestReset3302&&validateSpellReflectionPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validatePhaseShift1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&(validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame)||
-     validateShieldBashSundering1061(phaseReactions,priorGame,resolvedGame)||validatePhaseArcLightning1061(phaseReactions,resolvedGame)))||
+     validatePhaseSundering1061(phaseReactions,priorGame,resolvedGame)||validatePhaseArcLightning1061(phaseReactions,resolvedGame)))||
     (!failedQuestReset3302&&(validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame)||validatePhaseBloodletter1061(phaseReactions,priorGame,resolvedGame)||
      validatePhaseRecklessBrace1061(phaseReactions,priorGame,resolvedGame)))||
     equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards)||

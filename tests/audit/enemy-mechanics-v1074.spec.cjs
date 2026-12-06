@@ -100,7 +100,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ015','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -6050,6 +6050,42 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Refle
   for(const page of room.pages)expect(await view(page)).toEqual(expected);
   await evidence(info,room,[{enemy:'E005',clauses:['Spell Reflection cancels the single Hero-targeting Crude Hex',
    'Vaelis deals 2 untyped damage to the original source','Bloodletter applies Bleeding until removed and survives save or rejoin']}]);
+ }finally{await room.close();}
+});
+
+test('EQ015 native room Spell Reflection cancels Crude Hex and sunders the surviving source',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:2},
+  heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
+   traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
+  cards:{Vaelis:['H004-009']},equipped:{Vaelis:{Weapon:'EQ015'}},activeEncounterToken:'native-steel-reflection',
+  enemies:[{id:'E005',patch:{hp:6,max:6,armor:2}}]},true);
+ const [aldric,vaelis]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,enemy=g.tiles['0,0'].enemies.find(row=>enemyId322(row)==='E005');
+  return {hp:enemy?.hp,armor:enemy?.armor,id:enemy?.roomEnemyId3301,effectiveArmor:enemy&&enemy.armor+W.enemyArmor(g,enemy),
+   weakened:heroHasCondition('Aldric','Weakened'),stock:g.equipmentDecks.Uncommon.includes('EQ015'),
+   hand:W.S.body(g,'Vaelis').hand.filter(card=>card.id==='H004-009').map(card=>card.uid),
+   discard:W.S.body(g,'Vaelis').discard.filter(card=>card.id==='H004-009').map(card=>card.uid),
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ });
+ try{
+  const before=await read(vaelis),[cardUid]=before.hand;
+  expect(before).toMatchObject({hp:6,armor:2,effectiveArmor:2,stock:false,uses:[]});
+  const round=finishRound(room),choice=vaelis.locator('#reactionOverlay');
+  await expect(choice).toContainText('Crude Hex on Aldric');
+  await expect(aldric.locator('#reactionOverlay')).toBeHidden();
+  await choice.getByRole('button',{name:'Play Spell Reflection (1 Action)',exact:true}).click();
+  await round;
+  const expected={hp:4,armor:2,effectiveArmor:1,id:before.id,stock:false,weakened:false,
+   uses:[{hero:'Vaelis',enemyId:before.id,applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const result=await aldric.evaluate(()=>enemyAudit1074.packets.find(
+   packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.spellReflection1061)?.data.spellReflection1061);
+  expect(result).toMatchObject({cardUid,targets:['Aldric'],arcane:true,ability:'E005.CrudeHex',
+   retaliation:{damage:2,sunderingBlow:{hero:'Vaelis',enemyId:before.id,applied:true,eventId:result?.activationToken}}});
+  await reload(room,1);
+  await expect.poll(()=>read(vaelis)).toMatchObject(expected);
+  await info.attach('steel-spell-reflection',{contentType:'application/json',body:JSON.stringify({before,result,after:await read(vaelis)})});
  }finally{await room.close();}
 });
 
