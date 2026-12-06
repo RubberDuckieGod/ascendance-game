@@ -10426,6 +10426,97 @@ test(`EQ116 Channel commits ${label} against the original attacker`,async()=>{
  assert.equal(one(disk).hp,aldric?16:17);
 });
 
+test('EQ058 Uncanny Reflexes saves Lyra’s one paid Force counter through rollback and the next turn',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra',copyKey='EQ058';
+ const card={id:'H002-010',uid:'lyra-paid-ballista-reaction',name:'Uncanny Reflexes',cost:1,speed:'Reaction'};
+ const barrier={name:'Barrier',remaining:2};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:20,max:20,armor:18,conditions:[barrier]},setup(g){
+  g.activeHero='Aldric';g.lyraHand=[card];g.equipped.Lyra={Weapon:'EQ058',Accessory:[]};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  const shaman=C.get('E005');
+  g.tiles['0,0'].enemies.push({...copy(shaman),enemyId:'E005',enemyUid1074:'uncanny-ballista-shaman',hp:shaman.hp,conditions:[]});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),sourceUid=enemy.roomEnemyId3301;
+ const round=game.round,phaseToken=W.phaseToken(game),actions=game.lyra.actions,choiceId='BALLISTA-UNCANNY-OWNER';
+ const request=(client,id,lyraStage,extra={})=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  targetId:hero,sourceUid,sourceHash1074:C.source.sha256,cardUid:card.uid,lyraStage,...extra});
+ const reply=(client,at,id)=>client.wait(at,m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ const offeredAt=b.messages.length;
+ request(a,choiceId,'declare');
+ const offer=(await b.wait(offeredAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data;
+ assert.equal(offer.responderRole,hero);
+ assert.ok(offer.options.some(option=>option.id==='counter'));
+ const response={id:choiceId,optionId:'counter'};
+ assert.equal((await reply(a,a.send('ENEMY_CHOICE_RESPONSE1074',response),choiceId)).type,'ENEMY_CHOICE_REJECTED1074');
+ const acceptedAt=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',response);
+ assert.equal((await reply(a,acceptedAt,choiceId)).data.optionId,'counter');
+
+ game.phase='World Phase';
+ const attack={attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Force',weaponId:'EQ058',eventId:'LYRA-COUNTER-FORCE',
+  arcaneBallista1061:{copy:copyKey,cardUid:card.uid}};
+ assert.equal(W.effectiveEnemyArmor(game,enemy,attack),0);
+ const beforeState=copy(enemy.enemyState1074),enemyHpBefore=enemy.hp;
+ const damage=W.damageEnemy(game,enemy,10,attack);
+ assert.equal(damage.damage,10);
+ assert.deepEqual(enemy.conditions,[barrier]);
+ const strike={sourceEnemyId:sourceUid,sourceKey:'0,0',sourceConditions:[barrier],enemyId:sourceUid,enemyKey:'0,0',
+  enemyHpBefore,enemyHpAfter:enemy.hp,incoming:10,afterDamage:damage.damage,beforeState,enemyConditions:[barrier],
+  heroKey:'0,0',heroHp:6,heroConditions:[],payment:{cardUid:card.uid,before:actions,after:actions-1,attackOnly:0,discarded:true},attack};
+ const settle=(id,claim)=>reply(a,request(a,id,'settle-counter',{priorId:choiceId,strike:claim}),id);
+ const forged=copy(strike);forged.attack.arcaneBallista1061.cardUid='wrong-card';
+ assert.match((await settle('BALLISTA-UNCANNY-WRONG-CARD',forged)).data.reason,/exact equipped Arcane Ballista/);
+ const settled=(await settle('BALLISTA-UNCANNY-SETTLE',strike)).data;
+ assert.equal(settled.arcaneBallistaCopy,copyKey,settled.reason);
+ assert.deepEqual((await settle('BALLISTA-UNCANNY-DUPLICATE',strike)).data.strike,settled.strike);
+ assert.match((await settle('BALLISTA-UNCANNY-CHANGED-DUPLICATE',forged)).data.reason,/already settled/);
+ Object.assign(game,{phase:'Hero Phase',round:round+1,activeHero:hero,turnHero:null,passedHeroes32521:{},
+  lyraHand:[],lyraDiscard:[card],lyraTimingReceipts1061:{[choiceId]:{cardUid:card.uid,optionId:'counter',discardUid:null,strike:settled.strike}}});
+ game.lyra.hp=6;
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/pay one saved Action/);
+ game.lyra.actions--;
+ delete game[A.arcaneBallistaField];
+ assert.match((await commit()).data.reason,/authorized Arcane Ballista exhaustion/);
+ game[A.arcaneBallistaField]={[copyKey]:true};
+ enemy.hp=enemyHpBefore;
+ assert.match((await commit()).data.reason,/include the approved Uncanny Reflexes damage/);
+ enemy.hp=strike.enemyHpAfter+1;
+ assert.match((await commit()).data.reason,/include the approved Uncanny Reflexes damage/);
+ const shaman=game.tiles['0,0'].enemies[1],activationToken=`${phaseToken}:${shaman.enemyUid1074}:1`;
+ const healId='BALLISTA-UNCANNY-TRIBAL-BLESSING',heal={eventId:attack.eventId,targetId:sourceUid,sourceId:shaman.roomEnemyId3301,
+  activationToken,tileKey:'0,0',ability:'E005.TribalBlessing',beforeHp:strike.enemyHpAfter,afterHp:enemy.hp};
+ const recovery=await reply(a,request(a,healId,'',{sourceUid:heal.sourceId,dragonfireRecovery1061:heal}),healId);
+ assert.equal(recovery.data.recovery?.afterHp,enemy.hp,recovery.data.reason);
+ (shaman.enemyState1074??={}).receipts={activationStart:activationToken};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Ballista Uncanny Reflexes could not be saved/i);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(A.arcaneBallistaExhausted(rolledBack,hero),false);
+ assert.equal(rolledBack.lyraHand[0].uid,card.uid);
+ assert.equal(one(rolledBack).hp,enemyHpBefore);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(A.arcaneBallistaExhausted(saved,hero),true);
+ assert.equal(saved.lyra.actions,0);
+ assert.equal(saved.lyraDiscard[0].uid,card.uid);
+ assert.equal(one(saved).hp,strike.enemyHpAfter+1);
+ assert.deepEqual(one(saved).conditions,[barrier]);
+ const token=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),true);
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN',{round:round+1})).type,'TURN_COMMAND_ACK');
+ assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),false);
+});
+
 test('EQ016 phase Brace binds Aldric’s owner-only choice, two saved Actions, Health and damage through rollback and rejoin',async()=>{
  const card={id:'H001-010',uid:'reckless-brace-card',name:'Brace',cost:2,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:20},setup(g){

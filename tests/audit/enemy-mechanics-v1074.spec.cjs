@@ -6667,3 +6667,61 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} native ${name} uses its pa
   }finally{await room.close();}
  }
 });
+
+for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Uncanny Reflexes fires one paid Arcane Ballista shot`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-010',barrier={name:'Barrier',remaining:2};
+ const room=await setup(browser,{party:multi?['Aldric',hero]:[hero],actor:hero,cards:{Lyra:[cardId]},
+  deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004','H002-005','H002-006','H002-007','H002-008']},
+  heroes:{Aldric:{key:'2,0'}},equipped:{Lyra:{Weapon:'EQ058'}},
+  enemies:[{id:'E009',patch:{attack:9,hp:24,max:24,maxHp:24,armor:18,conditions:[barrier]}}]},multi);
+ const [worker]=room.pages,owner=room.pages[multi?1:0],prompts=[];
+ const view=page=>page.evaluate(cardId=>{
+  const enemy=g.tiles['0,0'].enemies.find(en=>enemyId322(en)==='E009');
+  return {round:g.round,health:g.lyra.hp,hp:enemy?.hp,barrier:enemy?.conditions.find(condition=>ascStatusRules33627.name(condition)==='Barrier'),
+   actions:g.lyra.actions,exhausted:g.arcaneBallistaExhausted1061??null,
+   held:g.lyraHand.find(card=>card.id===cardId)?.uid??null,discarded:g.lyraDiscard.filter(card=>card.id===cardId).map(card=>card.uid)};
+ },cardId);
+ try{
+  for(const page of room.pages){
+   await page.evaluate(()=>{Math.random=()=>0.99;});
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message(),counter=message.includes('Uncanny Reflexes');
+    if(counter)prompts.push(page===owner);
+    return dialog.type()==='prompt'?dialog.accept(page===owner&&counter?'2':'1'):dialog.dismiss();
+   });
+  }
+  await worker.evaluate(()=>{
+   const prior=window.lyraAttackEnemy;
+   window.lyraAttackEnemy=function(enemy,label){
+    const actions=g.lyra.actions,before=enemy.hp;
+    const result=prior.apply(this,arguments);
+    if(label==='Uncanny Reflexes counterattack')enemyAudit1074.uncannyBallista={actions,before,after:enemy.hp,
+     exhausted:ascEnemyHeroAttack1074.arcaneBallistaExhausted(g,'Lyra')};
+    return result;
+   };
+  });
+  const before=await view(owner);
+  expect(before).toMatchObject({hp:24,barrier,exhausted:null,held:expect.any(String),discarded:[]});
+  const value=await owner.evaluate(()=>heroAttackValueFor('Lyra'));
+  await finishRound(room);
+  const paid=await worker.evaluate(()=>enemyAudit1074.uncannyBallista);
+  expect(paid).toEqual({actions:before.actions-1,before:24,after:24-value,exhausted:true});
+  expect(prompts).toEqual([true]);
+  for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({round:before.round+1,hp:paid.after,
+   barrier,held:null,discarded:[before.held]});
+  expect((await view(owner)).health).toBeLessThan(before.health);
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.arcaneBallistaExhausted1061).toEqual({EQ058:true});
+   const wire=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.data?.lyraStage==='settle-counter')?.data.strike);
+   expect(wire).toMatchObject({payment:{cardUid:before.held,before:before.actions,after:before.actions-1},
+    attack:{weaponId:'EQ058',damageType:'Force',weaponAttack:true,arcaneBallista1061:{copy:'EQ058',cardUid:before.held}}});
+   await reload(room,1,{claimTurn:false});
+   await expect.poll(()=>view(owner)).toMatchObject({exhausted:{EQ058:true},hp:paid.after});
+   await claim(room,hero);
+   for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({exhausted:null,hp:paid.after});
+  }
+  await info.attach('arcane-ballista-uncanny-reflexes',{body:JSON.stringify({before,paid,after:await view(owner)}),contentType:'application/json'});
+ }finally{await room.close();}
+});

@@ -531,6 +531,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType,
    ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
+   ...(event.arcaneBallista1061?{weaponId:event.weaponId,arcaneBallista1061:event.arcaneBallista1061}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{}),
    ...(event.channelAttack1061?{channelAttack1061:event.channelAttack1061}:{}),
    ...(event.starterRiposte1061?{starterRiposte1061:event.starterRiposte1061}:{})}};
@@ -2145,12 +2146,16 @@ async function uncannyReflexesStrike(enemy,reaction){
  const heroAttacks=window.ascEnemyHeroAttack1074,heavyCrossbow=heroAttacks?.reloadableCrossbow(game,'Lyra','EQ054');
  if(heavyCrossbow&&heroAttacks.crossbowUnloaded(game,'Lyra'))return;
  if(bound&&(!online()||!phaseTxnId||!reaction.choiceId||!source?.en.roomEnemyId3301))return;
+ const ballistaCopy=heroAttacks?.arcaneBallistaCopy(game,'Lyra');
+ if(ballistaCopy&&(heroAttacks.arcaneBallistaExhausted(game,'Lyra')||
+    !heroAttacks.arcaneBallistaPlan(game,'Lyra',{basic:true,tileKey:source?.key})))return;
  const vampiricTurn=enemyTurns.findLast(entry=>entry.enemy===enemy)?.id;
  const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source?.key,
   sourceConditions:copy(enemy.conditions||[]),payment:reaction.payment,receipt:null,
   card:game.lyraDiscard?.find(card=>card.id==='H002-010'&&card.uid===reaction.payment.cardUid),
+  ...(ballistaCopy?{arcaneBallista:{copy:ballistaCopy,cardUid:reaction.payment.cardUid}}:{}),
   vampiricTurn,vampiric:vampiricTurn?W.vampiricSwordCopy(game,'Lyra'):null};
- if(bound||exchange.vampiric||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra')||
+ if(bound||ballistaCopy||exchange.vampiric||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra')||
     S.wearWeapon(game,'Lyra','EQ116')||W.starterCounterWeapon(game,'Lyra'))uncannyStrike=exchange;
  try{lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack')}finally{uncannyStrike=null}
  if(!bound){await chooseLocalPhaseMaul1061(game,'Lyra');return;}
@@ -2162,6 +2167,8 @@ async function uncannyReflexesStrike(enemy,reaction){
  const result=await wait;
  if(G()===game&&heavyCrossbow&&result.heavyCrossbowCopy!==heavyCrossbow.copy)
   throw Error('Uncanny Reflexes must settle the Heavy Crossbow Attack.');
+ if(G()===game&&ballistaCopy&&result.arcaneBallistaCopy!==ballistaCopy)
+  throw Error('Uncanny Reflexes must settle the Arcane Ballista Attack.');
  if(G()===game&&game.lyraTimingReceipts1061?.[reaction.choiceId]){
   game.lyraTimingReceipts1061[reaction.choiceId].strike=result.strike;
   if(result.wandCurseHex1061)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
@@ -2232,7 +2239,9 @@ async function settleDragonfireRecovery1061({phaseTxnId,hero,witness}){
  await wait;
 }
 function rememberPhaseStrikeDamage1061(game,enemy,result){
- const strike=result.channelAttack1061||result.starterRiposte1061||result.openChannelOverwatch1061;
+ const ballista=result.arcaneBallistaCopy&&result.strike;
+ const strike=result.channelAttack1061||result.starterRiposte1061||result.openChannelOverwatch1061||
+  (ballista?{hero:ballista.hero,receipt:ballista}:null);
  const afterHp=result.afterHp??result.channelBraceAfterHp??result.strike?.afterHp;
  if(!strike||result.dragonfire||G()!==game||num(enemy.hp)!==afterHp||afterHp<=0)return;
  const phaseTxnId=equipmentPhaseId();
@@ -2790,11 +2799,12 @@ function wrapAttack(name,identify){
   const ballistaTarget=info.enemy?W.find(G(),info.enemy)?.key:W.key(S.position(G(),info.hero));
   const overwatchUid=info.card?.overwatchUid1061;
   const overwatch=overwatchUid&&S.body(G(),info.hero)?.discard?.find(row=>row.uid===overwatchUid);
-  const ballista=!activeGrant&&(overwatchUid?gear?.arcaneBallistaOverwatch(G(),info.hero,{tileKey:ballistaTarget,card:overwatch}):
+  const uncannyBallista=info.label==='Uncanny Reflexes counterattack'?uncannyStrike?.arcaneBallista:null;
+  const ballista=!activeGrant&&(uncannyBallista||(overwatchUid?gear?.arcaneBallistaOverwatch(G(),info.hero,{tileKey:ballistaTarget,card:overwatch}):
    G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
     basic:basicAttack||!!inheritBallista||(!printedId&&info.weaponAttack===true),
     card:info.card?.uid?info.card:held.length===1?held[0]:null,tileKey:ballistaTarget,
-   }));
+   })));
   if(ballista&&gear.arcaneBallistaExhausted(G(),info.hero)){log(gear.arcaneBallistaError);return false}
   const wandBasic=['EQ070','EQ122'].includes(primaryWeapon)&&S.wearWeapon(G(),info.hero,primaryWeapon)&&
    basicAttack;
@@ -2826,7 +2836,7 @@ function wrapAttack(name,identify){
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
   if(ballista){
    frame.weaponId='EQ058';frame.weaponAttack=true;frame.damageType='Force';frame.arcaneBallista1061=ballista;
-   frame.equipmentCard1061=ballista.cardUid?printedId:'BASIC';
+   frame.equipmentCard1061=ballista.cardUid&&printedId?printedId:'BASIC';
    if(ballista.cardUid)frame.equipmentCardUid1061=ballista.cardUid;
   }
   if(mastersHunt)frame.mastersHunt1061=mastersHunt;

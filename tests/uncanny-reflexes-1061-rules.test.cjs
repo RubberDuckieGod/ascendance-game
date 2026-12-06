@@ -141,6 +141,40 @@ test('Heavy Crossbow Uncanny Reflexes verifies the ranged shot and unloads on pr
  }
 });
 
+test('EQ058 Uncanny Reflexes validates the exact ready Arcane Ballista and its Force shot',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ058';
+ game.equippedInstances1061={Lyra:{Weapon:{id:'EQ058',instanceId:'lyra-uncanny-ballista'}}};
+ const copy=Attack.arcaneBallistaCopy(game,'Lyra'),barrier={name:'Barrier',remaining:2};
+ Object.assign(game.tiles['0,0'].enemies[0],{hp:20,max:20,armor:15,conditions:[barrier]});
+ const prior=structuredClone(game);
+ Object.assign(strike,{sourceKey:'1,0',enemyKey:'1,0',sourceConditions:[barrier],enemyConditions:[barrier],
+  enemyHpBefore:20,enemyHpAfter:10,incoming:10,afterDamage:10});
+ Object.assign(strike.attack,{weaponId:'EQ058',weaponAttack:true,ranged:true,damageType:'Force',
+  arcaneBallista1061:{copy,cardUid:play.receipt.cardUid}});
+ for(const immediate of [false,true]){
+  const resolved=Rules.settle(game,play,strike,{immediate});
+  assert.equal(resolved.error,undefined);
+  assert.equal(resolved.arcaneBallistaCopy,copy);
+  assert.equal(resolved.strike.damage,10);
+  const stopped={...strike,sourceConditions:[barrier,'Protected'],enemyConditions:[barrier,'Protected'],
+   incoming:1,enemyHpAfter:20,afterDamage:0};
+  assert.equal(Rules.settle(game,play,stopped,{immediate}).arcaneBallistaCopy,copy);
+ }
+ assert.deepEqual(game,prior);
+ assert.match(Rules.settle(game,play,{...strike,attack:{...strike.attack,damageType:'Physical'}}).error,/reported Attack/);
+ const wrongCopy={...strike,attack:{...strike.attack,arcaneBallista1061:{copy:'EQ058:copy:other',cardUid:play.receipt.cardUid}}};
+ assert.match(Rules.settle(game,play,wrongCopy).error,/exact equipped Arcane Ballista/);
+ const ordinary={...strike,attack:{...strike.attack,weaponId:undefined,arcaneBallista1061:undefined,damageType:'Physical',weaponAttack:false},
+  incoming:1,enemyHpAfter:20,afterDamage:0};
+ assert.match(Rules.settle(game,play,ordinary).error,/exact equipped Arcane Ballista/);
+ game[Attack.arcaneBallistaField]={[copy]:true};
+ assert.match(Rules.settle(game,play,strike).error,/Exhausted/);
+ delete game[Attack.arcaneBallistaField];
+ game.tiles['1,0'].edges.W=false;
+ assert.match(Rules.settle(game,play,strike).error,/legal Basic Attack target/);
+});
+
 test('Uncanny Reflexes can counter unarmed when disarmed and does not unload an unusable Heavy Crossbow',()=>{
  const {game,play,strike}=fixture();
  game.equipped.Lyra.Weapon='EQ054';

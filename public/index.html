@@ -4507,7 +4507,8 @@ async function lyraUncannyDeclared1061(enemy){
  const card=lyraTimingCard1061('H002-010');if(!card)return null;
  const options=[{id:'stealth',label:'Gain Stealth'}];
  const heroAttacks=window.ascEnemyHeroAttack1074;
- if(!(heroAttacks?.reloadableCrossbow(g,'Lyra','EQ054')&&heroAttacks.crossbowUnloaded(g,'Lyra')))
+ if(!heroAttacks?.arcaneBallistaExhausted(g,'Lyra')&&
+    !(heroAttacks?.reloadableCrossbow(g,'Lyra','EQ054')&&heroAttacks.crossbowUnloaded(g,'Lyra')))
   options.push({id:'counter',label:'After this Attack, make a basic Attack against the attacker if legal'});
  const answer=await chooseLyraTiming1061({lyraStage:'declare',enemy,cardUid:card.uid,options,prompt:`${enemy.name} declares an Attack against Lyra. Uncanny Reflexes — choose one:`});
  const before=Number(g.lyra.actions),attackOnly=Number(g.lyra.attackOnlyActions||0);

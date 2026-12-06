@@ -1,5 +1,6 @@
 'use strict';
 
+const {isDeepStrictEqual}=require('node:util');
 const Bloodletter=require('./bloodletter-axe-1061.js');
 const Channel=require('./arcane-channeling-1061.js');
 const Starter=require('./starter-counter-1061.js');
@@ -62,7 +63,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  }
  const enemy=target.en,printed=World.C.byId[World.enemyId(enemy)];
  const max=Math.max(Number(enemy.hp),Number(enemy.max||0),Number(enemy.maxHp||0),printed?.maxHp||0);
- if(attack?.attackerId!==hero||attack.isAttack!==true||!identifier(attack.eventId)||attack.damageType!=='Physical'||
+ if(attack?.attackerId!==hero||attack.isAttack!==true||!identifier(attack.eventId)||
     attack.ranged!==(heroKey!==enemyKey)||typeof attack.weaponAttack!=='boolean'||
     !points(incoming)||incoming<1||incoming>9999||!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>max||
     !points(enemyHpAfter)||!points(afterDamage)||enemyHpBefore-enemyHpAfter!==afterDamage||
@@ -87,7 +88,17 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  if(heavyCrossbow?attack.weaponId!==heavyCrossbow.id:attack.weaponId==='EQ054')
   return invalid('Uncanny Reflexes requires the actual equipped Heavy Crossbow for this Basic Attack.');
  if(heavyCrossbow&&crossbowUnloaded(trial,hero))return invalid(HeroAttack.reloadError(trial,hero));
- if(Status.actionError(worker,{duringTurn:false})||!targetInRange(trial,sourceEntry.en,heroKey,sourceKey)){
+ const ballistaCopy=HeroAttack.arcaneBallistaCopy(trial,hero);
+ if(ballistaCopy&&HeroAttack.arcaneBallistaExhausted(trial,hero))return invalid(HeroAttack.arcaneBallistaError);
+ if(ballistaCopy?attack.weaponId!==HeroAttack.arcaneBallistaId||
+    !isDeepStrictEqual(attack.arcaneBallista1061,{copy:ballistaCopy,cardUid}):
+    attack.weaponId===HeroAttack.arcaneBallistaId||attack.arcaneBallista1061!==undefined){
+  return invalid('Uncanny Reflexes requires the exact equipped Arcane Ballista and paid Reaction card.');
+ }
+ if(attack.damageType!==(ballistaCopy?'Force':'Physical'))
+  return invalid('The Uncanny Reflexes strike does not match the reported Attack and Health change.');
+ if(Status.actionError(worker,{duringTurn:false})||!targetInRange(trial,sourceEntry.en,heroKey,sourceKey)||
+    ballistaCopy&&!HeroAttack.arcaneBallistaPlan(trial,hero,{basic:true,tileKey:sourceKey})){
   return invalid('The original attacking Enemy must still be a legal Basic Attack target.');
  }
  const flamingSword=World.flamingLongswordCopy(trial,hero);
@@ -95,7 +106,8 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  const vampiricCopy=World.vampiricSwordCopy(trial,hero);
  const vampiricTurn=play.vampiricTurn;
  const vampiricWeapon=vampiricTurn&&vampiricCopy;
- const weaponAttack=(Status.wearWeapon(trial,hero,'EQ024')||World.steelDaggerEquipped(trial,hero)||!!flamingSword||!!maulWeapon||!!vampiricCopy||!!World.starterCounterWeapon(trial,hero));
+ const weaponAttack=(Status.wearWeapon(trial,hero,'EQ024')||World.steelDaggerEquipped(trial,hero)||!!flamingSword||!!maulWeapon||
+  !!vampiricCopy||!!World.starterCounterWeapon(trial,hero)||!!ballistaCopy);
  if(attack.weaponAttack!==weaponAttack)return invalid('The Basic Attack must use Lyra’s current weapon.');
  if(maulWeapon?strike.maulWeapon1061!==maulWeapon:strike.maulWeapon1061!==undefined)
   return invalid('Uncanny Reflexes requires the actual equipped Maul for this Basic Attack.');
@@ -105,7 +117,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
     source.en===enemy&&beforeState.activationToken!==vampiricTurn||vampiricUses.some(use=>use.eventId===attack.eventId)))
   return invalid('The Vampiric Longsword needs its original declaring Enemy activation and a distinct counterattack.');
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:enemyKey,basic:true});
- const frame={...attack,weaponId:heavyCrossbow?.id,attackerKind:'hero',melee:!attack.ranged,etchedWeapon1061};
+ const frame={...attack,weaponId:ballistaCopy?HeroAttack.arcaneBallistaId:heavyCrossbow?.id,attackerKind:'hero',melee:!attack.ranged,etchedWeapon1061};
  const redirected=World.A.redirectTarget(World.context(trial,sourceEntry.en),frame).redirectUid;
  if((redirected||sourceEntry.uid)!==targetEntry.uid){
   return invalid('Uncanny Reflexes must strike the original attacker or its legal defender.');
@@ -129,6 +141,8 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  }
  if(heavyCrossbow&&trial[HeroAttack.explosiveCrossbowField]?.[heavyCrossbow.copy]!==true)
   return invalid('Uncanny Reflexes must unload the physical Heavy Crossbow after firing.');
+ if(ballistaCopy&&!HeroAttack.arcaneBallistaExhausted(trial,hero))
+  return invalid('Uncanny Reflexes must exhaust the physical Arcane Ballista after firing.');
  const wandCurseProof1061=World.wandCurseCounterProof(game,trial,actual,hero,{eventId:attack.eventId,
   damage:afterDamage,enemyStatusSerial:strike.enemyStatusSerial});
  if(wandCurseProof1061?.error)return wandCurseProof1061;
@@ -148,6 +162,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
   ...(channel.proof?{channelAttack1061:channel.proof}:{}),
   ...(starter.proof?{starterRiposte1061:starter.proof}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
+  ...(ballistaCopy?{arcaneBallistaCopy:ballistaCopy}:{}),
   ...(vampiricUncanny?{vampiricUncanny}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId,activation:Number(actual.enemyState1074?.activationSerial||0),
    moves:Number(actual.enemyState1074?.movedThisActivation||0)}}:{}),
