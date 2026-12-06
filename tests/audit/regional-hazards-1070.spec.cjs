@@ -139,6 +139,7 @@ gameTest('EN094 two clients show the rejoined recipient their private Warden Pat
   await join(actor,room,'Aldric');await join(recipient,room,'Lyra');await claim(actor);
   const custody=page=>page.evaluate(()=>({actions:g.actions,held:g.lyraHand.map(card=>card.id),stock:g.lyraDeck.map(card=>card.id),
    discarded:g.lyraDiscard.map(card=>card.id),encounter:g.encDiscard.map(card=>card.id),mirages:[1,2].map(x=>!!g.tiles[x+',0'].c56Mirage)}));
+  await expect.poll(async()=>(await custody(recipient)).actions).toBe(3);
   const before=await custody(recipient);
   await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
   await expect(actor.locator('#encName')).toHaveText('Warden Patrol');
