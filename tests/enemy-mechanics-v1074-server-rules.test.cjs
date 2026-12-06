@@ -1189,6 +1189,83 @@ function damagePacket(g,amount,options={},enemyId){
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
 
+for(const withRiposte of [false,true])test(withRiposte?'Trophy Hunter keeps the first approved Shield Bash before a later lethal Riposte':
+ 'Trophy Hunter pays the defending Hero for a lethal approved Spiked Shield Bash',async()=>{
+ const origin=withRiposte?'1,0':'0,0';
+ const {a,b,name}=await room(withRiposte?'E002':'E001',{enemy:{hp:1,attack:0},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.hero.x=0;g.lyra.x=2;g.gold=40;g.equipped.Aldric={Shield:'EQ080',Accessory:['EQ101']};
+  if(withRiposte){
+   g.equipped.Aldric.Weapon='EQ004';
+   const raider={...copy(C.get('E001')),enemyId:'E001',hp:1,attack:0,conditions:[],enemyState1074:{}};
+   g.tiles['0,0'].enemies=[raider];
+   g.tiles['1,0'].enemies=[enemy];
+   g.tiles={'1,0':g.tiles['1,0'],'0,0':g.tiles['0,0'],'2,0':g.tiles['2,0']};
+  }
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),game=state.game,attacker=game.tiles[origin].enemies[0];
+ const enemyId=attacker.roomEnemyId3301,phase=job.round;
+ game.phase='World Phase';
+ W.activationStart(game,attacker);
+ const witness={enemyId,activeEnemyId:enemyId,turnId:attacker.enemyState1074.activationToken,
+  heroHpBefore:game.hp,heroHpAfter:game.hp,heroKey:'0,0',enemyKey:origin,enemyHpBefore:1,enemyHpAfter:0,
+  beforeState:copy(attacker.enemyState1074),heroConditions:copy(game.conditions),enemyConditions:copy(attacker.conditions)};
+ const request={id:'TROPHY-SPIKED-SHIELD-BLOCK',targetId:'Aldric',sourceUid:enemyId,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,shieldBash:witness};
+ const reply=client=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',request),m=>m.data?.id===request.id);
+ assert.equal((await reply(b)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await reply(a)).type,'ENEMY_CHOICE_RESULT1074');
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:phase,state:{...state,game:{...game,round:phase+1,phase:'Hero Phase'}}}),
+  m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/resolved Shield Bash defeat/);
+ const damage=W.damageEnemy(game,attacker,1,{attackerId:'Aldric',attackerKind:'hero',isAttack:false,
+  weaponAttack:false,damageType:'Physical'});
+ assert.equal(damage.defeated,true);
+ game.heroKills3259={Aldric:1};
+ game.tiles[origin].enemies=[];
+ if(withRiposte){
+  const raider=game.tiles['0,0'].enemies[0];
+  W.activationStart(game,raider);
+  const hit={hitId:raider.enemyState1074.activationToken+'/1',melee:true,enemyId:raider.roomEnemyId3301,
+   enemyKey:'0,0',enemyHpBefore:raider.hp,beforeState:copy(raider.enemyState1074),heroHpBefore:game.hp,heroHpAfter:game.hp,
+   heroConditions:copy(game.conditions),enemyConditions:copy(raider.conditions)};
+  const packet={...request,id:'TROPHY-STEEL-AFTER-SHIELD',sourceUid:raider.roomEnemyId3301,steelLongswordRiposte1061:hit};
+  delete packet.shieldBash;
+  const approval=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',packet),m=>m.data?.id===packet.id);
+  assert.equal(approval.type,'ENEMY_CHOICE_RESULT1074',approval.data.reason);
+  const riposte=W.steelLongswordRiposte(game,'Aldric',raider,hit);
+  assert.equal(riposte.defeated,true);
+  assert.deepEqual(riposte.receipt,approval.data.riposte);
+  game.heroKills3259.Aldric=2;
+  game.tiles['0,0'].enemies=[];
+ }
+ assert.equal(game.gold,40);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await commit();
+  assert.match(failed.data.reason,/Shield Bash could not be saved/);
+  const prior=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.equal(prior.gold,40);
+  assert.equal(prior.tiles[origin].enemies[0].hp,1);
+  assert.equal(prior.trophyHunter1061,undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const accepted=await commit();
+ assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(saved.gold,45);
+ assert.equal(one(saved),undefined);
+ assert.deepEqual(Object.values(saved.trophyHunter1061.defeats),[{hero:'Aldric',enemyId}]);
+ assert.equal((await commit()).type,'ROUND_RESOLVE_REJECTED');
+ assert.deepEqual((await b.canonical()).data.game.trophyHunter1061,saved.trophyHunter1061);
+});
+
 test('Trophy Hunter settles the accepted lethal Steel Longsword Riposte with the saved Enemy phase',async()=>{
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:1,armor:0,attack:0},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});

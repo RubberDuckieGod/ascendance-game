@@ -4025,6 +4025,7 @@ function steelLongswordRiposteChoice1061(r,rn,ws,id,cmd,g,reject){
  const result=steelLongswordRiposte1061.verify(g,cmd.targetId,hit,{withRules:withEnemyRules1074,immediateEnemyId});
  if(result.error){reject(result.error);return}
  job.steelLongswordRiposte1061={...result,hit:clone3301(hit)};
+ if(result.credited)rememberPhaseTrophyHunterDefeat1061(g,job,result.receipt);
  answer(result.receipt);
 }
 function duelistRapierRipostes1061(job){
@@ -4097,6 +4098,9 @@ function shieldBashChoice1061(r,rn,ws,id,cmd,g,reject){
  if(plays.has(key)||equipmentReactionRepeatDefeat1061(job,play)){answer();return}
  play.reaction='Shield Bash';
  plays.set(key,play);
+ if(play.credited)rememberPhaseTrophyHunterDefeat1061(g,job,{
+  hero:play.hero,enemyId:play.enemyId,hpBefore:cmd.shieldBash.enemyHpBefore,hpAfter:cmd.shieldBash.enemyHpAfter,
+ });
  const choice={id,hero,ability:'EQ080.BrutalCounter',prompt:'Brutal Counter: you may Push the attacker to a connected Location.',
   options:[{id:'decline',label:'Decline Push'},...play.options],hand:[],jobToken:job.token,resolverRole:job.resolverRole,shieldBash1061:play};
  rememberEnemyChoice1074(r,choice);
@@ -4834,15 +4838,21 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  hits.add(key);
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
-function settleSteelLongswordTrophyHunter1061(r,before,game,job){
- const play=job.steelLongswordRiposte1061;
- if(!play?.credited||!play.defeated||enemyWorld1074.scope(before)!==enemyWorld1074.scope(game))return;
- const {hero,enemyId,hpBefore,hpAfter}=play.receipt;
- const original=enemyMap3301(before).get(enemyId)?.enemy;
- if(!(hpBefore>0)||original?.hp!==hpBefore||hpAfter!==0||!enemyWorld1074.goblinFangTalisman(before,hero))return;
+function rememberPhaseTrophyHunterDefeat1061(game,job,{hero,enemyId,hpBefore,hpAfter}){
+ if(!(hpBefore>0)||hpAfter!==0||!enemyWorld1074.goblinFangTalisman(game,hero))return;
+ const enemy=enemyMap3301(game).get(enemyId)?.enemy;
+ if(enemy?.hp!==hpBefore||enemyWorld1074.C.byId[enemyWorld1074.enemyId(enemy)]?.type!=='Goblin')return;
+ (job.trophyHunterDefeats1061??=[]).push({hero,enemyId});
+}
+function settlePhaseTrophyHunter1061(r,before,game,job){
+ if(!job.trophyHunterDefeats1061?.length||enemyWorld1074.scope(before)!==enemyWorld1074.scope(game))return;
+ const enemies=enemyMap3301(before);
  const log=message=>{const history=game.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250)};
- if(enemyWorld1074.trophyHunter(game,hero,{...original,hp:0},{log,trophyHunter:true}))
-  r.goldContext1067??={source:'Equipment',hero,cardId:'EQ101',detail:'Goblin Fang Talisman — Trophy Hunter'};
+ for(const {hero,enemyId} of job.trophyHunterDefeats1061){
+  const original=enemies.get(enemyId)?.enemy;
+  if(original&&enemyWorld1074.trophyHunter(game,hero,{...original,hp:0},{log,trophyHunter:true}))
+   r.goldContext1067??={source:'Equipment',hero,cardId:'EQ101',detail:'Goblin Fang Talisman — Trophy Hunter'};
+ }
 }
 function commitPhaseReactions1061(game,job){
  for(const use of phaseEncounterPiercingUses1061(job))enemyWorld1074.rememberEncounterPiercing(game,use.hero,use.pierce,use.eventId);
@@ -8842,7 +8852,7 @@ wss.on('connection',ws=>{
    const strongboxBefore1061=q002Strongbox1061.capture(prior);
    r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:true,q004ChiefDefeat,spiritWolf}),true);r.enemyActivation1074=null;r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);r.heroSeq3303++;r.combatSeq3301++;r.resourceSeq3310++;t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.revision++;
    commitPhaseReactions1061(r.latestState.game,job);
-   settleSteelLongswordTrophyHunter1061(r,prior,r.latestState.game,job);
+   settlePhaseTrophyHunter1061(r,prior,r.latestState.game,job);
    preparedAmbush1061.recordDefeats(r.latestState.game,
     preparedAmbushPhaseDefeats1061(prior,r.latestState.game,job,{immediate:true}));
    if(sweep)encounterEffects1070.recordWolfRiderActivation(r.latestState.game,job.effect);
@@ -11780,7 +11790,7 @@ wss.on('connection',ws=>{
    const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302,roundEnd:mineRound1061,q004ChiefDefeat,spiritWolf}),true,failedQuestReset3302);
    if(phaseReactions){
     commitPhaseReactions1061(merged.game,phaseReactions);
-    settleSteelLongswordTrophyHunter1061(r,priorGame,merged.game,phaseReactions);
+    settlePhaseTrophyHunter1061(r,priorGame,merged.game,phaseReactions);
    }
    if(!failedQuestReset3302)preparedAmbush1061.recordDefeats(merged.game,
     preparedAmbushPhaseDefeats1061(priorGame,merged.game,phaseJob));
