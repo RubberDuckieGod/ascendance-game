@@ -4772,7 +4772,31 @@ async function endTurn(){
    }
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${armor} · Pre-Reaction Damage ${dmg}.`);
    if(shieldWall)log(`IRON SHIELD — Shield Wall: ${target.name} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
-   if(target.id==='Aldric'){window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);let reaction=await reactionWindow(en,die,dmg);if(reaction)dmg=Math.max(1,die+atk-(aldricArmor()+reaction.bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p)));dmg=sanctuaryReduce('Aldric',dmg);dmg=seraphineIntercession('Aldric',dmg);const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,dmg));dmg=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,'Aldric',dmg);enemyAfterDamage322(en,p,target,dmg);log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${aldricArmor()}${reaction?` − ${reaction.name} (+${reaction.bonus} Armor)`:''} = ${dmg} damage.`);if(reaction&&reaction.name==='Brace'&&dmg>2&&en.hp>0){if(confirm(`Brace: the Attack dealt ${dmg} damage. Make an immediate basic Attack against ${en.name}?`)){aldricCardAttack(en,'Brace counterattack');log('Brace: Aldric immediately makes a basic Attack against the attacker.')}}}
+   if(target.id==='Aldric'){
+    window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');
+    log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
+    const armorWithBonus=bonus=>aldricArmor()+bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p);
+    const applyDamage=(amount,effectiveArmor)=>{
+     const incoming=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',amount)),before=heroCurrentHp(target.id);
+     damageHero(target,parryEnemyDamage1061(target.id,en,incoming));
+     const dealt=Math.max(0,before-heroCurrentHp(target.id));
+     markEnemyHeroDamage(en,'Aldric',dealt);
+     enemyAfterDamage322(en,p,target,dealt);
+     log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${effectiveArmor} = ${dealt} damage.`);
+     return dealt;
+    };
+    const defense=window.ascEnemyRuntime1074?.scriptedAldricDefense1061;
+    if(defense&&!(mpMode==='remote'&&mpRoom)){
+     await defense(en,die,dmg,{armor,attack:atk,armorWithBonus,applyDamage});
+    }else{
+     const reaction=await reactionWindow(en,die,dmg),effectiveArmor=reaction?armorWithBonus(reaction.bonus):armor;
+     const dealt=applyDamage(reaction?Math.max(1,die+atk-effectiveArmor):dmg,effectiveArmor);
+     if(reaction?.name==='Brace'&&dealt>2&&en.hp>0&&confirm(`Brace: the Attack dealt ${dealt} damage. Make an immediate basic Attack against ${en.name}?`)){
+      aldricCardAttack(en,'Brace counterattack');
+      log('Brace: Aldric immediately makes a basic Attack against the attacker.');
+     }
+    }
+   }
    else if(target.id==='Seraphine'){
     let sArmor=seraphineArmor()+shieldWall;
     let sDmg=Math.max(1,die+atk-sArmor);
