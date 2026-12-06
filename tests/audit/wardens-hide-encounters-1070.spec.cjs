@@ -120,6 +120,100 @@ function choose(dialog,pattern){
  return choice?dialog.accept(choice[1]):dialog.dismiss();
 }
 const lyraChoice=page=>page.evaluate(()=>ascHazardEncounterPending1070().find(p=>p.hero==='Aldric')?.hazardChoices1070?.Lyra);
+
+function prepareMagmaVent(online){
+ init('Q029',['Aldric','Lyra']);
+ const crystal=g.pool.find(tile=>tile.id==='L106'),shrine=g.pool.find(tile=>tile.id==='L107');
+ if(!crystal||!shrine||g.tiles['0,0'].id!=='L104')throw Error('Expected Q029’s authored Crystal Fault and Forge-Shrine.');
+ const vent=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN056');
+ if(!vent||vent.a!=='Active Hero suffers 1 damage')throw Error('Expected the printed Magma Vent low band.');
+ const stock=g.lootDeck.indexOf('LT157');
+ if(stock<0)throw Error('Expected the printed Phoenix Heart in the fixture supply.');
+ g.lootDeck.splice(stock,1);
+ addInventoryItem('Lyra','LT157','loot',1);
+ g.tiles['0,0'].enemies=[];
+ g.tiles['1,0']={...crystal,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ g.tiles['2,0']={...shrine,revealed:true,revealResolved:true,visited:false,enemies:[]};
+ g.pool=g.pool.filter(tile=>!['L106','L107'].includes(tile.id));
+ g.hero={x:1,y:0};
+ Object.assign(g.lyra,{x:1,y:0,hp:8,actions:0,conditions:[]});
+ Object.assign(g,{round:1,phase:'Hero Phase',activeHero:'Aldric',actions:3,hp:1,conditions:['Weakened'],
+  encDeck:[{...vent,fixedSeverity:1}],encDiscard:[],forceNextEncounterSeverity320:1,adventureStarted32723:true});
+ g.campaign.instanceId32537='magma-vent-phoenix-heart-native';
+ if(!online)lobbySetMultiplayerControls('local','PHOENIX-MAGMA-VENT','Aldric');
+ lobbyClose();
+ render();
+ const saved=serializableGameState();saved.adventureStarted32723=true;return saved;
+}
+
+function phoenixHeartState(game=g){
+ return {hp:game.hp,max:window.ascStatusRules33627.maxHp(game,'Aldric'),actions:game.actions,
+  weakened:window.ascStatusRules33627.has(game,'Weakened'),spent:game.campaign.phoenixHeartSpent33612===true,
+  held:(game.inventory.Lyra||[]).filter(row=>row.id==='LT157').reduce((sum,row)=>sum+Number(row.qty),0),
+  receipt:game.campaign.magmaVentPhoenixHeart1061||null,discard:game.encDiscard.filter(row=>row.id==='EN056').length};
+}
+
+async function enterMagmaVent(page){
+ await page.locator('.tile[data-key="2,0"] .tname').click();
+ await expect(page.locator('#encName')).toHaveText('Magma Vent');
+ await expect(page.locator('#severity')).toContainText('1 (Fixed');
+}
+
+gameTest('LT157 solo Magma Vent offers the carried Phoenix Heart before Defeat and saves the full recovery',async({page,server})=>{
+ await open(page,server);
+ const prompts=[];
+ page.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt'||!dialog.message().includes('Phoenix Heart'))return dialog.dismiss();
+  prompts.push(dialog.message());return choose(dialog,/^Use Phoenix Heart$/);
+ });
+ await page.evaluate(prepareMagmaVent,false);
+ await enterMagmaVent(page);
+ const before=await page.evaluate(phoenixHeartState);
+ expect(before).toMatchObject({hp:1,actions:2,held:1,spent:false,weakened:true,discard:0});
+ await page.locator('#resolveEnc').click();
+ const expected={...before,hp:before.max,spent:true,discard:1,
+  receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:'Q029',health:before.max})};
+ await expect.poll(()=>page.evaluate(phoenixHeartState)).toMatchObject(expected);
+ expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Lyra may prevent Aldric');
+ const saved=await page.evaluate(()=>buildSaveFile('Magma Vent Phoenix Heart'));
+ await open(page,server);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+ await expect.poll(()=>page.evaluate(phoenixHeartState)).toMatchObject(expected);
+});
+
+gameTest('LT157 room Magma Vent offers the real holder’s choice and preserves it through rejoin before damage',async({browser,server})=>{
+ test.setTimeout(65000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [target,holder]=await Promise.all(contexts.map(context=>context.newPage()));
+ const code='PHOENIXVENT'+Date.now(),file=path.join(server.dir,code+'.json');
+ try{
+  for(const page of [target,holder])page.on('dialog',dialog=>dialog.dismiss());
+  await Promise.all([open(target,server),open(holder,server)]);
+  const position=await target.evaluate(prepareMagmaVent,true);
+  fs.writeFileSync(file,JSON.stringify({room:code,state:position}));
+  await join(target,code,'Aldric');await join(holder,code,'Lyra');await claim(target,'Aldric');
+  await enterMagmaVent(target);
+  const button=page=>page.getByRole('button',{name:'Use Phoenix Heart',exact:true});
+  await expect(button(target)).toHaveCount(0);
+  await expect(button(holder)).toBeEnabled();
+  const before=await target.evaluate(phoenixHeartState);
+  expect(before).toMatchObject({hp:1,actions:2,held:1,spent:false,weakened:true,discard:0});
+  await button(holder).click();
+  await expect.poll(()=>lyraChoice(target)).toBe('use-phoenix-heart');
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Lyra).toBe('use-phoenix-heart');
+  await open(holder,server);await join(holder,code,'Lyra');
+  await expect(button(holder)).toBeDisabled();
+  await expect.poll(()=>holder.evaluate(phoenixHeartState)).toEqual(before);
+  await target.locator('#resolveEnc').click();
+  const expected={...before,hp:before.max,spent:true,discard:1,
+   receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:'Q029',health:before.max})};
+  for(const page of [target,holder])await expect.poll(()=>page.evaluate(phoenixHeartState)).toMatchObject(expected);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.campaign.magmaVentPhoenixHeart1061).toEqual(expected.receipt);
+  expect(saved.hp).toBe(before.max);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 function snapshot(game=g){
  return {hp:game.hp,lyraHp:game.lyra.hp,actions:game.actions,lyraActions:game.lyra.actions,gold:game.gold,
   heroTile:`${game.hero.x},${game.hero.y}`,lyraTile:`${game.lyra.x},${game.lyra.y}`,

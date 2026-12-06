@@ -15,6 +15,59 @@ for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('LT157 saves the Hero from lethal Magma Vent once without removing Conditions or the held card',()=>{
+ const vent=card('EN056'),g=fixture(vent),p={...pending(vent,1),kind:'encounter'};
+ const heart={key:'loot:LT157',kind:'loot',id:'LT157',qty:1};
+ g.hp=1;g.inventory.Rowan=[heart];
+ const before=structuredClone(g);
+ assert.match(E.resolve(g,p,{},env).choice.label,/Rowan may prevent Aldric’s Defeat/);
+ assert.deepEqual(g,before);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Aldric'),[]);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Rowan').map(option=>option.value),['use-phoenix-heart','decline-phoenix-heart']);
+ const decline=E.resolve(g,p,{'phoenix-heart':'decline-phoenix-heart'},env).game;
+ assert.equal(decline.hp,0);assert.equal(decline.campaign.heroFates.Aldric.status,'Downed');
+ assert.equal(decline.campaign.phoenixHeartSpent33612,undefined);assert.deepEqual(decline.inventory.Rowan,[heart]);
+ const saved=E.resolve(g,p,{'phoenix-heart':'use-phoenix-heart'},env).game;
+ assert.equal(saved.hp,S.maxHp(saved,'Aldric'));
+ assert.deepEqual(saved.conditions,before.conditions);assert.equal(saved.actions,before.actions);
+ assert.equal(saved.campaign.heroFates?.Aldric,undefined);assert.equal(saved.campaign.phoenixHeartSpent33612,true);
+ assert.deepEqual(saved.campaign.magmaVentPhoenixHeart1061,{owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:1,
+  quest:before.campaign.currentQuest,health:S.maxHp(saved,'Aldric')});
+ assert.deepEqual(saved.inventory.Rowan,[heart]);assert.deepEqual(saved.lootDiscard,before.lootDiscard);
+ assert.match(E.resolve(saved,p,{},env).error,/already resolved/);
+ const reloaded=JSON.parse(JSON.stringify(saved));
+ reloaded.hp=1;reloaded.campaign.currentQuest='Q029';reloaded.campaign.day++;
+ const again=E.resolve(reloaded,{...p,encounterSerial33621:2},{},env);
+ assert.equal(again.choice,undefined);assert.equal(again.game.hp,0);
+ const stale=structuredClone(before);E.preservePhoenixHeart(saved,stale);
+ assert.equal(stale.campaign.phoenixHeartSpent33612,true);
+ assert.deepEqual(stale.campaign.magmaVentPhoenixHeart1061,saved.campaign.magmaVentPhoenixHeart1061);
+});
+
+test('LT157 Magma Vent waits for the held card after ordinary prevention and leaves other severity bands unchanged',()=>{
+ const vent=card('EN056'),g=fixture(vent),p={...pending(vent,2),kind:'encounter'},room={...env,room:true};
+ g.hp=1;g.inventory.Aldric.push({key:'loot:LT157',kind:'loot',id:'LT157',qty:1});
+ assert.equal(E.hazardOwnerOptions(g,p,'Aldric').length,2);
+ assert.match(E.resolve(g,p,{'phoenix-heart':'use-phoenix-heart'},room).error,/Wait for Aldric’s Phoenix Heart choice/);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','use-phoenix-heart'),false);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Aldric','use-phoenix-heart'),true);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Aldric','decline-phoenix-heart'),false);
+ assert.equal(E.resolve(g,p,{},room).game.campaign.phoenixHeartSpent33612,true);
+ for(const status of ['Protected','Resolute']){
+  const defended=structuredClone(g);defended.conditions.push(status);
+  assert.deepEqual(E.hazardOwnerOptions(defended,p,'Aldric'),[]);
+  const out=E.resolve(defended,p,{},room).game;
+  assert.equal(out.hp,1);assert.equal(out.campaign.phoenixHeartSpent33612,undefined);
+  assert.ok(!S.has(out,status));
+ }
+ const unpreventable=E.resolve(g,{...p,severity:5},{},room).game;
+ assert.equal(unpreventable.hp,0);assert.equal(unpreventable.campaign.phoenixHeartSpent33612,undefined);
+ const absent=structuredClone(g);absent.inventory.Aldric.pop();absent.lootDeck.push('LT157');
+ assert.deepEqual(E.hazardOwnerOptions(absent,p,'Aldric'),[]);
+ const legacy=structuredClone(g);legacy.campaign.phoenixHeartSpent33612=true;
+ assert.equal(E.resolve(legacy,p,{},room).game.hp,0);
+});
+
 test('Runic Ink matches the authored Scholar’s Row alongside the existing Merchant and Ruins sources',()=>{
  const ink=E.LOOT.LT069;
  const scholarsRow={id:'L068',name:"Scholar's Row",terrain:'Urban',type:'District',traits:['Urban','Academic','Arcane']};

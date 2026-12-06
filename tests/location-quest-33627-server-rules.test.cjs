@@ -451,6 +451,104 @@ function authoredCampaignLocations(file, registry){
  return Object.fromEntries(JSON.parse(line.slice(line.indexOf('=')+1,-1)).map(tile=>[tile.id,tile]));
 }
 
+for(const use of [true,false])test(`LT157 room Magma Vent saves the holder’s ${use?'use':'decline'} decision before committing lethal damage`,{timeout:20000},async()=>{
+ const locations=authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS');
+ const location=(id,visited)=>({...locations[id],enemies:[],revealed:true,revealResolved:true,visited});
+ const g=game(false),heart={id:'LT157',key:'loot:LT157',kind:'loot',qty:1};
+ Object.assign(g,{activeHero:'Aldric',hp:1,conditions:['Weakened'],hero:{x:1,y:0},tiles:{
+  '0,0':location('L104',true),'1,0':location('L106',true),'2,0':location('L107',false),
+ },pool:[],inventory:{Aldric:[],Rowan:[heart]}});
+ Object.assign(g.campaign,{currentQuest:'Q029',activeEvent:'WE010',questStatus:{Q029:'Available'}});
+ const vent=require('../public/encounter-deck-rules-33624.js').catalog(g).find(row=>row.id==='EN056');
+ g.encDeck=[{...vent,fixedSeverity:1}];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-phoenix-magma-vent-room-')),p=await port(),room='MAGMA-VENT-HEART',clients=[];
+ const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ let host;
+ const join=async(hero,token)=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const explore=(actor,op,args)=>actor.rpc('EXPLORATION_COMMAND',op,args);
+ const beforeDamage=state=>{
+  assert.equal(state.game.hp,1);assert.deepEqual(state.game.inventory.Rowan,[heart]);
+  assert.equal(state.game.campaign.phoenixHeartSpent33612,undefined);assert.equal(state.game.campaign.heroFates?.Aldric,undefined);
+ };
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  host=await start(dir,p);
+  const target=await join('Aldric'),holder=await join('Rowan');
+  assert.equal((await target.socket.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await target.socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const move=await target.socket.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:2,y:0}}]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+  const draw=await explore(target.socket,'ENCOUNTER_DRAW',{source:'First Visit',origin:{x:2,y:0,firstVisitTileKey:'2,0'}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending,serial=pending.encounterSerial33621;
+  assert.equal(pending.card.id,'EN056');assert.equal(pending.severity,1);
+  const decision=use?'use-phoenix-heart':'decline-phoenix-heart';
+  const resolve={id:'settle-lethal-magma-vent',encounterSerial33621:serial};
+  const choose={id:'owner-heart-choice',encounterActor:'Aldric',encounterSerial33621:serial,choice:decision};
+  const ownerChoice=(socket,args=choose)=>explore(socket,'HAZARD_OWNER_CHOICE_1070',args);
+  assert.match((await explore(target.socket,'ENCOUNTER_RESOLVE',resolve)).data.reason,/Wait for Rowan’s Phoenix Heart choice/);
+  assert.match((await explore(target.socket,'ENCOUNTER_RESOLVE',{...resolve,encounterChoices1070:{'phoenix-heart':'use-phoenix-heart'}})).data.reason,/Wait for Rowan’s Phoenix Heart choice/);
+  assert.equal((await ownerChoice(target.socket,{...choose,id:'target-cannot-spend'})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await ownerChoice(holder.socket,{...choose,id:'old-encounter',encounterSerial33621:serial-1})).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await ownerChoice(holder.socket)).data.reason,/choice could not be saved/);
+   const current=(await target.socket.canonical()).data;beforeDamage(current);
+   assert.equal(current.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070,undefined);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  assert.equal((await ownerChoice(holder.socket)).type,'EXPLORATION_COMMAND_ACK');
+  assert.equal((await ownerChoice(holder.socket)).data.duplicate,true);
+  assert.equal((await ownerChoice(holder.socket,{...choose,id:'change-saved-decision',choice:use?'decline-phoenix-heart':'use-phoenix-heart'})).type,'EXPLORATION_COMMAND_REJECTED');
+  const decided=read();beforeDamage(decided);
+  assert.equal(decided.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Rowan,decision);
+
+  await stop(host);host=await start(dir,p);
+  const actor=(await join('Aldric',target.token)).socket,peer=(await join('Rowan',holder.token)).socket;
+  const pendingState=(await peer.canonical()).data;beforeDamage(pendingState);
+  assert.equal(pendingState.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Rowan,decision);
+  assert.match((await explore(actor,'ENCOUNTER_RESOLVE',{...resolve,id:'stale-resolution',encounterSerial33621:serial+1})).data.reason,/current Magma Vent/);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await explore(actor,'ENCOUNTER_RESOLVE',resolve)).data.reason,/Magma Vent could not be saved/);
+   beforeDamage((await peer.canonical()).data);
+   assert.equal(read().explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Rowan,decision);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const resolved=await explore(actor,'ENCOUNTER_RESOLVE',resolve);
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  assert.equal((await explore(actor,'ENCOUNTER_RESOLVE',resolve)).data.duplicate,true);
+  const fullHealth=require('../public/status-rules-33627.js').maxHp(g,'Aldric');
+  const check=state=>{
+   const result=state.game;
+   assert.equal(result.hp,use?fullHealth:0);
+   assert.equal(result.campaign.heroFates?.Aldric?.status,use?undefined:'Lost');
+   assert.equal(result.campaign.phoenixHeartSpent33612,use?true:undefined);
+   assert.deepEqual(result.campaign.magmaVentPhoenixHeart1061,use?{owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:serial,
+    quest:'Q029',health:fullHealth}:undefined);
+   assert.deepEqual(result.inventory.Rowan,[heart]);assert.deepEqual(result.conditions,['Weakened']);
+   assert.equal(result.actions,use?2:0);
+   assert.equal(result.encDiscard.filter(row=>row.id==='EN056').length,1);
+   assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
+  };
+  check((await peer.canonical()).data);check(read());
+  if(use){
+   const canonical=await peer.canonical();
+   const at=peer.send('GAME_PATCH_3322',{baseRevision:canonical.revision,state:pendingState});
+   await peer.wait(at,m=>['STATE','GAME_PATCH_REJECTED_3322'].includes(m.type));
+   check((await peer.canonical()).data);
+  }
+  await stop(host);host=await start(dir,p);
+  const rejoined=(await join('Aldric',target.token)).socket;
+  check((await rejoined.canonical()).data);
+  assert.equal((await explore(rejoined,'ENCOUNTER_RESOLVE',resolve)).type,'EXPLORATION_COMMAND_REJECTED');
+  check((await rejoined.canonical()).data);
+ }finally{for(const socket of clients)socket.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('LT111: Q013 Roadside Shrine awards the only Dragon Incense and Valewatch buys it for 35 Gold in Downtime', {timeout:20000}, async t=>{
  const locations=authoredCampaignLocations('campaign2-3330.js','C2_LOCATIONS');
  const tile=(id,visited)=>({...locations[id],visited,revealed:true,revealResolved:visited,enemies:[],searchCount:0});
