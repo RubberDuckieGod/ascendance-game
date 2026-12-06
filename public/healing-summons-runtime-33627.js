@@ -63,7 +63,8 @@ function markers(){
  const verse=R.currentRousingVerse1061(g),verseAnswer=canAnswerRousingVerse(h,verse);
  const intellect=R.currentArcaneIntellect1061(g),intellectOwner=intellect&&(remote()?intellect.recipient:'Vaelis');
  const intellectControls=intellect&&(h===intellectOwner||h==='Vaelis');
- const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||intellectControls||verse&&(verseAnswer||h==='Cassian');
+ const eagleEye=h==='Rowan'&&R.currentEagleEye1061(g)?.[R.eagleEyePrivateKey1061];
+ const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||intellectControls||eagleEye||verse&&(verseAnswer||h==='Cassian');
  let panel=document.getElementById('healingSummonActions33627');
  if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
  let finaleControls=finale&&panel?.querySelector('#perfectFinaleControls1061');
@@ -109,6 +110,14 @@ function markers(){
    panel.appendChild(status);
   }
   if(h==='Vaelis')for(const id of ['pass32521','end','attack']){
+   const control=document.getElementById(id);if(control)control.disabled=true;
+  }
+ }
+ if(panel&&eagleEye){
+  const button=document.createElement('button');button.type='button';button.id='orderEagleEye1061';
+  button.textContent='Order Eagle Eye cards';button.disabled=pending;button.onclick=()=>answerEagleEye1061(eagleEye);
+  panel.appendChild(button);
+  for(const id of ['pass32521','end','attack']){
    const control=document.getElementById(id);if(control)control.disabled=true;
   }
  }
@@ -365,6 +374,47 @@ async function playArcaneIntellect1061(card,legacyPlay){
  if(offer?.cardUid===card.uid&&(!online||offer.recipient===h))await answerArcaneIntellect1061(offer);
  return result;
 }
+async function eagleEyeCommand1061(op,args){
+ const ack=await window.ascExplorationCommand33615(op,args,true);
+ if(!ack||ack.rejected){log(ack?.reason||'The room did not confirm the Eagle Eye choice.');return false}
+ window.ascExplorationApply33615(ack.exploration,'eagle-eye');
+ return true;
+}
+async function answerEagleEye1061(offer){
+ const hero='Rowan',online=remote();
+ const current=()=>R.currentEagleEye1061(g)?.[R.eagleEyePrivateKey1061]?.token===offer.token;
+ if(pending||controlledHero()!==hero||!current())return false;
+ const choices=actionChoices(hero,current),remaining=[...offer.options],order=[];
+ pending=true;
+ try{
+  do{
+   const label=order.length===0?'Choose the top Location':'Choose the next Location';
+   const card=await choices.choose(remaining,`Eagle Eye: ${label}`,row=>`${row.name} · ${row.id}`,true,'Choose later');
+   if(!card)return false;
+   remaining.splice(remaining.indexOf(card),1);order.push(card.index);
+  }while(remaining.length>1);
+  if(remaining.length)order.push(remaining[0].index);
+  if(!current())return false;
+  if(online)return await eagleEyeCommand1061(R.eagleEyeOrder1061,{token:offer.token,order});
+  const result=R.orderEagleEye1061(g,hero,{token:offer.token,order},{log});
+  if(result.error)log(result.error);
+  return !result.error;
+ }finally{choices.close();pending=false;render();mpScheduleState()}
+}
+async function playEagleEye1061(card,legacyPlay){
+ const hero='Rowan',game=g,unit=R.body(game,hero);
+ if(pending||!permitted(hero)||window.busy()||R.hasPending(game,hero)||
+    !unit?.hand?.some(held=>held.id===card.id&&held.uid===card.uid)||
+    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<extraCardActionCost32611(hero,card,unit))return false;
+ pending=true;
+ try{
+  if(remote())await eagleEyeCommand1061(R.eagleEyeStart1061,{cardUid:card.uid});
+  else await legacyPlay(card);
+ }finally{pending=false;render()}
+ const offer=R.currentEagleEye1061(g)?.[R.eagleEyePrivateKey1061];
+ if(offer)return answerEagleEye1061(offer);
+ return true;
+}
 let grandInFlight=null;
 function miraDirectDamage(h,q,amount,label,arcCannon,ballista){
  if(!q?.en||Number(q.en.hp)<=0)return;
@@ -567,6 +617,17 @@ async function playChosenCard(card,h,choices){
   if(!target)return {cancelled:true};
   return send('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid});
  }
+ if(card.id==='H003-018'){
+  const site=R.holyInsightContext1061(g,h);
+  if(!site)return {error:'Holy Insight requires Elara’s current revealed Location.'};
+  const options=[{id:'reveal',label:'Reveal face-down tokens'}];
+  if(site.objective)options.push({id:'insight',label:'Gain 2 Insight toward the Objective'});
+  const choice=await choose(options,'Holy Insight',option=>option.label,true,'Keep Card');
+  if(!choice)return {cancelled:true};
+  const result=await send('PLAY_HEAL_SUMMON',{...args,tileKey:site.tileKey,insightScope:site.insightScope,insightChoice:choice.id});
+  if(result?.holyInsight?.suspect)window.checkGenericQuestObjective?.();
+  return result;
+ }
  if(card.id==='H009-020'){
   return send('PLAY_HEAL_SUMMON',args);
  }
@@ -726,7 +787,8 @@ function install(){
  };
  const busyBefore=window.busy;
  window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||
-  h==='Vaelis'&&!remote()&&!!R.currentArcaneIntellect1061(g)||h==='Cassian'&&!!R.currentRousingVerse1061(g)||busyBefore.apply(this,arguments)};
+  h==='Rowan'&&!!R.currentEagleEye1061(g)||h==='Vaelis'&&!remote()&&!!R.currentArcaneIntellect1061(g)||
+  h==='Cassian'&&!!R.currentRousingVerse1061(g)||busyBefore.apply(this,arguments)};
  const passBefore=window.passHero32521;
  window.passHero32521=function(){
   if(controlledHero()==='Vaelis'&&!remote()&&R.currentArcaneIntellect1061(g)){log('Finish Arcane Intellect before ending Vaelis’s turn.');return}
@@ -750,7 +812,7 @@ function install(){
  const renderBefore=window.render;window.render=function(){if(g)R.reconcile(g);const out=renderBefore.apply(this,arguments);markers();const undertow=!remote()&&window.ascEncounterEffects1070?.undertow(g);
   const entry=g?.healingEntries33627?.[controlledHero()]||
    (undertow?.actor===controlledHero()&&g?.healingEntries33627?.[undertow.entry?.hero]);if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);return out};
- globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,playArcaneIntellect1061,drawSelectedArcaneIntellect1061,
+ globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,playArcaneIntellect1061,drawSelectedArcaneIntellect1061,playEagleEye1061,
   defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,160),{once:true});else install();

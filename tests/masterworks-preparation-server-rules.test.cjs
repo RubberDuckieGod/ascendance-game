@@ -2178,6 +2178,7 @@ for(const [recipeId,trophy,otherTrophy,cost,resultName] of [
 });
 
 for(const [recipeId,resultId,materials,expectedName,goldCost] of [
+ ['CR109','EQ028',[['LT155',1],['LT100',2],['LT068',2]],'Relic of the First Forge',0],
  ['CR113','EQ036',[['LT151',1],['LT100',2],['LT070',2]],'Spear of the First King',0],
  ['CR194','Legendary Treasure',[['LT152',1],['LT045',2],['LT070',1]],'World Tree Reliquary',0],
  ['CR195','Legendary Treasure',[['LT151',1],['LT098',1],['LT105',1]],'Restored Crown of the First King',0],
@@ -2192,7 +2193,7 @@ for(const [recipeId,resultId,materials,expectedName,goldCost] of [
   const completed={quest:'Q036',event:'WE012',day:4,outcome:'Completed'};
   Object.assign(game.campaign,{instanceId32537:instance,masterworksDowntimeAuthority1061:instance,
    currentQuest:'Q036',activeEvent:'WE012',day:5,questStatus:{Q036:'Completed'},history:[completed],lastQuestOutcome:completed,
-   c3MountainHeartChoice:'Harmonize',c3CampaignVictory:true,campaignEnded:true,professionMastery3280:recipeId==='CR198'?{Blacksmithing:10}:{Enchanting:10},
+   c3MountainHeartChoice:'Harmonize',c3CampaignVictory:true,campaignEnded:true,professionMastery3280:['CR109','CR198'].includes(recipeId)?{Blacksmithing:10}:{Enchanting:10},
    questRewardReceipts33622:{forge:{...completed,instance,source:'mountain-heart-choice',mountainHeartChoice:'Harmonize'}}});
   game.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,visited:true,enemies:[]}};
   game.lyra.x=0;game.reputation=2;

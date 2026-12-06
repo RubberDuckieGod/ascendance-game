@@ -27,13 +27,15 @@ function setup(checkpoint){
  g.campaign.q002={...g.campaign.q002,caravanRevealed:site==='L047',manifestClaimed:quest==='Q002'&&!manifest};
  g.gold=25;delete g.goldLedger1067;g.lootDeck=['LT133','LT033','LT002','LT002'];
  g.partyQuestItems=[];g.inventory.Rowan=[];
- g.searchDeck=[structuredClone(SEARCH.find(row=>row.id===id))];
+ g.searchDeck=[{...structuredClone(SEARCH.find(row=>row.id===id)),uid:'paid-gold-search'}];
+ g.partySearchDiscard1058=[];
  Object.assign(runtimeHeroState('Rowan'),{actions:1,x:0,y:0});
  g.passedHeroes32521={};render();
 }
 function state(){
  return {gold:g.gold,stock:g.lootDeck,inventory:g.inventory.Rowan,manifest:g.partyQuestItems,
-  pending:pSearch?.card?.id,searchCount:g.tiles['0,0'].searchCount,ledger:g.goldLedger1067?.entries?.at(-1)};
+  pending:pSearch?.card?.id,searchCount:g.tiles['0,0'].searchCount,ledger:g.goldLedger1067?.entries?.at(-1),
+  searchDeck:g.searchDeck.map(card=>card.uid),searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.uid)};
 }
 test('all seven Gold Search cards resolve their printed solo clauses on the last Action',async({page})=>{
  test.setTimeout(100000);
@@ -49,6 +51,8 @@ test('all seven Gold Search cards resolve their printed solo clauses on the last
   const result=await page.evaluate(state);
   expect(result).toMatchObject({gold:25+row.gold,pending:undefined,searchCount:1,manifest:row.manifest?['LT123']:[]});
   expect(result.stock).toEqual(['LT133','LT033',...Array(2-row.draws).fill('LT002')]);
+  expect(result.searchDeck).toEqual(row.manifest?['paid-gold-search']:[]);
+  expect(result.searchDiscard).toEqual(row.manifest?[]:['paid-gold-search']);
   expect(result.inventory.reduce((count,item)=>count+(item.id==='LT002'?item.qty:0),0)).toBe(row.draws);
   if(row.gold)expect(result.ledger).toMatchObject({delta:row.gold,source:'Search reward',cardId:row.id,hero:'Rowan'});
   await page.keyboard.press('Escape');
@@ -398,14 +402,17 @@ test('two clients finish Sealed Coffer after moving twice, and rejoin with its G
     const result=before.apply(this,arguments);
     const at=g.tiles['0,0'];
     Object.assign(at,{edges:{E:true},id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',
-     traits:['Outdoor','Ruins'],searchCount:0,searchLimit:1,visited:true,revealed:true,enemies:[]});
+     traits:['Outdoor','Ruins'],searchCount:0,searchLimit:1,visited:true,revealed:true,revealResolved:true,enemies:[]});
     g.tiles['1,0']={id:'L001',name:'Forest Path',terrain:'Forest',type:'Wilderness',traits:['Outdoor','Forest'],
-     edges:{W:true},visited:true,revealed:true,searchCount:0,searchLimit:1,enemies:[]};
-    // The room starts on a previously visited tile with its First Visit already used.
+     edges:{W:true},visited:true,revealed:true,revealResolved:true,searchCount:0,searchLimit:1,enemies:[]};
+    // Both sites were previously visited, so the two Moves leave only the final Search pending.
     const travel=window.ascFirstVisit1061.store(g);
     travel.entries.L005={id:'L005',key:'0,0',hero:'Rowan',stage:'used',round:1,arrived:true};
+    travel.entries.L001={id:'L001',key:'1,0',hero:'Rowan',stage:'used',round:1,arrived:true};
     g.gold=25;g.lootDeck=['LT133','LT033','LT002','LT002'];g.inventory.Rowan=[];
-    g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD028'))];
+    g.searchDeck=[{...structuredClone(SEARCH.find(card=>card.id==='SD028')),uid:'coffer-search-copy'}];
+    g.partySearchDiscard1058=[];
+    g.encDeck=[];g.encDiscard=[];
     return result;
    };
    init('Q003',['Rowan']);lobbyClose();
@@ -423,7 +430,14 @@ test('two clients finish Sealed Coffer after moving twice, and rejoin with its G
   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
   for(const [index,x] of [1,0].entries()){
    await page.evaluate(x=>runtimeHeroMove(x,0),x);
-   await page.waitForFunction(({x,remaining})=>runtimeHeroState('Rowan').x===x&&ascRoomTurn33618.state()?.actions.Rowan===remaining,{x,remaining:2-index});
+   const movement=()=>page.evaluate(()=>({x:runtimeHeroState('Rowan').x,remaining:ascRoomTurn33618.state()?.actions.Rowan,
+    active:ascRoomTurn33618.state()?.turnHero,blocked:!!busy()}));
+   try{await expect.poll(movement).toMatchObject({x,remaining:2-index,active:'Rowan',blocked:false})}
+   catch(error){
+    const pending=await page.evaluate(()=>({location:pLoc?.id,search:pSearch?.card?.id,encounter:pEnc?.card?.id,
+     turn:ascRoomTurn33618.state(),packets:searchPackets.filter(message=>/REJECTED|SITE_EFFECT/.test(message.type)).slice(-6).map(message=>message.data)}));
+    throw new Error(`Move to ${x} did not settle: ${JSON.stringify(pending)}`,{cause:error});
+   }
   }
   await page.locator('#search').click();
   await page.waitForFunction(()=>pSearch?.card?.id==='SD028');
@@ -434,8 +448,9 @@ test('two clients finish Sealed Coffer after moving twice, and rejoin with its G
   expect(receipt.turn.actions.Rowan).toBe(0);
   expect(receipt.resource.resources.gold).toBe(50);
   const physical=()=>({gold:g.gold,stock:g.lootDeck,itemQty:g.inventory.Rowan.find(item=>item.id==='LT002')?.qty,
-   searchCount:g.tiles['0,0'].searchCount});
-  const expected={gold:50,stock:['LT133','LT033'],itemQty:2,searchCount:1};
+   searchCount:g.tiles['0,0'].searchCount,searchDeck:g.searchDeck.map(card=>card.uid),
+   searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.uid)});
+  const expected={gold:50,stock:['LT133','LT033'],itemQty:2,searchCount:1,searchDeck:[],searchDiscard:['coffer-search-copy']};
   await expect.poll(()=>peer.evaluate(physical)).toEqual(expected);
   await page.close();
   const rejoined=await first.newPage();

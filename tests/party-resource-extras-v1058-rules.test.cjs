@@ -136,3 +136,34 @@ test('SD081 uses one saved same-Round receipt and leaves legacy Search modifiers
  assert.equal(C.takeVillageScout(after),0);
  assert.equal(after.searchNextEncounterMod,-1);
 });
+
+test('SD093 qualifies authored Goblin Travel cards by printed title or exclusively Goblin bands',()=>{
+ const D=require('../public/encounter-deck-rules-33624.js');
+ assert.deepEqual([...new Set(D.catalog().filter(D.isGoblinTravelEncounter).map(card=>card.id))],
+  ['EN001','EN002','EN003','EN009','EN015','EN022','EN023','EN024','EN026']);
+ for(const id of ['EN004','EN005','EN008','EN025','EN999']){
+  assert.equal(D.isGoblinTravelEncounter({id,name:'Goblin',a:'1 E001',b:'1 E001',c:'1 E001',d:'1 E001'}),false);
+ }
+});
+
+test('SD093 retains stock across non-Goblin draws and preserves one same-Round reduction',()=>{
+ const game=fresh('Q003');
+ assert.equal(C.grantTravelReduction(game,'SD093').round,1);
+ assert.equal(C.takeSupplyRoute(game,{id:'EN005'},'rolled'),0);
+ assert.equal(C.takeSupplyRoute(game,{id:'EN004'},'fixed'),0);
+ assert.equal(C.takeSupplyRoute(game,{id:'EN001'},undefined),0);
+ assert.equal(C.travelReductionCount(game,'SD093'),1);
+ const next=structuredClone(game);
+ for(const changed of [{...next,round:2},{...next,campaign:{...next.campaign,currentQuest:'Q004'}}]){
+  assert.equal(C.takeSupplyRoute(changed,{id:'EN001'},'rolled'),0);
+  C.preserveTravelReductions(game,changed);
+  assert.equal(changed.supplyRoute1061,undefined);
+ }
+ C.preserveTravelReductions(game,next);
+ const receipt=C.takeSupplyRoute(next,{id:'EN001'},'fixed');
+ assert.equal(receipt,1);
+ assert.equal(C.reduceVillageScoutSeverity(1,receipt),1);
+ assert.equal(C.reduceVillageScoutSeverity(4,receipt),3);
+ assert.equal(C.takeSupplyRoute(next,{id:'EN001'},'rolled'),0);
+ assert.equal(C.travelReductionTotal({villageScoutReduction1061:1,goblinPatrolScheduleReduction1061:1,supplyRouteReduction1061:receipt}),3);
+});

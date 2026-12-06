@@ -6,6 +6,7 @@ const catalog=dep('./first-visit-catalog-v1061.js','ascFirstVisitCatalog1061');
 const status=()=>dep('./status-rules-33627.js','ascStatusRules33627');
 const healRules=()=>dep('./healing-summons-rules-33627.js','ascHealingSummonsRules33627');
 const resource=()=>dep('./party-resources-v1058.js','ascPartyResources1058');
+const resourceExtras=()=>dep('./party-resource-extras-v1058.js','ascPartyResourceExtras1058');
 const mechanics=()=>dep('./mechanics-rules-33621.js','ascMechanicsRules33621');
 const lighting=()=>dep('./lighting-loot-rules-1061.js','ascLightingLoot1061');
 const towerShield=()=>dep('./tower-shield-1061.js','ascTowerShield1061');
@@ -921,7 +922,7 @@ function rerollOakWisdom(g,h,pending,{random=Math.random}={}){
  if(index<0)return {error:'Could not reroll the Severity die.'};
  const original=Number(pending.baseRoll),rolled=index+1;
  const severity=Math.max(1,Math.max(1,rolled+Number(pending.worldModifier||0))+Number(pending.ambush1061?.modifier||0)
-  +Number(pending.regionalPressure1070??pending.heatMirageSunfall1070??0)-Number(pending.villageScoutReduction1061||0)-Number(pending.goblinPatrolScheduleReduction1061||0));
+  +Number(pending.regionalPressure1070??pending.heatMirageSunfall1070??0)-resourceExtras().travelReductionTotal(pending));
  const result={hero:h,original,rolled,round:Number(g.round),tileKey:keyOf(g,h)};
  oakState(g,true).wisdom=result;
  Object.assign(pending,{baseRoll:rolled,severity,roll:severity,ancientWisdom1061:result,

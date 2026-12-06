@@ -124,13 +124,13 @@ test('Ancient Ruins reveal Searches its own Loot source without moving the Hero 
     const actionsAfterExplore = await page.evaluate(() => heroActionCount('Aldric'));
     expect(actionsAfterExplore).toBe(2);
 
-    const acceptSearch = page.waitForEvent('dialog').then(async dialog => {
-      const message = dialog.message();
-      await dialog.accept();
-      return message;
-    });
+    const nativeDialogs = [];
+    page.on('dialog', async dialog => { nativeDialogs.push(dialog.message()); await dialog.dismiss(); });
     await page.locator('#placements').getByRole('button', { name: 'Place E · rotate 0°', exact: true }).click();
-    expect(await acceptSearch).toBe('Forgotten Remains: immediately Search Ancient Ruins without spending an Action?');
+    const choice = page.getByRole('dialog', {name: 'Forgotten Remains', exact: true});
+    await expect(choice).toContainText('Immediately Search Ancient Ruins without spending an Action?');
+    await choice.getByRole('button', {name: 'Search Ancient Ruins', exact: true}).click();
+    expect(nativeDialogs).toEqual([]);
     await expect(page.locator('#searchName')).toHaveText('Hidden Cache');
     expect(await page.evaluate(() => ({ free: pSearch?.free, x: pSearch?.x, y: pSearch?.y })))
       .toEqual({ free: true, x: 1, y: 0 });

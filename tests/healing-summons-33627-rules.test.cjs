@@ -1,7 +1,74 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const R=require('../public/healing-summons-rules-33627.js');
+test('Eagle Eye allows the unchanged or permuted top at short Exploration deck sizes',()=>{
+ for(const size of [0,1,2,4]){
+  const g=game();g.partyHeroes=['Rowan'];g.activeHero='Rowan';
+  g.heroRuntimeStates.Rowan={x:0,y:0,hp:6,actions:3,hand:[{id:'H005-012',uid:'eagle',speed:'Action'}]};
+  const cards=Array.from({length:size},(_,index)=>({id:`L00${index+4}`,name:`Location ${index+1}`}));
+  g.pool=cards.slice();g.searchDeck=[{id:'SD001'}];
+  assert.deepEqual(R.startEagleEye1061(g,'Rowan','eagle'),{awaitingOrder:size>0});
+  if(size>0){
+   const limit=Math.min(size,3),offer=R.currentEagleEye1061(g)[R.eagleEyePrivateKey1061];
+   const order=Array.from({length:limit},(_,index)=>limit-index-1);
+   assert.match(R.orderEagleEye1061(g,'Rowan',{token:offer.token,order:[4,5,6]}).error,/complete new order/);
+   assert.deepEqual(g.pool,cards);
+   assert.deepEqual(R.orderEagleEye1061(g,'Rowan',{token:offer.token,order}),{ordered:true});
+   assert.deepEqual(g.pool,[...cards.slice(0,limit).reverse(),...cards.slice(limit)]);
+  }
+  assert.deepEqual(g.searchDeck,[{id:'SD001'}]);
+  assert.equal(R.currentEagleEye1061(g),null);
+ }
+});
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
+
+function holyInsightFixture(){
+ const g=game(),actor=R.body(g,'Elara');
+ g.activeHero='Elara';g.campaign.instanceId32537='HOLY-INSIGHT';
+ actor.hand=[{id:'H003-018',uid:'H003-018-0',cost:1,speed:'Action',category:'Utility'}];
+ actor.deck=[{id:'H003-001',uid:'holy-draw'},{id:'H003-003',uid:'holy-next'}];
+ const local=g.tiles['0,0'],away=g.tiles['1,0'];local.id='L001';away.id='L003';
+ local.tokens=[{id:'plain-hidden',faceDown:true},{id:'already-up',faceDown:false}];
+ local.searchTokens=[{id:'search-hidden',faceDown:true}];local.faceDownTokens=[{id:'stored-hidden',faceDown:true}];
+ away.tokens=[{id:'outside',faceDown:true}];
+ return g;
+}
+
+test('Holy Insight reveals every local face-down token, preserves already revealed and nearby tokens, and pays its sole copy',()=>{
+ const g=holyInsightFixture(),actor=R.body(g,'Elara');
+ const args={cardId:'H003-018',cardUid:'H003-018-0',...R.holyInsightContext1061(g,'Elara'),insightChoice:'reveal'};
+ const before=structuredClone(g);
+ for(const invalid of [{tileKey:'1,0'},{insightScope:'stale'},{insightChoice:'both'},{cardUid:'unheld'}]){
+  assert.ok(R.playCard(g,'Elara',{...args,...invalid}).error);assert.deepEqual(g,before);
+ }
+ const played=R.playCard(g,'Elara',args);
+ assert.deepEqual(played.holyInsight,{choice:'reveal',revealed:3});assert.equal(played.drawn,0);
+ assert.equal(g.objectiveInsight,undefined);assert.equal(actor.actions,2);
+ assert.deepEqual(actor.discard.map(card=>card.uid),['H003-018-0']);assert.deepEqual(actor.hand,[]);
+ const tile=g.tiles['0,0'];assert.deepEqual([...tile.tokens,...tile.searchTokens,...tile.faceDownTokens].map(token=>token.faceDown),[false,false,false,false]);
+ assert.equal(g.tiles['1,0'].tokens[0].faceDown,true);
+ const replay=structuredClone(before);
+ R.preserveHolyInsight1061(g,replay);
+ assert.equal(replay.tiles['0,0'].tokens[0].faceDown,false);assert.equal(replay.tiles['1,0'].tokens[0].faceDown,true);
+});
+
+test('Holy Insight credits two Insight to the current Quest and draws a single card on Consecrated ground',()=>{
+ const P=require('../public/party-resources-v1058.js'),g=holyInsightFixture(),actor=R.body(g,'Elara');
+ g.objectiveInsight=3;g.partyEvidence1058=1;
+ g.campaign.genericQuest={id:'Q003',counters:{beacons:0}};
+ assert.equal(R.createConsecratedGround(g,'Elara','0,0','H003-004'),true);
+ const play=()=>R.playCard(g,'Elara',{cardId:'H003-018',cardUid:'H003-018-0',...R.holyInsightContext1061(g,'Elara'),insightChoice:'insight'});
+ const result=play();
+ assert.deepEqual(result.holyInsight,{choice:'insight',insight:2,total:5});
+ assert.equal(result.drawn,1);assert.equal(g.holyInsight1061.insight,2);assert.equal(g.objectiveInsight,5);
+ assert.equal(P.balances(g).evidence,1);assert.equal(g.campaign.genericQuest.counters.beacons,0);
+ assert.equal(g.tiles['0,0'].tokens[0].faceDown,true);
+ assert.deepEqual(actor.hand.map(card=>card.uid),['holy-draw']);assert.deepEqual(actor.deck.map(card=>card.uid),['holy-next']);
+ const persisted=structuredClone(g),newAttempt={...persisted,campaign:{...persisted.campaign,currentQuest:'Q004'}};
+ R.preserveHolyInsight1061(persisted,newAttempt);
+ assert.equal(newAttempt.holyInsight1061,undefined);assert.equal(newAttempt.objectiveInsight,undefined);
+ assert.ok(play().error);assert.equal(g.objectiveInsight,5);
+});
 
 test('Distracting Tune spends the held copy for one visible local Enemy and Weakened lasts through its next activation',()=>{
  const S=require('../public/status-rules-33627.js'),g=game();

@@ -122,49 +122,58 @@ async function c56ImmediateActivation(e,label='Immediate activation'){try{let p=
  if(!campaignBoundRoom()&&await runtime?.unyieldingStandRedirect1061?.(game,e,target.id))
   target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
  if(g!==game)return;
- let die=1+Math.floor(Math.random()*6),atk=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0),armor=heroArmorValue(target.id),dmg=Math.max(1,die+atk-armor);
- const redirect=await runtime?.scriptedHoldTheLine1061?.(e,target.id,dmg,rng);
- if(redirect){
-  target={id:redirect,name:heroDisplayName(redirect),...heroPos(redirect)};
-  atk=enemyAttackValue322(e,p,target);armor=heroArmorValue(redirect);dmg=Math.max(1,die+atk-armor);
- }
- if(target.id!=='Aldric'){
-  let attackPenalty=0;
-  if(target.id==='Lyra'&&typeof lyraDeclaredReactionWindow==='function'){
-   const reaction=await lyraDeclaredReactionWindow(e);
-   if(reaction?.ended){log56(label+': '+e.name+' attack ends before damage.');return}
-   attackPenalty=Number(reaction?.attackPenalty||0);
-   atk=Math.max(0,atk-attackPenalty);armor+=Number(reaction?.armorBonus||0);
-   dmg=Math.max(1,die+atk-armor);
-  }else if(typeof runtimeHeroReactionWindow==='function'&&target.id!=='Seraphine'){
-   const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng);
-   if(reaction?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}
-   armor+=Number(reaction?.armor||0);dmg=Math.max(0,die+atk-armor-Number(reaction?.reduce||0));
-  }
-  if(!campaignBoundRoom()&&g.heroHand?.some(card=>card.id==='H001-009')){
-   const interpose=await runtime?.aldricProtectionChoice1061?.(e,die,atk,target,{interposeOnly:true});
+ let dodgeRoll;
+ try{
+  if(!campaignBoundRoom()&&target.id==='Rowan')dodgeRoll=await runtime?.dodgeRollReaction1061?.(e,target);
+  if(g!==game)return;
+  let die=1+Math.floor(Math.random()*6),atk=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0),armor=heroArmorValue(target.id),dmg=Math.max(1,die+atk-armor);
+  const redirect=await runtime?.scriptedHoldTheLine1061?.(e,target.id,dmg,rng);
+  if(g!==game)return;
+  if(redirect){
+   target={id:redirect,name:heroDisplayName(redirect),...heroPos(redirect)};
+   if(!campaignBoundRoom()&&redirect==='Rowan'&&!dodgeRoll)dodgeRoll=await runtime?.dodgeRollReaction1061?.(e,target);
    if(g!==game)return;
-   if(interpose){
-    target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
-    atk=Math.max(0,enemyAttackValue322(e,p,target)-attackPenalty);
-    armor=heroArmorValue('Aldric')+interpose.bonus;dmg=Math.max(1,die+atk-armor);
+   atk=enemyAttackValue322(e,p,target);armor=heroArmorValue(redirect);dmg=Math.max(1,die+atk-armor);
+  }
+  if(target.id!=='Aldric'){
+   let attackPenalty=0;
+   if(target.id==='Lyra'&&typeof lyraDeclaredReactionWindow==='function'){
+    const reaction=await lyraDeclaredReactionWindow(e);
+    if(reaction?.ended){log56(label+': '+e.name+' attack ends before damage.');return}
+    attackPenalty=Number(reaction?.attackPenalty||0);
+    atk=Math.max(0,atk-attackPenalty);armor+=Number(reaction?.armorBonus||0);
+    dmg=Math.max(1,die+atk-armor);
+   }else if(typeof runtimeHeroReactionWindow==='function'&&target.id!=='Seraphine'){
+    const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng);
+    if(reaction?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}
+    armor+=Number(reaction?.armor||0);dmg=Math.max(0,die+atk-armor-Number(reaction?.reduce||0));
+   }
+   if(!campaignBoundRoom()&&g.heroHand?.some(card=>card.id==='H001-009')){
+    const interpose=await runtime?.aldricProtectionChoice1061?.(e,die,atk,target,{interposeOnly:true});
+    if(g!==game)return;
+    if(interpose){
+     target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
+     atk=Math.max(0,enemyAttackValue322(e,p,target)-attackPenalty);
+     armor=heroArmorValue('Aldric')+interpose.bonus;dmg=Math.max(1,die+atk-armor);
+    }
    }
   }
- }
- const applyDamage=amount=>damageHeroBy(target.id,amount,label+' — '+e.name);
- if(target.id==='Aldric'&&!campaignBoundRoom()&&runtime?.scriptedAldricDefense1061){
-  const resolved=await runtime.scriptedAldricDefense1061(e,die,dmg,{armor,attack:atk,applyDamage});
-  if(!resolved)return;
-  armor=resolved.armor;dmg=resolved.damage;
- }else{
-  if(target.id==='Aldric'&&typeof reactionWindow==='function'){
-   const reaction=await reactionWindow(e,die,dmg);
-   if(reaction)dmg=Math.max(1,die+atk-(armor+Number(reaction.bonus||0)));
+  const applyDamage=amount=>damageHeroBy(target.id,amount,label+' — '+e.name);
+  if(target.id==='Aldric'&&!campaignBoundRoom()&&runtime?.scriptedAldricDefense1061){
+   const resolved=await runtime.scriptedAldricDefense1061(e,die,dmg,{armor,attack:atk,applyDamage});
+   if(!resolved)return;
+   armor=resolved.armor;dmg=resolved.damage;
+  }else{
+   if(target.id==='Aldric'&&typeof reactionWindow==='function'){
+    const reaction=await reactionWindow(e,die,dmg);
+    if(reaction)dmg=Math.max(1,die+atk-(armor+Number(reaction.bonus||0)));
+   }
+   applyDamage(dmg);
   }
-  applyDamage(dmg);
- }
- log56(label+': '+e.name+' rolls '+die+' + Attack '+atk+' − Armor '+armor+' = '+dmg+' damage to '+heroDisplayName(target.id)+'.');
- e.activatedRound=g.round;render();mpScheduleState();
+  log56(label+': '+e.name+' rolls '+die+' + Attack '+atk+' − Armor '+armor+' = '+dmg+' damage to '+heroDisplayName(target.id)+'.');
+  e.activatedRound=g.round;
+ }finally{if(dodgeRoll)runtime.finishDodgeRoll1061(game,dodgeRoll)}
+ render();mpScheduleState();
 }catch(err){console.error('[3.36 C56 immediate activation]',err)}}
 function c56ObjectiveDestroyed(id,loc,s){let n=completeCount(s);if(id==='Q049'){if(n===1)c56RemoveMarker('Flood');else if(n===2)c56SpawnAt(loc,'E089',1);}
  if(id==='Q051'){if(n===1)c56SpawnAt('L176','E088',1);else if(n===2)c56DamageHeroesAt('L176',1,'Q051 second Bell Lock surge');else if(n===3){let b=living(tile('L176')).find(e=>enemyId(e)==='E097');if(b)setTimeout(()=>c56ImmediateActivation(b,'Q051 final Bell Lock'),0)}}

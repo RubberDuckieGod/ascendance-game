@@ -3,6 +3,14 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const rules=require('../public/search-gold-rewards-1061.js');
 
+test('SD086 requires the printed Outdoor Trait on the Search Location',()=>{
+ assert.equal(rules.eligible('SD086',{terrain:'Forest',traits:['Outdoor','Forest']}),true);
+ assert.equal(rules.eligible('SD086',{terrain:'Cave',traits:'Rocky; Outdoor'}),true);
+ for(const tile of [{terrain:'Outdoor'},{type:'Outdoor'},{keywords:['Outdoor']},{resources:'Outdoor'}]){
+  assert.equal(rules.eligible('SD086',tile),false);
+ }
+});
+
 test('SD017 draws across the physical ordinary Equipment pool and keeps only Common',()=>{
  const start={gold:20,inventory:{Aldric:[]},equipmentDecks:{
   Common:['EQ002'],Rare:['EQ005','EQ010'],Legendary:['EQ008'],'Mythic Artifact':['EQ076'],

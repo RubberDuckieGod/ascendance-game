@@ -5,6 +5,7 @@ const W=require('../public/enemy-world-v1074.js');
 const {hitFromActivation}=require('./dragonfire-counter-1061.js');
 const {enemyEntryRoute}=require('./dragonfire-overwatch-1061.js');
 const {commandedAttack}=require('./steel-longsword-riposte-1061.js');
+const {legacySpiderlingAttack,legacySpiderlingDeclaredTarget}=require('../room-brace-reaction-1061.js');
 
 function attackWitness(game,request,hero,immediateEnemy=null,redirection,contextOptions){
  const {enemyId,enemyKey,hitId,route,command}=request;
@@ -38,8 +39,19 @@ function attackWitness(game,request,hero,immediateEnemy=null,redirection,context
 
 function offer(game,request,immediateEnemy,redirection){
  const {enemyId,hitId,cardUid}=request;
- if(typeof cardUid!=='string'||!Roll.offer(game,cardUid)||!attackWitness(game,request,Roll.hero,immediateEnemy,redirection))return null;
+ if(typeof cardUid!=='string'||!Roll.offer(game,cardUid))return null;
+ if(request.legacySpiderling===true){
+  if(immediateEnemy||request.command!==undefined||!declaredSpiderlingAttack(game,request,redirection))return null;
+ }else if(!attackWitness(game,request,Roll.hero,immediateEnemy,redirection))return null;
  return {enemyId,hitId,cardUid};
+}
+
+function declaredSpiderlingAttack(game,{enemyId,hitId,enemyKey,route},redirection){
+ const heroKey=W.key(W.S.position(game,Roll.hero));
+ if(!legacySpiderlingAttack(game,enemyId,{hitId,heroKey,enemyKey,route},Roll.hero))return false;
+ const redirected=redirection?.hero===Roll.hero&&redirection.sourceId===enemyId&&redirection.hitId===hitId&&redirection.tile===heroKey;
+ const expected=redirected?redirection.victim:Roll.hero;
+ return legacySpiderlingDeclaredTarget(game,enemyId)===expected;
 }
 
 module.exports={offer,attackWitness};
