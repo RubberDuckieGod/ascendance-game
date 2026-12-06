@@ -6037,6 +6037,18 @@ async function chooseOldBattlefieldSpoils1061(){
  ],cancelLabel:'Cancel'});
  return choice==='gold'||choice==='equipment'?{oldBattlefieldSpoilsChoice:choice}:null;
 }
+async function chooseTravelingTinker1061(current){
+ if(!current()||!window.ascGameChoice)return null;
+ if(!(g.gold>=15))return {travelingTinkerChoice1061:'decline'};
+ const actor=controlledHero(),valid=()=>current()&&controlledHero()===actor;
+ const controller=new AbortController(),monitor=setInterval(()=>{if(!valid())controller.abort()},100);
+ try{
+  const pay=await window.ascGameChoice.confirm({title:'Traveling Tinker',message:'Draw two Loot cards and choose one to keep.',
+   acceptLabel:'Pay 15 Gold',declineLabel:'Decline trade',signal:controller.signal});
+  if(!valid()||pay&&!(g.gold>=15))return null;
+  return {travelingTinkerChoice1061:pay?'pay':'decline'};
+ }finally{clearInterval(monitor)}
+}
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const extras=window.ascPartyResourceExtras1058;
  if(extras?.handlesSearchCondition(id)){
@@ -6106,7 +6118,12 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD068':trigger={mod:0};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;
  case'SD073':trigger={mod:0};break;
  case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};break;
- case'SD077':if(g.gold>=15&&confirm('Traveling Tinker: pay 15 Gold to draw 2 Loot cards?')){g.gold-=15;drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.')}break;
+ case'SD077':
+  if(localSearchChoices1061.get(state)?.travelingTinkerChoice1061==='pay'&&g.gold>=15){
+   g.gold-=15;drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);
+   log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.');
+  }
+  break;
  case'SD078':if(confirm('Frightened Refugee: OK = escort later for 10 Gold; Cancel = recover 1 Health now.')){g.refugeeEscort=(g.refugeeEscort||0)+1;log('Frightened Refugee: escort objective recorded.')}else searchHeal(h,1,c.name);break;
  case'SD080':break; // The merchant runtime creates the stock-backed offer.
  case'SD081':window.ascPartyResourceExtras1058?.grantVillageScout(g);log('Village Scout: the next Travel Encounter this Round has −1 Severity.');break;
@@ -6354,6 +6371,7 @@ async function prepareLocalSearchChoices1061(state,current){
  const id=state.card.id,hunter=window.ascSearchWoundedHunter1061,rules=window.ascSearchRecovery1061;
  if(!window.ascGameChoice)return null;
  if(id==='SD017')return chooseOldBattlefieldSpoils1061();
+ if(id==='SD077')return chooseTravelingTinker1061(current);
  if(id==='SD082'){
   const goblinDeserterChoice1061=await chooseGoblinDeserter1061(g.tiles[key(state.x,state.y)],current);
   return goblinDeserterChoice1061?{goblinDeserterChoice1061}:null;
@@ -6515,6 +6533,7 @@ resolveSearch=function(packChoice){
  const prepared=localSearchChoices1061.get(state);
  if(!q002Manifest&&c.id==='SD082'&&!prepared?.goblinDeserterChoice1061)return false;
  if(!q002Manifest&&c.id==='SD017'&&!prepared?.oldBattlefieldSpoilsChoice)return false;
+ if(!q002Manifest&&c.id==='SD077'&&!prepared?.travelingTinkerChoice1061)return false;
  const footpath=c.id==='SD022'&&!q002Manifest;
  const footpathTarget=prepared?.footpathTarget;
  const footpathMove=footpathTarget?window.ascSearchShortcut1061.footpathPlan(g,state.hero,footpathTarget):null;
@@ -13305,7 +13324,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const inspectionId=cardKey(pSearch?.card);
    if(window.ascPartyResourceExtras1058.handlesSearchInspection(inspectionId)&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
     return resolveSearchDeckInspection1061(inspectionId);
-   if(inspectionId==='SD017'&&pSearch?.roomAuthority3305&&!remote())return false;
+   if(['SD017','SD077'].includes(inspectionId)&&pSearch?.roomAuthority3305&&!remote())return false;
    if(['SD042','SD081'].includes(cardKey(pSearch?.card))&&pSearch.roomAuthority3305&&!remote()){
     log(`Reconnect before resolving ${pSearch.card.name}.`);return false;
    }
@@ -13317,7 +13336,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       window.ascKaelPerfectSequence1061?.recordLocal(g,'Kael','Search');
      return result;
     };
-    if(!search||!['SD004','SD005','SD006','SD017','SD019','SD022','SD076','SD082','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
+    if(!search||!['SD004','SD005','SD006','SD017','SD019','SD022','SD076','SD077','SD082','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
      !window.ascPartyResourceExtras1058.handlesSearchInspection(id)&&!window.ascSearchGoldRewards1061.inspect(g,id))return resolve();
     const hunter=window.ascSearchWoundedHunter1061;
     const manifest=!search.packChoice1061&&!hunter?.holds(search)&&!window.ascForgottenArmory1061.holds(search)&&
@@ -13391,12 +13410,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles[key(pSearch.x,pSearch.y)]);
    const choice=roomSearchStats?{canonicalSearchStats1061:true}:{};
    const needsChoice=!manifest&&rootedSearch1061(searchId)&&offersRootedSearchChoice1061(searchingHero,searchId);
-   const oldBattlefieldSpoils=!manifest&&searchId==='SD017';
+   const namedSearchReward=!manifest&&['SD017','SD077'].includes(searchId);
    const resolvingGame=g,resolvingRoom=mpRoom,resolvingRole=mpRole,resolvingSearch=pSearch,resolvingRound=g.round;
-   let ack,preparedSpoils;
-   if(needsChoice||oldBattlefieldSpoils){
+   let ack,preparedRewardChoice;
+   if(needsChoice||namedSearchReward){
     if(resolvingRoomSearchChoice1061)return false;
-    if(oldBattlefieldSpoils){
+    if(namedSearchReward){
      const pending=ownPending();
      if(pending?.hero!==searchingHero||searchingHero!==mpRole||cardKey(pending.card)!==searchId||
         pending.tileKey!==key(pSearch.x,pSearch.y))return false;
@@ -13406,14 +13425,15 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(!current())return false;
     resolvingRoomSearchChoice1061=true;
     try{
-     const answer=oldBattlefieldSpoils?await chooseOldBattlefieldSpoils1061():await chooseRootedSearch1061(searchingHero,searchId,current);
+     const answer=!namedSearchReward?await chooseRootedSearch1061(searchingHero,searchId,current):
+      searchId==='SD017'?await chooseOldBattlefieldSpoils1061():await chooseTravelingTinker1061(current);
      if(!answer||!current())return false;
-     if(oldBattlefieldSpoils)preparedSpoils=answer;
-     ack=await sendCommand('SEARCH_RESOLVE',oldBattlefieldSpoils?choice:{...choice,...answer},true);
+     if(namedSearchReward)preparedRewardChoice=answer;
+     ack=await sendCommand('SEARCH_RESOLVE',namedSearchReward?choice:{...choice,...answer},true);
     }finally{resolvingRoomSearchChoice1061=false}
    }else ack=await sendCommand('SEARCH_RESOLVE',choice,true);
    if(!ack||ack.rejected){if(['SD046','SD053'].includes(searchId)&&ack?.reason)log(ack.reason);return false}
-   if(preparedSpoils&&(!remote()||g!==resolvingGame||g.round!==resolvingRound||mpRoom!==resolvingRoom||mpRole!==resolvingRole||!pSearch?.roomAuthority3305||
+   if(preparedRewardChoice&&(!remote()||g!==resolvingGame||g.round!==resolvingRound||mpRoom!==resolvingRoom||mpRole!==resolvingRole||!pSearch?.roomAuthority3305||
       pSearch.hero!==searchingHero||cardKey(pSearch.card)!==searchId||pSearch.x!==resolvingSearch.x||pSearch.y!==resolvingSearch.y))return false;
    if(applyManifestSearch1061(ack))return true;
    if(ack.result?.beaconInstructions1061||Object.hasOwn(ack.result||{},'beaconInstructionsDraw1061')){
@@ -13490,9 +13510,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const priorArmor=reinforcedSearchTargets1061;
    const choiceState=pSearch;
    reinforcedSearchTargets1061=new Set(ack.result?.reinforcedSearch1061||[]);
-   if(preparedSpoils)localSearchChoices1061.set(choiceState,preparedSpoils);
+   if(preparedRewardChoice)localSearchChoices1061.set(choiceState,preparedRewardChoice);
    try{out=resolveSearchBefore.apply(this,arguments)}finally{
-    if(preparedSpoils)localSearchChoices1061.delete(choiceState);
+    if(preparedRewardChoice)localSearchChoices1061.delete(choiceState);
     reinforcedSearchTargets1061=priorArmor;
     window.startEncounter=startNow;window.mpScheduleState=scheduleNow;
    }

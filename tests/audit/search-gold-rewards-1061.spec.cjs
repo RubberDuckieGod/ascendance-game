@@ -226,6 +226,60 @@ for(const multi of [false,true])for(const award of ['Gain 30 Gold','Draw Common 
  }finally{await Promise.allSettled([first.close(),second?.close()]);}
 });
 
+for(const [multi,purchase] of [[false,true],[false,false],[true,true]])test(
+ `SD077 ${multi?'hosted':'solo'} Traveling Tinker names the ${purchase?'payment':'decline'} before Search settlement`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:multi?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const players=peer?[owner,peer]:[owner],native=[];
+ const room='TRAVELINGTINKER'+Date.now()+Math.floor(Math.random()*100000);
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Rowan'),gold:g.gold,pending:pSearch?.card?.id??null,
+  stock:[...g.lootDeck],held:g.inventory.Rowan.map(row=>row.id).sort(),count:g.tiles['0,0'].searchCount}));
+ try{
+  for(const page of players){
+   page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});
+   await page.goto('/');await page.waitForFunction(()=>window.ascGameChoice&&window.ascRoomTurn33618);
+  }
+  await owner.evaluate(multi=>{
+   function seed(){
+    Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',type:'Outdoor',traits:['Forest'],
+     searchCount:0,searchLimit:1,visited:true,revealed:true,revealResolved:true,enemies:[],enc:false});
+    const visits=ascFirstVisit1061.store(g);
+    visits.entries.L001={id:'L001',key:'0,0',hero:'Rowan',stage:'used',round:1,arrived:true};
+    g.searchDeck=[{...structuredClone(SEARCH.find(row=>row.id==='SD077')),uid:'traveling-tinker-copy'}];
+    g.gold=25;delete g.goldLedger1067;g.inventory.Rowan=[];g.lootDeck=['LT001','LT002'];
+   }
+   if(multi){const initialize=init;init=function(){const result=initialize.apply(this,arguments);seed();return result;};}
+   init('Q003',multi?['Rowan','Aldric']:['Rowan']);
+   if(!multi){lobbySetMultiplayerControls('local','','Rowan');seed();Object.assign(runtimeHeroState('Rowan'),{actions:2,x:0,y:0});}
+   lobbyClose();render();
+  },multi);
+  if(peer){
+   await connect(owner,room,'Rowan',true);await connect(peer,room,'Aldric',false);
+   for(const page of players)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+   await expect.poll(()=>owner.evaluate(()=>ascendancePartyLobby32759().players.filter(player=>player.ready).length)).toBe(2);
+   await owner.evaluate(()=>partyStart32716());
+   for(const page of players)await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  }
+  const before=await read(owner);
+  expect(before).toMatchObject({gold:25,pending:null,stock:['LT001','LT002'],held:[],count:0});
+  const reserved={...before,actions:before.actions-1,pending:'SD077'};
+  await owner.locator('#search').click();await expect.poll(()=>read(owner)).toEqual(reserved);
+  await owner.locator('#resolveSearch').click();
+  const picker=owner.getByRole('dialog',{name:'Traveling Tinker',exact:true});
+  await expect(picker.getByRole('button',{name:'Pay 15 Gold',exact:true})).toBeVisible();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Traveling Tinker',exact:true})).toHaveCount(0);
+  expect(await read(owner)).toEqual(reserved);
+  await picker.getByRole('button',{name:purchase?'Pay 15 Gold':'Decline trade',exact:true}).click();
+  const after={...reserved,pending:null,count:1,gold:purchase?10:25};
+  if(purchase)Object.assign(after,{stock:[],held:['LT001','LT002']});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({gold:after.gold,stock:after.stock,held:after.held,count:1});
+  expect(native).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
+});
+
 test('two clients finish Sealed Coffer after moving twice, and rejoin with its Gold and both Loot cards',async({browser})=>{
  test.setTimeout(120000);
  const first=await browser.newContext(),second=await browser.newContext();
