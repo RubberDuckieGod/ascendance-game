@@ -397,6 +397,37 @@ function install(){
    if(result?.error)log(result.error);
   }finally{busy=false;render()}
  }
+ let wolfPackPicker;
+ function roomWolfPackLoss(){
+  if(!online()||!mpJoinReady||g?.phase!=='Hero Phase'||window.ascRoomTurn33618?.state()?.resolving||
+     window.ascEnemyImmediateWorker1074||!window.ascGameChoice)return null;
+  return R.pendingWolfPackLoss(g,mpRole);
+ }
+ function roomWolfPackLossUI(){
+  const loss=roomWolfPackLoss();
+  if(wolfPackPicker&&(!loss||wolfPackPicker.lossId!==loss.id||wolfPackPicker.socket!==mpSocket)){
+   wolfPackPicker.controller.abort();
+   wolfPackPicker=null;
+  }
+  if(!loss||wolfPackPicker)return;
+  const options=R.wolfPackConsumables(g,mpRole).map(({id,name,qty})=>({id,label:name,description:`${qty} carried`}));
+  if(!options.length)return;
+  const picker={lossId:loss.id,socket:mpSocket,controller:new AbortController(),hero:mpRole};
+  wolfPackPicker=picker;
+  queueMicrotask(async()=>{
+   try{
+    const itemId=await window.ascGameChoice.choose({title:'Wolf Pack — Discard a Consumable',
+     message:`${heroDisplayName(picker.hero)} must discard one carried Consumable before recovering.`,
+     options,cancelLabel:null,signal:picker.controller.signal});
+    if(itemId===null||wolfPackPicker!==picker||picker.socket!==mpSocket||mpRole!==picker.hero||
+       roomWolfPackLoss()?.id!==picker.lossId)return;
+    const result=await window.ascMechanics33621.command(R.wolfPackDiscardOp,{lossId:picker.lossId,itemId},picker.hero);
+    if(result?.error&&online()&&picker.socket===mpSocket)mpSend('REQUEST_STATE',{});
+   }finally{
+    if(wolfPackPicker===picker)wolfPackPicker=null;
+   }
+  });
+ }
  function beastRewardUI(){
   const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;
   let panel=document.getElementById('beastEncounterReward1061');
@@ -465,7 +496,7 @@ function install(){
    if(award)window.ascHotfix1067.ledger(g,prior,{source:'Encounter reward',hero:award.hero,cardId:award.cardId,detail:'Beastmaster Hunt'});
    for(const row of searchGold?.settle(g)||[])recordSearchGold(row,g.goldLedger1067);
   }
-  const result=originalRender.apply(this,arguments);hazardUI();beastRewardUI();scoutPatrolUI();undertowControl();ownerHazardUI();followCrossing();return result;
+  const result=originalRender.apply(this,arguments);hazardUI();beastRewardUI();roomWolfPackLossUI();scoutPatrolUI();undertowControl();ownerHazardUI();followCrossing();return result;
  };
  const originalBusy=window.busy;
  if(typeof originalBusy==='function')window.busy=function(){return scout?.watchtowerPending(g)||originalBusy.apply(this,arguments)};

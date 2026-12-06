@@ -96,6 +96,7 @@ const preparedAmbush1061=require('./public/search-prepared-ambush-1061.js');
 const scoutPatrol1061=require('./public/scout-patrol-1061.js');
 const goblinSignal1061=require('./server/goblin-signal-1061.js');
 const encounterEffects1070=require('./public/encounter-effects-v1070.js');
+const wolfPackDefeat1061=require('./server/wolf-pack-defeat-1061.js');
 const searchGoldRewards1061=require('./public/search-gold-rewards-1061.js');
 const searchRecovery1061=require('./public/search-recovery-1061.js');
 const searchHope1061=require('./public/search-hope-1061.js');
@@ -282,6 +283,32 @@ function firstForgeMasterCraftCommand1061(r,rn,ws,cmd){
   for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
  }
  publish('MECHANICS_COMMAND_ACK',{result,turn:turnPublic3300(r)});
+}
+
+function wolfPackDiscardCommand1061(r,rn,ws,{id,hero,lossId,itemId,questEpoch33626:epoch}){
+ const E=encounterEffects1070,g=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
+ const reply=(type,data)=>send(ws,{type,room:rn,from:'SERVER',revision:r.revision,data:{id,...data}});
+ const reject=reason=>reply('MECHANICS_COMMAND_REJECTED',{reason});
+ if(!g||!r.adventureStarted||hero!==ws.role||!party3300(g).includes(hero)||
+    typeof id!=='string'||!id||id.length>200||Number(epoch||0)!==questEpoch33626(r)){
+  reject('Reconnect as the defeated Hero to discard their Wolf Pack Consumable.');return;
+ }
+ if(turn?.resolving||r.enemyActivation1074){
+  reject('Wait for the active Enemy phase to finish.');return;
+ }
+ const next=clone3301(r.latestState),result=E.discardWolfPackConsumable(next.game,hero,lossId,itemId);
+ if(result.error){reject(result.error);return}
+ ensureResourceStore3310(r);
+ const baseline=scoutRoomBaseline1061(r),seq=++r.resourceSeq3310;
+ const authority={version:ROOM_RESOURCE_VERSION_3310,seq};
+ next.game.resourceAuthority3310=next.resourceAuthority3310=authority;
+ r.latestState=next;r.revision++;
+ if(!saveRoomState(rn,next)){
+  Object.assign(r,baseline);reject('The Wolf Pack discard could not be saved. Choose again from the current room.');return;
+ }
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+ broadcastResources3310(r,rn,{reason:'wolf-pack-defeat',by:hero});
+ reply('MECHANICS_COMMAND_ACK',{result});
 }
 
 function rousingVerseCommand1061(r,rn,ws,cmd){
@@ -8259,7 +8286,7 @@ function applyHeroChanges3303(r,changes,actor){
    const pressureBefore=statusRules33627.hollowPressureAvailable(g)?statusRules33627.beneficialStatuses(statusRules33627.body(g,h)):null;
    const delta=Number(c.hpDelta||0);
    if(Number.isFinite(delta)&&delta!==0&&Math.abs(delta)<=99){
-    let amount=Math.trunc(delta);
+    let amount=delta>0&&statusRules33627.wolfPackRecoveryBlocked(g,h)?0:Math.trunc(delta);
     const healingPosition=blightRules33624.position(g,h),healingTile=healingPosition&&g.tiles?.[healingPosition.x+','+healingPosition.y];
     if(amount>0&&g.campaign?.activeEvent==='WE014'&&Number(healingTile?.blightPatches33624)>0){
      const b=mechanics33621.body(g,h),max=Number(b?.maxHp||({Aldric:12,Lyra:8,Seraphine:11}[h])||99)+(mechanics33621.equipped(g,h,'EQ097')?2:0),actual=Math.max(0,Math.min(amount,max-before.hp));
@@ -8486,6 +8513,7 @@ function preserveCraftingDefeats1061(current,next){
 }
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false,startingQ005=false,questOpening=false,roundEnd=false,q004ChiefDefeat,spiritWolf}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
+ encounterEffects1070.preserveWolfPackLosses(freshAttempt?null:current,next);
  delete next[arcaneBarrier1061.proofField];
  delete next[boneProtectionPhaseField1071];
  delete next[spellReflection1061.proofField];
@@ -11096,6 +11124,7 @@ wss.on('connection',ws=>{
      healingSummons33627.preserveDivineResolve(null,m.data.game,{freshAttempt:true});
      clearFreshSabotage1061(m.data.game);
      delete m.data.game[towerShield1061.field];
+     encounterEffects1070.preserveWolfPackLosses(null,m.data.game);
      preserveForgeAccess1061(m.data.game);
      for(const [hero,p] of Object.entries(r.explorePending3305||{}))if(p?.[goblinSignal1061.pendingKey]||p?.[goblinSignal1061.tokenKey])delete r.explorePending3305[hero];
      r.exploreScoutReceipts1061=[];
@@ -11201,6 +11230,9 @@ wss.on('connection',ws=>{
   if(m.type==='MECHANICS_COMMAND'&&m.data?.op===firstForgeMasterCraft1061.choiceOp){
    firstForgeMasterCraftCommand1061(r,rn,ws,m.data);return;
   }
+  if(m.type==='MECHANICS_COMMAND'&&m.data?.op===encounterEffects1070.wolfPackDiscardOp){
+   wolfPackDiscardCommand1061(r,rn,ws,m.data);return;
+  }
   if(m.type==='MECHANICS_COMMAND'&&restorationOps1061.has(m.data?.op)){
    restorationCommand1061(r,rn,ws,m.data);return;
   }
@@ -11246,6 +11278,8 @@ wss.on('connection',ws=>{
    if(enemyChoicePending1074(r,job.token)){reject('Wait for the affected Hero to answer the pending Enemy choice.');return}
    if(enemyActivationDigest1074(prior)!==job.beforeDigest){const changedFields=enemyChangedPaths1074(job.baselineGame,prior);debugEvent('ENEMY_ACTIVATION_BASELINE_CHANGED1074',{room:rn,changedFields});r.enemyActivation1074=null;send(ws,{type:'ENEMY_ACTIVATION_REJECTED1074',room:rn,from:'SERVER',data:{token:cmd.token,reason:'The room changed while the immediate Enemy activation was resolving. Retry it.',changedFields}});return}
    if(!next||Number(next.round)!==Number(job.round)||next.phase!==prior.phase||enemyWorld1074.scope(next)!==job.scope||party3300(next).slice().sort().join('|')!==party3300(prior).slice().sort().join('|')){reject('An immediate Enemy activation cannot change the Round, phase, Quest, or party.');return}
+   const wolfPack=wolfPackDefeat1061.prepare(prior,next,{immediateEnemy:job.enemyId});
+   if(wolfPack.error){reject(wolfPack.error);return}
    const spiritWolf=enemyWorld1074.spiritWolfPhase(prior,next,{immediateEnemy:job.enemyId});
    const sourceError=spiritWolf?.error||enemyPhaseSource1074(prior,next)||wargHunterSalve1061.phaseError(prior,next,{immediateEnemy:job.enemyId})||bearHidePadding1061.phaseError(prior,next,{immediateEnemy:job.enemyId})||enemyWorld1074.lavaVentRoundError(prior,next,{roundEnd:false,spiritWolf})||enemyWorld1074.q039ValidatePhase(prior,next)||enemyWorld1074.q057ValidatePhase(prior,next,{roundEnd:false})||enemyWorld1074.q047ValidatePhase(prior,next,{roundEnd:false})||enemyWorld1074.q059ValidatePhase(prior,next,{roundEnd:false})||enemyWorld1074.q060ValidatePhase(prior,next)||enemyWorld1074.covenantValidatePhase(prior,next)||equipmentInstances1061.validateTransition(prior,next);if(sourceError){reject(sourceError);return}
    if((next.enemyRules1074.pending||[]).some(e=>e.type==='immediateActivation'&&(e.targetUid||e.sourceUid)===job.enemyId&&e.ability===job.effect.ability)){reject('Resolve the pending immediate Enemy activation before returning its state.');return}
@@ -11290,7 +11324,7 @@ wss.on('connection',ws=>{
    if(reactionError){reject(reactionError);return}
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateStandFirmEnemy1061(job,next)||validatePhaseApprenticeReactions1061(job,prior,next,{immediate:true})||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
-   const reactionSource=(job.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(job.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(job.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(job.dodgeRollPlays1061?.size?'Dodge Roll':null)||(job.soulShieldPlays1061?.size?'Soul Shield':null)||
+   const reactionSource=(wolfPack.losses.length?'Wolf Pack defeat':null)||(job.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(job.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(job.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(job.dodgeRollPlays1061?.size?'Dodge Roll':null)||(job.soulShieldPlays1061?.size?'Soul Shield':null)||
     (!isDeepStrictEqual(prior[enemyWorld1074.militiaSpearField],next[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(prior[enemyWorld1074.closeGuardField],next[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseChannelAttacks1061(job).length?'Channel':null)||phaseStarterSaveLabel1061(job)||(job.holdTheLine1061?.size?'Hold the Line':null)||(job.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(job)||(phasePaidReprisals1061(job).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(job.perfectRiposte1061?'Perfect Riposte':null)||(job.rageBeyondDeath1061?'Rage Beyond Death':null)||(job.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(job)).length?'Heavy Crossbow':null)||
@@ -11327,6 +11361,7 @@ wss.on('connection',ws=>{
    const strongboxBefore1061=q002Strongbox1061.capture(prior);
    r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:true,q004ChiefDefeat,spiritWolf}),true);r.enemyActivation1074=null;r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);r.heroSeq3303++;r.combatSeq3301++;r.resourceSeq3310++;t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.revision++;
    commitPhaseReactions1061(r.latestState.game,job);
+   wolfPackDefeat1061.commit(r.latestState.game,wolfPack.losses);
    const deathPatience=deathPatienceSite&&mechanics33621.resolveDeathPatience(r.latestState.game,deathPatienceSite,t.turnHero)||
     deathPatienceArmed&&entryDefeat&&mechanics33621.resolveDeathPatience(r.latestState.game,entryDefeat,t.turnHero)||
     mechanics33621.resolveDeathPatienceDefeats(r.latestState.game,riposteDefeats,t.turnHero)||
@@ -12640,6 +12675,7 @@ wss.on('connection',ws=>{
     if(submitted&&typeof submitted==='object'&&submitted.game&&typeof submitted.game==='object'&&
        !(r.adventureStarted&&masterworksDowntimeCapability1061.enabled(gameFromRoom3300(r)))){
       const snap=JSON.parse(JSON.stringify(submitted));
+      encounterEffects1070.preserveWolfPackLosses(r.adventureStarted?openingGame:null,snap.game);
       healingSummons33627.preserveRousingVerse1061(r.adventureStarted?openingGame:null,snap.game);
       healingSummons33627.preserveHolyInsight1061(r.adventureStarted?openingGame:null,snap.game);
       healingSummons33627.preserveBattleRoar1061(r.adventureStarted?openingGame:null,snap.game);
@@ -14726,6 +14762,8 @@ wss.on('connection',ws=>{
      send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'The phase result did not include Aldric’s resolved Brace counterattack.',turn:turnPublic3300(r)}});return;
     }
    }
+   const wolfPack=wolfPackDefeat1061.prepare(priorGame,resolvedGame,{freshAttempt:failedQuestReset3302});
+   if(wolfPack.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:wolfPack.error,turn:turnPublic3300(r)}});return}
    const phaseJob=r.phaseTxn3320,phaseReactions=failedQuestReset3302?null:phaseJob;
    const dodgeError=!failedQuestReset3302&&(validateDodgeRoll1061(phaseReactions,priorGame,resolvedGame)||validateUnyieldingStand1061(phaseReactions,resolvedGame));
    if(dodgeError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:dodgeError,turn:turnPublic3300(r)}});return}
@@ -14815,7 +14853,7 @@ wss.on('connection',ws=>{
    const defenseCards=[...(phaseReactions?.aldricDefenseCards1061?.values()||[])];
    const phaseMapReveal=!failedQuestReset3302&&Object.keys(priorGame.tiles||{}).some(key=>
     locationQuest33627.weatheredFogPhaseReveal(priorGame,resolvedGame,key));
-   const phaseSaveSource=(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
+   const phaseSaveSource=(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.closeGuardField],resolvedGame[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseChannelAttacks1061(phaseReactions).length?'Channel':null)||phaseStarterSaveLabel1061(phaseReactions)||(phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(phaseReactions)||(phasePaidReprisals1061(phaseReactions).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||
@@ -14845,6 +14883,7 @@ wss.on('connection',ws=>{
    const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302,roundEnd:mineRound1061,q004ChiefDefeat,spiritWolf}),true,failedQuestReset3302,phaseMapReveal);
    if(phaseReactions){
     commitPhaseReactions1061(merged.game,phaseReactions);
+    wolfPackDefeat1061.commit(merged.game,wolfPack.losses);
     settlePhaseTrophyHunter1061(r,priorGame,merged.game,phaseReactions);
    }
    if(!failedQuestReset3302)preparedAmbush1061.recordDefeats(merged.game,

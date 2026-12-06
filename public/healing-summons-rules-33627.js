@@ -1346,12 +1346,13 @@ function grantSteadfastPrayer1061(g,hero,healer){
  return true;
 }
 function healCore(g,h,n,context,actor){
- const b=body(g,h);if(b.noHealUntilTurnEnd||b.noHealUntilRound===g.round)return 0;
+ const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const b=body(g,h);if(b.noHealUntilTurnEnd||b.noHealUntilRound===g.round||S.wolfPackRecoveryBlocked(g,h))return 0;
  g.campaign??={};
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
  const stance=g.mechanics33621?.heroes?.[actor];if(equipped(g,actor,'EQ068')&&stance?.stance==='Life'&&stance.stanceEncounter===mechanics?.encounter(g))n+=2;
  const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;
- const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;const max=S.maxHp(g,h),before=Number(b.hp);
+ const max=S.maxHp(g,h),before=Number(b.hp);
  const applyAmount=amount=>{
   const qid=String(g.campaign?.currentQuest||''),questNo=Number(qid.slice(1)),t=g.tiles?.[key(position(g,h))],tags=[t?.name,t?.terrain,t?.type,...(t?.traits||[]),...(t?.keywords||[])].join(' ');
   const rep=g.campaign?.factionReputation3342||{};

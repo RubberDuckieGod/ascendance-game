@@ -137,7 +137,8 @@ const beastmasterLootTags={
 };
 const beastRows=g=>Object.values(g?.[beastRewardKey]||{});
 const beastCombatActive=g=>beastRows(g).some(row=>row.stage==='combat');
-const wolfPackLossField='wolfPackDefeatLosses1061';
+const wolfPackLossField='wolfPackDefeatLosses1061',wolfPackWitnessField='wolfPackDefeatWitnesses1061';
+const wolfPackDiscardOp='WOLF_PACK_DISCARD_1061';
 const craftedConsumables=typeof module==='object'&&module.exports?[
  {id:require('./owlbear-fletching-1061.js').itemId,name:'Owlbear Fletching Bundle',consumable:true},
  require('./goblinbane-oil-1061.js').definition,
@@ -166,14 +167,23 @@ function wolfPackLosses(g){
 function pendingWolfPackLoss(g,hero){
  return Object.values(wolfPackLosses(g)||{}).find(row=>row.hero===hero&&row.stage==='pending')||null;
 }
-function beginWolfPackLoss(g,hero,enemy,{hpBefore,hitId}={}){
- const pack=wolfPackEncounter(g,enemy),unit=body(g,hero);
+function recordWolfPackLoss(g,hero,pack,{hpBefore,hitId}={}){
+ const unit=body(g,hero);
  if(!pack||!g.partyHeroes?.includes(hero)||!(Number(hpBefore)>0)||!unit||Number(unit.hp)!==0||
     S.offBoard(unit)||typeof hitId!=='string'||!hitId||!wolfPackConsumables(g,hero).length)return null;
  const id=JSON.stringify([pack,hero,hitId]);
  const rows=wolfPackLosses(g)||(g[wolfPackLossField]={scope:R.scope(g),rows:{}}).rows;
  const row=rows[id]??={id,hero,pack,stage:'pending'};
  return row.stage==='pending'?row:null;
+}
+function beginWolfPackLoss(g,hero,enemy,hit){
+ return recordWolfPackLoss(g,hero,wolfPackEncounter(g,enemy),hit);
+}
+function preserveWolfPackLosses(before,next){
+ if(wolfPackLosses(before)&&R.scope(before)===R.scope(next))
+  next[wolfPackLossField]=structuredClone(before[wolfPackLossField]);
+ else delete next[wolfPackLossField];
+ delete next[wolfPackWitnessField];
 }
 function discardWolfPackConsumable(g,hero,lossId,itemId,{log}={}){
  const loss=wolfPackLosses(g)?.[lossId];
@@ -1490,5 +1500,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,discardWolfPackConsumable,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });

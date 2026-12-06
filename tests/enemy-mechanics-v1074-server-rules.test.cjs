@@ -22168,3 +22168,72 @@ for(const finale of [false,true])test(`EN085 unauthorised ${finale?'WE020 finale
  assert.match(draw.data.reason,finale?/finale Location has no random Travel Encounter/:/No eligible Travel Encounter/);
  assert.deepEqual((await b.canonical()).data.game,initial);
 });
+
+test('EN004 authenticated Wolf defeat survives reconnect and accepts only the defeated owner’s exact discard',async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
+ const {a:worker,b:owner,name}=await room('E020',{setup(g){
+  const tile=g.tiles['0,0'],card=D.catalog(g).find(candidate=>candidate.id==='EN004');
+  Object.assign(tile,{terrain:'Forest',traits:['Outdoor'],enemies:[]});
+  g.hp=1;g.inventory.Aldric=[{kind:'loot',id:'LT001',key:'loot:LT001',qty:2},{kind:'loot',id:'LT079',key:'loot:LT079',qty:1}];
+  g.inventory.Lyra=[{kind:'loot',id:'LT002',key:'loot:LT002',qty:1}];g.lootDeck=['LT080'];
+  const draw={card,hero:'Aldric',origin:{x:0,y:0},severity:1,encounterSerial33621:1};
+  const resolved=E.resolve(g,draw,{},{makeEnemy:id=>copy(C.get(id)),random:()=>0.5});
+  assert.equal(resolved.error,undefined);
+  Object.assign(g,resolved.game);
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,wolf=one(game),enemyId=wolf.roomEnemyId3301;
+ assert.ok(E.wolfPackEncounter(game,wolf));
+ const hitId=`${W.phaseToken(game)}:${wolf.enemyUid1074||enemyId}:${Number(wolf.enemyState1074?.activationSerial||0)+1}/1`;
+ const hit={enemyId,hitId,enemyKey:'0,0',hero:'Aldric',hpBefore:1};
+ game.phase='World Phase';W.activationStart(game,wolf);S.heroDamage(game,'Aldric',1);S.markHeroDefeated(game,'Aldric');
+ Object.assign(game,{phase:'Hero Phase',round:2,actions:0,passedHeroes32521:{}});game.lyra.actions=3;
+ const finish=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:1,state}),
+  m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+ game[E.wolfPackWitnessField]=[{...hit,enemyId:'wrong-encounter-enemy'}];
+ assert.match((await finish()).data.reason,/current bound Wolf Attack/);
+ game[E.wolfPackWitnessField]=[hit];
+ const ack=await finish();
+ assert.equal(ack.type,'ROUND_RESOLVE_ACK',ack.data.reason);
+ const pending=(await owner.canonical()).data.game,loss=E.pendingWolfPackLoss(pending,'Aldric');
+ assert.equal(loss?.stage,'pending');assert.equal(pending.hp,0);assert.equal(pending.campaign.heroFates.Aldric.status,'Downed');
+ assert.deepEqual(pending.lootDiscard,[]);assert.deepEqual(pending.lootDeck,['LT080']);
+ const answer={hero:'Aldric',round:2,lossId:loss.id,itemId:'loot:LT001'};
+ assert.match((await worker.rpc('MECHANICS_COMMAND',E.wolfPackDiscardOp,answer)).data.reason,/defeated Hero/);
+ const claim=await worker.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(claim.type,'TURN_COMMAND_ACK',JSON.stringify(claim.data));
+ const potion={round:2,itemKey:'loot:LT002',targetHero:'Aldric'};
+ const beforeHeal=(await worker.canonical()).data.game;
+ assert.equal((await worker.rpc('MECHANICS_COMMAND','HEALING_POTION_1082',potion)).type,'MECHANICS_COMMAND_REJECTED');
+ const blocked=(await worker.canonical()).data.game;
+ assert.deepEqual([blocked.hp,blocked.lyra.actions,blocked.inventory],[0,beforeHeal.lyra.actions,beforeHeal.inventory]);
+ const token=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(owner.ws,'close');
+ owner.ws.close();await closed;
+ const resumed=await connect(name,'Aldric');
+ const rejoined=await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal(E.pendingWolfPackLoss(rejoined.data.game,'Aldric')?.id,loss.id);
+ assert.match((await resumed.rpc('MECHANICS_COMMAND',E.wolfPackDiscardOp,{...answer,itemId:'loot:LT079'})).data.reason,/currently carried/);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await resumed.rpc('MECHANICS_COMMAND',E.wolfPackDiscardOp,answer)).data.reason,/could not be saved/);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal(E.pendingWolfPackLoss((await worker.canonical()).data.game,'Aldric')?.id,loss.id);
+ const accepted=await resumed.rpc('MECHANICS_COMMAND',E.wolfPackDiscardOp,answer);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.discarded,'LT001');
+ const discarded=(await worker.canonical()).data.game;
+ assert.equal(E.pendingWolfPackLoss(discarded,'Aldric'),null);
+ assert.deepEqual(discarded.inventory.Aldric.map(({id,qty})=>[id,qty]),[['LT001',1],['LT079',1]]);
+ assert.deepEqual(discarded.lootDiscard,['LT001']);
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND',E.wolfPackDiscardOp,answer)).type,'MECHANICS_COMMAND_REJECTED');
+ const healed=await worker.rpc('MECHANICS_COMMAND','HEALING_POTION_1082',potion);
+ assert.equal(healed.type,'MECHANICS_COMMAND_ACK',healed.data.reason);
+ assert.equal(healed.data.result.heal,4);
+ const final=(await worker.canonical()).data.game;
+ assert.deepEqual([final.hp,final.lyra.actions,final.lootDiscard,final.lootDeck],[4,beforeHeal.lyra.actions-1,['LT001','LT002'],['LT080']]);
+ assert.equal(E.pendingWolfPackLoss(JSON.parse(fs.readFileSync(file,'utf8')).state.game,'Aldric'),null);
+});

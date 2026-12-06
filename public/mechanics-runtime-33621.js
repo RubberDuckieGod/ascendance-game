@@ -228,6 +228,14 @@ async function useWorldrootSeed(h,itemKey){
 async function command(op,args={},h=controlledHero()){
  const enemies=window.ascEnemyWorld1074;
  const cardRules=window.ascHealingSummonsRules33627;
+ const encounter=window.ascEncounterEffects1070;
+ if(op===encounter?.wolfPackDiscardOp){
+  if(!remote()||!roomReady()||h!==mpRole||encounter.pendingWolfPackLoss(G(),h)?.id!==args.lossId)
+   return fail('Reconnect as the defeated Hero to discard their Wolf Pack Consumable.');
+  const ack=await rpc('MECHANICS_COMMAND',op,{...args,hero:h});
+  if(ack.error)return fail(ack.error);
+  return ack.result||ack;
+ }
  if(op===cardRules?.arcaneIntellectCastOp1061||op===cardRules?.arcaneIntellectDiscardOp1061){
   if(!remote()||!roomReady()||h!==controlledHero()||!mpCanControl(h))
    return fail('Reconnect as the Hero making this Arcane Intellect choice.');

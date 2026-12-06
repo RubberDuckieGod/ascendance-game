@@ -633,7 +633,7 @@ function recoveryLootOptions(g,h,itemKey){
   if(!available(hero))return false;
   const unit=body(g,hero),where=pos(g,hero);
   return origin&&where&&where.x===origin.x&&where.y===origin.y&&(statuses.has(unit,'Weakened')||
-   Number(unit.hp)<statuses.maxHp(g,hero)&&!unit.noHealUntilTurnEnd&&unit.noHealUntilRound!==g.round);
+   Number(unit.hp)<statuses.maxHp(g,hero)&&!statuses.wolfPackRecoveryBlocked(g,hero)&&!unit.noHealUntilTurnEnd&&unit.noHealUntilRound!==g.round);
  }):[h];
  if(!targets.length)return {error:'No Hero at this Location can recover Health or remove Weakened.'};
  return {index,itemId,name:recoveryLoot[itemId],cost,free,targets};
@@ -682,7 +682,7 @@ function healingPotionOptions1082(g,h,itemKey){
  if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using a Healing Potion requires 1 general Action.'};
  const targets=(g.partyHeroes||[]).filter(target=>{
   const t=body(g,target),q=pos(g,target);
-  return t&&q&&p&&q.x===p.x&&q.y===p.y&&!t.lost&&!t.removed&&!['Dead','Lost','Removed'].includes(fates[target]?.status)&&Number(t.hp)>=0&&Number(t.hp)<statuses.maxHp(g,target)&&!t.noHealUntilTurnEnd&&t.noHealUntilRound!==g.round;
+  return t&&q&&p&&q.x===p.x&&q.y===p.y&&!t.lost&&!t.removed&&!['Dead','Lost','Removed'].includes(fates[target]?.status)&&Number(t.hp)>=0&&Number(t.hp)<statuses.maxHp(g,target)&&!statuses.wolfPackRecoveryBlocked(g,target)&&!t.noHealUntilTurnEnd&&t.noHealUntilRound!==g.round;
  });
  if(!targets.length)return {error:'No injured or Downed Hero at this Location can recover Health.'};
  return {cost,free,targets,itemId:row.id,...healingPotions1082[row.id]};
