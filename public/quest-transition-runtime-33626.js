@@ -55,6 +55,12 @@
   const result=window.ascQuestTransitionRules33626.applyShardSetup(before,g,quest);
   if(result.error)log(result.error);else logShardStart(result);
  }
+ function masterworkSetupEquipment(quest){
+  if(roomMode()||!g?.partyHeroes?.includes('Mira')||!window.ascHeroRuntime3362?.chooseMasterworkSlot)return null;
+  const rules=window.ascMasterwork1066,carry=window.ascQuestTransitionRules33626.canonicalResources(g,quest);
+  const equipped=carry.values?.equipped;
+  return rules?.equipment({equipped}).length?equipped.Mira:null;
+ }
  function openingChoiceScope(quest){
   const c=g?.campaign,role=roomMode()?mpRole:controlledHero();
   const host=roomMode()?window.ascendancePartyLobby32759?.().players?.find(player=>player.hero===role):null;
@@ -62,11 +68,12 @@
    c?.instanceId32537,c?.activeEvent,c?.currentQuest,c?.day,c?.downtime,epoch(),g?.round,g?.phase,g?.partyHeroes,
    !!pLoc,!!pSearch,!!pEnc,window.ascRoomTurn33618?.state?.()?.resolving,
    c?.factionReputation3342?.spiritCourt,c?.factionReputation3342?.beaconOrder,
-   c?.repPerks3360?.quest?.[quest]?.startPerks3360,g?.xp?.Seraphine,g?.levels?.Seraphine,c?.heroFates?.Seraphine?.status]);
+   c?.repPerks3360?.quest?.[quest]?.startPerks3360,g?.xp?.Seraphine,g?.levels?.Seraphine,c?.heroFates?.Seraphine?.status,
+   g?.equipped?.Mira,c?.heroFates?.Mira?.status]);
  }
  function chooseOpeningSetup(quest,start){
-  const rules=window.ascQuestTransitionRules33626,options=rules.setupDecisionOptions(g,quest);
-  if(options.error||!options.spiritCourt&&options.sanctifiedVanguard.length<2)return false;
+  const rules=window.ascQuestTransitionRules33626,options=rules.setupDecisionOptions(g,quest),masterwork=masterworkSetupEquipment(quest);
+  if(options.error||!masterwork&&!options.spiritCourt&&options.sanctifiedVanguard.length<2)return false;
   const controller=new AbortController(),{signal}=controller,scope=openingChoiceScope(quest);
   const request={quest};setupChoice=request;
   const current=()=>setupChoice===request&&!signal.aborted&&!!g&&rules.available(g,quest)&&openingChoiceScope(quest)===scope;
@@ -85,6 +92,10 @@
       options:targets.map(hero=>({id:hero,label:heroDisplayName(hero)})),cancelLabel:'Decline the ally blessing',signal});
     }
     if(!current())return;
+    if(masterwork){
+     choices.masterworkSlot=await window.ascHeroRuntime3362.chooseMasterworkSlot(masterwork,{required:true,signal});
+     if(!choices.masterworkSlot||!current()||JSON.stringify(masterworkSetupEquipment(quest))!==JSON.stringify(masterwork))return;
+    }
     setupChoice=null;start(choices);
    }catch(error){log(`Quest not started: ${error.message}`)}
    finally{
@@ -124,7 +135,7 @@
    }finally{if(source)seraphineTrigger--}
   };
   try{
-   window.ascHeroRuntime3362?.questStart?.({reuseChoices:true});
+   window.ascHeroRuntime3362?.questStart?.({reuseChoices:true,masterworkSlot:choices.masterworkSlot});
    const first=partyHeroes()[0],guardedBefore=first&&heroHasCondition(first,'Guarded');
    let benefits=rules.applySetupBenefits(before,g,quest,choices);
    if(benefits.error==='Choose the Spirit Court Exalted opening blessing.'){

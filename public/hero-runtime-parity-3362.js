@@ -296,40 +296,62 @@ function onRoundChange(){let r=root();r.counters={};for(const h of party())r.cou
  // reset transient move flags
  for(const h of party()){let s=St(h);if(s){s.movedTurn=false;s.nextAttackBonus=0}}
 }
+function masterworkRoomMode(){return typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom}
+function chooseMasterworkSlot(equipped,{signal,required=false}={}){
+ const slots=window.ascMasterwork1066?.equipment({equipped:{Mira:equipped}})||[];
+ if(!slots.length)return Promise.resolve(null);
+ const options=slots.map(slot=>({id:slot,label:slot,description:[equipped[slot]].flat().filter(Boolean).map(id=>typeof equipmentById==='function'?(equipmentById(id)?.name||id):id).join(', ')}));
+ return window.ascGameChoice.choose({title:'Mira’s Masterwork',message:'Choose an equipped slot for this Quest.',options,cancelLabel:required?null:'Choose later',signal});
+}
 function questStart(options={}){let r=root(),previousChoices=options.reuseChoices?{...r.flags}:{};r.quest={};r.round={};r.turn={};r.counters={};r.buffs={};r.flags={};
  for(const h of party()){
   if(h==='Aldric'&&lvl(h)>=2){addStatus(h,'Guarded');logA(h,'Battle Ready','gains Guarded at Quest start.')}
-  if(h==='Mira'&&lvl(h)>=1&&!(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom)){let slots=['Weapon','Armor','Accessory'],saved=previousChoices[k(h,'Masterwork')],raw=slots.includes(saved)?String(slots.indexOf(saved)+1):prompt('Masterwork: choose equipped slot to Masterwork this Quest\n1. Weapon\n2. Armor\n3. Accessory');r.flags[k(h,'Masterwork')]=slots[parseInt(raw,10)-1]||'Weapon';logA(h,'Masterwork',`${r.flags[k(h,'Masterwork')]} selected.`)}
+  if(h==='Mira'&&lvl(h)>=1&&!masterworkRoomMode()){
+   const flag=k(h,'Masterwork'),slot=options.masterworkSlot??previousChoices[flag];
+   if(slot&&window.ascMasterwork1066?.equipment(G()).includes(slot)){r.flags[flag]=slot;logA(h,'Masterwork',`${slot} selected.`)}
+  }
  }
  sync();
 }
 
-
 function installMasterworkRoom1066(){
- let pending=null,scheduled=false,lastPrompt=null,readyRoom=null;
- const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote';
+ let pending=null,choosing=null,scheduled=false,lastPrompt=null,readyRoom=null;
  const rules=()=>window.ascMasterwork1066;
- const eligible=()=>{const R=rules(),gg=G();return !!(R&&remote()&&typeof mpRoom!=='undefined'&&mpRoom&&readyRoom===mpRoom&&mpRole==='Mira'&&mpJoinReady&&mpConnected()&&document.body?.dataset.ascAdventureActive==='1'&&!window.ascRoomTurn33618?.state?.()?.resolving&&!window.ascRoomPhaseWorker33625?.pending?.()&&!window.ascQuestTransition33626?.pending?.()&&R.ownerMayChoose(gg,mpRole,true))};
- const signature=()=>JSON.stringify([mpRoom,rules()?.scope(G())]);
- function show(){
-  if(!eligible()||pending)return;
-  const R=rules(),gg=G(),sig=signature(),slots=R.equipment(gg);
-  lastPrompt=sig;
-  const raw=prompt('Masterwork — Mira only: choose equipped slot for this Quest\n'+slots.map((x,i)=>(i+1)+'. '+x).join('\n'));
-  if(raw===null){drawControl();return}
-  const slot=slots[Number(raw)-1];if(!slot){drawControl();return}
+ const soloMenuOpen=()=>{const lobby=document.getElementById('gameLobby');return !!lobby&&!lobby.classList.contains('hidden')};
+ const eligible=()=>{
+  const R=rules(),gg=G();
+  if(!R||!window.ascGameChoice||window.ascQuestTransition33626?.pending?.())return false;
+  if(masterworkRoomMode())return readyRoom===mpRoom&&mpRole==='Mira'&&mpJoinReady&&mpConnected()&&document.body?.dataset.ascAdventureActive==='1'&&
+   !window.ascRoomTurn33618?.state?.()?.resolving&&!window.ascRoomPhaseWorker33625?.pending?.()&&R.ownerMayChoose(gg,mpRole,true);
+  return !(typeof mpFreshNewGame32529!=='undefined'&&mpFreshNewGame32529)&&!soloMenuOpen()&&Number(gg?.round)===1&&
+   !gg?.heroAbilityRuntime3362?.flags?.[R.flag]&&R.ownerMayChoose(gg,'Mira',true);
+ };
+ const signature=()=>JSON.stringify([masterworkRoomMode()?mpRoom:null,masterworkRoomMode()?mpRole:null,rules()?.scope(G()),G()?.equipped?.Mira]);
+ async function show(){
+  if(!eligible()||pending||choosing)return false;
+  const R=rules(),gg=G(),sig=signature(),room=masterworkRoomMode(),controller=new AbortController();
+  choosing=controller;lastPrompt=sig;drawControl();
+  const current=()=>eligible()&&signature()===sig&&(room||G()===gg);
+  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+  let slot;
+  try{slot=await chooseMasterworkSlot(gg.equipped.Mira,{signal:controller.signal,required:!room})}
+  catch(error){log(error.message)}
+  finally{clearInterval(monitor);choosing=null}
+  if(controller.signal.aborted||!current()||!R.equipment(G()).includes(slot)){drawControl();return false}
+  if(!room){root().flags[R.flag]=slot;logA('Mira','Masterwork',`${slot} selected.`);sync();return true}
   const id='MASTERWORK-'+Date.now()+'-'+Math.random().toString(36).slice(2);
-  pending={id,sig};drawControl();mpSend('MASTERWORK_SELECT_1066',{id,scope:R.scope(gg),slot});
-  setTimeout(()=>{if(pending?.id===id){pending=null;drawControl();if(remote()&&mpConnected())mpSend('REQUEST_STATE',{})}},8000);
+  pending={id,sig};drawControl();mpSend('MASTERWORK_SELECT_1066',{id,scope:R.scope(G()),slot});
+  setTimeout(()=>{if(pending?.id===id){pending=null;drawControl();if(masterworkRoomMode()&&mpConnected())mpSend('REQUEST_STATE',{})}},8000);
+  return true;
  }
  function drawControl(){
   let b=document.getElementById('masterworkChoice1066');
   if(pending&&pending.sig!==signature())pending=null;
   if(!eligible()){if(b)b.remove();return}
   if(!b){b=document.createElement('button');b.id='masterworkChoice1066';b.type='button';b.className='primary';b.textContent='Choose Masterwork · Mira';b.onclick=show;(document.getElementById('questObjectivePanel')||document.body).append(b)}
-  b.disabled=!!pending;
-  if(!pending&&!scheduled&&lastPrompt!==signature()){
-   scheduled=true;setTimeout(()=>{scheduled=false;if(eligible()&&!pending&&lastPrompt!==signature())show()},100);
+  b.disabled=!!pending||!!choosing;
+  if(!pending&&!choosing&&!scheduled&&lastPrompt!==signature()){
+   scheduled=true;setTimeout(()=>{scheduled=false;if(eligible()&&!pending&&!choosing&&lastPrompt!==signature())void show()},100);
   }
  }
  const before=window.render;window.render=function(){const out=before.apply(this,arguments);drawControl();return out};
@@ -337,7 +359,7 @@ function installMasterworkRoom1066(){
   if(m?.room===mpRoom&&m.from==='SERVER'){
    if(['ROOM_STATE','ADVENTURE_START','ADVENTURE_RESUME','STATE','QUEST_TRANSITION_STATE_33626'].includes(m.type))readyRoom=mpRoom;
    if(m.type==='MASTERWORK_ACK_1066'||m.type==='MASTERWORK_REJECTED_1066'){
-    if(pending?.id===m.data?.id){pending=null;if(m.type==='MASTERWORK_ACK_1066'&&m.data.receipt){const gg=G(),a=m.data.receipt;if(a.scope===rules()?.scope(gg)){gg.masterworkAuthority1066=a;root().flags[rules().flag]=a.slot}}else if(m.data?.reason)log(m.data.reason);drawControl()}return;
+    if(pending?.id===m.data?.id){pending=null;if(m.type==='MASTERWORK_ACK_1066'&&m.data.receipt){const gg=G(),a=m.data.receipt;if(mpRole==='Mira'&&a.scope===rules()?.scope(gg)){gg.masterworkAuthority1066=a;root().flags[rules().flag]=a.slot}}else if(m.data?.reason)log(m.data.reason);drawControl()}return;
    }
   }
   const out=receive.apply(this,arguments);if(m?.room===mpRoom)drawControl();return out;
@@ -408,12 +430,12 @@ function install(){
  }
  // Quest starters differ across layers; hook common init/start function(s).
  if(typeof init==='function'){
-  const old=init;init=function(){let out=old.apply(this,arguments);try{questStart()}catch(e){console.error(e)}return out};
+  const old=init;init=function(){const out=old.apply(this,arguments);try{questStart()}catch(e){console.error(e)}setTimeout(()=>window.ascMasterworkRoom1066?.drawControl(),0);return out};
  }
- // Only offer Masterwork after an authoritative active-room snapshot.
+ // Schedule the real Masterwork choice after solo initialization or an active-room snapshot.
  installMasterworkRoom1066();
  // Override maxima used by the historical H014/H016 piece layer where possible.
- globalThis.ascHeroRuntime3362={version:V,use:(h,n)=>use(h,n),canUse:(h,n)=>canUse(h,n),status:(h,n)=>status(h,n),boneMax,totemMax,questStart,root,attackMods,afterAttack,incomingDamage,afterDamage,onEnemyStatus,coverage:()=>coverage()};
+ globalThis.ascHeroRuntime3362={version:V,use:(h,n)=>use(h,n),canUse:(h,n)=>canUse(h,n),status:(h,n)=>status(h,n),boneMax,totemMax,questStart,chooseMasterworkSlot,root,attackMods,afterAttack,incomingDamage,afterDamage,onEnemyStatus,coverage:()=>coverage()};
  window.ASCENDANCE_BUILD=V;try{let e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}catch(_){}
  try{log('3.36.2 HERO RUNTIME PARITY: Level 1–12 progression trigger layer loaded.')}catch(_){}
 }

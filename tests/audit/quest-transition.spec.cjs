@@ -4696,19 +4696,34 @@ test('Quest transition: a solo Downed survivor keeps progression and gear, recov
  await info.attach('downed-survivor-measurement',{body:JSON.stringify(result),contentType:'application/json'});
 });
 
-test('Quest transition: retained-Level Quest-start abilities refresh without repeating Mira\'s setup choice',async({page},info)=>{
- await open(page);const result=await page.evaluate(()=>{
+test('Quest transition: retained-Level Quest-start abilities refresh and replay Mira’s selected Masterwork once',async({page},info)=>{
+ await open(page);
+ const aldric=await page.evaluate(()=>{
   init('Q001',['Aldric']);lobbyClose();g.xp.Aldric=3000;g.levels.Aldric=heroLevel('Aldric');g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;
   g.campaign.levelRuntime3360={quest:'Q001',hero:{Aldric:{used:{oldQuest:true},round:{},buff:{}}},round:9};
-  startCampaignQuest('Q002');const aldric={level:heroLevel('Aldric'),guarded:heroHasCondition('Aldric','Guarded'),quest:g.campaign.levelRuntime3360.quest,oldUse:g.campaign.levelRuntime3360.hero?.Aldric?.used?.oldQuest||false};
-  const priorPrompt=window.prompt;let masterworkPrompts=0;window.prompt=function(text,...rest){if(String(text).startsWith('Masterwork:')){masterworkPrompts++;return '2'}return priorPrompt.call(this,text,...rest)};
-  try{
-   init('Q001',['Mira']);g.xp.Mira=3000;g.levels.Mira=heroLevel('Mira');g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;masterworkPrompts=0;
-   startCampaignQuest('Q002');return {aldric,mira:{prompts:masterworkPrompts,choice:g.heroAbilityRuntime3362?.flags?.['Mira::Masterwork'],level:heroLevel('Mira')}};
-  }finally{window.prompt=priorPrompt}
+  startCampaignQuest('Q002');return {level:heroLevel('Aldric'),guarded:heroHasCondition('Aldric','Guarded'),quest:g.campaign.levelRuntime3360.quest,oldUse:g.campaign.levelRuntime3360.hero?.Aldric?.used?.oldQuest||false};
  });
- expect(result.aldric.level).toBeGreaterThanOrEqual(2);expect(result.aldric.guarded).toBe(true);expect(result.aldric.quest).toBe('Q002');expect(result.aldric.oldUse).toBe(false);expect(result.mira.prompts).toBe(1);expect(result.mira.choice).toBe('Armor');expect(result.mira.level).toBeGreaterThanOrEqual(2);
- await info.attach('quest-start-ability-measurement',{body:JSON.stringify(result),contentType:'application/json'});
+ await page.waitForFunction(()=>window.ascMasterwork1066);
+ await page.evaluate(()=>{init('Q001',['Mira']);lobbySetMultiplayerControls('local','','Mira');lobbyClose();render()});
+ const masterwork=page.getByRole('dialog',{name:'Mira’s Masterwork',exact:true});
+ await masterwork.getByRole('button',{name:'Weapon',exact:true}).click();
+ await page.waitForFunction(()=>g.heroAbilityRuntime3362?.flags?.['Mira::Masterwork']==='Weapon');
+ await page.evaluate(()=>{
+  g.xp.Mira=3000;g.levels.Mira=heroLevel('Mira');g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;
+  startCampaignQuest('Q002');
+ });
+ await expect(masterwork).toBeVisible();
+ expect(await page.evaluate(()=>({quest:g.campaign.currentQuest,slot:g.heroAbilityRuntime3362.flags['Mira::Masterwork']}))).toEqual({quest:'Q001',slot:'Weapon'});
+ await masterwork.getByRole('button',{name:'Armor',exact:true}).click();
+ await page.waitForFunction(()=>g.campaign.currentQuest==='Q002');
+ const mira=await page.evaluate(()=>{
+  const saved=serializableGameState();applySerializedGameState(saved);
+  return {choice:g.heroAbilityRuntime3362?.flags?.['Mira::Masterwork'],level:heroLevel('Mira'),receipts:g.adventureLog.filter(line=>line.includes('Masterwork: Armor selected.')).length};
+ });
+ await expect(masterwork).toHaveCount(0);
+ expect(aldric.level).toBeGreaterThanOrEqual(2);expect(aldric.guarded).toBe(true);expect(aldric.quest).toBe('Q002');expect(aldric.oldUse).toBe(false);
+ expect(mira.choice).toBe('Armor');expect(mira.level).toBeGreaterThanOrEqual(2);expect(mira.receipts).toBe(1);
+ await info.attach('quest-start-ability-measurement',{body:JSON.stringify({aldric,mira}),contentType:'application/json'});
 });
 
 test('Quest transition: existing relic and faction setup effects survive the new board without duplicate benefits',async({page},info)=>{
