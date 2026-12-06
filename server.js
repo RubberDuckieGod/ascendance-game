@@ -7777,7 +7777,7 @@ function awardSearchEvidence1058(g,p,cancel){
  return partyResourceSources1058.search(g,g.tiles?.[p.tileKey]);
 }
 function isOldSupplyCrateManifest3305(g,tile){return locationQuest33627.q002ManifestAvailable(g,tile)}
-const directTravelSearchModifier={SD060:1,SD061:0,SD063:1,SD064:0,SD066:-1,SD067:0,SD068:0,SD070:0,SD071:1,SD074:0,SD075:1,SD090:0};
+const directTravelSearchModifier={SD060:1,SD061:0,SD063:1,SD064:0,SD065:0,SD066:-1,SD067:0,SD068:0,SD070:0,SD071:1,SD074:0,SD075:1,SD090:0};
 const oneDamageSearch1061=new Set(['SD047','SD049','SD050','SD051','SD059']);
 const roomSearchStats1061=new Set(['SD044','SD047','SD049','SD051']);
 function goblinSignalSearchTile1061(g,hero,tileKey){
@@ -11569,9 +11569,13 @@ wss.on('connection',ws=>{
    else if(op==='REVEAL_RESOLVE'){const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile||tile.revealingHero33627!==hero)result={error:'Only the revealing Hero may commit this first-Reveal receipt.'};else if(tile.revealResolved)result={changed:false};else{partyResourceSources1058.migrate(g);locationQuest33627.markReveal(g,tileKey,hero);const before=partyResources1058.balances(g).evidence,gain=partyResourceSources1058.reveal(g,tile,cmd.resourceChoice1058),extra=C1058.revealExtra(g,tile,cmd.resourceChoice1058),suspicion=C1058.evidenceGain(g,before,'reveal');let spawn=partyResourceSources1058.onRevealQuest(g,tile)+partyResourceSources1058.exposeKiller(g);if(spawn)spawn+=C1058.reinforcement(g,[tile]);if(spawn)ensureEnemyIds3301(g,r);let pending=null;if(extra.searchChoice&&!r.explorePending3305?.[hero]){const offer=C1058.drawTwo(g,hero,tileKey,shuffle3305);if(offer.pending)r.explorePending3305[hero]=pending=offer.pending;}result={changed:true,resourceChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed,combatChanged:spawn>0,fullStateChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed||spawn>0||['Q015','Q016'].includes(g.campaign?.currentQuest),...(pending?{pending}:{})}}}
    else {reject('Unknown exploration command.');return}
    if(result?.error){if(debrisTransaction||villageScoutDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||poisonousSporesTransaction||mapTransaction||quietRoadTransaction||hiddenTrailTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||beastTransaction||compassTransaction)Object.assign(r,explorationBaseline);reject(result.error);return}
+   const goblinSearchToll=result?.tollPaid&&travelRewardLink?.searchId==='SD065';
    if(searchTravelGoldTransaction&&result?.changed&&!r.explorePending3305[hero]){
     const encounterGame=gameFromRoom3300(r);
-    const bonus=searchTravelGold1061.bind(encounterGame,pendingBefore33010,result.spawned,{standaloneWagon:result.standaloneWagon});
+    if(goblinSearchToll)r.goldLedger1067=hotfix1067.ledger(encounterGame,r.goldLedger1067||encounterGame.goldLedger1067,
+     {source:'Encounter payment',hero,cardId:'EN015',detail:'Goblin Toll Collectors'});
+    const bonus=searchTravelGold1061.bind(encounterGame,pendingBefore33010,result.spawned,
+     {standaloneWagon:result.standaloneWagon,tollPaid:result.tollPaid});
     if(bonus.registered)result.fullStateChanged=true;
     if(bonus.registered&&searchTravelGold1061.wagonFollowUp(pendingBefore33010)){
      const source=result.standaloneWagon?'Supply Wagon Wreck Follow-up':'Search Card Follow-up';
@@ -11595,7 +11599,7 @@ wss.on('connection',ws=>{
     if(awards.length){result.resourceChanged=true;result.goblinSignalLoot1061=awards;}
    }
    if(result?.combatChanged){const gold1065=encounterGold1065.settle(gameFromRoom3300(r));if(gold1065.granted){r.goldContext1067={source:'Encounter reward',hero,detail:'Encounter combat completion'};result.resourceChanged=true;result.fullStateChanged=true;result.encounterGold1065=gold1065.granted}}
-   if(result?.tollPaid)r.goldContext1067={source:'Encounter payment',hero,cardId:'EN015',detail:'Goblin Toll Collectors'};
+   if(result?.tollPaid&&!goblinSearchToll)r.goldContext1067={source:'Encounter payment',hero,cardId:'EN015',detail:'Goblin Toll Collectors'};
    if(op==='REVEAL_RESOLVE'&&result?.changed)r.goldContext1067={source:'Location reveal',hero,cardId:revealTile33627?.id||'',detail:revealTile33627?.name||''};
    if(['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){
     const entryGame=gameFromRoom3300(r),entry=entryGame.healingEntries33627?.[hero],origin=cmd.origin||{},entryKey=op==='FIRST_VISIT'?String(cmd.tileKey||''):cmd.source==='First Visit'?String(origin.firstVisitTileKey||`${Math.trunc(Number(origin.x)||0)},${Math.trunc(Number(origin.y)||0)}`):'';

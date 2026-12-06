@@ -514,6 +514,7 @@ for(const scenario of [
   { search:'SD062', name:'Arrows in the Bark', encounter:'EN002', lantern:true },
   { search:'SD063', name:'Distant War Horn' },
   { search:'SD064', name:'Predator Signs', encounter:'EN012', fixed:1 },
+  { search:'SD065', name:'Goblin Campfire Smoke', encounter:'EN003', fixed:1 },
   { search:'SD066', name:'Broken Barricade', location:'L006' },
   { search:'SD067', name:'Echoing Growl', location:'L012' },
   { search:'SD068', name:'Scattered Bones', encounter:'EN004', fixed:1 },
@@ -1004,6 +1005,8 @@ for(const online of [false,true])signalTest(`SD048 Poisonous Spores settles fina
 const linkedSearchCases=[
  {search:'SD064',name:'Predator Signs',encounter:'EN012',encounterName:'Spider Webs',severity:1,amount:10},
  {search:'SD064',name:'Predator Signs',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:0},
+ {search:'SD065',name:'Goblin Campfire Smoke',encounter:'EN003',encounterName:'Scout Patrol',severity:3,amount:10,combat:true},
+ {search:'SD065',name:'Goblin Campfire Smoke',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:0},
  {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:15,location:'L000'},
  {search:'SD070',name:'Ransacked Wagon',encounter:'EN003',encounterName:'Scout Patrol',severity:3,amount:15,combat:true,location:'L047',quest:'Q007'},
  {search:'SD090',name:'Missing Patrol',encounter:'EN030',encounterName:'Quiet Road',severity:1,amount:25},
@@ -1077,6 +1080,54 @@ for(const online of [false,true])for(const scenario of linkedSearchCases)signalT
    await ownerContext.close();if(peerContext)await peerContext.close();
   }
  });
+
+for(const online of [false,true])for(const wagon of [false,true]){
+ const root=wagon?'EN027':'EN015',name=wagon?'Supply Wagon Wreck':'Goblin Toll Collectors';
+ signalTest(`SD065 ${root} ${wagon?'finishes the mandatory Goblin child without extra Gold':'records the printed Gold after paying the Goblin toll'} in ${online?'two clients':'solo'}`,
+  async({page,browser,server},info)=>{
+   const errors=[];
+   await open(page,server.url,errors);
+   const state=await seed(page,{search:'SD065',location:'L047',encounter:root,actions:3,fixed:wagon?7:1,quest:'Q007',event:'WE003',online,
+    ...(wagon?{followUp:{id:'EN003',fixed:3,equipment:'EQ024'}}:{})});
+   const peer=online?await browser.newPage():null;
+   try{
+    if(peer){
+     fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+     await open(peer,server.url,errors);
+     await join(page,'Garruk');await join(peer,'Rowan');
+     await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+    }
+    const outcome=(game=g)=>({gold:game.gold,searches:game.tiles['0,0'].searchCount,
+     encounterDiscard:game.encDiscard.map(card=>card.id).sort(),foes:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).length,
+     goldEntries:game.goldLedger1067?.entries?.filter(row=>row.cardId).map(row=>[row.cardId,row.delta]),
+     equipment:(game.inventory.Garruk||[]).filter(row=>row.id==='EQ024').map(row=>row.id)});
+    const read=async()=>peer?outcome((await canonical(peer)).game):page.evaluate(outcome);
+    await drawSearch(page,'SD065','Goblin Campfire Smoke');
+    await page.locator('#resolveSearch').click();
+    await encounterPending(page,root,name);
+    expect(await read()).toMatchObject({gold:100,searches:1,encounterDiscard:[],foes:0});
+    await page.locator('#resolveEnc').click();
+    if(wagon){
+     await encounterPending(page,'EN003','Scout Patrol');
+     expect(await page.evaluate(()=>({severity:pEnc.severity,mode:pEnc.severityMode}))).toEqual({severity:3,mode:'fixed'});
+     await expect.poll(read).toMatchObject({gold:100,encounterDiscard:[],foes:0,equipment:['EQ024']});
+     await page.locator('#resolveEnc').click();
+     await expect.poll(read).toMatchObject({gold:100,foes:online?2:1});
+     if(online){
+      await page.locator('#attack').click();
+      await expect.poll(read).toMatchObject({gold:100,foes:1});
+     }
+     await page.locator('#attack').click();
+     await expect.poll(read).toMatchObject({gold:110,foes:0,encounterDiscard:['EN003','EN027'],equipment:['EQ024']});
+     expect((await read()).goldEntries.some(([id])=>id==='SD065')).toBe(false);
+    }else{
+     await expect.poll(read).toMatchObject({gold:105,foes:0,encounterDiscard:['EN015'],goldEntries:[['EN015',-5],['SD065',10]]});
+    }
+    expect(errors).toEqual([]);
+    await info.attach('goblin-campfire-receipt',{body:JSON.stringify(await read()),contentType:'application/json'});
+   }finally{if(peer)await peer.close();}
+  });
+}
 
 for(const online of [false,true])signalTest(`SD090 waits for the printed Supply Wagon Wreck follow-up in ${online?'two clients':'solo'}`,async({browser,server},info)=>{
  const actorContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
