@@ -217,3 +217,37 @@ test('EQ106 Arcane Focus uses the equipped Hero’s revealed source and excludes
  assert.deepEqual(lensCardHit({attack:{equipmentRider1061:'other-equipment'}}),unchanged);
  assert.deepEqual(lensCardHit({attack:{attackerId:'Aldric'}}),unchanged);
 });
+
+test('EQ106 legacy equipment context omits Basic and leaves an already typed card to its own damage resolver',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');
+ const extract=(start,end)=>{
+  const a=html.indexOf(start),b=html.indexOf(end,a);
+  assert.ok(a>=0&&b>a);
+  return html.slice(a,b);
+ };
+ const card={id:'H004-002',uid:'typed-missile'},enemy={id:'E001',hp:10},origin={traits:['Arcane']};
+ let attack,handled=true,lens=true,bonus;
+ const sandbox={g:{},eqIds321:()=>lens?['EQ106']:[],enemyTags321:()=>'',currentHeroTile:()=>origin,
+  ascEnemyRuntime1074:{equipmentAttackSource:()=>attack,handles:target=>target===enemy&&handled},
+  ascEnemyHeroAttack1074:{watchtowerLongbowBonus:()=>0},
+  runtimeHeroAttackEnemy(hero,held,target,value){bonus=value;return false;},equipmentAfterDamage321(){}};
+ const equipmentContext=extract('function equipmentAttackContext321(', 'function equipmentAfterDamage321(');
+ const fallback=extract('const _runtimeHeroAttackEnemy321=', 'const _addInventory321=');
+ vm.runInNewContext(equipmentContext+fallback,sandbox);
+ assert.equal(sandbox.equipmentAttackContext321('Vaelis',enemy).bonus,0);
+ assert.equal(sandbox.equipmentAttackContext321('Vaelis',enemy,{id:'BASIC'}).bonus,0);
+ const call=(current,expected)=>{
+  sandbox.runtimeHeroAttackEnemy('Vaelis',current,{en:enemy},2);
+  assert.equal(bonus,expected);
+ };
+ call(card,3);
+ attack={attackerId:'Vaelis',arcaneLensCard1061:card};
+ call(card,2);
+ call({...card,uid:'other-held-copy'},3);
+ call({id:'H004-003',uid:'untyped-frost-nova'},3);
+ handled=false;
+ call(card,3);
+ lens=false;
+ call(card,2);
+});
