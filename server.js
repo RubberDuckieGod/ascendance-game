@@ -8171,7 +8171,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
     (p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))))
   return {error:'Use the current recovery Search at an eligible Location.'};
  const recoveryChoice=cmd.searchRecoveryChoice1061;
- if(recoverySearch&&!searchRecovery1061.choices(g,hero,searchId).includes(recoveryChoice))
+ if(recoverySearch&&!searchRecovery1061.selectedChoice(g,hero,searchId,recoveryChoice,p.tileKey))
   return {error:'Choose an available benefit for the searching Hero.'};
  const rations=recoverySearch&&searchId===searchRecovery1061.rationsId;
  if(rations){
@@ -8355,6 +8355,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>rations?
   searchRecovery1061.shareRations(g,p.tileKey,p.discardedRations1061.answers):
   searchRecovery1061.settle(g,hero,searchId,recoveryChoice,{
+   tileKey:p.tileKey,
    random:()=>crypto.randomInt(0,0x100000000)/0x100000000,
    drawLoot:()=>searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count)),
   })):null;

@@ -634,6 +634,7 @@ for(const ineligible of [
  {id:'SD015',site:{id:'L035',name:'Forgotten Forge',terrain:'Forge',traits:['Underground','Ancient Forge']},label:'an indoor non-Outdoor'},
  {id:'SD088',site:caveSearchSite,label:'a non-Plains, non-Road and non-Forest'},
  {id:'SD084',site:caveSearchSite,label:'a non-Road, non-Battlefield and non-Settlement'},
+ {id:'SD083',site:caveSearchSite,label:'a non-Forest, non-Meadow and non-Settlement'},
 ])test(`${ineligible.id} rejects ${ineligible.label} paid Search without spending the Action`,async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-recovery-ineligible-')),port=await freePort(),g=fixture();
  const room='SEARCH-RECOVERY-TERRAIN',file=path.join(dir,room+'.json');
@@ -984,6 +985,88 @@ for(const scenario of [
    declinedTargets:['Seraphine', 'Garruk'],attack:[baseAttack,baseAttack+1],duration,actions:[3,2],searches:1,
    ...(scenario.progressTurn?{expiredAtRecipientEnd:baseAttack,round:1,restored:true}:{})}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+const herbalistMeadow={id:'L043',name:'Foggy Meadow',terrain:'Meadow',type:'Wilderness',traits:['Outdoor','Meadow']};
+for(const scenario of [
+ {site:lookoutSearchSite,local:['Poisoned','Bleeding','Burning','Rooted','Inspired'],recipient:'Lyra',condition:'Burning'},
+ {site:herbalistMeadow,local:['Rooted'],recipient:'Aldric',recovered:2},
+ {site:stonebrookSearchSite,local:['Rooted'],recipient:'Lyra',recovered:1,nearCap:true},
+ {site:lookoutSearchSite,local:['Cursed','Bleeding'],recipient:null,label:' with a blocked condition'},
+])test(`SD083 paid Search at ${scenario.site.name}${scenario.label??''} settles only its eligible local choice`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-herbalist-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-HERBALIST',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');
+  clients.push(actor,peer);
+  for(const c of [actor,peer])await c.wait(c.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD083',site:scenario.site},'Q003','WE001');
+  g.hp=8;g.lyra.hp=scenario.nearCap?7:4;
+  g.lyra.conditions=[...scenario.local];
+  for(const name of scenario.local)statusRules.recordApplication(g.lyra,name,{round:1,source:'herbalist-test',duration:'Until removed.'});
+  g.partyHeroes.push('Seraphine');
+  g.seraphine={hp:6,maxHp:11,actions:0,x:1,y:0,conditions:['Poisoned']};
+  g.tiles['1,0']={...lookoutSearchSite,visited:true,revealed:true,enemies:[]};
+  g.lootDeck=['LT002'];g.encDeck=[];g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD083']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.pending.card.id,'SD083');
+  assert.equal(paid.data.turn.actions.Aldric,2);
+  const token=paid.data.result.pending.searchRecoveryToken1061,before=read();
+  const choice={recipient:scenario.recipient,condition:scenario.condition??null};
+  const settle=(socket,proposed,id)=>socket.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{
+   id,searchRecoveryToken1061:token,searchRecoveryChoice1061:proposed});
+  for(const [socket,proposed,id] of [
+   [peer,choice,'non-owner'],
+   [actor,{recipient:'Seraphine',condition:'Poisoned'},'outside'],
+   [actor,{recipient:'Lyra',condition:'Rooted'},'different-condition'],
+   ...(scenario.recovered?[]:[[actor,{recipient:'Aldric',condition:null},'premature-fallback']]),
+   ...(!scenario.recipient?[[actor,{recipient:'Lyra',condition:'Bleeding'},'cursed']]:[]),
+  ]){
+   const declined=await settle(socket,proposed,id);
+   assert.equal(declined.type,'EXPLORATION_COMMAND_REJECTED',declined.data.reason);
+  }
+  const apply=()=>settle(actor,choice,'resolve-herbalist');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await apply();
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/i);
+   assert.deepEqual(read(),before);
+   assert.deepEqual((await peer.canonical()).data.game.lyra.conditions,scenario.local);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const done=await apply();assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  const expected={cardId:'SD083',choice,...(scenario.recipient?{recipient:scenario.recipient}:{}),
+   ...(scenario.condition?{removed:scenario.condition}:{}),...(scenario.recovered?{recovered:scenario.recovered}:{})};
+  assert.deepEqual(done.data.result.searchRecovery1061,expected);
+  assert.equal((await apply()).data.duplicate,true);
+  const inspect=state=>{
+   const game=state.game,amount=scenario.recovered??0;
+   assert.equal(game.hp,before.game.hp+(scenario.recipient==='Aldric'?amount:0));
+   assert.equal(game.lyra.hp,before.game.lyra.hp+(scenario.recipient==='Lyra'?amount:0));
+   assert.deepEqual(game.lyra.conditions,scenario.local.filter(name=>name!==scenario.condition));
+   const durations={...before.game.lyra.statusDurations33628};delete durations[scenario.condition];
+   assert.deepEqual(game.lyra.statusDurations33628,durations);
+   assert.deepEqual(game.seraphine,before.game.seraphine);
+   assert.deepEqual(game.lootDeck,before.game.lootDeck);
+   assert.deepEqual(game.inventory,before.game.inventory);
+   assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.equal(game.actions,2);assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
+  };
+  inspect(read());inspect((await peer.canonical()).data);
+  actor.close();peer.close();await stop(child);await open();
+  inspect((await actor.canonical()).data);
+  t.diagnostic(JSON.stringify({site:scenario.site.id,recipient:scenario.recipient,removed:scenario.condition??null,recovered:scenario.recovered??0,
+   retained:scenario.local.filter(name=>name!==scenario.condition),outsidePoisoned:true,paidActions:[3,2],searches:1,
+   rollbackAndReplay:true,persistedAfterRestart:true}));
+ }finally{for(const c of clients)c.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
 const earlierTravelSearches=[...suppressedTravelSearches.filter(row=>row.control),
