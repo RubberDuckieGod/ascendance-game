@@ -5486,7 +5486,10 @@ resolveSearch=function(packChoice){
  else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
  skipSearch=[];pSearch=null;
  paintScatteredDebris1061();paintPackSearchChoice1061();$('#searchDraw').classList.add('hidden');log('Skipped Search cards returned; deck shuffled.');
- if(trigger)searchStartEncounter(state,c,trigger.mod||0,trigger.after||null);else render();
+ if(c.id==='SD050'&&partyAllDefeated()&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&questStatus(g.campaign.currentQuest)!=='Completed'){
+  log(`${g.campaign.currentQuest} FAILED: all Heroes are defeated.`);
+  resolveQuestAttempt('Failed');
+ }else if(trigger)searchStartEncounter(state,c,trigger.mod||0,trigger.after||null);else render();
  mpScheduleState();
 }
 
@@ -10393,7 +10396,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    try{
      if(g){g.autoRoundResolving3259=false;if(g.autoRoundResolvedRound32510===g.round)g.autoRoundResolvedRound32510=null}
      diag3300('ROOM_PHASE_JOB_BEGIN_3320',{round:resolve3300.round,token:String(data.token).slice(0,8),phaseTxnId:data.phaseTxnId||null,seeded:true,resolver:mpRole});
-     await endTurn({__roomAuthority3300:true,token:data.token,phaseTxnId:data.phaseTxnId||null});
+     if(data.reason==='goblin-trap-quest-defeat'){
+      if(!partyAllDefeated())throw new Error('Goblin Trap quest defeat is waiting for the authoritative Hero Health.');
+      log(`${g.campaign.currentQuest} FAILED: all Heroes are defeated.`);
+      resolveQuestAttempt('Failed');
+     }else await endTurn({__roomAuthority3300:true,token:data.token,phaseTxnId:data.phaseTxnId||null});
      worker3300.executing=false;
      const failureReset33625=g?.campaign?.downtime===true&&g?.campaign?.lastQuestOutcome?.outcome==='Failed'&&g?.campaign?.lastQuestOutcome?.quest===worker3300.quest&&Number(g?.round)===1;
      if(resolve3300!==worker3300||mpRoom!==worker3300.room||(g!==worker3300.game&&!failureReset33625)){if(mpRoom===worker3300.room){rawSend3300('ROUND_RESOLVE_ERROR',{token:worker3300.token,phaseTxnId:worker3300.phaseTxnId,error:'Phase worker game changed before completion.',clientVersion:'3.32.2'});setTimeout(()=>rawSend3300('REQUEST_STATE',{}),0)}if(resolve3300===worker3300)resolve3300=null;diag3300('ROOM_PHASE_JOB_CANCELLED_33625',{reason:'room-or-game-changed'});return}
@@ -11331,6 +11338,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       log(`${reward.name}: +${reward.gold} Gold.`);
       for(const itemId of reward.loot)showSearchLootReward(pending.hero,{itemId});
      }
+     if(ack.result?.goblinTrapQuestDefeat1061)return apply(ack.exploration,'goblin-trap-quest-defeat');
      if(ack.result?.travelUnavailable)log('No eligible Travel Encounter is available at this Location.');
      const suppressed=ack.result?.suppressedTravelSearch;
      if(suppressed?.cardId===searchId){
