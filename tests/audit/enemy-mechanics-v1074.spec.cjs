@@ -12202,6 +12202,31 @@ for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const [armor,reduction] of [['EQ135',1],['EQ096',2]])test(
+ `${multi?'Two clients':'Solo'}: ${armor} reduces the Forest Spirit’s Nature damage without changing its Rooted effect`,async({browser},info)=>{
+ const hero='Veyra',room=await setup(browser,{quest:'Q004',party:['Aldric',hero],actor:'Aldric',round:3,
+  questState:{activeEvent:'WE002'},heroes:{Aldric:{hp:12,maxHp:12,key:'0,0'},Veyra:{hp:10,maxHp:10,key:'0,0'}},
+  cards:{Aldric:[],Veyra:[]},equipped:{Veyra:{Armor:armor}},
+  tiles:{'0,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest']}},
+  enemies:[{id:'E031',key:'1,0',patch:{move:0}}]},multi);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(({hero,armor})=>{
+  const status=ascStatusRules33627,body=status.body(g,hero);
+  return {round:g.round,health:[g.hp,body.hp],rooted:[status.has(g,'Rooted'),status.has(body,'Rooted')],
+   equipped:g.equipped[hero].Armor,used:body.armorDefense1061?.rounds?.[armor]??null};
+ },{hero,armor});
+ try{
+  const before=await read(owner);
+  expect(before).toEqual({round:3,health:[12,10],rooted:[false,false],equipped:armor,used:null});
+  await finishRound(room);
+  const after={...before,round:4,health:[9,7+reduction],rooted:[true,true],used:3};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('nature-damage-robe-guard',{contentType:'application/json',body:JSON.stringify({before,after,reduction})});
+ }finally{await room.close()}
+});
+
 for(const [multi,hero] of [[false,'Mordren'],[true,'Veyra']])test(`${multi?'Two clients':'Solo'}: EQ135 starting robes guard the first Fire Bomb damage each Round and preserve the receipt`,async({browser},info)=>{
  test.setTimeout(90000);
  const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Lyra']:[hero],keepStartingEquipment:hero,

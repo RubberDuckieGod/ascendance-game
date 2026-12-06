@@ -59,7 +59,7 @@ test('EQ135 guards the first positive Magical or elemental damage and shares its
  const unit=game.heroRuntimeStates.Veyra;
  unit.conditions=['Fireproof'];
  assert.equal(hit(game,1),0);
- assert.equal(R.spellguardUsed1061(game,hero),false);
+ assert.equal(R.magicalArmorUsed1061(game,hero,'EQ135'),false);
  assert.equal(hit(game,3),1,'Fireproof and Spellguard each prevent one');
  assert.equal(hit(game,3,{damageType:'Arcane'}),3,'another qualifying damage type shares the same use');
  assert.equal(R.heroDamage(game,'Mordren',2,{...options,damageType:'Lightning'}),1);
@@ -67,15 +67,35 @@ test('EQ135 guards the first positive Magical or elemental damage and shares its
  const saved=structuredClone(game);
  delete saved.heroRuntimeStates.Veyra.armorDefense1061;
  R.preserveArmorDefense1061(game,saved);
- assert.equal(R.spellguardUsed1061(saved,hero),true);
+ assert.equal(R.magicalArmorUsed1061(saved,hero,'EQ135'),true);
  assert.equal(hit(saved,3),2);
  saved.round++;
  saved.heroRuntimeStates.Veyra.equipmentLoot33612={'eq135:round':saved.round};
  assert.equal(hit(saved,3),2,'typed damage recognizes the old same-Round guard');
  saved.round++;
- assert.equal(R.spellguardUsed1061(saved,hero),false);
+ assert.equal(R.magicalArmorUsed1061(saved,hero,'EQ135'),false);
  assert.equal(hit(saved,3,{damageType:'Cold'}),2);
  saved.round++;
  assert.equal(hit(saved,1,{damageType:'Magical',enemyEffect1061:undefined}),0);
- assert.equal(R.spellguardUsed1061(saved,hero),true);
+ assert.equal(R.magicalArmorUsed1061(saved,hero,'EQ135'),true);
+});
+
+test('EQ096 reduces the first eligible damage by two and keeps its spent use after reload',()=>{
+ const hero='Veyra';
+ const game={partyHeroes:[hero],equipped:{Veyra:{Armor:'EQ096'}},round:3,
+  heroRuntimeStates:{Veyra:{hp:20,maxHp:20,x:0,y:0,conditions:[]}}};
+ const hit=(state,damageType,amount=3,extra={})=>R.heroDamage(state,hero,amount,{damageType,...extra});
+ assert.equal(hit(game,'Physical'),3);
+ assert.equal(hit(game,'Fire',2,{unavoidable:true}),2);
+ assert.equal(R.magicalArmorUsed1061(game,hero,'EQ096'),false);
+ const spirit={enemyEffect1061:{sourceId:'E031',ability:'E031.NaturesWrath'}};
+ assert.equal(hit(game,'Nature',3,spirit),1);
+ assert.equal(R.magicalArmorUsed1061(game,hero,'EQ096'),true);
+ const saved=structuredClone(game);
+ delete saved.heroRuntimeStates.Veyra.armorDefense1061;
+ R.preserveArmorDefense1061(game,saved);
+ assert.equal(hit(saved,'Arcane',2),2);
+ saved.round++;
+ assert.equal(hit(saved,'Lightning',1),0);
+ assert.equal(R.magicalArmorUsed1061(saved,hero,'EQ096'),true);
 });

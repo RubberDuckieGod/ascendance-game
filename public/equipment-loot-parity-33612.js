@@ -532,15 +532,19 @@ function installDefenseHealing(){
  // Apply Equipment protections to every damage source routed through the shared damage function.
  if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions){n=Number(n||0);let s=es(h),txt=String(label||''),hp=heroHp(h);
    if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
-   if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    const status=globalThis.ascStatusRules33627;
    const scopedDamage=status?.currentHeroDamageOptions?.(status.body(G(),h));
    const declaredType=damageOptions?.damageType??scopedDamage?.damageType;
    const canPrevent=damageOptions?.preventDamage??scopedDamage?.preventDamage;
    const unavoidable=damageOptions?.unavoidable??scopedDamage?.unavoidable;
-   if(n>0&&eq(h,'EQ135')&&!declaredType&&canPrevent!==false&&!unavoidable&&!status?.spellguardUsed1061(G(),h)&&
-      /magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){
-    n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.");
+   const robe=G()?.equipped?.[h]?.Armor;
+   // Older effect handlers only pass a label. Typed damage uses the shared resolver.
+   if(n>0&&(robe==='EQ096'||robe==='EQ135')&&!declaredType&&canPrevent!==false&&!unavoidable&&
+      !status?.magicalArmorUsed1061(G(),h,robe)&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&
+      markOnce(h,robe.toLowerCase(),'round')){
+    const runic=robe==='EQ096';
+    n=Math.max(0,n-(runic?2:1));
+    logx(runic?'Runed Battlerobes — Runic Ward: damage reduced by 2.':"Initiate's Robes — Spellguard: damage reduced by 1.");
    }
    if(scopedDamage?.weatheredSource1061===undefined){
     const source=damageOptions?.weatheredSource1061??/hazard|environment|beast|wolf|bear|spider|warg|owlbear/i.test(txt);
