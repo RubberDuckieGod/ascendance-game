@@ -12847,6 +12847,12 @@ for(const multi of [false,true])test(`EN085 native ${multi?'hosted Loot':'solo G
   await expect.poll(()=>read(owner)).toMatchObject({stage:'ready',discard:0,enemy:null,gold:initial.gold});
   if(peer)await expect(peer.locator('#beastEncounterReward1061').getByRole('button')).toHaveCount(0);
   await reload(room,0,{claimTurn:false});
+  const beforeDecline=await read(owner);
+  const castawaysKit=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L173"]');
+  await expect(castawaysKit.getByRole('heading',{name:'Castaway’s Kit',exact:true})).toBeVisible();
+  await castawaysKit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+  await expect(castawaysKit).toHaveCount(0);
+  await expect.poll(()=>read(owner)).toEqual(beforeDecline);
   await panel.getByRole('button',{name:multi?'Draw one source-matched Loot card':'Gain 45 Gold',exact:true}).click();
   const spent={stage:'resolved',discard:1,gold:initial.gold+(multi?0:45),reward:{choice:multi?'loot':'gold'}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(spent);
