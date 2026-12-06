@@ -767,6 +767,7 @@ function activationEnd(g,en,options={}){
   expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});
   expireWandCurseHex(g,en);
   S.expire(en,'end',{source:'LT022',token:en.statusActivation33627?.start});
+  S.expire(en,'end',{source:worldrootRootSource,token:en.statusActivation33627?.start});
   return r;
  }finally{activeEnemyActivations.delete(en)}
 }
@@ -892,7 +893,8 @@ function deferHoldLineDeparture(g,en,move,options={}){
  departures[enemyId]=id;
  if(move.noReactions||num(g.actions)-num(g.attackOnlyActions)<1||!legendaryBastion()?.basicAttackPlan(g,'Aldric',enemyId))return false;
  const pending={id,cardUid:stance.cardUid,enemyId,fromKey:source.key,toKey:move.toKey,move:clone(move),
-  ...(options.trapRolls?{trapRolls:clone(options.trapRolls)}:{})};
+  ...(options.trapRolls?{trapRolls:clone(options.trapRolls)}:{}),
+  ...(options.worldrootRolls?{worldrootRolls:clone(options.worldrootRolls)}:{})};
  (stance.pending??=[]).push(pending);
  options.onHoldLineDeparture?.(pending);
  return true;
@@ -922,7 +924,7 @@ function answerHoldLineDeparture(g,h,{offerId,accept}={},options={}){
  if(waiting&&afterStrike?.key===pending.fromKey){
   const hpBefore=num(afterStrike.en.hp);
   moved=moveUnit(g,{...pending.move,targetUid:pending.enemyId},
-   {...options,trapRolls:pending.trapRolls,forcedMove:{byHero:!!pending.move.forced,attackerId:h}});
+   {...options,trapRolls:pending.trapRolls,worldrootRolls:pending.worldrootRolls,forcedMove:{byHero:!!pending.move.forced,attackerId:h}});
   if(moved){
    log(options,`${afterStrike.en.name} moves to ${g.tiles[pending.toKey].name}.`);
    enemyDamage.push({enemyId:pending.enemyId,hpBefore,hpAfter:num(afterStrike.en.hp),tileBefore:pending.fromKey,
@@ -2393,9 +2395,11 @@ function applyRooted1061(g,en,source,options={}){
  S.recordTemporaryApplication(en,status,{source,wasPresent,round:g.round,token,duration});
  return {status,applied:true,rolls};
 }
+const worldrootRootSource='Worldroot Awakening';
 function entryLoot1061(g,en,options={}){
  const location=find(g,en,false)?.t,caltropsCount=entryTokenCount1061(location,'caltrops'),trapCount=entryTokenCount1061(location,'traps');
- if(!caltropsCount&&!trapCount)return null;
+ const worldrootActive=location?.worldroot3362===true&&!g.campaign?.downtime&&!g.campaign?.campaignEnded;
+ if(!caltropsCount&&!trapCount&&!worldrootActive)return null;
  if(trapCount)location.traps=trapCount-1;
  const caltrops=caltropsCount?caltropsDamage1061(g,en,location,caltropsCount,options):null;
  const defeated=Number(en.hp)<=0;
@@ -2404,7 +2408,10 @@ function entryLoot1061(g,en,options={}){
   trap=defeated||!find(g,en,false)?{status:'Rooted',applied:false,rolls:{}}:applyRooted1061(g,en,'LT022',options);
   log(options,trap.applied?`HUNTING TRAP: ${en.name} gains Rooted until the end of its activation entering ${location.name}.`:`HUNTING TRAP: the token at ${location.name} is spent.`);
  }
- return {caltrops,trap,defeated,stopMovement:!!(caltrops||trap?.applied)};
+ const worldroot=worldrootActive&&!defeated&&find(g,en,false)?
+  applyRooted1061(g,en,worldrootRootSource,{...options,trapRolls:options.worldrootRolls,nextActivation:false}):null;
+ if(worldroot?.applied)log(options,`Worldroot Awakening: ${en.name} gains Rooted until the end of its activation entering ${location.name||location.id}.`);
+ return {caltrops,trap,...(worldroot?{worldroot}:{}),defeated,stopMovement:!!(caltrops||trap?.applied||worldroot?.applied)};
 }
 function recover(g,h,amount,options={}){let n=Math.max(0,num(amount)+buffs(g,h,'recovery'));for(const q of all(g)){const ctx=context(g,q.en,options),r=A.heroRecovery(ctx,normalHero(g,h,options),n);applyPlan(g,q.en,r,options);n=num(r.amount,n)}return Math.max(0,n)}
 function objectiveArmor(g,obj,options={}){let n=0;for(const q of all(g)){const r=A.objectiveDamage(context(g,q.en,{...options,preview:true}),{...obj,amount:0});n=Math.max(n,num(r.armorBonus))}return n}

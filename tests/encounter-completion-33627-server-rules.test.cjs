@@ -2690,6 +2690,53 @@ for(const {severity,roster,item,other,name} of [
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('room Travel draws Warg Hunt and Bear Territory only on their printed Terrain and retains skipped copies',{timeout:25000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-beast-terrain-')),port=await freePort();
+ const scenarios=[
+  {tile:{id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Pass'},order:['EN005','EN014'],expected:'EN014'},
+  {tile:{id:'L047',name:'Merchant Caravan',terrain:'Road',type:'Caravan'},order:['EN014','EN005'],expected:'EN005'},
+  {tile:{id:'L001',name:'Forest Path',terrain:'Forest',type:'Trail'},order:['EN005','EN014'],expected:'EN005'},
+  {tile:{id:'L026',name:'Crystal Cavern',terrain:'Cave',type:'Cavern'},order:['EN005','EN014'],expected:'EN014'},
+  {tile:{id:'L012',name:'Cave Entrance',terrain:'Cave',type:'Cave Entrance'},order:['EN005','EN014'],expected:null},
+ ];
+ for(const [i,{tile,order}] of scenarios.entries()){
+  const state=fixture();
+  state.tiles={'0,0':{...tile,visited:true,revealed:true,enemies:[]}};
+  state.encDeck=order.map(id=>({...regionalEncounterCards.catalog(state).find(card=>card.id===id),uid:id+'-physical',fixedSeverity:2}));
+  state.encDiscard=[];state.activeEncounter320=null;
+  fs.writeFileSync(path.join(dir,`BEAST-TERRAIN-${i}.json`),JSON.stringify({state:{game:state,adventureStarted32723:true}}));
+ }
+ let child;
+ try{
+  child=await start(dir,port,{confirmListeningChild:true});
+  for(const [i,{tile,order,expected}] of scenarios.entries())await t.test(tile.name,async()=>{
+   const room=`BEAST-TERRAIN-${i}`,file=path.join(dir,room+'.json');
+   const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');
+   try{
+    for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+    const claimed=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+    assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+    const before=read();
+    const drawn=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+    if(expected){
+     assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+     assert.equal(drawn.data.result.pending.card.uid,expected+'-physical');
+    }else{
+     assert.equal(drawn.type,'EXPLORATION_COMMAND_REJECTED');
+     assert.match(drawn.data.reason,/No eligible Travel Encounter/);
+     assert.deepEqual(read(),before);
+    }
+    const remaining=order.filter(id=>id!==expected).map(id=>id+'-physical');
+    for(const state of [read(),(await peer.canonical()).data.game]){
+     assert.deepEqual(state.encDeck.map(card=>card.uid),remaining);
+     assert.deepEqual(state.encDiscard,[]);
+    }
+   }finally{actor.close();peer.close();}
+  });
+ }finally{await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 for(const [trophy,name] of [['LT088','Cave Bear Paw'],['LT082','Thick Beast Hide']])test(`Bear Territory room draws one physical ${name} after both enemies and saves the owner’s choice exactly once`,{timeout:25000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-bear-territory-'));
  const port=await freePort(),room='BEAR-TERRITORY-LOOT',sockets=[];

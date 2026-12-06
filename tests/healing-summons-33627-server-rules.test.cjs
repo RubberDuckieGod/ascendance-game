@@ -81,20 +81,64 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
  }
  return g;
 }
-function rousingVerseFixture(g){
+function rousingVerseFixture(g,kind){
   g.activeHero='Cassian';g.partyHeroes=['Cassian','Aldric'];g.levels.Cassian=3;g.xp.Cassian=500;
   g.inventory.Cassian=[];g.equipped.Cassian={Accessory:[]};
   g.heroRuntimeStates.Cassian={hp:5,maxHp:9,actions:3,x:0,y:0,conditions:[],deck:[],discard:[],
    hand:['song-one','song-two'].map(uid=>({id:'H008-012',uid,name:'Song of Rest',cost:1,category:'Support',speed:'Action'}))};
   g.heroDeck=['draw-first','draw-second','deck-bottom'].map(uid=>({id:'H001-001',uid,name:'Aldric’s card'}));
+  if(kind==='distracting-tune'){
+   g.levels.Cassian=1;g.xp.Cassian=0;
+   g.heroRuntimeStates.Cassian.hand=[0,1].map(copy=>({id:'H008-010',uid:`H008-010-${copy}`,name:'Distracting Tune',cost:1,category:'Support',speed:'Action'}));
+   const goblin=(name,conditions=[])=>({id:'E001',name,hp:7,maxHp:7,conditions});
+   g.tiles['0,0'].enemies=[goblin('First'),goblin('Second'),goblin('Concealed',['Hidden'])];
+   g.tiles['1,0'].enemies=[goblin('Adjacent')];
+  }
 }
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
+
+test('H008-010 Distracting Tune authenticates a single local target and publishes only its time-bounded Weakened effect',{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),W=require('../public/enemy-world-v1074.js'),S=W.S;
+ const r=await room({rousingVerse:'distracting-tune'}),file=path.join(r.dir,r.name+'.json');
+ try{
+  const read=async()=>(await r.b.canonical()).data.game,before=await read();
+  const targets=W.all(before),id=name=>targets.find(row=>row.en.name===name).uid;
+  assert.deepEqual(R.distractingTuneTargets1061(before).map(row=>row.uid),[id('First'),id('Second')]);
+  const command={id:'distracting-tune-second',cardId:'H008-010',cardUid:'H008-010-1',enemyId:id('Second'),verseHero:'Aldric'};
+  for(const enemyId of [id('Adjacent'),id('Concealed')]){
+   const denied=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...command,enemyId});
+   assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/visible Enemy/);
+  }
+  assert.equal((await r.b.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...command,hero:'Cassian'})).type,'MECHANICS_COMMAND_REJECTED');
+  const witness=game=>({actions:R.body(game,'Cassian').actions,hand:uids(R.body(game,'Cassian').hand),discard:uids(R.body(game,'Cassian').discard),
+   enemies:W.all(game).map(({en})=>[en.name,en.hp,S.has(en,'Weakened')]),inspired:S.has(game,'Inspired')});
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const denied=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',command);
+   assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/save/);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(witness(await read()),witness(before));
+  const played=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',command);
+  assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+  assert.equal(played.data.result.weakened,true);assert.equal(played.data.result.enemyId,command.enemyId);
+  const peer=await read(),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  const expected={...witness(before),actions:R.body(before,'Cassian').actions-1,hand:['H008-010-0'],discard:[command.cardUid],inspired:true,
+   enemies:targets.map(({en})=>[en.name,en.hp,en.name==='Second'])};
+  assert.deepEqual(witness(peer),expected);assert.deepEqual(witness(saved),expected);
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',command)).data.duplicate,true);
+  assert.deepEqual(witness(await read()),expected);
+  const enemy=W.find(saved,command.enemyId).en;
+  assert.equal(enemy.statusDurations33628.Weakened.sources[0].duration,'Until the end of its next activation.');
+  S.start(enemy,{round:2,token:'next-activation'});assert.equal(S.has(enemy,'Weakened'),true);
+  S.end(enemy,{round:2,token:'next-activation'});assert.equal(S.has(enemy,'Weakened'),false);
+ }finally{await r.close()}
+});
 
 test('Song of Rest authenticates Rousing Verse just for its recipient and preserves both paid and drawn physical cards',{timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),S=require('../public/status-rules-33627.js'),r=await room({rousingVerse:true});

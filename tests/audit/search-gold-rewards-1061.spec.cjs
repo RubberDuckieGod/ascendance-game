@@ -132,7 +132,7 @@ for(const multi of [false,true])for(const choice of ['gold','encounter'])test(
  }finally{await Promise.allSettled([first.close(),second?.close()]);}
 });
 
-for(const multi of [false,true])for(const award of ['Gain 30 Gold','Draw Common Equipment'])test(
+for(const multi of [false,true])for(const award of ['gold','common','rare'])test(
  `SD017 ${multi?'hosted':'solo'} Old Battlefield Spoils keeps the paid Search on Cancel and settles ${award}`,
  async({browser},info)=>{
  const first=await browser.newContext(),second=multi?await browser.newContext():null;
@@ -153,11 +153,11 @@ for(const multi of [false,true])for(const award of ['Gain 30 Gold','Draw Common 
   owner.on('websocket',socket=>{
    for(const event of ['framesent','framereceived'])socket.on(event,({payload})=>{
     const message=JSON.parse(String(payload));
-    if(message.type==='EXPLORATION_COMMAND'||message.type==='EXPLORATION_COMMAND_ACK')
-     packets.push({event,type:message.type,op:message.data?.op,id:message.data?.id});
+   if(message.type==='EXPLORATION_COMMAND'||message.type==='EXPLORATION_COMMAND_ACK')
+     packets.push({event,type:message.type,op:message.data?.op,id:message.data?.id,reward:message.data?.result?.oldBattlefieldSpoils1061});
    });
   });
-  await owner.evaluate(multi=>{
+  await owner.evaluate(({multi,award})=>{
    function seed(){
     Object.assign(g.tiles['0,0'],{id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins'],
      edges:{N:true},searchCount:0,searchLimit:1,visited:true,revealed:true,revealResolved:true,enemies:[],
@@ -168,14 +168,14 @@ for(const multi of [false,true])for(const award of ['Gain 30 Gold','Draw Common 
     if(!printed)throw Error('Missing the printed Old Battlefield Spoils Search.');
     g.searchDeck=[{...structuredClone(printed),uid:'spoils-search-copy'}];g.partySearchDiscard1058=[];
     g.gold=25;delete g.goldLedger1067;g.inventory.Rowan=[];
-    g.equipmentDecks={Common:['EQ002'],Uncommon:[],Rare:['EQ005'],Epic:[],Legendary:[],
+    g.equipmentDecks={Common:award==='rare'?[]:['EQ002'],Uncommon:[],Rare:award==='common'?[]:['EQ005'],Epic:[],Legendary:[],
      'Legendary Artifact':[],'Mythic Artifact':[]};
    }
    if(multi){const before=init;init=function(){const result=before.apply(this,arguments);seed();return result;};}
    init('Q003',multi?['Rowan','Aldric']:['Rowan']);
    if(!multi){lobbySetMultiplayerControls('local','','Rowan');seed();Object.assign(runtimeHeroState('Rowan'),{actions:1,x:0,y:0});}
    lobbyClose();render();
-  },multi);
+  },{multi,award});
   if(multi){
    await connect(owner,room,'Rowan',true);await connect(peer,room,'Aldric',false);
    for(const player of players)await player.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
@@ -187,7 +187,7 @@ for(const multi of [false,true])for(const award of ['Gain 30 Gold','Draw Common 
   }
   const physical={id:'SD017',uid:'spoils-search-copy'},initial=await read(owner);
   expect(initial).toMatchObject({gold:25,pending:null,deck:[physical],discard:[],searchCount:0,encounter:null,
-   common:['EQ002'],rare:['EQ005'],held:[]});
+   common:award==='rare'?[]:['EQ002'],rare:award==='common'?[]:['EQ005'],held:[]});
   expect(initial.actions).toBeGreaterThan(0);
   await owner.locator('#search').click();
   const reserved={...initial,actions:initial.actions-1,pending:physical,deck:[]};
@@ -195,7 +195,7 @@ for(const multi of [false,true])for(const award of ['Gain 30 Gold','Draw Common 
   await owner.locator('#resolveSearch').click();
   const picker=owner.getByRole('dialog',{name:'Old Battlefield Spoils',exact:true});
   await expect(picker.getByRole('button',{name:'Gain 30 Gold',exact:true})).toBeVisible();
-  await expect(picker.getByRole('button',{name:'Draw Common Equipment',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Draw 1 Equipment card',exact:true})).toBeVisible();
   if(peer)await expect(peer.getByRole('dialog',{name:'Old Battlefield Spoils',exact:true})).toHaveCount(0);
   await picker.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect(picker).toBeHidden();
@@ -203,22 +203,29 @@ for(const multi of [false,true])for(const award of ['Gain 30 Gold','Draw Common 
   const terminal=()=>packets.filter(packet=>packet.event==='framesent'&&['SEARCH_RESOLVE','SEARCH_CANCEL'].includes(packet.op));
   expect(terminal()).toEqual([]);
   await owner.locator('#resolveSearch').click();
-  await picker.getByRole('button',{name:award,exact:true}).click();
-  const equipment=award==='Draw Common Equipment';
-  // The established SD017 reducer returns the settled Search card to its deck.
-  const expected={...reserved,pending:null,deck:[physical],searchCount:1,
-   gold:equipment?25:55,common:equipment?[]:['EQ002'],held:equipment?[{id:'EQ002',qty:1}]:[]};
+  await picker.getByRole('button',{name:award==='gold'?'Gain 30 Gold':'Draw 1 Equipment card',exact:true}).click();
+  const expected={...reserved,pending:null,deck:[],discard:[physical],searchCount:1,
+   gold:award==='gold'?55:25,common:award==='common'?[]:initial.common,held:award==='common'?[{id:'EQ002',qty:1}]:[]};
   await expect.poll(()=>read(owner)).toEqual(expected);
+  if(award==='rare')await expect.poll(()=>owner.evaluate(()=>g.adventureLog?.some(line=>line.includes("drew Knight's Longsword")))).toBe(true);
   if(peer){
-   await expect.poll(()=>read(peer)).toMatchObject({gold:expected.gold,deck:expected.deck,discard:[],searchCount:1,
+   await expect.poll(()=>read(peer)).toMatchObject({gold:expected.gold,deck:expected.deck,discard:expected.discard,searchCount:1,
     common:expected.common,rare:expected.rare,held:expected.held,pending:null,encounter:null});
    const [committed]=terminal();
    expect(terminal()).toHaveLength(1);expect(committed).toMatchObject({op:'SEARCH_RESOLVE'});
-   expect(packets).toContainEqual({event:'framereceived',type:'EXPLORATION_COMMAND_ACK',op:'SEARCH_RESOLVE',id:committed.id});
+   const reward=award==='gold'?{gold:30}:{drawn:award==='common'?'EQ002':'EQ005',kept:award==='common'};
+   expect(packets).toContainEqual({event:'framereceived',type:'EXPLORATION_COMMAND_ACK',op:'SEARCH_RESOLVE',id:committed.id,reward});
+   if(award==='rare'){
+    const saved=await first.newPage();
+    await owner.close();await saved.goto('/');await saved.waitForFunction(()=>window.ascRoomTurn33618);
+    await connect(saved,room,'Rowan',false);
+    await saved.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1');
+    await expect.poll(()=>read(saved)).toMatchObject({gold:25,pending:null,searchCount:1,rare:['EQ005'],held:[],discard:[physical]});
+   }
   }
   expect(native).toEqual([]);
   await info.attach('old-battlefield-spoils-current-choice',{contentType:'application/json',
-   body:JSON.stringify({reserved,after:await read(owner),peer:peer?await read(peer):null,packets})});
+   body:JSON.stringify({reserved,after:owner.isClosed()?expected:await read(owner),peer:peer?await read(peer):null,packets})});
  }catch(error){
   const views=await Promise.all(players.map(page=>read(page).catch(()=>null)));
   await info.attach('old-battlefield-spoils-current-choice',{contentType:'application/json',body:JSON.stringify({views,packets,native})});

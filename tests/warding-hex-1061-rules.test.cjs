@@ -113,9 +113,10 @@ for(const mode of ['accepted','declined','blocked by Ward'])test(`the actual sol
   key:(x,y)=>`${x},${y}`,ascBattlefieldSupport1071:require('../public/battlefield-support-v1071.js'),
   heroCurrentHp:id=>S.body(game,id).hp,effAttack:en=>en.attack-Number(S.has(en,'Weakened')),
   options:()=>({}),suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,
-  ascHealingSummonsRules33627:{sanctuaryArmor:()=>0},enemyAttackValue322:()=>ctx.enemyAttack.attack,
+  ascHealingSummonsRules33627:{sanctuaryArmor:()=>0,divineShieldOffer1061:require('../public/healing-summons-rules-33627.js').divineShieldOffer1061},enemyAttackValue322:()=>ctx.enemyAttack.attack,
   enemyArmorIgnore322:()=>0,heroArmorValue:()=>1,knightsLongswordRedirect1061:()=>null,
-  arcaneBarrierChoice1061:()=>null,aldricDefenses1061:(_en,_die,_attack,armor)=>({armor:armor(0),picks:[]}),
+  arcaneBarrierChoice1061:()=>null,unyieldingStandRedirect1061:()=>false,
+  aldricDefenses1061:(_en,_die,_attack,armor)=>({armor:armor(0),picks:[]}),
   sanctuaryReduce:(_hero,damage)=>damage,seraphineIntercession:(_hero,damage)=>damage,
   resolvedHeroDamage(en,_position,target,amount){
    hits.push({hero:target.id,amount,weakened:S.has(en,'Weakened')});
@@ -125,6 +126,7 @@ for(const mode of ['accepted','declined','blocked by Ward'])test(`the actual sol
  });
  vm.runInContext('Math.random=()=>0.5;'+slice(enemyRuntime,'async function resolveAttack(','async function knightsLongswordRedirect1061('),ctx);
  const resolution=ctx.resolveAttack(enemy,{id:'Aldric',name:'Aldric',x:0,y:0});
+ await new Promise(resolve=>setImmediate(resolve));
  assert.equal(choices.length,1);assert.deepEqual(hits,[]);
  assert.equal(unit.actions,2);assert.equal(game.hp,10);
  choices[0].resolve(mode!=='declined');await resolution;

@@ -18,7 +18,7 @@ const CARDS={
  'H010-015':{hero:'Mira',name:'Grapple Launcher',cost:1},
  'H010-020':{hero:'Mira',name:'Grand Invention',cost:3},'H010-016':{hero:'Mira',name:'Rocket Boots',cost:1},'H010-019':{hero:'Mira',name:'Master Engineer',cost:2},'H010-009':{hero:'Mira',name:'Deploy Turret',cost:2},'H010-011':{hero:'Mira',name:'Emergency Repair',cost:1},
  'H003-012':{hero:'Elara',name:'Bless',cost:1},'H003-013':{hero:'Elara',name:'Prayer of Restoration',cost:1},'H003-014':{hero:'Elara',name:'Divine Communion',cost:2},
- 'H008-012':{hero:'Cassian',name:'Song of Rest',cost:1},
+ 'H008-010':{hero:'Cassian',name:'Distracting Tune',cost:1},'H008-012':{hero:'Cassian',name:'Song of Rest',cost:1},
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
  'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1},
  'H016-011':{hero:'Asha',name:'Ancestor’s Blessing',cost:1},
@@ -180,6 +180,17 @@ const elaraDefenses={
  'H003-009':{name:'Sanctuary',option:'shelter',cost:1,targets:2},
  'H003-011':{name:'Aegis of the Dawn',option:'aegis',cost:2,targets:1},
 };
+const divineShield1061=Object.freeze({hero:'Elara',cardId:'H003-007',cost:1,armor:2});
+function divineShieldOffer1061(g,defender,cardUid){
+ const rule=divineShield1061,unit=body(g,rule.hero),S=enemyRules1074().S;
+ const tileKey=key(position(g,rule.hero));
+ if(!alive(g,rule.hero)||!alive(g,defender)||!g.tiles?.[tileKey]||key(position(g,defender))!==tileKey||
+    !S.canEnemyTarget(g,defender)||S.actionError(unit,{duringTurn:false})||
+    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<rule.cost)return null;
+ const card=unit.hand?.find(card=>card.id===rule.cardId&&card.speed==='Reaction'&&card.cost===rule.cost&&
+  typeof card.uid==='string'&&card.uid&&(!cardUid||card.uid===cardUid));
+ return card?{card,defender,tileKey,armor:rule.armor,owner:rule.hero,label:card.name}:null;
+}
 function elaraDefenseCard(g,id){
  const h='Elara',unit=body(g,h),S=enemyRules1074().S;
  const rule=elaraDefenses[id];
@@ -307,17 +318,22 @@ function previewBase(g,h,args={}){
   return {card:hand[index],index,cost,targetHero:args.targetHero,condition};
  }
  const options=choices(g,h,args.cardId),originKey=key(position(g,h));
- if(args.cardId==='H008-012'){
+ if(['H008-010','H008-012'].includes(args.cardId)){
   const card=hand[index],tile=g.tiles?.[originKey],turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
   if(turnHero!==h||g.passedHeroes32521?.[h]||g.campaign?.campaignEnded||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)
-   return {error:'Play Song of Rest during Cassian’s own turn in his Location.'};
-  if(!args.cardUid||args.cardUid.length>200||hand.filter(held=>held.uid===args.cardUid).length!==1||(card.speed??'Action')!=='Action'||Number(card.cost??1)!==1)
-   return {error:'Choose the exact Song of Rest card in your hand.'};
-  const recipients=options.heroes.filter(who=>!enemyRules1074().S.offBoard(body(g,who)));
+   return {error:`Play ${authored.name} during Cassian’s own turn in his Location.`};
+  if(!args.cardUid||args.cardUid.length>200||hand.filter(held=>held.uid===args.cardUid).length!==1||(card.speed??'Action')!=='Action'||Number(card.cost??authored.cost)!==authored.cost)
+   return {error:`Choose the exact ${authored.name} card in your hand.`};
+  const plan={card,index,cost,verseHero:args.verseHero??null};
+  if(args.cardId==='H008-010'){
+   const targets=distractingTuneTargets1061(g).filter(row=>row.uid===args.enemyId);
+   if(targets.length!==1)return {error:'Choose one visible Enemy in Cassian’s Location.'};
+   plan.target=targets[0];
+  }else plan.recipients=options.heroes.filter(who=>!enemyRules1074().S.offBoard(body(g,who)));
   const verseTargets=rousingVerseTargets1061(g);
   if(verseTargets.length?!verseTargets.includes(args.verseHero):args.verseHero!=null)
    return {error:'Choose another living Hero in Cassian’s Location for Rousing Verse.'};
-  return {card,index,cost,recipients,verseHero:args.verseHero??null};
+  return plan;
  }
  if(args.cardId==='H003-012'){
   const card=hand[index],tile=g.tiles?.[originKey],turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
@@ -464,6 +480,12 @@ function createOpeningTargets(g){
  const W=enemyRules1074(),origin=key(position(g,'Lyra'));
  return origin?W.all(g).filter(row=>row.key===origin&&Number(row.en.hp)>0&&!W.S.isConcealed(row.en)):[];
 }
+function distractingTuneTargets1061(g){
+ const world=enemyRules1074(),tile=g.tiles?.[key(position(g,'Cassian'))];
+ if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return [];
+ return (tile.enemies||[]).filter(enemy=>Number(enemy.hp)>0&&!world.S.isConcealed(enemy)&&!world.S.offBoard(enemy))
+  .map(en=>({en,uid:world.uid(g,en)}));
+}
 function supportCardPayment(g,h,args){
  const spec=CARDS[args.cardId],turn=g.roomAuthority3300,b=body(g,h),z=zones(g,h);
  if(spec.hero!==h||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
@@ -529,6 +551,20 @@ function playCreateOpening(g,h,args,context){
  const drawn=b.stealth||S.has(b,'Stealth')?draw(g,h,1,context):0;
  (z.owner[z.discard]??=[]).push(card);
  return {cardId:card.id,cardUid:card.uid,cost,enemyId:uid,exposed,drawn,enemyChanged1074:true};
+}
+function applyDistractingTune1061(g,target,context){
+ const {en,uid}=target,W=enemyRules1074(),S=W.S,status='Weakened',random=context.random||Math.random;
+ const enemyContext=W.context(g,en,{statusHarmful:S.isHarmful(status),randomRoll:1+Math.floor(random()*6)});
+ const protection=W.A.statusApplication(enemyContext,enemyContext.enemy,status);
+ W.applyPlan(g,en,protection,context);
+ const weakened=protection.allowed&&S.application(en,status,{random}).allowed;
+ if(weakened){
+  const wasPresent=S.has(en,status);
+  if(!wasPresent)(en.conditions??=[]).push(status);
+  S.recordTemporaryApplication(en,status,{source:'H008-010',round:g.round,wasPresent,duration:'Until the end of its next activation.'});
+  log(g,`Distracting Tune: ${en.name} gains Weakened until the end of its next activation.`,context);
+ }
+ return {enemyId:uid,weakened,enemyChanged1074:true};
 }
 function applyPredatorsMark(g,plan,context){
  const W=enemyRules1074(),S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
@@ -1529,6 +1565,11 @@ function playCard(g,h,args={},context={}){
   const awaitingVerse=applyRousingVerse1061(g,plan.verseHero,card,context);
   return finish({cardId:args.cardId,cardUid:card.uid,cost:plan.cost,healed,awaitingVerse,pendingChoices:passiveChoices(g,h).length>0});
  }
+ if(args.cardId==='H008-010'){
+  const effect=applyDistractingTune1061(g,plan.target,context);
+  const awaitingVerse=applyRousingVerse1061(g,plan.verseHero,card,context);
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,...effect,awaitingVerse,pendingChoices:passiveChoices(g,h).length>0});
+ }
  if(args.cardId==='H003-012'){
   for(const target of plan.targets)if(grant(g,target,'Inspired',context,h))log(g,`Bless: ${target} gains Inspired.`,context);
   const drawn=plan.drawOnConsecrated?draw(g,h,1,context):0;
@@ -1694,5 +1735,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

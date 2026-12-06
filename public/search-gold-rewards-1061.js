@@ -1,9 +1,10 @@
 /* Search rewards and their printed Encounter Deck inspections. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
- const api=factory(()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627);
+ const api=factory(()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627,
+  ()=>node?require('./first-visit-rules-v1061.js'):root.ascFirstVisit1061);
  if(node)module.exports=api;else root.ascSearchGoldRewards1061=api;
-})(globalThis,locationRules=>{
+})(globalThis,(locationRules,firstVisit)=>{
 'use strict';
 const cards=Object.freeze({
  SD002:{name:'Forgotten Coin Purse',gold:15,loot:0,eligible:['Any']},
@@ -26,8 +27,27 @@ const ancientOrRuins=new Set('L005 L011 L017 L032 L035 L039 L060 L063 L072 L082 
 const sacred=new Set('L014 L059 L067 L079 L083 L107 L113 L123 L129 L142 L145 L153 L154 L155 L166 L188 L204'.split(' '));
 const handles=id=>Object.hasOwn(cards,id);
 const beforeTravel=id=>cards[id]?.beforeTravel===true;
-const discardsSearch=id=>id==='SD025'||id==='SD041';
+const discardsSearch=id=>id===spoilsId||id==='SD025'||id==='SD041';
 const words=(...fields)=>new Set(fields.flat().filter(Boolean).flatMap(field=>String(field).split(';')).map(word=>word.trim().toLowerCase()));
+const spoilsId='SD017';
+const spoilsEligible=tile=>{
+ const traits=words(tile?.terrain,tile?.type,tile?.traits,tile?.keywords,tile?.poi,tile?.resources);
+ return ['battlefield','plains','ruins'].some(term=>traits.has(term));
+};
+const spoilsChoice=choice=>choice==='gold'||choice==='equipment';
+function awardSpoils(game,hero,choice,random=Math.random){
+ if(!spoilsChoice(choice))return null;
+ if(choice==='gold'){
+  game.gold=Number(game.gold||0)+30;
+  return {gold:30};
+ }
+ const stock=firstVisit().ordinaryRewardEquipment(game);
+ const selected=stock.length?stock[Math.floor(random()*stock.length)]:null;
+ if(!selected)return {drawn:null,kept:false};
+ const kept=selected.rarity==='Common';
+ if(kept)firstVisit().drawRewardEquipment(game,hero,()=>0,[selected]);
+ return {drawn:selected.id,kept};
+}
 function eligible(id,tile){
  if(!handles(id)||!tile)return false;
  const traits=words(tile.terrain,tile.type,tile.traits,tile.keywords,tile.poi,tile.resources);
@@ -86,5 +106,6 @@ function drawHeroCards(g,id,draw){
  if(id!=='SD099'||g.campaign?.activeEvent!=='WE004')return null;
  return (g.partyHeroes??[]).map(hero=>({hero,drawn:draw(hero)}));
 }
-return {handles,beforeTravel,discardsSearch,eligible,inspect,applyInspection,plan,award,drawHeroCards};
+return {handles,beforeTravel,discardsSearch,eligible,inspect,applyInspection,plan,award,drawHeroCards,
+ spoilsId,spoilsEligible,spoilsChoice,awardSpoils};
 });

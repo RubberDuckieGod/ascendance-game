@@ -139,7 +139,13 @@ function goldIngotFixture() {
  return game;
 }
 
-for(const spec of earlyMasterForge)test(`${spec.id} room settles the printed Tier III Master Forge craft and persists on restart`,{timeout:20000},async()=>{
+const additionalMasterForge=[
+ {id:'CR056',result:'EQ092',baseGold:105,gold:100,time:6,mastery:4,rarity:'Rare',
+  materials:[['LT039','Steel Ingot',5],['LT100','Dwarven Steel Bar',1],['LT051','Fine Leather',2]]},
+ {id:'CR041',result:'EQ011',baseGold:170,gold:165,time:7,mastery:7,rarity:'Epic',tier:'IV',
+  materials:[['LT039','Steel Ingot',5],['LT100','Dwarven Steel Bar',1],['LT078','Captain Crest',1]]},
+];
+for(const spec of [...earlyMasterForge,...additionalMasterForge])test(`${spec.id} room settles the printed Tier ${spec.tier??'III'} Master Forge craft and persists on restart`,{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-early-master-forge-')),players=[];
  let host;
  try{
@@ -152,13 +158,14 @@ for(const spec of earlyMasterForge)test(`${spec.id} room settles the printed Tie
   game.gold=spec.baseGold+13;
   const materials=spec.materials.map(([id,,qty])=>[id,qty]);
   game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
-  game.equipmentDecks.Rare=['EQ009','EQ023',spec.result];
+  const {rarity}=spec,tier=spec.tier??'III';
+  game.equipmentDecks[rarity]=[...(rarity==='Rare'?['EQ009','EQ023']:['EQ019','EQ026']),spec.result];
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
   const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');players.push(aldric,lyra);
   const initial=(await aldric.state()).data.game,recipe=legacy.recipe(spec.id);
   assert.deepEqual([recipe.tool,recipe.actions,recipe.gold,recipe.tier,recipe.resultId],
-   ['Master Forge',spec.time,spec.baseGold,'III',spec.result]);
+   ['Master Forge',spec.time,spec.baseGold,tier,spec.result]);
   assert.deepEqual(recipe.materials.map(({id,name,qty})=>[id,name,qty]),spec.materials);
   const token=legacy.token(initial),craft={id:`forge-${spec.id}`,token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id};
   assert.match((await aldric.command({...craft,id:'before-activity'})).data.reason,/Choose Craft/);
@@ -166,12 +173,12 @@ for(const spec of earlyMasterForge)test(`${spec.id} room settles the printed Tie
   const before=(await aldric.state()).data.game;
   for(const [mutate,error] of [
    [trial=>{trial.campaign.facilityChanges={L089:{disabled:['Master Forge']}}},/Requires Master Forge/],
-   [trial=>{trial.campaign.professionMastery3280.Blacksmithing--},/Blacksmithing Tier III/],
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing--},new RegExp(`Blacksmithing Tier ${tier}`)],
    [trial=>{trial.gold=spec.gold-1},/Gold/],
    [trial=>{
-    const deck=trial.equipmentDecks.Rare,id=deck.splice(deck.indexOf(spec.result),1)[0];
+    const deck=trial.equipmentDecks[rarity],id=deck.splice(deck.indexOf(spec.result),1)[0];
     trial.inventory.Lyra.push({key:`equipment:${id}`,kind:'equipment',id,qty:1});
-   },/party already has the only printed|available card in the Rare Equipment Deck/],
+   },new RegExp(`party already has the only printed|available card in the ${rarity} Equipment Deck`)],
   ]){
    const trial=structuredClone(before);
    mutate(trial);
@@ -206,7 +213,7 @@ for(const spec of earlyMasterForge)test(`${spec.id} room settles the printed Tie
    assert.deepEqual(settled.equipped,before.equipped);
    assert.deepEqual(settled.inventory.Aldric,[{key:`equipment:${spec.result}`,kind:'equipment',id:spec.result,qty:1}]);
    assert.deepEqual(settled.inventory.Lyra,before.inventory.Lyra);
-   assert.deepEqual(settled.equipmentDecks.Rare,before.equipmentDecks.Rare.filter(id=>id!==spec.result));
+   assert.deepEqual(settled.equipmentDecks[rarity],before.equipmentDecks[rarity].filter(id=>id!==spec.result));
    assert.deepEqual(settled.lootDeck,before.lootDeck);
    assert.deepEqual(settled.lootDiscard,materials.flatMap(([id,qty])=>Array(qty).fill(id)));
   }
@@ -912,20 +919,24 @@ test('CR025 room spends one Blessed Silver and transfers one stocked Blessed Mor
  }
 });
 
-for(const [recipeId,name,equipmentId,gold,materials] of [
+for(const [recipeId,name,equipmentId,gold,materials,rarity='Rare',tier='III',time=5] of [
  ['CR034','Sunhammer','EQ115',100,[['LT039',3],['LT070',2],['LT059',2]]],
  ['CR055','Blessed Chain','EQ089',90,[['LT039',3],['LT070',2],['LT068',1]]],
-])test(`${recipeId} ${name} spends the printed inputs for one stocked Rare copy at the hosted Sacred Forge`, {timeout:20000}, async () => {
+ ['CR040','Hammer of Justice','EQ026',165,[['LT039',3],['LT070',2],['LT068',1],['LT102',1]],'Epic','IV',6],
+])test(`${recipeId} ${name} spends the printed inputs for one stocked ${rarity} copy at the hosted Sacred Forge`, {timeout:20000}, async () => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-sacred-forge-armor-')),players=[];
  let host;
  try {
   const game=blessedMorningstarFixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
   const recipe=legacy.recipe(recipeId);
   assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId],
-   ['Blacksmithing','III','Sacred Forge',5,gold,equipmentId]);
+   ['Blacksmithing',tier,'Sacred Forge',time,gold,equipmentId]);
   assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),materials);
   game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
-  game.equipmentDecks.Rare=['EQ005',equipmentId,'EQ026'];
+  if(rarity==='Epic')game.equipmentDecks.Rare=['EQ005','EQ024'];
+  const sentinels=rarity==='Rare'?['EQ005','EQ026']:['EQ019','EQ025'];
+  game.equipmentDecks[rarity]=[sentinels[0],equipmentId,sentinels[1]];
+  game.campaign.professionMastery3280.Blacksmithing=tier==='IV'?7:4;
   game.lootDeck=['LT039','LT070','LT015'];
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
@@ -934,8 +945,8 @@ for(const [recipeId,name,equipmentId,gold,materials] of [
   assert.equal(firstVisit.sacredForgeDiscovered(before),true);
   const command={id:recipeId+'-sacred-forge',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId,craftSite:'L107',token:legacy.token(before)};
   for(const [alter,error] of [
-   [trial=>{trial.campaign.professionMastery3280.Blacksmithing=2;},/Tier III/],
-   [trial=>{trial.equipmentDecks.Rare.splice(1,1);},/available card in the Rare Equipment Deck/],
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing--;},new RegExp(`Tier ${tier}`)],
+   [trial=>{trial.equipmentDecks[rarity].splice(1,1);},new RegExp(`available card in the ${rarity} Equipment Deck`)],
   ]) {
    const trial=structuredClone(before);alter(trial);
    const unchanged=structuredClone(trial);
@@ -967,7 +978,7 @@ for(const [recipeId,name,equipmentId,gold,materials] of [
    assert.equal(state.actions,before.actions);
    assert.deepEqual(state.inventory.Aldric,[{key:'equipment:'+equipmentId,kind:'equipment',id:equipmentId,qty:1}]);
    assert.deepEqual(state.inventory.Lyra,before.inventory.Lyra);
-   assert.deepEqual(state.equipmentDecks.Rare,['EQ005','EQ026']);
+   assert.deepEqual(state.equipmentDecks[rarity],sentinels);
    assert.deepEqual(state.lootDeck,before.lootDeck);
    assert.deepEqual(state.lootDiscard,[...before.lootDiscard,...materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
   }

@@ -73,6 +73,58 @@ async function nativeRoom(browser,hero,id,configure=null,configuration=null,gues
  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
  return {pages,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
+function distractingTuneFixture(){
+ const actor=runtimeHeroState('Cassian'),copies=buildHeroRuntimeDeck('Cassian').filter(card=>card.id==='H008-010').sort((a,b)=>a.uid.localeCompare(b.uid));
+ if(copies.length!==2||new Set(copies.map(card=>card.uid)).size!==2)throw Error('Distracting Tune requires both physical authored copies.');
+ actor.hand=copies;actor.deck=[];actor.discard=[];delete actor.supportInnateRound;
+ g.levels.Cassian=1;g.xp.Cassian=0;g.conditions=[];g.inspired=false;
+ const concealed=encounterEnemy320('E004');concealed.conditions=['Hidden'];
+ g.tiles['0,0'].enemies=[encounterEnemy320('E001'),encounterEnemy320('E002'),concealed];
+ g.tiles['1,0'].enemies=[encounterEnemy320('E003')];
+ render();
+}
+function distractingTuneView(){
+ const actor=runtimeHeroState('Cassian');
+ return {actions:heroActionCount('Cassian'),held:actor.hand.map(card=>card.uid),spent:actor.discard.map(card=>card.uid),inspired:heroHasCondition('Aldric','Inspired'),
+  enemies:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({key,name:enemy.name,hp:enemy.hp,
+   weakened:ascStatusRules33627.has(enemy,'Weakened'),duration:enemy.statusDurations33628?.Weakened?.sources?.find(source=>source.source==='H008-010')?.duration??null})))};
+}
+for(const hosted of [false,true])test(`H008-010 Distracting Tune ${hosted?'hosted two clients':'solo'} selects named local Enemies with both physical copies`,async({browser,page})=>{
+ test.setTimeout(60000);
+ const room=hosted?await nativeRoom(browser,'Cassian','H008-010',distractingTuneFixture):null;
+ if(!room){await solo(page,'Cassian','H008-010');await page.evaluate(distractingTuneFixture)}
+ const players=room?.pages??[page],[cassian,aldric]=players,native=[];
+ for(const player of players)player.on('dialog',dialog=>{native.push(dialog.message());void dialog.dismiss()});
+ const tune=cassian.locator('#runtimeHeroHand').getByRole('button',{name:/^Distracting Tune\b/});
+ const enemy=cassian.getByRole('dialog',{name:'Distracting Tune: choose an Enemy in Cassian’s Location',exact:true});
+ const verse=cassian.getByRole('dialog',{name:'Rousing Verse: choose another Hero in Cassian’s Location',exact:true});
+ try{
+  const before=await cassian.evaluate(distractingTuneView);
+  expect(before.held).toEqual(['H008-010-0','H008-010-1']);
+  await tune.last().click();
+  await expect(enemy.getByRole('button',{name:/Goblin Raider/})).toBeVisible();
+  await expect(enemy.getByRole('button',{name:/Goblin Archer/})).toBeVisible();
+  await expect(enemy.getByRole('button',{name:/Goblin Spearman|Goblin Scout/})).toHaveCount(0);
+  if(aldric)await expect(aldric.getByRole('dialog',{name:/Distracting Tune/})).toHaveCount(0);
+  await enemy.getByRole('button',{name:'Keep Card',exact:true}).click();
+  expect(await cassian.evaluate(distractingTuneView)).toEqual(before);
+  await tune.last().click();await enemy.getByRole('button',{name:/Goblin Archer/}).click();
+  await verse.getByRole('button',{name:'Keep Card',exact:true}).click();
+  expect(await cassian.evaluate(distractingTuneView)).toEqual(before);
+  await tune.last().click();await enemy.getByRole('button',{name:/Goblin Archer/}).click();
+  await verse.getByRole('button',{name:/Aldric/}).click();
+  const mark=(base,names)=>base.enemies.map(row=>names.includes(row.name)?{...row,weakened:true,duration:'Until the end of its next activation.'}:row);
+  const first={...before,actions:before.actions-1,held:[before.held[0]],spent:[before.held[1]],inspired:true,enemies:mark(before,['Goblin Archer'])};
+  for(const player of players)await expect.poll(()=>player.evaluate(distractingTuneView)).toEqual(first);
+  await tune.click();await enemy.getByRole('button',{name:/Goblin Raider/}).click();
+  await expect(verse).toBeHidden();
+  const final={...first,actions:before.actions-2,held:[],spent:[before.held[1],before.held[0]],enemies:mark(first,['Goblin Raider'])};
+  for(const player of players)await expect.poll(()=>player.evaluate(distractingTuneView)).toEqual(final);
+  if(aldric){await reconnectRestorationRecipient(aldric);await expect.poll(()=>aldric.evaluate(distractingTuneView)).toEqual(final)}
+  expect(native).toEqual([]);
+ }finally{await room?.close()}
+});
+
 function rousingVerseFixture(){
  const cassian=runtimeHeroState('Cassian'),copies=buildHeroRuntimeDeck('Cassian').filter(card=>card.id==='H008-012');
  if(copies.length!==2||new Set(copies.map(card=>card.uid)).size!==2)throw Error('Song of Rest requires both authored copies.');

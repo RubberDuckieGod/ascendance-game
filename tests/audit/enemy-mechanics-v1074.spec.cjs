@@ -373,6 +373,76 @@ test('EQ142 Worldroot Awakening is placed by Thorne and credits his actual hoste
  }finally{await room.close();}
 });
 
+for(const multi of [false,true])for(const branch of ['draw','reveal']){
+ test(`H001-017 Battlefield Assessment ${branch} uses named paid choices in ${multi?'a room':'solo'}`,async({browser},info)=>{
+  const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Aldric'],caseArea:true,
+   turnActions:{Aldric:1},cards:{Aldric:['H001-017','H001-001']},deckCards:{Aldric:['H001-001','H001-002']},
+   discardCards:{Aldric:['H001-003']}},multi);
+  const [owner,peer]=room.pages,native=[];
+  const listen=page=>{page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});};
+  room.pages.forEach(listen);
+  const view=game=>({actions:game.actions,position:[game.hero.x,game.hero.y],tiles:Object.values(game.tiles).map(tile=>tile.id).sort(),
+   hand:game.heroHand.map(card=>card.uid),deck:game.heroDeck.map(card=>card.uid),discard:game.heroDiscard.map(card=>card.uid)});
+  const snapshot=page=>page.evaluate(fn=>(0,eval)(`(${fn})`)(g),view.toString());
+  const play=()=>owner.locator('#hand').getByRole('button',{name:/^Battlefield Assessment/}).click();
+  const chooser=owner.getByRole('dialog',{name:'Battlefield Assessment',exact:true});
+  const discard=owner.getByRole('dialog',{name:'Battlefield Assessment: Discard one card',exact:true});
+  const restore=async()=>{
+   if(multi)await reload(room,0,{claimTurn:false});
+   else{
+    const saved=await owner.evaluate(()=>buildSaveFile('Battlefield Assessment'));
+    await open(owner);
+    await owner.evaluate(payload=>{
+     lobbySetMultiplayerControls('local','ASSESSMENT-RELOAD','Aldric');lobbyClose();applyLoadedSave(payload);
+    },saved);
+   }
+   listen(owner);
+  };
+  try{
+   const initial=await snapshot(owner),played=await owner.evaluate(()=>g.heroHand.find(card=>card.id==='H001-017').uid);
+   expect(initial).toMatchObject({actions:1,position:[0,0],tiles:['L001']});
+   expect(initial.deck).toHaveLength(2);
+   await play();
+   await expect(discard).toHaveCount(0);
+   expect(await snapshot(owner)).toEqual(initial);
+   await chooser.getByRole('button',{name:'Keep Card',exact:true}).click();
+   expect(await snapshot(owner)).toEqual(initial);
+   await play();
+   await chooser.getByRole('button',{name:branch==='draw'?'Draw 2 cards, then discard 1':'Reveal one connected Location',exact:true}).click();
+   const open={...initial,actions:0,hand:initial.hand.filter(uid=>uid!==played)};
+   if(branch==='draw'){
+    open.hand.push(...initial.deck);open.deck=[];
+    await expect(discard).toBeVisible();
+    if(peer)await expect(peer.getByRole('dialog',{name:/Battlefield Assessment/})).toHaveCount(0);
+    expect(await discard.getByRole('button',{name:/^Shield Bash/}).count()).toBe(2);
+    await owner.keyboard.press('Escape');
+    await expect(discard).toBeVisible();
+   }else await expect(owner.locator('#locName')).toContainText('Dense Woods');
+   await expect.poll(()=>snapshot(owner)).toEqual(open);
+   await restore();
+   await expect.poll(()=>snapshot(owner)).toEqual(open);
+   const expected=structuredClone(open);
+   if(branch==='draw'){
+    await discard.getByRole('button',{name:/^Shield Bash/}).nth(1).click();
+    expected.hand=expected.hand.filter(uid=>uid!==initial.deck[0]);
+    expected.discard.push(initial.deck[0]);
+   }else{
+    await expect(owner.locator('#locName')).toContainText('Dense Woods');
+    await owner.locator('#placements').getByRole('button',{name:/^Place N/}).first().click();
+    expected.tiles.push('L002');
+   }
+   expected.discard.push(played);
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(expected);
+   if(multi){
+    expect(view(await canonical(owner))).toEqual(expected);
+    expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+   }
+   expect(native).toEqual([]);
+   await info.attach('battlefield-assessment-physical-choices',{body:JSON.stringify({branch,initial,open,expected}),contentType:'application/json'});
+  }finally{await room.close();}
+ });
+}
+
 for(const [multi,stealth,branch] of [[false,false,'inspect'],[false,false,'reveal'],[true,true,'both']]){
  test(`H002-019 Case the Area ${branch} uses named choices and one paid card in ${multi?'a room':'solo'}`,async({browser},info)=>{
   const actions=branch==='inspect'?2:1;
@@ -7433,6 +7503,46 @@ for(const multi of [false,true])for(const {hero,range,cards} of damageStatusAtta
   }finally{actor.off('dialog',choose);await room.close();}
  });
 }
+
+for(const defender of ['Mira','Aldric'])test(`H003-007 solo native Divine Shield protects ${defender} and credits Elara for the recovery`,async({browser})=>{
+ const room=await setup(browser,{party:['Elara',defender],actor:'Elara',turnActions:{Elara:1,[defender]:0},
+  heroes:{Elara:{hp:10},[defender]:{hp:5,maxHp:12}},equipped:{Elara:{Accessory:['EQ142']},[defender]:{Armor:'EQ083'}},
+  cards:{Elara:['H003-007']},deckCards:{Elara:['H003-001','H003-002','H003-003','H003-004']},
+  enemies:[{id:'E001',patch:{hp:20,move:0}}]},false);
+ const [owner]=room.pages;
+ try{
+  await trackIncomingArmor(room,defender);
+  const before=await owner.evaluate(hero=>{
+   const enemy=g.tiles['0,0'].enemies[0],armor=heroArmorValue(hero);
+   // A lone Goblin Raider adds 1 Attack through its printed Reckless Assault.
+   enemy.attack=armor+1;
+   const elara=runtimeHeroState('Elara');
+   const chosen=elara.hand.find(row=>row.id==='H003-007');
+   const heal=window.healHeroBy;
+   enemyAudit1074.shieldHeal=[];
+   window.healHeroBy=function(target,amount,label){
+    const result=heal.apply(this,arguments);
+    if(label==='Divine Shield')enemyAudit1074.shieldHeal.push({target,hp:heroCurrentHp(target),
+     use:elara.equipmentLoot33612?.['eq142:round'],armor:ascStatusRules33627.body(g,target).equipmentLoot33612?.steadfastPrayerRound,
+     paid:elara.discard.some(card=>card.uid===chosen.uid),actions:elara.actions});
+    return result;
+   };
+   return {hp:heroCurrentHp(hero),round:g.round,actions:elara.actions,selected:ascEnemyWorld1074.B.chooseTarget(ascEnemyWorld1074.context(g,enemy))?.id};
+  },defender);
+  expect(before).toMatchObject({hp:5,actions:1,selected:defender});
+  const phase=finishRound(room);
+  const choice=owner.getByRole('dialog',{name:'Divine Shield',exact:true});
+  await expect(choice).toContainText(defender);
+  await choice.getByRole('button',{name:'Play Divine Shield (1 Action)',exact:true}).click();
+  await phase;
+  expect(await owner.evaluate(()=>enemyAudit1074.armorHits)).toContainEqual({incoming:1,dealt:0});
+  expect(await owner.evaluate(()=>enemyAudit1074.shieldHeal)).toEqual([
+   {target:defender,hp:6,use:before.round,armor:before.round,paid:true,actions:0},
+  ]);
+  await reload(room);
+  expect(await owner.evaluate(hero=>heroCurrentHp(hero),defender)).toBe(6);
+ }finally{await room.close()}
+});
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ088 reduces the live Goblin Attack with the same Armor and leaves the Wolf unchanged`,async({browser},info)=>{
  test.setTimeout(90000);

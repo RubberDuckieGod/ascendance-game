@@ -551,7 +551,15 @@ async function playChosenCard(card,h,choices){
   const eligible=R.cleansingSmokeConditions(g,args.targetHero);
   args.condition=await choose(eligible,`Cleansing Smoke: choose a harmful Status Effect to remove from ${heroDisplayName(args.targetHero)}`,status=>status);
   if(!args.condition)return {cancelled:true};
- }else if(card.id==='H008-012'){
+ }else if(['H008-010','H008-012'].includes(card.id)){
+  if(card.id==='H008-010'){
+   const enemies=R.distractingTuneTargets1061(g);
+   if(!enemies.length){const error='Distracting Tune needs a visible Enemy in Cassian’s Location.';log(error);return {error}}
+   const picked=await choose(enemies,'Distracting Tune: choose an Enemy in Cassian’s Location',
+    ({en})=>`${en.name} · ${en.hp} Health`,true,'Keep Card');
+   if(!picked)return {cancelled:true};
+   args.enemyId=picked.uid;
+  }
   const targets=R.rousingVerseTargets1061(g);
   if(targets.length){
    args.verseHero=await choose(targets,'Rousing Verse: choose another Hero in Cassian’s Location',heroDisplayName,true,'Keep Card');
