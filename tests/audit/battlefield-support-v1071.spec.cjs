@@ -79,6 +79,16 @@ function fixture(kind){
   for(const key of ['0,0','3,0','3,0'])if(!ascBattlefieldSupport1071.place(g,key))throw Error('Missing a physical Harvest Essence Servant');
   ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[1].id,1);
  }
+ if(kind==='graspingDead'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const copies=cards.filter(card=>card.id==='H014-017');
+  if(copies.length!==2||copies[0].uid===copies[1].uid)throw Error('Missing exact Grasping Dead copies');
+  mordren.hand=copies;mordren.deck=cards.filter(card=>card.id!=='H014-017');mordren.discard=[];
+  const enemy=(name,conditions=[],move=0)=>({...encounterEnemy320('E003'),name,conditions,move,range:0,hp:12,max:12});
+  g.tiles['2,0'].enemies=[enemy('Graspable Spearman',[],2),enemy('Warded Spearman',['Ward']),enemy('Hidden Spearman',['Hidden'])];
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Three connections away',edges:{W:true},enemies:[enemy('Far Spearman')]};
+ }
  if(kind==='graveRecall'){
   const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
   const physical=cards.find(card=>card.id==='H014-014');if(!physical)throw Error('Missing Grave Recall');
@@ -494,5 +504,84 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Harvest Ess
   }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
   await expect.poll(()=>read(actor)).toEqual(after);
   await info.attach('harvest-essence-exact-sacrifice',{contentType:'application/json',body:JSON.stringify({before,after,prompts})});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Grasping Dead pays exact copies and expires only after the rooted Enemy’s activation`,async({browser},info)=>{
+ const room=await setup(browser,'graspingDead',multi),[actor,peer]=room.pages;
+ const view=(game=g)=>{
+  const hero=game.heroRuntimeStates.Mordren;
+  const enemies=Object.entries(game.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>({
+   key,name:enemy.name,hp:enemy.hp,conditions:enemy.conditions,rooted:enemy.statusDurations33628?.Rooted||null,
+  })));
+  return {actions:hero.actions,hand:hero.hand.map(row=>row.uid),discard:hero.discard.map(row=>row.uid),enemies};
+ };
+ const read=page=>page.evaluate(view),prompts=[];
+ const buttons=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Grasping Dead · 1',exact:true});
+ let target;
+ function dialogs(dialog){
+  const text=dialog.message();prompts.push(text);
+  if(!target||!text.startsWith('Grasping Dead'))return dialog.dismiss();
+  const index=text.split('\n').find(line=>line.includes(target))?.match(/^\d+/)?.[0];
+  return index?dialog.accept(index):dialog.dismiss();
+ }
+ try{
+  actor.removeAllListeners('dialog');actor.on('dialog',dialogs);
+  const before=await read(actor),[first,second]=before.hand;
+  expect(before.actions).toBe(3);await expect(buttons).toHaveCount(2);
+  await buttons.nth(1).click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  expect(prompts[0]).toContain('Graspable Spearman at Support end');
+  expect(prompts[0]).toContain('Warded Spearman at Support end');
+  expect(prompts[0]).not.toContain('Hidden Spearman');
+  expect(prompts[0]).not.toContain('Far Spearman');
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  target='Graspable Spearman';await buttons.nth(1).click();
+  const rooted=before.enemies.map(enemy=>enemy.name===target?{...enemy,conditions:['Rooted'],
+   rooted:expect.objectContaining({sources:[expect.objectContaining({source:'H014-017',duration:'Until the end of its next activation.'})]})}:enemy);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({actions:2,hand:[first],discard:[second],enemies:rooted});
+  target='Warded Spearman';await buttons.click();
+  const paid={actions:1,hand:[],discard:[second,first],
+   enemies:rooted.map(enemy=>enemy.name===target?{...enemy,conditions:[]}:enemy)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  if(peer){
+   const receipts=await actor.evaluate(()=>supportPackets.filter(message=>
+    message.type==='MECHANICS_COMMAND_ACK'&&message.data?.result?.cardId==='H014-017').map(message=>message.data.result));
+   expect(receipts).toMatchObject([{cost:1,locationKey:'2,0',distance:2,applied:true},
+    {cost:1,locationKey:'2,0',distance:2,applied:false,protectionConsumed:'Ward'}]);
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(view(saved)).toEqual(paid);
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>read(actor)).toEqual(paid);
+  for(const page of room.pages)await page.evaluate(()=>{
+   window.graspingActivation=[];
+   for(const stage of ['enemyStart','enemyEnd']){
+    const apply=ascStatus33627[stage];
+    ascStatus33627[stage]=function(enemy){
+     if(enemy.name!=='Graspable Spearman')return apply.apply(this,arguments);
+     const position=()=>Object.entries(g.tiles).find(([,tile])=>tile.enemies.includes(enemy))?.[0];
+     const before={rooted:ascStatusRules33627.has(enemy,'Rooted'),site:position()};
+     const result=apply.apply(this,arguments);
+     graspingActivation.push({stage,before,after:{rooted:ascStatusRules33627.has(enemy,'Rooted'),site:position()}});
+     return result;
+    };
+   }
+  });
+  if(peer){await finish(actor,'Mordren');await finish(peer,'Aldric')}
+  else await actor.evaluate(()=>endTurn());
+  for(const page of room.pages)await page.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase');
+  const observed=(await Promise.all(room.pages.map(page=>page.evaluate(()=>graspingActivation)))).flat();
+  expect(observed).toEqual([
+   {stage:'enemyStart',before:{rooted:true,site:'2,0'},after:{rooted:true,site:'2,0'}},
+   {stage:'enemyEnd',before:{rooted:true,site:'2,0'},after:{rooted:false,site:'2,0'}},
+  ]);
+  for(const page of room.pages)expect((await read(page)).enemies.find(enemy=>enemy.name==='Graspable Spearman'))
+   .toMatchObject({rooted:null,key:'2,0'});
+  await info.attach('grasping-dead-exact-range-ward-and-expiry',{contentType:'application/json',
+   body:JSON.stringify({before,paid,observed,prompts},null,2)});
  }finally{await room.close()}
 });

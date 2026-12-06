@@ -15967,3 +15967,70 @@ test('H014-015 Harvest Essence saves the distant Servant sacrifice, draw and rec
  await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(view((await rejoined.canonical()).data.game),expected);
 });
+
+test('H014-017 Grasping Dead saves the exact paid status and respects a separate protected Enemy',async()=>{
+ const hero='Mordren',op='PLAY_GRASPING_DEAD_1061';
+ const copies=['first','second'].map(name=>({id:'H014-017',uid:'grasping-'+name,name:'Grasping Dead',
+  category:'Utility',speed:'Action',cost:1}));
+ const {a,b,name}=await room('E003',{owner:hero,peer:'Aldric',setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,x:0,y:0,actions:2,conditions:['Hidden'],deck:[],hand:copies,discard:[]}};
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].edges.E=true;g.tiles['1,0'].edges.S=true;
+  g.tiles['2,0'].enemies=[enemy,
+   {...copy(enemy),enemyUid1074:'grasping-warded',conditions:['Ward']},
+   {...copy(enemy),enemyUid1074:'grasping-hidden',conditions:['Hidden']}];
+  g.tiles['3,0']={...g.tiles['2,0'],name:'Out of reach',edges:{W:true},
+   enemies:[{...copy(enemy),enemyUid1074:'grasping-far'}]};
+  g.tiles['1,1']={...g.tiles['2,0'],name:'Behind a blocked connection',edges:{N:true},
+   enemies:[{...copy(enemy),enemyUid1074:'grasping-blocked'}]};
+  g.blockedConnections={'1,0>1,1':true};
+ }});
+ const snapshots=game=>{
+  const unit=S.body(game,hero);
+  return {actions:unit.actions,hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   enemies:Object.entries(game.tiles).flatMap(([tile,site])=>site.enemies.map(enemy=>({
+    tile,id:enemy.roomEnemyId3301,hp:enemy.hp,conditions:enemy.conditions,rooted:enemy.statusDurations33628?.Rooted,
+   })))};
+ };
+ const initial=(await a.canonical()).data.game,before=snapshots(initial);
+ const [target,warded,hidden]=initial.tiles['2,0'].enemies;
+ const [far]=initial.tiles['3,0'].enemies,[blocked]=initial.tiles['1,1'].enemies;
+ const command={id:'grasping-paid-owner',cardUid:copies[1].uid,enemyId:target.roomEnemyId3301};
+ for(const [player,patch] of [[b,{}],[a,{cardUid:'other'}],[a,{enemyId:hidden.roomEnemyId3301}],
+  [a,{enemyId:far.roomEnemyId3301}],[a,{enemyId:blocked.roomEnemyId3301}]]){
+  const refused=await player.rpc('MECHANICS_COMMAND',op,{...command,...patch,id:'grasping-invalid-'+(++commandSerial)});
+  assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(snapshots((await b.canonical()).data.game),before);
+ }
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ const commit=()=>a.rpc('MECHANICS_COMMAND',op,command);
+ try{
+  assert.match((await commit()).data.reason,/Grasping Dead could not be saved/);
+  assert.deepEqual(snapshots((await b.canonical()).data.game),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const paid=await commit();
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual(paid.data.result,{cardId:'H014-017',cost:1,enemyId:target.roomEnemyId3301,locationKey:'2,0',
+  distance:2,status:'Rooted',applied:true,rolls:{},enemyChanged1074:true});
+ assert.equal((await commit()).data.duplicate,true);
+ const first=snapshots((await b.canonical()).data.game);
+ assert.equal(first.actions,before.actions-1);assert.deepEqual(first.hand,[copies[0].uid]);assert.deepEqual(first.discard,[copies[1].uid]);
+ assert.deepEqual(first.enemies.filter(row=>row.conditions.includes('Rooted')).map(row=>row.id),[target.roomEnemyId3301]);
+ const useWard=await a.rpc('MECHANICS_COMMAND',op,{id:'grasping-ward-block',cardUid:copies[0].uid,enemyId:warded.roomEnemyId3301});
+ assert.equal(useWard.type,'MECHANICS_COMMAND_ACK',useWard.data.reason);
+ assert.equal(useWard.data.result.applied,false);assert.equal(useWard.data.result.protectionConsumed,'Ward');
+ const after=snapshots(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ assert.equal(after.actions,before.actions-2);assert.deepEqual(after.hand,[]);assert.deepEqual(after.discard,[copies[1].uid,copies[0].uid]);
+ assert.deepEqual(after.enemies.find(row=>row.id===warded.roomEnemyId3301).conditions,[]);
+ const rooted=after.enemies.find(row=>row.id===target.roomEnemyId3301);
+ assert.deepEqual(rooted.rooted.sources.map(({source,duration})=>({source,duration})),
+  [{source:'H014-017',duration:'Until the end of its next activation.'}]);
+ assert.deepEqual(after.enemies.map(row=>row.hp),before.enemies.map(row=>row.hp));
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(snapshots((await resumed.canonical()).data.game),after);
+});
