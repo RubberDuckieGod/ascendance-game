@@ -394,7 +394,8 @@ function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-
  }
  const [archer,...otherFoes]=g.tiles['0,0'].enemies;
  if(ascEnemyWorld1074.enemyId(archer)!=='E041'||archer.range!==2)throw Error('Expected the original Crypt Archer at its printed range.');
- // Keep the second printed Archer only for the distinct-Attack surcharge check.
+ // The first E041 is out of range after Lyra's first Move. Leave the second one in range from the Ossuary.
+ if(twoEvasive)g.tiles['1,0'].enemies.push(g.tiles['0,0'].enemies.splice(1,1)[0]);
  for(const enemy of otherFoes.slice(twoEvasive?1:0))enemy.conditions=['Stunned'];
  const isLyra=reactor==='Lyra',unit=isLyra?g.lyra:g.heroRuntimeStates[reactor];
  const cards=isLyra?[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard]:[...unit.hand,...unit.deck,...unit.discard];
@@ -440,7 +441,7 @@ for(const [solo,branch] of evasiveNativeCases)test(`Native Evasive Maneuver ${so
  const [owner,actor=owner]=await Promise.all(contexts.map(context=>context.newPage()));
  const wire=[],decisions=[],room='NATIVE-EVASIVE-'+Date.now()+Math.floor(Math.random()*100000),file=path.join(server.dir,room+'.json');
  const twoEvasive=branch==='two EN040 Moves',armor=branch==='armor',ended=branch==='out of range';
- const destinations=armor?[null]:twoEvasive?['1,0','2,0']:[ended?'3,0':'1,0'];
+ const destinations=armor?[null]:twoEvasive?['3,0','2,0']:[ended?'3,0':'1,0'];
  const finalPosition=armor?[2,0]:destinations.at(-1).split(',').map(Number);
  let cardUids,labels=[];
  try{
@@ -493,18 +494,15 @@ for(const [solo,branch] of evasiveNativeCases)test(`Native Evasive Maneuver ${so
   expect(declared).toHaveLength(destinations.length);
   expect(declared.every(entry=>Number(entry[1])===6)).toBe(true);
   expect(decisions.map(choice=>choice.label)).toEqual(labels);
-  if(ended){
-   expect(hits).toHaveLength(0);expect(after.health).toBe(before.health);
-   expect(after.logs).toContain("Crypt Archer's Attack against Lyra ends before damage.");
-  }else{
-   expect(hits).toHaveLength(destinations.length);
-   for(const [index,hit] of hits.entries()){
-    expect(hit.slice(1,3)).toEqual(declared[index].slice(1,3));
-    expect(Number(hit[3])).toBe(Number(declared[index][3])+Number(armor)*2);
-    expect(Number(hit[4])).toBe(Number(declared[index][4])-Number(armor)*2);
-   }
-   expect(after.health).toBe(before.health-hits.reduce((loss,hit)=>loss+Number(hit[4]),0));
+  if(ended||twoEvasive)expect(after.logs).toContain("Crypt Archer's Attack against Lyra ends before damage.");
+  const resolvedAttacks=declared.slice(Number(ended||twoEvasive));
+  expect(hits).toHaveLength(resolvedAttacks.length);
+  for(const [index,hit] of hits.entries()){
+   expect(hit.slice(1,3)).toEqual(resolvedAttacks[index].slice(1,3));
+   expect(Number(hit[3])).toBe(Number(resolvedAttacks[index][3])+Number(armor)*2);
+   expect(Number(hit[4])).toBe(Number(resolvedAttacks[index][4])-Number(armor)*2);
   }
+  expect(after.health).toBe(before.health-hits.reduce((loss,hit)=>loss+Number(hit[4]),0));
   if(solo)await actor.evaluate(()=>applyLoadedSave(buildSaveFile('Native Evasive Maneuver')));
   else{await actor.reload({waitUntil:'domcontentloaded'});await join(actor,room,'Lyra')}
   await expect.poll(()=>actor.evaluate(evasiveProofView,cardUids)).toMatchObject({...committed,health:after.health});
