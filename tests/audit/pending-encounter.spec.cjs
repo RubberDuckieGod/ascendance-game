@@ -12,7 +12,11 @@ async function isolatedServer(){
 async function open(page,server,errors,dialogChoice=()=> '1'){page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.type()==='prompt'?d.accept(dialogChoice(d.message())):d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascRoomTurn33618);await page.evaluate(()=>{window.promptPackets=[];const prior=mpHandleMessage;mpHandleMessage=function(m){promptPackets.push(m);return prior.apply(this,arguments)}})}
 async function seed(page,server,room,{stale=false,quietRoad=null}={}){
  const snapshot=await page.evaluate(({stale,quietRoad})=>{
-  init('Q003',['Garruk','Rowan']);const tile=g.tiles['0,0'];tile.enemies=[];tile.searchCount=0;tile.searchLimit=2;tile.traits=[...(tile.traits||[]),'Settlement'];
+  init('Q003',['Garruk','Rowan']);
+  const tile=structuredClone(g.pool.find(location=>location.id==='L001'));
+  if(!tile?.traits?.includes('Outdoor'))throw Error('Q003 Forest Path must be Outdoor.');
+  Object.assign(tile,{enemies:[],searchCount:0,searchLimit:2,revealed:true,visited:true});
+  g.tiles['0,0']=tile;g.pool=g.pool.filter(location=>location.id!==tile.id);
   g.round=10;g.phase='Hero Phase';g.activeHero='Garruk';g.turnHero='Garruk';g.encDeck=[structuredClone(ENCS.find(c=>c.id==='EN030'))];g.encDiscard=[];g.gold=23;
   g.searchDeck=[structuredClone(SEARCH.find(c=>c.id==='SD057'))];
   runtimeHeroState('Garruk').hp=heroMaxHp('Garruk')-2;runtimeHeroState('Garruk').actions=3;runtimeHeroState('Rowan').actions=0;

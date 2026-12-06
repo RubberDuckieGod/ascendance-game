@@ -20,6 +20,7 @@ function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{nam
  if(blightSeverity!==null){
   Object.assign(g.campaign,{currentQuest:'Q037',activeEvent:'WE013',c4Blight:2,questStatus:{Q037:'Available'}});
   g.encDeck=[{...EncounterDeck.catalog(g).find(c=>c.id==='EN061'),fixedSeverity:blightSeverity}];
+  Object.assign(g.tiles['0,0'],{id:'L132',name:'Briar Gate',terrain:'Forest',traits:['Verdant Reach','Gate','Route','Rootwarden']});
   for(const tile of Object.values(g.tiles))tile.enemies=[];
  }
  return g;

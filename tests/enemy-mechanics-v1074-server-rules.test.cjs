@@ -7143,8 +7143,8 @@ test('LT141 room applies co-located Chalice to paid and explicit free Rest with 
  const quietRoad=deck.catalog({}).find(card=>card.id==='EN030'),chalice={key:'loot:LT141',kind:'loot',id:'LT141',qty:1};
  assert.ok(quietRoad);
  const prepared=g=>{
-  g.tiles['0,0'].enemies=[];g.lyra.hp=2;
-  g.inventory.Aldric=[{...chalice}];g.encDeck=[structuredClone(quietRoad)];
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[]});
+  g.lyra.hp=2;g.inventory.Aldric=[{...chalice}];g.encDeck=[structuredClone(quietRoad)];
  };
  const {a:lyra,b:aldric}=await room('E001',{setup:prepared});
  const rest={id:'rest-with-chalice'};
@@ -8685,15 +8685,15 @@ for(const scenario of [
  {search:'SD064',name:'Predator Signs',encounter:'EN012',card:'Spider Webs',type:'Beast / Hazard',text:'Clear webs; no combat',award:10},
  {search:'SD064',name:'Predator Signs',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:0},
  {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:15,
-  terrain:'Road',location:'L047',locationName:'Merchant Caravan',quest:'Q007',world:'WE003'},
- {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:15,
+  terrain:'Road',traits:['Outdoor','Caravan'],location:'L047',locationName:'Merchant Caravan',quest:'Q007',world:'WE003'},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN029',card:'Traveling Merchant',type:'NPC',text:'Common Equipment only',award:15,
   terrain:'Village',traits:['Settlement'],location:'L000',locationName:'Stonebrook'},
  {search:'SD090',name:'Missing Patrol',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:25},
 ])test(`${scenario.search} settles the linked ${scenario.encounter} after the authenticated final paid Search${scenario.location?' at '+scenario.locationName:''}`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
   const quest=scenario.quest||'Q003';
   Object.assign(g.campaign,{currentQuest:quest,activeEvent:scenario.world||'WE001',questStatus:{[quest]:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:scenario.location||'L001',name:scenario.locationName||'Forest Path',terrain:scenario.terrain||'Forest',traits:scenario.traits||[],searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  Object.assign(g.tiles['0,0'],{id:scenario.location||'L001',name:scenario.locationName||'Forest Path',terrain:scenario.terrain||'Forest',traits:scenario.traits||['Outdoor','Forest'],searchLimit:2,searchCount:0,enemies:[],revealed:true});
   g.searchDeck=[{id:scenario.search,name:scenario.name,elig:[scenario.terrain||'Forest']}];
   g.encDeck=[{id:scenario.encounter,name:scenario.card,type:scenario.type,a:scenario.text,fixedSeverity:1}];
   g.gold=100;
@@ -8739,6 +8739,7 @@ for(const fixedSeverity of [null,2])test(
    searchLimit:2,searchCount:0,enemies:[],revealed:true});
   game.partyHeroes.push('Rowan');
   game.hero.x=1;
+  Object.assign(game.tiles['1,0'],{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor'],revealed:true});
   game.heroDeck=[card('H001-001','silence-aldric-first'),card('H001-002','silence-aldric-second')];
   game.lyraDeck=[card('H002-003','lyra-turn-one'),card('H002-004','lyra-turn-two'),
    card('H002-001','silence-lyra-first'),card('H002-002','silence-lyra-second')];
@@ -9556,7 +9557,7 @@ for(const scenario of [{search:'SD090',name:'Missing Patrol',bonus:25},{search:'
  `${scenario.search} waits for the mandatory EN027 fixed-Severity Encounter after the ordinary Equipment draw`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',traits:['Outdoor','Caravan'],searchLimit:1,searchCount:0,enemies:[],revealed:true});
   g.searchDeck=[{id:scenario.search,name:scenario.name,elig:['Road']}];
   g.encDeck=[{id:'EN027',name:'Supply Wagon Wreck',type:'Discovery',d:'Gain 1 Equipment, then draw another Encounter and resolve it at 3-4 severity',fixedSeverity:7},
    {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:6,b:'One Hero may Rest without spending an Action',c:'All Heroes recover 1 Health and one Hero removes a Condition'}];
@@ -9830,7 +9831,7 @@ for(const encounter of [{id:'EN003',name:'Scout Patrol'},{id:'EN026',name:"Chief
  const name='SCOUT-ESCAPE-'+(++roomSerial);
  const game=fixture('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[],revealed:true});
   g.encDeck=[
    {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:1,a:'Recover 1 Health each'},
    {id:'EN028',name:'Hidden Trail',type:'Discovery'},
@@ -9998,7 +9999,7 @@ test('EQ077 Quick Block saves its first Attack reduction through phase rollback 
 for(const fixed of [true,false])test(`EN026 Chieftain's Scouts resolves ${fixed?'fixed':'rolled'} Severity and clears any outstanding +1 on victory`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[],revealed:true});
   const respite={id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:7,d:'All Heroes recover 2 Health, then next Travel Encounter roll gains +1'};
   const scouts={id:'EN026',name:"Chieftain's Scouts",type:'Combat / Ongoing',a:'1 E004',b:'2 E004',c:'1 E011 + 1 E004',d:'1 E018 + 2 E004'};
   if(fixed)scouts.fixedSeverity=3;

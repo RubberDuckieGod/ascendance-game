@@ -1879,7 +1879,7 @@ test('Broken Barricade retries the same paid Search after a failed room save',{t
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-barricade-room-')),p=await port(),room='BARRICADE';
  const filename=path.join(dir,room+'.json'),g=game(false),sockets=[];
  g.activeHero='Aldric';g.hero={x:1,y:0};
- g.tiles['1,0']={id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Goblin Structure'],edges:{W:true},
+ g.tiles['1,0']={id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Outdoor','Goblin Structure'],edges:{W:true},
   visited:true,revealed:true,enemies:[],searchLimit:1,searchCount:0};
  g.searchDeck=[{id:'SD066'}];g.encDeck=[{id:'EN030',fixedSeverity:5}];
  fs.writeFileSync(filename,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
