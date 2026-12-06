@@ -14,11 +14,12 @@
   return record?.scope===world().scope(game)&&record.round===game.round?record:null;
  }
  function eligibleAllies(game){
-  const W=world(),origin=W.key(W.S.position(game,hero)),context=W.context(game,null);
+  const W=world(),weapons=gear(),origin=W.key(W.S.position(game,hero)),context=W.context(game,null);
   return W.party(game).filter(ally=>{
    const unit=W.S.body(game,ally),key=W.key(W.S.position(game,ally));
    return ally!==hero&&Number(unit?.hp)>0&&visible(game.tiles?.[key])&&!W.S.actionError(unit,{duringTurn:false})&&
-    W.B.distance(context,origin,key)<=2&&!W.wargHunterAttackBlocked(game,ally)&&!gear()?.crossbowUnloaded(game,ally);
+    W.B.distance(context,origin,key)<=2&&!W.wargHunterAttackBlocked(game,ally)&&
+    !weapons?.crossbowUnloaded(game,ally)&&!weapons?.arcaneBallistaExhausted(game,ally);
   });
  }
  function targets(game,ally){

@@ -174,6 +174,45 @@ for(const targetId of ['gate','ballista-1'])test(`EQ058 Q010 ${targetId} uses th
  assert.deepEqual(g,snapshot);
 });
 
+test('EQ058 Coordinated Strike offers a ready Ballista only against an Enemy at the ally’s Location',()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),Coordinated=require('../public/coordinated-strike-1061.js');
+ const {g,enemy}=fixture('E001','Q003'),ally='Lyra',card={id:Coordinated.cardId,uid:'coord-physical-card'};
+ g.heroHand=[card];g.lyra.x=2;g.lyra.actions=0;
+ g.equipped={Lyra:{Weapon:'EQ058'}};
+ g.equippedInstances1061={Lyra:{Weapon:{id:'EQ058',instanceId:'coordinated-test-ballista'}}};
+ g.tiles['2,0']={id:'L004',edges:{W:true},enemies:[enemy]};
+ g.tiles['1,0'].edges.E=true;
+ g.tiles['0,0'].enemies=[];
+ g.tiles['1,0'].enemies=[{...structuredClone(enemy),roomEnemyId3301:'nonlocal'}];
+ const args={id:'paid-coordination',cardUid:card.uid,ally},turn={turnHero:'Aldric'};
+ A.exhaustArcaneBallista(g,ally);
+ assert.deepEqual(Coordinated.eligibleAllies(g),[]);
+ assert.match(Coordinated.start(g,'Aldric',args,turn).error,/eligible allied Hero/);
+ assert.equal(g.actions,3);
+ assert.deepEqual(g.heroHand,[card]);
+ W.heroStart(g,ally,{token:'next-lyra-activation'});
+ g.tiles['1,0'].edges.E=false;
+ assert.deepEqual(Coordinated.eligibleAllies(g),[]);
+ g.tiles['1,0'].edges.E=true;
+ assert.deepEqual(Coordinated.eligibleAllies(g),[ally]);
+ assert.deepEqual(Coordinated.start(g,'Aldric',args,turn),{ally,cost:2,offered:true});
+ const choice=W.state(g).pending.find(Coordinated.isChoice);
+ assert.deepEqual(choice.options.map(entry=>entry.id),['source','decline']);
+ assert.equal(Coordinated.answer(g,choice,'nonlocal'),false);
+ assert.equal(g.actions,1);
+ assert.equal(g.lyra.actions,0);
+ const declined=structuredClone(g),decline=W.state(declined).pending.find(Coordinated.isChoice);
+ assert.equal(Coordinated.answer(declined,decline,'decline'),true);
+ assert.equal(Coordinated.current(declined),null);
+ assert.equal(A.arcaneBallistaExhausted(declined,ally),false);
+ const unavailable=structuredClone(g),stale=W.state(unavailable).pending.find(Coordinated.isChoice);
+ A.exhaustArcaneBallista(unavailable,ally);
+ assert.equal(Coordinated.answer(unavailable,stale,'source'),false);
+ assert.equal(Coordinated.answer(g,choice,'source'),true);
+ assert.deepEqual(A.arcaneBallistaPlan(g,ally,{basic:true,tileKey:'2,0'}),{copy:'EQ058:copy:coordinated-test-ballista'});
+ assert.equal(Coordinated.current(g).enemyId,'source');
+});
+
 test('Fortress Plate adds exactly one Armor against two living Enemies sharing the wearer’s Location',()=>{
  const {g,enemy}=fixture('E010','Q003');
  g.equipped={Aldric:{Armor:'EQ093'}};

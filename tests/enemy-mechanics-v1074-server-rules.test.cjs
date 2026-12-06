@@ -7051,6 +7051,73 @@ test('Coordinated Strike requires exact payment, allied approval and a fresh pla
  assert.equal(one(game).hp,C.get('E015').hp-2);
  assert.deepEqual(Object.values(game.enemyRules1074.grantAttackUses).map(use=>use.resolutionId),['GRANT-1','RECOVERED-PLAY']);
 });
+for(const prevented of [false,true])test(`EQ058 Coordinated Strike ${prevented?'exhausts on a prevented hit':'commits the paid allied Force shot'}`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra',weapon='EQ058',barrier={name:'Barrier',remaining:2};
+ const copyKey='EQ058:copy:lyra-coordinated-ballista';
+ const card=grantCard('H001-013','sponsor-ballista-grant');
+ const r=await room(prevented?'E031':'E001',{enemy:{hp:24,max:24,armor:18,conditions:[barrier]},setup(g){
+  g.heroHand=[card];g.lyra.x=2;g.equipped.Lyra={Weapon:weapon,Accessory:[]};
+  g.equippedInstances1061={Lyra:{Weapon:{id:weapon,kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'lyra-coordinated-ballista',attachment:{id:'CR183'}}}};
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+ }}),sponsor=await aldricTurn(r);
+ const before=await readCoordinated(sponsor),allyActions=before.lyra.actions;
+ const resolutionId='PAID-BALLISTA-GRANT',grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId};
+ const sponsored=await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{id:resolutionId,cardUid:card.uid,ally:hero});
+ assert.equal(sponsored.type,'MECHANICS_COMMAND_ACK',sponsored.data.reason);
+ const paid=await readCoordinated(sponsor);
+ assert.equal(paid.actions,before.actions-2);
+ assert.deepEqual(paid.heroDiscard,[card]);
+ const choice=coordinatedChoice(paid,Coordinated.attackAbility),offered=await requestCoordinated(r.a,choice);
+ assert.equal(offered.data.responderRole,hero);
+ assert.equal((await answerCoordinated(sponsor,offered.data.id,offered.data.options[0].id)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await answerCoordinated(r.a,offered.data.id,offered.data.options[0].id)).type,'ENEMY_CHOICE_RESULT1074');
+ const approved=await readCoordinated(sponsor);
+ const attack={attackerKind:'hero',weaponAttack:true,weaponId:weapon,damageType:'Force',equipmentCard1061:'BASIC',
+  arcaneBallista1061:{copy:copyKey},grant};
+ assert.deepEqual(A.arcaneBallistaPlan(approved,hero,{basic:true,tileKey:'2,0'}),attack.arcaneBallista1061);
+ assert.equal(W.effectiveEnemyArmor(approved,one(approved),{...attack,attackerId:hero,isAttack:true}),0);
+ const packet=damagePacket(approved,10,attack);
+ assert.equal(packet.event.afterDamage,prevented?0:10);
+ assert.deepEqual(one(packet.trial).conditions,[barrier]);
+ const fire=(id,attack=packet.event.attack)=>sponsor.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,
+  enemyEvents1074:[{...packet.event,attack}]});
+ assert.match((await fire('WRONG-GRANT-COPY',{...packet.event.attack,arcaneBallista1061:{copy:'EQ058:copy:other'}})).data.reason,/exact equipped Arcane Ballista/);
+ assert.match((await fire('ORDINARY-GRANT-FALLBACK',{...packet.event.attack,weaponId:undefined,arcaneBallista1061:undefined,damageType:'Physical'})).data.reason,
+  /exact equipped Arcane Ballista/);
+ const shotId='PAID-BALLISTA-GRANT-SHOT',file=path.join(dir,r.name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await fire(shotId)).data.reason,/Arcane Ballista Attack could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=await readCoordinated(r.a);
+ assert.equal(A.arcaneBallistaExhausted(rolledBack,hero),false);
+ assert.equal(Coordinated.current(rolledBack).stage,'attack');
+ assert.equal(one(rolledBack).hp,24);
+ const done=await fire(shotId);
+ assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
+ const after=await readCoordinated(r.a);
+ assert.deepEqual(after[A.arcaneBallistaField],{[copyKey]:true});
+ assert.equal(after.lyra.actions,allyActions);
+ assert.equal(one(after).hp,24-packet.event.afterDamage);
+ assert.deepEqual(one(after).conditions,[barrier]);
+ assert.equal(Boolean(coordinatedChoice(after,Coordinated.moveAbility)),!prevented);
+ if(!prevented)await declineCoordinatedMove(sponsor);
+ assert.equal((await fire('FRESH-COMMAND-SAME-GRANT')).type,'COMBAT_COMMAND_REJECTED');
+ const credential=(await r.a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(r.a.ws,'close');r.a.ws.terminate();await closed;
+ const owner=await connect(r.name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ for(const saved of [await readCoordinated(owner),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(saved[A.arcaneBallistaField],{[copyKey]:true});
+  assert.equal(saved.lyra.actions,allyActions);
+  assert.equal(saved.actions,paid.actions);
+  assert.equal(one(saved).hp,24-packet.event.afterDamage);
+  assert.deepEqual(one(saved).conditions,[barrier]);
+  assert.deepEqual(saved.heroDiscard,[card]);
+  assert.equal(Coordinated.current(saved),null);
+ }
+});
+
 test('Coordinated Strike preserves its paid ally and sponsor choices across rejoin, with one authorized surviving target',async()=>{
  const card=grantCard('H001-013','saved-coordination');
  const r=await room('E001',{enemy:{hp:12},setup(g,en){
