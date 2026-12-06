@@ -153,3 +153,32 @@ for(const weaponId of ['EQ054','EQ114'])for(const openingSurvives of [false,true
   assert.equal(Attack.crossbowUnloaded(g,hero),heavy);
   assert.equal(W.wargHunterAttackBlocked(g,hero),!heavy);
  });
+
+test('EQ134 Perfect Sequence repeats Kael’s local Basic with the real once-per-Round Opening Cut',()=>{
+ const {g,enemy}=arena(),hero='Kael';
+ g.equipped.Kael.Weapon='EQ134';
+ g.equippedInstances1061.Kael.Weapon={id:'EQ134',instanceId:'sequence-daggers'};
+ const request={copy:'EQ134:copy:sequence-daggers',targetId:'bodyguard'};
+ assert.match(Sequence.offer(g,hero).error,/visible Enemy in range/);
+ g.tiles['0,0'].enemies.push(g.tiles['2,0'].enemies.pop());
+ const ready=Sequence.offer(g,hero);
+ assert.equal(ready.targets.length,1);
+ assert.equal(ready.copy,request.copy);
+ assert.match(Sequence.resolve(g,hero,{...request,copy:'another'}).error,/equipped Balanced Daggers changed/);
+ const damage=[];
+ for(const stopped of ['ally','spent','ready']){
+  const trial=structuredClone(g);
+  if(stopped==='ally'){trial.partyHeroes.push('Aldric');trial.hero={x:0,y:0};trial.hp=12;}
+  if(stopped==='spent')W.recordStarterAttackBonuses(trial,hero,['EQ134'],'earlier');
+  const result=Sequence.resolve(trial,hero,request,{commandId:'daggers-repeat'});
+  assert.equal(result.cost,0);
+  assert.equal(result.perfectSequence.weaponId,'EQ134');
+  assert.equal(result.perfectSequence.armor,2);
+  damage.push(result.perfectSequence.damage);
+  assert.equal(result.perfectSequence.hpAfter,enemy.hp-result.perfectSequence.damage);
+  assert.equal(trial.heroRuntimeStates.Kael.actions,0);
+  const used=trial.enemyRules1074.receipts.starterAttackBonuses1061?.Kael?.EQ134;
+  assert.deepEqual(used,stopped==='ready'?{round:3,eventId:null}:stopped==='spent'?{round:3,eventId:'earlier'}:undefined);
+ }
+ assert.deepEqual(damage,[damage[0],damage[0],damage[0]+1]);
+});

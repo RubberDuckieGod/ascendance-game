@@ -30,7 +30,7 @@ const phaseTest=test.extend({server:async({},use)=>{
  }
 }});
 
-function seed({hero,ember,etched=false,channel=false}){
+function seed({hero,ember,etched=false,channel=false,daggers=false}){
  const watch=hero==='Rowan',quest=watch?'Q003':'Q013',cardId=watch?'H005-017':'H001-010';
  init(quest,[hero,'Lyra']);
  lobbyClose();
@@ -43,12 +43,13 @@ function seed({hero,ember,etched=false,channel=false}){
   const placed={terrain:'Forest',traits:['Outdoor'],edges:{E:true,W:true},visited:true,revealed:true,revealResolved:true,enc:false,enemies:[]};
   const ids=['L001','L002','L003','L004','L005','L006'];
   g.tiles=Object.fromEntries(ids.map((id,x)=>[`${x},0`,{...structuredClone(placed),id,name:`Overwatch approach ${x}`} ]));
-  g.tiles['4,0'].enemies=[{...encounterEnemy320('E001'),enemyUid1074:'native-ember-target',hp:35,maxHp:35}];
-  source='4,0';
-  const copies=g.equipmentDecks.Common,index=copies.indexOf('EQ126');
+  source=daggers?'1,0':'4,0';
+  g.tiles[source].enemies=[{...encounterEnemy320('E001'),enemyUid1074:'native-ember-target',hp:35,maxHp:35}];
+  const weapon=daggers?'EQ134':'EQ126';
+  const copies=g.equipmentDecks.Common,index=copies.indexOf(weapon);
   if(index>=0)copies.splice(index,1);
-  else if(g.equipped.Rowan.Weapon!=='EQ126')throw Error('Missing the physical Hunter’s Shortbow.');
-  g.equipped.Rowan={Weapon:'EQ126',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  else if(g.equipped.Rowan.Weapon!==weapon)throw Error('Missing the physical '+weapon+'.');
+  g.equipped.Rowan={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
  }else{
   const road=g.pool.find(tile=>tile.id==='L052');
   if(!road)throw Error('Expected the printed Campaign II approach.');
@@ -69,6 +70,7 @@ function seed({hero,ember,etched=false,channel=false}){
  }
  const unit=ascStatusRules33627.body(g,hero);
  if(watch)Object.assign(unit,{x:0,y:0});
+ if(daggers){g.lyra.x=5;g.lyra.y=0;Object.assign(unit,{hp:16,maxHp:16});}
  unit.actions=3;
  const held=watch?[...unit.hand,...unit.deck,...unit.discard]:[...g.heroHand,...g.heroDeck,...g.heroDiscard];
  const reaction=held.find(card=>card.id===cardId);
@@ -146,13 +148,15 @@ function observe(game,hero,enemyId,cardUid){
  const zones=hero==='Rowan'?game.heroRuntimeStates.Rowan:{hand:game.heroHand,deck:game.heroDeck,discard:game.heroDiscard};
  return {round:game.round,tile:target?.key||null,hp:target?.enemy.hp??0,receipt:game.dragonfireEmber1061?.[hero]||null,
   ...(game.enemyRules1074?.receipts?.channelAttack1061?.[hero]?{channel:game.enemyRules1074.receipts.channelAttack1061[hero]}:{}),
+  ...(game.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?.EQ134?
+   {openingCut:game.enemyRules1074.receipts.starterAttackBonuses1061[hero].EQ134}:{}),
   discard:(zones.discard||[]).filter(card=>card.uid===cardUid).length,
   held:[...(zones.hand||[]),...(zones.deck||[])].some(card=>card.uid===cardUid),
   ember:(game.inventory[hero]||[]).filter(item=>item.id==='LT147').reduce((qty,item)=>qty+Number(item.qty),0),
   burned:game.lootDiscard.filter(item=>(item?.id||item)==='LT147').length};
 }
 
-async function playPhase(browser,server,{hero,ember,decline=false,etched=false,channel=false},info){
+async function playPhase(browser,server,{hero,ember,decline=false,etched=false,channel=false,daggers=false},info){
  const watch=hero==='Rowan',code=`DRAGONFIRE${hero}${ember?'ON':'OFF'}${Date.now()}`.toUpperCase();
  const file=path.join(server.dir,code+'.json');
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
@@ -166,19 +170,19 @@ async function playPhase(browser,server,{hero,ember,decline=false,etched=false,c
     if(!/^(ROUND_RESOLVE|ENEMY_CHOICE|TURN_COMMAND)/.test(message.type))return;
     const {ability,braceStage,dragonfireOverwatchStage,op,optionId,reason,route,unavailable,strike}=message.data||{};
     phasePackets.push({role,direction,type:message.type,ability,braceStage,dragonfireOverwatchStage,op,optionId,reason,route,unavailable,
-     ...(channel&&strike?{strike}:{})});
+     ...((channel||daggers)&&strike?{strike}:{})});
    });
   });
   owner.on('dialog',dialog=>{
    if(watch&&dialog.type()==='confirm'&&dialog.message().includes('Play Overwatch')){
     ordinaryOverwatch.push(dialog.message());
-    return ember||channel?dialog.dismiss():dialog.accept();
+    return ember||channel||daggers?dialog.dismiss():dialog.accept();
    }
    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
   });
   peer.on('dialog',dialog=>dialog.dismiss());
   await Promise.all([open(owner,server.url),open(peer,server.url)]);
-  const {state,source,cardUid}=await owner.evaluate(seed,{hero,ember,etched,channel});
+  const {state,source,cardUid}=await owner.evaluate(seed,{hero,ember,etched,channel,daggers});
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,hero);await join(peer,code,'Lyra');
   await owner.waitForFunction(who=>ascRoomTurn33618.state()?.turnHero===who,hero);
@@ -192,9 +196,10 @@ async function playPhase(browser,server,{hero,ember,decline=false,etched=false,c
   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
   await pass(peer);
   const reaction=owner.locator('#reactionOverlay');
-  if(watch&&(ember||channel)){
+  if(watch&&(ember||channel||daggers)){
    const pending=await offer(owner,'H005-017.Overwatch');
    expect(pending).toMatchObject({hero:'Rowan',responderRole:'Rowan',options:expect.arrayContaining([{id:'overwatch',label:'Play Overwatch (1 Action)'}])});
+   if(daggers)await expect(peer.locator('#reactionOverlay').getByRole('button',{name:'Play Overwatch (1 Action)',exact:true})).toHaveCount(0);
    await reaction.getByRole('button',{name:decline?'Decline':'Play Overwatch (1 Action)',exact:true}).click({timeout:15000});
   }else if(!watch){
    const play=await offer(owner,'H001-010.Brace');
@@ -208,7 +213,7 @@ async function playPhase(browser,server,{hero,ember,decline=false,etched=false,c
   await expect.poll(async()=>observe(await canonical(peer),hero,enemyId,cardUid),{timeout:20000})
    .toMatchObject({round:2,discard:decline?0:1,held:decline,ember:Number(ember),burned:0});
   const result=observe(await canonical(peer),hero,enemyId,cardUid);
-  expect(result.tile).toBe(watch?'3,0':'0,0');
+  expect(result.tile).toBe(watch&&!daggers?'3,0':'0,0');
   expect(result.hp).toBeGreaterThan(0);
   if(decline)expect(result.hp).toBe(before.hp);
   else expect(result.hp).toBeLessThan(before.hp);
@@ -219,8 +224,8 @@ async function playPhase(browser,server,{hero,ember,decline=false,etched=false,c
   }
   expect(observe(await canonical(owner),hero,enemyId,cardUid)).toEqual(result);
   expect(observe(JSON.parse(fs.readFileSync(file,'utf8')).state.game,hero,enemyId,cardUid)).toEqual(result);
-  if(ember||channel){
-   if(decline||channel)expect(result.receipt).toBeNull();
+  if(ember||channel||daggers){
+   if(decline||channel||daggers)expect(result.receipt).toBeNull();
    else expect(result.receipt).toMatchObject({round:1,eventId:expect.any(String)});
    if(channel){
     const hit=phasePackets.find(packet=>packet.direction==='framesent'&&packet.strike?.attack?.channelAttack1061)?.strike;
@@ -229,6 +234,14 @@ async function playPhase(browser,server,{hero,ember,decline=false,etched=false,c
     expect(result.channel).toMatchObject({round:1,cardUid,eventId:hit.attack.eventId});
     expect(result.hp).toBe(before.hp-hit.afterDamage);
     await info.attach('channel-phase-attack',{body:JSON.stringify({before,result,hit}),contentType:'application/json'});
+   }
+   if(daggers){
+    const hit=phasePackets.find(packet=>packet.direction==='framesent'&&packet.strike?.attack?.starterRiposte1061)?.strike;
+    expect(hit?.attack).toMatchObject({ranged:false,starterRiposte1061:{weapon:'EQ134',round:1,cardUid}});
+    expect(hit.afterDamage).toBe(hit.incoming+1);
+    expect(result.openingCut).toEqual({round:1,eventId:hit.attack.eventId});
+    expect(result.hp).toBe(before.hp-hit.afterDamage);
+    await info.attach('opening-cut-melee-overwatch',{body:JSON.stringify({before,result,hit}),contentType:'application/json'});
    }
    expect(ordinaryOverwatch).toHaveLength(0);
    await open(owner,server.url);
@@ -274,3 +287,8 @@ for(const [hero,label] of [['Aldric','Brace'],['Rowan','Overwatch beyond the Bow
   expect(etched.hp).toBe(withEmber.hp-1);
  });
 }
+
+phaseTest('EQ134 native melee Overwatch preserves the owner’s exact paid Opening Cut across rejoin',async({browser,server},info)=>{
+ test.setTimeout(85000);
+ await playPhase(browser,server,{hero:'Rowan',ember:false,daggers:true},info);
+});

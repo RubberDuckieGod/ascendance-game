@@ -235,3 +235,49 @@ test('Arcane Ballista Overwatch retains the approved entry when a Bodyguard inte
  const intercepted={...hit,enemyId:guard.roomEnemyId3301,enemyHpBefore:10,enemyHpAfter:7,attack};
  assert.deepEqual(Overwatch.settle(game,approved,intercepted),{targetId:guard.roomEnemyId3301,baseHp:7,afterHp:7,arcaneBallistaCopy:'EQ058'});
 });
+
+test('EQ134 authenticates Opening Cut on the first same-Location Overwatch Attack and preserves its negative boundaries',()=>{
+ const game=state(),hero='Rowan';
+ game.equipped[hero].Weapon='EQ134';game.inventory[hero]=[];game.phase='World Phase';
+ game.tiles['1,0'].enemies=game.tiles['2,0'].enemies.splice(0);
+ const origin={...request,route:['1,0','0,0']};
+ const answer=Overwatch.offer(game,origin);
+ assert.equal(answer.starterOverwatch1061,true);
+ assert.equal(answer.weaponId,'EQ134');
+ game.tiles['2,0'].enemies=game.tiles['1,0'].enemies.splice(0);
+ assert.match(Overwatch.offer(game,request).error,/only target an Enemy in Rowan’s Location/);
+ game.tiles['1,0'].enemies=game.tiles['2,0'].enemies.splice(0);
+ const proof={...hit,enemyHpAfter:2,afterDamage:4,attack:{...hit.attack,ranged:false,weaponAttack:true,
+  starterRiposte1061:{weapon:'EQ134',round:game.round,cardUid:card.uid,minimum:0,withoutBonus:3}}};
+ const accepted=Overwatch.settle(game,answer,proof);
+ assert.deepEqual(accepted,{targetId:'raider',baseHp:2,afterHp:2,
+  starterRiposte1061:{hero,scope:World.scope(game),weapon:'EQ134',receipt:{round:game.round,eventId:'attack-1'}}});
+ const changed=structuredClone(proof);changed.attack.starterRiposte1061.cardUid='different-card';
+ assert.match(Overwatch.settle(game,answer,changed).error,/exact starter weapon/);
+ const plain={...hit,attack:{...hit.attack,ranged:false,weaponAttack:true}};
+ assert.match(Overwatch.settle(game,answer,plain).error,/unused Round bonus/);
+ const withAlly=structuredClone(game);
+ withAlly.partyHeroes.push('Aldric');withAlly.hero={x:0,y:0};withAlly.hp=12;
+ assert.match(Overwatch.settle(withAlly,answer,proof).error,/unused Round bonus/);
+ assert.deepEqual(Overwatch.settle(withAlly,answer,plain),{targetId:'raider',baseHp:3,afterHp:3});
+ World.recordStarterAttackBonuses(game,hero,['EQ134'],'prior-attack');
+ assert.equal(Overwatch.offer(game,origin).starterOverwatch1061,true);
+ assert.deepEqual(Overwatch.settle(game,answer,plain),{targetId:'raider',baseHp:3,afterHp:3});
+ assert.match(Overwatch.settle(game,answer,proof).error,/unused Round bonus/);
+});
+
+test('EQ134 melee Overwatch also prices an independently ready pair of Channeler’s Robes',()=>{
+ const game=state(),hero='Rowan';
+ game.equipped[hero]={Weapon:'EQ134',Armor:'EQ136'};
+ game.inventory[hero]=[];game.phase='World Phase';
+ game.tiles['1,0'].enemies=game.tiles['2,0'].enemies.splice(0);
+ const answer=Overwatch.offer(game,{...request,route:['1,0','0,0']});
+ const proof={...hit,enemyHpAfter:1,afterDamage:5,attack:{...hit.attack,ranged:false,weaponAttack:true,
+  starterRiposte1061:{weapon:'EQ134',round:game.round,cardUid:card.uid,minimum:0,withoutBonus:3},
+  openChannelOverwatch1061:{round:game.round,cardUid:card.uid,minimum:0,withoutBonus:4}}};
+ const accepted=Overwatch.settle(game,answer,proof);
+ assert.equal(accepted.afterHp,1);
+ assert.equal(accepted.starterRiposte1061.weapon,'EQ134');
+ assert.equal(accepted.openChannelOverwatch1061.weapon,'EQ136');
+ assert.deepEqual(accepted.starterRiposte1061.receipt,accepted.openChannelOverwatch1061.receipt);
+});

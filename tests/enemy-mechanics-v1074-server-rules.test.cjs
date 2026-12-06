@@ -3302,6 +3302,30 @@ test('Night Sovereign settles Divine Resolve on the first Undead defeat of each 
  assert.equal(recovered.lyra.hp,after.lyra.hp);
 });
 
+for(const [enemyId,printedArmor,reduced] of [['E059',3,0],['E037',2,2]])test(
+ `EQ026 Judgment prices printed Armor ${printedArmor} in the server-owned Storm of Blades`,async()=>{
+ const {options}=require('../public/lucien-storm-blades-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');
+ const hero='Lucien',key='0,0';
+ const {a,b}=await room(enemyId,{owner:hero,enemy:{hp:30,max:30},setup(game){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;game.xp[hero]=11900;game.levels[hero]=15;
+  game.heroRuntimeStates={[hero]:{hp:9,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[],discard:[]}};
+  game.equipped[hero]={Weapon:'EQ026',Accessory:[]};game.inventory[hero]=[];
+ }});
+ const state=(await a.canonical()).data.game,weapon=options(state,hero,{turnHero:hero}).weapon;
+ assert.equal(weapon.id,'EQ026');
+ const target=state.tiles[key].enemies[0];
+ assert.equal(target.armor,printedArmor);
+ const expected=Attack.preview(state,hero,{key},{primaryWeaponOnly:true,enemy:target}).attackValue-reduced;
+ const cmd={choice:'strike',targetId:target.roomEnemyId3301,weapon};
+ const result=await a.rpc('MECHANICS_COMMAND','LUCIEN_STORM_1061',cmd);
+ assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+ assert.equal(result.data.result.attack.damage,expected);
+ assert.equal(result.data.result.attack.weaponId,'EQ026');
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.tiles[key].enemies[0].hp,30-expected);
+});
+
 test('Storm of Blades shares the same Divine Resolve receipt across separate commands in one Encounter',async()=>{
  const Storm=require('../public/lucien-storm-blades-1061.js');
  const {a,b}=await room('E040',{owner:'Lucien',enemy:{hp:1,encounterToken:'storm-crypt'},setup(g){
@@ -5713,15 +5737,20 @@ for(const prevented of [false,true])test(`EQ058 Overwatch ${prevented?'exhausts 
  assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),false);
 });
 
-for(const gear of ['EQ116','EQ136'])test(gear==='EQ116'?'EQ116 Channel settles Rowan’s exact physical Overwatch without a Dragonfire Ember':
- 'EQ136 Open Channel independently settles and saves Rowan’s exact paid Overwatch',async()=>{
- const robes=gear==='EQ136',hero='Rowan',card={id:'H005-017',uid:'channel-overwatch',name:'Overwatch',cost:1,speed:'Reaction',category:'Attack'};
+for(const gear of ['EQ116','EQ136','EQ134','EQ134+EQ136'])test(gear==='EQ116'?'EQ116 Channel settles Rowan’s exact physical Overwatch without a Dragonfire Ember':
+ gear==='EQ136'?'EQ136 Open Channel independently settles and saves Rowan’s exact paid Overwatch':
+ gear==='EQ134'?'EQ134 Opening Cut settles Rowan’s exact paid melee Overwatch on the entering Enemy':
+ 'EQ134 melee Overwatch preserves both independent Round uses with EQ136',async()=>{
+ const robes=gear==='EQ136',daggers=gear.startsWith('EQ134'),dual=gear==='EQ134+EQ136',starter=robes||daggers;
+ const hero='Rowan',item=daggers?'EQ134':gear,card={id:'H005-017',uid:'channel-overwatch',name:'Overwatch',cost:1,speed:'Reaction',category:'Attack'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:20,max:20},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q014',activeEvent:'WE005',questStatus:{Q014:'Available'}});
-  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';
+  if(daggers)g.hero.x=2;
+  g.tiles[daggers?'1,0':'2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
   Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
   g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
-  g.equipped[hero]={Weapon:robes?'EQ045':'EQ116',Armor:robes?'EQ136':null,Accessory:[]};g.inventory[hero]=[];
+  g.equipped[hero]={Weapon:robes?'EQ045':item,Armor:robes||dual?'EQ136':null,Accessory:[]};g.inventory[hero]=[];
  }});
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
@@ -5729,7 +5758,8 @@ for(const gear of ['EQ116','EQ136'])test(gear==='EQ116'?'EQ116 Channel settles R
  assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
  const prior=(await a.canonical()).data,enemy=one(prior.game),sourceUid=enemy.roomEnemyId3301;
- const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:hero,cardUid:card.uid,route:['2,0','1,0']};
+ const route=daggers?['1,0','0,0']:['2,0','1,0'];
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:hero,cardUid:card.uid,route};
  const request=(client,id,stage,other={})=>client.send('ENEMY_CHOICE_REQUEST1074',{...common,id,dragonfireOverwatchStage:stage,...other});
  const reply=(client,at,id)=>client.wait(at,m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
  const offerAt=b.messages.length,choiceId='CHANNEL-OVERWATCH-OFFER';request(a,choiceId,'offer');
@@ -5739,38 +5769,53 @@ for(const gear of ['EQ116','EQ136'])test(gear==='EQ116'?'EQ116 Channel settles R
  const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',choice);
  assert.equal((await reply(a,accepted,choiceId)).data.optionId,'overwatch');
  const state=copy(prior),game=state.game,rowan=game.heroRuntimeStates[hero],round=game.round,eventId='channel-verified-overwatch';
- const proofField=robes?'openChannelOverwatch1061':'channelAttack1061',incoming=3,afterDamage=robes?4:5;
- const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:true,damageType:'Physical',eventId,
-  [proofField]:{cardUid:card.uid,round,minimum:0,withoutBonus:incoming}};
+ const proofField=daggers?'starterRiposte1061':robes?'openChannelOverwatch1061':'channelAttack1061',incoming=3,afterDamage=starter&&!dual?4:5;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:daggers,ranged:!daggers,damageType:'Physical',eventId,
+  [proofField]:{cardUid:card.uid,round,minimum:0,withoutBonus:incoming,...(daggers?{weapon:item}:{})},
+  ...(dual?{openChannelOverwatch1061:{cardUid:card.uid,round,minimum:0,withoutBonus:incoming+1}}:{})};
  const strike={enemyId:sourceUid,enemyHpBefore:20,enemyHpAfter:20-afterDamage,incoming,afterDamage,beforeState:{},heroConditions:[],attack};
  const settle=(id,strike)=>reply(a,request(a,id,'settle',{strike}),id);
- if(robes){
+ if(starter){
   const wrong=copy(strike);wrong.attack[proofField].cardUid='another-copy';
-  assert.match((await settle('WRONG-OVERWATCH-OPEN-CHANNEL',wrong)).data.reason,/exact Overwatch card/);
+  assert.match((await settle('WRONG-OVERWATCH-STARTER',wrong)).data.reason,daggers?/exact starter weapon/:/exact Overwatch card/);
  }
- const approved=await settle('CHANNEL-OVERWATCH-SETTLE',strike),receipt={round,eventId,...(robes?{}:{cardUid:card.uid})};
- assert.deepEqual(approved.data[proofField],{hero,scope:W.scope(game),receipt,...(robes?{weapon:gear}:{})});
+ const approved=await settle('CHANNEL-OVERWATCH-SETTLE',strike),receipt={round,eventId,...(starter?{}:{cardUid:card.uid})};
+ assert.deepEqual(approved.data[proofField],{hero,scope:W.scope(game),receipt,...(starter?{weapon:item}:{})});
+ if(dual)assert.deepEqual(approved.data.openChannelOverwatch1061,{hero,scope:W.scope(game),weapon:'EQ136',receipt});
  assert.equal(approved.data.dragonfire,undefined);
  assert.deepEqual((await settle('CHANNEL-OVERWATCH-RETRY',strike)).data[proofField],approved.data[proofField]);
  assert.equal((await settle('CHANNEL-OVERWATCH-FORGED',{...strike,incoming:1})).type,'ENEMY_CHOICE_REJECTED1074');
  rowan.discard.push(rowan.hand.shift());rowan.actions--;
- const target=game.tiles['2,0'].enemies.pop();game.tiles['1,0'].enemies.push(target);
+ const target=game.tiles[route[0]].enemies.pop();game.tiles[route[1]].enemies.push(target);
  Object.assign(game,{round:round+1,phase:'Hero Phase'});
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  assert.match((await commit()).data.reason,/approved Overwatch damage/);
  target.hp=20-afterDamage;
+ if(daggers){
+  const file=path.join(dir,name+'.json');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await commit()).data.reason,/Overwatch could not be saved/);
+   const unchanged=(await b.canonical()).data.game;
+   assert.equal(starterUsed(unchanged,hero,item),undefined);
+   assert.equal(one(unchanged).hp,20);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
  const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
  const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.deepEqual(robes?starterUsed(disk,hero,gear):disk.enemyRules1074.receipts.channelAttack1061[hero],receipt);
+ assert.deepEqual(starter?starterUsed(disk,hero,item):disk.enemyRules1074.receipts.channelAttack1061[hero],receipt);
+ if(dual)assert.deepEqual(starterUsed(disk,hero,'EQ136'),receipt);
  assert.equal(disk.heroRuntimeStates[hero].discard[0].uid,card.uid);
- assert.equal(disk.tiles['1,0'].enemies[0].hp,20-afterDamage);
- if(robes){
+ assert.equal(disk.tiles[route[1]].enemies[0].hp,20-afterDamage);
+ if(starter){
   const token=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
   const ended=once(b.ws,'close');b.ws.terminate();await ended;
   const returning=await connect(name,hero);
   await returning.wait(returning.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
-  assert.deepEqual(starterUsed((await returning.canonical()).data.game,hero,gear),receipt);
+  const recovered=(await returning.canonical()).data.game;
+  assert.deepEqual(starterUsed(recovered,hero,item),receipt);
+  if(dual)assert.deepEqual(starterUsed(recovered,hero,'EQ136'),receipt);
  }
 });
 
@@ -17776,12 +17821,14 @@ test('Banner of Unity records an authenticated progression Attack for its Hero a
  check((await joined.canonical()).data.game);
 });
 
-for(const tempo of [false,true])test(tempo?'EQ143 No Witnesses applies Tempo after the paid room defeat and voluntary move':
+for(const item of [null,'EQ143','EQ134'])test(item?`${item} No Witnesses applies its first eligible bonus after the paid room defeat and voluntary move`:
  'No Witnesses uses the authenticated paid Lyra defeat and preserves owner-controlled moves and a free Attack across rejoin',async()=>{
  const NoWitnesses=require('../public/lyra-no-witnesses-1061.js');
+ const tempo=item==='EQ143',daggers=item==='EQ134',bonus=Number(!!item)+2*Number(daggers);
  const {a,b,name}=await room('E001',{enemy:{hp:1,max:1,armor:0},setup(g){
   g.xp.Lyra=11900;g.levels.Lyra=15;
   if(tempo)g.equipped.Lyra.Accessory=['EQ143'];
+  if(daggers)g.equipped.Lyra.Weapon='EQ134';
   const champion=C.get('E015');
   g.tiles['2,0'].enemies.push({...copy(champion),enemyId:'E015',name:champion.name,hp:12,max:12,armor:0,conditions:[]});
  }});
@@ -17799,7 +17846,7 @@ for(const tempo of [false,true])test(tempo?'EQ143 No Witnesses applies Tempo aft
  let canonical=(await b.canonical()).data.game;
  assert.equal(W.find(canonical,sourceId,false),null);
  assert.equal(NoWitnesses.pending(canonical)?.eventId,eventId);
- assert.equal(starterUsed(canonical,'Lyra','EQ143'),undefined);
+ if(item)assert.equal(starterUsed(canonical,'Lyra',item),undefined);
  assert.equal(canonical.lyra.actions,baseline.lyra.actions-1);
  assert.equal((await choice(b,{hero:'Lyra',choice:'move',tileKey:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
  assert.equal((await choice(a,{choice:'move',tileKey:'2,0'})).type,'MECHANICS_COMMAND_REJECTED');
@@ -17847,10 +17894,16 @@ for(const tempo of [false,true])test(tempo?'EQ143 No Witnesses applies Tempo aft
  assert.equal(complete.data.result.cost,0);
  assert.equal((await choice(owner,strike)).data.duplicate,true);
  canonical=(await b.canonical()).data.game;
- assert.equal(W.find(canonical,target.roomEnemyId3301,false).en.hp,10-Number(tempo));
+ assert.equal(W.find(canonical,target.roomEnemyId3301,false).en.hp,10-bonus);
  assert.deepEqual([NoWitnesses.receipt(canonical).attack.attackValue,NoWitnesses.receipt(canonical).attack.armor,NoWitnesses.receipt(canonical).attack.damage],
-  [4+Number(tempo),0,2+Number(tempo)]);
- if(tempo)assert.deepEqual(starterUsed(canonical,'Lyra','EQ143'),{round:canonical.round,eventId:null});
+  [4+bonus,0,2+bonus]);
+ if(item){
+  const receipt={round:canonical.round,eventId:null};
+  assert.deepEqual(starterUsed(canonical,'Lyra',item),receipt);
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.deepEqual(starterUsed(persisted,'Lyra',item),receipt);
+  assert.equal(W.find(persisted,target.roomEnemyId3301,false).en.hp,10-bonus);
+ }
  assert.equal(canonical.lyra.actions,baseline.lyra.actions-1);
  assert.equal(NoWitnesses.used(canonical),true);
  assert.equal(NoWitnesses.pending(canonical),null);
@@ -20464,4 +20517,81 @@ test('EQ135 Spellguard authoritatively prevents one Fire Bomb damage and persist
  const afterBurning=[5,1,1,'EQ135'];
  assert.deepEqual(view((await b.canonical()).data.game),afterBurning);
  t.diagnostic(JSON.stringify({wearer,source:'E014.FireBomb',afterBleeding:view(initial),afterFire,afterBurning,rejected:rejected.data.reason}));
+});
+
+test('EQ134 Kael Perfect Sequence repeats an authenticated local Basic after Attack, Search and Move',async()=>{
+ const hero='Kael',item='EQ134',instance='sequence-daggers',name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
+ const Sequence=require('../public/kael-perfect-sequence-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');
+ const game=fixture('E001',{enemy:{hp:1,max:1,armor:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.xp[hero]=11900;g.levels[hero]=15;
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:3,conditions:[],deck:[],hand:[],discard:[]}};
+  g.equipped[hero]={Weapon:item,Accessory:[]};g.inventory[hero]=[];
+  g.equippedInstances1061={[hero]:{Weapon:{id:item,instanceId:instance}}};
+  const raider={...copy(C.get('E001')),enemyId:'E001',enemyUid1074:'sequence-daggers-target',hp:25,max:25,armor:3,conditions:[]};
+  g.tiles['1,0'].enemies=[raider];
+  g.tiles['2,0'].enemies=[{...copy(raider),enemyUid1074:'sequence-daggers-far'}];
+  Object.assign(g.tiles['0,0'],{id:'L007',searchLimit:1,searchCount:0});
+  g.searchDeck=[{id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}];
+  g.lootDeck=['LT031'];
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,actions:{[hero]:3,Aldric:0},
+   passed:{},started:{[hero]:true,Aldric:false},startSeqByHero:{[hero]:1,Aldric:0},activationSeq:1,seq:1};
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game}}));
+ const a=await connect(name,hero),b=await connect(name,'Aldric');
+ for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const read=async(client=b)=>(await client.canonical()).data.game,before=await read();
+ const targetId=before.tiles['1,0'].enemies[0].roomEnemyId3301,farId=before.tiles['2,0'].enemies[0].roomEnemyId3301;
+ const request={id:'EQ134-PERFECT-SEQUENCE',targetId,copy:item+':copy:'+instance};
+ const use=(client=a,command=request)=>client.rpc('MECHANICS_COMMAND',Sequence.op,command);
+ assert.match((await use()).data.reason,/two other different Actions/);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'completed-basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const beforeAttack=damagePacket(before,6,{eventId:'sequence-daggers-opener',attackerId:hero,attackerKind:'hero',
+  isAttack:true,weaponAttack:true,weaponId:item,ranged:false,melee:true,damageType:'Physical'},before.tiles['0,0'].enemies[0].roomEnemyId3301);
+ const paid=await a.rpc('COMBAT_COMMAND','',{changes:beforeAttack.changes,enemyEvents1074:[beforeAttack.event]});
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ const afterAttack=await read();
+ assert.deepEqual(Sequence.types(afterAttack,true),['Attack']);
+ assert.equal(starterUsed(afterAttack,hero,item),undefined);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD001'],free:false,source:'Search'})).type,'EXPLORATION_COMMAND_ACK');
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{canonicalHiddenCache1061:true})).type,'EXPLORATION_COMMAND_ACK');
+ const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[
+  {hero,fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:0,ordinaryPaid1061:true}]});
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
+ const ready=await read();
+ assert.equal(ready.heroRuntimeStates[hero].actions,0);
+ assert.deepEqual(Sequence.types(ready,true),['Attack','Search','Move']);
+ assert.equal((await use(b)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await use(a,{...request,id:'sequence-distant',targetId:farId})).data.reason,/visible Enemy in range/);
+ assert.match((await use(a,{...request,id:'sequence-other-copy',copy:'wrong'})).data.reason,/equipped Balanced Daggers changed/);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await use()).data.reason,/could not be saved/);
+  const unchanged=await read();
+  assert.equal(Sequence.used(unchanged),false);
+  assert.equal(starterUsed(unchanged,hero,item),undefined);
+  assert.equal(W.find(unchanged,targetId,false).en.hp,25);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const control=copy(ready);
+ W.recordStarterAttackBonuses(control,hero,[item],'control-prior-use');
+ const ordinary=Attack.resolve(control,hero,{key:'1,0'},{primaryWeaponOnly:true,enemy:W.find(control,targetId).en});
+ const accepted=await use();
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.cost,0);
+ const receipt=accepted.data.result.perfectSequence;
+ assert.equal(receipt.damage,ordinary.attackValue-receipt.armor+1);
+ assert.equal((await use()).data.duplicate,true);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ for(const snapshot of [await read(resumed),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(snapshot.heroRuntimeStates[hero].actions,0);
+  assert.deepEqual(Sequence.receipt(snapshot),receipt);
+  assert.deepEqual(starterUsed(snapshot,hero,item),{round:1,eventId:null});
+  assert.equal(W.find(snapshot,targetId,false).en.hp,25-receipt.damage);
+  assert.equal(W.find(snapshot,farId,false).en.hp,25);
+ }
 });

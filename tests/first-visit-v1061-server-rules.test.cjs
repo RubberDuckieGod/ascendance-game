@@ -58,6 +58,48 @@ crypto.randomInt=(...args)=>args[0]===0&&args[1]===6&&new Error().stack.includes
   }};
 }
 
+test('EQ026 Protector’s Oath ends when the wielder takes the actual hosted Cut Dead Weight Exhausted status',{timeout:20000},async t=>{
+ const W=require('../public/enemy-world-v1074.js'),F=require('../public/first-visit-rules-v1061.js');
+ const r=await cacheRoom(t,'L228',[],[],[],{Epic:[]},game=>{
+  Object.assign(game.campaign,{currentQuest:'Q071',activeEvent:'WE024',questStatus:{Q071:'Available'}});
+  Object.assign(game.tiles['1,0'],{id:'L228',name:'Fallen Sun Road',terrain:'Ruins',enc:false,revealed:true});
+  game.hero.x=1;game.equipped.Rowan.Weapon='EQ026';
+  Object.assign(game.heroRuntimeStates.Rowan,{conditions:['Slowed'],hand:[
+   {id:'H005-001',name:'Quick Shot',category:'Attack',cost:1,speed:'Action',uid:'cut-dead-weight-copy'},
+  ]});
+ });
+ const initial=(await r.aldric.canonical()).data.game;
+ const baseArmor=W.normalHero(initial,'Aldric').armor;
+ assert.equal(W.protectorsOathArmor1061(initial,'Aldric'),0);
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ const move=await r.rowan.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:1,y:0}}]});
+ assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+ const visit=await r.rowan.rpc('EXPLORATION_COMMAND','FIRST_VISIT',{tileKey:'1,0'});
+ assert.equal(visit.type,'EXPLORATION_COMMAND_ACK',visit.data.reason);
+ const arrival=(await r.aldric.canonical()).data.game;
+ assert.equal(W.normalHero(arrival,'Aldric').armor,baseArmor+1);
+ const offer=F.offers(arrival,'Rowan',{turnHero:'Rowan'}).find(row=>row.id==='L228');
+ assert.equal(offer?.title,'Cut Dead Weight');
+ const args={feature:'L228',action:'choose',option:0,target:'Rowan'};
+ const first=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',args);
+ assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+ assert.equal(first.data.result.pending.kind,'x');
+ const pick={id:'EQ026-CUT-DEAD-WEIGHT',feature:'L228',action:'pick',indices:[0]};
+ const paid=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',pick);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.resolved,true);
+ const after=(await r.aldric.canonical()).data.game,rowan=after.heroRuntimeStates.Rowan;
+ assert.equal(W.S.has(rowan,'Exhausted'),true);
+ assert.equal(W.S.has(rowan,'Slowed'),false);
+ assert.equal(rowan.hand.length,0);
+ assert.equal(rowan.discard[0].uid,'cut-dead-weight-copy');
+ assert.equal(W.normalHero(after,'Aldric').armor,baseArmor);
+ await r.restart();
+ const saved=(await (await r.join('Aldric')).canonical()).data.game;
+ assert.equal(W.S.has(saved.heroRuntimeStates.Rowan,'Exhausted'),true);
+ assert.equal(W.normalHero(saved,'Aldric').armor,baseArmor);
+});
+
 test('Loot the Camp grants two matched physical Loot cards and 50 Gold once after its actual room combat clears',{timeout:20000},async t=>{
  const sealed={id:'LT073',qty:1,sealed:true};
  const stock=['LT073','LT044','LT119','LT100',sealed];

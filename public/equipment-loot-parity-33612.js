@@ -335,9 +335,7 @@ function installMovementAndStats(){
    if(eq(h,'EQ089')&&globalThis.ascHealingSummonsRules33627?.consecrated(G(),kxy(origin.x,origin.y)))armor++;
    armor+=globalThis.ascEnemyWorld1074?.fortressPlateArmor(G(),h)||0;
    if(eq(h,'EQ096')&&isArcaneTile(h))armor++;
-   for(const ally of globalThis.partyHeroes?.()||[]){
-    if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ026')&&!es(ally).exhausted)armor++;
-   }
+   armor+=globalThis.ascEnemyWorld1074?.protectorsOathArmor1061(G(),h)||0;
    return armor;
   };
  }

@@ -693,7 +693,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  if(openChannelCard){
   const {minimum}=weaponBasis;
   const withoutBonus=weaponBasis.withoutBonus+Number(!!event.deepQuiver1061)+Number(preciseStrike)+
-   Number(!!(event.skirmishShot1061??event.hexFocus1061))+channelBonus+(piercing?.ignored||0)+(rowanAttack?.adjustment||0);
+   Number(!!(event.skirmishShot1061??event.hexFocus1061))+channelBonus+starterCounterDamage+(piercing?.ignored||0)+(rowanAttack?.adjustment||0);
   const quote={round:Number(gg.round),cardUid:openChannelCard.uid,minimum,withoutBonus};
   const extra=W.roundAttackBonusDamage(amount,quote);
   if(extra!==null){
@@ -3563,6 +3563,7 @@ function staticReprisalAttack1061(enemy){
  return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar';
 }
 function starterCounterCard1061(hero,enemy){
+ if(hero==='Rowan'&&overwatchStrike?.starter&&overwatchStrike.enemy===enemy&&!overwatchStrike.receipt)return overwatchStrike.card;
  if(hero==='Aldric'&&braceStrike?.enemy===enemy&&!braceStrike.receipt&&braceStrike.card?.id==='H001-010')return braceStrike.card;
  if(hero==='Lyra'&&uncannyStrike?.card?.id==='H002-010'&&!uncannyStrike.receipt&&heroAttack?.targetUid===W.uid(G(),enemy))return uncannyStrike.card;
  return postDamageStrike?.hero===hero&&postDamageStrike.enemy===enemy&&
@@ -3707,12 +3708,14 @@ async function dragonfireOverwatch(en,p,card,route){
  const ballista=gear?.arcaneBallistaCopy(game,'Rowan');
  const channel=S.wearWeapon(game,'Rowan','EQ116');
  const robes=game.equipped?.Rowan?.Armor==='EQ136';
+ const starter=S.wearWeapon(game,'Rowan','EQ134');
+ if(starter&&W.key(S.position(game,'Rowan'))!==W.find(game,en)?.key)return true;
  const unit=S.body(game,'Rowan'),actions=Number(unit?.actions||0),cost=Number(card?.cost||1);
  if((heavy||ballista)&&(heavy&&gear.crossbowUnloaded(game,'Rowan')||ballista&&gear.arcaneBallistaExhausted(game,'Rowan')||
     actions-Number(unit?.attackOnlyActions||0)<cost||S.actionError(unit,{duringTurn:false})||S.isConcealed(en)))return true;
  if(ballista&&!gear.arcaneBallistaOverwatch(game,'Rowan',{tileKey:W.find(game,en)?.key,card}))return true;
  if(!online()||!phaseTxnId||!card?.uid||!en.roomEnemyId3301||!entryRoute||
-    !heavy&&!ballista&&!channel&&!robes&&!W.dragonfireAvailable(game,'Rowan')||actions<cost)return Boolean((heavy||ballista||robes)&&boundObjectiveRoom());
+    !heavy&&!ballista&&!channel&&!robes&&!starter&&!W.dragonfireAvailable(game,'Rowan')||actions<cost)return Boolean((heavy||ballista||robes||starter)&&boundObjectiveRoom());
  const request=(stage,detail={})=>{
   const id=crypto.randomUUID(),result=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:en.roomEnemyId3301,targetId:'Rowan',
@@ -3720,14 +3723,14 @@ async function dragonfireOverwatch(en,p,card,route){
   return result;
  };
  const offer=await request('offer');
- if(offer.unavailable)return Boolean(heavy||ballista||robes);
+ if(offer.unavailable)return Boolean(heavy||ballista||robes||starter);
  if(offer.optionId!=='overwatch'||G()!==game||en.hp<=0)return true;
  if(!window.spendExtraReaction('Rowan',card)){
   if(heavy)throw Error('The approved Heavy Crossbow Overwatch needs its saved Action.');
   if(ballista)throw Error('The approved Arcane Ballista Overwatch needs its saved Action.');
   return true;
  }
- const strike={enemy:en,receipt:null,card},position=window.heroPos('Rowan');
+ const strike={enemy:en,receipt:null,card,starter},position=window.heroPos('Rowan');
  overwatchStrike=strike;
  try{
   const dist=window.graphDistance(position.x,position.y,p.x,p.y);
@@ -3741,7 +3744,7 @@ async function dragonfireOverwatch(en,p,card,route){
    throw Error('Overwatch must exhaust Rowan’s approved Arcane Ballista.');
   applyPhaseDragonfire(game,strike.enemy,result.dragonfire,strike.receipt);
   rememberPhaseStrikeDamage1061(game,strike.enemy,result);
- }else if(heavy||ballista||channel||robes){
+ }else if(heavy||ballista||channel||robes||starter){
   throw Error('The approved Overwatch needs its Attack receipt.');
  }
  return true;

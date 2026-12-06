@@ -5201,10 +5201,10 @@ function phaseChannelAttacks1061(job){
  }));
 }
 function phaseStarterAttacks1061(job){
- return phaseHeavyCrossbowPlays1061(job).flatMap(({enemyId,settled})=>{
-  const use=settled?.starterRiposte1061||settled?.openChannelOverwatch1061;
-  return use?[{...use,targetId:settled.strike?.targetId??enemyId,afterHp:settled.afterHp??settled.strike?.afterHp}]:[];
- });
+ return phaseHeavyCrossbowPlays1061(job).flatMap(({enemyId,settled})=>
+  [settled?.starterRiposte1061,settled?.openChannelOverwatch1061].filter(Boolean).map(use=>({
+   ...use,targetId:settled.strike?.targetId??enemyId,afterHp:settled.afterHp??settled.strike?.afterHp,
+  })));
 }
 function phaseStarterSaveLabel1061(job){
  const use=phaseStarterAttacks1061(job)[0];
@@ -5212,6 +5212,7 @@ function phaseStarterSaveLabel1061(job){
  if(use.weapon==='EQ136')return 'Open Channel';
  if(use.hero==='Aldric')return 'Brace';
  if(use.hero==='Lyra')return 'Uncanny Reflexes';
+ if(use.hero==='Rowan')return 'Overwatch';
  return dragonfireCounter1061.rule(use.hero).name;
 }
 function phaseChannelHealthLimit1061(job,next,settled,targetId,afterHp){
@@ -5618,7 +5619,7 @@ function validatePhaseDragonfire1061(job,before,next){
   const old=heroCardZones3310(before,'Rowan').hand.find(card=>card.uid===play.cardUid),zones=heroCardZones3310(next,'Rowan');
   if(!old||zones.discard.filter(card=>card.uid===play.cardUid&&card.id===old.id).length!==1||
      [...zones.hand,...zones.deck].some(card=>card.uid===play.cardUid))return 'Rowan must spend the approved Overwatch card.';
-  if(play.channelOverwatch1061||play.robeOverwatch1061||play.arcaneBallistaCopy){
+  if(play.channelOverwatch1061||play.robeOverwatch1061||play.arcaneBallistaCopy||play.starterOverwatch1061){
    if(!play.settled||!Number.isFinite(play.settled.afterHp))return 'The Enemy job must settle the approved equipment Overwatch.';
    const targetId=play.settled.targetId??play.enemyId,enemy=enemyMap3301(next).get(targetId)?.enemy;
    if(enemy&&Number(enemy.hp)>phaseChannelHealthLimit1061(job,next,play.settled,targetId,play.settled.afterHp))
@@ -5724,7 +5725,7 @@ function dragonfireOverwatchChoice1061(r,rn,ws,id,cmd,g,reject){
   const projected=projectPhaseReactionEquipment1061(g,job);
   if(phaseDragonfireReceipts1061(job).length&&!heroAttackValue1074.reloadableCrossbow(projected,'Rowan','EQ054')&&
      !heroAttackValue1074.arcaneBallistaCopy(projected,'Rowan')&&!statusRules33627.wearWeapon(projected,'Rowan','EQ116')&&
-     projected.equipped?.Rowan?.Armor!=='EQ136'||plays.has(cmd.cardUid)||
+     projected.equipped?.Rowan?.Armor!=='EQ136'&&!statusRules33627.wearWeapon(projected,'Rowan','EQ134')||plays.has(cmd.cardUid)||
      [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.dragonfireOverwatch1061?.cardUid===cmd.cardUid&&!choice.result)){
    answer({optionId:'decline'});return;
   }
@@ -5737,7 +5738,7 @@ function dragonfireOverwatchChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const play=plays.get(cmd.cardUid);
  if(!play||play.enemyId!==cmd.sourceUid||!isDeepStrictEqual(play.route,cmd.route)){reject('That Overwatch Attack was not approved by Rowan.');return;}
- const scopedEquipment=play.channelOverwatch1061||play.robeOverwatch1061||play.arcaneBallistaCopy;
+ const scopedEquipment=play.channelOverwatch1061||play.robeOverwatch1061||play.arcaneBallistaCopy||play.starterOverwatch1061;
  if(play.settled){
   if(scopedEquipment&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Overwatch Attack was already settled.');return;}
   answer(play.settled);return;
@@ -5745,11 +5746,12 @@ function dragonfireOverwatchChoice1061(r,rn,ws,id,cmd,g,reject){
  const proof=dragonfireOverwatch1061.settle(projectPhaseReactionEquipment1061(g,job),play,cmd.strike,
   {withRules:withEnemyRules1074,allowDragonfire:phaseDragonfireReceipts1061(job).length===0});
  if(proof?.error||scopedEquipment&&!proof){if(play.heavyCrossbowCopy||scopedEquipment)reject(proof?.error||'The approved Overwatch needs its usable Weapon.');else answer({});return;}
- const {heavyCrossbowCopy,arcaneBallistaCopy,channelAttack1061,openChannelOverwatch1061,...ember}=proof||{};
+ const {heavyCrossbowCopy,arcaneBallistaCopy,channelAttack1061,openChannelOverwatch1061,starterRiposte1061,...ember}=proof||{};
  if(scopedEquipment)play.strike=clone3301(cmd.strike);
  play.settled={...(heavyCrossbowCopy?{heavyCrossbowCopy}:{}),...(arcaneBallistaCopy?{arcaneBallistaCopy,targetId:proof.targetId}:{}),
   ...(heavyCrossbowCopy||scopedEquipment?{afterHp:proof.afterHp}:{}),
-  ...(channelAttack1061?{channelAttack1061}:{}),...(openChannelOverwatch1061?{openChannelOverwatch1061}:{}),...(ember.receipt?{dragonfire:ember}:{})};
+  ...(channelAttack1061?{channelAttack1061}:{}),...(openChannelOverwatch1061?{openChannelOverwatch1061}:{}),
+  ...(starterRiposte1061?{starterRiposte1061}:{}),...(ember.receipt?{dragonfire:ember}:{})};
  answer(play.settled);
 }
 function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){

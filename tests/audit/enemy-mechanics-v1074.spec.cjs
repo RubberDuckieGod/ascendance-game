@@ -89,7 +89,7 @@ function fixture(options={}){
   if(options.equippedInstances?.[hero])
    (g.equippedInstances1061??={})[hero]=structuredClone(options.equippedInstances[hero]);
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
-   if(!['EQ058','EQ073','EQ019','EQ034','EQ090','EQ093'].includes(item))continue;
+   if(!['EQ058','EQ073','EQ019','EQ026','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
@@ -117,7 +117,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -248,6 +248,62 @@ async function claim(room,hero){
  else await page.evaluate(hero=>{g.activeHero=hero;render()},hero);
  return page;
 }
+
+for(const multi of [false,true]){
+ const mode=multi?'room':'solo';
+ test(`EQ026 ${mode} native Judgment applies to a paid Hero card and preserves ordinary Armor below 3`,async({browser})=>{
+  const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Aldric'],actor:'Aldric',equipped:{Aldric:{Weapon:'EQ026'}},
+   cards:{Aldric:['H001-003']},enemies:[
+    {id:'E037',patch:{hp:24,max:24}},{id:'E059',patch:{hp:24,max:24}},
+   ]},multi);
+  const [owner]=room.pages;
+  const read=page=>page.evaluate(()=>({actions:g.actions,base:aldricBaseAttackValue(),weapon:g.equipped.Aldric.Weapon,
+   held:g.heroHand.find(card=>card.id==='H001-003')?.uid??null,discard:g.heroDiscard.map(card=>card.uid),
+   health:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[enemyId322(en),en.hp]))}));
+  try{
+   const before=await read(owner);
+   expect(before).toMatchObject({actions:3,weapon:'EQ026',held:expect.any(String),health:{E037:24,E059:24}});
+   await owner.locator('#attack').click();
+   await chooseAttackTarget(owner,'Choose attack target','Cult Enforcer');
+   const basic={actions:2,health:{E037:24-(before.base-2),E059:24}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(basic);
+   await owner.locator('#hand').getByRole('button',{name:/^Defensive Slash/}).click();
+   await chooseAttackTarget(owner,'Defensive Slash: Choose an Enemy','Ashen Compact Shieldbearer');
+   const expected={...basic,actions:1,health:{...basic.health,E059:24-before.base},held:null,discard:[before.held]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+   await reload(room,multi?1:0,{claimTurn:false});
+   await expect.poll(()=>read(room.pages[multi?1:0])).toMatchObject(expected);
+  }finally{await room.close()}
+ });
+
+ test(`EQ026 ${mode} native Protector’s Oath follows the actual Cut Dead Weight Exhausted choice`,async({browser})=>{
+  const room=await setup(browser,{quest:'Q071',round:1,party:['Aldric','Lyra'],actor:'Aldric',equipped:{Aldric:{Weapon:'EQ026'}},
+   heroes:{Aldric:{conditions:['Slowed']}},cards:{Aldric:['H001-001']},
+   tiles:{'0,0':{id:'L228',name:'Fallen Sun Road',terrain:'Ruins',revealed:true}}},multi);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(()=>({holder:heroArmorValue('Aldric'),ally:heroArmorValue('Lyra'),
+   actions:g.actions,weapon:g.equipped.Aldric.Weapon,condition:g.conditions.map(ascStatusRules33627.name),
+   hand:g.heroHand.map(({id,uid})=>({id,uid})),discard:g.heroDiscard.map(({id,uid})=>({id,uid}))}));
+  try{
+   const arrival=owner.locator('#firstVisitDialog1061');
+   await expect(arrival.getByRole('heading',{name:'Cut Dead Weight',exact:true})).toBeVisible();
+   const before=await read(owner);
+   expect(before).toMatchObject({weapon:'EQ026',condition:['Slowed'],discard:[]});
+   const held=before.hand.find(card=>card.id==='H001-001');
+   expect(held).toMatchObject({id:'H001-001',uid:expect.any(String)});
+   await arrival.getByRole('button',{name:/^Aldric — /}).click();
+   await arrival.getByRole('button',{name:'Shield Bash',exact:true}).first().click();
+   await arrival.getByRole('button',{name:'Confirm selection',exact:true}).click();
+   await expect(arrival).toBeHidden();
+   const after={...before,ally:before.ally-1,condition:['Exhausted'],
+    hand:before.hand.filter(card=>card.uid!==held.uid),discard:[held]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   await reload(room,peer?1:0,{claimTurn:false});
+   await expect.poll(()=>read(peer||owner)).toEqual(after);
+  }finally{await room.close()}
+ });
+}
+
 async function finishRound(room){
  const next=await room.pages[0].evaluate(()=>g.round+1);
  if(room.multi){const current=await room.pages[0].evaluate(()=>ascRoomTurn33618.state()?.turnHero),order=[...(current?[current]:[]),...room.party.filter(hero=>hero!==current)];for(const hero of order){if(await room.pages[0].evaluate(hero=>ascRoomTurn33618.state()?.passed?.[hero]===true,hero))continue;const page=await claim(room,hero);await page.evaluate(()=>ascRoomTurn33618.end())}}
@@ -10324,11 +10380,12 @@ test('LT142 Room native progression applies the Banner to Kael’s Perfect Seque
  }finally{await room.close()}
 });
 
-for(const [multi,tempo] of [[false,false],[true,false],[false,true],[true,true]])
-test(`${tempo?'EQ143 ':''}No Witnesses native ${multi?'hosted':'solo'} paid knockout unlocks two legal moves and one free Basic Attack`,async({browser},info)=>{
- const openingActions=1,paidActions=openingActions-1,firstVisit=!multi&&!tempo;
+for(const multi of [false,true])for(const item of [null,'EQ143','EQ134'])
+test(`${item?item+' ':''}No Witnesses native ${multi?'hosted':'solo'} paid knockout unlocks two legal moves and one free Basic Attack`,async({browser},info)=>{
+ const openingActions=1,paidActions=openingActions-1,firstVisit=!multi&&!item;
+ const tempo=item==='EQ143',daggers=item==='EQ134';
  const room=await setup(browser,{party:['Lyra','Aldric'],heroLevels:{Lyra:15},heroXp:{Lyra:11900},turnActions:{Lyra:openingActions},
-  ...(tempo?{equipped:{Lyra:{Accessory:['EQ143']}}}:{}),
+  ...(tempo?{equipped:{Lyra:{Accessory:['EQ143']}}}:daggers?{equipped:{Lyra:{Weapon:'EQ134'}}}:{}),
   tiles:{'0,0':{id:'L001',name:'Origin'},'1,0':{id:firstVisit?'L002':'L001',name:'Scout Road',
    ...(firstVisit?{visited:false,firstVisitUsed:false,firstVisitTriggered:false}:{})},'2,0':{id:'L001',name:'Overlook'}},
   enemies:[{id:'E001',patch:{hp:1,max:1,armor:0}},
@@ -10341,7 +10398,7 @@ test(`${tempo?'EQ143 ':''}No Witnesses native ${multi?'hosted':'solo'} paid knoc
   hostedPending:ascLyraNoWitnesses1061.pending(g)?.moves??null,
   used:mpMode==='remote'?ascLyraNoWitnesses1061.used(g):ascLevel3360.state().hero.Lyra?.used?.noWitnesses===true,
  }));
- const receipt=page=>page.evaluate(()=>g.enemyRules1074.receipts.starterAttackBonuses1061?.Lyra?.EQ143??null);
+ const receipt=page=>page.evaluate(id=>g.enemyRules1074.receipts.starterAttackBonuses1061?.Lyra?.[id]??null,item);
  const button=page=>page.locator('#heroAbilities3360')
   .getByRole('button',{name:'Resolve No Witnesses',exact:true});
  const hostedChoice=owner.getByRole('dialog',{name:'No Witnesses — Move or make a free Basic Attack',exact:true});
@@ -10411,17 +10468,17 @@ test(`${tempo?'EQ143 ':''}No Witnesses native ${multi?'hosted':'solo'} paid knoc
    await expect(chooser.getByRole('button',{name:'Spare Goblin',exact:true})).toBeVisible();
    await chooser.getByRole('button',{name:targetName,exact:true}).click();
   }
-  const expected={actions:paidActions,tile:'2,0',foes:[...spare,['E002',16-Number(tempo)]],hostedPending:null,used:true};
+  const expected={actions:paidActions,tile:'2,0',foes:[...spare,['E002',16-Number(!!item)-2*Number(daggers)]],hostedPending:null,used:true};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
   expect(seen).toEqual([]);
   const spent=await receipt(owner);
   const round=await owner.evaluate(()=>g.round);
-  expect(spent).toEqual(tempo?{round,eventId:multi?null:expect.any(String)}:null);
+  expect(spent).toEqual(item?{round,eventId:multi?null:expect.any(String)}:null);
   if(peer)await expect.poll(()=>receipt(peer)).toEqual(spent);
   await reload(room,0);
   await expect.poll(()=>read(owner)).toEqual(expected);
   await expect.poll(()=>receipt(owner)).toEqual(spent);
-  if(tempo)await info.attach('no-witnesses-tempo',{body:JSON.stringify({before,expected,spent}),
+  if(item)await info.attach('no-witnesses-starter-equipment',{body:JSON.stringify({before,expected,spent}),
    contentType:'application/json'});
  }finally{await room.close();}
 });
@@ -11779,5 +11836,54 @@ for(const [multi,hero] of [[false,'Mordren'],[true,'Veyra']])test(`${multi?'Two 
   await move(2,{hp:4,round:4,use:4});
   await evidence(info,room,{sourceCells:['Equipment!A136:M136','Heroes!A69:K70','Enemies!A15:O15'],
    wearer:hero,card,opening,afterFirst,afterNextRound:await read(owner)});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test((multi?'Room':'Solo')+': EQ134 Perfect Sequence repeats the paid Attack with the same melee Daggers',async({browser},info)=>{
+ const hero='Kael',item='EQ134',round=3;
+ const room=await setup(browser,{party:[hero,'Aldric'],round,turnActions:{Kael:3},heroLevels:{Kael:15},heroXp:{Kael:11900},
+  equipped:{Kael:{Weapon:item}},equippedInstances:{Kael:{Weapon:{id:item,instanceId:'eq134-native-sequence'}}},
+  searchCard:'SD001',tiles:{'0,0':{id:'L007',name:'Kael’s paid Search',searchLimit:1,searchCount:0},
+   '1,0':{id:'L001',name:'Sequence Local Target'},'2,0':{id:'L001',name:'Sequence Distant Target'}},
+  enemies:[{id:'E001',patch:{name:'Paid Opener',hp:1,max:1,armor:0}},
+   {id:'E001',key:'1,0',patch:{name:'Repeat Target',hp:40,max:40,armor:3}},
+   {id:'E001',key:'2,0',patch:{name:'Out of Range',hp:40,max:40,armor:3}}]},multi);
+ const [owner]=room.pages;
+ const abilities=owner.locator('#heroAbilities3360 [data-lv3360="15"]');
+ const view=page=>page.evaluate(()=>({
+  actions:heroActionCount('Kael'),tile:ascEnemyWorld1074.key(heroPos('Kael')),
+  target:g.tiles['1,0'].enemies[0].hp,distant:g.tiles['2,0'].enemies[0].hp,
+  openingCut:g.enemyRules1074?.receipts?.starterAttackBonuses1061?.Kael?.EQ134??null,
+  sequence:ascKaelPerfectSequence1061.receipt(g),
+ }));
+ const history=()=>owner.evaluate(hosted=>hosted?ascRoomTurn33618.state()?.kaelSequenceActions1061||[]:
+  ascKaelPerfectSequence1061.types(g),multi);
+ try{
+  expect(await history()).toEqual([]);
+  await owner.locator('#attack').click();
+  await expect.poll(history).toEqual(['Attack']);
+  await expect.poll(()=>view(owner)).toMatchObject({actions:2,tile:'0,0',openingCut:null,sequence:null});
+  await owner.locator('#search').click();
+  await owner.locator('#resolveSearch').click();
+  await expect.poll(history).toEqual(['Attack','Search']);
+  await owner.locator('.tile[data-key="1,0"] .tname').click();
+  await expect.poll(history).toEqual(['Attack','Search','Move']);
+  await expect.poll(()=>view(owner)).toMatchObject({actions:0,tile:'1,0',target:40,distant:40,openingCut:null,sequence:null});
+  const before=await view(owner);
+  const plain=await owner.evaluate(()=>{
+   const trial=structuredClone(g),target=trial.tiles['1,0'].enemies[0];
+   ascEnemyWorld1074.recordStarterAttackBonuses(trial,'Kael',['EQ134'],'control-before-repeat');
+   return ascEnemyHeroAttack1074.resolve(trial,'Kael',{key:'1,0'},{primaryWeaponOnly:true,enemy:target}).attackValue;
+  });
+  await expect(abilities).toBeEnabled();
+  await abilities.evaluate(button=>button.click());
+  await owner.getByRole('dialog',{name:'Perfect Sequence',exact:true}).getByRole('button',{name:'Repeat Attack',exact:true}).click();
+  const expected={...before,target:40-(plain-2+1),openingCut:{round,eventId:null},
+   sequence:{round,weaponId:item,copy:'EQ134:copy:eq134-native-sequence',hpBefore:40,hpAfter:40-(plain-2+1),armor:2,damage:plain-2+1}};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject(expected);
+  await reload(room);
+  await expect.poll(()=>view(owner)).toMatchObject(expected);
+  await info.attach('balanced-daggers-perfect-sequence',{body:JSON.stringify({before,ordinaryAttack:plain,after:await view(owner)}),
+   contentType:'application/json'});
  }finally{await room.close()}
 });
