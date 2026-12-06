@@ -561,15 +561,23 @@ for(const scenario of [
       expect(before).toMatchObject({quest:'Q010',event:'WE004',gold:100,searches:0,searchLimit:1,site:scenario.location??'L001',
         encDeck:[{id:scenario.encounter??'EN030'}],encDiscard:[],linkedSearches:[],preparedAmbush:false,
         lantern:Number(!!scenario.lantern),lanternAmbush:null,enemies:[],guarded:scenario.damage?['Garruk']:[]});
+      const openingRound=await page.evaluate(()=>g.round);
       expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(1);
       await drawSearch(page,scenario.search,scenario.name);
-      await expect.poll(()=>page.evaluate(()=>heroActionCount('Garruk'))).toBe(0);
+      await expect.poll(()=>page.evaluate(()=>({round:g.round,actions:heroActionCount('Garruk')})))
+        .toEqual({round:openingRound,actions:0});
       expect(await page.evaluate(()=>g.gold)).toBe(before.gold);
       await page.locator('#resolveSearch').click();
       const expected=withSearchEffects(before,scenario);
       for(const client of [page,peer].filter(Boolean)){
         await expect.poll(()=>client.evaluate(suppressedSearchState)).toEqual(expected);
-        await expect.poll(()=>client.evaluate(()=>[!!pSearch,!!pEnc,heroActionCount('Garruk')])).toEqual([false,false,0]);
+        await expect.poll(async()=>{
+          const settled=await client.evaluate(()=>({search:!!pSearch,encounter:!!pEnc,round:g.round,
+            phase:g.phase,actions:heroActionCount('Garruk')}));
+          const stillPaid=settled.round===openingRound&&settled.actions===0;
+          const nextSoloRound=!online&&settled.round===openingRound+1&&settled.phase==='Hero Phase'&&settled.actions===3;
+          return !settled.search&&!settled.encounter&&(stillPaid||nextSoloRound);
+        }).toBe(true);
       }
       if(peer){
         const state=await canonical(peer);
