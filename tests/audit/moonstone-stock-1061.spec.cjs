@@ -66,6 +66,7 @@ test('Two ordinary Ancient Ruins Moonstone draws fund CR193 only after a physica
  await click(page.locator('#explore'));
  await page.waitForFunction(()=>pLoc?.id==='L005');
  await click(page.locator('#placements button').first());
+ await click(page.getByRole('dialog',{name:'Forgotten Remains',exact:true}).getByRole('button',{name:'Skip Search',exact:true}));
  await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L005'&&tile.revealResolved));
  const key=await page.evaluate(()=>Object.keys(g.tiles).find(key=>g.tiles[key].id==='L005'));
  await page.evaluate(()=>{window.savedMoonstoneRandom=Math.random;Math.random=()=>0});

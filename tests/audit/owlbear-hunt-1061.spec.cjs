@@ -76,6 +76,10 @@ async function win(owner,observer=owner){
  for(let attempt=0;attempt<3;attempt++){
   const before=await observer.evaluate(inspect);if(before.hp===0)break;
   await act(owner.locator('#attack'));
+  if(attempt===0){
+   const declaration=owner.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
+   await act(declaration.getByRole('button',{name:'Use Dragon Strike',exact:true}));
+  }
   await expect.poll(async()=>(await observer.evaluate(inspect)).hp).toBeLessThan(before.hp);
  }
  await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,talon:1,talonStock:0,hp:0,stage:'won',q004:'Available',trail:3,
@@ -160,19 +164,28 @@ function prepareIronhavenWorkbench(){
  g.campaign.factionReputation3342={};
  g.campaign.day=1;g.campaign.history=[];g.gold=150;
  if(g.tiles['0,0'].id!=='L088')throw Error('The First Collapse must start at Ironhaven.');
+ // This checkpoint continues the earlier party. Standalone Ironspine draws can consume
+ // its available Quiver before the recipe test, so restore the actual campaign supplies.
+ g.equipmentDecks=previous.equipmentDecks;
+ g.equipped=previous.equipped;
+ if(previous.equippedInstances1061)g.equippedInstances1061=previous.equippedInstances1061;
+ else delete g.equippedInstances1061;
+ g.inventory=previous.inventory;
+ g.inventory.Lyra??=[];
+ g.lootDeck=previous.lootDeck;
+ g.lootDiscard=previous.lootDiscard;
  const index=g.pool.findIndex(location=>location.id==='L096');
  const [shaft]=g.pool.splice(index,1);
  g.tiles['1,0']={...shaft,enemies:[],revealed:true,revealResolved:true,visited:true};
  g.campaign.c34Quest.objectives['L095#0'].hp=0;
  g.campaign.c34Quest.flags.revealed={L088:true,L095:true,L096:true};
- const materials=[feathers,talon,...[['LT051',2],['LT054',1]].map(([id,qty])=>({id,qty,kind:'loot',key:`loot:${id}`}))];
- for(const row of materials){
-  for(let copy=0;copy<row.qty;copy++){
-   const stock=g.lootDeck.indexOf(row.id);
-   if(stock<0)throw Error('Missing printed material '+row.id);
+ for(const [id,qty] of [['LT051',2],['LT054',1]]){
+  for(let copy=0;copy<qty;copy++){
+   const stock=g.lootDeck.indexOf(id);
+   if(stock<0)throw Error('Missing printed material '+id);
    g.lootDeck.splice(stock,1);
   }
-  g.inventory.Aldric.push(row);
+  g.inventory.Aldric.push({id,qty,kind:'loot',key:`loot:${id}`});
  }
  if(g.equipmentDecks.Rare.filter(id=>id==='EQ104').length!==1)throw Error('Expected the one Rare Hunter’s Quiver.');
  ascFirstVisit1061.campaignState(g).used.L088={hero:'Aldric',quest:'Q025',day:1,declined:true};
