@@ -4968,18 +4968,21 @@ for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCar
  });
 }
 
-for(const multi of [false,true])for(const concealed of [false,true])test(`${multi?'Room':'Solo'}: ${concealed?
- 'Corpse Explosion Area includes a Hidden Enemy at the paid Servant’s site':
+for(const multi of [false,true])for(const scenario of ['ordinary','concealed','armor'])test(`${multi?'Room':'Solo'}: ${
+ scenario==='concealed'?'Corpse Explosion Area includes a Hidden Enemy at the paid Servant’s site':
+ scenario==='armor'?'Corpse Explosion hits the Armor minimum before Protected at the paid site':
  'Corpse Explosion pays one Servant and hits only its Location'}`,async({browser},info)=>{
+ const concealed=scenario==='concealed',armorFloor=scenario==='armor';
  const cardId='H014-007';
  const room=await setup(browser,{
   party:['Mordren','Aldric'],actor:'Mordren',turnActions:{Mordren:3},heroLevels:{Mordren:2},
   heroes:{Aldric:{key:'-2,0'}},cards:{Mordren:[cardId]},boneServants:['3,0','4,0'],
   tiles:{'3,0':{edges:{W:true,E:true}},'4,0':{name:'Further Servant road',edges:{W:true}}},
   enemies:[
-   {id:'E001',key:'3,0',patch:{hp:20,max:20,armor:1}},
-   {id:concealed?'E039':'E003',key:'3,0',patch:{hp:20,max:20,armor:2,conditions:concealed?['Hidden']:[]}},
-   {id:'E020',key:'2,0',patch:{hp:20,max:20,armor:1,conditions:concealed?['Hidden']:[]}},
+   {id:'E001',key:'3,0',patch:{hp:20,max:20,armor:armorFloor?20:1}},
+   {id:concealed?'E039':'E003',key:'3,0',patch:{hp:20,max:20,armor:armorFloor?20:2,
+    conditions:concealed?['Hidden']:armorFloor?['Protected']:[]}},
+   {id:'E020',key:'2,0',patch:{hp:20,max:20,armor:1,conditions:concealed?['Hidden']:armorFloor?['Protected']:[]}},
    {id:'E025',key:'4,0',patch:{hp:20,max:20,armor:0}},
   ],
  },multi);
@@ -4993,6 +4996,7 @@ for(const multi of [false,true])for(const concealed of [false,true])test(`${mult
    enemies:Object.fromEntries(['2,0','3,0','4,0'].map(key=>[key,g.tiles[key].enemies.map(enemy=>({
     id:enemy.roomEnemyId3301??enemy.enemyUid1074,hp:enemy.hp,armor:effArmor(enemy),
     concealed:ascStatusRules33627.isConcealed(enemy),
+    protected:ascStatusRules33627.has(enemy,'Protected'),
    }))])),
   };
  });
@@ -5014,7 +5018,8 @@ for(const multi of [false,true])for(const concealed of [false,true])test(`${mult
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(positioned);
   const base=await actor.evaluate(()=>extraAttack('Mordren'));
   expect(base).toBe(2);
-  const targets=positioned.enemies['3,0'].map(enemy=>({...enemy,hp:enemy.hp-(base+3-enemy.armor)}));
+  const targets=positioned.enemies['3,0'].map(enemy=>({...enemy,
+   hp:enemy.hp-(Math.max(1,base+3-enemy.armor)-Number(enemy.protected)),protected:false}));
   const after={...positioned,actions:0,hand:[],discard:[card.uid],retired:[spent.id],pieces:[retained],
    enemies:{...positioned.enemies,'3,0':targets}};
   await expect(cardButton).toBeEnabled();
@@ -5035,6 +5040,9 @@ for(const multi of [false,true])for(const concealed of [false,true])test(`${mult
    }));
    expect(hits).toEqual(targets.map(target=>({enemy:target.id,hero:'Mordren',attack:true,damage:20-target.hp})));
    if(concealed)expect(commit.enemyEvents1074.find(event=>event.enemyId===targets[1].id)?.attack?.corpseExplosionArea1061).toBe(true);
+   if(armorFloor)expect(commit.enemyEvents1074.map(event=>({incoming:event.incoming,damage:event.afterDamage}))).toEqual([
+    {incoming:1,damage:1},{incoming:1,damage:0},
+   ]);
    const canonicalGame=await canonical(peer),body=canonicalGame.heroRuntimeStates.Mordren;
    expect(body).toMatchObject({actions:0,hand:[],discard:[{id:cardId,uid:card.uid}]});
    expect(canonicalGame.asc329.bone).toEqual({'4,0':1});

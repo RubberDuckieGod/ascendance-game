@@ -7244,9 +7244,10 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
  const _runtimeHeroAttackEnemy32532=runtimeHeroAttackEnemy;
  runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){
    if(!q?.en)return _runtimeHeroAttackEnemy32532(h,c,q,bonus,ignoreArmor);
-   let mark=markedBonus32532(q.en),av=extraAttack(h)+bonus+mark,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);
+   const minimum=c?.id==='H014-007'?1:0;
+   let mark=markedBonus32532(q.en),av=extraAttack(h)+bonus+mark,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(minimum,av-arm);
    clearHiddenOnAttack(h);
-   if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{deepQuiverDamage1061:{withoutBonus:av-arm,minimum:0,armor:arm}});else q.en.hp=Math.max(0,q.en.hp-dmg);
+   if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{deepQuiverDamage1061:{withoutBonus:av-arm,minimum,armor:arm}});else q.en.hp=Math.max(0,q.en.hp-dmg);
    log(`ATTACK: ${heroDisplayName(h)} → ${q.en.name} · Attack ${av}${bonusText32532(extraAttackParts32532(h,bonus,q.en))} − Armor ${arm} = ${dmg} damage.`);
    const printedStatus=globalThis.ascStatusRules33627?.printedAttackStatus(c.id);
    if(printedStatus){

@@ -135,6 +135,48 @@ test('H014-007 Area reaches a Hidden Enemy only at the paid Servant site',async(
  assert.deepEqual(S.body(game,'Mordren').discard.map(row=>row.uid),[card.uid]);
 });
 
+test('H014-007 charges the Armor minimum before Protected can reduce the result to zero',async()=>{
+ const battlefield=require('../public/battlefield-support-v1071.js');
+ const card={id:'H014-007',name:'Corpse Explosion',uid:'mordren-minimum-corpse',cost:2,speed:'Action',category:'Attack',
+  target:'One Location',range:'Within 2 Connections',traits:'Arcane; Necromancy; Spell',keywords:'Area'};
+ const {a,b}=await room('E001',{owner:'Mordren',setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mordren','Aldric'];g.activeHero='Mordren';g.levels.Mordren=2;
+  g.heroRuntimeStates={Mordren:{hp:8,maxHp:8,x:0,y:0,actions:2,conditions:[],hand:[copy(card)],deck:[],discard:[]}};
+  g.equipped.Mordren={Weapon:null,Accessory:[]};g.inventory.Mordren=[];
+  Object.assign(enemy,{hp:20,max:20,armor:20});
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[{...copy(enemy),enemyUid1074:'armor-control',conditions:['Protected']}];
+  g.tiles['2,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'armored-protected',conditions:['Protected']}];
+  assert.ok(battlefield.place(g,'2,0'));
+ }});
+ const before=(await a.canonical()).data.game;
+ const [servant]=battlefield.pieces(before),targets=before.tiles['2,0'].enemies;
+ const [normal,protectedEnemy]=targets,enemyId=normal.roomEnemyId3301;
+ const claim={cardUid:card.uid,servantId:servant.id,locationKey:'2,0',targets:targets.map(enemy=>enemy.roomEnemyId3301)};
+ const events=targets.map((enemy,index)=>({enemyId:enemy.roomEnemyId3301,incoming:1,afterDamage:1-index,
+  beforeState:enemy.enemyState1074||{},attack:{eventId:`minimum-corpse-${index}`,attackerId:'Mordren',attackerKind:'hero',
+   damageType:'Physical',isAttack:true,ranged:true,melee:false,equipmentCard1061:card.id,corpseExplosionArea1061:true,
+   corpseExplosionTarget1061:enemy.roomEnemyId3301}}));
+ const args={weaponAttack33621:{corpseExplosion1061:claim}};
+ const refused=await a.rpc('COMBAT_COMMAND',undefined,{id:'below-armor-floor',...args,
+  enemyEvents1074:[{...events[0],incoming:0,afterDamage:0},events[1]],changes:[]});
+ assert.equal(refused.type,'COMBAT_COMMAND_REJECTED');assert.match(refused.data.reason,/at least 1 damage/);
+ const unchanged=(await b.canonical()).data.game;
+ assert.deepEqual(battlefield.pieces(unchanged),battlefield.pieces(before));
+ assert.equal(S.body(unchanged,'Mordren').hand[0].uid,card.uid);
+ assert.ok(S.has(unchanged.tiles['2,0'].enemies[1],'Protected'));
+ const paid=await a.rpc('COMBAT_COMMAND',undefined,{id:'full-armor-floor',...args,enemyEvents1074:events,
+  changes:[{enemyId,hpDelta:-1},{enemyId:protectedEnemy.roomEnemyId3301,removeConditions:['Protected']}]});
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ const after=(await b.canonical()).data.game;
+ assert.deepEqual(after.tiles['2,0'].enemies.map(enemy=>enemy.hp),[19,20]);
+ assert.equal(S.has(after.tiles['2,0'].enemies[1],'Protected'),false);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,20);assert.ok(S.has(after.tiles['1,0'].enemies[0],'Protected'));
+ assert.deepEqual(battlefield.pieces(after),[]);
+ assert.deepEqual(S.body(after,'Mordren').discard.map(row=>row.uid),[card.uid]);
+});
+
 const dodgeRollCard={id:'H005-018',uid:'rowan-dodge-roll-physical-copy',name:'Dodge Roll',cost:0,speed:'Reaction',category:'Protection'};
 
 function rowanDodgeFixture(g){

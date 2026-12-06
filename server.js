@@ -1885,6 +1885,7 @@ function planCorpseExplosion1061(g,cmd,hero,events,changes){
   const guard=original&&enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,original),attack).redirectUid;
   if(attack.attackerId!==hero||attack.attackerKind!=='hero'||attack.grant||!targetSet.has(selectedId)||selected.has(selectedId)||
      selectedId!==hit.enemyId&&enemyWorld1074.find(g,guard,false)?.en?.roomEnemyId3301!==hit.enemyId)return fail;
+  if(Number(hit.incoming)<1)return {error:'Corpse Explosion’s Attack needs at least 1 damage after Armor and before prevention.'};
   selected.add(selectedId);
  }
  const resolved=new Set(events.map(event=>event?.enemyId));
