@@ -3650,13 +3650,15 @@ for (const scenario of [
  { card: 'H002-010', name: 'Uncanny Reflexes counters with LT147 Dragonfire Ember', prevented: false, choice: '2', stage: 'declare', counter: true, ember: true },
  { card: 'H002-010', name: 'Uncanny Reflexes owner chooses EQ073 Hex after actual positive damage', prevented: false, choice: '2', stage: 'declare', counter: true, wandCurse: true },
  { card: 'H002-010', name: 'Uncanny Reflexes settles EQ073 Hex and LT147 Dragonfire Ember from the same counterattack', prevented: false, choice: '2', stage: 'declare', counter: true, wandCurse: true, ember: true },
-]) test(`${scenario.card} ${scenario.name} in an immediate Last Stand activation`, async ({ browser }) => {
+]) test(`${scenario.card} ${scenario.name} in an immediate Last Stand activation`, async ({ browser }, info) => {
  test.setTimeout(90000);
+ // Crushing Command moves Lyra one link before the follow-up checks its range.
+ const weapon = scenario.wandCurse ? 'EQ073' : scenario.counter ? 'EQ069' : null;
  const room = await setup(browser, {
   party: ['Aldric', 'Lyra'], turnActions: { Aldric: 3, Lyra: 1 }, emberOwner: scenario.ember ? 'Lyra' : null,
   tiles: { '0,0': { id: 'L021', name: 'Goblin Throne Room' } },
   heroes: { Aldric: { key: '1,0' }, Lyra: { conditions: scenario.prevented ? ['Protected'] : [] } },
-  equipped: { Aldric: { Weapon: 'EQ045' }, Lyra: { Weapon: scenario.wandCurse ? 'EQ073' : scenario.counter ? 'EQ001' : null, Armor: 'EQ086', Shield: 'EQ078' } },
+  equipped: { Aldric: { Weapon: 'EQ045' }, Lyra: { Weapon: weapon, Armor: 'EQ086', Shield: 'EQ078' } },
   cards: { Lyra: [scenario.card, ...(scenario.draw ? ['H002-001'] : [])] },
   deckCards: scenario.draw ? { Lyra: ['H002-002', 'H002-003', 'H002-004'] } : {},
   enemies: [{ id: 'E032', patch: { hp: 15, armor: 0, attack: 0, range: 0 } }],
@@ -3675,6 +3677,18 @@ for (const scenario of [
   await worker.evaluate(() => {
    enemyAudit1074.lyraAtDamage = [];
    enemyAudit1074.lyraCounters = [];
+   enemyAudit1074.lyraCounterRange = [];
+   const followUp = window.lyraUncannyAfter1061;
+   window.lyraUncannyAfter1061 = function (enemy, reaction) {
+    if (reaction?.counter) {
+     const location = findE(enemy);
+     const { x, y } = g.lyra;
+     enemyAudit1074.lyraCounterRange.push({ heroKey: key(x, y), enemyKey: location && key(location.x, location.y),
+      distance: location && distance(x, y, location.x, location.y), weapon: g.equipped.Lyra.Weapon,
+      range: equipmentRange('Lyra'), eligible: enemiesInWeaponRange('Lyra').some(target => target.en === enemy) });
+    }
+    return followUp.apply(this, arguments);
+   };
    const damage = window.damageHero, attack = window.lyraAttackEnemy;
    window.damageHero = function (target) {
     if (target?.id !== 'Lyra') return damage.apply(this, arguments);
@@ -3762,10 +3776,10 @@ for (const scenario of [
   }
   await worker.waitForFunction(() => enemyAudit1074.packets.some(message =>
    message.type === 'ENEMY_ACTIVATION_ACK1074' && !message.data?.duplicate), null, { timeout: 15000 });
-  const { lyraCounters, lyraAtDamage, jobEnemyHP } = await worker.evaluate(enemyId => {
+  const { lyraCounters, lyraCounterRange, lyraAtDamage, jobEnemyHP } = await worker.evaluate(enemyId => {
    const job = enemyAudit1074.packets.find(message => message.type === 'ENEMY_ACTIVATION_RESOLVE1074');
    const king = job?.data.state.game.tiles['0,0'].enemies.find(enemy => enemy.roomEnemyId3301 === enemyId);
-   return { lyraCounters: enemyAudit1074.lyraCounters, lyraAtDamage: enemyAudit1074.lyraAtDamage, jobEnemyHP: king?.hp };
+   return { lyraCounters: enemyAudit1074.lyraCounters, lyraCounterRange: enemyAudit1074.lyraCounterRange, lyraAtDamage: enemyAudit1074.lyraAtDamage, jobEnemyHP: king?.hp };
   }, before.enemyId);
   expect(jobEnemyHP).toBeGreaterThan(0);
   expect(jobEnemyHP).toBeLessThanOrEqual(14);
@@ -3796,6 +3810,8 @@ for (const scenario of [
   expect(workerPrompts.every(prompt => !/Feint|Uncanny Reflexes/.test(prompt))).toBe(true);
   expect(committed.enemyConditions?.includes('Exposed') || false).toBe(scenario.prevented && !scenario.draw);
   if (scenario.counter) {
+   await info.attach('last-stand-counter-range', { body: JSON.stringify({ lyraCounterRange, lyraAtDamage, lyraCounters, jobEnemyHP, committed }), contentType: 'application/json' });
+   expect(lyraCounterRange).toEqual([expect.objectContaining({ enemyKey: '0,0', distance: 1, weapon, range: 1, eligible: true })]);
    const afterBasic=committed.enemyHp+Number(!!scenario.ember);
    expect(lyraCounters).toEqual([{ enemyId: before.enemyId, hp: expected.hp, before: jobEnemyHP, after: afterBasic }]);
    expect(committed.enemyHp).toBeLessThan(jobEnemyHP);

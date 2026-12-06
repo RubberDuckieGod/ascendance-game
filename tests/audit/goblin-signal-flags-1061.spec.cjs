@@ -1117,7 +1117,9 @@ for(const scenario of [
    });
   });
   await openOwner(owner);
-  const initial=await seed(owner,{search:'SD074',encounter:scenario.encounter,online:scenario.online,location:'L001',actions:1,fixed:1});
+  // Quiet Road clears the board, so keep one Action to prevent the next round from drawing or shuffling.
+  const remainingActions=scenario.scouts?0:1;
+  const initial=await seed(owner,{search:'SD074',encounter:scenario.encounter,online:scenario.online,location:'L001',actions:remainingActions+1,fixed:1});
   const peer=scenario.online?await browser.newPage():null;
   const state=(game=g)=>{
    const cards=Object.fromEntries(game.partyHeroes.map(hero=>{
@@ -1142,7 +1144,7 @@ for(const scenario of [
    await encounterPending(owner,scenario.encounter,scenario.name);
    const serial=await owner.evaluate(()=>pEnc.encounterSerial33621);
    const before=await owner.evaluate(state);
-   expect(before).toMatchObject({scouts:0,actions:0,searches:1,total:0});
+   expect(before).toMatchObject({scouts:0,actions:remainingActions,searches:1,total:0});
    const expectedCards=structuredClone(before.cards);
    const label=scenario.recipient?await owner.evaluate(hero=>heroDisplayName(hero),scenario.recipient):'Decline the draw';
    if(scenario.recipient){
@@ -1187,7 +1189,7 @@ for(const scenario of [
    }
    await owner.waitForFunction(()=>!pEnc);
    await expect(dialog(owner)).toBeHidden();
-   const expected={cards:expectedCards,scouts:scenario.scouts,total:scenario.scouts,actions:0,searches:1};
+   const expected={cards:expectedCards,scouts:scenario.scouts,total:scenario.scouts,actions:remainingActions,searches:1};
    await expect.poll(()=>owner.evaluate(state)).toMatchObject(expected);
    if(peer)await expect.poll(async()=>peer.evaluate(state,(await canonical(peer)).game)).toMatchObject(expected);
    expect(choices).toHaveLength(scenario.scouts?1+Number(!!scenario.cancel):0);

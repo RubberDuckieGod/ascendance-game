@@ -164,12 +164,27 @@ for(const online of [false,true])test(`Rampage moves and pays once for the etche
 for(const online of [false,true])test(`An etched Maul keeps Rampage and Titan Unbound ordered in ${online?'two clients':'solo'}`,async({browser})=>{
  test.setTimeout(90000);
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
- const [garruk,peer]=await Promise.all(contexts.map(context=>context.newPage())),sent=[];
+ const [garruk,peer]=await Promise.all(contexts.map(context=>context.newPage())),sent=[],replies=[];
+ const acknowledgement=async(op,match)=>{
+  const command=()=>sent.find(packet=>packet.op===op&&match(packet));
+  await expect.poll(()=>command()?.id,{message:`No ${op} request was sent`}).toBeTruthy();
+  const reply=()=>replies.find(packet=>packet.data.id===command().id);
+  await expect.poll(()=>reply()?.type,{message:`No response to ${op}`}).toBeTruthy();
+  const confirmed=reply();
+  expect(confirmed.type,confirmed.data.reason).toBe('MECHANICS_COMMAND_ACK');
+  return confirmed.data;
+ };
  try{
-  garruk.on('websocket',socket=>socket.on('framesent',frame=>{
-   const packet=JSON.parse(frame.payload);
-   if(packet.type==='MECHANICS_COMMAND'&&/^(GARRUK_RAMPAGE|TITAN_UNBOUND|MAUL_PUSH)/.test(packet.data.op))sent.push(packet.data);
-  }));
+  garruk.on('websocket',socket=>{
+   socket.on('framesent',frame=>{
+    const packet=JSON.parse(frame.payload);
+    if(packet.type==='MECHANICS_COMMAND'&&/^(GARRUK_RAMPAGE|TITAN_UNBOUND|MAUL_PUSH)/.test(packet.data.op))sent.push(packet.data);
+   });
+   socket.on('framereceived',frame=>{
+    const packet=JSON.parse(frame.payload);
+    if(/^MECHANICS_COMMAND_(ACK|REJECTED)$/.test(packet.type)&&packet.data?.id)replies.push(packet);
+   });
+  });
   await visit(garruk);
   const {snapshot,base,instance}=await garruk.evaluate(setup,{local:!online,uid:rampageUid,maul:true}),room='MAULRAMPAGETITAN'+Date.now();
   if(peer){
@@ -185,19 +200,28 @@ for(const online of [false,true])test(`An etched Maul keeps Rampage and Titan Un
   expect((await garruk.evaluate(state)).actions).toBe(2);
   await garruk.locator('#runtimeHeroHand').getByRole('button',{name:/Rampage/}).click();
   await rampageDestination(garruk).getByRole('button',{name:'Forest Path',exact:true}).click();
-  const primaryReceipt=online?await garruk.evaluate(()=>{
-   const stage=ascGarrukRampage1061.current(g,'Garruk'),enemy=g.tiles[stage.tileKey].enemies.find(row=>row.name==='Primary Raider');
-   return {moveId:stage.id,cardUid:stage.cardUid,enemyId:enemy.roomEnemyId3301,activation:ascRoomTurn33618.state().activationSeq};
-  }):null;
-  await rampagePrimary(garruk).getByRole('button',{name:'Primary Raider',exact:true}).click();
-  if(primaryReceipt){
-   const request=()=>sent.find(packet=>packet.op==='GARRUK_RAMPAGE_STRIKE_1061'&&packet.moveId===primaryReceipt.moveId&&packet.enemyId===primaryReceipt.enemyId);
-   await expect.poll(()=>request()?.id).toBeTruthy();
-   await garruk.waitForFunction(id=>rampagePackets.some(packet=>/^MECHANICS_COMMAND_(ACK|REJECTED)$/.test(packet.type)&&packet.data?.id===id),request().id);
-   const confirmed=await garruk.evaluate(id=>rampagePackets.find(packet=>/^MECHANICS_COMMAND_(ACK|REJECTED)$/.test(packet.type)&&packet.data?.id===id),request().id);
-   expect(confirmed.type,confirmed.data.reason).toBe('MECHANICS_COMMAND_ACK');
-   expect(confirmed.data).toMatchObject({turn:{turnHero:'Garruk',activationSeq:primaryReceipt.activation,actions:{Garruk:0},pendingByHero:{Garruk:true}},
-    result:{rampage:{id:primaryReceipt.moveId,cardUid:primaryReceipt.cardUid,stage:'bonus',attacks:[{enemyId:primaryReceipt.enemyId,defeated:true}]}}});
+  const moved=online?await acknowledgement('GARRUK_RAMPAGE_MOVE_1061',packet=>packet.cardUid===rampageUid&&packet.tileKey==='1,0'):null;
+  const primary=rampagePrimary(garruk).getByRole('button',{name:'Primary Raider',exact:true});
+  await expect(primary).toBeVisible();
+  const exactPrimary=online?await garruk.evaluate(moveId=>{
+   const stage=ascGarrukRampage1061.current(g,'Garruk');
+   return stage?.id===moveId&&stage.stage==='primary'?{
+    moveId:stage.id,cardUid:stage.cardUid,tileKey:stage.tileKey,
+    enemyId:g.tiles[stage.tileKey]?.enemies.find(row=>row.name==='Primary Raider')?.roomEnemyId3301,
+    activation:ascRoomTurn33618.state()?.activationSeq,
+   }:null;
+  },moved.result.rampage.id):null;
+  if(online){
+   expect(moved).toMatchObject({turn:{turnHero:'Garruk',actions:{Garruk:0},pendingByHero:{Garruk:true}},
+    result:{rampage:{cardUid:rampageUid,stage:'primary',tileKey:'1,0',attacks:[]}}});
+   expect(exactPrimary).toMatchObject({moveId:moved.result.rampage.id,cardUid:rampageUid,tileKey:'1,0',
+    enemyId:expect.any(String),activation:moved.turn.activationSeq});
+  }
+  await primary.click();
+  if(exactPrimary){
+   const confirmed=await acknowledgement('GARRUK_RAMPAGE_STRIKE_1061',packet=>packet.moveId===exactPrimary.moveId&&packet.enemyId===exactPrimary.enemyId);
+   expect(confirmed).toMatchObject({turn:{turnHero:'Garruk',activationSeq:exactPrimary.activation,actions:{Garruk:0},pendingByHero:{Garruk:true}},
+    result:{rampage:{id:exactPrimary.moveId,cardUid:exactPrimary.cardUid,stage:'bonus',attacks:[{enemyId:exactPrimary.enemyId,defeated:true}]}}});
   }
   await rampageBonus(garruk).getByRole('button',{name:'Second Raider',exact:true}).click();
   const titan=garruk.getByRole('dialog',{name:'Titan Unbound',exact:true});
@@ -245,5 +269,12 @@ for(const online of [false,true])test(`An etched Maul keeps Rampage and Titan Un
    expect(sent.filter(packet=>packet.op==='MAUL_PUSH_1061')).toHaveLength(2);
    expect(sent.filter(packet=>packet.op==='TITAN_UNBOUND_EXTRA_1061'&&packet.targetId)).toHaveLength(1);
   }
+ }catch(error){
+  const relevant=new Set(sent.map(command=>command.id));
+  const views=await Promise.all([garruk,peer].filter(Boolean).map(async page=>({
+   visible:await page.evaluate(state).catch(()=>null),turn:await page.evaluate(()=>ascRoomTurn33618.state()).catch(()=>null),
+  })));
+  await info.attach('rampage-owner-and-receipts',{contentType:'application/json',body:JSON.stringify({sent,replies:replies.filter(packet=>relevant.has(packet.data.id)),views})});
+  throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
