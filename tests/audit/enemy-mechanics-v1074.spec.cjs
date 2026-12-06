@@ -1637,7 +1637,7 @@ for(const multi of [false,true])for(const blocked of [true,false])test(`${multi?
  'spends its physical Shield Charge without moving a defeated Enemy'}`,async({browser},info)=>{
  const hero='Aldric',id='H001-006',target='Shield Charge chosen Raider',spare='Shield Charge unchosen Archer',
   hidden='Shield Charge hidden Stalker',remote='Shield Charge other road Raider';
- const room=await setup(browser,{party:multi?[hero,'Lyra']:[hero],actor:hero,turnActions:{[hero]:2},
+ const room=await setup(browser,{party:multi?[hero,'Lyra']:[hero],actor:hero,turnActions:{[hero]:3},
   cards:{[hero]:[id]},equipped:{[hero]:{Weapon:'EQ003'}},enemies:[
    {id:'E001',key:'1,0',patch:{name:target,hp:blocked?25:1,max:25,armor:blocked?20:0,conditions:blocked?['Protected']:[]}},
    {id:'E002',key:'1,0',patch:{name:spare,hp:25,max:25}},
@@ -1653,7 +1653,7 @@ for(const multi of [false,true])for(const blocked of [true,false])test(`${multi?
    {key,hp:en.hp,protected:ascStatusRules33627.has(en,'Protected')}]))}));
  try{
   const before=await read(owner),[card]=before.hand;
-  expect(before).toMatchObject({actions:2,aldric:'0,0',hand:[{id,uid:expect.any(String)}],discard:[]});
+  expect(before).toMatchObject({actions:3,aldric:'0,0',hand:[{id,uid:expect.any(String)}],discard:[]});
   const authored=await owner.evaluate(uid=>{
    const {id,name,cost,speed}=g.heroHand.find(row=>row.uid===uid);
    return {id,name,cost,speed};
@@ -1667,7 +1667,7 @@ for(const multi of [false,true])for(const blocked of [true,false])test(`${multi?
   await expect(choose.getByRole('button',{name:new RegExp(`^(${hidden}|${remote})`)})).toHaveCount(0);
   for(const page of room.pages)expect(await read(page)).toEqual(before);
   await choose.getByRole('button',{name:target,exact:true}).click();
-  const after={...before,actions:0,aldric:'1,0',hand:[],discard:[card],enemies:{...before.enemies}};
+  const after={...before,actions:1,aldric:'1,0',hand:[],discard:[card],enemies:{...before.enemies}};
   if(blocked)after.enemies[target]={key:'1,0',hp:25,protected:false};
   else delete after.enemies[target];
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
