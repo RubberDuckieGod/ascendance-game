@@ -6999,7 +6999,8 @@ test(`${tempo?'EQ143 ':''}No Witnesses native ${multi?'hosted':'solo'} paid knoc
   used:mpMode==='remote'?ascLyraNoWitnesses1061.used(g):ascLevel3360.state().hero.Lyra?.used?.noWitnesses===true,
  }));
  const receipt=page=>page.evaluate(()=>g.enemyRules1074.receipts.starterAttackBonuses1061?.Lyra?.EQ143??null);
- const button=page=>page.getByRole('button',{name:'Resolve No Witnesses',exact:true});
+ const button=page=>page.locator('#heroAbilities3360')
+  .getByRole('button',{name:'Resolve No Witnesses',exact:true});
  function dialogs(page,resolve){
   page.removeAllListeners('dialog');
   page.on('dialog',dialog=>{
