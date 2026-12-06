@@ -54,6 +54,7 @@ function offer(game,witness,{immediateEnemy,prior=[],position,blink,redirect,wit
  // Other legal defenses can reduce the declared roll before this would-suffer-damage window.
  if(damage>roll+attack)return null;
  const damageOptions={isAttack:true,rangedAttack:ranged,meleeAttack:melee,damageType:W.enemyAttackDamageType1061(entry.en,ordered),
+  weatheredSource1061:W.printedBeast(entry.en),
   minimumHealth:H.aegisFloor(trial,Shift.hero),armorSuppressed:W.heroEffects(trial,Shift.hero,'suppressDefense').length>0};
  return reaction(trial,damage,cardUid,damageOptions,withRules,tileKey=>({enemyId,hitId,
   endsAttack:!!tileKey&&(!W.S.canEnemyTarget(trial,Shift.hero)||!inRange(tileKey,W.context(trial,entry.en)))}));

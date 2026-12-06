@@ -53,6 +53,10 @@ const regionalEncounterMatrix={
   {label:'calm 3–4 damages only Heroes at the mine',severity:3,pressure:2,remote:true,damage:[1,0],material:'LT037'},
   {label:'calm 5–6 places one Cave-In and deals one damage',severity:5,pressure:2,damage:[1,1],hazard:true,material:'LT037'},
   {label:'calm 7+ places one Cave-In and deals two damage',severity:7,pressure:2,damage:[2,2],hazard:true,material:'LT037'},
+  {label:'EQ137 Weathered protects only the equipped Hero from Falling Scree and saves the Round use',severity:7,pressure:2,
+   damage:[1,2],hazard:true,material:'LT037',weathered:true,saveFailure:true},
+  {label:'EQ137 Weathered respects a saved legacy use through the next Falling Scree in the same Round',severity:3,pressure:2,
+   damage:[1,1],material:'LT037',weathered:true,weatheredSpent:true},
   {label:'Instability 3 shifts 1–2 to party damage',severity:2,pressure:3,damage:[1,1],material:'LT037'},
   {label:'Instability 5 shifts 3–4 to a Cave-In',severity:4,pressure:5,damage:[1,1],hazard:true,material:'LT037'},
   {label:'Instability 4 shifts 5–6 to two damage',severity:6,pressure:4,damage:[2,2],hazard:true,material:'LT037'},
@@ -140,6 +144,8 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    if(spec.firstCure)g.campaign.c4FirstCureDistilled=true;
    if(spec.guarded)g.conditions=['Guarded'];
    if(spec.peerGuarded)g.lyra.conditions=['Guarded'];
+   if(spec.weathered)g.equipped.Aldric.Armor='EQ137';
+   if(spec.weatheredSpent)g.equipmentLoot33612={'eq137:round':g.round};
    g.heroHand=[{id:'H001-001',uid:'scree-iron',name:'Strike'}];
    g.encDeck=[{...canonical,...(spec.rolled?{}:{fixedSeverity:spec.severity})}];g.encDiscard=[];g.activeEncounter320=null;
    g.lootDeck=spec.stock??['LT001','LT037'];g.lootDiscard=[];g.actions=3;g.lyra.actions=3;
@@ -211,6 +217,8 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    assert.equal(settled.gold,before.gold+(spec.gold??0));
    assert.equal(settled.hp,before.hp-(spec.damage?.[0]??0));
    assert.equal(settled.lyra.hp,before.lyra.hp-(spec.damage?.[1]??0));
+   if(spec.weathered&&!spec.weatheredSpent)assert.equal(settled.armorDefense1061?.rounds.EQ137,before.round);
+   if(spec.weatheredSpent)assert.equal(settled.equipmentLoot33612?.['eq137:round'],before.round);
    if(spec.guarded)assert.equal(statusRules.has(settled,'Guarded'),true);
    if(spec.peerGuarded)assert.equal(statusRules.has(settled.lyra,'Guarded'),true);
    if(spec.firstCure)assert.equal(settled.campaign.c4FirstCureDistilled,true);
@@ -222,7 +230,7 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    assert.deepEqual(regionalEncounterEffects.hazardsAt(settled,'0,0').map(token=>token.kind),spec.hazard?['cave-in']:[]);
    assert.deepEqual(settled.encDiscard.map(card=>card.id),[id]);
    const remote=(await peer.canonical()).data.game;
-   for(const key of ['gold','hp','lyra','lootDeck','inventory','encDiscard','encounterHazards1070']){
+   for(const key of ['gold','hp','lyra','lootDeck','inventory','encDiscard','encounterHazards1070','armorDefense1061']){
     assert.deepEqual(remote[key],settled[key]);
    }
    if(index===0||spec.saveFailure||spec.guarded||spec.firstCure)settlers.push({room,settled});
@@ -234,7 +242,7 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    const restored=await connect(port,room,'Aldric');clients.push(restored);
    await restored.wait(restored.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
    const after=(await restored.canonical()).data.game;
-   for(const key of ['gold','hp','conditions','lootDeck','inventory','encDiscard','encounterHazards1070']){
+   for(const key of ['gold','hp','conditions','lootDeck','inventory','encDiscard','encounterHazards1070','armorDefense1061']){
     assert.deepEqual(after[key],settled[key]);
    }
    assert.equal(after.campaign.c4FirstCureDistilled,settled.campaign.c4FirstCureDistilled);

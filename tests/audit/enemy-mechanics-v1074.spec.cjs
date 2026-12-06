@@ -94,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   for(const item of [g.equipped[hero].Shield,g.equipped[hero].Armor]){
-   if(!['EQ077','EQ081'].includes(item))continue;
+   if(!['EQ077','EQ081','EQ137'].includes(item))continue;
    const stock=g.equipmentDecks.Common,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
@@ -2605,6 +2605,66 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Knight’s 
    await evidence(info,room,{sameLocation,before,nominal,expected});
   }finally{await room.close()}
  }
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ137 Weathered reduces the first printed Beast Attack without counting a misnamed Goblin`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
+  heroes:{Aldric:{hp:30,maxHp:30},Lyra:{key:'3,0'}},equipped:{Aldric:{Armor:'EQ137'}},
+  enemies:[{id:'E001',patch:{name:'Wolf-painted Goblin',attack:5}},{id:'E024',patch:{attack:5}},{id:'E024',patch:{attack:6}}]},multi);
+ const [owner,peer=owner]=room.pages;
+ const read=game=>({hp:game.hp,use:game.armorDefense1061?.rounds?.EQ137??null});
+ const fromBrowser=page=>page.evaluate(source=>(0,eval)('('+source+')')(g),read.toString());
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.25});
+  const before=await fromBrowser(owner);
+  expect(before).toEqual({hp:30,use:null});
+  await finishRound(room);
+  const observed=await owner.evaluate(()=>({log:g.adventureLog,attackers:enemyAudit1074.attacks.filter(attack=>attack.hero==='Aldric')}));
+  expect(observed.attackers.map(attack=>attack.enemy)).toEqual(['E001','E024','E024']);
+  const timeline=observed.log.toReversed();
+  const declared=timeline.flatMap((line,index)=>/ENEMY ATTACK.*Aldric.*Pre-Reaction Damage/.test(line)?[{line,index}]:[]);
+  const beforeDamage=declared.map(({line})=>Number(line.match(/Pre-Reaction Damage (\d+)/)[1]));
+  expect(beforeDamage).toHaveLength(3);
+  expect(beforeDamage.every(amount=>amount>0)).toBe(true);
+  const prevention=timeline.flatMap((line,index)=>line.includes('Hardened Hide — Weathered')?[index]:[]);
+  expect(prevention).toHaveLength(1);
+  expect(prevention[0]).toBeGreaterThan(declared[1].index);
+  expect(prevention[0]).toBeLessThan(declared[2].index);
+  const expected={hp:before.hp-beforeDamage.reduce((sum,amount)=>sum+amount,0)+1,use:3};
+  for(const page of room.pages)await expect.poll(()=>fromBrowser(page)).toEqual(expected);
+  if(multi){
+   expect(read(await canonical(peer))).toEqual(expected);
+   expect(read(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>fromBrowser(room.pages[multi?1:0])).toEqual(expected);
+  await evidence(info,room,{before,beforeDamage,expected,observed});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ137 Weathered reduces Falling Scree only for the equipped Hero and persists`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q025',party:['Aldric','Lyra'],actor:'Aldric',questState:{c3Instability:2},
+  heroes:{Aldric:{hp:8},Lyra:{hp:8}},equipped:{Aldric:{Armor:'EQ137'}},encounterCard:'EN046',encounterFixedSeverity:7,
+  tiles:{'0,0':{name:'Falling Scree Mountain',terrain:'Mountain',traits:['Mountain'],revealed:true}}},multi);
+ const [owner,peer=owner]=room.pages;
+ const read=game=>({aldric:game.hp,lyra:game.lyra.hp,use:game.armorDefense1061?.rounds?.EQ137??null,
+  discarded:game.encDiscard.filter(card=>card.id==='EN046').length});
+ const fromBrowser=page=>page.evaluate(source=>(0,eval)('('+source+')')(g),read.toString());
+ try{
+  expect(await fromBrowser(owner)).toEqual({aldric:8,lyra:8,use:null,discarded:0});
+  await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(owner.locator('#encName')).toHaveText('Falling Scree');
+  await owner.locator('#resolveEnc').click();
+  const expected={aldric:7,lyra:6,use:3,discarded:1};
+  for(const page of room.pages)await expect.poll(()=>fromBrowser(page)).toEqual(expected);
+  if(multi){
+   expect(read(await canonical(peer))).toEqual(expected);
+   expect(read(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>fromBrowser(room.pages[multi?1:0])).toEqual(expected);
+  await evidence(info,room,{expected});
+ }finally{await room.close()}
 });
 
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E013 flanking chooses the isolated lower-Armor Hero instead of the nearest Hero`,async({browser},info)=>{

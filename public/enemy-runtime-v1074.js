@@ -1284,7 +1284,7 @@ async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack,{
  if(!source||!hitId)return null;
  const loss={victim,hitId,sourceId:en.roomEnemyId3301||source.uid,range,damage};
  const incoming={damageType:attack.damageType,isAttack:true,rangedAttack:attack.ranged,
-  meleeAttack:attack.melee,armorSuppressed:suppressed(victim),
+  meleeAttack:attack.melee,armorSuppressed:suppressed(victim),weatheredSource1061:W.printedBeast(en),
   minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,victim,attack.aegis)};
  if(!S.heroDamage(copy(game),victim,damage,incoming))return null;
  for(const hero of owners){
@@ -1545,7 +1545,8 @@ async function phaseShiftAttackChoice1061(game,en,damage,range){
  const rule=window.ascPhaseShift1061,attack=enemyAttack?.meta,room=boundObjectiveRoom();
  if(!rule||!attack)return null;
  const incoming={damageType:attack.damageType,isAttack:true,rangedAttack:attack.ranged,meleeAttack:attack.melee,
-  armorSuppressed:suppressed(rule.hero),minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,rule.hero,attack.aegis)};
+  armorSuppressed:suppressed(rule.hero),weatheredSource1061:W.printedBeast(en),
+  minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,rule.hero,attack.aegis)};
  const offer=rule.offer(game,damage,undefined,{arrowsMove:!room,preview:()=>S.heroDamage(copy(game),rule.hero,damage,incoming)});
  if(!offer)return null;
  const source=W.find(game,en,false),enemyId=en.roomEnemyId3301||source?.uid;
@@ -1752,6 +1753,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
    }:undefined}):undefined;
  const applyDamage=()=>S.heroDamage(game,target.id,damage,{
   damageType,isAttack:true,rangedAttack:enemyAttack?.meta.ranged===true,meleeAttack:enemyAttack?.meta.melee===true,
+  weatheredSource1061:W.printedBeast(en),
   armorSuppressed:suppressed(target.id),log,deferDefeat,wargSalve,bearHidePadding,
   minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,target.id,enemyAttack?.meta.aegis),
  },amount=>damageHero(target,amount,{typedAttack:true}));

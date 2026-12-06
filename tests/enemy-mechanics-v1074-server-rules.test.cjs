@@ -9493,6 +9493,23 @@ test('source-owned Web Shot and Constrict interactions spend one Action and remo
  assert.equal((await a.rpc('MECHANICS_COMMAND','ENEMY_INTERACT_1074',{interaction:tether})).type,'MECHANICS_COMMAND_REJECTED');
 });
 
+test('EQ137 Weathered prevents actual Constrict Beast damage at hosted Hero start and survives rejoin',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E027',{setup(g,snake){
+  g.equipped.Lyra.Armor='EQ137';
+  W.run(g,snake,'afterDamage',[W.normalHero(g,'Lyra'),1]);
+ }});
+ const view=game=>[game.lyra.hp,game.lyra.armorDefense1061?.rounds.EQ137??null,S.has(game.lyra,'Restrained')];
+ // Venomous Fangs also applied Poisoned. The separate status tick still deals one.
+ const expected=[7,1,true];
+ assert.deepEqual(view((await a.canonical()).data.game),expected);
+ assert.deepEqual(view((await b.canonical()).data.game),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game),expected);
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+});
+
 test('Cleansing Smoke clears only the matching room Web Shot or Constrict receipt',{timeout:20000},async()=>{
  const card=(uid)=>({id:'H016-012',uid,name:'Cleansing Smoke',cost:1});
  const {a,b}=await room('E027',{owner:'Asha',setup(g,snake){
