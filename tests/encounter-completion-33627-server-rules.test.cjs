@@ -2177,6 +2177,8 @@ for(const spec of terrainReceiptCases)test(`${spec.id} authenticated printed ter
 });
 
 const printedTerrainDraws=[
+ {id:'EN004',quest:'Q003',event:'WE001',eligible:[regionalEncounterSites.FOREST,
+  {id:'L039',name:'Old Battlefield',terrain:'Plains',type:'Battlefield',traits:['Outdoor','Battlefield']}],blocked:caravanSearchSite},
  {id:'EN009',quest:'Q003',event:'WE001',eligible:[regionalEncounterSites.FOREST,
   {id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Pass',traits:['Outdoor','Rocky']}],
   blocked:{id:'L039',name:'Old Battlefield',terrain:'Plains',type:'Battlefield',traits:['Outdoor','Battlefield']}},

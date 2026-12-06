@@ -13,6 +13,7 @@ function prepare({card,campaign,severity}){
  g.campaign.activeEvent='WE'+String(4*(campaign-1)+1).padStart(3,'0');
  g.campaign.c3Instability=2;g.campaign.c4Blight=2;g.campaign.c5Doomtide=2;g.campaign.c6Sunfall=2;
  const printedSites={
+  EN004:['L001','L003'],
   EN009:['L001','L003'],
   EN012:['L001','L003'],
   EN040:['L082','L080'],

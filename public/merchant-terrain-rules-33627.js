@@ -173,6 +173,7 @@ function eligibleEncounterIndex(deck,location){
  return (deck||[]).findIndex(card=>{
   if(regionalTerrainEncounter(card.id))return regionalEncounterTerrain[card.id].some(tag=>terrain.includes(tag));
   if(card.id==='EN040')return arrowsTerrain.some(tag=>terrain.includes(tag));
+  if(card.id==='EN004')return ['forest','plains'].includes(printedTerrain);
   if(card.id==='EN005')return ['forest','road'].includes(printedTerrain);
   if(card.id==='EN014')return ['forest','hills'].includes(printedTerrain)||terrain.includes('cavern');
   if(['EN011','EN029'].includes(card.id))return permitsMerchant;
