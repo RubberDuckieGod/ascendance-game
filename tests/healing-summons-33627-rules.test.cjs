@@ -331,3 +331,49 @@ for(const {hero,id,name,prefix,benefit} of [
   assert.equal(R.body(g,hero).actions,1);
  });
 }
+
+function createOpeningGame(concealment=[]){
+ const g=game(),card={id:'H002-013',uid:'lyra-real-opening',name:'Create Opening',cost:1};
+ g.activeHero='Lyra';g.partyHeroes=['Aldric','Lyra'];
+ g.lyra={x:0,y:0,hp:8,actions:3,conditions:concealment};
+ g.lyraHand=[card];g.lyraDeck=[{id:'H002-001',uid:'draw-one'},{id:'H002-002',uid:'leave'}];g.lyraDiscard=[];
+ g.tiles['0,0'].enemies=[{id:'E001',roomEnemyId3301:'chosen',name:'Goblin Raider',hp:6,conditions:[]},
+  {id:'E002',roomEnemyId3301:'other',name:'Goblin Scout',hp:5,conditions:[]}];
+ g.tiles['1,0'].enemies=[{id:'E001',roomEnemyId3301:'remote',name:'Goblin Raider',hp:6,conditions:[]}];
+ return {g,card,args:{cardId:card.id,cardUid:card.uid,enemyId:'chosen'}};
+}
+for(const [name,conditions,legacy,drawn] of [
+ ['visible',[],false,0],['Hidden only',['Hidden'],false,0],['canonical Stealth',['Stealth'],false,1],['restored legacy Stealth',[],true,1],
+])test(`Create Opening chooses one local Enemy and draws exactly one card only with ${name}`,()=>{
+ const {g,card,args}=createOpeningGame(conditions);g.lyra.stealth=legacy;
+ const result=R.playCard(g,'Lyra',args);
+ assert.match(result.enemyId,/chosen/);assert.equal(result.cost,1);assert.equal(result.drawn,drawn);
+ const [chosen,other]=g.tiles['0,0'].enemies;
+ assert.equal(S.has(chosen,'Exposed'),true);assert.equal(S.has(other,'Exposed'),false);
+ assert.equal(S.has(g.tiles['1,0'].enemies[0],'Exposed'),false);
+ assert.equal(chosen.hp,6);assert.equal(g.lyra.actions,2);
+ assert.deepEqual(g.lyraDiscard,[card]);assert.deepEqual(g.lyraHand.map(row=>row.uid),drawn?['draw-one']:[]);
+ assert.deepEqual(g.lyra.conditions,conditions);assert.equal(g.lyra.stealth,legacy);
+ assert.equal(S.expire(chosen,'round',{round:3}).length,0);
+ assert.equal(S.has(chosen,'Exposed'),true);
+ assert.ok(R.playCard(g,'Lyra',args).error);assert.equal(g.lyra.actions,2);
+});
+
+test('Create Opening rejects remote, concealed, defeated and forged targets or payment before mutating',()=>{
+ for(const apply of [
+  (_,args)=>{args.enemyId='remote'},(_,args)=>{args.cardUid='fake-copy'},
+  g=>{g.tiles['0,0'].enemies[0].conditions=['Hidden']},g=>{g.tiles['0,0'].enemies[0].hp=0},
+  g=>{g.lyra.attackOnlyActions=3},g=>{g.activeHero='Aldric'},g=>{g.lyra.conditions=['Stunned']},
+ ]){
+  const {g,args}=createOpeningGame();apply(g,args);world.state(g);const before=structuredClone(g);
+  assert.ok(R.playCard(g,'Lyra',args).error);assert.deepEqual(g,before);
+ }
+});
+
+test('Create Opening resolves the Stealth draw when Ward prevents Exposed and cannot redraw its own unresolved copy',()=>{
+ const {g,args}=createOpeningGame(['Stealth']),enemy=g.tiles['0,0'].enemies[0];enemy.conditions=['Ward'];
+ assert.equal(R.playCard(g,'Lyra',args).drawn,1);assert.deepEqual(enemy.conditions,[]);
+ const empty=createOpeningGame(['Stealth']);empty.g.lyraDeck=[];
+ assert.equal(R.playCard(empty.g,'Lyra',empty.args).drawn,0);
+ assert.equal(empty.g.lyraDiscard[0].uid,empty.card.uid);
+});

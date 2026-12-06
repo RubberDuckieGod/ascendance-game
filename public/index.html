@@ -1130,7 +1130,7 @@ function chooseTwinBladesTargets(enemies){
 }
 function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
- if(c.id==='H002-015')return window.ascHealingSummons33627.play(c);
+ if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
  let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res;
  if(['Quick Strike','Backstab','Expose Weakness','Twin Blades','Shadow Ambush','Hit and Run','Death from the Shadows'].includes(c.name)){
   if(c.name==='Twin Blades'){
@@ -1160,7 +1160,6 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
   }
  }else if(c.name==='Throwing Knife'){
    let from=g.tiles[key(g.lyra.x,g.lyra.y)],opts=neighbors(g.lyra.x,g.lyra.y).flatMap(n=>{let tile=g.tiles[key(n.x,n.y)];return locationRangedAttackRange('Lyra',1,from,tile)>=1?livingEnemies(tile).map(e=>({e,n})):[]});if(!opts.length){log('Throwing Knife: no legal Enemy in a connected Location.');return}let raw=prompt('Throwing Knife: choose Enemy\n'+opts.map((o,i)=>`${i+1}. ${o.e.name} — ${g.tiles[key(o.n.x,o.n.y)].name}`).join('\n'));if(raw===null)return;let o=opts[parseInt(raw,10)-1];if(!o)return;g.lyra.actions-=c.cost;let wasExposed=hasCond(o.e,'Exposed');lyraAttackEnemy(o.e,'Throwing Knife',wasExposed?1:0);
- }else if(c.name==='Create Opening'){e=lyraEnemyHere(c.name);if(!e)return;g.lyra.actions-=c.cost;addExposed(e);if(lyraStealth())drawLyraCards(1);log(`Create Opening: ${e.name} gains Exposed.${lyraStealth()?' Lyra draws 1 card.':''}`);
  }else if(c.name==='Shadow Signal'){g.lyra.actions-=c.cost;if(lyraStealth())window.ascStatusRules33627?.breakConcealment(g.lyra);g.shadowSignal=true;log('Shadow Signal: Lyra reveals herself. Exposed attacks gain the card’s team bonus until her next turn.');
  }else if(c.name==='Wall Runner'){g.lyra.actions-=c.cost;lyraMoveChoice('Wall Runner',2);if(!livingEnemies(g.tiles[key(g.lyra.x,g.lyra.y)]).length)g.lyra.stealth=true;
  }else if(c.name==='Scout Ahead'){
