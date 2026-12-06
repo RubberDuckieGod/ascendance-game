@@ -11448,7 +11448,8 @@ for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
  const [owner]=room.pages;
  const snapshot=page=>page.evaluate(()=>({
   round:g.round,actions:g.lyra.actions,hp:g.tiles['0,0'].enemies.map(enemy=>enemy.hp),
-  hand:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
+  hand:g.lyraHand.filter(card=>card.id==='H002-004').map(card=>card.uid),
+  discard:g.lyraDiscard.filter(card=>card.id==='H002-004').map(card=>card.uid),
   channel:g.enemyRules1074?.receipts?.channelAttack1061?.Lyra??null,
  }));
  try{

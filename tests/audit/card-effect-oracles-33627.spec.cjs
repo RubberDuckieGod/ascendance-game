@@ -105,6 +105,7 @@ test('EQ142 legacy Healing Verse gives Steadfast Prayer only to the first other 
   stock.splice(index,1);
   addInventoryItem('Cassian','EQ142','equipment',1);
   equipInventoryItem('Cassian','equipment:EQ142');
+  runtimeHeroState('Cassian').supportInnateRound=g.round;
   runtimeHeroState('Elara').x=1;
   render();
  });
