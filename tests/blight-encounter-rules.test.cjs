@@ -5,7 +5,7 @@ const rules=require('../public/blight-encounter-rules-33624.js');
 
 const heroes=['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha'];
 function fixture(){
- const g={round:1,partyHeroes:['Rowan','Aldric','Lyra','Seraphine'],hp:10,actions:3,hero:{x:0,y:0},heroHand:[{uid:'A1',id:'H001-001'}],heroDiscard:[],lyra:{hp:8,actions:3,x:1,y:0},lyraHand:[],lyraDiscard:[],seraphine:{hp:0,actions:3,x:0,y:0},seraphineHand:[],seraphineDiscard:[],heroRuntimeStates:{Rowan:{hp:9,actions:3,x:0,y:0,hand:[{uid:'R1',id:'H005-001',name:'First card'},{uid:'R2',id:'H005-002',name:'Chosen card'}],discard:[]}},inventory:{},campaign:{currentQuest:'Q037',day:1,activeEvent:'WE013',c4Blight:2,c34Quest:{id:'Q037',flags:{}}},tiles:{'0,0':{name:'Origin',terrain:'Forest',enemies:[]},'1,0':{name:'Other Location',terrain:'Road',enemies:[]}}};
+ const g={round:1,partyHeroes:['Rowan','Aldric','Lyra','Seraphine'],hp:10,actions:3,hero:{x:0,y:0},heroHand:[{uid:'A1',id:'H001-001'}],heroDiscard:[],lyra:{hp:8,actions:3,x:1,y:0},lyraHand:[],lyraDiscard:[],seraphine:{hp:0,actions:3,x:0,y:0},seraphineHand:[],seraphineDiscard:[],heroRuntimeStates:{Rowan:{hp:9,actions:3,x:0,y:0,hand:[{uid:'R1',id:'H005-001',name:'First card'},{uid:'R2',id:'H005-002',name:'Chosen card'}],discard:[]}},inventory:{},lootDeck:['LT001','LT055','LT055','LT056'],campaign:{currentQuest:'Q037',day:1,activeEvent:'WE013',c4Blight:2,c34Quest:{id:'Q037',flags:{}}},tiles:{'0,0':{name:'Origin',terrain:'Forest',enemies:[]},'1,0':{name:'Other Location',terrain:'Road',enemies:[]}}};
  return g;
 }
 const pending=(severity,serial='EN-TEST')=>({card:{id:'EN061',name:'Blight Spores'},hero:'Rowan',origin:{x:0,y:0},severity,encounterSerial33621:serial});
@@ -32,6 +32,29 @@ test('A descriptive campaign effect string alone does not fabricate the saved Fi
 test('A duplicate receipt refuses before effects while a later Quest may reuse an encounter serial',()=>{const g=fixture(),p=pending(2);assert.equal(rules.apply(g,p,{noEffect:true}).ok,true);unchanged(g,()=>rules.apply(g,p,{noEffect:true}));g.campaign.currentQuest='Q038';g.campaign.c34Quest={id:'Q038',flags:{}};assert.equal(rules.apply(g,p,{noEffect:true}).ok,true);assert.equal(herbs(g),2);});
 test('A new attempt of the same Quest resets the first-Hazard scope and may reuse a serial',()=>{const g=fixture();g.campaign.c4Blight=3;assert.equal(rules.apply(g,pending(3),{},{damage:damageFor(g)}).plan.scaled,true);g.campaign.questAttempt=2;assert.equal(rules.apply(g,pending(3),{},{damage:damageFor(g)}).plan.scaled,true);assert.equal(herbs(g),2);});
 test('Moonleaf stacks to its authored limit and reward overflow remains exactly one material',()=>{const g=fixture();g.inventory.Rowan=[{key:'loot:LT055',kind:'loot',id:'LT055',qty:10}];assert.equal(rules.apply(g,pending(2),{noEffect:true}).ok,true);assert.deepEqual(g.inventory.Rowan.map(x=>x.qty),[10,1]);assert.equal(herbs(g),11);});
+test('Blight Spores moves one packed legacy Moonleaf copy and conserves unrelated Loot',()=>{
+ const g=fixture();
+ g.lootDeck=['LT001',{id:'LT055',qty:2},'LT056'];
+ const original=structuredClone(g.lootDeck);
+ const settled=rules.apply(g,pending(2),{noEffect:true});
+ assert.equal(settled.herbId,'LT055');assert.equal(herbs(g),1);
+ assert.deepEqual(g.lootDeck,['LT001',{id:'LT055',qty:1},'LT056']);
+ assert.deepEqual(original,['LT001',{id:'LT055',qty:2},'LT056']);
+});
+test('An exhausted or reserved Moonleaf stock still resolves the hazard without creating a card',()=>{
+ for(const reserved of [false,true]){
+  const g=fixture();
+  if(reserved)g.sealedLootDeck=true;
+  else g.lootDeck=['LT001','LT056'];
+  const prior=structuredClone(g.lootDeck),messages=[];
+  const settled=rules.apply(g,pending(5),{},{damage:damageFor(g),log:message=>messages.push(message)});
+  assert.equal(settled.ok,true);assert.equal(settled.herbId,null);assert.equal(settled.patchPlaced,true);
+  assert.equal(g.heroRuntimeStates.Rowan.hp,8);assert.equal(herbs(g),0);assert.deepEqual(g.lootDeck,prior);
+  assert.ok(messages.some(message=>message.includes('no stocked Moonleaf')));
+  unchanged(g,()=>rules.apply(g,pending(5),{},{damage:damageFor(g)}));
+ }
+});
+
 test('All 16 Hero storage layouts discard from the acting Hero hand',()=>{for(const h of heroes){const g=fixture();g.partyHeroes=[h];if(h==='Aldric'){g.heroHand=[{uid:'SELECTED'}];g.hp=9;}else if(h==='Lyra'){g.lyraHand=[{uid:'SELECTED'}];g.lyra.x=0;}else if(h==='Seraphine'){g.seraphineHand=[{uid:'SELECTED'}];g.seraphine.hp=9;}else g.heroRuntimeStates[h]={hp:9,actions:3,x:0,y:0,hand:[{uid:'SELECTED'}],discard:[]};const p=pending(2);p.hero=h;assert.equal(rules.apply(g,p,{discardUid:'SELECTED'}).ok,true,h);assert.equal(rules.hand(g,h).length,0,h);assert.equal(g.inventory[h][0].id,'LT055',h);}});
 test('An outsider, a Downed actor, or a missing origin refuses without creating a receipt or inventory',()=>{for(const configure of [g=>{g.partyHeroes=['Aldric']},g=>{g.heroRuntimeStates.Rowan.hp=0},g=>{delete g.tiles['0,0']}]){const g=fixture();configure(g);unchanged(g,()=>rules.apply(g,pending(2),{noEffect:true}));}});
 test('Patch healing suppresses the first 1 recovery per Location and Round under WE014',()=>{const g=fixture();g.campaign.activeEvent='WE014';g.tiles['0,0'].blightPatches33624=3;assert.equal(rules.reduceHealing(g,'Rowan',3),2);assert.equal(rules.reduceHealing(g,'Aldric',3),3);g.round=2;assert.equal(rules.reduceHealing(g,'Aldric',1),0);assert.equal(rules.reduceHealing(g,'Rowan',3),3);});
