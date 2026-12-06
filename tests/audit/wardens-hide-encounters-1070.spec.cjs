@@ -399,8 +399,10 @@ gameTest('EN021 room Flooded Crossing draws one follow-up only after the survivi
   for(let attempt=0;attempt<3&&(await crossing()).snake>0;attempt++){
    const hp=(await crossing()).snake;
    await owner.locator('#attack').click();
-   const dragonStrike=owner.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
-   await dragonStrike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+   const normalAttack=owner.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true})
+    .getByRole('button',{name:'Keep normal Attack',exact:true});
+   await expect.poll(async()=>await normalAttack.isVisible()||(await crossing()).snake<hp).toBe(true);
+   if(await normalAttack.isVisible())await normalAttack.click();
    await expect.poll(async()=>(await crossing()).snake).toBeLessThan(hp);
   }
   await expect(owner.locator('#encName')).toHaveText('Forest Shrine',{timeout:15000});
