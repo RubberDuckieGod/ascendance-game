@@ -6488,6 +6488,128 @@ test('Room: a stale Quick Thrust target choice cannot Attack after Lucien passes
  }finally{await room.close()}
 });
 
+const printedConditionalAttacks={
+ duel:{hero:'Lucien',id:'H015-003',name:"Duelist's Cut",cost:1,range:'Your Location',target:'One Enemy',copies:2,
+  rules:"Make an Attack. If the target is the only Enemy in Lucien's Location, gain +3 Attack."},
+ flash:{hero:'Lucien',id:'H015-004',name:'Flashing Blades',cost:2,range:'Your Location',target:'Up to Two Enemies',copies:2,
+  rules:"Make an Attack with +1 Attack against up to two different Enemies in Lucien's Location."},
+ cleave:{hero:'Garruk',id:'H012-004',name:'Sweeping Cleave',cost:2,range:'Your Location',target:'Up to Two Enemies',copies:2,
+  rules:'Make an Attack with +1 Attack against up to two different Enemies in your Location.'},
+ mercy:{hero:'Garruk',id:'H012-010',name:'No Mercy',cost:2,range:'Your Location',target:'One Enemy',copies:1,
+  rules:'Make an Attack with +4 Attack against one Enemy that has a harmful Status Effect.'},
+ curse:{hero:'Veyra',id:'H013-004',name:'Agonizing Curse',cost:2,range:'Within 2 Connections',target:'One Enemy',copies:2,
+  rules:'Make an Attack with +3 Attack. If the target already has a harmful Status Effect, gain +2 additional Attack.'},
+};
+const conditionalAttackTrials=[
+ {card:printedConditionalAttacks.duel,branch:'adds three Attack against its only local Enemy',only:true,bonus:3},
+ {card:printedConditionalAttacks.duel,branch:'uses ordinary Attack with two local Enemies',bonus:0},
+ ...[printedConditionalAttacks.flash,printedConditionalAttacks.cleave].flatMap(card=>[
+  {card,branch:'attacks two different local Enemies with one payment',second:true,bonus:1},
+  {card,branch:'can finish after one local Enemy with one payment',second:false,bonus:1},
+ ]),
+ {card:printedConditionalAttacks.mercy,branch:'rejects a beneficial-only Enemy and attacks the harmful one',rejectOther:true,harmful:true,bonus:4},
+ {card:printedConditionalAttacks.curse,branch:'adds its harmful-status bonus exactly two connections away',distance:2,harmful:true,bonus:5},
+ {card:printedConditionalAttacks.curse,branch:'gives no extra bonus for a beneficial status two connections away',distance:2,bonus:3},
+];
+
+for(const multi of [false,true])for(const trial of conditionalAttackTrials){
+ test(`${multi?'Room':'Solo'}: ${trial.card.id} ${trial.card.name} ${trial.branch}`,async({browser},info)=>{
+  test.setTimeout(65000);
+  const {hero,id,name,cost,range,target,copies,rules}=trial.card;
+  const {only=false,distance=0,second,harmful=false,rejectOther=false,bonus}=trial;
+  const chosen='Chosen Enemy',other='Other eligible Enemy',outside='Enemy beyond printed range';
+  const afflicted='Other afflicted Enemy';
+  const enemy=(id,key,name,conditions=[])=>({id,key,patch:{name,hp:30,max:30,armor:1,conditions}});
+  const enemies=[enemy('E001',`${distance},0`,chosen,harmful?['Weakened']:distance?['Inspired']:[]),
+   enemy('E020',`${distance+1},0`,outside)];
+  if(!only)enemies.push(enemy('E002',`${distance},0`,other,rejectOther?['Inspired']:[]));
+  if(rejectOther)enemies.push(enemy('E003',`${distance},0`,afflicted,['Weakened']));
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:3,Aldric:3},
+   heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:Array(copies).fill(id)},enemies},multi);
+  const [actor,peer]=room.pages,prompts=[];
+  function measure({game,hero}){
+   const live=game||g,body=live.heroRuntimeStates[hero];
+   return {actions:body.actions,pos:[body.x,body.y],hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    enemies:Object.fromEntries(Object.values(live.tiles).flatMap(tile=>tile.enemies.map(unit=>[unit.name,unit.hp])))};
+  }
+  const snapshot=page=>page.evaluate(measure,{hero});
+  try{
+   const before=await snapshot(actor),chosenUid=before.hand[copies-1];
+   expect(before).toMatchObject({actions:3,pos:[0,0],discard:[]});
+   expect(before.hand).toHaveLength(copies);
+   expect(new Set(before.hand).size).toBe(copies);
+   const printed=await actor.evaluate(({hero,uid})=>{
+    const {id,name,cost,category,speed,range,target,rules}=runtimeHeroState(hero).hand.find(card=>card.uid===uid);
+    return {id,name,cost,category,speed,range,target,rules};
+   },{hero,uid:chosenUid});
+   expect(printed).toEqual({id,name,cost,category:'Attack',speed:'Action',range,target,rules});
+   const targets=await actor.evaluate(hero=>{
+    const S=ascStatusRules33627,p=S.position(g,hero);
+    return Object.entries(g.tiles).flatMap(([key,tile])=>tile.enemies.map(unit=>[unit.name,{
+     enemyId:unit.roomEnemyId3301,conditionNames:unit.conditions.map(S.name),harmful:unit.conditions.some(S.isHarmful),
+     distance:graphDistance(p.x,p.y,...key.split(',').map(Number)),armor:effArmor(unit),
+    }])).reduce((group,[name,target])=>Object.assign(group,{[name]:target}),{});
+   },hero);
+   expect(targets[chosen]).toMatchObject({distance,armor:1,harmful});
+   expect(targets[outside].distance).toBe(distance+1);
+   if(rejectOther)expect(targets[other]).toMatchObject({conditionNames:['Inspired'],harmful:false});
+   if(distance&&!harmful)expect(targets[chosen].conditionNames).toEqual(['Inspired']);
+
+   actor.removeAllListeners('dialog');
+   actor.on('dialog',dialog=>{
+    prompts.push({type:dialog.type(),message:dialog.message()});
+    return dialog.dismiss();
+   });
+   const buttons=actor.locator('#runtimeHeroHand').getByRole('button',{name:`${name} · ${cost}`,exact:true});
+   await expect(buttons).toHaveCount(copies);
+   const play=buttons.nth(copies-1);
+   const baseAttack=await actor.evaluate(hero=>heroAttackValueFor(hero),hero);
+   expect(baseAttack).toBeGreaterThan(0);
+   const selected=second?[chosen,other]:[chosen];
+   const expectedDamage=Object.fromEntries(selected.map(target=>[target,baseAttack+bonus-targets[target].armor]));
+   const expected={...before,actions:3-cost,hand:before.hand.filter(uid=>uid!==chosenUid),discard:[chosenUid],
+    enemies:Object.fromEntries(Object.entries(before.enemies).map(([name,hp])=>[name,hp-(expectedDamage[name]||0)]))};
+   await expect(play).toBeEnabled();
+   await play.click();
+   if(!only){
+    const first=actor.getByRole('dialog',{name:`${name}: choose ${second===undefined?'an':'the first'} Enemy`,exact:true});
+    await expect(first).toBeVisible();
+    await expect(first.getByRole('button',{name:outside,exact:true})).toHaveCount(0);
+    if(rejectOther){
+     await expect(first.getByRole('button',{name:other,exact:true})).toHaveCount(0);
+     await expect(first.getByRole('button',{name:afflicted,exact:true})).toBeVisible();
+     for(const page of room.pages)expect(await snapshot(page)).toEqual(before);
+     expect(await actor.evaluate(()=>enemyAudit1074.commands)).toEqual([]);
+    }else await expect(first.getByRole('button',{name:other,exact:true})).toBeVisible();
+    await first.getByRole('button',{name:chosen,exact:true}).click();
+    if(second!==undefined){
+     const next=actor.getByRole('dialog',{name:`${name}: choose a second Enemy`,exact:true});
+     await expect(next.getByRole('button',{name:chosen,exact:true})).toHaveCount(0);
+     await next.getByRole('button',{name:second?other:'Attack first Enemy only',exact:true}).click();
+    }
+   }
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(expected);
+   expect(prompts).toEqual([]);
+   if(peer){
+    const commands=await actor.evaluate(()=>enemyAudit1074.commands.map(item=>item.message));
+    const combat=commands.filter(row=>row.type==='COMBAT_COMMAND'&&row.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061===id));
+    expect(combat.flatMap(row=>row.data.enemyEvents1074)).toMatchObject(selected.map(name=>({
+     enemyId:targets[name].enemyId,afterDamage:expectedDamage[name],attack:{attackerId:hero,equipmentCard1061:id,isAttack:true},
+    })));
+    for(const command of combat)await actor.waitForFunction(commandId=>enemyAudit1074.packets.some(packet=>
+     packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===commandId),command.data.id);
+    const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+    expect(measure({game:disk,hero})).toEqual(expected);
+    expect(measure({game:await canonical(peer),hero})).toEqual(expected);
+   }
+   await reload(room);
+   for(const page of room.pages)expect(await snapshot(page)).toEqual(expected);
+   await info.attach('printed-conditional-attack',{body:JSON.stringify({printed,chosenUid,baseAttack,before,expected,prompts,targets,expectedDamage},null,2),
+    contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 const printedDrawCards={
  overcharge:{hero:'Malachar',id:'H011-019',name:'Overcharged Casting',control:'H011-005',
   deck:['H011-001','H011-002','H011-003','H011-004'],
