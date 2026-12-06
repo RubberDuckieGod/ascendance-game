@@ -36,7 +36,7 @@ function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,
 function isConsecratedTile(h){let t=curTile(h);return /consecrated/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.consecrated32526}
 function naturalTile(h){let t=curTile(h);return /(forest|woods|grove|swamp|plains|river|nature)/i.test(String([t?.name,t?.terrain,...(t?.traits||[])].join(' ')))}
 function encKey(){let gg=G();return gg?.activeEncounter320?.token||`${gg?.campaign?.currentQuest||'QUEST'}:${gg?.campaign?.day??0}:${gg?.campaign?.questAttempt??gg?.campaign?.attempt??0}`}
-function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
+function markOnce(h,key,scope='round'){if(scope==='round'&&key==='eq121'&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
 function markCardOnce1085(h,c,key){
  const frame=equipmentCardCast1085;
  if(!frame||frame.hero!==h||!c||!frame.card||String(frame.card.id||'')!==String(c.id||''))return markOnce(h,key,'round');
@@ -44,7 +44,7 @@ function markCardOnce1085(h,c,key){
  return frame.uses.get(key);
 }
 function used(h,key,scope='round'){
- if(scope==='round'&&['eq121','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);
+ if(scope==='round'&&key==='eq121'&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);
  const game=G(),v=scope==='round'?Number(game?.round||0):encKey();
  if(key==='eq069'&&scope==='round'&&game&&globalThis.ascApprenticeWand1061.used(game,h,v))return true;
  return es(h)[`${key}:${scope}`]===v;
@@ -381,7 +381,13 @@ function installDefenseHealing(){
    if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    if(n>0&&eq(h,'EQ135')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.")}
    if(n>0&&eq(h,'EQ137')&&/hazard|environment|beast|wolf|bear|spider|warg|owlbear/i.test(txt)&&markOnce(h,'eq137','round')){n=Math.max(0,n-1);logx('Hardened Hide — Weathered: damage reduced by 1.')}
-   if(n>0&&eq(h,'EQ140')&&/self|own effect|overload|volatile|reckless|blood price|mana burn/i.test(txt)&&markOnce(h,'eq140','round')){n=Math.max(0,n-1);logx('Ember Charm — Heat Sink: self-damage reduced by 1.')}
+   const status=globalThis.ascStatusRules33627;
+   const ownEffect=status?.currentHeroDamageOptions?.(status.body(G(),h))?.ownEffectHero1061;
+   if(ownEffect){
+    const reduced=status.heatSinkReduction1061(G(),h,n,ownEffect);
+    if(reduced<n)logx('Ember Charm — Heat Sink: self-damage reduced by 1.');
+    n=reduced;
+   }
    if(n>0&&s.steadfastPrayerRound===round){n=Math.max(0,n-1);delete s.steadfastPrayerRound;logx("Pilgrim's Holy Symbol — Steadfast Prayer: next source reduced by 1 Armor-equivalent.")}
    const protectorSaves=n===hp&&globalThis.ascStatusRules33627?.knightPlateProtectorReady1061(G(),h,damageOptions);
    let fatal=n>=hp&&hp>0&&!protectorSaves;

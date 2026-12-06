@@ -316,10 +316,12 @@ function boneCardPayment(g,h,args,id,name){
  if(Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<1)return {error:`${name} needs 1 general Action.`};
  return {unit,card,locationKey:k(position.x,position.y)};
 }
-function finishBoneCard({unit,card}){
+function finishBoneCard({unit,card},resolve){
  unit.actions--;unit.difficultPrepared=false;
  unit.hand.splice(unit.hand.indexOf(card),1);
+ const result=resolve?.();
  (unit.discard??=[]).push(card);
+ return result;
 }
 function playRaiseBoneServant(g,h,args={}){
  const payment=boneCardPayment(g,h,args,'H014-009','Raise Bone Servant');
@@ -409,6 +411,26 @@ function playGraveRecall(g,h,args={}){
  finishBoneCard(payment);
  (g.adventureLog??=[]).unshift(`Grave Recall: Mordren recalls one Bone Servant to ${g.tiles[to].name||to}.`);
  return {cardId:payment.card.id,cost:1,pieceId:servant.id,from,to};
+}
+function harvestEssenceOptions(g){
+ return battlefield1071().pieces(g).filter(piece=>{
+  const location=g.tiles?.[piece.locationKey];
+  return Number(piece.hp)>0&&Number(g.asc329?.bone?.[piece.locationKey])>0&&!g.boneRetired1071?.includes(piece.id)&&location&&
+   location.revealed!==false&&!location.unrevealed&&!location.faceDown;
+ });
+}
+function playHarvestEssence(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-015','Harvest Essence');
+ if(payment.error)return payment;
+ const servant=harvestEssenceOptions(g).find(piece=>piece.id===args.pieceId);
+ if(!servant)return {error:'Choose a living Bone Servant to remove for Harvest Essence.'};
+ const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+ const {locationKey,id}=servant;
+ if(!battlefield1071().remove(g,locationKey,id))return {error:'That Bone Servant is no longer available.'};
+ const context={actor:h,random:args.random};
+ const effect=finishBoneCard(payment,()=>({drawn:healing.draw(g,h,2,context),healed:healing.heal(g,h,1,context,h)}));
+ (g.adventureLog??=[]).unshift(`Harvest Essence — Mordren removes a Bone Servant at ${g.tiles[locationKey].name||locationKey}, draws ${effect.drawn} and recovers ${effect.healed} Health.`);
+ return {cardId:payment.card.id,cost:1,pieceId:id,locationKey,...effect};
 }
 function servantAssaultOptions(g){
  const position=pos(g,'Mordren'),locationKey=position&&k(position.x,position.y);
@@ -762,6 +784,7 @@ function action(g,h,op,args={}){
  if(op==='PLAY_RAISE_BONE_SERVANT_1071')return playRaiseBoneServant(g,h,args);
  if(op==='PLAY_DEATHS_PATIENCE_1061')return playDeathPatience(g,h,args);
  if(op==='PLAY_GRAVE_RECALL_1071')return playGraveRecall(g,h,args);
+ if(op==='PLAY_HARVEST_ESSENCE_1071')return playHarvestEssence(g,h,args);
  if(op==='PLAY_SERVANT_ASSAULT_1071')return playServantAssault(g,h,args);
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
  const b=body(g,h),t=tile(g,h);if(!b||b.hp<=0)return {error:'A living Hero is required.'};if(g.phase!=='Hero Phase')return {error:'Use this action during Hero Phase.'};
@@ -937,5 +960,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,graveRecallOptions,servantAssaultOptions,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,graveRecallOptions,harvestEssenceOptions,servantAssaultOptions,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

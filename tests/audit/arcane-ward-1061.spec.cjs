@@ -567,6 +567,97 @@ for(const [solo,branch] of evasiveNativeCases)test(`Native Evasive Maneuver ${so
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
+function seedHiddenTrailSmoke(){
+ init('Q003',['Aldric','Lyra']);lobbyClose();lobbySetMultiplayerControls('local','SMOKE-TRAIL-SETUP','Aldric');
+ g.campaign.instanceId32537='native-smoke-hidden-trail';
+ Object.assign(g,{round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',actions:3,hero:{x:3,y:0},adventureLog:[]});
+ const locations=['L005','L009','L003','L001'];
+ g.tiles=Object.fromEntries(locations.map((id,column)=>{
+  const tile=g.pool.find(row=>row.id===id);
+  if(!tile)throw Error(`Missing ${id} from the printed Watchtower pool.`);
+  const edges=id==='L009'?{N:tile.edges.W,E:tile.edges.N,S:tile.edges.E,W:tile.edges.S}:
+   id==='L001'?{N:tile.edges.S,E:tile.edges.W,S:tile.edges.N,W:tile.edges.E}:tile.edges;
+  return [`${column},0`,{...tile,edges,revealed:true,visited:id!=='L003',revealResolved:true,enemies:[]}];
+ }));
+ g.pool=g.pool.filter(tile=>!locations.includes(tile.id));
+ g.tiles['0,0'].enemies=[encounterEnemy320('E002')];
+ if(!g.tiles['2,0'].enc)throw Error('Woodland Clearing must retain its printed First Visit Encounter.');
+ const trailIndex=g.encDeck.findIndex(row=>row.id==='EN028');
+ if(trailIndex<0)throw Error('The original Campaign I Hidden Trail is missing.');
+ const [trail]=g.encDeck.splice(trailIndex,1);g.encDeck.unshift({...trail,fixedSeverity:7});
+ const available=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard],smoke=available.find(card=>card.id==='H002-008');
+ if(!smoke?.uid)throw Error('Missing Lyra’s physical Smoke Bomb.');
+ Object.assign(g.lyra,{x:1,y:0,hp:6,maxHp:8,actions:3,stealth:false,conditions:[]});
+ g.lyraHand=[smoke];g.lyraDeck=available.filter(card=>card.uid!==smoke.uid).sort((a,b)=>Number(a.speed==='Reaction')-Number(b.speed==='Reaction'));g.lyraDiscard=[];
+ g.heroDeck.unshift(...g.heroHand);g.heroHand=[];g.adventureStarted32723=true;
+ g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:true},
+  actions:{Aldric:3,Lyra:3},startSeqByHero:{Aldric:1,Lyra:1},passed:{Aldric:false,Lyra:false},activationSeq:2,seq:4};
+ render();const state=serializableGameState();state.adventureStarted32723=true;
+ return {state,cardUid:smoke.uid};
+}
+function hiddenTrailSmokeView(cardUid){
+ const firstVisit=ascFirstVisit1061.rows(g).L003;
+ return {phase:g.phase,round:g.round,health:g.lyra.hp,stealth:g.lyra.stealth,position:[g.lyra.x,g.lyra.y],
+  trail:ascHotfix1067.hiddenTrailPending(g),visited:g.tiles['2,0']?.visited,firstVisit,
+  inHand:g.lyraHand.some(card=>card.uid===cardUid),discarded:g.lyraDiscard.filter(card=>card.uid===cardUid).length,
+  encounterDeck:g.encDeck.map(card=>card.id),encounterDiscard:g.encDiscard.map(card=>card.id),logs:g.adventureLog.slice(0,40)};
+}
+
+test('Smoke Bomb uses an earned Hidden Trail for the hosted Woodland Clearing First Visit',async({browser},info)=>{
+ test.setTimeout(55000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,lyra]=await Promise.all(contexts.map(context=>context.newPage()));
+ const wire=[],room='SMOKE-TRAIL-'+Date.now()+Math.floor(Math.random()*100000),file=path.join(server.dir,room+'.json');
+ let cardUid;
+ try{
+  await Promise.all([open(owner,[]),open(lyra,[])]);
+  for(const [page,role] of [[owner,'Aldric'],[lyra,'Lyra']])page.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    const message=JSON.parse(String(payload));
+    if(/^(?:ROUND_RESOLVE|ENEMY_CHOICE|EXPLORATION_COMMAND|MECHANICS_COMMAND)/.test(message.type))wire.push({role,direction,type:message.type,data:message.data});
+   });
+  });
+  lyra.removeAllListeners('dialog');lyra.on('dialog',dialog=>{
+   const choice=dialog.type()==='prompt'&&dialog.message().split('\n').find(line=>line.trim().endsWith('. Move to Woodland Clearing (1 Action)'));
+   return choice?dialog.accept(choice.trim().split('.')[0]):dialog.dismiss();
+  });
+  const seed=await owner.evaluate(seedHiddenTrailSmoke);cardUid=seed.cardUid;
+  await fs.writeFile(file,JSON.stringify({room,state:seed.state}));await join(owner,room,'Aldric');await join(lyra,room,'Lyra');
+  await owner.evaluate(()=>startEncounter('Travel',{x:3,y:0,hero:'Aldric'}));
+  await expect(owner.locator('#encPanel')).toContainText('Hidden Trail');
+  await owner.locator('#resolveEnc').click();
+  await expect.poll(()=>lyra.evaluate(hiddenTrailSmokeView,cardUid)).toMatchObject({trail:true,visited:false,inHand:true,encounterDiscard:['EN028']});
+  const before=await lyra.evaluate(hiddenTrailSmokeView,cardUid);
+  await pass(owner);
+  await lyra.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
+  await lyra.evaluate(()=>ascRoomTurn33618.claim());await lyra.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+  await pass(lyra);
+  const overlay=lyra.locator('#reactionOverlay');await expect(overlay).toContainText('Smoke Bomb');await expect(owner.locator('#reactionOverlay')).toBeHidden();
+  await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H002-008.SmokeBomb'))
+   .toMatchObject({role:'Lyra',data:{responderRole:'Lyra',options:expect.arrayContaining([{id:'move:2,0',label:'Move to Woodland Clearing (1 Action)'}])}});
+  await overlay.locator('#useReaction').click();
+  await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='settle-smoke')?.data.smokeResult)
+   .toMatchObject({beforeActions:3,afterActions:2,to:'2,0',firstVisit:{entry:{id:'L003',key:'2,0',hero:'Lyra',stage:'ready',round:1}}});
+  const committed={round:2,phase:'Hero Phase',health:before.health,position:[2,0],stealth:true,trail:false,visited:true,inHand:false,discarded:1,
+   firstVisit:{id:'L003',key:'2,0',hero:'Lyra',stage:'ready',round:1},encounterDeck:before.encounterDeck,encounterDiscard:before.encounterDiscard};
+  for(const page of [owner,lyra])await expect.poll(()=>page.evaluate(hiddenTrailSmokeView,cardUid),{timeout:15000}).toMatchObject(committed);
+  const after=await lyra.evaluate(hiddenTrailSmokeView,cardUid);
+  expect(after.logs).toContain('Hidden Trail: Travel Encounter skipped.');
+  expect(after.logs).toContain("Goblin Archer's Attack against Lyra ends before damage.");
+  await lyra.reload({waitUntil:'domcontentloaded'});await join(lyra,room,'Lyra');
+  await expect.poll(()=>lyra.evaluate(hiddenTrailSmokeView,cardUid)).toMatchObject(committed);
+  const feature=lyra.locator('#firstVisitDialog1061');await expect(feature).toContainText('A Moment in the Sun');
+  expect(await lyra.evaluate(()=>ascRoomTurn33618.state()?.turnHero??null)).toBeNull();
+  await feature.getByRole('button',{name:/Lyra.*Recover 1 Health/}).click();
+  await expect.poll(()=>wire.some(packet=>packet.role==='Lyra'&&packet.type==='MECHANICS_COMMAND'&&packet.data.feature==='L003')).toBe(true);
+  await expect.poll(()=>lyra.evaluate(hiddenTrailSmokeView,cardUid)).toMatchObject({health:before.health+1,firstVisit:{stage:'used'},trail:false,discarded:1});
+  await info.attach('smoke-hidden-trail',{body:JSON.stringify({before,after,wire}),contentType:'application/json'});
+ }catch(error){
+  const views=cardUid?await Promise.all([owner,lyra].map(page=>page.evaluate(hiddenTrailSmokeView,cardUid).catch(()=>null))):[];
+  await info.attach('smoke-hidden-trail',{body:JSON.stringify({wire,views}),contentType:'application/json'});throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
+
 for(const [solo,branch] of [[true,'stay'],[false,'stay'],[true,'out of range'],[false,'out of range']])test(`Ordinary Smoke Bomb ${solo?'solo':'room'} ${branch} uses the exact targeted Reaction without EN040`,async({browser},info)=>{
  test.setTimeout(45000);
  const contexts=await Promise.all(Array.from({length:solo?1:2},()=>browser.newContext()));

@@ -232,7 +232,7 @@ async function command(op,args={},h=controlledHero()){
  }else if(!canAct(h))return fail('Start your own living Hero’s turn before using this action.');
  if(!equipmentMovement&&!entryReaction&&(pLoc||pSearch||pEnc)&&!['STANCE','REFRESH'].includes(op))return fail('Resolve the current prompt before taking another Action.');
  if(op==='COMMAND_BONE_SERVANT'&&(bonePending1059(h)||boundRoom()&&(!roomReady()||typeof mpSocket==='undefined'||mpSocket?.readyState!==1)))return fail('Resolve the pending effect or reconnect before commanding a Servant.');
- if(['PLAY_RAISE_BONE_SERVANT_1071','PLAY_DEATHS_PATIENCE_1061'].includes(op)&&bonePending1059(h))
+ if(['PLAY_RAISE_BONE_SERVANT_1071','PLAY_DEATHS_PATIENCE_1061','PLAY_HARVEST_ESSENCE_1071'].includes(op)&&bonePending1059(h))
   return fail('Resolve the pending effect before playing this Servant card.');
  if(remote()){if(op==='LOCKPICK')args={...args,eligibleCardIds:g.searchDeck.filter(c=>valid(c,R.tile(g,h))).map(c=>String(c.id||c.uid||c.name))};const ack=await rpc('MECHANICS_COMMAND',op,args);if(ack.error)return ack.code==='STALE_MERCHANT_RESOURCE'?ack:fail(ack.error);render();return ack.result||ack}
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}

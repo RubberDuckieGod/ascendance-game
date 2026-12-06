@@ -5400,8 +5400,11 @@ function commitPhaseReactions1061(game,job){
   if(quickCast.scope===scope)apprenticeWand1061.record(game,hero,quickCast.receipt);
  for(const {hero,scope:from,payment} of job.apprenticeReactionPlays1061?.values()||[])
   if(from===scope&&payment.staffEncounter)statusRules33627.body(game,hero)[apprenticeStaff1061.field]=payment.staffEncounter;
- for(const proof of phaseArrowsMoves1061(job))if(proof.confirmed)
-  encounterEffects1070.recordArrowsMove(game,proof.hero,proof.option.from,proof.option.arrows,proof.round);
+ for(const proof of phaseArrowsMoves1061(job,{surchargedOnly:false}))if(proof.confirmed){
+  const {option,hero,round}=proof;
+  if(option.arrows)encounterEffects1070.recordArrowsMove(game,hero,option.from,option.arrows,round);
+  if(option.firstVisit)encounterEffects1070.settleSmokeTrailFirstVisit(game,option.firstVisit);
+ }
  if(job.arcaneWardEntry1061)arcaneWard1061.sync(game,job.arcaneWardEntry1061.result.ward);
  const steelRiposte=job.steelLongswordRiposte1061,rapierRipostes=duelistRapierRipostes1061(job);
  if(steelRiposte)game[enemyWorld1074.steelLongswordRiposteField]=clone3301(steelRiposte.receipt);
@@ -5681,6 +5684,7 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  if(stage==='settle-evasive'||stage==='settle-smoke'||stage==='settle-escape'||cmd.sidestepStage==='settle'){
   const play=plays.get(cmd.cardUid),proof=play?.arrowsReaction,expected=proof&&{beforeActions:play.actionsBefore,
    afterActions:play.actionsBefore-proof.option.cost,to:proof.option.to||null,
+   ...(proof.option.firstVisit?{firstVisit:proof.option.firstVisit}:{}),
    ...(escape&&proof.hit?{reduced:1,beforeHealth:proof.hit.before,afterHealth:proof.hit.after+1}:{})};
   const result=smoke?cmd.smokeResult:escape?cmd.escapeResult:isLyra?cmd.evasiveResult:cmd.sidestepResult;
   if(!proof||proof.card.id!==rule.id||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid||!isDeepStrictEqual(expected,result)){
@@ -5733,8 +5737,9 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
   body.hp=hit.after;
   if(sameHit){const [x,y]=origin.split(',').map(Number);Object.assign(body,{x,y,stealth:true});}
  }
+ const moves=phaseArrowsMoves1061(job,{surchargedOnly:false});
  const options=encounterEffects1070.arrowsReactionChoices(trial,hero,cmd.cardUid,actionsSpent).filter(option=>
-  !option.arrows||!phaseArrowsMoves1061(job).length);
+  (!option.arrows||!moves.some(proof=>proof.option.arrows))&&(!option.firstVisit||!moves.some(proof=>proof.option.firstVisit)));
  const offered=[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.arrowsReaction?.hitId===witness.hitId&&
   (choice.arrowsReaction.card.id===rule.id||!escape&&(!choice.result||choice.result.optionId!=='decline')));
  if(!options.length||offered){
@@ -5832,6 +5837,9 @@ function validateArrowsReaction1061(next,proof){
  if(!confirmed||!isDeepStrictEqual(discarded,card)||[...zones.hand,...zones.deck].some(held=>held.uid===card.uid)||
     option.arrows?.ids.some(id=>!isDeepStrictEqual(projected[id],{hero,round})))
   return `${encounterEffects1070.arrowsReactions[card.id].name} must pay, discard and settle the approved Reaction.`;
+ const firstVisit=option.firstVisit;
+ if(firstVisit&&(next.tiles?.[firstVisit.entry.key]?.visited!==true||hotfix1067.hiddenTrailPending(next)||
+    !isDeepStrictEqual(firstVisit1061.rows(next)[firstVisit.entry.id],firstVisit.entry)))return 'Smoke Bomb must settle the approved First Visit and use Hidden Trail.';
  return null;
 }
 function validateSidestep1061(job,next){
@@ -6455,7 +6463,8 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   const phase=['smoke','escape'].includes(c.lyraStage)?(r.enemyActivation1074||r.phaseTxn3320):r.phaseTxn3320;
   const proof=c.arrowsReaction,isLyra=proof.hero==='Lyra',plays=isLyra?phase?.lyraPlays1061:phase?.sidestepPlays1061;
   const selected=proof.options.find(entry=>entry.id===option.id);
-  if(!selected||phase?.token!==c.jobToken||!plays||plays.has(proof.card.uid)||selected.arrows&&phaseArrowsMoves1061(phase).length){
+  if(!selected||phase?.token!==c.jobToken||!plays||plays.has(proof.card.uid)||selected.arrows&&phaseArrowsMoves1061(phase).length||
+     selected.firstVisit&&phaseArrowsMoves1061(phase,{surchargedOnly:false}).some(use=>use.option.firstVisit)){
    reject('This Enemy Attack Reaction is no longer available.');return;
   }
   plays.set(proof.card.uid,{id,enemyId:proof.enemyId,actionsBefore:proof.actions,
@@ -8404,6 +8413,9 @@ function drawSearch3305(r,hero,cmd){
  const revealed=tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
  const local=position&&tileKey===enemyWorld1074.key(position)&&revealed&&(cmd.free===true||!(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0));
  const pending={kind:'search',hero,round:Number(g.round||1),tileKey,free:!!cmd.free,consumeSearch,source:String(cmd.source||'Search')};
+ // Ancient Ruins can be Searched by the revealing Hero while they remain at the Explore origin.
+ const ruinsRevealSearch=cmd.free===true&&consumeSearch&&pending.source==='Forgotten Remains'&&revealed&&
+  tile.id==='L005'&&tile.revealingHero33627===hero&&tile.revealedRound33627===pending.round&&tile.revealResolved===false;
  if(scatteredDebris1061.applies(tile,consumeSearch)){
   if(!local)return {error:'Search Old Battlefield at the searching Hero’s current Location.'};
   const site=scatteredDebris1061.site(tile);
@@ -8412,6 +8424,7 @@ function drawSearch3305(r,hero,cmd){
    (!searchTravelGold1061.handles(card.id)||searchTravelGold1061.eligible(card.id,site))&&
    (!searchPackCache1061.handles(card.id)||searchPackCache1061.eligible(card.id,site))&&
    (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
+   (!C1058.handlesSearchInspection(card.id)||C1058.searchInspectionEligible(card.id,site))&&
    (card.id!=='SD098'||beaconInstructionsEligible3305(site))&&
    (card.id!=='SD091'||prisonerMessageEligible3305(site))&&
    (card.id!=='SD096'||hiddenPrisonSearchEligible3305(site))&&
@@ -8434,7 +8447,7 @@ function drawSearch3305(r,hero,cmd){
      (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
      (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))&&
      (!searchRecovery1061.handles(id)||local&&searchRecovery1061.eligible(id,tile))&&
-     (id!=='SD010'||local&&tile.traits?.includes('Outdoor'))&&
+     (!C1058.handlesSearchInspection(id)||(local||ruinsRevealSearch)&&C1058.searchInspectionEligible(id,tile))&&
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
      (id!=='SD091'||local&&prisonerMessageEligible3305(tile))&&
      (id!=='SD096'||local&&hiddenPrisonSearchEligible3305(tile))&&
@@ -8579,6 +8592,7 @@ function bindFirstVisitCache1061(r,pending,result){
 function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];if(!p||p.kind!=='search')return {error:'No room-owned Search is pending.'};
  if(cancel&&p.packChoice1061)return {error:'Choose a hand card to discard or lose 5 Gold to finish Abandoned Pack.'};
+ if(cancel&&p.grottoInspection1061)return {error:'Finish the paid Hidden Grotto inspection.'};
  if(cancel&&woundedHunter1061.holds(p))return {error:'Finish the paid Wounded Hunter inspection.'};
  if(cancel&&p.source==='Weathered Headstone')return {error:'Resolve the Search chosen at the Weathered Headstone.'};
  const tile=g.tiles?.[p.tileKey],oldSupplyCrate=!cancel&&exploreCardKey3305(p.card)==='SD004';
@@ -8636,15 +8650,24 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
     (p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))){
   return {error:'Resolve Useful Shortcut at its eligible Search Location.'};
  }
- const journalSearch=!cancel&&!manifest&&searchId==='SD010';
- if(journalSearch){
+ const inspectedSearch=!cancel&&!manifest&&C1058.handlesSearchInspection(searchId);
+ const grotto=inspectedSearch&&searchId==='SD026';
+ if(inspectedSearch){
   const position=statusRules33627.position(g,hero);
-  if(p.hero!==hero||p.round!==Number(g.round||1)||!searchSite?.traits?.includes('Outdoor')||
+  if(p.hero!==hero||p.round!==Number(g.round||1)||!C1058.searchInspectionEligible(searchId,searchSite)||
      tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&
      (!position||p.tileKey!==enemyWorld1074.key(position)||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))
-   return {error:'Resolve Traveler’s Journal at the current Outdoor Search Location.'};
-  if(!C1058.orderJournalSearch(g,cmd.journalSearchChoice1061))
-   return {error:'Inspect the current top Search cards and choose their order.'};
+   return {error:'Resolve the current inspection at its eligible Search Location.'};
+  const choice=searchId==='SD010'?cmd.journalSearchChoice1061:cmd.searchDeckInspectionChoice1061;
+  if(grotto&&!p.grottoInspection1061){
+   if(choice)return {error:'Recover Health before inspecting the Hidden Grotto Search card.'};
+   const recovered=withEnemyRules1074(g,()=>searchRecovery1061.recover(g,hero,2));
+   p.grottoInspection1061={token:crypto.randomUUID(),recovered};
+   return {changed:true,pending:clone3301(p),searchGrottoOffer1061:p.grottoInspection1061,
+    heroChanged:recovered>0,fullStateChanged:true};
+  }
+  if(grotto&&(!choice?.token||choice.token!==p.grottoInspection1061.token)||!C1058.applySearchInspection(g,searchId,choice))
+   return {error:'Inspect the current top Search cards and choose their printed order or destination.'};
  }
  const beaconInstructions=!cancel&&!manifest&&searchId==='SD098';
  if(beaconInstructions&&(p.hero!==hero||p.round!==Number(g.round||1)||!beaconInstructionsEligible3305(searchSite)||
@@ -8867,7 +8890,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const prisonerActions=prisonerMessage&&locationQuest33627.captiveRescueActive(g);
  const prisonerLoot=prisonerMessage&&!prisonerActions?drawSearchLoot3305(g,hero,tile,{physical:true}):null;
  if(prisonerLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
- const journalCabinLoot=journalSearch?searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count)):null;
+ const journalCabinLoot=inspectedSearch?searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count)):null;
  if(journalCabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  let packCacheReward;
  if(packCache){
@@ -8890,7 +8913,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&journalSearch)C1058.discardJournalSearch(g,p.card,p.skipped||[],shuffle3305);
+ else if(!special&&inspectedSearch)C1058.discardInspectedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);
  else if(!special)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[]),p.card]);
@@ -8955,7 +8978,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
   ...(bonesGuard.length?{scatteredBones1061:bonesGuard,heroChanged:true,fullStateChanged:true}:{}),
   ...(inscriptionReward?{oldKingdomInscription1061:inscriptionReward,heroChanged:true,fullStateChanged:true}:{}),
-  ...(journalSearch?{journalSearch1061:true,...(journalCabinLoot?{journalCabinLoot,resourceChanged:true,fullStateChanged:true}:{})}:{}),
+  ...(inspectedSearch?{[searchId==='SD010'?'journalSearch1061':'searchDeckInspection1061']:true,...(journalCabinLoot?{journalCabinLoot,resourceChanged:true,fullStateChanged:true}:{})}:{}),
   ...(quietDiscoveryReward?{quietDiscovery1061:quietDiscoveryReward,heroChanged:true,resourceChanged:true,fullStateChanged:true}:{}),
   ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
@@ -10105,7 +10128,8 @@ wss.on('connection',ws=>{
    const deathPatienceArmed=mechanics33621.activeDeathPatience(g,t.turnHero);
    const graveRecall=cmd.op==='PLAY_GRAVE_RECALL_1071';
    const servantAssault=cmd.op==='PLAY_SERVANT_ASSAULT_1071';
-   if((raiseBoneServant||playDeathPatience||graveRecall||servantAssault)&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||
+   const harvestEssence=cmd.op==='PLAY_HARVEST_ESSENCE_1071';
+   if((raiseBoneServant||playDeathPatience||graveRecall||servantAssault||harvestEssence)&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||
       r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before playing this Servant card.');return}
    if((smokeBomb1061||useLighting||useWhetstone1061||prepareFletching||prepareOil||useWargSalve||placeEntryLoot1061||damageConsumable1089||cmd.op==='ROPE_GRAPNEL_1061')&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
    if(veteransResolve&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){
@@ -10133,7 +10157,7 @@ wss.on('connection',ws=>{
    const spiritCourtChoice=fv&&cmd.feature==='L129'&&cmd.action==='pick'?
     String(g.firstVisit1061?.entries?.L129?.pending?.choices?.[cmd.indices?.[0]]||''):'';
    const runicFirstVisit=spiritCourtChoice.startsWith('craft-rune:'),rosaryFirstVisit=spiritCourtChoice==='craft:CR061';
-   const mechanicsBaseline1061=raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedCountermeasure||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedCountermeasure||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
      ...(forcedCountermeasure||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
@@ -10641,8 +10665,9 @@ wss.on('connection',ws=>{
      result=battlefield1071.playHoldLine(trial,hero,{cardUid:cmd.cardUid,turnHero:t.turnHero,pending});
     }else if(cmd.op==='PLAY_TOTEM_1071'){
      result=battlefield1071.playTotem(trial,hero,{cardUid:cmd.cardUid,pieceId:cmd.pieceId,turnHero:t.turnHero,pending:!!t.pendingByHero[hero]||!!resourceRollPending1058(g)},{actor:hero,commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
-    }else if(raiseBoneServant||graveRecall||playDeathPatience){
-     result=mechanics33621.action(trial,hero,cmd.op,{cardUid:cmd.cardUid,pieceId:cmd.pieceId,turnHero:t.turnHero});
+    }else if(raiseBoneServant||graveRecall||playDeathPatience||harvestEssence){
+     result=mechanics33621.action(trial,hero,cmd.op,{cardUid:cmd.cardUid,pieceId:cmd.pieceId,turnHero:t.turnHero,
+      random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
     }else if(lightBeacon){
      result=t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||resourceRollPending1058(g)||firstVisit1061.blocking(g,hero)?
       {error:'Resolve the current prompt before lighting the Beacon.'}:locationQuest33627.lightBeacon(trial,hero,id);
@@ -10773,7 +10798,7 @@ wss.on('connection',ws=>{
        if(headstone||draw.pending.scatteredDebris1061){t.pendingByHero[hero]=true;syncExploreMeta3305(r);}
       }
      }
-     if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(result.timeStop)t.pendingByHero[hero]=!!result.pending;if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(holdLineChoice||enemyWorld1074.pendingHoldLineDeparture(trial,hero)||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||garrukAttackAction||drivingAction||rallyingPresence||worldrootSeed1061||worldTreeHeart1061||result.livingArrow||result.divineResolve||result.reward?.recovery||['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','RECOVERY_CONSUMABLE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071','ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(cmd.op))t.pendingByHero[hero]=!!enemyWorld1074.pendingHoldLineDeparture(trial,hero)||maulOfTheMountain1061.pending(trial,hero).length>0||!!lucienStorm1061.pending(trial,hero)||!!noWitnesses1061.pending(trial,hero)||kaelBeyond1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||!!drivingAssault1061.current(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
+     if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(result.timeStop)t.pendingByHero[hero]=!!result.pending;if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(holdLineChoice||enemyWorld1074.pendingHoldLineDeparture(trial,hero)||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||garrukAttackAction||drivingAction||rallyingPresence||worldrootSeed1061||worldTreeHeart1061||result.livingArrow||result.divineResolve||result.reward?.recovery||['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','RECOVERY_CONSUMABLE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071','PLAY_HARVEST_ESSENCE_1071','ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(cmd.op))t.pendingByHero[hero]=!!enemyWorld1074.pendingHoldLineDeparture(trial,hero)||maulOfTheMountain1061.pending(trial,hero).length>0||!!lucienStorm1061.pending(trial,hero)||!!noWitnesses1061.pending(trial,hero)||kaelBeyond1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||!!drivingAssault1061.current(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
     }
    }
    if(result.error){
@@ -10822,6 +10847,7 @@ wss.on('connection',ws=>{
     if(playDeathPatience||result.deathPatience){reject('Death’s Patience could not be saved. Retry the same action.');return}
     if(raiseBoneServant){reject('Raise Bone Servant could not be saved. Retry the same action.');return}
     if(graveRecall){reject('Grave Recall could not be saved. Retry the same action.');return}
+    if(harvestEssence){reject('Harvest Essence could not be saved. Retry the same action.');return}
     if(servantAssault){reject('Servant Assault could not be saved. Retry the same action.');return}
     if(miraBallistaPlay){reject('The Arcane Ballista card payment could not be saved. Retry the same card.');return}
     if(arcLightningChoice){reject('The Arc Lightning choice could not be saved. Retry the same choice.');return;}
@@ -12359,7 +12385,8 @@ wss.on('connection',ws=>{
    const hiddenPrisonPlacement=op==='EXPLORE_PLACE'&&!!pending?.hiddenPrisonRoute1061;
    const searchRewardTransaction=hiddenPrisonPlacement||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
-    ['SD004','SD010',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
+    ['SD004',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
@@ -12551,7 +12578,7 @@ wss.on('connection',ws=>{
     if(entry&&entry.tileKey===entryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:entryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
    }
    if(result?.changed&&!pendingBefore33010?.free&&r.explorePending3305?.[hero]!==pendingBefore33010){
-    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!result?.discardedRationsOffered1061&&!result?.hopeEnduresOffered1061&&!result?.hiddenPrisonRouteRetry1061&&result?.hiddenPrisonRoute1061!=='place'&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
+    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!result?.discardedRationsOffered1061&&!result?.hopeEnduresOffered1061&&!result?.searchGrottoOffer1061&&!result?.hiddenPrisonRouteRetry1061&&result?.hiddenPrisonRoute1061!=='place'&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
     if(op==='EXPLORE_PLACE'&&pendingBefore33010?.kind==='explore')kaelSequence1061.record(gameFromRoom3300(r),hero,hiddenPrisonPlacement?'Search':'Explore');
    }
    let turnChanged33010=!!result?.entryPendingChanged;

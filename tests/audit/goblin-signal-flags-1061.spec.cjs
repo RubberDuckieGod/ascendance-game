@@ -2560,7 +2560,8 @@ for(const online of [false,true])signalTest(`SD093 actual paid Supply Route Sear
 });
 
 function journalSearchView(game=g){
- return {actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,gold:game.gold,
+ return {actions:game.heroRuntimeStates.Garruk.actions,health:game.heroRuntimeStates.Garruk.hp,
+  searches:game.tiles['0,0'].searchCount,gold:game.gold,
   search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
   locations:game.pool.map(tile=>tile.id),encounters:game.encDeck.map(card=>card.id),loot:game.lootDeck};
 }
@@ -2609,5 +2610,153 @@ for(const order of ['swap','keep'])for(const online of [false,true])signalTest(
    expect(errors).toEqual([]);
    await info.attach('travelers-journal-native-receipt',{contentType:'application/json',
     body:JSON.stringify({order,online,inspected,before,pending,settled,restored:await (peer??page).evaluate(journalSearchView)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });
+
+for(const scenario of [
+ {id:'SD026',name:'Hidden Grotto',site:'L012',order:'discard'},
+ {id:'SD026',name:'Hidden Grotto',site:'L012',order:'keep'},
+ {id:'SD037',name:"Old Watcher's Perch",site:'L009',order:'3,1,2'},
+ {id:'SD037',name:"Old Watcher's Perch",site:'L009',order:'2,3,1'},
+])for(const online of [false,true])signalTest(
+ `${scenario.id} actual paid ${scenario.name} ${scenario.order} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json'),grotto=scenario.id==='SD026';
+  const view=journalSearchView;
+  try{
+   let inspected='';
+   await open(page,server.url,errors,dialog=>{
+    if(!dialog.message().startsWith(`${scenario.name} — top Search card`))return;
+    inspected=dialog.message();
+    if(!grotto)return dialog.accept(scenario.order);
+    return scenario.order==='discard'?dialog.accept():dialog.dismiss();
+   });
+   const initial=await seed(page,{search:scenario.id,location:scenario.site,quest:'Q009',event:'WE003',
+    online,actions:2,searchLimit:1,nextSearch:['SD001','SD002','SD003','SD007']});
+   initial.game.pool=await page.evaluate(site=>{
+    g.pool=g.pool.filter(tile=>tile.id!==site);return structuredClone(g.pool);
+   },scenario.site);
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   if(grotto)await page.evaluate(()=>{
+    const confirmChoice=window.confirm;
+    window.confirm=function(message){
+     if(message.startsWith('Hidden Grotto — top Search card')){
+      window.grottoAtInspection={health:runtimeHeroState('Garruk').hp,searches:g.tiles['0,0'].searchCount,
+       top:g.searchDeck[0]?.id};
+     }
+     return confirmChoice.call(this,message);
+    };
+   });
+   const before=await page.evaluate(view);
+   expect(before).toMatchObject({actions:2,searches:0,search:[scenario.id,'SD001','SD002','SD003','SD007'],discard:[]});
+   await drawSearch(page,scenario.id,scenario.name);
+   const pending=await page.evaluate(view);
+   expect(pending).toEqual({...before,actions:1,search:before.search.slice(1)});
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch);
+   const expected={...pending,searches:1,discard:[scenario.id]};
+   let atInspection;
+   if(grotto){
+    expected.health+=2;
+    atInspection=await page.evaluate(()=>window.grottoAtInspection);
+    expect(atInspection).toEqual({health:expected.health,searches:0,top:'SD001'});
+    expect(inspected).toContain('Hidden Cache');expect(inspected).not.toContain('Forgotten Coin Purse');
+    if(scenario.order==='discard'){
+     expected.discard.unshift(expected.search[0]);expected.search=expected.search.slice(1);
+    }
+   }else{
+    expect(inspected).toContain('1. Hidden Cache\n2. Forgotten Coin Purse\n3. Abandoned Pack');
+    expect(inspected).not.toContain('Buried Strongbox');
+    expected.search=[...scenario.order.split(',').map(index=>pending.search[Number(index)-1]),pending.search[3]];
+   }
+   const check=client=>expect.poll(()=>client.evaluate(view)).toEqual(expected);
+   await check(page);
+   const settled=await page.evaluate(view);
+   if(peer){
+    await check(peer);
+    const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(view,disk.game)).toEqual(expected);
+    expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+   }else{
+    const save=path.join(server.dir,'search-deck-inspection.ascendance.json');
+    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('search-deck-inspection-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({scenario,online,inspected,atInspection,before,pending,settled,restored:await (peer??page).evaluate(view)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });
+
+function journalAtRuinsView(game=g){
+ const actor=game.heroRuntimeStates.Garruk;
+ const ruins=game.tiles['1,0'];
+ return {actions:actor.actions,position:[actor.x,actor.y],originSearches:game.tiles['0,0'].searchCount,
+  ruins:ruins?{id:ruins.id,searches:ruins.searchCount}:null,stack:game.pool.map(tile=>tile.id),
+  search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id)};
+}
+
+for(const online of [false,true])signalTest(`SD010 actual Ancient Ruins Reveal free Search ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json'),dialogs=[];
+  try{
+   await open(page,server.url,errors,dialog=>{
+    if(dialog.type()!=='confirm')return;
+    if(!/^(Forgotten Remains|Traveler’s Journal)/.test(dialog.message()))return;
+    dialogs.push(dialog.message());return dialog.accept();
+   });
+   const initial=await seed(page,{search:'SD010',location:'L003',online,actions:3,searchLimit:1,
+    nextSearch:['SD001','SD002','SD003']});
+   initial.game.pool=await page.evaluate(()=>{
+    const ruins=g.pool.find(tile=>tile.id==='L005');
+    if(!ruins)throw Error('Q003 must supply its printed Ancient Ruins.');
+    g.pool=[ruins];return structuredClone(g.pool);
+   });
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(journalAtRuinsView);
+   expect(before.stack).toContain('L005');
+   expect(before).toMatchObject({actions:3,position:[0,0],originSearches:0,ruins:null,
+    search:['SD010','SD001','SD002','SD003'],discard:[]});
+   await page.locator('#explore').click();
+   await page.waitForFunction(()=>pLoc?.id==='L005');
+   await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
+   await page.waitForFunction(()=>pSearch?.card?.id==='SD010');
+   await expect(page.locator('#searchName')).toHaveText("Traveler's Journal");
+   const pending=await page.evaluate(journalAtRuinsView);
+   expect(pending.stack).not.toContain('L005');
+   expect(pending).toEqual({...before,actions:2,stack:pending.stack,ruins:{id:'L005',searches:0},search:before.search.slice(1)});
+   expect(await page.evaluate(()=>({source:pSearch.source,free:pSearch.free,x:pSearch.x,y:pSearch.y})))
+    .toEqual({source:'Forgotten Remains',free:true,x:1,y:0});
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch);
+   expect(dialogs).toHaveLength(2);
+   expect(dialogs[0]).toContain('immediately Search Ancient Ruins without spending an Action');
+   expect(dialogs[1]).toContain('1. Hidden Cache\n2. Forgotten Coin Purse');
+   const expected={...pending,ruins:{id:'L005',searches:1},search:['SD002','SD001','SD003'],discard:['SD010']};
+   const check=client=>expect.poll(()=>client.evaluate(journalAtRuinsView)).toEqual(expected);
+   await check(page);
+   if(peer){
+    await check(peer);
+    const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(journalAtRuinsView,disk.game)).toEqual(expected);
+    expect(disk.game.tiles['1,0'].firstReveal33627.hero).toBe('Garruk');
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+   }else{
+    const save=path.join(server.dir,'free-search-travelers-journal.ascendance.json');
+    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('ancient-ruins-travelers-journal-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,dialogs,before,pending,restored:await (peer??page).evaluate(journalAtRuinsView)})});
   }finally{if(peerContext)await peerContext.close()}
  });

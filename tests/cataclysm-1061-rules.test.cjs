@@ -47,7 +47,7 @@ function fixture({allPrevented=false,actions=6}={}){
 function play(g,overload){
  const trace=[],body=S.body(g,hero);
  const result=vm.runInNewContext(dispatch,{
-  hero,card:body.hand[0],__ascGetGame:()=>g,runtimeHeroState:()=>body,heroPos:()=>body,
+  hero,card:body.hand[0],__ascGetGame:()=>g,runtimeHeroState:()=>body,heroPos:()=>body,ascStatusRules33627:S,
   graphDistance:(x,y,tx,ty)=>W.B.distance(W.context(g,null),`${x},${y}`,`${tx},${ty}`),
   livingEnemies:t=>t.enemies.filter(en=>en.hp>0),
   logx(){},renderx(){},
