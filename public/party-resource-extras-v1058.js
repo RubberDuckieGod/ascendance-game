@@ -69,6 +69,7 @@ function discardCompletedSearch(g,card,skipped,shuffle){
 const searchConditionCards={
  SD046:{elig:['Forest','Road','Goblin Structure'],condition:'Rooted',duration:'Until the end of your turn.',actorOnly:true},
  SD052:{elig:['River','Cave','Marsh'],condition:'Slowed',duration:'Until the end of your next turn.'},
+ SD053:{elig:['Cave','Forest','Beast Lair'],condition:'Rooted',duration:'Until removed.',actorOnly:true},
  SD055:{elig:['Goblin Camp','Fortress','Forge'],condition:'Burning',duration:'Until removed.',actorOnly:true},
 };
 const handlesSearchCondition=id=>Object.hasOwn(searchConditionCards,id);
@@ -83,10 +84,23 @@ function standFirmCard(g,hero,uid){
  return (g.seraphineHand||[]).find(card=>card.id==='H006-018'&&card.speed==='Reaction'&&card.cost===0&&typeof card.uid==='string'&&card.uid&&
   (uid===undefined||card.uid===uid))||null;
 }
-function hiddenSnareStandFirm(g,hero,uid){
+function searchRootedBlocked(g,hero){
  const status=searchStatusRules(),unit=status.body(g,hero);
- if(status.has(unit,'Unstoppable')||status.has(unit,'Ward'))return null;
- return standFirmCard(g,hero,uid);
+ return status.has(unit,'Unstoppable')||status.has(unit,'Ward');
+}
+function searchRootedStandFirm(g,id,hero,uid){
+ return searchConditionName(id)==='Rooted'&&!searchRootedBlocked(g,hero)?standFirmCard(g,hero,uid):null;
+}
+function canClearWebbedPassage(g,hero){
+ const status=searchStatusRules(),unit=status.body(g,hero);
+ return living(g).includes(hero)&&Number(unit.actions)>Number(unit.attackOnlyActions||0)&&
+  !status.actionError(unit)&&!searchRootedBlocked(g,hero);
+}
+function clearWebbedPassage(g,hero){
+ const status=searchStatusRules(),unit=status.body(g,hero);
+ if(!unit?.statusDurations33628?.Rooted?.sources?.some(source=>source.source==='SD053'))return false;
+ status.expire(unit,'source',{source:'SD053'});
+ return true;
 }
 function payStandFirm(g,hero,uid){
  const card=standFirmCard(g,hero,uid);
@@ -320,5 +334,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,hiddenSnareStandFirm,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,preserveTravelReductions,patrolScheduleEligible,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,searchRootedStandFirm,canClearWebbedPassage,clearWebbedPassage,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,preserveTravelReductions,patrolScheduleEligible,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

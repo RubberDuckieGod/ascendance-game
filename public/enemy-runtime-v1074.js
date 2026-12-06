@@ -946,7 +946,8 @@ async function begin(en,{immediate=false}={}){
    const redirected=await namedHoldTheLine1061(game,en,toll,{minimumHealth:opts.healthFloor?.(toll)});
    const actual=redirected||toll;
    const shifted=await phaseShiftTollDamage1061(game,en,toll,actual,opts);
-   const pendingToll=await boneProtectionToll1071(game,en,toll,shifted);
+   const shielded=await soulShieldTollDamage1061(game,en,toll,shifted,opts);
+   const pendingToll=await boneProtectionToll1071(game,en,toll,shielded);
    effects.splice(effects.indexOf(toll),1,...(pendingToll?[pendingToll]:[]));
    const hero=actual.targetId,before=heroCurrentHp(hero);
    const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
@@ -1490,16 +1491,40 @@ function blinkAttackApplies1061(game,en,suppliedRange){
 async function soulShieldAttack1061(game,en,damage){
  const rule=window.ascSoulShield1061,offer=rule?.offer(game,en,damage);
  if(!offer)return damage;
- let approved,choiceId;
+ const phaseTxnId=equipmentPhaseId();
+ let witness;
  if(boundObjectiveRoom()){
-  const entry=W.find(game,en,false),phaseTxnId=equipmentPhaseId(),order=enemyAttack?.meta.riposteOrder1061;
+  const entry=W.find(game,en,false),order=enemyAttack?.meta.riposteOrder1061;
   const commander=order?.game===game?order.source:null;
   const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
   const hitId=enemyHitId1061(en,turn),route=enemyEntryRoutes1074.get(en);
   if(!online()||!phaseTxnId||!entry||!en.roomEnemyId3301||!hitId||turn?.game!==game)return damage;
-  const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'soulShield1061',{cardUid:offer.cardUid,damage,reduction:offer.reduction,
-   enemyId:en.roomEnemyId3301,enemyKey:entry.key,hitId,roll:enemyAttack.lastDie,
-   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})});
+  witness={enemyId:en.roomEnemyId3301,enemyKey:entry.key,hitId,roll:enemyAttack.lastDie,
+   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})};
+ }
+ return resolveSoulShield1061(game,en,offer,witness,phaseTxnId);
+}
+async function soulShieldTollDamage1061(game,en,original,effect,opts){
+ const rule=window.ascSoulShield1061;
+ if(!rule||original.ability!=='E097.DrowningToll'||effect?.targetId!==rule.hero||effect.type!=='damage'||effect.unavoidable)
+  return effect;
+ const offer=rule.offer(game,en,effect.amount),source=W.find(game,en,false);
+ const incoming={damageType:effect.damageType,minimumHealth:opts.healthFloor?.(effect)};
+ if(!offer||!source||!S.heroDamage(copy(game),rule.hero,effect.amount,incoming))return effect;
+ const phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
+ if(boundObjectiveRoom()&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return effect;
+ const witness={enemyId:en.roomEnemyId3301||source.uid,enemyKey:source.key,from:W.key(S.position(game,rule.hero)),
+  hitId:window.ascKnightsLongsword1061.directHitId(original),directEffect:original,
+  ...(route&&route.token===phaseTxnId?{route:route.keys}:{})};
+ const remaining=await resolveSoulShield1061(game,en,offer,witness,phaseTxnId);
+ return remaining?{...effect,amount:remaining}:null;
+}
+async function resolveSoulShield1061(game,en,offer,witness,phaseTxnId){
+ const rule=window.ascSoulShield1061,{damage}=offer;
+ let approved,choiceId;
+ if(boundObjectiveRoom()){
+  const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'soulShield1061',{...witness,
+   cardUid:offer.cardUid,damage,reduction:offer.reduction});
   approved=answer.soulShield1061;choiceId=answer.id;
   if(!approved)return damage;
  }

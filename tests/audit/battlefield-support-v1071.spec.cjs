@@ -13,7 +13,8 @@ test.afterAll(async()=>{await server?.close()});
 async function open(page){page.on('dialog',d=>d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascBattlefieldSupportRuntime1071?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascStatus33627?.ready());await page.evaluate(()=>{window.supportPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){supportPackets.push(m);return before.apply(this,arguments)}})}
 function fixture(kind){
  const totemTrial=kind==='totem'||kind==='totemBounds'||kind==='grandTotem';
- const party=kind==='ashaSupport'?['Asha','Aldric','Rowan']:kind==='stand'?['Aldric','Mira']:totemTrial||kind==='inspector'?['Asha','Aldric']:
+ const party=kind==='ashaSupport'?['Asha','Aldric','Rowan']:kind==='stand'?['Aldric','Mira']:
+  totemTrial||kind==='inspector'||kind==='ashaWalkSnare'?['Asha','Aldric']:
   kind==='deathsPatienceWard'?['Mordren','Vaelis']:kind==='deathsPatienceSnare'?['Mordren','Rowan']:['Mordren','Aldric'];
  init('Q003',party);
  const tile=g.tiles['0,0'];Object.assign(tile,{id:'L003',name:'Support origin',enemies:[],visited:true,enc:false,traits:['Outdoor'],special:'None.',ongoing:'None.',reveal:'None.',edges:{E:true}});
@@ -49,6 +50,25 @@ function fixture(kind){
   const placed=ascBattlefieldSupport1071.playTotem(g,'Asha',{cardUid:prior.uid});
   if(placed.error)throw Error(placed.error);
   Object.assign(asha,{x:0,hp:5,actions:3});Object.assign(rowan,{x:2,hp:4});g.hp=7;
+ }
+ if(kind==='ashaWalkSnare'){
+  const asha=runtimeHeroState('Asha'),all=[...asha.hand,...asha.deck,...asha.discard];
+  const walks=all.filter(card=>card.id==='H016-013'),snare=all.find(card=>card.id==='H016-018');
+  const placement=all.find(card=>card.id==='H016-009'),top=all.find(card=>card.id==='H016-010');
+  if(walks.length!==2||walks[0].uid===walks[1].uid||!snare||!placement||!top)throw Error('Missing physical Spirit cards');
+  asha.hand=[...walks,snare,placement];
+  asha.deck=[top,...all.filter(card=>card.uid!==top.uid&&!asha.hand.some(held=>held.uid===card.uid))];
+  asha.discard=[];asha.x=1;
+  const placed=ascBattlefieldSupport1071.playTotem(g,'Asha',{cardUid:placement.uid});
+  if(placed.error)throw Error(placed.error);
+  Object.assign(asha,{x:0,actions:3});
+  g.tiles['2,0'].edges.E=true;
+  const foe=(name,conditions=[],move=0)=>({...encounterEnemy320('E003'),name,conditions,move,range:0,hp:12,max:12,attack:0});
+  for(const [x,id,name,enemies] of [
+   [3,'L008','One link from Asha',[foe('Closer Spearman')]],
+   [4,'L009','Two links from Asha',[foe('Snared Spearman',[],2),foe('Hidden Spearman',['Hidden'])]],
+   [5,'L010','Three links from Asha',[foe('Far Spearman')]],
+  ])g.tiles[`${x},0`]={...structuredClone(tile),id,name,enemies,edges:{W:true,E:x<5}};
  }
  if(kind==='bone'){const m=runtimeHeroState('Mordren');m.x=2;g.hero.x=2;g.asc329.bone={'1,0':1};const e={id:'AUDIT-BONE-ENEMY',type:'audit',name:'Audit pursuer',hp:20,maxHp:20,max:20,armor:0,attack:20,move:2,range:0,conditions:[]};g.tiles['0,0'].enemies=[e]}
  if(kind==='raiseBoneServant'){
@@ -212,6 +232,13 @@ function viewAshaSupport(game=g){
   grant:unit.statusDurations33628?.Inspired?.sources?.find(source=>source.source?.startsWith('H016-011:'))||null});
  return {actions:asha.actions,hand:zone(asha.hand),discard:zone(asha.discard),totemSites:game.asc329.totem,
   heroes:{Asha:status(asha),Aldric:status(game),Rowan:status(rowan)}};
+}
+function viewAshaWalkSnare(game=g){
+ const asha=game.heroRuntimeStates.Asha;
+ return {actions:asha.actions,at:[asha.x,asha.y],hand:asha.hand.map(card=>card.uid),
+  deck:asha.deck.map(card=>card.uid),discard:asha.discard.map(card=>card.uid),totemSites:game.asc329.totem,
+  enemies:Object.entries(game.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>({key,name:enemy.name,hp:enemy.hp,
+   conditions:enemy.conditions,rooted:enemy.statusDurations33628?.Rooted||null})))};
 }
 for(const multi of [false,true])for(const ward of [false,true])test(
  `${multi?'Two clients':'Solo'}: Death’s Patience marks the lethal ${ward?'Arcane Ward':'Set Snare'} entry Location`,async({browser},info)=>{
@@ -685,6 +712,106 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H016-011 in
   await check(expired);
   if(ally)expect(viewAshaSupport(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expired);
   await info.attach('asha-blessing-and-pulse-physical-receipts',{body:JSON.stringify({before,prompts,denied,inspired,healed,expired}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H016-013 walks to a Totem and H016-018 Roots an Enemy across two revealed links`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,'ashaWalkSnare',multi),[actor,ally]=room.pages;
+ const readState=page=>page.evaluate(viewAshaWalkSnare);
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(expected);
+ };
+ const hand=actor.locator('#runtimeHeroHand');
+ const walk=hand.getByRole('button',{name:'Spirit Walk · 1',exact:true});
+ const snare=hand.getByRole('button',{name:'Spirit Snare · 1',exact:true});
+ const prompts=[];
+ const walkChoice=actor.getByRole('dialog',{name:/^Spirit Walk: choose a connected revealed Location/});
+ const snareChoice=actor.getByRole('dialog',{name:'Spirit Snare: choose an Enemy',exact:true});
+ try{
+  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{
+   prompts.push(dialog.message());
+   return dialog.dismiss();
+  });
+  const before=await readState(actor),[first,second,snareUid]=before.hand,[top,...deck]=before.deck;
+  expect(before).toMatchObject({actions:3,at:[0,0],hand:[expect.stringMatching('H016-013'),
+   expect.stringMatching('H016-013'),expect.stringMatching('H016-018')],totemSites:{'1,0':1}});
+  expect(first).not.toBe(second);expect(top).toMatch(/^H016-010/);
+  await walk.nth(1).click();
+  await expect(walkChoice.getByRole('button',{name:'Support middle',exact:true})).toBeVisible();
+  await expect(walkChoice.getByRole('button',{name:'Support end',exact:true})).toHaveCount(0);
+  await walkChoice.getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await walk.nth(1).click();
+  await walkChoice.getByRole('button',{name:'Support middle',exact:true}).click();
+  const withTotem={...before,actions:2,at:[1,0],hand:[first,snareUid,top],deck,discard:[...before.discard,second]};
+  await check(withTotem);
+  await walk.click();
+  await walkChoice.getByRole('button',{name:'Support end',exact:true}).click();
+  const noTotem={...withTotem,actions:1,at:[2,0],hand:[snareUid,top],discard:[...withTotem.discard,first]};
+  await check(noTotem);
+  await snare.click();
+  await expect(snareChoice.getByRole('button',{name:/^Closer Spearman at /})).toBeVisible();
+  await expect(snareChoice.getByRole('button',{name:/^Snared Spearman at /})).toBeVisible();
+  await expect(snareChoice.getByRole('button',{name:/^(Hidden|Far) Spearman at /})).toHaveCount(0);
+  await snareChoice.getByRole('button',{name:'Cancel',exact:true}).click();
+  const denied=ally?await actor.evaluate(cardUid=>ascMechanics33621.command('PLAY_HEAL_SUMMON',{
+   cardId:'H016-018',cardUid,enemyId:g.tiles['5,0'].enemies[0].roomEnemyId3301,
+  },'Asha'),snareUid):null;
+  if(ally)expect(denied).toMatchObject({error:'Choose one visible Enemy within two legal connections.'});
+  await check(noTotem);
+  const selection='Snared Spearman';
+  await snare.click();
+  await snareChoice.getByRole('button',{name:/^Snared Spearman at /}).click();
+  await expect.poll(()=>actor.evaluate(()=>g.tiles['4,0'].enemies[0].statusDurations33628?.Rooted?.sources)).toMatchObject([
+   {source:'H016-018',round:3,duration:'Until the end of its next activation.'},
+  ]);
+  const rooted=(await readState(actor)).enemies.find(enemy=>enemy.name===selection).rooted;
+  expect(prompts).toEqual([]);
+  const paid={...noTotem,actions:0,hand:[top],discard:[...noTotem.discard,snareUid],
+   enemies:noTotem.enemies.map(enemy=>enemy.name===selection?{...enemy,conditions:['Rooted'],rooted}:enemy)};
+  await check(paid);
+  if(ally){
+   const receipts=await actor.evaluate(()=>supportPackets.filter(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&
+    packet.from==='SERVER'&&['H016-013','H016-018'].includes(packet.data?.result?.cardId)).map(packet=>packet.data.result));
+   expect(receipts).toMatchObject([
+    {cardId:'H016-013',cardUid:second,tileKey:'1,0',cost:1,drawn:1},
+    {cardId:'H016-013',cardUid:first,tileKey:'2,0',cost:1,drawn:0},
+    {cardId:'H016-018',cardUid:snareUid,locationKey:'4,0',distance:2,cost:1,applied:true},
+   ]);
+   expect(viewAshaWalkSnare(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(paid);
+   ally.removeAllListeners('dialog');await open(ally);
+   await ally.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');if(!mpConnected())mpConnect()},room.code);
+   await ally.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await check(paid);
+  for(const page of room.pages)await page.evaluate(()=>{
+   window.snareActivation=[];
+   for(const stage of ['enemyStart','enemyEnd']){
+    const apply=ascStatus33627[stage];
+    ascStatus33627[stage]=function(enemy){
+     if(enemy.name!=='Snared Spearman')return apply.apply(this,arguments);
+     const view=()=>({rooted:ascStatusRules33627.has(enemy,'Rooted'),
+      site:Object.entries(g.tiles).find(([,tile])=>tile.enemies.includes(enemy))?.[0]});
+     const before=view(),result=apply.apply(this,arguments);
+     snareActivation.push({stage,before,after:view()});
+     return result;
+    };
+   }
+  });
+  if(ally){
+   await ally.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Asha===true);
+   await finish(ally,'Aldric');
+  }
+  else await actor.evaluate(()=>endTurn());
+  for(const page of room.pages)await page.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase');
+  const activation=(await Promise.all(room.pages.map(page=>page.evaluate(()=>snareActivation)))).flat();
+  expect(activation).toEqual([
+   {stage:'enemyStart',before:{rooted:true,site:'4,0'},after:{rooted:true,site:'4,0'}},
+   {stage:'enemyEnd',before:{rooted:true,site:'4,0'},after:{rooted:false,site:'4,0'}},
+  ]);
+  for(const page of room.pages)expect((await readState(page)).enemies.find(enemy=>enemy.name==='Snared Spearman'))
+   .toMatchObject({key:'4,0',rooted:null});
+  await info.attach('spirit-walk-and-snare-physical-receipts',{body:JSON.stringify({before,prompts,withTotem,noTotem,denied,paid,activation}),contentType:'application/json'});
  }finally{await room.close()}
 });
 for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Bone Servant intercepts movement, takes enemy damage and disappears for every player',async({browser})=>{

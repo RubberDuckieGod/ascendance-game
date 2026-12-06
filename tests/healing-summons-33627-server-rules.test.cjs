@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -51,13 +51,21 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
   g.heroRuntimeStates.Elara.hand=[{id:'H003-004',uid:'held-consecrated-blow',name:'Consecrated Blow',cost:1,category:'Attack',speed:'Action'}];
   g.tiles['1,0'].enemies=[{id:'E001',name:'Goblin Raider',hp:6,maxHp:6,armor:0,conditions:[]}];
  }
+ if(spiritWalk){
+  g.partyHeroes=['Asha','Aldric'];g.activeHero='Asha';g.levels.Asha=1;
+  g.inventory.Asha=[];g.equipped.Asha={Accessory:[]};
+  g.heroRuntimeStates.Asha={hp:8,maxHp:9,x:0,y:0,actions:3,conditions:[],discard:[],
+   hand:[{id:'H016-013',uid:'physical-spirit-walk',name:'Spirit Walk',cost:1,speed:'Action',category:'Movement'}],
+   deck:[{id:'H016-001',uid:'start-1'},{id:'H016-002',uid:'start-2'},{id:'H016-010',uid:'totem-draw'}]};
+  g.asc329={totem:{'1,0':1}};
+ }
  return g;
 }
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const a=await client(p,name,'Elara');clients.push(a);let at=a.send('NEW_GAME_JOIN',{game:fixture(options)});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options),a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -181,6 +189,50 @@ test('actual room: last Action card entry holds ownership and rejects Pass until
   // The server may automatically complete a spent activation; otherwise Pass is legal now.
   if(turn.turnHero==='Elara')assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
   const peer=(await r.b.canonical()).data.game;assert.equal(peer.tiles['1,0'].visited,true);assert.equal(peer.encDiscard.filter(c=>c.id==='EN029').length,1);assert.equal(peer.hp,g.hp);
+ }finally{await r.close()}
+});
+
+test('actual room: H016-013 waits for its own First Visit before paying the one Totem draw',{timeout:20000},async()=>{
+ const r=await room({entry:true,spiritWalk:true}),{a,b}=r;
+ const view=game=>{
+  const asha=game.heroRuntimeStates.Asha;
+  return {site:[asha.x,asha.y],hand:uids(asha.hand),deck:uids(asha.deck),discard:uids(asha.discard)};
+ };
+ try{
+  const cardUid='physical-spirit-walk';
+  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+  const paid=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:'H016-013',cardUid,tileKey:'1,0'});
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.turn.actions.Asha,0);assert.equal(paid.data.result.drawn,0);
+  const pending=(await b.canonical()).data.game;
+  const choiceId=pending.healingPassiveChoices33627.Asha[0].id;
+  const before={site:[1,0],hand:['start-1','start-2'],deck:['totem-draw'],discard:[]};
+  assert.deepEqual(view(pending),before);
+  assert.equal(pending.healingEntries33627.Asha.firstVisit1063,true);
+  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+  assert.equal((await a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId,mode:'draw'})).type,'MECHANICS_COMMAND_REJECTED');
+  for(const unrelated of [
+   {source:'Travel',origin:{x:1,y:0,hero:'Asha'}},
+   {source:'First Visit',origin:{x:0,y:0,hero:'Asha',firstVisitTileKey:'0,0'}},
+  ]){
+   const denied=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',unrelated);
+   assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(denied.data.reason,/Resolve the card passive choices/);
+  }
+  const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+   source:'First Visit',origin:{x:1,y:0,hero:'Asha',firstVisitTileKey:'1,0'},fixedSeverity:2,
+  });
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'EN029');
+  assert.deepEqual(view((await b.canonical()).data.game),before);
+  const settled=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{spawnedEnemies:[]});
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  const finished=await a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId,mode:'draw'});
+  assert.equal(finished.type,'MECHANICS_COMMAND_ACK',finished.data.reason);
+  assert.equal(finished.data.result.cardUid,cardUid);assert.equal(finished.data.result.drawn,1);
+  const after={...before,hand:[...before.hand,'totem-draw'],deck:[],discard:[cardUid]};
+  assert.deepEqual(view((await b.canonical()).data.game),after);
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game),after);
  }finally{await r.close()}
 });
 

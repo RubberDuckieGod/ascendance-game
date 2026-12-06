@@ -9,6 +9,7 @@ const MOVE_CARDS={
  'H001-015':{hero:'Aldric',name:'Tactical Advance',cost:1,benefit:'armor'},
  'H002-015':{hero:'Lyra',name:'Shadowstep',cost:1,benefit:'stealth'},
  'H014-010':{hero:'Mordren',name:'Grave March',cost:1,servant:true},
+ 'H016-013':{hero:'Asha',name:'Spirit Walk',cost:1,ordinaryMove:true,drawAtTotem:true},
 };
 const isMoveCard=id=>typeof id==='string'&&Object.hasOwn(MOVE_CARDS,id);
 const CARDS={
@@ -22,6 +23,7 @@ const CARDS={
  'H016-011':{hero:'Asha',name:'Ancestor’s Blessing',cost:1},
  'H016-012':{hero:'Asha',name:'Cleansing Smoke',cost:1},
  'H016-017':{hero:'Asha',name:'Totemic Pulse',cost:1},
+ 'H016-018':{hero:'Asha',name:'Spirit Snare',cost:1},
  'H001-012':{hero:'Aldric',name:'Rally',cost:1},
  'H001-018':{hero:'Aldric',name:'Veteran’s Resolve',cost:1},
  'H002-013':{hero:'Lyra',name:'Create Opening',cost:1},
@@ -232,7 +234,8 @@ function moveError(g,h,ignoreEngaged=false){const b=body(g,h),c=conditions(g,h),
  if(named(c,'Stunned'))return `${h} cannot Move while Stunned.`;
  if(named(c,'Frozen')||named(c,'Restrained'))return `${h} cannot Move while Frozen or Restrained.`;
  if(named(c,'Rooted')||named(c,'Knocked Down'))return `${h} cannot Move while Rooted or Knocked Down.`;
- if(b.movementEndedRound===g.round||b.locationMovementEndedRound===g.round||(h==='Aldric'&&g.locationMovementEndedRound===g.round))return `${h}'s movement has ended this turn.`;
+ if(b.locationMovementEndedRound===g.round||(h==='Aldric'&&g.locationMovementEndedRound===g.round)||
+    enemyRules1074()?.movementEnded(g,h))return `${h}'s movement has ended this turn.`;
  if(!ignoreEngaged&&!S.ignoresEngagement(b)&&!S.smokeAllowsMove?.(g,t)&&(t?.enemies||[]).some(e=>Number(e.hp)>0))return `${h} cannot leave while Engaged.`;
  return null;
 }
@@ -376,13 +379,17 @@ function previewBase(g,h,args={}){
 const enemyRules1074=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
 function preview(g,h,args={}){
  if(args?.cardId==='H001-018')return veteransResolvePlan(g,h,args);
- if(args?.cardId==='H016-011'||args?.cardId==='H016-017'){
+ if(['H016-011','H016-017','H016-018'].includes(args?.cardId)){
   const payment=supportCardPayment(g,h,args);
   if(payment.error)return payment;
   const {b,cost,index}=payment,plan={card:b.hand[index],cost,index};
   if(args.cardId==='H016-011'){
    if(!ancestorBlessingTargets(g,h).includes(args.targetHero))return {error:'Choose one living Hero in Asha’s Location.'};
    return {...plan,targetHero:args.targetHero};
+  }
+  if(args.cardId==='H016-018'){
+   const targets=spiritSnareTargets(g,h).filter(target=>target.id===args.enemyId);
+   return targets.length===1?{...plan,target:targets[0]}:{error:'Choose one visible Enemy within two legal connections.'};
   }
   const S=enemyRules1074().S;
   const recipients=g.partyHeroes.filter(target=>alive(g,target)&&!S.offBoard(body(g,target))&&
@@ -439,6 +446,10 @@ function supportCardPayment(g,h,args){
 function rallyTargets(g){
  const origin=key(position(g,'Aldric')),S=enemyRules1074().S;
  return origin?here(g,origin).filter(hero=>!S.offBoard(body(g,hero))):[];
+}
+function spiritSnareTargets(g,h){
+ const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
+ return mechanics.visibleEnemiesWithinTwoConnections(g,h).map(target=>({...target,id:finaleEnemyId(g,target.enemy)}));
 }
 function playRally(g,h,args,context){
  const payment=supportCardPayment(g,h,args);if(payment.error)return payment;
@@ -1036,9 +1047,9 @@ function graveMarchServants(g){
 const moveCardCost=(game,h,spec)=>Math.max(0,spec.cost-Math.max(0,Number(body(game,h)?.nextCardDiscount)||0));
 function moveCardDestinations(g,h,id){
  const spec=isMoveCard(id)&&MOVE_CARDS[id];
- return spec&&spec.hero===h?perfectFinaleMoves(g,h,moveCardCost(g,h,spec),{
-  freeAbilityMove:!spec.servant,ordinaryMove:!!spec.servant
- }):[];
+ if(!spec||spec.hero!==h)return [];
+ const ordinaryMove=!!(spec.servant||spec.ordinaryMove);
+ return perfectFinaleMoves(g,h,moveCardCost(g,h,spec),{freeAbilityMove:!ordinaryMove,ordinaryMove});
 }
 function moveCardBenefitPlan(g,h,args){
  const spec=MOVE_CARDS[args.cardId],turn=g.roomAuthority3300,z=zones(g,h);
@@ -1049,7 +1060,7 @@ function moveCardBenefitPlan(g,h,args){
   hand.filter(card=>card.uid===args.cardUid):[];
  const card=owned.length===1&&owned[0];
  const index=card?.id===args.cardId?hand.indexOf(card):-1;
- if(index<0||spec.servant&&(card.speed!=='Action'||Number(card.cost)!==spec.cost))
+ if(index<0||(spec.servant||spec.ordinaryMove)&&(card.speed!=='Action'||Number(card.cost)!==spec.cost))
   return {error:`Choose the actual ${spec.name} card in your hand.`};
  const move=moveCardDestinations(g,h,args.cardId).find(row=>row.key===args.tileKey);
  if(!move)return {error:'Choose a legal connected revealed Location and pay its full movement costs.'};
@@ -1065,30 +1076,34 @@ function playMoveCardBenefit(g,h,args,context){
  const movedServant=follower&&battlefieldSupport1071().move(g,from,move.key,follower.id);
  if(follower&&!movedServant)return {error:'The chosen Bone Servant is no longer in Mordren’s Location.'};
  b.actions-=cardCost;b.nextCardDiscount=0;z.owner[z.hand].splice(index,1);
- if(!spec.benefit)(z.owner[z.discard]??=[]).push(card);
+ if(!spec.benefit&&!spec.drawAtTotem)(z.owner[z.discard]??=[]).push(card);
  const moved=perfectFinaleHop(g,h,null,move,args,{...context,actor:h},{ability:spec.name});
- if(spec.servant&&moved.entryReceipt){
-  // The saved Move already owns this entry, even if the room releases
-  // Mordren’s seat while he reconnects at zero Actions.
+ if((spec.servant||spec.drawAtTotem)&&moved.entryReceipt){
+  // Keep the paid entry across a reconnect at zero Actions.
   g.healingEntries33627[h].firstVisit1063=true;
   moved.entryReceipt.firstVisit1063=true;
  }
- if(spec.benefit){
-  if(alive(g,h))queueChoice(g,h,{type:'moveCardBenefit',owner:h,tileKey:move.key,key:`${card.id}:${card.uid}`,label:spec.name,card});
-  else (z.owner[z.discard]??=[]).push(card);
+ let drawn=0;
+ const totemDraw=spec.drawAtTotem&&alive(g,h)&&Number(g.asc329?.totem?.[move.key]||0)>0;
+ if(alive(g,h)&&(spec.benefit||totemDraw&&moved.entryReceipt)){
+  queueChoice(g,h,{type:'moveCardBenefit',owner:h,tileKey:move.key,key:`${card.id}:${card.uid}`,label:spec.name,card});
+ }else if(spec.benefit||spec.drawAtTotem){
+  if(totemDraw)drawn=draw(g,h,1,context);
+  (z.owner[z.discard]??=[]).push(card);
  }
  if(movedServant)log(g,`Grave March: a Bone Servant accompanies Mordren with ${movedServant.hp} Health.`,context);
  return {...moved,cardId:card.id,cardUid:card.uid,cost:cardCost+move.cost,pendingChoices:passiveChoices(g,h).length>0,
+  ...(spec.drawAtTotem?{drawn}:{}),
   ...(movedServant?{servant:{id:movedServant.id,from,to:move.key,hp:movedServant.hp}}:{})};
 }
 function resolveMoveCardBenefit(g,h,q,args,context,done){
  const spec=MOVE_CARDS[q.card?.id],turn=g.roomAuthority3300;
- if(!spec?.benefit||spec.hero!==h||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||
+ if(!(spec?.benefit||spec?.drawAtTotem)||spec.hero!==h||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||
     (turn?turn.resolving||turn.turnHero!==h||turn.passed?.[h]:g.activeHero!==h)||g.passedHeroes32521?.[h]||
     g.healingEntries33627?.[h])return {error:'Finish moving before choosing this card’s benefit.'};
- if(args.accept===false||!['draw',spec.benefit].includes(args.mode))return {error:`Choose one ${spec.name} benefit.`};
+ if(args.accept===false||args.mode!=='draw'&&(!spec.benefit||args.mode!==spec.benefit))return {error:`Choose one ${spec.name} benefit.`};
  const result={cardId:q.card.id,cardUid:q.card.uid,benefit:args.mode};
- if(args.mode==='draw')result.drawn=draw(g,h,1,context);
+ if(args.mode==='draw')result.drawn=!spec.drawAtTotem||Number(g.asc329?.totem?.[q.tileKey]||0)>0?draw(g,h,1,context):0;
  if(args.mode==='armor')enemyRules1074().S.recordTacticalAdvance1061(g,q.card.uid,q.id);
  if(args.mode==='stealth')result.stealth=grant(g,h,'Stealth',context);
  const z=zones(g,h);(z.owner[z.discard]??=[]).push(q.card);
@@ -1311,6 +1326,13 @@ function playCard(g,h,args={},context={}){
   for(const {hero,amount} of healed)if(amount)log(g,`Totemic Pulse: ${hero} recovers ${amount} Health.`,context);
   return finish({cardId:args.cardId,cardUid:card.uid,cost:plan.cost,healed});
  }
+ if(args.cardId==='H016-018'){
+  const {enemy,id,locationKey,distance}=plan.target;
+  const rooted=enemyRules1074().applyRooted1061(g,enemy,card.id,{...context,nextActivation:true});
+  log(g,rooted.applied?`Spirit Snare: ${enemy.name} gains Rooted until the end of its next activation.`:
+   `Spirit Snare: ${enemy.name} is protected from Rooted.`,context);
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,enemyId:id,locationKey,distance,...rooted,enemyChanged1074:true});
+ }
  if(MIRA_ATTACKS[args.cardId]){
   b.attackOnlyActions=Math.max(0,Number(b.attackOnlyActions||0)-plan.cost);
   b.miraAttack1069={id:context.commandId||'MIRA-'+g.round+'-'+String(card.uid||card.id),card:{...card},tileKey:plan.originKey,targets:plan.targets,secondary:plan.secondary,discardUid:plan.discardUid,round:g.round,attack1069:true,
@@ -1504,5 +1526,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,rallyTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

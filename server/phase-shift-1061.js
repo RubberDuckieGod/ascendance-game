@@ -60,8 +60,8 @@ function offer(game,witness,{immediateEnemy,prior=[],position,blink,redirect,wit
   endsAttack:!!tileKey&&(!W.S.canEnemyTarget(trial,Shift.hero)||!inRange(tileKey,W.context(trial,entry.en)))}));
 }
 
-function offerDirect(game,witness,{immediateEnemy,prior=[],position,redirect,redirectCost=0,originalChoice,aegis=false,
- withRules=withoutRules}={}){
+function verifyTollDamage(game,witness,{hero,immediateEnemy,prepare,redirect,redirectCost=0,originalChoice,aegis=false,
+ useAuthoredTarget=false}){
  const {cardUid,enemyId,enemyKey,hitId,route,heroHp,directEffect:direct}=witness;
  const rule=Sword.directRule(direct);
  if(!rule||!['E096','E097'].includes(rule.sourceId)||!direct.targetId||typeof cardUid!=='string'||
@@ -71,17 +71,17 @@ function offerDirect(game,witness,{immediateEnemy,prior=[],position,redirect,red
     originalChoice.hero!==direct.targetId||originalChoice.result?.optionId!=='damage'||
     originalChoice.result.answeredBy!==originalChoice.hero))return null;
  const target=redirect?.hero??direct.targetId;
- if(target!==Shift.hero||redirect&&(redirect.victim!==direct.targetId||redirect.directAbility!==direct.ability||
+ if(target!==hero||redirect&&(redirect.victim!==direct.targetId||redirect.directAbility!==direct.ability||
     redirect.sourceId!==direct.sourceUid||redirect.tile!==enemyKey))return null;
  const trial=structuredClone(game),entry=W.find(trial,enemyId,false);
  if(!entry||entry.en.roomEnemyId3301!==enemyId||W.enemyId(entry.en)!==rule.sourceId||entry.uid!==direct.sourceUid||
     !trial.tiles[enemyKey]||W.S.actionError(entry.en,{duringTurn:true})||
     (route===undefined?entry.key!==enemyKey:enemyEntryRoute(game,enemyId,route)?.at(-1)!==enemyKey))return null;
  if(!immediateEnemy)trial.phase='World Phase';
- if(!applyPriorArcaneReactions(trial,prior,position))return null;
- const unit=W.S.body(trial,Shift.hero);
- if(!unit||witness.from!==enemyKey||witness.from!==W.key(W.S.position(trial,Shift.hero))||
-    !W.S.canEnemyTarget(trial,Shift.hero)||heroHp>Math.max(W.S.maxHp(trial,Shift.hero),Number(unit.hp))||
+ if(prepare&&!prepare(trial))return null;
+ const unit=W.S.body(trial,hero);
+ if(!unit||witness.from!==enemyKey||witness.from!==W.key(W.S.position(trial,hero))||
+    !W.S.canEnemyTarget(trial,hero)||heroHp>Math.max(W.S.maxHp(trial,hero),Number(unit.hp))||
     rule.sourceId==='E097'&&W.S.has(unit,'Inspired'))return null;
  unit.actions-=redirectCost;
  unit.hp=heroHp;
@@ -89,13 +89,22 @@ function offerDirect(game,witness,{immediateEnemy,prior=[],position,redirect,red
   entry.t.enemies=entry.t.enemies.filter(enemy=>enemy!==entry.en);
   (trial.tiles[enemyKey].enemies??=[]).push(entry.en);
  }
- const plan=W.activationStart(trial,entry.en,{choices:{[direct.ability]:direct.targetId},activationPlan:result=>result});
+ const options={activationPlan:result=>result};
+ if(!useAuthoredTarget)options.choices={[direct.ability]:direct.targetId};
+ const plan=W.activationStart(trial,entry.en,options);
  const declared=plan.effects.find(effect=>effect.ability===direct.ability);
  const expected=rule.sourceId==='E096'?declared?.options?.find(option=>option.id==='damage')?.effects[0]:declared;
  if(!isDeepStrictEqual(expected,direct))return null;
  const protection=aegis?H.elaraDefenseGroups(trial,plan,'H003-011').find(group=>group.ability===direct.ability):undefined;
- const damageOptions={damageType:expected.damageType,minimumHealth:H.aegisFloor(trial,Shift.hero,protection)};
- return reaction(trial,expected.amount,cardUid,damageOptions,withRules,()=>({enemyId,hitId,directAbility:direct.ability}));
+ const damageOptions={damageType:expected.damageType,minimumHealth:H.aegisFloor(trial,hero,protection)};
+ return {trial,enemy:entry.en,damage:expected.amount,damageOptions,receipt:{enemyId,hitId,directAbility:direct.ability}};
+}
+
+function offerDirect(game,witness,{prior=[],position,withRules=withoutRules,...options}={}){
+ const toll=verifyTollDamage(game,witness,{...options,hero:Shift.hero,
+  prepare:trial=>applyPriorArcaneReactions(trial,prior,position)});
+ if(!toll)return null;
+ return reaction(toll.trial,toll.damage,witness.cardUid,toll.damageOptions,withRules,()=>toll.receipt);
 }
 
 function reaction(trial,damage,cardUid,damageOptions,run,receiptFields){
@@ -112,4 +121,4 @@ function reaction(trial,damage,cardUid,damageOptions,run,receiptFields){
  return {phase,settle};
 }
 
-module.exports={offer,offerDirect};
+module.exports={offer,offerDirect,verifyTollDamage};

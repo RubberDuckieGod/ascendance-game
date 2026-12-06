@@ -477,15 +477,16 @@ function playHarvestEssence(g,h,args={}){
  (g.adventureLog??=[]).unshift(`Harvest Essence — Mordren removes a Bone Servant at ${g.tiles[locationKey].name||locationKey}, draws ${effect.drawn} and recovers ${effect.healed} Health.`);
  return {cardId:payment.card.id,cost:1,pieceId:id,locationKey,...effect};
 }
-function graspingDeadTargets(g){
+function visibleEnemiesWithinTwoConnections(g,h){
  const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
- const unit=body(g,'Mordren'),origin=unit&&g.tiles?.[k(unit.x,unit.y)];
+ const unit=pos(g,h),origin=unit&&g.tiles?.[k(unit.x,unit.y)];
  if(!origin||origin.revealed===false||origin.unrevealed||origin.faceDown)return [];
- const range=boneRange1059(g,'Mordren',(from,to)=>world.openRevealedConnection(g,from,to));
+ const range=boneRange1059(g,h,(from,to)=>world.openRevealedConnection(g,from,to));
  return [...range].flatMap(([locationKey,distance])=>(g.tiles[locationKey].enemies||[])
   .filter(enemy=>Number(enemy.hp)>0&&!world.S.isConcealed(enemy))
   .map(enemy=>({enemy,locationKey,distance})));
 }
+function graspingDeadTargets(g){return visibleEnemiesWithinTwoConnections(g,'Mordren')}
 const mordrenSingleSpells1061=Object.freeze({
  'H014-003':Object.freeze({name:'Deathly Touch',cost:1,range:0,attackBonus:3}),
  'H014-008':Object.freeze({name:'Life Drain',cost:2,range:2,attackBonus:2})
@@ -1044,5 +1045,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,graveRecallOptions,harvestEssenceOptions,sacrificialPower,sacrificialAttackDamage,consumeSacrificialPower,expireSacrificialPower,preserveSacrificialPower,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeBoneDamage1059,boneDefeat1059,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,graveRecallOptions,harvestEssenceOptions,sacrificialPower,sacrificialAttackDamage,consumeSacrificialPower,expireSacrificialPower,preserveSacrificialPower,visibleEnemiesWithinTwoConnections,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeBoneDamage1059,boneDefeat1059,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

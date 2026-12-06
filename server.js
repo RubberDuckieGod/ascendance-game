@@ -6580,36 +6580,58 @@ function validateDodgeRoll1061(job,before,next,{immediate=false}={}){
  delete next[rule.proofField];
  return null;
 }
-function soulShieldChoice1061(r,rn,ws,id,cmd,g,reject){
- const rule=soulShield1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.soulShield1061;
- if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
-  reject('Soul Shield requires Veyra’s choice during the current Enemy Attack.');return;
- }
- const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});
- const plays=job.soulShieldPlays1061??=new Map();
- const immediate=job===r.enemyActivation1074;
- const immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
- if(immediate&&!immediateEnemy||!Number.isSafeInteger(request.roll)||request.roll<1||request.roll>6||
-    typeof request.cardUid!=='string'||[...plays.values()].some(play=>play.cardUid===request.cardUid)||
-    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.soulShield1061?.hitId===request.hitId)){
-  decline();return;
- }
+function soulShieldAttackOffer1061(g,job,request,immediateEnemy,spent){
+ const rule=soulShield1061;
+ if(!Number.isSafeInteger(request.roll)||request.roll<1||request.roll>6)return null;
  const witness=dodgeRollRoom1061.attackWitness(g,request,rule.hero,immediateEnemy,job.holdTheLine1061?.get(request.hitId));
- if(!witness){decline();return;}
+ if(!witness)return null;
  const {trial,enemy,context,distance,attacks}=witness,W=enemyWorld1074,S=statusRules33627;
  const ranged=W.B.attackKind(context.enemy,distance)==='ranged';
  const statusAttack=Number(S.has(enemy,'Inspired'))-Number(S.has(enemy,'Staggered'))-Number(S.has(enemy,'Weakened'));
  const highestAttack=Math.max(0,...attacks.map(attack=>Number(context.enemy.attack)+statusAttack+S.attackModifier(enemy)+
   Number(enemy.encounterFirstAttack1070||0)+Number(W.attackMods(trial,enemy,rule.hero,{...attack,preview:true,isAttack:true,
    ranged,melee:!ranged}).attackBonus||0)+Number(attack.attackBonus||0)));
- const offer=rule.offer(trial,enemy,request.damage,request.cardUid,{spent:plays.size*rule.cost});
- if(!offer||request.damage>request.roll+highestAttack||request.reduction!==offer.reduction){
+ const offer=rule.offer(trial,enemy,request.damage,request.cardUid,{spent});
+ if(!offer||request.damage>request.roll+highestAttack||request.reduction!==offer.reduction)return null;
+ return {...offer,enemyId:request.enemyId,hitId:request.hitId};
+}
+function soulShieldTollOffer1061(g,job,request,immediateEnemy,spent){
+ const rule=soulShield1061,W=enemyWorld1074,S=statusRules33627,direct=request.directEffect;
+ if(direct?.ability!=='E097.DrowningToll'||direct.type!=='damage'||direct.unavoidable||
+    W.isFinalObjectiveAttack(job.effect))return null;
+ const heroHp=S.body(g,rule.hero)?.hp;
+ const fingerprint=JSON.stringify(['H003-011',request.enemyId,direct.activationToken,direct.ability]);
+ const aegis=[...(job.elaraDefensePlays1061?.values()||[])].some(accepted=>accepted.fingerprint===fingerprint);
+ const toll=phaseShiftRoom1061.verifyTollDamage(g,{...request,heroHp},{hero:rule.hero,immediateEnemy,
+  redirect:job.holdTheLine1061?.get(request.hitId),redirectCost:holdTheLinePaid1061(job,rule.hero),aegis,useAuthoredTarget:true});
+ if(!toll||request.damage!==toll.damage)return null;
+ const offer=rule.offer(toll.trial,toll.enemy,toll.damage,request.cardUid,{spent});
+ if(!offer||request.reduction!==offer.reduction||
+    !withEnemyRules1074(toll.trial,()=>S.heroDamage(toll.trial,rule.hero,toll.damage,toll.damageOptions)))return null;
+ return {...offer,...toll.receipt};
+}
+function soulShieldChoice1061(r,rn,ws,id,cmd,g,reject){
+ const rule=soulShield1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.soulShield1061;
+ if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
+  reject('Soul Shield requires Veyra’s choice during the current Enemy damage.');return;
+ }
+ const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});
+ const plays=job.soulShieldPlays1061??=new Map();
+ const immediate=job===r.enemyActivation1074;
+ const immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
+ if(immediate&&!immediateEnemy||typeof request.cardUid!=='string'||[...plays.values()].some(play=>play.cardUid===request.cardUid)||
+    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.soulShield1061?.hitId===request.hitId)){
   decline();return;
  }
- const proof={...offer,enemyId:request.enemyId,hitId:request.hitId};
+ const direct=Object.hasOwn(request,'directEffect');
+ const verify=direct?soulShieldTollOffer1061:soulShieldAttackOffer1061;
+ const proof=verify(g,job,request,immediateEnemy,plays.size*rule.cost);
+ if(!proof){decline();return;}
+ const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
  const choice={id,hero:rule.hero,ability:rule.ability,prompt:`${enemy.name} would damage Veyra. Play Soul Shield?`,
-  options:[{id:'shield',label:`Prevent up to ${offer.reduction} damage (1 Action)`},{id:'decline',label:'Decline Reaction'}],
-  hand:[],jobToken:job.token,resolverRole:job.resolverRole,soulShield1061:proof};
+  options:[{id:'shield',label:`Prevent up to ${proof.reduction} damage (1 Action)`},{id:'decline',label:'Decline Reaction'}],
+  hand:[],jobToken:job.token,resolverRole:job.resolverRole,soulShield1061:proof,
+  ...(direct?{soulShieldToll1061:{request:clone3301(request),immediateEnemy}}:{})};
  rememberEnemyChoice1074(r,choice);
  if(!offerEnemyChoice1074(r,rn,choice)){r.enemyChoices1074.delete(id);decline();}
 }
@@ -6628,7 +6650,8 @@ function validateSoulShield1061(job,before,next,{immediate=false}={}){
      !mayReshuffle&&[...zones.hand,...zones.deck].some(card=>card.uid===cardUid))
    return 'Veyra must discard the approved physical Soul Shield.';
  }
- if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-plays.size*rule.cost)
+ const totalCost=plays.size*rule.cost+holdTheLinePaid1061(job,rule.hero);
+ if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-totalCost)
   return 'Veyra must pay the approved Soul Shield Actions.';
  delete next[rule.proofField];
  return null;
@@ -6979,10 +7002,11 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  }
  if(c.soulShield1061&&option.id==='shield'){
   const job=r.enemyActivation1074||r.phaseTxn3320,proof=c.soulShield1061,plays=job?.soulShieldPlays1061;
+  const toll=c.soulShieldToll1061,spent=(plays?.size||0)*soulShield1061.cost;
   if(c.fallback||ws.role!==soulShield1061.hero||job?.token!==c.jobToken||!plays||
      [...plays.values()].some(play=>play.cardUid===proof.cardUid||play.hitId===proof.hitId)||
-     !soulShield1061.offer(g,enemyWorld1074.find(g,proof.enemyId,false)?.en,proof.damage,proof.cardUid,
-      {spent:plays.size*soulShield1061.cost})){
+     (toll?!isDeepStrictEqual(proof,soulShieldTollOffer1061(g,job,toll.request,toll.immediateEnemy,spent)):
+      !soulShield1061.offer(g,enemyWorld1074.find(g,proof.enemyId,false)?.en,proof.damage,proof.cardUid,{spent}))){
    reject('Only Veyra may settle this current paid Soul Shield.');return;
   }
   plays.set(id,proof);
@@ -8995,6 +9019,8 @@ const weatheredMapEligible3305=tile=>C1058.eligible({elig:['Any Outdoor']},tile)
 function assignSearchRecoveryToken3305(pending){
  if(searchRecovery1061.handles(exploreCardKey3305(pending.card)))pending[searchRecovery1061.tokenKey]=crypto.randomUUID();
 }
+const unstableGroundTerrain3305={elig:['Mine','Cave','Battlefield']};
+const unstableGroundEligible3305=tile=>C1058.eligible(unstableGroundTerrain3305,tile);
 function drawSearch3305(r,hero,cmd){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile)return {error:'Search Location is not revealed in the room.'};
@@ -9021,6 +9047,7 @@ function drawSearch3305(r,hero,cmd){
    (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
    (!C1058.handlesSearchCondition(card.id)||C1058.searchConditionEligible(card.id,site))&&
    (!C1058.handlesSearchInspection(card.id)||C1058.searchInspectionEligible(card.id,site))&&
+   (card.id!=='SD054'||unstableGroundEligible3305(site))&&
    (card.id!=='SD022'||searchShortcut1061.footpathEligible(site))&&
    (card.id!=='SD042'||C1058.patrolScheduleEligible(site))&&
    (card.id!=='SD098'||beaconInstructionsEligible3305(site))&&
@@ -9050,6 +9077,7 @@ function drawSearch3305(r,hero,cmd){
      (!searchRecovery1061.handles(id)||(local||id==='SD039'&&ruinsRevealSearch)&&searchRecovery1061.eligible(id,tile))&&
      (!C1058.handlesSearchCondition(id)||(local||ruinsRevealSearch)&&C1058.searchConditionEligible(id,tile))&&
      (!C1058.handlesSearchInspection(id)||(local||ruinsRevealSearch)&&C1058.searchInspectionEligible(id,tile))&&
+     (id!=='SD054'||local&&unstableGroundEligible3305(tile))&&
      (id!=='SD022'||local&&searchShortcut1061.footpathEligible(tile))&&
      (id!=='SD042'||local&&C1058.patrolScheduleEligible(tile))&&
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
@@ -9277,6 +9305,11 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    return {changed:true,pending:clone3301(p),hopeEnduresOffered1061:true};
   }
  }
+ const unstableGround=!cancel&&!manifest&&searchId==='SD054';
+ if(unstableGround&&(p.hero!==hero||p.round!==Number(g.round||1)||
+     p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||!unstableGroundEligible3305(searchSite)||
+     tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))
+  return {error:'Resolve Unstable Ground at its eligible Search Location.'};
  const footpath=!cancel&&!manifest&&searchId==='SD022';
  let footpathMove;
  if(footpath){
@@ -9426,8 +9459,11 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
      !C1058.searchConditionEligible(searchId,searchSite))return {error:'Resolve the current Search at its eligible Location.'};
  }
  const standFirmUid=cmd.standFirmCardUid1061;
- if(standFirmUid!==undefined&&(!conditionSearch||searchId!=='SD046'||!C1058.hiddenSnareStandFirm(g,hero,standFirmUid)))
+ if(standFirmUid!==undefined&&(!conditionSearch||!C1058.searchRootedStandFirm(g,searchId,hero,standFirmUid)))
   return {error:'Choose a Stand Firm card currently in the searching Seraphine’s hand.'};
+ const clearWebs=cmd.clearWebbedPassage1061;
+ if(clearWebs!==undefined&&(clearWebs!==true||!conditionSearch||searchId!=='SD053'||standFirmUid!==undefined||!C1058.canClearWebbedPassage(g,hero)))
+  return {error:'Clearing the current Webbed Passage requires 1 available Action from its searching Hero.'};
  if(paysSearchGold){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
@@ -9602,7 +9638,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD039'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -9646,7 +9682,13 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    return standFirm1061;
   },
  }):null;
+ const webbedPassageCleared1061=clearWebs&&conditionSearchRecipients?.includes(hero)&&C1058.clearWebbedPassage(g,hero);
+ if(webbedPassageCleared1061)setHeroActions3300(g,hero,getHeroActions3300(g,hero)-1);
  if(grantsShortcut)searchShortcut1061.grant(g,hero);
+ if(unstableGround)withEnemyRules1074(g,()=>enemyWorld1074.apply(g,{
+  type:'endMovement',sourceId:'SD054',ability:'Unstable Ground',targetId:hero,
+  duration:'endCurrentHeroActivation',round:Number(g.round||1),
+ }));
  const footpathResult=footpathMove?resolveFootpathMove3305(g,hero,footpathMove.destination,footpathMove.move,cmd.id):
   footpath?{destination:null,cost:0}:null;
  let quietDiscoveryReward;
@@ -9679,6 +9721,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(weatheredMap?{weatheredMapStage1061:'done'}:{}),
   ...(hunterResult?{woundedHunter1061:hunterResult,fullStateChanged:true,...(hunterResult.paid?{resourceChanged:true}:{})}:{}),
   ...(villageScout?{villageScout1061:C1058.grantVillageScout(g),fullStateChanged:true}:{}),
+  ...(unstableGround?{unstableGround1061:true,fullStateChanged:true,combatChanged:true}:{}),
   ...(footpathResult?{secretFootpath1061:footpathResult,fullStateChanged:true,
    ...(footpathMove?{heroChanged:true,combatChanged:true,resourceChanged:true}:{})}:{}),
   ...(patrolSchedule?{goblinPatrolSchedule1061:C1058.grantTravelReduction(g,'SD042'),fullStateChanged:true}:{}),
@@ -9694,7 +9737,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!(recoveryReward.gold||recoveryReward.loot||recoveryReward.cabinLoot)}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(conditionSearchRecipients?{conditionSearch1061:conditionSearchRecipients,fullStateChanged:true,heroChanged:true,
-   ...(standFirm1061?{standFirm1061:true,resourceChanged:true}:{})}:{}),
+   ...(standFirm1061?{standFirm1061:true,resourceChanged:true}:{}),...(webbedPassageCleared1061?{webbedPassageCleared1061:true}:{})}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),
   ...(crateReward?{oldSupplyCrateReward:crateReward,resourceChanged:true}:{}),
@@ -13045,6 +13088,9 @@ wss.on('connection',ws=>{
    const crossingFollowUp=cmd.source==='Flooded Crossing Follow-up'&&op==='ENCOUNTER_DRAW';
    const crossingFollowUpOwned=pending?.source==='Flooded Crossing Follow-up'&&['ENCOUNTER_RESOLVE','ENCOUNTER_KEEP','ENCOUNTER_REROLL'].includes(op);
    const fvEntry1063=(g?.healingEntries33627?.[hero]?.firstVisit1063===true&&['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op))||(r.explorePending3305?.[hero]?.firstVisit1063===true&&['ENCOUNTER_RESOLVE','ENCOUNTER_KEEP','ENCOUNTER_REROLL'].includes(op));
+   const visitOrigin=cmd.origin||{};
+   const firstVisitEntryKey=op==='FIRST_VISIT'?String(cmd.tileKey||''):op==='ENCOUNTER_DRAW'&&cmd.source==='First Visit'?
+    String(visitOrigin.firstVisitTileKey||`${Math.trunc(Number(visitOrigin.x)||0)},${Math.trunc(Number(visitOrigin.y)||0)}`):'';
    const tomeChoice=op==='TOME_CHOOSE_1061';
    const undertowContinue=op==='UNDERTOW_CONTINUE_1070',undertow=encounterEffects1070.undertow(g);
    const revealTile33627=g?.tiles?.[String(cmd.tileKey||'')];
@@ -13196,7 +13242,15 @@ wss.on('connection',ws=>{
    if(!tomeChoice&&explorationRelics1061.offer(g,hero)&&(mapStart||['EXPLORE_DRAW','EXPLORE_DIRECT_PLACE','SEARCH_DRAW','EXPLORE_REORDER_POOL'].includes(op))){reject('Finish or skip the Tome of Forgotten Lore offer first.');return;}
    const costsAction33010=mapStart||scoutPick||op==='EXPLORE_DRAW'&&!scoutOffer||(op==='SEARCH_DRAW'&&cmd.free!==true);
    if(healingSummons33627.hasPending(g,hero)&&(mapStart||scoutPick||['EXPLORE_DRAW','EXPLORE_DIRECT_PLACE','SEARCH_DRAW'].includes(op))){reject('Resolve the card movement First Visit before another Exploration Action.');return}
-   if(healingSummons33627.passiveChoices(g,hero).length&&['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){reject('Resolve the card passive choices before this Location First Visit.');return}
+   if(['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){
+    const entry=g.healingEntries33627?.[hero];
+    const continuingEntry=entry?.actor===hero&&entry.round===round&&entry.tileKey===firstVisitEntryKey&&
+     enemyWorld1074.key(statusRules33627.position(g,hero))===firstVisitEntryKey;
+    if(healingSummons33627.passiveChoices(g,hero).some(choice=>
+     !continuingEntry||choice.type!=='moveCardBenefit'||choice.tileKey!==firstVisitEntryKey)){
+     reject('Resolve the card passive choices before this Location First Visit.');return;
+    }
+   }
    if(costsAction33010&&Number(t?.actions?.[hero]||0)<1){reject('No Actions remain for this Hero.');return}
    const pendingBefore33010=clone3301(r.explorePending3305?.[hero]||null);
    const scoutTransaction=mapTransaction||scoutDraw||scoutCancel||scoutPending;
@@ -13239,7 +13293,7 @@ wss.on('connection',ws=>{
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
-    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD042','SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD042','SD045','SD054','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
@@ -13451,8 +13505,8 @@ wss.on('connection',ws=>{
     }
    }
    if(['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){
-    const entryGame=gameFromRoom3300(r),entry=entryGame.healingEntries33627?.[hero],origin=cmd.origin||{},entryKey=op==='FIRST_VISIT'?String(cmd.tileKey||''):cmd.source==='First Visit'?String(origin.firstVisitTileKey||`${Math.trunc(Number(origin.x)||0)},${Math.trunc(Number(origin.y)||0)}`):'';
-    if(entry&&entry.tileKey===entryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:entryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
+    const entryGame=gameFromRoom3300(r),entry=entryGame.healingEntries33627?.[hero];
+    if(entry&&entry.tileKey===firstVisitEntryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:firstVisitEntryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
    }
    if(result?.changed&&!pendingBefore33010?.free&&r.explorePending3305?.[hero]!==pendingBefore33010){
     if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!(exploreCardKey3305(pendingBefore33010.card)==='SD022'&&result?.pending)&&!result?.discardedRationsOffered1061&&!result?.hopeEnduresOffered1061&&!result?.searchGrottoOffer1061&&!['inspect','place'].includes(result?.trailMarkerStage1061)&&!result?.hiddenPrisonRouteRetry1061&&result?.hiddenPrisonRoute1061!=='place'&&!['place','retry'].includes(result?.weatheredMapStage1061)&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');

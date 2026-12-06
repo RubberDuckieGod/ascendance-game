@@ -5622,9 +5622,21 @@ async function chooseSearchDeckInspection1061(state,current){
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const extras=window.ascPartyResourceExtras1058;
  if(extras?.handlesSearchCondition(id)){
+  const choice=localSearchChoices1061.get(state);
   const recipients=extras.applySearchCondition(g,id,key(state.x,state.y),{actor:h,
-   gain:(hero,condition)=>addHeroCondition(hero,condition,id)});
+   gain:(hero,condition)=>{
+    const uid=choice?.standFirmCardUid1061;
+    const card=uid&&extras.searchRootedStandFirm(g,id,hero,uid);
+    if(card&&spendSeraphineReaction(card)){
+     log(`Stand Firm: Seraphine ignores ${condition}.`);
+     return false;
+    }
+    return addHeroCondition(hero,condition,id);
+   }});
   describeSearchCondition1061(c,recipients);
+  if(choice?.clearWebbedPassage1061&&recipients.includes(h)&&extras.canClearWebbedPassage(g,h)&&
+     spendHeroActions(h,1)!==false&&extras.clearWebbedPassage(g,h))
+   log(`${heroDisplayName(h)} spends 1 Action to cut free of the Webbed Passage.`);
   return null;
  }
  const searchRewards=window.ascSearchGoldRewards1061;
@@ -5662,7 +5674,11 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
   trigger={mod:0};break;
  }
  case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
- case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;
+ case'SD054':
+  window.ascEnemyWorld1074.apply(g,{type:'endMovement',sourceId:'SD054',ability:c.name,targetId:h,
+   duration:'endCurrentHeroActivation',round:Number(g.round||1)});
+  log('Unstable Ground: this Hero cannot Move again during this turn unless Forced Movement is granted.');
+  break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD064':case'SD065':case'SD067':trigger={mod:0};break;case'SD066':trigger={mod:-1};break;
  case'SD068':trigger={mod:0};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;
@@ -5860,9 +5876,28 @@ async function chooseSearchRecovery1061(state){
  ],cancelLabel:'Decline benefit'}))??'decline';
 }
 const localSearchChoices1061=new WeakMap();
+const rootedSearch1061=id=>id==='SD046'||id==='SD053';
+function offersRootedSearchChoice1061(hero,id){
+ const extras=window.ascPartyResourceExtras1058;
+ return !!extras.searchRootedStandFirm(g,id,hero)||id==='SD053'&&extras.canClearWebbedPassage(g,hero);
+}
+async function chooseRootedSearch1061(hero,id,current){
+ const extras=window.ascPartyResourceExtras1058,ui=window.ascGameChoice;
+ const standFirm=extras.searchRootedStandFirm(g,id,hero);
+ if(standFirm){
+  const use=await ui.confirm({title:'Stand Firm',message:'Seraphine can ignore Rooted.',
+   acceptLabel:'Play Stand Firm',declineLabel:'Keep the card'});
+  if(!current())return null;
+  if(use)return extras.searchRootedStandFirm(g,id,hero,standFirm.uid)?{standFirmCardUid1061:standFirm.uid}:null;
+ }
+ const clear=id==='SD053'&&extras.canClearWebbedPassage(g,hero)&&await ui.confirm({title:'Webbed Passage',
+  message:'Spend 1 Action to remove Rooted from this Search.',acceptLabel:'Cut free (1 Action)',declineLabel:'Stay Rooted'});
+ return current()?(clear?{clearWebbedPassage1061:true}:{}):null;
+}
 async function prepareLocalSearchChoices1061(state,current){
  const id=state.card.id,hunter=window.ascSearchWoundedHunter1061,rules=window.ascSearchRecovery1061;
  if(!window.ascGameChoice)return null;
+ if(rootedSearch1061(id))return chooseRootedSearch1061(state.hero,id,current);
  if(id===hunter?.cardId)return await resolveLocalWoundedHunter1061(state,hunter,current)?{hunterResolved:true}:null;
  if(id==='SD022')return {footpathTarget:await chooseSecretFootpath1061(state.hero)};
  if(['SD005','SD006','SD096'].includes(id)){
@@ -6064,7 +6099,7 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||c.id==='SD042'||
+ }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||c.id==='SD042'||c.id==='SD054'||
    c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD039'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -6918,8 +6953,8 @@ mpEnsureLocalHero3256=function(){
  heroHasCondition=function(h,n){let st=state32514(h),a=st?.conditions||[];return a.some(x=>(typeof x==='string'?x:x.name)===n)};
  removeHeroCondition=function(h,n){let st=state32514(h),a=st?.conditions||(st.conditions=[]),i=a.findIndex(x=>(typeof x==='string'?x:x.name)===n);if(i>=0)a.splice(i,1);return i>=0};
  addHeroCondition=function(h,n,source){
-   if(h==='Seraphine'&&['Rooted','Knocked Down'].includes(n)){
-    const card=source==='SD046'?window.ascPartyResourceExtras1058.hiddenSnareStandFirm(g,h):findSeraphineCard?.('Stand Firm');
+   if(h==='Seraphine'&&['Rooted','Knocked Down'].includes(n)&&!rootedSearch1061(source)){
+    const card=findSeraphineCard?.('Stand Firm');
     if(card&&g.seraphine.actions>=card.cost&&confirm(`Stand Firm: ignore ${n}?`)&&spendSeraphineReaction(card)){
      log(`Stand Firm: Seraphine ignores ${n}.`);
      return false;
@@ -12447,7 +12482,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     return true;
    }finally{resolvingSearchRecovery1061=false}
  }
- let preparingLocalSearchChoices1061=false;
+ let preparingLocalSearchChoices1061=false,resolvingRootedSearch1061=false;
  window.resolveSearch=async function(packChoice){
    if(pSearch?.scatteredDebris1061?.cards)return false;
    if(cardKey(pSearch?.card)==='SD022'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomSecretFootpath1061();
@@ -12475,7 +12510,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       window.ascKaelPerfectSequence1061?.recordLocal(g,'Kael','Search');
      return result;
     };
-    if(!search||!['SD005','SD006','SD022','SD076','SD096'].includes(id)&&!window.ascSearchRecovery1061?.handles(id)&&
+    if(!search||!['SD005','SD006','SD022','SD076','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
      !window.ascPartyResourceExtras1058.handlesSearchInspection(id)&&!window.ascSearchGoldRewards1061.inspect(g,id))return resolve();
     const hunter=window.ascSearchWoundedHunter1061;
     const manifest=!search.packChoice1061&&!hunter?.holds(search)&&
@@ -12546,12 +12581,23 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
    const searchingHero=pSearch.hero;
    const roomSearchStats=['SD044','SD047','SD049','SD051'].includes(searchId)&&heroActionCount(searchingHero)===0;
-   const hiddenSnareCard=searchId==='SD046'&&!window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles[key(pSearch.x,pSearch.y)])&&
-    window.ascPartyResourceExtras1058.hiddenSnareStandFirm(g,searchingHero);
+   const manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles[key(pSearch.x,pSearch.y)]);
    const choice=roomSearchStats?{canonicalSearchStats1061:true}:{};
-   if(hiddenSnareCard&&confirm('Stand Firm: ignore Rooted?'))choice.standFirmCardUid1061=hiddenSnareCard.uid;
-   const ack=await sendCommand('SEARCH_RESOLVE',choice,true);
-   if(!ack||ack.rejected){if(searchId==='SD046'&&ack?.reason)log(ack.reason);return false}
+   const needsChoice=!manifest&&rootedSearch1061(searchId)&&offersRootedSearchChoice1061(searchingHero,searchId);
+   let ack;
+   if(needsChoice){
+    if(resolvingRootedSearch1061)return false;
+    const choiceKey=ownedSearchChoiceKey1061();
+    const current=()=>!!choiceKey&&ownedSearchChoiceKey1061()===choiceKey;
+    if(!current())return false;
+    resolvingRootedSearch1061=true;
+    try{
+     const answer=await chooseRootedSearch1061(searchingHero,searchId,current);
+     if(!answer||!current())return false;
+     ack=await sendCommand('SEARCH_RESOLVE',{...choice,...answer},true);
+    }finally{resolvingRootedSearch1061=false}
+   }else ack=await sendCommand('SEARCH_RESOLVE',choice,true);
+   if(!ack||ack.rejected){if(['SD046','SD053'].includes(searchId)&&ack?.reason)log(ack.reason);return false}
    if(applyManifestSearch1061(ack))return true;
    if(ack.result?.beaconInstructions1061||Object.hasOwn(ack.result||{},'beaconInstructionsDraw1061')){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
@@ -12574,6 +12620,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.exploration)apply(ack.exploration,'quiet-discovery');
     const cabin=ack.result.quietDiscovery1061.cabinLoot;
     if(cabin?.itemId)showSearchLootReward(searchingHero,cabin);
+    return true;
+   }
+   if(ack.result?.unstableGround1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.exploration)apply(ack.exploration,'unstable-ground');
+    log('Unstable Ground: this Hero cannot Move again during this turn unless Forced Movement is granted.');
     return true;
    }
    if(ack.result?.villageScout1061||ack.result?.goblinPatrolSchedule1061){
@@ -12611,6 +12663,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.exploration)apply(ack.exploration,'search-condition');
     if(ack.result.standFirm1061)log('Stand Firm: Seraphine ignores Rooted.');
     describeSearchCondition1061(searchCard,ack.result.conditionSearch1061);
+    if(ack.result.webbedPassageCleared1061)log(`${heroDisplayName(searchingHero)} spends 1 Action to cut free of the Webbed Passage.`);
     return true;
    }
    let queuedEncounter=null,deferredState=false;const startNow=window.startEncounter,scheduleNow=window.mpScheduleState;

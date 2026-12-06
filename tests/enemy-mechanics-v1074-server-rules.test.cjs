@@ -7697,6 +7697,111 @@ for(const {weapon,startX,destination,ap,endsAttack,blinkFirst=false} of [
  verify((await resumed.canonical()).data.game);
 });
 
+for(const mode of ['damage','inspired','protected','no-actions','other-hero'])test(
+ `E097 Soul Shield ${mode==='damage'?'prevents the authentic Drowning Toll and saves Quick Cast':'leaves the card held for '+mode}`,async()=>{
+ const rule=require('../public/soul-shield-1061.js'),wand=require('../public/apprentice-wand-1061.js');
+ const sword=require('../public/knights-longsword-1061.js'),vm=require('node:vm'),hero=rule.hero;
+ const card={id:rule.cardId,uid:'veyra-drowning-toll-shield',name:'Soul Shield',speed:'Reaction',category:'Protection',cost:1,
+  traits:'Arcane; Shadow; Spell'};
+ const {a,b,name}=await room('E097',{owner:'Aldric',peer:hero,enemy:{encounterToken:'soul-toll'},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{},objectives:{'L176#0':{id:'L176#0',loc:'L176',kind:'Bell Lock',hp:2,max:2}}}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=mode==='other-hero'?0:2;
+  g.tiles['0,0'].id='L176';g.activeEncounter320={token:'soul-toll',id:'EN001'};
+  g.heroRuntimeStates={[hero]:{hp:5,maxHp:7,x:0,y:0,actions:0,
+   conditions:mode==='inspired'?['Inspired']:mode==='protected'?['Protected']:[],hand:[card],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ069',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const actions=mode==='no-actions'?0:1;
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:actions-3})).type,'TURN_COMMAND_ACK');
+ if(actions)assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(0,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=S.body(game,hero),enemy=one(game);
+ const round=game.round,aldricHp=game.hp;
+ game.phase='World Phase';
+ const plan=W.activationStart(game,enemy,{activationPlan:result=>result});
+ const original=plan.effects.find(effect=>effect.ability==='E097.DrowningToll');
+ assert.equal(original.targetId,mode==='other-hero'?'Aldric':hero);
+ assert.equal(original.type,mode==='inspired'?'removeStatus':'damage');
+ const ask=(id,request)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:hero,
+  sourceUid:enemy.roomEnemyId3301,sourceHash1074:C.source.sha256,soulShield1061:request});
+ const result=id=>message=>message.data?.id===id&&message.type==='ENEMY_CHOICE_RESULT1074';
+ const forged={enemyId:enemy.roomEnemyId3301,enemyKey:'0,0',from:'0,0',hitId:sword.directHitId(original),
+  cardUid:card.uid,reduction:2,directEffect:original,damage:1};
+ if(mode!=='damage'){
+  assert.equal((await a.wait(ask('TOLL-NO-LEGAL-SHIELD',forged),result('TOLL-NO-LEGAL-SHIELD'))).data.optionId,'decline');
+ }
+ if(mode==='other-hero'){
+  const wrongTarget={...original,targetId:hero};
+  const invalid=await a.wait(ask('TOLL-WRONG-LEGAL-HERO',{...forged,directEffect:wrongTarget,
+   hitId:sword.directHitId(wrongTarget)}),result('TOLL-WRONG-LEGAL-HERO'));
+  assert.equal(invalid.data.optionId,'decline');
+ }
+ let approval,requests=0;
+ const box={W,S,copy,G:()=>game,enemyEntryRoutes1074:new WeakMap(),equipmentPhaseId:()=>job.phaseTxnId,
+  boundObjectiveRoom:()=>true,online:()=>true,log(){},
+  window:{ascSoulShield1061:rule,ascKnightsLongsword1061:sword},
+  async roomEquipmentDamage(owner,phase,field,request){
+   requests++;
+   assert.deepEqual([owner,phase,field],[hero,job.phaseTxnId,'soulShield1061']);
+   for(const [id,bad] of [['toll-wrong-amount',{damage:2}],['toll-wrong-card',{cardUid:'unheld-card'}],
+    ['toll-wrong-proof',{directEffect:{...original,sourceUid:'not-the-source'}}]]){
+    assert.equal((await a.wait(ask(id,{...request,...bad}),result(id))).data.optionId,'decline');
+   }
+   const id='TOLL-REAL-SHIELD',offerAt=b.messages.length,requestAt=ask(id,request);
+   await b.wait(offerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id);
+   const answer={id,optionId:'shield'};
+   assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),
+    message=>message.type==='ENEMY_CHOICE_REJECTED1074'&&message.data.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+   b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+   approval=(await a.wait(requestAt,result(id))).data;
+   return approval;
+  },
+ };
+ const runtime=fs.readFileSync(path.resolve(__dirname,'../public/enemy-runtime-v1074.js'),'utf8');
+ vm.runInContext(runtime.slice(runtime.indexOf('async function soulShieldTollDamage1061('),
+  runtime.indexOf('async function blinkReaction1061(')),vm.createContext(box));
+ const pending=await box.soulShieldTollDamage1061(game,enemy,original,original,{});
+ const accepted=mode==='damage';
+ assert.equal(requests,Number(accepted));
+ if(accepted){
+  assert.equal(pending,null);
+  assert.equal(approval.answeredBy,hero);
+  assert.deepEqual(approval.soulShield1061,{cardUid:card.uid,cost:1,damage:1,reduction:2,remaining:0,
+   enemyId:enemy.roomEnemyId3301,hitId:forged.hitId,directAbility:original.ability});
+ }else assert.equal(pending,original);
+ W.applyPlan(game,enemy,{...plan,effects:plan.effects.flatMap(effect=>effect===original?(pending?[pending]:[]):[effect])});
+ assert.equal(game.tiles['0,0'].enemies.some(enemy=>W.enemyId(enemy)==='E096'),true);
+ assert.equal(unit.hp,mode==='no-actions'?4:5);
+ assert.equal(game.hp,aldricHp-Number(mode==='other-hero'));
+ assert.equal(S.has(unit,'Inspired'),false);
+ assert.deepEqual(unit.discard,accepted?[card]:[]);
+ assert.equal(unit.actions,accepted?0:actions);
+ Object.assign(game,{round:round+1,phase:'Hero Phase'});
+ const finish=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:round,state}),message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+ const file=path.join(dir,name+'.json');
+ if(accepted){
+  fs.mkdirSync(file+'.tmp');
+  try{assert.match((await finish()).data.reason,/Soul Shield could not be saved/);}
+  finally{fs.rmdirSync(file+'.tmp');}
+  assert.deepEqual(S.body((await b.canonical()).data.game,hero).hand,[card]);
+ }
+ const saved=await finish();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(b.ws,'close');
+ b.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ for(const saved of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(S.body(saved,hero).hp,unit.hp);
+  assert.deepEqual(S.body(saved,hero).discard,accepted?[card]:[]);
+  assert.deepEqual(saved.enemyRules1074?.[wand.field]?.[hero],accepted?{cardId:card.id,cardUid:card.uid,round}:undefined);
+  assert.equal(saved[rule.proofField],undefined);
+ }
+});
+
 for(const {enemyId,weapon,actions,redirect=false,inspired=false,protectedNow=false} of [
  {enemyId:'E096',weapon:'EQ061',actions:0},
  {enemyId:'E096',weapon:'EQ005',actions:2,redirect:true},
@@ -13467,6 +13572,125 @@ test('SD036 allows Explore from a different Location in the locked Round',async(
  assert.equal(explore.data.result.pending.tile.id,'L003');
  assert.equal(explore.data.turn.actions.Lyra,2);
  assert.equal((await b.canonical()).data.game.tiles['0,0'].noExploreRound,1);
+});
+function unstableGroundRoomFixture(g){
+ Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
+ Object.assign(g.tiles['0,0'],{id:'L012',name:'Cave Entrance',terrain:'Cave',traits:['Underground','Dark'],
+  searchLimit:2,searchCount:0,enemies:[],revealed:true,visited:true});
+ Object.assign(g.tiles['1,0'],{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground'],revealed:true,visited:true});
+ g.searchDeck=[{id:'SD054',name:'Unstable Ground',elig:['Mine','Cave','Battlefield']}];
+}
+test('SD054 prevents another ordinary Move after its actual paid Search',async t=>{
+ const {a,b,name}=await room('E001',{setup:unstableGroundRoomFixture});
+ const paid=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD054']});
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.pending.card.id,'SD054');
+ assert.equal(paid.data.turn.actions.Lyra,2);
+ const file=path.join(dir,name+'.json'),settle=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'UNSTABLE-GROUND-SETTLE'});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await settle()).data.reason,/could not be saved/);
+  const rolledBack=(await b.canonical()).data;
+  assert.equal(rolledBack.explorationAuthority3305.pendingByHero.Lyra.card.id,'SD054');
+  assert.equal(rolledBack.game.tiles['0,0'].searchCount,0);
+  assert.equal(W.heroEffects(rolledBack.game,'Lyra','endMovement').length,0);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const done=await settle();
+ assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+ assert.equal((await settle()).data.duplicate,true);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const active=await connect(name,'Lyra');
+ await active.wait(active.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal((await active.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const before=(await b.canonical()).data.game;
+ assert.deepEqual(before.partySearchDiscard1058.map(card=>card.id),['SD054']);
+ assert.equal(W.heroEffects(before,'Aldric','endMovement').length,0);
+ assert.equal(W.heroEffects(JSON.parse(fs.readFileSync(file,'utf8')).state.game,'Lyra','endMovement').length,1);
+ const reply=await active.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',to:{x:1,y:0}}],enemyMoves1074:[{
+  hero:'Lyra',fromKey:'0,0',toKey:'1,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0
+ }]});
+ const after=(await b.canonical()).data.game;
+ t.diagnostic(JSON.stringify({completed:before.tiles['0,0'].searchCount,actions:[before.lyra.actions,after.lyra.actions],
+  movement:reply.type,position:[before.lyra.x,after.lyra.x],newEffect:W.heroEffects(before,'Lyra','endMovement').length}));
+ assert.equal(reply.type,'HERO_COMMAND_REJECTED');
+ assert.match(reply.data.reason,/Movement has ended/);
+ assert.deepEqual([after.lyra.x,after.lyra.actions],[0,2]);
+});
+test('SD054 allows actual EN084 Forced Movement and expires at the recipient’s turn end',async t=>{
+ const {a,b}=await room('E001',{setup(g){
+  unstableGroundRoomFixture(g);
+  Object.assign(g.campaign,{currentQuest:'Q054',activeEvent:'WE018',questStatus:{Q054:'Available'},c5Doomtide:2});
+  Object.assign(g.tiles['0,0'],{id:'L180',name:'Sea Caves',terrain:'Cave',traits:['Storm Coast','Sea Cave'],edges:{E:1}});
+  Object.assign(g.tiles['1,0'],{id:'L185',name:'Undertow Channel',terrain:'Sea',traits:['Storm Coast'],edges:{W:1}});
+  delete g.tiles['2,0'];
+  const card=require('../public/encounter-deck-rules-33624.js').catalog(g).find(e=>e.id==='EN084');
+  g.encDeck=[{...card,uid:'SD054-UNDERTOW-CARD',fixedSeverity:1}];
+  g.searchDeck.push({id:'SD067',name:'Echoing Growl',elig:['Cave','Mine']});
+ }});
+ const search=async(cardId)=>{
+  const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[cardId]});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,cardId);
+  const done=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  return done.data.result;
+ };
+ assert.equal((await search('SD054')).unstableGround1061,true);
+ assert.equal(W.heroEffects((await b.canonical()).data.game,'Lyra','endMovement').length,1);
+ const encounter=(await search('SD067')).pending;
+ assert.equal(encounter.card.uid,'SD054-UNDERTOW-CARD');
+ const wave=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:encounter.encounterSerial33621,encounterChoices1070:{'undertow-move-Lyra-0':'1,0'}});
+ assert.equal(wave.type,'EXPLORATION_COMMAND_ACK',wave.data.reason);
+ const forced=(await b.canonical()).data.game;
+ assert.equal(forced.lyra.x,1);
+ assert.equal(forced.lyra.actions,1);
+ assert.equal(W.heroEffects(forced,'Lyra','endMovement').length,1);
+ const regular=await a.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',to:{x:0,y:0}}],enemyMoves1074:[{
+  hero:'Lyra',fromKey:'1,0',toKey:'0,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0
+ }]});
+ assert.equal(regular.type,'HERO_COMMAND_REJECTED');
+ assert.match(regular.data.reason,/Movement has ended/);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const ended=(await b.canonical()).data.game;
+ assert.equal(ended.round,1);
+ assert.equal(W.heroEffects(ended,'Lyra','endMovement').length,0);
+ assert.equal(ended.enemyRules1074.effects.some(effect=>effect.sourceId==='SD054'),false);
+ assert.equal(W.moveCost(ended,'Lyra','0,0').allowed,true);
+ t.diagnostic(JSON.stringify({forced:[0,forced.lyra.x],actions:forced.lyra.actions,remainedAfterForce:true,clearedAtOwnEnd:ended.round}));
+});
+test('SD054 respects a legacy saved current-turn movement stop and clears it at that Hero’s end',()=>{
+ const game=fixture('E001',{setup(g){
+  unstableGroundRoomFixture(g);g.lyra.movementEndedRound=1;g.lyra.actions=2;
+ }});
+ W.heroStart(game,'Lyra');
+ assert.equal(W.moveCost(game,'Lyra','1,0').allowed,false);
+ assert.equal(W.moveCost(game,'Lyra','1,0',{forced:true}).allowed,true);
+ W.heroEnd(game,'Lyra');
+ assert.equal(game.lyra.movementEndedRound,undefined);
+ assert.equal(W.moveCost(game,'Lyra','1,0').allowed,true);
+});
+for(const site of [
+ {id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground'],eligible:true},
+ {id:'L039',name:'Old Battlefield',terrain:'Plains',type:'Battlefield',traits:['Outdoor','Battlefield'],eligible:true},
+ {id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor']},
+])test(`SD054 ${site.eligible?'accepts':'rejects'} the printed terrain at ${site.name}`,async()=>{
+ const {a,b}=await room('E001',{setup(g){
+  unstableGroundRoomFixture(g);Object.assign(g.tiles['0,0'],site);
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD054']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ if(site.eligible){
+  assert.equal(draw.data.result.pending.card.id,'SD054');
+  const done=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.equal(W.heroEffects((await b.canonical()).data.game,'Lyra','endMovement').length,1);
+ }else{
+  assert.equal(draw.data.result.noEligible,true);
+  assert.equal(draw.data.turn.actions.Lyra,3);
+  assert.equal((await b.canonical()).data.game.tiles['0,0'].searchCount,0);
+ }
 });
 function villageScoutFixture(g){
  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});

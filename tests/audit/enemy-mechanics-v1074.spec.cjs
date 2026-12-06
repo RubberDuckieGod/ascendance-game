@@ -4841,7 +4841,7 @@ for(const multi of [false,true])for(const accept of [false,true])test(
  const [owner]=room.pages,dialogs=[];
  const observe=dialog=>{
   dialogs.push(dialog.message());
-  return accept?dialog.accept():dialog.dismiss();
+  return dialog.dismiss();
  };
  owner.removeAllListeners('dialog');
  owner.on('dialog',observe);
@@ -4856,10 +4856,12 @@ for(const multi of [false,true])for(const accept of [false,true])test(
   await owner.locator('#search').click();
   await owner.waitForFunction(()=>pSearch?.card?.id==='SD046');
   await owner.locator('#resolveSearch').click();
+  await owner.getByRole('dialog',{name:'Stand Firm',exact:true})
+   .getByRole('button',{name:accept?'Play Stand Firm':'Keep the card',exact:true}).click();
   const settled={...before,actions:before.actions-1,rooted:accept?[]:['Seraphine'],searches:1,
    hand:accept?before.hand.slice(1):before.hand,discard:accept?before.hand.slice(0,1):[],searchDiscard:['SD046']};
   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(settled);
-  expect(dialogs).toEqual(['Stand Firm: ignore Rooted?']);
+  expect(dialogs).toEqual([]);
   if(multi&&accept){
    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Seraphine===true);
    await reload(room,0,{claimTurn:false});
@@ -4876,6 +4878,38 @@ for(const multi of [false,true])for(const accept of [false,true])test(
   }
   await info.attach('hidden-snare-physical-stand-firm-and-current-turn',{body:JSON.stringify({before,settled,dialogs,afterPass},null,2),contentType:'application/json'});
  }finally{owner.off('dialog',observe);await room.close();}
+});
+
+for(const multi of [false,true])for(const clear of [true,false])test(
+ `SD053 ${multi?'room':'solo'} Webbed Passage ${clear?'cuts its webs for one Action':'keeps Rooted after declining'}`,
+ async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q004',party:['Aldric','Lyra'],searchCard:'SD053',searchLocation:'L012',encounterCard:'EN001'},multi);
+ const [owner]=room.pages,dialogs=[];
+ const answer=dialog=>{dialogs.push(dialog.message());return dialog.dismiss()};
+ owner.removeAllListeners('dialog');owner.on('dialog',answer);
+ const snapshot=page=>page.evaluate(()=>({round:g.round,actions:heroActionCount('Aldric'),position:heroPos('Aldric'),
+  rooted:partyHeroes().filter(hero=>heroHasCondition(hero,'Rooted')),searches:g.tiles['0,0'].searchCount,
+  webSource:g.statusDurations33628?.Rooted?.sources?.some(source=>source.source==='SD053')??false,
+  searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id),encounters:g.encDeck.map(card=>card.id)}));
+ try{
+  const before=await snapshot(owner);
+  expect(before).toMatchObject({round:3,actions:3,rooted:[],searches:0,webSource:false,searchDiscard:[],encounters:['EN001']});
+  await owner.locator('#search').click();await owner.waitForFunction(()=>pSearch?.card?.id==='SD053');
+  await owner.locator('#resolveSearch').click();
+  await owner.getByRole('dialog',{name:'Webbed Passage',exact:true})
+   .getByRole('button',{name:clear?'Cut free (1 Action)':'Stay Rooted',exact:true}).click();
+  const settled={...before,actions:clear?1:2,rooted:clear?[]:['Aldric'],searches:1,webSource:!clear,searchDiscard:['SD053']};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(settled);
+  expect(dialogs).toEqual([]);
+  await reload(room);await expect.poll(()=>snapshot(owner)).toEqual(settled);
+  let afterPass=null;
+  if(!clear){
+   await owner.evaluate(()=>passHero32521());
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toMatchObject({round:3,rooted:['Aldric'],webSource:true});
+   afterPass=await snapshot(owner);
+  }
+  await info.attach('webbed-passage-exact-clear-action',{body:JSON.stringify({before,settled,dialogs,afterPass},null,2),contentType:'application/json'});
+ }finally{owner.off('dialog',answer);await room.close();}
 });
 
 for(const multi of [false,true])test(`SD052 ${multi?'room':'solo'} native paid Search follows its printed Condition expiry`,async({browser},info)=>{
@@ -5374,6 +5408,53 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: E096 Resonant Toll
    body:JSON.stringify({initial,after:await receipt(owner)},null,2),contentType:'application/json',
   });
  }finally{await room.close();}
+});
+
+test('E097 native Soul Shield prevents Drowning Toll before Health loss and preserves the exact first Spell',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{quest:'Q051',party:['Aldric','Veyra'],actor:'Aldric',turnActions:{Aldric:2,Veyra:1},
+  heroes:{Aldric:{key:'3,0'},Veyra:{key:'0,0',hp:5,maxHp:7}},equipped:{Veyra:{Weapon:'EQ069'}},
+  cards:{Veyra:['H013-015']},activeEncounterToken:'native-soul-shield-toll',
+  tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},
+  enemies:[{id:'E097',patch:{attack:0,move:0,range:0}}],questState:{c56Quest:{id:'Q051',resolved:false,
+   flags:{revealed:{L176:true},optional:{}},counters:{},objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1,max:2}}}}},true);
+ const [worker,owner]=room.pages,ability='E097.DrowningToll';
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.05;});
+  await worker.evaluate(ability=>{
+   const world=ascEnemyWorld1074,apply=world.apply,rule=ascSoulShield1061,play=rule.play;
+   enemyAudit1074.soulShieldToll={applied:[],played:[]};
+   world.apply=function(game,effect){
+    if(effect?.ability===ability&&effect.type==='damage')enemyAudit1074.soulShieldToll.applied.push(effect.amount);
+    return apply.apply(this,arguments);
+   };
+   rule.play=function(game,source,receipt){
+    const before=heroCurrentHp('Veyra'),result=play.apply(this,arguments);
+    enemyAudit1074.soulShieldToll.played.push({before,after:heroCurrentHp('Veyra'),actions:heroActionCount('Veyra'),result,
+     ability:receipt.directAbility});
+    return result;
+   };
+  },ability);
+  const uid=await owner.evaluate(()=>runtimeHeroState('Veyra').hand.find(card=>card.id==='H013-015').uid);
+  const phase=finishRound(room),picker=owner.locator('#reactionOverlay');
+  await expect(picker).toContainText('Bell-Keeper would damage Veyra. Play Soul Shield?');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await picker.getByRole('button',{name:'Prevent up to 2 damage (1 Action)'}).click();
+  await phase;
+  const measured=await worker.evaluate(()=>enemyAudit1074.soulShieldToll);
+  expect(measured).toEqual({applied:[],played:[{before:5,after:5,actions:0,ability,
+   result:{cardUid:uid,cost:1,damage:1,reduction:2,remaining:0}}]});
+  const sent=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>
+   message.type==='ROUND_RESOLVE_RESULT'&&message.data.state.game.soulShieldProof1061));
+  const [proof]=Object.values(sent.data.state.game.soulShieldProof1061);
+  expect(proof).toMatchObject({cardUid:uid,directAbility:ability,cost:1,damage:1,remaining:0});
+  await reload(room,1);
+  const game=await canonical(owner);
+  expect(game.heroRuntimeStates.Veyra.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+  expect(game.enemyRules1074.apprenticeWandCasts1061?.Veyra).toEqual({cardId:'H013-015',cardUid:uid,round:3});
+  expect(game.soulShieldProof1061).toBeUndefined();
+  await info.attach('soul-shield-approved-toll',{body:JSON.stringify({proof,measured},null,2),contentType:'application/json'});
+ }finally{await room.close()}
 });
 
 test('Wand of Shadows follows Static Reprisal and credits Dark Hex to the defending spellcaster',async({browser})=>{
@@ -6487,6 +6568,128 @@ test('Room: a stale Quick Thrust target choice cannot Attack after Lucien passes
   expect(await actor.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND'))).toEqual([]);
  }finally{await room.close()}
 });
+
+const printedConditionalAttacks={
+ duel:{hero:'Lucien',id:'H015-003',name:"Duelist's Cut",cost:1,range:'Your Location',target:'One Enemy',copies:2,
+  rules:"Make an Attack. If the target is the only Enemy in Lucien's Location, gain +3 Attack."},
+ flash:{hero:'Lucien',id:'H015-004',name:'Flashing Blades',cost:2,range:'Your Location',target:'Up to Two Enemies',copies:2,
+  rules:"Make an Attack with +1 Attack against up to two different Enemies in Lucien's Location."},
+ cleave:{hero:'Garruk',id:'H012-004',name:'Sweeping Cleave',cost:2,range:'Your Location',target:'Up to Two Enemies',copies:2,
+  rules:'Make an Attack with +1 Attack against up to two different Enemies in your Location.'},
+ mercy:{hero:'Garruk',id:'H012-010',name:'No Mercy',cost:2,range:'Your Location',target:'One Enemy',copies:1,
+  rules:'Make an Attack with +4 Attack against one Enemy that has a harmful Status Effect.'},
+ curse:{hero:'Veyra',id:'H013-004',name:'Agonizing Curse',cost:2,range:'Within 2 Connections',target:'One Enemy',copies:2,
+  rules:'Make an Attack with +3 Attack. If the target already has a harmful Status Effect, gain +2 additional Attack.'},
+};
+const conditionalAttackTrials=[
+ {card:printedConditionalAttacks.duel,branch:'adds three Attack against its only local Enemy',only:true,bonus:3},
+ {card:printedConditionalAttacks.duel,branch:'uses ordinary Attack with two local Enemies',bonus:0},
+ ...[printedConditionalAttacks.flash,printedConditionalAttacks.cleave].flatMap(card=>[
+  {card,branch:'attacks two different local Enemies with one payment',second:true,bonus:1},
+  {card,branch:'can finish after one local Enemy with one payment',second:false,bonus:1},
+ ]),
+ {card:printedConditionalAttacks.mercy,branch:'rejects a beneficial-only Enemy and attacks the harmful one',rejectOther:true,harmful:true,bonus:4},
+ {card:printedConditionalAttacks.curse,branch:'adds its harmful-status bonus exactly two connections away',distance:2,harmful:true,bonus:5},
+ {card:printedConditionalAttacks.curse,branch:'gives no extra bonus for a beneficial status two connections away',distance:2,bonus:3},
+];
+
+for(const multi of [false,true])for(const trial of conditionalAttackTrials){
+ test(`${multi?'Room':'Solo'}: ${trial.card.id} ${trial.card.name} ${trial.branch}`,async({browser},info)=>{
+  test.setTimeout(65000);
+  const {hero,id,name,cost,range,target,copies,rules}=trial.card;
+  const {only=false,distance=0,second,harmful=false,rejectOther=false,bonus}=trial;
+  const chosen='Chosen Enemy',other='Other eligible Enemy',outside='Enemy beyond printed range';
+  const afflicted='Other afflicted Enemy';
+  const enemy=(id,key,name,conditions=[])=>({id,key,patch:{name,hp:30,max:30,armor:1,conditions}});
+  const enemies=[enemy('E001',`${distance},0`,chosen,harmful?['Weakened']:distance?['Inspired']:[]),
+   enemy('E020',`${distance+1},0`,outside)];
+  if(!only)enemies.push(enemy('E002',`${distance},0`,other,rejectOther?['Inspired']:[]));
+  if(rejectOther)enemies.push(enemy('E003',`${distance},0`,afflicted,['Weakened']));
+  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:3,Aldric:3},
+   heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:Array(copies).fill(id)},enemies},multi);
+  const [actor,peer]=room.pages,prompts=[];
+  function measure({game,hero}){
+   const live=game||g,body=live.heroRuntimeStates[hero];
+   return {actions:body.actions,pos:[body.x,body.y],hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    enemies:Object.fromEntries(Object.values(live.tiles).flatMap(tile=>tile.enemies.map(unit=>[unit.name,unit.hp])))};
+  }
+  const snapshot=page=>page.evaluate(measure,{hero});
+  try{
+   const before=await snapshot(actor),chosenUid=before.hand[copies-1];
+   expect(before).toMatchObject({actions:3,pos:[0,0],discard:[]});
+   expect(before.hand).toHaveLength(copies);
+   expect(new Set(before.hand).size).toBe(copies);
+   const printed=await actor.evaluate(({hero,uid})=>{
+    const {id,name,cost,category,speed,range,target,rules}=runtimeHeroState(hero).hand.find(card=>card.uid===uid);
+    return {id,name,cost,category,speed,range,target,rules};
+   },{hero,uid:chosenUid});
+   expect(printed).toEqual({id,name,cost,category:'Attack',speed:'Action',range,target,rules});
+   const targets=await actor.evaluate(hero=>{
+    const S=ascStatusRules33627,p=S.position(g,hero);
+    return Object.entries(g.tiles).flatMap(([key,tile])=>tile.enemies.map(unit=>[unit.name,{
+     enemyId:unit.roomEnemyId3301,conditionNames:unit.conditions.map(S.name),harmful:unit.conditions.some(S.isHarmful),
+     distance:graphDistance(p.x,p.y,...key.split(',').map(Number)),armor:effArmor(unit),
+    }])).reduce((group,[name,target])=>Object.assign(group,{[name]:target}),{});
+   },hero);
+   expect(targets[chosen]).toMatchObject({distance,armor:1,harmful});
+   expect(targets[outside].distance).toBe(distance+1);
+   if(rejectOther)expect(targets[other]).toMatchObject({conditionNames:['Inspired'],harmful:false});
+   if(distance&&!harmful)expect(targets[chosen].conditionNames).toEqual(['Inspired']);
+
+   actor.removeAllListeners('dialog');
+   actor.on('dialog',dialog=>{
+    prompts.push({type:dialog.type(),message:dialog.message()});
+    return dialog.dismiss();
+   });
+   const buttons=actor.locator('#runtimeHeroHand').getByRole('button',{name:`${name} · ${cost}`,exact:true});
+   await expect(buttons).toHaveCount(copies);
+   const play=buttons.nth(copies-1);
+   const baseAttack=await actor.evaluate(hero=>heroAttackValueFor(hero),hero);
+   expect(baseAttack).toBeGreaterThan(0);
+   const selected=second?[chosen,other]:[chosen];
+   const expectedDamage=Object.fromEntries(selected.map(target=>[target,baseAttack+bonus-targets[target].armor]));
+   const expected={...before,actions:3-cost,hand:before.hand.filter(uid=>uid!==chosenUid),discard:[chosenUid],
+    enemies:Object.fromEntries(Object.entries(before.enemies).map(([name,hp])=>[name,hp-(expectedDamage[name]||0)]))};
+   await expect(play).toBeEnabled();
+   await play.click();
+   if(!only){
+    const first=actor.getByRole('dialog',{name:`${name}: choose ${second===undefined?'an':'the first'} Enemy`,exact:true});
+    await expect(first).toBeVisible();
+    await expect(first.getByRole('button',{name:outside,exact:true})).toHaveCount(0);
+    if(rejectOther){
+     await expect(first.getByRole('button',{name:other,exact:true})).toHaveCount(0);
+     await expect(first.getByRole('button',{name:afflicted,exact:true})).toBeVisible();
+     for(const page of room.pages)expect(await snapshot(page)).toEqual(before);
+     expect(await actor.evaluate(()=>enemyAudit1074.commands)).toEqual([]);
+    }else await expect(first.getByRole('button',{name:other,exact:true})).toBeVisible();
+    await first.getByRole('button',{name:chosen,exact:true}).click();
+    if(second!==undefined){
+     const next=actor.getByRole('dialog',{name:`${name}: choose a second Enemy`,exact:true});
+     await expect(next.getByRole('button',{name:chosen,exact:true})).toHaveCount(0);
+     await next.getByRole('button',{name:second?other:'Attack first Enemy only',exact:true}).click();
+    }
+   }
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(expected);
+   expect(prompts).toEqual([]);
+   if(peer){
+    const commands=await actor.evaluate(()=>enemyAudit1074.commands.map(item=>item.message));
+    const combat=commands.filter(row=>row.type==='COMBAT_COMMAND'&&row.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061===id));
+    expect(combat.flatMap(row=>row.data.enemyEvents1074)).toMatchObject(selected.map(name=>({
+     enemyId:targets[name].enemyId,afterDamage:expectedDamage[name],attack:{attackerId:hero,equipmentCard1061:id,isAttack:true},
+    })));
+    for(const command of combat)await actor.waitForFunction(commandId=>enemyAudit1074.packets.some(packet=>
+     packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===commandId),command.data.id);
+    const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+    expect(measure({game:disk,hero})).toEqual(expected);
+    expect(measure({game:await canonical(peer),hero})).toEqual(expected);
+   }
+   await reload(room);
+   for(const page of room.pages)expect(await snapshot(page)).toEqual(expected);
+   await info.attach('printed-conditional-attack',{body:JSON.stringify({printed,chosenUid,baseAttack,before,expected,prompts,targets,expectedDamage},null,2),
+    contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
 
 const printedDrawCards={
  overcharge:{hero:'Malachar',id:'H011-019',name:'Overcharged Casting',control:'H011-005',

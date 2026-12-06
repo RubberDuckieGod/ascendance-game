@@ -59,6 +59,85 @@ test('H016-017 recovers Asha and each living Totem-site Hero once even when a si
  }
 });
 
+test('H016-013 pays for a legal revealed Move and draws only from a destination with Asha’s Totem',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ for(const hasTotem of [false,true]){
+  const g=ashaSupportGame(),asha=R.body(g,'Asha'),destination=g.tiles['1,0'];
+  const card={id:'H016-013',uid:'walk',cost:1,speed:'Action'},top={id:'H016-011',uid:'actual-draw'};
+  asha.hand=[card];asha.deck=[top];destination.visited=true;
+  g.asc329.totem=hasTotem?{'1,0':1}:{'0,0':1};
+  const args={cardId:card.id,cardUid:card.uid,tileKey:'1,0'};
+  for(const blocked of [
+   state=>{state.tiles['1,0'].faceDown=true},
+   state=>{state.blockedConnections={'0,0>1,0':true}},
+   state=>{state.tiles['0,0'].enemies=[{id:'E003',hp:5}]},
+   state=>{state.heroRuntimeStates.Asha.conditions=['Rooted']},
+   state=>{state.tiles['0,0'].traits=['Difficult Terrain'];state.heroRuntimeStates.Asha.actions=1},
+  ]){
+   const attempt=structuredClone(g);blocked(attempt);W.state(attempt);
+   const before=structuredClone(attempt);
+   assert.match(R.playCard(attempt,'Asha',args).error,/legal connected revealed Location/);
+   assert.deepEqual(attempt,before);
+  }
+  const paid=R.playCard(g,'Asha',args);
+  assert.equal(paid.cost,1);assert.equal(paid.drawn,Number(hasTotem));
+  assert.deepEqual(paid.enemyEntries1074,[{hero:'Asha',fromKey:'0,0',toKey:'1,0'}]);
+  assert.deepEqual([asha.x,asha.y,asha.actions],[1,0,2]);
+  assert.deepEqual(asha.hand,hasTotem?[top]:[]);
+  assert.deepEqual(asha.deck,hasTotem?[]:[top]);
+  assert.deepEqual(asha.discard,[card]);
+ }
+});
+
+test('H016-013 finishes a pending First Visit before drawing and cannot redraw itself from an empty Deck',()=>{
+ const g=ashaSupportGame(),asha=R.body(g,'Asha'),card={id:'H016-013',uid:'held-walk',cost:1,speed:'Action'};
+ const draw={id:'H016-011',uid:'last-prior-discard'};
+ asha.hand=[card];asha.deck=[];asha.discard=[draw];
+ const moved=R.playCard(g,'Asha',{cardId:card.id,cardUid:card.uid,tileKey:'1,0'});
+ assert.equal(moved.drawn,0);assert.ok(moved.entryReceipt?.firstVisit1063);
+ assert.deepEqual(asha.hand,[]);assert.deepEqual(asha.discard,[draw]);
+ const pending=R.passiveChoices(g,'Asha')[0],args={choiceId:pending.id,mode:'draw'};
+ assert.match(R.resolveChoice(g,'Asha',args).error,/Finish moving/);
+ assert.equal(R.completeEntry(g,'Asha',{tileKey:'1,0',entryId:moved.entryReceipt.id}).completed,true);
+ assert.equal(R.resolveChoice(g,'Asha',args).drawn,1);
+ assert.deepEqual(asha.hand,[draw]);assert.deepEqual(asha.discard,[card]);
+ assert.ok(R.resolveChoice(g,'Asha',args).error);
+ const empty=ashaSupportGame(),unit=R.body(empty,'Asha');
+ empty.tiles['1,0'].visited=true;unit.hand=[card];unit.deck=[];unit.discard=[];
+ assert.equal(R.playCard(empty,'Asha',{cardId:card.id,cardUid:card.uid,tileKey:'1,0'}).drawn,0);
+ assert.deepEqual(unit.hand,[]);assert.deepEqual(unit.discard,[card]);
+});
+
+test('H016-018 pays one exact card for a visible target at two links and honors Rooted expiry and Ward',()=>{
+ const W=require('../public/enemy-world-v1074.js'),S=W.S,g=ashaSupportGame(),asha=R.body(g,'Asha');
+ const card={id:'H016-018',uid:'snare',cost:1,speed:'Action'};
+ const foe=(id,conditions=[])=>({...W.C.get('E003'),roomEnemyId3301:id,hp:5,conditions});
+ const local=foe('local'),target=foe('target'),hidden=foe('hidden',['Hidden']),far=foe('far');
+ asha.hand=[card];
+ g.tiles['0,0'].enemies=[local];g.tiles['1,0'].edges.E=true;
+ g.tiles['2,0']={name:'Two links',edges:{W:true,E:true},enemies:[target,hidden]};
+ g.tiles['3,0']={name:'Three links',edges:{W:true},enemies:[far]};
+ assert.deepEqual(R.spiritSnareTargets(g,'Asha').map(({id,distance})=>[id,distance]),[['local',0],['target',2]]);
+ const args={cardId:card.id,cardUid:card.uid,enemyId:'target'};
+ const before=structuredClone(g);
+ for(const enemyId of ['far','hidden','missing'])assert.match(R.playCard(g,'Asha',{...args,enemyId}).error,/two legal connections/);
+ assert.deepEqual(g,before);
+ const blocked=structuredClone(g);blocked.tiles['1,0'].edges.E={fractured:true};
+ assert.match(R.playCard(blocked,'Asha',args).error,/two legal connections/);
+ assert.deepEqual(R.playCard(g,'Asha',args),{...args,cost:1,locationKey:'2,0',distance:2,status:'Rooted',
+  applied:true,rolls:{},enemyChanged1074:true,enemyEntries1074:[]});
+ assert.deepEqual(asha.discard,[card]);assert.equal(asha.actions,2);
+ assert.equal(S.has(target,'Rooted'),true);assert.equal(S.has(local,'Rooted'),false);
+ S.start(local,{token:'different-enemy'});S.end(local,{token:'different-enemy'});
+ S.start(target,{token:'snared-activation'});assert.match(S.movementError(target),/Rooted/);
+ S.end(target,{token:'snared-activation'});assert.equal(S.has(target,'Rooted'),false);
+ const warded=structuredClone(before);warded.tiles['2,0'].enemies[0].conditions=['Ward'];
+ const prevented=R.playCard(warded,'Asha',args);
+ assert.equal(prevented.applied,false);assert.equal(prevented.protectionConsumed,'Ward');
+ assert.deepEqual(warded.tiles['2,0'].enemies[0].conditions,[]);
+ assert.deepEqual(R.body(warded,'Asha').discard,[card]);
+});
+
 test('Hit and Run grants new Stealth on defeat and resolves one optional legal Move with normal taxes',()=>{
  const g=game();g.partyHeroes.push('Lyra');g.activeHero='Lyra';
  g.lyra={hp:8,x:0,y:0,actions:0,conditions:[]};
