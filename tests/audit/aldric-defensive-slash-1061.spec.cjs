@@ -363,3 +363,70 @@ for(const online of [false,true])test(`Native move card ${name} ${online?'room':
   await info.attach('paid-move-card-receipt',{body:JSON.stringify({start,staged,result,prompts,afterTurn:await read()}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+function rallyFixture(online){
+ init('Q003',['Aldric','Lyra']);
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Aldric';g.turnHero='Aldric';
+ g.actions=3;g.lyra.actions=3;g.lyra.conditions=['Stunned'];g.lyra.inspired=false;g.conditions=[];g.inspired=false;
+ ascStatusRules33627.recordApplication(g.lyra,'Stunned',{source:'Rally fixture',round:2});
+ g.hero.x=0;g.hero.y=0;g.lyra.x=0;g.lyra.y=0;
+ const deck=buildAldricDeck();
+ g.heroHand=deck.filter(card=>card.id==='H001-012').sort((a,b)=>a.uid.localeCompare(b.uid));
+ if(g.heroHand.length!==2)throw Error('Expected Rally’s two physical copies.');
+ g.heroDeck=deck.filter(card=>card.id!=='H001-012');g.heroDiscard=[];
+ for(const tile of Object.values(g.tiles))tile.enemies=[];
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',seq:4,activationSeq:1,
+  started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},actions:{Aldric:3,Lyra:3}};
+ else lobbySetMultiplayerControls('local','NATIVE-RALLY','Aldric');
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function rallyState(){
+ const S=ascStatusRules33627;
+ return {round:g.round,actions:g.actions,stunned:S.has(g.lyra,'Stunned'),stunReceipt:!!g.lyra.statusDurations33628?.Stunned,
+  lyraInspired:S.has(g.lyra,'Inspired'),aldricInspired:S.has(g,'Inspired'),
+  aldricAttackBonus:heroAttackDisplay('Aldric')-aldricBaseAttackValue(),
+  hand:g.heroHand.filter(c=>c.id==='H001-012').map(c=>c.uid),discard:g.heroDiscard.filter(c=>c.id==='H001-012').map(c=>c.uid)};
+}
+for(const online of [false,true])test(`Native Rally ${online?'room':'solo'} pays for two then one chosen Hero and expires its own Inspired on Aldric’s next turn`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const room='NATIVE-RALLY-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[];let selection=[];
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{
+   const message=dialog.message();prompts.push(message);
+   const answer=message.startsWith('Rally:')?selection.shift():null;
+   return answer==null?dialog.dismiss():dialog.accept(answer);
+  });
+  await page.waitForFunction(()=>window.ascHealingSummons33627);
+  const seed=await page.evaluate(rallyFixture,online);
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Aldric');await connect(peer,room,'Lyra');
+  }
+  const play=()=>page.locator('#hand').getByRole('button',{name:/^Rally/}).first().click();
+  const read=(actor=page)=>actor.evaluate(rallyState),check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+  const before=await read(),[first,second]=before.hand;
+  expect(before).toMatchObject({actions:3,stunned:true,stunReceipt:true,lyraInspired:false,aldricInspired:false,discard:[]});
+  await play();expect(await read()).toEqual(before);
+  selection=['2','1'];await play();
+  const cleansed={...before,actions:2,stunned:false,stunReceipt:false,aldricInspired:true,aldricAttackBonus:1,hand:[second],discard:[first]};
+  await check(cleansed);
+  if(peer){await check(cleansed,peer);await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Lyra');await check(cleansed,peer)}
+  else {await page.evaluate(()=>applyLoadedSave(buildSaveFile('Rally cleansed')));await check(cleansed)}
+  selection=['2'];await play();
+  const applied={...cleansed,actions:1,lyraInspired:true,hand:[],discard:[first,second]};
+  await check(applied);
+  if(peer){
+   await check(applied,peer);await closeTurn(page);await claim(peer,'Lyra',2);
+   await check({lyraInspired:true,aldricInspired:true},peer);
+   await closeTurn(peer);await claim(peer,'Lyra',3);
+   await check({round:3,lyraInspired:true,aldricInspired:true,aldricAttackBonus:1},peer);
+   await closeTurn(peer);await claim(page,'Aldric',3);
+  }else await page.evaluate(()=>endTurn());
+  await check({round:3,stunned:false,lyraInspired:false,aldricInspired:false,aldricAttackBonus:0});
+  await info.attach('rally-receipt',{body:JSON.stringify({before,cleansed,applied,afterTurn:await read(),prompts}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

@@ -1034,6 +1034,150 @@ test('CR127 room Workbench transfers one available staff while preserving a carr
  }
 });
 
+const catalogueCrafting=[
+ {id:'CR003',site:['L000','Stonebrook'],tool:'Forge',profession:'Blacksmithing',tier:'I',
+  unlock:'None',materials:[['LT031',2],['LT041',1]],result:'EQ014',gold:12,discount:0},
+ {id:'CR127',site:['L088','Ironhaven'],tool:'Workbench',profession:'Woodworking',tier:'I',
+  unlock:'None',materials:[['LT041',2],['LT057',1]],result:'EQ061',gold:10,discount:0},
+ {id:'CR149',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'III',
+  unlock:'Crafting Tier III',materials:[['LT036',2],['LT034',1]],result:'LT098',gold:18,discount:5},
+];
+
+function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false}={}){
+ const game=fixture(),[siteId,siteName]=spec.site;
+ if(spec.id==='CR003'){
+  const completed={quest:'Q003',day:1,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:2,questStatus:{Q003:'Completed'},
+   history:[completed],lastQuestOutcome:completed});
+ }
+ if(!modern){
+  delete game.campaign.masterworksDowntime1061;
+  delete game.campaign.masterworksDowntimeAuthority1061;
+ }
+ game.campaign.serviceAccess={[siteId]:true,L094:true};
+ game.campaign.professionMastery3280=spec.tier==='III'?{Blacksmithing:4}:{};
+ game.tiles={'0,0':{id:offsite?'L094':siteId,name:offsite?'Stonegate Pass':siteName,revealed:true,enemies:[]}};
+ game.actions=1;
+ Object.assign(game.lyra,{x:0,actions:1});
+ const materials=spec.materials.map(([id,qty])=>item(id,qty));
+ game.inventory={Aldric:structuredClone(materials),Lyra:structuredClone(materials)};
+ game.lootDiscard=['LT015'];
+ game.lootDeck=spec.id==='CR149'?['LT039','LT098','LT015']:['LT039'];
+ game.equipmentDecks=spec.id==='CR149'?{Common:['EQ001']}:
+  noStock?{Uncommon:['EQ089']}:{Common:['EQ001',spec.result],Uncommon:['EQ089']};
+ return game;
+}
+
+for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room craft pays its printed costs and finite stock once`,
+ {timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-printed-recipe-room-')),players=[];
+ let host;
+ try{
+  const game=catalogueCraftingFixture(spec),port=await reservePort(),file=path.join(dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
+  players.push(aldric,lyra);
+  const recipe=legacy.recipe(spec.id),opening=(await lyra.state()).data.game;
+  assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId,recipe.unlock],
+   [spec.profession,spec.tier,spec.tool,2,spec.gold,spec.result,spec.unlock]);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),spec.materials);
+  const token=legacy.token(opening);
+  const command={id:`ordinary-craft-${spec.id}`,token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id};
+  const withoutActivity=await aldric.command(command);
+  assert.equal(withoutActivity.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(withoutActivity.data.reason,/Choose Craft/);
+  for(const actor of [aldric,lyra]){
+   const choice=await actor.command({id:actor===aldric?'choose-craft-aldric':'choose-craft-lyra',token,op:'ACTIVITY',type:'Craft'});
+   assert.equal(choice.type,'DOWNTIME_COMMAND_ACK',choice.data.reason);
+  }
+  assert.match((await lyra.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  const before=(await lyra.state()).data.game;
+  const price=spec.gold-spec.discount;
+  const failedQuotes=[
+   [trial=>{trial.campaign.downtime=false;},/Campaign Downtime/],
+   [trial=>{trial.campaign.facilityChanges={[spec.site[0]]:{disabled:[spec.tool]}};},new RegExp('Requires '+spec.tool)],
+   [trial=>{trial.inventory.Aldric[0].qty--;},/Missing/],
+   [trial=>{trial.gold=price-1;},/Gold/],
+  ];
+  if(spec.id==='CR149')failedQuotes.push([trial=>{trial.campaign.professionMastery3280.Blacksmithing=3;},/Blacksmithing Tier III/]);
+  for(const [mutate,error] of failedQuotes){
+   const trial=structuredClone(before);
+   mutate(trial);
+   const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric',spec.id).error,error);
+   assert.deepEqual(trial,unchanged);
+  }
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await aldric.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await lyra.state()).data.game,before);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await aldric.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,price);
+  assert.equal(accepted.data.result.forgeDiscount??0,spec.discount);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),spec.materials);
+  const peer=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
+  const empty=await lyra.command({...command,id:'second-hero-no-stock'});
+  assert.equal(empty.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(empty.data.reason,spec.id==='CR149'?/party already has the only printed Gold Ingot/:/available/);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',aldric.token);
+  players.push(rejoined);
+  const retry=await rejoined.command(command);
+  assert.equal(retry.data.duplicate,true);
+  assert.deepEqual(retry.data.result,accepted.data.result);
+  const availableKind=spec.id==='CR149'?'loot':'equipment';
+  const output={key:availableKind+':'+spec.result,kind:availableKind,id:spec.result,qty:1};
+  for(const after of [peer.data.game,(await rejoined.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   assert.equal(after.gold,before.gold-price);
+   assert.equal(after.actions,before.actions);
+   assert.equal(after.lyra.actions,before.lyra.actions);
+   assert.deepEqual(after.equipped,before.equipped);
+   assert.deepEqual(after.inventory.Aldric,[output]);
+   assert.deepEqual(after.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(after.lootDiscard,['LT015',...spec.materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
+   assert.deepEqual(after.lootDeck,before.lootDeck.filter(id=>id!==spec.result));
+   assert.deepEqual(after.equipmentDecks.Common,before.equipmentDecks.Common.filter(id=>id!==spec.result));
+   assert.deepEqual(after.equipmentDecks.Uncommon,before.equipmentDecks.Uncommon);
+  }
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+for(const spec of catalogueCrafting.slice(0,2))for(const [label,conditions,error] of [
+ ['legacy off-site',{modern:false,offsite:true},/Requires (Forge|Workbench)/],
+ ['modern missing rarity stock',{noStock:true},/available/],
+])test(`${spec.id} catalogue room refuses ${label} without spending`,{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-catalogue-craft-denied-'));
+ let host,actor;
+ try{
+  const game=catalogueCraftingFixture(spec,conditions),file=path.join(dir,room+'.json'),port=await reservePort();
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  actor=await connect(port,'Aldric');
+  const before=(await actor.state()).data.game,token=legacy.token(before);
+  const choice=await actor.command({id:'choose-craft',token,op:'ACTIVITY',type:'Craft'});
+  assert.equal(choice.type,'DOWNTIME_COMMAND_ACK',choice.data.reason);
+  const chosen=await actor.state();
+  const response=await actor.command({id:'ineligible-craft',token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id});
+  assert.equal(response.type,'DOWNTIME_COMMAND_REJECTED',JSON.stringify(response.data.result));
+  assert.match(response.data.reason,error);
+  assert.deepEqual((await actor.state()).data.game,chosen.data.game);
+  assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).state.game,chosen.data.game);
+ }finally{
+  actor?.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed save', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-bronze-caltrops-room-'));
  const players = [];

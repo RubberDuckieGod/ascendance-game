@@ -377,3 +377,70 @@ test('Create Opening resolves the Stealth draw when Ward prevents Exposed and ca
  assert.equal(R.playCard(empty.g,'Lyra',empty.args).drawn,0);
  assert.equal(empty.g.lyraDiscard[0].uid,empty.card.uid);
 });
+
+function rallyGame(){
+ const g=game(),card={id:'H001-012',uid:'physical-rally',name:'Rally',cost:1};
+ Object.assign(g,{activeHero:'Aldric',partyHeroes:['Aldric','Lyra','Elara','Rowan'],
+  actions:3,lyra:{x:0,y:0,hp:8,actions:0,conditions:['Stunned']},heroHand:[card],heroDiscard:[]});
+ g.heroRuntimeStates.Rowan={x:1,y:0,hp:10,actions:0,conditions:[]};
+ return {g,card,args:{cardId:card.id,cardUid:card.uid,targets:['Lyra','Elara']}};
+}
+
+test('Rally pays once to cleanse a Stunned recipient instead of inspiring her, and expires only its own Inspired at Aldric’s start',()=>{
+ const {g,card,args}=rallyGame(),elara=g.heroRuntimeStates.Elara;
+ S.recordApplication(g.lyra,'Stunned',{source:'prior-stun',round:1});
+ assert.deepEqual(R.rallyTargets(g),['Aldric','Lyra','Elara']);
+ const result=R.playCard(g,'Aldric',args);
+ assert.deepEqual(result.effects,[{hero:'Lyra',removed:'Stunned'},{hero:'Elara',inspired:true}]);
+ assert.equal(g.actions,2);assert.deepEqual(g.heroHand,[]);assert.deepEqual(g.heroDiscard,[card]);
+ assert.equal(S.has(g.lyra,'Stunned'),false);assert.equal(S.has(g.lyra,'Inspired'),false);
+ assert.equal(g.lyra.statusDurations33628.Stunned,undefined);
+ assert.equal(S.has(elara,'Inspired'),true);assert.equal(S.has(g,'Inspired'),false);
+ assert.equal(S.has(g.heroRuntimeStates.Rowan,'Inspired'),false);
+ const loaded=JSON.parse(JSON.stringify(g));
+ S.heroStart(loaded,'Elara',{token:'recipient-start'});
+ assert.equal(S.has(loaded.heroRuntimeStates.Elara,'Inspired'),true);
+ S.heroStart(loaded,'Aldric',{token:'aldric-start'});
+ assert.equal(S.has(loaded.heroRuntimeStates.Elara,'Inspired'),false);
+ assert.ok(R.playCard(loaded,'Aldric',args).error);
+});
+
+test('Rally allows one Hero, preserves earlier independent Inspired and never inspires a Stunned target instead of cleansing',()=>{
+ const {g,args}=rallyGame(),elara=g.heroRuntimeStates.Elara;
+ elara.conditions=['Inspired'];elara.inspired=true;
+ S.recordApplication(elara,'Inspired',{source:'prior-inspiration',round:1});
+ assert.deepEqual(R.playCard(g,'Aldric',{...args,targets:['Elara']}).effects,[{hero:'Elara',inspired:true}]);
+ assert.equal(S.has(g.lyra,'Stunned'),true);
+ S.heroStart(g,'Aldric',{token:'first-start'});
+ assert.equal(S.has(elara,'Inspired'),true);assert.equal(elara.statusDurations33628.Inspired.sources[0].source,'prior-inspiration');
+ const next=rallyGame();next.g.lyra.conditions=['Stunned','Inspired'];next.g.lyra.inspired=true;
+ assert.deepEqual(R.playCard(next.g,'Aldric',{...next.args,targets:['Lyra','Aldric']}).effects,
+  [{hero:'Lyra',removed:'Stunned'},{hero:'Aldric',inspired:true}]);
+ assert.equal(S.has(next.g.lyra,'Inspired'),true);assert.equal(next.g.lyra.statusDurations33628?.Inspired,undefined);
+ assert.equal(S.has(next.g,'Inspired'),true);
+});
+
+test('Rally keeps the held copy, Actions and all recipients unchanged for invalid targets or an ineligible owner',()=>{
+ for(const update of [
+  (_,args)=>{args.targets=[]},(_,args)=>{args.targets=['Lyra','Lyra']},(_,args)=>{args.targets=['Aldric','Elara','Lyra']},
+  (_,args)=>{args.targets=['Lyra','Rowan']},(_,args)=>{args.cardUid='wrong-copy'},
+  g=>{g.lyra.hp=0},g=>{g.activeHero='Lyra'},g=>{g.attackOnlyActions=3},
+ ]){
+  const {g,args}=rallyGame();update(g,args);const snapshot=structuredClone(g);
+  assert.ok(R.playCard(g,'Aldric',args).error);assert.deepEqual(g,snapshot);
+ }
+});
+
+test('Rally keeps the legacy Attack flag backed by its live source at Round rollover until Aldric actually starts',()=>{
+ const {g,args}=rallyGame();
+ assert.equal(S.rallyInspiration(g),false);
+ assert.ok(R.playCard(g,'Aldric',{...args,targets:['Aldric']}).effects[0].inspired);
+ g.round++;g.activeHero='Lyra';
+ g.inspired=S.rallyInspiration(g);
+ assert.equal(g.inspired,true);
+ S.heroStart(g,'Lyra',{token:'round-two-lyra'});assert.equal(S.rallyInspiration(g),true);
+ S.heroStart(g,'Aldric',{token:'round-two-aldric'});
+ assert.equal(S.rallyInspiration(g),false);assert.equal(g.inspired,false);
+ g.conditions=['Inspired'];S.recordApplication(g,'Inspired',{source:'different-card'});
+ assert.equal(S.rallyInspiration(g),false);
+});

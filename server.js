@@ -8121,6 +8121,14 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const recoveryChoice=cmd.searchRecoveryChoice1061;
  if(recoverySearch&&!searchRecovery1061.choices(g,hero,searchId).includes(recoveryChoice))
   return {error:'Choose an available benefit for the searching Hero.'};
+ const rations=recoverySearch&&searchId===searchRecovery1061.rationsId;
+ if(rations){
+  if(!p.discardedRations1061){
+   searchRecovery1061.openRations(g,p);
+   return {changed:true,pending:clone3301(p),discardedRationsOffered1061:true};
+  }
+  if(searchRecovery1061.rationsOutstanding(g,p).length)return {error:'Each participating Hero may choose a share of the rations or decline.'};
+ }
  const grantsShortcut=!cancel&&!manifest&&searchId===searchShortcut1061.cardId;
  if(grantsShortcut&&(p.hero!==hero||p.round!==Number(g.round||1)||!searchShortcut1061.eligible(searchSite)||
     tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&
@@ -8292,8 +8300,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
  }
  if(manifest)locationQuest33627.claimQ002Manifest(g,tile);
- const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>searchRecovery1061.settle(g,hero,searchId,recoveryChoice,
-  {random:()=>crypto.randomInt(0,0x100000000)/0x100000000})):null;
+ const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>rations?
+  searchRecovery1061.shareRations(g,p.tileKey,p.discardedRations1061.answers):
+  searchRecovery1061.settle(g,hero,searchId,recoveryChoice,{random:()=>crypto.randomInt(0,0x100000000)/0x100000000})):null;
  if(recoveryReward?.error)return recoveryReward;
  if(recoveryReward){
   const cabinLoot=searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count));
@@ -9367,7 +9376,7 @@ wss.on('connection',ws=>{
    const veteransResolve=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H001-018';
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
-   const createOpening=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H002-013';
+   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013'].includes(cmd.cardId);
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&typeof cmd.cardId==='string'&&
     !!healingSummons33627.CARDS[cmd.cardId]?.benefit;
@@ -9512,16 +9521,17 @@ wss.on('connection',ws=>{
    if(!citadelAnswer&&!holdLineChoice&&!equipmentMovementChoice&&!fv&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!finishFinale1061&&!beastRewardClaim&&statusRules33627.has(statusRules33627.body(g,hero),'Stunned')&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Stunned Heroes cannot perform Actions.');return}
    if(!citadelAnswer&&g.mechanics33621?.heroes?.[hero]?.rapidPendingId&&!tidalPullChoice&&!arcLightningChoice&&cmd.op!=='FINISH_RAPID'){reject('Finish the pending Rapid Fire action first.');return}
    if(cmd.op==='COMMAND_BONE_SERVANT'&&(resourceRollPending1058(g)||t.pendingByHero?.[hero])){reject('Resolve the current effect before commanding a Servant.');return}
+   const raiseBoneServant=cmd.op==='PLAY_RAISE_BONE_SERVANT_1071';
    const graveRecall=cmd.op==='PLAY_GRAVE_RECALL_1071';
    const servantAssault=cmd.op==='PLAY_SERVANT_ASSAULT_1071';
-   if((graveRecall||servantAssault)&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||
+   if((raiseBoneServant||graveRecall||servantAssault)&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||
       r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before playing this Servant card.');return}
    if((smokeBomb1061||useLighting||useWhetstone1061||prepareFletching||prepareOil||useWargSalve||placeEntryLoot1061||damageConsumable1089||cmd.op==='ROPE_GRAPNEL_1061')&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using this consumable.');return}
    if(veteransResolve&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){
     reject('Resolve the current effect before playing Veteran’s Resolve.');return;
    }
    if(cleansingSmoke&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before playing Cleansing Smoke.');return}
-   if(createOpening&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using Create Opening.');return}
+   if(playLocalSupport&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using this support card.');return}
    if(perfectForm1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using Perfect Form.');return}
    if((startFinale1061||continueFinale1061)&&(resourceRollPending1058(g)||startFinale1061&&t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using Perfect Finale.');return}
    if((playMoveCard||chooseMoveBenefit)&&(resourceRollPending1058(g)||playMoveCard&&t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before continuing this movement card.');return}
@@ -9542,7 +9552,7 @@ wss.on('connection',ws=>{
    const spiritCourtChoice=fv&&cmd.feature==='L129'&&cmd.action==='pick'?
     String(g.firstVisit1061?.entries?.L129?.pending?.choices?.[cmd.indices?.[0]]||''):'';
    const runicFirstVisit=spiritCourtChoice.startsWith('craft-rune:'),rosaryFirstVisit=spiritCourtChoice==='craft:CR061';
-   const mechanicsBaseline1061=graveRecall||servantAssault||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedCountermeasure||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||createOpening||playMoveCard||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=raiseBoneServant||graveRecall||servantAssault||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedCountermeasure||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
      ...(forcedCountermeasure||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
@@ -10050,7 +10060,7 @@ wss.on('connection',ws=>{
      result=battlefield1071.playHoldLine(trial,hero,{cardUid:cmd.cardUid,turnHero:t.turnHero,pending});
     }else if(cmd.op==='PLAY_TOTEM_1071'){
      result=battlefield1071.playTotem(trial,hero,{cardUid:cmd.cardUid,pieceId:cmd.pieceId,turnHero:t.turnHero,pending:!!t.pendingByHero[hero]||!!resourceRollPending1058(g)},{actor:hero,commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
-    }else if(graveRecall){
+    }else if(raiseBoneServant||graveRecall){
      result=mechanics33621.action(trial,hero,cmd.op,{cardUid:cmd.cardUid,pieceId:cmd.pieceId,turnHero:t.turnHero});
     }else if(lightBeacon){
      result=t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||resourceRollPending1058(g)||firstVisit1061.blocking(g,hero)?
@@ -10216,9 +10226,10 @@ wss.on('connection',ws=>{
     Object.assign(r,mechanicsBaseline1061);
     if(lightBeacon){reject('The Beacon Action could not be saved. Retry the same action.');return}
     if(ballistaObjectAttack){reject('The Arcane Ballista object Attack could not be saved. Retry the same action.');return}
-    if(createOpening){reject('Create Opening could not be saved. Retry the same card.');return}
+    if(playLocalSupport){reject(`${healingSummons33627.CARDS[cmd.cardId].name} could not be saved. Retry the same card.`);return}
     if(playMoveCard||chooseMoveBenefit){reject('The movement card could not be saved. Retry the same action.');return}
     if(playAldricHoldLine||holdLineChoice){reject('Hold the Line could not be saved. Retry the same action.');return}
+    if(raiseBoneServant){reject('Raise Bone Servant could not be saved. Retry the same action.');return}
     if(graveRecall){reject('Grave Recall could not be saved. Retry the same action.');return}
     if(servantAssault){reject('Servant Assault could not be saved. Retry the same action.');return}
     if(miraBallistaPlay){reject('The Arcane Ballista card payment could not be saved. Retry the same card.');return}
@@ -11647,6 +11658,22 @@ wss.on('connection',ws=>{
     send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,exploration:explorationPublic3305(r)}});
     broadcastExploration3305(r,rn,{reason:'hazard-owner-choice',by:hero});return;
    }
+   if(op===searchRecovery1061.rationsOp){
+    const actor=String(cmd.searchActor||''),asked=r.explorePending3305[actor];
+    const active=asked?.source==='Weathered Headstone'||t?.turnHero===actor;
+    if(!ws.rejoinToken3321||asked?.hero!==actor||!active||asked.round!==round||
+       !searchRecovery1061.rationsOutstanding(g,asked).includes(hero)){
+     reject('Only a participating Hero may choose their share of the current Discarded Rations.');return;
+    }
+    const before=scoutRoomBaseline1061(r);
+    if(!searchRecovery1061.answerRations(g,asked,hero,cmd[searchRecovery1061.tokenKey],cmd.choice)){
+     reject('Choose whether to recover from the current Discarded Rations.');return;
+    }
+    rememberExploreCommand3305(r,id);bumpExplore3305(r);
+    if(!saveRoomState(rn,r.latestState)){Object.assign(r,before);reject('The Discarded Rations choice could not be saved. Retry the same choice.');return;}
+    send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});
+    broadcastExploration3305(r,rn,{reason:'discarded-rations-answer',by:hero});return;
+   }
    const headstoneSearchResolution=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&pending.source==='Weathered Headstone';
    if(!revealReceipt33627&&!fvEntry1063&&!tomeChoice&&!crossingFollowUp&&!crossingFollowUpOwned&&!headstoneSearchResolution&&t?.turnHero!==hero){reject(t?.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before Exploring, Searching, or resolving a Hero-phase exploration action.");return}
    if(!revealReceipt33627&&!(undertowContinue&&undertow?.actor===hero)&&heroDefeated3300(g,hero)){if(t){t.actions[hero]=0;setHeroActions3300(g,hero,0)}reject('Downed Heroes cannot Explore, Search, or resolve Hero-phase exploration actions.');return}
@@ -11888,7 +11915,7 @@ wss.on('connection',ws=>{
     if(entry&&entry.tileKey===entryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:entryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
    }
    if(result?.changed&&!pendingBefore33010?.free&&r.explorePending3305?.[hero]!==pendingBefore33010){
-    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
+    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!result?.discardedRationsOffered1061&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
     if(op==='EXPLORE_PLACE'&&pendingBefore33010?.kind==='explore')kaelSequence1061.record(gameFromRoom3300(r),hero,'Explore');
    }
    let turnChanged33010=!!result?.entryPendingChanged;

@@ -338,3 +338,52 @@ test('Room Create Opening commits one paid local Exposed and its Stealth draw ac
  refused(await play(returning,'fresh-replay'),'MECHANICS_COMMAND');
  assert.deepEqual(read(await returning.game()),final);
 });
+
+test('Room Rally pays an exact card for two selected same-Location Heroes, saves Stunned removal and Inspired, and rejects replay',{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-paid-rally-')),room='PAID-RALLY-ROOM';
+ const file=path.join(dir,room+'.json'),players=[];
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),id='H001-012',uid='first-physical-rally';
+ const makeCard=uid=>({id,uid,name:'Rally',category:'Support',speed:'Action',cost:1});
+ setup.heroHand=[makeCard(uid),makeCard('second-physical-rally')];setup.lyra.conditions=['Stunned'];
+ S.recordApplication(setup.lyra,'Stunned',{source:'test-stun',round:1});
+ setup.partyHeroes.push('Seraphine');
+ setup.seraphine={x:1,y:0,hp:10,actions:0,conditions:[]};
+ setup.equipped.Seraphine={Accessory:[]};setup.inventory.Seraphine=[];
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const owner=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');players.push(owner,peer);
+ const use=(socket,key,args={})=>socket.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{
+  id:key,cardId:id,cardUid:uid,targets:['Lyra','Aldric'],...args});
+ const read=g=>({actions:g.actions,hand:g.heroHand.map(c=>c.uid),discard:g.heroDiscard.map(c=>c.uid),
+  stun:S.has(g.lyra,'Stunned'),stunDate:g.lyra.statusDurations33628?.Stunned?.round||null,inspired:S.has(g,'Inspired'),
+  empowered:S.has(g.lyra,'Inspired'),outside:S.has(g.seraphine,'Inspired')});
+ const an=await owner.game(),before=read(an);
+ refused(await use(peer,'borrow-rally',{hero:'Aldric'}),'MECHANICS_COMMAND');
+ refused(await use(owner,'remote-rally',{targets:['Lyra','Seraphine']}),'MECHANICS_COMMAND');
+ refused(await use(owner,'duplicate-target',{targets:['Lyra','Lyra']}),'MECHANICS_COMMAND');
+ refused(await use(owner,'third-target',{targets:['Lyra','Aldric','Seraphine']}),'MECHANICS_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await use(owner,'paid-rally'),'MECHANICS_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual(read(await peer.game()),before);
+ const result=accepted(await use(owner,'paid-rally'),'MECHANICS_COMMAND');
+ assert.deepEqual(result.effects,[{hero:'Lyra',removed:'Stunned'},{hero:'Aldric',inspired:true}]);
+ const applied={...before,actions:2,hand:['second-physical-rally'],discard:[uid],stun:false,stunDate:null,inspired:true};
+ assert.deepEqual(read(await peer.game()),applied);
+ const disconnected=players.map(c=>once(c.ws,'close'));
+ players.forEach(c=>c.ws.terminate());await Promise.all(disconnected);
+ await stop(host);host=await launch(port,dir);
+ const returning=await connect(port,room,'Aldric',owner.token);players.push(returning);
+ const resumed=await returning.game();assert.deepEqual(read(resumed),applied);
+ if(resumed.roomAuthority3300.turnHero!=='Aldric')accepted(await returning.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+ assert.deepEqual(read(await returning.game()),applied);
+ assert.equal((await use(returning,'paid-rally')).data.duplicate,true);
+ refused(await use(returning,'same-copy-again'),'MECHANICS_COMMAND');
+ const second=accepted(await use(returning,'second-rally',{cardUid:'second-physical-rally',targets:['Lyra']}),'MECHANICS_COMMAND');
+ assert.deepEqual(second.effects,[{hero:'Lyra',inspired:true}]);
+ const done={...applied,actions:1,hand:[],discard:[uid,'second-physical-rally'],empowered:true};
+ assert.deepEqual(read(await returning.game()),done);
+ assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),done);
+});

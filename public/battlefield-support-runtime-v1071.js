@@ -39,7 +39,8 @@ async function play(card,h){
  pending=true;
  try{
   const op=card.id==='H001-008'?R.holdLineOp:h==='Aldric'?'PLAY_UNYIELDING_STAND_1071':
-   card.id==='H014-014'?'PLAY_GRAVE_RECALL_1071':card.id==='H014-005'?'PLAY_SERVANT_ASSAULT_1071':'PLAY_TOTEM_1071';
+   card.id==='H014-009'?'PLAY_RAISE_BONE_SERVANT_1071':card.id==='H014-014'?'PLAY_GRAVE_RECALL_1071':
+   card.id==='H014-005'?'PLAY_SERVANT_ASSAULT_1071':'PLAY_TOTEM_1071';
   const result=await globalThis.ascMechanics33621.command(op,args,h);
   if(!result?.error&&h==='Asha')await globalThis.ascHealingSummons33627?.resolvePassives?.(h);
   return result;
@@ -54,7 +55,7 @@ function install(){
  const beforeA=window.playHandCard;window.playHandCard=function(card){return ['H001-008','H001-011'].includes(card?.id)?play(card,'Aldric'):beforeA.apply(this,arguments)};
  const beforeE=window.playExtraCard;window.playExtraCard=function(card){
   const hero=controlledHero();
-  if(hero==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)||hero==='Mordren'&&['H014-005','H014-014'].includes(card?.id))
+  if(hero==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)||hero==='Mordren'&&['H014-005','H014-009','H014-014'].includes(card?.id))
    return play(card,hero);
   return beforeE.apply(this,arguments);
  };

@@ -14354,6 +14354,58 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} verifies the original ${la
  assert.deepEqual(starterUsed(restored,hero,weapon),receipt);
 });
 
+test('H014-009 Raise Bone Servant saves a new exact piece and card together, with a safe retry',async()=>{
+ const battlefield=require('../public/battlefield-support-v1071.js');
+ const cards=['first','second'].map(copyId=>({id:'H014-009',name:'Raise Bone Servant',uid:`mordren-raise-${copyId}`,
+  cost:1,speed:'Action',category:'Support',target:'Self',range:'Your Location'}));
+ const {a,b,name}=await room('E001',{owner:'Mordren',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mordren','Aldric'];g.activeHero='Mordren';g.levels.Mordren=2;
+  g.heroRuntimeStates={Mordren:{hp:8,maxHp:8,x:1,y:0,actions:3,conditions:[],hand:copy(cards),deck:[],discard:[]}};
+  g.equipped.Mordren={Weapon:null,Accessory:[]};g.inventory.Mordren=[];
+  assert.ok(battlefield.place(g,'0,0'));
+  assert.equal(battlefield.damage(g,battlefield.pieces(g)[0].id,1).hp,1);
+ }});
+ const before=(await b.canonical()).data.game;
+ const [existing]=battlefield.pieces(before);
+ const view=game=>({actions:S.body(game,'Mordren').actions,hand:S.body(game,'Mordren').hand.map(row=>row.uid),
+  discard:S.body(game,'Mordren').discard.map(row=>row.uid),bySite:game.asc329.bone,sequence:game.boneServantSequence1071,
+  pieces:battlefield.pieces(game).map(({id,locationKey,hp,armor})=>[id,locationKey,hp,armor])});
+ const op='PLAY_RAISE_BONE_SERVANT_1071';
+ const args={id:'raise-bone-once',cardUid:cards[1].uid,locationKey:'0,0'};
+ for(const [player,patch] of [[b,{}],[a,{cardUid:'not-in-hand'}]]){
+  const refused=await player.rpc('MECHANICS_COMMAND',op,{...args,...patch,id:`invalid-raise-${++commandSerial}`});
+  assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const refused=await a.rpc('MECHANICS_COMMAND',op,args);
+  assert.match(refused.data.reason,/could not be saved/);
+  assert.deepEqual(view((await a.canonical()).data.game),view(before));
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),view(before));
+ }finally{fs.rmdirSync(blocker)}
+ const commit=await a.rpc('MECHANICS_COMMAND',op,args);
+ assert.equal(commit.type,'MECHANICS_COMMAND_ACK',commit.data.reason);
+ const pieceId=`HCP-BONE-1071-${before.boneServantSequence1071+1}`;
+ assert.deepEqual(commit.data.result,{cardId:cards[1].id,cost:1,pieceId,locationKey:'1,0'});
+ const expected={actions:2,hand:[cards[0].uid],discard:[cards[1].uid],bySite:{'0,0':1,'1,0':1},
+  sequence:before.boneServantSequence1071+1,pieces:[[existing.id,'0,0',1,0],[pieceId,'1,0',2,0]]};
+ const duplicate=await a.rpc('MECHANICS_COMMAND',op,args);
+ assert.equal(duplicate.data.duplicate,true);
+ const capped=await a.rpc('MECHANICS_COMMAND',op,{id:'raise-bone-at-cap',cardUid:cards[0].uid});
+ assert.match(capped.data.reason,/maximum \(2\)/);
+ assert.deepEqual(view((await a.canonical()).data.game),expected);
+ assert.deepEqual(view((await b.canonical()).data.game),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,'Mordren');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+});
+
 test('H014-014 Grave Recall moves the exact wounded Servant and saves one paid card',async()=>{
  const battlefield=require('../public/battlefield-support-v1071.js');
  const card={id:'H014-014',name:'Grave Recall',uid:'mordren-exact-grave-recall',cost:1,speed:'Action',
