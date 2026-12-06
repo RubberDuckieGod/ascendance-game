@@ -266,6 +266,47 @@ async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
 
+test('Room: H010-013 Tactical Upgrade names its ally and preserves the held card on Cancel',async({browser},info)=>{
+ const room=await setup(browser,{party:['Mira','Rowan'],actor:'Mira',cards:{Mira:['H010-013','H010-013']}},true);
+ const [owner,peer]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss();});
+ }
+ const read=game=>{
+  const {Mira,Rowan}=game.heroRuntimeStates;
+  return {actions:Mira.actions,hand:Mira.hand.map(card=>card.uid),discard:Mira.discard.map(card=>card.uid),
+   actorBonus:Number(Mira.nextAttackBonus||0),allyBonus:Number(Rowan.nextAttackBonus||0)};
+ };
+ const view=page=>page.evaluate(source=>(0,eval)(`(${source})`)(g),read.toString());
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Tactical Upgrade · 1',exact:true});
+ const picker=owner.getByRole('dialog',{name:'Tactical Upgrade',exact:true});
+ try{
+  const before=read(await canonical(owner));
+  expect(before).toMatchObject({actions:3,discard:[],actorBonus:0,allyBonus:0});
+  expect(before.hand).toHaveLength(2);
+  await expect(card).toHaveCount(2);
+  await card.first().click();
+  await expect(picker.getByRole('button',{name:'Mira Gearwright',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Rowan Greenward',exact:true})).toBeVisible();
+  await expect(peer.getByRole('dialog',{name:'Tactical Upgrade',exact:true})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect.poll(()=>view(owner)).toEqual(before);
+  expect(read(await canonical(peer))).toEqual(before);
+  await card.first().click();
+  await picker.getByRole('button',{name:'Rowan Greenward',exact:true}).click();
+  const expected={...before,actions:before.actions-1,hand:[before.hand[1]],discard:[before.hand[0]],allyBonus:2};
+  for(const page of room.pages){
+   await expect.poll(()=>view(page)).toEqual(expected);
+   await expect.poll(()=>page.evaluate(()=>ascRoomTurn33618.state()?.actions.Mira)).toBe(expected.actions);
+  }
+  const saved=read(await canonical(owner));
+  expect(saved).toEqual(expected);
+  expect(dialogs).toEqual([]);
+  await info.attach('tactical-upgrade-room-choice',{body:JSON.stringify({before,after:saved}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])test(`EQ107 ${multi?'room':'solo'} native Vanguard follows a paid Move and one Basic`,async({browser},info)=>{
  const hero='Lyra',belt='EQ107';
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,heroes:{Aldric:{key:'3,0'}},

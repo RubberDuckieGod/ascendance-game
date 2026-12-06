@@ -70,7 +70,8 @@ function prepareOrdinaryKael({cardId,online}){
  if(selected?.cost!==2)throw Error('Expected the printed two-Action card.');
  body.actions=3;
  body.hand=[{...selected,uid:'physical-ordinary-kael-card'}];
- const enemy=(name)=>({...encounterEnemy320('E001'),name,hp:60,max:60,maxHp:60,armor:0,conditions:[]});
+ const armor=cardId==='H009-006'?3:0;
+ const enemy=(name)=>({...encounterEnemy320('E001'),name,hp:60,max:60,maxHp:60,armor,conditions:[]});
  Object.assign(origin,{edges:{E:true},revealed:true,revealResolved:true,firstVisitUsed:true,
   enemies:[enemy('First local Raider'),enemy('Second local Raider')]});
  const outside=LOCS.find(tile=>tile.id==='L003');
@@ -82,7 +83,7 @@ function prepareOrdinaryKael({cardId,online}){
  render();
  const save=serializableGameState();
  if(online)save.adventureStarted32723=true;
- return {save,attack:extraAttack('Kael'),cost:selected.cost};
+ return {save,attack:extraAttack('Kael'),cost:selected.cost,armor};
 }
 
 function ordinaryKaelState(game=g){
@@ -96,6 +97,7 @@ function ordinaryKaelState(game=g){
 
 for(const online of [false,true])for(const scenario of [
  {id:'H009-004',name:'Twin Strike',targets:['Second local Raider','Second local Raider']},
+ {id:'H009-006',name:'Dragon Fist',targets:['Second local Raider'],named:true},
  {id:'H009-007',name:'Cyclone Kick',targets:['First local Raider','Second local Raider']},
 ])test(`${scenario.id} pays and resolves ${scenario.name} without Perfect Form in ${online?'two clients':'solo'}`,async({page,browser},info)=>{
  test.setTimeout(65000);
@@ -103,14 +105,16 @@ for(const online of [false,true])for(const scenario of [
  const actors=[page,peer].filter(Boolean),code='ORDINARYKAEL'+randomUUID().slice(0,18).toUpperCase();
  const read=client=>client.evaluate(ordinaryKaelState);
  let acceptTwin=false;
+ const nativePrompts=[];
  page.on('dialog',dialog=>{
+  nativePrompts.push(dialog.message());
   const choice=dialog.message().match(/^\s*(\d+)\. Second local Raider\b/m)?.[1];
   return dialog.type()==='prompt'&&acceptTwin&&choice?dialog.accept(choice):dialog.dismiss();
  });
  try{
   await Promise.all(actors.map(open));
   await page.evaluate(prepare,online);
-  const {save,attack,cost}=await page.evaluate(prepareOrdinaryKael,{cardId:scenario.id,online});
+  const {save,attack,cost,armor}=await page.evaluate(prepareOrdinaryKael,{cardId:scenario.id,online});
   const file=path.join(server.directory,code+'.json');
   if(peer){fs.writeFileSync(file,JSON.stringify({room:code,state:save}));await connect(page,code,'Kael');await connect(peer,code,'Aldric')}
   await page.evaluate(()=>{
@@ -131,12 +135,25 @@ for(const online of [false,true])for(const scenario of [
    expect(await page.evaluate(()=>ordinaryKaelHits)).toEqual([]);
    acceptTwin=true;
   }
+  const targetChoice=page.getByRole('dialog',{name:'Dragon Fist: choose an Enemy',exact:true});
+  if(scenario.named){
+   await clickCard(page,scenario.name);
+   await expect(targetChoice.getByRole('button',{name:'First local Raider',exact:true})).toBeVisible();
+   await expect(targetChoice.getByRole('button',{name:'Adjacent Raider',exact:true})).toHaveCount(0);
+   await targetChoice.getByRole('button',{name:'Cancel',exact:true}).click();
+   await expect(targetChoice).toHaveCount(0);
+   expect(await read(page)).toEqual(prior);
+   expect(await page.evaluate(()=>ordinaryKaelHits)).toEqual([]);
+  }
   await clickCard(page,scenario.name);
+  if(scenario.named)await targetChoice.getByRole('button',{name:'Second local Raider',exact:true}).click();
+  const damage=scenario.named?attack+2-Math.max(0,armor-2):attack;
   const expected={...prior,actions:3-cost,hand:[],discard:['physical-ordinary-kael-card'],hp:{...prior.hp}};
-  for(const target of scenario.targets)expected.hp[target]-=attack;
+  for(const target of scenario.targets)expected.hp[target]-=damage;
   for(const client of actors)await expect.poll(()=>read(client)).toEqual(expected);
   const hits=await page.evaluate(()=>ordinaryKaelHits);
-  expect(hits).toEqual(scenario.targets.map(target=>({card:scenario.id,uid:'physical-ordinary-kael-card',target,damage:attack})));
+  expect(hits).toEqual(scenario.targets.map(target=>({card:scenario.id,uid:'physical-ordinary-kael-card',target,damage})));
+  if(scenario.named)expect(nativePrompts).toEqual([]);
   if(peer){
    const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
    expect(await page.evaluate(ordinaryKaelState,disk)).toEqual(expected);

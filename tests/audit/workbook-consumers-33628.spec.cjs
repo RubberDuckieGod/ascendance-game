@@ -3,7 +3,9 @@ const ref=JSON.parse(fs.readFileSync(path.join(__dirname,'../../audit/workbook-r
 async function open(page){page.on('dialog',d=>d.message().includes(': choose Enemy ')?d.accept('1'):d.dismiss());await page.goto('/',{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascWorkbookParity33628?.ready&&window.ascEnemyRuntime1074?.ready())}
 test('all 323 card definitions use the workbook copy counts, costs and printed targets',async({page})=>{
  await open(page);const actual=await page.evaluate(()=>[...ALDRIC_CARDS,...LYRA_CARDS,...SERAPHINE_CARDS,...Object.values(HERO_RUNTIME_CARDS).flat()].map(c=>({id:c.id,copies:c.copies,cost:c.cost,target:c.target})));
- const expected=ref.sheets['Hero Deck Cards'].map(r=>({id:r['Card ID'],copies:r.Copies,cost:r.Cost,target:r.Target}));expect(actual.sort((a,b)=>a.id.localeCompare(b.id))).toEqual(expected.sort((a,b)=>a.id.localeCompare(b.id)));
+ const expected=ref.sheets['Hero Deck Cards'].map(r=>({id:r['Card ID'],copies:r.Copies,cost:r.Cost,
+  target:ref.userOverrides.HeroCardTargeting[r['Card ID']]?.Target??r.Target}));
+ expect(actual.sort((a,b)=>a.id.localeCompare(b.id))).toEqual(expected.sort((a,b)=>a.id.localeCompare(b.id)));
 });
 test('newly built Hero decks contain the workbook copies without changing saved card instances',async({page})=>{
  await open(page);const actual=await page.evaluate(()=>{
@@ -44,8 +46,21 @@ test('actual base Attack and Armor getters match all 256 Hero rows with the user
 });
 
 test('Lyra card text uses the approved reaction timing and deck inspection',async({page})=>{
- await open(page);const actual=await page.evaluate(()=>Object.fromEntries(WORKBOOK_DATABASE['Hero Deck Cards'].filter(r=>['H002-009','H002-010','H002-018'].includes(r['Card ID'])).map(r=>[r['Card ID'],r['Rules Text']])));
- expect(actual).toEqual(ref.userOverrides.HeroCardRules);
+ await open(page);
+ const actual=await page.evaluate(()=>{
+  const rows=WORKBOOK_DATABASE['Hero Deck Cards'].filter(row=>['H002-009','H002-010','H002-018'].includes(row['Card ID']));
+  const tools=rows.find(row=>row['Card ID']==='H002-018');
+  init('Q003',['Lyra']);
+  const copies=[...g.lyraDeck,...g.lyraHand,...g.lyraDiscard].filter(card=>card.id==='H002-018');
+  return {rules:Object.fromEntries(rows.map(row=>[row['Card ID'],row['Rules Text']])),
+   printed:{'Target Range':tools['Target Range'],Target:tools.Target},
+   copies:copies.map(card=>({uid:card.uid,range:card.range,target:card.target,rules:card.rules}))};
+ });
+ const approved=ref.userOverrides.HeroCardTargeting['H002-018'];
+ expect(actual.rules).toEqual(ref.userOverrides.HeroCardRules);
+ expect(actual.printed).toEqual(approved);
+ expect(actual.copies).toEqual([{uid:'H002-018-0',range:approved['Target Range'],target:approved.Target,
+  rules:ref.userOverrides.HeroCardRules['H002-018']}]);
 });
 
 test('Wolf Rider charge grants +2 Attack after two moves without fabricated Armor ignore',async({page})=>{
