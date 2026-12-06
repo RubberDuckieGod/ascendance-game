@@ -50,6 +50,90 @@ test('Stormcleaver spends Chain Lightning on a different local Enemy once per ac
  assert.equal(W.arcLightningTargets(old,'0,0',old.tiles['0,0'].enemies[0],attack,4).length,1);
 });
 
+test('EQ133 Single Combat waits for the only Enemy in the wearer’s own Location and resets next Round',()=>{
+ const hero='Lucien',g=fixture(hero),local=g.tiles['0,0'];
+ g.equipped[hero]=require('../public/quest-transition-rules-33626.js').starting(hero).equipment;
+ const opponent={hp:20,enemyUid1074:'local-opponent'},other={hp:20,enemyUid1074:'other-opponent'},remote={hp:20,enemyUid1074:'remote-opponent'};
+ local.enemies.push(opponent,other);
+ g.tiles['1,0']={id:'L004',enemies:[remote],edges:{W:true}};
+ const weaponBonus=(game,enemy)=>A.resolve(game,hero,piece,{enemy}).breakdown.weapon;
+ assert.equal(weaponBonus(g,opponent),0,'two living Enemies prevent Single Combat');
+ other.hp=0;
+ assert.equal(weaponBonus(g,remote),0,'a remote target must preserve Single Combat');
+ assert.equal(weaponBonus(g,opponent),1);
+ const loaded=JSON.parse(JSON.stringify(g)),restored=loaded.tiles['0,0'].enemies[0];
+ assert.equal(weaponBonus(loaded,restored),0);
+ loaded.round++;
+ assert.equal(weaponBonus(loaded,restored),1);
+});
+
+test('EQ134 Opening Cut requires an Enemy with no other on-board Hero at its Location',()=>{
+ const hero='Lucien',g=fixture(hero),local=g.tiles['0,0'];
+ g.equipped[hero].Weapon='EQ134';g.partyHeroes.push('Lyra');
+ const first={hp:20,enemyUid1074:'guarded-opponent'},second={hp:20,enemyUid1074:'other-opponent'};
+ local.enemies.push(first,second);
+ const weaponBonus=(game,enemy)=>A.resolve(game,hero,piece,{enemy}).breakdown.weapon;
+ assert.equal(weaponBonus(g,first),0,'an allied Hero shares the target Location');
+ g.lyra.x=1;
+ assert.equal(weaponBonus(g,first),1,'the other Enemy does not prevent Opening Cut');
+ const loaded=JSON.parse(JSON.stringify(g));
+ assert.equal(weaponBonus(loaded,loaded.tiles['0,0'].enemies[1]),0);
+ loaded.round++;
+ assert.equal(weaponBonus(loaded,loaded.tiles['0,0'].enemies[1]),1);
+});
+
+test('EQ143 Tempo requires a voluntary Move and melee Attack this turn and cannot rearm in the same Round',()=>{
+ const hero='Lucien',g=fixture(hero),unit=b(g,hero);
+ g.equipped[hero].Accessory=['EQ143'];
+ g.heroAbilityRuntime3362={counters:{['turn:'+hero]:1}};
+ g.tiles['1,0']={id:'L004',enemies:[],edges:{W:true}};
+ g.tiles['0,0'].edges.E=true;
+ const attack=()=>A.resolve(g,hero,piece).breakdown.weapon;
+ const move=(x,forced=false)=>{const from=W.key(S.position(g,hero));unit.x=x;W.heroMoved(g,hero,from,{forced});};
+ assert.equal(attack(),0);
+ move(1,true);assert.equal(attack(),0);
+ move(0);
+ g.heroAbilityRuntime3362.counters['turn:'+hero]++;
+ assert.equal(attack(),0,'an Extra Turn cannot spend the previous turn’s receipt');
+ move(1);
+ g.equipped[hero].Weapon='EQ045';assert.equal(attack(),0,'a ranged Attack preserves Tempo');
+ g.equipped[hero].Weapon=null;assert.equal(attack(),1);
+ move(0);assert.equal(attack(),0,'another Move does not refresh an already spent Round');
+ g.round++;assert.equal(attack(),0,'a new Round still requires a Move');
+ move(1);assert.equal(attack(),1);
+});
+
+test('EQ136 waits for the first damaging Hero card with printed Range, independently of EQ139',()=>{
+ const hero='Malachar',g=fixture(hero);
+ g.equipped[hero]=require('../public/quest-transition-rules-33626.js').starting(hero).equipment;
+ const local={id:'H011-008',category:'Attack',range:'Your Location',traits:'Arcane; Fire; Spell; Evocation'};
+ const ranged={id:'H011-002',category:'Attack',range:'Within 3 Connections',traits:'Arcane; Lightning; Spell; Evocation'};
+ const support={id:'H011-016',category:'Support',range:'Within 3 Connections',traits:'Arcane; Lightning; Spell',
+  rules:"Choose one Enemy within 3 connections. Malachar's next Attack against that Enemy this turn gains +3 Attack."};
+ assert.deepEqual(W.starterSpellBonuses(g,hero,support),[]);
+ assert.deepEqual(W.starterSpellBonuses(g,hero,local),['EQ139']);
+ W.recordStarterAttackBonuses(g,hero,['EQ139'],'flame-wave');
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(W.starterSpellBonuses(saved,hero,local),[]);
+ assert.deepEqual(W.starterSpellBonuses(saved,hero,ranged),['EQ136']);
+ W.recordStarterAttackBonuses(saved,hero,['EQ136'],'lightning-lance');
+ assert.deepEqual(W.starterSpellBonuses(saved,hero,ranged),[]);
+ saved.round++;
+ assert.deepEqual(W.starterSpellBonuses(saved,hero,ranged),['EQ136','EQ139']);
+});
+
+test('EQ139 requires the Arcane trait and respects a legacy already-spent Round',()=>{
+ const hero='Mordren',g=fixture(hero);
+ g.equipped[hero]=require('../public/quest-transition-rules-33626.js').starting(hero).equipment;
+ const equippedArcane={id:'H014-001',category:'Attack',range:'Within 2 Connections',traits:'Arcane; Shadow; Spell'};
+ assert.deepEqual(W.starterSpellBonuses(g,hero,{...equippedArcane,traits:'Nature; Spell'}),[]);
+ assert.deepEqual(W.starterSpellBonuses(g,hero,equippedArcane),['EQ139']);
+ b(g,hero).equipmentLoot33612={'eq139:round':g.round};
+ assert.deepEqual(W.starterSpellBonuses(g,hero,equippedArcane),[]);
+ g.round++;
+ assert.deepEqual(W.starterSpellBonuses(g,hero,equippedArcane),['EQ139']);
+});
+
 test('Prepared Bolt is spent by an actual Armor-zero Attack and remembers each Encounter across save and reload',()=>{
  const g=fixture('Lyra'),hero='Lyra',tile=g.tiles['0,0'];
  g.equipped[hero].Weapon='EQ128';
