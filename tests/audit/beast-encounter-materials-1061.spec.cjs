@@ -1091,7 +1091,9 @@ test('EN004 hosted Wolf defeat reserves one carried Consumable for its owner thr
  const picker=page=>page.getByRole('dialog',{name:'Wolf Pack — Discard a Consumable',exact:true});
  const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  const read=g=>({round:g.round,hp:g.hp,fate:g.campaign.heroFates.Aldric?.status??null,stock:g.lootDeck,
-  held:g.inventory.Aldric.map(({id,qty})=>[id,qty]),ally:g.inventory.Lyra.filter(row=>row.id==='LT002').map(({id,qty})=>[id,qty]),
+  held:g.inventory.Aldric.filter(row=>row.kind==='loot').map(({id,qty})=>[id,qty]),
+  equipment:g.inventory.Aldric.filter(row=>row.kind==='equipment').map(({id,qty})=>[id,qty]),weapon:g.equipped.Aldric.Weapon,
+  ally:g.inventory.Lyra.filter(row=>row.id==='LT002').map(({id,qty})=>[id,qty]),
   discard:g.lootDiscard,loss:Object.values(g.wolfPackDefeatLosses1061?.rows||{})});
  const ensureTurn=async(page,hero)=>{
   if(await page.evaluate(()=>ascRoomTurn33618.state()?.turnHero)===hero)return;
@@ -1122,7 +1124,8 @@ test('EN004 hosted Wolf defeat reserves one carried Consumable for its owner thr
   await arrival.getByRole('button',{name:'Decline this feature'}).click();
   await expect.poll(()=>saved().tiles['1,0'].enemies.map(enemy=>enemy.workbookId)).toEqual(['E020']);
   const fresh=read(saved());
-  expect(fresh).toMatchObject({hp:1,held:[['LT001',2],['LT002',1],['LT079',1]],ally:[['LT002',1]],discard:[],loss:[]});
+  expect(fresh).toMatchObject({hp:1,held:[['LT001',2],['LT002',1],['LT079',1]],equipment:[['EQ003',1]],weapon:'EQ001',
+   ally:[['LT002',1]],discard:[],loss:[]});
   await owner.evaluate(()=>ascRoomTurn33618.end());
   await ensureTurn(peer,'Lyra');await peer.evaluate(()=>ascRoomTurn33618.end());
   const resolver=await Promise.any([owner,peer].map(async page=>{
@@ -1135,7 +1138,7 @@ test('EN004 hosted Wolf defeat reserves one carried Consumable for its owner thr
   await expect(picker(owner)).toBeVisible();
   await expect(picker(peer)).toHaveCount(0);
   const pending=read(saved()),[loss]=pending.loss;
-  expect(pending).toMatchObject({hp:0,round:2,fate:'Downed',held:fresh.held,ally:fresh.ally,stock:fresh.stock,discard:[],
+  expect(pending).toMatchObject({hp:0,round:2,fate:'Downed',held:fresh.held,equipment:fresh.equipment,weapon:fresh.weapon,ally:fresh.ally,stock:fresh.stock,discard:[],
    loss:[{hero:'Aldric',stage:'pending'}]});
   await openBear(owner);await bearJoin(owner,room,'Aldric');
   await expect(picker(owner)).toBeVisible();
@@ -1152,13 +1155,13 @@ test('EN004 hosted Wolf defeat reserves one carried Consumable for its owner thr
   expect(await peer.evaluate(()=>heroActionCount('Lyra'))).toBe(actionsBefore);
   expect(read(saved())).toEqual(pending);
   await picker(owner).getByRole('button',{name:'Minor Healing Potion',exact:true}).click();
-  await expect.poll(()=>read(saved())).toMatchObject({hp:0,held:[['LT001',1],['LT002',1],['LT079',1]],ally:fresh.ally,
+  await expect.poll(()=>read(saved())).toMatchObject({hp:0,held:[['LT001',1],['LT002',1],['LT079',1]],equipment:fresh.equipment,weapon:fresh.weapon,ally:fresh.ally,
    stock:fresh.stock,discard:['LT001'],loss:[{id:loss.id,stage:'resolved',itemId:'LT001'}]});
   const discarded=read(saved());
   await expect.poll(()=>peer.evaluate(()=>ascEncounterEffects1070.pendingWolfPackLoss(g,'Aldric'))).toBeNull();
   const revived=await usePotion();
   expect(revived.heal).toBe(4);
-  await expect.poll(()=>read(saved())).toMatchObject({hp:4,held:discarded.held,ally:[],stock:fresh.stock,discard:['LT001','LT002'],
+  await expect.poll(()=>read(saved())).toMatchObject({hp:4,held:discarded.held,equipment:fresh.equipment,weapon:fresh.weapon,ally:[],stock:fresh.stock,discard:['LT001','LT002'],
    loss:[{id:loss.id,stage:'resolved',itemId:'LT001'}]});
   expect(await peer.evaluate(()=>heroActionCount('Lyra'))).toBe(actionsBefore-1);
   await openBear(owner);await bearJoin(owner,room,'Aldric');
@@ -1166,7 +1169,11 @@ test('EN004 hosted Wolf defeat reserves one carried Consumable for its owner thr
   await expect.poll(()=>owner.evaluate(()=>g.hp)).toBe(4);
   await info.attach('EN004 hosted physical loss and recovery',{contentType:'application/json',
    body:JSON.stringify({fresh,pending,blocked,actionsBefore,discarded,revived,final:read(saved()),outcomes})});
- }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ }finally{
+  if(fs.existsSync(file))await info.attach('EN004 saved room state at test exit',{contentType:'application/json',
+   body:JSON.stringify({saved:read(saved()),outcomes})});
+  await Promise.allSettled(contexts.map(context=>context.close()));
+ }
 });
 
 test('LT194 room Salve discards before rejoin and reduces one actual Warg Attack for its owner',async({browser})=>{
