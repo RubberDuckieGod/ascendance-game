@@ -1102,32 +1102,63 @@ function renderLyraHand(){
  if(!g.lyraHand)return;$('#lyraDeckSummary').textContent=`Deck ${g.lyraDeck.length} · Hand ${g.lyraHand.length} · Discard ${g.lyraDiscard.length}`;
  let b=$('#lyraHand');b.innerHTML='';g.lyraHand.forEach(c=>{let x=document.createElement('button');x.textContent=`${c.name} · ${c.cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';let ok=mpCanControl('Lyra')&&c.speed==='Action'&&controlledHero()==='Lyra'&&g.phase==='Hero Phase'&&g.lyra.actions>=c.cost&&!busy();if((c.name==='Shadow Ambush'||c.name==='Death from the Shadows')&&!lyraStealth())ok=false;x.disabled=!ok;x.title='';x.onmouseenter=ev=>showCardTip(ev,c,'Lyra');x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(ok)x.onclick=()=>playLegacyHandButton1061('Lyra',c,playLyraCard);b.appendChild(x)})
 }
-function thievesToolsResolve(){
- let count=lyraStealth()?4:3;
- let available=Math.min(count,g.lyraDeck.length);
- if(available<=0){log("Thieves' Tools: Lyra's Hero Deck has no cards to inspect.");return}
- let looked=g.lyraDeck.splice(0,available);
- let raw=prompt(`Thieves' Tools: look at the top ${available} card${available===1?'':'s'}.\nChoose 1 to add to your hand:\n`+looked.map((x,i)=>`${i+1}. ${x.name}`).join('\n'));
- let pick=parseInt(raw,10)-1;
- if(raw===null||!looked[pick]){
-   g.lyraDeck=looked.concat(g.lyraDeck);
-   log("Thieves' Tools: selection cancelled; deck unchanged.");
-   return false;
+async function thievesToolsResolve(card){
+ const choice=window.ascGameChoice;
+ if(legacyHandChoicePending1061||!choice||card.id!=='H002-018'||!card.uid)return false;
+ const game=g,mode=mpMode,room=mpRoom,socket=mpSocket,round=g.round;
+ const scope=window.ascPartyResources1058.scope(g),status=window.ascStatusRules33627;
+ const activation=status?.activationToken(g,'Lyra'),{x,y}=g.lyra,stealth=lyraStealth();
+ const hosted=mode==='remote'&&!!room,turns=window.ascRoomTurn33618;
+ const turnActivation=hosted?turns?.state()?.activationSeq:null;
+ const inspected=g.lyraDeck.slice(0,stealth?4:3);
+ const sameCard=(live,original)=>live===original||!!(hosted&&original.uid&&live?.uid===original.uid&&live.id===original.id);
+ const current=()=>{
+  if((!hosted&&g!==game)||mpMode!==mode||mpRoom!==room||mpSocket!==socket||g.phase!=='Hero Phase'||g.round!==round||
+     window.ascPartyResources1058.scope(g)!==scope||status?.activationToken(g,'Lyra')!==activation||
+     controlledHero()!=='Lyra'||!mpCanControl('Lyra')||heroDefeated('Lyra')||busy()||lyraStealth()!==stealth||
+     g.lyra.x!==x||g.lyra.y!==y||!inspected.every((entry,index)=>sameCard(g.lyraDeck[index],entry)))return null;
+  const turn=hosted?turns?.state():null;
+  if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!=='Lyra'||turn.activationSeq!==turnActivation||
+     turn.resolving||turn.passed?.Lyra))return null;
+  const held=g.lyraHand.find(entry=>sameCard(entry,card));
+  return held&&g.lyra.actions>=held.cost?held:null;
+ };
+ if(!current())return false;
+ if(!inspected.length){log("Thieves' Tools: Lyra's Hero Deck has no cards to inspect.");return false}
+ const available=inspected.map((entry,index)=>({id:String(index),label:entry.name,
+  description:inspected.some(other=>other!==entry&&other.name===entry.name)?`Deck position ${index+1}`:undefined}));
+ const controller=new AbortController();
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ legacyHandChoicePending1061=true;
+ try{
+  const taken=await choice.choose({title:"Thieves' Tools",message:'Choose one card to add to your hand.',
+   options:available,cancelLabel:'Keep Card',signal:controller.signal});
+  if(!available.some(option=>option.id===taken)||!current())return false;
+  const remaining=available.filter(option=>option.id!==taken),ordered=[];
+  while(remaining.length>1){
+   const next=await choice.choose({title:"Thieves' Tools: Reorder your deck",message:'Choose the next card to return to the top.',
+    options:[...remaining,{id:'keep-order',label:'Keep remaining order'}],cancelLabel:'Keep Card',signal:controller.signal});
+   if(!current())return false;
+   if(next==='keep-order')break;
+   const index=remaining.findIndex(option=>option.id===next);
+   if(index<0)return false;
+   ordered.push(remaining.splice(index,1)[0]);
+  }
+  const held=current();
+  if(!held)return false;
+  const drawn=g.lyraDeck.splice(0,inspected.length),chosen=drawn[Number(taken)];
+  g.lyraDeck.unshift(...[...ordered,...remaining].map(option=>drawn[Number(option.id)]));
+  g.lyraHand.push(chosen);
+  g.lyra.actions-=held.cost;
+  discardLyraCard(held);
+  log(`Thieves' Tools: Lyra adds ${chosen.name} to her hand.${stealth?' Stealth let her inspect up to 4 cards.':''}`);
+  log(`${held.name} resolves and enters Lyra's discard pile.`);
+  render();mpScheduleState();
+  return true;
+ }finally{
+  clearInterval(monitor);
+  legacyHandChoicePending1061=false;
  }
- let chosen=looked.splice(pick,1)[0];
- g.lyraHand.push(chosen);
- if(looked.length>1){
-   let ordered=[];
-   while(looked.length){
-     let rr=prompt(`Thieves' Tools: choose the next card to place on top of your Hero Deck:\n`+looked.map((x,i)=>`${i+1}. ${x.name}`).join('\n'));
-     let n=parseInt(rr,10)-1;
-     if(rr===null||!looked[n])n=0;
-     ordered.push(looked.splice(n,1)[0]);
-   }
-   g.lyraDeck=ordered.concat(g.lyraDeck);
- }else if(looked.length===1)g.lyraDeck=looked.concat(g.lyraDeck);
- log(`Thieves' Tools: Lyra adds ${chosen.name} to her hand and returns the other inspected card${available-1===1?'':'s'} to the top of her Hero Deck in the chosen order.${lyraStealth()?' Stealth increased the inspection to 4 cards.':''}`);
- return true;
 }
 function chooseTwinBladesTargets(enemies){
  const visible=enemies.filter(en=>!window.ascStatusRules33627?.isConcealed(en));
@@ -1217,10 +1248,8 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
      if(dc)discardLyraCard(dc);
    }
    if(p==='1'||p==='3')scoutAheadReveal();
- }else if(c.name==="Thieves' Tools"){
-   if(!g.lyraDeck.length){log("Thieves' Tools: no cards remain in Lyra's Hero Deck. Card was not played.");return}
-   if(!thievesToolsResolve())return;
-   g.lyra.actions-=c.cost;
+ }else if(c.id==='H002-018'){
+   return thievesToolsResolve(c);
  }else if(c.name==='Case the Area'){
    let p=prompt(`Case the Area — choose:\n1. Reveal up to 2 connected Locations\n2. Look at the top 3 cards of the Encounter Deck and return them in any order${lyraStealth()?'\n3. Do both (Stealth)':''}`,'2');
    if(p===null)return;
@@ -1834,16 +1863,16 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
 }
 async function resolveBasicAttackFollowUp1061(hero,resolve){
  const runtime=window.ascEnemyRuntime1074;
- const rapidShot=window.ascEquipmentRapidShot1061;
- const recurve=rapidShot?.ready(hero);
- const kind=recurve?'recurve-bow':runtime?.namedBasicWandFollowUpType1061?.(hero);
+ const equipment=window.ascBasicWeaponFollowUp1061;
+ const weaponKind=equipment?.kind(hero);
+ const kind=weaponKind??runtime?.namedBasicWandFollowUpType1061?.(hero);
  if(!kind)return resolve();
  closeStaleLegacyAttackFollowUp1061();
  if(legacyAttackFollowUp1061)return false;
  const game=g,round=g.round,mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room;
  const turn=hosted?window.ascRoomTurn33618?.state():null;
  if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero))return false;
- const followUp={hero,game,kind,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
+ const followUp={hero,game,kind,weaponKind,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
   controller:new AbortController(),saveBefore:hosted?null:JSON.parse(JSON.stringify(game)),
   discardPayment:hosted?()=>window.ascActionGuard33621?.reconcileServer(hero):null,
   isCurrent:()=>{
@@ -1854,14 +1883,14 @@ async function resolveBasicAttackFollowUp1061(hero,resolve){
  };
  legacyAttackFollowUp1061=followUp;
  try{
-  if(recurve)return await runtime.captureBasicAttackEffects1061(()=>rapidShot.resolve(hero,resolve,followUp),followUp);
+  if(weaponKind)return await runtime.captureBasicAttackEffects1061(()=>equipment.resolve(hero,resolve,followUp),followUp);
   return await runtime.namedBasicWandFollowUp1061(hero,resolve,followUp);
  }
  finally{
   try{
    if(g===game&&!followUp.abandoned){
     followUp.releasing=true;
-    if(recurve){
+    if(weaponKind){
      if(!window.ascCombat33621?.flush(kind+'-attack'))window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
     }else{
      window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
@@ -1871,7 +1900,7 @@ async function resolveBasicAttackFollowUp1061(hero,resolve){
    }
   }finally{
    // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
-   const restoreOnAbandon=recurve||kind==='wand-of-sparks';
+   const restoreOnAbandon=!!weaponKind||kind==='wand-of-sparks';
    if(followUp.abandoned&&restoreOnAbandon&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
     followUp.awaitingRoomState=true;
     followUp.waiting=true;
@@ -1888,9 +1917,9 @@ async function resolveBasicAttackFollowUp1061(hero,resolve){
      }
     }
    }
-   if(recurve){
+   if(weaponKind){
     if(followUp.abandoned)followUp.discardBasicEffects?.();
-    rapidShot.release(game);
+    equipment.release(game);
     if(!followUp.abandoned)runtime.resumeBasicAttackEffects1061();
    }
   }
@@ -12174,8 +12203,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(window.ascGarrukRecklessMomentum1061?.eligible(g,mpRole)&&
         enemyEvents1074.some(event=>event.attack?.isAttack===true&&event.attack.attackerId===mpRole))
       window.ascRoomTurn33618?.commitSpent(mpRole,'reckless-momentum-attack-payment');
-     if(legacyAttackFollowUp1061?.kind==='recurve-bow'&&legacyAttackFollowUpHeld1061(mpRole))
-      window.ascRoomTurn33618?.commitSpent(mpRole,'recurve-bow-attack-payment');
+     if(legacyAttackFollowUp1061?.weaponKind&&legacyAttackFollowUpHeld1061(mpRole))
+      window.ascRoomTurn33618?.commitSpent(mpRole,legacyAttackFollowUp1061.weaponKind+'-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
