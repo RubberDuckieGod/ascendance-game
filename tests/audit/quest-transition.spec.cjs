@@ -6053,6 +6053,51 @@ function inspectChieftainCrownCraft(game=g){
   trophy:(game.craftedSpecials||[]).filter(row=>row.recipeId==='CR187')};
 }
 
+async function earnHostedChieftainCrownForge(page){
+ const option=mountainChoice(page,'Harmonize');
+ await expect(option).toHaveCount(0);
+ const attack=await page.evaluate(()=>({at:questPackets.length,
+  target:Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E068')?.roomEnemyId3301}));
+ expect(attack.target).toBeTruthy();
+ await page.locator('#attack').click();
+ try{
+  await page.waitForFunction(({at,target})=>questPackets.slice(at).some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&
+   packet.data.applied?.some(hit=>hit.enemyId===target&&hit.hpAfter===0)),attack,{timeout:12000});
+  for(let attempt=0;attempt<2;attempt++){
+   await expect.poll(async()=>{
+    const game=await canonical(page);
+    const at=await page.evaluate(()=>{const start=questPackets.length;mpSend('REQUEST_TURN_STATE',{});return start});
+    const response=await page.waitForFunction(at=>questPackets.slice(at).find(packet=>packet.type==='TURN_STATE')?.data,at);
+    const turn=await response.jsonValue();
+    return {ready:await page.evaluate(game=>ascQuestRewardRules33622.mountainHeartReady(game),game),
+     defeated:game.campaign?.c34Quest?.flags?.heartforgedDefeated===true,phase:turn.phase,
+     pending:Object.values(turn.pendingByHero).some(Boolean)};
+   },{timeout:10000}).toEqual({ready:true,defeated:true,phase:'Hero Phase',pending:false});
+   await expect(option).toBeEnabled({timeout:10000});
+   const at=await page.evaluate(()=>questPackets.length);
+   await option.click();
+   const reply=await page.waitForFunction(at=>window.crownMountainHeartCommand&&questPackets.slice(at).find(packet=>
+    ['Q036_MOUNTAIN_HEART_CHOICE_ACK','Q036_MOUNTAIN_HEART_CHOICE_REJECTED'].includes(packet.type)&&
+    packet.data?.id===window.crownMountainHeartCommand.id),at,{timeout:10000});
+   const packet=await reply.jsonValue();
+   if(packet.type==='Q036_MOUNTAIN_HEART_CHOICE_ACK'){
+    await expect.poll(async()=>page.evaluate(inspectKeystoneCraft,await canonical(page))).toMatchObject({
+     status:'Completed',heart:'Harmonize',receipt:'mountain-heart-choice'});
+    return;
+   }
+   if(attempt||!/^The room changed\.|^Finish the current action and outstanding prompts/.test(packet.data.reason||''))
+    throw new Error(packet.data.reason||'The room rejected Harmonize.');
+  }
+ }catch(error){
+  const evidence=await page.evaluate(at=>({sent:window.crownMountainHeartCommand??null,roomRevision:mpRoomRevision,
+   status:g.campaign.questStatus.Q036,turn:ascRoomTurn33618.state(),flags:g.campaign.c34Quest?.flags,
+   packets:questPackets.slice(at).filter(packet=>/COMBAT_COMMAND|Q036_MOUNTAIN_HEART_CHOICE|STATE_REJECTED/.test(packet.type))
+    .map(packet=>({type:packet.type,revision:packet.revision,id:packet.data?.id,reason:packet.data?.reason,applied:packet.data?.applied})),
+   log:g.adventureLog?.slice(-6)}),attack.at);
+  throw new Error(`The hosted Mountain Heart decision did not settle. ${JSON.stringify(evidence)}`,{cause:error});
+ }
+}
+
 test('CR187 restores the actual earned Q012 Crown Fragment at hosted High Forge and saves the Trophy',async({browser},info)=>{
  test.setTimeout(115000);
  const prior=await hostedGoblinKingContinuation(browser,{prepareCrown:true});
@@ -6068,13 +6113,14 @@ test('CR187 restores the actual earned Q012 Crown Fragment at hosted High Forge 
   await host.evaluate(()=>{
    const send=mpSend;
    mpSend=function(type,data){
+    if(type==='Q036_MOUNTAIN_HEART_CHOICE')window.crownMountainHeartCommand=structuredClone(data);
     if(type==='DOWNTIME_COMMAND'&&data.op==='CRAFT_RECIPE'&&data.recipeId==='CR187')window.crownCraftCommand=structuredClone(data);
     return send.apply(this,arguments);
    };
   });
   await host.evaluate(()=>ascRoomTurn33618.claim());
   await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
-  await earnKeystoneForge(host);
+  await earnHostedChieftainCrownForge(host);
   const before=inspectChieftainCrownCraft(await canonical(host));
   expect(before).toMatchObject({instance:opening.instance,award:opening.award,held:opening.held,trophy:[]});
   await host.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
