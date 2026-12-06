@@ -536,8 +536,10 @@ function installDefenseHealing(){
    if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    const status=globalThis.ascStatusRules33627;
    const scopedDamage=status?.currentHeroDamageOptions?.(status.body(G(),h));
-   if(n>0&&eq(h,'EQ135')&&!status?.fireBombSpellguardUsed1061?.(G(),h)&&
-      !status?.isFireBombDamage1061?.(damageOptions)&&!status?.isFireBombDamage1061?.(scopedDamage)&&
+   const declaredType=damageOptions?.damageType??scopedDamage?.damageType;
+   const canPrevent=damageOptions?.preventDamage??scopedDamage?.preventDamage;
+   const unavoidable=damageOptions?.unavoidable??scopedDamage?.unavoidable;
+   if(n>0&&eq(h,'EQ135')&&!declaredType&&canPrevent!==false&&!unavoidable&&!status?.spellguardUsed1061(G(),h)&&
       /magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){
     n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.");
    }

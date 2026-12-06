@@ -21155,6 +21155,28 @@ test('EQ135 Spellguard authoritatively prevents one Fire Bomb damage and persist
  t.diagnostic(JSON.stringify({wearer,source:'E014.FireBomb',afterBleeding:view(initial),afterFire,afterBurning,rejected:rejected.data.reason}));
 });
 
+test('EQ135 Spellguard prevents the first Fire damage when Burning ticks before any Fire Bomb',{timeout:20000},async()=>{
+ const wearer='Veyra';
+ const {a,b,name}=await room('E014',{owner:wearer,setup(g){
+  g.activeHero=wearer;g.partyHeroes=[wearer,'Aldric'];
+  g.heroRuntimeStates={Veyra:{hp:8,maxHp:8,actions:0,x:0,y:0,conditions:['Bleeding','Burning'],deck:[],hand:[],discard:[]}};
+  g.equipped.Veyra={Weapon:'EQ123',Armor:'EQ135',Accessory:['EQ141']};
+  g.inventory.Veyra=[];g.levels.Veyra=1;g.xp.Veyra=0;
+ }});
+ const start=(await a.canonical()).data.game.heroRuntimeStates.Veyra;
+ assert.equal(start.hp,7);
+ assert.equal(start.armorDefense1061?.rounds?.EQ135,undefined);
+ const pass=await a.rpc('TURN_COMMAND','PASS');
+ assert.equal(pass.type,'TURN_COMMAND_ACK',pass.data.reason);
+ const peer=(await b.canonical()).data.game.heroRuntimeStates.Veyra;
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game.heroRuntimeStates.Veyra;
+ for(const body of [peer,saved]){
+  assert.equal(body.hp,7);
+  assert.equal(body.armorDefense1061.rounds.EQ135,1);
+  assert.equal(S.has(body,'Burning'),true);
+ }
+});
+
 test('EQ134 Kael Perfect Sequence repeats an authenticated local Basic after Attack, Search and Move',async()=>{
  const hero='Kael',item='EQ134',instance='sequence-daggers',name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
  const Sequence=require('../public/kael-perfect-sequence-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');

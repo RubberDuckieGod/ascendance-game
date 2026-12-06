@@ -42,38 +42,40 @@ test('Knight’s Plate reduces one allied damage event per round after preventio
  assert.equal(saved.lyra.armorDefense1061.rounds.EQ092,5);
 });
 
-test('EQ135 canonical prevention is limited to the actual typed E014 Fire Bomb and shares its existing Round use',()=>{
+test('EQ135 guards the first positive Magical or elemental damage and shares its existing Round use',()=>{
  const hero='Veyra',logs=[];
  const makeBody=()=>({hp:24,maxHp:24,x:0,y:0,conditions:[]});
  const game={partyHeroes:[hero,'Mordren'],equipped:{Veyra:{Armor:'EQ135'},Mordren:{Armor:'EQ135'}},
   heroRuntimeStates:{Veyra:makeBody(),Mordren:makeBody()},round:3,
   campaign:{instanceId32537:'fire-bomb-spellguard',currentQuest:'Q003',questAttempt:'one'}};
- assert.equal(R.isFireBombDamage1061(null),false);
  const effect={sourceId:'E014',ability:'E014.FireBomb'};
  const options={damageType:'Fire',enemyEffect1061:effect,log:line=>logs.push(line)};
  const hit=(state,amount=2,extra={})=>R.heroDamage(state,hero,amount,{...options,...extra});
- assert.equal(hit(game,2,{enemyEffect1061:{sourceId:'E001',ability:'E014.FireBomb'}}),2);
- assert.equal(hit(game,2,{enemyEffect1061:{sourceId:'E014',ability:'Other source'}}),2);
+ assert.equal(hit(game,2,{damageType:undefined}),2);
  assert.equal(hit(game,2,{damageType:'Physical'}),2);
  assert.equal(hit(game,0),0);
  assert.equal(hit(game,2,{unavoidable:true}),2);
+ assert.equal(hit(game,2,{preventDamage:false}),2);
  const unit=game.heroRuntimeStates.Veyra;
  unit.conditions=['Fireproof'];
  assert.equal(hit(game,1),0);
- assert.equal(R.fireBombSpellguardUsed1061(game,hero),false);
+ assert.equal(R.spellguardUsed1061(game,hero),false);
  assert.equal(hit(game,3),1,'Fireproof and Spellguard each prevent one');
- assert.equal(hit(game,3),2);
- assert.equal(R.heroDamage(game,'Mordren',2,options),1);
+ assert.equal(hit(game,3,{damageType:'Arcane'}),3,'another qualifying damage type shares the same use');
+ assert.equal(R.heroDamage(game,'Mordren',2,{...options,damageType:'Lightning'}),1);
  assert.deepEqual(logs,Array(2).fill("Initiate's Robes — Spellguard: damage reduced by 1."));
  const saved=structuredClone(game);
  delete saved.heroRuntimeStates.Veyra.armorDefense1061;
  R.preserveArmorDefense1061(game,saved);
- assert.equal(R.fireBombSpellguardUsed1061(saved,hero),true);
+ assert.equal(R.spellguardUsed1061(saved,hero),true);
  assert.equal(hit(saved,3),2);
  saved.round++;
  saved.heroRuntimeStates.Veyra.equipmentLoot33612={'eq135:round':saved.round};
- assert.equal(hit(saved,3),2,'the exact Fire Bomb recognizes the old same-Round guard');
+ assert.equal(hit(saved,3),2,'typed damage recognizes the old same-Round guard');
  saved.round++;
- assert.equal(R.fireBombSpellguardUsed1061(saved,hero),false);
- assert.equal(hit(saved,3),1);
+ assert.equal(R.spellguardUsed1061(saved,hero),false);
+ assert.equal(hit(saved,3,{damageType:'Cold'}),2);
+ saved.round++;
+ assert.equal(hit(saved,1,{damageType:'Magical',enemyEffect1061:undefined}),0);
+ assert.equal(R.spellguardUsed1061(saved,hero),true);
 });
