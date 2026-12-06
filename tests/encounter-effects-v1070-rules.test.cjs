@@ -2427,3 +2427,110 @@ test('EN035 a saved solo combat from the previous build can still award Evidence
  assert.equal(g.partyEvidence1058,1);
  assert.equal(g.campaign.genericQuest.counters.suspicion,2);
 });
+
+function ironspineVanish(id,pressure=6){
+ const encounter=card(id),game=fixture(encounter);
+ Object.assign(game.campaign,{currentQuest:'Q025',activeEvent:'WE009',c3Instability:pressure});
+ const mine=id==='EN049';
+ game.tiles={
+  '0,0':{id:mine?'L095':'L089',name:mine?'Outer Mine':'High Forge',terrain:mine?'Mine':'Urban',
+   traits:mine?['Ironspine','Mine']:['Ironspine','Forge'],revealed:true,visited:true,enemies:[],edges:{S:1}},
+  '0,1':{id:'L094',name:'Stonegate Pass',terrain:'Mountain',traits:['Ironspine','Mountain'],
+   revealed:true,visited:true,enemies:[],edges:{N:1}},
+ };
+ game.equipped.Aldric={Accessory:['EQ108']};
+ game.equippedInstances1061={Aldric:{'Accessory:0':{
+  id:'EQ108',kind:'equipment',key:'equipment:EQ108',qty:1,instanceId:'physical-ironspine-cloak',
+ }}};
+ game.lootDeck=mine?['LT001','LT060','LT065']:['LT037','LT065'];
+ return {game,encounter};
+}
+
+test('EQ108 EN049 Vanish follows an extracted reward and closes the optional legal Move',()=>{
+ const {game,encounter}=ironspineVanish('EN049'),plan=pending({...encounter,uid:'physical-rich-ore'},5);
+ const start=structuredClone(game),reward={'ore-reward':'material'};
+ assert.equal(E.resolve(game,plan).choice.key,'ore-reward');
+ assert.deepEqual(E.resolve(game,plan,reward).choice.options,[{value:'stay',label:'Stay here'},{value:'0,1',label:'Stonegate Pass'}]);
+ assert.match(E.resolve(game,plan,{...reward,'cloak-vanish':'2,0'}).error,/connected revealed Location/);
+ assert.deepEqual(game,start);
+ const result=E.resolve(game,plan,{...reward,'cloak-vanish':'0,1'});
+ assert.ok(result.game,result.error);
+ const settled=result.game,logs=result.result.messages;
+ assert.match(logs[0],/Aldric gains/);
+ assert.equal(logs[1],'Aldric suffers 1 damage.');
+ assert.match(logs[2],/gains Hidden/);
+ assert.deepEqual(result.result.cloakVanishMove1061,{hero:'Aldric',fromKey:'0,0',toKey:'0,1'});
+ assert.deepEqual(settled.hero,{x:0,y:1});
+ assert.equal(settled.actions,start.actions);
+ assert.equal(settled.hp,start.hp-1);
+ assert.equal(settled.heroRuntimeStates.Rowan.hp,start.heroRuntimeStates.Rowan.hp);
+ assert.equal(settled.gold,start.gold);
+ assert.deepEqual(settled.lootDeck,['LT001','LT065']);
+ assert.equal(settled.inventory.Aldric.find(row=>row.id==='LT060').qty,1);
+ assert.deepEqual(settled.encDiscard.map(card=>card.uid),['physical-rich-ore']);
+ assert.equal(settled.cloakVanish1061.uses.Aldric.length,1);
+ assert.match(E.resolve(settled,plan,{...reward,'cloak-vanish':'0,1'}).error,/already resolved/);
+});
+
+test('EQ108 EN059 Vanish precedes the cache choice and keeps its finite reward on Stay',()=>{
+ const {game,encounter}=ironspineVanish('EN059',7),plan=pending({...encounter,uid:'physical-forge-cache'},7);
+ const start=structuredClone(game),stay={'cloak-vanish':'stay'};
+ assert.equal(E.resolve(game,plan,{'forge-cache':'material'}).choice.key,'cloak-vanish');
+ assert.equal(E.resolve(game,plan,stay).choice.key,'forge-cache');
+ assert.deepEqual(game,start);
+ const paid=E.resolve(game,plan,{...stay,'forge-cache':'material'});
+ assert.ok(paid.game,paid.error);
+ const settled=paid.game,logs=paid.result.messages;
+ assert.equal(logs[0],'Aldric suffers 1 damage.');
+ assert.match(logs[1],/gains Hidden/);
+ assert.match(logs[2],/Aldric gains/);
+ assert.deepEqual(settled.hero,start.hero);
+ assert.equal(settled.actions,start.actions);
+ assert.equal(settled.hp,start.hp-1);
+ assert.equal(settled.heroRuntimeStates.Rowan.hp,start.heroRuntimeStates.Rowan.hp);
+ assert.equal(settled.gold,start.gold);
+ assert.deepEqual(settled.lootDeck,['LT037']);
+ assert.equal(settled.inventory.Aldric.find(row=>row.id==='LT065').qty,1);
+ assert.deepEqual(settled.encDiscard.map(card=>card.uid),['physical-forge-cache']);
+ assert.equal(settled.cloakVanish1061.uses.Aldric.length,1);
+});
+
+test('EQ108 Ironspine discovery rejects Vanish without damage and keeps concealment when blocked',()=>{
+ const seam=ironspineVanish('EN049'),cache=ironspineVanish('EN059');
+ const pSeam=pending(seam.encounter,1),pCache=pending(cache.encounter,7),move={'cloak-vanish':'0,1'};
+ const empty=E.resolve(seam.game,pSeam).game;
+ assert.equal(empty.hp,seam.game.hp);
+ assert.equal(empty.cloakVanish1061,undefined);
+ assert.deepEqual(empty.lootDeck,seam.game.lootDeck);
+ assert.match(E.resolve(seam.game,pSeam,move).error,/requires damage/);
+ const calm=ironspineVanish('EN059',5);
+ const quiet=E.resolve(calm.game,pCache,{'forge-cache':'gold'}).game;
+ assert.equal(quiet.hp,calm.game.hp);
+ assert.equal(quiet.gold,calm.game.gold+60);
+ assert.equal(quiet.cloakVanish1061,undefined);
+
+ cache.game.lootDeck=['LT037'];
+ cache.game.conditions=['Rooted'];
+ const blocked=E.resolve(cache.game,pCache).game;
+ assert.equal(blocked.hp,cache.game.hp-1);
+ assert.equal(blocked.gold,cache.game.gold+60);
+ assert.ok(S.has(blocked,'Hidden'));
+ assert.deepEqual(blocked.hero,cache.game.hero);
+ assert.deepEqual(blocked.lootDeck,cache.game.lootDeck);
+ assert.equal(blocked.cloakVanish1061.uses.Aldric.length,1);
+ assert.match(E.resolve(cache.game,pCache,move).error,/connected revealed Location/);
+
+ const guarded=ironspineVanish('EN059');
+ guarded.game.equipped.Aldric.Armor='EQ083';
+ const prevented=E.resolve(guarded.game,pending(guarded.encounter,1)).game;
+ assert.equal(prevented.hp,guarded.game.hp);
+ assert.equal(prevented.gold,guarded.game.gold+15);
+ assert.equal(prevented.cloakVanish1061,undefined);
+ const unworn=ironspineVanish('EN059');
+ unworn.game.equipped.Aldric.Accessory=[];
+ unworn.game.equipped.Rowan={Accessory:['EQ108']};
+ const bypass=E.resolve(unworn.game,pending(unworn.encounter,1)).game;
+ assert.equal(bypass.hp,unworn.game.hp-1);
+ assert.equal(bypass.cloakVanish1061,undefined);
+ assert.equal(bypass.heroRuntimeStates.Rowan.hp,unworn.game.heroRuntimeStates.Rowan.hp);
+});

@@ -665,3 +665,64 @@ gameTest('EQ108 EN052 solo native Vanish names the Chasm Bridge after actual dam
  await expect.poll(read).toEqual(settled);
  await info.attach('fractured-causeway-vanish',{body:JSON.stringify({opening,after:await read()}),contentType:'application/json'});
 });
+
+const ironspineVanishRoutes=[
+ {id:'EN049',name:'Rich Ore Seam',site:'L095',severity:5,reward:'Uncommon material',item:'LT060',stock:['LT001','LT060','LT065'],
+  remains:['LT001','LT065'],first:'reward',movement:'Stonegate Pass',position:'0,1'},
+ {id:'EN059',name:'Lost Forge Cache',site:'L089',severity:7,reward:'Rare material',item:'LT065',stock:['LT037','LT065'],
+  remains:['LT037'],first:'vanish',movement:'Stay here',position:'0,0'},
+];
+for(const route of ironspineVanishRoutes)gameTest(`EQ108 ${route.id} solo native ${route.name} keeps its printed damage and reward order`,async({page,server},info)=>{
+ await open(page,server);
+ await page.evaluate(({id,site,severity,stock})=>{
+  init('Q025',['Aldric']);lobbyClose();
+  lobbySetMultiplayerControls('local','LOCALIRONSPINEVANISH','Aldric');
+  const tile=code=>{
+   const authored=LOCS.find(row=>row.id===code);
+   if(!authored)throw Error('Missing '+code);
+   return {...structuredClone(authored),enemies:[],revealed:true,revealResolved:true,visited:true};
+  };
+  g.tiles={'0,0':tile(site),'0,1':tile('L094')};
+  g.hero={x:0,y:0};
+  const epic=g.equipmentDecks.Epic,cloakIndex=epic.indexOf('EQ108');
+  if(cloakIndex<0)throw Error('Missing the physical Cloak of Vanishing');
+  epic.splice(cloakIndex,1);g.equipped.Aldric.Accessory=['EQ108'];
+  (g.equippedInstances1061??={}).Aldric={'Accessory:0':{
+   id:'EQ108',key:'equipment:EQ108',kind:'equipment',qty:1,instanceId:'native-'+id+'-cloak',
+  }};
+  const card=ascEncounterDeckRules33624.catalog(g).find(row=>row.id===id);
+  if(!card)throw Error('Missing '+id);
+  Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,hp:8,conditions:[],adventureStarted32723:true,
+   lootDeck:stock,encDeck:[{...card,uid:'native-'+id,fixedSeverity:severity}],encDiscard:[]});
+  Object.assign(g.campaign,{c3Instability:6,activeEvent:'WE009'});
+  render();startEncounter('Travel',{x:0,y:0,hero:'Aldric'});
+ },route);
+ const read=()=>page.evaluate(item=>({
+  health:g.hp,actions:g.actions,position:ascEnemyWorld1074.key(g.hero),hidden:ascStatusRules33627.has(g,'Hidden'),
+  uses:g.cloakVanish1061?.uses?.Aldric?.length||0,discard:g.encDiscard.map(card=>card.uid),
+  stock:g.lootDeck,held:(g.inventory.Aldric||[]).filter(row=>row.id===item).reduce((total,row)=>total+row.qty,0),
+ }),route.item);
+ await expect(page.locator('#encName')).toHaveText(route.name);
+ await expect(page.locator('#severity')).toContainText(`${route.severity} (Fixed`);
+ const opening=await read();
+ expect(opening).toEqual({health:8,actions:3,position:'0,0',hidden:false,uses:0,discard:[],stock:route.stock,held:0});
+ const chooser=encounterPicker(page,route.name);
+ const reward=chooser.getByRole('button',{name:route.reward,exact:true});
+ const movement=chooser.getByRole('button',{name:route.movement,exact:true});
+ const [first,second]=route.first==='reward'?[reward,movement]:[movement,reward];
+ await resolve(page);
+ await expect(first).toBeVisible();
+ await expect(second).toHaveCount(0);
+ await first.click();
+ await expect(second).toBeVisible();
+ await expect.poll(read).toEqual(opening);
+ await second.click();
+ const settled={health:7,actions:3,position:route.position,hidden:true,uses:1,
+  discard:['native-'+route.id],stock:route.remains,held:1};
+ await expect.poll(read).toEqual(settled);
+ const save=await page.evaluate(name=>buildSaveFile(name),route.name);
+ await open(page,server);
+ await page.evaluate(state=>{applyLoadedSave(state);lobbyClose()},save);
+ await expect.poll(read).toEqual(settled);
+ await info.attach(route.id+'-damage-order',{body:JSON.stringify({opening,after:await read()}),contentType:'application/json'});
+});

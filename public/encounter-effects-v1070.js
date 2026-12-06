@@ -1125,6 +1125,28 @@ function resolve(current,p,choices={},env={}){
  const hazard=/\bHazard\b/i.test(String(p.card.type||''));
  const fallingScree=id==='EN046';
  const damage=(h,n,unavoidable=false)=>dealEncounterDamage(g,h,n,{encounter:hazard?'ENC1070-'+receipt:null,unavoidable,log,weatheredSource1061:fallingScree});
+ const damageWithVanish=suffersDamage=>{
+  const key='cloak-vanish',before=Number(body(g,actor)?.hp);
+  if(suffersDamage)damage(actor,1);
+  const cloak=typeof module==='object'&&module.exports?
+   require('./cloak-vanish-1061.js'):globalThis.ascCloakVanish1061;
+  const vanish=suffersDamage&&cloak?.begin(g,actor,{encounterToken:'ENC1070-'+receipt},before,Number(body(g,actor)?.hp));
+  if(!vanish){
+   if(own(choices,key))throw {error:'Vanish requires damage to the Hero wearing the Cloak of Vanishing.'};
+   return;
+  }
+  const options=cloak.options(g,vanish);
+  if(own(choices,key)&&!options.some(option=>option.id===choices[key]))
+   throw {error:'Choose a current connected revealed Location or stay here for Vanish.'};
+  log(cloak.label+': '+actor+' gains Hidden.');
+  const picked=choose(key,cloak.label+': choose a connected Location or stay here',options.map(option=>opt(option.id,option.label)));
+  const choice=options.find(option=>option.id===picked);
+  if(!choice.tileKey)return;
+  const move=cloak.decide(g,vanish,choice.tileKey,choice.choices,{...ctx,commandId:receipt});
+  if(move.error)throw {error:move.error};
+  cloakVanishMove1061=move.enemyEntries1074[0];
+  log(cloak.label+': '+actor+' moves to '+g.tiles[choice.tileKey].name+'.');
+ };
  const partyDamage=(targets,amount)=>{
   const positions=targets.map(h=>[h,all.some(other=>other!==h&&at(pos(g,other))===at(pos(g,h)))]);
   for(const [h,hasLivingAlly] of positions)dealEncounterDamage(g,h,amount,{encounter:'ENC1070-'+receipt,log,hasLivingAlly,weatheredSource1061:fallingScree});
@@ -1481,7 +1503,7 @@ function resolve(current,p,choices={},env={}){
     if(n===0)extracted=Boolean(material(actor,'Common',ore));
     else if(n===1){material(actor,null,ore);gold(10)}
     else materialOrGold(n===2?25:40,n===2?'Uncommon':'Rare',null,'ore-reward');
-    if(extracted&&perkTrack('c3Instability')>=6)damage(actor,1);
+    damageWithVanish(extracted&&perkTrack('c3Instability')>=6);
     break;
    }
    case 'EN050':if(n===1){for(const h of all)if(!discard(h,'heartbeat-'+h,'Suffer 1 damage'))damage(h,1)}else if(n===2)spawn('E055',1,nearestForge());else if(n===3){all.forEach(h=>remove(h,'Inspired'));spawn('E055')}break;
@@ -1502,27 +1524,7 @@ function resolve(current,p,choices={},env={}){
     }
     if(!keys.length)log('No eligible connected Location remains for a Fracture.');
     placeFractures(g,receipt,id,keys,actor,log);
-    if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage')){
-     const before=Number(body(g,actor)?.hp);
-     damage(actor,1);
-     const cloak=typeof module==='object'&&module.exports?
-      require('./cloak-vanish-1061.js'):globalThis.ascCloakVanish1061;
-     const vanish=cloak?.begin(g,actor,{encounterToken:'ENC1070-'+receipt},before,Number(body(g,actor)?.hp));
-     if(vanish){
-      const key='cloak-vanish',options=cloak.options(g,vanish);
-      if(own(choices,key)&&!options.some(option=>option.id===choices[key]))
-       throw {error:'Choose a current connected revealed Location or stay here for Vanish.'};
-      log(cloak.label+': '+actor+' gains Hidden.');
-      const picked=choose(key,cloak.label+': choose a connected Location or stay here',options.map(option=>opt(option.id,option.label)));
-      const choice=options.find(option=>option.id===picked);
-      if(choice.tileKey){
-       const move=cloak.decide(g,vanish,choice.tileKey,choice.choices,{...ctx,commandId:receipt});
-       if(move.error)throw {error:move.error};
-       cloakVanishMove1061=move.enemyEntries1074[0];
-       log(cloak.label+': '+actor+' moves to '+g.tiles[choice.tileKey].name+'.');
-      }
-     }else if(own(choices,'cloak-vanish'))throw {error:'Vanish requires damage to the Hero wearing the Cloak of Vanishing.'};
-    }else if(n===1&&own(choices,'cloak-vanish'))throw {error:'Vanish requires damage to the Hero wearing the Cloak of Vanishing.'};
+    if(n===1)damageWithVanish(!discard(actor,'fracture-discard','Suffer 1 damage'));
     if(n===2)spawn('E057');
     break;
    }
@@ -1534,7 +1536,11 @@ function resolve(current,p,choices={},env={}){
     break;
    }
    case 'EN058':if(n===0)status(actor,'Inspired','Until the end of your next turn.');else if(n===1){const answer=choose('heartstone','Choose recovery or cycling',[opt('heal','Recover 2 Health'),opt('cards','Draw 2, then discard 1')]);if(answer==='heal')heal(actor,2);else cycle(actor,2,'heartstone-card')}else {all.forEach(h=>status(h,'Inspired'));if(n===2)spawn('E065');else group(['E063',1],['E065',1])}break;
-   case 'EN059':if(perkTrack('c3Instability')>=6)damage(actor,1);if(n===0)gold(15);else materialOrGold([0,25,40,60][n],['','Common','Uncommon','Rare'][n],null,'forge-cache');break;
+   case 'EN059':{
+    damageWithVanish(perkTrack('c3Instability')>=6);
+    if(n===0)gold(15);else materialOrGold([0,25,40,60][n],['','Common','Uncommon','Rare'][n],null,'forge-cache');
+    break;
+   }
    case 'EN060':case 'EN075':case 'EN090':if(n===1){const pool=id==='EN090'?[actor]:all;for(const h of pool)discard(h,'omen-'+h,'No effect')}else if(n===2){for(const h of all){if(!discard(h,'omen-'+h,id==='EN060'?'Suffer 1 damage':'Lose Inspired')){if(id==='EN060')damage(h,1);else remove(h,'Inspired')}}}else if(n===3){all.forEach(h=>remove(h,id==='EN060'?'Inspired':'Guarded'));spawn({EN060:'E063',EN075:'E085',EN090:'E104'}[id])}break;
    case 'EN105':{
     if(n===1)discard(actor,'omen-'+actor,'No effect');

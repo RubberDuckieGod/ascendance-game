@@ -10247,6 +10247,15 @@ for(const ember of [false,true])test(ember?'LT147 Rapier Riposte Master applies 
  assert.deepEqual(riposte.receipt,receipt);
  const tempo={round:game.round,eventId:hit.hitId};
  assert.equal(starterUsed(game,hero,'EQ143')?.round,tempo.round);
+ const closeGuard=game[W.closeGuardField];
+ const entrant=Object.values(closeGuard?.byHero?.[hero]||{})[0];
+ assert.equal(original.equipped[hero].Armor,'EQ138');
+ assert.equal(original[W.closeGuardField],undefined);
+ assert.ok(entrant?.enemy,'Matron’s damage response spawns an Enemy and arms Close Guard');
+ const arrival=W.find(game,entrant.enemy);
+ assert.equal(arrival.key,target.key);
+ assert.equal(W.closeGuardArmor(game,hero,arrival.en),1);
+ assert.equal(W.find(original,entrant.enemy),null);
  W.activationEnd(game,matron);
  W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
  // The authoritative result uses the approved strike, including when a worker omits this round marker.
@@ -10260,17 +10269,24 @@ for(const ember of [false,true])test(ember?'LT147 Rapier Riposte Master applies 
   assert.match(failure.data.reason,ember?/Dragonfire Ember could not be saved/:/Riposte Master could not be saved/);
   const unchanged=await canonical();
   assert.equal(W.find(unchanged,hit.enemyId).en.hp,hit.enemyHpBefore);
+  assert.equal(S.body(unchanged,hero).hp,hit.heroHpBefore);
+  assert.equal(S.body(unchanged,hero).actions,hit.heroActionsBefore);
   assert.equal(starterUsed(unchanged,hero,'EQ143'),undefined);
   assert.equal(unchanged[W.dragonfireField],undefined);
+  assert.deepEqual(unchanged[W.closeGuardField],original[W.closeGuardField]);
+  assert.equal(W.find(unchanged,entrant.enemy),null);
  }finally{fs.rmdirSync(file+'.tmp')}
  const settled=await commit();
  assert.equal(settled.type,'ENEMY_ACTIVATION_ACK1074',settled.data.reason);
+ assert.equal((await commit()).data.duplicate,true);
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  for(const board of [saved,await canonical(),await restored()]){
   assert.deepEqual(starterUsed(board,hero,'EQ143'),tempo);
   assert.deepEqual(board.duelistRapierRiposte1061[hero],receipt);
   assert.equal(W.find(board,hit.enemyId).en.hp,receipt.hpAfter);
   assert.equal(S.body(board,hero).actions,0);
+  assert.deepEqual(board[W.closeGuardField],closeGuard);
+  assert.equal(W.find(board,entrant.enemy).key,target.key);
   if(ember)assert.deepEqual(board[W.dragonfireField][hero],receipt.dragonfire);
  }
 });
