@@ -520,3 +520,28 @@ for(const [commanderId,attackerId,ability,enemyKey] of [
   if(immediate)assert.match(Counter.offer(game,{...offer,immediate},{...options,immediateEnemyId:'actual-attacker'}).error,/Enemy command/);
  }
 });
+
+test('E097 Drowning Toll only gives Static Reprisal to its actual surviving damaged Hero',()=>{
+ const hero='Malachar',game=state(hero,false),unit=game.heroRuntimeStates[hero];
+ game.roomAuthority3300={};game.campaign.currentQuest='Q051';
+ game.partyHeroes.push('Aldric');game.hero={x:0,y:0};game.hp=12;game.maxHp=12;game.actions=1;game.conditions=[];
+ game.equipped.Aldric={Weapon:'EQ005'};
+ const boss={...structuredClone(World.C.byId.E097),workbookId:'E097',roomEnemyId3301:'bell-keeper',
+  enemyUid1074:'bell-keeper',hp:20,conditions:[],enemyState1074:{}};
+ game.tiles['0,0'].enemies=[boss];
+ const Sword=require('../public/knights-longsword-1061.js');
+ const preview=structuredClone(game),source=World.find(preview,'bell-keeper',false).en;
+ const plan=World.activationStart(preview,source,{choices:{'E097.DrowningToll':hero},activationPlan:plan=>plan});
+ const effect=plan.effects.find(candidate=>candidate.ability==='E097.DrowningToll');
+ assert.equal(effect.targetId,hero);
+ const choice={hero,enemyId:'bell-keeper',cardUid:unit.hand[0].uid,hitId:Sword.directHitId(effect),
+  hit:{heroHpBefore:8,heroHpAfter:7,heroKey:'0,0',enemyKey:'0,0',directEffect:effect,effectResolved:true}};
+ assert.equal(Counter.offer(game,choice).enemyId,'bell-keeper');
+ const redirected=Sword.directOffer(game,'Aldric',effect);
+ assert.equal(redirected?.hero,'Aldric');
+ assert.match(Counter.offer(game,choice,{drowningRedirect:redirected}).error,/actually lost Health to Drowning Toll/);
+ unit.conditions=[{name:'Barrier',remaining:1}];
+ assert.match(Counter.offer(game,choice).error,/actually lost Health to Drowning Toll/);
+ unit.conditions=['Inspired'];
+ assert.match(Counter.offer(game,choice).error,/actually lost Health to Drowning Toll/);
+});

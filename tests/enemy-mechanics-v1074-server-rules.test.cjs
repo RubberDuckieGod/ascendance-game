@@ -16376,3 +16376,86 @@ test('EQ015 paid Static Reprisal settles Crack the Whip against the actual Wolf 
  assert.equal(W.find(joined,enemyId,false).en.enemyState1074.activationSerial??0,0);
  assert.deepEqual(joined[field],exact);
 });
+
+for(const inspired of [false,true])test(`EQ015 paid Static Reprisal ${inspired?'declines Drowning Toll’s Inspired removal':'follows Drowning Toll’s real Health loss'}`,async()=>{
+ const hero='Malachar',card={id:'H011-018',uid:'drowning-paid-reprisal-card',name:'Static Reprisal',cost:1,speed:'Reaction'};
+ const Sword=require('../public/knights-longsword-1061.js'),field=W.steelBattleAxeField,token='reprisal-drowning-toll';
+ const {a,b,name}=await room('E097',{owner:'Aldric',peer:hero,enemy:{hp:20,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:inspired?['Inspired']:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ015',Accessory:[]};g.inventory[hero]=[];
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),unit=game.heroRuntimeStates[hero];
+ const enemyId=enemy.roomEnemyId3301;
+ game.phase='World Phase';
+ const plan=W.activationStart(game,enemy,{activationPlan:plan=>plan});
+ const effect=plan.effects.find(row=>row.ability==='E097.DrowningToll');
+ assert.equal(effect.targetId,hero);
+ if(inspired)assert.equal(effect.type,'removeStatus');
+ else assert.equal(effect.type,'damage');
+ W.apply(game,effect);
+ assert.equal(unit.hp,inspired?8:7);
+ assert.equal(S.has(unit,'Inspired'),false);
+ const hitId=Sword.directHitId(effect),hit={heroHpBefore:8,heroHpAfter:unit.hp,heroKey:'0,0',enemyKey:'0,0',
+  directEffect:effect,effectResolved:true};
+ const choose=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,
+  sourceUid:enemyId,targetId:hero,postDamageCounter1061:{cardUid:card.uid,hitId,...details}});
+ const reply=(id,details)=>a.wait(choose(id,details),m=>m.data?.id===id);
+ if(inspired){
+  assert.equal((await reply('TOLL-REMOVES-INSPIRED',{stage:'offer',hit})).data.optionId,'decline');
+  assert.equal((await reply('TOLL-FORGED-HEALTH-LOSS',{stage:'offer',hit:{...hit,heroHpAfter:7,
+   directEffect:{...effect,type:'damage',amount:1}}})).data.optionId,'decline');
+  assert.equal((await b.canonical()).data.game.heroRuntimeStates[hero].hand[0].uid,card.uid);
+  return;
+ }
+ const invalid={stage:'offer',hit:{...hit,directEffect:{...effect,round:game.round+1}}};
+ assert.equal((await reply('TOLL-WRONG-ROUND',invalid)).data.optionId,'decline');
+ assert.equal((await reply('TOLL-PREVIOUSLY-PREVENTED',{stage:'offer',hit:{...hit,heroHpAfter:8}})).data.optionId,'decline');
+ assert.equal((await reply('TOLL-UNRESOLVED',{stage:'offer',hit:{...hit,effectResolved:false}})).data.optionId,'decline');
+ const id='TOLL-ACTUAL-OWNER-CHOICE',ownerAt=b.messages.length,workerAt=choose(id,{stage:'offer',hit});
+ const decision=await Promise.race([
+  b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),
+  a.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id),
+ ]);
+ assert.equal(decision.type,'ENEMY_CHOICE_OFFER1074',decision.data.reason);
+ assert.equal(decision.data.hero,hero);
+ assert.equal(decision.data.options[0].label,'Use Static Reprisal (1 Action)');
+ const select={id,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,id);
+ b.send('ENEMY_CHOICE_RESPONSE1074',select);
+ await a.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:'drowning-toll-reprisal'};
+ const strike={enemyId,enemyHpBefore:20,enemyHpAfter:18,incoming:2,afterDamage:2,
+  beforeState:copy(enemy.enemyState1074),heroConditions:[],enemyConditions:copy(enemy.conditions),attack};
+ const settle=(id,receipt)=>reply(id,{stage:'settle',strike:receipt});
+ const result=await settle('TOLL-EXACT-LIGHTNING',strike);
+ assert.equal(result.type,'ENEMY_CHOICE_RESULT1074',result.data.reason);
+ assert.equal(result.data.damage,2);assert.equal(result.data.sunderingBlow?.enemyId,enemyId);
+ assert.deepEqual((await settle('TOLL-REPEAT-SETTLEMENT',strike)).data.sunderingBlow,result.data.sunderingBlow);
+ unit.discard.push(unit.hand.shift());unit.actions--;
+ assert.equal(W.damageEnemy(game,enemy,2,attack).damage,2);W.rememberSteelDamage(game,result.data);
+ W.activationEnd(game,enemy);Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Static Reprisal could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game.heroRuntimeStates[hero].hand[0].uid,card.uid);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.heroRuntimeStates[hero].hp,7);
+ assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+ assert.equal(one(joined).hp,18);
+ assert.equal(Object.values(joined[field].uses)[0].enemyId,enemyId);
+});

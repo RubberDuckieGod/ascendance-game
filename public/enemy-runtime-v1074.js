@@ -910,6 +910,11 @@ async function begin(en,{immediate=false}={}){
    const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
    const after=heroCurrentHp(hero);
    if(after<before)await lastCitadelReaction1061(game,en,hero,{before,after,directEffect:toll});
+   if(G()===game&&hero==='Malachar'&&after>0&&after<before&&en.hp>0){
+    const hitId=window.ascKnightsLongsword1061.directHitId(toll);
+    await postDamageCounter1061(en,hero,{hitId,heroHpBefore:before,heroHpAfter:after,
+     heroKey:W.key(S.position(game,hero)),enemyKey:W.find(game,en,false)?.key,directEffect:toll,effectResolved:true});
+   }
    return result;
   }
   return W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
