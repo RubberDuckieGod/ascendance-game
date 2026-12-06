@@ -5569,25 +5569,29 @@ function install(){
    game.enemyRules1074?.apprenticeWandCasts1061?.[hero]?.round!==game.round?{cardId:card.id,cardUid:card.uid,round:game.round}:undefined;
   const claims=unknown?(quickCast?{quickCast}:null):{wand,staff,quickCast,spellweaver:firstSpell,progression,parallel,vaelis};
   const wearsRune=online()&&globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,game?.equipped?.[hero]?.Weapon);
-  const ownMissile=hero==='Vaelis'&&card.id==='H004-002'&&online()&&game.phase==='Hero Phase'&&!free&&!realityClaim;
+  const playingMissile=hero==='Vaelis'&&card.id==='H004-002'&&game.phase==='Hero Phase'&&!free&&!realityClaim;
+  const ownMissile=playingMissile&&online();
+  const wearingLens=playingMissile&&W.wearsArcaneLens1061(game,hero);
+  const soloMissile=wearingLens&&!boundObjectiveRoom()&&!window.isTimeStopFreeCard32525?.(card)&&
+   archmageEchoPlay1061?.game!==game;
   if(ownMissile&&arcaneMissileSettlement1061?.game===game)return false;
-  const caster=ownMissile&&S.body(game,hero);
+  const caster=(ownMissile||soloMissile)&&S.body(game,hero);
   const missileCost=caster&&window.extraCardActionCost32611?.(hero,card,caster);
   const freeHeldMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid);
   const archmageMissile=freeHeldMissile&&window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
   const token=game?.activeEncounter320?.token;
   const encounterMissile=freeHeldMissile&&!wearsRune&&token&&(staff?.encounter===token||
+   soloMissile&&window.apprenticeStaffDiscountAvailable32611?.(hero,card)||
    S.wearWeapon(game,hero,'EQ074')&&caster.wandTimeEncounter32612!==token&&!etchedWandCastUsed(hero,token));
-  const freeWeaponMissile=archmageMissile||encounterMissile;
-  const heldLensMissile=hero==='Vaelis'&&card.id==='H004-002'&&card.speed==='Action'&&W.wearsArcaneLens1061(game,hero)&&
-   cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)&&!free&&!realityClaim&&!parallel;
-  const paidLensMissile=caster&&heldLensMissile&&missileCost===1;
-  const soloLensMissile=!boundObjectiveRoom()&&heldLensMissile&&!window.isTimeStopFreeCard32525?.(card)&&
-   window.extraCardActionCost32611?.(hero,card,S.body(game,hero))===1;
-  const arcaneMissile=freeWeaponMissile||paidLensMissile||caster&&missileCost===1&&
+  const freeWeaponMissile=ownMissile&&(archmageMissile||encounterMissile);
+  const heldLensMissile=(ownMissile||soloMissile)&&wearingLens&&card.speed==='Action'&&
+   cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)&&!parallel;
+  const paidLensMissile=ownMissile&&heldLensMissile&&missileCost===1;
+  const soloLensMissile=soloMissile&&(missileCost===1||archmageMissile||encounterMissile);
+  const arcaneMissile=freeWeaponMissile||paidLensMissile||ownMissile&&missileCost===1&&
    (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'));
   const priorLensMissile=arcaneLensMissile1061;
-  if(soloLensMissile||paidLensMissile)
+  if(heldLensMissile&&(soloLensMissile||paidLensMissile||freeWeaponMissile))
    arcaneLensMissile1061={game,card:{id:card.id,uid:card.uid}};
   const priorMissile=(freeWeaponMissile||paidLensMissile)&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
    archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound,

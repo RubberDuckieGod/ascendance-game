@@ -3485,7 +3485,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
      !isDeepStrictEqual(twin,{priorEventId:firstTwinfangHit.eventId,weapon:twinfangCopy})))
    return {error:'Twin Strike needs the still-visible Enemy from the same paid Basic Attack and equipped Twinfang Blades.'};
   let lensCard;
-  if(missile?.cost===1&&(ev===missile.primary||ev===missile.secondary))
+  if(missile&&(ev===missile.primary||ev===missile.secondary))
    lensCard={id:missile.card.id,uid:missile.card.uid,missileFollowUp:ev===missile.secondary};
   else if(localStrike?.cardId==='H002-006'&&eventId===localStrike.eventId&&id===localStrike.enemyId)
    lensCard={id:localStrike.cardId,uid:localStrike.cardUid};

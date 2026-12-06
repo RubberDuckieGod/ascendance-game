@@ -23139,41 +23139,56 @@ for(const route of ['plain paid pair','etched paid pair','declined Twin Strike',
  t.diagnostic(JSON.stringify({paired:events.map(event=>event.attack.eventId),entry,after:after.lyra.x}));
 });
 
-for(const scenario of ['Arcane source','Arcane target only','spent Staff'])test(`EQ106 paid Arcane Missile in a saved room (${scenario})`,async()=>{
+for(const [scenario,freeWeapon] of [
+ ['Arcane source'],['Arcane target only'],['spent Staff'],
+ ['Arcane source','EQ061'],['Arcane target only','EQ061'],['Arcane source','EQ067'],['Arcane source','EQ074'],
+])test(`EQ106 ${freeWeapon?`free ${freeWeapon}`:'paid'} Arcane Missile in a saved room (${scenario})`,async()=>{
  const hero='Vaelis',card={id:'H004-002',uid:'lens-missile-exact',name:'Arcane Missile',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'};
  const spare={...card,uid:'lens-missile-spare'},arcane=scenario!=='Arcane target only';
+ const encounter=['EQ061','EQ074'].includes(freeWeapon)?'lens-first-live-encounter':null;
+ const bodyField=freeWeapon==='EQ061'?'apprenticeStaffUsedEncounter32611':freeWeapon==='EQ074'?'wandTimeEncounter32612':'archmageStaffRound32612';
+ const receiptField=freeWeapon==='EQ061'?'runicApprenticeCasts1061':'runicWandCasts1061';
  const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:12,max:12,armor:0},setup(game,enemy){
   game.partyHeroes=[hero,'Lyra'];game.activeHero=hero;
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   (game.heroRuntimeStates??={})[hero]={x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:[card,spare],deck:[],discard:[],
    ...(scenario==='spent Staff'?{archmageStaffRound32612:game.round}:{})};
-  game.equipped[hero]={Weapon:scenario==='spent Staff'?'EQ067':'EQ001',Accessory:['EQ106']};
+  game.equipped[hero]={Weapon:freeWeapon??(scenario==='spent Staff'?'EQ067':'EQ001'),Accessory:['EQ106']};
   game.inventory[hero]=[];
   game.tiles[arcane?'0,0':'1,0'].arcaneUntilRound=game.round;
+  if(encounter){
+   game.activeEncounter320={token:encounter,id:'EN001',name:'Goblin Roadblock',severity:3,origin:{x:0,y:0,hero}};
+   enemy.encounterToken=encounter;
+  }
   game.tiles['1,0'].enemies=[enemy];
   game.tiles['0,0'].enemies=[{...copy(enemy),enemyUid1074:'lens-missile-second-enemy'}];
  }});
  const initial=(await a.canonical()).data.game;
  const primary=initial.tiles['1,0'].enemies[0],secondary=initial.tiles['0,0'].enemies[0];
  const primaryEventId='lens-primary-hit',secondaryEventId='lens-secondary-hit';
- const packet=({uid=card.uid,extra=0,splash=arcane}={})=>{
-  const hits=[{enemyId:primary.roomEnemyId3301,incoming:2,afterDamage:2+Number(arcane)+extra,beforeState:primary.enemyState1074||{},
+ const power=freeWeapon?require('../public/enemy-hero-attack-v1074.js').attackValue(initial,hero,{key:'1,0'})+1:2;
+ const packet=({uid=card.uid,extra=0,splash=arcane,token=encounter,secondaryDamage=2}={})=>{
+  const hits=[{enemyId:primary.roomEnemyId3301,incoming:power,afterDamage:power+Number(arcane)+extra,beforeState:primary.enemyState1074||{},
    attack:{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:true,damageType:'Physical',
     equipmentCard1061:card.id,arcaneMissileCardUid1061:uid,eventId:primaryEventId}}];
-  if(splash)hits.push({enemyId:secondary.roomEnemyId3301,incoming:1,afterDamage:2,beforeState:secondary.enemyState1074||{},
+  if(splash)hits.push({enemyId:secondary.roomEnemyId3301,incoming:1,afterDamage:secondaryDamage,beforeState:secondary.enemyState1074||{},
    attack:{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,ranged:false,damageType:'Physical',
     arcaneMissileSecond1061:true,eventId:secondaryEventId}});
   return {changes:hits.map(({enemyId,afterDamage})=>({enemyId,hpDelta:-afterDamage})),enemyEvents1074:hits,weaponAttack33621:{
-   arcaneMissile1061:{cardUid:uid,primaryEventId,...(splash?{secondaryEventId}:{})}}};
+   arcaneMissile1061:{cardUid:uid,primaryEventId,...(token?{encounter:token}:{}),...(splash?{secondaryEventId}:{})}}};
  };
  const read=game=>({actions:S.body(game,hero).actions,hand:S.body(game,hero).hand.map(row=>row.uid),
-  discard:S.body(game,hero).discard.map(row=>row.uid),primary:game.tiles['1,0'].enemies[0].hp,secondary:game.tiles['0,0'].enemies[0].hp});
- const base={actions:S.body(initial,hero).actions,hand:[card.uid,spare.uid],discard:[],primary:12,secondary:12};
+  discard:S.body(game,hero).discard.map(row=>row.uid),primary:game.tiles['1,0'].enemies[0].hp,secondary:game.tiles['0,0'].enemies[0].hp,
+  equipmentUse:freeWeapon?S.body(game,hero)[bodyField]??null:null,
+  receipt:encounter?game.enemyRules1074?.[receiptField]?.[hero]??null:null});
+ const base={actions:S.body(initial,hero).actions,hand:[card.uid,spare.uid],discard:[],primary:12,secondary:12,equipmentUse:null,receipt:null};
  const submit=(id,options,client=a)=>client.rpc('COMBAT_COMMAND','',{id,...packet(options)});
  assert.equal((await submit('lens-foreign',undefined,b)).type,'COMBAT_COMMAND_REJECTED');
  assert.match((await submit('lens-unknown',{uid:'unheld-lens-copy'})).data.reason,/exact held card/);
  assert.equal((await submit('lens-extra-damage',{extra:1})).type,'COMBAT_COMMAND_REJECTED');
  if(!arcane)assert.match((await submit('lens-illegal-splash',{splash:true})).data.reason,/second Enemy.*Arcane Location/);
+ if(arcane)assert.equal((await submit('lens-underreported-splash',{secondaryDamage:1})).type,'COMBAT_COMMAND_REJECTED');
+ if(encounter)assert.match((await submit('lens-wrong-encounter',{token:'old-lens-encounter'})).data.reason,/current Action or Staff discount/);
  assert.deepEqual(read((await b.canonical()).data.game),base);
  const file=path.join(dir,name+'.json');
  if(scenario==='Arcane source'){
@@ -23184,10 +23199,14 @@ for(const scenario of ['Arcane source','Arcane target only','spent Staff'])test(
  }
  const accepted=await submit('lens-valid');
  assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
- const saved={actions:base.actions-1,hand:[spare.uid],discard:[card.uid],primary:arcane?9:10,secondary:arcane?10:12};
+ assert.equal(accepted.data.arcaneMissile1061?.cardUid,card.uid);
+ const saved={actions:base.actions-Number(!freeWeapon),hand:[spare.uid],discard:[card.uid],primary:12-power-Number(arcane),secondary:arcane?10:12,
+  equipmentUse:freeWeapon?encounter??initial.round:null,receipt:encounter?{cardId:card.id,cardUid:card.uid,encounter,attack:true}:null};
  assert.deepEqual(read((await b.canonical()).data.game),saved);
  assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),saved);
  assert.equal((await submit('lens-valid')).data.duplicate,true);
+ if(encounter)assert.match((await submit('lens-second-free-attempt',{uid:spare.uid})).data.reason,/current Action or Staff discount/);
+ assert.deepEqual(read((await b.canonical()).data.game),saved);
  const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
  const ended=once(a.ws,'close');a.ws.terminate();await ended;
  const resumed=await connect(name,hero);
