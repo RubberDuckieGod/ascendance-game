@@ -27,7 +27,7 @@ const ancientOrRuins=new Set('L005 L011 L017 L032 L035 L039 L060 L063 L072 L082 
 const sacred=new Set('L014 L059 L067 L079 L083 L107 L113 L123 L129 L142 L145 L153 L154 L155 L166 L188 L204'.split(' '));
 const handles=id=>Object.hasOwn(cards,id);
 const beforeTravel=id=>cards[id]?.beforeTravel===true;
-const discardsSearch=id=>id===spoilsId||id==='SD025'||id==='SD041';
+const discardsSearch=id=>id===spoilsId||handles(id);
 const words=(...fields)=>new Set(fields.flat().filter(Boolean).flatMap(field=>String(field).split(';')).map(word=>word.trim().toLowerCase()));
 const spoilsId='SD017';
 const spoilsEligible=tile=>{
@@ -50,8 +50,8 @@ function awardSpoils(game,hero,choice,random=Math.random){
 }
 function eligible(id,tile){
  if(!handles(id)||!tile)return false;
- const traits=words(tile.terrain,tile.type,tile.traits,tile.keywords,tile.poi,tile.resources);
- return cards[id].eligible.some(term=>term==='Any'||(term==='Any Outdoor'?traits.has('outdoor'):traits.has(term.toLowerCase())));
+ const locationTerms=words(tile.terrain,tile.type,tile.traits,tile.keywords,tile.poi,tile.resources);
+ return cards[id].eligible.some(term=>term==='Any'||(term==='Any Outdoor'?words(tile.traits).has('outdoor'):locationTerms.has(term.toLowerCase())));
 }
 function inspect(g,id){
  const early=['WE001','WE002'].includes(g.campaign?.activeEvent);

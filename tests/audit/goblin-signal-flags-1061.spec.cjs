@@ -263,13 +263,13 @@ function inspectionSearchView(game=g){
 }
 
 for(const scenario of [
- {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q003',event:'WE001',location:'L001',answer:'skip',gold:20,discarded:true},
- {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q004',event:'WE002',location:'L010',answer:'keep',gold:20,discarded:true},
- {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q010',event:'WE004',location:'L006',answer:'bottom',deck:['EN030','EN003','EN004','EN001'],gold:20,discarded:true},
- {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q003',event:'WE001',location:'L001',empty:true,gold:20,discarded:true},
- {id:'SD041',name:'Trail Signs',quest:'Q003',event:'WE001',location:'L001',answer:'keep',gold:0,discarded:true},
- {id:'SD041',name:'Trail Signs',quest:'Q007',event:'WE003',location:'L047',answer:'bottom',deck:['EN030','EN003','EN004','EN001'],gold:0,discarded:true},
- {id:'SD041',name:'Trail Signs',quest:'Q010',event:'WE004',location:'L009',empty:true,gold:0,discarded:true},
+ {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q003',event:'WE001',location:'L001',answer:'skip',gold:20},
+ {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q004',event:'WE002',location:'L010',answer:'keep',gold:20},
+ {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q010',event:'WE004',location:'L006',answer:'bottom',deck:['EN030','EN003','EN004','EN001'],gold:20},
+ {id:'SD025',name:'Abandoned Goblin Satchel',quest:'Q003',event:'WE001',location:'L001',empty:true,gold:20},
+ {id:'SD041',name:'Trail Signs',quest:'Q003',event:'WE001',location:'L001',answer:'keep',gold:0},
+ {id:'SD041',name:'Trail Signs',quest:'Q007',event:'WE003',location:'L047',answer:'bottom',deck:['EN030','EN003','EN004','EN001'],gold:0},
+ {id:'SD041',name:'Trail Signs',quest:'Q010',event:'WE004',location:'L009',empty:true,gold:0},
  {id:'SD086',name:'Signs of the Uprising',quest:'Q003',event:'WE001',location:'L001',answer:'bottom',deck:['EN030','EN003','EN004','EN001']},
  {id:'SD086',name:'Signs of the Uprising',quest:'Q004',event:'WE002',location:'L001',answer:'keep'},
  {id:'SD086',name:'Signs of the Uprising',quest:'Q008',event:'WE003',location:'L001'},
@@ -306,8 +306,8 @@ for(const scenario of [
     scenario.answer==='bottom'?'Put on bottom':'Keep on top',prompts);
   }
   await page.waitForFunction(()=>!pSearch&&!pEnc);
-  const expected={...before,gold:100+(scenario.gold??10),actions:1,searches:1,deck:scenario.deck??starting};
-  if(scenario.discarded){expected.searchDeck=[];expected.searchDiscard=[scenario.id]}
+  const expected={...before,gold:100+(scenario.gold??10),actions:1,searches:1,deck:scenario.deck??starting,
+   searchDeck:[],searchDiscard:[scenario.id]};
   const check=client=>expect.poll(()=>client.evaluate(inspectionSearchView)).toEqual(expected);
   await check(page);
   const settled=await page.evaluate(inspectionSearchView);
@@ -2382,7 +2382,8 @@ function goblinKingEvidenceView(game=g){
   lootDeck:game.lootDeck,lootCount:game.inventory.Garruk.filter(item=>item.id==='LT002').reduce((qty,item)=>qty+item.qty,0),
   heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
    const unit=game.heroRuntimeStates[hero];return [hero,{hand:cards(unit.hand),deck:cards(unit.deck),position:[unit.x,unit.y]}];
-  })),searchDeck:game.searchDeck.map(card=>card.id),encDeck:game.encDeck.map(card=>card.id),encDiscard:game.encDiscard.map(card=>card.id)};
+  })),searchDeck:game.searchDeck.map(card=>card.id),searchDiscard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  encDeck:game.encDeck.map(card=>card.id),encDiscard:game.encDiscard.map(card=>card.id)};
 }
 
 for(const scenario of [{quest:'Q010',event:'WE004',location:'L020',drawHeroes:true},{quest:'Q005',event:'WE002',location:'L019'}])
@@ -2416,7 +2417,8 @@ for(const online of [false,true])signalTest(`SD099 actual paid Evidence of the G
    expect(unit.deck.length).toBeGreaterThan(0);
    return [hero,{...unit,hand:[...unit.hand,...unit.deck.slice(0,extra)],deck:unit.deck.slice(extra)}];
   }));
-  const expected={...before,actions:1,searches:1,gold:130,lootDeck:['LT034','LT117'],lootCount:before.lootCount+1,heroes};
+  const expected={...before,actions:1,searches:1,gold:130,lootDeck:['LT034','LT117'],lootCount:before.lootCount+1,heroes,
+   searchDeck:[],searchDiscard:['SD099']};
   const check=client=>expect.poll(()=>client.evaluate(goblinKingEvidenceView)).toEqual(expected);
   await check(page);
   const settled=await page.evaluate(goblinKingEvidenceView);
@@ -2723,8 +2725,8 @@ for(const {online,phone=false} of [{online:false},{online:true},{online:true,pho
 
 function supplyRouteGoldView(game=g){
  return {gold:game.gold,actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
-  searchDeck:game.searchDeck.map(card=>card.id),encounterDeck:game.encDeck.map(card=>card.id),
-  encounterDiscard:game.encDiscard.map(card=>card.id),lootDeck:game.lootDeck};
+  searchDeck:game.searchDeck.map(card=>card.id),searchDiscard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  encounterDeck:game.encDeck.map(card=>card.id),encounterDiscard:game.encDiscard.map(card=>card.id),lootDeck:game.lootDeck};
 }
 
 for(const online of [false,true])signalTest(`SD093 actual paid Supply Route Search awards its independent 20 Gold in ${online?'two clients':'solo'}`,
@@ -2743,7 +2745,7 @@ for(const online of [false,true])signalTest(`SD093 actual paid Supply Route Sear
   expect(before).toMatchObject({gold:100,actions:2,searches:0,searchDeck:['SD093'],encounterDeck:['EN001'],encounterDiscard:[]});
   await drawSearch(page,'SD093','Supply Route');
   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
-  const expected={...before,gold:120,actions:1,searches:1};
+  const expected={...before,gold:120,actions:1,searches:1,searchDeck:[],searchDiscard:['SD093']};
   const check=client=>expect.poll(()=>client.evaluate(supplyRouteGoldView)).toEqual(expected);
   await check(page);
   const settled=await page.evaluate(supplyRouteGoldView);

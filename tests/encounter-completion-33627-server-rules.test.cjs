@@ -3178,6 +3178,7 @@ for(const scenario of [
  }
  try{
   configureTravelSearch(g,{id:'SD099',site:scenario.site},scenario.quest,scenario.event);
+  g.searchDeck[0]={...g.searchDeck[0],uid:'physical-SD099'};
   g.heroDeck.push(...[2,3,4].map(number=>({id:`H001-00${number}`,uid:`king-evidence-owner-${number}`,name:`Aldric card ${number}`})));
   g.lyra.x=1;g.tiles['1,0']={...stonebrookSearchSite,revealed:true,visited:true,enemies:[]};
   g.partyHeroes.push('Rowan');
@@ -3221,7 +3222,8 @@ for(const scenario of [
    assert.deepEqual(game.lootDeck,['LT034','LT117']);assert.deepEqual(game.lootDiscard,[]);
    assert.deepEqual(game.inventory.Aldric,[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}]);
    assert.deepEqual(game.inventory.Lyra,[]);assert.deepEqual(game.encDeck,before.game.encDeck);
-   assert.deepEqual(game.encDiscard,before.game.encDiscard);assert.deepEqual(game.searchDeck.map(card=>card.id),['SD099']);
+   assert.deepEqual(game.encDiscard,before.game.encDiscard);assert.deepEqual(game.searchDeck,[]);
+   assert.deepEqual(game.partySearchDiscard1058.map(card=>[card.id,card.uid]),[['SD099','physical-SD099']]);
    const drawCount=Number(!!scenario.finale);
    for(const [hand,deck,oldHand,oldDeck] of [
     [game.heroHand,game.heroDeck,before.game.heroHand,before.game.heroDeck],
@@ -3679,6 +3681,7 @@ for(const scenario of [
  }
  try{
   configureTravelSearch(g,{id:'SD093',site:scenario.site},scenario.quest,scenario.event);
+  g.searchDeck[0]={...g.searchDeck[0],uid:'physical-SD093'};
   g.encDeck=regionalEncounterCards.catalog(g).filter(card=>card.id==='EN001');g.encDiscard=[];
   fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
   await open();
@@ -3711,7 +3714,8 @@ for(const scenario of [
   const assertState=state=>{
    const {game}=state;
    assert.equal(game.gold,120);assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
-   assert.deepEqual(game.searchDeck.map(card=>card.id),['SD093']);assert.deepEqual(game.lootDeck,before.game.lootDeck);
+   assert.deepEqual(game.searchDeck,[]);assert.deepEqual(game.lootDeck,before.game.lootDeck);
+   assert.deepEqual(game.partySearchDiscard1058.map(card=>[card.id,card.uid]),[['SD093','physical-SD093']]);
    assert.deepEqual(game.encDeck,before.game.encDeck);assert.deepEqual(game.encDiscard,before.game.encDiscard);
    assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
    const ledger=game.goldLedger1067.entries.filter(entry=>entry.cardId==='SD093');
@@ -3724,22 +3728,22 @@ for(const scenario of [
    assertState(read());
   }
   t.diagnostic(JSON.stringify({site:scenario.site.id,quest:scenario.quest,actions:[3,2],searches:1,gold:[100,120],
-   ledger:'SD093 Search reward',physicalSearchCardReturned:true,unchangedLootAndEncounters:true,duplicateIgnored:true,
+   ledger:'SD093 Search reward',physicalSearchDiscarded:true,unchangedLootAndEncounters:true,duplicateIgnored:true,
    ...(scenario.rejoin?{wrongOwnerRejected:true,rollback:true,rejoin:true}:{})}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
 const rockyInspectionSite={id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Pass',traits:['Outdoor','Rocky Chokepoint']};
 for(const scenario of [
- {id:'SD025',quest:'Q003',event:'WE001',choice:{action:'skip'},gold:20,discarded:true},
- {id:'SD025',quest:'Q004',event:'WE002',site:encampmentSearchSite,choice:{action:'keep'},gold:20,discarded:true},
- {id:'SD025',quest:'Q010',event:'WE004',site:lookoutSearchSite,choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],gold:20,discarded:true,rejoin:true},
- {id:'SD025',quest:'Q003',event:'WE001',empty:true,gold:20,discarded:true},
+ {id:'SD025',quest:'Q003',event:'WE001',choice:{action:'skip'},gold:20},
+ {id:'SD025',quest:'Q004',event:'WE002',site:encampmentSearchSite,choice:{action:'keep'},gold:20},
+ {id:'SD025',quest:'Q010',event:'WE004',site:lookoutSearchSite,choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],gold:20,rejoin:true},
+ {id:'SD025',quest:'Q003',event:'WE001',empty:true,gold:20},
  {id:'SD025',quest:'Q010',event:'WE004',site:fortressSearchSite,ineligible:true},
- {id:'SD041',quest:'Q003',event:'WE001',choice:{action:'keep'},gold:0,discarded:true},
- {id:'SD041',quest:'Q007',event:'WE003',site:caravanSearchSite,choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],gold:0,discarded:true,rejoin:true},
- {id:'SD041',quest:'Q010',event:'WE004',site:rockyInspectionSite,choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],gold:0,discarded:true},
- {id:'SD041',quest:'Q009',event:'WE003',site:rockyInspectionSite,empty:true,gold:0,discarded:true},
+ {id:'SD041',quest:'Q003',event:'WE001',choice:{action:'keep'},gold:0},
+ {id:'SD041',quest:'Q007',event:'WE003',site:caravanSearchSite,choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],gold:0,rejoin:true},
+ {id:'SD041',quest:'Q010',event:'WE004',site:rockyInspectionSite,choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],gold:0},
+ {id:'SD041',quest:'Q009',event:'WE003',site:rockyInspectionSite,empty:true,gold:0},
  {id:'SD041',quest:'Q009',event:'WE003',site:caveSearchSite,ineligible:true},
  {id:'SD086',quest:'Q003',event:'WE001',choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],rejoin:true},
  {id:'SD086',quest:'Q004',event:'WE002',choice:{action:'keep'}},
@@ -3763,6 +3767,7 @@ for(const scenario of [
  }
  try{
   configureTravelSearch(g,{id:scenario.id,site:scenario.site},scenario.quest,scenario.event);
+  g.searchDeck[0]={...g.searchDeck[0],uid:'physical-inspection-search'};
   const catalog=regionalEncounterCards.catalog(g),ids=['EN001','EN030','EN003','EN004'];
   g.encDeck=scenario.empty?[]:ids.slice(0,scenario.count??ids.length).map(id=>catalog.find(card=>card.id===id));
   g.encDiscard=[catalog.find(card=>card.id==='EN006')];
@@ -3813,9 +3818,8 @@ for(const scenario of [
    const {game}=state;
    assert.equal(game.gold,100+gold);assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
    assert.deepEqual(game.encDeck,expected);assert.deepEqual(game.encDiscard,before.game.encDiscard);
-   const searchDeck=scenario.discarded?[]:[scenario.id],searchDiscard=scenario.discarded?[scenario.id]:[];
-   assert.deepEqual(game.searchDeck.map(card=>card.id),searchDeck);
-   assert.deepEqual((game.partySearchDiscard1058||[]).map(card=>card.id),searchDiscard);
+   assert.deepEqual(game.searchDeck,[]);
+   assert.deepEqual(game.partySearchDiscard1058.map(card=>[card.id,card.uid]),[[scenario.id,'physical-inspection-search']]);
    assert.deepEqual(game.lootDeck,before.game.lootDeck);
    assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
    assert.deepEqual(game.goldLedger1067.entries.filter(entry=>entry.cardId===scenario.id).map(entry=>entry.delta),gold?[gold]:[]);
@@ -3824,7 +3828,7 @@ for(const scenario of [
   if(scenario.rejoin){actor.close();peer.close();await stop(child);await open();assertState((await peer.canonical()).data)}
   t.diagnostic(JSON.stringify({site:scenario.site?.id??'L001',quest:scenario.quest,event:scenario.event,actions:[3,2],searches:1,
    gold:[100,100+gold],inspected:inspect?.expected?offer.map(card=>card.id):[],deck:expected.map(card=>card.id),
-   encounterDiscardUnchanged:true,physicalSearchDiscarded:!!scenario.discarded,
+   encounterDiscardUnchanged:true,physicalSearchDiscarded:true,
    ...(scenario.rejoin?{wrongOwnerRejected:true,malformedOrderRejected:true,staleOfferRejected:true,rollback:true,rejoined:true}:{})}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
