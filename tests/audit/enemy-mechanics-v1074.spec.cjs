@@ -5491,7 +5491,8 @@ for(const ally of [false,true])test(`EQ069 solo Warding Hex weakens ${ally?'an A
   if(ally)phase=finishRound(room);
   else await page.locator('#attack').click();
   const choice=page.getByRole('dialog',{name:'Warding Hex',exact:true});
-  await expect(choice).toContainText(`declares an Attack against ${target}`);
+  const targetName=await page.evaluate(hero=>heroDisplayName(hero),target);
+  await expect(choice).toContainText(`declares an Attack against ${targetName}`);
   expect(await page.evaluate(()=>enemyAudit1074.wardingHex)).toEqual([]);
   await choice.getByRole('button',{name:'Play Warding Hex (1 Action)',exact:true}).click();
   if(phase)await phase;
