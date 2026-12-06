@@ -23,6 +23,10 @@ async function open(page){
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready()&&window.ascPhaseSync33625?.ready());
  await observe(page);
 }
+async function chooseAttackTarget(page,title,name){
+ const chooser=page.getByRole('dialog',{name:title,exact:true});
+ await chooser.getByRole('button',{name:new RegExp(`^${name}\\b`)}).click();
+}
 async function observe(page){
  await page.evaluate(()=>{
   window.enemyAudit1074={attacks:[],activations:[],reactions:[],commands:[],packets:[],sent:[],objectiveTrace:[]};
@@ -1155,12 +1159,10 @@ for(const [hero,cardId,title,multi,twoTargets] of [
  owner.removeAllListeners('dialog');
  owner.on('dialog',dialog=>{
   const title=dialog.message();
-  if(dialog.type()==='confirm')return twoTargets&&title.includes('Attack a second different Enemy')?dialog.accept():dialog.dismiss();
   if(dialog.type()!=='prompt')return dialog.dismiss();
-  const target=planned[choices.length];
-  const option=title.split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(target));
+  const option=title.split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(spare));
   if(!option)return dialog.dismiss();
-  choices.push(target);
+  choices.push(spare);
   return dialog.accept(option.match(/^\s*(\d+)/)[1]);
  });
  try{
@@ -1190,6 +1192,15 @@ for(const [hero,cardId,title,multi,twoTargets] of [
    };
   },{hero,cardId});
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)}).click();
+  await chooseAttackTarget(owner,`${title}: choose the first Enemy`,first);
+  choices.push(first);
+  const next=owner.getByRole('dialog',{name:`${title}: choose a second Enemy`,exact:true});
+  await expect(next).toBeVisible();
+  await expect(next.getByRole('button',{name:/^First Tempo Raider\b/})).toHaveCount(0);
+  expect((await read(owner)).hp).toEqual(opening.hp);
+  expect((await read(owner)).actions).toBe(4);
+  if(twoTargets){await chooseAttackTarget(owner,`${title}: choose a second Enemy`,second);choices.push(second)}
+  else await next.getByRole('button',{name:'Attack first Enemy only',exact:true}).click();
   const capture=()=>owner.evaluate(()=>enemyAudit1074.tempoDamage);
   await expect.poll(capture).toHaveLength(selected.length);
   const hits=await capture();
@@ -1212,6 +1223,9 @@ for(const [hero,cardId,title,multi,twoTargets] of [
    return Math.max(1,extraAttack(hero)-effArmor(target));
   },{name:spare,hero});
   await owner.locator('#attack').click();
+  if(await owner.getByRole('dialog',{name:'Choose attack target',exact:true}).isVisible()){
+   await chooseAttackTarget(owner,'Choose attack target',spare);choices.push(spare);
+  }
   const final={...cast,actions:1,receipt,hp:{...cast.hp,[spare]:30-ordinary}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   expect(choices).toEqual(planned);
@@ -1270,6 +1284,11 @@ for(const [hero,id,title,multi,grouped] of [
   const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)});
   await expect(button).toBeEnabled();
   await button.evaluate(element=>element.click());
+  if(id==='H015-004'){
+   await chooseAttackTarget(owner,`${title}: choose the first Enemy`,'Channel First Raider');
+   await chooseAttackTarget(owner,`${title}: choose a second Enemy`,'Channel Second Raider');
+   clicks.push('Channel First Raider','Channel Second Raider');
+  }
   const captured=()=>owner.evaluate(()=>enemyAudit1074.channelHits);
   await expect.poll(captured).toHaveLength(2);
   const hits=await captured();
@@ -1538,6 +1557,7 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focu
   const first=owner.locator('#runtimeHeroHand').getByRole('button',{name:multi?/Fire Bolt/:/Scorching Ray/}).first();
   await expect(first).toBeEnabled();
   await first.evaluate(button=>button.click());
+  if(multi){await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy','Immune Magma Whelp');targets.push('Immune Magma Whelp')}
   await expect.poll(captured).toHaveLength(multi?1:2);
   await expect.poll(()=>read(owner)).toMatchObject({actions:initial.actions-(multi?1:2),discard:[initial.hand[0]]});
   const firstHits=await captured();
@@ -1555,6 +1575,8 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focu
   const second=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).first();
   await expect(second).toBeEnabled();
   await second.evaluate(button=>button.click());
+  await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy','Second Fire Target');
+  targets.push('Second Fire Target');
   await expect.poll(captured).toHaveLength(multi?2:3);
   const hits=await captured(),last=hits.at(-1);
   expect(last.damage).toBe(last.amount+Number(multi));
@@ -1622,6 +1644,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 Combustion a
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
   expect((await read(owner)).hp[primary]).toBeUndefined();
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',other);
+  chosen.push(other);
   const final={...cast,actions:2,discard:opening.hand,hp:{[secondary]:18,[decoy]:20,[other]:20-baseline.fireBolt}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   const hits=await owner.evaluate(()=>enemyAudit1074.combustionHits);
@@ -1798,6 +1822,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
   expect((await read(owner)).hp[lethal]).toBeUndefined();
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',adjacent);
   const final={...cast,actions:1,discard:opening.hand,hp:{[immune]:9,[adjacent]:9,[distant]:20}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   const hits=await owner.evaluate(()=>enemyAudit1074.infernoHits);
@@ -1901,6 +1926,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Catacly
    expect(await read(peer)).toMatchObject(settled);
   }
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',second);
   const final={...settled,actions:1,discard:[card,bolt],enemies:{...settled.enemies,[second]:6}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   await reload(room);

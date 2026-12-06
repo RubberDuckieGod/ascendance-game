@@ -117,6 +117,8 @@ async function attack(page,followup,useCard){
   const button=useCard?page.locator('#runtimeHeroHand').getByRole('button',{name:/Savage Chop/}):page.locator('#attack');
   await expect(button).toBeEnabled();
   await button.click();
+  const primary=page.getByRole('dialog',{name:useCard?'Savage Chop: choose an Enemy':'Choose attack target',exact:true});
+  if(useCard||await primary.isVisible())await primary.getByRole('button',{name:/^Primary Raider\b/}).click();
   try{
    await expect.poll(()=>options.some(message=>message.startsWith('Relentless Fury —')),{message:`Waiting for follow-up on ${followup||'decline'}`}).toBe(true);
   }catch(error){error.message+='\nObserved dialogs: '+JSON.stringify(options);throw error}
