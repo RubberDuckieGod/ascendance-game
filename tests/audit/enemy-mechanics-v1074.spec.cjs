@@ -524,7 +524,8 @@ for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle R
    bonus:ascHealingSummonsRules33627.battleRoarBonus1061(g,'Garruk'),
   }));
   const before=await read(owner);
-  const {basic,chop}=await owner.evaluate(()=>({basic:activeAttackValue(),chop:extraAttack('Garruk')}));
+  const {basic,chop,cardUid}=await owner.evaluate(()=>({basic:activeAttackValue(),chop:extraAttack('Garruk'),
+   cardUid:runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-011').uid}));
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Battle Roar\b/}).click();
   await expect.poll(()=>read(owner)).toEqual({...before,actions:before.actions-1,discarded:['H012-011'],bonus:1});
   await owner.locator('#attack').click();
@@ -534,11 +535,18 @@ for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle R
   const second={...first,actions:first.actions-1,enemyHp:first.enemyHp-chop-3,discarded:['H012-011','H012-001']};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(second);
   if(multi){
-   const receipts=await owner.evaluate(()=>enemyAudit1074.sent.filter(message=>message.type==='COMBAT_COMMAND')
-    .flatMap(message=>message.data.enemyEvents1074||[]).flatMap(event=>event.attack?.battleRoar1061?[event.attack.battleRoar1061]:[]));
-   expect(receipts).toHaveLength(2);
-   expect(new Set(receipts.map(receipt=>receipt.cardUid)).size).toBe(1);
-   await info.attach('battle-roar-exact-combat-receipts',{body:JSON.stringify(receipts),contentType:'application/json'});
+   const paid=await owner.evaluate(()=>ascHealingSummonsRules33627.battleRoarReceipt1061(g,'Garruk'));
+   expect(paid).toEqual({cardUid,scope:expect.any(String)});
+   const receipts=()=>owner.evaluate(()=>enemyAudit1074.commands.map(({message})=>message)
+    .filter(message=>message.type==='COMBAT_COMMAND').flatMap(({data})=>(data.enemyEvents1074||[])
+     .filter(event=>event.attack?.isAttack&&event.attack.attackerId==='Garruk').map(event=>({
+      id:data.id,eventId:event.attack.eventId,receipt:event.attack.battleRoar1061,damage:event.afterDamage,
+      acknowledged:enemyAudit1074.packets.some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===data.id),
+     }))));
+   await expect.poll(receipts).toEqual([before.enemyHp-first.enemyHp,first.enemyHp-second.enemyHp].map(damage=>({
+    id:expect.any(String),eventId:expect.any(String),receipt:expect.objectContaining(paid),damage,acknowledged:true,
+   })));
+   await info.attach('battle-roar-exact-combat-receipts',{body:JSON.stringify(await receipts()),contentType:'application/json'});
   }
  }finally{await room.close()}
 });
