@@ -16844,3 +16844,94 @@ for(const [hero,id,cost,loss,guarded] of [
  assert.equal(W.find(recovered,sourceUid,false).en.hp,guarded?6:3);
  assert.deepEqual(recovered[field],expected);
 });
+
+for(const clear of [false,true])test(`Grave Burst saves the second physical copy and ${clear?'its legal clear Location':'every Enemy in the chosen Area'}`,async()=>{
+ const B=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const first={id:'H014-004',uid:'grave-burst-first',name:'Grave Burst',cost:2,speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell',keywords:'Area'};
+ const second={...first,uid:'grave-burst-second'};
+ const {a,b,name}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=2;g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:8,x:0,y:0,actions:3,conditions:['Hidden'],hand:[first,second],deck:[],discard:[]}};
+  g.tiles['0,0'].enemies=[];
+  Object.assign(enemy,{hp:20,max:20,armor:1,conditions:['Hidden']});
+  const figure=(uid,conditions=[],armor=1)=>({...copy(enemy),enemyUid1074:uid,conditions,armor});
+  g.tiles['1,0'].enemies=[figure('adjacent-burst-control')];
+  g.tiles['2,0'].enemies=clear?[]:[enemy,figure('protected-burst-target',['Protected'],20)];
+  g.tiles['2,0'].edges.E=true;g.tiles['3,0']={...g.tiles['2,0'],edges:{W:true},enemies:[figure('distant-burst-control',['Hidden'])]};
+  assert.ok(B.place(g,'0,0'));
+ }});
+ const before=(await a.canonical()).data.game,[hidden,protectedEnemy]=before.tiles['2,0'].enemies;
+ const [distant]=before.tiles['3,0'].enemies,targets=before.tiles['2,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const view=game=>{
+  const unit=S.body(game,hero);
+  return {ap:unit.actions,hidden:S.isConcealed(unit),hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   pieces:B.pieces(game).map(p=>p.id),sites:['1,0','2,0','3,0'].map(key=>game.tiles[key].enemies.map(enemy=>[enemy.hp,enemy.conditions]))};
+ };
+ const packet=(enemy,incoming,damage)=>({enemyId:enemy.roomEnemyId3301,incoming,afterDamage:damage,beforeState:enemy.enemyState1074||{},attack:{
+  eventId:'grave-burst-'+enemy.roomEnemyId3301,attackerId:hero,attackerKind:'hero',equipmentCard1061:second.id,
+  isAttack:true,weaponAttack:false,ranged:true,melee:false,damageType:'Physical',graveBurstArea1061:true,graveBurstTarget1061:enemy.roomEnemyId3301,
+ }});
+ const events=clear?[]:[packet(hidden,2,2),packet(protectedEnemy,1,0)];
+ const claim={cardUid:second.uid,locationKey:'2,0',targets};
+ const request={id:'commit-grave-burst',weaponAttack33621:{graveBurst1061:claim},enemyEvents1074:events,
+  changes:events.map(event=>({enemyId:event.enemyId,hpDelta:-event.afterDamage}))};
+ const wrong=(id,replacement,typed=events)=>({...request,id,weaponAttack33621:{graveBurst1061:{...claim,...replacement}},enemyEvents1074:typed});
+ for(const [player,rejected] of [[b,request],[a,wrong('burst-wrong-copy',{cardUid:'not-held'})],
+  [a,wrong('burst-too-far',{locationKey:'3,0',targets:[distant.roomEnemyId3301]},[packet(distant,2,2)])],
+  ...(clear?[]:[[a,wrong('burst-missing-hit',{},events.slice(0,1))],
+   [a,{...request,id:'not-area-hidden',weaponAttack33621:{},enemyEvents1074:[{...events[0],attack:{...events[0].attack,
+    equipmentCard1061:'H014-001',graveBurstArea1061:undefined,graveBurstTarget1061:undefined}}],changes:[request.changes[0]]}]]),
+ ]){
+  const denied=await player.rpc('COMBAT_COMMAND',undefined,rejected);assert.equal(denied.type,'COMBAT_COMMAND_REJECTED',rejected.id);
+  if(rejected.id==='not-area-hidden')assert.match(denied.data.reason,/Hidden or Stealthed/);
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const failed=await a.rpc('COMBAT_COMMAND',undefined,request);assert.match(failed.data.reason,/Grave Burst could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }finally{fs.rmdirSync(blocker)}
+ const result=await a.rpc('COMBAT_COMMAND',undefined,request);assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const expected={...view(before),ap:1,hidden:clear,hand:[first.uid],discard:[second.uid],
+  sites:[view(before).sites[0],clear?[]:[[18,['Hidden']],[20,[]]],view(before).sites[2]]};
+ assert.deepEqual(view((await b.canonical()).data.game),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,request)).data.duplicate,true);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(view((await owner.canonical()).data.game),expected);
+});
+
+test('Grave Burst lets the first chosen Attack spend Sacrificial Power, even against a Hidden Enemy',async()=>{
+ const B=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const power={id:'H014-011',uid:'burst-order-sacrifice',name:'Sacrificial Power',cost:1,speed:'Action',category:'Support'};
+ const burst={id:'H014-004',uid:'burst-order-area',name:'Grave Burst',cost:2,speed:'Action',category:'Attack',keywords:'Area'};
+ const {a,b}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[power,burst],deck:[],discard:[]}};
+  g.tiles['0,0'].enemies=[];Object.assign(enemy,{hp:20,max:20,armor:1});
+  g.tiles['2,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'hidden-grave-order',conditions:['Hidden']}];
+  assert.ok(B.place(g,'0,0'));
+ }});
+ const start=(await a.canonical()).data.game,[servant]=B.pieces(start),enemies=start.tiles['2,0'].enemies;
+ const targets=enemies.map(enemy=>enemy.roomEnemyId3301);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLAY_SACRIFICIAL_POWER_1061',{cardUid:power.uid,pieceId:servant.id})).type,'MECHANICS_COMMAND_ACK');
+ const packet=(i,incoming,boosted)=>({enemyId:targets[i],incoming,afterDamage:incoming,beforeState:enemies[i].enemyState1074||{},attack:{
+  eventId:'burst-power-order-'+i,attackerId:hero,attackerKind:'hero',equipmentCard1061:burst.id,isAttack:true,weaponAttack:false,
+  ranged:true,melee:false,damageType:'Physical',graveBurstArea1061:true,graveBurstTarget1061:targets[i],
+  ...(boosted?{sacrificialPower1061:{cardUid:power.uid,withoutBonus:2,minimum:1,damage:6}}:{}),
+ }});
+ const events=[packet(1,6,true),packet(0,2,false)];
+ const result=await a.rpc('COMBAT_COMMAND',undefined,{id:'burst-power-order',
+  weaponAttack33621:{graveBurst1061:{cardUid:burst.uid,locationKey:'2,0',targets}},
+  enemyEvents1074:events,changes:events.map(event=>({enemyId:event.enemyId,hpDelta:-event.incoming}))});
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.deepEqual(saved.tiles['2,0'].enemies.map(enemy=>[enemy.hp,enemy.conditions]),[[18,[]],[14,['Hidden']]]);
+ assert.equal(saved.sacrificialPower1061,undefined);assert.equal(S.body(saved,hero).actions,0);
+ assert.deepEqual(S.body(saved,hero).discard.map(card=>card.uid),[power.uid,burst.uid]);
+});

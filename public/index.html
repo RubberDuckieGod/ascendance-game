@@ -7492,7 +7492,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
  runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){
    if(!q?.en)return _runtimeHeroAttackEnemy32532(h,c,q,bonus,ignoreArmor);
    const mechanics=globalThis.ascMechanicsRules33621,sacrifice=mechanics?.sacrificialPower?.(g,h);
-   const minimum=c?.id==='H014-007'||globalThis.ascMechanicsRules33621?.mordrenSpell1061(c?.id)?1:0;
+   const minimum=['H014-004','H014-007'].includes(c?.id)||globalThis.ascMechanicsRules33621?.mordrenSpell1061(c?.id)?1:0;
    let mark=markedBonus32532(q.en),av=extraAttack(h)+bonus+mark,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(minimum,av-arm);
    clearHiddenOnAttack(h);
    if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{deepQuiverDamage1061:{withoutBonus:av-arm,minimum,armor:arm}});else q.en.hp=Math.max(0,q.en.hp-dmg);
@@ -8820,6 +8820,18 @@ if(typeof addHeroCondition==='function'){
  function finish(h,c,cost){let x=st(h);x.actions=Math.max(0,x.actions-cost);discardExtraCard(h,c);log(`${c.name} resolves and enters ${heroDisplayName(h)}'s discard pile.`);render();mpScheduleState();return true}
  function discardOne(h){let x=st(h);if(!x.hand.length)return;let z=prompt('Choose a card to discard\\n'+x.hand.map((c,i)=>`${i+1}. ${c.name}`).join('\\n'));let c=x.hand[parseInt(z,10)-1];if(c){x.hand=x.hand.filter(q=>q!==c);x.discard.push(c);log(`${heroDisplayName(h)} discards ${c.name}.`)}}
  function resolveAction(h,c){let x=st(h),id=c.id,r,qs,q,t,b=0,ignore=0;
+   if(h==='Mordren'&&id==='H014-004'){
+     if(!x.hand.some(held=>held.id===id&&held.uid===c.uid))return false;
+     const sites=[...ascEnemyWorld1074.graveBurstSites1061(g,h)].map(([k,d])=>({k,d,t:g.tiles[k]}));
+     if(!sites.length){log('Grave Burst: no revealed Location within 2 connections.');return false}
+     const index=sites.length===1?0:Number(prompt('Grave Burst: choose a Location within 2 connections\n'+
+      sites.map(({t},i)=>`${i+1}. ${t.name}`).join('\n')))-1;
+     const site=sites[index];
+     if(!site)return false;
+     const targets=sacrificialAttackOrder(h,c,livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.d})));
+     if(!targets)return false;
+     return window.ascEnemyRuntime1074.withMordrenArea1061(g,c,site.k,()=>{area(h,c,targets,1);return true});
+   }
    const spell=globalThis.ascMechanicsRules33621?.mordrenSpell1061(id);
    if(h==='Mordren'&&spell){
      if(!x.hand.some(held=>held.id===id&&held.uid===c.uid))return false;
@@ -8847,7 +8859,7 @@ if(typeof addHeroCondition==='function'){
        }
        return true;
      }
-     if(['H011-005','H011-007','H011-017','H013-008','H014-004','H016-008'].includes(id)){let rr=id.startsWith('H011')?3:2;t=chooseLocation(h,rr,c.name,true);if(!t)return false;qs=livingEnemies(t.t).map(en=>({en,t:t.t,dist:t.d}));let bb={'H011-005':3,'H011-007':1,'H011-017':5,'H013-008':1,'H014-004':1,'H016-008':1}[id]||0;if(id==='H011-007')qs=qs.slice(0,3);if(id==='H014-004'){qs=sacrificialAttackOrder(h,c,qs);if(!qs)return false}area(h,c,qs,bb);if(id==='H011-017')ownEffectDamage(h,2,'Meteor');return true}
+     if(['H011-005','H011-007','H011-017','H013-008','H016-008'].includes(id)){let rr=id.startsWith('H011')?3:2;t=chooseLocation(h,rr,c.name,true);if(!t)return false;qs=livingEnemies(t.t).map(en=>({en,t:t.t,dist:t.d}));let bb={'H011-005':3,'H011-007':1,'H011-017':5,'H013-008':1,'H016-008':1}[id]||0;if(id==='H011-007')qs=qs.slice(0,3);area(h,c,qs,bb);if(id==='H011-017')ownEffectDamage(h,2,'Meteor');return true}
      if(id==='H011-006'){qs=[];for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))qs.push({en,t:z.t,dist:z.d});area(h,c,qs,2);return true}
      if(['H011-008','H012-008','H012-019','H016-006'].includes(id)){
       const location=tileAtHero(h),targets=livingEnemies(location);
@@ -10918,7 +10930,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
      if(weaponAttack33621?.mastersHunt1061)window.ascHeroCardParity33611?.reserveMastersHuntCombat?.(data.id,weaponAttack33621.mastersHunt1061);
      if(weaponAttack33621?.arcaneMissile1061)window.ascEnemyRuntime1074?.reserveArcaneMissile1061(data.id);
-     if(weaponAttack33621?.corpseExplosion1061)window.ascEnemyRuntime1074?.reserveCorpseExplosionCombat1061(data.id);
+     if(weaponAttack33621?.corpseExplosion1061||weaponAttack33621?.graveBurst1061)
+       window.ascEnemyRuntime1074?.reserveMordrenAreaCombat1061(data.id);
      if(weaponAttack33621?.mordrenSpell1061)window.ascEnemyRuntime1074?.reserveMordrenSpell1061(data.id);
      if(data.enemyEvents1074.some(event=>event.attack?.sacrificialPower1061))window.ascEnemyRuntime1074?.reserveSacrificialAttack1061(data.id);
      const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||

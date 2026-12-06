@@ -1978,43 +1978,49 @@ function settleSacrificialAttack1061(game,hero,attack,incoming){
  (game.adventureLog??=[]).unshift('Sacrificial Power: +4 Attack on Mordren’s current Attack.');
  return verified;
 }
-function planCorpseExplosion1061(g,cmd,hero,events,changes){
- const claim=cmd.weaponAttack33621?.corpseExplosion1061;
- const hits=events.filter(event=>event?.attack?.equipmentCard1061==='H014-007'&&
-  event.attack.isAttack===true&&!event.attack.equipmentRider1061);
+function planMordrenArea1061(g,cmd,hero,events,changes,corpse){
+ const cardId=corpse?'H014-007':'H014-004',name=corpse?'Corpse Explosion':'Grave Burst';
+ const claim=cmd.weaponAttack33621?.[corpse?'corpseExplosion1061':'graveBurst1061'];
+ const hits=events.filter(event=>event?.attack?.equipmentCard1061===cardId&&
+  event.attack.isAttack===true&&!event.attack.equipmentRider1061||!corpse&&event?.attack?.graveBurstArea1061!==undefined);
  if(claim===undefined&&!hits.length)return null;
- const fail={error:'Corpse Explosion needs Mordren’s held card and one Bone Servant within 2 connections.'};
+ const fail={error:`${name} needs Mordren’s held card and ${corpse?'one Bone Servant':'one revealed Location'} within 2 connections.`};
  const body=statusRules33627.body(g,hero),location=g.tiles?.[claim?.locationKey];
- if(hero!=='Mordren'||!body||!claim||typeof claim.cardUid!=='string'||typeof claim.servantId!=='string'||
+ if(hero!=='Mordren'||!body||!claim||typeof claim.cardUid!=='string'||corpse&&typeof claim.servantId!=='string'||
     !Array.isArray(claim.targets)||!location||location.revealed===false||location.unrevealed||location.faceDown||
     g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||statusRules33627.actionError(body))return fail;
- if(!enemyWorld1074.corpseExplosionSite1061(g,hero,claim.locationKey))return fail;
+ if(!corpse&&(!isDeepStrictEqual(claim,{cardUid:claim.cardUid,locationKey:claim.locationKey,targets:claim.targets})||
+    events.some(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061&&!hits.includes(event))))return fail;
+ if(corpse?!enemyWorld1074.corpseExplosionSite1061(g,hero,claim.locationKey):
+    !enemyWorld1074.graveBurstSites1061(g,hero).has(claim.locationKey))return fail;
  const origin=enemyWorld1074.key(statusRules33627.position(g,hero));
  const owned=heroCardZones3310(g,hero).hand.filter(row=>row.uid===claim.cardUid);
  const card=owned.length===1&&owned[0];
- const servant=battlefield1071.pieces(g).find(piece=>piece.id===claim.servantId&&
+ const servant=corpse&&battlefield1071.pieces(g).find(piece=>piece.id===claim.servantId&&
   piece.locationKey===claim.locationKey&&Number(piece.hp)>0);
- if(!card||card.id!=='H014-007'||card.speed!=='Action'||card.category!=='Attack'||Number(card.cost)!==2||!servant)return fail;
+ if(!card||card.id!==cardId||card.speed!=='Action'||card.category!=='Attack'||Number(card.cost)!==2||corpse&&!servant)return fail;
  const living=(location.enemies||[]).filter(enemy=>Number(enemy.hp)>0);
  const targets=living.map(enemy=>enemy.roomEnemyId3301);
  if(targets.some(id=>typeof id!=='string'||!id)||!isDeepStrictEqual([...targets].sort(),[...claim.targets].sort()))return fail;
  const targetSet=new Set(targets),selected=new Set();
  for(const hit of hits){
-  const attack=hit.attack,selectedId=attack.corpseExplosionTarget1061;
+  const attack=hit.attack,selectedId=corpse?attack.corpseExplosionTarget1061:attack.graveBurstTarget1061;
   const original=enemyWorld1074.find(g,selectedId,false)?.en;
   const guard=original&&enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,original),attack).redirectUid;
   if(attack.attackerId!==hero||attack.attackerKind!=='hero'||attack.grant||!targetSet.has(selectedId)||selected.has(selectedId)||
+     !corpse&&(attack.equipmentCard1061!==cardId||attack.graveBurstArea1061!==true||attack.equipmentRider1061||attack.isAttack!==true)||
      selectedId!==hit.enemyId&&enemyWorld1074.find(g,guard,false)?.en?.roomEnemyId3301!==hit.enemyId)return fail;
-  if(Number(hit.incoming)<1)return {error:'Corpse Explosion’s Attack needs at least 1 damage after Armor and before prevention.'};
+  if(Number(hit.incoming)<1)return {error:`${name}’s Attack needs at least 1 damage after Armor and before prevention.`};
   selected.add(selectedId);
  }
  const resolved=new Set(events.map(event=>event?.enemyId));
  if(changes.some(change=>!targetSet.has(change?.enemyId)&&!resolved.has(change?.enemyId)))return fail;
  const payment=mordrenAttackPayment1061(g,hero,body,card,2);
- if(getHeroActions3300(g,hero)<payment.cost)return {error:`Corpse Explosion needs ${payment.cost} Actions.`};
+ if(getHeroActions3300(g,hero)<payment.cost)return {error:`${name} needs ${payment.cost} Actions.`};
  const missing= living.filter(enemy=>enemyWorld1074.C.get(enemyWorld1074.enemyId(enemy))&&!selected.has(enemy.roomEnemyId3301))
   .map(enemy=>enemy.roomEnemyId3301);
- return {cardUid:card.uid,servantId:servant.id,locationKey:servant.locationKey,origin,hits,missing,...payment};
+ return {cardUid:card.uid,locationKey:claim.locationKey,origin,hits,missing,...payment,
+  ...(corpse?{servantId:servant.id}:{cardId,name})};
 }
 function mordrenAttackPayment1061(g,hero,body,card,printedCost){
  const encounter=g.activeEncounter320?.token,staffEncounter=encounter||`QUEST:${g.campaign?.currentQuest||g.scenario}`;
@@ -2271,11 +2277,14 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  if(meteorShard?.error)return meteorShard;
  const missile=planArcaneMissile1061(g,cmd,hero,events);
  if(missile?.error)return missile;
- const corpseExplosion=planCorpseExplosion1061(g,cmd,hero,events,changes);
+ const corpseExplosion=planMordrenArea1061(g,cmd,hero,events,changes,true);
  if(corpseExplosion?.error)return corpseExplosion;
+ const graveBurst=planMordrenArea1061(g,cmd,hero,events,changes,false);
+ if(graveBurst?.error)return graveBurst;
  const mordrenSpell=planMordrenSpell1061(g,cmd,hero,events,changes);
  if(mordrenSpell?.error)return mordrenSpell;
- if(mordrenSpell&&corpseExplosion)return {error:'Resolve one Mordren Spell at a time.'};
+ if([mordrenSpell,corpseExplosion,graveBurst].filter(Boolean).length>1)return {error:'Resolve one Mordren Spell at a time.'};
+ const mordrenArea=corpseExplosion||graveBurst;
  const arcCannonError=verifySunhammerArcCannon1061(g,cmd,hero,events,changes);
  if(arcCannonError)return {error:arcCannonError};
  const overloadedReactor=planOverloadedReactor1061(g,cmd,hero,events,changes);
@@ -2360,7 +2369,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   return {error:'Time Stop requires one Attack with the exact additional card.'};
  if(runicTimeStopOffer1061(g,hero)&&!timeStopCard)return {error:'Choose or decline the additional Time Stop card first.'};
  const mastersHuntClaim=cmd.weaponAttack33621?.mastersHunt1061;
- if(!events.length&&!whetstoneClaim&&!mastersHuntClaim&&!corpseExplosion){
+ if(!events.length&&!whetstoneClaim&&!mastersHuntClaim&&!mordrenArea){
   if(overloadedReactor&&nextOverloadedReactorTarget1061(g,overloadedReactor))return {error:overloadedReactorError1061};
   return {changed:false,changes};
  }
@@ -2371,11 +2380,19 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-1);
   recordEnemyActionSpend1074(trial,hero,1,{combatPending33621:true});
  }
- if(corpseExplosion){
-  if(!battlefield1071.remove(trial,corpseExplosion.locationKey,corpseExplosion.servantId))
+ if(mordrenArea){
+  if(corpseExplosion&&!battlefield1071.remove(trial,corpseExplosion.locationKey,corpseExplosion.servantId))
    return {error:'The selected Bone Servant is no longer in play.'};
-  setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-corpseExplosion.cost);
-  recordEnemyActionSpend1074(trial,hero,corpseExplosion.cost,{combatPending33621:true});
+  setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-mordrenArea.cost);
+  recordEnemyActionSpend1074(trial,hero,mordrenArea.cost,{combatPending33621:true});
+  if(graveBurst){
+   const body=statusRules33627.body(trial,hero);
+   body.difficultPrepared=false;
+   if(graveBurst.hits.length){
+    body.nextAttackBonus=0;
+    statusRules33627.breakConcealment(body);
+   }
+  }
  }
  if(mordrenSpell){
   setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-mordrenSpell.cost);
@@ -2518,7 +2535,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   if(attack.ranged&&attack.melee)return {error:'An Attack cannot be both ranged and melee.'};const actorError=validateEnemyAttackActor1074(trial,attack,hero,q,cmd.id);if(actorError)return {error:actorError};
   const corpseAreaHit=corpseExplosion?.hits.includes(ev)&&attack.corpseExplosionArea1061===true&&
    attack.corpseExplosionTarget1061===id&&q.tileKey===corpseExplosion.locationKey;
-  if(attack.isAttack&&statusRules33627.isConcealed(q.enemy)&&!corpseAreaHit)return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
+  const graveAreaHit=graveBurst?.hits.includes(ev)&&attack.graveBurstArea1061===true&&
+   attack.graveBurstTarget1061===id&&q.tileKey===graveBurst.locationKey;
+  if(attack.isAttack&&statusRules33627.isConcealed(q.enemy)&&!corpseAreaHit&&!graveAreaHit)return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
   let shieldCharge=null;
   if(attack.shieldChargeCardUid1061!==undefined){
    const payment=store.heroActionSpends?.Aldric,charge=payment?.shieldCharge1061,zones=heroCardZones3310(trial,hero);
@@ -3283,14 +3302,15 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   vaelisCardsPlayed=true;
  }
  const after=enemyMap3301(trial);
- if(corpseExplosion){
+ if(mordrenArea){
   // Earlier effects may defeat or move a selected Enemy before its Attack.
   // Every typed Enemy still at the site needs its own Attack receipt.
-  if(corpseExplosion.missing.some(id=>{
+  const name=mordrenArea.name||'Corpse Explosion';
+  if(mordrenArea.missing.some(id=>{
    const target=after.get(id);
-   return target?.tileKey===corpseExplosion.locationKey&&Number(target.enemy.hp)>0;
-  }))return {error:'Corpse Explosion needs an Attack receipt for every Enemy still in the chosen Location.'};
-  if(!finishMordrenAttack1061(trial,hero,corpseExplosion))return {error:'Mordren no longer holds this Corpse Explosion.'};
+   return target?.tileKey===mordrenArea.locationKey&&Number(target.enemy.hp)>0;
+  }))return {error:`${name} needs an Attack receipt for every Enemy still in the chosen Location.`};
+  if(!finishMordrenAttack1061(trial,hero,mordrenArea))return {error:`Mordren no longer holds this ${name}.`};
  }
  if(mordrenSpell&&!finishMordrenAttack1061(trial,hero,mordrenSpell))return {error:'Mordren no longer holds this Spell.'};
  const clean=changes.map(c=>{
@@ -3303,7 +3323,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  });
  for(const id of covered)if(!clean.some(c=>String(c?.enemyId||'')===id))clean.push({enemyId:id,hpDelta:0,remove:Number(after.get(id)?.enemy.hp)<=0});
  return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,arcLightningChanged1061,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
-  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,arcaneMissile1061,corpseExplosion,mordrenSpell,sacrificialAttack1061,
+  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,arcaneMissile1061,corpseExplosion,graveBurst,mordrenSpell,sacrificialAttack1061,
   militiaSpearChanged:!isDeepStrictEqual(g[enemyWorld1074.militiaSpearField],trial[enemyWorld1074.militiaSpearField]),
   encounterPiercingChanged:!isDeepStrictEqual(g.enemyRules1074?.receipts?.encounterPiercing1061,store.receipts?.encounterPiercing1061),
   concussiveChanged:!isDeepStrictEqual(g[enemyWorld1074.steelWarhammerField],trial[enemyWorld1074.steelWarhammerField]),
@@ -11755,6 +11775,7 @@ wss.on('connection',ws=>{
    const mastersHuntClaim=cmd.weaponAttack33621?.mastersHunt1061!==undefined;
    const arcaneMissileClaim=cmd.weaponAttack33621?.arcaneMissile1061!==undefined;
    const corpseExplosionClaim=cmd.weaponAttack33621?.corpseExplosion1061!==undefined;
+   const graveBurstClaim=cmd.weaponAttack33621?.graveBurst1061!==undefined;
    const mordrenSpellClaim=cmd.weaponAttack33621?.mordrenSpell1061!==undefined;
    if(mordrenSpellClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.round!==round||t.resolving||
       t.passed?.[hero]||t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero)||
@@ -11764,6 +11785,11 @@ wss.on('connection',ws=>{
    if(corpseExplosionClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.resolving||t.passed?.[hero]||
       t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero)||resourceRollPending1058(g))){
     rejectPerfectForm('Corpse Explosion needs Mordren’s current Hero turn without another unresolved action.');return;
+   }
+   if(graveBurstClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.round!==round||t.resolving||t.passed?.[hero]||
+      t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero)||
+      resourceRollPending1058(g)||r.enemyActivation1074||pendingEnemyActivation1074(g))){
+    rejectPerfectForm('Grave Burst needs Mordren’s current Hero turn without another unresolved action.');return;
    }
    if(arcaneMissileClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.resolving||t.passed?.[hero]||
       t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero)||resourceRollPending1058(g))){
@@ -11832,7 +11858,7 @@ wss.on('connection',ws=>{
    const talismanCombat=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>enemyWorld1074.goblinFangTalisman(g,h));
    const finaleTempoCombat=finaleTarget&&enemyWorld1074.duelistTempoFinale(g,hero,finale);
    const deathPatienceArmed=mechanics33621.activeDeathPatience(g,t.turnHero);
-   const perfectFormBaseline=deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||corpseExplosionClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -11969,7 +11995,7 @@ wss.on('connection',ws=>{
    partyResourceSources1058.migrate(g);
    const proof=enemyProof1074.changed?{...enemyBaseline1074,reprisalDefeats:enemyProof1074.reprisalDefeats}:{};
    const result=applyCombatChanges3301(r,enemyProof1074.changes,hero,proof);result.changed=result.changed||enemyProof1074.changed;
-   const mordrenAttack=enemyProof1074.corpseExplosion||enemyProof1074.mordrenSpell;
+   const mordrenAttack=enemyProof1074.corpseExplosion||enemyProof1074.graveBurst||enemyProof1074.mordrenSpell;
    if(mordrenAttack){
     const plan=mordrenAttack,body=statusRules33627.body(g,hero);
     const defeat=result.applied.find(hit=>hit.hpBefore>0&&hit.hpAfter===0&&hit.tileBefore===plan.origin&&
@@ -11979,7 +12005,7 @@ wss.on('connection',ws=>{
      if(battlefield1071.place(g,plan.origin))g.adventureLog.unshift('Raise Servant: Bone Servant placed.');
     }
    }
-   const shadowMordrenSpell=enemyProof1074.mordrenSpell;
+   const shadowMordrenSpell=enemyProof1074.mordrenSpell||enemyProof1074.graveBurst;
    if(shadowMordrenSpell?.cost>0&&wandShadows1061.arm(g,hero,shadowMordrenSpell,id))t.pendingByHero[hero]=true;
    const deathPatience=deathPatienceArmed&&mechanics33621.resolveDeathPatienceDefeats(g,result.applied,t.turnHero);
    if(deathPatience)r.revision=Number(r.revision||0)+1;
@@ -12141,6 +12167,7 @@ wss.on('connection',ws=>{
      if(enemyProof1074.trophyHunterAwarded){rejectPerfectForm('The Trophy Hunter award could not be saved. Try it again.');return}
      if(enemyProof1074.arcaneMissile1061){rejectPerfectForm('Arcane Missile could not be saved. Try it again.');return}
      if(enemyProof1074.corpseExplosion){rejectPerfectForm('Corpse Explosion could not be saved. Try the same card.');return}
+     if(enemyProof1074.graveBurst){rejectPerfectForm('Grave Burst could not be saved. Try the same card.');return}
      if(enemyProof1074.mordrenSpell){rejectPerfectForm(`${enemyProof1074.mordrenSpell.name} could not be saved. Try the same card.`);return}
      if(enemyProof1074.sacrificialAttack1061){rejectPerfectForm('The Sacrificial Power Attack could not be saved. Try it again.');return}
      if(deathPatienceArmed){rejectPerfectForm('The defeat and Death’s Patience could not be saved. Try the same action.');return}
@@ -12161,7 +12188,7 @@ wss.on('connection',ws=>{
    if(enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061)
     broadcastResources3310(r,rn,{reason:enemyProof1074.goblinbaneOilSpent1061?'goblinbane-oil-used':'owlbear-fletching-used',by:hero});
    if(mordrenAttack){
-    const reason=enemyProof1074.corpseExplosion?'corpse-explosion':'mordren-spell';
+    const reason=enemyProof1074.corpseExplosion?'corpse-explosion':enemyProof1074.graveBurst?'grave-burst':'mordren-spell';
     broadcastTurn3300(r,rn,{reason});
     broadcastResources3310(r,rn,{reason,by:hero});
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
