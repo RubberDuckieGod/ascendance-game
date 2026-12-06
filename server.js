@@ -1853,6 +1853,20 @@ function kindledFocusClaim1061(g,attack,actor,commandId){
  const card=[...hand,...discard].find(row=>row.id===attack.equipmentCard1061&&row.uid===claim.cardUid);
  return card?.speed==='Action'&&enemyWorld1074.fireHeroCard(card)?{cardUid:card.uid,castId:commandId+':'+claim.castId}:false;
 }
+function planMeteorShard1061(g,hero,events){
+ const hits=events.filter(event=>event?.attack?.equipmentCard1061==='H004-006'&&event.attack.isAttack===true&&!event.attack.equipmentRider1061);
+ if(!hits.length)return null;
+ const {hand,discard}=heroCardZones3310(g,hero);
+ const cardUid=hits[0].attack.equipmentCardUid1061;
+ const card=cardUid&&[...hand,...discard].find(row=>row.id==='H004-006'&&row.uid===cardUid);
+ const target=enemyWorld1074.find(g,hits[0].enemyId,false)?.key;
+ const origin=enemyWorld1074.key(statusRules33627.position(g,hero));
+ if(hero!=='Vaelis'||!card||hits.length>3||!enemyWorld1074.openRevealedConnection(g,origin,target)||
+    hits.some(event=>event.attack.attackerId!==hero||event.attack.equipmentCardUid1061!==cardUid||
+     enemyWorld1074.find(g,event.enemyId,false)?.key!==target))
+  return {error:'Meteor Shard requires Vaelis’s card and up to three Enemies in one connected Location.'};
+ return {arcane:enemyWorld1074.arcaneLocation(g,origin)};
+}
 function verifySunhammerArcCannon1061(g,cmd,hero,events,changes){
  const tagged=events.filter(event=>event?.attack?.miraArcCannon1061!==undefined);
  const receipt=healingSummons33627.grandReceipt(g,hero);
@@ -2018,6 +2032,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  const miraBallista=planMiraBallista1061(g,cmd,hero,events,changes);
  if(miraBallista?.error)return miraBallista;
  const printedStatusHits=new Map();
+ const meteorShard=planMeteorShard1061(g,hero,events);
+ if(meteorShard?.error)return meteorShard;
  const missile=planArcaneMissile1061(g,cmd,hero,events);
  if(missile?.error)return missile;
  const arcCannonError=verifySunhammerArcCannon1061(g,cmd,hero,events,changes);
@@ -2749,7 +2765,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   }
   if(attack.isAttack&&damage>0&&!attack.equipmentRider1061)resolvedHits.add(hitKey);
   if(result.damage!==afterDamage)return {error:'Enemy damage no longer matches its printed defenses. Refresh the combat result.'};
-  const printedStatus=statusRules33627.printedAttackStatus(attack.equipmentCard1061);
+  const printedStatus=attack.equipmentCard1061==='H004-006'&&!meteorShard?.arcane?null:
+   statusRules33627.printedAttackStatus(attack.equipmentCard1061);
   if(printedStatus&&attack.isAttack===true&&attack.attackerId===hero&&attack.equipmentCardUid1061&&
      !attack.equipmentRider1061&&result.damage>0&&q.enemy.hp>0){
    const zones=heroCardZones3310(trial,hero);
@@ -10705,6 +10722,7 @@ wss.on('connection',ws=>{
    const preciseStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.preciseStrike1061!==undefined);
    const skirmishShot=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.skirmishShot1061!==undefined);
    const kindledCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.kindledFocus1061!==undefined);
+   const meteorCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.equipmentCard1061==='H004-006');
    const channelCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.channelAttack1061!==undefined);
    const holdLineCombat=hero==='Aldric'&&battlefield1071.holdLineArmor(g,hero)>0&&!!cmd.enemyEvents1074?.length;
    const shieldChargeCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>
@@ -10733,7 +10751,7 @@ wss.on('connection',ws=>{
     cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061&&event.attack.attackerId===hero);
    const talismanCombat=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>enemyWorld1074.goblinFangTalisman(g,h));
    const finaleTempoCombat=finaleTarget&&enemyWorld1074.duelistTempoFinale(g,hero,finale);
-   const perfectFormBaseline=talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -10977,6 +10995,7 @@ wss.on('connection',ws=>{
      if(encounterPiercingCombat){rejectPerfectForm('The encounter Attack could not be saved. Try the same Attack.');return}
      if(enemyProof1074.militiaSpearChanged){rejectPerfectForm('Militia Spear Brace could not be saved. Try the same Attack.');return}
      if(kindledCombat){rejectPerfectForm('Kindled Focus could not be saved. Try the same Attack.');return}
+     if(meteorCombat){rejectPerfectForm('Meteor Shard could not be saved. Try the same card.');return}
      if(channelCombat){rejectPerfectForm('Channel could not be saved. Try the same Attack.');return}
      if(holdLineCombat){rejectPerfectForm('Hold the Line departure could not be saved. Try the same move.');return}
      if(shieldChargeCombat){rejectPerfectForm('Shield Charge could not be saved. Try the same card.');return}

@@ -3152,6 +3152,84 @@ test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal 
  t.diagnostic('Inferno resolved Fire immunity, the first eligible defeat, and a distinct connected target under one cast receipt. A later paid Fire Bolt dealt ordinary damage.');
 });
 
+for(const arcane of [true,false])test(`EQ121 paid Meteor Shard's positive selected hits ${arcane?'gain':'do not gain'} the Arcane start-only Burning`,async()=>{
+ const hero='Vaelis',header='const HERO_RUNTIME_CARDS=';
+ const fileSource=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const printed=fileSource.split('\n').find(line=>line.trimStart().startsWith(header)).trim();
+ const card={...JSON.parse(printed.slice(header.length,-1))[hero].find(row=>row.id==='H004-006'),uid:'paid-meteor-copy'};
+ const enemy=(id,name)=>({...copy(C.get(id)),enemyId:id,enemyUid1074:name,name,hp:20,max:20,conditions:[],enemyState1074:{}});
+ const {a,b,file,canonical,restored}=await starterAttackRoom(arcane?'EMBER-WAND-METEOR-ARCANE':'EMBER-WAND-METEOR-ORDINARY',g=>{
+  S.body(g,hero).hand=[card];
+  g.equipped[hero]={Weapon:'EQ121',Accessory:[]};
+  g.tiles['0,0'].traits=arcane?['Arcane']:[];
+  g.tiles['0,0'].enemies=[enemy('E001','At the caster')];
+  g.tiles['1,0'].enemies=[enemy('E061','Immune'),enemy('E001','First'),enemy('E001','Second'),enemy('E001','Unselected')];
+  g.tiles['2,0'].enemies=[enemy('E001','Distant')];
+ },hero);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const before=await canonical(),shadow=copy(before);
+ const health=game=>Object.fromEntries(W.all(game).map(({en})=>[en.name,en.hp]));
+ const makePacket=({key,en})=>{
+  const eventId='meteor-hit-'+(++eventSerial);
+  const attack={eventId,attackerId:hero,attackerKind:'hero',isAttack:true,ranged:key!=='0,0',melee:key==='0,0',
+   damageType:'Fire',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,
+   kindledFocus1061:{cardUid:card.uid,castId:'meteor-cast'}};
+  const beforeState=copy(en.enemyState1074),incoming=3,beforeHp=en.hp;
+  const result=W.damageEnemy(shadow,en,incoming,attack);
+  const enemyId=en.roomEnemyId3301;
+  return {event:{enemyId,incoming,attack,beforeState,afterDamage:result.damage},
+   changes:result.damage?[{enemyId,hpDelta:en.hp-beforeHp}]:[]};
+ };
+ const send=(id,list)=>a.rpc('COMBAT_COMMAND','',{id,
+  changes:list.flatMap(x=>x.changes),enemyEvents1074:list.map(x=>x.event)});
+ const hits=W.all(shadow).map(makePacket);
+ const illegal=await send('METEOR-OWN-LOCATION',[hits[0]]);
+ assert.equal(illegal.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(illegal.data.reason,/one connected Location/);
+ const tooMany=await send('METEOR-FOUR-ENEMIES',hits.slice(1,5));
+ assert.equal(tooMany.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(tooMany.data.reason,/up to three Enemies/);
+ const multiLocation=await send('METEOR-MULTIPLE-LOCATIONS',hits.slice(-3));
+ assert.equal(multiLocation.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(multiLocation.data.reason,/one connected Location/);
+ assert.deepEqual(health(await canonical()),health(before));
+ const legal=hits.slice(1,4),commit='METEOR-COMMIT';
+ if(arcane){
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await send(commit,legal)).data.reason,/Kindled Focus could not be saved/);
+   assert.deepEqual(health(await canonical()),health(before));
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const ack=await send(commit,legal);
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ assert.equal((await send(commit,legal)).data.duplicate,true);
+ const at=a.send('REQUEST_RESOURCE_STATE',{});
+ const snapshot=(await a.wait(at,message=>message.type==='RESOURCE_STATE')).data;
+ const resources=copy(snapshot.resources),zone=resources.cards[hero];
+ zone.discard.push(zone.hand.splice(zone.hand.findIndex(value=>value.uid===card.uid),1)[0]);
+ const discard=await a.rpc('RESOURCE_COMMAND','',{baseSeq:snapshot.seq,resources});
+ assert.equal(discard.type,'RESOURCE_COMMAND_ACK',discard.data.reason);
+ for(const game of [await canonical(b),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(health(game),{'At the caster':20,Immune:20,First:16,Second:16,Unselected:20,Distant:20});
+  assert.equal(W.kindledFocusReceipt(game,hero)?.cardUid,card.uid);
+  assert.equal(S.body(game,hero).actions,1);
+  assert.equal(S.body(game,hero).discard.filter(value=>value.uid===card.uid).length,1);
+  const affected=game.tiles['1,0'].enemies;
+  assert.deepEqual(affected.map(en=>S.has(en,'Burning')),[false,arcane,arcane,false]);
+  for(const target of affected.slice(1,3)){
+   const enemy=copy(target),step={token:'next-activation',game};
+   assert.equal(enemy.statusDurations33628?.Burning?.source,arcane?'H004-006':undefined);
+   S.start(enemy,step);
+   assert.equal(enemy.hp,arcane?15:16);
+   assert.equal(S.has(enemy,'Burning'),false);
+   S.start(enemy,step);S.end(enemy,step);
+   assert.equal(enemy.hp,arcane?15:16);
+  }
+ }
+});
+
 for(const mode of ['ordinary','arcane','parallel'])test(`EQ116 Channel settles the first Hero card Attack in its ${mode} case`,async()=>{
  const arcane=mode==='arcane',parallel=mode==='parallel';
  const hero='Vaelis',owned={id:'H004-001',uid:'channeling-arcane-bolt-1',name:'Arcane Bolt',category:'Attack',
