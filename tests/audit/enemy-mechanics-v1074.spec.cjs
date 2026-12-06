@@ -642,6 +642,63 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Apprentice’s Wan
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const harmful of [false,true])test(
+ `${multi?'Room':'Solo'}: EQ069 Soul Shield prevents ${harmful?3:2} damage during Last Stand and spends the Round’s first Spell`,async({browser},info)=>{
+ const reduction=harmful?3:2;
+ const room=await setup(browser,{party:['Veyra','Aldric'],turnActions:{Veyra:4},equipped:{Veyra:{Weapon:'EQ069'}},
+  heroes:{Aldric:{key:'-2,0'}},cards:{Veyra:['H013-015','H013-001']},tiles:{'0,0':{id:'L021',traits:[]}},
+  enemies:[{id:'E032',patch:{hp:16,armor:0,conditions:harmful?['Marked']:[]}},
+   {id:'E001',key:'2,0',patch:{name:'Shadow Bolt control Raider',hp:40,max:40,armor:0}}]},multi);
+ const [owner]=room.pages,dialogs=[];
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Veyra'),king=g.tiles['0,0'].enemies[0],raider=g.tiles['2,0'].enemies[0];
+  return {round:g.round,actions:body.actions,health:body.hp,king:king?.hp,raider:raider?.hp,
+   conditions:(king?.conditions||[]).map(ascStatusRules33627.name),hand:body.hand.map(({uid})=>uid),
+   discard:body.discard.map(({uid})=>uid),receipt:g.enemyRules1074.apprenticeWandCasts1061?.Veyra??null};
+ });
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   const text=dialog.message();dialogs.push(text);
+   if(dialog.type()==='confirm'&&text.includes('Play Soul Shield'))return multi?dialog.dismiss():dialog.accept();
+   if(dialog.type()==='prompt'){
+    const target=text.startsWith('Shadow Bolt')?'Shadow Bolt control Raider':'Goblin King';
+    const row=text.split(/\\n|\n/).find(line=>line.includes(target)&&/^\s*\d+\./.test(line));
+    return dialog.accept(row?.match(/^\s*(\d+)/)?.[1]||'1');
+   }
+   return dialog.dismiss();
+  });
+  await owner.evaluate(()=>{Math.random=()=>0.5});
+  const before=await read(owner),[shield,bolt]=before.hand;
+  expect(before).toMatchObject({round:3,actions:4,king:16,raider:40,discard:[],receipt:null});
+  expect(before.conditions.includes('Marked')).toBe(harmful);
+  await owner.locator('#attack').click();
+  if(multi){
+   await owner.locator('#reactionOverlay').getByRole('button',{name:`Prevent up to ${reduction} damage (1 Action)`}).click();
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  }else{
+   await expect.poll(()=>dialogs.find(text=>text.includes('Play Soul Shield'))).toContain(`prevent up to ${reduction} damage`);
+  }
+  const receipt={cardId:'H013-015',cardUid:shield,round:3};
+  await expect.poll(()=>read(owner)).toMatchObject({round:3,actions:2,hand:[bolt],discard:[shield],receipt});
+  const reaction=await owner.evaluate(()=>enemyAudit1074.attacks.find(hit=>hit.enemy==='E032'&&hit.hero==='Veyra'));
+  expect(reaction.rawDamage).toBeGreaterThan(reduction);
+  const afterShield=await read(owner);
+  expect(afterShield.health).toBe(before.health-reaction.rawDamage+reduction);
+  expect(afterShield.king).toBeLessThan(before.king);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterShield);
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(afterShield);
+  const damage=await owner.evaluate(()=>heroAttackValueFor('Veyra')+1-effArmor(g.tiles['2,0'].enemies[0]));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Shadow Bolt/}).click();
+  const afterBolt={...afterShield,raider:40-damage,actions:1,hand:[],discard:[shield,bolt]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterBolt);
+  await info.attach('eq069-soul-shield-first-spell',{
+   body:JSON.stringify({before,reaction,reduction,afterShield,afterBolt,dialogs},null,2),contentType:'application/json',
+  });
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Blink moves and draws during the King’s immediate Attack`,async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:multi?4:1},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
   cards:{Vaelis:['H004-008']},deckCards:{Vaelis:['H004-001','H004-018','H004-012','H004-004']},

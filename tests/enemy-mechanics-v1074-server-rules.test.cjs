@@ -371,7 +371,8 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   ascBattlefieldSupport1071:require('../public/battlefield-support-v1071.js'),
   ascHealingSummonsRules33627:require('../public/healing-summons-rules-33627.js'),
   ascApprenticeWand1061:require('../public/apprentice-wand-1061.js'),Tower:require('../public/tower-shield-1061.js'),
-  ascDodgeRoll1061:require('../public/dodge-roll-1061.js'),crypto:require('node:crypto'),
+  ascDodgeRoll1061:require('../public/dodge-roll-1061.js'),ascSoulShield1061:require('../public/soul-shield-1061.js'),
+  crypto:require('node:crypto'),
   boundObjectiveRoom:()=>!!requestChoice,online:()=>!!requestChoice,mpConnected:()=>!!requestChoice,
   mpMode:requestChoice?'remote':'local',roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',
   enemyTurns:enemy?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
@@ -393,7 +394,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   take(index,'function extraCardInHand(', 'function extraBasicAttackAgainst('),
   take(index,'function extraReactionOffer(', 'async function extraEnemyEntryReactionWindow('),
   take(runtime,'async function resolveAttack(', 'async function knightsLongswordRedirect1061('),
-  take(runtime,'async function dodgeRollReaction1061(', 'async function phaseShiftAttackChoice1061('),
+  take(runtime,'async function soulShieldAttack1061(', 'async function phaseShiftAttackChoice1061('),
   take(runtime,'function enemyHitId1061(', 'async function postDamageCounter1061('),
  ])vm.runInContext(source,ctx);
  if(ballistas){
@@ -408,6 +409,133 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
  }else await box.resolveAttack(enemy,box.heroTarget(target),{ability:'E001.BasicAttack'});
  return {log,prompts};
 }
+
+for(const harmful of [false,true])test(`EQ069 Soul Shield prevents ${harmful?3:2} damage and saves its physical Spell in the room phase`,async t=>{
+ const rule=require('../public/soul-shield-1061.js'),wand=require('../public/apprentice-wand-1061.js'),hero=rule.hero;
+ const card={id:rule.cardId,uid:'veyra-soul-shield-copy',name:'Soul Shield',speed:'Reaction',category:'Protection',cost:1,
+  traits:'Arcane; Shadow; Spell'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{conditions:harmful?['Marked']:[]},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=2;
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ069',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=S.body(game,hero),actions=unit.actions;
+ game.phase='World Phase';
+ let settled;
+ const played=await resolvePrintedDodgeAttack(game,{target:hero,async requestChoice(owner,_phase,field,request){
+  assert.equal(owner,hero);assert.equal(field,'soulShield1061');
+  const reactionId='SOUL-SHIELD-ACTUAL-HIT';
+  const ask=(id,proof)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:hero,
+   sourceUid:request.enemyId,sourceHash1074:C.source.sha256,[field]:proof});
+  const result=id=>message=>message.data?.id===id&&/^ENEMY_CHOICE_(RESULT|REJECTED)1074$/.test(message.type);
+  for(const [id,bad] of [['wrong-copy',{cardUid:'missing'}],['wrong-source',{enemyKey:'1,0'}],
+   ['wrong-reduction',{reduction:harmful?2:3}],['impossible-pending-damage',{damage:50}]]){
+   const denied=await a.wait(ask(id,{...request,...bad}),result(id));
+   assert.equal(denied.data.optionId,'decline',id);
+  }
+  const ownerAt=b.messages.length,workerAt=ask(reactionId,request);
+  const offered=await b.wait(ownerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===reactionId);
+  assert.equal(offered.data.fallback,false);
+  assert.equal(offered.data.options[0].label,`Prevent up to ${harmful?3:2} damage (1 Action)`);
+  const response={id:reactionId,optionId:'shield'};
+  assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',response),result(reactionId))).type,'ENEMY_CHOICE_REJECTED1074');
+  b.send('ENEMY_CHOICE_RESPONSE1074',response);
+  const accepted=await a.wait(workerAt,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===reactionId);
+  assert.equal(accepted.data.answeredBy,hero);
+  settled=accepted.data.soulShield1061;
+  return accepted.data;
+ }});
+ assert.deepEqual(played.prompts,[]);
+ assert.equal(settled.reduction,harmful?3:2);
+ assert.equal(unit.actions,actions-1);assert.equal(unit.hp,9-settled.remaining);
+ t.diagnostic(`Incoming damage ${settled.damage}, prevented ${settled.damage-settled.remaining}, Health ${unit.hp}, physical card ${settled.cardUid}.`);
+ assert.deepEqual(unit.discard,[card]);
+ const receipt={cardId:card.id,cardUid:card.uid,round:game.round};
+ assert.deepEqual(game.enemyRules1074[wand.field][hero],receipt);
+ const fromRound=game.round;
+ Object.assign(game,{round:fromRound+1,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound,state}),
+  message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+ const proof=game[rule.proofField];delete game[rule.proofField];
+ assert.match((await commit()).data.reason,/exact approved Soul Shield/);
+ game[rule.proofField]=proof;
+ const [discarded]=unit.discard.splice(0);
+ assert.match((await commit()).data.reason,/discard the approved physical Soul Shield/);
+ unit.discard.push(discarded);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Soul Shield could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const old=(await b.canonical()).data.game;
+ assert.deepEqual(S.body(old,hero).hand,[card]);assert.equal(S.body(old,hero).hp,9);
+ const accepted=await commit();
+ assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(b.ws,'close');
+ b.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ for(const saved of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(S.body(saved,hero).discard,[card]);assert.equal(S.body(saved,hero).hp,9-settled.remaining);
+  assert.deepEqual(saved.enemyRules1074[wand.field][hero],receipt);
+  assert.equal(saved[rule.proofField],undefined);
+ }
+});
+
+test('EQ069 Soul Shield keeps its receipt before the next Spell in the same Round after an immediate Attack',async t=>{
+ const rule=require('../public/soul-shield-1061.js'),wand=require('../public/apprentice-wand-1061.js'),hero=rule.hero;
+ const card={id:rule.cardId,uid:'veyra-last-stand-shield',name:'Soul Shield',speed:'Reaction',category:'Protection',cost:1,
+  traits:'Arcane; Shadow; Spell'};
+ const nextSpell={id:'H013-001',uid:'veyra-next-shadow-bolt',name:'Shadow Bolt',speed:'Action',category:'Attack',cost:1,
+  traits:'Arcane; Shadow; Spell'};
+ const {a,b,name}=await room('E032',{owner:hero,enemy:{hp:16,max:28},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.hero.x=2;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],hand:[card,nextSpell],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ069',Accessory:[]};g.inventory[hero]=[];
+ }});
+ const pay=()=>a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+ assert.equal((await pay()).type,'TURN_COMMAND_ACK');
+ const strike=await hit(a,3,{attackerId:hero});
+ assert.equal(strike.ack.type,'COMBAT_COMMAND_ACK',strike.ack.data.reason);
+ const started=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await a.wait(started,message=>message.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ const state=copy(job.state),game=state.game,unit=S.body(game,hero),actions=unit.actions;
+ let settled;
+ await resolvePrintedDodgeAttack(game,{target:hero,async requestChoice(owner,_phase,field,request){
+  assert.equal(owner,hero);assert.equal(field,'soulShield1061');
+  const id='SOUL-SHIELD-IMMEDIATE',at=a.messages.length;
+  const offered=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.token,targetId:hero,
+   sourceUid:request.enemyId,sourceHash1074:C.source.sha256,[field]:request}),message=>message.data?.id===id);
+  assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
+  a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'shield'});
+  const accepted=await a.wait(at,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===id);
+  settled=accepted.data.soulShield1061;
+  return accepted.data;
+ }});
+ assert.equal(unit.actions,actions-1);assert.equal(unit.hp,12-settled.remaining);
+ t.diagnostic(`Immediate incoming damage ${settled.damage}, prevented ${settled.damage-settled.remaining}, Health ${unit.hp}, physical card ${settled.cardUid}.`);
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ W.activationEnd(game,one(game));
+ const commit=()=>a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state}),
+  message=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(message.type));
+ unit.actions++;
+ assert.match((await commit()).data.reason,/pay the approved Soul Shield Actions/);
+ unit.actions--;
+ const committed=await commit();
+ assert.equal(committed.type,'ENEMY_ACTIVATION_ACK1074',committed.data.reason);
+ const saved=(await b.canonical()).data.game,receipt={cardId:card.id,cardUid:card.uid,round:game.round};
+ assert.equal(S.body(saved,hero).hp,unit.hp);
+ assert.equal(wand.firstCast(saved,hero,nextSpell),null);
+ assert.deepEqual(saved.enemyRules1074[wand.field][hero],receipt);
+ const data=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(data.enemyRules1074[wand.field][hero],receipt);
+});
 
 test('H005-018 typed Dodge Roll applies one Guarded before the Attack and restores prior Guarded unchanged',async t=>{
  for(const [prior,accept,health] of [[true,false,5],[true,true,5],[false,true,5],[false,false,4]]){

@@ -1260,6 +1260,7 @@ async function resolveAttack(en,target,meta={}){
       d2=Math.max(0,Math.max(1,die+atk-a)-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
+      if(target.id==='Veyra'&&!xr?.soulShieldLegacy1061)d2=await soulShieldAttack1061(gg,en,d2);
       const shift=target.id==='Vaelis'&&await phaseShiftAttackChoice1061(gg,en,d2,range);
       if(shift?.endsAttack){
        enemyAttack.phaseShiftEndedAttack=true;
@@ -1485,6 +1486,30 @@ function blinkAttackApplies1061(game,en,suppliedRange){
  const distanceAfter=distance(...entry.key.split(',').map(Number),position.x,position.y);
  const range=enemyAttack?.en===en?Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(enemyAttack.meta.range)):suppliedRange;
  return distanceAfter<=range&&distanceAfter<=B.attackRange(ctx,ctx.enemy,entry.key,to,distanceAfter,range);
+}
+async function soulShieldAttack1061(game,en,damage){
+ const rule=window.ascSoulShield1061,offer=rule?.offer(game,en,damage);
+ if(!offer)return damage;
+ let approved,choiceId;
+ if(boundObjectiveRoom()){
+  const entry=W.find(game,en,false),phaseTxnId=equipmentPhaseId(),order=enemyAttack?.meta.riposteOrder1061;
+  const commander=order?.game===game?order.source:null;
+  const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
+  const hitId=enemyHitId1061(en,turn),route=enemyEntryRoutes1074.get(en);
+  if(!online()||!phaseTxnId||!entry||!en.roomEnemyId3301||!hitId||turn?.game!==game)return damage;
+  const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'soulShield1061',{cardUid:offer.cardUid,damage,reduction:offer.reduction,
+   enemyId:en.roomEnemyId3301,enemyKey:entry.key,hitId,roll:enemyAttack.lastDie,
+   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})});
+  approved=answer.soulShield1061;choiceId=answer.id;
+  if(!approved)return damage;
+ }
+ else if(!confirm(`${en.name} would damage Veyra. Play Soul Shield for 1 Action to prevent up to ${offer.reduction} damage?`))return damage;
+ if(G()!==game)throw Error('The room changed before Soul Shield could resolve.');
+ const spent=rule.play(game,en,approved||offer);
+ if(!spent)throw Error('Soul Shield could not settle the approved damage and physical card.');
+ if(approved)(game[rule.proofField]??={})[choiceId]=approved;
+ log(`Soul Shield: Veyra spends 1 saved Action and prevents ${damage-spent.remaining} damage.`);
+ return spent.remaining;
 }
 async function blinkReaction1061(en,target,range){
  const rule=window.ascBlink1061,game=G(),plan=rule.offer(game);
@@ -4564,7 +4589,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke','escape'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||[Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability)||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['Mordren.BoneProtection','Command the Fallen','Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H005-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke','escape'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||[Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability)||data.ability===window.ascSoulShield1061?.ability||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['Mordren.BoneProtection','Command the Fallen','Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H005-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){

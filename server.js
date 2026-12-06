@@ -26,6 +26,7 @@ const phaseShift1061=require('./public/phase-shift-1061.js');
 const phaseShiftRoom1061=require('./server/phase-shift-1061.js');
 const dodgeRoll1061=require('./public/dodge-roll-1061.js');
 const dodgeRollRoom1061=require('./server/dodge-roll-1061.js');
+const soulShield1061=require('./public/soul-shield-1061.js');
 const bloodletter1061=require('./server/bloodletter-axe-1061.js');
 const automaticCountermeasure1061=require('./public/automatic-countermeasure-1061.js');
 const commandTheFallen1061=require('./public/command-the-fallen-1061.js');
@@ -3674,7 +3675,7 @@ function offerEnemyChoice1074(r,rn,c){
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
   return true;
  }
- if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.legendaryBastion1061||c.lastCitadel1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.boneProtection1071||c.arcaneBarrier1061||c.spellReflection1061||c.blink1061||c.phaseShift1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.commandTheFallen1061||c.standFirmEnemy1061)&&!owner){
+ if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.legendaryBastion1061||c.lastCitadel1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.boneProtection1071||c.arcaneBarrier1061||c.spellReflection1061||c.blink1061||c.phaseShift1061||c.soulShield1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.commandTheFallen1061||c.standFirmEnemy1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?shieldBashReply1061(c.shieldBash1061):{}),
    ...(c.legendaryBastion1061?{legendaryBastion1061:c.legendaryBastion1061.declined}:{}),
    ...(c.lastCitadel1061?{lastCitadel1061:c.lastCitadel1061.declined}:{})};
@@ -6579,6 +6580,59 @@ function validateDodgeRoll1061(job,before,next,{immediate=false}={}){
  delete next[rule.proofField];
  return null;
 }
+function soulShieldChoice1061(r,rn,ws,id,cmd,g,reject){
+ const rule=soulShield1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.soulShield1061;
+ if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
+  reject('Soul Shield requires Veyra’s choice during the current Enemy Attack.');return;
+ }
+ const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});
+ const plays=job.soulShieldPlays1061??=new Map();
+ const immediate=job===r.enemyActivation1074;
+ const immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
+ if(immediate&&!immediateEnemy||!Number.isSafeInteger(request.roll)||request.roll<1||request.roll>6||
+    typeof request.cardUid!=='string'||[...plays.values()].some(play=>play.cardUid===request.cardUid)||
+    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.soulShield1061?.hitId===request.hitId)){
+  decline();return;
+ }
+ const witness=dodgeRollRoom1061.attackWitness(g,request,rule.hero,immediateEnemy,job.holdTheLine1061?.get(request.hitId));
+ if(!witness){decline();return;}
+ const {trial,enemy,context,distance,attacks}=witness,W=enemyWorld1074,S=statusRules33627;
+ const ranged=W.B.attackKind(context.enemy,distance)==='ranged';
+ const statusAttack=Number(S.has(enemy,'Inspired'))-Number(S.has(enemy,'Staggered'))-Number(S.has(enemy,'Weakened'));
+ const highestAttack=Math.max(0,...attacks.map(attack=>Number(context.enemy.attack)+statusAttack+S.attackModifier(enemy)+
+  Number(enemy.encounterFirstAttack1070||0)+Number(W.attackMods(trial,enemy,rule.hero,{...attack,preview:true,isAttack:true,
+   ranged,melee:!ranged}).attackBonus||0)+Number(attack.attackBonus||0)));
+ const offer=rule.offer(trial,enemy,request.damage,request.cardUid,{spent:plays.size*rule.cost});
+ if(!offer||request.damage>request.roll+highestAttack||request.reduction!==offer.reduction){
+  decline();return;
+ }
+ const proof={...offer,enemyId:request.enemyId,hitId:request.hitId};
+ const choice={id,hero:rule.hero,ability:rule.ability,prompt:`${enemy.name} would damage Veyra. Play Soul Shield?`,
+  options:[{id:'shield',label:`Prevent up to ${offer.reduction} damage (1 Action)`},{id:'decline',label:'Decline Reaction'}],
+  hand:[],jobToken:job.token,resolverRole:job.resolverRole,soulShield1061:proof};
+ rememberEnemyChoice1074(r,choice);
+ if(!offerEnemyChoice1074(r,rn,choice)){r.enemyChoices1074.delete(id);decline();}
+}
+function validateSoulShield1061(job,before,next,{immediate=false}={}){
+ const rule=soulShield1061,plays=job?.soulShieldPlays1061||new Map();
+ if(!isDeepStrictEqual(next[rule.proofField]||{},Object.fromEntries(plays)))
+  return 'The Enemy job must include the exact approved Soul Shield reactions.';
+ if(!plays.size)return null;
+ const prior=heroCardZones3310(before,rule.hero),zones=heroCardZones3310(next,rule.hero);
+ const mayReshuffle=!immediate&&next.round>before.round&&prior.deck.length<=5;
+ const finalCards=mayReshuffle?[...zones.hand,...zones.deck,...zones.discard]:zones.discard;
+ for(const {cardUid} of plays.values()){
+  const original=prior.hand.find(card=>card.uid===cardUid&&card.id===rule.cardId);
+  const discarded=finalCards.filter(card=>card.uid===cardUid);
+  if(!original||discarded.length!==1||!isDeepStrictEqual(discarded[0],original)||
+     !mayReshuffle&&[...zones.hand,...zones.deck].some(card=>card.uid===cardUid))
+   return 'Veyra must discard the approved physical Soul Shield.';
+ }
+ if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-plays.size*rule.cost)
+  return 'Veyra must pay the approved Soul Shield Actions.';
+ delete next[rule.proofField];
+ return null;
+}
 function phaseShiftChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=phaseShift1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.phaseShift1061;
  if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
@@ -6841,6 +6895,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'arcaneBarrier1061')){arcaneBarrierChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'blink1061')){blinkChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'phaseShift1061')){phaseShiftChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'soulShield1061')){soulShieldChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'dodgeRoll1061')){dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'temporalStasis1061')){temporalStasisChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'automaticCountermeasure1061')){automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject);return}
@@ -6921,6 +6976,18 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    reject('Only Rowan may settle the current physical Dodge Roll Reaction.');return;
   }
   plays.set(id,proof);result.dodgeRoll1061=proof;
+ }
+ if(c.soulShield1061&&option.id==='shield'){
+  const job=r.enemyActivation1074||r.phaseTxn3320,proof=c.soulShield1061,plays=job?.soulShieldPlays1061;
+  if(c.fallback||ws.role!==soulShield1061.hero||job?.token!==c.jobToken||!plays||
+     [...plays.values()].some(play=>play.cardUid===proof.cardUid||play.hitId===proof.hitId)||
+     !soulShield1061.offer(g,enemyWorld1074.find(g,proof.enemyId,false)?.en,proof.damage,proof.cardUid,
+      {spent:plays.size*soulShield1061.cost})){
+   reject('Only Veyra may settle this current paid Soul Shield.');return;
+  }
+  plays.set(id,proof);
+  rememberPhaseQuickCast1061(job,g,soulShield1061.hero,proof.cardUid);
+  result.soulShield1061=proof;
  }
  if(c.arrowsReaction&&option.id!=='decline'){
   const phase=['smoke','escape'].includes(c.lyraStage)?(r.enemyActivation1074||r.phaseTxn3320):r.phaseTxn3320;
@@ -10300,6 +10367,7 @@ wss.on('connection',ws=>{
    if(dodgeError){reject(dodgeError);return;}
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(job));
    const reactionError=validateHoldTheLine1061(job,prior,next,{immediate:true})||validatePhaseHeavyCrossbow1061(job,prior,next,{immediate:true})||
+    validateSoulShield1061(job,prior,next,{immediate:true})||
     validatePhaseArcaneBallista1061(job,prior,next)||validateArcaneWardPhase1061(job,prior,next)||validateArcaneBarrierPhase1061(job,prior,next,{immediate:true})||
     validateBoneProtectionPhase1071(job,prior,next,{immediate:true})||
      validateBlinkPhase1061(job,prior,next,{immediate:true})||
@@ -10314,7 +10382,7 @@ wss.on('connection',ws=>{
    if(reactionError){reject(reactionError);return}
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateStandFirmEnemy1061(job,next)||validatePhaseApprenticeReactions1061(job,prior,next,{immediate:true})||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
-   const reactionSource=(job.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(job.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(job.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(job.dodgeRollPlays1061?.size?'Dodge Roll':null)||
+   const reactionSource=(job.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(job.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(job.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(job.dodgeRollPlays1061?.size?'Dodge Roll':null)||(job.soulShieldPlays1061?.size?'Soul Shield':null)||
     (!isDeepStrictEqual(prior[enemyWorld1074.militiaSpearField],next[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(prior[enemyWorld1074.closeGuardField],next[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseChannelAttacks1061(job).length?'Channel':null)||phaseStarterSaveLabel1061(job)||(job.holdTheLine1061?.size?'Hold the Line':null)||(job.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(job)||(phasePaidReprisals1061(job).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(job.perfectRiposte1061?'Perfect Riposte':null)||(job.rageBeyondDeath1061?'Rage Beyond Death':null)||(job.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(job)).length?'Heavy Crossbow':null)||
@@ -13517,6 +13585,7 @@ wss.on('connection',ws=>{
     (!failedQuestReset3302&&validateTemporalStasisPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateSpellReflectionPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validatePhaseShift1061(phaseReactions,priorGame,resolvedGame))||
+    (!failedQuestReset3302&&validateSoulShield1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&(validateCommandTheFallenPhase1061(phaseReactions,priorGame,resolvedGame)||
      validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame)||
      validatePhaseSundering1061(phaseReactions,priorGame,resolvedGame)||validatePhaseArcLightning1061(phaseReactions,resolvedGame)))||
@@ -13586,7 +13655,7 @@ wss.on('connection',ws=>{
    const defenseCards=[...(phaseReactions?.aldricDefenseCards1061?.values()||[])];
    const phaseMapReveal=!failedQuestReset3302&&Object.keys(priorGame.tiles||{}).some(key=>
     locationQuest33627.weatheredFogPhaseReveal(priorGame,resolvedGame,key));
-   const phaseSaveSource=(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
+   const phaseSaveSource=(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.closeGuardField],resolvedGame[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseChannelAttacks1061(phaseReactions).length?'Channel':null)||phaseStarterSaveLabel1061(phaseReactions)||(phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(phaseReactions)||(phasePaidReprisals1061(phaseReactions).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||

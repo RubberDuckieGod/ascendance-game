@@ -8940,7 +8940,13 @@ if(typeof addHeroCondition==='function'){
  const rw0=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw0.apply(this,arguments)||{},h=target.id,c,x=st(h);out.armor=out.armor||0;out.reduce=out.reduce||0;if(!x)return out;x.lastEnemyAttacker329=en;function offer(id,msg){let c=extraReactionOffer(h,id,msg);if(c&&spendExtraReaction(h,c))return c;return null}
    if(h==='Malachar'&&(c=offer('H011-014',`${en.name} would damage Malachar.`)))out.reduce+=3;
    if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
-   if(h==='Veyra'){if((c=offer('H013-014',`${en.name} declares an Attack.`)))addEnemyStatus(en,'Weakened');if((c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2}
+   if(h==='Veyra'){
+    const ward=offer('H013-014',`${en.name} declares an Attack.`);
+    if(ward)addEnemyStatus(en,'Weakened');
+    // The legacy Warding Hex has no room receipt for its status yet.
+    out.soulShieldLegacy1061=!!ward;
+    if((!arguments[6]?.typedAttack||ward)&&(c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2;
+   }
    if(!arguments[6]?.typedAttack&&raw>0&&h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
    if(h==='Lucien'){
     if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;
@@ -12510,6 +12516,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="spell-reflection-1061.js"></script>
 <script src="phase-shift-1061.js"></script>
 <script src="dodge-roll-1061.js"></script>
+<script src="soul-shield-1061.js"></script>
 <script src="automatic-countermeasure-1061.js"></script>
 <script src="snare-rules-33622.js"></script>
 <script src="snare-runtime-33622.js"></script>
