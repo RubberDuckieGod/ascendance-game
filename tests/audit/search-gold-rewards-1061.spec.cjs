@@ -312,6 +312,76 @@ for(const [multi,purchase] of [[false,true],[false,false],[true,true]])test(
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
 });
 
+for(const multi of [false,true])test(`SD012 ${multi?'hosted':'solo'} Hidden Compartment restores its named choice and discards the physical Loot and Search cards`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:multi?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const players=peer?[owner,peer]:[owner],native=[],room='HIDDENCOMPARTMENT'+Date.now();
+ const other={id:'LT002',qty:1,provenance:'sealed-compartment-fixture'};
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Rowan'),gold:g.gold,pending:pSearch?.card?.id??null,
+  stock:[...g.lootDeck],held:g.inventory.Rowan.map(row=>row.id),count:g.tiles['0,0'].searchCount,
+  searchDeck:g.searchDeck.map(card=>card.uid),searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.uid),lootDiscard:g.lootDiscard}));
+ try{
+  for(const page of players){
+   page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});
+   await page.goto('/');await page.waitForFunction(()=>window.ascHiddenCompartment1061&&window.ascRoomTurn33618);
+  }
+  await owner.evaluate(({multi,other})=>{
+   function seed(){
+    Object.assign(g.tiles['0,0'],{id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Ruins'],
+     searchCount:0,searchLimit:1,visited:true,revealed:true,revealResolved:true,enemies:[],enc:false});
+    const visits=ascFirstVisit1061.store(g);
+    visits.entries.L005={id:'L005',key:'0,0',hero:'Rowan',stage:'used',round:1,arrived:true};
+    g.searchDeck=[{...structuredClone(SEARCH.find(row=>row.id==='SD012')),uid:'compartment-search-copy'}];
+    g.gold=0;delete g.goldLedger1067;g.inventory.Rowan=[];g.lootDeck=['LT071','LT001',{...other}];g.lootDiscard=[];
+   }
+   if(multi){const initialize=init;init=function(){const result=initialize.apply(this,arguments);seed();return result};}
+   init('Q003',multi?['Rowan','Aldric']:['Rowan']);
+   if(!multi){lobbySetMultiplayerControls('local','','Rowan');seed();Object.assign(runtimeHeroState('Rowan'),{actions:2,x:0,y:0});}
+   lobbyClose();render();
+  },{multi,other});
+  if(peer){
+   await connect(owner,room,'Rowan',true);await connect(peer,room,'Aldric',false);
+   for(const player of players)await player.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+   await expect.poll(()=>owner.evaluate(()=>ascendancePartyLobby32759().players.filter(player=>player.ready).length)).toBe(2);
+   await owner.evaluate(()=>partyStart32716());
+   for(const player of players)await player.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  }
+  const before=await read(owner);
+  expect(before).toMatchObject({gold:0,pending:null,stock:['LT071','LT001',other],held:[],count:0,searchDeck:['compartment-search-copy'],searchDiscard:[],lootDiscard:[]});
+  const pending={...before,actions:before.actions-1,pending:'SD012',searchDeck:[]};
+  await owner.locator('#search').click();await expect.poll(()=>read(owner)).toEqual(pending);
+  await owner.locator('#resolveSearch').click();
+  const picker=owner.getByRole('dialog',{name:'Hidden Compartment',exact:true});
+  await expect(picker.getByRole('button',{name:'Minor Healing Potion',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Healing Potion',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:/Pay|Decline/})).toHaveCount(0);
+  const reserved={...pending,stock:['LT071']};
+  await expect.poll(()=>read(owner)).toEqual(reserved);
+  if(peer){
+   await expect(peer.getByRole('dialog',{name:'Hidden Compartment',exact:true})).toHaveCount(0);
+   await expect.poll(()=>read(peer)).toMatchObject({gold:0,stock:['LT071'],held:[],count:0});
+   await owner.reload({waitUntil:'domcontentloaded'});
+   await owner.waitForFunction(()=>window.ascHiddenCompartment1061&&window.ascRoomTurn33618);
+   await connect(owner,room,'Rowan',false);
+  }else{
+   const saved=await owner.evaluate(()=>buildSaveFile('Hidden Compartment open choice'));
+   expect(saved.state.pending.pSearch.hiddenCompartmentOffer1061.cards.map(card=>card.id).sort()).toEqual(['LT001','LT002']);
+   await owner.reload({waitUntil:'domcontentloaded'});
+   await owner.waitForFunction(()=>window.ascHiddenCompartment1061&&window.ascRoomTurn33618);
+   await owner.evaluate(save=>{lobbyClose();applyLoadedSave(save)},saved);
+  }
+  await expect.poll(()=>read(owner)).toEqual(reserved);
+  await owner.locator('#resolveSearch').click();
+  await picker.getByRole('button',{name:'Minor Healing Potion',exact:true}).click();
+  const settled={...reserved,pending:null,count:1,held:['LT001'],searchDiscard:['compartment-search-copy'],lootDiscard:[other]};
+  await expect.poll(()=>read(owner)).toEqual(settled);
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({gold:0,stock:settled.stock,held:settled.held,count:1,searchDeck:[],
+   searchDiscard:settled.searchDiscard,lootDiscard:settled.lootDiscard});
+  expect(native).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
+});
+
 test('two clients finish Sealed Coffer after moving twice, and rejoin with its Gold and both Loot cards',async({browser})=>{
  test.setTimeout(120000);
  const first=await browser.newContext(),second=await browser.newContext();

@@ -6297,22 +6297,28 @@ function describeOldBattlefieldSpoils1061(hero,reward){
 }
 async function chooseTravelingTinker1061(hero,tile,token,current,offer=null){
  if(!current()||!window.ascGameChoice)return null;
+ if(offer)return chooseHeldSearchLoot1061(hero,token,current,offer,'Traveling Tinker');
  const rules=window.ascTravelingTinker1061,ui=window.ascGameChoice;
- if(!offer&&!rules.canTrade(g,hero,tile))return {mode:'decline',token};
+ if(!rules.canTrade(g,hero,tile))return {mode:'decline',token};
  const valid=()=>current()&&controlledHero()===hero;
  const controller=new AbortController(),monitor=setInterval(()=>{if(!valid())controller.abort()},100);
  try{
-  if(offer){
-   const slot=await ui.choose({title:'Traveling Tinker',message:'Choose one Loot card to keep.',cancelLabel:null,signal:controller.signal,
-    options:offer.cards.map(card=>{
-     const loot=lootById(card.id),duplicate=offer.cards.filter(other=>other.id===card.id).length>1;
-     return {id:card.slot,label:duplicate?`${loot.name} · Copy ${card.slot+1}`:loot.name,description:loot.rarity};
-    })});
-   return valid()&&slot!==null?{mode:'keep',token,slot}:null;
-  }
   const pay=await ui.confirm({title:'Traveling Tinker',message:'Draw two Loot cards and choose one to keep.',
    acceptLabel:'Pay 15 Gold',declineLabel:'Decline trade',signal:controller.signal});
   return valid()&&(!pay||rules.canTrade(g,hero,tile))?{mode:pay?'pay':'decline',token}:null;
+ }finally{clearInterval(monitor)}
+}
+async function chooseHeldSearchLoot1061(hero,token,current,offer,title){
+ const valid=()=>current()&&controlledHero()===hero;
+ if(!valid()||!window.ascGameChoice)return null;
+ const controller=new AbortController(),monitor=setInterval(()=>{if(!valid())controller.abort()},100);
+ try{
+  const slot=await window.ascGameChoice.choose({title,message:'Choose one Loot card to keep.',cancelLabel:null,signal:controller.signal,
+   options:offer.cards.map(card=>{
+    const loot=lootById(card.id),duplicate=offer.cards.filter(other=>other.id===card.id).length>1;
+    return {id:card.slot,label:duplicate?`${loot.name} · Copy ${card.slot+1}`:loot.name,description:loot.rarity};
+   })});
+  return valid()&&slot!==null?{mode:'keep',token,slot}:null;
  }finally{clearInterval(monitor)}
 }
 async function prepareLocalTravelingTinker1061(state,current){
@@ -6335,6 +6341,25 @@ function describeTravelingTinker1061(hero,reward){
  const card=lootById(reward.itemId);
  if(!card)return;
  log(`Traveling Tinker: ${heroDisplayName(hero)} keeps ${card.name} and returns the other Loot card.`);
+ showLootNotice(`${heroDisplayName(hero)} gained ${card.name}`,`${card.category} · ${card.rarity}`);
+}
+async function prepareLocalHiddenCompartment1061(state,current){
+ const rules=window.ascHiddenCompartment1061,tile=g.tiles[key(state.x,state.y)];
+ if(!current()||!rules.eligible(tile)||controlledHero()!==state.hero)return null;
+ const token=state[rules.tokenKey]??=crypto.randomUUID();
+ let offer=state[rules.offerKey];
+ if(!offer){
+  ensureLootState();
+  offer=rules.reserve(g,state.hero,tile,token,count=>Math.floor(Math.random()*count));
+  if(offer.error){log(offer.error);return null}
+  state[rules.offerKey]=offer;
+ }
+ return offer.cards.length===2?chooseHeldSearchLoot1061(state.hero,token,current,offer,'Hidden Compartment'):{mode:'open',token};
+}
+function describeHiddenCompartment1061(hero,reward){
+ const card=lootById(reward.itemId),discard=lootById(reward.discarded);
+ if(!card){log('Hidden Compartment: no eligible Loot remains.');return}
+ log(`Hidden Compartment: ${heroDisplayName(hero)} keeps ${card.name}${discard?` and discards ${discard.name}`:''}.`);
  showLootNotice(`${heroDisplayName(hero)} gained ${card.name}`,`${card.category} · ${card.rarity}`);
 }
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
@@ -6372,7 +6397,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD004':if(localSearchChoices1061.get(state)?.oldSupplyCrateChoice==='gold')g.gold+=20;else drawSearchLootForHero(h,t);break;
  case'SD005':case'SD021':case'SD032':case'SD079':searchRevealNote(c);if(id==='SD021'&&/Goblin Structure|Goblin Camp|Fortress/i.test(t?.terrain+' '+(t?.traits||[]).join(' ')))drawSearchLootForHero(h,t);break;
  case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
- case'SD012':drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Hidden Compartment: two Loot cards drawn; choose one to keep from Inventory and discard the other manually if needed.');break;
+ case'SD012':break; // The physical Loot choice is settled by the Search owner.
  case'SD017':{
   const choice=localSearchChoices1061.get(state)?.oldBattlefieldSpoilsChoice;
   ensureLootState();
@@ -6657,6 +6682,7 @@ async function prepareLocalSearchChoices1061(state,current){
  if(!window.ascGameChoice)return null;
  if(id==='SD017')return chooseOldBattlefieldSpoils1061(current);
  if(id==='SD077')return prepareLocalTravelingTinker1061(state,current);
+ if(id==='SD012')return prepareLocalHiddenCompartment1061(state,current);
  if(id==='SD082'){
   const goblinDeserterChoice1061=await chooseGoblinDeserter1061(g.tiles[key(state.x,state.y)],current);
   return goblinDeserterChoice1061?{goblinDeserterChoice1061}:null;
@@ -6818,12 +6844,14 @@ resolveSearch=function(packChoice){
  const hunterSearch=c.id===hunter?.cardId,recoverySearch=window.ascSearchRecovery1061?.handles(c.id);
  const armory=window.ascForgottenArmory1061,armorySearch=c.id===armory.id;
  const tinker=window.ascTravelingTinker1061,tinkerSearch=c.id===tinker.id;
- const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&!armory.holds(state)&&!tinker.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
+ const compartment=window.ascHiddenCompartment1061,compartmentSearch=c.id===compartment.id;
+ const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&!armory.holds(state)&&!tinker.holds(state)&&!compartment.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
  const trailMarker=c.id==='SD006'&&!q002Manifest,weatheredMap=c.id==='SD005'&&!q002Manifest;
  const prepared=localSearchChoices1061.get(state);
  if(!q002Manifest&&c.id==='SD082'&&!prepared?.goblinDeserterChoice1061)return false;
  if(!q002Manifest&&c.id==='SD017'&&!prepared?.oldBattlefieldSpoilsChoice)return false;
  if(!q002Manifest&&tinkerSearch&&!(prepared?.mode==='keep'||prepared?.mode==='decline'))return false;
+ if(!q002Manifest&&compartmentSearch&&!(prepared?.mode==='keep'||prepared?.mode==='open'))return false;
  const footpath=c.id==='SD022'&&!q002Manifest;
  const footpathTarget=prepared?.footpathTarget;
  const footpathMove=footpathTarget?window.ascSearchShortcut1061.footpathPlan(g,state.hero,footpathTarget):null;
@@ -6847,6 +6875,12 @@ resolveSearch=function(packChoice){
    if(reward.error){log(reward.error);return false}
    describeTravelingTinker1061(state.hero,reward);
   }else if(tinker.holds(state))return false;
+ }
+ else if(compartmentSearch){
+  if(!compartment.eligible(t)||prepared.token!==state[compartment.tokenKey])return false;
+  const reward=compartment.settle(g,state.hero,t,state[compartment.offerKey],prepared);
+  if(reward.error){log(reward.error);return false}
+  describeHiddenCompartment1061(state.hero,reward);
  }
  else if(armorySearch){
   if(!prepared?.armoryOffer||!armory.eligible(t))return false;
@@ -6901,7 +6935,7 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||armorySearch||tinkerSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||
+ }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||
    c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -7459,7 +7493,7 @@ const _renderAdventureLog3255=renderAdventureLog;renderAdventureLog=function(){_
 function rebindResolutionButtons3255(){let a=$('#resolveSearch'),b=$('#resolveEnc');if(a)a.onclick=()=>resolveSearch();if(b)b.onclick=()=>resolveEnc()}
 
 // Correct refunds for every Hero, not only the original three-Hero prototype.
-const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;if(window.ascTravelingTinker1061.holds(pSearch)){log('Finish choosing the Loot from Traveling Tinker.');return false}if(window.ascForgottenArmory1061.holds(pSearch)){log("Finish choosing Equipment from Forgotten Armory.");return false}if(pSearch.grottoInspection1061){log('Finish the paid Hidden Grotto inspection.');return false}if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;if(pSearch.scatteredDebris1061)window.ascScatteredDebris1061.settle(g,pSearch,{cancel:true,shuffle,skipped:skipSearch});else{g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)?card:pSearch);shuffle(g.searchDeck)}skipSearch=[];pSearch=null;paintScatteredDebris1061();if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
+const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;if(window.ascHiddenCompartment1061.holds(pSearch)){log('Finish choosing the Loot from Hidden Compartment.');return false}if(window.ascTravelingTinker1061.holds(pSearch)){log('Finish choosing the Loot from Traveling Tinker.');return false}if(window.ascForgottenArmory1061.holds(pSearch)){log("Finish choosing Equipment from Forgotten Armory.");return false}if(pSearch.grottoInspection1061){log('Finish the paid Hidden Grotto inspection.');return false}if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;if(pSearch.scatteredDebris1061)window.ascScatteredDebris1061.settle(g,pSearch,{cancel:true,shuffle,skipped:skipSearch});else{g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)?card:pSearch);shuffle(g.searchDeck)}skipSearch=[];pSearch=null;paintScatteredDebris1061();if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
 
 // Combine a printed Search modifier and any pending modifier once for each rolled Encounter.
 const _encounterSeverityResolution3255=encounterSeverityResolution;
@@ -13351,7 +13385,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
   return JSON.stringify([mpRoom,mpRole,g.campaign?.instanceId32537,g.campaign?.currentQuest,g.round,g.phase,
    pending.hero,pending.round,pending.tileKey,g.tiles?.[pending.tileKey]?.searchCount,cardKey(pending.card),pending.card?.uid,
    pending.searchRecoveryToken1061,pending.woundedHunter1061,pending.grottoInspection1061?.token,pending.trailMarkerOffer1061?.token,
-   pending.forgottenArmoryOffer1061?.token,pending.goblinDeserterToken1061,pending.oldBattlefieldSpoilsToken1061,pending.travelingTinkerToken1061]);
+   pending.forgottenArmoryOffer1061?.token,pending.goblinDeserterToken1061,pending.oldBattlefieldSpoilsToken1061,pending.travelingTinkerToken1061,pending.hiddenCompartmentToken1061]);
  }
  let resolvingOldBattlefieldSpoils1061=false;
  async function resolveRoomOldBattlefieldSpoils1061(){
@@ -13433,41 +13467,47 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    return finish(ack);
   }finally{resolvingForgottenArmory1061=false;}
  }
- let resolvingTravelingTinker1061=false;
- async function resolveRoomTravelingTinker1061(){
-  const rules=window.ascTravelingTinker1061;
+ let resolvingSearchLootChoice1061=false;
+ async function resolveRoomSearchLootChoice1061(rules){
+  const tinker=rules===window.ascTravelingTinker1061,prefix=tinker?'travelingTinker':'hiddenCompartment';
+  const result=(ack,suffix)=>ack?.result?.[prefix+suffix+'1061'];
   let pending=ownPending();
-  if(resolvingTravelingTinker1061||!remote()||!pSearch?.roomAuthority3305||pending?.hero!==mpRole||cardKey(pending.card)!==rules.id)return false;
+  if(resolvingSearchLootChoice1061||!remote()||!pSearch?.roomAuthority3305||pending?.hero!==mpRole||cardKey(pending.card)!==rules.id)return false;
   const send=async choice=>{
-   const ack=await sendCommand('SEARCH_RESOLVE',choice?{travelingTinkerChoice1061:choice}:{},true);
+   const ack=await sendCommand('SEARCH_RESOLVE',choice?{[prefix+'Choice1061']:choice}:{},true);
    if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return null}
    return ack;
   };
   const absorb=ack=>{
    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
-   if(ack.exploration)apply(ack.exploration,'traveling-tinker');
+   if(ack.exploration)apply(ack.exploration,prefix);
   };
   const finish=ack=>{
-   const reward=ack?.result?.travelingTinkerReward1061;
+   const reward=result(ack,'Reward');
    if(!reward)return false;
-   absorb(ack);describeTravelingTinker1061(pending.hero,reward);
+   absorb(ack);
+   if(tinker)describeTravelingTinker1061(pending.hero,reward);
+   else describeHiddenCompartment1061(pending.hero,reward);
    if(reward.cabinLoot?.itemId)showSearchLootReward(pending.hero,reward.cabinLoot);
    return true;
   };
   const choose=offer=>{
    const currentKey=ownedSearchChoiceKey1061();
    const current=()=>!!currentKey&&ownedSearchChoiceKey1061()===currentKey;
-   return chooseTravelingTinker1061(pending.hero,g.tiles?.[pending.tileKey],pending[rules.tokenKey],current,offer);
+   const token=pending[rules.tokenKey];
+   if(offer)return chooseHeldSearchLoot1061(pending.hero,token,current,offer,tinker?'Traveling Tinker':'Hidden Compartment');
+   if(!current())return null;
+   return tinker?chooseTravelingTinker1061(pending.hero,g.tiles?.[pending.tileKey],token,current):{mode:'open',token};
   };
-  resolvingTravelingTinker1061=true;
+  resolvingSearchLootChoice1061=true;
   try{
    if(!rules.holds(pending)&&window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey])){
     return applyManifestSearch1061(await send());
    }
    if(!pending[rules.tokenKey]){
     const prepared=await send();
-    if(!prepared?.result?.travelingTinkerPrepared1061)return false;
+    if(!result(prepared,'Prepared'))return false;
     absorb(prepared);pending=ownPending();
    }
    if(!pending||cardKey(pending.card)!==rules.id)return false;
@@ -13477,7 +13517,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     const ack=await send(decision);
     if(!ack)return false;
     if(finish(ack))return true;
-    if(!ack.result?.travelingTinkerOffered1061)return false;
+    if(!result(ack,'Offered'))return false;
     absorb(ack);
     pending=ownPending();
    }
@@ -13485,7 +13525,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const keep=await choose(pending[rules.offerKey]);
    if(!keep)return false;
    return finish(await send(keep));
-  }finally{resolvingTravelingTinker1061=false}
+  }finally{resolvingSearchLootChoice1061=false}
  }
  let resolvingWoundedHunter1061=false;
  async function resolveRoomWoundedHunter1061(){
@@ -13755,8 +13795,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  window.resolveSearch=async function(packChoice){
    if(pSearch?.scatteredDebris1061?.cards)return false;
    if(cardKey(pSearch?.card)==='SD022'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomSecretFootpath1061();
-   if(cardKey(pSearch?.card)===window.ascTravelingTinker1061.id&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
-    return resolveRoomTravelingTinker1061();
+   const lootChoice=[window.ascTravelingTinker1061,window.ascHiddenCompartment1061].find(rules=>cardKey(pSearch?.card)===rules.id);
+   if(lootChoice&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomSearchLootChoice1061(lootChoice);
    if(pSearch?.roomAuthority3305&&cardKey(pSearch.card)===window.ascSearchPackCache1061?.alcoveId&&!remote()){
     log('Reconnect before resolving Hidden Alcove.');return false;
    }
@@ -13785,10 +13825,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       window.ascKaelPerfectSequence1061?.recordLocal(g,'Kael','Search');
      return result;
     };
-    if(!search||!['SD004','SD005','SD006','SD017','SD019','SD022','SD076','SD077','SD082','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
+    if(!search||!lootChoice&&!['SD004','SD005','SD006','SD017','SD019','SD022','SD076','SD082','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
      !window.ascPartyResourceExtras1058.handlesSearchInspection(id)&&!window.ascSearchGoldRewards1061.inspect(g,id))return resolve();
     const hunter=window.ascSearchWoundedHunter1061;
-    const manifest=!search.packChoice1061&&!hunter?.holds(search)&&!window.ascForgottenArmory1061.holds(search)&&!window.ascTravelingTinker1061.holds(search)&&
+    const manifest=!search.packChoice1061&&!hunter?.holds(search)&&!window.ascForgottenArmory1061.holds(search)&&!lootChoice?.holds(search)&&
      window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles[key(search.x,search.y)]);
     if(manifest)return resolve();
     if(preparingLocalSearchChoices1061)return false;
