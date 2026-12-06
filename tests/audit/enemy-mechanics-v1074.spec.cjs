@@ -1419,7 +1419,7 @@ for(const flow of ['decline','lethal','vanish'])test(`Room: H001-008 settles ${f
 });
 
 for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,true]])test(`${multi?'Room':'Solo'}: Shield Charge stays at the Enemy’s origin ${withStance?'after Hold the Line and save restoration':'after the ordinary paid push'}`,async({browser},info)=>{
- const actions=withStance?(multi?4:5):3;
+ const actions=withStance?(multi?4:5):multi?2:3;
  const paidActions=actions-2-Number(withStance);
  const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Aldric'],turnActions:{Aldric:actions},
   cards:{Aldric:withStance?['H001-008','H001-006']:['H001-006']},equipped:{Aldric:{Weapon:'EQ116'}},
@@ -1436,14 +1436,7 @@ for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,t
  });
  const departure=owner.getByRole('group',{name:'Hold the Line departure'}),dialogs=[];
  owner.removeAllListeners('dialog');
- owner.on('dialog',dialog=>{
-  dialogs.push(dialog.message());
-  if(dialog.type()==='confirm')return /move Charge target/.test(dialog.message())?dialog.accept():dialog.dismiss();
-  if(dialog.type()!=='prompt')return dialog.dismiss();
-  const key=dialog.message().includes('choose connected Location')?1:2;
-  const option=dialog.message().split('\n').find(line=>line.endsWith(`Enemy rules road ${key}`));
-  return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
- });
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
  try{
   const start=await read(owner),used=[{id:'H001-006',uid:expect.any(String)}];
   if(withStance){
@@ -1452,7 +1445,23 @@ for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,t
    await expect.poll(()=>read(observer)).toMatchObject({actions:actions-1,used:[hold]});
    used.unshift(hold);
   }
-  await owner.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+  const button=owner.locator('#hand').getByRole('button',{name:/^Shield Charge/});
+  await button.click();
+  const destination=owner.getByRole('dialog',{name:'Shield Charge: Choose a connected Location',exact:true});
+  await destination.getByRole('button',{name:'Keep Card',exact:true}).click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:actions-Number(withStance),aldric:'0,0',tile:'1,0',health:start.health});
+  await button.click();
+  await destination.getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  const push=owner.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true});
+  await expect(push).toContainText('Aldric stays in his current Location.');
+  const beforePush=await read(owner);
+  expect(beforePush).toMatchObject({actions:paidActions,aldric:'1,0',tile:'1,0'});
+  expect(beforePush.health).toBeLessThan(start.health);
+  if(multi){
+   await expect.poll(()=>observer.evaluate(()=>ascRoomTurn33618.state()?.pendingByHero.Aldric)).toBe(true);
+   expect((await read(observer)).health).toBe(start.health);
+  }
+  await push.getByRole('button',{name:'Enemy rules road 2',exact:true}).click();
   await expect.poll(()=>read(observer)).toMatchObject({actions:paidActions,aldric:'1,0',tile:withStance?'1,0':'2,0',
    pending:withStance?{fromKey:'1,0',toKey:'2,0'}:null,used});
   const paid=await read(observer);
@@ -1470,11 +1479,10 @@ for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,t
   if(withStance)expect(settled.health).toBeLessThan(paid.health);
   else expect(settled.health).toBe(paid.health);
   await expect(departure).toHaveCount(0);
-  expect(dialogs).toHaveLength(3);
-  expect(dialogs.every(message=>!message.includes('Follow'))).toBe(true);
+  expect(dialogs).toEqual([]);
   await reload(room,0,{claimTurn:false});
   await expect.poll(()=>read(owner)).toMatchObject(settled);
-  await info.attach('shield-charge-origin-proof',{body:JSON.stringify({withStance,start,paid,settled,dialogs},null,2),contentType:'application/json'});
+  await info.attach('shield-charge-origin-proof',{body:JSON.stringify({withStance,start,beforePush,paid,settled,dialogs},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -10249,18 +10257,16 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
  },cardId);
  try{
   actor.removeAllListeners('dialog');
-  actor.on('dialog',dialog=>{
-   const message=dialog.message();prompts.push(message);
-   if(dialog.type()==='confirm')return /move Charge target/.test(message)?dialog.accept():dialog.dismiss();
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   const location=message.includes('choose connected Location')?1:2;
-   const option=message.split('\n').find(line=>line.endsWith(`Enemy rules road ${location}`));
-   return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
-  });
+  actor.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
   const before=await read(owner),[held]=before.hand,[chosen]=before.bones;
   expect(before).toMatchObject({aldric:'0,0',aldricActions:3,actions:2,enemy:{key:'1,0',hp:30},discard:[],charge:[],
    bones:[{locationKey:'2,0'},{locationKey:'0,0'}]});
   await actor.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+  await actor.getByRole('dialog',{name:'Shield Charge: Choose a connected Location',exact:true})
+   .getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  await actor.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true})
+   .getByRole('button',{name:'Enemy rules road 2',exact:true}).click();
+  expect(prompts).toEqual([]);
   const choices=owner.getByRole('group',{name:'Command the Fallen',exact:true});
   const button=choices.getByRole('button',{name:/Command the Fallen.*2\/2 Health/});
   try{await expect(button).toBeVisible({timeout:15000})}catch(error){
