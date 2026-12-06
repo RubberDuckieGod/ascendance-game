@@ -3656,7 +3656,7 @@ for (const scenario of [
   party: ['Aldric', 'Lyra'], turnActions: { Aldric: 3, Lyra: 1 }, emberOwner: scenario.ember ? 'Lyra' : null,
   tiles: { '0,0': { id: 'L021', name: 'Goblin Throne Room' } },
   heroes: { Aldric: { key: '1,0' }, Lyra: { conditions: scenario.prevented ? ['Protected'] : [] } },
-  equipped: { Aldric: { Weapon: 'EQ045' }, Lyra: { Weapon: scenario.wandCurse ? 'EQ073' : scenario.counter ? 'EQ045' : null, Armor: 'EQ086', Shield: 'EQ078' } },
+  equipped: { Aldric: { Weapon: 'EQ045' }, Lyra: { Weapon: scenario.wandCurse ? 'EQ073' : scenario.counter ? 'EQ001' : null, Armor: 'EQ086', Shield: 'EQ078' } },
   cards: { Lyra: [scenario.card, ...(scenario.draw ? ['H002-001'] : [])] },
   deckCards: scenario.draw ? { Lyra: ['H002-002', 'H002-003', 'H002-004'] } : {},
   enemies: [{ id: 'E032', patch: { hp: 15, armor: 0, attack: 0, range: 0 } }],
