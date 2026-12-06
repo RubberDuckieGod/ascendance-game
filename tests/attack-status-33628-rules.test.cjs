@@ -16,3 +16,9 @@ test('Frenzied and Bloodthirsty trigger on real kills, with one recovery per tur
 test('attacking removes Hidden and Camouflaged',()=>{
  const b={conditions:['Hidden','Camouflaged']};R.attackEffects(b,{round:1});assert.equal(R.has(b,'Hidden'),false);assert.equal(R.has(b,'Camouflaged'),false);
 });
+test('the paid room Attack preview retains concealment while it resolves other ordinary Attack modifiers',()=>{
+ const unit={conditions:['Hidden','Stealth','Empowered','Camouflaged'],stealth:true};
+ assert.equal(R.attackEffects(unit,{round:1,preserveConcealment:true}).bonus,2);
+ assert.deepEqual(unit.conditions,['Hidden','Stealth']);assert.equal(unit.stealth,true);
+ R.attackEffects(unit,{round:1});assert.deepEqual(unit.conditions,[]);assert.equal(unit.stealth,false);
+});

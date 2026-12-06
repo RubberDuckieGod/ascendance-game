@@ -1250,6 +1250,97 @@ test('SD100 keeps the Wound cap and releases a chosen Restrained source without 
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+const refugeeSearchPlains={id:'L040',name:'Stone Circle',terrain:'Plains',traits:['Outdoor','Ancient Monument']};
+for(const scenario of [
+ {label:'Q001 ordinary attack on Stonebrook',quest:'Q001',event:'WE001',site:stonebrookSearchSite,local:true},
+ {label:'active Q008 Wall siege before revealing an Engine',quest:'Q008',event:'WE003',site:stonebrookSearchSite,local:true,siege:true},
+ {label:'Q008 after the siege is resolved',quest:'Q008',event:'WE003',site:inspiredSearchRoad,resolved:true},
+ {label:'Stonebrook Falls campaign record',quest:'Q003',event:'WE001',site:refugeeSearchPlains,local:true,fallen:true},
+ {label:'ordinary Plains',quest:'Q003',event:'WE001',site:refugeeSearchPlains},
+ {label:'ineligible Cave',quest:'Q003',event:'WE001',site:caveSearchSite,ineligible:true},
+])test(`SD087 paid Search distinguishes ${scenario.label}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-refugees-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-REFUGEES',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');
+  clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD087',site:scenario.site},scenario.quest,scenario.event);
+  g.hp=13;Object.assign(g.lyra,{hp:4,x:scenario.local?0:1});
+  g.partyHeroes.push('Seraphine','Garruk');
+  g.seraphine={hp:6,maxHp:11,actions:0,x:1,y:0,conditions:[]};
+  g.heroRuntimeStates={Garruk:{hp:0,maxHp:12,x:0,y:0,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.campaign.heroFates.Garruk={status:'Downed',quest:scenario.quest,day:1};
+  g.tiles['1,0']={...lookoutSearchSite,visited:true,revealed:true,enemies:[]};
+  g.campaign.genericQuest={id:scenario.quest,resolved:!!scenario.resolved,counters:{wall:scenario.resolved?0:6,engines:0}};
+  g.campaign.effects=scenario.fallen?['Stonebrook Falls']:['A different campaign effect'];
+  g.encDeck=regionalEncounterCards.catalog(g).filter(card=>card.id==='EN001');g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD087']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(scenario.ineligible){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.result.pending,undefined);
+   const saved=read().game;
+   assert.equal(saved.tiles['0,0'].searchCount,0);assert.equal(saved.gold,100);
+   assert.deepEqual(saved.searchDeck.map(card=>card.id),['SD087']);assert.deepEqual([saved.hp,saved.lyra.hp],[13,4]);
+   t.diagnostic(JSON.stringify({site:scenario.site.id,eligible:false,searches:0,gold:100,physicalCardRetained:true}));
+   return;
+  }
+  assert.equal(paid.data.result.pending.card.id,'SD087');
+  assert.equal(paid.data.turn.actions.Aldric,2);
+  const before=read(),token=paid.data.result.pending.searchRecoveryToken1061;
+  const command={id:'stonebrook-refugees-resolve',searchRecoveryToken1061:token,searchRecoveryChoice1061:'refugees'};
+  if(scenario.siege){
+   const wrongOwner=await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,id:'wrong-refugees-owner'});
+   assert.equal(wrongOwner.type,'EXPLORATION_COMMAND_REJECTED');
+   const wrongToken=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{
+    ...command,id:'wrong-refugees-token',searchRecoveryToken1061:'old-offer'});
+   assert.equal(wrongToken.type,'EXPLORATION_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),before);assert.equal((await peer.canonical()).data.game.gold,100);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  const recovered=scenario.fallen?[]:[{hero:'Aldric',recovered:1},...(scenario.local?[{hero:'Lyra',recovered:1}]:[])];
+  const reward=scenario.siege?{gold:20}:{fallen:!!scenario.fallen,recovered};
+  assert.deepEqual(done.data.result.searchRecovery1061,{cardId:'SD087',choice:'refugees',...reward});
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const expectedHealth=scenario.siege||scenario.fallen?[13,4,6,0]:[14,scenario.local?5:4,6,0];
+  const assertSettled=state=>{
+   const {game}=state;
+   assert.deepEqual(game.partyHeroes.map(hero=>statusRules.body(game,hero).hp),expectedHealth);
+   assert.equal(game.gold,scenario.siege?120:100);
+   assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(game.encDeck,before.game.encDeck);assert.deepEqual(game.encDiscard,before.game.encDiscard);
+   assert.deepEqual(game.searchDeck.map(card=>card.id),['SD087']);
+   assert.deepEqual(game.partySearchDiscard1058??[],before.game.partySearchDiscard1058??[]);
+   assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
+   const ledger=game.goldLedger1067?.entries.filter(entry=>entry.cardId==='SD087')??[];
+   assert.deepEqual(ledger.map(entry=>[entry.source,entry.delta,entry.balance]),scenario.siege?[['Search reward',20,120]]:[]);
+  };
+  assertSettled(read());assertSettled((await peer.canonical()).data);
+  if(scenario.siege){
+   actor.close();peer.close();await stop(child);await open();assertSettled((await peer.canonical()).data);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+   assertSettled(read());
+  }
+  t.diagnostic(JSON.stringify({site:scenario.site.id,quest:scenario.quest,event:scenario.event,reward,
+   health:expectedHealth,actions:[3,2],searches:1,returnedSearchDeck:['SD087'],unchangedEncounterDeck:true,duplicateIgnored:true,
+   ...(scenario.siege?{wrongOwnerRejected:true,wrongTokenRejected:true,rollback:true,rejoined:true}: {})}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 const earlierTravelSearches=[...suppressedTravelSearches.filter(row=>row.control),
  {id:'SD064',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0,fixed:1,gold:0}},
  {id:'SD065',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0,fixed:1,gold:0}},

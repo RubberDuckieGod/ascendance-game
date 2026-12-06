@@ -6569,6 +6569,56 @@ test(`Q010 ${multi?'Room':'Solo'} native Brace protects Aldric for one ranged Fo
  }
 });
 
+for(const [first,defense] of [['Aldric','Raise Shield'],['Vaelis','Brace']])
+test(`Shared Reaction order native room lets both owners choose ${first} first`,async({browser},info)=>{
+ const barrier='H004-007',card=defense==='Brace'?'H001-010':'H001-007',cost=defense==='Brace'?2:1;
+ const room=await setup(browser,{party:['Aldric','Vaelis'],actor:'Aldric',turnActions:{Aldric:3,Vaelis:3},
+  cards:{Aldric:[card],Vaelis:[barrier]},heroes:{Aldric:{hp:6,maxHp:12},Vaelis:{hp:7,maxHp:7}},
+  enemies:[{id:'E001',patch:{attack:2,hp:22,max:22,maxHp:22}}]},true);
+ const [aldric,vaelis]=room.pages;
+ const read=page=>page.evaluate(({barrier,card,defense})=>{
+  const caster=ascStatusRules33627.body(g,'Vaelis'),match=(cards,id)=>cards.filter(row=>row.id===id).map(row=>row.uid);
+  return {hp:g.hp,round:g.round,armor:heroArmorValue('Aldric'),actions:g.actions,vaelisActions:caster.actions,
+   hand:match(g.heroHand,card),discarded:match(g.heroDiscard,card),barrier:match(caster.hand,barrier),
+   barrierDiscarded:match(caster.discard,barrier),damage:g.adventureLog.find(line=>line.includes(`${defense} included`))??null};
+ },{barrier,card,defense});
+ const order=page=>page.locator('#reactionOverlay').getByRole('group',{name:'Reaction order'});
+ try{
+  const before=await read(aldric);
+  expect(before).toMatchObject({hp:6,armor:3,actions:3,vaelisActions:3,hand:[expect.any(String)],barrier:[expect.any(String)]});
+  const completion=finishRound(room);completion.catch(()=>{});
+  const vote=(page,choice)=>order(page).getByRole('button',{name:`${choice} first`,exact:true}).click();
+  await expect(order(aldric)).toBeVisible();await expect(order(vaelis)).toBeVisible();
+  if(first==='Aldric'){
+   await Promise.all([vote(aldric,defense),vote(vaelis,'Arcane Barrier')]);
+   for(const page of room.pages)await expect(page.locator('#reactionText')).toContainText('different orders');
+   expect(await read(aldric)).toEqual(before);
+  }
+  const chosen=first==='Aldric'?defense:'Arcane Barrier';
+  await Promise.all([vote(aldric,chosen),vote(vaelis,chosen)]);
+  const buttonA=aldric.locator('#reactionOverlay').getByRole('button',{name:`Use ${defense} — ${cost} Action${cost===1?'':'s'}`,exact:true});
+  const buttonV=vaelis.locator('#reactionOverlay').getByRole('button',{name:'Play Arcane Barrier (1 Action)',exact:true});
+  const firstButton=first==='Aldric'?buttonA:buttonV,secondButton=first==='Aldric'?buttonV:buttonA;
+  await expect(firstButton).toBeVisible();await expect(secondButton).toBeHidden();
+  expect(await read(aldric)).toEqual(before);
+  await firstButton.click();await expect(secondButton).toBeVisible();
+  const interim=await read(aldric);
+  expect(interim).toMatchObject({hp:before.hp,actions:3-(first==='Aldric'?cost:0),vaelisActions:first==='Vaelis'?2:3,
+   hand:before.hand,discarded:[],barrier:first==='Vaelis'?[]:before.barrier,barrierDiscarded:first==='Vaelis'?before.barrier:[]});
+  await secondButton.click();await completion;
+  const after=await read(aldric);
+  const hit=after.damage?.match(/^(?:Goblin Raider): (\d+) \+ Attack (\d+) − Aldric Armor (\d+) .* = (\d+) damage.$/);
+  expect(hit).toBeTruthy();
+  const [die,attack,armor,damage]=hit.slice(1).map(Number);
+  expect(armor).toBe(before.armor+2+(defense==='Brace'?3:2));
+  expect(damage).toBe(Math.max(1,die+attack-armor));
+  expect(after).toMatchObject({round:before.round+1,hp:before.hp-damage,armor:before.armor,hand:[],discarded:before.hand,
+   barrier:[],barrierDiscarded:before.barrier});
+  await reload(room,1,{claimTurn:false});await expect.poll(()=>read(vaelis)).toEqual(after);
+  await info.attach('shared-reaction-order',{contentType:'application/json',body:JSON.stringify({first,defense,before,interim,after},null,2)});
+ }finally{await room.close()}
+});
+
 for(const [redirect,victim] of [[true,'Lyra'],[false,'Lyra'],[true,'Seraphine'],[true,'Mira']])
 test(`H001-010 Room native Brace rechecks after ${redirect?'Interpose':'Raise Shield'}${victim==='Lyra'?'':` for ${victim}`}`,async({browser},info)=>{
  const priorId=redirect?'H001-009':'H001-007',enemyHP=40;

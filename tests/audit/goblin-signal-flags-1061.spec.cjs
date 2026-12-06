@@ -1906,6 +1906,67 @@ for(const online of [false,true])signalTest('SD088 actual paid Search draws one 
  }finally{if(peerContext)await peerContext.close()}
 });
 
+function stonebrookRefugeesView(game=g){
+ return {gold:game.gold,searches:game.tiles['0,0'].searchCount,
+  actors:Object.fromEntries(game.partyHeroes.map(hero=>{
+   const unit=game.heroRuntimeStates[hero];
+   return [hero,{hp:unit.hp,actions:unit.actions,x:unit.x,y:unit.y}];
+  })),encounters:game.encDeck.map(card=>card.id),encounterDiscard:game.encDiscard.map(card=>card.id),
+  searchDeck:game.searchDeck.map(card=>card.id),effects:game.campaign.effects??[]};
+}
+
+for(const scenario of [
+ {label:'Q001 local recovery',quest:'Q001',event:'WE001',site:'L000'},
+ {label:'Q008 active Siege supplies',quest:'Q008',event:'WE003',site:'L000',siege:true},
+ {label:'Stonebrook Falls prevents recovery',quest:'Q003',event:'WE001',site:'L040',fallen:true},
+])for(const online of [false,true])signalTest(`SD087 actual paid Search ${scenario.label} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD087',encounter:'EN001',location:scenario.site,quest:scenario.quest,
+   event:scenario.event,actions:2,searchLimit:1,online,party:['Garruk','Rowan']});
+  initial.game=await page.evaluate(fallen=>{
+   const rowan=runtimeHeroState('Rowan');Object.assign(rowan,{x:0,y:0,hp:heroMaxHp('Rowan')-2});
+   if(fallen)g.campaign.effects=['Stonebrook Falls'];
+   render();return structuredClone(g);
+  },!!scenario.fallen);
+  if(peer){
+   initial.game.roomAuthority3300={version:'3.36.21',round:10,phase:'Hero Phase',turnHero:'Garruk',
+    started:{Garruk:true,Rowan:false},actions:{Garruk:2,Rowan:0},startSeqByHero:{Garruk:1,Rowan:0},
+    passed:{Garruk:false,Rowan:false},activationSeq:1,seq:4};
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(stonebrookRefugeesView);
+  expect(before).toMatchObject({gold:100,searches:0,actors:{Garruk:{actions:2},Rowan:{x:0,y:0}},
+   encounters:['EN001'],encounterDiscard:[],searchDeck:['SD087']});
+  await drawSearch(page,'SD087','Stonebrook Refugees');
+  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const heal=scenario.siege||scenario.fallen?0:1;
+  const expected={gold:100+(scenario.siege?20:0),searches:1,encounters:['EN001'],encounterDiscard:[],searchDeck:['SD087'],
+   actors:{Garruk:{hp:before.actors.Garruk.hp+heal,actions:1},Rowan:{hp:before.actors.Rowan.hp+heal}},effects:before.effects};
+  const check=client=>expect.poll(()=>client.evaluate(stonebrookRefugeesView)).toMatchObject(expected);
+  await check(page);
+  const settled=await page.evaluate(stonebrookRefugeesView);
+  if(peer){
+   await check(peer);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(stonebrookRefugeesView,disk.game)).toMatchObject(expected);
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+  }else{
+   const save=path.join(server.dir,'stonebrook-refugees.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('stonebrook-refugees-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({scenario,online,before,settled,restored:await (peer??page).evaluate(stonebrookRefugeesView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
 for(const online of [false,true])signalTest('SD084 actual paid Search gives the chosen off-site Hero Inspired until their own next turn ends in '+
  (online?'two clients':'solo'),async({page,browser,server},info)=>{
  const errors=[],prompts=[];

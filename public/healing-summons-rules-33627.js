@@ -652,6 +652,15 @@ function resolveChoice(g,actor,args={},context={}){
  const queue=passiveChoices(g,actor),q=queue[0];if(!q||q.id!==args.choiceId||q.actor!==actor||q.round!==g.round)return {error:'Choose the current healing passive owned by this acting Hero.'};
  const done=result=>{queue.shift();return {...result,pendingChoices:queue.length>0,entryPending:!!g.healingEntries33627?.[actor]}};
  if(q.type==='moveCardBenefit')return resolveMoveCardBenefit(g,actor,q,args,context,done);
+ if(q.type==='hitAndRunMove'){
+  if(actor!=='Lyra'||!alive(g,actor)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded)
+   return {error:'Resolve Hit and Run during Lyra’s active turn.'};
+  if(g.healingEntries33627?.[actor])return {error:'Resolve the current entry before moving.'};
+  if(args.tileKey===null)return done({declined:true,cost:0});
+  if(!hitAndRunMoves1061(g).some(move=>move.key===args.tileKey))return {error:'Hit and Run needs a legal connected Move.'};
+  const result=advanceAbilityMove(g,actor,args.tileKey,args,context,'Hit and Run');
+  return result.error?result:done(result);
+ }
  const r=runtime(g);if(q.type!=='discard'&&r.round[q.key]===g.round)return done({skipped:true});
  if(q.type==='discard'){
   const z=zones(g,q.hero),o=z.owner,hand=o[z.hand]||[],index=hand.findIndex(c=>String(c.uid||c.id||'')===String(args.discardUid||''));
@@ -1055,6 +1064,20 @@ function perfectFinaleHop(g,h,receipt,move,args,context,{footwork=false,ability}
   enemyEntries1074:[{hero:h,fromKey,toKey:tileKey}],pendingChoices:passiveChoices(g,h).length>0};
 }
 function abilityMoves(g,h){return perfectFinaleMoves(g,h,0,{freeAbilityMove:true})}
+function hitAndRunMoves1061(g){
+ const hero='Lyra',world=enemyRules1074(),origin=key(position(g,hero));
+ return abilityMoves(g,hero).filter(move=>world.openRevealedConnection(g,origin,move.key));
+}
+function offerHitAndRun1061(g,eventId,defeated,context={}){
+ const hero='Lyra',unit=body(g,hero);
+ if(!alive(g,hero))return null;
+ if(defeated){
+  grant(g,hero,'Stealth',context);
+  unit.stealth=enemyRules1074().S.has(unit,'Stealth');
+ }
+ if(!hitAndRunMoves1061(g).length)return null;
+ return queueChoice(g,hero,{type:'hitAndRunMove',owner:hero,key:'H002-016:'+eventId,label:'Hit and Run'});
+}
 function advanceAbilityMove(g,h,tileKey,args,context,ability){
  const move=abilityMoves(g,h).find(row=>row.key===tileKey&&row.t.revealed!==false&&!row.t.unrevealed&&!row.t.faceDown);
  if(!move)return {error:ability+' needs a legal connected Move.'};
@@ -1395,5 +1418,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,rallyTargets,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,rallyTargets,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,hitAndRunMoves1061,offerHitAndRun1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

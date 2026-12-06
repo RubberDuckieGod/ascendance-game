@@ -18,6 +18,7 @@ const cards={
  SD034:{elig:['River','Water','Cave'],recovery:2},
  SD083:{elig:['Forest','Meadow','Settlement'],recovery:2},
  SD084:{elig:['Road','Battlefield','Settlement']},
+ SD087:{elig:['Road','Settlement','Plains'],recovery:1},
  SD088:{elig:['Plains','Road','Forest']},
  SD100:{elig:['Any']},
 };
@@ -30,6 +31,7 @@ function choices(game,hero,id,tileKey){
  if(id===herbalistId)return herbalistChoices(game,tileKey);
  if(id===rationsId)return ['share'];
  if(id==='SD100')return ['hope'];
+ if(id==='SD087')return ['refugees'];
  if(id==='SD024')return ['draw'];
  if(id==='SD031')return ['draw','recover','decline'];
  if(id==='SD088')return [hero];
@@ -61,6 +63,19 @@ function settle(game,hero,id,incoming,{random,drawLoot,tileKey}={}){
   const inspired=locations().grantNextTurnInspired(game,choice,'search:'+id,{actor:hero,random});
   return {...result,...loot,recipient:choice,inspired};
  }
+ if(id==='SD087'){
+  const campaign=game.campaign,quest=campaign?.genericQuest;
+  const activeSiege=campaign?.currentQuest==='Q008'&&!campaign.downtime&&!campaign.campaignEnded&&
+   (campaign.questStatus?.Q008??'Available')==='Available'&&!(quest?.id==='Q008'&&quest.resolved);
+  if(activeSiege){
+   game.gold=Number(game.gold||0)+20;
+   return {...result,gold:20};
+  }
+  const fallen=campaign?.effects?.includes('Stonebrook Falls')===true;
+  const recovered=fallen?[]:searchRecipients(game,tileKey)
+   .map(hero=>({hero,recovered:recover(game,hero,cards[id].recovery)}));
+  return {...result,fallen,recovered};
+ }
  if(choice==='draw'){
   result.drawn=healingSummons().draw(game,hero,1,{random});
   if(id!=='SD024')return result;
@@ -81,7 +96,7 @@ function recover(game,hero,amount){
  if(recovered)unit.hp=hp+recovered;
  return recovered;
 }
-function rationsRecipients(game,tileKey){
+function searchRecipients(game,tileKey){
  const S=statuses();
  return (game.partyHeroes||[]).filter(hero=>{
   const unit=S.body(game,hero),pos=S.position(game,hero);
@@ -89,7 +104,7 @@ function rationsRecipients(game,tileKey){
  });
 }
 function herbalistChoices(game,tileKey){
- const S=statuses(),heroes=rationsRecipients(game,tileKey);
+ const S=statuses(),heroes=searchRecipients(game,tileKey);
  const afflicted=heroes.flatMap(recipient=>herbalistConditions
   .filter(condition=>S.has(S.body(game,recipient),condition)).map(condition=>({recipient,condition})));
  if(afflicted.length){
@@ -101,10 +116,10 @@ function herbalistChoices(game,tileKey){
 function rationsOutstanding(game,pending){
  const offer=pending?.discardedRations1061;
  if(!offer)return [];
- return rationsRecipients(game,pending.tileKey).filter(hero=>offer.recipients.includes(hero)&&!Object.hasOwn(offer.answers,hero));
+ return searchRecipients(game,pending.tileKey).filter(hero=>offer.recipients.includes(hero)&&!Object.hasOwn(offer.answers,hero));
 }
 function openRations(game,pending){
- pending.discardedRations1061={recipients:rationsRecipients(game,pending.tileKey),answers:{}};
+ pending.discardedRations1061={recipients:searchRecipients(game,pending.tileKey),answers:{}};
 }
 function answerRations(game,pending,hero,token,choice){
  if(pending?.kind!=='search'||pending.card?.id!==rationsId||pending.round!==Number(game.round||1)||
@@ -113,9 +128,9 @@ function answerRations(game,pending,hero,token,choice){
  return true;
 }
 function shareRations(game,tileKey,answers){
- const recovered=rationsRecipients(game,tileKey).filter(hero=>answers[hero]==='recover')
+ const recovered=searchRecipients(game,tileKey).filter(hero=>answers[hero]==='recover')
   .map(hero=>({hero,recovered:recover(game,hero,cards[rationsId].recovery)}));
  return {cardId:rationsId,choice:'share',recovered};
 }
-return {tokenKey,handles,eligible,choices,selectedChoice,settle,recover,rationsId,rationsOp,rationsRecipients,rationsOutstanding,openRations,answerRations,shareRations};
+return {tokenKey,handles,eligible,choices,selectedChoice,settle,recover,rationsId,rationsOp,rationsRecipients:searchRecipients,rationsOutstanding,openRations,answerRations,shareRations};
 });

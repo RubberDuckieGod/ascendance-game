@@ -224,7 +224,8 @@ function attackEffects(unit,options={}){
  if(has(unit,'Empowered')){mods.bonus+=2;remove(unit,'Empowered')}
  if(has(unit,'Focused')&&(has(unit,'Weakened')||has(unit,'Restrained')||has(unit,'Staggered')||shaken&&(typeof shaken!=='object'||shaken.usedRound!==round))){mods.bonus++;remove(unit,'Focused')}
  const frenzy=get('Frenzied');if(frenzy&&typeof frenzy==='object'&&frenzy.ready){mods.bonus++;remove(unit,'Frenzied')}
- breakConcealment(unit);remove(unit,'Camouflaged');return mods;
+ if(!options.preserveConcealment)breakConcealment(unit);
+ remove(unit,'Camouflaged');return mods;
 }
 function killEffects(unit,options={}){
  if(has(unit,'Frenzied'))stampCondition(unit,'Frenzied',{ready:true});

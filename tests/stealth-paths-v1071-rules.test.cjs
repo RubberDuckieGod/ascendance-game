@@ -481,6 +481,59 @@ test(mode==='Last Bastion damage transfer'?'Last Bastion does not make the Raise
  t.diagnostic(JSON.stringify({mode,spent:[first.id,second.id],windows,hits,logs}));
 });
 
+for(const [choice,expected,damage] of [
+ ['1',['Aldric','Vaelis'],2],['2',['Vaelis','Aldric'],2],['3',['Aldric'],4],['4',['Vaelis'],4],[null,[],6],
+])test(`The same declared Attack honors the chosen solo defense order ${expected.join(' then ')||'with both declined'}`,async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js'),g=game();
+ const shield={id:'H001-007',uid:'solo-shared-shield',name:'Raise Shield',speed:'Reaction',cost:1};
+ const barrier={id:Barrier.cardId,uid:'solo-shared-barrier',name:'Arcane Barrier',speed:'Reaction',cost:1};
+ Object.assign(g,{phase:'World Phase',partyHeroes:['Aldric','Vaelis'],hp:12,actions:1,conditions:[],heroHand:[shield],heroDiscard:[],reactionsUsed:0});
+ g.heroRuntimeStates.Vaelis={hp:7,maxHp:7,actions:1,x:0,y:0,conditions:[],hand:[barrier],discard:[]};
+ const enemy={...W.C.byId.E001,enemyId:'E001',enemyUid1074:'real-declaration-raider',conditions:[]};
+ g.tiles['0,0'].enemies=[enemy];
+ const {c}=context(g),elements=new Map(),prompts=[],order=[],hits=[];
+ function element(id){
+  if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){if(id==='#reactionOverlay')order.push('Aldric');}}});
+  return elements.get(id);
+ }
+ c.Math.random=()=>0.95;
+ Object.assign(c,{W,S,B:W.B,G:()=>g,context:en=>W.context(g,en),num:value=>Number(value)||0,enemyAttack:null,Tower:null,
+  options:()=>({}),ascHealingSummonsRules33627:{sanctuaryArmor:()=>0},pendingAldricDefenses1061:new WeakSet(),
+  boundObjectiveRoom:()=>false,suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,
+  heroCanBeEnemyTarget:id=>S.canEnemyTarget(g,id),heroCurrentHp:id=>S.body(g,id).hp,
+  heroTarget:id=>({id,...S.position(g,id)}),effAttack:en=>en.attack,
+  enemyAttackValue322:()=>c.enemyAttack.attack,enemyArmorIgnore322:()=>c.enemyAttack.ignore,
+  aldricArmor:()=>3,heroArmorValue:()=>3,ascArcaneBarrier1061:Barrier,knightsLongswordRedirect1061:()=>null,
+  arcaneBarrierChoice1061(game,_enemy,hero){order.push('Vaelis');return Barrier.play(game,hero,barrier.uid)},
+  finishArcaneBarrier1061(){},sourceEffects(){},drain(){},lavaVentAfterEnemyAttack(){},lyraUncannyAfter1061(){},
+  sanctuaryReduce:(_hero,amount)=>amount,seraphineIntercession:(_hero,amount)=>amount,
+  resolvedHeroDamage(_enemy,_location,target,amount){
+   hits.push({target:target.id,amount});const before=g.hp;g.hp-=amount;return {before,after:g.hp,dealt:amount};
+  },findHandCard:name=>g.heroHand.find(card=>card.name===name),
+  discardHeroCard(card){g.heroHand=g.heroHand.filter(held=>held!==card);g.heroDiscard.push(card)},
+  $:element,prompt:text=>{prompts.push(text);return choice},
+ });
+ const index=source('index.html'),runtime=source('enemy-runtime-v1074.js');
+ for(const [input,start,end] of [[index,'async function reactionWindow(','function allyProtectionWindow('],
+  [runtime,'async function resolveAttack(','async function knightsLongswordRedirect1061('],
+  [runtime,'function aldricDefenseWitness1061(','async function scriptedAldricDefense1061(']])
+  vm.runInContext(input.slice(input.indexOf(start),input.indexOf(end,input.indexOf(start))),c);
+ const resolution=c.resolveAttack(enemy,{id:'Aldric',x:0,y:0});
+ await new Promise(resolve=>setImmediate(resolve));
+ if(expected.includes('Aldric')){
+  assert.equal(element('#useReaction').textContent,'Use Raise Shield — 1 Action');
+  if(choice==='1')assert.equal(S.body(g,'Vaelis').actions,1);
+  element('#useReaction').onclick();
+ }
+ await resolution;
+ assert.equal(prompts.length,1);assert.match(prompts[0],/Raise Shield first[\s\S]*Arcane Barrier first/);
+ assert.deepEqual(order,expected);assert.deepEqual(hits,[{target:'Aldric',amount:damage}]);
+ assert.deepEqual(g.heroDiscard,expected.includes('Aldric')?[shield]:[]);
+ assert.deepEqual(S.body(g,'Vaelis').discard,expected.includes('Vaelis')?[barrier]:[]);
+ assert.equal(g.actions,expected.includes('Aldric')?0:1);
+ assert.equal(S.body(g,'Vaelis').actions,expected.includes('Vaelis')?0:1);
+});
+
 test('Q052 pressure can pass concealed Heroes, while a visible Hero or Bone Servant blocks pursuit',()=>{
  for(const blocker of ['concealed','visible','bone']){
   const g=game(),en={enemyId:'E090',name:'Drowned Corsair',hp:8,move:1,range:0};

@@ -6507,6 +6507,89 @@ test('Arcane Barrier authenticates Vaelis’s paid Reaction and its original att
  assert.equal((await resumed.canonical()).data.game.heroRuntimeStates.Vaelis.hp,5);
 });
 
+for(const [first,defenseId] of [['Aldric','H001-007'],['Vaelis','H001-010']])
+test(`Shared declaration Reactions let both owners put ${first} first and save each paid card`,async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js');
+ const brace=defenseId==='H001-010';
+ const defense={id:defenseId,uid:'shared-defense',name:brace?'Brace':'Raise Shield',cost:brace?2:1,speed:'Reaction'};
+ const barrier={id:Barrier.cardId,uid:'shared-barrier',name:'Arcane Barrier',cost:1,speed:'Reaction'};
+ const {a:aldric,b:vaelis,name}=await room('E001',{owner:'Aldric',peer:'Vaelis',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.hp=6;g.heroHand=[defense];
+  g.equipped.Vaelis={Weapon:null,Accessory:[]};g.inventory.Vaelis=[];
+  g.heroRuntimeStates={Vaelis:{hp:7,maxHp:7,x:0,y:0,actions:1,conditions:[],deck:[],hand:[barrier],discard:[]}};
+ }});
+ assert.equal((await aldric.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await vaelis.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const pending=aldric.messages.length;
+ assert.equal((await vaelis.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await aldric.wait(pending,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await aldric.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const ctx=W.context(game,enemy);
+ assert.equal(W.B.chooseTarget(ctx).id,'Aldric');
+ const attack={hitId:`${W.phaseToken(game)}:${W.uid(game,enemy)}:1/1`,enemyKey:'0,0',heroKey:'0,0'};
+ const request=(socket,id,fields)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:enemyId,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,...fields});
+ const response=id=>m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type);
+ const ask=(socket,id,fields)=>socket.wait(request(socket,id,fields),response(id));
+ const choose=(socket,id,optionId)=>socket.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ const offer=(socket,start,ability)=>socket.wait(start,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.ability===ability).then(m=>m.data);
+ const orderOffer=(socket,start)=>offer(socket,start,'Shared Defense Order');
+ const proposal={targetId:'Aldric',sharedDefenseOrder1061:{enemyId,attack,defenseUid:defense.uid,barrierUid:barrier.uid}};
+ const vaelisPlay={targetId:'Vaelis',arcaneBarrier1061:{stage:'offer',cardUid:barrier.uid,defender:'Aldric',enemyId,
+  enemyKey:attack.enemyKey,hitId:attack.hitId}};
+ const aldricPlay={braceStage:'play',attack,generalActions:3,damage:4,...(brace?{cardUid:defense.uid}:{shieldUid:defense.uid})};
+ assert.equal((await ask(vaelis,'WRONG-ORDER-WORKER',proposal)).type,'ENEMY_CHOICE_REJECTED1074');
+ const vaelisAt=vaelis.messages.length,at=request(aldric,'SHARED-ORDER',proposal);
+ const [aldricVote,vaelisVote]=await Promise.all([orderOffer(aldric,at),orderOffer(vaelis,vaelisAt)]);
+ assert.deepEqual(aldricVote.options.map(option=>option.id),['Aldric','Vaelis','decline']);
+ assert.equal(aldricVote.responderRole,'Aldric');assert.equal(vaelisVote.responderRole,'Vaelis');
+ const rejected=await vaelis.wait(choose(vaelis,aldricVote.id,'Aldric'),m=>m.type==='ENEMY_CHOICE_REJECTED1074');
+ assert.equal(rejected.data.id,aldricVote.id);
+ assert.equal((await ask(aldric,'UNAGREED-BARRIER',vaelisPlay)).type,'ENEMY_CHOICE_REJECTED1074');
+ const votes=[aldric.messages.length,vaelis.messages.length];
+ choose(aldric,aldricVote.id,'Aldric');choose(vaelis,vaelisVote.id,'Vaelis');
+ const [retryA,retryV]=await Promise.all([orderOffer(aldric,votes[0]),orderOffer(vaelis,votes[1])]);
+ assert.notEqual(retryA.id,aldricVote.id);assert.match(retryV.prompt,/different orders/);
+ const agreed=aldric.messages.length;
+ choose(aldric,retryA.id,first);choose(vaelis,retryV.id,first);
+ const second=first==='Aldric'?'Vaelis':'Aldric';
+ assert.deepEqual((await aldric.wait(agreed,response('SHARED-ORDER'))).data.sharedDefenseOrder1061,[first,second]);
+ assert.equal((await ask(aldric,'WRONG-ORDER',second==='Vaelis'?vaelisPlay:aldricPlay)).type,'ENEMY_CHOICE_REJECTED1074');
+ const existingPlay=async hero=>{
+  const socket=hero==='Aldric'?aldric:vaelis,id='PLAY-'+hero,startAt=socket.messages.length;
+  request(aldric,id,hero==='Aldric'?aldricPlay:vaelisPlay);
+  const choice=(await socket.wait(startAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+  assert.equal(choice.responderRole,hero);
+  if(hero===first)assert.equal((await ask(aldric,'PREMATURE-SECOND-PAYMENT',second==='Vaelis'?vaelisPlay:aldricPlay)).type,
+   'ENEMY_CHOICE_REJECTED1074');
+  const reply=aldric.messages.length;
+  choose(socket,id,hero==='Vaelis'?'barrier':brace?'brace':'raise-shield');
+  assert.equal((await aldric.wait(reply,response(id))).data.answeredBy,hero);
+ };
+ await existingPlay(first);await existingPlay(second);
+ const result=(await ask(aldric,'SETTLE-SHARED-BARRIER',{targetId:'Vaelis',arcaneBarrier1061:{stage:'settle',choiceId:'PLAY-Vaelis',
+  hitId:attack.hitId,resolved:true,enemyHp:null,heroHp:7}})).data.arcaneBarrier1061;
+ assert.equal(result.cardUid,barrier.uid);assert.equal(result.defender,'Aldric');
+ Object.assign(game,{round:2,phase:'Hero Phase',hp:5,[Barrier.proofField]:{'PLAY-Vaelis':result}});
+ const caster=S.body(game,'Vaelis');
+ caster.discard=[barrier];caster.hand=[];caster.actions--;
+ const commit=()=>aldric.wait(aldric.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/discard/i);
+ game.heroHand=[];game.heroDiscard=[defense];game.actions=3-defense.cost;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual((await vaelis.canonical()).data.game.heroHand,[defense]);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const key=(await vaelis.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(vaelis.ws,'close');vaelis.ws.terminate();await ended;
+ const rejoined=await connect(name,'Vaelis');await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:key}),m=>m.type==='ROOM_STATE');
+ const final=(await rejoined.canonical()).data.game;
+ assert.equal(final.hp,5);assert.deepEqual(final.heroDiscard,[defense]);
+ assert.deepEqual(S.body(final,'Vaelis').discard,[barrier]);
+});
+
 test('Unetched Apprentice’s Staff authorizes and saves a 0-Action Arcane Barrier in a real room phase',async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js'),token='barrier-staff-live-encounter';
  const first={id:Barrier.cardId,uid:'staff-barrier-first',name:'Arcane Barrier',cost:1,speed:'Reaction',traits:'Arcane; Spell'};

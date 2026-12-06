@@ -265,7 +265,7 @@ function localPendingExtra(h){
  const pending=S(h).pendingNight;if(!pending)return;
  delete S(h).pendingNight;localExtra(h,'EQ044',typeof pending==='string'?pending:undefined);
 }
-function attackMods(h,c,q){
+function attackMods(h,c,q,{preserveConcealment=false}={}){
  const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0},enemyId=q.en?.roomEnemyId3301,traits=String(c?.traits||'');
  const priorWhetstone=g.pendingWeaponAttack33621?.whetstone1061,priorFletching=g.pendingWeaponAttack33621?.owlbearFletching1061,priorOil=g.pendingWeaponAttack33621?.goblinbaneOil1061;
  s.lastAttackData={weaponAttack:true,traits};
@@ -279,7 +279,7 @@ function attackMods(h,c,q){
   log('Whetstone: '+heroDisplayName(h)+' gains +1 Weapon for this Attack.');
  }
  if(window.ascEnemyRuntime1074?.noteOwlbearFletching(h,q.en,c))mods.bonus++;
- const statusRules=globalThis.ascStatusRules33627;if(statusRules){const p=heroPos(h),token=statusRules.body(g,h)?.statusActivation33627?.start||R.turn(g,h),effects=statusRules.attackEffects(statusRules.body(g,h),{round:g.round,token,alliedHere:partyHeroes().some(w=>w!==h&&!heroDefeated(w)&&heroPos(w).x===p.x&&heroPos(w).y===p.y),targetTraits:[q.en.traits,q.en.enemyType,q.en.type,q.en.name].flat().join(' ')});mods.bonus+=effects.bonus;mods.post+=effects.post}
+ const statusRules=globalThis.ascStatusRules33627;if(statusRules){const p=heroPos(h),token=statusRules.body(g,h)?.statusActivation33627?.start||R.turn(g,h),effects=statusRules.attackEffects(statusRules.body(g,h),{round:g.round,token,preserveConcealment,alliedHere:partyHeroes().some(w=>w!==h&&!heroDefeated(w)&&heroPos(w).x===p.x&&heroPos(w).y===p.y),targetTraits:[q.en.traits,q.en.enemyType,q.en.type,q.en.name].flat().join(' ')});mods.bonus+=effects.bonus;mods.post+=effects.post}
  if(heroHasCondition(h,'Staggered')){mods.bonus--;removeHeroCondition(h,'Staggered')}
  if(eq(h,'EQ013')&&R.nearFeature(g,q.t))mods.post++;
  if(eq(h,'EQ044')){
@@ -506,7 +506,9 @@ function install(){
   const old=window[name];if(typeof old!=='function')continue;window[name]=function(){
    if(legacyDepth)return old.apply(this,arguments);const args=[...arguments],en=name==='playCard'?args[1]:args[0],ref=en&&findE(en);if(!ref||en.hp<=0)return old.apply(this,arguments);
    if(name==='playCard'&&(g.phase!=='Hero Phase'||g.actions<(args[2]?.cost??1)||!livingEnemies(cur()).includes(en)))return old.apply(this,arguments);
-   const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t},mods=attackMods(h,card,q),before=en.hp,base=window.aldricBaseAttackValue;
+   const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t};
+   const preserveConcealment=name==='lyraAttackEnemy'&&args[3]?.roomStrike&&args[3].card?.id==='H002-016';
+   const mods=attackMods(h,card,q,{preserveConcealment}),before=en.hp,base=window.aldricBaseAttackValue;
    if(bonusIndex!==null)args[bonusIndex]=Number(args[bonusIndex]||0)+mods.bonus;else window.aldricBaseAttackValue=function(){return base.apply(this,arguments)+mods.bonus};
    legacyDepth++;let out;try{out=old.apply(this,args)}finally{legacyDepth--;if(bonusIndex===null)window.aldricBaseAttackValue=base}
    if(mods.post&&en.hp>0){en.hp=Math.max(0,en.hp-mods.post);if(!en.hp){q.t.enemies=q.t.enemies.filter(e=>e!==en);recordKill32521?.(h,en,'Weapon damage');q001AfterEnemyDefeat?.()}}
