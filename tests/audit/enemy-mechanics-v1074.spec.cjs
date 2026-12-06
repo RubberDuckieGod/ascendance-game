@@ -159,7 +159,8 @@ function fixture(options={}){
  if(options.activeEncounterToken){
   g.activeEncounter320={id:'EN001',token:options.activeEncounterToken};
   (g.mechanics33621??={}).encounterSerial=0;
-  for(const tile of Object.values(g.tiles))for(const enemy of tile.enemies)enemy.encounterToken=options.activeEncounterToken;
+  for(const tile of Object.values(g.tiles))for(const enemy of tile.enemies)
+   if(!Object.hasOwn(enemy,'encounterToken'))enemy.encounterToken=options.activeEncounterToken;
  }
  // These optional starting effects use the real sourced rule hook. Dedicated
  // phase tests above/below verify how the Enemy earns them during an Attack.
@@ -365,7 +366,7 @@ test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on
   activeEncounterToken:'staff-first-encounter',encounterCard:'EN001',
   cards:{Vaelis:['H004-019','H004-004','H004-006','H004-003']},
   tiles:{'0,0':{id:'L001'},'1,0':{id:'L007',enc:true,visited:false,firstVisitUsed:false,firstVisitTriggered:false}},
-  enemies:[{id:'E001',patch:{hp:1,max:1}},{id:'E001',key:'2,0',patch:{name:'Connected Staff target',hp:20,max:20}}]},true);
+  enemies:[{id:'E001',patch:{hp:1,max:1}},{id:'E001',key:'2,0',patch:{name:'Connected Staff target',hp:20,max:20,encounterToken:null}}]},true);
  const [owner,peer]=room.pages;
  const card=name=>owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(name)});
  const history=async()=>{
@@ -1526,9 +1527,11 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Meteor 
   let wire;
   if(peer){
    const commands=await owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'&&
-    message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061==='H004-006')));
+    (message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061==='H004-006')||
+    message.data.changes.some(change=>change.addConditions?.includes('Burning')))));
    expect(commands).toHaveLength(1);wire=commands[0].message.data;
    expect(wire.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061==='H004-006')).toHaveLength(3);
+   expect(wire.changes.filter(change=>change.addConditions?.includes('Burning'))).toHaveLength(2);
    expect((await canonical(peer)).tiles['1,0'].enemies.slice(1,3).map(en=>en.statusDurations33628?.Burning?.source))
     .toEqual(['H004-006','H004-006']);
   }

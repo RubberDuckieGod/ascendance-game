@@ -723,7 +723,7 @@ function chooseRunicFixtureDiscard(page){
  page.on('dialog',dialog=>{
   const choice=dialog.message().match(/(?:^|\n)(\d+)\. (?:Arcane Barrier|Blink|Spell Reflection|Phase Shift|Temporal Stasis)\b/);
   if(choice)return dialog.accept(choice[1]);
-  if(/^(?:Arcane Bolt|Arcane Missile|Arcane Surge): choose Enemy\b/.test(dialog.message()))return dialog.accept('1');
+  if(/^(?:Echo: )?(?:Arcane Bolt|Arcane Missile|Arcane Surge): choose Enemy\b/.test(dialog.message()))return dialog.accept('1');
   return dialog.dismiss();
  });
 }
