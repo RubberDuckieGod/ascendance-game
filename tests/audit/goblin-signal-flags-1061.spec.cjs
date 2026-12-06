@@ -168,6 +168,14 @@ async function drawSearch(page, cardId, name) {
   await expect(page.locator('#searchName')).toHaveText(name);
 }
 
+async function chooseSearchButton(page,title,label,evidence){
+ const dialog=page.getByRole('dialog',{name:title,exact:true});
+ const control=dialog.getByRole('button',{name:label,exact:true});
+ await expect(control).toBeVisible();
+ if(evidence)evidence.push(await dialog.innerText());
+ await control.click();
+}
+
 function hiddenPrisonRouteView(game=g){
  const actor=game.heroRuntimeStates.Garruk;
  return {actions:actor.actions,position:[actor.x,actor.y],searches:game.tiles['0,0'].searchCount,gold:game.gold,
@@ -1148,21 +1156,9 @@ for(const scenario of [
  signalTest(`SD076 ${scenario.answer} on the real Wounded Hunter Search ${scenario.online?'in a room':'in solo'}`,
  async({page,browser,server},info)=>{
   const errors=[],prompts=[];
-  let owner=page,reopened=false,recycling=false;
-  const wireDialogs=target=>{
-   target.removeAllListeners('dialog');
-   target.on('dialog',dialog=>{
-    if(dialog.type()==='alert'){errors.push(dialog.message());return dialog.dismiss()}
-    if(dialog.type()!=='prompt')return dialog.dismiss();
-    const text=dialog.message();
-    if(!text.startsWith('Wounded Hunter'))return dialog.accept('1');
-    prompts.push(text);
-    if(text.includes('Leave the Hunter'))return dialog.accept(scenario.answer==='leave'||recycling?'1':'2');
-    if(scenario.rejoin&&!reopened)return dialog.dismiss();
-    return dialog.accept(scenario.answer==='bottom'?'2':'1');
-   });
-  };
-  await open(owner,server.url,errors);wireDialogs(owner);
+  let owner=page;
+  const choose=label=>chooseSearchButton(owner,'Wounded Hunter',label,prompts);
+  await open(owner,server.url,errors);
   const initial=await seed(owner,{search:'SD076',online:scenario.online,location:'L001',actions:3,
    encounter:'EN030',followUp:{id:'EN003',fixed:1}});
   const peer=scenario.online?await browser.newPage():null;
@@ -1181,16 +1177,19 @@ for(const scenario of [
    await drawSearch(owner,'SD076','Wounded Hunter');
    expect(await owner.evaluate(view)).toMatchObject({gold:100,actions:2,deck:['EN030','EN003'],searches:0});
    await owner.locator('#resolveSearch').click();
+   await choose(scenario.answer==='leave'?'Leave the Hunter':'Spend 1 Action to help');
    if(scenario.rejoin){
+    await choose('Cancel');
     await owner.waitForFunction(()=>!!pSearch?.woundedHunter1061&&g.gold===120);
     const interrupted=await canonical(peer);
     expect(interrupted.explorationAuthority3305.pendingByHero.Garruk.woundedHunter1061.card.id).toBe('EN030');
     expect(await peer.evaluate(view,interrupted.game)).toMatchObject({gold:120,actions:1,deck:['EN030','EN003'],searches:0});
-    const context=owner.context();await owner.close();owner=await context.newPage();reopened=true;
-    await open(owner,server.url,errors);wireDialogs(owner);await join(owner,'Garruk');
+    const context=owner.context();await owner.close();owner=await context.newPage();
+    await open(owner,server.url,errors);await join(owner,'Garruk');
     await owner.waitForFunction(()=>pSearch?.woundedHunter1061?.card.id==='EN030');
     await owner.locator('#resolveSearch').click();
    }
+   if(scenario.answer!=='leave')await choose(scenario.answer==='bottom'?'Put it on the bottom':'Keep it on top');
    await owner.waitForFunction(()=>!pSearch);
    const endingDeck=scenario.answer==='bottom'?['EN003','EN030']:['EN030','EN003'];
    const final={gold:scenario.answer==='leave'?100:120,actions:scenario.answer==='leave'?2:1,
@@ -1198,13 +1197,12 @@ for(const scenario of [
    await expect.poll(()=>owner.evaluate(view)).toEqual(final);
    if(peer)await expect.poll(async()=>peer.evaluate(view,(await canonical(peer)).game)).toEqual(final);
    if(scenario.recycle){
-    recycling=true;
     await drawSearch(owner,'SD076','Wounded Hunter');
     await owner.locator('#resolveSearch').click();
     await owner.waitForFunction(()=>!pSearch);
     await expect.poll(()=>owner.evaluate(view)).toEqual({...final,actions:0,searches:2});
    }
-   expect(prompts.filter(text=>text.includes('Top Encounter: Quiet Road'))).toHaveLength(scenario.answer==='leave'?0:scenario.rejoin?2:1);
+   expect(prompts.filter(text=>text.includes('Top Encounter card: Quiet Road'))).toHaveLength(scenario.answer==='leave'?0:scenario.rejoin?2:1);
    await info.attach('wounded-hunter-native', {contentType:'application/json',body:JSON.stringify({scenario,final,prompts})});
    expect(errors).toEqual([]);
   }finally{if(peer)await peer.close()}
@@ -1728,11 +1726,7 @@ for(const branch of [
   const errors=[],choices=[],peer=online?await browser.newPage():null;
   const file=path.join(server.dir,room+'.json');
   try{
-   await open(page,server.url,errors,dialog=>{
-    if(!dialog.message().startsWith('Secret Footpath: Move to'))return;
-    choices.push(dialog.message());
-    return branch.accept?dialog.accept():dialog.dismiss();
-   });
+   await open(page,server.url,errors);
    const initial=await seed(page,{search:'SD022',online,location:branch.site,quest:'Q004',event:'WE002',
     fixed:3,actions:branch.actions,searchLimit:1,villageTrail:true,party:['Garruk','Rowan']});
    if(peer){
@@ -1747,6 +1741,7 @@ for(const branch of [
    await drawSearch(page,'SD022','Secret Footpath');
    await expect.poll(()=>page.evaluate(read)).toMatchObject({actions:branch.actions-1,searches:0});
    await page.locator('#resolveSearch').click();
+   if(!branch.noOffer)await chooseSearchButton(page,'Secret Footpath',branch.accept?'Move to Woodland Clearing':'Decline move',choices);
    const expected={...before,actions:branch.actions-1-(branch.extra??0),x:Number(!!branch.accept),
     searches:1,discarded:['SD022'],travel:branch.accept?[]:['EN030']};
    if(branch.accept){
@@ -1774,12 +1769,12 @@ for(const branch of [
 }
 
 for(const scenario of [
- {id:'SD031',name:'Moment of Calm',location:'L006',choice:'draw',answer:'1'},
- {id:'SD031',name:'Moment of Calm',location:'L017',choice:'recover',answer:'2',health:1},
- {id:'SD031',name:'Moment of Calm',location:'L006',choice:'decline',answer:null},
- {id:'SD031',name:'Moment of Calm',location:'L036',choice:'decline',answer:null,cabin:'LT002'},
- {id:'SD034',name:'Fresh Water',location:'L012',choice:'cure',answer:'',poisoned:true,rejoin:true},
- {id:'SD034',name:'Fresh Water',location:'L004',choice:'recover',answer:null,poisoned:true,health:2},
+ {id:'SD031',name:'Moment of Calm',location:'L006',choice:'draw',button:'Draw 1 Hero card'},
+ {id:'SD031',name:'Moment of Calm',location:'L017',choice:'recover',button:'Recover 1 Health',health:1},
+ {id:'SD031',name:'Moment of Calm',location:'L006',choice:'decline',button:'Decline benefit'},
+ {id:'SD031',name:'Moment of Calm',location:'L036',choice:'decline',button:'Decline benefit',cabin:'LT002'},
+ {id:'SD034',name:'Fresh Water',location:'L012',choice:'cure',button:'Remove Poisoned',poisoned:true,rejoin:true},
+ {id:'SD034',name:'Fresh Water',location:'L004',choice:'recover',button:'Recover 2 Health',poisoned:true,health:2},
 ])for(const online of [false,true]){
  signalTest(scenario.id+' actual paid Search '+scenario.choice+' at '+scenario.location+' in '+(online?'two clients':'solo'),
  async({browser,server},info)=>{
@@ -1808,16 +1803,6 @@ for(const scenario of [
     if(msg.type==='EXPLORATION_COMMAND_ACK'&&msg.data.result?.searchRecovery1061)receipts.push(msg.data.result.searchRecovery1061);
    }));
    await open(owner,server.url,errors);
-   owner.removeAllListeners('dialog');
-   owner.on('dialog',dialog=>{
-    const message=dialog.message();
-    if(message.startsWith(scenario.name)){
-     dialogs.push({type:dialog.type(),message});
-     return scenario.answer===null?dialog.dismiss():dialog.accept(scenario.answer);
-    }
-    if(dialog.type()==='alert')errors.push(message);
-    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
-   });
   }
   try{
    await openOwner();
@@ -1868,11 +1853,11 @@ for(const scenario of [
     expected.cabin={used:true,stock:['LT031'],held:before.cabin.held+1};
    }
    await owner.locator('#resolveSearch').click();
+   await chooseSearchButton(owner,scenario.name,scenario.button,dialogs);
    await owner.waitForFunction(()=>!pSearch&&!pEnc);
    await expect.poll(()=>owner.evaluate(view)).toEqual(expected);
    await expect(owner.locator('#search')).toBeDisabled();
-   expect(dialogs).toEqual([scenario.id==='SD031'?{type:'prompt',message:expect.stringContaining('2. Recover 1 Health')}:
-    {type:'confirm',message:expect.stringContaining('remove Poisoned. Cancel = recover 2 Health.')}]);
+   expect(dialogs).toEqual([expect.stringContaining(scenario.id==='SD031'?'Recover 1 Health':'Remove Poisoned')]);
    if(peer){
     const final=await canonical(peer);
     expect(await peer.evaluate(view,final.game)).toEqual(expected);
@@ -1978,16 +1963,6 @@ for(const {garrukAccepts,online,phone=false,id='SD015'} of [
    encounterDeck:game.encDeck.map(card=>card.id),encounterDiscard:game.encDiscard.map(card=>card.id)});
   try{
    await open(owner,server.url,errors);
-   if(!online){
-    owner.removeAllListeners('dialog');
-    owner.on('dialog',dialog=>{
-     const text=dialog.message();
-     if(dialog.type()==='alert')errors.push(text);
-     if(!text.startsWith(name+':'))return dialog.dismiss();
-     prompts.push(text);
-     return text.includes(garrukAccepts?'Garruk':'Rowan')?dialog.accept():dialog.dismiss();
-    });
-   }
    const initial=await seed(owner,{search:id,location:'L006',actions:2,searchLimit:1,online,party,
     quest:campsite?'Q004':'Q003',event:campsite?'WE002':'WE001'});
    const fixtures=await owner.evaluate(campsite=>{
@@ -2039,6 +2014,11 @@ for(const {garrukAccepts,online,phone=false,id='SD015'} of [
     await expect(ownerOffer).toContainText('All participating Heroes have chosen.');
     expect(await owner.evaluate(state)).toEqual(during);
     await owner.locator('#resolveSearch').click();
+   }else{
+    await chooseSearchButton(owner,name,garrukAccepts?'Recover 1 Health':'Decline recovery',prompts);
+    const rowan=owner.getByRole('dialog',{name,exact:true});
+    await expect(rowan).toContainText('Should Rowan');
+    await chooseSearchButton(owner,name,garrukAccepts?'Decline recovery':'Recover 1 Health',prompts);
    }
    await owner.waitForFunction(()=>!pSearch&&!pEnc);
    await expect.poll(()=>owner.evaluate(state)).toEqual(after);
@@ -2395,13 +2375,6 @@ for(const online of [false,true])signalTest('SD084 actual paid Search gives the 
  const file=path.join(server.dir,room+'.json'),stock=['LT001','LT002'];
  try{
   await open(page,server.url,errors);
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{
-   if(dialog.type()==='alert')errors.push(dialog.message());
-   if(!dialog.message().startsWith('Old Soldier:'))return dialog.dismiss();
-   const text=dialog.message(),option=text.split('\n').find(line=>line.includes('Rowan'))?.match(/^(\d+)\./)?.[1];
-   prompts.push(text);return option?dialog.accept(option):dialog.dismiss();
-  });
   const initial=await seed(page,{search:'SD084',location:'L000',actions:2,searchLimit:1,online,party:['Garruk','Rowan']});
   const staged=await page.evaluate(stock=>{
    const tile=structuredClone(LOCS.find(loc=>loc.id==='L003'));
@@ -2422,6 +2395,7 @@ for(const online of [false,true])signalTest('SD084 actual paid Search gives the 
   expect(await page.evaluate(()=>({searcher:runtimeHeroState('Garruk').x,recipient:runtimeHeroState('Rowan').x}))).toEqual({searcher:0,recipient:1});
   await drawSearch(page,'SD084','Old Soldier');
   await page.locator('#resolveSearch').click();
+  await chooseSearchButton(page,'Old Soldier','Rowan',prompts);
   await page.waitForFunction(()=>!pSearch&&!pEnc);
   const check=(client,expected)=>expect.poll(()=>client.evaluate(inspiredSearchView)).toMatchObject(expected);
   const inspired={inspired:true,attack:base+1,duration:'Until the end of your next turn.'};
@@ -2475,15 +2449,6 @@ for(const treatment of [
   const file=path.join(server.dir,room+'.json');
   try{
    await open(page,server.url,errors);
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    const message=dialog.message();
-    if(dialog.type()==='alert')errors.push(message);
-    if(!message.startsWith(treatment.name+':'))return dialog.dismiss();
-    prompts.push(message);
-    const option=message.split('\n').find(line=>line.includes(message.includes('choose a Condition')?'Remove '+treatment.condition:treatment.recipient))?.match(/^(\d+)\./)?.[1];
-    return option?dialog.accept(option):dialog.dismiss();
-   });
    const original=treatment.id==='SD083';
    const initial=await seed(page,{search:treatment.id,location:treatment.site,actions:2,searchLimit:1,online,
     quest:original?'Q003':'Q004',event:original?'WE001':'WE002',party:['Garruk','Rowan','Elara']});
@@ -2517,6 +2482,8 @@ for(const treatment of [
    if(!original)expected.discarded.push(treatment.id);
    await drawSearch(page,treatment.id,treatment.name);
    await page.locator('#resolveSearch').click();
+   if(treatment.prompts>=1)await chooseSearchButton(page,treatment.name,treatment.recipient,prompts);
+   if(treatment.prompts===2)await chooseSearchButton(page,treatment.name,'Remove '+treatment.condition,prompts);
    await page.waitForFunction(()=>!pSearch&&!pEnc);
    await expect.poll(()=>page.evaluate(read)).toEqual(expected);
    if(peer){
@@ -2548,18 +2515,6 @@ for(const {online,phone=false} of [{online:false},{online:true},{online:true,pho
  });
  try{
   await open(page,server.url,errors);
-  if(!online){
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    const message=dialog.message();
-    if(dialog.type()==='alert')errors.push(message);
-    if(!message.startsWith('Hope Endures:'))return dialog.dismiss();
-    prompts.push(message);
-    const condition=message.includes('Garruk')?'Rooted':'Poisoned';
-    const option=message.split('\n').find(line=>line.includes('Remove '+condition))?.match(/^(\d+)\./)?.[1];
-    return option?dialog.accept(option):dialog.dismiss();
-   });
-  }
   const initial=await seed(page,{search:'SD100',location:'L012',actions:2,searchLimit:1,online,party:['Garruk','Rowan','Elara']});
   const staged=await page.evaluate(()=>{
    const site=structuredClone(LOCS.find(loc=>loc.id==='L003'));
@@ -2610,6 +2565,10 @@ for(const {online,phone=false} of [{online:false},{online:true},{online:true,pho
    expect(await page.evaluate(view)).toEqual(during);
    await page.locator('#resolveSearch').click();
   }else{
+   await chooseSearchButton(page,'Hope Endures','Remove Rooted',prompts);
+   const rowan=page.getByRole('dialog',{name:'Hope Endures',exact:true});
+   await expect(rowan).toContainText('remove from Rowan');
+   await chooseSearchButton(page,'Hope Endures','Remove Poisoned',prompts);
    expect(prompts).toHaveLength(2);
    expect(prompts[0]).not.toContain('Scorched');
    expect(prompts[1]).not.toContain('Diseased');
@@ -3054,10 +3013,7 @@ for(const cursed of [false,true])for(const online of [false,true])signalTest(
   let peer=peerContext?await peerContext.newPage():null;
   const file=path.join(server.dir,room+'.json'),conditions=cursed?['Poisoned','Exposed','Cursed']:['Poisoned','Exposed','Diseased','Guarded'];
   try{
-   await open(page,server.url,errors,dialog=>{
-    if(dialog.type()!=='prompt'||!dialog.message().startsWith('Makeshift Bedroll'))return;
-    prompts.push(dialog.message());return dialog.accept('2');
-   });
+   await open(page,server.url,errors);
    const initial=await seed(page,{search:'SD016',location:'L006',online,actions:2,searchLimit:1,party:['Garruk','Rowan']});
    initial.game.heroRuntimeStates.Garruk.conditions=conditions;initial.game.heroRuntimeStates.Rowan.conditions=['Poisoned'];
    await page.evaluate(conditions=>{
@@ -3070,7 +3026,9 @@ for(const cursed of [false,true])for(const online of [false,true])signalTest(
    const before=await page.evaluate(bedrollSearchView);
    expect(before).toMatchObject({actions:2,searches:0,heroes:{Garruk:{conditions},Rowan:{conditions:['Poisoned']}}});
    await drawSearch(page,'SD016','Makeshift Bedroll');
-   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch);
+   await page.locator('#resolveSearch').click();
+   if(!cursed)await chooseSearchButton(page,'Makeshift Bedroll','Remove Exposed',prompts);
+   await page.waitForFunction(()=>!pSearch);
    const expected={...before,actions:1,searches:1,search:[],discard:['SD016'],heroes:{...before.heroes,
     Garruk:{...before.heroes.Garruk,conditions:cursed?conditions:conditions.filter(condition=>condition!=='Exposed')}}};
    const check=client=>expect.poll(()=>client.evaluate(bedrollSearchView)).toEqual(expected);
@@ -3078,7 +3036,7 @@ for(const cursed of [false,true])for(const online of [false,true])signalTest(
    if(cursed)expect(prompts).toEqual([]);
    else{
     expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain('1. Remove Poisoned\n2. Remove Exposed');
+    expect(prompts[0]).toContain('Remove Poisoned');expect(prompts[0]).toContain('Remove Exposed');
     expect(prompts[0]).not.toContain('Diseased');expect(prompts[0]).not.toContain('Guarded');
    }
    if(peer){
@@ -3327,12 +3285,7 @@ for(const cleanup of [false,true])for(const online of [false,true])signalTest(
   let peer=peerContext?await peerContext.newPage():null;
   const file=path.join(server.dir,room+'.json');
   try{
-   await open(page,server.url,errors,dialog=>{
-    const message=dialog.message();if(!message.startsWith('Shrine Offering:'))return;
-    dialogs.push(message);
-    if(message.includes('choose one Hero'))return dialog.accept('2');
-    return dialog.accept(cleanup?'2':'1');
-   });
+   await open(page,server.url,errors);
    const initial=await seed(page,{search:'SD020',location:'L005',online,party:['Garruk','Rowan'],actions:2,searchLimit:1});
    initial.game.heroRuntimeStates.Rowan=await page.evaluate(()=>{
     const body=runtimeHeroState('Rowan');body.hp=5;body.conditions=['Poisoned','Bleeding'];return structuredClone(body);
@@ -3344,6 +3297,8 @@ for(const cleanup of [false,true])for(const online of [false,true])signalTest(
    const before=await page.evaluate(shrineOfferingView);
    await drawSearch(page,'SD020','Shrine Offering');
    await page.locator('#resolveSearch').click();
+   await chooseSearchButton(page,'Shrine Offering','Rowan',dialogs);
+   await chooseSearchButton(page,'Shrine Offering',cleanup?'Remove Poisoned':'Recover 2 Health',dialogs);
    const after={...before,owners:{Garruk:{...before.owners.Garruk,actions:1},Rowan:{...before.owners.Rowan,
     hp:cleanup?5:7,conditions:cleanup?['Bleeding']:['Poisoned','Bleeding']}},searches:1,search:[],discard:['SD020']};
    const check=client=>expect.poll(()=>client.evaluate(shrineOfferingView)).toEqual(after);
@@ -3358,8 +3313,8 @@ for(const cleanup of [false,true])for(const online of [false,true])signalTest(
     await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
    }
    expect(dialogs).toHaveLength(2);
-   expect(dialogs[0]).toContain('Rowan');expect(dialogs[1]).toContain('1. Recover 2 Health');
-   expect(dialogs[1]).toContain('2. Remove Poisoned');expect(dialogs[1]).toContain('3. Remove Bleeding');
+   expect(dialogs[0]).toContain('Rowan');expect(dialogs[1]).toContain('Recover 2 Health');
+   expect(dialogs[1]).toContain('Remove Poisoned');expect(dialogs[1]).toContain('Remove Bleeding');
    expect(errors).toEqual([]);
    await info.attach('shrine-offering-native-receipt',{contentType:'application/json',
     body:JSON.stringify({online,cleanup,before,dialogs,restored:await (peer??page).evaluate(shrineOfferingView)})});

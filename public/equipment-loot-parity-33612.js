@@ -410,29 +410,73 @@ function installDefenseHealing(){
  if(typeof globalThis.enemyAfterDamage322==='function'){const old=globalThis.enemyAfterDamage322;globalThis.enemyAfterDamage322=function(en,p,target,dmg){let r=old.apply(this,arguments),h=target?.id;if(h&&dmg>0&&eq(h,'EQ108')&&!used(h,'eq108','enc')){markOnce(h,'eq108','enc');globalThis.addHeroCondition?.(h,'Hidden');if(confirm('Cloak of Vanishing — Vanish: move to a connected revealed Location?'))freeMove(h,'Vanish',1)}return r}}
 }
 
-function activeEquipmentAbility33612(h,id){
+const activeEquipmentAbilities33612={
+ EQ020:{name:'Worldsplitter — Earthshatter',use:'eq020Enc'},
+ EQ051:{name:'Starfall Longbow — Falling Star',use:'eq051Enc'},
+ EQ120:{name:'Starfall Staff — Starfall',use:'eq120Enc'},
+};
+let activeEquipmentChoice33612=false;
+async function activeEquipmentAbility33612(h,id){
+ if(!Object.hasOwn(activeEquipmentAbilities33612,id)||activeEquipmentChoice33612)return false;
+ const ability=activeEquipmentAbilities33612[id];
  if(!eq(h,id)||globalThis.heroDefeated?.(h)){logx('EQUIPMENT: ability cannot be used by this Hero.');return false}
- if(String(G()?.phase||'')!=='Hero Phase'){logx('EQUIPMENT: active abilities may be used during the Hero Phase.');return false}
- let s=es(h),enc=encKey(),p=pos(h),range=Number(globalThis.equipmentRange?.(h)||0);
- if(id==='EQ020'){
-  if(s.eq020Enc===enc){logx('Worldsplitter — Earthshatter has already been used this encounter.');return false}
-  let t=curTile(h),targets=[...(globalThis.livingEnemies?.(t)||[])];if(!targets.length){logx('Worldsplitter — Earthshatter requires at least one Enemy in your Location.');return false}
-  if(!confirm(`Worldsplitter — Earthshatter: deal 4 Physical Damage to all ${targets.length} Enem${targets.length===1?'y':'ies'} here and Knock Down survivors?`))return false;
-  s.eq020Enc=enc;for(const en of targets){let q={en,t,dist:0};directEnemy(h,q,4,'Worldsplitter — Earthshatter');if(en.hp>0)globalThis.addCond?.(en,'Knocked Down')}renderx();return true
+ const game=G();
+ if(game?.phase!=='Hero Phase'){logx('EQUIPMENT: active abilities may be used during the Hero Phase.');return false}
+ const actor=globalThis.controlledHero?.(),round=game.round,enc=encKey(),p=pos(h),origin=kxy(p.x,p.y);
+ const turn=game.roomAuthority3300?.activationSeq,range=Number(globalThis.equipmentRange?.(h)||0);
+ if(es(h)[ability.use]===enc){logx(`${ability.name} has already been used this encounter.`);return false}
+ const local=id==='EQ020',staff=id==='EQ120';
+ const choices=new Map();
+ for(const [key,tile] of Object.entries(game.tiles||{})){
+  const [x,y]=key.split(',').map(Number),distance=local?0:dist(p,{x,y});
+  if(local?key!==origin:distance>range)continue;
+  const targets=[...(globalThis.livingEnemies?.(tile)||[])];
+  if(targets.length)choices.set(key,{tile,distance,targets});
  }
- if(id==='EQ051'){
-  if(s.eq051Enc===enc){logx('Starfall Longbow — Falling Star has already been used this encounter.');return false}
-  let tiles=[];for(const [k,t] of Object.entries(G()?.tiles||{})){let [x,y]=k.split(',').map(Number),d=dist(p,{x,y});if(d<=range&&(globalThis.livingEnemies?.(t)||[]).length)tiles.push({t,x,y,d})}
-  let q=choose(tiles,'Starfall Longbow — Falling Star: choose a Location',z=>`${z.t.name} — ${(globalThis.livingEnemies?.(z.t)||[]).length} Enemies`);if(!q)return false;
-  s.eq051Enc=enc;for(const en of [...(globalThis.livingEnemies?.(q.t)||[])])directEnemy(h,{en,t:q.t,dist:q.d},4,'Starfall Longbow — Falling Star','Radiant');renderx();return true
- }
- if(id==='EQ120'){
-  if(s.eq120Enc===enc){logx('Starfall Staff — Starfall has already been used this encounter.');return false}
-  let tiles=[];for(const [k,t] of Object.entries(G()?.tiles||{})){let [x,y]=k.split(',').map(Number),d=dist(p,{x,y});if(d<=range&&(globalThis.livingEnemies?.(t)||[]).length)tiles.push({t,x,y,d})}
-  let q=choose(tiles,'Starfall Staff — Starfall: choose a Location',z=>`${z.t.name} — ${(globalThis.livingEnemies?.(z.t)||[]).length} Enemies`);if(!q)return false;
-  s.eq120Enc=enc;let roll=1+Math.floor(Math.random()*6),wb=Number(globalThis.equipmentAttack?.(h)||0);logx(`Starfall Staff — Starfall: d6 ${roll} + Weapon Bonus ${wb}.`);for(const en of [...(globalThis.livingEnemies?.(q.t)||[])]){let dmg=Math.max(0,roll+wb-enemyArmor(en));directEnemy(h,{en,t:q.t,dist:q.d},dmg,'Starfall Staff — Starfall')}q.t.tempArcane33612UntilRound=Number(G()?.round||0)+1;logx(`${q.t.name} becomes an Arcane Location through the end of the next round.`);renderx();return true
- }
- return false
+ if(!choices.size){if(local)logx(`${ability.name} requires at least one Enemy in your Location.`);return false}
+ const prompt=globalThis.ascGameChoice;
+ if(!prompt){logx('EQUIPMENT: choices are still loading.');return false}
+ const enemies=count=>`${count} Enem${count===1?'y':'ies'}`;
+ activeEquipmentChoice33612=true;
+ try{
+  let destination;
+  if(local){
+   const count=choices.get(origin).targets.length;
+   const accepted=await prompt.confirm({title:ability.name,message:`Deal 4 Physical Damage to all ${enemies(count)} here and Knock Down survivors.`,
+    acceptLabel:'Use Earthshatter',declineLabel:'Cancel'});
+   if(!accepted)return false;
+   destination=origin;
+  }else{
+   const message=staff?'Choose a Location. Roll once and deal damage to each Enemy there using the roll, Weapon Bonus, and their Armor. The Location becomes Arcane through the end of the next Round.':
+    'Choose a Location. Deal 4 Radiant Damage to each Enemy there.';
+   destination=await prompt.choose({title:ability.name,message,options:[...choices].map(([key,row])=>({
+    id:key,label:row.tile.name,description:enemies(row.targets.length),
+   })),cancelLabel:'Cancel'});
+  }
+  const selected=choices.get(destination);
+  if(!selected)return false;
+  const current=pos(h),targets=globalThis.livingEnemies?.(selected.tile)||[];
+  if(G()!==game||game.phase!=='Hero Phase'||game.round!==round||encKey()!==enc||game.roomAuthority3300?.activationSeq!==turn||
+     globalThis.controlledHero?.()!==actor||!eq(h,id)||globalThis.heroDefeated?.(h)||es(h)[ability.use]===enc||
+     kxy(current.x,current.y)!==origin||game.tiles?.[destination]!==selected.tile||
+     (!local&&selected.distance>Number(globalThis.equipmentRange?.(h)||0))||targets.length!==selected.targets.length||
+     !targets.every(enemy=>selected.targets.includes(enemy))){
+   logx(`EQUIPMENT: ${ability.name} is no longer available for that choice.`);return false;
+  }
+  es(h)[ability.use]=enc;
+  const roll=staff?1+Math.floor(Math.random()*6):0,weaponBonus=staff?Number(globalThis.equipmentAttack?.(h)||0):0;
+  if(staff)logx(`${ability.name}: d6 ${roll} + Weapon Bonus ${weaponBonus}.`);
+  for(const en of selected.targets){
+   const damage=staff?Math.max(0,roll+weaponBonus-enemyArmor(en)):4;
+   directEnemy(h,{en,t:selected.tile,dist:selected.distance},damage,ability.name,id==='EQ051'?'Radiant':'');
+   if(local&&en.hp>0)globalThis.addCond?.(en,'Knocked Down');
+  }
+  if(staff){
+   selected.tile.tempArcane33612UntilRound=Number(game.round||0)+1;
+   logx(`${selected.tile.name} becomes an Arcane Location through the end of the next round.`);
+  }
+  renderx();return true;
+ }finally{activeEquipmentChoice33612=false}
 }
 function installActiveEquipmentUI(){
  globalThis.activateEquipment33612=activeEquipmentAbility33612;

@@ -554,11 +554,12 @@ test('Eternal Steel is researched, forged and installed through authenticated Do
   await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());await join(peer,room,'Lyra');
   await expect.poll(()=>state(peer)).toEqual(expected);
   const strip=activityCard(owner,'Aldric').getByRole('button',{name:/Remove Eternal Steel from/});
-  owner.once('dialog',dialog=>dialog.dismiss());
   await strip.click();
+  await expect(owner.getByText(/Destroy Eternal Steel and keep .* There is no refund\./)).toBeVisible();
+  await owner.getByRole('button',{name:'Keep enhancement',exact:true}).click();
   expect(await state(owner)).toEqual(expected);
-  owner.once('dialog',dialog=>dialog.accept());
   await strip.click();
+  await owner.getByRole('button',{name:'Destroy enhancement',exact:true}).click();
   const stripped={...expected,attachment:undefined,ledger:['forge','install','strip']};
   for(const page of [owner,peer])await expect.poll(()=>state(page)).toEqual(stripped);
   expect(await owner.evaluate(()=>({armor:equipmentArmor('Aldric'),equipped:g.equipped.Aldric.Armor}))).toEqual({armor:baseArmor,equipped:'EQ086'});

@@ -156,10 +156,16 @@ async function c2supplyAction1061(q,h,t,tileKey){
  const S=globalThis.ascPartyResourceSources1058;
  let args={tileKey,action:'cache'};
  if(t.id==='L075'&&q.flags.cellarSearched&&!q.flags.cellarUnlocked){
-  const draw=prompt('Choose an Underground entrance:\n1. Sewer Junction\n2. Smuggler Tunnel','1');
-  if(draw===null)return;
-  const entranceId={'1':'L076','2':'L078'}[draw.trim()];
-  if(!entranceId){c2log('Choose Sewer Junction or Smuggler Tunnel.');return;}
+  const round=g.round,room=mpRoom,online=c2resourceRemote1058(),scope=window.ascPartyResources1058.scope(g);
+  const entranceId=await window.ascGameChoice.choose({title:'Choose an Underground entrance',cancelLabel:'Cancel',
+   options:[{id:'L076',label:'Sewer Junction'},{id:'L078',label:'Smuggler Tunnel'}]});
+  if(entranceId===null)return;
+  const position=heroPos(h),current=c2qid()==='Q017'&&c2q();
+  if(!current||controlledHero()!==h||!position||key(position.x,position.y)!==tileKey||g.round!==round||mpRoom!==room||
+     c2resourceRemote1058()!==online||window.ascPartyResources1058.scope(g)!==scope||
+     !current.flags.cellarSearched||current.flags.cellarUnlocked){
+   c2log('The Underground entrance choice changed. Review the current Location.');return;
+  }
   args={tileKey,action:'cellar',entranceId};
  }
  const result=c2resourceRemote1058()?

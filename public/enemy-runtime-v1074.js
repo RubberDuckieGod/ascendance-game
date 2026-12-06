@@ -23,7 +23,7 @@ const canonicalEnemyChoice=source=>questEnemyChoice(source)||source==='EQ005'||s
 const coordinatedRoomAttempts=new Set();
 let localCoordinatedHit=null,localCoordinatedGame=null,localHeroicChargeGame=null;
 let heroicChargeBasicActor=null;
-const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
+const choiceWaiters=new Map(),choiceAnswers=new Map(),enemyChoicePickers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 const enemyTurns=[],enemyTurnHistory1061=new WeakMap();
 function recordImmediatePatienceDefeat(enemy,locationKey,hpBefore,source){
@@ -2178,7 +2178,7 @@ async function shadowAfterReaction({game,hero,enemy,card,castId,paid}){
    sourceHash1074:C.source.sha256,wandReaction1061:{castId,paid,cardUid:card.uid,cardId:card.id,
     from:W.key(S.position(game,hero))}});
   answer=await wait;
- }else answer=promptChoice({hero,prompt:'Wand of Shadows — Shadow Step: move to a connected Location without reactions?',
+ }else answer=await chooseEnemyOption1074({hero,prompt:'Wand of Shadows — Shadow Step: move to a connected Location without reactions?',
   options:[{id:'decline',label:'Decline Shadow Step'},...choices]});
  if(G()!==game||!answer||answer.optionId==='decline')return;
  const result=wand.reactionStep(game,hero,answer.optionId,options());
@@ -2445,7 +2445,7 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
  }else if(!room&&en.hp>0&&heroKey===enemyKey){
   const choices=W.edges(game,enemyKey).filter(edge=>!edge.blocked&&!edge.fractured&&game.tiles[edge.key]?.revealed!==false&&
    !game.tiles[edge.key]?.unrevealed&&!game.tiles[edge.key]?.faceDown).map(edge=>({id:edge.key,label:`Push to ${game.tiles[edge.key].name}`}));
-  if(choices.length)answer=promptChoice({hero,prompt:`Spiked Shield — Brutal Counter: Push ${en.name}?`,options:[{id:'decline',label:'Decline Push'},...choices]});
+  if(choices.length)answer=await chooseEnemyOption1074({hero,prompt:`Spiked Shield — Brutal Counter: Push ${en.name}?`,options:[{id:'decline',label:'Decline Push'},...choices]});
  }
  if(G()!==game)return;
  applyPhaseSundering1061(game,en,answer);
@@ -2525,7 +2525,10 @@ async function drain(elaraGroups){
      if(!canonicalEnemyChoice(e.sourceId)||!(/^(?:Hold the Line|Temporal Stasis|Coordinated Strike|Heroic Charge) could not be saved\./).test(error.message))throw error;
      log(error.message);questChoicesQueued.delete(W.scope(G())+'|'+e.id);syncQuestChoices();continue;
     }
-   }else choice=promptChoice({hero:e.targetId,prompt:e.prompt,options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(e.targetId)});
+   }else choice=await chooseEnemyOption1074({hero:e.targetId,prompt:e.prompt,
+    options:choices.map(o=>({id:o.id,label:o.label,requiresCard:o.effects.some(x=>x.type==='discard')})),hand:cardHand(e.targetId)});
+   if(G()!==gg)return;
+   if(!choice){pending.unshift(e);break;}
    if(choice.canonical){if(canonicalEnemyChoice(e.sourceId)){questChoicesQueued.delete(W.scope(G())+'|'+e.id);syncQuestChoices()}continue}const selected=choices.find(o=>o.id===choice.optionId);if(!selected)throw Error('The selected Enemy choice is unavailable.');
    if(questEnemyChoice(e.sourceId)){
     const resolve={Q030:W.q030ResolveChoice,Q039:W.q039ResolveChoice,Q054:W.q054ResolveChoice}[e.sourceId];
@@ -2550,11 +2553,30 @@ async function drain(elaraGroups){
  }
 }
 
-function promptChoice(data){
- if(data.requireConfirmation&&!confirm(`${heroDisplayName(data.hero)} is offline. ${data.options[0]?.label||'Resolve this choice'}? Cancel keeps the choice pending.`))return null;
- const choices=data.options,raw=choices.length===1?'1':prompt((data.fallback?'Owner offline — resolve for ':'')+heroDisplayName(data.hero)+' — '+data.prompt+'\n'+choices.map((o,i)=>(i+1)+'. '+o.label).join('\n'),'1'),selected=choices[Number(raw)-1]||choices.find(o=>!o.requiresCard)||choices[0];let cardUid=null;
- if(selected.requiresCard){const hand=data.hand||[];if(!hand.length)throw Error('No card is available for the offered discard.');const answer=hand.length===1?'1':prompt('Choose a card to discard\n'+hand.map((c,i)=>(i+1)+'. '+c.name).join('\n'),'1');cardUid=(hand[Math.max(0,Math.min(hand.length-1,(Number(answer)||1)-1))]||hand[0]).uid}
- return {optionId:selected.id,cardUid};
+async function chooseEnemyOption1074(data,{signal}={}){
+ const picker=window.ascGameChoice,hero=heroDisplayName(data.hero),hand=data.hand||[];
+ const title=data.fallback?`Owner offline — resolve for ${hero}`:`Enemy decision — ${hero}`;
+ const choices=data.options.filter(option=>!option.disabled&&(!option.requiresCard||hand.length));
+ if(!choices.length||signal?.aborted)return null;
+ if(data.requireConfirmation){
+  if(!await picker.confirm({title,message:`${hero} is offline. ${data.prompt} You can leave this choice pending.`,
+   acceptLabel:choices[0].label,declineLabel:'Keep pending',signal}))return null;
+ }
+ const cancelLabel=choices.some(option=>option.id==='decline')?'Cancel':null;
+ const selectedId=choices.length===1?choices[0].id:await picker.choose({title,message:data.prompt,options:choices,cancelLabel,signal});
+ const selected=choices.find(option=>option.id===selectedId);
+ if(!selected)return null;
+ if(!selected.requiresCard)return {optionId:selected.id,cardUid:null};
+ const copies=new Map();
+ for(const card of hand)copies.set(card.id,(copies.get(card.id)||0)+1);
+ const numbered=new Map();
+ const cardUid=await picker.choose({title:'Choose a card to discard',message:data.prompt,cancelLabel,signal,
+  options:hand.map(card=>{
+   const copy=(numbered.get(card.id)||0)+1;
+   numbered.set(card.id,copy);
+   return {id:card.uid,label:card.name||card.id,description:copies.get(card.id)>1?`${card.id} · Copy ${copy} of ${copies.get(card.id)}`:card.id};
+  })});
+ return hand.some(card=>card.uid===cardUid)?{optionId:selected.id,cardUid}:null;
 }
 function showEnemyReactionChoice(data){
  if(enemyReactionPrompt?.id===data.id)return enemyReactionPrompt.answer;
@@ -2587,9 +2609,9 @@ function showEnemyReactionChoice(data){
   use.disabled=false;overlay.classList.remove('hidden');
   const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;use.hidden=previousUseHidden;decline.onclick=null;decline.hidden=false;decline.textContent=previousDecline;heading.textContent=previousHeading;text.style.whiteSpace=priorWhitespace;destinations?.remove();enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
   promptState.finish=finish;
-  if(tidal||arcLightning||braceReckless||lastCitadel||blink||coordinated||heroic||timeShift||sharedDefense||boneProtection||phaseShift&&choices.length>1){
+  if(choices.length>1||tidal||arcLightning||braceReckless||lastCitadel||blink||coordinated||heroic||timeShift||sharedDefense||boneProtection){
    destinations=document.createElement('div');destinations.setAttribute('role','group');
-   destinations.setAttribute('aria-label',boneProtection?'Bone Servant Reaction choices':sharedDefense?'Reaction order':arcLightning?(staticFocus?'Static Focus targets':'Arc Lightning targets'):phaseShift?'Phase Shift choices':lastCitadel?'Last Citadel attack targets':blink?'Blink destinations':coordinated?'Coordinated Strike choices':heroic?'Heroic Charge choices':timeShift?'Temporal Shift choices':tidal?'Tidal Pull destinations':'Brace counterattack choices');
+   destinations.setAttribute('aria-label',boneProtection?'Bone Servant Reaction choices':sharedDefense?'Reaction order':arcLightning?(staticFocus?'Static Focus targets':'Arc Lightning targets'):phaseShift?'Phase Shift choices':lastCitadel?'Last Citadel attack targets':blink?'Blink destinations':coordinated?'Coordinated Strike choices':heroic?'Heroic Charge choices':timeShift?'Temporal Shift choices':tidal?'Tidal Pull destinations':braceReckless?'Brace counterattack choices':'Reaction choices');
    destinations.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
    for(const choice of choices){
     const button=document.createElement('button');button.type='button';button.textContent=choice.label;
@@ -2598,8 +2620,7 @@ function showEnemyReactionChoice(data){
    use.before(destinations);use.hidden=true;
   }
   use.onclick=()=>{
-   const selected=choices.length===1?choices[0]:choices[Number(prompt(choices.map((choice,index)=>`${index+1}. ${choice.label}`).join('\n')))-1];
-   if(selected)finish(selected.id);
+   if(choices.length===1)finish(choices[0].id);
   };
   decline.onclick=()=>finish('decline');
  });
@@ -3545,9 +3566,11 @@ function fireExplosiveBolt(){
  const game=G(),hero=controlledHero(),crossbow=globalThis.ascEnemyHeroAttack1074;
  if(!crossbow?.crossbowCopy(game,hero)||boundObjectiveRoom()&&!online()||window.busy?.())return false;
  if(crossbow.crossbowUnloaded(game,hero)){log(crossbow.crossbowError);return false}
- const previous=explosiveBoltAttempt;
- explosiveBoltAttempt={game,hero};
- try{return window.attack()}finally{explosiveBoltAttempt=previous}
+ return window.withBasicAttackTarget(hero,()=>{
+  const previous=explosiveBoltAttempt;
+  explosiveBoltAttempt={game,hero};
+  try{return window.attack()}finally{explosiveBoltAttempt=previous}
+ });
 }
 function explosiveBoltTargetAllowed(h,target){
  if(explosiveBoltAttempt?.game!==G()||explosiveBoltAttempt.hero!==h)return true;
@@ -4585,13 +4608,41 @@ function filterEffects(en,effects,reflections){
  }
  return effects.filter(e=>!cancelled.has(e.ability));
 }
+async function answerRoomEnemyChoice1074(data,room=mpRoom){
+ if(mpRoom!==room)return;
+ const prior=choiceAnswers.get(data.id);
+ if(prior){mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...prior});return;}
+ if(enemyChoicePickers.has(data.id))return;
+ const controller=new AbortController();
+ enemyChoicePickers.set(data.id,controller);
+ try{
+  const reaction=data.braceStage||['evasive','smoke','escape'].includes(data.lyraStage)||data.phaseWandCurse1061||
+   data.phaseMaulCounter1061||data.postDamageCounter1061||
+   [Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility,
+    window.ascSoulShield1061?.ability,window.ascScoutCompass1061?.phaseAbility,window.ascKnightsLongsword1061?.ability,
+    'Mordren.BoneProtection','Command the Fallen','Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis',
+    'H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis',
+    'H005-017.Overwatch','H005-018','H006-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning',
+    'EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability);
+  let answer;
+  if(reaction)answer=await showEnemyReactionChoice(data);
+  else if(data.lyraStage)answer=lyraReactionDialog1061(data);
+  else if(data.maleficEcho1061)answer={optionId:confirm(data.prompt)?'echo':'decline'};
+  else if(data.tooAngryToFall1061)answer={optionId:confirm(data.prompt)?'survive':'decline'};
+  else answer=await chooseEnemyOption1074(data,{signal:controller.signal});
+  if(!answer||controller.signal.aborted||mpRoom!==room)return;
+  choiceAnswers.set(data.id,answer);
+  mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer});
+ }catch(error){if(!controller.signal.aborted)log(error.message);}
+ finally{enemyChoicePickers.delete(data.id);}
+}
 function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke','escape'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||[Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability)||data.ability===window.ascSoulShield1061?.ability||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['Mordren.BoneProtection','Command the Fallen','Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H005-018','H006-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(()=>answerRoomEnemyChoice1074(data,message.room));return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
-  if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
+  if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){choiceAnswers.delete(data.id);enemyChoicePickers.get(data.id)?.abort();if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
    immediatePending=true;queueMicrotask(()=>{if(!['EN023','Q030','Q039','Q051','Q057','Q060','Q063','Q066','Q072'].includes(data.sourceId)){window.ascCombat33621?.flush('before-immediate-enemy');mpSend('STATE',serializableGameState())}mpSend('ENEMY_ACTIVATION_REQUEST1074',{enemyId:data.enemyId,sourceHash1074:C.source.sha256})});return;
   }

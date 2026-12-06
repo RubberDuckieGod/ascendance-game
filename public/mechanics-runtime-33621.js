@@ -320,9 +320,27 @@ function freeMoveAllowed(h){const allowed=R.freeMoveAllowed(g,h);if(!allowed)log
 async function rapidFire(h=controlledHero()){
  if(!canAct(h)||!eq(h,'EQ055'))return fail('Equip Repeating Crossbow and start your turn.');const s=S(h);
  if((s.rapidUses||0)>=3)return fail('Reload before using Rapid Fire again.');if(heroActionCount(h)<1)return fail('Rapid Fire needs 1 Action.');
- let q=chooseWeaponTarget(h);if(!q)return {cancelled:true};
- if(remote()){const targetId=q.en.roomEnemyId3301,r=await command('RAPID_FIRE',{},h);if(r.error)return r;let refreshed=null;for(const t of Object.values(g.tiles||{})){const en=(t.enemies||[]).find(en=>en.roomEnemyId3301===targetId&&en.hp>0);if(en){refreshed={...q,en,t};break}}q=refreshed||chooseWeaponTarget(h)}else{spendHeroActions(h,1);s.rapidUses=(s.rapidUses||0)+1}
- try{const fire=ref=>window.equipmentGrantedAttack33621(h,ref,'Rapid Fire',-1);if(q)fire(q);const next=chooseWeaponTarget(h);if(next)fire(next);render();mpScheduleState();return {shots:2}}finally{if(remote()){window.ascCombat33621?.flush('rapid-fire-finished');mpScheduleState();await command('FINISH_RAPID',{},h)}}
+ const pick=title=>window.chooseClickableAttackTarget(h,title);
+ let first=await pick('Rapid Fire — first target');
+ if(!first||!canAct(h)||!eq(h,'EQ055')||heroActionCount(h)<1||(S(h).rapidUses||0)>=3)return {cancelled:true};
+ const hosted=remote(),targetId=first.en.roomEnemyId3301;
+ if(hosted){
+  const result=await command('RAPID_FIRE',{},h);
+  if(result.error)return result;
+ }else{
+  spendHeroActions(h,1);
+  s.rapidUses=(s.rapidUses||0)+1;
+ }
+ try{
+  const fire=target=>window.equipmentGrantedAttack33621(h,target,'Rapid Fire',-1);
+  if(hosted)first=enemiesInWeaponRange(h).find(target=>target.en.roomEnemyId3301===targetId)??await pick('Rapid Fire — first target');
+  if(first)fire(first);
+  const second=await pick('Rapid Fire — second target');
+  if(second)fire(second);
+  render();mpScheduleState();return {shots:2};
+ }finally{
+  if(hosted){window.ascCombat33621?.flush('rapid-fire-finished');mpScheduleState();await command('FINISH_RAPID',{},h)}
+ }
 }
 function craftPlan(recipe,h){return R.craftPlan(recipe,heroInventory(h),lootById,owned(h,'LT159'))}
 function encounterUI(p){if(!pEnc)return;Object.assign(pEnc,p);pEnc.roll=p.severity;pEnc.roomAuthority3305=remote();document.querySelector('#severity').textContent=`${p.severity} (d6 ${p.baseRoll})`;document.querySelector('#encEffect').textContent=p.text||''}

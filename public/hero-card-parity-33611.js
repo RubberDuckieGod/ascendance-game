@@ -36,7 +36,8 @@ function choose(list,label,allowDone=false){if(!list?.length)return null;if(list
 function chooseLocation(h,r,label,enemyOnly=false){return choose(refsWithin(h,r,enemyOnly),label,false)}
 function enemyRefsIn(t){let tr=tileRef(t);return (globalThis.livingEnemies?.(t)||[]).map(en=>({en,t,dist:tr?dist(pos(globalThis.controlledHero?.()||''),tr):0,name:`${en.name} — ${t.name}`}))}
 function chooseEnemyAt(t,label,exclude=new Set()){return choose(enemyRefsIn(t).filter(q=>!exclude.has(q.en)),label,false)}
-function chooseEnemyWithin(h,r,label,filter=()=>true){let out=[];for(const q of refsWithin(h,r,true))for(const en of (globalThis.livingEnemies?.(q.t)||[]))if(filter(en,q))out.push({en,t:q.t,dist:q.d,name:`${en.name} — ${q.t.name}`});return choose(out,label,false)}
+function enemiesWithin(h,r,filter=()=>true){let out=[];for(const q of refsWithin(h,r,true))for(const en of (globalThis.livingEnemies?.(q.t)||[]))if(filter(en,q))out.push({en,t:q.t,dist:q.d,name:`${en.name} — ${q.t.name}`});return out}
+function chooseEnemyWithin(h,r,label,filter=()=>true){return choose(enemiesWithin(h,r,filter),label,false)}
 let perfectFormAttackFrame=null,perfectFormCombatPending=null;
 function perfectFormAttackProof(h,card){
  const claim=perfectFormAttackFrame;
@@ -249,7 +250,13 @@ function install(){
  }
  // Basic Attack parity hooks are called directly by the core Basic Attack path so later wrappers cannot bypass them.
  globalThis.ascBeastLoreBonus1061=beastLoreBonus;
- globalThis.heroCardChooseBasicTarget33611=function(h){let s=st(h);if(h==='Kael'&&s?.connectedAttackThisTurn)return chooseEnemyWithin(h,1,'Crane Stance: choose Enemy in your Location or a connected Location');return undefined};
+ globalThis.heroCardBasicTargetOptions33611=function(h){if(h==='Kael'&&st(h)?.connectedAttackThisTurn)return enemiesWithin(h,1);return undefined};
+ globalThis.heroCardChooseBasicTarget33611=function(h){
+  const options=globalThis.heroCardBasicTargetOptions33611(h);
+  if(!options)return undefined;
+  const selected=globalThis.takeSelectedBasicAttackTarget?.(h,options);
+  return selected===undefined?choose(options,'Crane Stance: choose Enemy in your Location or a connected Location'):selected;
+ };
  globalThis.heroCardBasicAttackMods33611=function(h,en,q){let s=st(h),bonus=0,ignore=0;if(!s||!en)return{bonus,ignore};
   let savedNext=Number(s.nextAttackBonus||0),marked=enemyMarkedBonus(en)?1:0,beast=beastLoreBonus(en)?1:0;if(savedNext){bonus+=savedNext;s.nextAttackBonus=0}
   bonus+=marked+beast+Number(globalThis.ascHealingSummonsRules33627?.takeRocketBootsBonus(G(),h)||0);

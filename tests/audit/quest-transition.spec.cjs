@@ -2735,11 +2735,6 @@ function inspectCathedralBattle(game=g){
   hand:rowan.hand.map(card=>card.uid),discard:rowan.discard.map(card=>card.uid)};
 }
 
-function cathedralPromptOption(dialog,label){
- return dialog.message().split('\n').map(line=>line.match(/^\s*(\d+)\.\s+(.*)$/))
-  .find(choice=>choice&&label.test(choice[2]))?.[1];
-}
-
 test('Quest transition: Q054 restores a legacy Salt Crypt and lets the party reach its standing Bell for one Action',async({browser})=>{
  const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,restoreRound:3,prepare:prepareCathedralCombat,
   prepareArgs:{bossHp:14,cryptBellHp:1,legacyCrypt:true}});
@@ -2790,33 +2785,23 @@ test('Quest transition: Q054 holds E100 at 14 and resolves each owner’s choice
   const bell=cathedralBellButton(host,'L183#1');
   await expect(bell).toBeEnabled();
   await expect(bell).toHaveText(/1 Action.*1\/2 HP/);
-  const hostPrompts=[];
-  host.removeAllListeners('dialog');
-  host.on('dialog',dialog=>{
-   const message=dialog.message();
-   hostPrompts.push(message);
-   if(/^Choose a card to discard/i.test(message))return dialog.accept('1');
-   const option=cathedralPromptOption(dialog,/discard/i);
-   return option?dialog.accept(option):dialog.dismiss();
-  });
-  peer.removeAllListeners('dialog');
-  const nextChoice=peer.waitForEvent('dialog',{predicate:dialog=>dialog.type()==='prompt'&&/choir bell|backlash/i.test(dialog.message()),timeout:15000});
+  const hostChoice=host.getByRole('dialog',{name:/Rowan/}).filter({hasText:'Choir Bell'});
+  const peerChoice=peer.getByRole('dialog',{name:/Lyra/}).filter({hasText:'Choir Bell'});
   await bell.click();
-  const choice=await nextChoice.catch(async error=>{
-   throw new Error(JSON.stringify({trace:await cathedralTrace(host),battle:await battle(),hostPrompts}),{cause:error});
+  await expect(hostChoice).toBeVisible({timeout:15000});
+  await hostChoice.getByRole('button',{name:'Discard 1 Hero card',exact:true}).click();
+  const discardChoice=host.getByRole('dialog',{name:'Choose a card to discard'});
+  await expect(discardChoice).toBeVisible();
+  await discardChoice.locator('.asc-game-choice-option').first().click();
+  await expect(peerChoice).toBeVisible({timeout:15000}).catch(async error=>{
+   throw new Error(JSON.stringify({trace:await cathedralTrace(host),battle:await battle()}),{cause:error});
   });
-  try{
-   expect(choice.message()).toMatch(/Lyra/);
-   const pending=await battle();
-   expect(pending).toMatchObject({boss:14,bell:0,turnHero:'Rowan',actions:0});
-   expect(pending.health.Lyra).toBe(before.health.Lyra);
-   const damage=cathedralPromptOption(choice,/damage/i);
-   expect(damage).toBeTruthy();
-   await choice.accept(damage);
-  }finally{await choice.dismiss().catch(()=>{});}
+  const pending=await battle();
+  expect(pending).toMatchObject({boss:14,bell:0,turnHero:'Rowan',actions:0});
+  expect(pending.health.Lyra).toBe(before.health.Lyra);
+  await peerChoice.getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
   await expect.poll(battle).toMatchObject({boss:14,bell:0,turnHero:null,actions:0,health:{Rowan:before.health.Rowan,Lyra:before.health.Lyra-1},
    hand:before.hand.slice(1),discard:[...before.discard,selected]});
-  expect(hostPrompts.some(message=>/Rowan/.test(message)&&/choir bell|backlash/i.test(message))).toBe(true);
   await expect(bell).toHaveCount(0);
   const settled=await canonical(host);
   expect(settled.campaign.questStatus.Q054).toBe('Available');

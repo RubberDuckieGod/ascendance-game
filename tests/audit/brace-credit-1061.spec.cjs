@@ -184,7 +184,7 @@ test(steel?'EQ015 native room Brace sunders the paid Basic’s actual surviving 
    await expect(peer.locator('#reactionOverlay')).toBeHidden();
    await peer.evaluate(id=>mpSend('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'armor'}),hex.id);
    await peer.waitForFunction(id=>bracePackets.some(message=>message.type==='ENEMY_CHOICE_REJECTED1074'&&message.data.id===id),hex.id);
-   await reaction.getByRole('button',{name:'Choose Hex'}).click();
+   await reaction.getByRole('button',{name:'−2 attack',exact:true}).click();
   }
   await wearer.waitForFunction(()=>bracePackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
   const after=await canonical(wearer);
