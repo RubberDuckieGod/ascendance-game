@@ -234,3 +234,59 @@ test(`Authenticated Driving Assault stages the paid Move and resolves ${scenario
   refused(await choice(rejoin,'0,0'),'MECHANICS_COMMAND');
  }
 });
+
+for(const [hero,id,name,prefix,mode] of [
+ ['Aldric','H001-015','Tactical Advance','hero','armor'],
+ ['Lyra','H002-015','Shadowstep','lyra','stealth'],
+])test(`Room ${name} stages the paid Move then saves its owner’s choice once across rejoin`,{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-paid-card-move-')),room='MOVE-CARD-ROOM';
+ const file=path.join(dir,room+'.json'),players=[],peer=hero==='Aldric'?'Lyra':'Aldric';
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),uid='real-'+id;
+ setup.activeHero=hero;setup.roomAuthority3300.turnHero=hero;
+ setup.roomAuthority3300.started={[hero]:true,[peer]:false};setup.roomAuthority3300.startSeqByHero={[hero]:1};
+ setup[prefix+'Hand']=[{id,name,uid,category:'Movement',speed:'Action',cost:1}];
+ setup[prefix+'Deck']=[{id:hero==='Aldric'?'H001-001':'H002-001',uid:'deck-draw'}];
+ setup.tiles['0,0'].enemies=[];setup.tiles['1,0'].enemies=[];
+ setup.tiles['0,0'].edges.S=1;setup.tiles['0,1']={...setup.tiles['1,0'],id:'L004',edges:{N:1},revealed:false};
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const a=await connect(port,room,hero),b=await connect(port,room,peer);players.push(a,b);
+ const play=(socket,command,args={})=>socket.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:command,cardId:id,cardUid:uid,tileKey:'1,0',...args});
+ const choose=(socket,command,choiceId,extra={})=>socket.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{id:command,choiceId,mode,...extra});
+ const read=g=>({x:S.position(g,hero).x,actions:S.body(g,hero).actions,hand:g[prefix+'Hand'].map(c=>c.uid),
+  discard:g[prefix+'Discard'].map(c=>c.uid),choice:g.healingPassiveChoices33627?.[hero]?.[0]?.id||null,
+  armor:S.tacticalAdvanceArmor1061(g,'Aldric'),stealth:S.has(g.lyra,'Stealth')});
+ const initial=read(await a.game());assert.deepEqual(initial,{x:0,actions:3,hand:[uid],discard:[],choice:null,armor:0,stealth:false});
+ refused(await play(b,'borrowed',{hero}),'MECHANICS_COMMAND');
+ refused(await play(a,'hidden',{tileKey:'0,1'}),'MECHANICS_COMMAND');
+ refused(await play(a,'fake',{cardUid:'other-copy'}),'MECHANICS_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await play(a,'physical-move'),'MECHANICS_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual(read(await b.game()),initial);
+ accepted(await play(a,'physical-move'),'MECHANICS_COMMAND');
+ const pending=read(await b.game());
+ assert.deepEqual(pending,{...initial,x:1,actions:2,hand:[],choice:pending.choice});
+ assert.equal(typeof pending.choice,'string');assert.equal((await play(a,'physical-move')).data.duplicate,true);
+ refused(await choose(b,'foreign-choice',pending.choice,{hero}),'MECHANICS_COMMAND');
+ refused(await choose(a,'invalid-choice',pending.choice,{mode:'both'}),'MECHANICS_COMMAND');
+ refused(await a.rpc('TURN_COMMAND','PASS',{heldActions:2}),'TURN_COMMAND');
+ const disconnected=players.map(c=>once(c.ws,'close'));
+ players.forEach(c=>c.ws.terminate());await Promise.all(disconnected);
+ await stop(host);host=await launch(port,dir);
+ const returning=await connect(port,room,hero,a.token);players.push(returning);
+ assert.deepEqual(read(await returning.game()),pending);
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await choose(returning,'physical-choice',pending.choice),'MECHANICS_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual(read(await returning.game()),pending);
+ accepted(await choose(returning,'physical-choice',pending.choice),'MECHANICS_COMMAND');
+ const final={...pending,choice:null,discard:[uid],armor:Number(mode==='armor'),stealth:mode==='stealth'};
+ assert.deepEqual(read(await returning.game()),final);
+ assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),final);
+ assert.equal((await choose(returning,'physical-choice',pending.choice)).data.duplicate,true);
+ refused(await choose(returning,'new-replay',pending.choice),'MECHANICS_COMMAND');
+ assert.deepEqual(read(await returning.game()),final);
+});

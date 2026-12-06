@@ -272,3 +272,62 @@ test('Veteran’s Resolve keeps the card and Actions on cancel, stale selection,
  const before=structuredClone(g);assert.match(R.playCard(g,'Aldric',{...veteran,condition:'Stealth'}).error,/general Action/);
  assert.deepEqual(g,before);
 });
+
+const S=require('../public/status-rules-33627.js');
+const world=require('../public/enemy-world-v1074.js');
+for(const {hero,id,name,prefix,benefit} of [
+ {hero:'Aldric',id:'H001-015',name:'Tactical Advance',prefix:'hero',benefit:'armor'},
+ {hero:'Lyra',id:'H002-015',name:'Shadowstep',prefix:'lyra',benefit:'stealth'},
+]){
+ function setup(){
+  const g=game(),card={id,name,uid:`held-${id}`,cost:1};
+  Object.assign(g,{activeHero:hero,partyHeroes:['Aldric','Lyra'],actions:3,lyra:{x:0,y:0,hp:8,actions:3,conditions:[]},
+   [prefix+'Hand']:[card],[prefix+'Deck']:[{id:hero==='Aldric'?'H001-001':'H002-001',uid:'draw-this'}],[prefix+'Discard']:[]});
+  g.tiles['1,0'].visited=true;
+  return {g,card,args:{cardId:id,cardUid:card.uid,tileKey:'1,0'}};
+ }
+ for(const mode of [benefit,'draw'])test(`${name} ${mode}: moves first, pays the exact held copy once, and preserves the chosen effect`,()=>{
+  const {g,card,args}=setup();
+  const move=R.playCard(g,hero,args,{commandId:`move-${id}`});
+  assert.equal(move.error,undefined);
+  assert.equal(move.cost,1);assert.equal(R.position(g,hero).x,1);assert.equal(R.body(g,hero).actions,2);
+  assert.deepEqual(g[prefix+'Hand'],[]);assert.deepEqual(g[prefix+'Discard'],[]);
+  assert.equal(S.tacticalAdvanceArmor1061(g,'Aldric'),0);
+  assert.equal(S.has(g.lyra,'Stealth'),false);
+  const loaded=structuredClone(g),offer=R.passiveChoices(loaded,hero)[0];
+  assert.equal(R.hasPending(loaded,hero),true);
+  assert.ok(R.resolveChoice(loaded,hero,{choiceId:offer.id,accept:false}).error);
+  assert.ok(R.resolveChoice(loaded,hero,{choiceId:offer.id,mode:'both'}).error);
+  const resolution=R.resolveChoice(loaded,hero,{choiceId:offer.id,mode});
+  assert.equal(resolution.error,undefined);assert.equal(resolution.benefit,mode);
+  assert.deepEqual(loaded[prefix+'Discard'],[card]);assert.equal(R.body(loaded,hero).actions,2);
+  assert.deepEqual(loaded[prefix+'Hand'].map(row=>row.uid),mode==='draw'?['draw-this']:[]);
+  assert.equal(S.tacticalAdvanceArmor1061(loaded,'Aldric'),mode==='armor'?1:0);
+  assert.equal(S.has(loaded.lyra,'Stealth'),mode==='stealth');
+  assert.ok(R.resolveChoice(loaded,hero,{choiceId:offer.id,mode}).error);
+  if(mode==='armor'){
+   assert.equal(S.recordDefensiveSlash1061(loaded,'slash','attack'),true);
+   S.heroStart(loaded,'Lyra',{token:'other-turn'});assert.equal(S.tacticalAdvanceArmor1061(loaded,'Aldric'),1);
+   assert.equal(S.defensiveSlashArmor1061(loaded,'Aldric'),1);
+   S.heroStart(loaded,'Aldric',{token:'next-aldric-turn'});assert.equal(S.tacticalAdvanceArmor1061(loaded,'Aldric'),0);
+  }
+  if(mode==='stealth'){
+   assert.equal(S.canEnemyTarget(loaded,'Lyra'),false);
+   S.breakConcealment(loaded.lyra);assert.equal(S.has(loaded.lyra,'Stealth'),false);
+  }
+ });
+ test(`${name} refuses hidden destinations, Engagement, Rooted, wrong physical cards and unpaid Difficult Terrain`,()=>{
+  for(const configure of [
+   g=>{g.tiles['1,0'].revealed=false},g=>{g.tiles['1,0'].edges={}},
+   g=>{g.tiles['0,0'].enemies=[{id:'E001',hp:2}]},g=>{R.body(g,hero).conditions=['Rooted']},
+   g=>{g[prefix+'Hand']=[{id,uid:'different'}]},
+   g=>{g.tiles['0,0'].traits=['Difficult Terrain'];R.body(g,hero).actions=1},
+  ]){
+   const {g,args}=setup();configure(g);world.state(g);const initial=structuredClone(g);
+   assert.ok(R.playCard(g,hero,args).error);assert.deepEqual(g,initial);
+  }
+  const {g,args}=setup();g.tiles['0,0'].traits=['Difficult Terrain'];
+  assert.equal(R.playCard(g,hero,args).cost,2);
+  assert.equal(R.body(g,hero).actions,1);
+ });
+}

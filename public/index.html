@@ -1130,6 +1130,7 @@ function chooseTwinBladesTargets(enemies){
 }
 function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
+ if(c.id==='H002-015')return window.ascHealingSummons33627.play(c);
  let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res;
  if(['Quick Strike','Backstab','Expose Weakness','Twin Blades','Shadow Ambush','Hit and Run','Death from the Shadows'].includes(c.name)){
   if(c.name==='Twin Blades'){
@@ -1161,7 +1162,6 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    let from=g.tiles[key(g.lyra.x,g.lyra.y)],opts=neighbors(g.lyra.x,g.lyra.y).flatMap(n=>{let tile=g.tiles[key(n.x,n.y)];return locationRangedAttackRange('Lyra',1,from,tile)>=1?livingEnemies(tile).map(e=>({e,n})):[]});if(!opts.length){log('Throwing Knife: no legal Enemy in a connected Location.');return}let raw=prompt('Throwing Knife: choose Enemy\n'+opts.map((o,i)=>`${i+1}. ${o.e.name} — ${g.tiles[key(o.n.x,o.n.y)].name}`).join('\n'));if(raw===null)return;let o=opts[parseInt(raw,10)-1];if(!o)return;g.lyra.actions-=c.cost;let wasExposed=hasCond(o.e,'Exposed');lyraAttackEnemy(o.e,'Throwing Knife',wasExposed?1:0);
  }else if(c.name==='Create Opening'){e=lyraEnemyHere(c.name);if(!e)return;g.lyra.actions-=c.cost;addExposed(e);if(lyraStealth())drawLyraCards(1);log(`Create Opening: ${e.name} gains Exposed.${lyraStealth()?' Lyra draws 1 card.':''}`);
  }else if(c.name==='Shadow Signal'){g.lyra.actions-=c.cost;if(lyraStealth())window.ascStatusRules33627?.breakConcealment(g.lyra);g.shadowSignal=true;log('Shadow Signal: Lyra reveals herself. Exposed attacks gain the card’s team bonus until her next turn.');
- }else if(c.name==='Shadowstep'){let ns=neighbors(g.lyra.x,g.lyra.y);if(!ns.length)return;g.lyra.actions-=c.cost;lyraMoveChoice('Shadowstep');let p=prompt('Shadowstep — choose:\n1. Gain Stealth\n2. Draw 1 card','1');if(p==='2')drawLyraCards(1);else g.lyra.stealth=true;
  }else if(c.name==='Wall Runner'){g.lyra.actions-=c.cost;lyraMoveChoice('Wall Runner',2);if(!livingEnemies(g.tiles[key(g.lyra.x,g.lyra.y)]).length)g.lyra.stealth=true;
  }else if(c.name==='Scout Ahead'){
    let p=prompt(`Scout Ahead — choose:\n1. Reveal one unrevealed Location connected to your Location\n2. Draw 2 cards, then discard 1 card${lyraStealth()?'\n3. Do both (Stealth)':''}`,'2');
@@ -1557,7 +1557,7 @@ function aldricBaseAttackValue(){return HERO_BUILD.Aldric.baseAttack+equipmentAt
 function aldricBaseArmorValue(){return HERO_BUILD.Aldric.baseArmor+equipmentArmor('Aldric')}
 function lyraBaseAttackValue(){return HERO_BUILD.Lyra.baseAttack+equipmentAttack('Lyra')}
 function lyraBaseArmorValue(){return HERO_BUILD.Lyra.baseArmor+equipmentArmor('Lyra')}
-function ongoingArmorBonus(){return (g.armorBuff||0)+(window.ascStatusRules33627?.defensiveSlashArmor1061(g,'Aldric')||0)+window.ascBattlefieldSupport1071.holdLineArmor(g,'Aldric')+(window.ascBattlefieldSupport1071.standBonus(g,'Aldric'))+(g.lastBastion?2:0)+(g.holdFast?1:0)}
+function ongoingArmorBonus(){return (g.armorBuff||0)+(window.ascStatusRules33627?.defensiveSlashArmor1061(g,'Aldric')||0)+(window.ascStatusRules33627?.tacticalAdvanceArmor1061(g,'Aldric')||0)+window.ascBattlefieldSupport1071.holdLineArmor(g,'Aldric')+(window.ascBattlefieldSupport1071.standBonus(g,'Aldric'))+(g.lastBastion?2:0)+(g.holdFast?1:0)}
 function aldricArmor(){let guard=heroHasCondition('Aldric','Guard')?1:0;let lb=(g.locationArmorBuffExpiresRound>=g.round)?(g.locationArmorBuff||0):0;return aldricBaseArmorValue()+ongoingArmorBonus()+lb+guard}
 function playDefenseAction(c){
  if(c.id==='H001-008')return window.ascBattlefieldSupportRuntime1071?.play(c,'Aldric');
@@ -1567,24 +1567,14 @@ function playDefenseAction(c){
  discardHeroCard(c);log(`${c.name} resolves and enters Aldric's discard pile.`);render();
 }
 
-function chooseConnectedDestination(label){
- let ns=cardDestinations();if(!ns.length){log(`${label}: no connected revealed Location available.`);return null}
- let n=parseInt(prompt(`${label}: choose connected Location\n`+ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n')),10)-1;
- return ns[n]||null;
-}
 function discardChoiceFromHand(excludeUid){
  let cards=g.heroHand.filter(x=>x.uid!==excludeUid);if(!cards.length)return null;
  let n=parseInt(prompt('Choose a card to discard:\n'+cards.map((x,i)=>`${i+1}. ${x.name}`).join('\n')),10)-1;return cards[n]||null;
 }
 function playAdvancedAldric(c){
  if(g.phase!=='Hero Phase'||g.actions<c.cost||busy())return;
- if(c.name==='Tactical Advance'){
-  let d=chooseConnectedDestination(c.name);if(!d)return;
-  g.actions-=c.cost;g.difficultPrepared=false;enterHeroLocation('Aldric',d.x,d.y,'CARD Tactical Advance');
-  let pick=prompt('Tactical Advance — choose:\n1. +1 Armor until start of next turn\n2. Draw 1 card','1');
-  if(pick==='2'){drawHeroCards(1);log('Tactical Advance: Aldric draws 1 card.')}else{g.armorBuff=(g.armorBuff||0)+1;log('Tactical Advance: Aldric gains +1 Armor until the start of his next turn.')}
- }
- else if(c.name==='Battlefield Assessment'){
+ if(c.id==='H001-015')return window.ascHealingSummons33627.play(c);
+ if(c.name==='Battlefield Assessment'){
   let pick=prompt('Battlefield Assessment — choose:\n1. Draw 2 cards, then discard 1\n2. Reveal one connected unrevealed Location','1');
   if(pick===null)return;
   if(pick==='2'){
@@ -1613,6 +1603,8 @@ function heroStatuses(who){
   if(g.armorBuff)s.push(`Armor Bonus (+${g.armorBuff})`);
   const slash=window.ascStatusRules33627?.defensiveSlashArmor1061(g,who)||0;
   if(slash)s.push(`Defensive Slash (+${slash} Armor)`);
+  const advance=window.ascStatusRules33627?.tacticalAdvanceArmor1061(g,who)||0;
+  if(advance)s.push(`Tactical Advance (+${advance} Armor)`);
   if(g.difficultPrepared)s.push('Difficult Terrain: 1st Move paid');
   (g.conditions||[]).forEach(x=>{let n=typeof x==='string'?x:x.name;if(n&&!s.some(y=>String(y).replace(/ \(.*/, '')===n))s.push(n)});
  }else{
