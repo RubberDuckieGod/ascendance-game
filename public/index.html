@@ -1912,18 +1912,22 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
   return getOptions().find(target=>target.en===enemy)??null;
  }finally{if(pendingAttackTargetChoice===pending)pendingAttackTargetChoice=null}
 }
-async function resolveBasicAttackFollowUp1061(hero,resolve){
+async function resolveAttackFollowUp1061(hero,resolve,card,target){
  const runtime=window.ascEnemyRuntime1074;
  const equipment=window.ascBasicWeaponFollowUp1061;
- const weaponKind=equipment?.kind(hero);
- const kind=weaponKind??runtime?.namedBasicWandFollowUpType1061?.(hero);
+ const weaponKind=card?null:equipment?.kind(hero);
+ const kind=weaponKind??runtime?.namedBasicWandFollowUpType1061?.(hero,card);
  if(!kind)return resolve();
  closeStaleLegacyAttackFollowUp1061();
  if(legacyAttackFollowUp1061)return false;
  const game=g,round=g.round,mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room;
  const turn=hosted?window.ascRoomTurn33618?.state():null;
  if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero))return false;
- const followUp={hero,game,kind,weaponKind,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
+ const namedArcaneBolt=hosted&&kind==='wand-of-curses-card'&&!!target?.roomEnemyId3301;
+ const zoneBefore=namedArcaneBolt?runtimeHeroState(hero):null;
+ const resetArcaneBolt=zoneBefore&&{actions:zoneBefore.actions,attackOnlyActions:zoneBefore.attackOnlyActions,
+  playedSpellRound:zoneBefore.playedSpellRound,hand:[...zoneBefore.hand],deck:[...zoneBefore.deck],discard:[...zoneBefore.discard]};
+ const followUp={hero,game,kind,weaponKind,card,target,namedArcaneBolt,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
   controller:new AbortController(),saveBefore:hosted?null:JSON.parse(JSON.stringify(game)),
   discardPayment:hosted?()=>window.ascActionGuard33621?.reconcileServer(hero):null,
   isCurrent:()=>{
@@ -1941,7 +1945,10 @@ async function resolveBasicAttackFollowUp1061(hero,resolve){
   try{
    if(g===game&&!followUp.abandoned){
     followUp.releasing=true;
-    if(weaponKind){
+    if(namedArcaneBolt&&followUp.attackEvent){
+     Object.assign(runtimeHeroState(hero),resetArcaneBolt);
+     if(!window.ascCombat33621?.flush(kind+'-attack'))followUp.abandoned=true;
+    }else if(weaponKind){
      if(!window.ascCombat33621?.flush(kind+'-attack'))window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
     }else{
      window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
@@ -1951,7 +1958,7 @@ async function resolveBasicAttackFollowUp1061(hero,resolve){
    }
   }finally{
    // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
-   const restoreOnAbandon=!!weaponKind||kind==='wand-of-sparks'||kind==='stormcleaver';
+   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','wand-of-curses-card','shock-cartridge-lightning'].includes(kind);
    if(followUp.abandoned&&restoreOnAbandon&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
     followUp.awaitingRoomState=true;
     followUp.waiting=true;
@@ -1983,13 +1990,13 @@ async function withBasicAttackTarget(hero,resolve){
     (!await mechanics.prepareWorldheartAttack(hero)||!basicAttackTargetOptions(hero).length))return false;
  const options=basicAttackTargetOptions(hero),world=window.ascEnemyWorld1074;
  const rider=world?.dragonsteelLongsword(g,hero)?'dragonStrike':world?.recklessAssaultReady(g,hero)?'recklessAssault':null;
- if(options.length<=1&&!rider)return resolveBasicAttackFollowUp1061(hero,resolve);
+ if(options.length<=1&&!rider)return resolveAttackFollowUp1061(hero,resolve);
  const target=options.length<=1?options[0]:await chooseClickableAttackTarget(hero,'Choose attack target',()=>basicAttackTargetOptions(hero));
  if(!target||document.getElementById('attack')?.disabled)return false;
  const choice=rider?await chooseBasicWeaponRider1061(hero,target.en,rider):undefined;
  if(choice===null)return false;
  selectedBasicAttackTarget={game:g,hero,enemy:target.en,...(choice?{[rider]:choice}:{})};
- try{return resolveBasicAttackFollowUp1061(hero,resolve)}finally{selectedBasicAttackTarget=null}
+ try{return resolveAttackFollowUp1061(hero,resolve)}finally{selectedBasicAttackTarget=null}
 }
 async function chooseBasicWeaponRider1061(hero,enemy,rider){
  const runtime=window.ascEnemyRuntime1074,world=window.ascEnemyWorld1074,status=window.ascStatusRules33627;
@@ -4539,15 +4546,15 @@ function revealHeroArmor(hero,n){
 }
 async function chooseLocationReveal1061(tile,x,y,hero){
  const rules=window.ascLocationQuestRules33627,picker=window.ascGameChoice,game=g;
- const title=rules?.revealChoiceTitle(tile.id),freshTracks=tile.id==='L001';
+ const title=rules?.revealChoiceTitle(tile.id),freshTracks=tile.id==='L001',supplyRecovery=!!rules?.supplyRecoveryRevealTitle(tile.id);
  const hosted=scoutKitRoomMode1061(),room=mpRoom,socket=mpSocket,tileKey=key(x,y);
  if(!title||!picker||hero!==controlledHero())return;
- if(!hosted&&!tile.revealingHero33627){
+ if(!hosted&&!tile.revealingHero33627&&!tile.weatheredMapReveal1061){
   tile.revealResolved=false;tile.revealingHero33627=hero;tile.revealedRound33627=g.round;
  }
  const opening=window.ascEnemyWorld1074.scope(g),round=g.round;
  const current=()=>window.ascEnemyWorld1074.scope(g)===opening&&g.round===round&&hero===controlledHero()&&
-  scoutKitRoomMode1061()===hosted&&rules.revealChoicePending(g,hero,g.tiles?.[tileKey])&&(hosted?
+  scoutKitRoomMode1061()===hosted&&g.tiles?.[tileKey]?.id===tile.id&&rules.revealChoicePending(g,hero,g.tiles?.[tileKey])&&(hosted?
    mpRoom===room&&mpSocket===socket&&socket?.readyState===WebSocket.OPEN&&mpJoinReady&&
    window.ascRoomTurn33618?.state()?.turnHero===hero:g===game);
  if(locationRevealChoice1061?.current()||!current())return;
@@ -4557,21 +4564,30 @@ async function chooseLocationReveal1061(tile,x,y,hero){
  try{
   const options=freshTracks?rules.freshTracksTargets(g,tileKey).map(target=>({
    id:target.id,label:target.name,description:target.location,
-  })):[{id:'damage',label:'Suffer 1 Damage'},{id:'end-movement',label:'End movement for this turn'}];
+  })):supplyRecovery?[{id:'supply',label:'Gain 1 Supply'},{id:'recover',label:'Recover 1 Health'}]:
+   [{id:'damage',label:'Suffer 1 Damage'},{id:'end-movement',label:'End movement for this turn'}];
   const message=freshTracks?'Choose one Enemy in a connected revealed Location. It gets −1 Movement until the end of this Round.':
-   'Choose what happens to the Hero who revealed Rocky Pass.';
+   supplyRecovery?'Choose the reward for revealing this Location.':'Choose what happens to the Hero who revealed Rocky Pass.';
   const choice=options.length?await picker.choose({title,message,options,cancelLabel:null,signal:controller.signal}):null;
   if(controller.signal.aborted||!current()||options.length&&choice===null)return;
   if(hosted){
-   const answer=freshTracks?{freshTracksEnemy1061:choice}:{looseStonesChoice1061:choice};
+   const answer=freshTracks?{freshTracksEnemy1061:choice}:supplyRecovery?{supplyRecoveryRevealChoice1061:choice}:{looseStonesChoice1061:choice};
    const ack=await window.ascExplorationCommand33615?.('REVEAL_RESOLVE',{tileKey,...answer});
    if(room!==mpRoom||socket!==mpSocket)return;
+   if(supplyRecovery&&ack?.state)mpHandleMessage({type:'STATE',room,from:'SERVER',data:ack.state});
+   if(supplyRecovery&&ack?.heroState)mpHandleMessage({type:'HERO_STATE',room,from:'SERVER',data:ack.heroState});
+   if(supplyRecovery&&ack?.resource)mpHandleMessage({type:'RESOURCE_STATE',room,from:'SERVER',data:ack.resource});
    if(ack?.exploration)window.ascExplorationApply33615?.(ack.exploration,'named-location-reveal');
    if(ack?.reason)log(ack.reason);
    return;
   }
-  const result=freshTracks?rules.applyFreshTracks(g,tileKey,hero,choice,log):rules.applyLooseStones(g,tileKey,hero,choice,log);
+  const result=freshTracks?rules.applyFreshTracks(g,tileKey,hero,choice,log):supplyRecovery?
+   rules.supplyRecoveryChoice(g,tileKey,hero,choice):rules.applyLooseStones(g,tileKey,hero,choice,log);
   if(result.error){log(result.error);return;}
+  if(supplyRecovery){
+   g.tiles[tileKey].resourceChoice1058=choice;
+   if(choice==='recover')healHeroBy(hero,1,title);
+  }
   resolveLocationReveal(g.tiles[tileKey],x,y,hero,false,true);
  }finally{
   if(locationRevealChoice1061===request)locationRevealChoice1061=null;
@@ -5019,6 +5035,7 @@ function supplyRouteSeverityLabel1061(reduction){
 function startEncounter(source,origin=null){
  if(window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
  const ctx=origin||activePos(),location=g.tiles[key(ctx.x,ctx.y)],merchant=window.ascMerchantTerrainRules33627;
+ if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,location))return false;
  let index=merchant?merchant.eligibleEncounterIndex(g.encDeck,location):g.encDeck.length?0:-1;
  if(index<0){
   const eligible=merchant?merchant.eligibleEncounterIndex(g.encDiscard,location)>=0:g.encDiscard.length>0;
@@ -5212,7 +5229,7 @@ function attack(){
   }
   finishBasic();
  };
- return window.ascEnemyRuntime1074?.finishBasicWandLightning1061?.(hero,finish)??finish();
+ return window.ascEnemyRuntime1074?.finishNamedLightning1061?.(hero,finish)??finish();
 }
 function cardDestinations(){return neighbors(g.hero.x,g.hero.y).filter(n=>g.tiles[key(n.x,n.y)])}
 function aldricAttackMoveDestinations(from){
@@ -5840,7 +5857,7 @@ function chooseExtraEnemy(h,c){
  const raw=prompt(`${c.name}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\n'));
  return opts[parseInt(raw,10)-1]||null;
 }
-function runtimeHeroAttackEnemy(h,c,q,bonus=0,ignoreArmor=0){let av=extraAttack(h)+bonus,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{vanguardAttackBasis1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);log(`${c.name}: ${h} Attack ${av} − ${q.en.name} Armor ${arm} = ${dmg} damage.`);if(dmg>0){if(/Stunned/i.test(c.rules))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules))addCond(q.en,'Poisoned')}if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated by ${h}.`);q001AfterEnemyDefeat();return true}return false}
+function runtimeHeroAttackEnemy(h,c,q,bonus=0,ignoreArmor=0){let av=extraAttack(h)+bonus,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{vanguardAttackBasis1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);log(`${c.name}: ${h} Attack ${av} − ${q.en.name} Armor ${arm} = ${dmg} damage.`);if(dmg>0){if(/Stunned/i.test(c.rules))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules))addCond(q.en,'Poisoned')}if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated by ${h}.`);if(!window.ascEnemyRuntime1074?.hasNamedLightningDefeat1061(h,q.en))q001AfterEnemyDefeat();return true}return false}
 function heroesAt(h,includeSelf=true){let p=heroPos(h);return partyHeroes().filter(x=>includeSelf||x!==h).filter(x=>!heroDefeated(x)).filter(x=>{let q=heroPos(x);return q.x===p.x&&q.y===p.y})}
 function choosePartyHero(list,label){if(!list.length)return null;if(list.length===1)return list[0];let raw=prompt(label+'\n'+list.map((x,i)=>`${i+1}. ${heroDisplayName(x)}`).join('\n'));return list[parseInt(raw,10)-1]||null}
 function genericExtraSupport(h,c){
@@ -7100,7 +7117,7 @@ function encounterCompletion320(){
  const owned=window.ascEncounterEffects1070?.hazardCombatOwns(g,a.token);
  if(owned&&mpMode==='remote'&&mpRoom)return;
  if(owned)window.ascEncounterEffectsRuntime1070?.settleSolo();
- else if(!String(a.token).startsWith('ENC1070-')||!window.ascEncounterEffects1070?.beastEncounter(a.id))encAward320(a);
+ else if(!String(a.token).startsWith('ENC1070-')||!window.ascEncounterEffects1070?.managesCombatReward(a.id))encAward320(a);
  log(`ENCOUNTER COMPLETE: ${a.name}.`);g.activeEncounter320=null;render();
 }
 const _q001AfterEnemyDefeat320=q001AfterEnemyDefeat;q001AfterEnemyDefeat=function(){_q001AfterEnemyDefeat320();encounterCompletion320()};
@@ -10084,8 +10101,11 @@ if(typeof addHeroCondition==='function'){
  }
  function sameHandAttackTarget(a,b){return a.en===b.en&&a.key===b.key}
  function playAgainstHandTargets(h,card,targets,site=null,overloadAttack=null){
-  selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets,site,overloadAttack};
-  try{return playExtraCard(card)}finally{selectedHandAttack=null}
+  const play=()=>{
+   selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets,site,overloadAttack};
+   try{return playExtraCard(card)}finally{selectedHandAttack=null}
+  };
+  return card.id==='H004-001'?resolveAttackFollowUp1061(h,play,card,targets?.[0]?.en):play();
  }
  function takeHandAttackPlan(h,card,location=false){
   const selected=selectedHandAttack;
@@ -14149,16 +14169,17 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const encounterTerrain=window.ascMerchantTerrainRules33627;
    const nextFirstVisitCard=source==='First Visit'&&encounterTerrain&&
     g.encDeck[encounterTerrain.eligibleEncounterIndex(g.encDeck,firstVisitTile)];
-   const arrowsEntry=source==='First Visit'&&encounterTerrain&&(nextFirstVisitCard?nextFirstVisitCard.id==='EN040':
-    g.encDiscard.some(card=>card.id==='EN040'&&encounterTerrain.eligibleEncounterIndex([card],firstVisitTile)===0));
+   const checksEntryPosition=card=>['EN040','EN085'].includes(card.id);
+   const checkedEntry=source==='First Visit'&&encounterTerrain&&(nextFirstVisitCard?checksEntryPosition(nextFirstVisitCard):
+    g.encDiscard.some(card=>checksEntryPosition(card)&&encounterTerrain.eligibleEncounterIndex([card],firstVisitTile)===0));
    pEnc={roomWaiting3305:true,roomHero3300:hero,encounterRequest33026:draw.id,source,origin:roomOrigin,text:'Waiting for room Encounter draw…'};render();
    const submit=()=>sendCommand('ENCOUNTER_DRAW',{source,origin:roomOrigin,fixedSeverity:roomOrigin?.fixedSeverity??roomOrigin?.severity??null,worldModifier:typeof worldEncounterSeverityModifier==='function'?worldEncounterSeverityModifier():0},true).then(ack=>{
      if(encounterDraw33026!==draw)return;encounterDraw33026=null;
-     if(!ack||ack.rejected){if(pEnc?.encounterRequest33026===draw.id)pEnc=null;if((cacheEntry||arrowsEntry)&&ack?.reason)log(ack.reason);sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});render();return}
+     if(!ack||ack.rejected){if(pEnc?.encounterRequest33026===draw.id)pEnc=null;if((cacheEntry||checkedEntry)&&ack?.reason)log(ack.reason);sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});render();return}
      if(ack.exploration)apply(ack.exploration,'encounter-draw-ack');
      clearOwnedUiIfServerCleared();restorePendingUi();render();
    });
-   if(cacheEntry||arrowsEntry||source==='First Visit'&&window.ascHotfix1067?.hiddenTrailPending(g)){
+   if(cacheEntry||checkedEntry||source==='First Visit'&&window.ascHotfix1067?.hiddenTrailPending(g)){
      // The Move transaction must emit its Hero ledger update before the room validates entry.
      queueMicrotask(()=>{
        if(encounterDraw33026!==draw)return;

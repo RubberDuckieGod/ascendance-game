@@ -71,28 +71,42 @@ for(const enemyId of ['E032','E114','E109'])test(`EQ073 exact source tests harmf
  assert.equal(S.has(fresh.target,'Marked'),false);
 });
 
-for(const scenario of [{name:'a named Armor selection',choice:'armor'},{name:'a stale attack',choice:'armor',stale:true}])
+for(const scenario of [
+ {name:'a named Armor selection',choice:'armor'},
+ {name:'a stale attack',choice:'armor',stale:true},
+ {name:'the exact paid Arcane Bolt and a named Movement selection',choice:'movement',fromCard:true},
+])
  test(`EQ073 holds the same actual ordinary strike through ${scenario.name}`,async()=>{
   const fs=require('node:fs'),vm=require('node:vm');
   const source=fs.readFileSync(require.resolve('../public/enemy-runtime-v1074.js'),'utf8');
   const {game,target,other}=fixture();
-  const event={...hit,eventId:'exact-original-strike'};
+  const hero=scenario.fromCard?'Vaelis':'Aldric';
+  const card=scenario.fromCard?{id:'H004-001',uid:'paid-arcane-bolt'}:null;
+  if(card){
+   game.partyHeroes[0]=hero;
+   game.equipped[hero]={Weapon:'EQ073'};
+   game.heroRuntimeStates={[hero]:{hp:10,hand:[card],discard:[]}};
+  }
+  const event={...hit,attackerId:hero,eventId:'exact-original-strike',equipmentCard1061:card?.id};
   const selection=[];
-  const scope={G:()=>game,W,num:Number,options:()=>({}),scheduleDrain(){},prompt:()=>assert.fail('The Basic Attack used a browser prompt.'),
+  const scope={G:()=>game,W,S,cardHand:h=>S.body(game,h)?.hand||[],num:Number,options:()=>({}),scheduleDrain(){},
+   prompt:()=>assert.fail('The Attack used a browser prompt.'),
    window:{ascGameChoice:{choose(input){return new Promise(resolve=>selection.push({input,resolve}))}}}};
   vm.createContext(scope);
   const incoming=source.indexOf('function incoming(');
   vm.runInContext(source.slice(source.indexOf('let basicWandCapture1061='),incoming),scope);
   const defer=source.slice(source.indexOf(' const capture=basicWandCapture1061;',incoming),source.indexOf(' const consecrationCard33627=',incoming));
-  vm.runInContext(`function attackOptions(gg,event){const commitCurse=true,counter=null,phaseStrike=null,heroAttack={owlbearBasic1061:true};${defer}
+  vm.runInContext(`function attackOptions(gg,event){const commitCurse=true,counter=null,phaseStrike=null,heroAttack={owlbearBasic1061:!event.equipmentCard1061};${defer}
     return {chooseWandCurseHex,deferWandCurseHex};}`,scope);
-  const followUp={kind:'wand-of-curses',controller:new AbortController(),isCurrent:()=>!scenario.stale};
-  const strike=scope.namedBasicWandFollowUp1061('Aldric',()=>{
+  const followUp={kind:card?'wand-of-curses-card':'wand-of-curses',card,
+   controller:new AbortController(),isCurrent:()=>!scenario.stale};
+  const strike=scope.namedBasicWandFollowUp1061(hero,()=>{
    const result=W.damageEnemy(game,target,3,event,scope.attackOptions(game,event));
    assert.equal(result.damage,3);
    assert.equal(result.curseHex,undefined);
-   const later={...hit,eventId:'another-strike'};
+   const later={...event,eventId:'another-strike'};
    assert.equal(W.damageEnemy(game,other,2,later,scope.attackOptions(game,later)).curseHex,undefined);
+   if(card)S.body(game,hero).discard.push(S.body(game,hero).hand.shift());
    return result.damage;
   },followUp);
   assert.equal(selection.length,1);
@@ -114,10 +128,10 @@ for(const scenario of [{name:'a named Armor selection',choice:'armor'},{name:'a 
    assert.equal(await strike,3);
    assert.equal(followUp.abandoned,false);
    assert.deepEqual(JSON.parse(JSON.stringify(event.wandCurseHex1061)),
-    {hero:'Aldric',round:3,targetId:'target',stat:'armor'});
-   assert.equal(W.state(game).receipts.wandCurseHex1061.Aldric,3);
+    {hero,round:3,targetId:'target',stat:scenario.choice});
+   assert.equal(W.state(game).receipts.wandCurseHex1061[hero],3);
    assert.equal(target.hp,9);
-   assert.equal(penalty(game,target,'armor'),-2);
-   assert.equal(penalty(game,other,'armor'),0);
+   assert.equal(penalty(game,target,scenario.choice),-2);
+   assert.equal(penalty(game,other,scenario.choice),0);
   }
  });

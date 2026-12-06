@@ -1882,6 +1882,7 @@ for(const scenario of [
  owner.removeAllListeners('dialog');
  owner.on('dialog',dialog=>{
   const message=dialog.message();
+  if(!multi){choices.push(message);return dialog.dismiss()}
   if(dialog.type()!=='prompt')return dialog.dismiss();
   if(message.startsWith('Wand of Sparks')){
    const choice=message.split('\n').find(line=>line.includes('Second Other Raider'));
@@ -1895,14 +1896,47 @@ for(const scenario of [
   return dialog.accept('1');
  });
  try{
+  if(!multi)await owner.evaluate(()=>{g.campaign.instanceId32537||='native-shock-cartridge-lightning';ascStatus33627.syncSolo()});
   const before=await read(owner),ids=Object.keys(before).sort();
   expect(ids).toHaveLength(5);
   const [primary,first,second,distant,third]=ids;
   const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(scenario.name)}).first();
   await expect(button).toBeEnabled();
   await button.evaluate(element=>element.click());
-  if(!multi)await owner.getByRole('dialog',{name:'Shock Cartridge: choose an Enemy',exact:true})
-   .getByRole('button',{name:'Primary Raider — Abandoned Campsite',exact:true}).click();
+  if(!multi){
+   await owner.getByRole('dialog',{name:'Shock Cartridge: choose an Enemy',exact:true})
+    .getByRole('button',{name:'Primary Raider — Abandoned Campsite',exact:true}).click();
+   const chain=owner.getByRole('dialog',{name:'Wand of Sparks — Arc Lightning',exact:true});
+   await expect(chain.getByRole('button')).toHaveCount(3);
+   await expect(chain.getByRole('button',{name:'Primary Raider',exact:true})).toHaveCount(0);
+   await expect(chain.getByRole('button',{name:'Distant Raider',exact:true})).toHaveCount(0);
+   const waiting=await read(owner);
+   expect(waiting[primary].hp).toBeLessThan(before[primary].hp);
+   expect(waiting[second]).toEqual(before[second]);
+   const paid=await owner.evaluate(()=>{
+    if(!ascendanceCampaignSaves32542.save(true))throw Error('Shock Cartridge’s paid choice could not be saved.');
+    const saved=ascendanceCampaignSaves32542.list().find(save=>save.id===g.campaign.instanceId32537).game;
+    const unit=saved.heroRuntimeStates.Mira;
+    return {id:unit.miraAttack1069?.card.uid,discard:unit.discard.map(row=>row.uid),actions:unit.actions,
+     hp:saved.tiles['1,0'].enemies.map(enemy=>enemy.hp)};
+   });
+   expect(paid).toMatchObject({id:expect.any(String),actions:3,hp:[35,35,35,35]});
+   expect(paid.discard).toEqual([paid.id]);
+   await owner.evaluate(()=>{
+    const saved=ascendanceCampaignSaves32542.list().find(save=>save.id===g.campaign.instanceId32537).game;
+    applySerializedGameState({game:saved});render();
+   });
+   await expect(chain).toBeHidden();
+   expect(await read(owner)).toEqual(before);
+   await owner.getByRole('button',{name:'Resolve Shock Cartridge Attack',exact:true}).click();
+   const selected=chain.getByRole('button',{name:'Second Other Raider',exact:true});
+   await expect(selected).toBeEnabled();
+   await selected.click();
+   await expect.poll(()=>owner.evaluate(()=>{
+    const unit=runtimeHeroState('Mira');
+    return {actions:unit.actions,discard:unit.discard.map(row=>row.uid),pending:!!unit.miraAttack1069};
+   })).toEqual({actions:paid.actions,discard:paid.discard,pending:false});
+  }
   await expect.poll(async()=>(await read(owner))[second]?.hp).toBe(34);
   await expect.poll(async()=>(await read(owner))[primary]?.key).toBe(multi?'2,0':'1,0');
   const after=await read(owner);
@@ -1910,7 +1944,8 @@ for(const scenario of [
   expect(after[first].hp).toBe(35);
   expect(after[distant].hp).toBe(35);
   expect(after[third].hp).toBe(35);
-  expect(choices[0]).toContain('Second Other Raider');
+  if(multi)expect(choices[0]).toContain('Second Other Raider');
+  else expect(choices).toEqual([]);
   if(peer)await expect.poll(()=>read(peer)).toEqual(after);
   const firstTyped=multi?await roomHits():[];
   if(peer)expect(firstTyped).toEqual([expect.objectContaining({source:card,type:'Lightning'})]);
@@ -1956,7 +1991,7 @@ for(const scenario of [
    expect(final[distant].hp).toBe(35);
    expect(final[third].hp).toBe(35);
   }
-  expect(choices).toHaveLength(1);
+  expect(choices).toHaveLength(multi?1:0);
   await expect.poll(()=>owner.evaluate(hero=>heroActionCount(hero),hero)).toBe(actionsBefore-1);
   if(peer)await expect.poll(()=>owner.evaluate(hero=>ascRoomTurn33618.state()?.actions?.[hero],hero)).toBe(actionsBefore-1);
   await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,beforeArc,final:await read(owner),choices,primaryLabel,targetLabel,firstTyped},null,2),contentType:'application/json'});
@@ -2022,6 +2057,76 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H010-003 Shock Car
   await info.attach('printed-shock-cartridge-consumer',{contentType:'application/json',body:JSON.stringify({
    before,struck,after:await read(peer||owner),
   },null,2)});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt holds paid damage for the owner’s named Hex`,async({browser},info)=>{
+ const hero='Vaelis',card='H004-001',weapon='EQ073',primary='Hex Target Raider',other='Uncursed Raider';
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1},
+  cards:{[hero]:[card]},equipped:{[hero]:{Weapon:weapon}},enemies:[
+   {id:'E001',key:'0,0',patch:{name:primary,hp:30,max:30,armor:2}},
+   {id:'E001',key:'0,0',patch:{name:other,hp:30,max:30,armor:2}},
+  ]},multi);
+ const [owner,peer]=room.pages,legacyDialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{legacyDialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,hero='Vaelis',body=runtimeHeroState(hero);
+  return {phase:g.phase,round:g.round,actions:body.actions,hand:body.hand.map(row=>row.uid),
+   discard:body.discard.map(row=>row.uid),foes:Object.fromEntries(W.all(g).map(({en,uid})=>[en.name,{
+    id:W.arcLightningTargetId(g,en),hp:en.hp,stats:W.wandCurseStats.map(stat=>W.buffs(g,uid,stat)),
+   }])),hexes:W.state(g).effects.filter(effect=>effect.sourceId==='EQ073')};
+ });
+ try{
+  if(!multi)await owner.evaluate(()=>{g.campaign.instanceId32537||='native-arcane-bolt-named-hex';ascStatus33627.syncSolo()});
+  const before=await read(owner),cardUid=before.hand[0];
+  expect(before).toMatchObject({phase:'Hero Phase',actions:1,hand:[expect.any(String)],discard:[],hexes:[]});
+  const start=await owner.evaluate(()=>({commands:enemyAudit1074.commands.length,packets:enemyAudit1074.packets.length}));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Bolt\b/}).click();
+  const chooseTarget=owner.getByRole('dialog',{name:'Arcane Bolt: choose an Enemy',exact:true});
+  await chooseTarget.getByRole('button',{name:primary,exact:true}).click();
+  const hex=owner.getByRole('dialog',{name:'Wand of Curses',exact:true});
+  await expect(hex.getByRole('button')).toHaveCount(3);
+  for(const stat of ['Attack','Armor','Movement'])await expect(hex.getByRole('button',{name:`−2 ${stat}`,exact:true})).toBeVisible();
+  const waiting=await read(owner);
+  expect(waiting).toMatchObject({round:before.round,phase:'Hero Phase',actions:0,hand:[],discard:[cardUid],hexes:[]});
+  expect(waiting.foes[primary].hp).toBeLessThan(before.foes[primary].hp);
+  expect(waiting.foes[other]).toEqual(before.foes[other]);
+  if(peer){
+   expect(await read(peer)).toMatchObject(before);
+   await expect(peer.getByRole('dialog',{name:'Wand of Curses',exact:true})).toHaveCount(0);
+   const unpaid=await owner.evaluate(({hero,start})=>({actions:ascRoomTurn33618.state()?.actions?.[hero],
+    sent:enemyAudit1074.commands.slice(start.commands).filter(row=>row.message.type==='COMBAT_COMMAND').length}),{hero,start});
+   expect(unpaid).toEqual({actions:1,sent:0});
+  }else{
+   const saved=await owner.evaluate(()=>{
+    if(!ascendanceCampaignSaves32542.save(true))throw Error('Could not save the pre-Hex game.');
+    return ascendanceCampaignSaves32542.list().find(save=>save.id===g.campaign.instanceId32537).game;
+   });
+   expect(saved.heroRuntimeStates.Vaelis).toMatchObject({actions:1,hand:[expect.objectContaining({uid:cardUid})],discard:[]});
+  }
+  await hex.getByRole('button',{name:'−2 Movement',exact:true}).click();
+  const observer=peer||owner,expected={actions:0,hand:[],discard:[cardUid],foes:{
+   [primary]:{...waiting.foes[primary],stats:[0,0,-2]},[other]:before.foes[other],
+  },hexes:[expect.objectContaining({sourceHero:hero,stat:'movement',amount:-2,duration:'endNextEnemyActivation'})]};
+  await expect.poll(()=>read(observer)).toMatchObject(expected);
+  if(peer){
+   const wire=()=>owner.evaluate(({commands,packets})=>enemyAudit1074.commands.slice(commands).map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND').flatMap(({data})=>(data.enemyEvents1074||[])
+     .filter(event=>event.attack?.equipmentCard1061==='H004-001').map(event=>({
+      enemyId:event.enemyId,hex:event.attack.wandCurseHex1061,paidCard:event.attack.namedArcaneBolt1061,
+      acknowledged:enemyAudit1074.packets.slice(packets)
+       .some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===data.id),
+     }))),start);
+   const receipt={hero,round:before.round,targetId:before.foes[primary].id,stat:'movement'};
+   await expect.poll(wire).toEqual([{enemyId:receipt.targetId,hex:receipt,
+    paidCard:expect.objectContaining({cardUid,targetId:receipt.targetId}),acknowledged:true}]);
+   await reload(room,1,{claimTurn:false});
+   expect(await read(peer)).toMatchObject(expected);
+  }
+  expect(legacyDialogs).toEqual([]);
+  await info.attach('paid-arcane-bolt-named-hex',{contentType:'application/json',
+   body:JSON.stringify({before,waiting,settled:await read(observer)},null,2)});
  }finally{await room.close()}
 });
 
@@ -3297,8 +3402,11 @@ test('Solo: EQ122 buys the Storm Wand and spends two distinct Lightning Hero car
    '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest'}},
   enemies:[{id:'E001',key:'1,0',patch:{name:'Solo Focus Primary',hp:35,max:35}},
    {id:'E001',key:'1,0',patch:{name:'Solo Focus Secondary',hp:35,max:35}},
+   {id:'E001',key:'1,0',patch:{name:'Solo Focus Alternate',hp:35,max:35}},
    {id:'E001',key:'2,0',patch:{name:'Solo Focus Distant',hp:35,max:35}}]});
- const [page]=room.pages;
+ const [page]=room.pages,legacyDialogs=[];
+ page.removeAllListeners('dialog');
+ page.on('dialog',async dialog=>{legacyDialogs.push(dialog.message());await dialog.dismiss()});
  const read=()=>page.evaluate(()=>{
   const unit=runtimeHeroState('Mira');
   return {round:g.round,actions:heroActionCount('Mira'),stock:g.equipmentDecks.Common.filter(id=>id==='EQ122').length,
@@ -3309,7 +3417,7 @@ test('Solo: EQ122 buys the Storm Wand and spends two distinct Lightning Hero car
  });
  try{
   const initial=await read();
-  expect(initial).toMatchObject({stock:1,gold:100,held:0,hp:[35,35,35]});
+  expect(initial).toMatchObject({stock:1,gold:100,held:0,hp:[35,35,35,35]});
   expect(new Set(initial.cards).size).toBe(2);
   await page.locator('#search').click();await page.waitForFunction(()=>pSearch?.card?.id==='SD080');
   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
@@ -3323,22 +3431,32 @@ test('Solo: EQ122 buys the Storm Wand and spends two distinct Lightning Hero car
   await inventory.getByRole('button',{name:'Close',exact:true}).click();
   const ready=await read();
   const shock=page.locator('#runtimeHeroHand').getByRole('button',{name:/Shock Cartridge/}).first();
-  await expect(shock).toBeEnabled();
-  await shock.evaluate(button=>button.click());
+  const cast=async()=>{
+   await expect(shock).toBeEnabled();
+   await shock.evaluate(button=>button.click());
+   await page.getByRole('dialog',{name:'Shock Cartridge: choose an Enemy',exact:true})
+    .getByRole('button',{name:'Solo Focus Primary — Abandoned Campsite',exact:true}).click();
+  };
+  await cast();
+  const chain=page.getByRole('dialog',{name:'Storm Wand — Static Focus',exact:true});
+  await expect(chain.getByRole('button')).toHaveCount(2);
+  await expect(chain.getByRole('button',{name:'Solo Focus Distant',exact:true})).toHaveCount(0);
+  await chain.getByRole('button',{name:'Solo Focus Secondary',exact:true}).click();
   await expect.poll(read).toMatchObject({round:ready.round,actions:ready.actions-1,cards:[initial.cards[1]],
    discarded:[initial.cards[0]],used:true});
   const first=await read();
   expect(first.hp[0]).toBeLessThan(35);
-  expect(first.hp.slice(1)).toEqual([34,35]);
+  expect(first.hp.slice(1)).toEqual([34,35,35]);
   await reload(room);
   expect(await read()).toEqual(first);
-  await expect(shock).toBeEnabled();
-  await shock.evaluate(button=>button.click());
+  await cast();
   await expect.poll(read).toMatchObject({round:ready.round,actions:ready.actions-2,cards:[],
    discarded:initial.cards,used:true});
   const after=await read();
   expect(after.hp[0]).toBeLessThan(first.hp[0]);
-  expect(after.hp.slice(1)).toEqual([34,35]);
+  expect(after.hp.slice(1)).toEqual([34,35,35]);
+  await expect(chain).toHaveCount(0);
+  expect(legacyDialogs).toEqual([]);
   await info.attach('solo-storm-wand-native',{body:JSON.stringify({initial,ready,first,after},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
@@ -12695,5 +12813,61 @@ for(const multi of [false,true])test((multi?'Room':'Solo')+': EQ134 Perfect Sequ
   await expect.poll(()=>view(owner)).toMatchObject(expected);
   await info.attach('balanced-daggers-perfect-sequence',{body:JSON.stringify({before,ordinaryAttack:plain,after:await view(owner)}),
    contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EN085 native ${multi?'hosted Loot':'solo Gold'} follows the real Wreckers’ Beach First Visit and defeat`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q050',party:multi?['Aldric','Lyra']:['Aldric'],
+  equipped:{Aldric:{Weapon:'EQ026'}},turnActions:{Aldric:6},encounterCard:'EN085',encounterFixedSeverity:2,
+  tiles:{'1,0':{id:'L173',name:'Wreckers’ Beach',terrain:'Coast',traits:['Storm Coast','Wreck'],enc:true,
+   visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const row=Object.values(g[ascEncounterEffects1070.beastRewardKey]||{}).find(entry=>entry.cardId==='EN085');
+  const enemies=g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0);
+  const lootCounts={};
+  for(const entry of ascMasterworksDowntime1061.lootStock(g)){
+   const id=typeof entry==='string'?entry:entry.id;
+   lootCounts[id]=(lootCounts[id]||0)+ascMasterworksDowntime1061.lootCopyCount(entry,id);
+  }
+  return {actions:g.actions,gold:g.gold,stage:row?.stage??null,reward:row?.reward??null,
+   enemy:enemies[0]?{id:enemyId322(enemies[0]),hp:enemies[0].hp}:null,
+   lootCounts,inventory:g.inventory.Aldric,discard:g.encDiscard.filter(card=>card.id==='EN085').length};
+ });
+ try{
+  const initial=await read(owner),panel=owner.locator('#beastEncounterReward1061');
+  await owner.evaluate(()=>move(1,0));
+  await expect(owner.locator('#encName')).toHaveText('Tempest Herald');
+  await owner.locator('#resolveEnc').click();
+  await expect.poll(()=>read(owner)).toMatchObject({stage:'combat',discard:0,enemy:{id:'E104',hp:19}});
+  await expect(panel.getByRole('button',{name:'Gain 45 Gold',exact:true})).toHaveCount(0);
+  for(let attacks=0;attacks<5;attacks++){
+   const before=await read(owner);
+   if(!before.enemy)break;
+   await owner.locator('#attack').click();
+   await expect.poll(async()=>(await read(owner)).enemy?.hp??0).toBeLessThan(before.enemy.hp);
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({stage:'ready',discard:0,enemy:null,gold:initial.gold});
+  if(peer)await expect(peer.locator('#beastEncounterReward1061').getByRole('button')).toHaveCount(0);
+  await reload(room,0,{claimTurn:false});
+  const beforeDecline=await read(owner);
+  const castawaysKit=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L173"]');
+  await expect(castawaysKit.getByRole('heading',{name:'Castaway’s Kit',exact:true})).toBeVisible();
+  await castawaysKit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+  await expect(castawaysKit).toHaveCount(0);
+  await expect.poll(()=>read(owner)).toEqual(beforeDecline);
+  await panel.getByRole('button',{name:multi?'Draw one source-matched Loot card':'Gain 45 Gold',exact:true}).click();
+  const spent={stage:'resolved',discard:1,gold:initial.gold+(multi?0:45),reward:{choice:multi?'loot':'gold'}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(spent);
+  const after=await read(owner);
+  if(multi){
+   expect(after.reward.lootIds).toHaveLength(1);
+   const [id]=after.reward.lootIds;
+   expect(after.lootCounts[id]||0).toBe(initial.lootCounts[id]-1);
+   expect(after.inventory).toEqual(expect.arrayContaining([expect.objectContaining({id,kind:'loot',qty:1})]));
+  }else expect(after.lootCounts).toEqual(initial.lootCounts);
+  await reload(room,0,{claimTurn:false});
+  expect(await read(owner)).toEqual(after);
+  await info.attach('tempest-herald-physical-choice',{body:JSON.stringify({initial,after}),contentType:'application/json'});
  }finally{await room.close()}
 });

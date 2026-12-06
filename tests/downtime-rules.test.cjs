@@ -1076,13 +1076,13 @@ test('CR003 uses High Forge’s Blacksmithing discount at its operating Forge',(
  assert.deepEqual(g.inventory.Rowan,[{id:'EQ014',key:'equipment:EQ014',kind:'equipment',qty:1}]);
 });
 
-test('Ordinary Workbench stock preserves older missing-deck behavior and the authored starter loadout',()=>{
+test('Ordinary Workbench crafts enforce their required piles and preserve the authored starter loadout',()=>{
  for(const [id] of stockedWorkbenchRecipes){
   const g=crafter(id);
   g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:0}};
   g.tiles={'0,0':{id:'L088',name:'Ironhaven',revealed:true,enemies:[]}};
   g.campaign.professionMastery3280={Blacksmithing:2,Artificing:2,Enchanting:2};
-  if(['CR043','CR046','CR049'].includes(id))unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
+  if(['CR043','CR046','CR049','CR127'].includes(id))unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
   else assert.equal(rules.craft(g,'Rowan',id).error,undefined);
  }
  const salvage=require('../public/masterworks-salvage-1061.js');

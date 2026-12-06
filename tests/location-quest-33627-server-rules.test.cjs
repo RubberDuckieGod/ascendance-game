@@ -2308,3 +2308,88 @@ test('LT111: Q051 connects Drowned Shrine to Bell Cavern before a paid Search ca
   t.diagnostic('Q051 paid route L174→L175→L177; early and closed-edge placements rejected; first visits resolved; SD001 transferred the sole copy to the searcher.');
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+for(const source of [
+ {quest:'Q013',id:'L057',title:'Washed Ashore',start:'L051',choice:'recover',edges:{N:1,E:0,S:1,W:1}},
+ {quest:'Q015',id:'L073',title:'Resupply',start:'L069',choice:'supply',edges:{N:1,E:0,S:1,W:1}},
+])test(`actual room: ${source.title} holds the last Explore Action for the owner's printed ${source.choice} choice`,{timeout:20000},async()=>{
+ const locations=authoredCampaignLocations('campaign2-3330.js','C2_LOCATIONS');
+ const rules=require('../public/location-quest-rules-33627.js');
+ const resources=require('../public/party-resources-v1058.js');
+ const visible=id=>({...locations[id],enemies:[],revealed:true,revealResolved:true,visited:true});
+ const initial=game(false),tileKey='1,0',room=source.id+'-SUPPLY-RECOVERY',sockets=[];
+ Object.assign(initial,{hero:{x:0,y:0},tiles:{'0,0':visible(source.start)},pool:[locations[source.id]]});
+ Object.assign(initial.heroRuntimeStates.Rowan,{x:0,y:0,hp:5});
+ Object.assign(initial.campaign,{currentQuest:source.quest,activeEvent:'WE005',questStatus:{[source.quest]:'Available'},
+  genericQuest:{id:source.quest,flags:{},counters:{}}});
+ if(source.quest==='Q015'){
+  for(const [key,id] of [['-1,0','L065'],['-1,-1','L067'],['0,-1','L070']])initial.tiles[key]=visible(id);
+  initial.campaign.genericQuest.flags={urbanEntered:3,firstHunters1058:true,witnessCarrier:'Aldric'};
+ }
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-supply-recovery-room-')),p=await port();
+ const file=path.join(dir,room+'.json'),disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const join=async(hero,token)=>{
+  const socket=await client(p,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,message=>message.type==='ROOM_STATE');
+  return socket;
+ };
+ const explore=(socket,op,args)=>socket.rpc('EXPLORATION_COMMAND',op,args);
+ let child;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  child=await start(dir,p);
+  const actor=await join('Rowan'),peer=await join('Aldric');
+  const token=(await actor.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+  const draw=await explore(actor,'EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:[source.id]});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.tile.id,source.id);
+  const placed=await explore(actor,'EXPLORE_PLACE',{tileId:source.id,x:1,y:0,edges:source.edges});
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  const before=(await peer.canonical()).data.game;
+  assert.equal(before.heroRuntimeStates.Rowan.actions,0);
+  assert.equal(before.roomAuthority3300.turnHero,'Rowan');
+  assert.equal(rules.revealChoiceSite(before,'Rowan')?.[0],tileKey);
+  assert.equal(rules.revealChoiceSite(before,'Aldric'),undefined);
+  assert.equal(disk().tiles[tileKey].revealingHero33627,'Rowan');
+  assert.equal(disk().tiles[tileKey].revealResolved,false);
+  assert.match((await actor.rpc('TURN_COMMAND','PASS')).data.reason,new RegExp(source.title));
+  assert.match((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).data.reason,/Reveal reward/);
+  assert.match((await actor.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:1,y:0}}]})).data.reason,/Reveal reward/);
+  const choice={tileKey,supplyRecoveryRevealChoice1061:source.choice};
+  assert.equal((await explore(peer,'REVEAL_RESOLVE',choice)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match((await explore(actor,'REVEAL_RESOLVE',{tileKey,resourceChoice1058:'supply'})).data.reason,/Choose 1 Supply or recover/);
+  assert.match((await explore(actor,'REVEAL_RESOLVE',{...choice,round:2})).data.reason,/current turn/);
+  assert.deepEqual(rules.supplyRecoveryChoice(before,tileKey,'Rowan',source.choice),{choice:source.choice,label:source.title});
+  assert.match(rules.supplyRecoveryChoice({...before,round:2},tileKey,'Rowan',source.choice).error,/current Round/);
+  assert.equal(disk().heroRuntimeStates.Rowan.hp,5);
+  const tokenProof={...choice,id:'ONE-PRINTED-REWARD'};
+  fs.mkdirSync(file+'.tmp');
+  try{assert.match((await explore(actor,'REVEAL_RESOLVE',tokenProof)).data.reason,/could not be saved/);}
+  finally{fs.rmdirSync(file+'.tmp');}
+  const rolledBack=(await peer.canonical()).data.game;
+  assert.equal(rolledBack.tiles[tileKey].revealResolved,false);
+  assert.equal(rolledBack.heroRuntimeStates.Rowan.hp,5);
+  assert.equal(resources.balances(rolledBack).supply,resources.balances(before).supply);
+  for(const socket of sockets)socket.close();
+  await stop(child);child=await start(dir,p);
+  const restored=await join('Rowan',token);
+  assert.equal((await restored.canonical()).data.game.roomAuthority3300.turnHero,'Rowan');
+  const answer=await explore(restored,'REVEAL_RESOLVE',tokenProof);
+  assert.equal(answer.type,'EXPLORATION_COMMAND_ACK',answer.data.reason);
+  assert.deepEqual(answer.data.result.supplyRecoveryReveal1061,{choice:source.choice,label:source.title,
+   ...(source.choice==='recover'?{recovered:1}:{})});
+  assert.equal((await explore(restored,'REVEAL_RESOLVE',tokenProof)).data.duplicate,true);
+  const after=(await restored.canonical()).data.game;
+  assert.deepEqual(after.tiles[tileKey].firstReveal33627,{location:source.id,hero:'Rowan',round:1});
+  assert.deepEqual(disk().tiles[tileKey],after.tiles[tileKey]);
+  assert.equal(after.heroRuntimeStates.Rowan.hp,5+Number(source.choice==='recover'));
+  assert.equal(after.heroRuntimeStates.Rowan.x,0);
+  assert.equal(after.hp,before.hp);
+  assert.equal(resources.balances(after).supply,resources.balances(before).supply+Number(source.choice==='supply'));
+  assert.equal(disk().heroRuntimeStates.Rowan.hp,after.heroRuntimeStates.Rowan.hp);
+  assert.equal(resources.balances(disk()).supply,resources.balances(after).supply);
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

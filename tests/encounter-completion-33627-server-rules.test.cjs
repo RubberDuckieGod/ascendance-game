@@ -2190,6 +2190,122 @@ for(const {id,quest,event,eligible,blocked,finale} of printedTerrainDraws)test(`
  }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(directory,{recursive:true,force:true});}
 });
 
+const wardenPatrolOutcomes=[
+ {name:'1–2 inspects the exact top two Location cards in order',severity:1,inspect:2},
+ {name:'3–4 inspects the exact top three Location cards without a Gold payment',severity:3,inspect:3,choices:{warden:'inspect'}},
+ {name:'3–4 may take exactly 20 Gold without inspecting',severity:4,gold:20,choices:{warden:'gold'}},
+ {name:'5–6 removes only the selected Mirage',severity:5,removed:1,
+  choices:{'warden-mirage':'marker','marker-Mirage':'1,0|c56Mirage'}},
+ {name:'5–6 may take exactly 35 Gold while retaining both Mirages',severity:6,gold:35,choices:{'warden-mirage':'gold'}},
+ {name:'7+ removes one Mirage and cycles two physical cards through the selected Hero',severity:7,removed:2,cycle:true,
+  choices:{'marker-Mirage':'2,0|c56Mirage','warden-hero':'Lyra','warden-discard':'1:warden-draw-one'}},
+ {name:'Hostile Wardens resolve without inspecting, rewards, or Hero-card movement',severity:7,hostile:true},
+ {name:'failed 7+ save leaves its pending physical card and both Heroes’ pieces available for retry',severity:7,removed:2,cycle:true,failedSave:true,
+  choices:{'marker-Mirage':'2,0|c56Mirage','warden-hero':'Lyra','warden-discard':'1:warden-draw-one'}},
+];
+test('EN094 authenticated Warden Patrol settles printed inspection, reward, cycling and faction outcomes',{timeout:30000},async t=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'asc-warden-outcomes-'));
+ const port=await freePort(),sockets=[];
+ let server;
+ const locations=[['L207','Salt Dunes'],['L211','Ember Wells'],['L213','Glass Desert'],['L217','Sandstorm Pass']]
+  .map(([id,name])=>({id,name,terrain:'Desert'}));
+ const handCard={id:'H002-001',uid:'warden-held',name:'Quick Strike'};
+ const deckCards=[{id:'H002-002',uid:'warden-draw-one',name:'Backstab'},
+  {id:'H002-003',uid:'warden-draw-two',name:'Expose Weakness'},{id:'H002-004',uid:'warden-deck-tail',name:'Twin Blades'}];
+ try{
+  const quest='Q061',event='WE021',card=regionalEncounterCards.catalog({campaign:{currentQuest:quest}}).find(entry=>entry.id==='EN094');
+  assert.ok(card,'EN094');
+  for(const [index,spec] of wardenPatrolOutcomes.entries()){
+   const game=fixture();
+   Object.assign(game.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},
+    factionReputation3342:{duneWardens:spec.hostile?-3:0}});
+   Object.assign(game,{actions:3,pool:locations,encDeck:[{...card,uid:'warden-physical-card',fixedSeverity:spec.severity}],
+    encDiscard:[],activeEncounter320:null,lyraHand:[handCard],lyraDeck:deckCards});
+   game.lyra.actions=3;
+   game.tiles={'0,0':{id:'L208',name:'Scorched Road',terrain:'Desert',type:'Road',visited:true,revealed:true,edges:{E:1},enemies:[]},
+    '1,0':{id:'L209',name:'Mirage Basin',terrain:'Desert',c56Mirage:true,visited:true,revealed:true,edges:{W:1,E:1},enemies:[]},
+    '2,0':{id:'L214',name:'Whispering Dunes',terrain:'Desert',c56Mirage:true,visited:true,revealed:true,edges:{W:1},enemies:[]}};
+   fs.writeFileSync(path.join(directory,`WARDEN-${index}.json`),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  server=await start(directory,port,{confirmListeningChild:true});
+  for(const [index,spec] of wardenPatrolOutcomes.entries())await t.test(spec.name,async()=>{
+   const room=`WARDEN-${index}`,file=path.join(directory,room+'.json');
+   const readGame=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');sockets.push(actor,peer);
+   for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   const claimed=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+   assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+   const drawCommand={id:'warden-draw',source:'Travel',origin:{x:0,y:0}};
+   if(spec.failedSave){
+    const undrawn=readGame();
+    fs.mkdirSync(file+'.tmp');
+    try{
+     const failed=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',drawCommand);
+     assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED',failed.data.reason);
+     assert.match(failed.data.reason,/could not be saved/i);
+     assert.deepEqual(readGame(),undrawn);
+     assert.deepEqual((await peer.canonical()).data.game,undrawn);
+    }finally{fs.rmdirSync(file+'.tmp');}
+   }
+   const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',drawCommand);
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   const pending=draw.data.result.pending;
+   assert.equal(pending.card.uid,'warden-physical-card');
+   const before=readGame();
+   const settle={id:'warden-settle',encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:spec.choices||{}};
+   assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).type,'EXPLORATION_COMMAND_REJECTED');
+   if(spec.choices){
+    const missing=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...settle,id:'warden-no-choice',encounterChoices1070:{}});
+    assert.equal(missing.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(missing.data.reason,/Choose /);
+    assert.deepEqual(readGame(),before);
+   }
+   if(spec.failedSave){
+    fs.mkdirSync(file+'.tmp');
+    try{
+     const failed=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
+     const saved=readGame(),runtime=(await peer.canonical()).data.game;
+     t.diagnostic(JSON.stringify({reply:failed.type,stored:{discard:saved.encDiscard.map(card=>card.uid),mirage:saved.tiles['2,0'].c56Mirage},
+      runtime:{discard:runtime.encDiscard.map(card=>card.uid),mirage:runtime.tiles['2,0'].c56Mirage??false,hand:runtime.lyraHand.map(card=>card.uid)}}));
+     assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED',failed.data.reason);
+     assert.match(failed.data.reason,/could not be saved/i);
+     assert.deepEqual(readGame(),before);
+     assert.deepEqual((await peer.canonical()).data.game,before);
+    }finally{fs.rmdirSync(file+'.tmp');}
+   }
+   const done=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
+   assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).data.duplicate,true);
+   const inspected=done.data.result.messages.filter(message=>message.startsWith('Top Locations:'));
+   assert.deepEqual(inspected,spec.inspect?[`Top Locations: ${locations.slice(0,spec.inspect).map(tile=>tile.name).join(' / ')}`]:[]);
+   if(spec.hostile)assert.ok(done.data.result.messages.some(message=>/Wardens are Hostile: no effect/.test(message)));
+   for(const after of [readGame(),(await peer.canonical()).data.game]){
+    assert.equal(after.gold,before.gold+(spec.gold||0));
+    assert.deepEqual(after.pool,before.pool);
+    assert.deepEqual(after.encDeck,[]);
+    assert.deepEqual(after.encDiscard.map(entry=>entry.uid),['warden-physical-card']);
+    assert.deepEqual([after.actions,after.lyra.actions,after.hp,after.lyra.hp],[before.actions,before.lyra.actions,before.hp,before.lyra.hp]);
+    assert.deepEqual([1,2].map(key=>Boolean(after.tiles[key+',0'].c56Mirage)),[1,2].map(key=>key!==spec.removed));
+    assert.deepEqual(after.heroHand,before.heroHand);
+    assert.deepEqual(after.lyraHand.map(card=>card.uid),spec.cycle?['warden-held','warden-draw-two']:['warden-held']);
+    assert.deepEqual(after.lyraDeck.map(card=>card.uid),spec.cycle?['warden-deck-tail']:deckCards.map(card=>card.uid));
+    assert.deepEqual(after.lyraDiscard.map(card=>card.uid),spec.cycle?['warden-draw-one']:[]);
+   }
+  });
+  const retryRoom=`WARDEN-${wardenPatrolOutcomes.length-1}`;
+  const persisted=JSON.parse(fs.readFileSync(path.join(directory,retryRoom+'.json'),'utf8')).state.game;
+  for(const socket of sockets)socket.close();
+  await stop(server);
+  server=await start(directory,port,{confirmListeningChild:true});
+  const rejoined=await connect(port,retryRoom,'Aldric');sockets.push(rejoined);
+  await rejoined.wait(rejoined.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+  const restored=(await rejoined.canonical()).data.game;
+  for(const field of ['pool','encDeck','encDiscard','lyraHand','lyraDeck','lyraDiscard','gold','actions','tiles']){
+   assert.deepEqual(restored[field],persisted[field],field);
+  }
+ }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(directory,{recursive:true,force:true});}
+});
+
 const beaconSearchRuins={id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:['Outdoor','Ruins'],keywords:['Ancient','Cover']};
 const beaconSearchOutpost={id:'L041',name:'Ranger Outpost',terrain:'Forest',traits:['Outdoor','Outpost']};
 for(const scenario of [

@@ -8,9 +8,9 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
- const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN085'||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
@@ -644,6 +644,76 @@ test('Wolf Pack awards one available source-matched Wolf Pelt or Fang only after
    assert.equal(state.tiles['0,0'].enemies.at(-1).hp,unrelated.hp);
   }
  }
+});
+
+test('EN004 records an exact bound Wolf or Dire Wolf defeat and discards one chosen carried Consumable',()=>{
+ const encounter=card('EN004');
+ for(const [severity,type] of [[1,'E020'],[5,'E021']]){
+  const g=play(fixture(encounter),pending(encounter,severity)).game;
+  const source=g.tiles['0,0'].enemies.find(enemy=>enemy.workbookId===type);
+  const unrelated={...source,roomEnemyId3301:'unrelated-wolf'};
+  g.inventory.Aldric.push(
+   {key:'loot:LT002',kind:'loot',id:'LT002',qty:1},
+   {key:'loot:LT079',kind:'loot',id:'LT079',qty:1},
+   {key:'equipment:EQ005',kind:'equipment',id:'EQ005',qty:1},
+  );
+  g.inventory.Rowan=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:1}];
+  const first={hpBefore:1,hitId:`${type}/first`};
+  assert.equal(E.beginWolfPackLoss(g,'Aldric',source,first),null);
+  S.heroDamage(g,'Aldric',g.hp);
+  assert.equal(g.hp,0);
+  assert.equal(E.beginWolfPackLoss(g,'Aldric',unrelated,first),null);
+  assert.equal(E.beginWolfPackLoss(g,'Aldric',source,{...first,hpBefore:0}),null);
+  assert.equal(E.beginWolfPackLoss(g,'Rowan',source,first),null);
+  const offer=E.beginWolfPackLoss(g,'Aldric',source,first);
+  assert.equal(offer?.stage,'pending');
+  assert.deepEqual(E.wolfPackConsumables(g,'Aldric').map(({id,qty})=>[id,qty]),[['loot:LT001',2],['loot:LT002',1]]);
+  const restored=structuredClone(g),before=structuredClone(restored);
+  assert.deepEqual(E.pendingWolfPackLoss(restored,'Aldric'),offer);
+  assert.match(E.discardWolfPackConsumable(restored,'Rowan',offer.id,'loot:LT001').error,/defeated Hero/);
+  assert.match(E.discardWolfPackConsumable(restored,'Aldric',offer.id,'loot:LT079').error,/currently carried/);
+  assert.deepEqual(restored,before);
+  assert.deepEqual(E.discardWolfPackConsumable(restored,'Aldric',offer.id,'loot:LT001'),{discarded:'LT001'});
+  assert.deepEqual(restored.inventory.Aldric.map(({id,qty})=>[id,qty]),[['LT001',1],['LT002',1],['LT079',1],['EQ005',1]]);
+  assert.deepEqual(restored.inventory.Rowan,before.inventory.Rowan);
+  assert.deepEqual(restored.lootDiscard,['LT001']);
+  assert.deepEqual(restored.lootDeck,before.lootDeck);
+  assert.deepEqual(restored[E.beastRewardKey],before[E.beastRewardKey]);
+  assert.equal(E.pendingWolfPackLoss(restored,'Aldric'),null);
+  assert.equal(E.beginWolfPackLoss(restored,'Aldric',source,first),null);
+  assert.match(E.discardWolfPackConsumable(restored,'Aldric',offer.id,'loot:LT001').error,/current Wolf Pack discard/);
+  assert.deepEqual(restored.lootDiscard,['LT001']);
+ }
+});
+
+test('EN004 can discard an exact crafted physical Consumable without spending its use effect',()=>{
+ const encounter=card('EN004'),g=play(fixture(encounter),pending(encounter,1)).game;
+ const [source]=g.tiles['0,0'].enemies;
+ g.inventory.Aldric=['LT192','LT193','LT194'].map(id=>({id,key:'loot:'+id,kind:'loot',qty:1}));
+ const offered=E.wolfPackConsumables(g,'Aldric');
+ assert.deepEqual(offered.map(({name})=>name),['Owlbear Fletching Bundle','Goblinbane Oil','Warg-Hunter Salve']);
+ S.heroDamage(g,'Aldric',g.hp);
+ const current=E.beginWolfPackLoss(g,'Aldric',source,{hpBefore:1,hitId:'wolf/crafted'});
+ assert.deepEqual(E.discardWolfPackConsumable(g,'Aldric',current.id,offered[2].id),{discarded:'LT194'});
+ assert.deepEqual(g.inventory.Aldric.map(({id})=>id),['LT192','LT193']);
+ assert.deepEqual(g.lootDiscard,['LT194']);
+ assert.equal(g.wargHunterSalve1061,undefined);
+});
+
+test('EN004 recognizes an older active physical Wolf token and offers nothing without a carried Consumable',()=>{
+ const encounter=card('EN004'),g=play(fixture(encounter),pending(encounter,1)).game;
+ const [source]=g.tiles['0,0'].enemies;
+ delete g[E.beastRewardKey];
+ S.heroDamage(g,'Aldric',g.hp);
+ const hit={hpBefore:1,hitId:'older-wolf/first'};
+ assert.equal(E.beginWolfPackLoss(g,'Aldric',{...source,encounterToken:'different physical card'},hit),null);
+ const offer=E.beginWolfPackLoss(g,'Aldric',source,hit);
+ assert.equal(offer?.pack,g.activeEncounter320.token);
+ const other=play(fixture(encounter),pending(encounter,1)).game;
+ other.inventory.Aldric=[{key:'loot:LT079',kind:'loot',id:'LT079',qty:1}];
+ S.heroDamage(other,'Aldric',other.hp);
+ assert.equal(E.beginWolfPackLoss(other,'Aldric',other.tiles['0,0'].enemies[0],hit),null);
+ assert.deepEqual(other.lootDiscard??[],[]);
 });
 
 test('Wolf Pack ignores unmatched Forest and Any stock even if no Wolf trophy remains',()=>{
@@ -2015,3 +2085,69 @@ for(const {id,terrain,flag,marker} of [
   }
  });
 }
+
+test('EN085 uses the exact four printed rosters and adjusts only Standard allies',()=>{
+ const herald=card('EN085'),terrain=require('../public/merchant-terrain-rules-33627.js');
+ const rosters=[
+  [1,['E104'],null],[3,['E104','E088'],'E088'],[5,['E104','E090'],'E090'],[7,['E104','E092'],null],
+ ];
+ for(const [severity,printed,ordinary] of rosters)for(const size of [1,2,3,4]){
+  const g=fixture(herald);
+  if(size===1)g.partyHeroes.splice(1);
+  for(const h of ['Mira','Elara'].slice(0,Math.max(0,size-2))){
+   g.partyHeroes.push(h);g.heroRuntimeStates[h]={x:0,y:0,hp:8};
+  }
+  Object.assign(g.tiles['0,0'],{id:'L173',name:'Wreckers’ Beach',terrain:'Coast',revealed:true});
+  g.encDeck=[];
+  const p=pending(herald,severity),out=E.resolve(g,p,{},env);
+  assert.equal(out.error,undefined);
+  const expected=ordinary?['E104',...Array(size-1).fill(ordinary)]:printed;
+  assert.deepEqual(out.game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),expected);
+  assert.equal(out.game.gold,g.gold);
+  assert.deepEqual(out.game.encDiscard,[]);
+  assert.deepEqual(out.game.tiles['1,0'].enemies,[]);
+  for(const enemy of out.game.tiles['0,0'].enemies)assert.equal(enemy.encounterToken,out.game.activeEncounter320.token);
+  assert.deepEqual(E.beastRewardOffers(out.game,'Aldric'),[]);
+ }
+ assert.equal(terrain.eligibleEncounterIndex([herald],{terrain:'Sea',traits:['Storm']}),0);
+ assert.equal(terrain.eligibleEncounterIndex([herald],{terrain:'Coast'}),0);
+ assert.equal(terrain.eligibleEncounterIndex([herald],{terrain:'Dock',traits:['Storm Coast']}),-1);
+});
+
+test('EN085 holds its physical card for the owner’s choice after every confirmed defeat',()=>{
+ const W=require('../public/enemy-world-v1074.js'),herald={...card('EN085'),uid:'physical-tempest-herald'};
+ const game=fixture(herald);game.lootDeck=['LT179','LT055','LT001'];
+ Object.assign(game.tiles['0,0'],{id:'L173',name:'Wreckers’ Beach',terrain:'Coast',revealed:true});
+ const out=E.resolve(game,pending(herald,3),{},env);
+ assert.equal(out.error,undefined);
+ const g=out.game,rows=g.tiles['0,0'].enemies;
+ W.damageEnemy(g,rows[0],80,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,damageType:'Physical'});
+ assert.deepEqual(E.settleBeastRewards(g),[]);
+ assert.deepEqual(E.beastRewardOffers(g,'Aldric'),[]);
+ const escaped=structuredClone(g);
+ escaped.tiles['0,0'].enemies.pop();
+ E.settleBeastRewards(escaped);
+ assert.equal(escaped.gold,game.gold);
+ assert.deepEqual(E.beastRewardOffers(escaped,'Aldric'),[]);
+ assert.deepEqual(escaped.encDiscard,[herald]);
+ W.damageEnemy(g,rows[1],80,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,damageType:'Physical'});
+ E.settleBeastRewards(g);
+ const [offer]=E.beastRewardOffers(g,'Aldric');
+ assert.deepEqual({...offer,id:null},{id:null,name:'Tempest Herald',gold:45,loot:true});
+ assert.deepEqual(E.beastRewardOffers(g,'Rowan'),[]);
+ assert.equal(g.gold,game.gold);
+ assert.deepEqual(g.encDiscard,[]);
+ const claim={receipt:offer.id,choice:'loot'};
+ assert.ok(E.claimBeastReward(g,'Rowan',claim).error);
+ const gold=structuredClone(g);gold.lootDeck=['LT179','LT055'];
+ assert.equal(E.beastRewardOffers(gold,'Aldric')[0].loot,false);
+ assert.ok(E.claimBeastReward(gold,'Aldric',claim).error);
+ assert.equal(E.claimBeastReward(gold,'Aldric',{...claim,choice:'gold'}).beastReward.gold,45);
+ assert.equal(gold.gold,game.gold+45);
+ assert.deepEqual(gold.encDiscard,[herald]);
+ assert.deepEqual(E.claimBeastReward(g,'Aldric',claim,{random:()=>0}).beastReward.lootIds,['LT001']);
+ assert.deepEqual(g.lootDeck,['LT179','LT055']);
+ assert.equal(g.inventory.Aldric[0].qty,3);
+ assert.deepEqual(g.encDiscard,[herald]);
+ assert.ok(E.claimBeastReward(g,'Aldric',{...claim,choice:'gold'}).error);
+});

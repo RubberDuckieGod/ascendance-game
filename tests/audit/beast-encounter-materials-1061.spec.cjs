@@ -23,16 +23,16 @@ test.afterAll(async()=>{
 });
 
 
-async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q003',prior=null,actions=3}={}){
+async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q003',prior=null,actions=3,soloParty=['Aldric']}={}){
  page.on('dialog',dialog=>dialog.accept('1'));
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready?.()&&window.ascQuestTransition33626?.ready?.());
- await page.evaluate(stageBeastEncounter,{id,severity,loot,carried,weapon,quest,prior,actions});
+ await page.evaluate(stageBeastEncounter,{id,severity,loot,carried,weapon,quest,prior,actions,soloParty});
  await enterBeastEncounter(page,id);
 }
 
-function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false,actions=3}){
-  init(quest,hosted?['Aldric','Lyra']:['Aldric']);
+function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false,actions=3,soloParty=['Aldric']}){
+  init(quest,hosted?['Aldric','Lyra']:soloParty);
   const locationId=id==='EN007'?'L047':'L001',source=g.pool.find(tile=>tile.id===locationId);
   const printed=structuredClone(ENCS.find(card=>card.id===id));
   if(!source||!printed)throw Error('Expected the printed Encounter Location and card.');
@@ -526,6 +526,57 @@ test('Wolf Pack naturally awards one stocked Wolf Fang after the second actual W
  await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
  expect(await held(page,'LT080')).toBe(1);
  expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084']);
+});
+
+test('EN004 solo Wolf defeat waits for Aldric to discard one named physical Consumable',async({page},info)=>{
+ await openEncounter(page,'EN004',1,['LT080'],[['LT001',2],['LT002',1],['LT079',1]],null,{soloParty:['Aldric','Lyra']});
+ const firstVisit=page.locator('#firstVisitDialog1061');
+ if(await firstVisit.isVisible())await firstVisit.getByRole('button',{name:'Decline this feature'}).click();
+ await page.evaluate(()=>{
+  const [wolf]=g.tiles['1,0'].enemies;
+  const [pack]=Object.values(g.beastEncounterRewards1061);
+  if(wolf.workbookId!=='E020'||!pack.enemyIds.includes(wolf.roomEnemyId3301))throw Error('The actual physical Wolf Pack must be active.');
+  g.hp=1;Object.assign(g.lyra,{...heroPos('Aldric'),actions:0});
+  g.equipped.Aldric.Armor=null;g.equipped.Aldric.Shield=null;
+  g.heroDiscard.push(...g.heroHand.splice(0));g.lyraDiscard.push(...g.lyraHand.splice(0));
+  g.passedHeroes32521={Lyra:true};
+  Math.random=()=>0.25;
+  render();
+ });
+ const state=()=>page.evaluate(()=>({hp:g.hp,round:g.round,fate:g.campaign.heroFates.Aldric?.status??null,stock:g.lootDeck,
+  held:g.inventory.Aldric.map(({id,qty})=>[id,qty]),discard:g.lootDiscard,
+  loss:Object.values(g.wolfPackDefeatLosses1061?.rows||{}),
+  log:g.adventureLog.filter(line=>/^Wolf Pack: .* discards /.test(line)),
+  parry:g.adventureLog.find(line=>/^Iron Longsword — Parry:/.test(line))??null}));
+ const fresh=await state();
+ expect(fresh).toMatchObject({hp:1,stock:['LT080'],held:[['LT001',2],['LT002',1],['LT079',1]],discard:[],loss:[]});
+ await expect(page.locator('#pass32521')).toBeEnabled();
+ await page.locator('#pass32521').click();
+ const defense=page.locator('#reactionOverlay');
+ await expect(defense).toContainText('Wolf is attacking Aldric');
+ await expect(defense).toContainText('Roll 2 + Attack 3 − Armor 3 = 2 damage.');
+ await defense.getByRole('button',{name:'Decline',exact:true}).click();
+ const picker=page.getByRole('dialog',{name:'Wolf Pack — Discard a Consumable',exact:true});
+ await expect.poll(async()=>(await state()).hp).toBe(0);
+ await expect(picker).toBeVisible();
+ await expect(picker.getByRole('button')).toHaveCount(2);
+ await expect(picker.getByRole('button',{name:'Healing Potion',exact:true})).toBeEnabled();
+ await page.keyboard.press('Escape');
+ await expect(picker).toBeVisible();
+ const offered=await state();
+ expect(offered).toMatchObject({hp:0,fate:'Downed',round:fresh.round,held:fresh.held,discard:[],loss:[{hero:'Aldric',stage:'pending'}],
+  parry:'Iron Longsword — Parry: reduced melee Attack damage by 1.'});
+ await picker.getByRole('button',{name:'Minor Healing Potion',exact:true}).click();
+ await expect.poll(async()=>(await state()).round).toBe(fresh.round+1);
+ const settled=await state();
+ expect(settled).toMatchObject({hp:0,fate:'Downed',held:[['LT001',1],['LT002',1],['LT079',1]],stock:fresh.stock,
+  discard:['LT001'],loss:[{id:offered.loss[0].id,hero:'Aldric',stage:'resolved',itemId:'LT001'}],
+  log:['Wolf Pack: Aldric discards Minor Healing Potion before recovering.']});
+ const saved=await page.evaluate(()=>buildSaveFile('Wolf Pack discard completed'));
+ await page.evaluate(save=>{lobbyClose();applyLoadedSave(save)},saved);
+ expect(await state()).toEqual(settled);
+ await expect(picker).toHaveCount(0);
+ await info.attach('EN004 physical Wolf defeat and chosen carried Consumable',{contentType:'application/json',body:JSON.stringify({fresh,offered,settled})});
 });
 
 test('LT078 solo defeats the actual Elite Beastmaster and receives one source-matched Captain Crest',async({page},info)=>{
