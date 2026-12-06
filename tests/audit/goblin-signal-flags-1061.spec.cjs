@@ -1663,11 +1663,16 @@ for(const online of [false,true])signalTest(`EN026 Chieftain's Scouts clears a p
  }finally{await actorContext.close();if(peerContext)await peerContext.close()}
 });
 
-for(const online of [false,true]){
- signalTest(`SD081 reduces the next fixed First Visit Encounter in ${online?'a room':'solo'}`,async({page,browser,server},info)=>{
+for(const schedule of [
+ {id:'SD081',name:'Village Scout',location:'L001',field:'villageScout1061',receipt:'villageScoutReduction1061'},
+ {id:'SD042',name:'Goblin Patrol Schedule',location:'L006',quest:'Q004',event:'WE002',
+  field:'goblinPatrolSchedule1061',receipt:'goblinPatrolScheduleReduction1061'},
+])for(const online of [false,true]){
+ signalTest(`${schedule.id} reduces the next fixed First Visit Encounter in ${online?'a room':'solo'}`,async({page,browser,server},info)=>{
   const errors=[];
   await open(page,server.url,errors);
-  const initial=await seed(page,{search:'SD081',online,location:'L001',fixed:3,villageTrail:true});
+  const initial=await seed(page,{search:schedule.id,online,location:schedule.location,quest:schedule.quest,event:schedule.event,
+   fixed:3,villageTrail:true});
   const peer=online?await browser.newPage():null;
   try{
    if(peer){
@@ -1677,33 +1682,37 @@ for(const online of [false,true]){
     await join(peer,'Rowan');
     await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
    }
-   await drawSearch(page,'SD081','Village Scout');
+   const before=await page.evaluate(()=>runtimeHeroState('Garruk').actions);
+   await drawSearch(page,schedule.id,schedule.name);
    await page.locator('#resolveSearch').click();
-   await page.waitForFunction(()=>!pSearch&&ascPartyResourceExtras1058.villageScoutCount(g)===1);
+   await page.waitForFunction(id=>!pSearch&&ascPartyResourceExtras1058.travelReductionCount(g,id)===1,schedule.id);
    const armed=peer?(await canonical(peer)).game:await page.evaluate(()=>g);
-   expect(armed.villageScout1061).toMatchObject({round:10,count:1});
+   expect(armed[schedule.field]).toMatchObject({round:10,count:1});
+   expect(armed.heroRuntimeStates.Garruk.actions).toBe(before-1);
    expect(armed.tiles['0,0'].searchCount).toBe(1);
+   if(schedule.id==='SD042')expect(armed.partySearchDiscard1058.map(card=>card.id)).toEqual(['SD042']);
    await page.evaluate(()=>runtimeHeroMove(1,0));
    await encounterPending(page);
-   const pending=await page.evaluate(()=>({location:runtimeHeroState('Garruk').x,card:pEnc.card.id,source:pEnc.source,
+   const pending=await page.evaluate(({id,receipt})=>({location:runtimeHeroState('Garruk').x,card:pEnc.card.id,source:pEnc.source,
     mode:pEnc.severityMode,base:pEnc.baseRoll,world:pEnc.worldModifier,fixed:pEnc.fixedSeverity,severity:pEnc.severity,
-    reduction:pEnc.villageScoutReduction1061,count:ascPartyResourceExtras1058.villageScoutCount(g)}));
+    reduction:pEnc[receipt],count:ascPartyResourceExtras1058.travelReductionCount(g,id)}),schedule);
    expect(pending).toEqual({location:1,card:'EN030',source:'First Visit',mode:'fixed',base:null,world:0,
     fixed:3,severity:2,reduction:1,count:0});
-   await expect(page.locator('#severity')).toContainText('Village Scout −1 Severity');
+   await expect(page.locator('#severity')).toContainText(`${schedule.name} −1 Severity`);
    if(peer){
     const state=await canonical(peer);
-    expect(state.game.villageScout1061).toBeUndefined();
+    expect(state.game[schedule.field]).toBeUndefined();
     expect(state.explorationAuthority3305.pendingByHero.Garruk).toMatchObject({
-     severityMode:'fixed',baseRoll:null,fixedSeverity:3,severity:2,villageScoutReduction1061:1});
+     severityMode:'fixed',baseRoll:null,fixedSeverity:3,severity:2,[schedule.receipt]:1});
    }
    await page.locator('#resolveEnc').click();
    await page.waitForFunction(()=>!pEnc&&g.tiles['1,0'].visited);
    const closed=peer?(await canonical(peer)).game:await page.evaluate(()=>g);
    expect(closed.encDiscard.map(card=>card.id)).toEqual(['EN030']);
    expect(closed.tiles['1,0'].visited).toBe(true);
-   await info.attach('village-scout-native',{contentType:'application/json',
-    body:JSON.stringify({online,armed:armed.villageScout1061,pending,discard:closed.encDiscard.map(card=>card.id)})});
+   await info.attach(schedule.id==='SD081'?'village-scout-native':'goblin-patrol-schedule-native',{contentType:'application/json',
+    body:JSON.stringify({online,round:armed.round,location:armed.tiles['0,0'].id,actions:[before,armed.heroRuntimeStates.Garruk.actions],
+     armed:armed[schedule.field],pending,discard:closed.encDiscard.map(card=>card.id)})});
    expect(errors).toEqual([]);
   }finally{if(peer)await peer.close()}
  });

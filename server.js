@@ -7303,7 +7303,7 @@ function preserveSnares33622(r,incoming,phaseResult=false,freshAttempt=false,wea
  enemyWorld1074.preserveMilitiaSpearBrace(old,next,{phaseResult,freshAttempt});
  enemyWorld1074.preserveCloseGuard(old,next,{phaseResult,freshAttempt});
  enemyWorld1074.preserveArcLightningChoices(old,next,{freshAttempt});
- C1058.preserveVillageScout(old,next,freshAttempt);
+ C1058.preserveTravelReductions(old,next,freshAttempt);
  snares33622.reconcilePieces(next);locationQuest33627.preserve(old,next,{phaseResult,freshAttempt,weatheredFogPhase});encounterCompletion33627.preserve(old,next,{freshAttempt});if(!phaseResult)encounterGold1065.preserve(old,next,freshAttempt);return preserveBlightPatches33624(r,incoming,phaseResult);
 }
 function preserveBlightPatches33624(r,incoming,phaseResult=false){
@@ -8562,7 +8562,7 @@ function recoverScoutClaim1061(r,hero,oldClaim,newClaim){
 }
 function clearFreshScoutSeed1061(state){
  preparedAmbush1061.preserve(null,state.game,true);
- C1058.preserveVillageScout(null,state.game,true);
+ C1058.preserveTravelReductions(null,state.game,true);
  enemyWorld1074.preserveMilitiaSpearBrace(null,state.game,{freshAttempt:true});
  enemyWorld1074.preserveCloseGuard(null,state.game,{freshAttempt:true});
  enemyWorld1074.preserveArcLightningChoices(null,state.game,{freshAttempt:true});
@@ -8874,6 +8874,7 @@ function drawSearch3305(r,hero,cmd){
    (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
    (!C1058.handlesSearchCondition(card.id)||C1058.searchConditionEligible(card.id,site))&&
    (!C1058.handlesSearchInspection(card.id)||C1058.searchInspectionEligible(card.id,site))&&
+   (card.id!=='SD042'||C1058.patrolScheduleEligible(site))&&
    (card.id!=='SD098'||beaconInstructionsEligible3305(site))&&
    (card.id!=='SD091'||prisonerMessageEligible3305(site))&&
    (card.id!=='SD096'||hiddenPrisonSearchEligible3305(site))&&
@@ -8901,6 +8902,7 @@ function drawSearch3305(r,hero,cmd){
      (!searchRecovery1061.handles(id)||(local||id==='SD039'&&ruinsRevealSearch)&&searchRecovery1061.eligible(id,tile))&&
      (!C1058.handlesSearchCondition(id)||(local||ruinsRevealSearch)&&C1058.searchConditionEligible(id,tile))&&
      (!C1058.handlesSearchInspection(id)||(local||ruinsRevealSearch)&&C1058.searchInspectionEligible(id,tile))&&
+     (id!=='SD042'||local&&C1058.patrolScheduleEligible(tile))&&
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
      (id!=='SD091'||local&&prisonerMessageEligible3305(tile))&&
      (id!=='SD096'||local&&hiddenPrisonSearchEligible3305(tile))&&
@@ -9250,12 +9252,14 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const goblinTrap=!cancel&&!manifest&&searchId==='SD050';
  const paysBeforeTravel=paysSearchGold&&searchGoldRewards1061.beforeTravel(searchId);
  const villageScout=!cancel&&!manifest&&searchId==='SD081';
- if(villageScout){
+ const patrolSchedule=!cancel&&!manifest&&searchId==='SD042';
+ if(villageScout||patrolSchedule){
   const position=statusRules33627.position(g,hero);
+  const eligible=villageScout?C1058.eligible({elig:['Any Outdoor']},searchSite):C1058.patrolScheduleEligible(searchSite);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
-     !C1058.eligible({elig:['Any Outdoor']},searchSite)||tile.revealed===false||tile.unrevealed||tile.faceDown||
+     !eligible||tile.revealed===false||tile.unrevealed||tile.faceDown||
      !p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)){
-   return {error:'Resolve Village Scout at its eligible Outdoor Location.'};
+   return {error:villageScout?'Resolve Village Scout at its eligible Outdoor Location.':'Resolve Goblin Patrol Schedule at its eligible Location.'};
   }
  }
  const inscription=!cancel&&!manifest&&searchId==='SD095';
@@ -9406,7 +9410,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD039'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -9477,6 +9481,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(weatheredMap?{weatheredMapStage1061:'done'}:{}),
   ...(hunterResult?{woundedHunter1061:hunterResult,fullStateChanged:true,...(hunterResult.paid?{resourceChanged:true}:{})}:{}),
   ...(villageScout?{villageScout1061:C1058.grantVillageScout(g),fullStateChanged:true}:{}),
+  ...(patrolSchedule?{goblinPatrolSchedule1061:C1058.grantTravelReduction(g,'SD042'),fullStateChanged:true}:{}),
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
   ...(bonesGuard.length?{scatteredBones1061:bonesGuard,heroChanged:true,fullStateChanged:true}:{}),
   ...(inscriptionReward?{oldKingdomInscription1061:inscriptionReward,heroChanged:true,fullStateChanged:true}:{}),
@@ -9598,20 +9603,22 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  if(encounterEffects1070.protectedHazard(card.id)&&actor&&!firstVisitTileKey)Object.assign(origin,{x:actor.x,y:actor.y,hero});
  const fixedSearchModifier=Number(searchId==='SD071'||searchId==='SD075')-Number(searchId==='SD066');
  const villageScoutReduction=C1058.takeVillageScout(g);
+ const patrolScheduleReduction=C1058.takeTravelReduction(g,'SD042');
  const severity=C1058.reduceVillageScoutSeverity(
   (fixed===null?Math.max(1,base+mod):Math.max(1,fixed+fixedSearchModifier))+regionalPressure+(ambush?.modifier||0),
-  villageScoutReduction);
+  villageScoutReduction+patrolScheduleReduction);
  const text=severity<=2?card.a:severity<=4?card.b:severity<=6?card.c:card.d;
  const mechanics=mechanics33621.state(g);mechanics.encounterSerial=Number(mechanics.encounterSerial||0)+1;
  const pending={kind:'encounter',hero,effectSeed1070:crypto.randomBytes(12).toString('hex'),encounterSerial33621:mechanics.encounterSerial,round:Number(g.round||1),card:clone3301(card),source,origin,severity,baseRoll:base,worldModifier:mod,fixedSeverity:fixed,severityMode:fixed===null?'rolled':'fixed',text};
  if(villageScoutReduction)pending.villageScoutReduction1061=villageScoutReduction;
+ if(patrolScheduleReduction)pending.goblinPatrolScheduleReduction1061=patrolScheduleReduction;
  if(searchId===goblinSignal1061.searchCardId)pending[goblinSignal1061.pendingKey]=goblinSignal1061.stamp(g,searchPending);
  if(searchId==='SD074')pending.enemyScouts1061={owner:hero,decision:null};
  searchTravelGold1061.link(g,pending,searchId);
  if(ambush)pending.ambush1061=ambush;
  if(regionalPressure)pending.regionalPressure1070=regionalPressure;
  if(firstVisitTileKey){pending.firstVisitTileKey=firstVisitTileKey;if(g.healingEntries33627?.[hero]?.firstVisit1063)pending.firstVisit1063=true;firstVisit1061.entry(g,firstVisitTileKey,hero,{waiting:true,roomEntry:true});if(forced!=null)delete g.forceNextEncounterSeverity320;}
- r.explorePending3305[hero]=pending;return {changed:true,pending:clone3301(pending),...(quietRoadBonus||villageScoutReduction?{fullStateChanged:true}:{})};
+ r.explorePending3305[hero]=pending;return {changed:true,pending:clone3301(pending),...(quietRoadBonus||villageScoutReduction||patrolScheduleReduction?{fullStateChanged:true}:{})};
 }
 function truePaths33621(r,hero,cmd){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];
@@ -9620,7 +9627,7 @@ function truePaths33621(r,hero,cmd){
  if(p.enemyScouts1061?.decision)return {error:'Enemy Scouts has finalized this Encounter Severity.'};
  if(cmd.op==='ENCOUNTER_REROLL'){if(p.truePaths33621)return {error:'True Paths was already used for this Encounter.'};p.truePaths33621={original:p.baseRoll,reroll:crypto.randomInt(1,7),chosen:null};return {changed:true,pending:clone3301(p)}}
  const offer=p.truePaths33621;if(!offer||offer.chosen!==null||!['original','reroll'].includes(cmd.keep))return {error:'Choose an offered True Paths roll once.'};
- offer.chosen=cmd.keep;p.baseRoll=offer[cmd.keep];p.severity=C1058.reduceVillageScoutSeverity(Math.max(1,p.baseRoll+p.worldModifier)+(p.ambush1061?.modifier||0)+encounterEffects1070.pressureModifier(p),p.villageScoutReduction1061);p.text=p.severity<=2?p.card.a:p.severity<=4?p.card.b:p.severity<=6?p.card.c:p.card.d;return {changed:true,pending:clone3301(p)};
+ offer.chosen=cmd.keep;p.baseRoll=offer[cmd.keep];p.severity=C1058.reduceVillageScoutSeverity(Math.max(1,p.baseRoll+p.worldModifier)+(p.ambush1061?.modifier||0)+encounterEffects1070.pressureModifier(p),C1058.travelReductionTotal(p));p.text=p.severity<=2?p.card.a:p.severity<=4?p.card.b:p.severity<=6?p.card.c:p.card.d;return {changed:true,pending:clone3301(p)};
 }
 function blightGarrukContext1061(r,actor,choice){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[actor],t=ensureTurnAuthority3300(r);
@@ -12969,7 +12976,7 @@ wss.on('connection',ws=>{
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
-    ['SD004','SD005','SD006',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD005','SD006',searchShortcut1061.cardId,'SD042','SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
@@ -13013,8 +13020,10 @@ wss.on('connection',ws=>{
    const scoutPatrolTransaction=op==='ENCOUNTER_RESOLVE'&&scoutPatrol1061.handles(pending?.card?.id);
    if(scoutPatrolTransaction&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current Scout Patrol.');return;}
    const scoutPatrolRoll=scoutPatrol1061.rollBonus(g)>0&&['ENCOUNTER_DRAW','SEARCH_RESOLVE'].includes(op);
-   const villageScoutDraw=C1058.villageScoutCount(g)>0&&['ENCOUNTER_DRAW','SEARCH_RESOLVE','ENCOUNTER_RESOLVE'].includes(op);
-   const explorationBaseline=(debrisTransaction||villageScoutDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||q004Placement||lookoutPlacement||crossingFollowUp||crossingFollowUpOwned||undertowContinue||suppressedFirstVisit||explicitEncounterDraw||explicitEncounterResolve||scoutTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||poisonousSporesTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||hoardTransaction||beastTransaction||compassTransaction||relicPlacement||tomeChoice||sacredForgePlacement||oakTransaction||lavaPlacement||blightReactionTransaction||riteTransaction||quietRoadTransaction||hiddenTrailTransaction)&&scoutRoomBaseline1061(r);
+   const encounterDrawStep=['ENCOUNTER_DRAW','SEARCH_RESOLVE','ENCOUNTER_RESOLVE'].includes(op);
+   const villageScoutDraw=encounterDrawStep&&C1058.villageScoutCount(g)>0;
+   const patrolScheduleDraw=encounterDrawStep&&C1058.travelReductionCount(g,'SD042')>0;
+   const explorationBaseline=(debrisTransaction||villageScoutDraw||patrolScheduleDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||q004Placement||lookoutPlacement||crossingFollowUp||crossingFollowUpOwned||undertowContinue||suppressedFirstVisit||explicitEncounterDraw||explicitEncounterResolve||scoutTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||poisonousSporesTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||hoardTransaction||beastTransaction||compassTransaction||relicPlacement||tomeChoice||sacredForgePlacement||oakTransaction||lavaPlacement||blightReactionTransaction||riteTransaction||quietRoadTransaction||hiddenTrailTransaction)&&scoutRoomBaseline1061(r);
    let result;
    if(mapStart){
     if(pending)result={error:'This Hero already has a room-owned prompt pending.'};
@@ -13137,7 +13146,7 @@ wss.on('connection',ws=>{
      }
      partyResourceSources1058.migrate(g);locationQuest33627.markReveal(g,tileKey,hero);const before=partyResources1058.balances(g).evidence,gain=partyResourceSources1058.reveal(g,tile,cmd.resourceChoice1058),extra=C1058.revealExtra(g,tile,cmd.resourceChoice1058),suspicion=C1058.evidenceGain(g,before,'reveal');let spawn=partyResourceSources1058.onRevealQuest(g,tile)+partyResourceSources1058.exposeKiller(g);if(spawn)spawn+=C1058.reinforcement(g,[tile]);if(spawn)ensureEnemyIds3301(g,r);let pending=null;if(extra.searchChoice&&!r.explorePending3305?.[hero]){const offer=C1058.drawTwo(g,hero,tileKey,shuffle3305);if(offer.pending)r.explorePending3305[hero]=pending=offer.pending;}result={changed:true,...(deferredChange?{heroChanged:true}:{}),resourceChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed,combatChanged:spawn>0,fullStateChanged:deferredChange||gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed||spawn>0||['Q015','Q016'].includes(g.campaign?.currentQuest),...(pending?{pending}:{})}}}
    else {reject('Unknown exploration command.');return}
-   if(result?.error){if(debrisTransaction||villageScoutDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||poisonousSporesTransaction||mapTransaction||quietRoadTransaction||hiddenTrailTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||beastTransaction||compassTransaction)Object.assign(r,explorationBaseline);reject(result.error);return}
+   if(result?.error){if(debrisTransaction||villageScoutDraw||patrolScheduleDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||poisonousSporesTransaction||mapTransaction||quietRoadTransaction||hiddenTrailTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||beastTransaction||compassTransaction)Object.assign(r,explorationBaseline);reject(result.error);return}
    const goblinSearchToll=result?.tollPaid&&travelRewardLink?.searchId==='SD065';
    if(searchTravelGoldTransaction&&result?.changed&&!r.explorePending3305[hero]){
     const encounterGame=gameFromRoom3300(r);
@@ -13217,7 +13226,7 @@ wss.on('connection',ws=>{
     if(result?.changed)bumpExplore3305(r);
     if(!saveRoomState(rn,r.latestState)&&explorationBaseline){
      const hazardName=pending?.card?.name||result?.pending?.card?.name||'Regional Hazard';
-     Object.assign(r,explorationBaseline);reject(result?.woundedHunter1061?'The Wounded Hunter choice could not be saved. Try again.':villageScoutDraw||result?.villageScout1061?'The Village Scout step could not be saved. Try again.':debrisTransaction?'The Old Battlefield Search could not be saved. Retry the same step.':enemyScoutsSetup?'The Enemy Scouts Encounter could not be saved. Retry setup.':guardedMerchantTransaction?'The Merchant Under Guard Encounter could not be saved. Retry the same Encounter.':scoutPatrolRoll||scoutPatrolTransaction?'The Scout Patrol step could not be saved. Retry the same Encounter.':searchTravelGoldTransaction?'The Search Encounter could not be saved. Retry the same Encounter.':ledgerTransaction?'The Guildhall or Cathedral step could not be saved. Retry the same action.':undertowContinue?'Undertow could not be saved. Retry the same movement.':suppressedFirstVisit?'The First Visit could not be saved. Retry the same action.':explicitEncounterDraw||explicitEncounterResolve?hazardName+' could not be saved. Retry the same Encounter action.':blightReactionTransaction?'The Blight Reaction could not be saved. Retry the same Encounter.':quietRoadTransaction?'The Quiet Road Encounter could not be saved. Retry the same action.':hiddenTrailTransaction?'The Hidden Trail Encounter could not be saved. Retry the same action.':riteTransaction?'The Ash Druid Rite could not be saved. Retry the same Encounter.':poisonousSporesTransaction?'The Spore Hazard could not be saved. Retry the same action.':cacheTransaction?'The First Visit Encounter could not be saved. Retry the same action.':signalTransaction?'The Goblin Signal Flags step could not be saved. Retry the same action.':ambushSearchTransaction?'The Arrows in the Bark Search could not be saved. Retry the same action.':warPartySearchTransaction?'The Goblin War Party Search could not be saved. Retry the same action.':searchRewardTransaction?'The Search reward could not be saved. Retry the same action.':hoardTransaction?'The Dragonlord’s Hoard reward could not be saved. Retry the same action.':beastTransaction?'The Encounter could not be saved. Retry the same action.':compassTransaction?'The Explorer’s Compass draw could not be saved. Retry the same draw.':tomeChoice||relicPlacement?'The exploration relic action could not be saved. Retry the same action.':sacredForgePlacement?'Forge-Shrine discovery could not be saved. Retry the same placement.':lavaPlacement?'The Lava Vent reveal could not be saved. Retry the same placement.':oakTransaction?'The Ancient Oak effect could not be saved. Retry the same action.':lookoutPlacement?'The Goblin Lookout could not be saved. Retry the same placement.':q004Placement?'The Q004 Location placement could not be saved. Retry the same placement.':mapTransaction?'The Scout Tracking Map step could not be saved. Retry the same action.':'The Scout’s Kit step could not be saved. Retry the same action.');return;
+     Object.assign(r,explorationBaseline);reject(result?.woundedHunter1061?'The Wounded Hunter choice could not be saved. Try again.':patrolScheduleDraw||result?.goblinPatrolSchedule1061?'The Goblin Patrol Schedule step could not be saved. Try again.':villageScoutDraw||result?.villageScout1061?'The Village Scout step could not be saved. Try again.':debrisTransaction?'The Old Battlefield Search could not be saved. Retry the same step.':enemyScoutsSetup?'The Enemy Scouts Encounter could not be saved. Retry setup.':guardedMerchantTransaction?'The Merchant Under Guard Encounter could not be saved. Retry the same Encounter.':scoutPatrolRoll||scoutPatrolTransaction?'The Scout Patrol step could not be saved. Retry the same Encounter.':searchTravelGoldTransaction?'The Search Encounter could not be saved. Retry the same Encounter.':ledgerTransaction?'The Guildhall or Cathedral step could not be saved. Retry the same action.':undertowContinue?'Undertow could not be saved. Retry the same movement.':suppressedFirstVisit?'The First Visit could not be saved. Retry the same action.':explicitEncounterDraw||explicitEncounterResolve?hazardName+' could not be saved. Retry the same Encounter action.':blightReactionTransaction?'The Blight Reaction could not be saved. Retry the same Encounter.':quietRoadTransaction?'The Quiet Road Encounter could not be saved. Retry the same action.':hiddenTrailTransaction?'The Hidden Trail Encounter could not be saved. Retry the same action.':riteTransaction?'The Ash Druid Rite could not be saved. Retry the same Encounter.':poisonousSporesTransaction?'The Spore Hazard could not be saved. Retry the same action.':cacheTransaction?'The First Visit Encounter could not be saved. Retry the same action.':signalTransaction?'The Goblin Signal Flags step could not be saved. Retry the same action.':ambushSearchTransaction?'The Arrows in the Bark Search could not be saved. Retry the same action.':warPartySearchTransaction?'The Goblin War Party Search could not be saved. Retry the same action.':searchRewardTransaction?'The Search reward could not be saved. Retry the same action.':hoardTransaction?'The Dragonlord’s Hoard reward could not be saved. Retry the same action.':beastTransaction?'The Encounter could not be saved. Retry the same action.':compassTransaction?'The Explorer’s Compass draw could not be saved. Retry the same draw.':tomeChoice||relicPlacement?'The exploration relic action could not be saved. Retry the same action.':sacredForgePlacement?'Forge-Shrine discovery could not be saved. Retry the same placement.':lavaPlacement?'The Lava Vent reveal could not be saved. Retry the same placement.':oakTransaction?'The Ancient Oak effect could not be saved. Retry the same action.':lookoutPlacement?'The Goblin Lookout could not be saved. Retry the same placement.':q004Placement?'The Q004 Location placement could not be saved. Retry the same placement.':mapTransaction?'The Scout Tracking Map step could not be saved. Retry the same action.':'The Scout’s Kit step could not be saved. Retry the same action.');return;
     }
    }
    debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result,actions:t?.actions?.[hero]});

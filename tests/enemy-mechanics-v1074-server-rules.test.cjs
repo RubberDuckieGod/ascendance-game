@@ -12775,10 +12775,116 @@ function villageScoutFixture(g){
   searchLimit:2,searchCount:0,enemies:[],revealed:true});
  g.searchDeck=[{id:'SD081',name:'Village Scout',elig:['Any Outdoor']}];
 }
+function patrolScheduleFixture(g,{quest='Q004',event='WE002',id='L006',name='Goblin Lookout',terrain='Forest',trait='Goblin Structure'}={}){
+ villageScoutFixture(g);
+ Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+ Object.assign(g.tiles['0,0'],{id,name,terrain,traits:['Outdoor',trait]});
+ g.searchDeck=[{id:'SD042',name:'Goblin Patrol Schedule',elig:['Goblin Structure','Goblin Camp','Fortress']}];
+}
 const scoutTravel=(client,args={})=>client.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
  source:'Travel',origin:{x:0,y:0},worldModifier:1,...args});
 const settleScoutTravel=(client,pending)=>client.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
  encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:{rest:'decline'}});
+for(const scenario of [
+ {name:'fixed',fixed:3,transactional:true},
+ {name:'minimum',fixed:1,site:{id:'L010',name:'Goblin Encampment',trait:'Goblin Camp'}},
+ {name:'rolled',site:{quest:'Q008',event:'WE003',id:'L020',name:'Goblin Fortress Gate',terrain:'Fortress',trait:'Fortress'}},
+])test(`SD042 paid Goblin Patrol Schedule reduces its next ${scenario.name} Travel draw once`,async t=>{
+ const Scout=require('../public/party-resource-extras-v1058.js');
+ const {a,b,name}=await room('E001',{setup(g){
+  patrolScheduleFixture(g,scenario.site);
+  g.encDeck=[
+   ...(scenario.transactional?[{id:'EN028',name:'Hidden Trail',type:'Respite',fixedSeverity:7,uid:'patrol-schedule-skip'}]:[]),
+   {id:'EN030',name:'Quiet Road',type:'Respite',uid:'patrol-schedule-target',
+    ...(scenario.fixed?{fixedSeverity:scenario.fixed}:{})},
+   {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:3,uid:'patrol-schedule-control'},
+  ];
+ }});
+ const drawTravel=(args={})=>scoutTravel(a,{worldModifier:0,...args});
+ if(scenario.transactional){
+  const trail=await drawTravel();
+  assert.equal(trail.type,'EXPLORATION_COMMAND_ACK',trail.data.reason);
+  assert.equal(trail.data.result.pending.card.uid,'patrol-schedule-skip');
+  assert.equal((await settleScoutTravel(a,trail.data.result.pending)).type,'EXPLORATION_COMMAND_ACK');
+ }
+ const before=(await a.canonical()).data.game;
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD042']});
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ assert.equal(search.data.result.pending.card.id,'SD042');
+ const resolveSearch=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'PATROL-SCHEDULE'});
+ const file=path.join(dir,name+'.json');
+ if(scenario.transactional){
+  assert.equal((await b.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await resolveSearch();
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/Goblin Patrol Schedule step could not be saved/);
+   const held=(await a.canonical()).data;
+   assert.equal(held.explorationAuthority3305.pendingByHero.Lyra.card.id,'SD042');
+   assert.equal(Scout.travelReductionCount(held.game,'SD042'),0);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const resolve=await resolveSearch();
+ assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+ const armed=(await b.canonical()).data.game;
+ assert.equal(armed.lyra.actions,before.lyra.actions-1);
+ assert.equal(armed.tiles['0,0'].searchCount,1);
+ assert.deepEqual(armed.encDeck,before.encDeck);
+ assert.equal((await resolveSearch()).data.duplicate,true);
+ assert.equal(Scout.travelReductionCount(armed,'SD042'),1);
+ assert.deepEqual(armed.partySearchDiscard1058.map(card=>card.id),['SD042']);
+ const nextDraw=()=>drawTravel({id:'PATROL-TRAVEL-ONCE'});
+ if(scenario.transactional){
+  const skipped=await drawTravel();
+  assert.equal(skipped.type,'EXPLORATION_COMMAND_ACK',skipped.data.reason);
+  assert.equal(skipped.data.result.skipped,true);
+  const retained=(await a.canonical()).data.game;
+  assert.equal(Scout.travelReductionCount(retained,'SD042'),1);
+  assert.deepEqual(retained.encDeck,armed.encDeck);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await nextDraw();
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/Goblin Patrol Schedule step could not be saved/);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   assert.equal(Scout.travelReductionCount(saved,'SD042'),1);
+   assert.deepEqual(saved.encDeck,armed.encDeck);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const next=await nextDraw();
+ assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+ const pending=next.data.result.pending;
+ assert.equal(pending.card.uid,'patrol-schedule-target');
+ const incoming=scenario.fixed??Math.max(1,pending.baseRoll+pending.worldModifier);
+ t.diagnostic(JSON.stringify({mode:pending.severityMode,incoming,severity:pending.severity,baseRoll:pending.baseRoll,
+  modifier:pending.worldModifier,scheduleReduction:pending.goblinPatrolScheduleReduction1061??null}));
+ assert.equal(pending.severity,Math.max(1,incoming-1));
+ assert.equal(pending.goblinPatrolScheduleReduction1061,1);
+ assert.equal((await nextDraw()).data.duplicate,true);
+ assert.equal(Scout.travelReductionCount(JSON.parse(fs.readFileSync(file,'utf8')).state.game,'SD042'),0);
+ assert.equal((await settleScoutTravel(a,pending)).type,'EXPLORATION_COMMAND_ACK');
+ const second=await drawTravel(),control=second.data.result.pending;
+ assert.equal(second.type,'EXPLORATION_COMMAND_ACK',second.data.reason);
+ assert.equal(control.card.uid,'patrol-schedule-control');
+ assert.equal(control.severity,3);
+ assert.equal(control.goblinPatrolScheduleReduction1061,undefined);
+});
+test('SD042 cannot be drawn at a Goblin Stronghold merely named a War Camp',async()=>{
+ const Scout=require('../public/party-resource-extras-v1058.js');
+ const {a,b}=await room('E001',{setup(g){
+  patrolScheduleFixture(g,{quest:'Q008',event:'WE003',id:'L019',name:'Goblin War Camp',terrain:'Camp',trait:'Goblin Stronghold'});
+ }});
+ const before=(await a.canonical()).data.game;
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD042']});
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ assert.equal(search.data.result.noEligible,true);
+ const after=(await b.canonical()).data.game;
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.equal(after.tiles['0,0'].searchCount,0);
+ assert.deepEqual(after.searchDeck,before.searchDeck);
+ assert.equal(Scout.travelReductionCount(after,'SD042'),0);
+});
 for(const fixed of [3,1])test(`SD081 spends one scoped reduction on the next fixed Travel Encounter at Severity ${fixed}`,async()=>{
  const Scout=require('../public/party-resource-extras-v1058.js');
  const {a,b,name}=await room('E001',{setup(g){
@@ -12867,25 +12973,30 @@ for(const fixed of [3,1])test(`SD081 spends one scoped reduction on the next fix
  assert.equal((await b.canonical()).data.game.searchNextEncounterMod,0);
 });
 
-test('SD081 expires across a genuine room Round and cannot be reinstated by an old snapshot',async()=>{
+const encounterReducers=[
+ {id:'SD081',field:'villageScout1061',receipt:'villageScoutReduction1061',setup:villageScoutFixture,modifier:1},
+ {id:'SD042',field:'goblinPatrolSchedule1061',receipt:'goblinPatrolScheduleReduction1061',setup:patrolScheduleFixture,modifier:0},
+];
+for(const reducer of encounterReducers)test(
+ `${reducer.id} expires across a genuine room Round and cannot be reinstated by an old snapshot`,async()=>{
  const Scout=require('../public/party-resource-extras-v1058.js');
  const {a,b}=await room('E001',{setup(g){
-  villageScoutFixture(g);
+  reducer.setup(g);
   g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:3}];
  }});
- const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD081']});
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[reducer.id]});
  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
  const resolved=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
  const snapshot=(await a.canonical()).data;
- assert.equal(Scout.villageScoutCount(snapshot.game),1);
+ assert.equal(Scout.travelReductionCount(snapshot.game,reducer.id),1);
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
  const started=a.messages.length;
  assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
  const state=copy((await a.canonical()).data);
- assert.equal(state.game.villageScout1061.round,1);
+ assert.equal(state.game[reducer.field].round,1);
  Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:'Lyra',turnHero:null});
  delete state.game.roomAuthority3300;
  const advanced=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
@@ -12893,38 +13004,38 @@ test('SD081 expires across a genuine room Round and cannot be reinstated by an o
  assert.equal(advanced.type,'ROUND_RESOLVE_ACK',advanced.data.reason);
  const next=(await b.canonical()).data;
  assert.equal(next.game.round,2);
- assert.equal(next.game.villageScout1061,undefined);
- next.game.villageScout1061={...snapshot.game.villageScout1061,round:2};
+ assert.equal(next.game[reducer.field],undefined);
+ next.game[reducer.field]={...snapshot.game[reducer.field],round:2};
  assert.ok(await patch(b,next));
- assert.equal((await a.canonical()).data.game.villageScout1061,undefined);
+ assert.equal((await a.canonical()).data.game[reducer.field],undefined);
  const claimant=next.turnAuthority3300?.turnHero==='Aldric'?b:a;
  const claim=await claimant.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
  assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
- const encounter=await scoutTravel(claimant,{round:2});
+ const encounter=await scoutTravel(claimant,{round:2,worldModifier:reducer.modifier});
  assert.equal(encounter.type,'EXPLORATION_COMMAND_ACK',encounter.data.reason);
  const pending=encounter.data.result.pending;
- assert.deepEqual([pending.severityMode,pending.severity,pending.villageScoutReduction1061],['fixed',3,undefined]);
+ assert.deepEqual([pending.severityMode,pending.severity,pending[reducer.receipt]],['fixed',3,undefined]);
 });
 
-for(const source of ['True Paths','Ancient Wisdom'])test(
- `SD081 preserves the one flat reduction when ${source} replaces the rolled Severity die`,async()=>{
+for(const reducer of encounterReducers)for(const source of reducer.id==='SD081'?['True Paths','Ancient Wisdom']:['True Paths'])test(
+ `${reducer.id} preserves the one flat reduction when ${source} replaces the rolled Severity die`,async()=>{
  const Scout=require('../public/party-resource-extras-v1058.js');
  const {a,b}=await room('E001',{setup(g){
-  villageScoutFixture(g);
+  reducer.setup(g);
   if(source==='True Paths')g.equipped.Lyra.Accessory=['EQ103'];
   else Object.assign(g.tiles['0,0'],{id:'L045',name:'Ancient Oak'});
   g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite'}];
  }});
- const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD081']});
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[reducer.id]});
  assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
  const resolved=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
- const encountered=await scoutTravel(a);
+ const encountered=await scoutTravel(a,{worldModifier:reducer.modifier});
  assert.equal(encountered.type,'EXPLORATION_COMMAND_ACK',encountered.data.reason);
  const initial=encountered.data.result.pending;
- assert.deepEqual([initial.severityMode,initial.fixedSeverity,initial.worldModifier,initial.villageScoutReduction1061],
-  ['rolled',null,1,1]);
- assert.equal(initial.severity,initial.baseRoll);
+ assert.deepEqual([initial.severityMode,initial.fixedSeverity,initial.worldModifier,initial[reducer.receipt]],
+  ['rolled',null,reducer.modifier,1]);
+ assert.equal(initial.severity,Math.max(1,initial.baseRoll+reducer.modifier-1));
  const choice={encounterSerial33621:initial.encounterSerial33621};
  let replaced;
  if(source==='True Paths'){
@@ -12938,9 +13049,9 @@ for(const source of ['True Paths','Ancient Wisdom'])test(
  }
  assert.equal(replaced.type,'EXPLORATION_COMMAND_ACK',replaced.data.reason);
  const pending=replaced.data.result.pending;
- assert.deepEqual([pending.severityMode,pending.worldModifier,pending.villageScoutReduction1061,pending.severity],
-  ['rolled',1,1,pending.baseRoll]);
- assert.equal(Scout.villageScoutCount((await b.canonical()).data.game),0);
+ assert.deepEqual([pending.severityMode,pending.worldModifier,pending[reducer.receipt],pending.severity],
+  ['rolled',reducer.modifier,1,Math.max(1,pending.baseRoll+reducer.modifier-1)]);
+ assert.equal(Scout.travelReductionCount((await b.canonical()).data.game,reducer.id),0);
 });
 
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{

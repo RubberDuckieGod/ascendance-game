@@ -98,27 +98,37 @@ function applySearchCondition(g,id,tileKey,{actor,gain,random,log,turnToken}={})
   return [hero];
  });
 }
-const villageScoutField='villageScout1061';
-function villageScoutCount(g){
- const pending=g?.[villageScoutField];
+const travelReductionFields={SD081:'villageScout1061',SD042:'goblinPatrolSchedule1061'};
+function travelReductionCount(g,id){
+ const pending=g?.[travelReductionFields[id]];
  return pending?.scope===R.scope(g)&&pending.round===Number(g.round)&&Number.isSafeInteger(pending.count)
   ?Math.max(0,pending.count):0;
 }
-function grantVillageScout(g){
- const scout={scope:R.scope(g),round:Number(g.round),count:villageScoutCount(g)+1};
- g[villageScoutField]=scout;
- return scout;
+function grantTravelReduction(g,id){
+ const receipt={scope:R.scope(g),round:Number(g.round),count:travelReductionCount(g,id)+1};
+ g[travelReductionFields[id]]=receipt;
+ return receipt;
 }
-function takeVillageScout(g){
- const count=villageScoutCount(g);
- delete g[villageScoutField];
+function takeTravelReduction(g,id){
+ const count=travelReductionCount(g,id);
+ delete g[travelReductionFields[id]];
  return count;
 }
-function preserveVillageScout(before,next,freshAttempt=false){
- if(!freshAttempt&&villageScoutCount(before)&&R.scope(before)===R.scope(next)&&Number(before.round)===Number(next.round))
-  next[villageScoutField]={...before[villageScoutField]};
- else delete next[villageScoutField];
+function preserveTravelReduction(before,next,id,freshAttempt){
+ const field=travelReductionFields[id];
+ if(!freshAttempt&&travelReductionCount(before,id)&&R.scope(before)===R.scope(next)&&Number(before.round)===Number(next.round))
+  next[field]={...before[field]};
+ else delete next[field];
 }
+const villageScoutCount=g=>travelReductionCount(g,'SD081');
+const grantVillageScout=g=>grantTravelReduction(g,'SD081');
+const takeVillageScout=g=>takeTravelReduction(g,'SD081');
+const preserveVillageScout=(before,next,freshAttempt)=>preserveTravelReduction(before,next,'SD081',freshAttempt);
+function preserveTravelReductions(before,next,freshAttempt){
+ for(const id of Object.keys(travelReductionFields))preserveTravelReduction(before,next,id,freshAttempt);
+}
+const patrolScheduleEligible=tile=>eligible({elig:['Goblin Structure','Goblin Camp','Fortress']},tile);
+const travelReductionTotal=pending=>Number(pending?.villageScoutReduction1061||0)+Number(pending?.goblinPatrolScheduleReduction1061||0);
 function reduceVillageScoutSeverity(severity,count){
  return count?Math.max(1,severity-count):severity;
 }
@@ -274,5 +284,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,searchConditionName,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,searchConditionName,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,preserveTravelReductions,patrolScheduleEligible,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });
