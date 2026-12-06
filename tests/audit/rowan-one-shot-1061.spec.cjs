@@ -29,6 +29,11 @@ async function visit(page){
  });
 }
 const shotChoice=page=>page.getByRole('dialog',{name:'One Shot, One Legend',exact:true});
+async function markQuarry(page,location){
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:/Predator.s Mark/}).click();
+ await page.getByRole('dialog',{name:'Predator’s Mark: choose an Enemy',exact:true})
+  .getByRole('button',{name:`Goblin Champion — ${location}`,exact:true}).click();
+}
 function guardShotDialog(page,messages){
  page.on('dialog',dialog=>{
   if(dialog.message().includes('One Shot, One Legend')){
@@ -107,7 +112,7 @@ for(const online of [false,true])test(`CR183 adds one to the exact Bow on Rowan�
    await rowan.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
   }
   const original=await rowan.evaluate(state);
-  await rowan.locator('#runtimeHeroHand').getByRole('button',{name:/Predator.s Mark/}).click();
+  await markQuarry(rowan,'Guard Position');
   await expect.poll(async()=>(await rowan.evaluate(state)).quarry?.enemyId).toBeTruthy();
   const marked=await rowan.evaluate(state),oracle=await rowan.evaluate(()=>{
    const quarry=ascEnemyWorld1074.find(g,g.rowanQuarry1061.enemyId,false);
@@ -182,7 +187,7 @@ for(const online of [false,true])test(`Rowan’s etched Maul resolves a paid Qua
   }
   const initial=await rowan.evaluate(maulState);
   expect(initial).toMatchObject({actions:3,maul:[],emberCopies:1});
-  await rowan.locator('#runtimeHeroHand').getByRole('button',{name:/Predator.s Mark/}).click();
+  await markQuarry(rowan,'Quarry Approach');
   await expect.poll(async()=>(await rowan.evaluate(maulState)).quarry?.enemyId).toBeTruthy();
   const marked=await rowan.evaluate(maulState);
   expect(marked).toMatchObject({actions:2,health:50,tileKey:'0,0',discard:['one-shot-native-mark']});
