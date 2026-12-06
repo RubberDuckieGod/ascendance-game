@@ -25,6 +25,15 @@ async function askMechanic(h,method,data){
   return canAct(h)&&mechanicChoiceScope(h)===scope?answer:null;
  }finally{mechanicChoiceInFlight=false}
 }
+async function restHero1061(h=controlledHero()){
+ const options=window.ascStatusRules33627.blessedLinksRestOptions1061(G(),h);
+ if(options.length<2)return command('REST',{},h);
+ const chosen=await askMechanic(h,'choose',{title:'Blessed Chain — Blessed Links',
+  message:'Choose one additional harmful Condition to remove as you Rest.',
+  options:options.map(condition=>({id:condition,label:condition})),cancelLabel:'Cancel Rest'});
+ if(!options.includes(chosen))return {cancelled:true};
+ return command('REST',{blessedLinksCondition1061:chosen},h);
+}
 const actionCostLabel=cost=>cost===0?'0 Actions':`${cost} Action${cost===1?'':'s'}`;
 const heroChoice=h=>({id:h,label:heroDisplayName(h),description:`${R.body(G(),h).hp}/${heroMaxHp(h)} HP`});
 async function useRope1061(h,key){
@@ -218,6 +227,21 @@ async function useWorldrootSeed(h,itemKey){
 }
 async function command(op,args={},h=controlledHero()){
  const enemies=window.ascEnemyWorld1074;
+ const cardRules=window.ascHealingSummonsRules33627;
+ if(op===cardRules?.rousingVerseReplyOp1061){
+  if(h!==controlledHero()||!mpCanControl(h))return fail('Answer Rousing Verse from the affected Hero’s view.');
+  if(remote()){
+   if(!roomReady())return fail('Reconnect as the affected Hero to answer Rousing Verse.');
+   const ack=await rpc('MECHANICS_COMMAND',op,args);
+   if(ack.error)return fail(ack.error);
+   render();return ack.result||ack;
+  }
+  const offer=cardRules.currentRousingVerse1061(G());
+  if(boundRoom()||h!=='Cassian'||!offer)return fail('Rousing Verse no longer has a choice.');
+  const result=cardRules.replyRousingVerse1061(G(),offer.recipient,args,{log});
+  if(result.error)return fail(result.error);
+  render();return result;
+ }
  const timeShift=window.ascWandTimeShift1061;
  if(op===timeShift?.op){
   if(!remote()||!roomReady()||!mpCanControl(h)||!timeShift.pending(G(),h))return fail('That Temporal Shift choice has expired.');
@@ -601,7 +625,7 @@ function install(){
  const whisper=equipmentById('EQ044');if(whisper)whisper.ability1='Invisible Death — the first Attack each encounter gains +2 Attack (automatic-hit combat).';
  const repeating=equipmentById('EQ055');if(repeating){repeating.ability1='Rapid Fire — 1 Action: make up to two Weapon Attacks, each dealing -1 Damage.';repeating.ability2='Magazine — three Rapid Fire uses per reload. Reload costs 1 Action.'}
  window.commandBoneServant1059=commandBone1059;
- window.restHero33621=h=>command('REST',{},h||controlledHero());window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
+ window.restHero33621=restHero1061;window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
  window.ascMechanics33621={commandPending:()=>requests.size>0,extraTurnAwaitingReaction1061,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,useWorldTreeHeart,useOwlbearFletching,useGoblinbaneOil,useWargHunterSalve,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,needsWorldheartStance,prepareWorldheartAttack,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};

@@ -164,17 +164,50 @@ test('Hero passive: Elara Level 13 Mercy Unbound draws exactly one actual card f
 });
 
 test('Hero passive: Cassian Level 3 Improved Rousing Verse draws two, discards the selected UID and triggers once per Round',async({page},info)=>{
- await open(page);const prompts=[];page.passiveDialogHandler=dialog=>{prompts.push(dialog.message());return dialog.type()==='prompt'?dialog.accept(/discard/i.test(dialog.message())?'2':'1'):dialog.accept()};
+ await open(page);await page.waitForFunction(()=>window.ascHealingSummons33627);
+ const prompts=[];page.passiveDialogHandler=dialog=>{prompts.push(dialog.message());return dialog.dismiss()};
  const spec={hero:'Cassian',unlock:3,ability:'Improved Rousing Verse',party:['Cassian','Rowan','Asha'],enemyCount:0};
- const actual=await samples(page,spec,()=>{
-  g.round=2;const actor=runtimeHeroState('Cassian'),ally=runtimeHeroState('Rowan'),other=runtimeHeroState('Asha');
-  actor.actions=6;actor.hand=[1,2].map(n=>({...HERO_RUNTIME_CARDS.Cassian.find(c=>c.id==='H008-012'),uid:'verse-support-'+n}));actor.deck=[];actor.discard=[];
-  ally.hand=[{...HERO_RUNTIME_CARDS.Rowan[0],uid:'verse-reserve'}];ally.deck=[1,2,3,4].map(n=>({...HERO_RUNTIME_CARDS.Rowan[0],uid:'verse-draw-'+n}));ally.discard=[];other.hand=[];
-  playExtraCard(actor.hand.find(c=>c.uid==='verse-support-1'));const first={hand:ally.hand.map(c=>c.uid),discard:ally.discard.map(c=>c.uid),deck:ally.deck.map(c=>c.uid),other:other.hand.length};
-  playExtraCard(actor.hand.find(c=>c.uid==='verse-support-2'));return {first,second:{hand:ally.hand.map(c=>c.uid),discard:ally.discard.map(c=>c.uid),deck:ally.deck.map(c=>c.uid),other:other.hand.length},actor:{hand:actor.hand.map(c=>c.uid),discard:actor.discard.map(c=>c.uid),actions:actor.actions}};
- });
- const below={hand:['verse-reserve'],discard:[],deck:['verse-draw-1','verse-draw-2','verse-draw-3','verse-draw-4'],other:0},at={hand:['verse-reserve','verse-draw-2'],discard:['verse-draw-1'],deck:['verse-draw-3','verse-draw-4'],other:0};
- const expected=[{level:2,first:below,second:below},{level:3,first:at,second:at}];await evidence(info,spec,actual,expected);expect(actual.map(value=>({level:value.actualLevel,first:value.first,second:value.second}))).toEqual(expected);for(const sample of actual)expect(sample.actor).toEqual({hand:[],discard:['verse-support-1','verse-support-2'],actions:4});expect(prompts.filter(message=>message.startsWith('Rousing Verse:'))).toHaveLength(2);expect(page.passiveErrors).toEqual([]);
+ const actual=[];
+ for(const [below,level] of [[true,2],[false,3]]){
+  await page.evaluate(({spec,below,prepare})=>{
+   (0,eval)('('+prepare+')')({...spec,below});g.round=2;
+   const actor=runtimeHeroState('Cassian'),ally=runtimeHeroState('Rowan'),other=runtimeHeroState('Asha');
+   actor.actions=6;actor.hand=[1,2].map(n=>({...HERO_RUNTIME_CARDS.Cassian.find(c=>c.id==='H008-012'),uid:'verse-support-'+n}));actor.deck=[];actor.discard=[];
+   const stock=new Map(buildHeroRuntimeDeck('Rowan').map(card=>[card.uid,card]));
+   ally.hand=[stock.get('H005-001-0')];
+   ally.deck=['H005-001-1','H005-002-0','H005-003-0','H005-004-0'].map(uid=>stock.get(uid));ally.discard=[];other.hand=[];render();
+  },{spec,below,prepare:prepare.toString()});
+  const read=()=>page.evaluate(()=>{
+   const actor=runtimeHeroState('Cassian'),ally=runtimeHeroState('Rowan'),other=runtimeHeroState('Asha');
+   return {level:heroLevel('Cassian'),hand:ally.hand.map(c=>c.uid),discard:ally.discard.map(c=>c.uid),deck:ally.deck.map(c=>c.uid),other:other.hand.length,
+    inspired:heroHasCondition('Rowan','Inspired'),actor:{hand:actor.hand.map(c=>c.uid),discard:actor.discard.map(c=>c.uid),actions:actor.actions}};
+  });
+  const song=page.locator('#runtimeHeroHand').getByRole('button',{name:/^Song of Rest\b/}),name=below?'Inspiring Presence':'Improved Rousing Verse';
+  const verse=page.getByRole('dialog',{name:'Rousing Verse: choose another Hero in Cassian’s Location',exact:true});
+  await song.first().click();await expect(verse.getByRole('button',{name:/Asha/})).toBeVisible();
+  await verse.getByRole('button',{name:/Rowan/}).click();
+  await page.getByRole('button',{name:'Answer '+name,exact:true}).click();
+  const draw=page.getByRole('dialog',{name:new RegExp('^'+name+' — Rowan')});
+  if(below)await draw.getByRole('button',{name:'Decline the draw',exact:true}).click();
+  else{
+   await draw.getByRole('button',{name:'Draw 2 cards and discard 1 card',exact:true}).click();
+   const discard=page.getByRole('dialog',{name:'Improved Rousing Verse: choose a card to discard',exact:true});
+   await expect(discard.getByRole('button',{name:"Hunter's Shot · Copy 1",exact:true})).toBeVisible();
+   await expect(discard.getByRole('button',{name:'Quick Shot',exact:true})).toBeVisible();
+   await discard.getByRole('button',{name:"Hunter's Shot · Copy 2",exact:true}).click();
+  }
+  await expect(page.locator('#rousingVerseAnswer1061')).toHaveCount(0);
+  const first=await read();
+  await song.click();await expect(verse).toBeHidden();
+  await expect.poll(async()=>(await read()).actor.discard).toEqual(['verse-support-1','verse-support-2']);
+  const second=await read();
+  const discard=below?[]:['H005-001-1'],expectedHand=below?['H005-001-0']:['H005-001-0','H005-002-0'];
+  const remaining=['H005-003-0','H005-004-0'],deck=below?['H005-001-1','H005-002-0',...remaining]:remaining;
+  const expected={level,hand:expectedHand,discard,deck,other:0,inspired:true};
+  expect(first).toMatchObject(expected);expect(second).toMatchObject(expected);
+  expect(second.actor).toEqual({hand:[],discard:['verse-support-1','verse-support-2'],actions:4});actual.push({first,second});
+ }
+ await evidence(info,spec,actual,{level2:'declined one',level3:'drew two and chose one discard'});expect(prompts).toEqual([]);expect(page.passiveErrors).toEqual([]);
 });
 
 test('Hero passive: Cassian Level 5 Maestro draws only after an Inspired ally resolves an actual Attack, once per Round',async({page},info)=>{

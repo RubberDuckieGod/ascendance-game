@@ -60,7 +60,8 @@ function markers(){
  const finale=R.perfectFinaleReceipt(g,h),crown=g?.equipped?.[h]?.Accessory?.includes('EQ109');
  const restoration=remote()&&R.currentRestoration1061(g),restorationOffer=restoration&&R.restorationOffer1061(g,h);
  const restorationControls=restoration&&(restorationOffer||h==='Elara');
- const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls;
+ const verse=R.currentRousingVerse1061(g),verseAnswer=canAnswerRousingVerse(h,verse);
+ const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||verse&&(verseAnswer||h==='Cassian');
  let panel=document.getElementById('healingSummonActions33627');
  if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
  let finaleControls=finale&&panel?.querySelector('#perfectFinaleControls1061');
@@ -82,6 +83,18 @@ function markers(){
   };
   if(restorationOffer)button('restorationAnswer1061','Choose '+name,()=>answerRestoration1061(h,restorationOffer));
   button('restorationCancel1061','Cancel '+name,()=>cancelRestoration1061(h,restoration.id));
+ }
+ if(panel&&verse&&(verseAnswer||h==='Cassian')){
+  const name=verse.name,recipient=heroDisplayName(verse.recipient),state=document.createElement('span');
+  state.setAttribute('role','status');
+  state.textContent=verseAnswer?`${name}: ${recipient} may answer.`:`${name}: waiting for ${recipient}.`;
+  panel.appendChild(state);
+  if(verseAnswer){
+   const button=document.createElement('button');button.type='button';button.id='rousingVerseAnswer1061';
+   button.textContent=verse.stage==='offer'?`Answer ${name}`:'Choose a card to discard';
+   button.disabled=pending||remote()&&(!mpConnected()||!mpJoinReady);
+   button.onclick=()=>answerRousingVerse(h,verse);panel.appendChild(button);
+  }
  }
  if(panel&&crown&&R.rallyingPresenceState){
   const quote=R.rallyingPresenceState(g,h),button=document.createElement('button');
@@ -262,6 +275,31 @@ async function cancelRestoration1061(h,draftId){
  pending=true;
  try{await globalThis.ascMechanics33621.command('CANCEL_RESTORATION_1061',{draftId},h)}
  finally{pending=false;render()}
+}
+function canAnswerRousingVerse(h,offer){return !!offer&&h===(remote()?offer.recipient:'Cassian')}
+async function answerRousingVerse(h,offer){
+ if(pending||!canAnswerRousingVerse(h,offer))return;
+ pending=true;
+ const makeChoices=stage=>actionChoices(h,()=>{
+  const current=R.currentRousingVerse1061(g);
+  return canAnswerRousingVerse(h,current)&&current.id===offer.id&&current.stage===stage;
+ });
+ let choices=makeChoices(offer.stage);
+ try{
+  if(offer.stage==='offer'){
+   const accept=await choices.confirm(`${offer.name} — ${heroDisplayName(offer.recipient)}`,
+    `Draw ${offer.count} card${offer.count===1?'':'s'} and discard 1 card`,'Decline the draw');
+   const result=await choices.send(R.rousingVerseReplyOp1061,{offerId:offer.id,accept});
+   if(!result?.awaitingDiscard)return;
+   choices=makeChoices('discard');
+  }
+  const hand=heroHand(offer.recipient)||[];
+  const card=await choices.choose(hand,`${offer.name}: choose a card to discard`,held=>{
+   const copies=hand.filter(candidate=>candidate.name===held.name);
+   return copies.length===1?held.name:`${held.name} · Copy ${copies.indexOf(held)+1}`;
+  },true,null);
+  if(card)await choices.send(R.rousingVerseReplyOp1061,{offerId:offer.id,discardUid:card.uid});
+ }finally{choices.close();pending=false;render()}
 }
 let grandInFlight=null;
 function miraDirectDamage(h,q,amount,label,arcCannon,ballista){
@@ -513,6 +551,12 @@ async function playChosenCard(card,h,choices){
   const eligible=R.cleansingSmokeConditions(g,args.targetHero);
   args.condition=await choose(eligible,`Cleansing Smoke: choose a harmful Status Effect to remove from ${heroDisplayName(args.targetHero)}`,status=>status);
   if(!args.condition)return {cancelled:true};
+ }else if(card.id==='H008-012'){
+  const targets=R.rousingVerseTargets1061(g);
+  if(targets.length){
+   args.verseHero=await choose(targets,'Rousing Verse: choose another Hero in Cassian’s Location',heroDisplayName,true,'Keep Card');
+   if(!args.verseHero)return {cancelled:true};
+  }
  }else if(card.id==='H003-012'){
   args.targets=[];
   const remaining=[...options.allies];
@@ -609,9 +653,10 @@ function install(){
   return actionBefore.apply(this,arguments);
  };
  const busyBefore=window.busy;
- window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||busyBefore.apply(this,arguments)};
+ window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||h==='Cassian'&&!!R.currentRousingVerse1061(g)||busyBefore.apply(this,arguments)};
  const passBefore=window.passHero32521;
  window.passHero32521=function(){
+  if(controlledHero()==='Cassian'&&R.currentRousingVerse1061(g)){log('Finish Rousing Verse before ending Cassian’s turn.');return}
   if(R.perfectFinaleReceipt(g,controlledHero())){log('Finish Perfect Finale before ending this Hero’s turn.');return}
   if(moveCardChoicePending(controlledHero())){log('Resolve the current movement card before ending this Hero’s turn.');return}
   return passBefore.apply(this,arguments);

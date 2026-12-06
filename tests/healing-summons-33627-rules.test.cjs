@@ -3,6 +3,58 @@ const assert=require('node:assert/strict');
 const R=require('../public/healing-summons-rules-33627.js');
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
 
+test('Song of Rest and Rousing Verse preserve local healing, pending owner, physical cards, and next-turn Inspired',()=>{
+ const S=require('../public/status-rules-33627.js');
+ for(const rank of [1,2,3]){
+  const g=game(),cards=['song-first','song-second'].map(uid=>({id:'H008-012',uid,cost:1,speed:'Action'}));
+  const cassian={x:0,y:0,hp:5,maxHp:9,actions:3,conditions:[],hand:cards,discard:[]};
+  Object.assign(g,{activeHero:'Cassian',partyHeroes:['Cassian','Aldric','Elara'],levels:{Cassian:rank},
+   heroHand:[{id:'H001-001',uid:'held'}],heroDeck:['top','next','bottom'].map(uid=>({id:'H001-002',uid})),heroDiscard:[]});
+  g.heroRuntimeStates.Cassian=cassian;g.heroRuntimeStates.Elara.x=1;
+  const args={cardId:'H008-012',cardUid:'song-second'};
+  const before=structuredClone(g);
+  for(const verseHero of ['Elara','Cassian',null])assert.match(R.playCard(g,'Cassian',{...args,verseHero}).error,/another living Hero/);
+  assert.deepEqual(g,before);
+  const played=R.playCard(g,'Cassian',{...args,verseHero:'Aldric'});
+  assert.deepEqual(played.healed,[{hero:'Cassian',amount:1},{hero:'Aldric',amount:1}]);
+  assert.deepEqual([cassian.hp,g.hp,g.heroRuntimeStates.Elara.hp,cassian.actions],[6,6,5,2]);
+  assert.equal(cassian.supportInnateRound,1);assert.deepEqual(cassian.discard.map(c=>c.uid),['song-second']);
+  assert.equal(S.has(g,'Inspired'),true);assert.equal(S.has(cassian,'Inspired'),false);
+  if(rank===1)assert.equal(R.currentRousingVerse1061(g),null);
+  else{
+   const offer=R.currentRousingVerse1061(g),accept={offerId:offer.id,accept:true};
+   assert.equal(offer.recipient,'Aldric');assert.equal(offer.count,rank-1);
+   assert.equal(R.hasPending(g,'Cassian'),true);assert.equal(R.hasPending(g,'Aldric'),false);
+   const pending=structuredClone(g);
+   assert.match(R.replyRousingVerse1061(g,'Cassian',accept).error,/affected Hero/);
+   assert.deepEqual(g,pending);
+   const incoming=structuredClone(g);
+   R.preserveRousingVerse1061(null,incoming);assert.equal(R.currentRousingVerse1061(incoming),null);
+   R.preserveRousingVerse1061(g,incoming);assert.deepEqual(R.currentRousingVerse1061(incoming),offer);
+   assert.notEqual(R.currentRousingVerse1061(incoming),offer);
+   if(rank===2){
+    assert.deepEqual(R.replyRousingVerse1061(g,'Aldric',{...accept,accept:false}),{declined:true});
+    assert.deepEqual(g.heroHand.map(c=>c.uid),['held']);
+    assert.deepEqual(g.heroDeck.map(c=>c.uid),['top','next','bottom']);
+   }else{
+    assert.deepEqual(R.replyRousingVerse1061(g,'Aldric',accept),{cardsDrawn:2,awaitingDiscard:'Aldric'});
+    assert.match(R.replyRousingVerse1061(g,'Aldric',{offerId:offer.id,discardUid:'unknown'}).error,/exact physical card/);
+    assert.match(R.replyRousingVerse1061(g,'Aldric',accept).error,/exact physical card/);
+    assert.deepEqual(R.replyRousingVerse1061(g,'Aldric',{offerId:offer.id,discardUid:'next'}),{discarded:'next'});
+    assert.deepEqual(g.heroHand.map(c=>c.uid),['held','top']);assert.deepEqual(g.heroDiscard.map(c=>c.uid),['next']);
+   }
+   assert.equal(R.currentRousingVerse1061(g),null);
+  }
+  assert.deepEqual(R.rousingVerseTargets1061(g),[]);
+  assert.equal(R.playCard(g,'Cassian',{...args,cardUid:'song-first'}).awaitingVerse,null);
+  assert.deepEqual(cassian.discard.map(c=>c.uid),['song-second','song-first']);
+  S.heroStart(g,'Aldric',{token:'aldric-next'});
+  assert.equal(S.has(g,'Inspired'),true);
+  S.heroEnd(g,'Aldric',{token:'aldric-next'});
+  assert.equal(S.has(g,'Inspired'),false);
+ }
+});
+
 function ashaSupportGame(){
  const g=game();
  g.activeHero='Asha';g.partyHeroes=['Asha','Aldric','Rowan','Elara'];
@@ -239,6 +291,178 @@ test('Shepherd: Pilgrim symbol adds the chosen healed ally’s next-damage Armor
  const g=game();g.equipped.Elara={Accessory:['EQ142']};R.playCard(g,'Elara',shepherd('Aldric'));
  assert.equal(g.equipmentLoot33612.steadfastPrayerRound,1);assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612['eq142:round'],1);
 });
+function installLegacyRecoveryHooks(g,S){
+ const vm=require('node:vm'),fs=require('node:fs');
+ const browser={g,ascStatusRules33627:S,ascStatusDefinitions33628:S.definitions,ascHealingSummonsRules33627:R,
+  controlledHero:()=>g.activeHero,partyHeroes:()=>g.partyHeroes,isPartyHero:hero=>g.partyHeroes.includes(hero),
+  heroDefeated:hero=>S.body(g,hero).hp<=0,heroPos:hero=>S.position(g,hero),key:(x,y)=>`${x},${y}`,
+  runtimeHeroState:hero=>S.body(g,hero),heroCurrentHp:hero=>S.body(g,hero).hp,heroMaxHp:hero=>S.maxHp(g,hero),
+  heroHasCondition:(hero,name)=>S.has(S.body(g,hero),name),
+  heroHasEquipped:(hero,id)=>Object.values(g.equipped[hero]??{}).flat().includes(id),
+  healHeroBy(hero,amount){
+   const unit=S.body(g,hero),recovered=S.recoveryAmount(unit,amount,{capacity:S.maxHp(g,hero)-unit.hp,round:g.round,game:g,hero});
+   unit.hp+=recovered;return recovered;
+  },
+  addHeroCondition:(hero,name)=>S.body(g,hero).conditions.push(name),
+  drawCardsForHero:(hero,amount)=>R.draw(g,hero,amount),
+  heroActionCount:hero=>S.body(g,hero).actions,
+  spendHeroActions(hero,amount){S.body(g,hero).actions-=amount},
+  enterHeroLocation(hero,x,y){Object.assign(S.position(g,hero),{x,y})},
+  useConsumable(){},runtimeHeroAttackEnemy(){},log(){},render(){},mpHandleMessage(){},setInterval(){},confirm:()=>false,
+  setTimeout(callback,delay){if(delay===60||delay===180)callback()},
+  document:{readyState:'complete',documentElement:{dataset:{}},querySelector:()=>null},
+ };
+ browser.window=browser;
+ for(const path of ['../public/equipment-loot-parity-33612.js','../public/hero-runtime-parity-3362.js'])
+  vm.runInNewContext(fs.readFileSync(require.resolve(path),'utf8'),browser);
+ return browser;
+}
+function legacyAshaHealing({ability,wearer,equipment='EQ142'}){
+ const S=require('../public/status-rules-33627.js');
+ const g=ashaSupportGame(),asha=S.body(g,'Asha'),rowan=S.body(g,'Rowan'),elara=S.body(g,'Elara');
+ const spiritChorus=ability==='Spirit Chorus';
+ g.partyHeroes=['Elara','Asha','Rowan'];
+ g.activeHero='Elara';
+ g.equipmentLootActingHero33612='Elara';
+ g.levels={Asha:spiritChorus?7:3,Elara:1,Rowan:1};
+ elara.hp=5;
+ if(!spiritChorus)rowan.x=0;
+ g.equipped[wearer]=equipment==='EQ142'?{Accessory:[equipment]}:{Weapon:equipment};
+ return {browser:installLegacyRecoveryHooks(g,S),S,g,asha,rowan};
+}
+for(const ability of ['Ancestral Aid','Spirit Chorus'])test(`EQ142 ${ability} credits Asha rather than the acting Hero in the normal status hooks`,()=>{
+ const {browser,S,g,asha,rowan}=legacyAshaHealing({ability,wearer:'Asha'});
+ browser.addHeroCondition('Rowan','Inspired');
+ assert.equal(rowan.hp,5);
+ assert.equal(S.has(rowan,'Inspired'),true);
+ assert.equal(asha.equipmentLoot33612['eq142:round'],g.round);
+ assert.equal(rowan.equipmentLoot33612.steadfastPrayerRound,g.round);
+ assert.equal(S.currentHealingOwner(g,'Rowan'),undefined);
+ assert.equal(S.heroDamage(g,'Rowan',1),0);
+ assert.equal(S.heroDamage(g,'Rowan',1),1);
+ assert.equal(rowan.hp,4);
+});
+test('Asha-owned legacy recovery neither spends a different wearer’s EQ142 nor replaces the ordinary healer fallback',()=>{
+ const {browser,g,rowan}=legacyAshaHealing({ability:'Ancestral Aid',wearer:'Elara'});
+ browser.addHeroCondition('Rowan','Inspired');
+ assert.equal(rowan.hp,5);
+ assert.equal(rowan.equipmentLoot33612?.steadfastPrayerRound,undefined);
+ assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612?.['eq142:round'],undefined);
+ assert.equal(browser.healHeroBy('Rowan',1,'Elara recovery'),1);
+ assert.equal(rowan.hp,6);
+ assert.equal(rowan.equipmentLoot33612.steadfastPrayerRound,g.round);
+});
+test('Asha-owned recovery uses Asha’s Staff of Renewal for its separate healing rider',()=>{
+ const {browser,S,g,rowan}=legacyAshaHealing({ability:'Ancestral Aid',wearer:'Asha',equipment:'EQ065'});
+ browser.addHeroCondition('Rowan','Inspired');
+ assert.equal(rowan.hp,7);
+ assert.equal(S.currentHealingOwner(g,'Rowan'),undefined);
+});
+
+test('Worldroot Awakening charges one general Action for the exact current Location and only once per Quest',()=>{
+ const g=game();
+ g.activeHero='Thorne';g.partyHeroes.push('Thorne');g.levels={Thorne:12};
+ g.heroRuntimeStates.Thorne={x:1,y:0,hp:7,maxHp:10,actions:3,conditions:[]};
+ g.tiles['1,0'].id='L003';g.tiles['0,0'].id='L001';
+ const request={turnHero:'Thorne',tileKey:'1,0',commandId:'worldroot-first'};
+ for(const [change,args,error] of [
+  [draft=>{draft.levels.Thorne=11},{},/Level 12/],
+  [draft=>{draft.heroRuntimeStates.Thorne.attackOnlyActions=3},{},/general Action/],
+  [draft=>{draft.tiles['1,0'].faceDown=true},{},/revealed Location/],
+  [()=>{},{tileKey:'0,0'},/revealed Location/],
+  [()=>{},{turnHero:'Elara'},/Thorne’s own/],
+  [()=>{},{pending:true},/current effect/],
+ ]){
+  const draft=structuredClone(g);change(draft);const before=structuredClone(draft);
+  assert.match(R.placeWorldrootAwakening(draft,'Thorne',{...request,...args}).error,error);
+  assert.deepEqual(draft,before);
+ }
+ const stale=structuredClone(g);
+ const paid=R.placeWorldrootAwakening(g,'Thorne',request);
+ const receipt=R.worldrootAwakeningReceipt(g);
+ assert.deepEqual(paid,{cost:1,worldroot:receipt,patchChanged:true});
+ assert.deepEqual(receipt,{hero:'Thorne',tileKey:'1,0',tileId:'L003',round:g.round,scope:receipt.scope,commandId:request.commandId});
+ assert.equal(g.heroRuntimeStates.Thorne.actions,2);
+ assert.equal(g.tiles['0,0'].worldroot3362,undefined);
+ assert.deepEqual([g.tiles['1,0'].worldroot3362,g.tiles['1,0'].vineTerrain32526],[true,true]);
+ const paidBoard=structuredClone(g);
+ assert.match(R.placeWorldrootAwakening(g,'Thorne',{...request,commandId:'worldroot-second'}).error,/already used/);
+ assert.deepEqual(g,paidBoard);
+ stale.tiles['0,0'].worldroot3362=true;
+ stale.tiles['0,0'].vineTerrain32526=true;
+ R.preserveWorldrootAwakening(g,stale);
+ assert.deepEqual(R.worldrootAwakeningReceipt(stale),receipt);
+ assert.equal(stale.heroAbilityRuntime3362.quest['Thorne::Worldroot Awakening'],true);
+ assert.equal(stale.tiles['0,0'].worldroot3362,undefined);
+ assert.equal(stale.tiles['0,0'].vineTerrain32526,true);
+ assert.equal(stale.tiles['1,0'].worldroot3362,true);
+ const legacy=structuredClone(g);delete legacy.worldrootAwakening1061;
+ delete legacy.heroAbilityRuntime3362.quest['Thorne::Worldroot Awakening'];
+ const restored=structuredClone(stale);delete restored.tiles['1,0'].worldroot3362;
+ R.preserveWorldrootAwakening(legacy,restored);
+ assert.equal(restored.tiles['1,0'].worldroot3362,true);
+ assert.match(R.placeWorldrootAwakening(restored,'Thorne',request).error,/already used/);
+ R.preserveWorldrootAwakening(g,stale,{freshAttempt:true});
+ assert.equal(R.worldrootAwakeningReceipt(stale),null);
+ assert.equal(stale.tiles['1,0'].worldroot3362,undefined);
+ assert.equal(stale.heroAbilityRuntime3362.quest['Thorne::Worldroot Awakening'],undefined);
+});
+
+test('Five neutral chosen-Hero Reveals heal once without using the revealer’s Symbol or Staff',()=>{
+ const {readFileSync}=require('node:fs'),{runInNewContext}=require('node:vm');
+ const locations=require('../audit/catalog.json').Locations;
+ const reveal=readFileSync(require.resolve('../public/reveal-runtime-33615.js'),'utf8');
+ const ids=['L092','L107','L155','L211','L220'];
+ for(const mode of ['solo','room'])for(const id of ids){
+  const {browser,S,g,rowan}=legacyAshaHealing({ability:'Ancestral Aid',wearer:'Elara'});
+  g.equipped.Elara.Weapon='EQ065';
+  Object.assign(browser,{confirm:()=>true,prompt:()=>String(g.partyHeroes.indexOf('Rowan')+1),heroDisplayName:hero=>hero,
+   ascPartyResourceSources1058:{},resolveLocationReveal:()=>assert.fail('Generic recovery delegated to the legacy resolver')});
+  if(mode==='room')Object.assign(browser,{mpMode:'remote',mpRoom:'LOCATION-RECOVERY'});
+  runInNewContext(reveal,browser);
+  const location=locations.find(row=>row['Card ID']===id);
+  const tile={id,name:location.Location,reveal:location['Reveal Effect']};
+  const context=`${mode} ${id}`;
+  browser.resolveLocationReveal(tile,1,0,'Elara');
+  browser.resolveLocationReveal(tile,1,0,'Elara');
+  assert.equal(tile.revealResolved,true,context);
+  assert.equal(rowan.hp,5,context);
+  assert.equal(rowan.equipmentLoot33612?.steadfastPrayerRound,undefined,context);
+  assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612?.['eq142:round'],undefined,context);
+  assert.equal(S.currentHealingOwner(g,'Rowan'),undefined,context);
+  assert.equal(browser.healHeroBy('Rowan',1,'Elara healing'),1,context);
+  assert.equal(rowan.hp,8,context);
+  assert.equal(rowan.equipmentLoot33612.steadfastPrayerRound,g.round,context);
+  assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612['eq142:round'],g.round,context);
+ }
+});
+
+for(const wearer of ['Thorne','Elara'])test(`EQ142 Worldroot direct movement uses the marker’s Thorne source with the Symbol on ${wearer}`,()=>{
+ const S=require('../public/status-rules-33627.js'),g=ashaSupportGame(),rowan=S.body(g,'Rowan');
+ g.partyHeroes=['Thorne','Elara','Rowan'];
+ g.activeHero='Thorne';
+ g.heroRuntimeStates.Thorne={x:1,y:0,hp:7,maxHp:10,actions:1,conditions:[]};
+ g.levels={Thorne:12,Elara:1,Rowan:1};
+ g.equipped[wearer]={Accessory:['EQ142']};
+ rowan.x=0;
+ const browser=installLegacyRecoveryHooks(g,S);
+ assert.equal(browser.ascHeroRuntime3362.use('Thorne','Worldroot Awakening'),true);
+ assert.equal(g.tiles['1,0'].worldroot3362,true);
+ assert.equal(g.heroRuntimeStates.Thorne.actions,0);
+ g.activeHero='Elara';
+ g.equipmentLootActingHero33612='Elara';
+ browser.enterHeroLocation('Rowan',1,0);
+ assert.equal(rowan.hp,6);
+ const thorne=S.body(g,'Thorne'),elara=S.body(g,'Elara'),expected=wearer==='Thorne'?g.round:undefined;
+ assert.equal(thorne.equipmentLoot33612?.['eq142:round'],expected);
+ assert.equal(rowan.equipmentLoot33612?.steadfastPrayerRound,expected);
+ assert.equal(elara.equipmentLoot33612?.['eq142:round'],undefined);
+ browser.enterHeroLocation('Rowan',0,0);
+ browser.enterHeroLocation('Rowan',1,0);
+ assert.equal(rowan.hp,6);
+ assert.equal(g.tiles['1,0'].worldroot3362,true);
+});
+
 test('EQ142 Steadfast Prayer reduces only the healed ally’s first eligible damage after save',()=>{
  const S=require('../public/status-rules-33627.js');
  const initial=game();initial.equipped.Elara={Accessory:['EQ142']};

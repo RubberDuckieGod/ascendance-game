@@ -34,7 +34,6 @@ function dist(a,b){try{return globalThis.graphDistance?.(a.x,a.y,b.x,b.y)??globa
 function curTile(h){let p=pos(h);return G()?.tiles?.[kxy(p.x,p.y)]||null}
 function sameLoc(a,b){let p=pos(a),q=pos(b);return p.x===q.x&&p.y===q.y}
 function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.arcaneWard32527||!!t?.tempArcane32521||Number(t?.tempArcane33612UntilRound||-1)>=Number(G()?.round||0)}
-function isConsecratedTile(h){let t=curTile(h);return /consecrated/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.consecrated32526}
 function naturalTile(h){let t=curTile(h);return /(forest|woods|grove|swamp|plains|river|nature)/i.test(String([t?.name,t?.terrain,...(t?.traits||[])].join(' ')))}
 function encKey(){let gg=G();return gg?.activeEncounter320?.token||`${gg?.campaign?.currentQuest||'QUEST'}:${gg?.campaign?.day??0}:${gg?.campaign?.questAttempt??gg?.campaign?.attempt??0}`}
 function markOnce(h,key,scope='round'){if(scope==='round'&&key==='eq121'&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
@@ -332,7 +331,8 @@ function installMovementAndStats(){
    let armor=Number(old.apply(this,arguments)||0);
    armor+=globalThis.ascEquipmentInstances1061?.eternalSteelArmor(G(),h)||0;
    if(eq(h,'EQ110'))armor++;
-   if(eq(h,'EQ089')&&isConsecratedTile(h))armor++;
+   const origin=pos(h);
+   if(eq(h,'EQ089')&&globalThis.ascHealingSummonsRules33627?.consecrated(G(),kxy(origin.x,origin.y)))armor++;
    armor+=globalThis.ascEnemyWorld1074?.fortressPlateArmor(G(),h)||0;
    if(eq(h,'EQ096')&&isArcaneTile(h))armor++;
    for(const ally of globalThis.partyHeroes?.()||[]){
@@ -563,7 +563,23 @@ function installDefenseHealing(){
    return old.call(this,h,n,label,damageOptions);
   }}
  // Healing triggers: Staff of Renewal and Pilgrim's Holy Symbol.
- if(typeof globalThis.healHeroBy==='function'){const old=globalThis.healHeroBy;globalThis.healHeroBy=function(target,n,label='Effect'){if(eq(target,'EQ099')&&/\bRest\b/i.test(String(label)))n=Number(n||0)+1;let before=heroHp(target),r=old.call(this,target,n,label),gained=Math.max(0,heroHp(target)-before),healer=G()?.equipmentLootActingHero33612||globalThis.controlledHero?.();if(gained>0&&healer&&healer!==target&&eq(healer,'EQ065')){old.call(this,target,2,'Staff of Renewal — Healing Surge');logx('Staff of Renewal — Healing Surge: +2 additional Health.')}if(gained>0&&globalThis.ascHealingSummonsRules33627?.grantSteadfastPrayer1061(G(),target,healer))logx("Pilgrim's Holy Symbol — Steadfast Prayer: healed ally gains +1 Armor against the next damage source this round.");return r}}
+ if(typeof globalThis.healHeroBy==='function'){
+  const old=globalThis.healHeroBy;
+  globalThis.healHeroBy=function(target,n,label='Effect'){
+   if(eq(target,'EQ099')&&/\bRest\b/i.test(String(label)))n=Number(n||0)+1;
+   const owner=globalThis.ascStatusRules33627?.currentHealingOwner?.(G(),target);
+   const before=heroHp(target),result=old.call(this,target,n,label),gained=Math.max(0,heroHp(target)-before);
+   // Null marks neutral recovery. Only an absent context uses the legacy acting Hero fallback.
+   const game=G(),healer=owner===undefined?(game?.equipmentLootActingHero33612||globalThis.controlledHero?.()):owner;
+   if(gained>0&&healer&&healer!==target&&eq(healer,'EQ065')){
+    old.call(this,target,2,'Staff of Renewal — Healing Surge');
+    logx('Staff of Renewal — Healing Surge: +2 additional Health.');
+   }
+   if(gained>0&&globalThis.ascHealingSummonsRules33627?.grantSteadfastPrayer1061(game,target,healer))
+    logx("Pilgrim's Holy Symbol — Steadfast Prayer: healed ally gains +1 Armor against the next damage source this round.");
+   return result;
+  };
+ }
  // Equipment defensive riders that know the attacking Enemy/range.
  if(typeof globalThis.runtimeHeroReactionWindow==='function'){const old=globalThis.runtimeHeroReactionWindow;globalThis.runtimeHeroReactionWindow=async function(en,target,die,atk,raw,range){let out=await old.apply(this,arguments)||{},h=target?.id;if(!h)return out;out.reduce=Number(out.reduce||0);out.armor=Number(out.armor||0);if(eq(h,'EQ003')&&Number(range||0)===0&&markOnce(h,'eq003','round'))out.reduce+=1;if(!arguments[6]?.typedAttack){const game=G(),world=globalThis.ascEnemyWorld1074,suppressed=!!world?.heroEffects(game,h,'suppressDefense').length;const armor=world?.closeGuardArmor?.(game,h,en,{armorSuppressed:suppressed})||0;if(world?.spendCloseGuard?.(game,h,en)&&armor){out.armor+=armor;logx('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.')}}return out}}
  // Enemy post-damage riders.

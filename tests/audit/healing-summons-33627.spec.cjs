@@ -73,6 +73,60 @@ async function nativeRoom(browser,hero,id,configure=null,configuration=null,gues
  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
  return {pages,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
+function rousingVerseFixture(){
+ const cassian=runtimeHeroState('Cassian'),copies=buildHeroRuntimeDeck('Cassian').filter(card=>card.id==='H008-012');
+ if(copies.length!==2||new Set(copies.map(card=>card.uid)).size!==2)throw Error('Song of Rest requires both authored copies.');
+ cassian.hand=copies;cassian.deck=[];cassian.discard=[];delete cassian.supportInnateRound;
+ g.levels.Cassian=3;g.xp.Cassian=HERO_LEVEL_XP[2];g.hp=5;g.conditions=[];g.inspired=false;
+ const cards=buildAldricDeck().sort((left,right)=>left.uid.localeCompare(right.uid));
+ const firstCopies=cards.filter(card=>card.uid.endsWith('-0'));
+ g.heroHand=firstCopies.slice(0,5);
+ g.heroDeck=[...firstCopies.slice(5),...cards.filter(card=>!card.uid.endsWith('-0'))];g.heroDiscard=[];
+ render();
+}
+function rousingVerseView(){
+ const cassian=runtimeHeroState('Cassian'),offer=ascHealingSummonsRules33627.currentRousingVerse1061(g);
+ return {actions:heroActionCount('Cassian'),cassianHp:cassian.hp,aldricHp:g.hp,held:cassian.hand.map(card=>card.uid),
+  played:cassian.discard.map(card=>card.uid),hand:g.heroHand.map(card=>card.uid),deck:g.heroDeck.map(card=>({uid:card.uid,name:card.name})),
+  discarded:g.heroDiscard.map(card=>card.uid),inspired:heroHasCondition('Aldric','Inspired'),stage:offer?.stage??null};
+}
+test('H008-012 Song of Rest gives the named Improved Rousing Verse draw and physical discard only to the recipient client',async({browser})=>{
+ test.setTimeout(60000);
+ const room=await nativeRoom(browser,'Cassian','H008-012',rousingVerseFixture),[cassian,aldric]=room.pages;
+ const native=[];for(const page of room.pages)page.on('dialog',dialog=>{native.push(dialog.message());void dialog.dismiss()});
+ const song=cassian.locator('#runtimeHeroHand').getByRole('button',{name:/^Song of Rest\b/});
+ const choose=cassian.getByRole('dialog',{name:'Rousing Verse: choose another Hero in Cassian’s Location',exact:true});
+ try{
+  const before=await cassian.evaluate(rousingVerseView),[firstCopy,secondCopy]=before.held;
+  expect(before.deck.length,'Aldric has at least two authored cards after the opening hand draws').toBeGreaterThanOrEqual(2);
+  const [firstDraw,secondDraw,...remaining]=before.deck;
+  await song.first().click();await choose.getByRole('button',{name:'Keep Card',exact:true}).click();
+  expect(await cassian.evaluate(rousingVerseView)).toEqual(before);
+  await song.first().click();await choose.getByRole('button',{name:/Aldric/}).click();
+  const paid={...before,actions:before.actions-1,cassianHp:before.cassianHp+1,aldricHp:before.aldricHp+1,
+   held:[secondCopy],played:[firstCopy],inspired:true,stage:'offer'};
+  for(const player of room.pages)await expect.poll(()=>player.evaluate(rousingVerseView)).toEqual(paid);
+  await expect(cassian.locator('#rousingVerseAnswer1061')).toHaveCount(0);
+  await expect(cassian.getByRole('status').filter({hasText:'Improved Rousing Verse: waiting for Sir Aldric.'})).toBeVisible();
+  await aldric.getByRole('button',{name:'Answer Improved Rousing Verse',exact:true}).click();
+  await aldric.getByRole('dialog',{name:/^Improved Rousing Verse — Sir Aldric/}).getByRole('button',{
+   name:'Draw 2 cards and discard 1 card',exact:true}).click();
+  const drawn={...paid,hand:[...before.hand,firstDraw.uid,secondDraw.uid],deck:remaining,stage:'discard'};
+  for(const player of room.pages)await expect.poll(()=>player.evaluate(rousingVerseView)).toEqual(drawn);
+  const discard=aldric.getByRole('dialog',{name:'Improved Rousing Verse: choose a card to discard',exact:true});
+  await expect(cassian.getByRole('dialog',{name:'Improved Rousing Verse: choose a card to discard',exact:true})).toHaveCount(0);
+  await discard.getByRole('button',{name:secondDraw.name,exact:true}).click();
+  const settled={...drawn,hand:[...before.hand,firstDraw.uid],discarded:[secondDraw.uid],stage:null};
+  for(const player of room.pages)await expect.poll(()=>player.evaluate(rousingVerseView)).toEqual(settled);
+  await reconnectRestorationRecipient(aldric);
+  await expect.poll(()=>aldric.evaluate(rousingVerseView)).toEqual(settled);
+  await song.click();await expect(choose).toBeHidden();
+  const final={...settled,actions:before.actions-2,cassianHp:before.cassianHp+2,aldricHp:before.aldricHp+2,held:[],played:[firstCopy,secondCopy]};
+  for(const player of room.pages)await expect.poll(()=>player.evaluate(rousingVerseView)).toEqual(final);
+  expect(native).toEqual([]);
+ }finally{await room.close()}
+});
+
 function blessFixture(holy){
  const elara=runtimeHeroState('Elara'),all=buildHeroRuntimeDeck('Elara');
  const copies=all.filter(card=>card.id==='H003-012');

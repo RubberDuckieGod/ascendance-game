@@ -151,7 +151,19 @@ function startLastCitadel(){
 function tempMoves(h,n,steps){if(usedQ(h,n)||!freeMove(h,steps,n,true))return false;markQ(h,n);sync();return true}
 function natureDominion(){if(usedQ('Thorne',"Nature's Dominion"))return false;markQ('Thorne',"Nature's Dominion");for(const kk of connectedKeys('Thorne')){let t=G().tiles[kk];t.vineTerrain32526=true;for(const e of livingEnemies(t))enemyStatus(e,'Rooted');for(const h of heroesAtKey(kk))addStatus(h,'Regenerating')}logA('Thorne',"Nature's Dominion",'Nature surges through Thorne and connected Locations.');sync();return true}
 function worldrootBurst(){if(usedQ('Thorne','Worldroot'))return false;markQ('Thorne','Worldroot');for(const kk of connectedKeys('Thorne').slice(0,3)){G().tiles[kk].vineTerrain32526=true;for(const h of heroesAtKey(kk))addStatus(h,'Regenerating')}logA('Thorne','Worldroot','places Vine Terrain in up to three Locations.');sync();return true}
-function worldrootAwakening(){if(!consumeQuestAction('Thorne','Worldroot Awakening',1))return false;let p=pos('Thorne'),kk=key(p.x,p.y);G().tiles[kk].worldroot3362=true;G().tiles[kk].vineTerrain32526=true;logA('Thorne','Worldroot Awakening',`${G().tiles[kk].name} becomes a Worldroot for this Quest.`);sync();return true}
+function worldrootAwakening(){
+ const hero='Thorne',p=pos(hero),tileKey=key(p.x,p.y);
+ if(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&mpRoom){
+  const rules=window.ascHealingSummonsRules33627;
+  return window.ascMechanics33621.command(rules.worldrootAwakeningOp,{tileKey},hero);
+ }
+ if(!consumeQuestAction(hero,'Worldroot Awakening',1))return false;
+ const tile=G().tiles[tileKey];
+ tile.worldroot3362=true;
+ tile.vineTerrain32526=true;
+ logA(hero,'Worldroot Awakening',`${tile.name} becomes a Worldroot for this Quest.`);
+ sync();return true;
+}
 function thousandStep(){if(usedQ('Kael','Thousand-Step Strike'))return false;markQ('Kael','Thousand-Step Strike');let hit=new Set;for(let i=0;i<4;i++){freeMove('Kael',1,'Thousand-Step Strike',true);let opts=enemyOpts('Kael',0).filter(q=>!hit.has(q.en));let q=chooseEnemy(opts,'Thousand-Step Strike: choose Enemy for free Basic Attack');if(q){hit.add(q.en);basic('Kael',q,'Thousand-Step Strike')}}sync();return true}
 function miraMode(n,cost){if(!consumeQuestAction('Mira',n,cost))return false;let modes=n==='Impossible Device'?['damage','healing','movement','protection']:['offense','defense','support'];let raw=prompt(`${n}: choose mode\n`+modes.map((x,i)=>`${i+1}. ${x}`).join('\n'));let mode=modes[parseInt(raw,10)-1]||modes[0];root().flags[k('Mira',n)]=mode;logA('Mira',n,`${mode} mode selected for the Quest.`);sync();return true}
 function curseArea(n,statuses,dist,rootOne=false){if(usedQ('Veyra',n))return false;let os=enemyOpts('Veyra',dist);if(!os.length)return false;markQ('Veyra',n);for(const q of os)for(const s of statuses)enemyStatus(q.en,s);if(rootOne&&os.length){let q=chooseEnemy(os,`${n}: choose one Enemy to Root`);if(q)enemyStatus(q.en,'Rooted')}sync();return true}
@@ -276,17 +288,21 @@ function afterAttack(h,en,dead,c,defeatPosition){let L=lvl(h),r=root();
  if(dead&&defeatPosition&&!(mpMode==='remote'&&mpRoom))
   globalThis.ascMechanicsRules33621?.resolveDeathPatience?.(G(),key(defeatPosition.x,defeatPosition.y));
 }
+function recoverFromHero(owner,hero,amount,label){
+ const status=globalThis.ascStatusRules33627,heal=()=>healHeroBy(hero,amount,label);
+ return status?.withHealingOwner?status.withHealingOwner(G(),hero,owner,heal):heal();
+}
 function onEnter(h,from,to,label){let L=lvl(h),r=root(),kk=key(to.x,to.y);
  if(h==='Kael'||h==='Lucien'){let s=St(h);if(s){s.movedTurn=true;r.counters[k(h,'movesTurn')]=Number(r.counters[k(h,'movesTurn')]||0)+1;if(h==='Lucien'){let max=L>=4?2:1,n=Number(r.counters[k(h,'Tempo')]+0);if(n<max){r.counters[k(h,'Tempo')]=n+1;s.nextAttackBonus=(s.nextAttackBonus||0)+1}}}}
  if(isPartyHero('Thorne')&&same(h,'Thorne')&&!usedR('Thorne','Wild Growth')){if(confirm(`Wild Growth: give ${display(h)} Regenerating?`)){markR('Thorne','Wild Growth');const b=h==='Aldric'?G():St(h),had=heroHasCondition(h,'Regenerating'),refresh=!!b?.wildGrowthRegenerating33627;addStatus(h,'Regenerating');if(b){b.wildGrowthAcceptedRound33628=Number(G().round);if((!had||refresh)&&heroHasCondition(h,'Regenerating'))b.wildGrowthRegenerating33627={appliedToken:b.statusActivation33627?.start||null,owner:'Thorne'}}}}
  if(isPartyHero('Thorne')&&vineKeys().includes(kk)&&lvl('Thorne')>=6&&!usedT(h,'Living Wilds Draw')){markT(h,'Living Wilds Draw');drawCardsForHero(h,1)}
- if(isPartyHero('Thorne')&&G()?.tiles?.[kk]?.worldroot3362&&!usedQ(h,'Worldroot Entry')){markQ(h,'Worldroot Entry');healHeroBy(h,2,'Worldroot Awakening')}
+ if(isPartyHero('Thorne')&&G()?.tiles?.[kk]?.worldroot3362&&!usedQ(h,'Worldroot Entry')){markQ(h,'Worldroot Entry');recoverFromHero('Thorne',h,2,'Worldroot Awakening')}
  if(isPartyHero('Asha')&&Number(G()?.asc329?.totem?.[kk]||0)>0&&lvl('Asha')>=5&&!usedR('Asha',`Spirit Passage:${h}`)){markR('Asha',`Spirit Passage:${h}`);drawCardsForHero(h,1);logA('Asha','Spirit Passage',`${display(h)} draws 1 card.`)}
 }
 function statusApplied(h,n){let L=lvl(h),r=root();
- if(isPartyHero('Asha')&&same(h,'Asha')&&isBen(n)&&lvl('Asha')>=3&&!usedR('Asha','Ancestral Aid')){markR('Asha','Ancestral Aid');healHeroBy(h,1,'Ancestral Aid')}
+ if(isPartyHero('Asha')&&same(h,'Asha')&&isBen(n)&&lvl('Asha')>=3&&!usedR('Asha','Ancestral Aid')){markR('Asha','Ancestral Aid');recoverFromHero('Asha',h,1,'Ancestral Aid')}
  let kk=key(pos(h).x,pos(h).y);if(isPartyHero('Asha')&&Number(G()?.asc329?.totem?.[kk]||0)>0&&isBen(n)){
-  if(lvl('Asha')>=7&&!usedR('Asha','Spirit Chorus')){markR('Asha','Spirit Chorus');healHeroBy(h,1,'Spirit Chorus')}
+  if(lvl('Asha')>=7&&!usedR('Asha','Spirit Chorus')){markR('Asha','Spirit Chorus');recoverFromHero('Asha',h,1,'Spirit Chorus')}
   if(lvl('Asha')>=9&&!usedR('Asha','Spirit Conclave')){markR('Asha','Spirit Conclave');drawDiscard(h,1)}
  }
  if(h==='Seraphine'&&isPartyHero('Seraphine')&&n==='Guarded'&&lvl('Seraphine')>=11&&!usedR('Seraphine','Sanctified Vanguard')){let x=chooseHero(party().filter(z=>z!=='Seraphine'&&same(z,'Seraphine')),'Sanctified Vanguard: choose another Hero to gain Guarded');if(x){markR('Seraphine','Sanctified Vanguard');addStatus(x,'Guarded')}}
@@ -447,7 +463,12 @@ function install(){
  try{log('3.36.2 HERO RUNTIME PARITY: Level 1–12 progression trigger layer loaded.')}catch(_){}
 }
 function canUse(h,n){if(!ACT[h]?.[n])return false;if(h==='Aldric'&&n==='Last Citadel'){const rules=globalThis.ascAldricLegendaryBastion1061?.lastCitadel;return !!rules&&!rules.error(G(),h)}if(usedQ(h,n))return false;let text=abilityText(h,n);let cost=/spend 1 Action/i.test(text)?1:0;return !heroDefeated(h)&&G()?.phase==='Hero Phase'&&heroActionCount(h)>=cost}
-function use(h,n){if(!ACT[h]?.[n]){logA(h,n,'this ability is trigger/passive and resolves at its printed timing.');return false}if(!canUse(h,n)){logA(h,n,'is not currently available.');return false}let out=ACT[h][n]();if(out!==false)maestroAfter(h);sync();return out}
+function use(h,n){if(!ACT[h]?.[n]){logA(h,n,'this ability is trigger/passive and resolves at its printed timing.');return false}if(!canUse(h,n)){logA(h,n,'is not currently available.');return false}const out=ACT[h][n]();
+ if(n==='Worldroot Awakening'&&typeof out?.then==='function'){
+  return out.then(result=>{if(!result?.error){maestroAfter(h);sync()}return result});
+ }
+ if(out!==false)maestroAfter(h);sync();return out;
+}
 function abilityText(h,n){try{let L=Math.min(12,lvl(h)),rows=globalThis.ascHeroAbilityPanel3360?.legacy?.(h)||[];return rows.find(a=>a.name===n)?.text||''}catch(_){return''}}
 function status(h,n){
  const quarryState=h==='Rowan'&&globalThis.ascHealingSummonsRules33627?.rowanQuarry(G());
