@@ -5017,13 +5017,14 @@ for(const multi of [false,true])for(const redirect of [true,false])test(
  const view=page=>page.evaluate(()=>({Aldric:heroCurrentHp('Aldric'),Mira:heroCurrentHp('Mira'),
   armor:{Aldric:heroArmorValue('Aldric'),Mira:heroArmorValue('Mira')},actions:heroActionCount('Aldric'),
   discard:g.heroDiscard.filter(card=>card.id==='H001-011').map(card=>card.uid),
+  copies:[...g.heroHand,...g.heroDeck,...g.heroDiscard].filter(card=>card.id==='H001-011').map(card=>card.uid),
   recorded:g.adventureLog.find(line=>line.startsWith('Q010 Ballista 2'))??null}));
  try{
   const opening=await view(owner);
   const uid=await owner.evaluate(()=>g.heroHand.find(card=>card.id==='H001-011')?.uid);
   expect(uid).toEqual(expect.any(String));
   await owner.locator('#hand').getByRole('button',{name:/^Unyielding Stand/}).click();
-  await expect.poll(()=>view(owner)).toMatchObject({actions:opening.actions-2,discard:[uid],
+  await expect.poll(()=>view(owner)).toMatchObject({actions:opening.actions-2,discard:[uid],copies:[uid],
    armor:{Aldric:opening.armor.Aldric+2,Mira:opening.armor.Mira+1}});
   const before=await view(owner),advanced=finishRound(room);
   const pick=owner.getByRole('dialog',{name:'Unyielding Stand',exact:true});
@@ -5037,9 +5038,9 @@ for(const multi of [false,true])for(const redirect of [true,false])test(
   const roll=after.recorded?.match(/^Q010 Ballista 2 \((\d+)\+4 vs Armor (\d+)\)/);
   expect(roll).toBeTruthy();expect(Number(roll[2])).toBe(before.armor[recipient]);
   const health={[recipient]:before[recipient]-Math.max(1,Number(roll[1])+4-before.armor[recipient]),[untouched]:before[untouched]};
-  for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({...health,discard:[uid]});
+  for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({...health,copies:[uid]});
   await reload(room,multi?1:0,{claimTurn:false});
-  await expect.poll(()=>view(owner)).toMatchObject({...health,discard:[uid]});
+  await expect.poll(()=>view(owner)).toMatchObject({...health,copies:[uid]});
   await info.attach('unyielding-ballista-recipient',{contentType:'application/json',body:JSON.stringify({opening,before,after,redirect},null,2)});
  }finally{await room.close()}
 });

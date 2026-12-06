@@ -752,7 +752,7 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,target='Rowan',redirect}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
@@ -761,7 +761,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
  const math=Object.create(Math);math.random=()=>ballistas?0:0.5;
  const prompts=[],log=[],options=()=>({});
  const enemy=one(game);
- if(enemy)W.activationStart(game,enemy);
+ if(enemy&&!objectiveEffect)W.activationStart(game,enemy);
  const box={g:game,W,S,B:W.B,Math:math,options,enemyAttack:null,num:value=>Number(value)||0,key:(x,y)=>`${x},${y}`,
   distance:(x1,y1,x2,y2)=>Math.abs(x1-x2)+Math.abs(y1-y2),G:()=>game,context:enemy=>W.context(game,enemy,options()),
   findE(enemy){const found=W.find(game,enemy),[x,y]=found.key.split(',').map(Number);return {x,y,t:game.tiles[found.key],en:enemy};},
@@ -781,7 +781,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   mpMode:requestChoice?'remote':'local',mpRoom:requestChoice?'active-test-room':null,
   roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',immediateWorker:false,immediateJobEnemy:null,
   AbortController,setInterval,clearInterval,
-  enemyTurns:enemy?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
+  enemyTurns:enemy&&!objectiveEffect?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
   ascGameChoice:{async confirm({title,message,acceptLabel,declineLabel}){
    prompts.push({title,message,acceptLabel,declineLabel});return accept;
   }},log:line=>log.push(line),
@@ -818,6 +818,10 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   vm.runInContext(take(index,'const Q010_STATS_3231=', 'function q3231(')+
    take(index,'async function q010BallistaFire3231(', 'const _genericQuestEndWorldPhase3231='),ctx);
   await box.q010BallistaFire3231();
+ }else if(objectiveEffect){
+  box.chooseEnemyTarget=()=>box.heroTarget(target);
+  vm.runInContext(take(runtime,'async function resolveFinalObjectiveAttack(', 'function holdTheLineNamedPrompt1061('),ctx);
+  await box.resolveFinalObjectiveAttack(enemy,objectiveEffect);
  }else if(scriptedLabel){
   const campaign=fs.readFileSync(path.join(root,'campaign56-3350.js'),'utf8');
   Object.assign(box,{
@@ -20433,7 +20437,7 @@ function unyieldingBallistaFixture(g){
 test('H001-011 solo final Bell Lock, Solar Seal and Mirror Ward Attacks use the physical Stand’s named choice',async()=>{
  const rules=require('../public/battlefield-support-v1071.js');
  for(const [quest,event,enemy,location,label] of [
-  ['Q051','WE018','E097','L176','Q051 final Bell Lock'],
+  ['Q051','WE017','E097','L176','Q051 final Bell Lock'],
   ['Q063','WE021','E115','L215','Q063 final Solar Seal'],
   ['Q066','WE022','E120','L223','Q066 final Mirror Ward'],
  ]){
@@ -20452,6 +20456,73 @@ test('H001-011 solo final Bell Lock, Solar Seal and Mirror Ward Attacks use the 
   assert.ok(game.hp<before.Aldric,observed.log.join('\n'));assert.equal(S.body(game,'Mira').hp,before.Mira);
   assert.equal(game.actions,1);assert.deepEqual(game.heroDiscard,[standCard]);
  }
+});
+for(const [quest,event,location,boss,op,field,tileKey] of [
+ ['Q051','WE017','L176','E097','Q051_FINAL_BELL_LOCK_1074','lockId','0,0'],
+ ['Q063','WE021','L215','E115','Q063_FINAL_SOLAR_SEAL_1074','sealId','1,0'],
+ ['Q066','WE022','L224','E120','Q066_FINAL_MIRROR_WARD_1074','wardId','0,2'],
+])test(`H001-011 hosted ${quest} authenticates the paid final-objective Attack and redirects it to Aldric`,async()=>{
+ const palace=quest==='Q066',sourceKey=palace?'0,1':tileKey;
+ const objectives=palace?['L223#0','L223#1','L224#0']:[0,1,2].map(index=>location+'#'+index);
+ const name=quest+'-FINAL-STAND-ROOM',save=path.join(dir,name+'.json');
+ const seeded=fixture(boss,{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},
+   c56Quest:{id:quest,resolved:false,counters:{},flags:{revealed:{[location]:true,...(palace?{L223:true}:{})}},
+    objectives:Object.fromEntries(objectives.map((id,index)=>[id,{loc:id.split('#')[0],hp:Number(index===2),max:2}]))}});
+  g.tiles['0,0'].enemies=[];
+  if(palace){
+   const [origin,throne,hall]=Object.values(g.tiles);
+   g.tiles={'0,0':{...origin,id:'L219',edges:{S:1},enemies:[]},
+    '0,1':{...throne,id:'L223',edges:{N:1,S:1},revealed:true,enemies:[enemy]},
+    '0,2':{...hall,id:'L224',edges:{N:1},revealed:true,enemies:[]}};
+  }else Object.assign(g.tiles[tileKey],{id:location,revealed:true,enemies:[enemy]});
+  const [x,y]=tileKey.split(',').map(Number);
+  g.partyHeroes=['Lyra','Aldric'];g.activeHero='Aldric';g.hero={x,y};
+  Object.assign(g.lyra,{x,y,hp:8,actions:1});
+  g.actions=3;g.heroHand=[copy(standCard)];
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Aldric',
+   started:{Lyra:true,Aldric:true},actions:{Lyra:1,Aldric:3}};
+ }});
+ fs.writeFileSync(save,JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const actor=await connect(name,'Lyra'),owner=await connect(name,'Aldric');
+ for(const socket of [actor,owner])await socket.wait(socket.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const stood=await owner.rpc('MECHANICS_COMMAND','PLAY_UNYIELDING_STAND_1071',{cardUid:standCard.uid});
+ assert.equal(stood.type,'MECHANICS_COMMAND_ACK',stood.data.reason);
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=actor.messages.length;
+ const paid=await actor.rpc('MECHANICS_COMMAND',op,{id:quest+'-PAY-FINAL-STAND',tileKey,[field]:objectives[2]});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const announcement=await actor.wait(start,message=>message.type==='ENEMY_ACTIVATION_PENDING1074');
+ const enemyId=announcement.data.enemyId;
+ const job=await actor.wait(actor.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074:C.source.sha256}),
+  message=>message.type==='ENEMY_ACTIVATION_RESOLVE1074');
+ const {state,effect,token,beforeDigest}=job.data,game=state.game;
+ assert.equal(effect.key,sourceKey);assert.equal(game.actions,1);
+ assert.deepEqual(game.heroDiscard,[standCard]);
+ const before={Aldric:game.hp,Lyra:game.lyra.hp};
+ const run=await resolvePrintedDodgeAttack(game,{target:'Lyra',objectiveEffect:effect,async requestChoice(hero,_phase,field,proof){
+  assert.equal(hero,'Aldric');assert.equal(field,'unyieldingStand1061');
+  assert.equal(proof.enemyId,enemyId);assert.equal(proof.victim,'Lyra');assert.equal(proof.witness.enemyKey,sourceKey);
+  const id=quest+'-ACTUAL-STAND',ownerAt=owner.messages.length;
+  const at=actor.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:token,sourceUid:enemyId,targetId:'Aldric',
+   sourceHash1074:C.source.sha256,unyieldingStand1061:proof});
+  const choice=await Promise.race([owner.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),
+   actor.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)]);
+  assert.equal(choice.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(choice.data));
+  assert.equal(choice.data.responderRole,'Aldric');
+  const sent=actor.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'});
+  const answer=(await actor.wait(sent,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+  assert.equal(answer.answeredBy,'Aldric');assert.equal(answer.optionId,'redirect');
+  return answer;
+ }});
+ assert.ok(game.hp<before.Aldric,run.log.join('\n'));assert.equal(game.lyra.hp,before.Lyra);
+ const committed=await actor.wait(actor.send('ENEMY_ACTIVATION_RESULT1074',{token,beforeDigest,sourceHash1074:C.source.sha256,state}),
+  m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(committed.type,'ENEMY_ACTIVATION_ACK1074',committed.data.reason);
+ const disk=JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+ assert.deepEqual(disk.heroDiscard,[standCard]);assert.equal(disk.unyieldingStandRedirects1061,undefined);
+ assert.equal(disk.hp,game.hp);assert.equal(disk.lyra.hp,before.Lyra);
 });
 test('H001-011 solo Q010 offers a living Ballista target declaration before the unchanged Attack roll',async()=>{
  const rules=require('../public/battlefield-support-v1071.js');
