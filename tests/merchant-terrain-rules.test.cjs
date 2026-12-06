@@ -129,6 +129,37 @@ test('EQ015 Merchant Caravan and CR011 retain a single shared physical Steel Bat
 test('an Encounter merchant discount takes precedence over ordinary Settlement and Caravan access',()=>{
  for(const id of ['L000','L047']){const g=fixture();g.tiles['0,0']={id,traits:['Settlement'],enemies:[]};R.encounterOffer(g,encounter('EN011',2));assert.equal(R.access(g,'Aldric').source,'Traveling Merchant');assert.equal(R.quote(g,'Aldric','EQ097').price,55)}
 });
+test('ordinary L047 requires Quest trading permission and transfers only physical stock',()=>{
+ const g=fixture();
+ const site=g.tiles['0,0']={id:'L047',name:'Merchant Caravan',traits:['Outdoor','Caravan'],enemies:[]};
+ g.equipmentDecks={Common:['EQ097'],Uncommon:['EQ015']};
+ g.lootDeck=['LT001',{id:'LT002',qty:1,sealed:true}];
+ g.gold=300;
+ assert.equal(R.access(g,'Aldric').name,'Merchant Caravan');
+ for(const [target,key,value] of [
+  [site,'enemies',[{hp:1}]],
+  [site,'tradingPermitted',false],
+  [g.campaign,'tradeDisabled',true],
+  [g.campaign,'commercePermitted',false],
+ ]){
+  const prior=target[key];
+  target[key]=value;
+  const before=clone(g);
+  assert.equal(R.access(g,'Aldric'),null);
+  assert.ok(R.purchase(g,'Aldric','EQ015').error);
+  assert.deepEqual(g,before);
+  if(prior===undefined)delete target[key];else target[key]=prior;
+ }
+ assert.ok(R.quote(g,'Aldric','EQ004').error);
+ assert.ok(R.quote(g,'Aldric','LT002','loot').error);
+ assert.equal(R.purchase(g,'Aldric','EQ097').price,65);
+ assert.equal(R.purchase(g,'Aldric','LT001','loot').price,20);
+ assert.equal(g.gold,215);
+ assert.deepEqual(g.equipmentDecks,{Common:[],Uncommon:['EQ015']});
+ assert.deepEqual(g.lootDeck,[{id:'LT002',qty:1,sealed:true}]);
+ assert.ok(R.quote(g,'Aldric','EQ097').error);
+ assert.ok(R.quote(g,'Aldric','LT001','loot').error);
+});
 test('insufficient Gold, wrong Location and unknown items preserve every resource',()=>{
  const g=fixture();R.encounterOffer(g,encounter('EN011',2));g.gold=54;const before=clone(g);assert.match(R.purchase(g,'Aldric','EQ097').error,/55 Gold/);assert.deepEqual(g,before);g.hero.x=1;assert.ok(R.purchase(g,'Aldric','EQ097').error);g.hero.x=0;assert.ok(R.purchase(g,'Aldric','FAKE').error);assert.equal(g.activeMerchant.discountUsed,false);
 });

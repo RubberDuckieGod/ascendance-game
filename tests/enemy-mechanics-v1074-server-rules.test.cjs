@@ -12701,6 +12701,33 @@ test('EQ015 Merchant Caravan authenticates one paid copy, rollback, replay and o
  assert.deepEqual(snapshot(await read(returning)),expected);
 });
 
+test('ordinary L047 saves one physical Consumable and never exposes a sealed copy',async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',traits:['Outdoor','Caravan'],enemies:[],revealed:true});
+  g.gold=100;
+  g.equipmentDecks={Common:[],Uncommon:[]};
+  g.lootDeck=['LT001',{id:'LT002',qty:1,sealed:true}];
+ }});
+ const file=path.join(dir,name+'.json');
+ const read=async()=>(await b.canonical()).data.game;
+ const snapshot=game=>({gold:game.gold,stock:game.lootDeck,held:game.inventory.Lyra.filter(row=>row.id==='LT001')});
+ const initial=await read(),buy=(id,itemId='LT001')=>a.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{
+  id,itemId,kind:'loot',quotedPrice:20,baseResourceSeq:initial.resourceAuthority3310.seq,
+ });
+ assert.match((await buy('caravan-sealed','LT002')).data.reason,/Caravan’s stock/);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await buy('caravan-loot-checkout')).data.reason,/Merchant Caravan purchase could not be saved/);
+  assert.deepEqual(snapshot(await read()),snapshot(initial));
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const bought=await buy('caravan-loot-checkout');
+ assert.equal(bought.type,'MECHANICS_COMMAND_ACK',bought.data.reason);
+ assert.equal((await buy('caravan-loot-checkout')).data.duplicate,true);
+ const expected={gold:80,stock:[{id:'LT002',qty:1,sealed:true}],held:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:1}]};
+ assert.deepEqual(snapshot(await read()),expected);
+ assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+});
+
 test('EN011 remains in the physical Encounter Deck when a Forest draw reaches it',async()=>{
  const {a,b}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
