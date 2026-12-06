@@ -5150,7 +5150,7 @@ function expectEldergrove(after,before){
   phase:'Hero Phase',tile:'L125',locations:['L126','L127','L129','L132','L133','L134','L135','L136']});
 }
 
-function prepareGoblinKingForContinuation({solo=false,prepareKeystone=false,priorSignet=null}={}){
+function prepareGoblinKingForContinuation({solo=false,prepareKeystone=false,prepareCrown=false,priorSignet=null}={}){
  const roster=solo?['Aldric']:['Aldric','Lyra'];
  init('Q012',roster);
  g.campaign.instanceId32537='q012-ironhaven-actual-victory';
@@ -5175,9 +5175,9 @@ function prepareGoblinKingForContinuation({solo=false,prepareKeystone=false,prio
   g.explosiveCrossbow1061={EQ057:true};
   g.xp.Lyra=200;
  }
- if(prepareKeystone){
+ if(prepareKeystone||prepareCrown){
   g.campaign.professionMastery3280.Enchanting=10;
-  for(const id of ['LT098','LT105']){
+  for(const id of ['LT098',prepareCrown?'LT070':'LT105']){
    const printedCopy=g.lootDeck.indexOf(id);
    if(printedCopy<0)throw Error('Expected one physical '+id+' in the Q012 Loot Deck.');
    g.lootDeck.splice(printedCopy,1);
@@ -5213,9 +5213,9 @@ function goblinContinuationView(game=g){
  };
 }
 
-async function hostedGoblinKingContinuation(browser,{prepareKeystone=false,priorSignet=null}={}){
+async function hostedGoblinKingContinuation(browser,{prepareKeystone=false,prepareCrown=false,priorSignet=null}={}){
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,
-  restoreRound:3,prepare:prepareGoblinKingForContinuation,prepareArgs:{prepareKeystone,priorSignet}});
+  restoreRound:3,prepare:prepareGoblinKingForContinuation,prepareArgs:{prepareKeystone,prepareCrown,priorSignet}});
  const [host,peer]=connected.pages;
  const ironhaven=page=>page.locator('#questTransition [data-continue-to-ironhaven1061]');
  try{
@@ -6039,6 +6039,84 @@ test('LT160 hosted Goblin King reward survives the Q025 continuation, Mounting a
   await peer.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q036');
   expect(await peer.evaluate(inspectKeystoneCraft)).toEqual(result);
   expect(inspectKeystoneCraft(JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game)).toEqual(result);
+ }finally{await connected.close()}
+});
+
+function inspectChieftainCrownCraft(game=g){
+ const c=game.campaign,ids=['LT094','LT098','LT070','LT160'];
+ const count=(rows,id)=>(rows||[]).reduce((total,row)=>total+
+  (typeof row==='string'?Number(row===id):row?.id===id?Number(row.qty??1):0),0);
+ return {quest:c.currentQuest,instance:c.instanceId32537,award:c.q012Trophies1061,
+  held:Object.fromEntries(ids.map(id=>[id,count(game.inventory.Aldric,id)])),
+  crownStock:count(game.lootDeck,'LT094'),lootDeck:game.lootDeck,discard:game.lootDiscard,
+  gold:game.gold,actions:game.actions,questItems:game.partyQuestItems,
+  trophy:(game.craftedSpecials||[]).filter(row=>row.recipeId==='CR187')};
+}
+
+test('CR187 restores the actual earned Q012 Crown Fragment at hosted High Forge and saves the Trophy',async({browser},info)=>{
+ test.setTimeout(115000);
+ const prior=await hostedGoblinKingContinuation(browser,{prepareCrown:true});
+ const opening=inspectChieftainCrownCraft(prior);
+ expect(opening).toMatchObject({quest:'Q025',award:{quest:'Q012',source:'Q012-victory',items:{LT094:{status:'awarded',hero:'Aldric'}}},
+  held:{LT094:1,LT098:1,LT070:1,LT160:1},crownStock:0,trophy:[]});
+ const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,prepare:prepareKeystoneMountain,
+  prepareArgs:{prior,source:prepareMountainHeartDecision.toString()}});
+ const [host,peer]=connected.pages,name='Restored Chieftain Crown';
+ try{
+  const checkpoint=inspectChieftainCrownCraft(await canonical(host));
+  expect(checkpoint).toEqual({...opening,quest:'Q036',actions:checkpoint.actions});
+  await host.evaluate(()=>{
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='DOWNTIME_COMMAND'&&data.op==='CRAFT_RECIPE'&&data.recipeId==='CR187')window.crownCraftCommand=structuredClone(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await host.evaluate(()=>ascRoomTurn33618.claim());
+  await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await earnKeystoneForge(host);
+  const before=inspectChieftainCrownCraft(await canonical(host));
+  expect(before).toMatchObject({instance:opening.instance,award:opening.award,held:opening.held,trophy:[]});
+  await host.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+  await host.locator('#invTabDowntime').click();
+  const activity=host.locator('[data-downtime-hero33622="Aldric"]');
+  await activity.getByRole('button',{name:'Craft',exact:true}).click();
+  await expect(activity).toContainText('Chosen: Craft');
+  await host.locator('#invTabCrafting').click();
+  await host.locator('#craftSearch').fill('CR187');
+  const recipe=host.locator('#craftingList .craftRecipe').filter({hasText:'CR187 — Chieftain Crown Restoration'});
+  for(const line of ["Chieftain's Crown Fragment x1",'Gold Ingot x1','Blessed Silver x1','120 Gold'])await expect(recipe).toContainText(line);
+  await expect(recipe.locator('.craftMeta')).toContainText('Tier V · Downtime · 120 Gold · Tool: Legendary Forge');
+  const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+  await expect(craft).toBeDisabled();
+  await host.locator('#legendaryForgeVisit1061').click();
+  await expect(host.locator('#craftLocation')).toHaveText('Aldric · High Forge · Legendary Forge');
+  await expect(craft).toBeEnabled();
+  await craft.click();
+  const expected={...before,gold:before.gold-120,held:{LT094:0,LT098:0,LT070:0,LT160:1},
+   discard:[...before.discard,'LT094','LT098','LT070'],
+   trophy:[{recipeId:'CR187',resultId:'Campaign',name,owner:'Aldric'}]};
+  await expect.poll(()=>peer.evaluate(inspectChieftainCrownCraft)).toMatchObject(expected);
+  await expect(craft).toBeDisabled();
+  const command=await host.evaluate(()=>crownCraftCommand);
+  expect(command).toMatchObject({op:'CRAFT_RECIPE',recipeId:'CR187',hero:'Aldric',craftSite:'L089'});
+  const replayAt=await host.evaluate(()=>{const at=questPackets.length;mpSend('DOWNTIME_COMMAND',crownCraftCommand);return at});
+  await host.waitForFunction(at=>questPackets.slice(at).some(packet=>packet.type==='DOWNTIME_COMMAND_ACK'&&packet.data?.duplicate),replayAt);
+  const result=inspectChieftainCrownCraft(await canonical(host));
+  expect(result).toMatchObject(expected);
+  await rejoinBeaconOrChains(peer,connected.code,'Q036');
+  await expect.poll(()=>peer.evaluate(inspectChieftainCrownCraft)).toEqual(result);
+  expect(inspectChieftainCrownCraft(JSON.parse(fs.readFileSync(path.join(server.dir,connected.code+'.json'),'utf8')).state.game)).toEqual(result);
+  await peer.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+  await peer.locator('#invTabInventory').click();
+  await peer.locator('#campaignTrophyList1061').getByRole('button',{name,exact:true}).click();
+  const dialog=peer.locator('#craftingTreeDialog1061');
+  await expect(dialog.getByRole('heading',{name,exact:true})).toBeVisible();
+  const branch=dialog.locator('[data-crafting-tree-branch="CR187"][data-crafting-tree-preferred="true"]');
+  for(const line of ['Legendary Forge','120 Gold listed','7 Actions printed Craft Time'])await expect(branch).toContainText(line);
+  for(const id of ['LT094','LT098','LT070'])
+   await expect(branch.locator(`:scope > ul > [data-crafting-tree-ingredient="${id}"]`)).toHaveAttribute('data-quantity','1');
+  await info.attach('cr187-earned-fragment-and-saved-restoration',{body:JSON.stringify({opening,checkpoint,before,result,command}),contentType:'application/json'});
  }finally{await connected.close()}
 });
 
