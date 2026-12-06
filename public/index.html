@@ -1615,6 +1615,8 @@ function enterHeroLocation(who,x,y,label){
  hero.x=x;hero.y=y;
  let t=g.tiles[key(x,y)];
  log(`${label}: ${who} enters ${t.name}.`);
+ const heat=window.ascEnemyRuntime1074?.earlyForgeHeat1061(who,from,key(x,y));
+ if(heat?.damage&&heroDefeated(who)){mpScheduleState();return false}
  const deferredReveal=!scoutKitRoomMode1061()&&window.ascLocationQuestRules33627?.activateWeatheredMapReveal(g,who,from,key(x,y));
  if(deferredReveal)resolveLocationReveal(t,x,y,who);
  let triggered=(!deferredReveal||t.revealResolved&&!pSearch)&&triggerFirstVisitIfEligible(t,x,y,who);
@@ -14258,7 +14260,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const encounterTerrain=window.ascMerchantTerrainRules33627;
    const nextFirstVisitCard=source==='First Visit'&&encounterTerrain&&
     g.encDeck[encounterTerrain.eligibleEncounterIndex(g.encDeck,firstVisitTile)];
-   const checksEntryPosition=card=>['EN035','EN037','EN040','EN064','EN065','EN085'].includes(card.id);
+   const checksEntryPosition=card=>['EN035','EN037','EN040','EN056','EN064','EN065','EN085'].includes(card.id);
    const checkedEntry=source==='First Visit'&&encounterTerrain&&(nextFirstVisitCard?checksEntryPosition(nextFirstVisitCard):
     g.encDiscard.some(card=>checksEntryPosition(card)&&encounterTerrain.eligibleEncounterIndex([card],firstVisitTile)===0));
    pEnc={roomWaiting3305:true,roomHero3300:hero,encounterRequest33026:draw.id,source,origin:roomOrigin,text:'Waiting for room Encounter draw…'};render();

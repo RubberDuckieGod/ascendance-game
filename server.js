@@ -13488,8 +13488,6 @@ wss.on('connection',ws=>{
     snarePublishQueued33622:r.snarePublishQueued33622,snareRecoveryPublish1061:r.snareRecoveryPublish1061,
     wildGrowthMoves33628:r.wildGrowthMoves33628?new Map(r.wildGrowthMoves33628):undefined,
    }:{};
-   const heroCommandBaseline=(settlesVolatile||tracksHollowPressure||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||tracksVanguard||tracksShadowleather||tracksGraves||weatheredMapMovement||g.campaign?.currentQuest==='Q017')&&
-    {...scoutRoomBaseline1061(r),processedHero3303:new Map(r.processedHero3303),...gravesBaseline};
    const sequenceBefore=hero==='Kael'?kaelSequence1061.types(g,true).length:0;
    const enemyProof1074=prepareEnemyHero1074(g,cmd,hero);if(enemyProof1074.error){
     if(paidTower||(paidMove||paidArrows||paidChoked||paidOasis)&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change.hero===hero&&change.to)){
@@ -13506,6 +13504,11 @@ wss.on('connection',ws=>{
     }
     send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:enemyProof1074.error,heroState:heroPublic3303(r)}});return;
    }
+   const forgeHeatEntry=enemyProof1074.trial&&!isDeepStrictEqual(g.enemyRules1074?.receipts?.forgeHeat1061,
+    enemyProof1074.trial.enemyRules1074?.receipts?.forgeHeat1061);
+   const heroCommandBaseline=(settlesVolatile||tracksHollowPressure||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||
+    tracksShortcut||tracksVanguard||tracksShadowleather||tracksGraves||weatheredMapMovement||g.campaign?.currentQuest==='Q017'||forgeHeatEntry)&&
+    {...scoutRoomBaseline1061(r),processedHero3303:new Map(r.processedHero3303),...gravesBaseline};
    if(enemyProof1074.trial){g=enemyProof1074.trial;r.latestState.game=g}
    partyResourceSources1058.migrate(g);
    const result=applyHeroChanges3303(r,enemyProof1074.changes,hero);
@@ -13546,14 +13549,14 @@ wss.on('connection',ws=>{
     r.heroSeq3303=Number(r.heroSeq3303||0)+1;
     if(result.explorationChanged)bumpExplore3305(r);
     if(runeChapelUnlocked||graveSpawned)r.revision=Number(r.revision||0)+1;
-    if(!saveRoomState(rn,r.latestState)&&heroCommandBaseline&&(settlesVolatile||result.pressureApplied||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||tracksVanguard||tracksShadowleather||graveEntry||weatheredMapMovement||result.q017Escape)){
+    if(!saveRoomState(rn,r.latestState)&&heroCommandBaseline&&(settlesVolatile||result.pressureApplied||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||tracksVanguard||tracksShadowleather||graveEntry||weatheredMapMovement||result.q017Escape||forgeHeatEntry)){
      Object.assign(r,heroCommandBaseline);
      if((tracksArrows||tracksOasis)&&refundPendingRouteMove1061(r,hero)){
       if(!saveRoomState(rn,r.latestState))r.pendingRouteMoveRefund1061=true;
       broadcastTurn3300(r,rn,{reason:'paid-route-move-rejected'});
       if(tracksOasis)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
      }
-     const effect=graveEntry?'The Disturbed Graves entry':result.q017Escape?'The Guildhall escape':tracksArrows?'Arrows of the Dead movement':tracksOasis?'The Mirage or Heat Move':q047Movement?'The Briar Path Move':result.pressureApplied?'Hollow Pressure':tracksPathfinder?'The Scout’s Compass entry':tracksShortcut?'The Useful Shortcut Move':tracksVanguard?'The Vanguard Move':tracksShadowleather?'The Fade Away Move':'The Volatile Magic protection';
+     const effect=forgeHeatEntry?'The Forge Heat entry':graveEntry?'The Disturbed Graves entry':result.q017Escape?'The Guildhall escape':tracksArrows?'Arrows of the Dead movement':tracksOasis?'The Mirage or Heat Move':q047Movement?'The Briar Path Move':result.pressureApplied?'Hollow Pressure':tracksPathfinder?'The Scout’s Compass entry':tracksShortcut?'The Useful Shortcut Move':tracksVanguard?'The Vanguard Move':tracksShadowleather?'The Fade Away Move':'The Volatile Magic protection';
      send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:effect+' could not be saved.',heroState:heroPublic3303(r)}});
      return;
     }
