@@ -3766,7 +3766,9 @@ function encounterSeverityResolution(source,origin={},card=null){
      fixed=normalizeFixedEncounterSeverity(explicit);
  if(fixed!==null){return {mode:'fixed',severity:fixed,baseRoll:null,modifier:0,label:`Fixed Severity ${explicit}`}}
  const arrows=card?.id==='EN040'&&window.ascMerchantTerrainRules33627;
- const modifier=arrows?arrows.arrowsWorldModifier(g,g.tiles[key(origin.x,origin.y)]):worldEncounterSeverityModifier();
+ const camp=card?.id==='EN009'&&window.ascEncounterDeckRules33624;
+ const modifier=arrows?arrows.arrowsWorldModifier(g,g.tiles[key(origin.x,origin.y)]):
+  camp?camp.abandonedCampWorldRoll(g):worldEncounterSeverityModifier();
  const baseRoll=1+Math.floor(Math.random()*6),severity=Math.max(1,baseRoll+modifier);
  return {mode:'rolled',severity,baseRoll,modifier,label:`Severity Roll ${baseRoll}${modifier?` ${modifier>0?'+':''}${modifier}`:''} = ${severity}`}
 }

@@ -3247,7 +3247,7 @@ for(const site of [
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-for(const severity of [5,7])test(`EN009 actual hosted Severity ${severity} settles its finite Loot and Equipment separately`,{timeout:20000},async t=>{
+for(const severity of [1,3,5,7])test(`EN009 actual hosted Severity ${severity} settles its exact Gold, Loot and Equipment`,{timeout:20000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-goblin-camp-')),port=await freePort(),game=fixture(),clients=[];
  const room='ABANDONED-CAMP',file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
  Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001'});
@@ -3293,8 +3293,9 @@ for(const severity of [5,7])test(`EN009 actual hosted Severity ${severity} settl
  const repeat=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
  assert.ok(repeat.type==='EXPLORATION_COMMAND_REJECTED'||repeat.data.duplicate);
  const verify=state=>{
-  assert.deepEqual(state.lootDeck,severity===5?['LT017','LT001']:['LT017','LT073','LT006']);
-  assert.deepEqual(state.inventory.Aldric.map(item=>item.id),severity===5?['LT073','LT006']:['LT001']);
+  assert.equal(state.gold,before.game.gold+(severity===1?10:0));
+  assert.deepEqual(state.lootDeck,severity===1?game.lootDeck:severity===5?['LT017','LT001']:['LT017','LT073','LT006']);
+  assert.deepEqual(state.inventory.Aldric.map(item=>item.id),severity===1?[]:severity===5?['LT073','LT006']:['LT001']);
   assert.deepEqual(state.inventory.Lyra.map(item=>item.id),severity===7?['EQ005']:[]);
   assert.deepEqual(state.equipmentDecks,severity===7?{Rare:[],'Mythic Artifact':['EQ076']}:game.equipmentDecks);
   assert.deepEqual(state.encDiscard.map(card=>card.uid),['goblin-camp-physical']);
@@ -3304,6 +3305,33 @@ for(const severity of [5,7])test(`EN009 actual hosted Severity ${severity} settl
  verify(read().game);
  actor.close();peer.close();await stop(child);await open();
  verify((await peer.canonical()).data.game);
+});
+
+for(const [quest,event,penalty,modifier] of [
+ ['Q003','WE001',false,1],['Q004','WE002',false,0],['Q007','WE003',false,0],['Q007','WE003',true,1],
+])test(`EN009 hosted rolled Severity derives ${event}${penalty?' with the settled WE002 penalty':''} from saved World Event`,{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-camp-world-')),port=await freePort(),game=fixture();
+ const room='GOBLIN-CAMP-WORLD',file=path.join(dir,room+'.json');
+ Object.assign(game.campaign,{instanceId32537:'camp-world',currentQuest:quest,activeEvent:event});
+ if(event==='WE003')game.worldEventAuthority33627={commands:{},settlements:{'camp-world|WE002':{event:'WE002',required:!penalty}}};
+ game.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],revealed:true,visited:false,enc:true,enemies:[]};
+ const printed=regionalEncounterCards.catalog().find(card=>card.id==='EN009');
+ game.encDeck=[{...printed,uid:'camp-world-card'}];game.encDiscard=[];
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ let actor,child;
+ try{
+  child=await start(dir,port);actor=await connect(port,room,'Aldric');
+  await actor.wait(actor.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+   source:'First Visit',origin:{x:0,y:0,hero:'Aldric'},worldModifier:47,
+  });
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending;
+  assert.equal(pending.card.uid,'camp-world-card');assert.equal(pending.severityMode,'rolled');
+  assert.ok(pending.baseRoll>=1&&pending.baseRoll<=6);
+  assert.equal(pending.worldModifier,modifier);assert.equal(pending.severity,pending.baseRoll+modifier);
+ }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
 const goblinKingEvidenceStronghold={id:'L019',name:'Goblin War Camp',terrain:'Camp',traits:['Outdoor','Goblin Stronghold']};

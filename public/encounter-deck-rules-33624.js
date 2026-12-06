@@ -85,6 +85,16 @@ function beastTerritoryDrawIndex(deck,index,eligibleIndex){
 function suppressesOrdinaryTravel(g,source){
  return g?.campaign?.activeEvent==='WE004'&&['Travel','First Visit','Encounter'].includes(String(source||'Encounter'));
 }
+function abandonedCampWorldRoll(g){
+ const campaign=g?.campaign,event=campaign?.activeEvent||'WE001';
+ if(event==='WE001')return 1;
+ if(event!=='WE003')return 0;
+ const scope=String(campaign.instanceId32537||'legacy');
+ const settlement=g.worldEventAuthority33627?.settlements?.[`${scope}|WE002`];
+ if(settlement?.event==='WE002')return Number(settlement.required===false);
+ const penalty='WE002 penalty: Fewer than 2 quests completed: +1 Elite Goblin in first Q007 encounter; +1 Travel Encounter rolls during WE003; -1 Reputation.';
+ return Number(campaign.effects?.includes(penalty)||false);
+}
 const suppressibleSearchTravelCards=new Set([
  'SD014','SD050','SD057','SD060','SD061','SD062','SD063','SD064','SD065','SD066','SD067','SD068','SD069','SD070','SD071','SD072','SD073','SD074','SD075','SD090',
 ]);
@@ -102,5 +112,5 @@ function caseAreaOrder(deck,expected,order){
     new Set(order).size!==top.length||!order.every(index=>Number.isInteger(index)&&index>=0&&index<top.length))return null;
  return [...order.map(index=>deck[index]),...deck.slice(top.length)];
 }
-return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,isGoblinTravelEncounter,isBeastEncounter,beastTerritoryDrawIndex,suppressesOrdinaryTravel,suppressedSearchTravel,caseAreaTop,caseAreaOrder};
+return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,isGoblinTravelEncounter,isBeastEncounter,beastTerritoryDrawIndex,suppressesOrdinaryTravel,abandonedCampWorldRoll,suppressedSearchTravel,caseAreaTop,caseAreaOrder};
 });
