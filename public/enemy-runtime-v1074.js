@@ -5403,29 +5403,38 @@ function renderRecklessMomentum1061(){
  const game=G(),rules=window.ascGarrukRecklessMomentum1061,hero=controlledHero(),offer=rules?.pending(game,hero);
  if(!offer||momentumPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
     window.ascMaulOfTheMountain1061?.pending(game,hero).length||
-    window.ascGarrukRampage1061?.current(game,hero)||window.ascHealingSummonsRules33627?.hasPending(game,hero))return;
+    rules.blockedByRampage(game,hero)||window.ascHealingSummonsRules33627?.hasPending(game,hero))return;
  momentumPrompted1061=offer.id;
  queueMicrotask(()=>resolveRecklessMomentum1061(game,rules,offer).catch(error=>log(error.message)));
 }
 async function resolveRecklessMomentum1061(game,rules,offer){
- const hero=rules.hero,room=mpRoom,hosted=online(),controller=new AbortController();
- const current=()=>G()===game&&mpRoom===room&&online()===hosted&&controlledHero()===hero&&
-  (!boundObjectiveRoom()||hosted&&mpJoinReady)&&rules.pending(game,hero)?.id===offer.id;
+ const hero=rules.hero,room=mpRoom,mode=mpMode,hosted=boundObjectiveRoom(),controller=new AbortController();
+ const scope=W.scope(game),turn=window.ascRoomTurn33618?.state()?.activationSeq;
+ const current=()=>{
+  const live=G(),row=rules.pending(live,hero);
+  if(!row||controller.signal.aborted||W.scope(live)!==scope||mpRoom!==room||mpMode!==mode||
+     online()!==hosted||controlledHero()!==hero||row.id!==offer.id||row.fromKey!==offer.fromKey||
+     row.activation!==offer.activation||rules.blockedByRampage(live,hero)||
+     (hosted?!mpJoinReady||mpRole!==hero||window.ascRoomTurn33618?.state()?.activationSeq!==turn:live!==game))return null;
+  return live;
+ };
  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
  let result;
  try{
-  if(!current())return;
-  const options=rules.moves(game,hero);
+  const opening=current();
+  if(!opening)return;
+  const options=rules.moves(opening,hero);
   const tileKey=options.length?await window.ascGameChoice.choose({
    title:'Reckless Momentum',message:'Garruk defeated an Enemy. Choose a connected Location for the free Move.',
    options:options.map(move=>({id:move.tileKey,label:move.name,
     ...(move.cost?{description:`${move.cost} additional Action${move.cost===1?'':'s'}`}:{})})),
    cancelLabel:'Decline free Move',signal:controller.signal,
   }):null;
-  if(!current()||controller.signal.aborted)return;
+  const live=current();
+  if(!live)return;
   const choices={};
   if(tileKey){
-   const entry=window.ascQuickStrike1061.entryOptions(game,hero,tileKey);
+   const entry=window.ascQuickStrike1061.entryOptions(live,hero,tileKey);
    if(entry.fog){
     choices.fog=await window.ascGameChoice.choose({title:'Foggy Meadow: Choose a Movement benefit',
      options:[{id:'Hidden',label:'Gain Hidden'},{id:'Armor',label:'Gain +1 Armor'}],cancelLabel:'Decline free Move',signal:controller.signal});

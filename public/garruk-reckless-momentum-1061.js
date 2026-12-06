@@ -11,6 +11,7 @@
  const shield=()=>load('./tower-shield-1061.js','ascTowerShield1061');
  const movement=()=>load('./quick-strike-rules-1061.js','ascQuickStrike1061');
  const extras=()=>load('./party-resource-extras-v1058.js','ascPartyResourceExtras1058');
+ const rampage=()=>load('./garruk-rampage-1061.js','ascGarrukRampage1061');
  const hero='Garruk',field='garrukRecklessMomentum1061',op='GARRUK_RECKLESS_MOMENTUM_1061';
  const scope=g=>world().scope(g)+':'+g?.round;
  const receipt=g=>g?.[field]?.scope===scope(g)?g[field]:null;
@@ -34,9 +35,11 @@
   const row=receipt(g);
   return active(g,h)&&row&&!row.used&&!row.declined&&row.activation===status().activationToken(g,hero)?row:null;
  }
+ // Rampage's follow-up stays at its paid destination until the card resolves.
+ function blockedByRampage(g,h){return !!rampage()?.current(g,h);}
  function moves(g,h=hero){
   const row=pending(g,h),W=world(),S=status(),H=healing(),unit=S.body(g,h);
-  if(!row||row.fromKey!==pos(g)||H.moveError(g,h,true)||H.hasPending(g,h)||S.heavyMoveError(g,h,1)||
+  if(!row||blockedByRampage(g,h)||row.fromKey!==pos(g)||H.moveError(g,h,true)||H.hasPending(g,h)||S.heavyMoveError(g,h,1)||
      !mechanics().freeMoveAllowed(g,h)||firstVisit().blocking(g,h)||extras().pending(g)||extras().moveBlocked(g,h))return [];
   const available=Number(unit.actions||0)-Number(unit.attackOnlyActions||0);
   return W.edges(g,row.fromKey).flatMap(edge=>{
@@ -49,6 +52,7 @@
  function decide(g,h,{offerId,tileKey,choices={}}={},context={}){
   const row=pending(g,h);
   if(!row||offerId!==row.id)return {error:'Reckless Momentum needs the current offer from Garruk’s actual defeat.'};
+  if(blockedByRampage(g,h))return {error:'Resolve the current Rampage Attack before Reckless Momentum.'};
   if(!choices||typeof choices!=='object'||Array.isArray(choices))return {error:'Choose valid Reckless Momentum entry options.'};
   function settled(result){
    if(context.commandId)row.command={id:context.commandId,tileKey,choices:structuredClone(choices),result:structuredClone(result)};
@@ -78,6 +82,6 @@
   if(!freshAttempt&&prior?.scope===scope(after))after[field]=structuredClone(prior);
   else delete after[field];
  }
- const api={hero,field,op,active,eligible,receipt,noteDefeat,pending,moves,decide,preserve};
+ const api={hero,field,op,active,eligible,receipt,noteDefeat,pending,blockedByRampage,moves,decide,preserve};
  if(node)module.exports=api;else root.ascGarrukRecklessMomentum1061=api;
 })(globalThis);

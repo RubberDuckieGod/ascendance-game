@@ -2,6 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const R=require('../public/garruk-rampage-1061.js'),W=require('../public/enemy-world-v1074.js');
 const A=require('../public/enemy-hero-attack-v1074.js'),C=require('../public/enemy-catalog-v1074.js');
+const Momentum=require('../public/garruk-reckless-momentum-1061.js');
 const card={id:'H012-007',uid:'actual-rampage',cost:2,speed:'Action',category:'Attack'};
 const destination='1,0';
 const options={turnHero:'Garruk',commandId:'rampage-current'};
@@ -103,4 +104,35 @@ test('EQ114 Rampage refuses a capped start and a lethal second Attack finishes w
  assert.deepEqual(R.targets(game,'Garruk'),[]);
  assert.equal(second.hp,35);
  assert.equal(actor.actions,1);
+});
+
+
+test('Rampage completes its Basic Attack at the paid Location before the optional Momentum Move',()=>{
+ const {game,actor,second,outside,base}=setup();
+ game.xp={Garruk:200};game.levels={Garruk:2};actor.actions=2;
+ game.tiles[destination].edges.E=true;game.tiles['2,0'].edges.W=true;
+ assert.equal(move(game).cost,2);
+ assert.equal(strike(game,'primary').rampage.stage,'bonus');
+ const offer=Momentum.pending(game);
+ assert.equal(offer.enemyId,'primary');
+ assert.equal(offer.fromKey,destination);
+ assert.deepEqual(Momentum.moves(game),[]);
+ const request={offerId:offer.id,tileKey:'2,0'};
+ const held=structuredClone(game);
+ assert.match(Momentum.decide(game,'Garruk',request).error,/Rampage Attack before Reckless Momentum/);
+ assert.match(Momentum.decide(game,'Garruk',{...request,tileKey:null}).error,/Rampage Attack before Reckless Momentum/);
+ assert.match(strike(game,'outside').error,/destination/);
+ assert.deepEqual(game,held);
+ assert.deepEqual(R.targets(game,'Garruk').map(row=>row.uid),['second']);
+ const result=strike(game,'second').rampage;
+ assert.equal(result.stage,'finished');
+ assert.deepEqual(result.attacks.map(hit=>hit.enemyId),['primary','second']);
+ assert.equal(second.hp,35-base);
+ assert.equal(outside.hp,35);
+ assert.ok(Momentum.moves(game).some(row=>row.tileKey==='2,0'&&row.cost===0));
+ assert.equal(Momentum.decide(game,'Garruk',request).cost,0);
+ assert.equal(actor.x,2);assert.equal(actor.actions,0);
+ assert.equal(outside.hp,35);
+ assert.equal(R.receipt(game).tileKey,destination);
+ assert.match(strike(game,'outside').error,/no current Rampage attack/);
 });

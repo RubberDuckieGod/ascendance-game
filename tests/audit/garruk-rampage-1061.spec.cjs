@@ -33,12 +33,13 @@ async function join(page,room,hero){
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
 const rampageUid='native-rampage-one-copy';
-function setup({local,uid,maul=false}){
+function setup({local,uid,maul=false,momentum=false}){
  init('Q003',['Garruk','Aldric']);lobbyClose();
  if(local)lobbySetMultiplayerControls('local','LOCAL-RAMPAGE','Garruk');
  Object.assign(g.campaign,{instanceId32537:'native-rampage-with-etched-sword',downtime:false});
  g.activeHero='Garruk';g.round=2;g.adventureStarted32723=true;
  if(maul){g.xp.Garruk=13500;g.levels.Garruk=16;}
+ if(momentum){g.xp.Garruk=200;g.levels.Garruk=2;}
  const origin=g.tiles['0,0'];
  Object.assign(origin,{edges:{E:true,N:true},revealed:true,revealResolved:true,visited:true,enemies:[]});
  const enemy=(name,hp)=>({...encounterEnemy320('E001'),name,hp,max:50,maxHp:50,armor:0});
@@ -50,7 +51,7 @@ function setup({local,uid,maul=false}){
  g.pool=g.pool.filter(location=>!['L001','L003'].includes(location.id));
  const body=runtimeHeroState('Garruk'),card=HERO_RUNTIME_CARDS.Garruk.find(def=>def.id==='H012-007');
  if(!card||card.cost!==2)throw Error('The fixture needs the printed two-Action Rampage.');
- Object.assign(body,{x:0,y:0,actions:3,conditions:[],hand:[{...card,uid}],
+ Object.assign(body,{x:0,y:0,actions:momentum?2:3,conditions:[],hand:[{...card,uid}],
   deck:body.deck.filter(held=>held.id!==card.id),discard:body.discard.filter(held=>held.id!==card.id)});
  const weapon=maul?'EQ023':'EQ004',stock=g.equipmentDecks[maul?'Rare':'Uncommon'],index=stock.indexOf(weapon);
  if(index<0)throw Error('The fixture needs the physical Weapon from stock.');
@@ -80,6 +81,15 @@ function setup({local,uid,maul=false}){
  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
  g.tiles['1,0'].enemies=[enemy('Primary Raider',base+3+(maul?5:0)),enemy('Second Raider',50),enemy('Unchosen Raider',50)];
  g.tiles['0,-1'].enemies=[enemy('Other Location Raider',50)];
+ if(momentum){
+  delete origin.edges.N;
+  g.tiles['1,0'].edges.E=true;
+  g.tiles['2,0']={...g.tiles['0,-1'],name:'Momentum destination',edges:{W:true}};
+  delete g.tiles['0,-1'];
+  if(!local)g.roomAuthority3300={version:'3.36.21',round:g.round,phase:'Hero Phase',turnHero:'Garruk',seq:4,activationSeq:1,
+   actions:{Garruk:2,Aldric:3},started:{Garruk:true,Aldric:false},passed:{Garruk:false,Aldric:false},
+   startSeqByHero:{Garruk:1,Aldric:0}};
+ }
  render();
  const snapshot=serializableGameState();snapshot.adventureStarted32723=true;
  return {snapshot,base,instance:g.equippedInstances1061.Garruk.Weapon.instanceId};
@@ -94,7 +104,7 @@ function state(){
   locations:Object.fromEntries(Object.entries(g.tiles).flatMap(([tileKey,tile])=>tile.enemies.map(enemy=>[enemy.name,tileKey]))),
   maul,maulTargets:maul.map(offer=>{
    const entry=ascEnemyWorld1074.find(g,offer.target);return entry?.en.roomEnemyId3301||entry?.uid;
-  }),titan:g.garrukTitan1061,
+  }),titan:g.garrukTitan1061,momentum:window.ascGarrukRecklessMomentum1061?.receipt(g),
   ember:g.dragonfireEmber1061?.Garruk||null};
 }
 const rampageDestination=page=>page.getByRole('dialog',{name:'Rampage: Choose a destination',exact:true});
@@ -250,6 +260,7 @@ for(const online of [false,true])test(`An etched Maul keeps Rampage and Titan Un
   }
   const push=panel.getByRole('button',{name:/^Push to /});
   await expect(push).toHaveCount(1);await push.click();
+  await garruk.getByRole('dialog',{name:'Reckless Momentum',exact:true}).getByRole('button',{name:'Decline free Move',exact:true}).click();
   await expect(titan.getByRole('button',{name:'Second Raider',exact:true})).toHaveCount(0);
   await titan.getByRole('button',{name:'Unchosen Raider',exact:true}).click();
   await expect(panel).toContainText('Unchosen Raider');
@@ -276,5 +287,54 @@ for(const online of [false,true])test(`An etched Maul keeps Rampage and Titan Un
   })));
   await info.attach('rampage-owner-and-receipts',{contentType:'application/json',body:JSON.stringify({sent,replies:replies.filter(packet=>relevant.has(packet.data.id)),views})});
   throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+
+for(const online of [false,true])test(`Rampage takes its paid-location bonus before an accepted Momentum Move in ${online?'a room':'solo'}`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [garruk,peer]=await Promise.all(contexts.map(context=>context.newPage())),dialogs=[];
+ garruk.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ try{
+  await visit(garruk);
+  const {snapshot,base}=await garruk.evaluate(setup,{local:!online,uid:rampageUid,momentum:true});
+  const room='RAMPAGEMOMENTUM'+Date.now();
+  if(peer){
+   await visit(peer);
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));
+   await join(garruk,room,'Garruk');await join(peer,room,'Aldric');
+  }
+  await expect.poll(async()=>(await garruk.evaluate(state)).actions).toBe(2);
+  await garruk.locator('#runtimeHeroHand').getByRole('button',{name:/Rampage/}).click();
+  await rampageDestination(garruk).getByRole('button',{name:'Forest Path',exact:true}).click();
+  await rampagePrimary(garruk).getByRole('button',{name:'Primary Raider',exact:true}).click();
+  const bonus=rampageBonus(garruk),momentum=garruk.getByRole('dialog',{name:'Reckless Momentum',exact:true});
+  await expect(bonus.getByRole('button',{name:'Second Raider',exact:true})).toBeVisible();
+  await expect(bonus.getByRole('button',{name:'Other Location Raider',exact:true})).toHaveCount(0);
+  await expect(momentum).toHaveCount(0);
+  const paid=await garruk.evaluate(state);
+  expect(paid).toMatchObject({actions:0,position:[1,0],discard:[rampageUid],receipt:{stage:'bonus'},
+   momentum:{enemyId:paid.receipt.attacks[0].enemyId,fromKey:'1,0',used:false}});
+  await bonus.getByRole('button',{name:'Second Raider',exact:true}).click();
+  await expect(momentum.getByRole('button',{name:'Momentum destination',exact:true})).toBeVisible();
+  const waiting=await garruk.evaluate(state);
+  expect(waiting).toMatchObject({actions:0,position:[1,0],receipt:{stage:'finished',tileKey:'1,0'},
+   hp:{'Second Raider':50-base-1,'Other Location Raider':50}});
+  expect(waiting.receipt.attacks).toHaveLength(2);
+  if(peer){
+   expect(await peer.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Garruk');
+   await expect(peer.getByRole('dialog',{name:'Reckless Momentum',exact:true})).toHaveCount(0);
+  }
+  await momentum.getByRole('button',{name:'Momentum destination',exact:true}).click();
+  const settled={...waiting,position:[2,0]};
+  await expect.poll(()=>garruk.evaluate(state)).toMatchObject({position:[2,0],actions:0,
+   momentum:{fromKey:'1,0',toKey:'2,0',used:true},receipt:settled.receipt,hp:settled.hp,discard:[rampageUid]});
+  if(peer){
+   const canonical=await garruk.evaluate(state);
+   await expect.poll(()=>peer.evaluate(state)).toEqual(canonical);
+   await visit(garruk);await join(garruk,room,'Garruk');
+   await expect.poll(()=>garruk.evaluate(state)).toEqual(canonical);
+  }
+  expect(dialogs).toEqual([]);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

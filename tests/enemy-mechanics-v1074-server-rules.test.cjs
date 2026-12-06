@@ -4645,6 +4645,56 @@ for(const hero of ['Kael','Garruk'])test(`${hero} recovers with the Morningstar 
  assert.equal(after.divineResolve1061.length,1);
 });
 
+for(const decline of [false,true])test(`Rampage settles its paid destination before Reckless Momentum can ${decline?'decline':'move Garruk'}`,async()=>{
+ const hero='Garruk',card={id:'H012-007',uid:'rampage-momentum-copy',name:'Rampage',cost:2,speed:'Normal'};
+ const R=require('../public/garruk-rampage-1061.js'),M=require('../public/garruk-reckless-momentum-1061.js');
+ const {a,b}=await room('E001',{owner:hero,enemy:{hp:1,max:1},setup(g,primary){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=200;g.levels[hero]=2;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ004',Accessory:[]};g.inventory[hero]=[];
+  const other=name=>({...C.get('E001'),enemyId:'E001',enemyUid1074:name,name,hp:30,max:30,armor:0,conditions:[]});
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[primary,other('same-location')];
+  g.tiles['2,0'].enemies=[other('later-location')];
+ }});
+ const opening=(await a.canonical()).data.game,actions=opening.heroRuntimeStates[hero].actions;
+ const primaryId=opening.tiles['1,0'].enemies[0].roomEnemyId3301,secondId=opening.tiles['1,0'].enemies[1].roomEnemyId3301;
+ const outsideId=opening.tiles['2,0'].enemies[0].roomEnemyId3301;
+ if(actions>2)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2-actions})).type,'TURN_COMMAND_ACK');
+ const paid=await a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_MOVE_1061',{tileKey:'1,0',cardUid:card.uid});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const moveId=paid.data.result.rampage.id;
+ const strike=enemyId=>a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_STRIKE_1061',{moveId,enemyId});
+ const primary=await strike(primaryId);
+ assert.equal(primary.type,'MECHANICS_COMMAND_ACK',primary.data.reason);
+ assert.equal(primary.data.result.rampage.stage,'bonus');
+ const held=(await b.canonical()).data.game,offer=M.pending(held,hero);
+ assert.equal(held.heroRuntimeStates[hero].actions,0);assert.equal(held.roomAuthority3300.turnHero,hero);
+ assert.deepEqual({enemyId:offer.enemyId,fromKey:offer.fromKey},{enemyId:primaryId,fromKey:'1,0'});
+ const action={offerId:offer.id,tileKey:decline?null:'2,0'};
+ assert.match((await a.rpc('MECHANICS_COMMAND',M.op,action)).data.reason,/current Rampage Attack/);
+ assert.match((await strike(outsideId)).data.reason,/Rampage’s destination/);
+ assert.deepEqual(R.targets((await b.canonical()).data.game,hero).map(row=>row.en.roomEnemyId3301),[secondId]);
+ const bonus=await strike(secondId);assert.equal(bonus.type,'MECHANICS_COMMAND_ACK',bonus.data.reason);
+ assert.equal(bonus.data.result.rampage.stage,'finished');
+ const ready=(await b.canonical()).data.game;
+ assert.equal(ready.roomAuthority3300.turnHero,hero);
+ assert.equal(bonus.data.turn.pendingByHero[hero],true);
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Reckless Momentum/);
+ assert.deepEqual(R.receipt(ready).attacks.map(row=>row.enemyId),[primaryId,secondId]);
+ assert.equal(W.find(ready,outsideId).en.hp,30);
+ assert.ok(M.moves(ready,hero).some(row=>row.tileKey==='2,0'&&row.cost===0));
+ const resolved=await a.rpc('MECHANICS_COMMAND',M.op,action);
+ assert.equal(resolved.type,'MECHANICS_COMMAND_ACK',resolved.data.reason);
+ assert.equal(resolved.data.result.cost,0);
+ const settled=(await b.canonical()).data.game;
+ assert.equal(settled.heroRuntimeStates[hero].actions,0);
+ assert.equal(settled.heroRuntimeStates[hero].x,decline?1:2);
+ assert.equal(W.find(settled,outsideId).en.hp,30);
+ assert.equal(R.receipt(settled).tileKey,'1,0');
+ assert.deepEqual(R.receipt(settled).attacks.map(row=>row.enemyId),[primaryId,secondId]);
+});
+
 test('EQ116 Channel adds the printed bonus to Garruk’s paid primary Rampage Attack',async()=>{
  const hero='Garruk',weapon='EQ116',card={id:'H012-007',uid:'rampage-channel',name:'Rampage',cost:2,speed:'Normal'};
  const A=require('../public/enemy-hero-attack-v1074.js');
