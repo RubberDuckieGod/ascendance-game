@@ -5970,3 +5970,84 @@ test('WE010 room begins actual Deep Road Quests, persists legal startup Fracture
   assert.equal(restored.deepRoadFractures1061.remaining,0);
  }finally{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('EQ108 EN052 hosted causeway damage offers only the acting wearer a paid-surcharge Move or Stay, with atomic save and rejoin',{timeout:18000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-causeway-cloak-')),port=await freePort(),clients=[];
+ const room='VANISHCAUSEWAY',file=path.join(dir,room+'.json');
+ const load=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const join=async(hero,token)=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),packet=>packet.type==='ROOM_STATE');
+  return {socket,credential:(await socket.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ let server;
+ try{
+  const game=fixture();
+  delete game.activeEncounter320;
+  Object.assign(game.campaign,{currentQuest:'Q028',activeEvent:'WE010',questStatus:{Q028:'Active'},c3Instability:2});
+  game.equipped.Aldric.Accessory=['EQ108'];
+  game.equippedInstances1061={Aldric:{'Accessory:0':{id:'EQ108',key:'equipment:EQ108',
+   kind:'equipment',qty:1,instanceId:'causeway-worn-cloak'}}};
+  game.tiles=Object.fromEntries(Object.entries(causewayLocations).map(([key,tile])=>[key,
+   {...tile,visited:key!=='0,1',revealed:key!=='-1,0',enc:key==='0,1',enemies:[]}]));
+  const card=regionalEncounterCards.catalog(game).find(card=>card.id==='EN052');
+  game.encDeck=[{...card,uid:'vanish-fractured-causeway',fixedSeverity:3}];game.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  server=await start(dir,port,{confirmListeningChild:true});
+  const first=await join('Aldric'),actor=first.socket,peer=(await join('Lyra')).socket;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'cloak-draw',source:'Travel',origin:{x:0,y:0}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.uid,'vanish-fractured-causeway');
+  const reserved=load(),key='cloak-vanish';
+  const resolve=(socket,id,choices)=>socket.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id,
+   encounterSerial33621:draw.data.result.pending.encounterSerial33621,encounterChoices1070:choices});
+  assert.equal((await resolve(peer,'cloak-peer',{[key]:'0,1'})).type,'EXPLORATION_COMMAND_REJECTED');
+  const missed=await resolve(actor,'cloak-missing',{});
+  assert.equal(missed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(missed.data.reason,/Vanish.*connected Location/);
+  const wrong=await resolve(actor,'cloak-wrong',{[key]:'-1,0'});
+  assert.equal(wrong.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(wrong.data.reason,/current connected revealed Location/);
+  assert.deepEqual(load(),reserved);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await resolve(actor,'cloak-settle',{[key]:'0,1'});
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.deepEqual(load(),reserved);
+   const afterFailure=(await peer.canonical()).data.game;
+   assert.equal(afterFailure.hp,reserved.game.hp);
+   assert.equal(afterFailure.cloakVanish1061,undefined);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const moved=await resolve(actor,'cloak-settle',{[key]:'0,1'});
+  assert.equal(moved.type,'EXPLORATION_COMMAND_ACK',moved.data.reason);
+  assert.deepEqual(moved.data.result.cloakVanishMove1061,{hero:'Aldric',fromKey:'0,0',toKey:'0,1'});
+  assert.equal((await resolve(actor,'cloak-settle',{[key]:'0,1'})).data.duplicate,true);
+  const settled=load().game;
+  assert.equal(settled.hp,reserved.game.hp-1);
+  assert.ok(settled.conditions.includes('Hidden'));
+  assert.equal(settled.actions,reserved.game.actions-1);
+  assert.deepEqual(settled.hero,{x:0,y:1});
+  assert.equal(settled.lyra.hp,reserved.game.lyra.hp);
+  assert.equal(settled.healingEntries33627.Aldric.tileKey,'0,1');
+  assert.deepEqual(settled.encDiscard.map(row=>row.uid),['vanish-fractured-causeway']);
+  assert.deepEqual(regionalEncounterEffects.hazardsAt(settled,'0,0').map(token=>token.kind),['fracture']);
+  assert.equal(settled.cloakVanish1061.uses.Aldric.length,1);
+  assert.equal(settled.equippedInstances1061.Aldric['Accessory:0'].instanceId,'causeway-worn-cloak');
+  for(const client of clients)client.close();
+  await stop(server);server=await start(dir,port,{confirmListeningChild:true});
+  const rejoined=(await join('Aldric',first.credential)).socket;
+  const restored=(await rejoined.canonical()).data.game;
+  assert.equal(restored.hp,settled.hp);
+  assert.equal(restored.actions,settled.actions);
+  assert.deepEqual(restored.hero,settled.hero);
+  assert.deepEqual(restored.cloakVanish1061,settled.cloakVanish1061);
+  assert.deepEqual(restored.healingEntries33627,settled.healingEntries33627);
+  assert.deepEqual(restored.encDiscard.map(row=>row.uid),['vanish-fractured-causeway']);
+  const firstVisit=await rejoined.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'cloak-first-visit',source:'First Visit',
+   origin:{x:0,y:1,firstVisitTileKey:'0,1'}});
+  assert.equal(firstVisit.type,'EXPLORATION_COMMAND_ACK',firstVisit.data.reason);
+  assert.equal(firstVisit.data.result.pending.firstVisitTileKey,'0,1');
+  assert.equal(load().game.healingEntries33627?.Aldric,undefined);
+ }finally{for(const client of clients)client.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
+});

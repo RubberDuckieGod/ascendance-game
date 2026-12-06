@@ -2,7 +2,6 @@
 const {isDeepStrictEqual}=require('node:util');
 const Cloak=require('../public/cloak-vanish-1061.js');
 const World=require('../public/enemy-world-v1074.js');
-const Move=require('../public/quick-strike-rules-1061.js');
 const {attackWitness}=require('./dodge-roll-1061.js');
 const proofField='cloakVanishProof1061';
 const ability='EQ108.Vanish';
@@ -23,16 +22,7 @@ function plan(game,hero,request,immediateEnemy){
  S.body(trial,hero).hp=after;
  const offered=Cloak.begin(trial,hero,enemy,before,after);
  if(!offered)return null;
- const options=[{id:'stay',label:'Stay here',tileKey:null,choices:{}}];
- for(const move of Cloak.moves(trial,offered)){
-  const entry=Move.entryOptions(trial,hero,move.tileKey);
-  for(const fog of entry.fog?['Hidden','Armor']:[null])for(const wild of entry.wildGrowth?[false,true]:[false]){
-   const suffix=[...(fog?[fog==='Hidden'?'Gain Hidden':'Gain 1 Armor']:[]),...(entry.wildGrowth?[wild?'Grant Regenerating':'Decline Wild Growth']:[])];
-   const id=[move.tileKey,fog,...(entry.wildGrowth?[wild?'grow':'decline']:[])].filter(Boolean).join('|');
-   options.push({id,label:[move.name,...suffix].join(' · '),tileKey:move.tileKey,choices:{...(fog?{fog}:{}),...(wild?{wildGrowth:true}:{})}});
-  }
- }
- return {request:{...request},hero,offered,options};
+ return {request:{...request},hero,offered,options:Cloak.options(trial,offered)};
 }
 
 function validate(job,before,next){

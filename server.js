@@ -11035,6 +11035,14 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply}
   }
   if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
   const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
+  if(out.result.cloakVanishMove1061){
+   const {fromKey,toKey}=out.result.cloakVanishMove1061;
+   const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number),from={x,y},to={x:tx,y:ty};
+   partyResourceSources1058.migrate(g);partyResourceSources1058.witnessStart(g,hero,from,to,resourceDie1058);
+   C1058.entry(g,hero,from,to,resourceDie1058,{forced:false,commandId:cmd.id});C1058.escortArrival(g,hero);
+   const dest=g.tiles[toKey];
+   if(dest.visited&&firstVisit1061.catalog[dest.id]?.campaign)firstVisit1061.entry(g,toKey,hero);
+  }
   if(Number(g.gold||0)!==oldGold)r.goldContext1067=out.result.dragonlordsHoard1061?
    {source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'}:{source:'Encounter reward / cost',hero,cardId:p.card.id,detail:p.card.name};
   delete r.explorePending3305[hero];if(out.result.combatChanged)ensureEnemyIds3301(g,r);

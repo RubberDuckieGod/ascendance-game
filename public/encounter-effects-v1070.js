@@ -1097,7 +1097,7 @@ function resolve(current,p,choices={},env={}){
    log('Place '+(kind==='Heat'?'a Heat Hazard':'a Gale Marker')+' at '+t.name+'.');
   }
  };
- let dragonHoard,undertowProgress,actionCost,tollPaid,standaloneWagon;
+ let dragonHoard,undertowProgress,actionCost,tollPaid,standaloneWagon,cloakVanishMove1061;
  const choose=(key,label,options)=>chooseOption(choices,key,label,options);
  const hero=(key,label,pool=all)=>choose(key,label,pool.map(x=>opt(x)));
  const selected=(key,count,pool=all)=>{const remaining=[...pool],out=[];for(let i=0;i<Math.min(count,pool.length);i++){const h=hero(key+i,'Choose Hero '+(i+1),remaining);if(h){out.push(h);remaining.splice(remaining.indexOf(h),1)}}return out};
@@ -1477,7 +1477,27 @@ function resolve(current,p,choices={},env={}){
     }
     if(!keys.length)log('No eligible connected Location remains for a Fracture.');
     placeFractures(g,receipt,id,keys,actor,log);
-    if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage'))damage(actor,1);
+    if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage')){
+     const before=Number(body(g,actor)?.hp);
+     damage(actor,1);
+     const cloak=typeof module==='object'&&module.exports?
+      require('./cloak-vanish-1061.js'):globalThis.ascCloakVanish1061;
+     const vanish=cloak?.begin(g,actor,{encounterToken:'ENC1070-'+receipt},before,Number(body(g,actor)?.hp));
+     if(vanish){
+      const key='cloak-vanish',options=cloak.options(g,vanish);
+      if(own(choices,key)&&!options.some(option=>option.id===choices[key]))
+       throw {error:'Choose a current connected revealed Location or stay here for Vanish.'};
+      log(cloak.label+': '+actor+' gains Hidden.');
+      const picked=choose(key,cloak.label+': choose a connected Location or stay here',options.map(option=>opt(option.id,option.label)));
+      const choice=options.find(option=>option.id===picked);
+      if(choice.tileKey){
+       const move=cloak.decide(g,vanish,choice.tileKey,choice.choices,{...ctx,commandId:receipt});
+       if(move.error)throw {error:move.error};
+       cloakVanishMove1061=move.enemyEntries1074[0];
+       log(cloak.label+': '+actor+' moves to '+g.tiles[choice.tileKey].name+'.');
+      }
+     }else if(own(choices,'cloak-vanish'))throw {error:'Vanish requires damage to the Hero wearing the Cloak of Vanishing.'};
+    }else if(n===1&&own(choices,'cloak-vanish'))throw {error:'Vanish requires damage to the Hero wearing the Cloak of Vanishing.'};
     if(n===2)spawn('E057');
     break;
    }
@@ -1630,7 +1650,7 @@ function resolve(current,p,choices={},env={}){
   const heldRewardCard=spawned.length>0&&(id===tempestHerald||scoutPatrol()?.handles(id));
   if(!undertowProgress?.continuing&&!heldCombatCard&&!guardedMerchant?.pending&&!heldRewardCard)(g.encDiscard??=[]).push(copy(p.card));if(p.firstVisitTileKey&&g.tiles[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
   const logRows=g.adventureLog??=[];for(const m of messages)logRows.unshift(id+' '+p.card.name+': '+m);if(logRows.length>1000)logRows.length=1000;
-  return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
+  return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(cloakVanishMove1061?{cloakVanishMove1061}:{}),...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){
   if(err?.choice)return {choice:err.choice};
   if(err?.wardenPatrol)return {wardenPatrol:err.wardenPatrol};

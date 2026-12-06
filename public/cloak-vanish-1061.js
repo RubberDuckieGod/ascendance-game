@@ -52,6 +52,18 @@
     game.round!==round||!H().alive(game,hero)||unit.hp!==after||W().key(S.position(game,hero))!==key||copyId(game,hero)!==copy)return [];
   return Q().connectedMoves(game,hero,key,{allowEngagementExceptions:true});
  }
+ function options(game,pending){
+  const offered=[{id:'stay',label:'Stay here',tileKey:null,choices:{}}];
+  for(const move of moves(game,pending)){
+   const entry=Q().entryOptions(game,pending.hero,move.tileKey);
+   for(const fog of entry.fog?['Hidden','Armor']:[null])for(const wild of entry.wildGrowth?[false,true]:[false]){
+    const suffix=[...(fog?[fog==='Hidden'?'Gain Hidden':'Gain 1 Armor']:[]),...(entry.wildGrowth?[wild?'Grant Regenerating':'Decline Wild Growth']:[])];
+    const id=[move.tileKey,fog,...(entry.wildGrowth?[wild?'grow':'decline']:[])].filter(Boolean).join('|');
+    offered.push({id,label:[move.name,...suffix].join(' · '),tileKey:move.tileKey,choices:{...(fog?{fog}:{}),...(wild?{wildGrowth:true}:{})}});
+   }
+  }
+  return offered;
+ }
  function decide(game,pending,tileKey,choices,context){
   const candidate=moves(game,pending).find(move=>move.tileKey===tileKey);
   if(!candidate)return {error:'Choose a current connected revealed Location for Vanish.'};
@@ -65,6 +77,6 @@
   if(!freshAttempt&&old?.scope===W().scope(next))next[field]=JSON.parse(JSON.stringify(old));
   else delete next[field];
  }
- const api={field,label,copyId,encounter,spent,offer,begin,moves,decide,preserve};
+ const api={field,label,copyId,encounter,spent,offer,begin,moves,options,decide,preserve};
  if(node)module.exports=api;else root.ascCloakVanish1061=api;
 })(globalThis);
