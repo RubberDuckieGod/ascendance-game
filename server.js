@@ -3647,7 +3647,7 @@ function phaseArcaneReactions1061(job){
 const phaseTemporalStasisPlays1061=job=>[...(job?.temporalStasisPlays1061?.values()||[])];
 function temporalStasisChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),rule=temporalStasis1061,request=cmd.temporalStasis1061;
- if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
+ if(!job||cmd.targetId!==rule.hero||!request||typeof request.cardUid!=='string'||request.enemyId!==cmd.sourceUid){
   reject('Temporal Stasis requires Vaelis’s choice during the current Enemy damage.');return;
  }
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});
@@ -5399,13 +5399,18 @@ function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const plays=job.dodgeRollPlays1061??=new Map();
  const immediateEnemy=job===r.enemyActivation1074?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
- const proof=(job!==r.enemyActivation1074||immediateEnemy)&&dodgeRollRoom1061.offer(g,request,immediateEnemy);
+ const ballista=Object.hasOwn(request,'ballistaIndex');
+ const shot=ballista&&job===r.phaseTxn3320&&enemyWorld1074.q010BallistaShot(g,request.ballistaIndex);
+ const redirect=shot&&job.holdTheLine1061?.get(shot.hitId);
+ const ballistaProof=shot&&(shot.victim===rule.hero||redirect?.hero===rule.hero)&&request.enemyId===shot.sourceId&&
+  request.hitId===shot.hitId&&rule.offer(g,request.cardUid)?{enemyId:shot.sourceId,hitId:shot.hitId,cardUid:request.cardUid}:null;
+ const proof=ballista?ballistaProof:(job!==r.enemyActivation1074||immediateEnemy)&&dodgeRollRoom1061.offer(g,request,immediateEnemy);
  if(!proof||[...plays.values()].some(play=>play.cardUid===proof.cardUid)||
     [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.dodgeRoll1061?.hitId===proof.hitId)){
   send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});return;
  }
- const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
- const choice={id,hero:rule.hero,ability:rule.cardId,prompt:`${enemy.name} targets Rowan. Play Dodge Roll to gain Guarded for this Attack?`,
+ const attacker=ballista?`Fortress Gate Ballista ${shot.index+1}`:enemyWorld1074.find(g,proof.enemyId,false).en.name;
+ const choice={id,hero:rule.hero,ability:rule.cardId,prompt:`${attacker} targets Rowan. Play Dodge Roll to gain Guarded for this Attack?`,
   options:[{id:'dodge',label:'Play Dodge Roll (0 Actions)'},{id:'decline',label:'Decline Reaction'}],hand:[],
   jobToken:job.token,resolverRole:job.resolverRole,dodgeRoll1061:proof};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);

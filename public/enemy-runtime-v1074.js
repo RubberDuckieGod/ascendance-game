@@ -1258,7 +1258,7 @@ async function blinkReaction1061(en,target,range){
  return {cancel:!blinkAttackApplies1061(game,en,range)};
 }
 async function dodgeRollReaction1061(en,target){
- const rule=window.ascDodgeRoll1061,game=G(),room=boundObjectiveRoom();
+ const rule=window.ascDodgeRoll1061,game=G();
  if(target.id!==rule?.hero||suppressed(rule.hero))return null;
  const card=rule.offer(game),entry=W.find(game,en,false);
  if(!card||!entry)return null;
@@ -1267,18 +1267,31 @@ async function dodgeRollReaction1061(en,target){
  const hitId=enemyHitId1061(en,turn);
  if(!hitId)return null;
  const proof={cardUid:card.uid,enemyId:en.roomEnemyId3301||entry.uid,hitId};
+ const phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
+ const request=en.roomEnemyId3301&&turn?.game===game?{...proof,enemyKey:entry.key,
+  ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})}:null;
+ return playDodgeRoll1061(game,en.name,proof,request,phaseTxnId);
+}
+function q010DodgeRoll1061(game,index,target){
+ const rule=window.ascDodgeRoll1061;
+ if(target!==rule?.hero||suppressed(rule.hero))return null;
+ const card=rule.offer(game),shot=W.q010BallistaShot(game,index);
+ if(!card||!shot)return null;
+ const proof={cardUid:card.uid,enemyId:shot.sourceId,hitId:shot.hitId};
+ return playDodgeRoll1061(game,`Fortress Gate Ballista ${index+1}`,proof,{...proof,ballistaIndex:index},equipmentPhaseId());
+}
+async function playDodgeRoll1061(game,attacker,proof,request,phaseTxnId){
+ const rule=window.ascDodgeRoll1061;
  let choiceId;
- if(room){
-  const phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
-  if(!online()||!phaseTxnId||!en.roomEnemyId3301||turn?.game!==game)return null;
-  const approved=await roomEquipmentDamage(rule.hero,phaseTxnId,'dodgeRoll1061',{...proof,enemyKey:entry.key,
-   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})});
+ if(boundObjectiveRoom()){
+  if(!online()||!phaseTxnId||!request)return null;
+  const approved=await roomEquipmentDamage(rule.hero,phaseTxnId,'dodgeRoll1061',request);
   const receipt=approved.dodgeRoll1061;
   if(!receipt)return null;
   if(receipt.cardUid!==proof.cardUid||receipt.enemyId!==proof.enemyId||receipt.hitId!==proof.hitId)
    throw Error('The approved Dodge Roll belongs to another Attack.');
   choiceId=approved.id;
- }else if(!confirm(`${en.name} targets Rowan.\n\nPlay Dodge Roll for 0 Actions?`))return null;
+ }else if(!confirm(`${attacker} targets Rowan.\n\nPlay Dodge Roll for 0 Actions?`))return null;
  if(G()!==game)throw Error('The room changed before Dodge Roll could resolve.');
  const effect=rule.play(game,proof);
  if(!effect)throw Error('The approved Dodge Roll could not resolve.');
@@ -4412,7 +4425,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={dodgeRollReaction1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,q010BallistaRedirect1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,q010BallistaRedirect1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};

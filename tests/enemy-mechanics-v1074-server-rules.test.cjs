@@ -45,16 +45,16 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
  const heroData=JSON.parse(index.match(/^const HERO_RUNTIME_DATA=(.*);$/m)[1]);
  const equipment=JSON.parse(index.match(/^const WORKBOOK_DATABASE=(.*);$/m)[1]).Equipment;
- const math=Object.create(Math);math.random=()=>0.5;
+ const math=Object.create(Math);math.random=()=>ballistas?0:0.5;
  const prompts=[],log=[],options=()=>({});
  const enemy=one(game);
- W.activationStart(game,enemy);
+ if(enemy)W.activationStart(game,enemy);
  const box={g:game,W,S,B:W.B,Math:math,options,enemyAttack:null,num:value=>Number(value)||0,key:(x,y)=>`${x},${y}`,
   distance:(x1,y1,x2,y2)=>Math.abs(x1-x2)+Math.abs(y1-y2),G:()=>game,context:enemy=>W.context(game,enemy,options()),
   findE(enemy){const found=W.find(game,enemy),[x,y]=found.key.split(',').map(Number);return {x,y,t:game.tiles[found.key],en:enemy};},
@@ -71,7 +71,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice}){
   ascDodgeRoll1061:require('../public/dodge-roll-1061.js'),crypto:require('node:crypto'),
   boundObjectiveRoom:()=>!!requestChoice,online:()=>!!requestChoice,mpConnected:()=>!!requestChoice,
   mpMode:requestChoice?'remote':'local',roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',
-  enemyTurns:[{enemy,game,id:enemy.enemyState1074.activationToken}],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
+  enemyTurns:enemy?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
   confirm(prompt){prompts.push(prompt);return accept;},log:line=>log.push(line),
   suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,postDamageCounters1061:{},
   async knightsLongswordRedirect1061(){},async arcaneBarrierChoice1061(){},async settleShadowReactions(){},
@@ -91,7 +91,16 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice}){
   take(runtime,'async function dodgeRollReaction1061(', 'async function phaseShiftAttackChoice1061('),
   take(runtime,'function enemyHitId1061(', 'async function postDamageCounter1061('),
  ])vm.runInContext(source,ctx);
- await box.resolveAttack(one(game),box.heroTarget('Rowan'),{ability:'E001.BasicAttack'});
+ if(ballistas){
+  box.q3231=()=>game.campaign.genericQuest;
+  box.questTileEntry=id=>{const [key,t]=Object.entries(game.tiles).find(([,tile])=>tile.id===id),[x,y]=key.split(',').map(Number);return {x,y,t};};
+  box.heroCandidates=()=>W.B.legalHeroes(W.context(game,null));
+  box.damageHeroBy=(hero,damage,label)=>log.push(`${label}: ${hero} takes ${S.heroDamage(game,hero,damage)} damage.`);
+  box.ascEnemyRuntime1074={q010DodgeRoll1061:box.q010DodgeRoll1061,async q010BallistaRedirect1061(){},finishDodgeRoll1061:box.finishDodgeRoll1061};
+  vm.runInContext(take(index,'const Q010_STATS_3231=', 'function q3231(')+
+   take(index,'async function q010BallistaFire3231(', 'const _genericQuestEndWorldPhase3231='),ctx);
+  await box.q010BallistaFire3231();
+ }else await box.resolveAttack(enemy,box.heroTarget('Rowan'),{ability:'E001.BasicAttack'});
  return {log,prompts};
 }
 
@@ -112,6 +121,74 @@ test('H005-018 typed Dodge Roll applies one Guarded before the Attack and restor
   assert.deepEqual(rowan.discard.map(card=>card.uid),accept?[dodgeRollCard.uid]:[]);
   t.diagnostic(played.log.join('\n'));
  }
+});
+
+function rowanBallistaFixture(game){
+ rowanDodgeFixture(game);
+ S.body(game,'Rowan').conditions=[];
+ Object.assign(game.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true,enemies:[]});
+ Object.assign(game.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
+  genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,8],gateHp:12,ballistaRepairPending:-1}}});
+}
+
+test('H005-018 Q010 Fortress Gate Ballistas spend Dodge Roll on the first Attack only',async t=>{
+ const game=fixture('E001',{setup:rowanBallistaFixture}),rowan=S.body(game,'Rowan');
+ game.phase='World Phase';
+ const played=await resolvePrintedDodgeAttack(game,{accept:true,ballistas:true});
+ assert.equal(played.prompts.length,1);
+ assert.match(played.prompts[0],/Fortress Gate Ballista 1 targets Rowan/);
+ assert.deepEqual(played.log.filter(line=>line.startsWith('Q010 Ballista')), [
+  'Q010 Ballista 1 (1+4 vs Armor 3): Rowan takes 2 damage.',
+  'Q010 Ballista 2 (1+4 vs Armor 2): Rowan takes 3 damage.',
+ ]);
+ assert.equal(rowan.hp,4);
+ assert.equal(rowan.actions,0);
+ assert.equal(S.has(rowan,'Guarded'),false);
+ assert.deepEqual(rowan.discard,[dodgeRollCard]);
+ t.diagnostic(played.log.join('\n'));
+});
+
+test('H005-018 authenticated Q010 Ballista matches its nearest target and settles Rowan’s physical choice once',async t=>{
+ const rules=require('../public/dodge-roll-1061.js');
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Rowan',setup:rowanBallistaFixture});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,rowan=S.body(game,'Rowan'),round=game.round;
+ assert.equal(W.q010BallistaShot(game,0).victim,'Rowan');
+ const actions=rowan.actions;
+ game.phase='World Phase';
+ const played=await resolvePrintedDodgeAttack(game,{ballistas:true,async requestChoice(hero,_phase,field,request){
+  const payload={targetId:hero,sourceUid:request.enemyId,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,[field]:request};
+  const resultFor=id=>message=>message.data?.id===id&&/^ENEMY_CHOICE_(RESULT|REJECTED)1074$/.test(message.type);
+  const rejected=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...payload,id:'DODGE-WRONG-SLOT',[field]:{...request,ballistaIndex:1}}),resultFor('DODGE-WRONG-SLOT'));
+  assert.equal(rejected.data.optionId,'decline');
+  const id='DODGE-ACTUAL-BALLISTA',offerAt=b.messages.length;
+  const resultAt=a.send('ENEMY_CHOICE_REQUEST1074',{...payload,id});
+  const offered=await b.wait(offerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id);
+  assert.match(offered.data.prompt,/Fortress Gate Ballista 1 targets Rowan/);
+  const response={id,optionId:'dodge'};
+  assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',response),resultFor(id))).type,'ENEMY_CHOICE_REJECTED1074');
+  b.send('ENEMY_CHOICE_RESPONSE1074',response);
+  const approved=(await a.wait(resultAt,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===id)).data;
+  assert.equal(approved.answeredBy,'Rowan');
+  return approved;
+ }});
+ assert.deepEqual(played.prompts,[]);
+ assert.equal(rowan.hp,4);
+ assert.equal(rowan.actions,actions);
+ assert.equal(S.has(rowan,'Guarded'),false);
+ Object.assign(game,{round:round+1,phase:'Hero Phase'});
+ const result=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:round,state}),
+  message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+ assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(S.body(saved,'Rowan').hp,4);
+ assert.equal(rules.active(S.body(saved,'Rowan')),false);
+ assert.deepEqual(S.body(saved,'Rowan').discard,[dodgeRollCard]);
+ t.diagnostic(played.log.join('\n'));
 });
 
 test('H005-018 supports the defined Reach Attack and never offers to an ineligible Hero',()=>{

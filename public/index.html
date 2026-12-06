@@ -4738,7 +4738,7 @@ async function endTurn(){
   if(d<=effectiveEnemyRange&&window.ascBattlefieldSupport1071.canRedirect(g,target.id)&&confirm('Unyielding Stand: redirect the Attack by '+en.name+' against '+heroDisplayName(target.id)+' to Aldric?')){
     const ap=heroPos('Aldric');target={...target,id:'Aldric',name:heroDisplayName('Aldric'),x:ap.x,y:ap.y,hp:g.hp,armor:aldricArmor()};d=distance(p.x,p.y,target.x,target.y);log('PROTECTION: Aldric redirects the Attack using Unyielding Stand.');
   }
-  if(d<=effectiveEnemyRange){const dodgeGame=g,dodgeRoll=target.id==='Rowan'&&await window.ascEnemyRuntime1074?.dodgeRollReaction1061(en,target);
+  if(d<=effectiveEnemyRange){const dodgeGame=g,dodgeRoll=target.id==='Rowan'&&await window.ascEnemyRuntime1074?.dodgeRollReaction1061?.(en,target);
    try{let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),shieldWall=shieldWallRangedBonus(target.id,en),armor=Math.max(0,(target.id==='Aldric'?aldricArmor():target.id==='Seraphine'?seraphineArmor():lyraArmor())+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
    const redirect=await window.ascEnemyRuntime1074?.legacyHoldTheLine1061?.(en,target.id,dmg,effectiveEnemyRange);
    if(redirect){
@@ -5736,12 +5736,19 @@ async function q010BallistaFire3231(){
   const heroes=heroCandidates(gate.x,gate.y).sort((a,b)=>distance(gate.x,gate.y,a.x,a.y)-distance(gate.x,gate.y,b.x,b.y));
   const target=heroes.find(hero=>distance(gate.x,gate.y,hero.x,hero.y)<=Q010_STATS_3231.ballistaRange);
   if(!target)continue;
-  const die=1+Math.floor(Math.random()*6),originalArmor=heroArmorValue(target.id);
-  const redirected=await window.ascEnemyRuntime1074?.q010BallistaRedirect1061(game,i,target.id,die,originalArmor);
-  if(g!==game||game.campaign?.currentQuest!=='Q010')return;
-  const recipient=redirected||target.id,armor=redirected?heroArmorValue(redirected):originalArmor;
-  const damage=Math.max(1,die+Q010_STATS_3231.ballistaAttack-armor);
-  damageHeroBy(recipient,damage,`Q010 Ballista ${i+1} (${die}+${Q010_STATS_3231.ballistaAttack} vs Armor ${armor})`);
+  const runtime=window.ascEnemyRuntime1074;
+  let dodgeRoll=await runtime?.q010DodgeRoll1061?.(game,i,target.id);
+  try{
+   if(g!==game||game.campaign?.currentQuest!=='Q010')return;
+   const die=1+Math.floor(Math.random()*6),originalArmor=heroArmorValue(target.id);
+   const redirected=await runtime?.q010BallistaRedirect1061(game,i,target.id,die,originalArmor);
+   if(g!==game||game.campaign?.currentQuest!=='Q010')return;
+   if(redirected==='Rowan'&&!dodgeRoll)dodgeRoll=await runtime?.q010DodgeRoll1061?.(game,i,redirected);
+   if(g!==game||game.campaign?.currentQuest!=='Q010')return;
+   const recipient=redirected||target.id,armor=redirected?heroArmorValue(redirected):originalArmor;
+   const damage=Math.max(1,die+Q010_STATS_3231.ballistaAttack-armor);
+   damageHeroBy(recipient,damage,`Q010 Ballista ${i+1} (${die}+${Q010_STATS_3231.ballistaAttack} vs Armor ${armor})`);
+  }finally{if(dodgeRoll)runtime.finishDodgeRoll1061(game,dodgeRoll)}
  }
 }
 const _genericQuestEndWorldPhase3231=genericQuestEndWorldPhase;genericQuestEndWorldPhase=async function(){let qid=g?.campaign?.currentQuest;if(qid==='Q010'&&!campaignDowntimeActive()){let q=q3231(),gate=questTileEntry('L020');if(gate&&q.flags.q010Setup){const game=g;await q010BallistaFire3231();if(g!==game||game.campaign?.currentQuest!=='Q010')return;if((q.counters.gateHp||0)>0){if(window.ascQ010MineCharge1061?.skipReinforcement(g))log('Q010: Mine Collapse Charge skips this Goblin Raider reinforcement at the Fortress Gate.');else{spawnQuestEnemies(gate.t,[['E001',1]]);log('Q010 GATE REINFORCEMENTS: 1 Goblin Raider spawns at the Fortress Gate.')}}if(q.counters.ballistaRepairPending>=0){let eng=Object.values(g.tiles).some(z=>(z.enemies||[]).some(e=>e.hp>0&&enemyId322(e)==='E016'));if(eng){let i=q.counters.ballistaRepairPending;q.counters.ballistas[i]=Q010_STATS_3231.ballistaHp;q.counters.ballistaRepairPending=-1;q.counters.gateDefense=Q010_STATS_3231.gateDefense;log(`Q010 FIELD REPAIRS: Ballista ${i+1} returns at full Health.`)}else q.counters.ballistaRepairPending=-1}}}_genericQuestEndWorldPhase3231()};
