@@ -5467,6 +5467,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: E096 Resonant Toll
 for(const ally of [false,true])test(`EQ069 solo Warding Hex weakens ${ally?'an Attack against an ally two links away':'the immediate Last Stand Attack'} and records Quick Cast`,async({browser},info)=>{
  const room=await setup(browser,{party:ally?['Aldric','Veyra']:['Veyra'],turnActions:{Veyra:4,Aldric:3},
   heroes:{Veyra:{key:ally?'2,0':'0,0'}},equipped:{Veyra:{Weapon:'EQ069'}},cards:{Veyra:['H013-014']},
+  deckCards:{Veyra:['H013-001','H013-002','H013-003','H013-004']},
   tiles:{'0,0':{id:'L021',traits:[]}},enemies:[{id:ally?'E001':'E032',patch:{hp:16,armor:0,attack:5,move:0}}]},false);
  const [page]=room.pages,target=ally?'Aldric':'Veyra';
  const read=()=>page.evaluate(()=>{
