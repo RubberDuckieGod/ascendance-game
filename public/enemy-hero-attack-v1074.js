@@ -295,7 +295,7 @@
   if(Object.keys(saved).length)after[deepQuiverField]=saved;
   else delete after[deepQuiverField];
  }
- function breakdown(g,h,piece,{primaryWeaponOnly=false,enemy}={}){
+ function breakdown(g,h,piece,{primaryWeaponOnly=false,enemy,starterEventId}={}){
   const b=body(g,h),printed=H.get(h,level(g,h));if(!b||!printed)return {attackValue:NaN,breakdown:{},error:'Unknown Hero state.'};
   const R=num(g.round),L=level(g,h),ids=equippedIds(g,h),slots=g.equipped?.[h]||{},p=pos(g,h),here=g.tiles?.[key(p)]||{},to=g.tiles?.[piece?.key]||here;
   if(primaryWeaponOnly&&equipment[slots.Offhand]?.weapon){
@@ -374,7 +374,7 @@
   if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
   const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
   const starterBonuses=world.starterAttackBonuses(g,h,enemy,{isAttack:true,melee:!ranged});
-  world.recordStarterAttackBonuses(g,h,starterBonuses);
+  world.recordStarterAttackBonuses(g,h,starterBonuses,starterEventId);
   values.weapon+=starterBonuses.length;
   values.weapon+=world.takeSkirmishShot(g,h,{isAttack:true});
   values.weapon+=world.takeHexFocus(g,h,enemy,{isAttack:true});

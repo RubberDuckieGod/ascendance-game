@@ -3152,6 +3152,84 @@ test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal 
  t.diagnostic('Inferno resolved Fire immunity, the first eligible defeat, and a distinct connected target under one cast receipt. A later paid Fire Bolt dealt ordinary damage.');
 });
 
+for(const arcane of [true,false])test(`EQ121 paid Meteor Shard's positive selected hits ${arcane?'gain':'do not gain'} the Arcane start-only Burning`,async()=>{
+ const hero='Vaelis',header='const HERO_RUNTIME_CARDS=';
+ const fileSource=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const printed=fileSource.split('\n').find(line=>line.trimStart().startsWith(header)).trim();
+ const card={...JSON.parse(printed.slice(header.length,-1))[hero].find(row=>row.id==='H004-006'),uid:'paid-meteor-copy'};
+ const enemy=(id,name)=>({...copy(C.get(id)),enemyId:id,enemyUid1074:name,name,hp:20,max:20,conditions:[],enemyState1074:{}});
+ const {a,b,file,canonical,restored}=await starterAttackRoom(arcane?'EMBER-WAND-METEOR-ARCANE':'EMBER-WAND-METEOR-ORDINARY',g=>{
+  S.body(g,hero).hand=[card];
+  g.equipped[hero]={Weapon:'EQ121',Accessory:[]};
+  g.tiles['0,0'].traits=arcane?['Arcane']:[];
+  g.tiles['0,0'].enemies=[enemy('E001','At the caster')];
+  g.tiles['1,0'].enemies=[enemy('E061','Immune'),enemy('E001','First'),enemy('E001','Second'),enemy('E001','Unselected')];
+  g.tiles['2,0'].enemies=[enemy('E001','Distant')];
+ },hero);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const before=await canonical(),shadow=copy(before);
+ const health=game=>Object.fromEntries(W.all(game).map(({en})=>[en.name,en.hp]));
+ const makePacket=({key,en})=>{
+  const eventId='meteor-hit-'+(++eventSerial);
+  const attack={eventId,attackerId:hero,attackerKind:'hero',isAttack:true,ranged:key!=='0,0',melee:key==='0,0',
+   damageType:'Fire',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,
+   kindledFocus1061:{cardUid:card.uid,castId:'meteor-cast'}};
+  const beforeState=copy(en.enemyState1074),incoming=3,beforeHp=en.hp;
+  const result=W.damageEnemy(shadow,en,incoming,attack);
+  const enemyId=en.roomEnemyId3301;
+  return {event:{enemyId,incoming,attack,beforeState,afterDamage:result.damage},
+   changes:result.damage?[{enemyId,hpDelta:en.hp-beforeHp}]:[]};
+ };
+ const send=(id,list)=>a.rpc('COMBAT_COMMAND','',{id,
+  changes:list.flatMap(x=>x.changes),enemyEvents1074:list.map(x=>x.event)});
+ const hits=W.all(shadow).map(makePacket);
+ const illegal=await send('METEOR-OWN-LOCATION',[hits[0]]);
+ assert.equal(illegal.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(illegal.data.reason,/one connected Location/);
+ const tooMany=await send('METEOR-FOUR-ENEMIES',hits.slice(1,5));
+ assert.equal(tooMany.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(tooMany.data.reason,/up to three Enemies/);
+ const multiLocation=await send('METEOR-MULTIPLE-LOCATIONS',hits.slice(-3));
+ assert.equal(multiLocation.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(multiLocation.data.reason,/one connected Location/);
+ assert.deepEqual(health(await canonical()),health(before));
+ const legal=hits.slice(1,4),commit='METEOR-COMMIT';
+ if(arcane){
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await send(commit,legal)).data.reason,/Kindled Focus could not be saved/);
+   assert.deepEqual(health(await canonical()),health(before));
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const ack=await send(commit,legal);
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ assert.equal((await send(commit,legal)).data.duplicate,true);
+ const at=a.send('REQUEST_RESOURCE_STATE',{});
+ const snapshot=(await a.wait(at,message=>message.type==='RESOURCE_STATE')).data;
+ const resources=copy(snapshot.resources),zone=resources.cards[hero];
+ zone.discard.push(zone.hand.splice(zone.hand.findIndex(value=>value.uid===card.uid),1)[0]);
+ const discard=await a.rpc('RESOURCE_COMMAND','',{baseSeq:snapshot.seq,resources});
+ assert.equal(discard.type,'RESOURCE_COMMAND_ACK',discard.data.reason);
+ for(const game of [await canonical(b),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(health(game),{'At the caster':20,Immune:20,First:16,Second:16,Unselected:20,Distant:20});
+  assert.equal(W.kindledFocusReceipt(game,hero)?.cardUid,card.uid);
+  assert.equal(S.body(game,hero).actions,1);
+  assert.equal(S.body(game,hero).discard.filter(value=>value.uid===card.uid).length,1);
+  const affected=game.tiles['1,0'].enemies;
+  assert.deepEqual(affected.map(en=>S.has(en,'Burning')),[false,arcane,arcane,false]);
+  for(const target of affected.slice(1,3)){
+   const enemy=copy(target),step={token:'next-activation',game};
+   assert.equal(enemy.statusDurations33628?.Burning?.source,arcane?'H004-006':undefined);
+   S.start(enemy,step);
+   assert.equal(enemy.hp,arcane?15:16);
+   assert.equal(S.has(enemy,'Burning'),false);
+   S.start(enemy,step);S.end(enemy,step);
+   assert.equal(enemy.hp,arcane?15:16);
+  }
+ }
+});
+
 for(const mode of ['ordinary','arcane','parallel'])test(`EQ116 Channel settles the first Hero card Attack in its ${mode} case`,async()=>{
  const arcane=mode==='arcane',parallel=mode==='parallel';
  const hero='Vaelis',owned={id:'H004-001',uid:'channeling-arcane-bolt-1',name:'Arcane Bolt',category:'Attack',
@@ -7227,6 +7305,95 @@ test('Q039 room awards one Blightheart Sample after the paid final Vein, immedia
  assert.equal(receipts.filter(r=>r.quest==='Q039').length,1);
  assert.deepEqual(receipts.find(r=>r.quest==='Q039').q039Matron,{uid:matron.enemyUid1074,round:1});
 });
+test('EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master during Matron’s immediate job',async()=>{
+ const hero='Lucien',O=await starterAttackRoom('Q039-TEMPO',(g)=>{
+  Object.assign(g.campaign,{currentQuest:'Q039',activeEvent:'WE013',questStatus:{Q039:'Available'},
+   c34Quest:{id:'Q039',flags:{},objectives:{}}});
+  g.equipped[hero].Weapon='EQ010';
+  Object.assign(g.tiles['0,0'],{id:'L137',name:'Fungal Hollow',terrain:'Fungal',enemies:[]});
+  Object.assign(g.tiles['1,0'],{id:'L139',name:'Blightheart Den',terrain:'Fungal',enemies:[]});
+  assert.equal(W.q039RevealDen(g,'1,0').changed,true);
+  const roots=g.campaign.c34Quest.objectives;
+  roots['L139#0'].hp=0;roots['L139#1'].hp=0;roots['L139#2'].hp=1;
+ },hero);
+ const {a,b,file,move,canonical,restored}=O;
+ const damage=client=>client.rpc('MECHANICS_COMMAND','Q039_ROOT_VEIN_1074',{rootId:'L139#2'});
+ assert.equal((await damage(a)).type,'MECHANICS_COMMAND_REJECTED');
+ await move('0,0','1,0');
+ const moved=await canonical();
+ assert.equal(S.body(moved,hero).actions,2);
+ assert.equal(moved.enemyRules1074.receipts.duelistTempoMoves1061[hero],S.activationToken(moved,hero));
+ assert.equal((await damage(b)).type,'MECHANICS_COMMAND_REJECTED');
+ const paid=await damage(a);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.cost,paid.data.result.afterHp],[1,0]);
+ const started=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await a.wait(started,m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ assert.equal(job.effect.sourceUid,'Q039:RootVein:3');
+ const state=copy(job.state),game=state.game,unit=S.body(game,hero);
+ const original=await canonical(),target=W.find(game,job.enemyId),matron=target.en;
+ assert.equal(W.enemyId(matron),'E074');
+ assert.equal(unit.actions,1);
+ assert.equal(game.roomAuthority3300.turnHero,hero);
+ assert.equal(game.phase,'Hero Phase');
+ assert.equal(starterUsed(game,hero,'EQ143'),undefined);
+ W.activationStart(game,matron);
+ assert.equal(W.B.attackKind(W.C.byId.E074,0),'melee');
+ assert.equal(W.B.chooseTarget(W.context(game,matron)).id,hero);
+ const hpBefore=unit.hp,hit={
+  hitId:matron.enemyState1074.activationToken+'/1',enemyId:matron.roomEnemyId3301,enemyKey:target.key,
+  attackResolved:true,melee:true,heroHpBefore:hpBefore,heroHpAfter:hpBefore-1,
+  heroActionsBefore:unit.actions,attackOnlyActions:0,enemyHpBefore:matron.hp,beforeState:copy(matron.enemyState1074),
+  heroConditions:copy(unit.conditions),enemyConditions:copy(matron.conditions),
+ };
+ const request={id:'TEMPO-MATRON-REACTION',phaseTxnId:job.token,targetId:hero,sourceUid:hit.enemyId,
+  sourceHash1074:C.source.sha256,duelistRapierRiposte1061:hit};
+ const sendRequest=client=>client.send('ENEMY_CHOICE_REQUEST1074',request);
+ const offerAt=sendRequest(a);
+ await a.wait(offerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===request.id);
+ const choice={id:request.id,optionId:'riposte'};
+ assert.equal((await b.wait(b.send('ENEMY_CHOICE_RESPONSE1074',choice),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,request.id);
+ const approved=await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',choice),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===request.id);
+ const receipt=approved.data.riposte;
+ assert.equal(receipt.enemyId,hit.enemyId);
+ assert.deepEqual([receipt.heroActionsBefore,receipt.heroActionsAfter],[1,0]);
+ const replay=require('../server/steel-longsword-riposte-1061.js');
+ const comparison=copy(original);
+ comparison.equipped[hero].Accessory=[];
+ const ordinary=replay.verify(comparison,hero,hit,{immediateEnemyId:hit.enemyId,duelist:true});
+ assert.ok(ordinary.receipt,ordinary.error);
+ assert.equal(receipt.damage,ordinary.receipt.damage+1);
+ unit.hp=hit.heroHpAfter;
+ const riposte=W.duelistRapierRiposte(game,hero,matron,hit,{immediate:true});
+ assert.deepEqual(riposte.receipt,receipt);
+ const tempo={round:game.round,eventId:hit.hitId};
+ assert.equal(starterUsed(game,hero,'EQ143')?.round,tempo.round);
+ W.activationEnd(game,matron);
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ // The authoritative result uses the approved strike, including when a worker omits this round marker.
+ delete game.enemyRules1074.receipts.starterAttackBonuses1061[hero].EQ143;
+ const commit=()=>a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,
+  sourceHash1074:C.source.sha256,state}),m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failure=await commit();
+  assert.equal(failure.type,'ENEMY_ACTIVATION_REJECTED1074');
+  assert.match(failure.data.reason,/Riposte Master could not be saved/);
+  const unchanged=await canonical();
+  assert.equal(W.find(unchanged,hit.enemyId).en.hp,hit.enemyHpBefore);
+  assert.equal(starterUsed(unchanged,hero,'EQ143'),undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const settled=await commit();
+ assert.equal(settled.type,'ENEMY_ACTIVATION_ACK1074',settled.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ for(const board of [saved,await canonical(),await restored()]){
+  assert.deepEqual(starterUsed(board,hero,'EQ143'),tempo);
+  assert.deepEqual(board.duelistRapierRiposte1061[hero],receipt);
+  assert.equal(W.find(board,hit.enemyId).en.hp,receipt.hpAfter);
+  assert.equal(S.body(board,hero).actions,0);
+ }
+});
+
 test('WE014 room Sample inspection records known Rite provenance once and survives room rejoin',{timeout:20000},async()=>{
  const {a,b,name}=await room('E076',{round:2,setup(g,enemy){
   const Blight=require('../public/blight-encounter-rules-33624.js');

@@ -565,3 +565,125 @@ test('EQ010 Riposte Master requires the Rapier owner and exact melee attacker in
   await Promise.allSettled(contexts.map(context=>context.close()));
  }
 });
+
+async function seedMatronTempo(page){
+ return page.evaluate(()=>{
+  const hero='Lucien',W=ascEnemyWorld1074;
+  init('Q039',[hero,'Aldric']);lobbyClose();
+  lobbySetMultiplayerControls('local','LOCAL-MATRON-TEMPO',hero);
+  const route=g.pool.find(tile=>tile.id==='L137'),den=g.pool.find(tile=>tile.id==='L139');
+  const entry=legal(route,heroPos(hero))[0];
+  if(!entry)throw Error('Fungal Hollow needs a legal approach from the opening Location.');
+  const opening=g.tiles['0,0'],entryKey=key(entry.x,entry.y);
+  Object.assign(opening,{visited:true,revealed:true,revealResolved:true,enemies:[],enc:false});
+  g.tiles[entryKey]={...route,edges:entry.edges,visited:true,revealed:true,revealResolved:true,enemies:[],enc:false};
+  const choice=legal(den,entry)[0];
+  if(!choice)throw Error('Blightheart Den needs a legal approach from Fungal Hollow.');
+  const denKey=key(choice.x,choice.y);
+  g.tiles[denKey]={...den,edges:choice.edges,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>![route.id,den.id].includes(tile.id));
+  g.campaign.instanceId32537='native-matron-tempo';
+  g.campaign.c4FirstCureDistilled=false;
+  g.campaign.c34Quest.flags.revealed.L137=true;
+  if(!W.q039RevealDen(g,denKey).changed)throw Error('Expected to reveal the canonical Matron and Root Veins.');
+  const roots=g.campaign.c34Quest.objectives;
+  roots['L139#0'].hp=0;roots['L139#1'].hp=0;roots['L139#2'].hp=1;
+  const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ010');
+  if(index<0)throw Error('Expected a physical Duelist’s Rapier.');
+  stock.splice(index,1);
+  addInventoryItem(hero,'EQ010','equipment',1);
+  equipInventoryItem(hero,'equipment:EQ010');
+  const unit=runtimeHeroState(hero);
+  Object.assign(unit,{x:entry.x,y:entry.y,actions:3,hp:12,maxHp:12,conditions:[]});
+  Object.assign(g,{round:3,phase:'Hero Phase',activeHero:hero,adventureStarted32723:true});
+  g.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:hero,actions:{[hero]:3,Aldric:0},
+   started:{[hero]:true,Aldric:false},startSeqByHero:{[hero]:1,Aldric:0},passed:{[hero]:false,Aldric:false},activationSeq:1,seq:4};
+  if(g.equipped[hero].Weapon!=='EQ010'||!g.equipped[hero].Accessory.includes('EQ143'))
+   throw Error('The physical Rapier and Lucien’s starter Token must both be equipped.');
+  render();
+  const state=serializableGameState();
+  state.adventureStarted32723=true;
+  return {state,entryKey,denKey};
+ });
+}
+
+function matronTempoView(){
+ const hero='Lucien',W=ascEnemyWorld1074,unit=runtimeHeroState(hero),quest=g.campaign.c34Quest;
+ const matron=W.find(g,quest.flags.q039MatronUid,false)?.en;
+ return {round:g.round,phase:g.phase,location:W.key(ascStatusRules33627.position(g,hero)),actions:unit.actions,
+  hp:unit.hp,root:quest.objectives['L139#2'].hp,matron:matron?.hp,
+  receipt:g.duelistRapierRiposte1061?.[hero]??null,tempo:g.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?.EQ143??null,
+  logs:g.adventureLog.filter(line=>/ROOT VEIN|Root Vein|Riposte|Tempo|Matron/.test(line)).slice(0,25)};
+}
+
+for(const multi of [false,true])test(`EQ143 Q039 ${multi?'room':'local'} uses Tempo on the actual Matron’s immediate Riposte Master`,async({page,browser},info)=>{
+ const peerContext=multi?await browser.newContext():null,peer=peerContext?await peerContext.newPage():null;
+ const room='MATRONTEMPO'+Date.now(),wire=[],prompts=[];
+ for(const [role,client] of [['Lucien',page],['Aldric',peer]])if(client)client.on('websocket',socket=>{
+  for(const direction of ['framesent','framereceived'])socket.on(direction,frame=>{
+   const packet=JSON.parse(String(frame.payload));
+   if(/^(ENEMY_ACTIVATION|ENEMY_CHOICE|COMBAT_COMMAND|HERO_COMMAND)/.test(packet.type))wire.push({role,direction,...packet});
+  });
+ });
+ page.on('dialog',dialog=>{
+  if(!multi&&/Riposte Master/.test(dialog.message())){prompts.push(dialog.message());return dialog.accept()}
+  return dialog.dismiss();
+ });
+ try{
+  await Promise.all([open(page),...(peer?[open(peer)]:[])]);
+  const {state,denKey,entryKey}=await seedMatronTempo(page);
+  if(peer){
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(page,room,'Lucien');await join(peer,room,'Aldric');
+  }else await page.evaluate(()=>{delete g.roomAuthority3300});
+  for(const client of [page,...(peer?[peer]:[])])await client.evaluate(()=>{Math.random=()=>0.01});
+  const read=client=>client.evaluate(matronTempoView);
+  const opening=await read(page);
+  expect(opening).toMatchObject({location:entryKey,actions:3,root:1,receipt:null,tempo:null});
+  await page.evaluate(key=>runtimeHeroMove(...key.split(',').map(Number)),denKey);
+  await expect.poll(()=>read(page)).toMatchObject({location:denKey,actions:2,root:1,tempo:null});
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({location:denKey,actions:2,root:1,tempo:null});
+  const baseline=await page.evaluate(()=>{
+   const hero='Lucien',W=ascEnemyWorld1074,S=ascStatusRules33627,trial=JSON.parse(JSON.stringify(g));
+   trial.equipped[hero].Accessory=[];
+   const {en,key}=W.find(trial,trial.campaign.c34Quest.flags.q039MatronUid);
+   const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ010',melee:true,ranged:false,damageType:'Physical'};
+   const value=ascEnemyHeroAttack1074.preview(trial,hero,{key}).attackValue;
+   const armor=S.armorValue(en,Number(en.armor||0)+Number(S.has(en,'Guarded')))+W.enemyArmor(trial,en,frame);
+   return Math.max(1,value-W.enemyAttackPenalty(trial,en,frame)-armor);
+  });
+  await page.locator('#questObjectivePanel').getByRole('button',{name:/^Damage Root Vein 3/}).click();
+  const riposte=page.locator('#reactionOverlay').getByRole('button',{name:'Riposte Master (1 Action)',exact:true});
+  const decline=page.locator('#reactionOverlay #declineReaction');
+  await expect.poll(async()=>{
+   if((await read(page)).receipt)return true;
+   if(multi&&await riposte.isVisible()){await riposte.click();return true}
+   if(await decline.isVisible())await decline.click();
+   return false;
+  },{timeout:17000}).toBe(true);
+  const expected={round:opening.round,phase:'Hero Phase',location:denKey,actions:0,root:0,matron:opening.matron-baseline-1,
+   receipt:{hero:'Lucien',heroActionsBefore:1,heroActionsAfter:0,damage:baseline+1},
+   tempo:{round:opening.round,eventId:expect.any(String)}};
+  for(const client of [page,...(peer?[peer]:[])])await expect.poll(()=>read(client)).toMatchObject(expected);
+  const resolved=await read(page);
+  expect(resolved.tempo.eventId).toBe(resolved.receipt.hitId);
+  expect(wire.filter(entry=>entry.direction==='framesent'&&entry.type==='COMBAT_COMMAND')).toHaveLength(0);
+  if(peer){
+   expect(wire.find(entry=>entry.type==='ENEMY_ACTIVATION_RESOLVE1074')?.data.effect.sourceUid).toBe('Q039:RootVein:3');
+   expect(wire.find(entry=>entry.data?.duelistRapierRiposte1061)?.data.sourceUid).toBe(resolved.receipt.enemyId);
+   expect(wire.filter(entry=>entry.direction==='framesent'&&entry.type==='HERO_COMMAND')).toHaveLength(1);
+   const saved=JSON.parse(await fs.readFile(path.join(server.dir,room+'.json'),'utf8')).state.game;
+   expect(saved.enemyRules1074.receipts.starterAttackBonuses1061.Lucien.EQ143).toEqual(resolved.tempo);
+   await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+   await join(page,room,'Lucien');
+  }else{
+   expect(prompts).toHaveLength(1);
+   await page.evaluate(()=>applyLoadedSave(JSON.parse(JSON.stringify(buildSaveFile('Q039 after Tempo Riposte')))));
+  }
+  await expect.poll(()=>read(page)).toMatchObject({tempo:resolved.tempo,receipt:resolved.receipt,matron:resolved.matron,root:0});
+  await info.attach('matron-tempo-riposte',{body:JSON.stringify({opening,baseline,resolved,prompts,wire}),contentType:'application/json'});
+ }catch(error){
+  await info.attach('matron-tempo-diagnostics',{body:JSON.stringify({state:await page.evaluate(matronTempoView).catch(()=>null),wire,prompts}),contentType:'application/json'});
+  throw error;
+ }finally{await peerContext?.close()}
+});

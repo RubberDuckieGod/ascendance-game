@@ -89,6 +89,7 @@ function receipt(unit,stage,token){
 function recordApplication(unit,status,options={}){
  const n=name(status),definition=definitions.byName[n];if(!unit||!definition)return false;
  const value={appliedToken:options.token??unit.statusActivation33627?.start??null,round:Number(options.round??0),duration:String(options.duration||definition.Duration||'')};
+ if(options.source)value.source=options.source;
  if(options.sourceHero)value.sourceHero=options.sourceHero;if(options.sourceToken!=null)value.sourceToken=options.sourceToken;
  const all=unit.statusDurations33628??={},changed=JSON.stringify(all[n])!==JSON.stringify(value);all[n]=value;return changed;
 }
@@ -106,12 +107,14 @@ function recordTemporaryApplication(unit,status,options={}){
  all[n]={...(base||next),sources};return true;
 }
 const printedAttackStatuses=Object.freeze({
- 'H005-003':'Rooted','H008-001':'Shaken','H008-003':'Weakened',
+ 'H004-006':'Burning','H005-003':'Rooted','H008-001':'Shaken','H008-003':'Weakened',
  'H009-002':'Stunned','H013-002':'Weakened','H016-003':'Rooted'
 });
 function printedAttackStatus(cardId){return Object.hasOwn(printedAttackStatuses,cardId)?printedAttackStatuses[cardId]:null}
 function recordPrintedAttackStatus(unit,cardId,{round,wasPresent}){
  const status=printedAttackStatus(cardId);
+ if(cardId==='H004-006'&&has(unit,status))
+  return recordApplication(unit,status,{source:cardId,round,duration:'At the start of its next activation, it suffers 1 damage, then remove Burning.'});
  return status&&recordTemporaryApplication(unit,status,{source:cardId,round,wasPresent,
   duration:'Until the end of its next activation.'});
 }
@@ -528,6 +531,7 @@ function damage(unit,amount,options={}){
  return before-after;
 }
 const periodicDamageTypes1061=new Set(['Physical','Poison','Fire']);
+const meteorBurning=unit=>unit.statusDurations33628?.Burning?.source==='H004-006';
 function tickDamage(unit,status,options,events){
  if(!has(unit,status)||Number(unit.hp)<=0)return;
  const keywords=definitions.byName[status]?.Keywords?.split(';').map(word=>word.trim())||[];
@@ -550,6 +554,10 @@ function start(unit,options={}){
  unit.statusActivation33627.startActionDelta=options.startActionDelta;
  // Damage precedes recovery. Recovery never brings a figure back from 0 Health.
  tickDamage(unit,'Bleeding',options,events);tickDamage(unit,'Poisoned',options,events);
+ if(meteorBurning(unit)&&String(unit.statusDurations33628.Burning.appliedToken??'')!==String(options.token)){
+  tickDamage(unit,'Burning',options,events);
+  if(remove(unit,'Burning'))events.push({status:'Burning',kind:'remove'});
+ }
  if(has(unit,'Regenerating')&&Number(unit.hp)>0&&!options.noHeal){
   const cap=Math.max(0,Number(options.maxHp??unit.maxHp??unit.max??unit.hp)||0),before=Number(unit.hp);
   let amount=recoveryAmount(unit,Number(options.regeneratingAmount||1),{capacity:cap-before,round:options.round,
@@ -560,7 +568,8 @@ function start(unit,options={}){
 }
 function end(unit,options={}){
  if(!receipt(unit,'end',options.token))return result(unit,options,[],true);
- ensureDurations(unit,{token:unit?.statusActivation33627?.start||null,round:options.round});const events=[];tickDamage(unit,'Burning',options,events);
+ ensureDurations(unit,{token:unit?.statusActivation33627?.start||null,round:options.round});const events=[];
+ if(!meteorBurning(unit))tickDamage(unit,'Burning',options,events);
  if(has(unit,'Stunned')){if(options.removeStatus)options.removeStatus('Stunned');else remove(unit,'Stunned');events.push({status:'Stunned',kind:'remove'})}
  if(unit.rootedUntilActivation33627){
   delete unit.rootedUntilActivation33627;

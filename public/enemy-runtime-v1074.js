@@ -25,6 +25,7 @@ const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveG
 const enemyTurns=[],enemyTurnHistory1061=new WeakMap();
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
 let kindledCast1061=null;
+let meteorShardGame1061=null;
 let channelCast1061=null;
 let duelistTempo1061=null;
 function duelistTempoCard1061(hero,card){
@@ -2734,6 +2735,7 @@ function timeStopUtilityClaim1061(hero,zones){
 function runicCardCombatPending(){
  return realityPlay1061?.game===G()||timeStopPlay1061?.game===G()||
   arcaneMissilePlay1061?.game===G()||channelCast1061?.game===G()||twinBladesPlay1061?.game===G()||duelistTempo1061?.game===G()||
+  !!meteorShardGame1061&&meteorShardGame1061===G()||
   activeRunicCardPlays.size>0&&G()?.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)===true;
 }
 function arcaneMissileDamage1061(hero,card,original,target){
@@ -4024,6 +4026,8 @@ function install(){
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
   if(wearsRune)activeRunicCardPlays.add(key);
+  const roomMeteor=online()&&hero==='Vaelis'&&card.id==='H004-006',priorMeteor=meteorShardGame1061;
+  if(roomMeteor)meteorShardGame1061=game;
   const priorKindled=kindledCast1061;
   kindledCast1061=W.kindledFocusReady(game,hero)&&W.fireHeroCard(card)&&card.speed==='Action'&&
    cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)?
@@ -4039,6 +4043,7 @@ function install(){
     {game,hero,cardId:card.id,cardUid:card.uid}:null;
   duelistTempo1061=tempo;
   const finish=()=>{
+   meteorShardGame1061=priorMeteor;
    kindledCast1061=priorKindled;
    channelCast1061=priorChannel;
    duelistTempo1061=priorTempo;
@@ -4084,6 +4089,12 @@ function install(){
      (game.pendingWeaponAttack33621??={}).runicRealityEcho1061=realityClaim;
      window.ascCombat33621?.flush('master-reality-echo');
     }else realityUtilities1061.set(game,realityClaim);
+    mpScheduleState();
+   }
+   if(roomMeteor&&!timeStopClaim&&!realityClaim){
+    // All the card's hit and status receipts belong in the same combat update.
+    window.ascRoomTurn33618?.commitSpent(hero,'card-action-payment');
+    window.ascCombat33621?.flush('meteor-shard-card');
     mpScheduleState();
    }
    if(arcaneMissile||wearsRune&&game.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)){

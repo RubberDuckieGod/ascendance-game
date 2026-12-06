@@ -700,6 +700,12 @@ function stageRunicVaelisProgression({level,xp,actions,spells,enemyHealth=60}){
   const token='ENC1070-runic-progression-en001';
   g.activeEncounter320={token,id:'EN001',name:'Goblin Ambush',severity:3,origin:{x:0,y:0,hero}};
   g.tiles['0,0'].enemies=[{...encounterEnemy320('E029'),hp:enemyHealth,max:enemyHealth,maxHp:enemyHealth,encounterToken:token}];
+  if(spells.some(card=>card.id==='H004-006')){
+   const origin=g.tiles['0,0'];
+   origin.edges.E=true;
+   g.tiles['1,0']={...structuredClone(origin),name:'Connected Runic Target',edges:{W:true},revealed:true};
+   g.tiles['1,0'].enemies[0].name='Connected Runic Enemy';
+  }
   const physicalCard=({id,uid})=>({...HERO_RUNTIME_CARDS[hero].find(card=>card.id===id),uid});
   const deck=['H004-008','H004-009','H004-010','H004-011'].map((id,index)=>physicalCard({id,uid:'progression-reserve-'+index}));
   Object.assign(runtimeHeroState(hero),{actions,x:0,y:0,conditions:[],deck,discard:[],
@@ -716,7 +722,9 @@ function chooseRunicFixtureDiscard(page){
  page.removeAllListeners('dialog');
  page.on('dialog',dialog=>{
   const choice=dialog.message().match(/(?:^|\n)(\d+)\. (?:Arcane Barrier|Blink|Spell Reflection|Phase Shift|Temporal Stasis)\b/);
-  return choice?dialog.accept(choice[1]):dialog.dismiss();
+  if(choice)return dialog.accept(choice[1]);
+  if(/^(?:Echo: )?(?:Arcane Bolt|Arcane Missile|Arcane Surge): choose Enemy\b/.test(dialog.message()))return dialog.accept('1');
+  return dialog.dismiss();
  });
 }
 
@@ -761,7 +769,8 @@ for(const config of [
   const parallelProof=level===14?{round:2,firstCardId:firstSpell.id,firstCardUid:firstSpell.uid,
    cardId:secondSpell.id,cardUid:secondSpell.uid}:undefined;
   const spent=[];
-  const snapshot=game=>({actions:game.heroRuntimeStates.Vaelis.actions,hp:game.tiles['0,0'].enemies[0].hp,
+  const snapshot=game=>({actions:game.heroRuntimeStates.Vaelis.actions,
+   hp:game.tiles[level===9&&spent.at(-1)===spells[2].uid?'1,0':'0,0'].enemies[0].hp,
    discarded:game.heroRuntimeStates.Vaelis.discard.map(card=>card.uid).filter(uid=>spells.some(spell=>spell.uid===uid)),
    countedSpells:game.enemyRules1074?.runicVaelisSpells1061?.resolved.map(row=>row.cardUid),
    parallel:game.enemyRules1074?.runicVaelisSpells1061?.parallel});
@@ -841,7 +850,7 @@ test('CR183 Master of Reality resolves exactly three free Weapon Spell echoes in
  const use=game=>game.campaign.runicMasterRealityUses1061?.Q003;
  const echoes=game=>Object.values(game.runicMasterReality1061?.echoes||{});
  const heroState=game=>game.heroRuntimeStates.Vaelis;
- const enemyHp=game=>game.tiles['0,0'].enemies[0].hp;
+ const enemyHp=(game,cardId)=>game.tiles[cardId==='H004-006'?'1,0':'0,0'].enemies[0].hp;
  const ability=owner.locator('#heroAbilities3360 button[data-lv3360="16"]');
  const hand=owner.locator('#runtimeHeroHand');
  try{
@@ -888,7 +897,7 @@ test('CR183 Master of Reality resolves exactly three free Weapon Spell echoes in
    actions-=cost;
    await expect.poll(async()=>{
     const game=(await roomState(peer)).game;
-    return [heroState(game).actions,enemyHp(game)];
+    return [heroState(game).actions,enemyHp(game,spell.id)];
    }).toEqual([actions,hit.hpAfter]);
    return command;
   }

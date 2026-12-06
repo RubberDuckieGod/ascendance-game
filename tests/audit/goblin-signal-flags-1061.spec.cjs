@@ -627,6 +627,74 @@ for(const scenario of preDrawSearchCases)for(const online of [false,true]){
     });
 }
 
+for(const scenario of [{quest:'Q004',event:'WE002'},{quest:'Q010',event:'WE004'}])for(const online of [false,true]){
+  signalTest(`SD050 ${scenario.quest} lethal paid Search commits Quest Defeat in ${online?'two clients':'solo'}`,async({page,browser,server},info)=>{
+    const errors=[],socketCommands=[];
+    page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+      const packet=JSON.parse(String(payload));
+      socketCommands.push(packet.data?.op||packet.type);
+    }));
+    await open(page,server.url,errors);
+    await seed(page,{search:'SD050',location:'L006',fixed:1,actions:1,...scenario,searchLimit:1,online});
+    const state=await page.evaluate(online=>{
+      runtimeHeroState('Garruk').hp=1;
+      if(online){
+        runtimeHeroState('Rowan').hp=0;
+        g.campaign.heroFates={Rowan:{status:'Downed',quest:g.campaign.currentQuest,day:g.campaign.day}};
+      }
+      render();
+      const save=serializableGameState();
+      if(online)save.game.roomAuthority3300={version:'3.36.21',round:g.round,phase:'Hero Phase',turnHero:'Garruk',
+       started:{Garruk:true,Rowan:true},actions:{Garruk:1,Rowan:0},startSeqByHero:{Garruk:1,Rowan:1},
+       passed:{Garruk:false,Rowan:false},activationSeq:1,seq:4};
+      save.adventureStarted32723=save.game.adventureStarted32723=true;
+      return save;
+    },online);
+    const peer=online?await browser.newPage():null;
+    const file=path.join(server.dir,`${room}.json`);
+    try{
+      if(peer){
+        fs.writeFileSync(file,JSON.stringify({room,state}));
+        await open(peer,server.url,errors);
+        await join(page,'Garruk');await join(peer,'Rowan');
+        await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+      }
+      const before=await page.evaluate(()=>({health:runtimeHeroState('Garruk').hp,actions:heroActionCount('Garruk'),
+       day:g.campaign.day,outcome:g.campaign.lastQuestOutcome??null,travel:g.encDeck.map(card=>card.id)}));
+      expect(before).toMatchObject({health:1,actions:1,outcome:null,travel:['EN030']});
+      await drawSearch(page,'SD050','Goblin Trap');
+      await expect.poll(()=>page.evaluate(()=>heroActionCount('Garruk'))).toBe(0);
+      await page.locator('#resolveSearch').click();
+      const view=game=>{
+        const roster=game.partyHeroes;
+        return {outcome:game.campaign.lastQuestOutcome??null,downtime:game.campaign.downtime,
+          history:(game.campaign.history||[]).filter(row=>row.outcome==='Failed').map(row=>({quest:row.quest,day:row.day})),
+          pendingDefeat:game.goblinTrapQuestDefeat1061??null,
+          party:roster
+        };
+      };
+      const expected={outcome:{quest:scenario.quest,day:before.day,outcome:'Failed'},downtime:true,
+        history:[{quest:scenario.quest,day:before.day}],pendingDefeat:null};
+      for(const client of [page,peer].filter(Boolean)){
+        await expect.poll(async()=>view(await client.evaluate(()=>g)),{timeout:10000}).toMatchObject(expected);
+        expect(await client.evaluate(()=>!!pEnc)).toBe(false);
+      }
+      let saved=null;
+      if(peer){
+        const canonicalState=await canonical(peer);
+        expect(view(canonicalState.game)).toMatchObject(expected);
+        saved=view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+        expect(saved).toMatchObject(expected);
+      }
+      expect(socketCommands).not.toContain('ENCOUNTER_DRAW');
+      expect(socketCommands).not.toContain('ENCOUNTER_RESOLVE');
+      expect(errors).toEqual([]);
+      await info.attach('goblin-trap-quest-defeat',{body:JSON.stringify({before,after:view(await page.evaluate(()=>g)),saved,socketCommands}),
+       contentType:'application/json'});
+    }finally{if(peer)await peer.close()}
+  });
+}
+
 for(const online of [false,true])for(const beast of [false,true]){
   const encounter=beast?'EN004':'EN030',name=beast?'Wolf Pack':'Quiet Road';
   signalTest(`SD068 Scattered Bones applies Guarded before ${name} setup only for Beast in ${online?'two clients':'solo'}`,

@@ -628,6 +628,77 @@ for(const id of ['SD014','SD050'])test(`${id} settles its pre-draw effect when n
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+for(const scenario of [{quest:'Q004',event:'WE002'},{quest:'Q010',event:'WE004'}]){
+ test(`SD050 ${scenario.quest} queues authenticated all-Hero Defeat ahead of its Travel follow-up`,async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-sd050-defeat-')),port=await freePort(),g=fixture();
+  const room='TRAP-DEFEAT',file=path.join(dir,room+'.json');
+  const expected=suppressedTravelSearches.find(row=>row.id==='SD050');
+  let child,actor;
+  try{
+   configureTravelSearch(g,expected,scenario.quest,scenario.event);
+   g.partyHeroes=['Aldric'];g.hp=1;g.actions=1;
+   const cards=regionalEncounterCards.catalog(g);
+   g.encDeck=[cards.find(card=>card.id==='EN030')];
+   g.encDiscard=[cards.find(card=>card.id==='EN004')];
+   g.searchNextEncounterMod=2;
+   fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+   child=await start(dir,port);actor=await connect(port,room,'Aldric');
+   await actor.wait(actor.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+   const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD050']});
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   assert.equal(draw.data.result.pending.card.id,'SD050');
+   assert.equal(draw.data.turn.actions.Aldric,0);
+   const settled=()=>actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'LETHAL-TRAP'});
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const blocked=await settled();
+    assert.equal(blocked.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(blocked.data.reason,/could not be saved/i);
+    const retained=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    assert.equal(retained.game.hp,1);
+    assert.equal(retained.game.goblinTrapQuestDefeat1061,undefined);
+    assert.equal(retained.explorationAuthority3305.pendingByHero.Aldric.card.id,'SD050');
+   }finally{fs.rmdirSync(file+'.tmp')}
+   const result=await settled();
+   assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+   const after=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   t.diagnostic(JSON.stringify({quest:scenario.quest,health:after.game.hp,heroFate:after.game.campaign.heroFates.Aldric,
+    searchCount:after.game.tiles['0,0'].searchCount,pending:result.data.result.pending?.card?.id,
+    encDeck:after.game.encDeck.map(card=>card.id),encDiscard:after.game.encDiscard.map(card=>card.id),
+    outcome:after.game.campaign.lastQuestOutcome,round:after.game.round,phase:after.game.phase}));
+   assert.equal(after.game.hp,0);
+   assert.equal(after.game.campaign.heroFates.Aldric?.status,'Lost');
+   assert.equal(after.game.tiles['0,0'].searchCount,1);
+   assert.equal(result.data.result.pending,undefined);
+   assert.equal(after.explorationAuthority3305.pendingByHero.Aldric,undefined);
+   assert.deepEqual(after.game.encDeck.map(card=>card.id),['EN030']);
+   assert.deepEqual(after.game.encDiscard.map(card=>card.id),['EN004']);
+   assert.equal(after.game.searchNextEncounterMod,2);
+   assert.deepEqual(after.game.goblinTrapQuestDefeat1061,{quest:scenario.quest,round:1});
+   assert.deepEqual(result.data.result.goblinTrapQuestDefeat1061,after.game.goblinTrapQuestDefeat1061);
+   const job=await actor.wait(0,message=>message.type==='ROUND_RESOLVE');
+   assert.equal(job.data.reason,'goblin-trap-quest-defeat');
+   const at=actor.send('ROUND_RESOLVE_RESULT',{token:job.data.token,phaseTxnId:job.data.phaseTxnId,
+    beforeDigest:job.data.beforeDigest,fromRound:1,state:after});
+   const bad=await actor.wait(at,message=>message.type==='ROUND_RESOLVE_REJECTED');
+   assert.match(bad.data.reason,/before any further Travel draw/i);
+   const credential=actor.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.rejoinToken;
+   actor.close();await stop(child);
+   child=await start(dir,port);actor=await connect(port,room,'Aldric');
+   const rejoined=actor.send('JOIN',{rejoinToken:credential});
+   const retry=await actor.wait(rejoined,message=>message.type==='ROUND_RESOLVE');
+   assert.equal(retry.data.reason,'goblin-trap-quest-defeat');
+   assert.notEqual(retry.data.token,job.data.token);
+   const restarted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   assert.equal(restarted.hp,0);
+   assert.deepEqual(restarted.goblinTrapQuestDefeat1061,after.game.goblinTrapQuestDefeat1061);
+   assert.deepEqual(restarted.encDeck.map(card=>card.id),['EN030']);
+  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+ });
+}
+
 const goblinCampfireCases=[
  {id:'EN003',label:'after the Scout Patrol choice',quest:'Q003',event:'WE001',site:regionalEncounterSites.FOREST,followUp:'EN028'},
  {id:'EN015',label:'after paying the Goblin toll',quest:'Q007',event:'WE003',site:caravanSearchSite},
