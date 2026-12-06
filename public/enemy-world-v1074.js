@@ -1815,7 +1815,11 @@ function damageEnemy(g,en,amount,attack={},options={}){
   return {damage:0,defeated:false,error:wargHunterSlowReload};
  if(attack.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero'))
   takeMilitiaSpearBrace(g,attack.attackerId,en);
- const hit=Math.max(0,num(amount)),hero=attack.attackerId,target=C.byId[enemyId(en)];
+ const hero=attack.attackerId,target=C.byId[enemyId(en)];
+ const reactorAttack=hero==='Mira'&&attack.attackerKind==='hero'&&attack.isAttack===true&&!attack.equipmentRider1061&&
+  attack.equipmentCard1061==='H010-008';
+ const hit=Math.max(reactorAttack?1:0,num(amount)),reactorBonus=reactorAttack&&S.has(en,'Burning')?1:0;
+ if(reactorBonus)log(options,`Overloaded Reactor: +1 damage after Armor against ${en.name}.`);
  const sunhammer=sunhammerWielder(g,attack);
  const consecratedBlow=sunhammer&&(attack.isAttack===true||hit>0)&&healingRules()?.consecrated(g,key(pos(g,hero)))?1:0;
  if(heroAttacks()?.fireHeavyCrossbow(g,hero,attack)===false)
@@ -1856,7 +1860,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const runicDamage=attack.isAttack===true&&!attack.equipmentRider1061&&etched&&
   gear?.equippedAt(g,hero,etched.slot)?.instanceId===etched.instanceId&&
   !S.has(body(g,hero),'Disarmed')?gear.weaponEtchingDamage(g,hero,etched.weaponId,etched.slot):0;
- const incoming=hit+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+Number(huntersEye)+(beastTouched?1:0)+(backstab?2:0)+runicDamage+consecratedBlow,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
+ const incoming=hit+reactorBonus+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+Number(huntersEye)+(beastTouched?1:0)+(backstab?2:0)+runicDamage+consecratedBlow,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
  const finale=finalePhases[g.campaign?.currentQuest];
  const transformedLegacyDuplicate=finale?.replaceDuplicateOpening&&g.campaign.c34Quest?.flags?.transformed===true;

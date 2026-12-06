@@ -1672,6 +1672,93 @@ test('EQ115 Grand Invention keeps its separate Turret and area Attack and cannot
  assert.equal(after.heroRuntimeStates.Mira.grandInvention1068,undefined);
 });
 
+test('H010-008 Overloaded Reactor settles each paid local Attack with a single post-Armor bonus and the real defenses',async()=>{
+ const hero='Mira',card={id:'H010-008',uid:'reactor-physical',name:'Overloaded Reactor',category:'Attack',cost:3,speed:'Action'};
+ const extra=(enemyId,enemyUid1074,conditions=[])=>({...copy(C.get(enemyId)),enemyId,enemyUid1074,conditions,hp:6,max:6});
+ const {a,b,name}=await room('E031',{owner:hero,enemy:{hp:20,max:20,conditions:['Burning','Guarded']},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ115',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies.push(extra('E002','reactor-protected',['Burning','Protected','Guarded']),extra('E001','reactor-clean',['Guarded']),
+   extra('E020','reactor-hidden',['Burning','Hidden']));
+  g.tiles['1,0'].enemies.push(extra('E003','reactor-other-location',['Burning']));
+ }});
+ const receiptId='reactor-pending-action',unit=game=>game.heroRuntimeStates[hero];
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const pay=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:receiptId,cardId:card.id,cardUid:card.uid});
+ assert.equal(pay.type,'MECHANICS_COMMAND_ACK',pay.data.reason);
+ assert.deepEqual([pay.data.result.cost,pay.data.result.grandAttack],[3,true]);
+ const before=await read(),[ethereal,burning,clean,hidden]=before.tiles['0,0'].enemies,outside=before.tiles['1,0'].enemies[0];
+ assert.deepEqual(unit(before).miraAttack1069.targets.map(ref=>ref.id),[ethereal,burning,clean].map(enemy=>enemy.roomEnemyId3301));
+ const packet=(enemy,incoming,afterDamage)=>({enemyId:enemy.roomEnemyId3301,incoming,afterDamage,beforeState:copy(enemy.enemyState1074||{}),
+  attack:{eventId:`reactor-${enemy.roomEnemyId3301}`,attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,damageType:'Physical',
+   equipmentCard1061:card.id,overloadedReactor1061:{receiptId,cardUid:card.uid,selectedEnemyId:enemy.roomEnemyId3301}}});
+ const events=[packet(ethereal,4,0),packet(burning,0,1),packet(clean,0,1)];
+ const changes=events.slice(1).map(event=>({enemyId:event.enemyId,hpDelta:-1}));
+ const submit=(id,enemyEvents1074=events,delta=changes,client=a)=>client.rpc('COMBAT_COMMAND','',{id,changes:delta,enemyEvents1074,
+  weaponAttack33621:{grandInventionId:receiptId}});
+ for(const [id,altered] of [
+  ['reactor-unordered',[events[1],events[0],events[2]]],['reactor-unresolved',events.slice(0,2)],
+  ['reactor-extra',[...events,packet(hidden,4,5)]],['reactor-other-tile',[events[0],packet(outside,1,2),events[2]]],
+  ['reactor-direct',[{...events[0],attack:{...events[0].attack,isAttack:false}},...events.slice(1)]],
+  ['reactor-new-burning',[{kind:'statusApplication',enemyId:clean.roomEnemyId3301,status:'Burning'},...events]],
+  ['reactor-wrong-copy',[{...events[0],attack:{...events[0].attack,overloadedReactor1061:{...events[0].attack.overloadedReactor1061,cardUid:'other'}}},...events.slice(1)]],
+ ])assert.match((await submit(id,altered,[])).data.reason,/exact paid card/);
+ assert.equal((await submit('reactor-foreign-owner',events,changes,b)).type,'COMBAT_COMMAND_REJECTED');
+ assert.match((await submit('reactor-false-damage',[{...events[0],afterDamage:1},...events.slice(1)],[])).data.reason,/Enemy.*(?:defense|damage)|verified damage/i);
+ assert.match((await submit('reactor-raw-burning',events,[...changes,{enemyId:clean.roomEnemyId3301,addConditions:['Burning']}])).data.reason,/requires an existing Burning condition/);
+ assert.match((await submit('reactor-raw-guarded',events,[...changes,{enemyId:ethereal.roomEnemyId3301,removeConditions:['Guarded']}])).data.reason,/Radiant Impact/);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await submit('reactor-complete')).data.reason,/Overloaded Reactor could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rollback=await read();
+ assert.equal(unit(rollback).miraAttack1069.id,receiptId);
+ assert.equal(rollback.tiles['0,0'].enemies[1].hp,6);
+ const result=await submit('reactor-complete');
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ assert.equal((await submit('reactor-complete')).data.duplicate,true);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const after=await read(owner);
+ assert.deepEqual(after.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.conditions]),[
+  [20,['Burning','Guarded']],[5,['Burning']],[5,['Guarded']],[6,['Burning','Hidden']],
+ ]);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,6);
+ assert.deepEqual(after.enemyRules1074.receipts.radiantImpact1061.Mira,{round:before.round,eventId:events[1].attack.eventId});
+ assert.deepEqual(unit(after).discard.map(row=>row.uid),[card.uid]);
+ assert.equal(unit(after).miraAttack1069,undefined);
+});
+
+test('H010-008 Overloaded Reactor replays an intercepted original selection and the Bodyguard’s own Attack',async()=>{
+ const hero='Mira',card={id:'H010-008',uid:'reactor-bodyguard-card',name:'Overloaded Reactor',category:'Attack',cost:3,speed:'Action'};
+ const {a,b}=await room('E006',{owner:hero,enemy:{hp:20,max:20},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies.push({...copy(C.get('E018')),enemyId:'E018',enemyUid1074:'reactor-bodyguard',hp:10,conditions:['Burning']});
+ }});
+ const receiptId='reactor-bodyguard-paid',pay=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:receiptId,cardId:card.id,cardUid:card.uid});
+ assert.equal(pay.type,'MECHANICS_COMMAND_ACK',pay.data.reason);
+ const next=(await a.canonical()).data.game,[chief,guard]=next.tiles['0,0'].enemies;
+ const events=[chief,guard].map((selected,i)=>{
+  const attack={eventId:`reactor-bodyguard-hit-${i}`,attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,equipmentCard1061:card.id,
+   overloadedReactor1061:{receiptId,cardUid:card.uid,selectedEnemyId:selected.roomEnemyId3301}};
+  const beforeState=copy(guard.enemyState1074||{}),result=W.damageEnemy(next,guard,2,attack);
+  return {enemyId:guard.roomEnemyId3301,incoming:2,afterDamage:result.damage,beforeState,attack};
+ });
+ assert.deepEqual(events.map(event=>event.afterDamage),[3,3]);
+ const submit=(id,enemyEvents1074)=>a.rpc('COMBAT_COMMAND','',{id,enemyEvents1074,weaponAttack33621:{grandInventionId:receiptId},changes:[{enemyId:guard.roomEnemyId3301,hpDelta:-6}]});
+ assert.match((await submit('reactor-skip-bodyguard',[{...events[0],enemyId:chief.roomEnemyId3301,
+  beforeState:copy(chief.enemyState1074||{}),attack:{...events[0].attack,redirected:true}},events[1]])).data.reason,/one Attack for each eligible Enemy/);
+ const accepted=await submit('reactor-both-originals',events);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual((await b.canonical()).data.game.tiles['0,0'].enemies.map(enemy=>enemy.hp),[20,4]);
+});
+
 test('EQ115 Sunhammer settles the first real hit and Elara’s paid Consecrated Location in an authenticated room',async()=>{
  const hero='Elara',card={id:'H003-004',uid:'sunhammer-consecrated-blow',name:'Consecrated Blow',category:'Attack',
   speed:'Action',cost:1,traits:'Divine; Spell',keywords:'Consecrated'};

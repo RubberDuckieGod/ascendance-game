@@ -229,7 +229,7 @@ function miraTargets(g,h,id){
  return [...visited].flatMap(([tileKey,d])=>{
   const tile=g.tiles[tileKey];
   if(card&&!attack.arcaneBallistaPlan(g,h,{card,tileKey})||spec.ranged&&d>lighting().attackRange(g,h,spec.range,g.tiles[origin],tile))return [];
-  return (tile.enemies||[]).flatMap((en,index)=>Number(en.hp)>0&&(!card||!enemyRules1074().S.isConcealed(en))?[{tileKey,index,id:String(en.roomEnemyId3301||en.uid||en.id||en.type||''),name:en.name||en.id||en.type,d}]:[]);
+  return (tile.enemies||[]).flatMap((en,index)=>Number(en.hp)>0&&(!(card||id==='H010-008')||!enemyRules1074().S.isConcealed(en))?[{tileKey,index,id:String(en.roomEnemyId3301||en.uid||en.id||en.type||''),name:en.name||en.id||en.type,d}]:[]);
  });
 }
 function miraTarget(g,ref){
@@ -1062,7 +1062,7 @@ function miraAttackPlan(g,h,receipt,ref){
  const spec=MIRA_ATTACKS[receipt.card.id],q=miraTarget(g,ref);if(!spec||!q)return null;
  const id=receipt.card.id,S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
  const terrain=spec.ranged?lighting().denseWoodsPenalty(g,h,g.tiles[key(position(g,h))],q.t):0;
- return {q,bonus:spec.bonus+terrain+Number(id==='H010-001'&&S.conditions(q.en).length>0),ignore:spec.ignore||0,post:id==='H010-008'&&S.has(q.en,'Burning')?1:0,onHit:id==='H010-003'?'Shocked':id==='H010-005'?'Burning':null};
+ return {q,bonus:spec.bonus+terrain+Number(id==='H010-001'&&S.conditions(q.en).length>0),ignore:spec.ignore||0,onHit:id==='H010-003'?'Shocked':id==='H010-005'?'Burning':null};
 }
 function playCard(g,h,args={},context={}){
  if(args?.cardId==='H001-018')return playVeteransResolve(g,h,args,context);

@@ -2822,6 +2822,11 @@ function wrapAttack(name,identify){
   if(info.enemy){
    const selectedEnemy=info.enemy;
    const en=redirect(info.enemy,frame);if(!en)return false;
+   if(online()&&info.hero==='Mira'&&printedId==='H010-008'&&selectedEnemy.roomEnemyId3301){
+    const receipt=globalThis.ascHealingSummonsRules33627?.grandReceipt(G(),info.hero);
+    if(receipt?.card?.id===printedId&&receipt.card.uid===cardUid)
+     frame.overloadedReactor1061={receiptId:receipt.id,cardUid,selectedEnemyId:selectedEnemy.roomEnemyId3301};
+   }
    if(en!==selectedEnemy&&selectedEnemy.roomEnemyId3301&&W.channelSingleAttack(printedId))
     channelSelectedEnemies.set(frame,selectedEnemy.roomEnemyId3301);
    info.replace?.(en);frame.targetUid=W.uid(G(),en);

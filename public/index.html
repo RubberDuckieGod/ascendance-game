@@ -5129,7 +5129,8 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(id==='H010-006')ignore=2;if(id==='H009-006')ignore=2;
  // Cards making multiple attacks against same target.
  if(id==='H009-004'){extraAttackOnce(h,c,rs[0],0,0);if(rs[0].en.hp>0)extraAttackOnce(h,c,rs[0],0,0);return true}
- let results=[];for(const x of [...rs])results.push(extraAttackOnce(h,c,x,bonus,ignore));
+ const attackCard=id==='H010-008'?{...c,rules:'Make an Attack.'}:c;
+ let results=[];for(const x of [...rs])results.push(extraAttackOnce(h,attackCard,x,bonus,ignore));
  // Exact post-hit effects supported in this pass.
  let hit=results.filter(x=>x.damage>0), primary=results[0];
  if(drawHuntersShot)drawCardsForHero(h,1);
@@ -5153,7 +5154,6 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(id==='H010-003')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Shocked');
  if(id==='H010-005')for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Burning');
  if(id==='H010-007'&&primary){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));let z=extraChooseFrom(others,'Arc Cannon: choose second Enemy for 2 damage',true);if(z)extraDealDirect({...z,attackerId:h},2,'Arc Cannon')}
- if(id==='H010-008')for(const x of hit)if(hasCond(x.q.en,'Burning')&&x.q.en.hp>0)extraDealDirect({...x.q,attackerId:h},1,'Overloaded Reactor');
  return true
 }
 const _playExtraCard317=playExtraCard;
