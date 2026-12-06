@@ -1327,6 +1327,43 @@ test('Q036 victory unlocks a High Forge visit for all four Gold Ingot recipes at
  }
 });
 
+test('CR109 spends the printed Ember, Dwarven Steel and Essence for one unique Relic of the First Forge',()=>{
+ const g=mountainHeartCrafter('CR109',{earnEmber:true}),site={craftSite:'L089'},recipe=rules.recipe('CR109');
+ g.equipmentDecks={Legendary:['EQ043']};
+ const inputs=[['LT155',1],['LT100',2],['LT068',2]];
+ assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId,recipe.result],
+  ['Blacksmithing','V','Legendary Forge',10,0,'EQ028','Relic of the First Forge']);
+ for(const [alter,reason] of [
+  [game=>delete game.campaign.questRewardReceipts33622,/after completing Q036/],
+  [game=>game.campaign.c3SavedFacilities.L089=false,/functioning High Forge/],
+  [game=>game.campaign.professionMastery3280.Blacksmithing=9,/Blacksmithing Tier V/],
+  [game=>game.inventory.Rowan=game.inventory.Rowan.filter(item=>item.id!=='LT155'),/Own LT155/],
+  [game=>game.equipmentDecks['Legendary Artifact']=[],/one available card/],
+  [game=>game.equipmentDecks['Legendary Artifact']=['EQ028','EQ028'],/stock is inconsistent/],
+  [game=>game.inventory.Aldric=[{id:'EQ028',key:'equipment:EQ028',kind:'equipment',qty:1}],/only printed/],
+ ]){
+  const rejected=structuredClone(g);
+  rejected.roomAuthority3300={};
+  alter(rejected);
+  assert.match(rules.craftState(rejected,'Rowan','CR109',null,'L089').error,reason);
+  unchangedAfterError(rejected,()=>rules.craft(rejected,'Rowan','CR109',site));
+ }
+ assert.match(rules.craftState(g,'Rowan','CR109').error,/functioning High Forge/);
+ const before=structuredClone(g);
+ const result=rules.craft(g,'Rowan','CR109',{...site,now:'first-forge-receipt'});
+ assert.deepEqual(result.materials.map(({id,qty})=>[id,qty]),inputs);
+ assert.equal(result.goldSpent,0);
+ assert.equal(g.gold,before.gold);assert.equal(g.actions,before.actions);
+ assert.deepEqual(g.inventory.Rowan,[{id:'EQ028',key:'equipment:EQ028',kind:'equipment',qty:1}]);
+ assert.deepEqual(g.lootDiscard,['LT155','LT100','LT100','LT068','LT068']);
+ assert.deepEqual(g.equipmentDecks,before.equipmentDecks);
+ assert.deepEqual(g.craftedSpecials,[{recipeId:'CR109',resultId:'EQ028',name:recipe.result,owner:'Rowan',at:'first-forge-receipt'}]);
+ const reopened=JSON.parse(JSON.stringify(g));
+ reopened.inventory.Rowan=before.inventory.Rowan;
+ assert.match(rules.craftState(reopened,'Rowan','CR109',null,'L089').error,/already been crafted/);
+ unchangedAfterError(reopened,()=>rules.craft(reopened,'Rowan','CR109',site));
+});
+
 test('CR118 uses the earned Legendary Forge and transfers one unique Night’s Whisper',()=>{
  const makeGame=()=>{
   const g=mountainHeartCrafter('CR118',{earnEmber:true});
