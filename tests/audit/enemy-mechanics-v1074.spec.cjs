@@ -1570,6 +1570,9 @@ for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,t
   await destination.getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
   const push=owner.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true});
   await expect(push).toContainText('Aldric stays in his current Location.');
+  await expect(push.getByRole('button',{name:/Leave Enemy Here|Cancel/i})).toHaveCount(0);
+  await owner.keyboard.press('Escape');
+  await expect(push).toBeVisible();
   const beforePush=await read(owner);
   expect(beforePush).toMatchObject({actions:paidActions,aldric:'1,0',tile:'1,0'});
   expect(beforePush.health).toBeLessThan(start.health);
@@ -1587,6 +1590,17 @@ for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,t
    const [{enemyId,eventId,cardUid}]=settlement.attacks;
    expect(settlement.receipt).toEqual({enemyId,attackEventId:eventId,cardUid,fromKey:'1,0'});
    expect(settlement.moves).toEqual([]);
+   if(!withStance){
+    await owner.evaluate(()=>ascRoomTurn33618.end());
+    await owner.waitForFunction(()=>enemyAudit1074.packets.some(packet=>packet.type==='TURN_COMMAND_REJECTED'&&
+     /Shield Charge Push destination/.test(packet.data?.reason||'')));
+    const stored=(await canonical(observer)).shieldChargePush1061;
+    expect(stored).toMatchObject(settlement.receipt);
+    await reload(room,0,{claimTurn:false});
+    await expect(push).toBeVisible();
+    expect(await read(owner)).toMatchObject({actions:paidActions,tile:'1,0',health:beforePush.health,used});
+    await expect(observer.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true})).toHaveCount(0);
+   }
   }
   await push.getByRole('button',{name:'Enemy rules road 2',exact:true}).click();
   await expect.poll(()=>read(observer)).toMatchObject({actions:paidActions,aldric:'1,0',tile:withStance?'1,0':'2,0',
@@ -1597,7 +1611,7 @@ for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,t
   if(multi){
    const eventKinds=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>(message.data.enemyEvents1074||[])
     .filter(event=>event.shieldChargeCardUid1061||event.attack?.shieldChargeCardUid1061).map(event=>event.kind||'attack')));
-   expect(eventKinds).toEqual(['attack','forcedMove']);
+   expect(eventKinds).toEqual(withStance?['attack','forcedMove']:['forcedMove']);
   }
   if(withStance){
    await expect(departure).toBeVisible();
@@ -1615,6 +1629,102 @@ for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,t
   await reload(room,0,{claimTurn:false});
   await expect.poll(()=>read(owner)).toMatchObject(settled);
   await info.attach('shield-charge-origin-proof',{body:JSON.stringify({withStance,start,beforePush,paid,settled,dialogs},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const blocked of [true,false])test(`${multi?'Room':'Solo'}: H001-006 ${blocked?
+ 'spends its physical Shield Charge without pushing when Protected prevents all damage':
+ 'spends its physical Shield Charge without moving a defeated Enemy'}`,async({browser},info)=>{
+ const hero='Aldric',id='H001-006',target='Shield Charge chosen Raider',spare='Shield Charge unchosen Archer',
+  hidden='Shield Charge hidden Stalker',remote='Shield Charge other road Raider';
+ const room=await setup(browser,{party:multi?[hero,'Lyra']:[hero],actor:hero,turnActions:{[hero]:2},
+  cards:{[hero]:[id]},equipped:{[hero]:{Weapon:'EQ003'}},enemies:[
+   {id:'E001',key:'1,0',patch:{name:target,hp:blocked?25:1,max:25,armor:blocked?20:0,conditions:blocked?['Protected']:[]}},
+   {id:'E002',key:'1,0',patch:{name:spare,hp:25,max:25}},
+   {id:'E039',key:'1,0',patch:{name:hidden,hp:25,max:25,conditions:['Hidden']}},
+   {id:'E001',key:'2,0',patch:{name:remote,hp:25,max:25}},
+  ]},multi);
+ const [owner,peer]=room.pages,prompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Aldric'),aldric:ascEnemyWorld1074.key(heroPos('Aldric')),
+  hand:g.heroHand.map(({id,uid})=>({id,uid})),discard:g.heroDiscard.map(({id,uid})=>({id,uid})),
+  enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en,key})=>[en.name,
+   {key,hp:en.hp,protected:ascStatusRules33627.has(en,'Protected')}]))}));
+ try{
+  const before=await read(owner),[card]=before.hand;
+  expect(before).toMatchObject({actions:2,aldric:'0,0',hand:[{id,uid:expect.any(String)}],discard:[]});
+  const authored=await owner.evaluate(uid=>{
+   const {id,name,cost,speed}=g.heroHand.find(row=>row.uid===uid);
+   return {id,name,cost,speed};
+  },card.uid);
+  expect(authored).toEqual({id,name:'Shield Charge',cost:2,speed:'Action'});
+  await owner.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+  await owner.getByRole('dialog',{name:'Shield Charge: Choose a connected Location',exact:true})
+   .getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  const choose=owner.getByRole('dialog',{name:'Shield Charge: Choose an Enemy',exact:true});
+  await expect(choose.getByRole('button',{name:spare,exact:true})).toBeVisible();
+  await expect(choose.getByRole('button',{name:new RegExp(`^(${hidden}|${remote})`)})).toHaveCount(0);
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  await choose.getByRole('button',{name:target,exact:true}).click();
+  const after={...before,actions:0,aldric:'1,0',hand:[],discard:[card],enemies:{...before.enemies}};
+  if(blocked)after.enemies[target]={key:'1,0',hp:25,protected:false};
+  else delete after.enemies[target];
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await expect(owner.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true})).toHaveCount(0);
+  expect(prompts).toEqual([]);
+  let receipt;
+  if(peer){
+   const proof=await owner.evaluate(id=>{
+    const events=enemyAudit1074.commands.flatMap(({message})=>message.data.enemyEvents1074||[]),
+     attack=events.find(event=>event.attack?.shieldChargeCardUid1061===id);
+    return {attack,pushes:events.filter(event=>event.shieldChargeCardUid1061===id),
+     receipt:enemyAudit1074.packets.find(packet=>packet.data?.shieldCharge1061?.cardUid===id)?.data.shieldCharge1061};
+   },card.uid);
+   expect(proof.attack).toMatchObject({afterDamage:blocked?0:1,attack:{equipmentCard1061:id,shieldChargeCardUid1061:card.uid}});
+   expect(proof.pushes).toEqual([]);
+   receipt=proof.receipt;
+   expect(receipt).toEqual({cardUid:card.uid,attackEventId:proof.attack.attack.eventId});
+  }
+  await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)expect(await read(page)).toEqual(after);
+  await info.attach('shield-charge-no-push-proof',{contentType:'application/json',body:JSON.stringify({authored,before,after,receipt})});
+ }finally{await room.close()}
+});
+
+test('Solo: H001-006 keeps its damage and physical payment when the surviving Enemy has no connected destination',async({browser},info)=>{
+ const hero='Aldric',id='H001-006',room=await setup(browser,{party:[hero],turnActions:{[hero]:2},
+  cards:{[hero]:[id]},equipped:{[hero]:{Weapon:'EQ003'}},
+  enemies:[{id:'E001',key:'1,0',patch:{name:'Sealed-road Raider',hp:25,max:25,armor:0}}]},false);
+ const [owner]=room.pages,prompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ const read=()=>owner.evaluate(()=>({aldric:ascEnemyWorld1074.key(heroPos('Aldric')),actions:heroActionCount('Aldric'),
+  hand:g.heroHand.map(card=>card.uid),discard:g.heroDiscard.map(card=>card.uid),
+  health:g.tiles['1,0'].enemies[0]?.hp??0,destinations:neighbors(1,0).map(({x,y})=>`${x},${y}`)}));
+ try{
+  const before=await read(),[uid]=before.hand;
+  await owner.evaluate(()=>{
+   const attack=aldricCardAttack;
+   aldricCardAttack=function(target,label,source){
+    const damage=attack.apply(this,arguments);
+    // Set the board to its post-hit state with its exits closed.
+    if(source?.card?.id==='H001-006')g.tiles['1,0'].edges={};
+    return damage;
+   };
+  });
+  await owner.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+  await owner.getByRole('dialog',{name:'Shield Charge: Choose a connected Location',exact:true})
+   .getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  await expect.poll(read).toMatchObject({aldric:'1,0',actions:0,hand:[],discard:[uid],destinations:[]});
+  const after=await read();
+  expect(after.health).toBeGreaterThan(0);
+  expect(after.health).toBeLessThan(before.health);
+  await expect(owner.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true})).toHaveCount(0);
+  expect(prompts).toEqual([]);
+  await reload(room,0,{claimTurn:false});
+  expect(await read()).toEqual(after);
+  await info.attach('shield-charge-no-connected-destination',{contentType:'application/json',body:JSON.stringify({before,after})});
  }finally{await room.close()}
 });
 

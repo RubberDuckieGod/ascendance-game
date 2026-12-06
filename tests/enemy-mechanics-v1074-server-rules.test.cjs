@@ -4905,7 +4905,21 @@ for(const withStance of [false,true])test(`H001-006 leaves Aldric at the Enemyâ€
  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
  assert.deepEqual(hit.data.shieldCharge1061,{cardUid:charge.uid,attackEventId:eventId,enemyId,fromKey:'1,0'});
  assert.equal((await a.rpc('COMBAT_COMMAND','',attackCommand)).data.duplicate,true);
- const struck=await read(b),push=cardUid=>a.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[{
+ const struck=await read(b),required=W.pendingShieldChargePush1061(struck);
+ assert.equal(required.cardUid,charge.uid);assert.equal(required.enemyId,enemyId);
+ assert.equal(required.attackEventId,eventId);assert.ok(required.destinations.includes('2,0'));
+ const premature=await a.rpc('TURN_COMMAND','PASS');
+ assert.equal(premature.type,'TURN_COMMAND_REJECTED');assert.match(premature.data.reason,/Shield Charge Push destination/);
+ let charger=a;
+ if(!withStance){
+  const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(a.ws,'close');a.ws.close();await closed;
+  charger=await connect(name,hero);
+  await charger.wait(charger.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.equal((await charger.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.deepEqual(W.pendingShieldChargePush1061(await read(charger)),required);
+ }
+ const push=cardUid=>charger.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[{
   kind:'forcedMove',enemyId,beforeState:one(struck).enemyState1074,fromKey:'1,0',toKey:'2,0',
   attackerId:hero,allowed:true,eventId:`shield-charge-push-${cardUid}`,shieldChargeCardUid1061:cardUid,
  }]});
@@ -4916,6 +4930,7 @@ for(const withStance of [false,true])test(`H001-006 leaves Aldric at the Enemyâ€
  const opened=await push(charge.uid);
  assert.equal(opened.type,'COMBAT_COMMAND_ACK',opened.data.reason);
  const pushed=await read(b),pending=W.pendingHoldLineDeparture(pushed);
+ assert.equal(W.pendingShieldChargePush1061(pushed),null);
  assert.deepEqual(pushed.heroDiscard.map(card=>card.uid),withStance?[stance.uid,charge.uid]:[charge.uid]);
  assert.equal(pushed.actions,1);assert.equal(pushed.hero.x,1);assert.equal(one(pushed).hp,21);
  const channel={round:before.round,cardUid:charge.uid,eventId};
@@ -19229,6 +19244,41 @@ for(const tidal of [false,true])test(`A paid ${tidal?'Tidal Pull':'Earthbreaker 
  assert.equal(S.body(saved,hero).actions,S.body(afterPush,hero).actions-1);
  assert.deepEqual(S.body(saved,hero).discard,[card]);assert.deepEqual(B.pieces(saved),[chosen,other]);
  assert.equal((await owner.rpc('MECHANICS_COMMAND',rules.forcedChoice,decision)).data.duplicate,true);
+});
+
+for(const branch of ['protected','defeat','no exit','Ancient Ruins'])test(`H001-006 leaves no required room Push after ${branch}`,async()=>{
+ const hero='Aldric',card={id:'H001-006',uid:'shield-charge-damage-gate',name:'Shield Charge',cost:2,speed:'Action'};
+ const blocked=branch==='protected',lethal=branch==='defeat';
+ const {a,b}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:lethal?1:25,max:25,armor:blocked?20:0,
+  conditions:blocked?['Protected']:[]},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Lyra'];g.heroDeck=[card];g.equipped[hero]={Weapon:'EQ003',Accessory:[]};
+  // Start at the paid card's Attack Location. The no-exit fixture represents a route that closed after entry.
+  g.hero={x:1,y:0};g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+  if(branch==='no exit')g.tiles['1,0'].edges={};
+  if(branch==='Ancient Ruins')g.tiles['1,0'].id='L005';
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:`shield-charge-card:${card.uid}`});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const before=await read(a),enemy=one(before),enemyId=enemy.roomEnemyId3301,eventId=`shield-charge-gate-${branch}`;
+ const damage=blocked?0:lethal?1:3;
+ const hit=await a.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
+  enemyId,incoming:blocked?1:3,afterDamage:damage,beforeState:enemy.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
+   equipmentCard1061:card.id,eventId,ranged:false,melee:true,damageType:'Physical',shieldChargeCardUid1061:card.uid},
+ }]});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ assert.deepEqual(hit.data.shieldCharge1061,{cardUid:card.uid,attackEventId:eventId});
+ assert.equal(hit.data.combat.shieldChargePush1061,null);
+ const saved=await read(b);
+ assert.equal(W.pendingShieldChargePush1061(saved),null);
+ assert.equal(saved.hero.x,1);assert.equal(saved.actions,1);
+ assert.deepEqual(saved.heroDiscard,[card]);
+ if(lethal)assert.equal(W.find(saved,enemyId,false),null);
+ else assert.equal(W.find(saved,enemyId,false).en.hp,25-damage);
+ if(blocked)assert.equal(S.has(one(saved),'Protected'),false);
+ if(branch==='Ancient Ruins')assert.equal(saved.tiles['1,0'].unstableMasonryUsedRound,saved.round);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
 });
 
 test('A paid Shield Charge stages Command the Fallen on the actual surviving pushed Enemy',async()=>{

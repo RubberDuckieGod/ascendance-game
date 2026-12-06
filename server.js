@@ -2539,7 +2539,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
        charge.enemyId!==id||charge.fromKey!==q.tileKey||charge.moved||
        q.tileKey!==enemyWorld1074.key(statusRules33627.position(trial,hero)))
      return {error:'Shield Charge can move only the surviving Enemy damaged by its paid card.'};
+    const required=enemyWorld1074.pendingShieldChargePush1061(trial,hero);
+    if(required&&(required.attackEventId!==charge.attackEventId||!required.destinations.includes(ev.toKey)))
+     return {error:'Choose a legal connected Location for the current Shield Charge Push.'};
     charge.moved=true;
+    if(required)delete trial.shieldChargePush1061;
    }
    const rolls=ev.trapRolls;
    if(rolls!=null&&(typeof rolls!=='object'||Array.isArray(rolls)||Object.entries(rolls).some(([key,value])=>!['zeal','sanctified'].includes(key)||!Number.isInteger(value)||value<1||value>6)))return {error:'Use valid d6 results for the Hunting Trap protection rolls.'};
@@ -3271,7 +3275,15 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(shieldCharge){
    const {charge,zones,card}=shieldCharge;
    charge.attackEventId=eventId;
-   if(result.damage>0&&Number(q.enemy.hp)>0){charge.enemyId=id;charge.fromKey=q.tileKey}
+   if(result.damage>0&&Number(q.enemy.hp)>0&&enemyWorld1074.shieldChargePushDestinations1061(trial,q.tileKey).length){
+    if(enemyWorld1074.consumeShieldChargeMasonry1061(trial,q.tileKey)){
+     log('Ancient Ruins — Unstable Masonry prevents the Shield Charge Push.');
+    }else{
+     charge.enemyId=id;charge.fromKey=q.tileKey;
+     trial.shieldChargePush1061={scope:enemyWorld1074.scope(trial),round:trial.round,cardUid:card.uid,
+      attackEventId:eventId,enemyId:id,fromKey:q.tileKey};
+    }
+   }
    writeHeroCardZones3310(trial,hero,{...zones,hand:zones.hand.filter(row=>row.uid!==card.uid),discard:[...zones.discard,card]});
    verifiedAttackers.add(hero);
    shieldChargePlayed={cardUid:card.uid,attackEventId:eventId,...(charge.enemyId?{enemyId:charge.enemyId,fromKey:charge.fromKey}:{})};
@@ -7514,7 +7526,9 @@ function combatPublic3301(r){
  const tiles={};for(const [k,t] of Object.entries(g.tiles||{}))tiles[k]=(t?.enemies||[]).map(clone3301);
  const heroes=party3300(g);
  const quickStrike=Object.fromEntries(heroes.map(h=>[h,statusRules33627.body(g,h)?.statusActivation33627?.[quickStrike1061.field]||null]));
- return {[garrukMomentum1061.field]:clone3301(garrukMomentum1061.receipt(g)),[preparedAmbush1061.field]:clone3301(g[preparedAmbush1061.field]||null),dragonsteelLongsword1061:clone3301(g[enemyWorld1074.dragonsteelField]||null),duelistRapier1061:clone3301(g[enemyWorld1074.preciseStrikeField]||null),quickStrike1061:clone3301(quickStrike),maulOfTheMountain1061:clone3301(g[maulOfTheMountain1061.field]||null),[tridentOfTheTides1061.field]:clone3301(g[tridentOfTheTides1061.field]||null),version:ROOM_COMBAT_VERSION_3301,seq:Number(r.combatSeq3301||0),round:Number(g.round||1),tiles,heroKills3259:{Aldric:Number(g.heroKills3259?.Aldric||0)},verifiedAttackTurns1061:Object.fromEntries(heroes.map(h=>[h,verifiedAttackTurn1061(g,h)])),staggerTurns1061:Object.fromEntries(heroes.map(h=>[h,g.mechanics33621?.heroes?.[h]?.staggerTurn||null])),[whetstone1061.field]:clone3301(g[whetstone1061.field]||null),[heroAttackValue1074.deepQuiverField]:clone3301(g[heroAttackValue1074.deepQuiverField]||null),[heroAttackValue1074.explosiveCrossbowField]:clone3301(g[heroAttackValue1074.explosiveCrossbowField]||null),[heroAttackValue1074.arcaneBallistaField]:clone3301(g[heroAttackValue1074.arcaneBallistaField]||null),[enemyWorld1074.dragonfireField]:clone3301(g[enemyWorld1074.dragonfireField]||null),[enemyWorld1074.steelBattleAxeField]:clone3301(g[enemyWorld1074.steelBattleAxeField]||null),...enemyMetadata1074(g)};
+ return {shieldChargePush1061:g.shieldChargePush1061?clone3301(g.shieldChargePush1061):null,
+  shieldChargeMasonry1061:Object.fromEntries(Object.entries(g.tiles||{}).filter(([,t])=>t.id==='L005'&&t.unstableMasonryUsedRound===g.round).map(([key])=>[key,g.round])),
+  [garrukMomentum1061.field]:clone3301(garrukMomentum1061.receipt(g)),[preparedAmbush1061.field]:clone3301(g[preparedAmbush1061.field]||null),dragonsteelLongsword1061:clone3301(g[enemyWorld1074.dragonsteelField]||null),duelistRapier1061:clone3301(g[enemyWorld1074.preciseStrikeField]||null),quickStrike1061:clone3301(quickStrike),maulOfTheMountain1061:clone3301(g[maulOfTheMountain1061.field]||null),[tridentOfTheTides1061.field]:clone3301(g[tridentOfTheTides1061.field]||null),version:ROOM_COMBAT_VERSION_3301,seq:Number(r.combatSeq3301||0),round:Number(g.round||1),tiles,heroKills3259:{Aldric:Number(g.heroKills3259?.Aldric||0)},verifiedAttackTurns1061:Object.fromEntries(heroes.map(h=>[h,verifiedAttackTurn1061(g,h)])),staggerTurns1061:Object.fromEntries(heroes.map(h=>[h,g.mechanics33621?.heroes?.[h]?.staggerTurn||null])),[whetstone1061.field]:clone3301(g[whetstone1061.field]||null),[heroAttackValue1074.deepQuiverField]:clone3301(g[heroAttackValue1074.deepQuiverField]||null),[heroAttackValue1074.explosiveCrossbowField]:clone3301(g[heroAttackValue1074.explosiveCrossbowField]||null),[heroAttackValue1074.arcaneBallistaField]:clone3301(g[heroAttackValue1074.arcaneBallistaField]||null),[enemyWorld1074.dragonfireField]:clone3301(g[enemyWorld1074.dragonfireField]||null),[enemyWorld1074.steelBattleAxeField]:clone3301(g[enemyWorld1074.steelBattleAxeField]||null),...enemyMetadata1074(g)};
 }
 function broadcastCombat3301(r,rn,extra={}){
  const combat=combatPublic3301(r);if(!combat)return;
@@ -7530,6 +7544,8 @@ function mergeCanonicalEnemies3301(r,incoming){
  if(!incoming?.game?.tiles||!r?.latestState?.game?.tiles)return incoming;
  ensureCombatStore3301(r);
  const canonical=r.latestState.game;ensureEnemyIds3301(canonical,r);
+ if(canonical.shieldChargePush1061)incoming.game.shieldChargePush1061=clone3301(canonical.shieldChargePush1061);
+ else delete incoming.game.shieldChargePush1061;
  const canon=enemyMap3301(canonical),tombs=r.enemyTombstones3301,canonicalUids=new Set([...canon.values()].map(q=>q.enemy.enemyUid1074).filter(Boolean)),incomingUids=new Set();
  for(const t of Object.values(incoming.game.tiles||{})){
    const kept=[];
@@ -10868,6 +10884,7 @@ wss.on('connection',ws=>{
    }
    if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!timeShiftChoice&&!citadelAnswer&&!equipmentMovementChoice&&!forcedEntryReaction&&!fv&&!fvEntry&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!beastRewardClaim&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)&&!citadelAnswer&&!equipmentMovementChoice&&!forcedEntryReaction){reject('Only the living eligible current Hero may use this action during their turn.');return}
    if(enemyWorld1074.pendingHoldLineDeparture(g,hero)&&!holdLineChoice){reject('Answer Hold the Line before taking another action.');return}
+   if(enemyWorld1074.pendingShieldChargePush1061(g,hero)){reject('Choose the Shield Charge Push destination first.');return}
    if(noWitnesses1061.pending(g,hero)&&!noWitnesses&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){
     reject('Finish the current No Witnesses choice first.');return;
    }
@@ -11986,6 +12003,10 @@ wss.on('connection',ws=>{
    if(enemyWorld1074.pendingHoldLineDeparture(g,hero)&&['PASS','PASS_HERO','END_TURN','ADJUST_ACTIONS'].includes(op)){
     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Answer Hold the Line before taking another action or ending the turn.',turn:turnPublic3300(r)}});return;
    }
+   if(enemyWorld1074.pendingShieldChargePush1061(g,hero)&&['PASS','PASS_HERO','END_TURN','ADJUST_ACTIONS'].includes(op)){
+    send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,
+     reason:'Choose the Shield Charge Push destination before taking another Action or ending the turn.',turn:turnPublic3300(r)}});return;
+   }
    if(op==='CLAIM_TURN'&&hero!=='Aldric'&&enemyWorld1074.pendingHoldLineDeparture(g)){
     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Wait for Aldric to answer Hold the Line.',turn:turnPublic3300(r)}});return;
    }
@@ -12139,7 +12160,7 @@ wss.on('connection',ws=>{
      if(t.turnHero===hero){t.turnHero=null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true}
      debugEvent('ROOM_PASS_COMMAND_3300',{room:rn,hero,actions:t.actions[hero],id,round:t.round,nextTurnHero:t.turnHero,activationSeq:t.activationSeq});
    }else if(op==='STATUS'){
-     const pending=!!cmd.pending||!!arrowsMovePayment1061(g,hero)||!!paidOasisMove1061(g,hero)||maulOfTheMountain1061.pending(g,hero).length>0||!!lucienStorm1061.pending(g,hero)||!!noWitnesses1061.pending(g,hero)||!!kaelBeyond1061.pending(g,hero)||!!garrukRampage1061.current(g,hero)||!!drivingAssault1061.current(g,hero)||!!garrukTitan1061.pending(g,hero)||!!garrukFury1061.pending(g,hero)||!!garrukMomentum1061.pending(g,hero)||!!runicTimeStopOffer1061(g,hero)||!!g.mechanics33621?.heroes?.[hero]?.rapidPendingId||!!g.mechanics33621?.heroes?.[hero]?.combatPending||!!g.mechanics33621?.heroes?.[hero]?.quickStrikeCombatPending||!!paidSkullcrusherMove1061(g,hero)||!!towerMovePayment1061(g,hero)||!!wandShadows1061.offer(g,hero)||healingSummons33627.hasPending(g,hero)||scoutKit1061.owned(r.explorePending3305?.[hero]);if(!!t.pendingByHero[hero]!==pending){t.pendingByHero[hero]=pending;changed=true}
+     const pending=!!cmd.pending||!!enemyWorld1074.pendingShieldChargePush1061(g,hero)||!!arrowsMovePayment1061(g,hero)||!!paidOasisMove1061(g,hero)||maulOfTheMountain1061.pending(g,hero).length>0||!!lucienStorm1061.pending(g,hero)||!!noWitnesses1061.pending(g,hero)||!!kaelBeyond1061.pending(g,hero)||!!garrukRampage1061.current(g,hero)||!!drivingAssault1061.current(g,hero)||!!garrukTitan1061.pending(g,hero)||!!garrukFury1061.pending(g,hero)||!!garrukMomentum1061.pending(g,hero)||!!runicTimeStopOffer1061(g,hero)||!!g.mechanics33621?.heroes?.[hero]?.rapidPendingId||!!g.mechanics33621?.heroes?.[hero]?.combatPending||!!g.mechanics33621?.heroes?.[hero]?.quickStrikeCombatPending||!!paidSkullcrusherMove1061(g,hero)||!!towerMovePayment1061(g,hero)||!!wandShadows1061.offer(g,hero)||healingSummons33627.hasPending(g,hero)||scoutKit1061.owned(r.explorePending3305?.[hero]);if(!!t.pendingByHero[hero]!==pending){t.pendingByHero[hero]=pending;changed=true}
    }else{
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Unknown room command.',turn:turnPublic3300(r)}});return
    }
@@ -12185,6 +12206,9 @@ wss.on('connection',ws=>{
    if(statusRules33627.has(statusRules33627.body(g,hero),'Stunned')){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Stunned Heroes cannot perform Actions or Reactions.',heroState:heroPublic3303(r)}});return}
    if(garrukRampage1061.current(g,hero)&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change?.to)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the current Rampage Attack before moving again.',heroState:heroPublic3303(r)}});return}
    if(drivingAssault1061.current(g,hero)&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change?.to)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish Driving Assault before moving again.',heroState:heroPublic3303(r)}});return}
+   if(enemyWorld1074.pendingShieldChargePush1061(g,hero)&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change?.to)){
+    send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose the Shield Charge Push destination before moving Aldric.',heroState:heroPublic3303(r)}});return;
+   }
    const heroReaction33621=t?.pendingByHero?.[hero]===true;
    if(t&&!t.resolving&&String(g.phase||'')==='Hero Phase'&&t.turnHero!==hero&&!heroReaction33621){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:t.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before changing Hero state.",heroState:heroPublic3303(r)}});return}
    if(t?.resolving||String(g.phase||'')!=='Hero Phase'){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Hero-state commands are committed during Hero Phase; round resolution owns later phase effects.',heroState:heroPublic3303(r)}});return}
@@ -12319,6 +12343,14 @@ wss.on('connection',ws=>{
    }
    if(enemyWorld1074.pendingHoldLineDeparture(g,hero)){
     send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Answer Hold the Line before starting another Attack.',combat:combatPublic3301(r)}});return;
+   }
+   const shieldChargePendingBefore=enemyWorld1074.pendingShieldChargePush1061(g,hero);
+   if(shieldChargePendingBefore){
+    const events=cmd.enemyEvents1074,move=events?.[0];
+    if(!Array.isArray(events)||events.length!==1||move?.kind!=='forcedMove'||move.shieldChargeCardUid1061!==shieldChargePendingBefore.cardUid||
+       move.enemyId!==shieldChargePendingBefore.enemyId||!shieldChargePendingBefore.destinations.includes(move.toKey)){
+     send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Shield Charge can move only the surviving Enemy damaged by its paid card to a legal connected Location.',combat:combatPublic3301(r)}});return;
+    }
    }
    if(lucienStorm1061.pending(g,hero)){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish Storm of Blades before starting another Attack.',combat:combatPublic3301(r)}});return}
    if(maulOfTheMountain1061.pending(g,hero).length){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the Earthbreaker choice before starting another Attack.',combat:combatPublic3301(r)}});return;}
@@ -12627,7 +12659,8 @@ wss.on('connection',ws=>{
    }
    const holdLinePending=enemyWorld1074.pendingHoldLineDeparture(g,hero);
    const momentumPending=garrukMomentum1061.pending(g,hero);
-   if(witnessOffer||enemyProof1074.titanOffer||enemyProof1074.furyResult?.offer||momentumPending||divineChoice||bloomChoice||rowanChoice||holdLinePending){
+   const shieldChargePending=enemyWorld1074.pendingShieldChargePush1061(g,hero);
+   if(witnessOffer||enemyProof1074.titanOffer||enemyProof1074.furyResult?.offer||momentumPending||divineChoice||bloomChoice||rowanChoice||holdLinePending||shieldChargePending){
     t.pendingByHero[hero]=true;t.seq++;applyTurnAuthorityToGame3300(r);
     if(holdLinePending)r.revision=Number(r.revision||0)+1;
    }
@@ -12860,6 +12893,7 @@ wss.on('connection',ws=>{
    }else if(enemyProof1074.entryLootChanged1061)broadcastExploration3305(r,rn,{reason:'placed-loot-entry',by:hero});
    if(drivingAttack)broadcastTurn3300(r,rn,{reason:'driving-assault-attack'});
    if(holdLinePending)broadcastTurn3300(r,rn,{reason:'hold-line-departure'});
+   else if(shieldChargePending)broadcastTurn3300(r,rn,{reason:'shield-charge-push'});
    if(aldricGrantCombat||arcLightningChoices.length||holdLinePending||drivingAttack||localStrike||enemyProof1074.wargHunterChanged||enemyProof1074.militiaSpearChanged||enemyProof1074.closeGuardChanged||enemyProof1074.concussiveChanged||enemyProof1074.titanOffer||enemyProof1074.furyResult||enemyProof1074.vaelisCardsPlayed&&runicReality1061(g)||enemyProof1074.arcaneMissile1061||enemyProof1074.timeStopSpent||q060Changed||q072Changed||kingDefeated||matronDefeated||chiefDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    else if(enemyProof1074.consecratedChanged33627)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});
    if(aldricGrantCombat||enemyHeroChanged1074)broadcastHero3303(r,rn,{reason:chargeCombat?'heroic-charge':coordinatedCombat?'coordinated-strike':divineResolve.length?'divine-resolve':'enemy-retaliation',by:hero});
