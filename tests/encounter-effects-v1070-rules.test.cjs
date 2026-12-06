@@ -1246,6 +1246,35 @@ test('Evasive Maneuver pays the first Ambush Move and leaves the Armor choice in
  assert.equal(E.applyArrowsEvasive(fight,physical.uid,move),null);
 });
 
+test('Ordinary Evasive Maneuver offers only legal branches and consumes one physical saved-Action Reaction',()=>{
+ const game=fixture(card('EN040')),physical={id:'H002-007',uid:'ordinary-evasive',cost:1,speed:'Reaction',name:'Evasive Maneuver'};
+ game.partyHeroes.push('Lyra');game.lyra={x:0,y:0,hp:8,maxHp:8,actions:1,conditions:[],stealth:false};
+ game.lyraHand=[physical];game.lyraDiscard=[];
+ Object.assign(game.tiles['0,0'],{id:'L082',visited:true,revealed:true});
+ Object.assign(game.tiles['1,0'],{id:'L084',visited:true,revealed:true});
+ assert.deepEqual(E.arrowsMoveState(game),{});
+ const choices=(state,options)=>E.arrowsReactionChoices(state,'Lyra',physical.uid,0,options);
+ assert.deepEqual(choices(game).map(row=>[row.id,row.cost]),[['armor',1],['move:1,0',1]]);
+ game.tiles['1,0'].visited=false;
+ assert.deepEqual(choices(game).map(row=>row.id),['armor']);
+ assert.deepEqual(choices(game,{includeUnvisited:true}).map(row=>row.id),['armor','move:1,0']);
+ game.tiles['1,0'].visited=true;
+ game.tiles['0,0'].enemies=[{hp:3}];
+ assert.deepEqual(choices(game).map(row=>row.id),['armor']);
+ game.tiles['0,0'].enemies=[];game.lyra.conditions=['Rooted'];
+ assert.deepEqual(choices(game).map(row=>row.id),['armor']);
+ game.lyra.conditions=['Stunned'];assert.deepEqual(choices(game),[]);
+ game.lyra.conditions=[];game.lyra.attackOnlyActions=1;assert.deepEqual(choices(game),[]);
+ delete game.lyra.attackOnlyActions;
+ for(const optionId of ['armor','move:1,0']){
+  const trial=structuredClone(game),option=choices(trial).find(row=>row.id===optionId),to=option.to||null;
+  assert.deepEqual(E.applyArrowsEvasive(trial,physical.uid,option),{beforeActions:1,afterActions:0,to});
+  assert.equal(trial.lyra.x,to?1:0);assert.equal(trial.lyra.stealth,false);
+  assert.deepEqual(trial.lyraHand,[]);assert.deepEqual(trial.lyraDiscard,[physical]);
+  assert.equal(E.applyArrowsEvasive(trial,physical.uid,option),null);
+ }
+});
+
 test('Sidestep requires the exact held card and pays the first voluntary Move to a visited Location',()=>{
  const W=require('../public/enemy-world-v1074.js'),ambush=card('EN040'),before=fixture(ambush);
  const physical={id:'H015-014',uid:'lucien-sidestep',cost:1,speed:'Reaction',name:'Sidestep'};

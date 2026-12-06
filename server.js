@@ -5623,9 +5623,9 @@ function validateImmediateBrace1061(job,before,next){
  return null;
 }
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
-function phaseArrowsMoves1061(job){
+function phaseArrowsMoves1061(job,{surchargedOnly=true}={}){
  return [...(job?.lyraPlays1061?.values()||[]),...(job?.sidestepPlays1061?.values()||[])]
-  .map(play=>play.arrowsReaction).filter(proof=>proof?.option.arrows);
+  .map(play=>play.arrowsReaction).filter(proof=>proof?.option.to&&(!surchargedOnly||proof.option.arrows));
 }
 function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const hero=cmd.targetId,isLyra=hero==='Lyra',stage=cmd.lyraStage;
@@ -5647,6 +5647,16 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  }
  const witness=smoke?cmd.smokeProof:escape?cmd.escapeProof:isLyra?cmd.evasiveProof:cmd.sidestepProof;
  const trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false);
+ if(stage==='evasive')for(const proof of phaseArrowsMoves1061(job,{surchargedOnly:false})){
+  if(!proof.confirmed)continue;
+  const {hero,round,option}=proof,position=statusRules33627.position(trial,hero);
+  const [x,y]=option.to.split(',').map(Number);
+  Object.assign(position,{x,y});
+  const subject=statusRules33627.body(trial,hero);
+  subject.difficultPrepared=false;
+  if(option.moveActions)statusRules33627.recordMoveActions(trial,hero,option.moveActions);
+  if(option.arrows)encounterEffects1070.recordArrowsMove(trial,hero,option.from,option.arrows,round);
+ }
  const body=statusRules33627.body(trial,hero),card=heroCardZones3310(trial,hero).hand.find(row=>row.uid===cmd.cardUid&&row.id===rule.id);
  const alreadyCountered=!isLyra&&[...(job.postDamageCounterPlays1061?.values()||[])].filter(play=>play.hero===hero).length;
  const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.arrowsReaction?.option.cost||1),Number(alreadyCountered));
@@ -5657,7 +5667,7 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const origin=sameHit?.arrowsReaction.option.to||enemyWorld1074.key(statusRules33627.position(trial,hero));
  if(!witness||!source||!card||witness.actions!==actions||witness.from!==origin||
     plays.has(cmd.cardUid)||statusRules33627.has(source.en,'Stunned')||statusRules33627.has(source.en,'Knocked Down')||
-    !smoke&&!escape&&phaseArrowsMoves1061(job).length){decline();return}
+    !isLyra&&phaseArrowsMoves1061(job).length){decline();return}
  const hit=escape?witness.hit:null;
  if(escape&&(!Number.isSafeInteger(hit?.before)||!Number.isSafeInteger(hit.after)||hit.before<=hit.after||
     hit.after<1||hit.before>Number(body?.hp||0))){decline();return}

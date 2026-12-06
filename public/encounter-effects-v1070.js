@@ -433,7 +433,7 @@ const arrowsReactions={
 function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false}={}){
  const unit=body(g,hero),hand=hero==='Lyra'?g.lyraHand:unit?.hand;
  const card=hand?.find(row=>row.uid===cardUid&&row.speed==='Reaction'&&row.cost===1),rule=arrowsReactions[card?.id];
- const smoke=card?.id==='H002-008',escape=card?.id==='H002-011',lyraChoice=smoke||escape;
+ const smoke=card?.id==='H002-008',lyraChoice=rule?.hero==='Lyra';
  if(!rule||rule.hero!==hero||!living(g).includes(hero)||S.actionError(unit,{duringTurn:false})||
     Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<1||!lyraChoice&&!armedArrows(g).length)return [];
  const W=enemyRules(),from=at(pos(g,hero));

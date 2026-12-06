@@ -10405,6 +10405,84 @@ test('EN040 Evasive Maneuver authenticates Lyra’s voluntary Reaction and commi
  assert.deepEqual(Object.values(E.arrowsMoveState(disk)),[{hero:'Lyra',round:1}]);
 });
 
+for(const branch of ['armor','move','two EN040 Moves'])test(`Owned Evasive Maneuver ${branch} ${branch==='two EN040 Moves'?'keeps only the first surcharge':'charges one saved Action against an ordinary Attack'}`,async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
+ const two=branch==='two EN040 Moves',armor=branch==='armor';
+ const held=Array.from({length:two?2:1},(_,index)=>({id:'H002-007',uid:`distinct-evasive-${index}`,name:'Evasive Maneuver',cost:1,speed:'Reaction'}));
+ const {a,b,name}=await room('E041',{owner:'Aldric',peer:'Lyra',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L079',name:'Forgotten Crypt',terrain:'Crypt'});
+  if(two){
+   g.tiles['0,0'].enemies=[];
+   const card=D.catalog(g).find(row=>row.id==='EN040');
+   const pending={card,hero:'Lyra',origin:{x:0,y:0},severity:5,encounterSerial33621:1};
+   const outcome=E.resolve(g,pending,{}, {room:true,makeEnemy:id=>({...C.get(id),enemyId:id,max:C.get(id).hp,conditions:[]})});
+   assert.equal(outcome.error,undefined);Object.assign(g,outcome.game);
+  }
+  g.lyra.x=2;g.hero.x=4;g.lyraHand=held;g.lyraDeck=[];g.lyraDiscard=[];
+  Object.assign(g.tiles['2,0'],{id:'L082',name:'Buried Plaza',edges:{W:1,E:1}});
+  g.tiles['3,0']={id:'L084',name:'Sealed Archive',edges:{W:1,E:1},revealed:true,visited:true,enemies:[]};
+  g.tiles['4,0']={id:'L085',name:'Ancient Throneway',edges:{W:1},revealed:true,visited:true,enemies:[]};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,event=>event.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,state=copy(prior);
+ const sources=W.all(prior.game).filter(row=>W.enemyId(row.en)==='E041');
+ assert.equal(sources.length,two?2:1);
+ assert.deepEqual(Object.values(E.arrowsMoveState(prior.game)),two?[null]:[]);
+ const receipts={};
+ for(const [index,physical] of held.entries()){
+  const source=sources[index],from=index?'1,0':'2,0',actions=index?1:3;
+  const destination=armor?null:two?(index?'2,0':'1,0'):'3,0',optionId=destination?'move:'+destination:'armor';
+  const cost=two&&!index?2:1,activation=`${W.phaseToken(prior.game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+  const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:source.en.roomEnemyId3301,cardUid:physical.uid};
+  const evasiveProof={activation,hitId:activation+'/1',from,enemyKey:source.key,actions};
+  const request=(client,id,proof=evasiveProof)=>client.send('ENEMY_CHOICE_REQUEST1074',{...common,id,lyraStage:'evasive',evasiveProof:proof});
+  const id='EVADE-OWNED-'+index,foreign='EVADE-FOREIGN-'+index,stale='EVADE-STALE-'+index;
+  assert.equal((await b.wait(request(b,foreign),m=>m.data?.id===foreign)).type,'ENEMY_CHOICE_REJECTED1074');
+  const invalid={...evasiveProof,from:index?'2,0':'3,0'};
+  assert.equal((await a.wait(request(a,stale,invalid),m=>m.data?.id===stale)).data.optionId,'decline');
+  const listening=b.messages.length,requested=request(a,id);
+  const offer=await b.wait(listening,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+  assert.equal(offer.data.ability,'H002-007.Evasive');assert.equal(offer.data.responderRole,'Lyra');
+  assert.ok(offer.data.options.some(option=>option.id==='armor'&&option.label==='Gain +2 Armor against this Attack (1 Action)'));
+  assert.ok(offer.data.options.some(option=>option.id===optionId&&option.label.endsWith(cost===2?'(2 Actions)':'(1 Action)')));
+  const pushed={id,optionId};
+  assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',pushed),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,id);
+  b.send('ENEMY_CHOICE_RESPONSE1074',pushed);
+  const approved=(await a.wait(requested,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.evasiveOption;
+  assert.equal(approved.cost,cost);assert.equal(!!approved.arrows,two&&!index);
+  const used=E.applyArrowsEvasive(state.game,physical.uid,approved);
+  assert.deepEqual(used,{beforeActions:actions,afterActions:actions-cost,to:destination});
+  const settle=(suffix,result)=>{
+   const settleId=id+'-'+suffix;
+   return a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:settleId,lyraStage:'settle-evasive',priorId:id,evasiveResult:result}),m=>m.data?.id===settleId);
+  };
+  assert.equal((await settle('STALE',{...used,afterActions:actions})).type,'ENEMY_CHOICE_REJECTED1074');
+  assert.equal((await settle('PAID',used)).data.evasiveSettled,true);
+  receipts[id]={cardUid:physical.uid,optionId,discardUid:null};
+  if(two&&!index){
+   const duplicate='EVADE-SAME-ATTACK';
+   assert.equal((await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:duplicate,cardUid:held[1].uid,lyraStage:'evasive',
+    evasiveProof:{...evasiveProof,from:'1,0',actions:1}}),m=>m.data?.id===duplicate)).data.optionId,'decline');
+  }
+ }
+ state.game.lyraTimingReceipts1061=receipts;
+ Object.assign(state.game,{phase:'Hero Phase',round:2});
+ const committed=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state}),
+  m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game,peer=(await b.canonical()).data.game;
+ for(const game of [disk,peer]){
+  assert.equal(game.lyra.x,two||armor?2:3);assert.deepEqual(game.lyraHand,[]);assert.deepEqual(game.lyraDiscard,held);
+  assert.deepEqual(Object.values(E.arrowsMoveState(game)),two?[{hero:'Lyra',round:1}]:[]);
+  assert.equal(game.lyraTimingReceipts1061,undefined);
+ }
+});
+
 for(const weapon of ['EQ007','EQ019','EQ115'])test(`Paid Arcane Missile with ${weapon} verifies the ordered, distinct second target`,async()=>{
  const vampiric=weapon==='EQ007',bloodletter=weapon==='EQ019',sunhammer=weapon==='EQ115';
  const damage=sunhammer?2:1,secondHp=bloodletter?3:damage;
