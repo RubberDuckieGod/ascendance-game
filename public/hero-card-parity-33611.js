@@ -318,7 +318,9 @@ function install(){
  if(typeof globalThis.damageHeroBy==='function'){
   const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions={}){n=Math.max(0,Number(n||0));let hp=Number(globalThis.heroCurrentHp?.(h)||0),enemyAttack=String(label)==='ENEMY ATTACK',src=currentEnemySource();
    const status=globalThis.ascStatusRules33627,activeDamage=status?.currentHeroDamageOptions?.(status.body(G(),h));
-   const preventableBoneDamage=damageOptions?.preventDamage!==false&&activeDamage?.preventDamage!==false;
+   const enemyEffect=damageOptions?.enemyEffect1061??activeDamage?.enemyEffect1061;
+   const preventableBoneDamage=damageOptions?.preventDamage!==false&&activeDamage?.preventDamage!==false&&
+    !enemyEffect?.boneProtectionResolved1071;
    if(h==='Garruk'&&!enemyAttack&&n>0&&spendReaction('Garruk','H012-013',`${label} would make Garruk suffer ${n} damage.`))n=Math.max(0,n-2);
    if(h==='Veyra'&&!enemyAttack&&n>0){let c=cardInHand('Veyra','H013-015');if(c&&actions('Veyra')>=Number(c.cost||0)&&confirm(`${label} would damage Veyra. Play Soul Shield?`)){globalThis.spendExtraReaction?.('Veyra',c);n=Math.max(0,n-(src&&isAfflicted(src)?3:2))}}
    if(h==='Mordren'&&!enemyAttack&&n>0&&preventableBoneDamage){let k=locationKey(pos(h).x,pos(h).y);if(Number(pieceMap('bone')[k]||0)>0&&spendReaction(h,'H014-012',`${label} would damage Mordren. Remove a Bone Servant for Bone Shield?`)){removePiece('bone',k);n=Math.max(0,n-4)}}

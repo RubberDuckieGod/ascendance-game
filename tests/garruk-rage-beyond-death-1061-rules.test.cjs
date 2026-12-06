@@ -3,6 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const R=require('../public/garruk-rage-beyond-death-1061.js');
 const A=require('../public/enemy-hero-attack-v1074.js');
+const W=require('../public/enemy-world-v1074.js');
 
 function game(){
  const goblin=(id,key)=>({id,roomEnemyId3301:key,name:key,hp:40,max:40,armor:3,conditions:[]});
@@ -52,4 +53,48 @@ test('An unloaded Heavy Crossbow prevents the shot without preventing Garruk’s
  assert.equal(g.tiles['0,0'].enemies[0].hp,40);
  assert.equal(g.explosiveCrossbow1061[copy],true);
  assert.equal(R.used(g),true);
+});
+
+test('LT147 Rage Beyond Death applies Garruk’s separate Ember point without crossing the Earthshaker threshold',()=>{
+ const g=game(),source=g.tiles['0,0'].enemies[0],target=g.tiles['2,0'].enemies[0];
+ target.armor=8;
+ g.inventory={Garruk:[{id:'LT147',kind:'loot',qty:1}]};
+ const messages=[],receipt=R.resolve(g,{...loss,targetId:'target'},{log:message=>messages.push(message)});
+ assert.equal(receipt.attack.damage,5);
+ assert.equal(receipt.attack.earthshaker,undefined);
+ assert.equal(receipt.attack.after,34);
+ assert.equal(source.hp,40);
+ assert.equal(target.hp,34);
+ assert.equal(g.heroRuntimeStates.Garruk.hp,1);
+ assert.equal(g.heroRuntimeStates.Garruk.actions,0);
+ assert.equal(g.explosiveCrossbow1061[receipt.attack.copy],true);
+ assert.deepEqual(receipt.attack.dragonfire,g[W.dragonfireField].Garruk);
+ assert.equal(receipt.attack.dragonfire.eventId,loss.lossId);
+ assert.equal(receipt.attack.dragonfire.enemyUid,W.find(g,target,false).uid);
+ assert.equal(W.dragonfireAvailable(g,'Garruk'),false);
+ assert.match(messages.join('\n'),/Dragonfire Ember: Garruk deals 1 additional damage to target/);
+ assert.match(messages.join('\n'),/Basic Attack deals 5 damage to target/);
+ assert.equal(R.resolve(g,{...loss,targetId:'target'}),null);
+});
+
+test('LT147 Rage Beyond Death leaves an ally’s Ember alone and does not spend Garruk’s held copy after a skipped or lethal shot',()=>{
+ const item={id:'LT147',kind:'loot',qty:1};
+ const ally=game();
+ ally.partyHeroes.push('Lyra');
+ ally.lyra={hp:9};
+ ally.inventory={Lyra:[item]};
+ assert.equal(R.resolve(ally,{...loss,targetId:'target'}).attack.dragonfire,undefined);
+ assert.equal(W.dragonfireAvailable(ally,'Lyra'),true);
+ for(const targetId of [null,'target']){
+  const g=game(),target=g.tiles['2,0'].enemies[0];
+  g.inventory={Garruk:[item]};
+  target.hp=1;
+  let kills=0;
+  const receipt=R.resolve(g,{...loss,targetId},{credit:()=>kills++});
+  assert.equal(receipt.attack?.dragonfire,undefined);
+  assert.equal(W.dragonfireAvailable(g,'Garruk'),true);
+  assert.equal(g[W.dragonfireField],undefined);
+  assert.equal(g.heroRuntimeStates.Garruk.hp,1);
+  assert.equal(kills,targetId?1:0);
+ }
 });

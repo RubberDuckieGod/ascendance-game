@@ -7034,10 +7034,12 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ037 Quick Draw a
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Garruk’s Rage Beyond Death fires and unloads the exact Heavy Crossbow`,async({browser},info)=>{
+for(const multi of [false,true])for(const ember of [false,true])test(ember?
+ `LT147 ${multi?'Room':'Solo'} Rage Beyond Death adds Garruk’s Ember and unloads the exact Heavy Crossbow`:
+ `${multi?'Room':'Solo'}: Garruk’s Rage Beyond Death fires and unloads the exact Heavy Crossbow`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Garruk'],actor:'Garruk',
   heroXp:{Garruk:11900},heroLevels:{Garruk:15},turnActions:{Garruk:2,Lyra:3},heroes:{Garruk:{hp:1},Lyra:{key:'3,0'}},
-  equipped:{Garruk:{Weapon:'EQ054'}},
+  equipped:{Garruk:{Weapon:'EQ054'}},emberOwner:ember?'Garruk':null,
   enemies:[{id:'E001',patch:{hp:40,max:40,armor:3,attack:20,move:0,range:0}}],
  },multi);
  const [worker,owner=worker]=room.pages;
@@ -7051,20 +7053,27 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Garruk’s Rage Be
   const after=multi?await canonical(owner):await owner.evaluate(()=>serializableGameState().game);
   const proof={health:after.heroRuntimeStates.Garruk.hp,enemyHp:after.tiles['0,0'].enemies[0]?.hp,
    unloaded:after.explosiveCrossbow1061?.[before.copy]===true};
-  expect(proof).toEqual({health:1,enemyHp:40-(before.value+4-1),unloaded:true});
-  expect(after.garrukRageBeyondDeath1061).toMatchObject({before:1,health:1,attack:{armor:1,copy:before.copy}});
+  const damage=before.value+4-1,mark=after.dragonfireEmber1061?.Garruk;
+  expect(proof).toEqual({health:1,enemyHp:40-damage-Number(ember),unloaded:true});
+  expect(after.garrukRageBeyondDeath1061).toMatchObject({before:1,health:1,attack:{armor:1,copy:before.copy,damage}});
+  if(ember)expect(mark).toMatchObject({eventId:after.garrukRageBeyondDeath1061.lossId});
+  else expect(mark).toBeUndefined();
+  expect(after.garrukRageBeyondDeath1061.attack.dragonfire).toEqual(mark);
   await reload(room,multi?1:0);
   const persisted=multi?await canonical(owner):await owner.evaluate(()=>serializableGameState().game);
   expect(persisted.garrukRageBeyondDeath1061).toEqual(after.garrukRageBeyondDeath1061);
   expect(persisted.explosiveCrossbow1061[before.copy]).toBe(true);
+  expect(persisted.dragonfireEmber1061?.Garruk).toEqual(mark);
   await info.attach('rage-heavy-crossbow',{contentType:'application/json',body:JSON.stringify({before,proof,saved:persisted.garrukRageBeyondDeath1061},null,2)});
  }finally{await room.close()}
 });
 
-test('Room: only Garruk’s owner chooses the two-connection Rage Beyond Death shot',async({browser})=>{
+for(const ember of [false,true])test(ember?
+ 'LT147 Room Rage Beyond Death applies the separate Ember damage to Garruk’s selected two-connection target':
+ 'Room: only Garruk’s owner chooses the two-connection Rage Beyond Death shot',async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Garruk'],actor:'Garruk',
   heroXp:{Garruk:11900},heroLevels:{Garruk:15},turnActions:{Garruk:2,Lyra:3},heroes:{Garruk:{hp:1},Lyra:{key:'3,0'}},
-  equipped:{Garruk:{Weapon:'EQ054'}},
+  equipped:{Garruk:{Weapon:'EQ054'}},emberOwner:ember?'Garruk':null,
   enemies:[{id:'E001',patch:{hp:40,max:40,armor:3,attack:20,move:0,range:0}},
    {id:'E018',key:'2,0',patch:{hp:40,max:40,armor:3,attack:0,move:0,range:0}}],
  },true);
@@ -7084,10 +7093,15 @@ test('Room: only Garruk’s owner chooses the two-connection Rage Beyond Death s
   expect(prompts[1]).toHaveLength(1);
   expect(prompts[1][0]).toContain("Goblin Chieftain's Bodyguard");
   expect(source.hp).toBe(39);
-  expect(target.hp).toBe(28);
+  expect(target.hp).toBe(28-Number(ember));
   expect(committed.garrukRageBeyondDeath1061.attack).toMatchObject({enemyId:target.roomEnemyId3301,armor:1,damage:12});
+  if(ember)expect(committed.dragonfireEmber1061?.Garruk).toMatchObject({eventId:committed.garrukRageBeyondDeath1061.lossId});
+  expect(committed.garrukRageBeyondDeath1061.attack.dragonfire).toEqual(committed.dragonfireEmber1061?.Garruk);
+  expect(committed.garrukRageBeyondDeath1061.sourceId).toBe(source.roomEnemyId3301);
   expect(committed.explosiveCrossbow1061[committed.garrukRageBeyondDeath1061.attack.copy]).toBe(true);
   expect(committed.heroRuntimeStates.Garruk.hp).toBe(1);
+  if(ember)await info.attach('rage-selected-target',{contentType:'application/json',body:JSON.stringify({
+   source:{id:source.roomEnemyId3301,health:source.hp},target:{id:target.roomEnemyId3301,health:target.hp},receipt:committed.garrukRageBeyondDeath1061},null,2)});
  }finally{await room.close()}
 });
 
@@ -8374,6 +8388,67 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} native ${name} uses its pa
  }
 });
 
+for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Uncanny Reflexes sunders the original surviving attacker`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-010';
+ const room=await setup(browser,{party:multi?['Aldric',hero]:[hero],actor:hero,cards:{Lyra:[cardId]},
+  deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004','H002-005','H002-006','H002-007','H002-008']},
+  heroes:{Aldric:{key:'2,0'}},equipped:{Lyra:{Weapon:'EQ015'}},activeEncounterToken:'eq015-uncanny-native',
+  enemies:[{id:'E009',patch:{attack:9,hp:24,max:24,maxHp:24,armor:2}}]},multi);
+ const [worker]=room.pages,owner=room.pages[multi?1:0],prompts=[];
+ const read=page=>page.evaluate(cardId=>{
+  const W=ascEnemyWorld1074,enemy=g.tiles['0,0'].enemies.find(en=>W.enemyId(en)==='E009');
+  return {round:g.round,health:g.lyra.hp,actions:g.lyra.actions,held:g.lyraHand.find(card=>card.id===cardId)?.uid??null,
+   spent:g.lyraDiscard.filter(card=>card.id===cardId).map(card=>card.uid),
+   target:{id:enemy?.roomEnemyId3301||enemy?.enemyUid1074,hp:enemy?.hp,armor:enemy&&effArmor(enemy)},
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ },cardId);
+ try{
+  for(const page of room.pages){
+   await page.evaluate(()=>{Math.random=()=>0.99;});
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const counter=dialog.message().includes('Uncanny Reflexes');
+    if(counter)prompts.push(page===owner);
+    return dialog.type()==='prompt'?dialog.accept(page===owner&&counter?'2':'1'):dialog.dismiss();
+   });
+  }
+  await worker.evaluate(cardId=>{
+   const prior=window.lyraAttackEnemy;
+   window.lyraAttackEnemy=function(enemy,label){
+    const paid={actions:g.lyra.actions,held:g.lyraHand.some(card=>card.id===cardId),
+     discarded:g.lyraDiscard.find(card=>card.id===cardId)?.uid,enemyHp:enemy.hp};
+    const result=prior.apply(this,arguments);
+    if(label==='Uncanny Reflexes counterattack')enemyAudit1074.uncannySundering={...paid,after:enemy.hp};
+    return result;
+   };
+  },cardId);
+  const before=await read(owner);
+  expect(before).toMatchObject({held:expect.any(String),spent:[],target:{id:expect.any(String),hp:24,armor:2},uses:[]});
+  await finishRound(room);
+  const paid=await worker.evaluate(()=>enemyAudit1074.uncannySundering);
+  expect(paid).toMatchObject({actions:before.actions-1,held:false,discarded:before.held,enemyHp:24});
+  expect(paid.after).toBeGreaterThan(0);
+  expect(paid.after).toBeLessThan(paid.enemyHp);
+  expect(prompts).toEqual([true]);
+  const expected={round:before.round+1,held:null,spent:[before.held],target:{...before.target,hp:paid.after,armor:1},
+   uses:[{hero,enemyId:before.target.id,eventId:expect.any(String),applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const after=await read(owner);
+  expect(after.health).toBeLessThan(before.health);
+  if(multi){
+   const proof=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.sunderingBlow)?.data);
+   expect(proof).toMatchObject({strike:{hero,cardUid:before.held,sourceEnemyId:before.target.id,targetId:before.target.id,
+    beforeHp:24,afterHp:paid.after},sunderingBlow:{...after.uses[0],encounter:expect.any(String)}});
+   const wire=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.data?.lyraStage==='settle-counter')?.data.strike);
+   expect(wire.payment).toMatchObject({cardUid:before.held,before:before.actions,after:before.actions-1,discarded:true});
+   await reload(room,1,{claimTurn:false});
+   await expect.poll(()=>read(owner)).toMatchObject(expected);
+  }else await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await info.attach('eq015-uncanny-reflexes-sundering',{body:JSON.stringify({before,paid,after}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Uncanny Reflexes fires one paid Arcane Ballista shot`,async({browser},info)=>{
  const hero='Lyra',cardId='H002-010',barrier={name:'Barrier',remaining:2};
  const room=await setup(browser,{party:multi?['Aldric',hero]:[hero],actor:hero,cards:{Lyra:[cardId]},
@@ -9013,5 +9088,117 @@ for(const [hero,id,label,cost,needsZero] of [
   await reload(room,1);
   await expect.poll(()=>read(owner)).toMatchObject(expected);
   await info.attach('eq015-paid-basic-sundering',{contentType:'application/json',body:JSON.stringify({before,afterHit,payment,proof,after:await read(owner)})});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const [enemyId,ability]of [['E096','E096.ResonantToll'],['E097','E097.DrowningToll']])
+test(`${multi?'Room':'Solo'}: ${ability} offers paid Bone protection for the chosen direct damage before Health loss`,async({browser},info)=>{
+ const hero='Mordren',workerHero='Lyra',resonant=enemyId==='E096',victim=resonant?workerHero:hero;
+ const cardId=resonant?'H014-013':'H014-012',cardName=resonant?'Dead Interpose':'Bone Shield';
+ const room=await setup(browser,{quest:'Q051',party:[workerHero,hero],actor:workerHero,turnActions:{[workerHero]:2,[hero]:2},
+  heroXp:{[hero]:200},heroLevels:{[hero]:2},heroes:{
+   [workerHero]:{hp:30,maxHp:30,key:resonant?'0,0':'2,0'},[hero]:{hp:40,maxHp:40}},
+  cards:{[workerHero]:['H002-001'],[hero]:[cardId]},boneServants:['2,0','0,0'],firstServantWounded:true,
+  tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},enemies:[{id:enemyId,patch:{attack:0,move:0,range:0}}],
+  questState:{c56Quest:{id:'Q051',resolved:false,flags:{revealed:{L176:true},optional:{}},counters:{},
+   objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1,max:2}}}},
+ },multi);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ let completion;
+ const read=page=>page.evaluate(()=>{
+  const m=runtimeHeroState('Mordren');
+  return {hand:m.hand.map(card=>card.uid),discard:m.discard.map(card=>card.uid),
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp,locationKey})=>({id,hp,locationKey})),
+   retired:g.boneRetired1071||[]};
+ });
+ try{
+  worker.removeAllListeners('dialog');
+  worker.on('dialog',dialog=>{
+   const text=dialog.message();dialogs.push(text);
+   return resonant&&text.includes('Choose a card discard or damage.')?dialog.accept('2'):dialog.dismiss();
+  });
+  await worker.evaluate(({ability,resonant})=>{
+   const world=ascEnemyWorld1074,store=enemyAudit1074;
+   const capture=(game,effect,apply)=>{
+    if(effect?.ability!==ability||effect.type!=='damage')return apply();
+    const hp=heroCurrentHp(effect.targetId),result=apply();
+    store.bonePaidToll={victim:effect.targetId,before:hp,after:heroCurrentHp(effect.targetId),
+     incoming:effect.amount,settled:effect.boneProtectionResolved1071};
+    return result;
+   };
+   if(resonant){
+    const apply=world.apply;
+    world.apply=function(game,effect){return capture(game,effect,()=>apply.apply(this,arguments))};
+   }else{
+    const applyPlan=world.applyPlan;
+    world.applyPlan=function(game,source,plan){
+     const effect=plan?.effects?.find(effect=>effect.ability===ability);
+     return capture(game,effect,()=>applyPlan.apply(this,arguments));
+    };
+   }
+  },{ability,resonant});
+  const before=await read(owner),[wounded,chosen]=before.bones,[card]=before.hand;
+  expect(before.bones).toEqual([{id:expect.any(String),hp:1,locationKey:'2,0'},
+   {id:expect.any(String),hp:2,locationKey:'0,0'}]);
+  completion=multi?finishRound(room):worker.evaluate(()=>{g.phase='Enemy Phase';return ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0])});
+  completion.catch(()=>{});
+  const choices=owner.getByRole('group',{name:'Bone Servant Reaction choices'});
+  await expect(choices).toBeVisible();
+  if(multi)await expect(worker.getByRole('group',{name:'Bone Servant Reaction choices'})).toHaveCount(0);
+  await expect(owner.locator('#reactionText')).toContainText('would deal 1 damage to '+victim);
+  await choices.getByRole('button',{name:new RegExp(cardName+' .*2/2 Health')}).click();
+  await completion;
+  const observed=await worker.evaluate(()=>enemyAudit1074.bonePaidToll);
+  const health=resonant?30:40;
+  expect(observed).toEqual({victim,before:health,after:health,incoming:0,settled:true});
+  if(resonant)expect(dialogs.some(text=>text.includes('Choose a card discard or damage.'))).toBe(true);
+  if(multi){
+   const receipt=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>
+    packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.boneProtection1071)?.data);
+   expect(receipt).toMatchObject({answeredBy:hero,boneProtection1071:{victim,cardUid:card,pieceId:chosen.id,cost:1,prevented:1,damage:0}});
+  }
+  const after={hand:[],discard:[card],bones:[wounded],retired:[chosen.id]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('mordren-approved-direct-toll',{contentType:'application/json',body:JSON.stringify({observed,before,after,dialogs})});
+ }finally{await room.close();await completion?.catch(()=>{})}
+});
+
+test('Solo: Drowning Toll removes the redirecting Mordren’s Inspired without offering Bone Shield',async({browser},info)=>{
+ const hero='Mordren',room=await setup(browser,{quest:'Q051',party:['Lyra',hero],turnActions:{Lyra:2,[hero]:2},
+  heroes:{Lyra:{hp:30,maxHp:30},[hero]:{hp:40,maxHp:40,conditions:['Inspired']}},
+  cards:{[hero]:['H014-012']},equipped:{[hero]:{Weapon:'EQ005'}},boneServants:['0,0'],
+  tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},enemies:[{id:'E097',patch:{move:0,range:0}}]},false);
+ const [page]=room.pages,prompts=[];
+ const read=()=>page.evaluate(()=>{
+  const status=ascStatusRules33627,unit=status.body(g,'Mordren');
+  return {health:unit.hp,inspired:status.has(unit,'Inspired'),actions:unit.actions,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp})=>({id,hp})),uses:ascKnightsLongsword1061.uses(g)};
+ });
+ try{
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   prompts.push(dialog.message());
+   return dialog.message().includes('Hold the Line')?dialog.accept():dialog.dismiss();
+  });
+  const before=await read();
+  expect(before).toMatchObject({health:40,inspired:true,actions:2,hand:[expect.any(String)],discard:[],
+   bones:[{id:expect.any(String),hp:2}],uses:[]});
+  const activation=page.evaluate(()=>{
+   g.phase='Enemy Phase';
+   return ascEnemyRuntime1074.begin(g.tiles['0,0'].enemies[0]);
+  }).then(()=>false);
+  const choices=page.getByRole('group',{name:'Bone Servant Reaction choices'});
+  const offered=await Promise.race([activation,choices.waitFor({state:'visible',timeout:15000}).then(()=>true)]);
+  if(offered)await choices.getByRole('button',{name:'Decline Reaction'}).click();
+  await activation;
+  const after=await read();
+  expect(offered).toBe(false);
+  expect(prompts).toEqual([expect.stringContaining('Drowning Toll instead of Lyra')]);
+  expect(after).toEqual({...before,inspired:false,actions:1,uses:[expect.objectContaining({hero,victim:'Lyra',
+   directAbility:'E097.DrowningToll',cost:1})]});
+  await info.attach('mordren-toll-inspired-removal',{contentType:'application/json',body:JSON.stringify({before,after,prompts})});
  }finally{await room.close()}
 });

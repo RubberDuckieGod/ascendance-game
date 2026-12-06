@@ -922,7 +922,8 @@ async function begin(en,{immediate=false}={}){
   if(toll){
    const redirected=await namedHoldTheLine1061(game,en,toll,{minimumHealth:opts.healthFloor?.(toll)});
    const actual=redirected||toll;
-   const pendingToll=await phaseShiftTollDamage1061(game,en,toll,actual,opts);
+   const shifted=await phaseShiftTollDamage1061(game,en,toll,actual,opts);
+   const pendingToll=await boneProtectionToll1071(game,en,toll,shifted);
    effects.splice(effects.indexOf(toll),1,...(pendingToll?[pendingToll]:[]));
    const hero=actual.targetId,before=heroCurrentHp(hero);
    const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
@@ -1696,10 +1697,19 @@ async function settleAbilityStasis1061({current,loss,settle,effect}){
  if(after<loss.before)queueStormwoven(game,en,target,loss.before,after);
  if(after<=0&&!effect.deferHeroFate)for(const row of W.all(game))sourceEffects(row.en,'heroDefeat',[W.normalHero(game,target,options())]);
 }
-async function boneProtectionWindow1071(game,en,victim,damage){
+async function boneProtectionToll1071(game,en,original,effect,resonantTollChoiceId){
+ if(effect?.type!=='damage'||effect.unavoidable||!(effect.amount>0))return effect;
+ const source=W.find(game,en,false),phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
+ if(!source)return effect;
+ const witness={enemyKey:source.key,hitId:window.ascKnightsLongsword1061.directHitId(original),
+  directEffect:original,resonantTollChoiceId,...(route&&route.token===phaseTxnId?{route:route.keys}:{})};
+ const amount=await boneProtectionWindow1071(game,en,effect.targetId,effect.amount,witness);
+ return {...effect,amount,boneProtectionResolved1071:true};
+}
+async function boneProtectionWindow1071(game,en,victim,damage,directWitness){
  const rules=window.ascBattlefieldSupport1071,hero='Mordren',used=[],hosted=boundObjectiveRoom();
  const phaseTxnId=hosted&&equipmentPhaseId();
- const witness=phaseTxnId&&aldricDefenseWitness1061(game,en,false).attack;
+ const witness=phaseTxnId&&(directWitness||aldricDefenseWitness1061(game,en,false).attack);
  if(hosted&&(!online()||!witness||!en.roomEnemyId3301))return damage;
  while(damage>0){
   const choices=rules.boneProtectionChoices(game,victim,damage,used);
@@ -1949,7 +1959,7 @@ async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
  }
  let receipt;
  settle(()=>{
-  receipt=rule.resolve(game,{...proof,targetId},{log,credit:target=>{
+  receipt=rule.resolve(game,{...proof,targetId},{log,allowDragonfire:!approved||!!approved.rageBeyondDeath?.attack?.dragonfire,credit:target=>{
    if(typeof recordKill32521==='function')recordKill32521(hero,target,'Rage Beyond Death');
    else window.creditKill3259?.(hero,target,'Rage Beyond Death');
   }});
@@ -1957,6 +1967,11 @@ async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
  });
  if(!receipt||approved?.rageBeyondDeath&&JSON.stringify(approved.rageBeyondDeath)!==JSON.stringify(receipt))
   throw Error('Rage Beyond Death did not match its approved Basic Attack.');
+ const attack=receipt.attack;
+ if(approved&&attack?.dragonfire&&attack.after>0){
+  const target=W.find(game,attack.enemyId,false);
+  if(target)recordRiposteDragonfire1061(target.en,{hero,enemyId:attack.enemyId,hpAfter:attack.after,dragonfire:attack.dragonfire});
+ }
  if(receipt.attack?.defeated)window.q001AfterEnemyDefeat?.();
 }
 function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}
@@ -2371,7 +2386,8 @@ async function drain(elaraGroups){
     const opts=aegisEffectOptions(gg,elaraGroups);
     const toll=effect.type==='damage'&&effect.ability==='E096.ResonantToll'?W.find(gg,effect.sourceUid,false):null;
     const redirected=toll&&await namedHoldTheLine1061(gg,toll.en,effect,{minimumHealth:opts.healthFloor?.(effect)},choice.id);
-    const pendingToll=toll?await phaseShiftTollDamage1061(gg,toll.en,effect,redirected||effect,opts,choice.id):effect;
+    const shifted=toll?await phaseShiftTollDamage1061(gg,toll.en,effect,redirected||effect,opts,choice.id):effect;
+    const pendingToll=toll?await boneProtectionToll1071(gg,toll.en,effect,shifted,choice.id):shifted;
     if(pendingToll)W.apply(gg,pendingToll,{...opts,discardIndex});
    }
   }else if(e.type==='pendingStatusRoll'){const en=W.find(gg,e.targetUid)?.en;if(en)addCond(en,e.status)}
@@ -2537,6 +2553,7 @@ async function uncannyReflexesStrike(enemy,reaction){
   throw Error('Uncanny Reflexes must settle the Arcane Ballista Attack.');
  if(G()===game&&game.lyraTimingReceipts1061?.[reaction.choiceId]){
   game.lyraTimingReceipts1061[reaction.choiceId].strike=result.strike;
+  applyPhaseSundering1061(game,exchange.target,result);
   if(result.wandCurseHex1061)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
   applyPhaseDragonfire(game,exchange.target,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
   rememberPhaseStrikeDamage1061(game,exchange.target,result);
@@ -2692,9 +2709,9 @@ async function settleDragonfireRecovery1061({phaseTxnId,hero,witness}){
  await wait;
 }
 function rememberPhaseStrikeDamage1061(game,enemy,result){
- const ballista=result.arcaneBallistaCopy&&result.strike;
+ const verified=(result.arcaneBallistaCopy||result.steelUncannyCounter1061)&&result.strike;
  const strike=result.channelAttack1061||result.starterRiposte1061||result.openChannelOverwatch1061||
-  (ballista?{hero:ballista.hero,receipt:ballista}:null);
+  (verified?{hero:verified.hero,receipt:verified}:null);
  const afterHp=result.afterHp??result.channelBraceAfterHp??result.strike?.afterHp;
  if(!strike||result.dragonfire||G()!==game||num(enemy.hp)!==afterHp||afterHp<=0)return;
  const phaseTxnId=equipmentPhaseId();
