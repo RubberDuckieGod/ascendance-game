@@ -1623,42 +1623,45 @@ async function openSavedCampaignTrophy(page,name,recipeId){
  return branch;
 }
 
-test('CR192 forges the carried Codex after Q036 and opens its saved Protective Binding crafting tree',async({page},info)=>{
+for(const {id,carried,recipeName,product,craftTime,ingredients} of [
+ {id:'CR191',carried:'Phoenix Heart',recipeName:'Phoenix Heart Reliquary',product:'Phoenix Heart Reliquary',craftTime:8,
+  ingredients:[['LT157','Phoenix Heart',1],['LT070','Blessed Silver',2],['LT103','Ruby Gemstone',1]]},
+ {id:'CR192',carried:'Codex',recipeName:'Codex Protective Binding',product:'Protected Codex of Eternity',craftTime:7,
+  ingredients:[['LT158','Codex of Eternity',1],['LT106','Fine Silk',2],['LT070','Blessed Silver',1]]},
+])test(`${id} forges the carried ${carried} after Q036 and opens its saved crafting tree`,async({page},info)=>{
  await open(page);
  await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});
- await page.evaluate(()=>{
-  const materials=[['LT158',1],['LT106',2],['LT070',1]];
-  for(const [id,qty] of materials)g.inventory.Rowan.push({key:`loot:${id}`,kind:'loot',id,qty});
- });
+ await page.evaluate(materials=>{
+  for(const [id,,qty] of materials)g.inventory.Rowan.push({key:`loot:${id}`,kind:'loot',id,qty});
+ },ingredients);
  await earnMountainEmber(page);
- const read=()=>page.evaluate(()=>{
-  const materials=['LT158','LT106','LT070'];
+ const read=()=>page.evaluate(({recipeId,materials})=>{
   return {held:materials.map(id=>g.inventory.Rowan.filter(row=>row.id===id).reduce((sum,row)=>sum+row.qty,0)),
    spent:g.lootDiscard.filter(id=>materials.includes(id)),gold:g.gold,actions:runtimeHeroState('Rowan').actions,
    origin:heroPos('Rowan'),stock:g.lootDeck,awards:g.campaign.questRewardReceipts33622,
-   trophy:g.craftedSpecials?.filter(record=>record.recipeId==='CR192')||[]};
- });
- const before=await read(),name='Protected Codex of Eternity';
- expect(before).toMatchObject({held:[1,2,1],spent:[],trophy:[]});
+   ember:countInventoryItem('Rowan','LT155'),trophy:g.craftedSpecials?.filter(record=>record.recipeId===recipeId)||[]};
+ },{recipeId:id,materials:ingredients.map(([id])=>id)});
+ const before=await read();
+ expect(before).toMatchObject({held:[1,2,1],spent:[],ember:1,trophy:[]});
  await openMountainLegendaryForge(page);
- await page.locator('#craftSearch').fill('CR192');
- const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR192 — Codex Protective Binding'});
- for(const material of ['Codex of Eternity x1','Fine Silk x2','Blessed Silver x1','0 Gold','Legendary Forge'])
+ await page.locator('#craftSearch').fill(id);
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:`${id} — ${recipeName}`});
+ for(const material of [...ingredients.map(([,name,qty])=>`${name} x${qty}`),'0 Gold','Legendary Forge'])
   await expect(recipe).toContainText(material);
  const craft=recipe.getByRole('button',{name:'Craft',exact:true});
  await craft.click();
- const expected={...before,held:[0,0,0],spent:['LT158','LT106','LT106','LT070'],
-  trophy:[{recipeId:'CR192',resultId:'Legendary Treasure',name,owner:'Rowan',at:expect.any(String)}]};
+ const expected={...before,held:[0,0,0],spent:ingredients.flatMap(([id,,qty])=>Array(qty).fill(id)),
+  trophy:[{recipeId:id,resultId:'Legendary Treasure',name:product,owner:'Rowan',at:expect.any(String)}]};
  await expect.poll(read).toEqual(expected);
  await expect(craft).toBeDisabled();
- const branch=await openSavedCampaignTrophy(page,name,'CR192');
- for(const text of ['Legendary Forge','0 Gold listed','7 Actions printed Craft Time',`Records the ${name} in Campaign Trophies.`])
+ const branch=await openSavedCampaignTrophy(page,product,id);
+ for(const text of ['Legendary Forge','0 Gold listed',`${craftTime} Actions printed Craft Time`,`Records the ${product} in Campaign Trophies.`])
   await expect(branch).toContainText(text);
- for(const [id,quantity] of [['LT158',1],['LT106',2],['LT070',1]])
+ for(const [id,,quantity] of ingredients)
   await expect(branch.locator(`[data-crafting-tree-ingredient="${id}"]`)).toHaveAttribute('data-quantity',String(quantity));
  const restored=await read();
  expect(restored).toEqual(expected);
- await info.attach('codex-protective-binding-native',{contentType:'application/json',body:JSON.stringify({before,restored},null,2)});
+ await info.attach(`${id}-legendary-treasure-native`,{contentType:'application/json',body:JSON.stringify({before,restored},null,2)});
 });
 
 test('CR198 forges the earned Eternal Forge Ember and opens its saved Crucible crafting tree',async({page})=>{
