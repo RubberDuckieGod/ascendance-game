@@ -2635,6 +2635,9 @@ for(const scenario of [
    });
    const initial=await seed(page,{search:scenario.id,location:scenario.site,quest:'Q009',event:'WE003',
     online,actions:2,searchLimit:1,nextSearch:['SD001','SD002','SD003','SD007']});
+   initial.game.pool=await page.evaluate(site=>{
+    g.pool=g.pool.filter(tile=>tile.id!==site);return structuredClone(g.pool);
+   },scenario.site);
    if(peer){
     fs.writeFileSync(file,JSON.stringify({room,state:initial}));
     await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
