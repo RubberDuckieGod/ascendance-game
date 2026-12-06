@@ -9375,3 +9375,50 @@ test('Solo: Drowning Toll removes the redirecting Mordren’s Inspired without o
   await info.attach('mordren-toll-inspired-removal',{contentType:'application/json',body:JSON.stringify({before,after,prompts})});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen uses Mordren’s chosen Servant at an actual two-link Enemy entry`,async({browser},info)=>{
+ const hero='Mordren',cardId='H014-018',room=await setup(browser,{quest:'Q003',party:['Lyra',hero],actor:'Lyra',
+  turnActions:{Lyra:2,[hero]:2},heroXp:{[hero]:200},heroLevels:{[hero]:2},
+  heroes:{Lyra:{key:'1,0',hp:20,maxHp:20},[hero]:{key:'0,0'}},cards:{[hero]:[cardId]},
+  boneServants:['2,0','2,0'],firstServantWounded:true,activeEncounterToken:'command-the-fallen-entry',
+  enemies:[{id:'E001',key:'3,0',patch:{hp:2,max:7,armor:20,move:1,range:0}}]},multi);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(cardId=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,'Mordren'),enemy=W.find(g,'fixture-E001-0',false);
+  return {round:g.round,hand:unit.hand.filter(card=>card.id===cardId).map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id===cardId).map(card=>card.uid),actions:unit.actions,
+   enemy:enemy?{id:enemy.en.roomEnemyId3301??null,key:enemy.key,hp:enemy.en.hp}:null,
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp,locationKey})=>({id,hp,locationKey})),
+   defeats:g.heroKills3259?.Mordren||0};
+ },cardId);
+ let completion;
+ try{
+  const before=await read(owner),[held]=before.hand,[wounded,healthy]=before.bones;
+  expect(before).toMatchObject({actions:2,enemy:{key:'3,0',hp:2},discard:[],bones:[
+   {hp:1,locationKey:'2,0'},{hp:2,locationKey:'2,0'}],defeats:0});
+  completion=multi?finishRound(room):worker.evaluate(()=>{
+   g.phase='Enemy Phase';return ascEnemyRuntime1074.activate(g.tiles['3,0'].enemies[0]);
+  });
+  completion.catch(()=>{});
+  const choices=owner.getByRole('group',{name:'Bone Servant Reaction choices'});
+  await expect(choices).toBeVisible();
+  await expect(owner.locator('#reactionText')).toContainText('enters Enemy rules road 2');
+  if(multi)await expect(worker.getByRole('group',{name:'Bone Servant Reaction choices'})).toHaveCount(0);
+  expect((await read(worker)).enemy).toMatchObject({key:'2,0',hp:2});
+  await expect(choices.getByRole('button',{name:/Command the Fallen.*1\/2 Health/})).toBeVisible();
+  await choices.getByRole('button',{name:/Command the Fallen.*2\/2 Health/}).click();
+  await completion;
+  const result={hand:[],discard:[held],enemy:null,bones:[wounded,healthy],defeats:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
+  let receipt=null;
+  if(multi){
+   receipt=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&
+    packet.data?.commandTheFallen1061)?.data);
+   expect(receipt).toMatchObject({answeredBy:hero,commandTheFallen1061:{cardUid:held,pieceId:healthy.id,
+    enemyId:before.enemy.id,from:'3,0',to:'2,0',cost:1,hpBefore:2,hpAfter:0,damage:2,credited:true}});
+  }else expect((await read(owner)).actions).toBe(1);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(result);
+  await info.attach('command-the-fallen-native-entry',{contentType:'application/json',body:JSON.stringify({before,result,receipt})});
+ }finally{await room.close();await completion?.catch(()=>{})}
+});

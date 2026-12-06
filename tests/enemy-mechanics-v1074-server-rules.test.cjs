@@ -17536,3 +17536,63 @@ for(const [cardId,cardName,cost,weapon] of [
  assert.deepEqual(view((await owner.canonical()).data.game),actual);
  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),actual);
 });
+
+for(const lethal of [false,true])test(`Command the Fallen authorizes the owner’s exact Servant on a two-link Enemy entry${lethal?' before a defeat':''}`,async()=>{
+ const rules=require('../public/command-the-fallen-1061.js'),B=require('../public/battlefield-support-v1071.js'),hero=rules.hero;
+ const card={id:rules.cardId,name:rules.name,uid:'command-the-fallen-room-held',cost:1,speed:'Reaction',category:'Attack'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=1;g.hp=6;g.levels[hero]=2;g.xp[hero]=200;
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:2,conditions:[],hand:[card],discard:[],deck:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles['2,0'].edges.E=true;
+  Object.assign(enemy,{move:1,range:0,hp:lethal?2:7,max:7,armor:20,conditions:lethal?[]:['Protected']});
+  g.tiles['3,0']={...copy(g.tiles['2,0']),edges:{W:1},enemies:[enemy]};
+  assert.ok(B.place(g,'2,0'));assert.ok(B.place(g,'2,0'));B.damage(g,B.pieces(g)[0].id,1);
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data,prior=(await a.canonical()).data;
+ const state=copy(prior),game=state.game,enemy=one(game),[wounded,chosen]=B.pieces(game),route=['3,0','2,0'];
+ game.phase='World Phase';W.activationStart(game,enemy,{activationPlan:plan=>plan});
+ const turn=enemy.enemyState1074.activationToken,sourceUid=enemy.roomEnemyId3301;
+ game.tiles['3,0'].enemies=[];game.tiles['2,0'].enemies=[enemy];
+ const {options,...entry}=rules.offer(game,enemy,route,turn);
+ const evidence={...entry,route,enemyHp:enemy.hp};
+ const ask=(player,id,request=evidence)=>player.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  targetId:hero,sourceUid,sourceHash1074:C.source.sha256,commandTheFallen1061:request});
+ for(const [id,bad] of [['wrong-card',{cardUid:'not-present'}],['wrong-route',{route:['3,0','1,0','2,0']}],['wrong-activation',{turn:turn+'-stale'}]]){
+  const response=await a.wait(ask(a,id,{...evidence,...bad}),m=>m.data?.id===id);
+  assert.equal(response.data.optionId,'decline');
+ }
+ const wrong=await b.wait(ask(b,'fallen-wrong-worker'),m=>m.data?.id==='fallen-wrong-worker');
+ assert.equal(wrong.type,'ENEMY_CHOICE_REJECTED1074');
+ const id='command-fallen-authorized',guestAt=b.messages.length,hostAt=ask(a,id);
+ const offer=(await b.wait(guestAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id)).data;
+ assert.equal(offer.hero,hero);assert.match(offer.prompt,/enters Road/);
+ assert.deepEqual(offer.options.filter(option=>option.id!=='decline').map(option=>option.id),options.map(option=>option.id));
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:chosen.id}),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:chosen.id});
+ const result=(await a.wait(hostAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id)).data;
+ const proof=rules.play(game,enemy,route,turn,card.uid,chosen.id,{turnHero:null});
+ assert.deepEqual(result.commandTheFallen1061,proof);
+ assert.equal(proof.damage,lethal?2:1);assert.equal(proof.credited,lethal);
+ assert.equal(S.body(game,hero).actions,S.body(prior.game,hero).actions-1);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const submit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await submit()).data.reason,/exact approved Command the Fallen/);
+ game[rules.proofField]={[id]:proof};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await submit()).data.reason,/could not be saved/);assert.deepEqual(B.pieces(JSON.parse(fs.readFileSync(file,'utf8')).state.game),[wounded,chosen]);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const done=await submit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(S.body(saved,hero).discard,[card]);assert.equal(S.body(saved,hero).actions,0);
+ assert.deepEqual(B.pieces(saved),[wounded,chosen]);assert.equal(Number(W.find(saved,sourceUid,false)?.en.hp||0),proof.hpAfter);
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const survivor=await connect(name,hero);
+ await survivor.wait(survivor.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(S.body((await survivor.canonical()).data.game,hero).discard,[card]);
+});
