@@ -1117,15 +1117,32 @@ function thievesToolsResolve(){
  log(`Thieves' Tools: Lyra adds ${chosen.name} to her hand and returns the other inspected card${available-1===1?'':'s'} to the top of her Hero Deck in the chosen order.${lyraStealth()?' Stealth increased the inspection to 4 cards.':''}`);
  return true;
 }
+function chooseTwinBladesTargets(enemies){
+ const visible=enemies.filter(en=>!window.ascStatusRules33627?.isConcealed(en));
+ if(visible.length<2)return visible;
+ const options=visible.map((enemy,index)=>`${index+1}. ${enemy.name} (${enemy.hp} HP)`).join('\n');
+ const choice=prompt(`Twin Blades: choose one or two different Enemies. Enter numbers separated by a comma.\n${options}`,'1,2');
+ if(choice===null)return [];
+ const indices=choice.trim().split(/\s*,\s*/);
+ if(indices.length>2||indices.some(index=>!/^\d+$/.test(index)))return [];
+ const selected=indices.map(index=>visible[Number(index)-1]);
+ return selected.every(Boolean)&&new Set(selected).size===selected.length?selected:[];
+}
 function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res;
  if(['Quick Strike','Backstab','Expose Weakness','Twin Blades','Shadow Ambush','Hit and Run','Death from the Shadows'].includes(c.name)){
   if(c.name==='Twin Blades'){
-   let es=livingEnemies(t);if(!es.length)return;let mode=prompt('Twin Blades — choose:\n1. Two attacks against same Enemy (second -1 Attack)\n2. One attack against up to 2 different Enemies','1');if(mode===null)return;
+   const world=window.ascEnemyWorld1074;
+   if(world?.wargHunterAttackBlocked(g,'Lyra')){log(world.wargHunterSlowReload);return}
+   let es=livingEnemies(t);if(!es.length)return;let mode=prompt('Twin Blades — choose:\n1. Two attacks against same Enemy (second -1 Attack)\n2. One attack against up to 2 different Enemies','1');if(!['1','2'].includes(mode))return;
+   const distinct=mode==='2';
+   const targets=distinct?chooseTwinBladesTargets(es):[chooseEnemyAtTile(t,'Twin Blades')].filter(Boolean);
+   if(!targets.length)return;
    g.lyra.actions-=c.cost;
-   if(mode==='2'){for(let en of es.slice(0,2))lyraAttackEnemy(en,'Twin Blades')}
-   else{e=chooseEnemyAtTile(t,'Twin Blades');if(!e){g.lyra.actions+=c.cost;return}lyraAttackEnemy(e,'Twin Blades');if(e.hp>0)lyraAttackEnemy(e,'Twin Blades second Attack',-1)}
+   window.ascEnemyRuntime1074?.beginTwinBlades1061(c,distinct?'distinct':'same',targets);
+   if(distinct){for(const en of targets)if(en.hp>0)lyraAttackEnemy(en,'Twin Blades')}
+   else{e=targets[0];lyraAttackEnemy(e,'Twin Blades');if(e.hp>0)lyraAttackEnemy(e,'Twin Blades second Attack',-1)}
   }else{
    e=lyraEnemyHere(c.name);if(!e)return;
    if((c.name==='Shadow Ambush'||c.name==='Death from the Shadows')&&!lyraStealth())return;

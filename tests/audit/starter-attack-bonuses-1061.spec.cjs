@@ -145,3 +145,45 @@ test('EQ134 buys, equips and uses the physical Common copy from Lost Merchant',a
  expect(result.ordinaryAttack).toBeGreaterThan(0);
  expect(result.attackDamage).toBe(result.ordinaryAttack+1);
 });
+
+
+test('native solo Twin Blades pays once and prices both Basics independently with EQ133 or EQ134',async({page})=>{
+ await launch(page);
+ let mode='1';
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>dialog.type()==='prompt'?
+  dialog.accept(dialog.message().startsWith('Twin Blades: choose one or two')?'1,2':mode):dialog.dismiss());
+ for(const [weapon,chosen,health,bonusIndex,ally] of [
+  ['EQ133','1',[30],0],['EQ133','2',[1,30],1],['EQ133','2',[25,30],null],
+  ['EQ134','1',[30],0],['EQ134','2',[25,30],0],['EQ134','2',[25,30],null,true],
+ ]){
+  mode=chosen;
+  const before=await page.evaluate(({weapon,health,ally})=>{
+   init('Q003',ally?['Lyra','Aldric']:['Lyra']);lobbySetMultiplayerControls('local','LOCALSTARTER','Lyra');lobbyClose();
+   g.round=2;g.phase='Hero Phase';g.activeHero='Lyra';
+   Object.assign(g.lyra,{x:0,y:0,actions:3,conditions:[],stealth:false});
+   if(ally){g.hero.x=0;g.hero.y=0;}
+   g.equipped.Lyra={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+   const card=LYRA_CARDS.find(item=>item.id==='H002-004');
+   g.lyraHand=[{...card,uid:'solo-physical-twin-blades'}];g.lyraDeck=[];g.lyraDiscard=[];
+   g.tiles['0,0'].enemies=health.map((hp,index)=>({...encounterEnemy320('E001'),name:'Twin target '+index,hp,max:hp,armor:2}));
+   render();
+   return g.tiles['0,0'].enemies.map(enemy=>({name:enemy.name,hp:enemy.hp,
+    base:lyraAttackValue()+legacyEquipmentAttackBonus('Lyra')-effArmor(enemy)}));
+  },{weapon,health,ally});
+  await page.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).click();
+  const after=await page.evaluate(weapon=>({
+   health:g.tiles['0,0'].enemies.map(enemy=>[enemy.name,enemy.hp]),actions:g.lyra.actions,
+   hand:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
+   receipt:g.enemyRules1074?.receipts?.starterAttackBonuses1061?.Lyra?.[weapon],
+  }),weapon);
+  const expected=before.map(enemy=>({...enemy}));
+  for(const index of [0,1]){
+   const target=expected[chosen==='1'?0:index],penalty=Number(chosen==='1'&&index===1);
+   target.hp-=Math.min(target.hp,Math.max(1,target.base-penalty+Number(index===bonusIndex)));
+  }
+  expect(after).toMatchObject({health:expected.filter(enemy=>enemy.hp>0).map(enemy=>[enemy.name,enemy.hp]),actions:1,
+   hand:[],discard:['solo-physical-twin-blades']});
+  expect(after.receipt).toEqual(bonusIndex===null?undefined:{round:2,eventId:expect.any(String)});
+ }
+});

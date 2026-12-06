@@ -88,6 +88,17 @@ const etchedWeaponFrames=new WeakMap(),etchedWeaponHits=new WeakMap(),legacyEtch
 const etchedCardOrigins=new WeakMap(),etchedCardHits=new WeakMap(),unverifiedEtchingCardCosts=new Set();
 const activeRunicCasts=new Map(),savedRunicCasts=new WeakMap(),activeRunicCardPlays=new Set();
 let arcaneMissilePlay1061=null;
+let twinBladesPlay1061=null;
+function beginTwinBlades1061(card,mode,targets){
+ const game=G(),weapon=game&&W.starterCounterWeapon(game,'Lyra');
+ if(!game||!weapon&&!online()||card?.id!=='H002-004'||!card.uid||legacyEtchedCards.get('Lyra')?.uid!==card.uid)return;
+ const claim={cardUid:card.uid,mode,targets:targets.map(enemy=>enemy.roomEnemyId3301)};
+ twinBladesPlay1061={game,weapon,claim};
+ if(online()){
+  (game.pendingWeaponAttack33621??={}).twinBlades1061=claim;
+  window.ascRoomTurn33618?.commitSpent('Lyra','twin-blades-attack-payment:'+card.uid);
+ }
+}
 let arcaneMissileSettlement1061=null;
 function reserveArcaneMissile1061(id){
  arcaneMissileSettlement1061={game:G(),id};
@@ -264,6 +275,20 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   const overwatchCard=overwatchStrike?.enemy===en?overwatchStrike.card:!roomBound&&source?.overwatchUid?
    S.body(gg,event.attackerId)?.discard?.find(card=>card.id==='H005-017'&&card.uid===source.overwatchUid):null;
   if(weaponBasis&&W.openChannelOverwatch(gg,event.attackerId,overwatchCard))openChannelCard=overwatchCard;
+  const twin=twinBladesPlay1061;
+  if(weaponBasis&&twin?.game===gg&&event.attackerId==='Lyra'&&event.equipmentCard1061==='H002-004'&&
+     !event.equipmentRider1061&&heroAttack?.targetUid===W.uid(gg,en)){
+   const {withoutBonus,minimum}=weaponBasis;
+   event.twinBlades1061={withoutBonus,minimum};
+   if(W.starterAttackBonuses(gg,'Lyra',en,event).includes(twin.weapon)){
+    const boost=W.roundAttackBonusDamage(amount,weaponBasis);
+    if(boost!==null){
+     amount+=boost;
+     W.recordStarterAttackBonuses(gg,'Lyra',[twin.weapon],event.eventId);
+     log(W.starterAttackMessages[twin.weapon]);
+    }
+   }
+  }
   const starterCard=weaponBasis&&!event.equipmentRider1061&&starterCounterCard1061(event.attackerId,en);
   const counterWeapon=starterCard&&W.starterCounterBonus(gg,event.attackerId,en,event);
   if(counterWeapon){
@@ -2592,7 +2617,7 @@ function timeStopUtilityClaim1061(hero,zones){
 }
 function runicCardCombatPending(){
  return realityPlay1061?.game===G()||timeStopPlay1061?.game===G()||
-  arcaneMissilePlay1061?.game===G()||channelCast1061?.game===G()||
+  arcaneMissilePlay1061?.game===G()||channelCast1061?.game===G()||twinBladesPlay1061?.game===G()||
   activeRunicCardPlays.size>0&&G()?.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)===true;
 }
 function arcaneMissileDamage1061(hero,card,original,target){
@@ -3824,6 +3849,15 @@ function install(){
    else legacyEtchedCards.delete(h);
    try{return before.apply(this,arguments)}finally{
     if(previous)legacyEtchedCards.set(h,previous);else legacyEtchedCards.delete(h);
+    const twin=twinBladesPlay1061;
+    if(twin&&h==='Lyra'&&card?.uid===twin.claim.cardUid){
+     twinBladesPlay1061=null;
+     if(G()===twin.game&&online()&&twin.game.pendingEnemyEvents1074?.some(ev=>ev.attack?.twinBlades1061)){
+      // The legacy strike writes its own metadata after the card's Actions are committed.
+      (twin.game.pendingWeaponAttack33621??={}).twinBlades1061=twin.claim;
+      if(!window.ascCombat33621?.flush('twin-blades-card'))mpScheduleState();
+     }
+    }
    }
   };
  }
@@ -4342,6 +4376,6 @@ async function kaelBeyondMotion1061(request){
 window.ascEnemyRuntime1074={playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,q010BallistaRedirect1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
- interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+ interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();
