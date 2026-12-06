@@ -432,7 +432,8 @@ for(const multi of [false,true])test(`L001 Fresh Tracks selects the named Enemy 
 for(const multi of [false,true])for(const stop of [false,true])test(`L009 Loose Stones ${stop?'ends the owner’s movement only for that turn':'deals one Damage to the revealing Hero'} in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q003',party:multi?['Garruk','Aldric']:['Garruk'],actor:'Garruk',round:1,
   exploreRevealLocation1061:'L009',heroes:{Garruk:{hp:9,maxHp:9},Aldric:{key:'-2,0'}},
-  tiles:{'0,0':{edges:{E:1}},'2,0':{edges:{W:1}}},
+  tiles:{'0,0':{name:'Woodland Clearing',terrain:'Forest',can:['Forest','Road','Meadow','Hills','Ruins'],edges:{E:1}},
+   '2,0':{edges:{W:1}}},
  },multi);
  const [owner,peer]=room.pages,modal=owner.getByRole('dialog',{name:'Loose Stones',exact:true});
  const site=owner.locator('#board .tile[data-key="1,0"] .tname');
@@ -445,6 +446,7 @@ for(const multi of [false,true])for(const stop of [false,true])test(`L009 Loose 
  const prompts=[];owner.on('dialog',dialog=>{if(dialog.message().includes('Loose Stones'))prompts.push(dialog.message());});
  try{
   const before=await snapshot(owner);
+  await expect.poll(()=>owner.evaluate(()=>legal(g.pool.find(tile=>tile.id==='L009')).some(option=>option.dir==='E'&&option.r===1))).toBe(true);
   await owner.locator('#explore').click();
   await owner.locator('#placements').getByRole('button',{name:'Place E · rotate 90°',exact:true}).click();
   await expect(modal).toBeVisible();
