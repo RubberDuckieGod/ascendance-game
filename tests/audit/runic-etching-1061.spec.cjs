@@ -130,12 +130,24 @@ test('CR183 selects Lyra’s exact Offhand copy and adds one to each attack afte
   await expect.poll(()=>inspect(page,'Lyra')).toMatchObject({actions:before.actions-1,enemyHp:before.enemyHp-base-1});
  }
  await page.evaluate(()=>{g.campaign.downtime=true;g.tiles['0,0'].enemies=[];render()});
- page.removeAllListeners('dialog');page.on('dialog',dialog=>dialog.accept());
+ const nativePrompts=[];
+ page.removeAllListeners('dialog');page.on('dialog',dialog=>{nativePrompts.push(dialog.message());return dialog.dismiss()});
  const after=await inventory(page);
  await after.locator('#equippedList .invCard').filter({hasText:'Runic Weapon Etching'}).getByRole('button',{name:'Unequip',exact:true}).click();
  const carried=after.locator('#inventoryList .invCard').filter({hasText:'Runic Weapon Etching'});
  await expect(carried.getByRole('button',{name:/^Sell /})).toHaveCount(0);
- await carried.getByRole('button',{name:'Strip Runic Enhancement'}).click();
+ const strip=carried.getByRole('button',{name:'Strip Runic Enhancement',exact:true});
+ const removal=page.getByRole('dialog',{name:'Remove Runic Weapon Etching',exact:true});
+ await strip.click();
+ await expect(removal).toContainText('keep Iron Dagger');
+ await removal.getByRole('button',{name:'Keep enhancement',exact:true}).click();
+ await expect(removal).toHaveCount(0);
+ expect(await inspect(page,'Lyra')).toMatchObject({gold:0,placement:null,carries:[instance]});
+ await strip.click();
+ await removal.getByRole('button',{name:'Destroy enhancement',exact:true}).click();
+ await expect(removal).toHaveCount(0);
+ expect(nativePrompts).toEqual([]);
+ expect(await inspect(page,'Lyra')).toMatchObject({gold:0,placement:null,carries:[]});
  const plain=after.locator('#inventoryList .invCard').filter({hasText:'Iron Dagger'});
  const sell=plain.getByRole('button',{name:/^Sell /});
  await expect(sell).toBeVisible();

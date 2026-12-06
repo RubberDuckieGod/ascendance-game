@@ -125,3 +125,61 @@ test('Bear-Hide Padding mounts the paid physical Armor and reduces only the firs
   await info.attach('verified-paid-padding-and-phase-use',{contentType:'application/json',body:JSON.stringify({paid,health,state})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+test('Room Inventory keeps or destroys only the owner’s paid Bear-Hide Armor Padding',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const wire=[],nativePrompts=[];
+ owner.on('websocket',socket=>socket.on('framesent',({payload})=>{
+  const message=JSON.parse(payload);
+  if(message.type==='DOWNTIME_COMMAND'&&message.data.op==='STRIP_CRAFTED_UPGRADE')wire.push(message.data);
+ }));
+ try{
+  await open(owner);await owner.evaluate(setup);
+  await owner.locator('#inventoryBtn').click();await owner.locator('#invTabCrafting').click();
+  await owner.locator('#craftSearch').fill('CR181');
+  const recipe=owner.locator('.craftRecipe').filter({hasText:'CR181'});
+  await recipe.getByLabel('Armor to pad').selectOption({label:'Iron Plate · Armor'});
+  await recipe.getByRole('button',{name:'Craft and install'}).click();
+  const paid=await owner.evaluate(read);
+  const instance=paid.armor?.instanceId;
+  expect(paid).toMatchObject({gold:0,discard:['LT082','LT088','LT053'],armor:{id:'EQ091',attachment:{id:'CR181'}}});
+  expect(instance).toBeTruthy();
+  const state=await owner.evaluate(()=>{
+   const snapshot=serializableGameState();
+   snapshot.adventureStarted32723=snapshot.game.adventureStarted32723=true;
+   return snapshot;
+  });
+  const room='PADDINGSTRIP'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state}));
+  await Promise.all([open(owner),open(peer)]);
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{nativePrompts.push(dialog.message());return dialog.dismiss()});
+  expect(await peer.evaluate(instance=>ascDowntime33622.stripCrafted('Aldric',instance),instance))
+   .toMatchObject({error:'Choose Equipment owned by your Hero.'});
+  expect(await peer.evaluate(read)).toMatchObject({gold:0,armor:{instanceId:instance,attachment:{id:'CR181'}}});
+  await owner.locator('#inventoryBtn').click();await owner.locator('#invTabInventory').click();
+  const strip=owner.locator('#equippedList').getByRole('button',{name:'Strip Bear-Hide Padding',exact:true});
+  const remove=owner.getByRole('dialog',{name:'Remove Bear-Hide Armor Padding',exact:true});
+  await strip.click();
+  await expect(remove).toContainText('keep Iron Plate');
+  await remove.getByRole('button',{name:'Keep enhancement',exact:true}).click();
+  await expect(remove).toHaveCount(0);
+  expect(wire).toEqual([]);
+  expect(await peer.evaluate(read)).toMatchObject({gold:0,armor:{instanceId:instance,attachment:{id:'CR181'}}});
+  await strip.click();
+  await remove.getByRole('button',{name:'Destroy enhancement',exact:true}).click();
+  const result={gold:0,armor:null,discard:paid.discard};
+  await expect.poll(()=>peer.evaluate(read)).toMatchObject(result);
+  expect(wire).toEqual([expect.objectContaining({hero:'Aldric',targetId:instance})]);
+  expect(nativePrompts).toEqual([]);
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(saved.equipped.Aldric.Armor).toBe('EQ091');
+  const receipts=saved.campaign.masterworksForge1061.receipts.filter(row=>row.operation==='strip');
+  expect(receipts).toEqual([expect.objectContaining({hero:'Aldric',targetId:instance,itemId:'EQ091',recipeId:'CR181'})]);
+  await open(owner);await join(owner,room,'Aldric');
+  expect(await owner.evaluate(read)).toMatchObject(result);
+  await info.attach('room-inventory-bear-hide-strip',{contentType:'application/json',body:JSON.stringify({paid,wire,receipts})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

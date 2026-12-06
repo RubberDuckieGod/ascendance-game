@@ -33,6 +33,19 @@ function fixture(kind){
   if(!legal(tile,{x:0,y:0}).length)throw Error('Authored Goblin Lookout must have a legal placement from Stonebrook');
   g.pool=[tile];return;
  }
+ if(kind==='commandingView'){
+  const woods=structuredClone(g.pool.find(tile=>tile.id==='L002'));
+  Object.assign(woods,{visited:true,revealed:true,revealResolved:true,enemies:[]});
+  g.tiles['0,-1']=woods;
+  Object.assign(runtimeHeroState('Rowan'),{x:0,y:-1});
+  g.pool=['L017','L003','L001'].map(id=>{
+   const tile=g.pool.find(candidate=>candidate.id===id);
+   if(!tile)throw Error('Missing Q003 Location '+id);
+   return tile;
+  });
+  if(!legal(g.pool[0],{x:0,y:-1}).length)throw Error('The Fallen Watchtower needs a legal connection to Dense Woods.');
+  return;
+ }
  const watch=structuredClone(LOCS.find(t=>t.id==='L017'));
  Object.assign(watch,{enemies:[],edges:{N:true,E:true,S:true,W:true},searchCount:0,visited:true,revealResolved:true,beaconToken:true,beaconLit:kind==='victory'});
  const raider=enemy('Raider');raider.hp=1;raider.armor=0;watch.enemies=[raider];g.tiles['1,0']=watch;
@@ -42,6 +55,48 @@ function fixture(kind){
  if(kind==='beacon')g.lootDeck=g.lootDeck.filter(id=>id!=='LT126');
  g.pool=g.pool.filter(t=>t.id!=='L017');
 }
+for(const [mode,inspect] of [['offline solo',false],['online two clients',true]])test(
+ `Q003 Commanding View: ${mode} ${inspect?'reads a named unrevealed Location':'cancels the optional inspection'}`,
+ async({browser},info)=>{
+ const server=await isolatedServer();let room;const native=[];
+ const state=()=>({actions:heroActionCount('Rowan'),pool:g.pool.map(tile=>tile.id),
+  revealed:Object.values(g.tiles).map(tile=>tile.id).sort(),inspections:g.adventureLog.filter(line=>line.includes('Commanding View: inspected'))});
+ try{
+  room=await setup(browser,server,mode,'commandingView');
+  const [owner,peer]=room.pages;
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');page.on('dialog',async dialog=>{native.push(dialog.message());await dialog.dismiss()});
+  }
+  const before=await owner.evaluate(state);
+  expect(before.pool).toEqual(['L017','L003','L001']);
+  await owner.locator('#explore').click();await owner.waitForFunction(()=>pLoc?.id==='L017');
+  await owner.locator('#placements button').first().click();
+  const picker=owner.getByRole('dialog',{name:'Commanding View',exact:true});
+  await expect(picker.getByRole('button',{name:'Woodland Clearing',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Forest Path',exact:true})).toBeVisible();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Commanding View',exact:true})).toHaveCount(0);
+  if(inspect){
+   await picker.getByRole('button',{name:'Woodland Clearing',exact:true}).click();
+   const details=owner.getByRole('dialog',{name:'L003 — Woodland Clearing',exact:true});
+   await expect(details).toContainText('Terrain: Forest');
+   await expect(details).toContainText('Open Sightlines');
+   await expect(details).toContainText('Quiet Respite');
+   await expect(peer.getByRole('dialog',{name:'L003 — Woodland Clearing',exact:true})).toHaveCount(0);
+   await details.getByRole('button',{name:'Close',exact:true}).click();
+  }else await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  const expected={actions:before.actions-1,pool:['L003','L001'],revealed:[...before.revealed,'L017'].sort(),
+   inspections:inspect?['Commanding View: inspected L003 Woodland Clearing; it remains unrevealed in the Quest Location Pool.']:[]};
+  await expect.poll(()=>owner.evaluate(state)).toEqual(expected);
+  if(peer){
+   await expect.poll(()=>peer.evaluate(state)).toMatchObject({pool:expected.pool,revealed:expected.revealed});
+   const saved=await canonical(owner);
+   expect(saved.pool.map(tile=>tile.id)).toEqual(expected.pool);
+  }
+  expect(native).toEqual([]);expect(room.errors).toEqual([]);
+  await info.attach('commanding-view-reveal-choice',{contentType:'application/json',
+   body:JSON.stringify({before,after:await owner.evaluate(state)})});
+ }finally{if(room)await room.close();await server.close()}
+});
 async function open(page,url,errors){
  page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());
  await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascMechanics33621&&window.ascQuestTransition33626&&window.ascEnemyRuntime1074?.ready());

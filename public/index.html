@@ -2909,6 +2909,30 @@ function useConsumable(hero,key){
  if(hero==='Lyra')g.lyra.actions++;else g.actions++;
  log(`ITEM: ${c.name}'s exact effect has no executable hook yet; no Action or item was spent.`)
 }
+async function confirmInventoryAttachmentStrip1061(owner,copy,target,rune){
+ const game=g,mode=mpMode,room=mpRoom,role=mpRole,socket=mpSocket,hosted=mode==='remote'&&!!room;
+ const campaign=game?.campaign?.instanceId32537,rules=window.ascDowntimeRules33622;
+ const token=rules?.token(game),forge=window.ascMasterworksForge1061,instances=window.ascEquipmentInstances1061;
+ const installation=()=>instances.activeMountReceipt(g?.campaign?.[forge.field],copy);
+ const installed=installation();
+ const current=()=>{
+  if(!installed||mpMode!==mode||mpRoom!==room||mpRole!==role||inventoryHero()!==owner||!mpCanControl(owner)||
+     hosted&&(!mpJoinReady||!mpConnected()||mpSocket!==socket)||!hosted&&g!==game||
+     g?.campaign?.instanceId32537!==campaign||rules?.token(g)!==token)return false;
+  const mount=installation();
+  return mount?.sequence===installed.sequence&&mount.enhancementId===installed.enhancementId&&
+   forge.craftedStripChoices(g,owner).some(row=>row.targetId===target.targetId&&row.recipeId===target.recipeId&&
+    row.itemId===target.itemId&&row.placement===target.placement);
+ };
+ if(!current())return;
+ const item=equipmentById(target.itemId)?.name||'this Equipment';
+ const destroy=await window.ascGameChoice?.confirm({title:`Remove ${rune.name}`,
+  message:`Destroy ${rune.name} and keep ${item}? There is no material refund.`,
+  acceptLabel:'Destroy enhancement',declineLabel:'Keep enhancement'});
+ if(!destroy)return;
+ if(!current()){log('The selected enhancement changed. Choose it again.');return}
+ return window.ascDowntime33622?.stripCrafted(owner,target.targetId);
+}
 function showAttachment1061(card,copy){
  if(!window.ascEquipmentInstances1061?.isMarked(copy))return;
  const id=copy.attachment?.id,forge=window.ascMasterworksForge1061;
@@ -2922,8 +2946,7 @@ function showAttachment1061(card,copy){
   if(!mpCanControl(owner)||!target)return;
   const button=document.createElement('button');
   button.type='button';button.textContent=id==='CR181'?'Strip Bear-Hide Padding':'Strip Runic Enhancement';
-  button.onclick=()=>{if(confirm(`Destroy ${rune.name} and keep this Equipment? There is no material refund.`))
-   window.ascDowntime33622?.stripCrafted(owner,copy.instanceId)};
+  button.onclick=()=>confirmInventoryAttachmentStrip1061(owner,copy,target,rune);
   card.appendChild(button);
  }
 }
@@ -4353,10 +4376,24 @@ function chooseConnectedEnemyForReveal(x,y,label){
  if(!opts.length){log(`${label}: no Enemy in a connected revealed Location.`);return null}
  let raw=prompt(`${label}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n'));if(raw===null)return null;return opts[parseInt(raw,10)-1]||null
 }
-function inspectQuestPoolTile(){
+async function inspectQuestPoolTile(siteKey){
  if(!g.pool?.length){log('Commanding View: no unrevealed Location remains in the Quest Location Pool.');return}
- let raw=prompt('Commanding View — choose 1 unrevealed Location Tile to inspect:\n'+g.pool.map((t,i)=>`${i+1}. ${t.id} — ${t.name}`).join('\n'));if(raw===null)return;
- let t=g.pool[parseInt(raw,10)-1];if(!t)return;alert(`${t.id} — ${t.name}\nTerrain: ${t.terrain}\nTraits: ${(t.traits||[]).join(', ')||'—'}\nSpecial Rules: ${t.special||'None.'}\nReveal Effect: ${t.reveal||'None.'}`);log(`Commanding View: inspected ${t.id} ${t.name}; it remains unrevealed in the Quest Location Pool.`)
+ const picker=window.ascGameChoice;
+ if(!picker)return;
+ const scope=()=>JSON.stringify([mpMode,mpRoom,mpRole,g?.campaign?.instanceId32537,g?.campaign?.currentQuest,g?.round,g?.phase,g?.tiles?.[siteKey]?.id]);
+ const opening=scope();
+ const id=await picker.choose({title:'Commanding View',message:'Choose one unrevealed Location to inspect.',
+  options:g.pool.map(tile=>({id:tile.id,label:tile.name,description:tile.id})),cancelLabel:'Cancel'});
+ if(id===null||scope()!==opening)return;
+ const tile=g.pool?.find(tile=>tile.id===id);
+ if(!tile)return;
+ await picker.choose({title:`${tile.id} — ${tile.name}`,
+  message:[`Terrain: ${tile.terrain}`,`Traits: ${(tile.traits||[]).join(', ')||'—'}`,
+   `Special Rules: ${tile.special||'None.'}`,`Reveal Effect: ${tile.reveal||'None.'}`].join('\n'),
+  options:[{id:'close',label:'Close'}],cancelLabel:null});
+ if(scope()!==opening||!g.pool?.some(candidate=>candidate.id===id))return;
+ log(`Commanding View: inspected ${tile.id} ${tile.name}; it remains unrevealed in the Quest Location Pool.`);
+ mpScheduleState();
 }
 function drawRevealConsumable3232(hero){
  ensureLootState();
@@ -4378,7 +4415,7 @@ function resolveLocationReveal(t,x,y,hero){
  else if(t.id==='L003'){if(confirm(`Quiet Respite: ${heroDisplayName(hero)} may recover 1 Health. Recover it?`))healHeroBy(hero,1,'Quiet Respite')}
  else if(t.id==='L005'){if(confirm(`Forgotten Remains: immediately Search ${t.name} without spending an Action?`)){log(`Forgotten Remains: ${hero} immediately Searches ${t.name} for free; no Action is charged.`);startFreeLocationSearch(hero,x,y)}}
  else if(t.id==='L009'){let take=confirm('Loose Stones: OK = suffer 1 Damage. Cancel = end movement for this turn.');if(take)damageHeroBy(hero,1,'Loose Stones');else{if(hero==='Lyra')g.lyra.locationMovementEndedRound=g.round;else g.locationMovementEndedRound=g.round;log(`Loose Stones: ${hero}'s movement ends for this turn.`)}}
- else if(t.id==='L017')inspectQuestPoolTile();
+ else if(t.id==='L017')inspectQuestPoolTile(key(x,y));
  else if(t.id==='L036'){let c=drawLootForHero(hero,{tags:['Forest','Structure','Supplies','Exploration']});if(c)log(`Hunter's Supplies: ${c.name} was added to ${hero}'s Inventory.`)}
  else if(t.id==='L006'){g.gold=(g.gold||0)+10;log('Abandoned Supplies: party gains 10 Gold.')}
  else if(t.id==='L007'){let c=drawLootForHero(hero,{tags:['Forest','Campsite','Supplies','Exploration']});if(c)log(`Left-Behind Supplies: ${c.name} was added to ${hero}'s Inventory.`)}
