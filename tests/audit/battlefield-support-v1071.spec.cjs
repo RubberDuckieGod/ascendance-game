@@ -13,7 +13,7 @@ test.afterAll(async()=>{await server?.close()});
 async function open(page){page.on('dialog',d=>d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascBattlefieldSupportRuntime1071?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascStatus33627?.ready());await page.evaluate(()=>{window.supportPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){supportPackets.push(m);return before.apply(this,arguments)}})}
 function fixture(kind){
  const totemTrial=kind==='totem'||kind==='totemBounds'||kind==='grandTotem';
- const party=kind==='stand'?['Aldric','Mira']:totemTrial||kind==='inspector'?['Asha','Aldric']:
+ const party=kind==='ashaSupport'?['Asha','Aldric','Rowan']:kind==='stand'?['Aldric','Mira']:totemTrial||kind==='inspector'?['Asha','Aldric']:
   kind==='deathsPatienceWard'?['Mordren','Vaelis']:kind==='deathsPatienceSnare'?['Mordren','Rowan']:['Mordren','Aldric'];
  init('Q003',party);
  const tile=g.tiles['0,0'];Object.assign(tile,{id:'L003',name:'Support origin',enemies:[],visited:true,enc:false,traits:['Outdoor'],special:'None.',ongoing:'None.',reveal:'None.',edges:{E:true}});
@@ -38,6 +38,17 @@ function fixture(kind){
    g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Support far end',edges:{W:true}};
    asha.x=3;
   }
+ }
+ if(kind==='ashaSupport'){
+  const asha=runtimeHeroState('Asha'),rowan=runtimeHeroState('Rowan'),all=[...asha.hand,...asha.deck,...asha.discard];
+  const blessings=all.filter(card=>card.id==='H016-011'),pulse=all.find(card=>card.id==='H016-017');
+  const prior=all.find(card=>card.id==='H016-009');
+  if(blessings.length!==2||blessings[0].uid===blessings[1].uid||!pulse||!prior)throw Error('Missing physical Asha support cards');
+  asha.hand=[blessings[1],pulse,prior];asha.deck=all.filter(card=>!asha.hand.some(held=>held.uid===card.uid));asha.discard=[];
+  asha.x=2;
+  const placed=ascBattlefieldSupport1071.playTotem(g,'Asha',{cardUid:prior.uid});
+  if(placed.error)throw Error(placed.error);
+  Object.assign(asha,{x:0,hp:5,actions:3});Object.assign(rowan,{x:2,hp:4});g.hp=7;
  }
  if(kind==='bone'){const m=runtimeHeroState('Mordren');m.x=2;g.hero.x=2;g.asc329.bone={'1,0':1};const e={id:'AUDIT-BONE-ENEMY',type:'audit',name:'Audit pursuer',hp:20,maxHp:20,max:20,armor:0,attack:20,move:2,range:0,conditions:[]};g.tiles['0,0'].enemies=[e]}
  if(kind==='raiseBoneServant'){
@@ -137,6 +148,8 @@ function fixture(kind){
  lobbyClose();render();const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
  const ownerActions=kind==='deathsPatienceWard'||kind==='deathsPatienceSnare'?heroActionCount(party[0]):3;
  save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:party[0],started:{[party[0]]:true,[party[1]]:false},actions:{[party[0]]:ownerActions,[party[1]]:0},startSeqByHero:{[party[0]]:1,[party[1]]:0},passed:{[party[0]]:false,[party[1]]:false},activationSeq:1,seq:4};
+ if(kind==='ashaSupport')for(const field of ['started','passed','actions','startSeqByHero'])
+  save.game.roomAuthority3300[field].Rowan=['started','passed'].includes(field)?false:0;
  if(kind==='grandTotem')Object.assign(save.game.roomAuthority3300,{turnHero:null,started:{Asha:false,Aldric:false},
   startSeqByHero:{Asha:0,Aldric:0},actions:{Asha:0,Aldric:0}});
  save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};return {save,party};
@@ -191,6 +204,14 @@ function viewGrandTotem(game=g){
    .map(({id,locationKey})=>({id,locationKey})),bySite:game.asc329.totem,
   grants:{Asha:grant(asha),Aldric:grant(game)},
   inspired:{Asha:asha.conditions.includes('Inspired'),Aldric:game.conditions.includes('Inspired')}};
+}
+function viewAshaSupport(game=g){
+ const asha=game.heroRuntimeStates.Asha,rowan=game.heroRuntimeStates.Rowan;
+ const zone=cards=>cards.filter(card=>['H016-011','H016-017'].includes(card.id)).map(({id,uid})=>({id,uid}));
+ const status=unit=>({hp:unit.hp,inspired:unit.conditions.includes('Inspired'),
+  grant:unit.statusDurations33628?.Inspired?.sources?.find(source=>source.source?.startsWith('H016-011:'))||null});
+ return {actions:asha.actions,hand:zone(asha.hand),discard:zone(asha.discard),totemSites:game.asc329.totem,
+  heroes:{Asha:status(asha),Aldric:status(game),Rowan:status(rowan)}};
 }
 for(const multi of [false,true])for(const ward of [false,true])test(
  `${multi?'Two clients':'Solo'}: Death’s Patience marks the lethal ${ward?'Arcane Ward':'Set Snare'} entry Location`,async({browser},info)=>{
@@ -590,6 +611,75 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H016-019 ad
    expect(viewGrandTotem(disk)).toMatchObject(expired);
   }
   await info.attach('grand-totem-paid-duration-and-redraw',{body:JSON.stringify({printed,before,placed,allyTurn,redrawn,cutoff,expired:await readState(actor)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H016-011 inspires the selected local Hero and H016-017 heals only Asha and the Totem site`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,'ashaSupport',multi),[actor,ally]=room.pages;
+ const readState=page=>page.evaluate(viewAshaSupport);
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(expected);
+ };
+ const hand=actor.locator('#runtimeHeroHand'),blessingButton=hand.getByRole('button',{name:/^Ancestor.s Blessing · 1$/});
+ const prompts=[];let select=false;
+ try{
+  actor.removeAllListeners('dialog');
+  actor.on('dialog',dialog=>{
+   const message=dialog.message();prompts.push(message);
+   const aldric=message.split('\n').find(line=>/^\d+\. .*Aldric/.test(line));
+   return select&&aldric?dialog.accept(aldric.match(/^\d+/)[0]):dialog.dismiss();
+  });
+  const before=await readState(actor),[blessing,pulse]=before.hand;
+  expect(before).toEqual({actions:3,hand:[{id:'H016-011',uid:expect.any(String)},{id:'H016-017',uid:expect.any(String)}],discard:[],
+   totemSites:{'2,0':1},heroes:{Asha:{hp:5,inspired:false,grant:null},Aldric:{hp:7,inspired:false,grant:null},Rowan:{hp:4,inspired:false,grant:null}}});
+  await blessingButton.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  expect(prompts[0]).toContain('Asha');expect(prompts[0]).toContain('Aldric');expect(prompts[0]).not.toContain('Rowan');
+  const denied=ally?await actor.evaluate(card=>ascMechanics33621.command('PLAY_HEAL_SUMMON',
+   {cardId:card.id,cardUid:card.uid,targetHero:'Rowan'},'Asha'),blessing):null;
+  if(ally)expect(denied).toMatchObject({error:'Choose one living Hero in Asha’s Location.'});
+  await check(before);
+  select=true;
+  await blessingButton.click();
+  const inspired=structuredClone(before);
+  inspired.actions=2;inspired.hand=[pulse];inspired.discard=[blessing];
+  inspired.heroes.Aldric.inspired=true;
+  await expect.poll(()=>actor.evaluate(()=>g.statusDurations33628?.Inspired?.sources?.[0])).toMatchObject({
+   source:`H016-011:${blessing.uid}`,round:3,duration:'Until the end of your next turn.',
+  });
+  inspired.heroes.Aldric.grant=(await readState(actor)).heroes.Aldric.grant;
+  await check(inspired);
+  await hand.getByRole('button',{name:'Totemic Pulse · 1',exact:true}).click();
+  const healed=structuredClone(inspired);
+  healed.actions=1;healed.hand=[];healed.discard=[blessing,pulse];healed.heroes.Asha.hp=6;healed.heroes.Rowan.hp=5;
+  await check(healed);
+  if(ally){
+   const replies=await actor.evaluate(()=>supportPackets.filter(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&
+    packet.from==='SERVER'&&['H016-011','H016-017'].includes(packet.data?.result?.cardId)).map(packet=>packet.data.result));
+   expect(replies).toEqual([
+    {cardId:blessing.id,cardUid:blessing.uid,cost:1,targetHero:'Aldric',inspired:true,enemyEntries1074:[]},
+    {cardId:pulse.id,cardUid:pulse.uid,cost:1,healed:[{hero:'Asha',amount:1},{hero:'Rowan',amount:1}],enemyEntries1074:[]},
+   ]);
+   ally.removeAllListeners('dialog');await open(ally);
+   await ally.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');if(!mpConnected())mpConnect()},room.code);
+   await ally.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+   await check(healed);
+   expect(await actor.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+   await ally.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero);
+   expect(await ally.evaluate(()=>ascRoomTurn33618.claim())).toBe(true);
+   await ally.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  }else{
+   await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+   await check(healed);
+   await actor.evaluate(()=>{passHero32521();switchHero('Aldric')});
+  }
+  await check(healed);
+  if(ally)expect(await ally.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+  else await actor.evaluate(()=>passHero32521());
+  const expired=structuredClone(healed);expired.heroes.Aldric={hp:7,inspired:false,grant:null};
+  await check(expired);
+  if(ally)expect(viewAshaSupport(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expired);
+  await info.attach('asha-blessing-and-pulse-physical-receipts',{body:JSON.stringify({before,prompts,denied,inspired,healed,expired}),contentType:'application/json'});
  }finally{await room.close()}
 });
 for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Bone Servant intercepts movement, takes enemy damage and disappears for every player',async({browser})=>{

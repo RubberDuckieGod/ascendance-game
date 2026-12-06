@@ -3,6 +3,62 @@ const assert=require('node:assert/strict');
 const R=require('../public/healing-summons-rules-33627.js');
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
 
+function ashaSupportGame(){
+ const g=game();
+ g.activeHero='Asha';g.partyHeroes=['Asha','Aldric','Rowan','Elara'];
+ g.asc329={totem:{'1,0':2}};
+ Object.assign(g.heroRuntimeStates,{
+  Asha:{hp:5,maxHp:9,x:0,y:0,actions:3,conditions:[],hand:[
+   {id:'H016-011',uid:'blessing-first'},{id:'H016-011',uid:'blessing-second'},{id:'H016-017',uid:'pulse'},
+  ],discard:[]},
+  Rowan:{hp:4,maxHp:8,x:1,y:0,conditions:[]},
+  Elara:{hp:0,maxHp:10,x:1,y:0,conditions:[]},
+ });
+ return g;
+}
+
+test('H016-011 inspires only the chosen local Hero and retains each actual next-turn expiry',()=>{
+ const S=require('../public/status-rules-33627.js'),g=ashaSupportGame(),asha=R.body(g,'Asha');
+ S.heroStart(g,'Asha',{token:'asha-now'});
+ const args={cardId:'H016-011',cardUid:'blessing-second'};
+ const before=structuredClone(g);
+ assert.match(R.playCard(g,'Asha',{...args,targetHero:'Rowan'}).error,/Asha’s Location/);
+ assert.deepEqual(g,before);
+ assert.deepEqual(R.choices(g,'Asha',args.cardId).heroes,['Asha','Aldric']);
+ assert.deepEqual(R.playCard(g,'Asha',{...args,targetHero:'Aldric'}),
+  {...args,cost:1,targetHero:'Aldric',inspired:true,enemyEntries1074:[]});
+ assert.equal(S.has(g,'Inspired'),true);
+ assert.equal(S.has(asha,'Inspired'),false);
+ assert.equal(S.has(R.body(g,'Rowan'),'Inspired'),false);
+ assert.equal(R.playCard(g,'Asha',{...args,cardUid:'blessing-first',targetHero:'Asha'}).inspired,true);
+ assert.equal(asha.actions,1);
+ assert.deepEqual(asha.discard.map(card=>card.uid),['blessing-second','blessing-first']);
+ S.heroEnd(g,'Asha',{token:'asha-now'});
+ assert.equal(S.has(asha,'Inspired'),true);
+ S.heroStart(g,'Aldric',{token:'aldric-next'});
+ assert.equal(S.has(g,'Inspired'),true);
+ S.heroEnd(g,'Aldric',{token:'aldric-next'});
+ assert.equal(S.has(g,'Inspired'),false);
+ assert.equal(S.has(asha,'Inspired'),true);
+ S.heroStart(g,'Asha',{token:'asha-next'});
+ S.heroEnd(g,'Asha',{token:'asha-next'});
+ assert.equal(S.has(asha,'Inspired'),false);
+});
+
+test('H016-017 recovers Asha and each living Totem-site Hero once even when a site has multiple Totems',()=>{
+ for(const ashaSharesTotem of [false,true]){
+  const g=ashaSupportGame(),asha=R.body(g,'Asha'),rowan=R.body(g,'Rowan'),elara=R.body(g,'Elara');
+  if(ashaSharesTotem)asha.x=1;
+  const result=R.playCard(g,'Asha',{cardId:'H016-017',cardUid:'pulse'});
+  assert.deepEqual(result,{cardId:'H016-017',cardUid:'pulse',cost:1,healed:[{hero:'Asha',amount:1},{hero:'Rowan',amount:1}],enemyEntries1074:[]});
+  assert.deepEqual([asha.hp,g.hp,rowan.hp,elara.hp],[6,5,5,0]);
+  assert.equal(asha.actions,2);
+  assert.deepEqual(asha.hand.map(card=>card.uid),['blessing-first','blessing-second']);
+  assert.deepEqual(asha.discard.map(card=>card.uid),['pulse']);
+  assert.deepEqual(g.asc329.totem,{'1,0':2});
+ }
+});
+
 test('Hit and Run grants new Stealth on defeat and resolves one optional legal Move with normal taxes',()=>{
  const g=game();g.partyHeroes.push('Lyra');g.activeHero='Lyra';
  g.lyra={hp:8,x:0,y:0,actions:0,conditions:[]};

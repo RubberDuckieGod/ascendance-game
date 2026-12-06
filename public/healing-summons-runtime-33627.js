@@ -406,8 +406,8 @@ async function play(card){
  }else if(card.id==='H010-016'){
  const moves=R.moveError(g,h)?[]:options.locations;
  const destination=choose([{key:null,t:{name:'Stay in this Location'}},...moves],'Rocket Boots: choose your first connected Location, or Stay (Cancel keeps the card)',q=>q.t.name,true);if(!destination)return {cancelled:true};args.tileKey=destination.key;args.continueMove=destination.key!==null&&confirm('Rocket Boots: choose a second Move after resolving this Location?');
- }else if(['H010-009','H010-019','H010-020'].includes(card.id)){
-  // Deployment has no target and is validated atomically before spending.
+ }else if(['H010-009','H010-019','H010-020','H016-017'].includes(card.id)){
+  // These cards have no picked target. The shared rules determine their effects.
  }else if(card.id==='H010-011'){
   const constructs=R.constructs(g).filter(p=>p.hp>0&&(p.locationKey||p.k)===`${R.position(g,h).x},${R.position(g,h).y}`);
   const targets=[...options.heroes.map(hero=>({hero})),...constructs.map(piece=>({piece}))];
@@ -417,6 +417,9 @@ async function play(card){
   args.targetHero=choose(options.heroes,card.name+': choose one Hero',heroDisplayName,true);if(!args.targetHero)return {cancelled:true};
   const eligible=R.removable(g,args.targetHero).filter(n=>['Bleeding','Burning'].includes(n));
   if(eligible.length){args.condition=choose(eligible,card.name+': choose exactly one Condition to remove',x=>x);if(!args.condition)return {cancelled:true}}
+ }else if(card.id==='H016-011'){
+  args.targetHero=choose(options.heroes,'Ancestor’s Blessing: choose one Hero in Asha’s Location',heroDisplayName,true);
+  if(!args.targetHero)return {cancelled:true};
  }else if(card.id==='H016-012'){
   const targets=R.cleansingSmokeTargets(g,h);
   if(!targets.length){const error='Cleansing Smoke needs a Hero here with a removable harmful Status Effect.';log(error);return {error}}
