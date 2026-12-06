@@ -17253,3 +17253,77 @@ test('Drowning Toll does not spend Bone Shield after an Inspired Mordren redirec
  assert.deepEqual(unit.hand,[card]);assert.deepEqual(unit.discard,[]);
  assert.deepEqual(Battlefield.pieces(saved),[piece]);assert.deepEqual(Sword.uses(saved),[redirect.receipt]);
 });
+
+for(const [cardId,cardName,cost,weapon] of [
+ ['H014-004','Grave Burst',2,'EQ074'],['H014-007','Corpse Explosion',2,'EQ074'],
+ ['H014-003','Deathly Touch',1,'EQ061'],['H014-008','Life Drain',2,'EQ074'],
+])test(`LT147 authentic zero-Action ${cardName} spends and saves the Dragonfire Ember trigger`,async()=>{
+ const hero='Mordren',corpse=cardId==='H014-007',area=cardId==='H014-004'||corpse;
+ const B=require('../public/battlefield-support-v1071.js'),locationKey=cardId==='H014-003'?'0,0':'2,0';
+ const encounter='mordren-ember-discount-encounter';
+ const card={id:cardId,name:cardName,uid:'mordren-ember-original-card',cost,speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell'};
+ const {a,b,name}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=2;
+  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[{id:'LT147',key:'loot:LT147',kind:'loot',qty:1}];
+  g.heroRuntimeStates={[hero]:{hp:5,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.activeEncounter320={id:'EN001',token:encounter};
+  g.tiles['0,0'].enemies=[];
+  Object.assign(enemy,{hp:20,max:20,armor:1,encounterToken:encounter,conditions:area?['Hidden']:[]});
+  const figure=uid=>({...copy(enemy),enemyUid1074:uid,conditions:[]});
+  g.tiles[locationKey].enemies=area?[enemy,figure('mordren-ember-second')]:[enemy];
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...g.tiles['2,0'],edges:{W:true},enemies:[figure('mordren-ember-out-of-range')]};
+  if(corpse)assert.ok(B.place(g,locationKey));
+ }});
+ const before=(await a.canonical()).data.game,targets=before.tiles[locationKey].enemies;
+ const [outside]=before.tiles['3,0'].enemies;
+ function packet(figures){
+  const ids=figures.map(enemy=>enemy.roomEnemyId3301),servantId=corpse?B.pieces(before)[0].id:null;
+  const areaField=corpse?'corpseExplosion1061':'graveBurst1061';
+  const claim=area?{[areaField]:{cardUid:card.uid,locationKey,targets:ids,...(corpse?{servantId}:{})}}:
+   {mordrenSpell1061:{cardUid:card.uid,selectedEnemyId:ids[0]}};
+  const enemyEvents1074=figures.map((enemy,index)=>{
+   const targetId=ids[index],targetProof=area?corpse?{corpseExplosionArea1061:true,corpseExplosionTarget1061:targetId}:
+    {graveBurstArea1061:true,graveBurstTarget1061:targetId}:{equipmentCardUid1061:card.uid,mordrenSelectedEnemy1061:targetId};
+   return {enemyId:targetId,incoming:2,afterDamage:index===0?3:2,beforeState:enemy.enemyState1074||{},
+    attack:{eventId:'zero-mordren-ember-hit-'+index,attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,
+     ranged:locationKey!=='0,0',melee:locationKey==='0,0',damageType:'Physical',equipmentCard1061:cardId,...targetProof,
+     ...(index===0?{dragonfireEmber1061:true}:{})}};
+  });
+  return {id:'zero-mordren-ember',weaponAttack33621:claim,enemyEvents1074,
+   changes:enemyEvents1074.map(event=>({enemyId:event.enemyId,hpDelta:-event.afterDamage}))};
+ }
+ const view=game=>{
+  const unit=S.body(game,hero);
+  return {actions:unit.actions,hp:unit.hp,discount:unit.wandTimeEncounter32612??unit.apprenticeStaffUsedEncounter32611,
+   hand:unit.hand.map(row=>row.uid),discard:unit.discard.map(row=>row.uid),
+   targets:game.tiles[locationKey].enemies.map(enemy=>enemy.hp),outside:game.tiles['3,0'].enemies[0].hp,
+   servants:B.pieces(game).map(piece=>piece.id),ember:game[W.dragonfireField]?.[hero]};
+ };
+ const cmd=packet(targets),denied=await a.rpc('COMBAT_COMMAND',undefined,{...packet([outside]),id:'invalid-mordren-ember-target'});
+ assert.equal(denied.type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const failed=await a.rpc('COMBAT_COMMAND',undefined,cmd);
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),view(before));
+ }finally{fs.rmdirSync(blocker)}
+ const accepted=await a.rpc('COMBAT_COMMAND',undefined,cmd);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const committed=(await b.canonical()).data.game,actual=view(committed);
+ assert.deepEqual(actual,{actions:3,hp:cardId==='H014-008'?6:5,discount:encounter,hand:[],discard:[card.uid],
+  targets:area?[17,18]:[17],outside:20,servants:[],ember:{scope:actual.ember?.scope,round:1,
+   enemyUid:W.find(before,targets[0].roomEnemyId3301).uid,eventId:'zero-mordren-ember-hit-0'}});
+ assert.equal(typeof actual.ember.scope,'string');
+ assert.equal(W.dragonfireAvailable(committed,hero),false);
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,cmd)).data.duplicate,true);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(view((await owner.canonical()).data.game),actual);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),actual);
+});
