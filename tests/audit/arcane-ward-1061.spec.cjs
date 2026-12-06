@@ -488,7 +488,15 @@ for(const [solo,branch] of evasiveNativeCases)test(`Native Evasive Maneuver ${so
   const committed={round:2,phase:'Hero Phase',position:finalPosition,held:[],discarded:cardUids,partyMove:twoEvasive?{hero:'Lyra',round:1}:null};
   for(const page of new Set([owner,actor]))await expect.poll(()=>page.evaluate(evasiveProofView,cardUids),{timeout:15000}).toMatchObject(committed);
   const after=await actor.evaluate(evasiveProofView,cardUids);
-  const declared=after.logs.map(line=>line.match(/Crypt Archer → Lyra[^:]*: d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/)).filter(Boolean);
+  // The shared log combines identical lines. Read the two original declarations from the acknowledged phase submission.
+  let declarationLog=after.logs;
+  if(twoEvasive){
+   const submission=wire.find(packet=>packet.type==='ROUND_RESOLVE_RESULT'&&packet.role==='Aldric'&&packet.direction==='framesent');
+   expect(wire.find(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.role==='Aldric')?.data).toMatchObject({fromRound:1,toRound:2});
+   expect(submission?.data.state.game.adventureLog).toBeTruthy();
+   declarationLog=[...submission.data.state.game.adventureLog].reverse();
+  }
+  const declared=declarationLog.map(line=>line.match(/Crypt Archer → Lyra[^:]*: d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/)).filter(Boolean);
   const hits=after.logs.map(line=>line.match(/Crypt Archer: (\d+) \+ Attack (\d+) − Lyra Armor (\d+) = (\d+) damage to Lyra/)).filter(Boolean);
   expect(declared).toHaveLength(destinations.length);
   expect(declared.every(entry=>Number(entry[1])>=1&&Number(entry[1])<=6)).toBe(true);
