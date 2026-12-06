@@ -1292,6 +1292,10 @@ for(const [hero,id,title,multi,grouped] of [
    await chooseAttackTarget(owner,`${title}: choose the first Enemy`,'Channel First Raider');
    await chooseAttackTarget(owner,`${title}: choose a second Enemy`,'Channel Second Raider');
    clicks.push('Channel First Raider','Channel Second Raider');
+  }else if(id==='H011-007'){
+   await chooseAttackTarget(owner,`${title}: choose an Enemy`,'Channel First Raider');
+   await chooseAttackTarget(owner,`${title}: choose another Enemy`,'Channel Second Raider');
+   clicks.push('Channel First Raider','Channel Second Raider');
   }
   const captured=()=>owner.evaluate(()=>enemyAudit1074.channelHits);
   await expect.poll(captured).toHaveLength(2);
@@ -1969,7 +1973,6 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Meteor 
    const line=message.split(/\r?\n|\\n/).find(row=>row.includes(local)&&/^\d+\./.test(row));
    return line?dialog.accept(line.match(/^\d+/)[0]):dialog.dismiss();
   }
-  if(message.startsWith('Meteor Shard: choose Enemy'))return dialog.accept('1');
   return dialog.dismiss();
  });
  try{
@@ -1989,11 +1992,15 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Meteor 
    };
   });
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Meteor Shard/}).click();
+  await expect(owner.getByRole('dialog',{name:'Meteor Shard: choose a Location',exact:true})).toHaveCount(0);
+  await chooseAttackTarget(owner,'Meteor Shard: choose an Enemy',immune);
+  await chooseAttackTarget(owner,'Meteor Shard: choose another Enemy',first);
+  await chooseAttackTarget(owner,'Meteor Shard: choose another Enemy',second);
   const result={round:before.round,actions:1,ready:false,receipt:{cardUid:meteor,round:before.round},discard:[bolt,meteor],
    enemies:{...before.enemies,[first]:{hp:1,burning:true,source:'H004-006'},
     [second]:{hp:16,burning:true,source:'H004-006'}}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
-  expect(dialogs.some(message=>message.startsWith('Meteor Shard: choose Location'))).toBe(false);
+  expect(dialogs.some(message=>message.startsWith('Meteor Shard'))).toBe(false);
   expect(await owner.evaluate(()=>enemyAudit1074.meteorHits)).toEqual([
    {name:immune,amount:expect.any(Number),damage:0,ready:true},
    {name:first,amount:3,damage:4,ready:false},

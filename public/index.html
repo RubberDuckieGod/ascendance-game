@@ -5165,7 +5165,7 @@ function extraLegalEnemyTargets(h,c){
  }
  return out;
 }
-function chooseExtraLocation(h,c,requireEnemies=true){
+function extraLocationTargets(h,c,requireEnemies=true){
  const s=runtimeHeroState(h),txt=String(c.range||''),max=txt.match(/(\d+)/);
  const range=max?Number(max[1]):Number(txt.toLowerCase().includes('connected'));
  const origin=key(s.x,s.y),from=g.tiles[origin],opts=[];
@@ -5173,8 +5173,12 @@ function chooseExtraLocation(h,c,requireEnemies=true){
   const [x,y]=k.split(',').map(Number);
   if(c.id==='H004-006'&&!ascEnemyWorld1074.openRevealedConnection(g,origin,k))continue;
   const dist=graphDistance(s.x,s.y,x,y);
-  if(dist<=caveCardRange(h,c,range,from,t)&&(!requireEnemies||livingEnemies(t).length))opts.push({t,x,y,dist});
+  if(dist<=caveCardRange(h,c,range,from,t)&&(!requireEnemies||livingEnemies(t).length))opts.push({k,t,x,y,dist});
  }
+ return opts;
+}
+function chooseExtraLocation(h,c,requireEnemies=true){
+ const opts=extraLocationTargets(h,c,requireEnemies);
  if(!opts.length){log(`${c.name}: no legal Location target.`);return null}
  if(opts.length===1)return opts[0];
  const raw=prompt(`${c.name}: choose Location\n`+opts.map((q,i)=>`${i+1}. ${q.t.name} — ${livingEnemies(q.t).length} enemies`).join('\n'));
@@ -5442,7 +5446,12 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
   rs=[q];
  }else if(cap)rs=chooseMany(pool,Number(cap[1]));
  else if(/All Enemies/i.test(c.target||'')) rs=/Your Location/i.test(c.range||'')?local:pool;
- else if(/One Location/i.test(c.target||'')){let loc=chooseExtraLocation(h,c,true);if(!loc)return false;const victims=livingEnemies(loc.t).map(en=>({en,t:loc.t,dist:loc.dist}));rs=c.id==='H004-006'?chooseMany(victims,3):victims}
+ else if(/One Location/i.test(c.target||'')){
+  const declared=c.id==='H004-006'?window.ascTakeHandLocationAttack?.(h,c):null;
+  const loc=declared?.site||chooseExtraLocation(h,c,true);if(!loc)return false;
+  const victims=livingEnemies(loc.t).map(en=>({en,t:loc.t,dist:loc.dist}));
+  rs=c.id==='H004-006'?(declared?.targets||chooseMany(victims,3)):victims;
+ }
  else {q=chooseExtraEnemy(h,c);if(!q)return false;rs=[q]}
  if(!rs.length)return false;
  // Workbook-defined unconditional/conditional Attack modifiers.
@@ -9034,16 +9043,21 @@ if(typeof addHeroCondition==='function'){
   'H011-001',
   'H012-001','H012-002','H012-003','H012-005','H012-006','H012-010',
   'H013-001','H013-002','H013-003','H013-004','H013-005','H013-007',
-  'H014-001','H014-002',
+  'H014-001','H014-002','H014-003','H014-008',
   'H015-001','H015-003','H015-007','H015-008','H015-010',
   'H016-001','H016-002','H016-003','H016-004','H016-005','H016-007',
  ]);
  const clickableTwoTargetAttacks=new Set(['H012-004','H015-004']);
+ const clickableLocationAttacks=new Set(['H004-006','H005-020','H011-005','H011-007','H011-017','H013-006','H013-008','H014-004','H016-008']);
+ const locationAttackCaps={'H004-006':3,'H011-007':3,'H013-006':2};
  let pendingHandAttack=null,selectedHandAttack=null;
  window.closeStaleClickableHandChoice=function(){
   if(pendingHandAttack&&!pendingHandAttack.isCurrent())pendingHandAttack.controller.abort();
  };
  function handAttackTargets(h,card){
+  if(h==='Mordren'&&window.ascMechanicsRules33621?.mordrenSpell1061(card.id))
+   return window.ascMechanicsRules33621.mordrenSpellTargets1061(g,card.id).map(({enemy,locationKey,distance})=>
+    ({en:enemy,t:g.tiles[locationKey],dist:distance,key:locationKey}));
   const range=Number((String(card.range||'').match(/(\d+)/)||[])[1]||0);
   const status=window.ascStatusRules33627;
   return locationsWithin(h,range).filter(({t})=>t.revealed!==false&&!t.unrevealed&&!t.faceDown)
@@ -9059,30 +9073,76 @@ if(typeof addHeroCondition==='function'){
   return true;
  }
  function sameHandAttackTarget(a,b){return a.en===b.en&&a.key===b.key}
- function playAgainstHandTargets(h,card,targets){
-  selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets};
+ function playAgainstHandTargets(h,card,targets,site=null){
+  selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets,site};
   try{return playExtraCard(card)}finally{selectedHandAttack=null}
  }
- function takeHandAttackSelection(h,card){
+ function takeHandAttackSelection(h,card,location=false){
   const selected=selectedHandAttack;
-  if(selected?.hero!==h||selected.uid!==card.uid||selected.cardId!==card.id)return null;
+  if(selected?.hero!==h||selected.uid!==card.uid||selected.cardId!==card.id||Boolean(selected.site)!==location)return null;
   selectedHandAttack=null;
-  return selected.targets;
+  return location?selected:selected.targets;
+ }
+ window.ascTakeHandLocationAttack=(hero,card)=>takeHandAttackSelection(hero,card,true);
+ function handAttackLocations(hero,card){
+  if(card.id==='H014-004')return [...ascEnemyWorld1074.graveBurstSites1061(g,hero)]
+   .map(([k,dist])=>({k,dist,t:g.tiles[k]}));
+  return extraLocationTargets(hero,card,true).filter(({t})=>t.revealed!==false&&!t.unrevealed&&!t.faceDown);
+ }
+ function areaEnemyTargets(site){
+  return livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.dist,key:site.k}));
  }
  async function chooseHandAttackTarget(chooser,title,targets,cancelLabel,signal){
-  const options=targets.map((target,index)=>({id:`target-${index}`,label:target.en.name,
-   description:`${target.t.name} · ${target.en.hp} Health · ${effArmor(target.en)} Armor`}));
+  const options=targets.map((target,index)=>({id:`target-${index}`,label:target.en?.name||target.t.name,
+   description:target.en?`${target.t.name} · ${target.en.hp} Health · ${effArmor(target.en)} Armor`:
+    `${livingEnemies(target.t).length} living Enemies`}));
   const choice=await chooser.choose({title,options,cancelLabel,signal});
   return targets[options.findIndex(row=>row.id===choice)];
  }
+ async function chooseHandLocationAttack(hero,card,chooser,stillMine,signal){
+  const locations=handAttackLocations(hero,card);
+  if(!locations.length){log(`${card.name}: no legal Location target.`);return false}
+  const site=locations.length===1?locations[0]:await chooseHandAttackTarget(chooser,
+   `${card.name}: choose a Location`,locations,'Cancel',signal);
+  if(!site||!stillMine())return false;
+  const currentSite=()=>handAttackLocations(hero,card).find(location=>location.k===site.k&&location.t===site.t);
+  if(!currentSite())return false;
+  const enemies=areaEnemyTargets(site),cap=locationAttackCaps[card.id];
+  let picked=null;
+  if(cap){
+   picked=[];
+   const remaining=[...enemies];
+   while(remaining.length&&picked.length<cap){
+    const count=picked.length;
+    const enemy=remaining.length===1&&!count?remaining[0]:await chooseHandAttackTarget(chooser,
+     `${card.name}: choose ${count?'another':'an'} Enemy`,remaining,count?'Resolve Attack':'Cancel',signal);
+    if(!stillMine())return false;
+    if(!enemy)break;
+    picked.push(enemy);
+    remaining.splice(remaining.indexOf(enemy),1);
+   }
+   if(!picked.length)return false;
+  }else if(card.id==='H014-004'&&enemies.length>1&&window.ascMechanicsRules33621?.sacrificialPower(g,hero)){
+   const first=await chooseHandAttackTarget(chooser,'Grave Burst: choose the first Attack for Sacrificial Power',enemies,'Cancel',signal);
+   if(!first)return false;
+   picked=[first,...enemies.filter(enemy=>enemy!==first)];
+  }
+  const ready=stillMine()&&currentSite();
+  if(!ready)return false;
+  const available=areaEnemyTargets(ready);
+  const legal=picked?.map(target=>available.find(enemy=>sameHandAttackTarget(enemy,target)))??null;
+  if(legal?.some(target=>!target))return false;
+  return playAgainstHandTargets(hero,card,legal,ready);
+ }
  window.ascPlayTargetedHandAttack=async function(card){
   const twoTargets=clickableTwoTargetAttacks.has(card.id);
-  if((!twoTargets&&!clickableSingleTargetAttacks.has(card.id))||card.speed!=='Action')return playExtraCard(card);
+  const area=clickableLocationAttacks.has(card.id);
+  if((!area&&!twoTargets&&!clickableSingleTargetAttacks.has(card.id))||card.speed!=='Action')return playExtraCard(card);
   const game=g,h=controlledHero();
   if(pendingHandAttack||!handAttackAvailable(h,card))return false;
-  const targets=handAttackTargets(h,card);
-  if(!targets.length){log(`${card.name}: no legal Enemy.`);return false}
-  if(targets.length===1)return playAgainstHandTargets(h,card,targets);
+  const targets=area?null:handAttackTargets(h,card);
+  if(targets&&!targets.length){log(`${card.name}: no legal Enemy.`);return false}
+  if(targets?.length===1)return playAgainstHandTargets(h,card,targets);
   const chooser=window.ascGameChoice;
   if(!chooser?.choose)return false;
   const turn=window.ascStatusRules33627.activationToken(game,h),room=mpRoom,round=game.round,actions=heroActionCount(h);
@@ -9092,6 +9152,7 @@ if(typeof addHeroCondition==='function'){
   const pending={controller,isCurrent:stillMine};
   pendingHandAttack=pending;
   try{
+   if(area)return await chooseHandLocationAttack(h,card,chooser,stillMine,controller.signal);
    const first=await chooseHandAttackTarget(chooser,`${card.name}: choose ${twoTargets?'the first':'an'} Enemy`,targets,'Cancel',controller.signal);
    if(!first||!stillMine())return false;
    const current=handAttackTargets(h,card);
@@ -9138,23 +9199,26 @@ if(typeof addHeroCondition==='function'){
  function resolveAction(h,c){let x=st(h),id=c.id,r,qs,q,t,b=0,ignore=0;
    if(h==='Mordren'&&id==='H014-004'){
      if(!x.hand.some(held=>held.id===id&&held.uid===c.uid))return false;
+     const declared=takeHandAttackSelection(h,c,true);
      const sites=[...ascEnemyWorld1074.graveBurstSites1061(g,h)].map(([k,d])=>({k,d,t:g.tiles[k]}));
      if(!sites.length){log('Grave Burst: no revealed Location within 2 connections.');return false}
-     const index=sites.length===1?0:Number(prompt('Grave Burst: choose a Location within 2 connections\n'+
-      sites.map(({t},i)=>`${i+1}. ${t.name}`).join('\n')))-1;
-     const site=sites[index];
+     const site=declared?.site||sites[sites.length===1?0:Number(prompt('Grave Burst: choose a Location within 2 connections\n'+
+      sites.map(({t},i)=>`${i+1}. ${t.name}`).join('\n')))-1];
      if(!site)return false;
-     const targets=sacrificialAttackOrder(h,c,livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.d})));
+     const targets=declared?(declared.targets||areaEnemyTargets(site)):
+      sacrificialAttackOrder(h,c,livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.d})));
      if(!targets)return false;
      return window.ascEnemyRuntime1074.withMordrenArea1061(g,c,site.k,()=>{area(h,c,targets,1);return true});
    }
    const spell=globalThis.ascMechanicsRules33621?.mordrenSpell1061(id);
    if(h==='Mordren'&&spell){
      if(!x.hand.some(held=>held.id===id&&held.uid===c.uid))return false;
+     const declared=takeHandAttackSelection(h,c);
      const targets=ascMechanicsRules33621.mordrenSpellTargets1061(g,id);
      if(!targets.length){log(`${c.name}: no legal visible Enemy.`);return false}
-     const selected=targets.length===1?targets[0]:targets[Number(prompt(`${c.name}: choose an Enemy\n`+
-      targets.map(({enemy,locationKey},index)=>`${index+1}. ${enemy.name} — ${g.tiles[locationKey].name} — ${enemy.hp} HP`).join('\n')))-1];
+     const selected=declared?targets.find(row=>row.enemy===declared[0].en&&row.locationKey===declared[0].key):
+      targets.length===1?targets[0]:targets[Number(prompt(`${c.name}: choose an Enemy\n`+
+       targets.map(({enemy,locationKey},index)=>`${index+1}. ${enemy.name} — ${g.tiles[locationKey].name} — ${enemy.hp} HP`).join('\n')))-1];
      if(!selected)return false;
      const target={en:selected.enemy,t:g.tiles[selected.locationKey],dist:selected.distance};
      const attack=()=>atk(h,c,target,spell.attackBonus);
@@ -9188,7 +9252,14 @@ if(typeof addHeroCondition==='function'){
        }
        return true;
      }
-     if(['H011-005','H011-007','H011-017','H013-008','H016-008'].includes(id)){let rr=id.startsWith('H011')?3:2;t=chooseLocation(h,rr,c.name,true);if(!t)return false;qs=livingEnemies(t.t).map(en=>({en,t:t.t,dist:t.d}));let bb={'H011-005':3,'H011-007':1,'H011-017':5,'H013-008':1,'H016-008':1}[id]||0;if(id==='H011-007')qs=qs.slice(0,3);area(h,c,qs,bb);if(id==='H011-017')ownEffectDamage(h,2,'Meteor');return true}
+     if(['H011-005','H011-007','H011-017','H013-008','H016-008'].includes(id)){
+       const declared=takeHandAttackSelection(h,c,true);
+       t=declared?.site||chooseLocation(h,id.startsWith('H011')?3:2,c.name,true);if(!t)return false;
+       qs=declared?.targets||livingEnemies(t.t).map(en=>({en,t:t.t,dist:t.dist??t.d}));
+       const bonus={'H011-005':3,'H011-007':1,'H011-017':5,'H013-008':1,'H016-008':1}[id];
+       if(id==='H011-007')qs=qs.slice(0,3);
+       area(h,c,qs,bonus);if(id==='H011-017')ownEffectDamage(h,2,'Meteor');return true;
+     }
      if(id==='H011-006'){qs=[];for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))qs.push({en,t:z.t,dist:z.d});area(h,c,qs,2);return true}
      if(['H011-008','H012-008','H012-019','H016-006'].includes(id)){
       const location=tileAtHero(h),targets=livingEnemies(location);
@@ -10439,7 +10510,7 @@ body[data-asc-adventure-active="1"] #partyLobby32716{display:none!important}
  const oldAtk=auditedExtraAttack;
  auditedExtraAttack=function(h,c){
    if(c?.id!=='H005-020')return oldAtk.apply(this,arguments);
-   const loc=chooseExtraLocation(h,c,true);if(!loc)return false;
+   const loc=window.ascTakeHandLocationAttack?.(h,c)?.site||chooseExtraLocation(h,c,true);if(!loc)return false;
    const targets=livingEnemies(loc.t).map(en=>({en,t:loc.t,dist:loc.dist}));
    if(!targets.length){log('Arrow Storm: chosen Location has no living Enemies.');return false}
    const before=targets.map(q=>({name:q.en.name,hp:q.en.hp,armor:effArmor(q.en)}));

@@ -135,6 +135,8 @@ function watch(page){
  });
  return {prompts,commands,replies,select:label=>{wanted=label}};
 }
+function graveChoice(page){return page.getByRole('dialog',{name:'Grave Burst: choose a Location',exact:true})}
+function choiceButton(dialog,name){return dialog.getByRole('button',{name:new RegExp(`^${name}\\b`)})}
 async function castReceipt(wire,claim){
  const sent=()=>wire.commands.find(message=>message.data?.weaponAttack33621?.graveBurst1061?.cardUid===claim.cardUid);
  await expect.poll(sent).toBeTruthy();
@@ -166,17 +168,19 @@ for(const online of [false,true])for(const empty of [false,true])test(
   const hand=owner.locator('#runtimeHeroHand');
   const direct=hand.getByRole('button',{name:'Deathly Touch · 1',exact:true});
   const burst=hand.getByRole('button',{name:'Grave Burst · 2',exact:true});
+  const directChoice=owner.getByRole('dialog',{name:'Deathly Touch: choose an Enemy',exact:true});
+  const locations=graveChoice(owner),options=[];
   await expect(burst).toHaveCount(2);
   await direct.click();
-  await expect.poll(()=>wire.prompts.length).toBe(1);
-  expect(wire.prompts[0]).toContain('Direct visible Raider');
-  expect(wire.prompts[0]).toContain('Direct visible Archer');
-  expect(wire.prompts[0]).not.toContain('Direct Hidden Stalker');
+  for(const legal of ['Direct visible Raider','Direct visible Archer'])await expect(choiceButton(directChoice,legal)).toBeVisible();
+  await expect(choiceButton(directChoice,'Direct Hidden Stalker')).toHaveCount(0);
+  options.push(await directChoice.getByRole('button').allTextContents());
+  await directChoice.getByRole('button',{name:'Cancel',exact:true}).click();
   await burst.nth(1).click();
-  await expect.poll(()=>wire.prompts.length).toBe(2);
   for(const legal of ['Caster site','Empty nearer road','Adjacent occupied road','Grave Burst boundary site'])
-   expect(wire.prompts[1]).toContain(legal);
-  for(const illegal of ['Three-link road','Blocked route','Unrevealed side road'])expect(wire.prompts[1]).not.toContain(illegal);
+   await expect(choiceButton(locations,legal)).toBeVisible();
+  for(const illegal of ['Three-link road','Blocked route','Unrevealed side road'])await expect(choiceButton(locations,illegal)).toHaveCount(0);
+  options.push(await locations.getByRole('button').allTextContents());
   for(const page of pages)expect(await read(page)).toEqual(before);
   expect(wire.commands).toEqual([]);
 
@@ -190,8 +194,8 @@ for(const online of [false,true])for(const empty of [false,true])test(
    if(label==='Burst Protected Archer')enemies[label].conditions=[];
   }
   const after={...before,actions:1,hand:[first,touchUid],discard:[second],concealed:empty,enemies};
-  wire.select(empty?'Empty nearer road':'Grave Burst boundary site');
-  await burst.nth(1).click();
+  await choiceButton(locations,empty?'Empty nearer road':'Grave Burst boundary site').click();
+  expect(wire.prompts).toEqual([]);
   for(const page of pages)await expect.poll(()=>read(page)).toEqual(after);
   let receipt=null;
   if(peer){
@@ -217,7 +221,7 @@ for(const online of [false,true])for(const empty of [false,true])test(
   }
   await expect.poll(()=>read(owner)).toEqual(after);
   await info.attach('grave-burst-paid-location-and-attack-roster',{body:JSON.stringify({before,after,base,outcomes,
-   prompts:wire.prompts,receipt},null,2),contentType:'application/json'});
+   options,prompts:wire.prompts,receipt},null,2),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
@@ -238,8 +242,8 @@ for(const online of [false,true])test(`${online?'Room':'Solo'}: EQ067 Spell Echo
   const options=offer.getByRole('button',{name:'Deathly Touch · 0 Actions',exact:true});
   const base=await owner.evaluate(()=>heroAttackValueFor('Mordren'));
   await expect(offer).toHaveCount(0);
-  wire.select('Grave Burst boundary site');
   await hand.getByRole('button',{name:'Grave Burst · 1',exact:true}).first().click();
+  await choiceButton(graveChoice(owner),'Grave Burst boundary site').click();
   await expect(offer).toBeVisible();
   await expect(options).toHaveCount(2);
   await expect(offer.getByRole('button',{name:/Grave Burst/})).toHaveCount(0);
@@ -248,7 +252,7 @@ for(const online of [false,true])test(`${online?'Room':'Solo'}: EQ067 Spell Echo
    spellEcho:{offer:{sourceUid:grave}},enemies:{'Burst Raider':{hp:60-base}}});
   wire.select(null);
   await options.nth(1).click();
-  await expect.poll(()=>wire.prompts.length).toBe(2);
+  await expect.poll(()=>wire.prompts.length).toBe(1);
   expect(await read(owner)).toEqual(offered);
   wire.select('Direct visible Raider');
   await options.nth(1).click();
@@ -265,8 +269,8 @@ for(const online of [false,true])test(`${online?'Room':'Solo'}: EQ067 Spell Echo
    expect(sent().data.weaponAttack33621.mordrenSpell1061).toEqual({cardUid:nextTouch,selectedEnemyId:enemyId,spellEchoId:offerId});
    await expect.poll(()=>wire.replies.find(message=>message.data?.id===sent().data.id)?.type).toBe('COMBAT_COMMAND_ACK');
   }
-  wire.select('Grave Burst boundary site');
   await hand.getByRole('button',{name:'Grave Burst · 2',exact:true}).click();
+  await choiceButton(graveChoice(owner),'Grave Burst boundary site').click();
   await expect.poll(async()=>(await read(owner)).actions).toBe(0);
   await expect(offer).toHaveCount(0);
   const after=await read(owner);
@@ -320,8 +324,8 @@ for(const online of [false,true])test(`${online?'Room':'Solo'}: EQ067 charges 1 
   };
   const receipts=[];
   const cast=async(cardUid,button,expected)=>{
-   wire.select('Grave Burst boundary site');
    await button.click();
+   await choiceButton(graveChoice(owner),'Grave Burst boundary site').click();
    for(const page of pages)await expect.poll(()=>read(page)).toEqual(expected);
    if(peer){
     const enemyId=before.enemies['Burst Raider'].id;
@@ -339,7 +343,7 @@ for(const online of [false,true])test(`${online?'Room':'Solo'}: EQ067 charges 1 
   await expect(printed).toBeEnabled();
   const after=expectedAfter(middle,{cost:2,hand:[touch],discard:[first,second]});
   await cast(second,printed,after);
-  expect(wire.prompts).toHaveLength(2);
+  expect(wire.prompts).toEqual([]);
   if(peer){
    await open(owner,true);await join(owner,code,'Mordren');
   }else{
