@@ -88,13 +88,11 @@ function view(){
 for(const hosted of [false,true])test(`Dragonsteel Longsword offers one Dragon Strike per encounter in ${hosted?'two clients':'solo'}`,async({browser})=>{
  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
- const confirmations=[],wire=[],sent=[],peerWire=[];
- let attackNumber=0;
+ const nativePrompts=[],wire=[],sent=[],peerWire=[];
  try{
   owner.on('dialog',dialog=>{
    if(dialog.type()==='confirm'&&dialog.message().includes('Dragon Strike')){
-    confirmations.push(attackNumber);
-    return attackNumber===2?dialog.accept():dialog.dismiss();
+    nativePrompts.push(dialog.message());
    }
    return dialog.dismiss();
   });
@@ -131,12 +129,34 @@ for(const hosted of [false,true])test(`Dragonsteel Longsword offers one Dragon S
   const printed=await owner.evaluate(view);
   expect(printed).toMatchObject({weapon:'EQ008',hp:40,actions:3,uses:[]});
   const basic=Math.max(1,printed.base-Math.max(0,printed.armor-2)),strike=printed.base+3;
+  const attack=owner.locator('#attack');
+  const declaration=owner.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike'});
+  await attack.click();
+  await expect(declaration).toBeVisible();
+  expect(await owner.evaluate(view)).toEqual(printed);
+  await declaration.getByRole('button',{name:'Cancel Attack'}).click();
+  await expect(declaration).toBeHidden();
+  expect(await owner.evaluate(view)).toEqual(printed);
+  expect(sent).toHaveLength(0);
+  if(!hosted){
+   await attack.click();
+   await expect(declaration).toBeVisible();
+   await owner.evaluate(()=>{g.actions--;render()});
+   await expect(declaration).toBeHidden();
+   expect(await owner.evaluate(view)).toEqual({...printed,actions:2});
+   await owner.evaluate(()=>{g.actions++;render()});
+  }
   async function hit(number,expected){
-   attackNumber=number;
    const before=await owner.evaluate(view);
    expect(before.actions).toBe(4-number);
-   const count=sent.length,attack=owner.locator('#attack');
+   const count=sent.length;
    await expect(attack).toBeEnabled();await attack.click();
+   if(number<3){
+    await expect(declaration).toBeVisible();
+    expect(await owner.evaluate(view)).toEqual(before);
+    expect(sent).toHaveLength(count);
+    await declaration.getByRole('button',{name:number===1?'Keep normal Attack':'Use Dragon Strike'}).click();
+   }
    if(peer){
     await expect.poll(()=>sent[count]?.id).toBeTruthy();
     const id=sent[count].id;
@@ -152,12 +172,11 @@ for(const hosted of [false,true])test(`Dragonsteel Longsword offers one Dragon S
    }
    await expect.poll(()=>owner.evaluate(view)).toMatchObject({hp:expected,
     ...(peer||number<3?{actions:3-number}:{round:2,actions:3})});
-
+   await expect(declaration).toBeHidden();
   }
   await hit(1,40-basic);
-  expect(confirmations).toEqual([1]);
+  expect((await owner.evaluate(view)).uses).toEqual([]);
   await hit(2,40-basic-strike);
-  expect(confirmations).toEqual([1,2]);
   const uses=(await owner.evaluate(view)).uses;
   expect(uses).toHaveLength(1);
   if(peer){
@@ -170,7 +189,7 @@ for(const hosted of [false,true])test(`Dragonsteel Longsword offers one Dragon S
    expect((await owner.evaluate(view)).uses).toEqual(uses);
   }
   await hit(3,40-2*basic-strike);
-  expect(confirmations).toEqual([1,2]);
+  expect(nativePrompts).toEqual([]);
   expect((await owner.evaluate(view)).uses).toEqual(uses);
  }finally{
   await Promise.allSettled(contexts.map(context=>context.close()));

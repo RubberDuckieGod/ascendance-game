@@ -73,6 +73,7 @@ function currentHeroAttack(en,opts={}){const frame=heroAttack||{};const h=opts.a
 const whetstoneFrames=new WeakMap();
 const weaponHitFrames=new WeakSet();
 const dragonStrikeFrames=new WeakMap();
+const basicDragonStrikeFrames1061=new WeakMap();
 const bannerAttackValues=new WeakMap();
 const lavaAttackFrames=new WeakMap();
 const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
@@ -97,12 +98,39 @@ function dragonsteelWindow(hero,enemy){
  if(frame?.attackerId===hero&&frame.weaponAttack!==true)return null;
  if(bound&&(!online()||frame?.attackerId!==hero||!frame.weaponAttack||immediateWorker||
     game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero||!enemy.roomEnemyId3301||
+    W.find(game,enemy,false)?.key!==W.key(S.position(game,hero))||
     frame.grant||['H001-003','H001-004','H001-005'].includes(frame.equipmentCard1061)))return null;
  return W.dragonsteelEncounter(game,hero,enemy);
 }
 function selectDragonStrike(hero,enemy,encounter){
  if(boundObjectiveRoom())dragonStrikeFrames.set(heroAttack,{enemy,encounter});
  else W.recordDragonStrike(G(),encounter);
+}
+function basicDragonStrikePlan1061(hero,selected,redirectWeaponTarget){
+ const game=G();
+ if(!W.dragonsteelLongsword(game,hero)||activeGrant||immediateWorker)return null;
+ const enemy=redirectWeaponTarget?redirect(selected,{isAttack:true},false):selected;
+ if(!enemy||S.isConcealed(enemy))return null;
+ const target=W.find(game,enemy,false);
+ if(!target||boundObjectiveRoom()&&(!online()||!mpJoinReady||!enemy.roomEnemyId3301||
+    target.key!==W.key(S.position(game,hero))))return null;
+ const encounter=W.dragonsteelEncounter(game,hero,enemy,{migrateLegacy:false});
+ if(!encounter)return null;
+ return {enemy,encounter,key:target.key,id:enemy.roomEnemyId3301||target.uid,
+  copyId:window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId};
+}
+function stageBasicDragonStrike1061(selection){
+ if(heroAttack?.attackerId===selection.hero&&heroAttack.weaponAttack&&selection.game===G())
+  basicDragonStrikeFrames1061.set(heroAttack,selection);
+}
+function basicDragonStrikeDecision1061(hero,enemy,encounter){
+ const selected=heroAttack&&basicDragonStrikeFrames1061.get(heroAttack);
+ if(!selected)return undefined;
+ basicDragonStrikeFrames1061.delete(heroAttack);
+ const game=G(),target=W.find(game,enemy,false);
+ return selected.use&&selected.game===game&&selected.hero===hero&&selected.enemy===enemy&&
+  selected.encounter===encounter&&selected.key===target?.key&&selected.id===(enemy.roomEnemyId3301||target?.uid)&&
+  selected.copyId===window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
 }
 function noteWhetstone(h,en,weaponId){
  if(heroAttack?.attackerId===h)whetstoneFrames.set(heroAttack,{en,weaponId});
@@ -3586,11 +3614,17 @@ async function roomChoice(effect,choices){
 }
 
 function scheduleDrain(){if(!pending.length||draining||attackDepth)return;queueMicrotask(()=>{drain().catch(error=>{console.error(error);log('Enemy effect resolution stopped: '+error.message)})})}
-function redirect(en,frame){
+function redirect(en,frame,announce=true){
  if(!en||!handles(en)||!frame.isAttack)return en;
- if(S.isConcealed(en)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061){log(en.name+' is Hidden and cannot be targeted.');return null}
+ if(S.isConcealed(en)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061){
+  if(announce)log(en.name+' is Hidden and cannot be targeted.');
+  return null;
+ }
  const r=A.redirectTarget(context(en),frame),guard=r.redirectUid&&W.find(G(),r.redirectUid)?.en;
- if(guard){log(guard.name+' intercepts the Attack using Shield the Chieftain.');return guard}
+ if(guard){
+  if(announce)log(guard.name+' intercepts the Attack using Shield the Chieftain.');
+  return guard;
+ }
  return en;
 }
 const frameMordrenSpell1061=new WeakMap();
@@ -5809,5 +5843,6 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
  interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,finishBasicWandLightning1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
+Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicDragonStrikeDecision1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

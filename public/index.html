@@ -1796,7 +1796,9 @@ function takeSelectedBasicAttackTarget(hero,options){
  const selection=selectedBasicAttackTarget;
  if(!selection||selection.hero!==hero||selection.game!==g)return undefined;
  selectedBasicAttackTarget=null;
- return options.find(option=>option.en===selection.enemy)??null;
+ const target=options.find(option=>option.en===selection.enemy);
+ if(target&&selection.dragonStrike)window.ascEnemyRuntime1074.stageBasicDragonStrike1061(selection.dragonStrike);
+ return target??null;
 }
 function basicAttackTargetOptions(hero){
  return window.heroCardBasicTargetOptions33611?.(hero)??enemiesInWeaponRange(hero);
@@ -1878,14 +1880,53 @@ async function resolveBasicWandAttack1061(hero,resolve){
  }
 }
 async function withBasicAttackTarget(hero,resolve){
+ if(pendingAttackTargetChoice)return false;
  const mechanics=window.ascMechanics33621;
  if(mechanics?.needsWorldheartStance(hero)&&
     (!await mechanics.prepareWorldheartAttack(hero)||!basicAttackTargetOptions(hero).length))return false;
- if(basicAttackTargetOptions(hero).length<=1)return resolveBasicWandAttack1061(hero,resolve);
- const target=await chooseClickableAttackTarget(hero,'Choose attack target',()=>basicAttackTargetOptions(hero));
+ const options=basicAttackTargetOptions(hero),dragonsteel=window.ascEnemyWorld1074?.dragonsteelLongsword(g,hero);
+ if(options.length<=1&&!dragonsteel)return resolveBasicWandAttack1061(hero,resolve);
+ const target=options.length<=1?options[0]:await chooseClickableAttackTarget(hero,'Choose attack target',()=>basicAttackTargetOptions(hero));
  if(!target||document.getElementById('attack')?.disabled)return false;
- selectedBasicAttackTarget={game:g,hero,enemy:target.en};
+ const choice=dragonsteel?await chooseBasicDragonStrike1061(hero,target.en):undefined;
+ if(choice===null)return false;
+ selectedBasicAttackTarget={game:g,hero,enemy:target.en,dragonStrike:choice};
  try{return resolveBasicWandAttack1061(hero,resolve)}finally{selectedBasicAttackTarget=null}
+}
+async function chooseBasicDragonStrike1061(hero,enemy){
+ const runtime=window.ascEnemyRuntime1074,world=window.ascEnemyWorld1074,status=window.ascStatusRules33627;
+ const game=g,scope=world.scope(game),activation=status.activationToken(game,hero),mode=mpMode,room=mpRoom;
+ const hosted=mode==='remote'&&!!room,turn=hosted?window.ascRoomTurn33618?.state():null;
+ const heroOrigin=world.key(heroPos(hero)),actions=heroActionCount(hero);
+ const attackOnly=Number(status.body(game,hero)?.attackOnlyActions||0);
+ const getPlan=()=>runtime.basicDragonStrikePlan1061(hero,enemy,window.heroCardBasicTargetOptions33611?.(hero)===undefined);
+ const plan=getPlan();
+ if(!plan)return undefined;
+ const controller=new AbortController();
+ const isCurrent=()=>{
+  const currentTurn=hosted?window.ascRoomTurn33618?.state():null,unit=status.body(game,hero);
+  if(g!==game||world.scope(game)!==scope||g.phase!=='Hero Phase'||controlledHero()!==hero||
+     mode!==mpMode||room!==mpRoom||g.passedHeroes32521?.[hero]||busy()||status.actionError(unit)||
+     actions<1||heroActionCount(hero)!==actions||Number(unit?.attackOnlyActions||0)!==attackOnly||
+     status.activationToken(game,hero)!==activation||world.key(heroPos(hero))!==heroOrigin||
+     !basicAttackTargetOptions(hero).some(target=>target.en===enemy)||
+     hosted&&(!mpJoinReady||!mpConnected()||currentTurn?.turnHero!==hero||
+       currentTurn?.activationSeq!==turn?.activationSeq||!window.ascRoomTurn33618.canTakeNormalAction(hero)))return false;
+  const live=getPlan();
+  return live?.enemy===plan.enemy&&live.encounter===plan.encounter&&live.key===plan.key&&
+   live.id===plan.id&&live.copyId===plan.copyId;
+ };
+ if(!isCurrent()||document.getElementById('attack')?.disabled)return null;
+ const pending={controller,isCurrent};
+ pendingAttackTargetChoice=pending;
+ try{
+  const choice=await window.ascGameChoice.choose({title:'Dragonsteel Longsword — Dragon Strike',
+   message:`Attack ${plan.enemy.name} with +3 Attack and ignore all Armor once per Encounter?`,
+   options:[{id:'strike',label:'Use Dragon Strike'},{id:'normal',label:'Keep normal Attack'}],
+   cancelLabel:'Cancel Attack',signal:controller.signal});
+  if(choice===null||!isCurrent()||document.getElementById('attack')?.disabled)return null;
+  return {...plan,game,hero,use:choice==='strike'};
+ }finally{if(pendingAttackTargetChoice===pending)pendingAttackTargetChoice=null}
 }
 function chooseWeaponTarget(hero,label='Choose target'){
  let a=enemiesInWeaponRange(hero);
