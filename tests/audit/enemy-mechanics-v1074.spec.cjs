@@ -82,6 +82,11 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Accessory.includes('EQ107')){
+   const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ107');
+   if(index<0)throw Error('Missing the physical Belt of the Vanguard.');
+   stock.splice(index,1);
+  }
   if(g.equipped[hero].Weapon==='EQ016'){
    const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ016');
    if(index<0)throw Error('Expected the one stocked Berserker’s Greataxe.');
@@ -248,6 +253,49 @@ function state(){
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
+
+for(const multi of [false,true])test(`EQ107 ${multi?'room':'solo'} native Vanguard follows a paid Move and one Basic`,async({browser},info)=>{
+ const hero='Lyra',belt='EQ107';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,heroes:{Aldric:{key:'3,0'}},
+  equipped:{[hero]:{Accessory:[belt]}},enemies:[{id:'E001',key:'1,0',patch:{hp:30,max:30,move:0,armor:0}}]},multi);
+ const [owner,peer]=room.pages;
+ const view=page=>page.evaluate(()=>({x:g.lyra.x,actions:g.lyra.actions,hp:g.tiles['1,0'].enemies[0].hp,
+  ready:ascEnemyWorld1074.vanguardLocation(g,'Lyra'),wearing:g.equipped.Lyra.Accessory}));
+ try{
+  const start=await view(owner);
+  expect(start).toMatchObject({x:0,hp:30,ready:null,wearing:[belt]});
+  await owner.evaluate(()=>moveLyra(1,0));
+  const armed={...start,x:1,actions:start.actions-1,ready:'1,0'};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(armed);
+  const attack=owner.locator('#attack');
+  await expect(attack).toBeEnabled();
+  await attack.click();
+  const observer=peer||owner;
+  await expect.poll(()=>view(observer)).toMatchObject({x:1,actions:armed.actions-1,ready:null});
+  const first=await view(observer);
+  expect(first.hp).toBeLessThan(armed.hp);
+  await attack.click();
+  await expect.poll(()=>view(observer)).toMatchObject({x:1,actions:armed.actions-2,ready:null});
+  const second=await view(observer);
+  expect(armed.hp-first.hp).toBe(first.hp-second.hp+2);
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(second);
+  if(multi){
+   const sent=await owner.evaluate(()=>enemyAudit1074.commands.filter(entry=>entry.message.type==='COMBAT_COMMAND')
+    .flatMap(entry=>entry.message.data.enemyEvents1074||[]).filter(event=>event.attack?.isAttack));
+   expect(sent).toHaveLength(2);
+   expect(sent[0]).toMatchObject({incoming:first.hp-second.hp,afterDamage:armed.hp-first.hp,attack:{vanguard1061:{tileKey:'1,0',minimum:1}}});
+   expect(sent[1].attack.vanguard1061).toBeUndefined();
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>view(owner)).toEqual(second);
+  }else{
+   const savedActions=await owner.evaluate(()=>serializableGameState().game.lyra.actions);
+   expect(savedActions).toBe(second.actions);
+   await reload(room);
+   await expect.poll(()=>view(owner)).toMatchObject({x:second.x,hp:second.hp,ready:null,wearing:second.wearing});
+  }
+  await info.attach('belt-of-the-vanguard',{body:JSON.stringify({start,armed,first,second}),contentType:'application/json'});
+ }finally{await room.close();}
+});
 
 for(const [weapon,price,moveFirst] of [['EQ128',40,false],['EQ131',35,true]])
  test(`${weapon} native stocked purchase, paid Attack Armor and room rejoin`,async({browser},info)=>{
@@ -9421,4 +9469,44 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
   await expect.poll(()=>read(owner)).toMatchObject(result);
   await info.attach('command-the-fallen-native-entry',{contentType:'application/json',body:JSON.stringify({before,result,receipt})});
  }finally{await room.close();await completion?.catch(()=>{})}
+});
+
+for(const multi of [false,true])test(
+ `SD005 ${multi?'hosted':'solo'} Weathered Map resolves Blanketing Fog on actual E010 Crushing Blow entry`,async({browser},info)=>{
+ const quest='Q005',target='Lyra';
+ const room=await setup(browser,{quest,party:['Aldric',target],heroes:{Aldric:{key:'-2,0'},Lyra:{key:'0,0'}},
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},
+  tiles:{'-2,0':{id:'L000',name:'Stonebrook',edges:{E:false,W:false}},'-1,0':{edges:{E:false,W:false}},
+   '0,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:false,E:true}},
+   '1,0':{id:'L043',name:'Foggy Meadow',terrain:'Meadow',traits:['Outdoor','Meadow','Fog','Low Visibility'],
+    edges:{W:true,E:false},visited:false,revealResolved:false,weatheredMapReveal1061:true,
+    reveal:'Blanketing Fog — The revealing Hero gains +1 Armor until the start of their next turn.'},'2,0':{edges:{W:false,E:false}}},
+  enemies:[{id:'E010',key:'0,0',patch:{hp:20,max:20,move:0,range:0}}]},multi);
+ const page=room.pages[0];
+ const snapshot=client=>client.evaluate(hero=>{
+  const tile=g.tiles['1,0'],body=ascStatusRules33627.body(g,hero);
+  return {round:g.round,phase:g.phase,waiting:!!tile.weatheredMapReveal1061,resolved:!!tile.revealResolved,
+   position:[body.x,body.y],hp:body.hp,firstReveal:tile.firstReveal33627??null,
+   armor:ascEnemyWorld1074.heroEffects(g,hero).filter(row=>row.stackingKey==='locationReveal:L043'),
+   phaseEvidence:enemyAudit1074.packets.filter(message=>message.type==='ROUND_RESOLVE_ACK').map(message=>message.data?.toRound),
+  };
+ },target);
+ try{
+  const before=await snapshot(page);
+  expect(before).toMatchObject({waiting:true,resolved:false,position:[0,0],firstReveal:null,armor:[]});
+  await finishRound(room);
+  const after=await snapshot(page);
+  await info.attach('weathered-map-crushing-blow-entry',{contentType:'application/json',body:JSON.stringify({multi,before,after})});
+  expect(after.position).toEqual([1,0]);expect(after.hp).toBeLessThan(before.hp);
+  const settled={waiting:false,resolved:true,firstReveal:{hero:target,round:3,weatheredMap1061:true},
+   armor:[{amount:1,stat:'armor',duration:'startNextHeroActivation'}]};
+  expect(after).toMatchObject(settled);
+  if(multi){
+   const owner=room.pages[1];
+   await expect.poll(()=>snapshot(owner)).toMatchObject(settled);
+   await reload(room,1);
+   await expect.poll(()=>snapshot(owner)).toMatchObject(settled);
+   await info.attach('saved-forced-entry-rejoin',{contentType:'application/json',body:JSON.stringify(await snapshot(owner))});
+  }
+ }finally{await room.close()}
 });

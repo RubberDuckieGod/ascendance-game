@@ -203,7 +203,7 @@ function installMovementAndStats(){
    return armor;
   };
  }
- if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&eq(h,'EQ027')){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
+ if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&eq(h,'EQ027')){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1}return r}}
 }
 
 function dragonsteelAttack(hero,enemy){
@@ -249,7 +249,7 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
   /\b(?:make|suffers?) (?:a |one |1 )?basic Attack\b/i.test(c.rules||''));
  if(eq(h,'EQ064')&&s.chargedFocusRound===G().round){bonus+=1;delete s.chargedFocusRound}
  if(!forBasic&&apprenticeWandSpell(h,c)&&markCardOnce1085(h,c,'eq069'))bonus+=1
- if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
+ if(!globalThis.ascEnemyRuntime1074?.handles(en))bonus+=globalThis.ascEnemyWorld1074?.takeVanguard(G(),h)||0;
  const brace=globalThis.ascEnemyWorld1074?.takeMilitiaSpearBrace(G(),h,en)||0;
  if(brace){bonus+=brace;notes.push('Militia Spear Brace +1')}
  const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;

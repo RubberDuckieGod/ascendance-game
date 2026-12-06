@@ -338,7 +338,8 @@
   const quiver=deepQuiverPlan(g,h,{tileKey:piece?.key,basic:true});
   if(quiver)values.weapon++;
   recordDeepQuiverAttack(g,h,{weaponId:quiver?.weaponId??null});
-  if(eq('EQ107')&&es.vanguardRound===R){values.weapon+=2;delete es.vanguardRound}
+  const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  values.weapon+=world.takeVanguard(g,h);
   values.weapon+=S.takeOpeningCut(g,h);
   values.weapon+=S.takeRootedStance(g,h,!ranged);
   values.weapon+=S.takeFirstAttackWeaponBonus(g,h);
@@ -374,7 +375,6 @@
   if(level(g,'Cassian')>=14&&party(g).filter(x=>inspired(g,x)).length>=3&&inspired(g,h))values.progression++;
   const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
   if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
-  const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
   const starterBonuses=world.starterAttackBonuses(g,h,enemy,{isAttack:true,melee:!ranged});
   world.recordStarterAttackBonuses(g,h,starterBonuses,starterEventId);
   values.weapon+=starterBonuses.length;

@@ -20,6 +20,35 @@ function fixture(hero='Aldric'){
 }
 function b(g,h){return S.body(g,h)}
 
+test('EQ107 Vanguard is charged by a qualifying arrival and spent on the first Attack there',()=>{
+ const g=fixture(),hero='Aldric';
+ g.equipped[hero].Accessory=['EQ107'];
+ g.tiles['0,0'].edges={E:true};
+ g.tiles['1,0']={...g.tiles['0,0'],id:'L007',edges:{W:true,E:true},enemies:[{id:'E001',hp:8,conditions:[]}]};
+ g.tiles['2,0']={...g.tiles['0,0'],id:'L006',edges:{W:true},enemies:[]};
+ const enter=(x,options={vanguardMove:true})=>{
+  const from=W.key(g.hero);g.hero.x=x;
+  assert.equal(W.heroMoved(g,hero,from,options),true);
+ };
+ const attack=(targetKey='1,0')=>A.resolve(g,hero,{...piece,key:targetKey}).breakdown.weapon;
+ const preview=()=>A.preview(g,hero,{...piece,key:'1,0'}).breakdown.weapon;
+ assert.equal(preview(),0);
+ enter(1,{forced:true,vanguardMove:true});
+ assert.equal(preview(),0);
+ enter(0);enter(1);
+ assert.equal(preview(),2);assert.equal(preview(),2);
+ // The printed opportunity follows the Location, with no Round timeout.
+ g.round++;
+ assert.equal(preview(),2);
+ assert.equal(attack(),2);assert.equal(attack(),0);
+ enter(0);enter(1);assert.equal(attack(),2);
+ enter(0);enter(1);enter(2,{forced:true});
+ assert.equal(attack('2,0'),0);
+ enter(1,{vanguardMove:false});
+ assert.equal(preview(),0);
+ enter(2);assert.equal(attack('2,0'),0);
+});
+
 test('Stormcleaver spends Chain Lightning on a different local Enemy once per active turn',()=>{
  const g=fixture(),hero='Aldric',location=g.tiles['0,0'];
  g.equipped[hero].Weapon='EQ018';
