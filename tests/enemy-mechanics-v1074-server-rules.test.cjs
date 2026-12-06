@@ -14531,40 +14531,32 @@ test('H014-016 Death’s Patience saves the first in-range defeat and its exact 
  assert.deepEqual(battlefield.pieces(await canonical(resumed)),battlefield.pieces(final));
 });
 
-for(const [source,defeat] of [['Bleeding','start tick'],['Burning','end tick after movement'],['Caltrops','Caltrops entry'],['Set Snare','Set Snare entry']])test(
+for(const [source,defeat] of [['Bleeding','start tick'],['Burning','end tick after movement'],['Caltrops','Caltrops entry']])test(
  `H014-016 Death’s Patience observes a lethal ${defeat} during a real immediate Enemy activation`,async()=>{
  const battlefield=require('../public/battlefield-support-v1071.js');
  const mechanics=require('../public/mechanics-rules-33621.js');
- const Snare=require('../public/snare-rules-33622.js');
- const hero='Mordren',companion=source==='Set Snare'?'Rowan':'Aldric';
- const name='DEATHS-PATIENCE-IMMEDIATE-'+source.toUpperCase().replaceAll(' ','-'),file=path.join(dir,name+'.json');
+ const hero='Mordren',name='DEATHS-PATIENCE-IMMEDIATE-'+source.toUpperCase(),file=path.join(dir,name+'.json');
  const card={id:'H014-016',name:'Death’s Patience',uid:'mordren-patience-immediate',cost:1,speed:'Action'};
- const status=['Bleeding','Burning'].includes(source);
- const g=fixture('E013',{enemy:{hp:1,max:1,conditions:status?[source]:[]},setup(game,enemy){
+ const g=fixture('E013',{enemy:{hp:1,max:1,conditions:source==='Caltrops'?[]:[source]},setup(game,enemy){
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  game.partyHeroes=[hero,companion];game.activeHero=hero;
+  game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;
   game.levels[hero]=2;game.xp[hero]=200;game.equipped[hero]={Weapon:null,Accessory:[]};game.inventory[hero]=[];
   game.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[copy(card)],deck:[],discard:[],
    statusActivation33627:{start:'patience-mordren-immediate-turn'}}};
-  if(companion==='Rowan'){
-   game.heroRuntimeStates.Rowan={hp:8,maxHp:8,x:1,y:0,actions:0,conditions:[],hand:[],deck:[],discard:[]};
-   game.equipped.Rowan={Weapon:null,Accessory:[]};game.inventory.Rowan=[];
-  }
   game.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,
-   actions:{[hero]:2,[companion]:0},passed:{},started:{[hero]:true,[companion]:false},startSeqByHero:{[hero]:1,[companion]:0},activationSeq:1,seq:4};
+   actions:{[hero]:2,Aldric:0},passed:{},started:{[hero]:true,Aldric:false},startSeqByHero:{[hero]:1,Aldric:0},activationSeq:1,seq:4};
   assert.deepEqual(mechanics.action(game,hero,'PLAY_DEATHS_PATIENCE_1061',{cardUid:card.uid,turnHero:hero}),{cardId:card.id,cost:1});
   game.tiles['0,0'].enemies=[];
   if(source!=='Bleeding'){
    game.tiles['2,0'].edges.E=true;
    game.tiles['3,0']={...copy(game.tiles['2,0']),name:'Further Road',edges:{W:true},enemies:[enemy]};
    if(source==='Caltrops')game.tiles['2,0'].caltrops=1;
-   if(source==='Set Snare')assert.ok(Snare.arm(game,'2,0','Rowan','patience-existing-snare').placed);
   }else game.tiles['2,0'].enemies=[enemy];
   const uid=W.uid(game,enemy);
   W.apply(game,{id:uid+':wolf-rider-sweep',type:'immediateActivation',sourceId:'EN023',sourceUid:uid,targetUid:uid,ability:'Wolf Rider Sweep'});
  }});
  fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:g}}));
- const a=await connect(name,hero),b=await connect(name,companion);
+ const a=await connect(name,hero),b=await connect(name,'Aldric');
  for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
  const current=async()=>(await b.canonical()).data.game;
  assert.equal(mechanics.activeDeathPatience(await current(),hero),true);
@@ -14581,12 +14573,9 @@ for(const [source,defeat] of [['Bleeding','start tick'],['Burning','end tick aft
   if(source==='Caltrops'){
    const entry=W.entryLoot1061(after,enemy);
    assert.equal(entry.caltrops.hpBefore,1);assert.equal(entry.caltrops.defeated,true);
-  }else if(source==='Set Snare'){
-   const hit=Snare.enter(after,'2,0',enemy,{fromKey:'3,0'});
-   assert.equal(hit.beforeHp,1);assert.equal(hit.killed,true);
   }else tick=S.end(enemy,options);
  }
- if(status){
+ if(source!=='Caltrops'){
   assert.equal(tick.alive,false);assert.ok(tick.events.some(event=>event.status===source&&event.amount===1));
  }
  after.tiles['2,0'].enemies=[];
@@ -14604,65 +14593,9 @@ for(const [source,defeat] of [['Bleeding','start tick'],['Burning','end tick aft
  const result=await current();
  assert.equal(mechanics.activeDeathPatience(result,hero),false);
  if(source==='Caltrops')assert.equal(result.tiles['2,0'].caltrops,0);
- if(source==='Set Snare')assert.equal(result.tiles['2,0'].snare32526,undefined);
  assert.deepEqual(battlefield.pieces(result).map(({locationKey,hp})=>[locationKey,hp]),[['2,0',2]]);
  assert.deepEqual(battlefield.pieces(JSON.parse(fs.readFileSync(file,'utf8')).state.game),battlefield.pieces(result));
  assert.equal((await commit()).data.duplicate,true);
-});
-
-test('H014-016 Death’s Patience raises at an approved lethal Arcane Ward entry',async()=>{
- const battlefield=require('../public/battlefield-support-v1071.js');
- const mechanics=require('../public/mechanics-rules-33621.js');
- const Ward=require('../public/arcane-ward-1061.js');
- const hero='Mordren',name='PATIENT-ARCANE-WARD',file=path.join(dir,name+'.json');
- const card={id:'H014-016',name:'Death’s Patience',uid:'patience-ward-card',cost:1,speed:'Action'};
- const ward={id:Ward.cardId,name:'Arcane Ward',uid:'patience-ward-physical',cost:2,speed:'Action'};
- const g=fixture('E013',{enemy:{hp:1,max:1},setup(game,enemy){
-  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  game.partyHeroes=[hero,'Vaelis'];game.activeHero=hero;
-  game.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[copy(card)],deck:[],discard:[],
-   statusActivation33627:{start:'patience-at-ward'}},
-   Vaelis:{hp:8,maxHp:8,x:1,y:0,actions:3,conditions:[],hand:[copy(ward)],deck:[],discard:[]}};
-  for(const h of game.partyHeroes){game.levels[h]=1;game.equipped[h]={Weapon:null,Accessory:[]};game.inventory[h]=[]}
-  assert.equal(Ward.place(game,'Vaelis',{cardUid:ward.uid,tileKey:'2,0'},{turnHero:'Vaelis',commandId:'patience-ward-placement'}).cost,2);
-  game.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,
-   actions:{[hero]:2,Vaelis:1},passed:{Vaelis:true},started:{[hero]:true,Vaelis:true},startSeqByHero:{[hero]:2,Vaelis:1},activationSeq:2,seq:8};
-  assert.deepEqual(mechanics.action(game,hero,'PLAY_DEATHS_PATIENCE_1061',{cardUid:card.uid,turnHero:hero}),{cardId:card.id,cost:1});
-  game.tiles['0,0'].enemies=[];game.tiles['2,0'].edges.E=true;
-  game.tiles['3,0']={...copy(game.tiles['2,0']),id:'L005',name:'Further Road',edges:{W:true},enemies:[enemy]};
-  delete game.tiles['3,0'].arcaneWard32527;
-  const uid=W.uid(game,enemy);
-  W.apply(game,{id:uid+':wolf-rider-sweep',type:'immediateActivation',sourceId:'EN023',sourceUid:uid,targetUid:uid,ability:'Wolf Rider Sweep'});
- }});
- fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:g}}));
- const a=await connect(name,hero),b=await connect(name,'Vaelis');
- for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
- const job=(await a.wait(a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256}),
-  message=>message.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
- const state=job.state.game,enemy=one(state),enemyId=enemy.roomEnemyId3301;
- const id='patience-arcane-ward-entry';
- const at=a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.token,sourceUid:enemyId,targetId:'Vaelis',sourceHash1074:C.source.sha256,
-  arcaneWardEntry1061:{wardId:'patience-ward-placement',enemyId,tileKey:'2,0',route:['3,0','2,0'],beforeHp:1}});
- const approved=await a.wait(at,message=>message.data?.id===id);
- assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
- assert.equal(approved.data.wardEntry.afterHp,0);
- state.tiles['3,0'].enemies=[];state.tiles['2,0'].enemies=[enemy];
- assert.deepEqual(Ward.enter(state,enemy,'3,0','2,0'),approved.data.wardEntry);
- W.state(state).pending=W.state(state).pending.filter(effect=>effect.id!==job.effect.id);
- const commit=()=>a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,state:job.state,
-  sourceHash1074:C.source.sha256,wolfRiderActivationSerial:1}),message=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(message.type));
- const blocker=file+'.tmp';fs.mkdirSync(blocker);
- try{
-  assert.match((await commit()).data.reason,/Death’s Patience could not be saved/);
-  const before=(await b.canonical()).data.game;
-  assert.equal(mechanics.activeDeathPatience(before,hero),true);
-  assert.equal(one(before).hp,1);assert.equal(Ward.active(before).triggers,0);assert.equal(battlefield.total(before),0);
- }finally{fs.rmdirSync(blocker)}
- const reply=await commit();assert.equal(reply.type,'ENEMY_ACTIVATION_ACK1074',reply.data.reason);
- const after=(await b.canonical()).data.game;
- assert.equal(mechanics.activeDeathPatience(after,hero),false);
- assert.equal(Ward.active(after).triggers,1);
- assert.deepEqual(battlefield.pieces(after).map(({locationKey,hp})=>[locationKey,hp]),[['2,0',2]]);
 });
 
 test('H014-016 Death’s Patience raises at the declared attacker’s proven Riposte site',async()=>{

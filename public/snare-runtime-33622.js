@@ -15,11 +15,9 @@ function entry(en,t,label='Enemy entry'){
  // phase worker executes the same hook inside the server-owned phase transaction.
  if(remote()&&!resolver()){positions.set(id,key);return {triggered:false,awaitingRoom:true}}
  const result=S.enter(g,key,en,{fromKey:from,log:message=>log(message),onKilled:(defeated,hero,tileKey,hit)=>{
-  if(remote())entryDefeats.set(defeated,{game:g,hero,tileKey,fromKey:from,enemyId:hit.enemyId,snareId:hit.snareId,
-   beforeHp:hit.beforeHp,credited:hit.credited});
-  else if(!boundRoom()){
-   window.ascMechanicsRules33621?.resolveDeathPatience?.(g,tileKey);
-   if(hit.credited)window.ascHealingSummonsRules33627?.divineResolve(g,hero,defeated,{log});
+  if(hit.credited){
+   if(remote())entryDefeats.set(defeated,{game:g,hero,tileKey,fromKey:from,enemyId:hit.enemyId,snareId:hit.snareId,beforeHp:hit.beforeHp});
+   else if(!boundRoom())window.ascHealingSummonsRules33627?.divineResolve(g,hero,defeated,{log});
   }
   if(typeof q001AfterEnemyDefeat==='function')q001AfterEnemyDefeat();
  }});

@@ -2569,7 +2569,6 @@ async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false}=
  if(!rules||G()!==game)return null;
  if(!boundObjectiveRoom()){
   const result=resolveArcaneWard1061(game,enemy,fromKey,toKey);
-  if(result?.killed)window.ascMechanicsRules33621?.resolveDeathPatience?.(game,toKey);
   if(result?.credited)window.ascHealingSummonsRules33627.divineResolve(game,rules.hero,enemy,{log});
   if(result?.killed)window.q001AfterEnemyDefeat?.();
   return result;
@@ -2592,10 +2591,8 @@ async function settleSnareEntry1061(game,enemy,route){
  const phaseTxnId=equipmentPhaseId();
  if(!online()||!phaseTxnId||G()!==game||enemy.hp!==0)return;
  const hit=window.ascSnare33622?.takeDefeat(enemy);
- if(!hit||hit.enemyId!==enemy.roomEnemyId3301||hit.tileKey!==route.at(-1))return;
- recordImmediatePatienceDefeat(enemy,hit.tileKey,hit.beforeHp,'Set Snare');
- const healing=window.ascHealingSummonsRules33627,hero=hit.hero,gear=game.equipped?.[hero];
- if(!hit.credited||
+ const healing=window.ascHealingSummonsRules33627,hero=hit?.hero,gear=game.equipped?.[hero];
+ if(!hit||hit.enemyId!==enemy.roomEnemyId3301||hit.tileKey!==route.at(-1)||
     !healing.morningstarTarget(enemy)||!healing.alive(game,hero)||
     (gear?.Weapon!=='EQ024'&&gear?.Offhand!=='EQ024')||S.has(S.body(game,hero),'Disarmed'))return;
  const receipt=await roomEquipmentDamage(hero,phaseTxnId,'snareDivineResolve1061',{
