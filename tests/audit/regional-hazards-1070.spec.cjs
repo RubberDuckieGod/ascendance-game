@@ -310,7 +310,7 @@ gameTest('EN084 native Undertow resolves the intermediate First Visit before res
   discard:g.encDiscard.map(c=>c.id)}))).toEqual({x:2,actions:3,waiting:false,discard:['EN080','EN084']});
 });
 
-gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced-entry Encounter',async({browser,server})=>{
+gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced-entry Encounter',async({browser,server},info)=>{
  test.setTimeout(65000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='UNDERTOWENTRY'+Date.now();
@@ -338,6 +338,7 @@ gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced
   await expect(nextMove).toBeDisabled();
   await peer.locator('#resolveEnc').click();
   const feature=peer.locator('#firstVisitDialog1061[open]');
+  await expect.poll(async()=>await feature.isVisible()||await nextMove.isEnabled()).toBe(true);
   if(await feature.isVisible())await feature.getByRole('button',{name:/Decline this feature|No eligible option — continue/}).click();
   await expect(nextMove).toBeEnabled();
   await nextMove.click();
@@ -346,5 +347,12 @@ gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced
    discard:g.encDiscard.map(c=>c.id),spent:g.equipmentLoot33612?.eq085Enc}))).toEqual({
    actor:1,ally:2,actions:3,undertow:false,discard:['EN080','EN084'],spent:expect.stringMatching(/^ENC1070-/),
   });
+ }catch(error){
+  const views=await Promise.all([owner,peer].map(page=>page.evaluate(()=>({
+   turn:ascRoomTurn33618.state(),encounter:pEnc?.card?.id,choice:document.querySelector('.asc-game-choice')?.textContent,
+   entry:g.healingEntries33627,undertow:g.undertow1070,log:g.adventureLog.slice(0,12),
+  })).catch(()=>null)));
+  await info.attach('undertow-continuation',{body:JSON.stringify(views),contentType:'application/json'});
+  throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
