@@ -159,6 +159,49 @@ function spendReaction(h,id,msg){
 }
 function finishManual(h,c){let s=st(h);if(!s)return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}s.actions=Math.max(0,s.actions-cost);globalThis.discardExtraCard?.(h,c);logx(`${c.name} resolves and enters ${display(h)}'s discard pile.`);renderx();return true}
 function canManual(h,c){let s=st(h);if(!s||c?.speed!=='Action'||G()?.phase!=='Hero Phase'||globalThis.busy?.()||globalThis.heroDefeated?.(h))return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}return true}
+let tacticalUpgradeChoice=null;
+async function playTacticalUpgrade(h,c){
+ if(tacticalUpgradeChoice||!c.uid||!canManual(h,c))return false;
+ const candidates=()=>globalThis.heroesAt(h,true);
+ const held=()=>st(h)?.hand?.find(card=>card.id===c.id&&card.uid===c.uid);
+ const choices=candidates();
+ if(!held()||!choices.length)return false;
+ const game=G(),mode=mpMode,room=mpRoom,online=mode==='remote'&&!!room;
+ const socket=online?mpSocket:null,turn=()=>globalThis.ascRoomTurn33618?.state();
+ const activation=online?turn()?.activationSeq:null;
+ const quest=state=>JSON.stringify([state.campaign?.instanceId32537,state.campaign?.currentQuest,state.questTransitionAuthority33626?.epoch??0]);
+ const scope=quest(game),round=game.round,{x,y}=pos(h),paidFrom=actions(h);
+ const current=()=>{
+  const state=G(),location=pos(h);
+  if(!state||state.round!==round||state.phase!=='Hero Phase'||mpMode!==mode||mpRoom!==room||
+     globalThis.controlledHero?.()!==h||actions(h)!==paidFrom||location.x!==x||location.y!==y||!held())return false;
+  if(!online)return state===game;
+  const active=turn();
+  return !!socket&&mpSocket===socket&&mpJoinReady&&mpConnected()&&mpRole===h&&quest(state)===scope&&
+   active?.turnHero===h&&Number.isSafeInteger(activation)&&active.activationSeq===activation&&
+   active.phase==='Hero Phase'&&Number(active.round)===Number(round)&&!active.resolving&&!active.passed?.[h];
+ };
+ if(!current())return false;
+ const resolve=who=>{
+  if(!choices.includes(who)||!current()||!candidates().includes(who)||!canManual(h,c))return false;
+  const target=st(who);
+  if(!target||!finishManual(h,c))return false;
+  target.nextAttackBonus=Number(target.nextAttackBonus||0)+2;
+  logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);
+  return true;
+ };
+ if(choices.length===1)return resolve(choices[0]);
+ const picker=globalThis.ascGameChoice;
+ if(!picker)return false;
+ const controller=new AbortController();
+ tacticalUpgradeChoice=controller;
+ const watch=setInterval(()=>{if(!current())controller.abort();},100);
+ try{
+  const who=await picker.choose({title:c.name,message:'Choose a Hero here. Their next Attack this turn gains +2 Attack.',
+   options:choices.map(hero=>({id:hero,label:display(hero)})),cancelLabel:'Cancel',signal:controller.signal});
+  return !controller.signal.aborted&&resolve(who);
+ }finally{clearInterval(watch);tacticalUpgradeChoice=null;}
+}
 function directDamage(q,n,label,owner=null){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;q.en.hp=Math.max(0,q.en.hp-Number(n||0));let dealt=Math.max(0,before-q.en.hp);logx(`${label}: ${q.en.name} suffers ${dealt} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(owner,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(e=>e!==q.en)}catch(_){};logx(`${q.en.name} is Defeated${owner?` by ${display(owner)}`:''}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return dealt}
 function attack(h,c,q,bonus=0,ignore=0){if(!q?.en||q.en.hp<=0)return{dead:false,damage:0};let before=q.en.hp,dead=!!globalThis.runtimeHeroAttackEnemy?.(h,c,q,bonus,ignore);return{dead,damage:Math.max(0,before-q.en.hp)}}
 function pieceMap(type){let gg=G();gg.asc329=gg.asc329||{};gg.asc329[type]=gg.asc329[type]||{};return gg.asc329[type]}
@@ -318,9 +361,7 @@ function install(){
     },h);
    }
    if(['H004-021','H007-016','H011-007','H011-020','H013-006','H014-006','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
-   if(id==='H010-013'&&c.speed==='Action'){
-    if(!canManual(h,c))return;let who=globalThis.choosePartyHero?.((globalThis.heroesAt?.(h,true)||[]),`${c.name}: choose Hero`);if(!who)return false;let ts=st(who);if(!ts)return false;if(!finishManual(h,c))return false;ts.nextAttackBonus=(Number(ts.nextAttackBonus||0)+2);logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);return true;
-   }
+   if(id==='H010-013'&&c.speed==='Action')return playTacticalUpgrade(h,c);
    if(h==='Malachar'&&s.manaBurnRestrictedActions33611&&String(c.category)!=='Attack'&&actions(h)<=Number(s.manaBurnRestrictedActions33611)){logx(`Mana Burn: Malachar's remaining gained Action may only be spent to play an Attack card this turn.`);return false}
    const drawFromPerfectForm=String(c.category)==='Attack'&&globalThis.ascStatusRules33627?.perfectForm(G(),h);
    let wasIn=s.hand?.includes(c),beforeA=actions(h),savedRange=c.range,crane=h==='Kael'&&!!s.connectedAttackThisTurn&&String(c.category)==='Attack';if(crane){let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);if(rr<1)c.range='Within 1 Connections'}

@@ -135,7 +135,6 @@ test('Card effect oracle H012-016: Break Free with no printed removable Status p
 });
 
 const buffs=[
- {hero:'Mira',id:'H010-013',recipient:'Rowan',bonus:2},
  {hero:'Kael',id:'H009-011',bonus:2},
  {hero:'Malachar',id:'H011-011',bonus:2},
  {hero:'Malachar',id:'H011-015',bonus:3,selfDamage:1},
@@ -144,6 +143,48 @@ const buffs=[
  {hero:'Veyra',id:'H013-018',bonus:1,locked:true,heal:1},
  {hero:'Lucien',id:'H015-015',bonus:1,locked:true,marked:true}
 ];
+test('Card effect oracle H010-013: Tactical Upgrade chooses a named Hero and changes their real Basic Attack exactly once',async({page},info)=>{
+ await open(page);
+ const id='H010-013',setup=await fixture(page,{hero:'Mira',id,party:['Mira','Rowan','Asha']});
+ const base=await page.evaluate(()=>{
+  runtimeHeroState('Asha').x=1;
+  const enemy=(id,name)=>({id,name,hp:100,max:100,armor:0,attack:0,move:0,range:0,conditions:[],traits:[]});
+  g.tiles['0,0'].enemies=[enemy('E001','Chosen target'),enemy('E002','Other target')];
+  g.activeHero='Rowan';const attack=activeAttackValue();g.activeHero='Mira';render();return attack;
+ });
+ const card=page.locator('#runtimeHeroHand').getByRole('button',{name:'Tactical Upgrade · 1',exact:true});
+ const picker=page.getByRole('dialog',{name:'Tactical Upgrade',exact:true});
+ const zones=()=>page.evaluate(()=>Object.fromEntries(['Mira','Rowan','Asha'].map(hero=>{
+  const {actions,hand,discard,nextAttackBonus}=runtimeHeroState(hero);
+  return [hero,{actions,hand:hand.map(card=>card.uid),discard:discard.map(card=>card.uid),nextAttackBonus}];
+ })));
+ const before=await zones();
+ await card.click();
+ await expect(picker.getByRole('button',{name:'Mira Gearwright',exact:true})).toBeVisible();
+ await expect(picker.getByRole('button',{name:'Rowan Greenward',exact:true})).toBeVisible();
+ await expect(picker.getByRole('button',{name:/^Asha\b/})).toHaveCount(0);
+ await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(await zones()).toEqual(before);
+ await card.click();
+ await picker.getByRole('button',{name:'Rowan Greenward',exact:true}).click();
+ await expect.poll(zones).toEqual({...before,Mira:{...before.Mira,actions:before.Mira.actions-setup.cost,
+  hand:[],discard:['oracle-played']},Rowan:{...before.Rowan,nextAttackBonus:2}});
+ await page.evaluate(()=>{g.activeHero='Rowan';render();});
+ const hp=name=>page.evaluate(name=>g.tiles['0,0'].enemies.find(enemy=>enemy.name===name).hp,name);
+ const damage=[];
+ for(const [name,expected] of [['Other target',base+2],['Chosen target',base],['Chosen target',base]]){
+  const opening=await hp(name);
+  await page.locator('#attack').click();
+  await page.getByRole('dialog',{name:'Choose attack target',exact:true}).getByRole('button',{name,exact:true}).click();
+  await expect.poll(()=>hp(name)).toBe(opening-expected);
+  damage.push(opening-await hp(name));
+ }
+ const after=await zones();
+ expect(after.Rowan.nextAttackBonus).toBe(0);
+ expect(after.Rowan.actions).toBe(before.Rowan.actions-3);
+ expect(page.oraclePrompts).toEqual([]);expect(page.oracleErrors).toEqual([]);
+ await attach(info,id,{base,damage,before,after});
+});
 for(const spec of buffs)test(`Card effect oracle ${spec.id}: ${row(spec.id).Name} changes the real Basic Attack consumer${spec.locked?' only against its chosen Enemy':''} exactly once`,async({page},info)=>{
  const answers=[...(spec.recipient?['2']:spec.locked?['1']:[]),'2','1','1'];await open(page,{answers});const setup=await fixture(page,{...spec,party:spec.recipient?[spec.hero,spec.recipient]:[spec.hero]});
  const actual=await page.evaluate(async spec=>{
