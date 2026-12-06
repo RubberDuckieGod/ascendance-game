@@ -2320,15 +2320,17 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Kael’s Perfect S
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect Riposte automatically fires and unloads his Heavy Crossbow`,async({browser},info)=>{
+for(const multi of [false,true])for(const ember of [false,true])test(ember?
+ `LT147 ${multi?'Room':'Solo'} Perfect Riposte adds a separate hit with the loaded Heavy Crossbow`:
+ `${multi?'Room':'Solo'}: Lucien’s Perfect Riposte automatically fires and unloads his Heavy Crossbow`,async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Lucien'],heroes:{Aldric:{key:'2,0'}},heroLevels:{Lucien:14},heroXp:{Lucien:10400},
-  tiles:{'0,0':{id:'L001'}},equipped:{Lucien:{Weapon:'EQ054',Armor:'EQ092'}},
+  tiles:{'0,0':{id:'L001'}},equipped:{Lucien:{Weapon:'EQ054',Armor:'EQ092'}},emberOwner:ember?'Lucien':null,
   // The authenticated phase rolls its own d6. Any roll here must qualify for Perfect Riposte.
   enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1}}]},multi);
  const [owner]=room.pages;
  const read=page=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0]?.hp,Lucien:ascStatusRules33627.body(g,'Lucien').hp,
-  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lucien'),riposte:g.perfectRiposte1061}));
+  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lucien'),riposte:g.perfectRiposte1061,ember:g.dragonfireEmber1061?.Lucien??null}));
  try{
   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.01});
   const before=await read(owner);
@@ -2339,7 +2341,11 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect
   expect(after.riposte.sourceEnemyId).toBe(after.riposte.enemyId);
   expect(before.Lucien-after.Lucien).toBeGreaterThanOrEqual(0);
   expect(before.Lucien-after.Lucien).toBeLessThanOrEqual(2);
-  expect(after.hp).toBe(40-after.riposte.damage);
+  expect(after.hp).toBe(40-after.riposte.damage-Number(ember));
+  if(ember){
+   expect(after.ember).toEqual(after.riposte.dragonfire);
+   expect(after.ember.eventId).toBe(after.riposte.eventId);
+  }
   expect(after.unloaded).toBe(true);
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   if(multi){
@@ -2353,10 +2359,12 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Perfect Riposte fires Lucien’s Ballista`,async({browser},info)=>{
+for(const multi of [false,true])for(const ember of [false,true])test(ember?
+ `LT147 ${multi?'Room':'Solo'} Perfect Riposte fires the Ballista before Barrier absorbs the separate Ember`:
+ `EQ058 ${multi?'Room':'Solo'} native Perfect Riposte fires Lucien’s Ballista`,async({browser},info)=>{
  const hero='Lucien',barrier={name:'Barrier',remaining:2};
  const room=await setup(browser,{party:['Aldric',hero],heroes:{Aldric:{key:'2,0'}},heroLevels:{[hero]:14},heroXp:{[hero]:10400},
-  tiles:{'0,0':{id:'L001'}},turnActions:{[hero]:0},equipped:{[hero]:{Weapon:'EQ058',Armor:'EQ092'}},
+  tiles:{'0,0':{id:'L001'}},turnActions:{[hero]:0},equipped:{[hero]:{Weapon:'EQ058',Armor:'EQ092'}},emberOwner:ember?hero:null,
   enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1,armor:18,conditions:[barrier]}}]},multi);
  const [worker,guest]=room.pages;
  const read=page=>page.evaluate(hero=>{
@@ -2364,7 +2372,7 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Perfec
   return {hp:target.hp,heroHp:status.body(g,hero).hp,heroActions:heroActionCount(hero),
    barrier:target.conditions.find(condition=>status.name(condition)==='Barrier'),
    copy:ascEnemyHeroAttack1074.arcaneBallistaCopy(g,hero),spent:g.arcaneBallistaExhausted1061??null,
-   receipt:g.perfectRiposte1061??null};
+   receipt:g.perfectRiposte1061??null,ember:g.dragonfireEmber1061?.[hero]??null};
  },hero);
  try{
   if(!multi)await worker.evaluate(hero=>{
@@ -2390,11 +2398,16 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Perfec
   expect(after.receipt.damage).toBe(9);
   expect(after.hp).toBe(40-after.receipt.damage);
   const localShot=multi?null:await worker.evaluate(()=>enemyAudit1074.perfectRiposte);
-  expect(after.barrier).toEqual(barrier);
+  const afterBarrier={...barrier,remaining:barrier.remaining-Number(ember)};
+  expect(after.barrier).toEqual(afterBarrier);
+  if(ember){
+   expect(after.ember).toEqual(after.receipt.dragonfire);
+   expect(after.ember.eventId).toBe(after.receipt.eventId);
+  }
   if(!multi){
    await info.attach('perfect-riposte-solo-resolver',{
     body:JSON.stringify(localShot,null,2),contentType:'application/json'});
-   expect(localShot).toMatchObject({before:{actions:0,barrier},after:{actions:0,barrier},receipt:after.receipt});
+   expect(localShot).toMatchObject({before:{actions:0,barrier},after:{actions:0,barrier:afterBarrier},receipt:after.receipt});
   }
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   await reload(room,multi?1:0,{claimTurn:false});

@@ -5225,7 +5225,8 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  }
 });
 
-test('Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack once per round',async()=>{
+for(const ember of [false,true])test(ember?'LT147 Perfect Riposte adds the separate Ember hit to the authenticated Heavy Crossbow Attack':
+ 'Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack once per round',async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js');
  const Riposte=require('../public/perfect-riposte-1061.js'),hero='Lucien';
  const {a,b,name}=await room('E018',{owner:'Aldric',peer:hero,enemy:{hp:30,max:30},setup(g){
@@ -5233,7 +5234,8 @@ test('Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack o
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.xp[hero]=10400;g.levels[hero]=14;
   g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[],discard:[]}};
-  g.equipped[hero]={Weapon:'EQ054',Accessory:[]};g.inventory[hero]=[];
+  g.equipped[hero]={Weapon:'EQ054',Accessory:[]};
+  g.inventory[hero]=ember?[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}]:[];
  }});
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
@@ -5253,24 +5255,39 @@ test('Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack o
  assert.equal(receipt.weaponId,'EQ054');
  assert.equal(receipt.sourceEnemyId,enemyId);
  assert.ok(receipt.damage>0);
+ if(ember){
+  assert.equal(receipt.afterHp,receipt.beforeHp-receipt.damage-1);
+  assert.equal(receipt.dragonfire.eventId,witness.hitId);
+ }
  assert.deepEqual((await send(a,'PERFECT-RIPOSTE-IDEMPOTENT',witness)).data.perfectRiposte,receipt);
  assert.equal((await send(a,'PERFECT-RIPOSTE-SECOND-ATTACK',{...witness,hitId:witness.hitId.replace(/1$/,'2')})).type,'ENEMY_CHOICE_REJECTED1074');
  game.heroRuntimeStates[hero].hp=7;
  enemy.hp=receipt.afterHp;
  game[Attack.explosiveCrossbowField]={EQ054:true};
+ if(ember)game[W.dragonfireField]={[hero]:receipt.dragonfire};
  Object.assign(game,{round:2,phase:'Hero Phase'});
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  assert.match((await commit()).data.reason,/approved Perfect Riposte/);
  game[Riposte.field]=receipt;
+ if(ember){
+  enemy.hp++;
+  assert.match((await commit()).data.reason,/unadjusted Health/);
+  enemy.hp--;
+  delete game[W.dragonfireField];
+  assert.match((await commit()).data.reason,/approved Dragonfire Ember receipt/);
+  game[W.dragonfireField]={[hero]:receipt.dragonfire};
+ }
  assert.equal((await commit()).type,'ROUND_RESOLVE_ACK');
  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
  assert.deepEqual(saved[Riposte.field],receipt);
  assert.equal(one(saved).hp,receipt.afterHp);
  assert.equal(Attack.crossbowUnloaded(saved,hero),true);
+ if(ember)assert.deepEqual(saved[W.dragonfireField][hero],receipt.dragonfire);
 });
 
-test('EQ058 Perfect Riposte commits the authenticated automatic Force Attack with the exact copy',async()=>{
+for(const ember of [false,true])test(ember?'LT147 Perfect Riposte leaves Barrier for the separate authenticated Ballista Ember hit':
+ 'EQ058 Perfect Riposte commits the authenticated automatic Force Attack with the exact copy',async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),R=require('../public/perfect-riposte-1061.js');
  const hero='Lucien',copyKey='EQ058:copy:perfect-riposte-ballista',barrier={name:'Barrier',remaining:2};
  const {a,b,name}=await room('E018',{owner:'Aldric',peer:hero,enemy:{hp:30,max:30,armor:18,conditions:[barrier]},setup(g){
@@ -5278,7 +5295,8 @@ test('EQ058 Perfect Riposte commits the authenticated automatic Force Attack wit
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.xp[hero]=10400;g.levels[hero]=14;
   g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[],discard:[]}};
-  g.equipped[hero]={Weapon:'EQ058',Accessory:[]};g.inventory[hero]=[];
+  g.equipped[hero]={Weapon:'EQ058',Accessory:[]};
+  g.inventory[hero]=ember?[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}]:[];
   g.equippedInstances1061={[hero]:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',qty:1,
    instanceId:'perfect-riposte-ballista',attachment:{id:'CR183'}}}};
   const shaman=C.get('E005');
@@ -5309,11 +5327,20 @@ test('EQ058 Perfect Riposte commits the authenticated automatic Force Attack wit
  assert.equal(receipt.armor,0);
  assert.ok(receipt.damage>2);
  assert.equal(receipt.sourceEnemyId,enemyId);
+ if(ember){
+  assert.equal(receipt.afterHp,receipt.beforeHp-receipt.damage);
+  assert.equal(receipt.dragonfire.eventId,witness.hitId);
+ }
  assert.deepEqual((await send(a,'BALLISTA-RIPOSTE-DUPLICATE',witness)).data.perfectRiposte,receipt);
  assert.equal((await send(a,'BALLISTA-RIPOSTE-SECOND-ATTACK',{...witness,hitId:witness.hitId.replace(/1$/,'2')})).type,
   'ENEMY_CHOICE_REJECTED1074');
  game.heroRuntimeStates[hero].hp=7;
- enemy.hp=30;
+ enemy.hp=ember?receipt.afterHp:30;
+ const remainingBarrier={...barrier,remaining:barrier.remaining-Number(ember)};
+ if(ember){
+  enemy.conditions=[remainingBarrier];
+  game[W.dragonfireField]={[hero]:receipt.dragonfire};
+ }
  game[R.field]=receipt;
  Object.assign(game,{round:2,phase:'Hero Phase',turnHero:null,passedHeroes32521:{}});
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
@@ -5322,7 +5349,8 @@ test('EQ058 Perfect Riposte commits the authenticated automatic Force Attack wit
  game[A.arcaneBallistaField]={'EQ058:copy:different-ballista':true};
  assert.match((await commit()).data.reason,/authorized Arcane Ballista exhaustion/);
  game[A.arcaneBallistaField]={[copyKey]:true};
- assert.match((await commit()).data.reason,/approved Perfect Riposte damage/);
+ if(ember)enemy.hp=30;
+ assert.match((await commit()).data.reason,ember?/unadjusted Health/:/approved Perfect Riposte damage/);
  enemy.hp=receipt.afterHp+1;
  const healId='BALLISTA-RIPOSTE-TRIBAL-BLESSING',activationToken=`${phaseToken}:${shaman.enemyUid1074}:1`;
  const heal={eventId:receipt.eventId,targetId:enemyId,sourceId:shaman.roomEnemyId3301,activationToken,
@@ -5332,12 +5360,13 @@ test('EQ058 Perfect Riposte commits the authenticated automatic Force Attack wit
  assert.equal(recovery.data.recovery?.afterHp,enemy.hp,recovery.data.reason);
  (shaman.enemyState1074??={}).receipts={activationStart:activationToken};
  const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
- try{assert.match((await commit()).data.reason,/Perfect Riposte could not be saved/i);}
+ try{assert.match((await commit()).data.reason,/(?:Dragonfire Ember|Perfect Riposte) could not be saved/i);}
  finally{fs.rmdirSync(file+'.tmp');}
  const rolledBack=(await b.canonical()).data.game;
  assert.equal(rolledBack[R.field],undefined);
  assert.equal(one(rolledBack).hp,30);
  assert.equal(A.arcaneBallistaExhausted(rolledBack,hero),false);
+ assert.equal(rolledBack[W.dragonfireField],undefined);
  const committed=await commit();
  assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
  const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
@@ -5347,7 +5376,8 @@ test('EQ058 Perfect Riposte commits the authenticated automatic Force Attack wit
  for(const saved of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
   assert.deepEqual(saved[R.field],receipt);
   assert.equal(one(saved).hp,receipt.afterHp+1);
-  assert.deepEqual(one(saved).conditions,[barrier]);
+  assert.deepEqual(one(saved).conditions,[remainingBarrier]);
+  if(ember)assert.deepEqual(saved[W.dragonfireField][hero],receipt.dragonfire);
   assert.equal(A.arcaneBallistaExhausted(saved,hero),true);
   assert.equal(S.body(saved,hero).actions,0);
  }

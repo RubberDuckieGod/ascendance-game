@@ -4851,6 +4851,8 @@ function phaseDragonfireReceipts1061(job){
   const strike=play?.receipt;
   return strike?.dragonfire?[{hero:strike.hero,targetId:strike.enemyId,afterHp:strike.hpAfter,receipt:strike.dragonfire}]:[];
  });
+ const perfect=job?.perfectRiposte1061?.receipt;
+ if(perfect?.dragonfire)ripostes.push({hero:perfectRiposte1061.hero,targetId:perfect.enemyId,afterHp:perfect.afterHp,receipt:perfect.dragonfire});
  return heroCards.concat(ripostes);
 }
 function phaseHeavyCrossbowPlays1061(job){
@@ -5050,7 +5052,8 @@ function perfectRiposteChoice1061(r,rn,ws,id,cmd,g,reject){
   (trial.tiles[enemyKey].enemies??=[]).push(target.en);
  }
  const heavy=heroAttackValue1074.reloadableCrossbow(trial,hero,'EQ054');
- const receipt=withEnemyRules1074(trial,()=>perfectRiposte1061.resolve(trial,cmd.sourceUid,proof,{eventId:hitId}));
+ const receipt=withEnemyRules1074(trial,()=>perfectRiposte1061.resolve(trial,cmd.sourceUid,proof,{eventId:hitId,
+  allowDragonfire:phaseDragonfireReceipts1061(job).length===0}));
  if(!receipt){answer(null);return}
  const heavyCrossbowCopy=heavy&&heroAttackValue1074.crossbowUnloaded(trial,hero)?heavy.copy:null;
  job.perfectRiposte1061={proof:clone3301(proof),receipt,heavyCrossbowCopy};

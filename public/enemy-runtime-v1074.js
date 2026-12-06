@@ -2917,10 +2917,11 @@ async function perfectRiposte1061(game,en,hit){
   }});
  }finally{if(ballista)damageDepth--;}
  if(approved&&JSON.stringify(result)!==JSON.stringify(approved))throw Error('Perfect Riposte did not match the approved Attack.');
- if(approved?.arcaneBallistaCopy&&result.afterHp>0){
+ if(approved&&result.afterHp>0&&(result.dragonfire||result.arcaneBallistaCopy)){
   const target=W.find(game,result.enemyId,false)?.en;
-  if(target)rememberPhaseStrikeDamage1061(game,target,{arcaneBallistaCopy:result.arcaneBallistaCopy,
-   strike:{hero,eventId:result.eventId,afterHp:result.afterHp}});
+  if(target&&result.dragonfire)recordRiposteDragonfire1061(target,{hero,enemyId:result.enemyId,hpAfter:result.afterHp,dragonfire:result.dragonfire});
+  else if(target)rememberPhaseStrikeDamage1061(game,target,{arcaneBallistaCopy:result.arcaneBallistaCopy,
+    strike:{hero,eventId:result.eventId,afterHp:result.afterHp}});
  }
  if(result?.defeated)window.q001AfterEnemyDefeat?.();
 }
