@@ -4848,6 +4848,26 @@ for (const condition of ['Bleeding','Poisoned','Burning']) {
  });
 }
 
+async function answerGarrukEnemySurvival(worker,owner,uid,accept=true){
+ const choice=owner.getByRole('dialog',{name:'Too Angry to Fall',exact:true});
+ await expect(choice).toContainText('would reduce Garruk to 0 Health.');
+ await expect(worker.getByRole('dialog',{name:'Too Angry to Fall',exact:true})).toHaveCount(0);
+ const held=await owner.evaluate(()=>{
+  const body=runtimeHeroState('Garruk');
+  return {hp:body.hp,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid)};
+ });
+ expect(held.hp).toBe(1);
+ expect(held.hand.filter(cardUid=>cardUid===uid)).toHaveLength(1);
+ expect(held.discard).not.toContain(uid);
+ const id=await owner.evaluate(()=>enemyAudit1074.packets.find(message=>
+  message.type==='ENEMY_CHOICE_OFFER1074'&&message.data?.tooAngryToFall1061)?.data.id);
+ expect(id).toBeTruthy();
+ await choice.getByRole('button',{name:accept?'Play Too Angry to Fall':'Decline Reaction',exact:true}).click();
+ await expect(choice).toHaveCount(0);
+ await owner.waitForFunction(id=>enemyAudit1074.packets.some(message=>
+  message.type==='ENEMY_CHOICE_RESPONSE_ACK1074'&&message.data?.id===id),id);
+}
+
 test('H012-014 Too Angry to Fall offers post-mitigation lethal damage only to Garruk’s connected owner', async ({browser})=>{
  test.setTimeout(90000);
  const room=await setup(browser,{
@@ -4856,23 +4876,23 @@ test('H012-014 Too Angry to Fall offers post-mitigation lethal damage only to Ga
   cards:{Garruk:['H012-014']},equipped:{Garruk:{Armor:'EQ093'}},
   enemies:Array.from({length:2},()=>({id:'E001',patch:{attack:0,move:0,range:0}})),
  },true);
- const [worker,owner]=room.pages,prompts=[[],[]];
+ const [worker,owner]=room.pages,browserPrompts=[];
  try{
-  for(const [i,page] of room.pages.entries()){
+  for(const page of room.pages){
    page.removeAllListeners('dialog');
    page.on('dialog',dialog=>{
-    if(dialog.message().includes('Too Angry to Fall')){
-     prompts[i].push(dialog.message());return i===1?dialog.accept():dialog.dismiss();
-    }
+    if(dialog.message().includes('Too Angry to Fall'))browserPrompts.push(dialog.message());
     return dialog.dismiss();
    });
    await page.evaluate(()=>{Math.random=()=>0});
   }
   const uid=await owner.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-014').uid);
-  await finishRound(room);
+  const resolving=finishRound(room);
+  await answerGarrukEnemySurvival(worker,owner,uid);
+  await resolving;
   const attacks=await worker.evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.hero==='Garruk'));
   expect(attacks.map(attack=>attack.rawDamage)).toEqual([1,1]);
-  expect(prompts.map(group=>group.length)).toEqual([0,1]);
+  expect(browserPrompts).toEqual([]);
   const committed=await canonical(worker),body=committed.heroRuntimeStates.Garruk;
   expect(body.hp).toBe(1);
   expect(body.hand.map(card=>card.uid)).not.toContain(uid);
@@ -4897,13 +4917,14 @@ for(const accept of [true,false]){
    cards:{Garruk:['H012-014']},
    enemies:[{id:'E032',patch:{hp:15,armor:0,attack:0,range:0}}],
   },true);
-  const [worker,owner]=room.pages,prompts=[[],[]];
+  const [worker,owner]=room.pages,browserPrompts=[];
   try{
-   for(const [index,page] of room.pages.entries()){
+   for(const page of room.pages){
     page.removeAllListeners('dialog');
     page.on('dialog',dialog=>{
      if(dialog.message().includes('Too Angry to Fall')){
-      prompts[index].push(dialog.message());return index===1&&accept?dialog.accept():dialog.dismiss();
+      browserPrompts.push(dialog.message());
+      return dialog.dismiss();
      }
      return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
     });
@@ -4911,9 +4932,10 @@ for(const accept of [true,false]){
    }
    const uid=await owner.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-014').uid);
    await worker.locator('#attack').click();
+   await answerGarrukEnemySurvival(worker,owner,uid,accept);
    await worker.waitForFunction(()=>enemyAudit1074.packets.some(message=>
     message.type==='ENEMY_ACTIVATION_ACK1074'&&!message.data?.duplicate),null,{timeout:15000});
-   expect(prompts.map(group=>group.length)).toEqual([0,1]);
+   expect(browserPrompts).toEqual([]);
    const committed=await canonical(worker),body=committed.heroRuntimeStates.Garruk;
    expect(body.hp).toBe(accept?1:0);
    expect(body.hand.some(card=>card.uid===uid)).toBe(!accept);

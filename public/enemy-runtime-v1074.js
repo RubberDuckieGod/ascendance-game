@@ -4748,7 +4748,10 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
    const accepted=await confirmEnemyReaction1074('Malefic Echo',data.prompt,reapply.label,controller.signal);
    answer={optionId:accepted?'echo':'decline'};
   }
-  else if(data.tooAngryToFall1061)answer={optionId:confirm(data.prompt)?'survive':'decline'};
+  else if(data.tooAngryToFall1061){
+   const play=await confirmEnemyReaction1074('Too Angry to Fall',data.prompt,'Play Too Angry to Fall',controller.signal);
+   answer={optionId:play?'survive':'decline'};
+  }
   else answer=await chooseEnemyOption1074(data,{signal:controller.signal});
   if(!answer||controller.signal.aborted||mpRoom!==room)return;
   choiceAnswers.set(data.id,answer);
