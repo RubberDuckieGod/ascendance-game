@@ -72,7 +72,12 @@ for(const {mode,finalAction,savedTracking,reward='gold'} of [...goldCases,...loo
   const actionCount=finalAction?1:2;expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(actionCount);
   await expect(page.locator('#search')).toBeEnabled();await page.locator('#search').click();await page.waitForFunction(()=>pSearch?.card?.id==='SD004');
   const packetAt=await page.evaluate(()=>goldPackets.length);
-  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch);
+  await page.locator('#resolveSearch').click();
+  const crate=page.getByRole('dialog',{name:'Old Supply Crate',exact:true});
+  await expect(crate).toBeVisible();
+  expect(await page.evaluate(()=>({gold:g.gold,card:pSearch?.card?.id}))).toEqual({gold:25,card:'SD004'});
+  await crate.getByRole('button',{name:reward==='gold'?'Gain 20 Gold':'Draw 1 Loot card',exact:true}).click();
+  await page.waitForFunction(()=>!pSearch);
   if(room.online){
    const ack=await page.evaluate(at=>goldPackets.slice(at).find(m=>m.type==='EXPLORATION_COMMAND_ACK'&&m.data.op==='SEARCH_RESOLVE')?.data,packetAt);
    expect(ack?.result.oldSupplyCrateReward).toEqual(reward==='gold'?{kind:'gold',amount:20}:{kind:'loot',itemId:'LT002'});
@@ -142,6 +147,7 @@ for(const searchId of ['SD004','SD001'])test(`${searchId} Search at the revealed
   const resolved=await canonical(page);
   expect(resolved.campaign.q002.manifestClaimed).toBe(true);expect(resolved.partyQuestItems.filter(id=>id==='LT123')).toHaveLength(1);
   expect(resolved.gold).toBe(25);expect(resolved.lootDeck).toEqual(['LT002']);expect(resolved.tiles['1,0'].searchCount).toBe(1);
+  await expect(page.getByRole('dialog',{name:'Old Supply Crate',exact:true})).toHaveCount(0);
   expect(crateDialogs).toBe(0);expect(errors).toEqual([]);
  }finally{await context.close();await server.close()}
 });

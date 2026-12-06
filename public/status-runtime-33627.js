@@ -139,7 +139,7 @@ function syncSolo(){
   const state=ledger();if(state.selected&&state.selected!==h)R.expireSmoke?.(gg,state.selected);state.selected=h;
   heroStart(h);const b=R.body(gg,h);
   if(R.has(b,'Stunned')&&!state.ended[h]){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
-  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascEnemyRuntime1074?.soloDeathPatienceAttackPending?.(h)&&!window.ascTridentOfTheTides1061?.pending(gg).length&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
+  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.legacyAttackFollowUpHeld1061?.(h)&&!window.ascEnemyRuntime1074?.soloDeathPatienceAttackPending?.(h)&&!window.ascTridentOfTheTides1061?.pending(gg).length&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukRecklessMomentum1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
  }}finally{syncing=false}
 }
 function beforeRoundEnd(){
@@ -190,19 +190,57 @@ function install(){
  if(installed)return;if(!R||!window.ascMechanics33621||!window.ascPhaseSync33625?.ready()){setTimeout(install,20);return}installed=true;
  if(typeof STATUS_RULES!=='undefined')Object.assign(STATUS_RULES,R.TEXT);
  if(typeof WORKBOOK_DATABASE!=='undefined'){const row=WORKBOOK_DATABASE['Status Effects']?.find(row=>row.Name==='Bleeding');if(row)row.Effect='Suffer 1 damage at the start of your activation.'}
- const receive=window.mpHandleMessage,answeredOffers=new Map(),boneAnswers=new Map();
+ const receive=window.mpHandleMessage,answeredOffers=new Map();
+ let pendingStatusChoice=null;
+ function choiceScope(){
+  const game=G();
+  return JSON.stringify([mpRoom,controlledHero(),roomScope(game),game?.campaign?.day,game?.round]);
+ }
+ function currentChoice(entry){
+  return !entry.controller.signal.aborted&&online()&&mpSocket===entry.socket&&entry.socket.readyState===1&&entry.scope===choiceScope();
+ }
+ function abortStaleChoice(){
+  if(pendingStatusChoice&&!currentChoice(pendingStatusChoice))pendingStatusChoice.controller.abort();
+ }
+ function offerStatusChoice(id,commandId,pick,reply){
+  const picker=window.ascGameChoice,socket=typeof mpSocket==='undefined'?null:mpSocket;
+  if(!picker||!online()||socket?.readyState!==1)return;
+  const scope=choiceScope(),key=JSON.stringify([scope,id]);
+  if(pendingStatusChoice?.key===key&&pendingStatusChoice.socket===socket&&!pendingStatusChoice.controller.signal.aborted)return;
+  pendingStatusChoice?.controller.abort();
+  const controller=new AbortController(),entry={id,commandId,key,scope,socket,controller};
+  const disconnected=()=>controller.abort();
+  pendingStatusChoice=entry;
+  socket.addEventListener('close',disconnected,{once:true});
+  queueMicrotask(async()=>{
+   try{
+    if(!currentChoice(entry))return;
+    const answer=answeredOffers.has(key)?answeredOffers.get(key):await pick(picker,controller.signal);
+    if(!currentChoice(entry))return;
+    answeredOffers.set(key,answer);
+    while(answeredOffers.size>16)answeredOffers.delete(answeredOffers.keys().next().value);
+    reply(answer);
+   }catch(error){
+    if(currentChoice(entry))log(error.message||'The status reaction could not be submitted.');
+   }finally{
+    socket.removeEventListener('close',disconnected);
+    if(pendingStatusChoice===entry)pendingStatusChoice=null;
+   }
+  });
+ }
  window.mpHandleMessage=function(message){
+  abortStaleChoice();
   if(message?.from==='SERVER'&&message.room===mpRoom){
+   const active=pendingStatusChoice;
+   if(active&&(active.commandId?message.data?.id===active.commandId&&/^(TURN|MECHANICS)_COMMAND_(ACK|REJECTED)$/.test(message.type):
+      message.data?.id===active.id&&/^BONE_END_STATUS_CHOICE_(ACK|REJECTED)1071$/.test(message.type)))active.controller.abort();
    if(message.type==='BONE_END_STATUS_OFFER1071'&&controlledHero()==='Mordren'){
     const offer=message.data;
     if(!offer?.id||!Array.isArray(offer.options)||!offer.options.length)return;
-    queueMicrotask(()=>{
-     if(!boneAnswers.has(offer.id)){
-      boneAnswers.set(offer.id,askBoneStatusChoice(offer));
-      while(boneAnswers.size>16)boneAnswers.delete(boneAnswers.keys().next().value);
-     }
-     mpSend('BONE_END_STATUS_CHOICE1071',{id:offer.id,optionId:boneAnswers.get(offer.id)});
-    });
+    offerStatusChoice(offer.id,null,(picker,signal)=>picker.choose({title:'Bone Servant protection',
+     message:`${heroDisplayName(offer.victim)} would suffer ${offer.damage} ${offer.status} damage. Spend 1 saved Action and remove a Bone Servant?`,
+     options:offer.options,cancelLabel:'Decline Bone Servant protection',signal}),
+    optionId=>mpSend('BONE_END_STATUS_CHOICE1071',{id:offer.id,optionId:offer.options.some(option=>option.id===optionId)?optionId:'decline'}));
     return;
    }
    if(message.type==='BONE_END_STATUS_RESUME1071'&&message.data?.command?.hero===controlledHero()){
@@ -216,22 +254,18 @@ function install(){
    const {requestId,source,command,extraTurnSource}=message.data||{};
    if(!requestId||!command?.id)return;
    if(extraTurnSource==='LT150')window.ascMechanics33621?.extraTurnAwaitingReaction1061(command.id);
-   queueMicrotask(()=>{
-    if(!answeredOffers.has(requestId)){
-     const accept=confirm(source+' would reduce Garruk to 0 Health. Play Too Angry to Fall for 1 Action and remain at 1 Health?');
-     answeredOffers.set(requestId,accept);
-     while(answeredOffers.size>16)answeredOffers.delete(answeredOffers.keys().next().value);
-    }
-    mpSend(extraTurnSource?'MECHANICS_COMMAND':'TURN_COMMAND',{...command,garrukStatusChoice1061:{requestId,accept:answeredOffers.get(requestId)}});
-   });
+   offerStatusChoice(requestId,command.id,(picker,signal)=>picker.confirm({title:'Too Angry to Fall',
+    message:`${source} would reduce Garruk to 0 Health. Spend 1 Action to remain at 1 Health?`,
+    acceptLabel:'Play Too Angry to Fall',declineLabel:'Decline Too Angry to Fall',signal}),
+   accept=>mpSend(extraTurnSource?'MECHANICS_COMMAND':'TURN_COMMAND',{...command,garrukStatusChoice1061:{requestId,accept}}));
    return;
   }
   if(applyRoomMetadata(message))return;
-  return receive.apply(this,arguments);
+  const result=receive.apply(this,arguments);abortStaleChoice();return result;
  };
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);if(!online()){delete G().statusHeroes33627;syncSolo()}return out};
  const max0=window.heroMaxHp;if(typeof max0==='function')window.heroMaxHp=function(h){const base=Number(max0.apply(this,arguments));return R.woundActive(G(),h)?Math.max(1,base-1):base};
- const render0=window.render;window.render=function(){if(!online())R.woundReconcile(G());syncSolo();return render0.apply(this,arguments)};
+ const render0=window.render;window.render=function(){abortStaleChoice();if(!online())R.woundReconcile(G());syncSolo();return render0.apply(this,arguments)};
  const end0=window.endTurn;window.endTurn=async function(){
   const gg=G(),round=gg?.round;if(beforeRoundEnd()){render();return}const out=await end0.apply(this,arguments);
   if(G()===gg&&Number(gg.round)>Number(round)){
@@ -244,7 +278,7 @@ function install(){
  window.passHero32521=function(){
   if(online())return pass0.apply(this,arguments);
   const game=G(),hero=controlledHero(),shift=window.ascWandTimeShift1061;
-  if(window.ascTridentOfTheTides1061?.pending(game).length||window.ascGarrukTitan1061?.pending(game,hero)||
+  if(window.ascTridentOfTheTides1061?.pending(game).length||window.ascGarrukRecklessMomentum1061?.pending(game,hero)||window.ascGarrukTitan1061?.pending(game,hero)||
      window.ascGarrukRampage1061?.current(game,hero)||partyHeroes().some(owner=>shift?.pending(game,owner)))return;
   const wasPassed=game?.passedHeroes32521?.[hero],end=heroEnd(hero,false),result=pass0.apply(this,arguments);
   if(!wasPassed&&end&&!end.duplicate&&G()===game&&game.passedHeroes32521?.[hero]&&shift?.afterTurn(game,hero,ledger()?.tokens[hero])){

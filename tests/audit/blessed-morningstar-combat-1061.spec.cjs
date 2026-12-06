@@ -39,7 +39,6 @@ async function open(page){
  const targets=[];
  page.on('dialog',async dialog=>{
   const text=dialog.message();
-  if(dialog.type()==='prompt'&&/Uncanny Reflexes/.test(text))return dialog.accept('2');
   const line=targets[0]&&text.split(/\r?\n|\\n/).find(row=>row.includes(targets[0]));
   const index=line?.match(/^\s*(\d+)\./)?.[1];
   if(dialog.type()==='prompt'&&index){targets.shift();return dialog.accept(index);}
@@ -196,6 +195,11 @@ for(const counter of ['Kael','Lyra'])test(`Blessed Morningstar recovers from ${c
   if(counter==='Kael'){
    const button=owner.locator('#reactionOverlay').getByRole('button',{name:'Use Counter Strike (0 Actions)',exact:true});
    await expect(button).toBeVisible({timeout:10000});await button.click();
+  }else{
+   const dialog=owner.getByRole('dialog',{name:'Uncanny Reflexes',exact:true});
+   await expect(dialog).toBeVisible();
+   await expect(worker.getByRole('dialog',{name:'Uncanny Reflexes',exact:true})).toBeHidden();
+   await dialog.getByRole('button',{name:'After this Attack, make a basic Attack against the attacker if legal',exact:true}).click();
   }
   await expect.poll(()=>owner.evaluate(view,counter),{timeout:20000}).toMatchObject({round:2,weapon:'EQ024',hp:6,discard:[uid]});
   const result=await owner.evaluate(view,counter);

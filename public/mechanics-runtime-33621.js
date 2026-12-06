@@ -313,7 +313,7 @@ function localExtra(h,source,encounter=R.encounter(g)){
  window.ascStatus33627?.heroStart(h,{extra:true});if(!heroDefeated(h))drawCardsForHero(h,2);if(!heroDefeated(h)&&!heroHasCondition(h,'Stunned'))delete g.passedHeroes32521?.[h];log(`${heroDisplayName(h)} starts a full extra turn from ${source}: 3 Actions and 2 cards.`);render();return {extraTurn:source};
 }
 function localPendingExtra(h){
- if(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRelentlessFury1061?.pending(g,h))return;
+ if(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRelentlessFury1061?.pending(g,h))return;
  const pending=S(h).pendingNight;if(!pending)return;
  delete S(h).pendingNight;localExtra(h,'EQ044',typeof pending==='string'?pending:undefined);
 }

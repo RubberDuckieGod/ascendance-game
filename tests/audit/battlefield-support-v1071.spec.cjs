@@ -12,7 +12,7 @@ test.beforeAll(async()=>{
 test.afterAll(async()=>{await server?.close()});
 async function open(page){page.on('dialog',d=>d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascBattlefieldSupportRuntime1071?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascStatus33627?.ready());await page.evaluate(()=>{window.supportPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){supportPackets.push(m);return before.apply(this,arguments)}})}
 function fixture(kind){
- const totemTrial=kind==='totem'||kind==='totemBounds'||kind==='grandTotem';
+ const totemTrial=['totem','totemBounds','totemChoices','grandTotem'].includes(kind);
  const party=kind==='ashaSupport'?['Asha','Aldric','Rowan']:kind==='stand'?['Aldric','Mira']:
   totemTrial||kind==='inspector'||kind==='ashaWalkSnare'?['Asha','Aldric']:
   kind==='deathsPatienceWard'?['Mordren','Vaelis']:kind==='deathsPatienceSnare'?['Mordren','Rowan']:['Mordren','Aldric'];
@@ -26,7 +26,7 @@ function fixture(kind){
   const asha=runtimeHeroState('Asha'),all=[...asha.hand,...asha.deck,...asha.discard];
   const placements=all.filter(card=>card.id==='H016-009'),recall=all.find(card=>card.id==='H016-014');
   if(placements.length!==2||placements[0].uid===placements[1].uid||!recall)throw Error('Missing distinct physical Totem cards');
-  asha.hand=kind==='grandTotem'?all:kind==='totemBounds'?[...placements,recall]:[placements[0],recall];
+  asha.hand=kind==='grandTotem'?all:['totemBounds','totemChoices'].includes(kind)?[...placements,recall]:[placements[0],recall];
   asha.deck=all.filter(card=>!asha.hand.some(held=>held.uid===card.uid));asha.discard=[];
   if(kind==='totemBounds'||kind==='grandTotem'){
    // Start the audited turn after an earlier paid placement. Keep the second copy in hand.
@@ -38,6 +38,15 @@ function fixture(kind){
    g.tiles['2,0'].edges.E=true;
    g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Support far end',edges:{W:true}};
    asha.x=3;
+  }
+  if(kind==='totemChoices'){
+   g.xp.Asha=900;refreshHeroLevels();
+   for(let index=0;index<placements.length;index++){
+    asha.x=index+1;
+    const placed=ascBattlefieldSupport1071.playTotem(g,'Asha',{cardUid:placements[index].uid});
+    if(placed.error)throw Error(placed.error);
+   }
+   asha.x=0;asha.actions=3;
   }
  }
  if(kind==='ashaSupport'){
@@ -372,28 +381,25 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Grave Recal
  };
  const readState=page=>page.evaluate(viewGame);
  const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Grave Recall · 1',exact:true});
- const prompts=[];
- let select=false;
+ const prompts=[],picker=actor.getByRole('dialog',{name:'Grave Recall: choose a Bone Servant'});
  actor.removeAllListeners('dialog');
- actor.on('dialog',dialog=>{
-  prompts.push(dialog.message());
-  return select&&dialog.message().startsWith('Grave Recall')?dialog.accept('2'):dialog.dismiss();
- });
+ actor.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
  try{
   const before=await readState(actor),[wounded,chosen,distant]=before.bones,[knownCard]=before.hand;
   expect(before).toMatchObject({actions:3,position:{x:0,y:0},bones:[{locationKey:'2,0',hp:1},{locationKey:'2,0',hp:2},
    {locationKey:'3,0',hp:2}]});
   await button.click();
-  await expect.poll(()=>prompts.length).toBe(1);
-  expect(prompts[0]).toContain('1. Support end (1 / 2 Health)');
-  expect(prompts[0]).toContain('2. Support end (2 / 2 Health)');
-  expect(prompts[0]).not.toContain('Beyond Recall');
+  await expect(picker.getByRole('button',{name:'Support end'}).filter({hasText:'1 / 2 Health'})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Support end'}).filter({hasText:'2 / 2 Health'})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Beyond Recall'})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of room.pages)expect(await readState(page)).toEqual(before);
-  select=true;
   await button.click();
+  await picker.getByRole('button',{name:'Support end'}).filter({hasText:'2 / 2 Health'}).click();
   const after={...before,actions:2,hand:[],discard:[knownCard],
    bones:[wounded,{...chosen,locationKey:'0,0'},distant],bySite:{'0,0':1,'2,0':1,'3,0':1}};
   for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  expect(prompts).toEqual([]);
   if(peer){
    const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
     message.data?.result?.cardId==='H014-014')?.data.result);
@@ -419,32 +425,30 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Servant Ass
   };
  });
  const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Servant Assault · 1',exact:true});
- const prompts=[];
- let select=false;
+ const prompts=[],piecePicker=actor.getByRole('dialog',{name:'Servant Assault: choose a Bone Servant'}),
+  enemyPicker=actor.getByRole('dialog',{name:'Servant Assault: choose an Enemy'});
  actor.removeAllListeners('dialog');
- actor.on('dialog',dialog=>{
-  prompts.push(dialog.message());
-  if(dialog.type()!=='prompt'||!select)return dialog.dismiss();
-  return dialog.accept(dialog.message().includes('choose a Bone Servant')?'2':'1');
- });
+ actor.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
  try{
   const before=await readState(actor),[,chosen]=before.bones,[knownCard]=before.hand;
   expect(before).toMatchObject({actions:3,concealed:true,bones:[{locationKey:'0,0',hp:1},{locationKey:'0,0',hp:2},
    {locationKey:'1,0',hp:2}],targets:[{id:'E001',hp:10,protected:true},{id:'E003',hp:10},
    {id:'E039',hp:10,hidden:true},{id:'E020',hp:10,protected:true}]});
   await button.click();
-  await expect.poll(()=>prompts.length).toBe(1);
+  await expect(piecePicker).toBeVisible();
+  await piecePicker.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of room.pages)expect(await readState(page)).toEqual(before);
-  select=true;
   await button.click();
-  await expect.poll(()=>prompts.length).toBe(3);
-  expect(prompts[2]).toContain('Goblin Raider');
-  expect(prompts[2]).not.toContain('Sewer Stalker');
-  expect(prompts[2]).not.toContain('Wolf');
+  await piecePicker.getByRole('button',{name:'Support origin'}).filter({hasText:'2 / 2 Health'}).click();
+  await expect(enemyPicker.getByRole('button',{name:'Goblin Raider',exact:true})).toBeVisible();
+  await expect(enemyPicker.getByRole('button',{name:/Sewer Stalker|Wolf/})).toHaveCount(0);
+  for(const page of room.pages)expect(await readState(page)).toEqual(before);
+  await enemyPicker.getByRole('button',{name:'Goblin Raider',exact:true}).click();
   const after={...before,actions:2,hand:[],discard:[knownCard],targets:[
    {...before.targets[0],hp:9,protected:false},...before.targets.slice(1),
   ]};
   for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  expect(prompts).toEqual([]);
   if(peer){
    const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
     message.data?.result?.cardId==='H014-005')?.data.result);
@@ -512,6 +516,30 @@ for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Spirit Tote
  }
  await info.attach('physical-totem-placement-and-recall',{body:JSON.stringify({before,placement,afterPlacement,recall,afterRecall}),contentType:'application/json'});
  }finally{await r.close()}
+});
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Totem Recall moves exactly the named Spirit Totem`,async({browser})=>{
+ const room=await setup(browser,'totemChoices',multi),[actor,peer]=room.pages;
+ const readState=page=>page.evaluate(viewAshaTotems),prompts=[];
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ try{
+  const before=await readState(actor),[recall]=before.hand,[first,chosen]=before.pieces;
+  expect(before.pieces.map(piece=>piece.locationKey)).toEqual(['1,0','2,0']);
+  const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Totem Recall · 1',exact:true});
+  const picker=actor.getByRole('dialog',{name:'Totem Recall: choose a Spirit Totem'});
+  await button.click();
+  await expect(picker.getByRole('button',{name:'Support middle',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Support end',exact:true})).toBeVisible();
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  for(const page of room.pages)expect(await readState(page)).toEqual(before);
+  await button.click();
+  await picker.getByRole('button',{name:'Support end',exact:true}).click();
+  const after={...before,actions:2,hand:[],discard:[...before.discard,recall],
+   pieces:[first,{...chosen,locationKey:'0,0'}],bySite:{'0,0':1,'1,0':1}};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  if(peer)expect(viewAshaTotems(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(after);
+  expect(prompts).toEqual([]);
+ }finally{await room.close()}
 });
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H016-009 preserves a fresh card at maximum and H016-014 rejects three links but recalls across two`,async({browser},info)=>{
  test.setTimeout(90000);
@@ -868,26 +896,24 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Harvest Ess
    bones:game.heroCreatedPieces3294.filter(piece=>piece.type==='bone').map(({id,locationKey,hp})=>({id,locationKey,hp}))};
  };
  const read=page=>page.evaluate(viewGame),prompts=[];
- let select=false;
+ const picker=actor.getByRole('dialog',{name:'Harvest Essence: choose a Bone Servant'});
  actor.removeAllListeners('dialog');
- actor.on('dialog',dialog=>{
-  const text=dialog.message();prompts.push(text);
-  if(!select||!text.startsWith('Harvest Essence'))return dialog.dismiss();
-  const choice=text.split('\n').find(line=>line.includes('Harvest remote site (2 / 2 Health)'))?.match(/^\d+/)?.[0];
-  return choice?dialog.accept(choice):dialog.dismiss();
- });
+ actor.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
  try{
   const before=await read(actor),[local,wounded,chosen]=before.bones,[card]=before.hand,[first,second,...rest]=before.deck;
   expect(before).toMatchObject({hp:4,actions:3,hand:[expect.stringContaining('H014-015')],discard:[],
    bones:[{locationKey:'0,0',hp:2},{locationKey:'3,0',hp:1},{locationKey:'3,0',hp:2}]});
   const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Harvest Essence · 1',exact:true});
   await button.click();
-  await expect.poll(()=>prompts.length).toBe(1);
+  const fullHealth=picker.getByRole('button',{name:'Harvest remote site'}).filter({hasText:'2 / 2 Health'});
+  await expect(fullHealth).toBeVisible();
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of room.pages)expect(await read(page)).toEqual(before);
-  select=true;await button.click();
+  await button.click();
+  await fullHealth.click();
   const after={actions:2,hp:5,hand:[first,second],deck:rest,discard:[card],retired:[chosen.id],bones:[local,wounded]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
-  expect(prompts[1]).toContain('3. Harvest remote site (2 / 2 Health)');
+  expect(prompts).toEqual([]);
   if(peer){
    const reply=await actor.evaluate(()=>supportPackets.find(message=>
     message.type==='MECHANICS_COMMAND_ACK'&&message.data?.result?.cardId==='H014-015')?.data.result);
@@ -915,32 +941,31 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Grasping De
  };
  const read=page=>page.evaluate(view),prompts=[];
  const buttons=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Grasping Dead · 1',exact:true});
- let target;
- function dialogs(dialog){
-  const text=dialog.message();prompts.push(text);
-  if(!target||!text.startsWith('Grasping Dead'))return dialog.dismiss();
-  const index=text.split('\n').find(line=>line.includes(target))?.match(/^\d+/)?.[0];
-  return index?dialog.accept(index):dialog.dismiss();
- }
+ const picker=actor.getByRole('dialog',{name:'Grasping Dead: choose an Enemy'});
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
  try{
-  actor.removeAllListeners('dialog');actor.on('dialog',dialogs);
   const before=await read(actor),[first,second]=before.hand;
   expect(before.actions).toBe(3);await expect(buttons).toHaveCount(2);
   await buttons.nth(1).click();
-  await expect.poll(()=>prompts.length).toBe(1);
-  expect(prompts[0]).toContain('Graspable Spearman at Support end');
-  expect(prompts[0]).toContain('Warded Spearman at Support end');
-  expect(prompts[0]).not.toContain('Hidden Spearman');
-  expect(prompts[0]).not.toContain('Far Spearman');
+  const graspable=picker.getByRole('button',{name:'Graspable Spearman',exact:true});
+  const warded=picker.getByRole('button',{name:'Warded Spearman',exact:true});
+  await expect(graspable).toContainText('Support end');
+  await expect(warded).toContainText('Support end');
+  await expect(picker.getByRole('button',{name:/Hidden Spearman|Far Spearman/})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of room.pages)expect(await read(page)).toEqual(before);
-  target='Graspable Spearman';await buttons.nth(1).click();
-  const rooted=before.enemies.map(enemy=>enemy.name===target?{...enemy,conditions:['Rooted'],
+  await buttons.nth(1).click();
+  await graspable.click();
+  const rooted=before.enemies.map(enemy=>enemy.name==='Graspable Spearman'?{...enemy,conditions:['Rooted'],
    rooted:expect.objectContaining({sources:[expect.objectContaining({source:'H014-017',duration:'Until the end of its next activation.'})]})}:enemy);
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({actions:2,hand:[first],discard:[second],enemies:rooted});
-  target='Warded Spearman';await buttons.click();
+  await buttons.click();
+  await warded.click();
   const paid={actions:1,hand:[],discard:[second,first],
-   enemies:rooted.map(enemy=>enemy.name===target?{...enemy,conditions:[]}:enemy)};
+   enemies:rooted.map(enemy=>enemy.name==='Warded Spearman'?{...enemy,conditions:[]}:enemy)};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  expect(prompts).toEqual([]);
   if(peer){
    const receipts=await actor.evaluate(()=>supportPackets.filter(message=>
     message.type==='MECHANICS_COMMAND_ACK'&&message.data?.result?.cardId==='H014-017').map(message=>message.data.result));
@@ -980,5 +1005,28 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Grasping De
    .toMatchObject({rooted:null,key:'2,0'});
   await info.attach('grasping-dead-exact-range-ward-and-expiry',{contentType:'application/json',
    body:JSON.stringify({before,paid,observed,prompts},null,2)});
+ }finally{await room.close()}
+});
+
+test('Two clients: open Servant Assault target choices close when Mordren passes without consuming the card',async({browser})=>{
+ const room=await setup(browser,'servantAssault',true),[actor,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const hero=runtimeHeroState('Mordren');
+  return {hand:hero.hand.map(card=>card.uid),discard:hero.discard.map(card=>card.uid),
+   servants:ascBattlefieldSupport1071.pieces(g).map(piece=>piece.id),
+   enemyHealth:g.tiles['0,0'].enemies.map(enemy=>enemy.hp)};
+ });
+ const picker=actor.getByRole('dialog',{name:'Servant Assault: choose a Bone Servant'});
+ const attack=actor.getByRole('dialog',{name:'Servant Assault: choose an Enemy'});
+ try{
+  const before=await read(actor);
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:'Servant Assault · 1',exact:true}).click();
+  await picker.getByRole('button',{name:'Support origin'}).filter({hasText:'2 / 2 Health'}).click();
+  await expect(attack).toBeVisible();
+  await finish(actor,'Mordren');
+  await peer.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Mordren);
+  await expect(attack).toBeHidden();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  expect(await actor.evaluate(()=>supportPackets.filter(row=>row.data?.result?.cardId==='H014-005'))).toEqual([]);
  }finally{await room.close()}
 });

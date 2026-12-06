@@ -51,30 +51,41 @@ function install(){
   const scouting=window.ascPartyResourceExtras1058,offer=scouting?.enemyScoutsOffer(g,pending);
   if(offer){
    if(busy)return {pending:true};
-   if(boundRoom()&&(!online()||pending.roomAuthority3305!==true||offer.owner!==mpRole)){
-    log('Reconnect as the searching Hero before choosing the Enemy Scouts draw.');return {pending:true};
+   const room=boundRoom()?mpRoom:null,hero=controlledHero();
+   if(hero!==offer.owner||room&&(!online()||pending.roomAuthority3305!==true||offer.owner!==mpRole)){
+    log(room?'Reconnect as the searching Hero before choosing the Enemy Scouts draw.':
+     'Return to the searching Hero before choosing the Enemy Scouts draw.');return {pending:true};
    }
    if(pending.truePaths33621?.chosen===null){
     log('Choose which True Paths roll to keep before settling Enemy Scouts.');return {pending:true};
    }
-   const options=[null,...offer.heroes];
-   const answer=prompt('Enemy Scouts — one Hero may draw 1 Hero card before setup.\n'+
-    options.map((hero,index)=>`${index+1}. ${hero?heroDisplayName(hero):'Decline the draw'}`).join('\n'),'1');
-   if(answer===null)return {pending:true};
-   const index=Number(answer)-1;
-   if(!Number.isInteger(index)||index<0||index>=options.length){log('Choose one listed Hero or decline.');return {pending:true}}
-   const recipient=options[index];
+   if(!window.ascGameChoice)return {pending:true};
+   const game=g,round=g.round,phase=g.phase,original=pending,serial=pending.encounterSerial33621;
+   const cardId=pending.card?.id,socket=room?mpSocket:null;
+   const current=()=>g===game&&g.round===round&&g.phase===phase&&controlledHero()===hero&&
+    (boundRoom()?mpRoom:null)===room&&!!pEnc&&pEnc.card?.id===cardId&&pEnc.encounterSerial33621===serial&&
+    pEnc.enemyScouts1061?.owner===hero&&(room?online()&&mpSocket===socket&&mpRole===hero&&
+     pEnc.roomAuthority3305===true&&pEnc.roomHero3300===hero:pEnc===original);
    busy=true;
    try{
-    if(online()){
-     const ack=await window.ascExplorationCommand33615(scouting.enemyScoutsOp,{
-      encounterSerial33621:pending.encounterSerial33621,recipient},true);
+    const picked=await window.ascGameChoice.choose({title:'Enemy Scouts',
+     message:'One Hero may draw 1 Hero card before setup.',
+     options:[...offer.heroes.map(id=>({id,label:heroDisplayName(id)})),{id:'decline',label:'Decline the draw'}]});
+    if(picked===null||!current()||pEnc.truePaths33621?.chosen===null)return {pending:true};
+    const latest=scouting.enemyScoutsOffer(g,pEnc);
+    if(!latest||latest.severity!==offer.severity||latest.count!==offer.count||
+       picked!=='decline'&&!latest.heroes.includes(picked))return {pending:true};
+    const recipient=picked==='decline'?null:picked;
+    pending=pEnc;
+    if(room){
+     const ack=await window.ascExplorationCommand33615(scouting.enemyScoutsOp,{encounterSerial33621:serial,recipient},true);
+     if(!current())return {pending:true};
      if(!ack||ack.rejected){log(ack?.reason||'The room did not save the Enemy Scouts choice.');return {pending:true}}
      applyEncounterAck(ack);
+     if(!current())return {pending:true};
      pending=pEnc;
-     if(!pending)return {pending:true};
     }else{
-     const choice=scouting.chooseEnemyScouts(g,pending,offer.owner,recipient,'solo-enemy-scouts');
+     const choice=scouting.chooseEnemyScouts(g,pending,hero,recipient,'solo-enemy-scouts');
      if(choice.error){log(choice.error);return {pending:true}}
     }
    }finally{busy=false}
@@ -194,8 +205,88 @@ function install(){
  }
  function tileKeyFor(h){const p=heroPos(h);return p&&p.x+','+p.y}
  function destination(args){const x=args[0],y=args[1];if(typeof x==='string'&&x.includes(','))return x;if(x&&typeof x==='object'&&Number.isFinite(Number(x.x))&&Number.isFinite(Number(x.y)))return x.x+','+x.y;if(Number.isFinite(Number(x))&&Number.isFinite(Number(y)))return x+','+y;return null}
- for(const name of ['move','moveLyra','moveSeraphine','runtimeHeroMove']){const orig=window[name];if(typeof orig!=='function')continue;window[name]=function(){const h=name==='moveLyra'?'Lyra':name==='moveSeraphine'?'Seraphine':controlledHero(),to=destination(arguments),from=tileKeyFor(h);if(!to||!from||!R.tax(g,from,to).cost)return orig.apply(this,arguments);const entry={};if(g.tiles[to]?.id==='L043'){const raw=prompt('Foggy Meadow: 1. Gain Hidden\n2. Gain +1 Armor','1');if(raw===null||!['1','2'].includes(raw))return;entry.fog=raw==='1'?'Hidden':'Armor'}const thorne=heroPos('Thorne');if(partyHeroes().includes('Thorne')&&!heroDefeated('Thorne')&&thorne&&thorne.x+','+thorne.y===to&&g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)entry.wildGrowth=confirm('Wild Growth: gain Regenerating?');return hazardAction('MOVE_ENCOUNTER_HAZARD',{tileKey:to,entryChoices:{[h]:entry}},h).then(async result=>{if(result?.moved){await window.ascHealingSummons33627?.resolvePassives?.(h);if(result.entryReceipt)await window.ascHealingSummons33627?.processEntry?.(result.entryReceipt)}return result})}}
- function hazardUI(){try{const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;let panel=document.getElementById('encounterHazards1070');if(!panel){panel=document.createElement('div');panel.id='encounterHazards1070';host.appendChild(panel)}const h=controlledHero(),k=tileKeyFor(h),tokens=R.hazardsAt(g,k);panel.replaceChildren();for(const t of tokens){const line=document.createElement('div');const fire=t.kind==='cart-fire';line.textContent=fire?'Burning Cart Fire Token ':((t.kind==='cave-in'?'Cave-In':t.kind==='fracture'?'Fracture':'Flooded Passage')+' — movement +1 Action ');if(t.kind!=='flood-exit'){const clear=document.createElement('button');clear.textContent=fire?'Extinguish Fire Token (1 Action)':'Clear (1 Action)';clear.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&(!online()||h!==mpRole);clear.onclick=()=>{let reward;const row=g.encounterHazards1070?.[t.receipt];if(row?.source==='EN052'&&row.tokens.length===1){const raw=prompt('All Fractures cleared: 1. Gain 20 Gold\n2. Gain a Stone material','1');if(raw===null)return;if(raw!=='1'&&raw!=='2')return;reward=raw==='2'?'stone':'gold'}hazardAction('CLEAR_ENCOUNTER_HAZARD',{tokenId:t.id,reward},h)};line.appendChild(clear)}panel.appendChild(line)}panel.hidden=!tokens.length}catch(e){console.warn('Encounter hazard UI',e)}}
+ let choosingHazard=false;
+ async function chooseHazardOptions(current,choose){
+  if(choosingHazard||busy||!current())return null;
+  choosingHazard=true;
+  const controller=new AbortController();
+  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+  try{
+   const result=await choose(controller.signal);
+   return current()&&!controller.signal.aborted?result:null;
+  }finally{clearInterval(monitor);controller.abort();choosingHazard=false}
+ }
+ async function moveThroughHazard(h,from,to){
+  const current=encounterChoiceCurrent(()=>tileKeyFor(h)===from&&g.phase==='Hero Phase'&&R.tax(g,from,to).cost>0);
+  const entry=await chooseHazardOptions(current,async signal=>{
+   const chosen={};
+   if(g.tiles[to]?.id==='L043'){
+    chosen.fog=await window.ascGameChoice.choose({title:'Foggy Meadow',message:'Choose a Hidden Movement benefit.',
+     options:[{id:'Hidden',label:'Gain Hidden'},{id:'Armor',label:'Gain +1 Armor'}],signal});
+    if(!chosen.fog||!current())return null;
+   }
+   const thorne=heroPos('Thorne');
+   if(partyHeroes().includes('Thorne')&&!heroDefeated('Thorne')&&thorne&&thorne.x+','+thorne.y===to&&
+      g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)
+    chosen.wildGrowth=await window.ascGameChoice.confirm({title:'Wild Growth',acceptLabel:'Gain Regenerating',declineLabel:'Decline Wild Growth',signal});
+   return chosen;
+  });
+  if(!entry||!current())return;
+  const result=await hazardAction('MOVE_ENCOUNTER_HAZARD',{tileKey:to,entryChoices:{[h]:entry}},h);
+  if(result?.moved){
+   await window.ascHealingSummons33627?.resolvePassives?.(h);
+   if(result.entryReceipt)await window.ascHealingSummons33627?.processEntry?.(result.entryReceipt);
+  }
+  return result;
+ }
+ for(const name of ['move','moveLyra','moveSeraphine','runtimeHeroMove']){
+  const orig=window[name];if(typeof orig!=='function')continue;
+  window[name]=function(){
+   const h=name==='moveLyra'?'Lyra':name==='moveSeraphine'?'Seraphine':controlledHero();
+   const to=destination(arguments),from=tileKeyFor(h);
+   if(!to||!from||!R.tax(g,from,to).cost)return orig.apply(this,arguments);
+   return moveThroughHazard(h,from,to);
+  };
+ }
+ async function clearHazardToken(token,hero,site){
+  const lastFracture=()=>{
+   const row=g.encounterHazards1070?.[token.receipt];
+   return row?.source==='EN052'&&row.tokens.length===1;
+  };
+  const current=encounterChoiceCurrent(()=>tileKeyFor(hero)===site&&g.phase==='Hero Phase'&&
+   R.hazardsAt(g,site).some(option=>option.id===token.id&&option.receipt===token.receipt));
+  if(!current()||choosingHazard||busy)return;
+  let reward;
+  if(lastFracture()){
+   reward=await chooseHazardOptions(current,signal=>window.ascGameChoice.choose({title:'Fractures',
+    message:'Choose the reward for clearing the last Fracture.',
+    options:[{id:'gold',label:'Gain 20 Gold'},{id:'stone',label:'Gain a Stone material'}],signal}));
+   if(!reward||!current()||!lastFracture())return;
+  }
+  return hazardAction('CLEAR_ENCOUNTER_HAZARD',{tokenId:token.id,reward},hero);
+ }
+ function hazardUI(){
+  try{
+   const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;
+   let panel=document.getElementById('encounterHazards1070');
+   if(!panel){panel=document.createElement('div');panel.id='encounterHazards1070';host.appendChild(panel)}
+   const hero=controlledHero(),site=tileKeyFor(hero),tokens=R.hazardsAt(g,site);
+   panel.replaceChildren();
+   for(const token of tokens){
+    const line=document.createElement('div'),fire=token.kind==='cart-fire';
+    line.textContent=fire?'Burning Cart Fire Token ':((token.kind==='cave-in'?'Cave-In':token.kind==='fracture'?'Fracture':'Flooded Passage')+' — movement +1 Action ');
+    if(token.kind!=='flood-exit'){
+     const clear=document.createElement('button');clear.type='button';
+     clear.textContent=fire?'Extinguish Fire Token (1 Action)':'Clear (1 Action)';
+     clear.disabled=busy||choosingHazard||g.phase!=='Hero Phase'||boundRoom()&&(!online()||hero!==mpRole);
+     clear.onclick=()=>clearHazardToken(token,hero,site);
+     line.appendChild(clear);
+    }
+    panel.appendChild(line);
+   }
+   panel.hidden=!tokens.length;
+  }catch(error){console.warn('Encounter hazard UI',error)}
+ }
  function ownerHazardUI(){
   const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;
   let panel=document.querySelector('.hazard-owner-choice1070');

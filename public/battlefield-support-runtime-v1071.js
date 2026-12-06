@@ -6,53 +6,89 @@ if(!R)return;
 let installed=false,pending=false;
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
 function fail(message){log(message);return {error:message}}
-function chooseTotem(options){if(!options.length)return null;if(options.length===1)return options[0];const raw=prompt('Totem Recall: choose an existing Totem within two connections\n'+options.map((p,i)=>String(i+1)+'. '+(g.tiles[p.locationKey]?.name||p.locationKey)).join('\n'));return raw===null?null:options[Number(raw)-1]||null}
-function chooseServant(options,card){
- if(options.length<=1)return options[0]||null;
- const listing=options.map((piece,index)=>`${index+1}. ${g.tiles[piece.locationKey].name} (${piece.hp} / ${piece.maxHp} Health)`);
- const selection=prompt(`${card.name} — choose a Bone Servant\n${listing.join('\n')}`);
- return options[Number(selection)-1]||null;
+function readyToPlay(h){
+ return g&&h===controlledHero()&&mpCanControl(h)&&!heroDefeated(h)&&g.phase==='Hero Phase'&&!g.campaign?.downtime&&!pLoc&&!pEnc&&!pSearch;
 }
-async function play(card,h){
- if(pending||!g||h!==controlledHero()||!mpCanControl(h)||heroDefeated(h)||g.phase!=='Hero Phase'||g.campaign?.downtime||pLoc||pEnc||pSearch)return fail('Play this card during your own living Hero’s turn without a pending prompt.');
- if(remote()){const t=ascRoomTurn33618.state();if(!mpConnected()||!mpJoinReady||t?.turnHero!==h||t.resolving||t.passed?.[h])return fail('Start your own Hero’s room turn first.')}
- const args={cardUid:card.uid};
- if(card.id==='H016-014'){const options=R.recallOptions(g);if(!options.length)return fail('There is no Spirit Totem within two connections to recall.');const pick=chooseTotem(options);if(!pick)return {cancelled:true};args.pieceId=pick.id}
+function ownsTurn(h){
+ if(!remote())return !g.passedHeroes32521?.[h];
+ const turn=ascRoomTurn33618.state();
+ return mpConnected()&&mpJoinReady&&turn?.turnHero===h&&!turn.resolving&&!turn.passed?.[h];
+}
+function choices(card,h){
+ const game=g,room=remote()?mpRoom:null,round=g.round,actions=heroActionCount(h),
+  turn=window.ascStatusRules33627.activationToken(g,h),controller=new AbortController();
+ const current=()=>g===game&&(remote()?mpRoom:null)===room&&g.round===round&&readyToPlay(h)&&ownsTurn(h)&&
+  heroActionCount(h)===actions&&window.ascStatusRules33627.activationToken(g,h)===turn&&
+  (h==='Aldric'?g.heroHand:runtimeHeroState(h)?.hand)?.some(held=>held.uid===card.uid&&held.id===card.id);
+ async function choose(rows,title,format){
+  if(!current()||!rows.length)return null;
+  if(rows.length===1)return rows[0];
+  const options=rows.map((row,id)=>({id,...format(row)}));
+  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+  try{
+   const picked=await window.ascGameChoice.choose({title,options,cancelLabel:'Cancel',signal:controller.signal});
+   return current()&&picked!==null?rows[picked]??null:null;
+  }finally{clearInterval(monitor)}
+ }
+ return {current,choose};
+}
+const pieceLabel=piece=>({label:g.tiles[piece.locationKey]?.name||piece.locationKey,
+ description:Number.isFinite(piece.hp)?`${piece.hp} / ${piece.maxHp} Health`:null});
+const enemyLabel=(enemy,locationKey)=>({label:enemy.name,
+ description:`${g.tiles[locationKey]?.name||locationKey} · ${enemy.hp} Health`});
+async function chooseTargets(card,args,choose){
+ const rules=globalThis.ascMechanicsRules33621;
+ if(card.id==='H016-014'){
+  const options=R.recallOptions(g);
+  if(!options.length)return fail('There is no Spirit Totem within two connections to recall.');
+  const pick=await choose(options,'Totem Recall: choose a Spirit Totem',pieceLabel);
+  if(!pick)return {cancelled:true};
+  args.pieceId=pick.id;
+ }
  if(card.id==='H014-014'){
-  const options=globalThis.ascMechanicsRules33621.graveRecallOptions(g);
+  const options=rules.graveRecallOptions(g);
   if(!options.length)return fail('No Bone Servant within 2 legal connections can be recalled.');
-  const piece=chooseServant(options,card);
+  const piece=await choose(options,`${card.name}: choose a Bone Servant`,pieceLabel);
   if(!piece)return {cancelled:true};
   args.pieceId=piece.id;
  }
  if(card.id==='H014-015'||card.id==='H014-011'){
-  const options=globalThis.ascMechanicsRules33621.harvestEssenceOptions(g);
+  const options=rules.harvestEssenceOptions(g);
   if(!options.length)return fail(`${card.name} needs a living Bone Servant.`);
-  const piece=chooseServant(options,card);
+  const piece=await choose(options,`${card.name}: choose a Bone Servant`,pieceLabel);
   if(!piece)return {cancelled:true};
   args.pieceId=piece.id;
  }
  if(card.id==='H014-017'){
-  const options=globalThis.ascMechanicsRules33621.graspingDeadTargets(g);
+  const options=rules.graspingDeadTargets(g);
   if(!options.length)return fail('No visible Enemy is within 2 legal connections.');
-  const listing=options.map(({enemy,locationKey},index)=>`${index+1}. ${enemy.name} at ${g.tiles[locationKey].name||locationKey}`);
-  const pick=options.length===1?options[0]:options[Number(prompt(`Grasping Dead — choose an Enemy\n${listing.join('\n')}`))-1];
+  const pick=await choose(options,'Grasping Dead: choose an Enemy',({enemy,locationKey})=>enemyLabel(enemy,locationKey));
   if(!pick)return {cancelled:true};
   if(remote())args.enemyId=pick.enemy.roomEnemyId3301;else args.localEnemy=pick.enemy;
  }
  if(card.id==='H014-005'){
-  const {servants,enemies}=globalThis.ascMechanicsRules33621.servantAssaultOptions(g);
+  const {servants,enemies}=rules.servantAssaultOptions(g);
   if(!servants.length)return fail('No living Bone Servant is in Mordren’s Location.');
   if(!enemies.length)return fail('No visible Enemy is in the Bone Servant’s Location.');
-  const piece=chooseServant(servants,card);if(!piece)return {cancelled:true};
-  const listing=enemies.map((enemy,index)=>`${index+1}. ${enemy.name} (${enemy.hp} Health)`);
-  const enemy=enemies.length===1?enemies[0]:enemies[Number(prompt(`Servant Assault — choose an Enemy\n${listing.join('\n')}`))-1];
+  const piece=await choose(servants,'Servant Assault: choose a Bone Servant',pieceLabel);
+  if(!piece)return {cancelled:true};
+  const current=rules.servantAssaultOptions(g);
+  if(!current.servants.some(candidate=>candidate.id===piece.id))return {cancelled:true};
+  const enemy=await choose(current.enemies,'Servant Assault: choose an Enemy',row=>enemyLabel(row,piece.locationKey));
   if(!enemy)return {cancelled:true};
   args.pieceId=piece.id;
   if(remote())args.enemyId=enemy.roomEnemyId3301;else args.localEnemy=enemy;
  }
+}
+async function play(card,h){
+ if(pending||!readyToPlay(h))return fail('Play this card during your own living Hero’s turn without a pending prompt.');
+ if(!ownsTurn(h))return fail(remote()?'Start your own Hero’s room turn first.':'This Hero has already passed.');
+ const args={cardUid:card.uid},choice=choices(card,h);
  pending=true;
  try{
+  const unusable=await chooseTargets(card,args,choice.choose);
+  if(unusable)return unusable;
+  if(!choice.current())return {cancelled:true};
   const op=card.id==='H001-008'?R.holdLineOp:h==='Aldric'?'PLAY_UNYIELDING_STAND_1071':
    card.id==='H014-009'?'PLAY_RAISE_BONE_SERVANT_1071':card.id==='H014-014'?'PLAY_GRAVE_RECALL_1071':
    card.id==='H014-011'?'PLAY_SACRIFICIAL_POWER_1061':

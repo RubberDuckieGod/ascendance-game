@@ -89,33 +89,37 @@ function snapshot(game,uid){
   enemies:Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.enemyUid1074,enemy.hp])))};
 }
 const local=(page,uid)=>page.evaluate(({snapshot,uid})=>(0,eval)('('+snapshot+')')(g,uid),{snapshot:snapshot.toString(),uid});
-function selectTargets(page,follow){
+function watchTargetPrompts(page){
  const prompts=[];
  page.on('dialog',dialog=>{
-  const message=dialog.message();
-  if(/Arcane Missile.*(?:choose another|second|1 damage)/i.test(message)){
-   prompts.push(message);
-   if(dialog.type()==='confirm')return follow?dialog.accept():dialog.dismiss();
-   return dialog.accept(follow?'1':'0');
-  }
-  const primary=message.split('\n').find(line=>/^\s*\d+\. .*Missile protected primary/i.test(line));
-  return dialog.type()==='prompt'?dialog.accept(primary?.match(/^\s*(\d+)/)?.[1]||'1'):dialog.dismiss();
+  if(/Arcane Missile.*choose/i.test(dialog.message()))prompts.push(dialog.message());
+  return dialog.dismiss();
  });
  return prompts;
+}
+async function selectTargets(page,arcane,follow=true){
+ const primary=page.getByRole('dialog',{name:'Arcane Missile: choose an Enemy'});
+ await primary.getByRole('button',{name:'Missile protected primary',exact:true}).click();
+ const secondary=page.getByRole('dialog',{name:'Arcane Missile: choose a different Enemy for 1 damage'});
+ if(!arcane){await expect(secondary).toHaveCount(0);return}
+ const target=secondary.getByRole('button',{name:'Missile second target',exact:true});
+ await expect(target).toBeVisible();
+ await expect(secondary.getByRole('button',{name:'Missile protected primary',exact:true})).toHaveCount(0);
+ await (follow?target:secondary.getByRole('button',{name:'Skip secondary damage',exact:true})).click();
 }
 
 for(const follow of [false,true])test(`EQ007 Arcane Missile solo ${follow?'credits Vaelis for the lethal follow-on':'can decline its only eligible follow-on'}`,async({page})=>{
  test.setTimeout(45000);
  await open(page);
- const prompts=selectTargets(page,follow),{uid}=await page.evaluate(seed,false),before=await local(page,uid);
+ const prompts=watchTargetPrompts(page),{uid}=await page.evaluate(seed,false),before=await local(page,uid);
  expect(before).toMatchObject({hp:5,actions:3,weapon:'EQ007',kills:0,blood:[],drain:null,held:true,discard:0,
   enemies:{'missile-primary':20,'missile-secondary':1}});
  await page.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Missile/}).click();
+ await selectTargets(page,true,follow);
  await expect.poll(()=>local(page,uid)).toMatchObject({hp:follow?6:5,actions:2,weapon:'EQ007',kills:Number(follow),held:false,discard:1,
   enemies:follow?{'missile-primary':20}:before.enemies});
  const after=await local(page,uid);
- expect(prompts).toHaveLength(1);
- expect(prompts[0]).toContain('Missile second target');
+ expect(prompts).toEqual([]);
  if(follow){
   expect(after.enemies).toEqual({'missile-primary':20});
   expect(after.drain).toEqual(expect.any(String));
@@ -141,7 +145,7 @@ for(const [online,arcane,encounterWeapon] of [[false,false],[true,false],[true,t
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
  try{
-  const prompts=selectTargets(owner,arcane);
+  const prompts=watchTargetPrompts(owner);
   owner.on('websocket',socket=>{
    for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
     let packet;try{packet=JSON.parse(String(payload))}catch(_){return;}
@@ -160,12 +164,13 @@ for(const [online,arcane,encounterWeapon] of [[false,false],[true,false],[true,t
   expect(await freeMissileState(owner,uid)).toEqual({actions:3,discount:null,receipt:null,hand:spareUid?[uid,spareUid]:[uid],discard:0,mark:null,ember:1,health:[20,20]});
   await expect(free).toHaveCount(encounter?2:1);
   await free.first().click();
+  await selectTargets(owner,arcane);
   await expect.poll(()=>freeMissileState(owner,uid)).toMatchObject({actions:3,discount:encounter??1,hand:spareUid?[spareUid]:[],
    discard:1,mark:{round:1,enemyUid:'missile-primary'},ember:1});
   const after=await freeMissileState(owner,uid);
   expect(after.health[0]).toBeLessThan(19);
   expect(after.health[1]).toBe(arcane?19:20);
-  expect(prompts).toHaveLength(Number(arcane));
+  expect(prompts).toEqual([]);
   if(peer){
    const cast=wire.find(packet=>packet.direction==='framesent'&&packet.data?.weaponAttack33621?.arcaneMissile1061);
    expect(cast).toBeDefined();
@@ -196,7 +201,7 @@ test('EQ007 Arcane Missile commits two exact ordered room events and credits the
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
  try{
-  const prompts=selectTargets(owner,true),peerPrompts=[];
+  const prompts=watchTargetPrompts(owner),peerPrompts=[];
   peer.on('dialog',dialog=>{peerPrompts.push(dialog.message());return dialog.dismiss()});
   owner.on('websocket',socket=>{
    for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
@@ -216,6 +221,7 @@ test('EQ007 Arcane Missile commits two exact ordered room events and credits the
   const primaryId=targets['missile-primary'],secondaryId=targets['missile-secondary'];
   expect(primaryId).toEqual(expect.any(String));expect(secondaryId).toEqual(expect.any(String));
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Missile/}).click();
+  await selectTargets(owner,true);
   await expect.poll(()=>wire.find(packet=>packet.direction==='framesent'&&packet.data?.weaponAttack33621?.arcaneMissile1061)).toBeTruthy();
   const command=wire.find(packet=>packet.direction==='framesent'&&packet.data?.weaponAttack33621?.arcaneMissile1061).data;
   await expect.poll(()=>wire.find(packet=>packet.direction==='framereceived'&&packet.data?.id===command.id&&
@@ -241,7 +247,7 @@ test('EQ007 Arcane Missile commits two exact ordered room events and credits the
   await expect.poll(()=>local(peer,uid)).toEqual(expected);
   const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
   expect(snapshot(saved,uid)).toEqual(expected);
-  expect(prompts).toHaveLength(1);
+  expect(prompts).toEqual([]);
   expect(peerPrompts).toEqual([]);
   await open(owner);await join(owner,room,'Vaelis');
   await expect.poll(()=>local(owner,uid)).toEqual(expected);

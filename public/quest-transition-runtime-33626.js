@@ -6,6 +6,7 @@
  const snapshots=new Set(['STATE','ROOM_STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','HERO_STATE','COMBAT_STATE','RESOURCE_STATE','EXPLORATION_STATE','PHASE_STATE','TURN_STATE','DOWNTIME_STATE','TURN_COMMAND_ACK','TURN_COMMAND_REJECTED','HERO_COMMAND_ACK','HERO_COMMAND_REJECTED','COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','RESOURCE_COMMAND_ACK','RESOURCE_COMMAND_REJECTED','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED','MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED','DOWNTIME_COMMAND_ACK','DOWNTIME_COMMAND_REJECTED']);
  let installed=false,preparing=false,applying=false,pending=null,recoveryError=null,retryTimer=null,lastResult=null,lastTransitionEpoch=0;
  let retreatPending=null,finaleRequest=null,failedResolutionDepth=0;
+ let setupChoice=null;
  const finales={
   Q024:{name:'Veiled Crown',type:'Q024_VEILED_CROWN_CHOICE',key:'c2CrownOutcome',ready:'veiledCrownReady',finish:'finishVeiledCrown'},
   Q036:{name:'Mountain Heart',type:'Q036_MOUNTAIN_HEART_CHOICE',key:'c3MountainHeartChoice',ready:'mountainHeartReady',finish:'finishMountainHeart'},
@@ -54,6 +55,58 @@
   const result=window.ascQuestTransitionRules33626.applyShardSetup(before,g,quest);
   if(result.error)log(result.error);else logShardStart(result);
  }
+ function masterworkSetupEquipment(quest){
+  if(roomMode()||!g?.partyHeroes?.includes('Mira')||!window.ascHeroRuntime3362?.chooseMasterworkSlot)return null;
+  const rules=window.ascMasterwork1066;
+  if(!rules?.unlocked(g))return null;
+  const carry=window.ascQuestTransitionRules33626.canonicalResources(g,quest);
+  const equipped=carry.values?.equipped;
+  return rules?.equipment({equipped}).length?equipped.Mira:null;
+ }
+ function openingChoiceScope(quest){
+  const c=g?.campaign,role=roomMode()?mpRole:controlledHero();
+  const host=roomMode()?window.ascendancePartyLobby32759?.().players?.find(player=>player.hero===role):null;
+  return JSON.stringify([roomMode()?mpRoom:null,role,host?.isHost,remote(),roomMode()?mpJoinReady:null,
+   c?.instanceId32537,c?.activeEvent,c?.currentQuest,c?.day,c?.downtime,epoch(),g?.round,g?.phase,g?.partyHeroes,
+   !!pLoc,!!pSearch,!!pEnc,window.ascRoomTurn33618?.state?.()?.resolving,
+   c?.factionReputation3342?.spiritCourt,c?.factionReputation3342?.beaconOrder,
+   c?.repPerks3360?.quest?.[quest]?.startPerks3360,g?.xp?.Seraphine,g?.levels?.Seraphine,c?.heroFates?.Seraphine?.status,
+   g?.equipped?.Mira,g?.xp?.Mira,c?.heroFates?.Mira?.status]);
+ }
+ function chooseOpeningSetup(quest,start){
+  const rules=window.ascQuestTransitionRules33626,options=rules.setupDecisionOptions(g,quest),masterwork=masterworkSetupEquipment(quest);
+  if(options.error||!masterwork&&!options.spiritCourt&&options.sanctifiedVanguard.length<2)return false;
+  const controller=new AbortController(),{signal}=controller,scope=openingChoiceScope(quest);
+  const request={quest};setupChoice=request;
+  const current=()=>setupChoice===request&&!signal.aborted&&!!g&&rules.available(g,quest)&&openingChoiceScope(quest)===scope;
+  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+  void (async()=>{
+   const choices={};
+   try{
+    if(options.spiritCourt){
+     choices.spiritCourt=await window.ascGameChoice.choose({title:'Spirit Court Exalted',message:'Choose the opening blessing.',
+      options:[{id:'Guarded',label:'Begin Guarded'},{id:'Inspired',label:'Begin Inspired'}],cancelLabel:null,signal});
+     if(!choices.spiritCourt||!current())return;
+    }
+    const targets=rules.setupDecisionOptions(g,quest,choices).sanctifiedVanguard;
+    if(targets?.length>1){
+     choices.sanctifiedVanguard=await window.ascGameChoice.choose({title:'Sanctified Vanguard',message:'Choose another Hero to gain Guarded.',
+      options:targets.map(hero=>({id:hero,label:heroDisplayName(hero)})),cancelLabel:'Decline the ally blessing',signal});
+    }
+    if(!current())return;
+    if(masterwork){
+     choices.masterworkSlot=await window.ascHeroRuntime3362.chooseMasterworkSlot(masterwork,{required:true,signal});
+     if(!choices.masterworkSlot||!current()||JSON.stringify(masterworkSetupEquipment(quest))!==JSON.stringify(masterwork))return;
+    }
+    setupChoice=null;start(choices);
+   }catch(error){log(`Quest not started: ${error.message}`)}
+   finally{
+    clearInterval(monitor);controller.abort();
+    if(setupChoice===request){setupChoice=null;window.render?.()}
+   }
+  })();
+  return true;
+ }
  function normalizeSetup(before,quest,choices={}){
   const rules=window.ascQuestTransitionRules33626,carry=rules.canonicalResources(before,quest);
   if(carry.error)throw new Error(carry.error);
@@ -84,7 +137,7 @@
    }finally{if(source)seraphineTrigger--}
   };
   try{
-   window.ascHeroRuntime3362?.questStart?.({reuseChoices:true});
+   window.ascHeroRuntime3362?.questStart?.({reuseChoices:true,masterworkSlot:choices.masterworkSlot});
    const first=partyHeroes()[0],guardedBefore=first&&heroHasCondition(first,'Guarded');
    let benefits=rules.applySetupBenefits(before,g,quest,choices);
    if(benefits.error==='Choose the Spirit Court Exalted opening blessing.'){
@@ -95,7 +148,11 @@
    logShardStart(benefits);
    if(benefits.factionBlessing==='Guarded'&&first&&!guardedBefore){
     const body=searchHeroState(first);body.conditions=body.conditions.filter(n=>n!=='Guarded');
-    addHeroCondition(first,'Guarded');
+    const priorPrompt=window.prompt;
+    if(Object.hasOwn(choices,'sanctifiedVanguard'))window.prompt=function(text){
+     return String(text).startsWith('Sanctified Vanguard:')?null:priorPrompt.apply(this,arguments);
+    };
+    try{addHeroCondition(first,'Guarded')}finally{window.prompt=priorPrompt}
    }
   }finally{window.addHeroCondition=addBefore}
   const propagation=rules.applySetupPropagation(before,g,quest,choices);if(propagation.error)throw new Error(propagation.error);
@@ -126,12 +183,12 @@
  }
  function localPointers(){return {pLoc,skipLoc,pEnc,pSearch,skipSearch,selected}}
  function restorePointers(saved){pLoc=saved.pLoc;skipLoc=saved.skipLoc;pEnc=saved.pEnc;pSearch=saved.pSearch;skipSearch=saved.skipSearch;selected=saved.selected}
- function prepare(delegate,quest,args){
+ function prepare(delegate,quest,args,choices={}){
   const original=g,pointers=localPointers(),oldRender=window.render,oldSchedule=window.mpScheduleState,oldSend=window.mpSend,oldApplying=window.ascApplyingRoom33621,oldMpApplying=mpApplying;
   preparing=true;window.ascApplyingRoom33621=true;mpApplying=true;g=clone(original);
   window.render=()=>{};window.mpScheduleState=()=>{};window.mpSend=()=>false;
   try{
-   const choices={},out=runSetup(delegate,window,args,choices);
+   const out=runSetup(delegate,window,args,choices);
    if(out&&typeof out.then==='function')throw new Error('Quest setup did not finish before its transaction was prepared.');
    if(g?.campaign?.currentQuest!==quest||g.campaign.downtime)throw new Error('That Quest could not be started.');
    normalizeSetup(original,quest,choices);
@@ -160,7 +217,10 @@
   const blocked=view.p.validatePreparation(g,hero,'DT01',token);
   if(blocked)return {error:blocked};
   if(!r.quests.includes(quest)||!view.q.available(g,quest))return {error:'Choose an available Reconnaissance Quest.'};
-  const setup=prepare(reconDelegate,quest,[quest]).game,setupId=reconId();
+  // The private inspection saves only tiles and deck order. Apply the real
+  // opening blessing when its Quest begins.
+  const previewChoices=view.q.setupDecisionOptions(g,quest).spiritCourt?{spiritCourt:'Inspired'}:{};
+  const setup=prepare(reconDelegate,quest,[quest],previewChoices).game,setupId=reconId();
   const result=r.inspect(g,hero,{token,quest},localReconAuthority(setup,setupId));
   if(!result.error)g.campaign[r.key].privateSetup={setupId,...(quest==='Q001'?{}:{tiles:clone(setup.tiles)}),pool:clone(setup.pool)};
   return result;
@@ -231,11 +291,11 @@
   const layout=box.querySelector('.downtimeBox');
   if(layout?.lastElementChild)layout.lastElementChild.before(panel);else box.appendChild(panel);
  }
- function beginLocalRecon(delegate,qid,args){
+ function beginLocalRecon(delegate,qid,args,choices){
   const before=g,r=window.ascMasterworksRecon1061,record=before.campaign[r.key],saved=record.privateSetup;
   if(!saved)throw new Error('The reserved Quest setup is unavailable.');
   if(!record.order)throw new Error('Confirm the Reconnaissance order before beginning its Quest.');
-  const prepared=prepare(delegate,qid,args);
+  const prepared=prepare(delegate,qid,args,choices);
   if(qid!=='Q001')prepared.game.tiles=clone(saved.tiles);
   prepared.game.pool=clone(saved.pool);
   const result=r.consume(before,prepared.game,localReconAuthority(prepared.game,saved.setupId));
@@ -343,8 +403,8 @@
   return true;
  }
  function startWrapper(delegate){
-  const wrapper=function(qid){/* QUEST_TRANSITION_33626 */
-   if(preparing)return delegate.apply(this,arguments);
+  function start(qid,args,choices){
+   if(preparing)return delegate.apply(this,args);
    if(window.ascQuestTransitionRules33626?.deadlineSpent(g)){log('Final Campaign Day spent. Advance the World Event before starting another Quest.');window.render?.();return false}
    if(window.ascWorldEventChain33627?.pending?.()){log('Wait for the room to confirm World Event advancement before beginning a Quest.');window.render?.();return false}
    const campaign=g?.campaign,rules=window.ascQuestTransitionRules33626;
@@ -352,7 +412,7 @@
    if(rules.ironhavenChapterExit(g)&&!opening){log('Only a completed Mountain Heart victory can continue to Q037.');window.render?.();return false}
    if(opening&&(pLoc||pSearch||pEnc)){log('Resolve the current prompt before continuing.');window.render?.();return false}
    if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
-    const before=clone(g),out=runSetup(delegate,this,arguments,{});
+    const before=clone(g),out=runSetup(delegate,this,args,{});
     window.ascHotfix1067.preserveHiddenTrail(before,g);
     if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
     retryShardStart(before,qid);
@@ -361,19 +421,20 @@
    // Failed-Quest cleanup already belongs to the authenticated round worker's
    // atomic result. Keep that established path, including its room epoch.
    if(remote()&&window.ascRoomPhaseWorker33625?.executing?.()&&g?.campaign?.downtime&&g.campaign.lastQuestOutcome?.outcome==='Failed'&&g.campaign.lastQuestOutcome.quest===qid){
-    const before=clone(g),out=delegate.apply(this,arguments);
+    const before=clone(g),out=delegate.apply(this,args);
     window.ascHotfix1067.preserveHiddenTrail(before,g);
     if(before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
     retryShardStart(before,qid);
     return out;
    }
-   if(pending||recoveryError){pendingUi();return false}
+   if(pending||recoveryError||setupChoice){pendingUi();return false}
    if(!remote()){
     if((opening||optedIn(g))&&roomMode()){log('Reconnect to the room before beginning another Quest.');window.render?.();return false}
-    const before=clone(g),choices={};
+    if(!choices&&rules.available(g,qid)&&chooseOpeningSetup(qid,selected=>start.call(this,qid,args,selected)))return false;
+    const before=clone(g);choices??={};
     if(opening){
      try{
-      const prepared=prepare(delegate,qid,arguments);
+      const prepared=prepare(delegate,qid,args,choices);
       const checked=rules.validate(before,prepared,{quest:qid,fromQuest:before.campaign.currentQuest});
       if(checked.error)throw new Error(checked.error);
       window.applySerializedGameState(prepared);mpLastSent='';window.mpScheduleState?.();return true;
@@ -383,11 +444,11 @@
      const carry=window.ascQuestTransitionRules33626.canonicalResources(before,qid);
      if(carry.error){log(carry.error);window.render?.();return false}
      if(window.ascMasterworksRecon1061?.publicState(before)?.quest===qid){
-      try{return beginLocalRecon(delegate,qid,arguments)}
+      try{return beginLocalRecon(delegate,qid,args,choices)}
       catch(error){log(`Quest not started: ${error.message}`);window.render?.();return false}
      }
     }
-    const out=runSetup(delegate,this,arguments,choices);
+    const out=runSetup(delegate,this,args,choices);
     if(g?.campaign?.currentQuest===qid&&!g.campaign.downtime&&window.ascQuestTransitionRules33626?.available(before,qid)){
      if(optedIn(before)&&window.ascMasterworksRecon1061)delete g.campaign[window.ascMasterworksRecon1061.key];
      normalizeSetup(before,qid,choices);window.render?.();
@@ -402,15 +463,16 @@
     log('Finish the current Quest and proceed to Downtime before starting another Quest.');window.render?.();return false;
    }
    if(!window.ascQuestTransitionRules33626.available(g,qid)){log('That Quest is not available in the current World Event.');window.render?.();return false}
+   if(!choices&&chooseOpeningSetup(qid,selected=>start.call(this,qid,args,selected)))return false;
    const command={id:`${mpRoom}-${mpRole}-QUEST-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`,baseRevision:Number(mpRoomRevision||0),fromQuest:g.campaign.currentQuest,quest:qid};
-   try{command.state=prepare(delegate,qid,arguments)}catch(error){log(`Quest not started: ${error.message}`);window.render?.();return false}
+   try{command.state=prepare(delegate,qid,args,choices||{})}catch(error){log(`Quest not started: ${error.message}`);window.render?.();return false}
    const checked=window.ascQuestTransitionRules33626.validate(g,command.state,command);
    if(checked.error){log(`Quest not started: ${checked.error}`);window.render?.();return false}
    command.state=checked.state;pending={id:command.id,quest:qid,fromQuest:command.fromQuest,command:clone(command),room:mpRoom,attempts:0,lastSent:0,started:Date.now()};lastResult=null;
    diag('QUEST_TRANSITION_SENT_33626',{id:command.id,quest:qid,fromQuest:command.fromQuest,baseRevision:command.baseRevision});
    sendPending();retryTimer=setTimeout(retryPending,250);pendingUi();return true;
-  };
-  return wrapper;
+  }
+  return function(qid){/* QUEST_TRANSITION_33626 */return start.call(this,qid,[...arguments],null)};
  }
  let wrappedStart=null;
  function installStart(){if(window.startCampaignQuest!==wrappedStart){reconDelegate=window.startCampaignQuest;wrappedStart=startWrapper(reconDelegate);window.startCampaignQuest=wrappedStart}}
@@ -549,7 +611,7 @@
    return receiveBefore.apply(this,arguments);
   };
  }
- window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),
+ window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:setupChoice?{quest:setupChoice.quest,choosing:true}:null,result:()=>clone(lastResult),
   chooseVeiledCrown:choice=>chooseFinale('Q024',choice),veiledCrownPending:()=>finalePending('Q024'),
   chooseMountainHeart:choice=>chooseFinale('Q036',choice),mountainHeartPending:()=>finalePending('Q036'),
   chooseHollowBloom:choice=>chooseFinale('Q048',choice),hollowBloomPending:()=>finalePending('Q048'),

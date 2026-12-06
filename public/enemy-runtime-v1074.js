@@ -632,7 +632,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
   ...(roomRotCloud?{holdTheLineDamage:(effect,context)=>effect.ability==='E069.RotCloud'&&context.rotCloudDefeat?{pending:true}:null}:{}),
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
@@ -1372,7 +1372,10 @@ async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack,{
      actions:Number(S.body(game,hero).actions)}});
    approved=(await wait).holdTheLine;
    if(!approved||G()!==game)continue;
-  }else if(!confirm(`Hold the Line — spend 1 saved Action to redirect ${en.name}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}?`))continue;
+  }else if(!await confirmEnemyReaction1074('Hold the Line',
+   `Redirect ${en.name}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}.`,
+   'Redirect Attack · 1 Action'))continue;
+  if(G()!==game)return null;
   const receipt=rules.accept(game,hero,loss);
   if(!receipt||approved&&JSON.stringify(receipt)!==JSON.stringify(approved))throw Error('Hold the Line could not settle its approved Reaction.');
   log(`Hold the Line — ${heroDisplayName(hero)} spends 1 Action and becomes the target instead of ${heroDisplayName(victim)}.`);
@@ -1407,7 +1410,10 @@ async function q010BallistaRedirect1061(game,index,victim,die,armor){
     q010BallistaHoldTheLine1061:{...proof,actions:offered.beforeActions}});
    approved=(await wait).holdTheLine;
    if(!approved||G()!==game)continue;
-  }else if(!confirm(`Hold the Line — spend 1 saved Action to redirect Fortress Gate Ballista ${offered.ballista}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}?`))continue;
+  }else if(!await confirmEnemyReaction1074('Hold the Line',
+   `Redirect Fortress Gate Ballista ${offered.ballista}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}.`,
+   'Redirect Attack · 1 Action'))continue;
+  if(G()!==game)return null;
   const settled=rules.ballistaAccept(game,hero,proof);
   if(!settled||approved&&JSON.stringify(settled)!==JSON.stringify(approved))throw Error('Hold the Line could not settle the approved Fortress Gate Ballista Attack.');
   log(`Hold the Line — ${heroDisplayName(hero)} spends 1 Action to take the Fortress Gate Ballista Attack.`);
@@ -1494,12 +1500,18 @@ async function namedHoldTheLine1061(game,en,effect,damageOptions,resonantTollCho
      route:route?.token===phaseTxnId?route.keys:undefined,actions:Number(S.body(game,hero).actions),damage:effect.amount}});
    approval=(await wait).holdTheLine;
    if(!approval||G()!==game)continue;
-  }else if(!confirm(holdTheLineNamedPrompt1061(rules,hero,effect)))continue;
+  }else if(!await confirmEnemyReaction1074('Hold the Line',
+   `${heroDisplayName(hero)} can take ${rules.directRule(effect).name} instead of ${heroDisplayName(effect.targetId)}.`,
+   'Redirect effect · 1 Action'))continue;
+  if(G()!==game)return null;
   const result=rules.directAccept(game,hero,effect,damageOptions);
   if(!result||approval&&JSON.stringify(result.receipt)!==JSON.stringify(approval))throw Error(`Hold the Line could not settle ${rules.directRule(effect).name}.`);
   logHoldTheLineNamed1061(hero,effect);return result.effect;
  }
  return null;
+}
+function confirmEnemyReaction1074(title,message,acceptLabel,signal){
+ return window.ascGameChoice.confirm({title,message,acceptLabel,declineLabel:'Decline Reaction',signal});
 }
 async function arcaneBarrierChoice1061(game,en,defender){
  const rule=window.ascArcaneBarrier1061,offer=rule?.offer(game,defender);
@@ -1517,7 +1529,9 @@ async function arcaneBarrierChoice1061(game,en,defender){
   const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'arcaneBarrier1061',{stage:'offer',...proof});
   if(answer.optionId!=='barrier'||!answer.arcaneBarrier1061)return null;
   witness.choiceId=answer.arcaneBarrier1061.choiceId;
- }else if(!confirm(`${en.name} targets ${heroDisplayName(defender)} in Vaelis’s Location.\n\nPlay Arcane Barrier for ${offer.cost===0?'0 Actions':'1 Action'}?`))return null;
+ }else if(!await confirmEnemyReaction1074('Arcane Barrier',
+  `${en.name} targets ${heroDisplayName(defender)} in Vaelis’s Location.`,
+  `Play Arcane Barrier (${offer.cost===0?'0 Actions':'1 Action'})`))return null;
  if(G()!==game||!rule.play(game,defender,offer.cardUid,{log}))throw Error('Vaelis’s Arcane Barrier is no longer available.');
  return witness;
 }
@@ -1569,7 +1583,8 @@ async function resolveSoulShield1061(game,en,offer,witness,phaseTxnId){
   approved=answer.soulShield1061;choiceId=answer.id;
   if(!approved)return damage;
  }
- else if(!confirm(`${en.name} would damage Veyra. Play Soul Shield for 1 Action to prevent up to ${offer.reduction} damage?`))return damage;
+ else if(!await confirmEnemyReaction1074('Soul Shield',`${en.name} would damage Veyra.`,
+  `Prevent up to ${offer.reduction} damage (1 Action)`))return damage;
  if(G()!==game)throw Error('The room changed before Soul Shield could resolve.');
  const spent=rule.play(game,en,approved||offer);
  if(!spent)throw Error('Soul Shield could not settle the approved damage and physical card.');
@@ -1649,7 +1664,8 @@ async function playDodgeRoll1061(game,attacker,proof,request,phaseTxnId){
   if(receipt.cardUid!==proof.cardUid||receipt.enemyId!==proof.enemyId||receipt.hitId!==proof.hitId)
    throw Error('The approved Dodge Roll belongs to another Attack.');
   choiceId=approved.id;
- }else if(!confirm(`${attacker} targets Rowan.\n\nPlay Dodge Roll for 0 Actions?`))return null;
+ }else if(!await confirmEnemyReaction1074('Dodge Roll',`${attacker} targets Rowan.`,
+  'Play Dodge Roll (0 Actions)'))return null;
  if(G()!==game)throw Error('The room changed before Dodge Roll could resolve.');
  const effect=rule.play(game,proof);
  if(!effect)throw Error('The approved Dodge Roll could not resolve.');
@@ -1779,7 +1795,8 @@ async function approveTemporalStasis1061(current,loss,effect){
    ...(effect?{effect}:{}),...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})});
   approved=answer.temporalStasis1061;
   if(!approved)return null;
- }else if(!confirm(`${heroDisplayName(target)} would be defeated.\n\nPlay Temporal Stasis for ${plan.cost} Action${plan.cost===1?'':'s'}?`))return null;
+ }else if(!await confirmEnemyReaction1074('Temporal Stasis',`${heroDisplayName(target)} would be defeated.`,
+  `Play Temporal Stasis (${plan.cost} Action${plan.cost===1?'':'s'})`))return null;
  if(G()!==game)throw Error('The room changed before Temporal Stasis could resolve.');
  return hit=>{
   const caster=S.body(game,rule.hero),card=caster.hand.find(card=>card.uid===plan.cardUid);
@@ -2010,7 +2027,9 @@ async function legendaryBastionRetaliation1061(game,en,hero,{before,after,p}){
   if(!accepted||G()!==game)return;
  }
  const plan=rules.plan(game,hero,sourceId,hit);
- const strike=accepted?!!accepted.attack:!!plan&&confirm(`Legendary Bastion: ${heroDisplayName(hero)} may make a free Basic Attack against ${en.name}.`);
+ const strike=accepted?!!accepted.attack:!!plan&&await confirmEnemyReaction1074('Legendary Bastion',
+  `${heroDisplayName(hero)} may make a free Basic Attack against ${en.name}.`,'Retaliate · Free Basic Attack');
+ if(G()!==game)return;
  const result=rules.resolve(game,hero,sourceId,hit,strike,{log,allowDragonfire:!accepted||!!accepted.attack?.dragonfire,credit:target=>{
   if(typeof recordKill32521==='function')recordKill32521(hero,target,'Legendary Bastion');
   else window.creditKill3259?.(hero,target,'Legendary Bastion');
@@ -2112,9 +2131,9 @@ async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
   targetId=approved.optionId==='decline'?null:approved.optionId;
  }else if(targets.length===1)targetId=targets[0].id;
  else if(targets.length){
-  const answer=prompt('Rage Beyond Death — choose an Enemy for a free Basic Attack\n'+
-   targets.map(({name,hp},index)=>`${index+1}. ${name} (${hp} HP)`).join('\n'));
-  targetId=targets[Number(answer)-1]?.id;
+  targetId=await window.ascGameChoice.choose({title:'Rage Beyond Death',message:'Choose an Enemy for the free Basic Attack.',
+   options:targets.map(({id,name,hp})=>({id,label:`${name} (${hp} Health)`})),cancelLabel:'Skip the free Basic Attack'});
+  if(G()!==game)return;
  }
  let receipt;
  settle(()=>{
@@ -2150,7 +2169,9 @@ async function offerDuelistRapierRiposte1061(game,en,attack){
   const answer=await roomEquipmentDamage(hero,phaseTxnId,'duelistRapierRiposte1061',evidence);
   expected=answer.riposte;
   if(answer.optionId!=='riposte'||!expected||G()!==game)return;
- }else if(!confirm(`Duelist's Rapier — Riposte Master: spend 1 Action for a Basic Attack against ${en.name}?`))return;
+ }else if(!await confirmEnemyReaction1074('Riposte Master',
+  `Duelist’s Rapier lets ${heroDisplayName(hero)} make a Basic Attack against ${en.name}.`,'Riposte Master (1 Action)'))return;
+ if(G()!==game)return;
  let result;
  damageDepth++;
  try{result=W.duelistRapierRiposte(game,hero,en,spend,options({immediate}))}finally{damageDepth--}
@@ -2207,7 +2228,7 @@ async function offerMaleficEcho(enemy,status){
  const payment=gear.apprenticeWeapon(gg,hero)?gear.reactionPayment(gg,hero,card):null;
  const cost=payment?.cost??card.cost;
  if(num(actor.actions)-num(actor.attackOnlyActions)<cost)return false;
- const prompt=`${enemy.name} removed ${status}. Play Malefic Echo for ${cost} Action${cost===1?'':'s'} to reapply it for the current activation?`;
+ const description=`${enemy.name} removed ${status}. Malefic Echo can reapply it for the current activation.`;
  let receiptId;
  if(online()){
   const phaseTxnId=equipmentPhaseId();if(!phaseTxnId||!enemy.roomEnemyId3301)return false;
@@ -2221,7 +2242,8 @@ async function offerMaleficEcho(enemy,status){
   if(answer.optionId!=='echo')return false;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Malefic Echo must use its approved Apprentice equipment payment.');
- }else if(!confirm(prompt))return false;
+ }else if(!await confirmEnemyReaction1074('Malefic Echo',description,
+  `Reapply ${status} (${cost} Action${cost===1?'':'s'})`))return false;
  if(G()!==gg||!W.find(gg,enemy,false)||S.has(enemy,status)||!actor.hand.some(held=>held.uid===card.uid)||
     !spendExtraReaction(hero,card,payment))return false;
  addCond(enemy,status);
@@ -2311,7 +2333,8 @@ async function automaticCountermeasure(en,route){
    ...offer,route,enemyHp:Number(en.hp),heroHp:Number(caster.hp),
   });
   if(approved.optionId!=='countermeasure')return;
- }else if(!confirm(`${en.name} enters Mira’s Location.\n\nPlay Automatic Countermeasure without spending an Action?`))return;
+ }else if(!await confirmEnemyReaction1074('Automatic Countermeasure',`${en.name} enters Mira’s Location.`,
+  'Play Automatic Countermeasure (0 Actions)'))return;
  if(G()!==game)return;
  let result;
  damageDepth++;
@@ -2353,10 +2376,12 @@ async function damagedEnemyTidalPull(game,enemy,hero,damage,sourceId){
  }
  if(sourceId)(game[rules.phaseProofField]??={})[sourceId]=receipt;
 }
-function localForcedCountermeasure(game,enemy,{entryId,sourceHero,from,to}){
+async function localForcedCountermeasure(game,enemy,{entryId,sourceHero,from,to}){
  const rule=window.ascAutomaticCountermeasure1061;
  if(!rule?.recordForced(game,enemy,{entryId,sourceHero,from,to}))return;
- const accept=confirm(`${enemy.name} enters Mira’s Location.\n\nPlay Automatic Countermeasure without spending an Action?`);
+ const accept=await confirmEnemyReaction1074('Automatic Countermeasure',`${enemy.name} enters Mira’s Location.`,
+  'Play Automatic Countermeasure (0 Actions)');
+ if(G()!==game||rule.pendingForced(game)?.entryId!==entryId)return true;
  let result;
  damageDepth++;
  try{result=rule.resolveForced(game,rule.hero,{entryId,accept},options());}finally{damageDepth--;}
@@ -3144,7 +3169,10 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  if(!reaction.room){
   const localMaul=maul?.weapon(game,'Aldric')&&!boundObjectiveRoom();
   const localVampiric=!boundObjectiveRoom()&&W.vampiricSwordCopy(game,'Aldric');
-  if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
+  if(await confirmEnemyReaction1074('Brace counterattack',
+   `The Attack dealt ${heroHpBefore-heroHpAfter} damage. Aldric can make an immediate Basic Attack against ${en.name}.`,
+   'Make basic Attack')){
+   if(G()!==game||!W.find(game,en,false))return;
    if(ballista&&handles(en)){fireBraceArcaneBallista1061(game,en,reaction.card,ballista);return;}
    if(localMaul||localVampiric||channel||starter)braceStrike={enemy:en,receipt:null,card:reaction.card,vampiric:localVampiric};
    try{aldricCardAttack(en,'Brace counterattack')}finally{if(localMaul||localVampiric||channel||starter)braceStrike=null}
@@ -3304,7 +3332,8 @@ async function postDamageCounter1061(en,hero,hit){
   if(answer.optionId!=='counter')return;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Static Reprisal must use its approved Apprentice equipment payment.');
- }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+cost+' Action'+(cost===1?'':'s')+'?'))return;
+ }else if(!await confirmEnemyReaction1074(rule.label,
+  `${en.name} dealt ${dealt} damage.`,`Use ${rule.label} (${cost} Action${cost===1?'':'s'})`))return;
  if(!canAttack()||!canPay())return;
  const location=W.find(game,en),ballista=riposte&&weapons?.arcaneBallistaPlan(game,hero,{tileKey:location.key,basic:true});
  const frame=ballista&&{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Force',
@@ -3431,22 +3460,53 @@ function timeStopOfferFor1061(hero){
  const game=G(),offer=game?.runicTimeStopOffer1061;
  return online()&&hero==='Vaelis'&&mpRole===hero&&game?.phase==='Hero Phase'&&offer?.round===game.round?offer:null;
 }
-let wardPlacementPending=false;
+let entryCardChoice1061=null;
+function beginEntryCardChoice1061(game,hero,card){
+ if(entryCardChoice1061||!game||!card?.uid||!window.ascGameChoice)return null;
+ const round=game.round,scope=W.scope(game),origin=W.key(S.position(game,hero)),turn=S.activationToken(game,hero);
+ const mode=mpMode,room=mpRoom,remote=boundObjectiveRoom();
+ const body=S.body(game,hero),actions=body?.actions,attackOnly=body?.attackOnlyActions;
+ const current=()=>{
+  const owner=S.body(game,hero);
+  return G()===game&&game.phase==='Hero Phase'&&game.round===round&&W.scope(game)===scope&&!game.campaign?.downtime&&!game.campaign?.campaignEnded&&
+   controlledHero()===hero&&mpMode===mode&&mpRoom===room&&!game.passedHeroes32521?.[hero]&&num(owner?.hp)>0&&!S.actionError(owner)&&
+   owner.actions===actions&&owner.attackOnlyActions===attackOnly&&W.key(S.position(game,hero))===origin&&S.activationToken(game,hero)===turn&&
+   !window.busy()&&cardHand(hero).some(held=>held.uid===card.uid&&held.id===card.id)&&
+   (!remote||online()&&mpJoinReady&&window.ascRoomTurn33618?.canTakeNormalAction(hero)===true);
+ };
+ if(!current())return null;
+ const controller=new AbortController();
+ entryCardChoice1061=controller;
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ return {current,signal:controller.signal,release(){
+  clearInterval(monitor);controller.abort();
+  if(entryCardChoice1061===controller)entryCardChoice1061=null;
+ }};
+}
 async function playArcaneWard1061(card){
  const rules=window.ascArcaneWard1061,game=G(),hero=rules.hero;
- if(wardPlacementPending||busy())return false;
- const locations=rules.locations(game);
- if(!locations.length)return false;
- const choice=prompt('Arcane Ward: choose a revealed Location\n'+locations.map((location,index)=>`${index+1}. ${location.name}`).join('\n'));
- const tile=locations[Number(choice)-1];
- if(!tile||G()!==game)return false;
- const offer=timeStopOfferFor1061(hero);
- const free=offer?{offerId:offer.id,cardId:card.id,cardUid:card.uid}:null;
- const localTimeStop=!boundObjectiveRoom()&&window.isTimeStopFreeCard32525?.(card)===true;
- wardPlacementPending=true;
- try{return await window.ascMechanics33621.command(rules.op,{tileKey:tile.key,cardUid:card.uid,
-  ...(free?{runicTimeStop1061:free}:{}),...(localTimeStop?{localTimeStop:true}:{})},hero)}
- finally{wardPlacementPending=false;render()}
+ const inquiry=beginEntryCardChoice1061(game,hero,card);
+ if(!inquiry)return false;
+ try{
+  const locations=rules.locations(game);
+  if(!locations.length)return false;
+  const tiles=new Map(locations.map(({key})=>[key,game.tiles[key]]));
+  const offer=timeStopOfferFor1061(hero);
+  const free=offer?{offerId:offer.id,cardId:card.id,cardUid:card.uid}:null;
+  // The solo Time Stop wrapper lends this exact card before its synchronous caller returns.
+  const localTimeStop=!boundObjectiveRoom()&&window.isTimeStopFreeCard32525?.(card)===true;
+  const timeStop=localTimeStop?game.timeStop32525:null;
+  const cost=free||localTimeStop?0:rules.actionCost(game);
+  const tileKey=await window.ascGameChoice.choose({title:'Arcane Ward',
+   message:`Choose a revealed Location · ${cost} Action${cost===1?'':'s'}.`,
+   options:locations.map(location=>({id:location.key,label:location.name})),signal:inquiry.signal});
+  if(!tileKey||!inquiry.current()||!tiles.has(tileKey)||tiles.get(tileKey)!==game.tiles[tileKey]||
+     !rules.locations(game).some(location=>location.key===tileKey)||timeStopOfferFor1061(hero)?.id!==offer?.id||
+     localTimeStop&&(game.timeStop32525!==timeStop||timeStop?.round!==game.round)||
+     !free&&!localTimeStop&&rules.actionCost(game)!==cost)return false;
+  return await window.ascMechanics33621.command(rules.op,{tileKey,cardUid:card.uid,
+   ...(free?{runicTimeStop1061:free}:{}),...(localTimeStop?{localTimeStop:true}:{})},hero);
+ }finally{inquiry.release();render()}
 }
 function timeStopFreeCard1061(hero,card){
  return timeStopPlay1061?.game===G()&&timeStopPlay1061?.cardUid===card?.uid&&hero==='Vaelis';
@@ -3969,10 +4029,12 @@ function renderMaulChoice(){
       const ward=resolveArcaneWard1061(G(),unit,offer.from,result.tileKey);
       if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(G(),'Vaelis',unit,{log});
      }
-     if(result?.moved&&unit?.hp>0&&!localForcedCountermeasure(G(),unit,
+     const game=G();
+     if(result?.moved&&unit?.hp>0&&!await localForcedCountermeasure(game,unit,
       {entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
       await commandTheFallen(unit,[offer.from,result.tileKey],offer.id);
-     window.ascLucienStorm1061?.finishIfNoTarget(G(),offer.hero);
+     if(G()!==game)return;
+     window.ascLucienStorm1061?.finishIfNoTarget(game,offer.hero);
      if(result?.moved)log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
     }
    }finally{settlingMaulChoice=false;render()}
@@ -4011,8 +4073,9 @@ function renderTidalPull(){
        const ward=resolveArcaneWard1061(game,target,offer.from,result.tileKey);
        if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(game,'Vaelis',target,{log});
       }
-      if(target?.hp>0&&!localForcedCountermeasure(game,target,{entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
+      if(target?.hp>0&&!await localForcedCountermeasure(game,target,{entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
        await commandTheFallen(target,[offer.from,result.tileKey],offer.id);
+      if(G()!==game)return;
       log(`Tidal Pull: ${target?.name||'the Enemy'} moves to ${game.tiles[result.tileKey].name}.`);
      }
     }
@@ -4172,31 +4235,52 @@ function syncCoordinatedStrike1061(){
  });
 }
 async function playHeroicCharge1061(card){
- const game=G();
- if(game.phase!=='Hero Phase'||controlledHero()!=='Aldric'||window.busy()||num(game.actions)-num(game.attackOnlyActions)<Charge.cost(game))return;
- if(boundObjectiveRoom()&&!online()){log('Reconnect to play Heroic Charge.');return}
- const destinations=Charge.destinations(game);
- if(!destinations.length){log('Heroic Charge needs an open connected Location.');return}
- const choice=Number(prompt('Heroic Charge: choose a connected Location\n'+
-  destinations.map((edge,index)=>`${index+1}. ${game.tiles[edge.key].name}`).join('\n')))-1;
- const destination=destinations[choice]?.key;
- if(!destination)return;
- const allies=[];
- for(const ally of Charge.alliesAtOrigin(game)){
-  if(allies.length===2)break;
-  if(confirm(`Heroic Charge: choose ${ally} for the charge?`))allies.push(ally);
- }
- const request={cardUid:card.uid,allies,destination,sourceHash1074:C.source.sha256};
- if(online())return ascMechanics33621.command(Charge.op,request,'Aldric');
- const entry=(movers,_from,to)=>{
-  const [x,y]=to.split(',').map(Number),tile=game.tiles[to];
-  window.ascHealingSummonsRules33627.entryPassives(game,movers,to,{}, {log},'Aldric');
-  for(const hero of movers)triggerFirstVisitIfEligible(tile,x,y,hero);
- };
- const result=Charge.start(game,'Aldric',{...request,id:crypto.randomUUID()},{turnHero:'Aldric',entry,log});
- if(result.error){log(result.error);return result}
- render();mpScheduleState();
- return result;
+ const game=G(),hero=Charge.hero;
+ if(boundObjectiveRoom()&&!online()){log('Reconnect to play Heroic Charge.');return false}
+ const inquiry=beginEntryCardChoice1061(game,hero,card);
+ if(!inquiry)return false;
+ try{
+  const price=Charge.cost(game);
+  if(num(game.actions)-num(game.attackOnlyActions)<price)return false;
+  const destinations=Charge.destinations(game);
+  if(!destinations.length){log('Heroic Charge needs an open connected Location.');return false}
+  const tiles=new Map(destinations.map(({key})=>[key,game.tiles[key]]));
+  const destination=await window.ascGameChoice.choose({title:'Heroic Charge: Choose a destination',
+   message:'Choose an open connected Location.',signal:inquiry.signal,
+   options:destinations.map(({key})=>({id:key,label:game.tiles[key].name||game.tiles[key].id}))});
+  const current=()=>inquiry.current()&&Charge.cost(game)===price&&tiles.get(destination)===game.tiles[destination]&&
+   Charge.destinations(game).some(edge=>edge.key===destination);
+  if(!destination||!current())return false;
+  const allies=[];
+  const available=()=>Charge.alliesAtOrigin(game).filter(ally=>!allies.includes(ally));
+  while(allies.length<2){
+   const candidates=available();
+   if(!candidates.length)break;
+   const selection=await window.ascGameChoice.choose({title:'Heroic Charge: Choose allies',
+    message:allies.length?`${heroDisplayName(allies[0])} will charge with Aldric. You may add one ally.`:'You may bring up to two allied Heroes.',
+    options:[...candidates.map(ally=>({id:ally,label:heroDisplayName(ally)})),
+     {id:'continue',label:allies.length?'Charge with selected allies':'Charge without allies'}],signal:inquiry.signal});
+   if(!selection||!current())return false;
+   if(selection==='continue')break;
+   if(!candidates.includes(selection)||!available().includes(selection))return false;
+   allies.push(selection);
+  }
+  if(!current())return false;
+  // Entry passives keep the established party order after both selections.
+  const movers=Charge.alliesAtOrigin(game).filter(ally=>allies.includes(ally));
+  if(movers.length!==allies.length)return false;
+  const request={cardUid:card.uid,allies:movers,destination,sourceHash1074:C.source.sha256};
+  if(online())return await ascMechanics33621.command(Charge.op,request,hero);
+  const entry=(movers,_from,to)=>{
+   const [x,y]=to.split(',').map(Number),tile=game.tiles[to];
+   window.ascHealingSummonsRules33627.entryPassives(game,movers,to,{}, {log},hero);
+   for(const mover of movers)triggerFirstVisitIfEligible(tile,x,y,mover);
+  };
+  const result=Charge.start(game,hero,{...request,id:crypto.randomUUID()},{turnHero:hero,entry,log});
+  if(result.error){log(result.error);return result}
+  render();mpScheduleState();
+  return result;
+ }finally{inquiry.release()}
 }
 function heroicChargeAttack1061(record,enemy){
  const prior=heroicChargeBasicActor;
@@ -4709,9 +4793,17 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
     'EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability);
   let answer;
   if(reaction)answer=await showEnemyReactionChoice(data);
-  else if(data.lyraStage)answer=lyraReactionDialog1061(data);
-  else if(data.maleficEcho1061)answer={optionId:confirm(data.prompt)?'echo':'decline'};
-  else if(data.tooAngryToFall1061)answer={optionId:confirm(data.prompt)?'survive':'decline'};
+  else if(data.lyraStage)answer=await lyraReactionDialog1061(data,{signal:controller.signal});
+  else if(data.maleficEcho1061){
+   const reapply=data.options.find(option=>option.id==='echo');
+   if(!reapply)return;
+   const accepted=await confirmEnemyReaction1074('Malefic Echo',data.prompt,reapply.label,controller.signal);
+   answer={optionId:accepted?'echo':'decline'};
+  }
+  else if(data.tooAngryToFall1061){
+   const play=await confirmEnemyReaction1074('Too Angry to Fall',data.prompt,'Play Too Angry to Fall',controller.signal);
+   answer={optionId:play?'survive':'decline'};
+  }
   else answer=await chooseEnemyOption1074(data,{signal:controller.signal});
   if(!answer||controller.signal.aborted||mpRoom!==room)return;
   choiceAnswers.set(data.id,answer);
@@ -5116,11 +5208,34 @@ function install(){
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
  const busy0=window.busy;
  window.busy=function(){return busy0.apply(this,arguments)||!!timeShiftHolder1061(G())};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderArchmageEcho1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
+}
+async function choosePaidCardMovement1061(game,rules,card,choices,inquiry,getContext){
+ const hero=rules.hero,picker=window.ascGameChoice,signal=inquiry.signal;
+ const selectedKey=await picker.choose({title:`${card.name}: Choose a destination`,message:'Choose a connected revealed Location.',signal,
+  options:choices.map(row=>({id:row.key,label:row.t.name,description:row.cost?`+${row.cost} Action${row.cost===1?'':'s'} for movement`:undefined}))});
+ const selected=choices.find(row=>row.key===selectedKey);
+ const current=()=>selected&&!signal.aborted&&inquiry.current()&&rules.moves(game,hero,card.uid,getContext()).some(row=>
+  row.key===selectedKey&&row.t===selected.t&&row.cost===selected.cost);
+ if(!current())return null;
+ const entry={},tile=selected.t;
+ const fogApplies=()=>tile.id==='L043'&&tile.hiddenMovementByHero33627?.[hero]!==game.round;
+ const growthApplies=()=>S.body(game,'Thorne')?.hp>0&&W.key(S.position(game,'Thorne'))===selectedKey&&
+  game.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==game.round;
+ const needsFog=fogApplies(),canGrow=growthApplies();
+ if(needsFog){
+  entry.fog=await picker.choose({title:'Foggy Meadow',message:'Choose your Hidden Movement benefit.',signal,
+   options:[{id:'Hidden',label:'Gain Hidden'},{id:'Armor',label:'Gain +1 Armor'}]});
+  if(!entry.fog||!current())return null;
+ }
+ if(canGrow)entry.wildGrowth=await picker.confirm({title:'Wild Growth',message:`Give ${heroDisplayName(hero)} Regenerating?`,
+  acceptLabel:'Give Regenerating',declineLabel:'Skip Wild Growth',signal});
+ if(!current()||fogApplies()!==needsFog||growthApplies()!==canGrow)return null;
+ return {cardUid:card.uid,tileKey:selectedKey,entryChoices:{[hero]:entry}};
 }
 let drivingAssaultBusy1061=false;
 function drivingAssaultContext1061(){
@@ -5137,29 +5252,20 @@ function drivingAttackReady1061(enemy,cardUid){
 async function beginDrivingAssault1061(card){
  const game=G(),rules=globalThis.ascAldricDrivingAssault1061,hero='Aldric';
  if(!game||!rules||drivingAssaultBusy1061||boundObjectiveRoom()&&!online()||busy())return false;
- const context=drivingAssaultContext1061(),choices=rules.moves(game,hero,card.uid,context);
+ const choices=rules.moves(game,hero,card.uid,drivingAssaultContext1061());
  if(!choices.length){log('Driving Assault needs 2 Actions, any movement costs, and a connected Location with a visible Enemy.');return false}
- const answer=prompt('Driving Assault — choose a connected Location\n'+
-  choices.map((row,i)=>`${i+1}. ${row.t.name}${row.cost?` (+${row.cost} Actions)`:''}`).join('\n'));
- const selected=answer===null?null:choices[Number(answer)-1];
- if(!selected)return false;
- const entry={},tileKey=selected.key,tile=selected.t;
- if(tile.id==='L043'&&tile.hiddenMovementByHero33627?.[hero]!==game.round){
-  const fog=prompt('Foggy Meadow: choose Hidden Movement benefit\n1. Gain Hidden\n2. Gain +1 Armor');
-  entry.fog=fog==='1'?'Hidden':fog==='2'?'Armor':null;
-  if(!entry.fog)return false;
- }
- if(S.body(game,'Thorne')?.hp>0&&W.key(S.position(game,'Thorne'))===tileKey&&
-    game.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==game.round)entry.wildGrowth=confirm('Wild Growth: give Aldric Regenerating?');
- const request={cardUid:card.uid,tileKey,entryChoices:{[hero]:entry}};
- drivingAssaultBusy1061=true;
+ const inquiry=beginEntryCardChoice1061(game,hero,card);
+ if(!inquiry)return false;
  try{
+  const request=await choosePaidCardMovement1061(game,rules,card,choices,inquiry,drivingAssaultContext1061);
+  if(!request||!inquiry.current())return false;
+  drivingAssaultBusy1061=true;
   const result=online()?await window.ascMechanics33621?.command('DRIVING_ASSAULT_MOVE_1061',request,hero):
-   rules.move(game,hero,request,options({...context,commandId:crypto.randomUUID()}));
+   rules.move(game,hero,request,options({...drivingAssaultContext1061(),commandId:crypto.randomUUID()}));
   if(!result||result.error){if(result?.error&&!boundObjectiveRoom())log(result.error);return false}
   if(!online()){
    const [movement]=result.enemyEntries1074;
-   const [x,y]=movement.fromKey.split(',').map(Number),[tx,ty]=tileKey.split(',').map(Number);
+   const [x,y]=movement.fromKey.split(',').map(Number),[tx,ty]=request.tileKey.split(',').map(Number);
    window.ascPartyResourceEntry1058?.(hero,{x,y},{x:tx,y:ty});
   }
   if(result?.entryReceipt){
@@ -5167,7 +5273,7 @@ async function beginDrivingAssault1061(card){
    await window.ascHealingSummons33627?.processEntry(result.entryReceipt);
   }
   return result;
- }finally{drivingAssaultBusy1061=false;render();mpScheduleState()}
+ }finally{inquiry.release();drivingAssaultBusy1061=false;render();mpScheduleState()}
 }
 async function chooseDrivingAssault1061(tileKey){
  const game=G(),rules=globalThis.ascAldricDrivingAssault1061,stage=rules?.current(game);
@@ -5182,7 +5288,8 @@ async function chooseDrivingAssault1061(tileKey){
    if(result?.error)log(result.error);
    else{
     const entry=result.forcedEnemyEntry,enemy=entry&&W.find(game,entry.enemyId,false)?.en;
-    if(enemy?.hp>0)localForcedCountermeasure(game,enemy,{...entry,entryId:stage.id,sourceHero:'Aldric'});
+    if(enemy?.hp>0)await localForcedCountermeasure(game,enemy,{...entry,entryId:stage.id,sourceHero:'Aldric'});
+    if(G()!==game)return false;
     await drain();
    }
   }
@@ -5207,10 +5314,10 @@ function renderDrivingAssault1061(){
  if(stage.stage==='attack'){
   const targets=rules.targets(game,'Aldric');
   if(!targets.length){button('Finish Driving Assault',()=>chooseDrivingAssault1061(null));return}
-  button('Choose Driving Assault target',()=>{
-   const target=targets.length===1?targets[0]:targets[Number(prompt('Driving Assault — choose an Enemy here\n'+
-    targets.map((row,i)=>`${i+1}. ${row.en.name} (${row.en.hp} Health)`).join('\n')))-1];
-   if(target)window.playCard('Driving Assault',target.en,{id:rules.cardId,uid:stage.cardUid,name:'Driving Assault',cost:0});
+  for(const {en} of targets)button(`Attack ${en.name} · ${en.hp} Health`,()=>{
+   const current=rules.current(game,'Aldric');
+   if(G()!==game||current?.id!==stage.id||current.stage!=='attack'||drivingAssaultBusy1061||!drivingAttackReady1061(en,stage.cardUid))return false;
+   return window.playCard('Driving Assault',en,{id:rules.cardId,uid:stage.cardUid,name:'Driving Assault',cost:0});
   });
  }else{
   for(const edge of rules.destinations(game,'Aldric'))button('Move Enemy to '+game.tiles[edge.key].name,()=>chooseDrivingAssault1061(edge.key));
@@ -5219,32 +5326,24 @@ function renderDrivingAssault1061(){
 }
 
 let rampageBusy1061=false,rampagePrompted1061=null,rampageManual1061=null;
+function rampageContext1061(){return {turnHero:online()?window.ascRoomTurn33618?.state()?.turnHero:controlledHero()}}
 async function playGarrukRampage1061(card){
  const game=G(),rules=window.ascGarrukRampage1061,hero='Garruk';
  if(!game||!rules||rampageBusy1061||boundObjectiveRoom()&&!online()||busy())return false;
- const turnHero=online()?window.ascRoomTurn33618?.state()?.turnHero:controlledHero();
- const choices=rules.moves(game,hero,card.uid,{turnHero});
+ const choices=rules.moves(game,hero,card.uid,rampageContext1061());
  if(!choices.length){log('Rampage needs 2 Actions and a connected revealed Location with a visible Enemy.');return false}
- const selection=choices.length===1?choices[0]:choices[Number(prompt('Rampage — choose a connected revealed Location\n'+
-  choices.map((row,n)=>`${n+1}. ${row.t.name}`).join('\n')))-1];
- if(!selection)return false;
- const tileKey=selection.key,t=selection.t,entry={};
- if(t.id==='L043'&&t.hiddenMovementByHero33627?.[hero]!==game.round){
-  const answer=prompt('Foggy Meadow: choose Hidden Movement benefit\n1. Gain Hidden\n2. Gain +1 Armor');
-  entry.fog=answer==='1'?'Hidden':answer==='2'?'Armor':null;
-  if(!entry.fog)return false;
- }
- if(S.body(game,'Thorne')?.hp>0&&W.key(S.position(game,'Thorne'))===tileKey&&
-  game.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==game.round)entry.wildGrowth=confirm('Wild Growth: give Garruk Regenerating?');
- const request={cardUid:card.uid,tileKey,entryChoices:{[hero]:entry}};
- rampageBusy1061=true;
+ const inquiry=beginEntryCardChoice1061(game,hero,card);
+ if(!inquiry)return false;
  try{
+  const request=await choosePaidCardMovement1061(game,rules,card,choices,inquiry,rampageContext1061);
+  if(!request||!inquiry.current())return false;
+  rampageBusy1061=true;
   let result;
   if(online())result=await window.ascMechanics33621?.command('GARRUK_RAMPAGE_MOVE_1061',request,hero);
   else{
-   result=rules.move(game,hero,request,options({turnHero,commandId:crypto.randomUUID()}));
+   result=rules.move(game,hero,request,options({...rampageContext1061(),commandId:crypto.randomUUID()}));
    if(result.error){log(result.error);return false}
-   const [movement]=result.enemyEntries1074,[x,y]=movement.fromKey.split(',').map(Number),[tx,ty]=tileKey.split(',').map(Number);
+   const [movement]=result.enemyEntries1074,[x,y]=movement.fromKey.split(',').map(Number),[tx,ty]=request.tileKey.split(',').map(Number);
    window.ascPartyResourceEntry1058?.(hero,{x,y},{x:tx,y:ty});
   }
   if(result?.error)return false;
@@ -5253,16 +5352,70 @@ async function playGarrukRampage1061(card){
    await window.ascHealingSummons33627?.processEntry(result.entryReceipt);
   }
   return result;
- }finally{rampageBusy1061=false;render();mpScheduleState()}
+ }finally{inquiry.release();rampageBusy1061=false;render();mpScheduleState()}
+}
+function rampageStageReady1061(game,rules){
+ const hero=rules.hero;
+ return G()===game&&controlledHero()===hero&&!busy()&&!rules.eligible(game,hero,rampageContext1061())&&
+  (!boundObjectiveRoom()||online()&&mpJoinReady&&window.ascRoomTurn33618?.canTakeNormalAction(hero)===true);
+}
+async function chooseRampageAttack1061(game,rules,id,stage,hero){
+ const controller=new AbortController(),room=mpRoom,mode=mpMode,hosted=boundObjectiveRoom();
+ const scope=W.scope(game),turn=S.activationToken(game,hero),activation=window.ascRoomTurn33618?.state()?.activationSeq;
+ const paid=rules.current(game,hero),cardUid=paid?.cardUid,tileKey=paid?.tileKey;
+ const current=()=>{
+  const live=G();if(!live)return null;
+  const receipt=rules.current(live,hero);
+  // Room state packets can replace the board while preserving the very same paid attack.
+  if(controller.signal.aborted||!rampageStageReady1061(live,rules)||mpRoom!==room||mpMode!==mode||W.scope(live)!==scope||
+   S.activationToken(live,hero)!==turn||receipt?.id!==id||receipt.stage!==stage||receipt.cardUid!==cardUid||receipt.tileKey!==tileKey||
+   W.key(S.position(live,hero))!==tileKey||
+   (hosted?mpRole!==hero||window.ascRoomTurn33618?.state()?.activationSeq!==activation:live!==game))return null;
+  return live;
+ };
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ try{
+  const offered=current();if(!offered)return;
+  const enemyId=row=>row.en.roomEnemyId3301||row.uid;
+  const targets=rules.targets(offered,hero);
+  const title=stage==='primary'?'Rampage: Choose an Enemy for the +2 Attack':'Rampage: Choose another Enemy for the Basic Attack';
+  const choice=targets.length?await window.ascGameChoice.choose({title,signal:controller.signal,
+   options:targets.map(row=>({id:enemyId(row),label:row.en.name,description:`${row.en.hp} Health`}))}):null;
+  const live=current();if(!live)return;
+  const selected=targets.find(row=>enemyId(row)===choice);
+  const available=rules.targets(live,hero);
+  const reviewed=choice===null?targets.length===0&&available.length===0:
+   selected&&available.some(row=>row.key===selected.key&&enemyId(row)===choice&&(hosted||row.en===selected.en));
+  if(!reviewed){
+   rampageManual1061=`${id}:${stage}`;return;
+  }
+  const request={moveId:id,enemyId:choice};
+  rampageBusy1061=true;
+  if(hosted){
+   const result=await window.ascMechanics33621?.command('GARRUK_RAMPAGE_STRIKE_1061',request,hero);
+   if(result?.error)rampageManual1061=`${id}:${stage}`;
+  }else{
+   let result;
+   damageDepth++;
+   try{result=rules.strike(game,hero,request,options({turnHero:hero,credit:enemy=>window.creditKill3259?.(hero,enemy,'Rampage')}))}
+   finally{damageDepth--;scheduleDrain()}
+   if(result.error){log(result.error);rampageManual1061=`${id}:${stage}`}
+   else if(!rules.current(game,hero)&&!window.ascGarrukTitan1061?.pending(game,hero))window.checkGenericQuestObjective?.();
+  }
+ }finally{
+  clearInterval(monitor);controller.abort();
+  const committed=rampageBusy1061;
+  rampageBusy1061=false;rampagePrompted1061=null;render();
+  if(committed)mpScheduleState();
+ }
 }
 function renderRampage1061(){
  const game=G(),rules=window.ascGarrukRampage1061,hero='Garruk';
- if(!game||!rules||rampageBusy1061||controlledHero()!==hero||boundObjectiveRoom()&&!online()||
-  online()&&window.ascRoomTurn33618?.state()?.turnHero!==hero||busy()||window.ascHealingSummonsRules33627?.hasPending(game,hero))return;
+ if(!game||!rules||rampageBusy1061||!rampageStageReady1061(game,rules))return;
  const stage=rules.current(game,hero),id=stage&&`${stage.id}:${stage.stage}`;
  let resume=document.querySelector('#rampageResume1061');
  if(!id||rampageManual1061!==id)resume?.remove();
- if(!id||rampagePrompted1061===id)return;
+ if(!id||rampagePrompted1061)return;
  if(rampageManual1061===id&&W.wargHunterAttackBlocked(game,hero)){rampageManual1061=null;resume?.remove()}
  if(rampageManual1061===id){
   if(!resume){
@@ -5273,35 +5426,104 @@ function renderRampage1061(){
   return;
  }
  rampagePrompted1061=id;
- queueMicrotask(async()=>{
-  if(game!==G()){rampagePrompted1061=null;renderRampage1061();return}
-  if(rules.current(game,hero)?.stage!==stage.stage)return;
-  const targets=rules.targets(game,hero),label=stage.stage==='primary'?'Rampage — choose an Enemy for the +2 Attack':
-   'Rampage — choose another Enemy for the Basic Attack';
-  const selected=targets.length?targets[Number(prompt(label+'\n'+targets.map((row,n)=>`${n+1}. ${row.en.name} (${row.en.hp} Health)`).join('\n')))-1]:null;
-  if(targets.length&&!selected){rampagePrompted1061=null;rampageManual1061=id;renderRampage1061();return}
-  const request={moveId:stage.id,enemyId:selected?.en?.roomEnemyId3301||selected?.uid||null};
-  rampageBusy1061=true;
-  try{
-   if(online()){
-    const result=await window.ascMechanics33621?.command('GARRUK_RAMPAGE_STRIKE_1061',request,hero);
-    if(result?.error)rampageManual1061=id;
+ const moveId=stage.id,strikeStage=stage.stage;
+ queueMicrotask(()=>{chooseRampageAttack1061(game,rules,moveId,strikeStage,hero).catch(error=>log(error.message))});
+}
+async function chooseGarrukFollowUp1061(game,hero,rules,offer,ability,label){
+ const round=game.round,phase=game.phase,scope=W.scope(game),room=mpRoom,hosted=online();
+ const activation=S.activationToken(game,hero);
+ const current=()=>G()===game&&game.round===round&&game.phase===phase&&W.scope(game)===scope&&
+  mpRoom===room&&online()===hosted&&(!boundObjectiveRoom()||hosted)&&
+  controlledHero()===hero&&S.activationToken(game,hero)===activation&&
+  (!hosted||mpJoinReady&&window.ascRoomTurn33618?.state()?.turnHero===hero)&&
+  !window.ascMaulOfTheMountain1061?.pending(game).length&&rules.pending(game,hero)?.id===offer.id;
+ if(!current())return null;
+ const targets=rules.targets(game);
+ if(!targets.length)return {offerId:offer.id,targetId:null};
+ const controller=new AbortController();
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ try{
+  const targetId=await window.ascGameChoice.choose({title:ability,message:label,
+   options:targets.map(target=>({id:target.id,label:target.name,description:`${target.hp} Health`})),
+   cancelLabel:'Decline extra Attack',signal:controller.signal});
+  if(!current()||controller.signal.aborted)return null;
+  return {offerId:offer.id,targetId};
+ }finally{clearInterval(monitor);controller.abort()}
+}
+let momentumPrompted1061=null;
+function renderRecklessMomentum1061(){
+ const game=G(),rules=window.ascGarrukRecklessMomentum1061,hero=controlledHero(),offer=rules?.pending(game,hero);
+ if(!offer||momentumPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
+    window.ascMaulOfTheMountain1061?.pending(game,hero).length||
+    rules.blockedByRampage(game,hero)||window.ascHealingSummonsRules33627?.hasPending(game,hero))return;
+ momentumPrompted1061=offer.id;
+ queueMicrotask(()=>resolveRecklessMomentum1061(game,rules,offer).catch(error=>log(error.message)));
+}
+async function resolveRecklessMomentum1061(game,rules,offer){
+ const hero=rules.hero,room=mpRoom,mode=mpMode,hosted=boundObjectiveRoom(),controller=new AbortController();
+ const scope=W.scope(game),turn=window.ascRoomTurn33618?.state()?.activationSeq;
+ const current=()=>{
+  const live=G(),row=rules.pending(live,hero);
+  if(!row||controller.signal.aborted||W.scope(live)!==scope||mpRoom!==room||mpMode!==mode||
+     online()!==hosted||controlledHero()!==hero||row.id!==offer.id||row.fromKey!==offer.fromKey||
+     row.activation!==offer.activation||rules.blockedByRampage(live,hero)||
+     (hosted?!mpJoinReady||mpRole!==hero||window.ascRoomTurn33618?.state()?.activationSeq!==turn:live!==game))return null;
+  return live;
+ };
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ let result;
+ try{
+  const opening=current();
+  if(!opening)return;
+  const options=rules.moves(opening,hero);
+  const tileKey=options.length?await window.ascGameChoice.choose({
+   title:'Reckless Momentum',message:'Garruk defeated an Enemy. Choose a connected Location for the free Move.',
+   options:options.map(move=>({id:move.tileKey,label:move.name,
+    ...(move.cost?{description:`${move.cost} additional Action${move.cost===1?'':'s'}`}:{})})),
+   cancelLabel:'Decline free Move',signal:controller.signal,
+  }):null;
+  const live=current();
+  if(!live)return;
+  const choices={};
+  if(tileKey){
+   const entry=window.ascQuickStrike1061.entryOptions(live,hero,tileKey);
+   if(entry.fog){
+    choices.fog=await window.ascGameChoice.choose({title:'Foggy Meadow: Choose a Movement benefit',
+     options:[{id:'Hidden',label:'Gain Hidden'},{id:'Armor',label:'Gain +1 Armor'}],cancelLabel:'Decline free Move',signal:controller.signal});
    }
-   else{
-    let result;
-    damageDepth++;
-    try{result=rules.strike(game,hero,request,options({turnHero:hero,credit:enemy=>window.creditKill3259?.(hero,enemy,'Rampage')}))}
-    finally{damageDepth--;scheduleDrain()}
-    if(result.error){log(result.error);rampageManual1061=id}
-    else if(!rules.current(game,hero)&&!window.ascGarrukTitan1061?.pending(game,hero))window.checkGenericQuestObjective?.();
+   if((!entry.fog||choices.fog)&&entry.wildGrowth&&current()){
+    choices.wildGrowth=await window.ascGameChoice.confirm({title:'Wild Growth: Grant Regenerating?',
+     acceptLabel:'Grant Regenerating',declineLabel:'Skip Regenerating',signal:controller.signal});
    }
-  }finally{rampageBusy1061=false;rampagePrompted1061=null;render();mpScheduleState()}
- });
+   if(!current()||controller.signal.aborted)return;
+   if(entry.fog&&!choices.fog)result={cancelled:true};
+  }
+  const request={offerId:offer.id,tileKey:result?.cancelled?null:tileKey,choices};
+  if(hosted)result=await window.ascMechanics33621.command(rules.op,request,hero);
+  else{
+   const from=offer.fromKey.split(',').map(Number);
+   result=rules.decide(game,hero,request,{log,random:Math.random});
+   if(result.moved&&G()===game){
+    const [x,y]=from,[nx,ny]=tileKey.split(',').map(Number);
+    window.ascPartyResourceEntry1058?.(hero,{x,y},{x:nx,y:ny});
+    await window.ascHealingSummons33627?.resolvePassives?.(hero);
+    if(result.entryReceipt)await window.ascHealingSummons33627?.processEntry?.(result.entryReceipt);
+   }
+  }
+  if(result?.error&&!hosted)log(result.error);
+ }finally{
+  clearInterval(monitor);controller.abort();
+  if(momentumPrompted1061===offer.id)momentumPrompted1061=null;
+  if(result&&!result.error){
+   if(!hosted)window.ascMechanics33621?.localPendingExtra(hero);
+   render();mpScheduleState();
+  }
+ }
 }
 let furyPrompted1061=null;
 function renderRelentlessFury1061(){
  const rules=window.ascGarrukRelentlessFury1061,game=G(),h=controlledHero(),offer=rules?.pending(game,h);
- if(!offer||window.ascMaulOfTheMountain1061?.pending(game).length||furyPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
+ if(!offer||window.ascGarrukRecklessMomentum1061?.pending(game,h)||window.ascMaulOfTheMountain1061?.pending(game).length||furyPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
     online()&&window.ascRoomTurn33618?.state()?.turnHero!==h||
     window.ascHealingSummonsRules33627?.hasPending(game,h))return;
  furyPrompted1061=offer.id;
@@ -5309,9 +5531,9 @@ function renderRelentlessFury1061(){
   if(game!==G()){furyPrompted1061=null;renderRelentlessFury1061();return}
   if(window.ascMaulOfTheMountain1061?.pending(game).length){furyPrompted1061=null;return}
   if(rules.pending(game,h)?.id!==offer.id)return;
-  const targets=rules.targets(game),lines=targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
-  const raw=targets.length?prompt('Relentless Fury — choose a different Enemy here for the free Basic Attack.\n0. Decline\n'+lines.join('\n')):null;
-  const request={offerId:offer.id,targetId:targets[Number(raw)-1]?.id??null};
+  const request=await chooseGarrukFollowUp1061(game,h,rules,offer,'Relentless Fury',
+   'Choose a different Enemy here for the free Basic Attack.');
+  if(!request){if(furyPrompted1061===offer.id)furyPrompted1061=null;return}
   let result;
   if(online())result=await window.ascMechanics33621?.command('GARRUK_RELENTLESS_FURY_1061',request,h);
   else{
@@ -5332,16 +5554,16 @@ function renderTitanFollowUp1061(){
  const titan=window.ascGarrukTitan1061,game=G();
  if(!game)return;
  const offer=titan?.pending(game,controlledHero());
- if(!offer||window.ascMaulOfTheMountain1061?.pending(game).length||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
+ if(!offer||window.ascGarrukRecklessMomentum1061?.pending(game,'Garruk')||window.ascMaulOfTheMountain1061?.pending(game).length||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
     online()&&window.ascRoomTurn33618?.state()?.turnHero!=='Garruk')return;
  titanPrompted1061=offer.id;
  queueMicrotask(async()=>{
   if(game!==G()){titanPrompted1061=null;renderTitanFollowUp1061();return}
   if(window.ascMaulOfTheMountain1061?.pending(game).length){titanPrompted1061=null;return}
   if(titan.pending(game,'Garruk')?.id!==offer.id)return;
-  const targets=titan.targets(game),list=targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
-  const raw=targets.length?prompt('Titan Unbound — choose a different Enemy here for the extra Basic Attack.\n0. Decline\n'+list.join('\n')):null;
-  const request={offerId:offer.id,targetId:targets[Number(raw)-1]?.id??null};
+  const request=await chooseGarrukFollowUp1061(game,'Garruk',titan,offer,'Titan Unbound',
+   'Choose a different Enemy here for the extra Basic Attack.');
+  if(!request){if(titanPrompted1061===offer.id)titanPrompted1061=null;return}
   let result;
   if(online())result=await window.ascMechanics33621?.command('TITAN_UNBOUND_EXTRA_1061',request,'Garruk');
   else{

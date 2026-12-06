@@ -102,16 +102,10 @@ function snapshot(game=g){
   enemies:game.tiles['0,0'].enemies.map(enemy=>({id:enemy.roomEnemyId3301??null,name:enemy.name,hp:enemy.hp,conditions:enemy.conditions||[]}))};
 }
 function watch(page){
- let selection=null;
  const prompts=[],requests=[],responses=[];
  page.on('dialog',dialog=>{
-  if(dialog.type()!=='prompt')return dialog.dismiss();
-  const message=dialog.message();
-  if(!/^(Sacrificial Power|Deathly Touch|Corpse Explosion)/.test(message))return dialog.dismiss();
-  prompts.push(message);
-  const row=selection&&message.split(/\\n|\n/).find(line=>line.includes(selection));
-  const answer=row?.match(/^\s*(\d+)\./)?.[1];
-  return answer?dialog.accept(answer):dialog.dismiss();
+  if(/^(Sacrificial Power|Deathly Touch|Corpse Explosion)/.test(dialog.message()))prompts.push(dialog.message());
+  return dialog.dismiss();
  });
  page.on('websocket',socket=>{
   for(const [direction,record] of [['framesent',requests],['framereceived',responses]])
@@ -125,7 +119,7 @@ function watch(page){
      record.push({type:packet.type,data:packet.data});
    });
  });
- return {prompts,requests,responses,select:value=>{selection=value}};
+ return {prompts,requests,responses};
 }
 async function receipt(wire,type,matches){
  const sent=()=>wire.requests.find(packet=>packet.type===type&&matches(packet.data));
@@ -168,16 +162,19 @@ for(const online of [false,true])for(const prevented of [false,true])test(
   const hand=owner.locator('#runtimeHeroHand');
   const power=hand.getByRole('button',{name:'Sacrificial Power · 1',exact:true});
   const touch=hand.getByRole('button',{name:'Deathly Touch · 1',exact:true});
+  const powerChoice=owner.getByRole('dialog',{name:'Sacrificial Power: choose a Bone Servant'});
+  const touchChoice=owner.getByRole('dialog',{name:'Deathly Touch: choose an Enemy'});
   await expect(power).toHaveCount(2);
   await power.nth(1).click();
-  await expect.poll(()=>wire.prompts.length).toBe(1);
-  expect(wire.prompts[0]).toContain('Mordren’s origin (1 / 2 Health)');
-  expect(wire.prompts[0]).toContain('Remote Servant site (2 / 2 Health)');
+  await expect(powerChoice.getByRole('button',{name:'Mordren’s origin',exact:true})).toContainText('1 / 2 Health');
+  const remoteServant=powerChoice.getByRole('button',{name:'Remote Servant site',exact:true});
+  await expect(remoteServant).toContainText('2 / 2 Health');
+  await powerChoice.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of pages)expect(await read(page)).toEqual(before);
   expect(wire.requests).toEqual([]);
 
-  wire.select('Remote Servant site');
   await power.nth(1).click();
+  await remoteServant.click();
   const expectedSecond={...before,actions:2,hand:[first,touchUid],discard:[second],servants:[local],
    counts:{'0,0':1},retired:[remote.id],power:expect.objectContaining({cardUid:second,token:expect.any(String),scope:expect.any(String)})};
   for(const page of pages)await expect.poll(()=>read(page)).toEqual(expectedSecond);
@@ -203,19 +200,20 @@ for(const online of [false,true])for(const prevented of [false,true])test(
    await expect.poll(()=>read(peer)).toEqual(prepared);
   }else await restoreSolo(owner,prepared);
 
-  wire.select(null);
   await touch.click();
-  await expect.poll(()=>wire.prompts.length).toBe(3);
-  expect(wire.prompts[2]).toContain('Deathly Touch target');
+  const attackTarget=touchChoice.getByRole('button',{name:'Deathly Touch target',exact:true});
+  await expect(attackTarget).toBeVisible();
+  await touchChoice.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of pages)expect(await read(page)).toEqual(prepared);
   const withoutBonus=baseAttack+3-(prevented?20:1),incoming=Math.max(1,withoutBonus+4),damage=prevented?0:incoming;
   if(prevented)expect(incoming).toBe(1);
-  wire.select('Deathly Touch target');
   await touch.click();
+  await attackTarget.click();
   const [target,decoy]=prepared.enemies;
   const settled={...prepared,actions:0,hand:[],discard:[second,first,touchUid],power:null,
    enemies:[{...target,hp:target.hp-damage,conditions:[]},decoy]};
   for(const page of pages)await expect.poll(()=>read(page)).toEqual(settled);
+  expect(wire.prompts).toEqual([]);
   if(peer){
    const cast=await receipt(wire,'COMBAT_COMMAND',command=>command.weaponAttack33621?.mordrenSpell1061?.cardUid===touchUid);
    expect(cast.command.enemyEvents1074).toMatchObject([{enemyId:target.id,incoming,afterDamage:damage,
@@ -250,27 +248,29 @@ for(const online of [false,true])test(
   const hand=owner.locator('#runtimeHeroHand');
   const power=hand.getByRole('button',{name:'Sacrificial Power · 1',exact:true});
   const corpse=hand.getByRole('button',{name:'Corpse Explosion · 2',exact:true});
-  wire.select('Remote Servant site');
   await power.nth(1).click();
+  await owner.getByRole('dialog',{name:'Sacrificial Power: choose a Bone Servant'})
+   .getByRole('button',{name:'Remote Servant site',exact:true}).click();
   const expected={...before,actions:2,hand:[spare,corpseUid],discard:[powerUid],servants:[local],
    counts:{'0,0':1},retired:[remote.id],power:expect.objectContaining({cardUid:powerUid})};
   for(const page of pages)await expect.poll(()=>read(page)).toEqual(expected);
   const prepared=await read(owner),receipts=[];
   if(peer)receipts.push(await receipt(wire,'MECHANICS_COMMAND',command=>command.cardUid===powerUid));
-  wire.select(null);
   await corpse.click();
-  await expect.poll(()=>wire.prompts.length).toBe(2);
-  expect(wire.prompts[1]).toContain('choose the first Attack for Sacrificial Power');
-  expect(wire.prompts[1]).toContain('1. First-listed Raider');
-  expect(wire.prompts[1]).toContain('2. Second-listed Archer');
+  const order=owner.getByRole('dialog',{name:'Corpse Explosion: choose the first Attack for Sacrificial Power'});
+  const archer=order.getByRole('button',{name:'Second-listed Archer',exact:true});
+  await expect(order.getByRole('button',{name:'First-listed Raider',exact:true})).toBeVisible();
+  await expect(archer).toBeVisible();
+  await order.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of pages)expect(await read(page)).toEqual(prepared);
 
-  wire.select('Second-listed Archer');
   await corpse.click();
+  await archer.click();
   const [first,second]=prepared.enemies,ordinary=withoutBonus,boosted=ordinary+4;
   const settled={...prepared,actions:0,hand:[spare],discard:[powerUid,corpseUid],servants:[],counts:{},retired:[remote.id,local.id],
    power:null,enemies:[{...first,hp:first.hp-ordinary},{...second,hp:second.hp-boosted}]};
   for(const page of pages)await expect.poll(()=>read(page)).toEqual(settled);
+  expect(wire.prompts).toEqual([]);
   if(peer){
    const cast=await receipt(wire,'COMBAT_COMMAND',command=>command.weaponAttack33621?.corpseExplosion1061?.cardUid===corpseUid);
    expect(cast.command.weaponAttack33621.corpseExplosion1061).toMatchObject({cardUid:corpseUid,servantId:local.id,locationKey:'0,0'});

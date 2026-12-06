@@ -93,7 +93,7 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   newModules.push(...['catalog','behavior','abilities','hero-attack','markers','world','runtime'].map(name=>`./enemy-${name}-v1074.js?v=1074`),'./mobile-v1074.css?v=1074','./mobile-v1074.js?v=1074');
   newModules.push('./masterworks-downtime-capability-1061.js','./equipment-instances-1061.js','./party-stash-rules-1061.js');
   newModules.push('./search-pack-cache-1061.js','./scattered-debris-1061.js');
-  newModules.push('./game-choice.js','./game-choice.css','./search-forgotten-armory-1061.js');
+  newModules.push('./game-choice.js','./game-choice.css','./search-forgotten-armory-1061.js','./garruk-reckless-momentum-1061.js');
   newModules.push('./apprentice-staff-1061.js','./apprentice-wand-1061.js','./spell-reflection-1061.js','./blink-1061.js');
   await expect.poll(()=>page.evaluate(async({cacheName,urls})=>{const cache=await caches.open(cacheName);return Promise.all(urls.map(async url=>!!await cache.match(url)))},{cacheName:CACHE,urls:newModules})).toEqual(newModules.map(()=>true));
   measurements.cachedEffectModules=newModules;

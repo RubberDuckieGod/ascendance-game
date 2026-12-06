@@ -533,6 +533,12 @@ for(const lethal of [false,true])test(`EQ115 Arc Cannon keeps its chosen differe
  }finally{await room.close()}
 });
 
+async function chooseArcaneMissileTargets(page,primary,secondary){
+ await page.getByRole('dialog',{name:'Arcane Missile: choose an Enemy'}).getByRole('button',{name:primary,exact:true}).click();
+ await page.getByRole('dialog',{name:'Arcane Missile: choose a different Enemy for 1 damage'})
+  .getByRole('button',{name:secondary,exact:true}).click();
+}
+
 test('EQ006 solo Blazing Strike can follow Arcane Missile’s direct second hit',async({page})=>{
  await solo(page,'Vaelis','H004-002',['Vaelis']);
  page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
@@ -547,6 +553,7 @@ test('EQ006 solo Blazing Strike can follow Arcane Missile’s direct second hit'
   render();
  });
  await page.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Missile/}).click();
+ await chooseArcaneMissileTargets(page,'Arcane Missile protected primary','Arcane Missile secondary');
  await expect.poll(()=>page.evaluate(()=>({
   hp:g.tiles['1,0'].enemies.map(enemy=>enemy.hp),
   burning:g.tiles['1,0'].enemies.some(enemy=>ascStatusRules33627.has(enemy,'Burning')),
@@ -582,6 +589,7 @@ test('EQ019 room Arcane Missile wounds the distinct surviving Enemy after the pr
    };
   });
   await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Missile/}).click();
+  await chooseArcaneMissileTargets(actor,'Arcane Missile protected primary','Arcane Missile secondary');
   await expect.poll(()=>peer.evaluate(()=>({
    hp:g.tiles['1,0'].enemies.map(enemy=>enemy.hp),conditions:g.tiles['1,0'].enemies.map(enemy=>enemy.conditions),
    discard:runtimeHeroState('Vaelis').discard.filter(card=>card.uid==='healing-summon-card').length,
@@ -634,6 +642,7 @@ for(const {hero,card,name} of sunhammerSecondaries)test(`EQ115 Sunhammer attribu
    };
   });
   await actor.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(name)}).click();
+  if(missile)await chooseArcaneMissileTargets(actor,'Sunhammer primary','Sunhammer secondary');
   const result=async()=>{
    const game=await summonRoomSave(peer),body=game.heroRuntimeStates[hero];
    return {actions:body.actions,discard:body.discard.filter(card=>card.uid==='healing-summon-card').length,

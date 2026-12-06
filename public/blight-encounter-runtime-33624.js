@@ -8,24 +8,30 @@ const rules=()=>window.ascBlightEncounterRules33624;
 // persisted remote prompt still requires its room after a disconnect.
 const remote=()=>pEnc?.roomAuthority3305===true||(typeof mpMode!=='undefined'&&mpMode==='remote'&&(mpConnected()||document.querySelector('#mpMode')?.value!=='local'));
 let busy=false,installed=false;
-const bystanderWaiters=new Map(),answeredBystanderOffers=new Map();
+const bystanderWaiters=new Map(),answeredBystanderOffers=new Map(),pendingBystanderOffers=new Set();
 function fail(message){log(`Blight Spores: ${message}`);if(typeof showLootNotice==='function')showLootNotice('Blight Spores not resolved',message);return {error:message}}
 function heroOf(p){return p.roomHero3300||p.hero||p.origin?.hero||controlledHero()}
-function cardZones(game,h){if(h==='Aldric')return {hand:game.heroHand||[],discard:game.heroDiscard||[]};if(h==='Lyra')return {hand:game.lyraHand||[],discard:game.lyraDiscard||[]};if(h==='Seraphine')return {hand:game.seraphineHand||[],discard:game.seraphineDiscard||[]};const st=game.heroRuntimeStates?.[h]||game.extraHeroes?.[h];return {hand:st?.hand||[],discard:st?.discard||[]}}
 function body(game,h){return h==='Aldric'?game:h==='Lyra'?game.lyra:h==='Seraphine'?game.seraphine:game.heroRuntimeStates?.[h]||game.extraHeroes?.[h]}
-function choose(p){
- const h=heroOf(p),plan=rules().preview(g,p,{}).plan,choice={};
- if(plan?.cureIgnored)return choice;
- if(plan?.requiresChoice||plan?.band===0){
-  const hand=plan?.hand||cardZones(g,h).hand;
-  if(hand.length){
-   const raw=prompt(`Blight Spores — choose 1 card to discard, or 0 for no effect:\n${hand.map((c,i)=>`${i+1}. ${c.name||c.id}`).join('\n')}`,'1');
-   if(raw===null)return {cancelled:true};
-   const n=Number(raw);if(!Number.isInteger(n)||n<0||n>hand.length)return {error:'Choose a listed card, or 0 for no effect.'};
-   if(n)choice.discardUid=String(hand[n-1].uid||'');else choice.noEffect=true;
-  }else choice.noEffect=true;
- }
- return choice;
+async function chooseBlightDiscard(p){
+ const {plan}=rules().preview(g,p,{});
+ if(!plan||plan.cureIgnored||plan.band!==0)return {};
+ if(!plan.hand.length)return {noEffect:true};
+ const hand=plan.hand.filter(card=>card.uid!=null&&String(card.uid));
+ const copies=new Map(),numbered=new Map();
+ for(const card of hand)copies.set(card.id,(copies.get(card.id)||0)+1);
+ const options=hand.map(card=>{
+  const copy=(numbered.get(card.id)||0)+1,total=copies.get(card.id);
+  numbered.set(card.id,copy);
+  return {id:`discard:${card.uid}`,label:card.name||card.id,
+   description:total>1?`${card.id} · Copy ${copy} of ${total}`:card.id};
+ });
+ options.push({id:'no-effect',label:'Resolve without discarding'});
+ const selected=await window.ascGameChoice.choose({title:'Blight Spores',message:'Choose one card to discard, or resolve without discarding.',
+  options,cancelLabel:'Keep Encounter pending'});
+ if(selected==null)return {cancelled:true};
+ if(selected==='no-effect')return {noEffect:true};
+ const card=hand.find(row=>`discard:${row.uid}`===selected);
+ return card?{discardUid:String(card.uid)}:{error:'Choose one listed card or resolve without discarding.'};
 }
 function renderPlan(){
  const panel=document.querySelector('#encPanel');let note=document.querySelector('#blightSeverityNote33624');
@@ -36,10 +42,15 @@ function renderPlan(){
  const effect=document.querySelector('#encEffect');if(effect)effect.textContent=plan.cureIgnored?'Bloomward Tonic Formula ignores this Spore Hazard.':text;
  note.textContent=`Resolves the Severity ${band} effect.${plan.scaled?' Blight pressure makes the first Spore Hazard this Quest one band stronger.':''} Reward: 1 Moonleaf (Herb material).`;
 }
+function chooseBlightSurvival(){
+ return window.ascGameChoice.confirm({title:'Too Angry to Fall',
+  message:'Blight Spores would reduce Garruk to 0 Health. This Reaction leaves him at 1 Health.',
+  acceptLabel:'Play Too Angry to Fall (1 Action)',declineLabel:'Decline Reaction'});
+}
 function stage(p,choice){
  const live=g,trial=clone(g),messages=[],connected=remote(),encounter=rules().preview(trial,p,choice).plan;
  const quiet=['render','renderInventory','mpScheduleState','mpSend','showLootNotice'];
- let bystander=null;
+ let lethal=null;
  function inTrial(work){
   const previous=g,saved=new Map(),applying=window.ascApplyingRoom33621,mode=typeof mpMode==='undefined'?undefined:mpMode;
   try{
@@ -67,28 +78,27 @@ function stage(p,choice){
    window.ascHeroRuntime3362?.afterDamage?.(h,dealt(),'Blight Spores Hazard — unavoidable damage');
   }else if(h==='Garruk'){
    const A=window.ascTooAngryToFall1061;
-   const ownsDamage=!connected||encounter?.actor===h;
-   const beforeDefeat=ownsDamage?A.soloChoice(trial,'EN061',encounter?.token):undefined;
-   const deferDefeat=ownsDamage?undefined:(loss,settle)=>{
+   const bystander=connected&&encounter?.actor!==h;
+   const deferDefeat=(loss,settle)=>{
     const card=A.option(trial);if(!card)return false;
-    bystander={cardUid:card.uid,lossId:encounter.token,before:loss.before,damage:loss.damage};
-    bystander.resume=answer=>{
+    lethal={cardUid:card.uid,lossId:encounter.token,before:loss.before,damage:loss.damage,bystander};
+    lethal.resume=answer=>{
      const choose=()=>answer?.cardUid===card.uid?card.uid:null;
      settle(A.decideAtLethalDamage(trial,{sourceId:'EN061',lossId:encounter.token,choose}));
      return dealt();
     };
     return true;
    };
-   window.ascStatusRules33627.heroDamage(trial,h,n,{beforeDefeat,deferDefeat},amount=>damageHeroBy(h,amount,'Blight Spores Hazard'));
-   if(bystander)return bystander;
+   window.ascStatusRules33627.heroDamage(trial,h,n,{deferDefeat},amount=>damageHeroBy(h,amount,'Blight Spores Hazard'));
+   if(lethal)return lethal;
   }else damageHeroBy(h,n,'Blight Spores Hazard');
   return dealt();
  }
  try{
   const result=inTrial(()=>rules().apply(trial,p,choice,{log:message=>messages.push(String(message)),damage}));
-  if(result.pending&&bystander){
-   const {cardUid,lossId,before,damage}=bystander;
-   return {proof:{cardUid,lossId,before,damage},resume:answer=>complete(inTrial(()=>result.resume(answer)))};
+  if(result.pending&&lethal){
+   const {cardUid,lossId,before,damage,bystander}=lethal;
+   return {proof:{cardUid,lossId,before,damage},bystander,resume:answer=>complete(inTrial(()=>result.resume(answer)))};
   }
   return complete(result);
  }catch(error){return {error:String(error?.message||error)}}
@@ -110,13 +120,22 @@ function receiveBystander(message){
   return true;
  }
  if(message.type!=='BLIGHT_GARRUK_CHOICE_OFFER1061'||controlledHero()!=='Garruk')return false;
- queueMicrotask(()=>{
-  if(!answeredBystanderOffers.has(data.challenge)){
-   const accept=confirm('Blight Spores would reduce Garruk to 0 Health. Play Too Angry to Fall for 1 Action and remain at 1 Health?');
-   answeredBystanderOffers.set(data.challenge,accept);
-   while(answeredBystanderOffers.size>16)answeredBystanderOffers.delete(answeredBystanderOffers.keys().next().value);
-  }
-  mpSend('BLIGHT_GARRUK_CHOICE_RESPONSE1061',{challenge:data.challenge,accept:answeredBystanderOffers.get(data.challenge)});
+ const {challenge}=data,room=message.room;
+ if(!challenge||pendingBystanderOffers.has(challenge))return true;
+ pendingBystanderOffers.add(challenge);
+ queueMicrotask(async()=>{
+  try{
+   if(mpRoom!==room||controlledHero()!=='Garruk')return;
+   if(!answeredBystanderOffers.has(challenge)){
+    const accept=await chooseBlightSurvival();
+    if(mpRoom!==room||controlledHero()!=='Garruk')return;
+    answeredBystanderOffers.set(challenge,accept);
+    while(answeredBystanderOffers.size>16)answeredBystanderOffers.delete(answeredBystanderOffers.keys().next().value);
+   }
+   if(mpConnected()&&mpJoinReady)mpSend('BLIGHT_GARRUK_CHOICE_RESPONSE1061',{challenge,accept:answeredBystanderOffers.get(challenge)});
+  }catch(error){
+   log(`Blight Spores: ${error.message}`);
+  }finally{pendingBystanderOffers.delete(challenge)}
  });
  return true;
 }
@@ -130,20 +149,49 @@ function applyPacket(packet){
   window.ascResourceLedger33621?.rebase?.();window.ascHeroLedger33621?.rebase?.('blight-encounter-result');
  }finally{window.ascApplyingRoom33621=applying}
 }
+function resolutionFrame(game,pending){
+ const plan=rules().preview(game,pending,{}).plan;
+ if(!plan)return null;
+ return JSON.stringify([plan.token,game.round,game.phase,plan.actor,plan.originKey,
+  plan.rawSeverity,plan.band,plan.cureIgnored,pending.source,pending.firstVisitTileKey]);
+}
+function commandBase(pending){
+ return {encounterSerial33621:pending.encounterSerial33621||g.mechanics33621?.encounterSerial,
+  baseExploreSeq:window.ascendance3305?.().exploreSeq,baseResourceSeq:window.ascendance3312?.().resourceSeq,
+  baseHeroSeq:window.ascendance3303?.().heroSeq};
+}
 async function resolve(){
  if(busy)return {pending:true};if(!pEnc||pEnc.card?.id!=='EN061')return null;
  if(!rules()?.apply)return fail('Rules are still loading. Try again.');
- if(remote()&&(!mpConnected()||!mpJoinReady))return fail('Reconnect before resolving this Encounter.');
- const pending=pEnc,choice=choose(pending);if(choice.cancelled)return choice;if(choice.error)return fail(choice.error);
- const base={encounterSerial33621:pending.encounterSerial33621||g.mechanics33621?.encounterSerial,baseExploreSeq:window.ascendance3305?.().exploreSeq,baseResourceSeq:window.ascendance3312?.().resourceSeq,baseHeroSeq:window.ascendance3303?.().heroSeq};
- let staged=stage(pending,choice);if(staged.error)return fail(staged.error);
+ const live=g,initial=pEnc,hero=heroOf(initial),hosted=remote(),room=hosted?mpRoom:null,socket=hosted?mpSocket:null;
+ if(hosted&&(!room||!mpConnected()||!mpJoinReady||mpRole!==hero))return fail('Reconnect as the resolving Hero before resolving this Encounter.');
+ const frame=resolutionFrame(live,initial);
+ if(!frame)return fail('Blight Spores is no longer pending for this Hero.');
+ const current=()=>remote()===hosted&&pEnc?.card?.id==='EN061'&&heroOf(pEnc)===hero&&resolutionFrame(g,pEnc)===frame&&
+  (hosted?mpRoom===room&&mpSocket===socket&&mpRole===hero&&mpConnected()&&mpJoinReady:g===live&&pEnc===initial);
  busy=true;
  try{
+  const choice=await chooseBlightDiscard(initial);
+  if(choice.cancelled||!current())return {cancelled:true};
+  if(choice.error)return fail(choice.error);
+  let pending=pEnc;
+  const base=commandBase(pending);
+  let staged=stage(pending,choice);if(staged.error)return fail(staged.error);
   let approval=null;
   if(staged.proof){
-   const answer=await requestBystander(base,choice,staged.proof);
+   const answer=staged.bystander?await requestBystander(base,choice,staged.proof):
+    {cardUid:await chooseBlightSurvival()?staged.proof.cardUid:null};
    if(answer.error)return fail(answer.error);
-   if(pEnc?.card?.id!=='EN061'||rules().token(g,pEnc)!==staged.proof.lossId)return fail('The pending Encounter changed while Garruk answered.');
+   if(!current()||rules().token(g,pEnc)!==staged.proof.lossId)
+    return fail('The pending Encounter changed while Garruk answered.');
+   // A room snapshot may replace both objects without changing the staged hit.
+   // Keep the exact original proof and reject a newer authority version.
+   if(hosted){
+    const latest=commandBase(pEnc);
+    if(Object.keys(base).some(key=>base[key]!==latest[key]))
+     return fail('The room state changed while Garruk answered. Review the Encounter and resolve it again.');
+    pending=pEnc;
+   }
    approval=answer.challenge||null;
    staged=staged.resume(answer);
    if(staged.error)return fail(staged.error);

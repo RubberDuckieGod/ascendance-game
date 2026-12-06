@@ -441,20 +441,21 @@ function drivingView(){
 const drivingHand=page=>page.locator('#hand').getByRole('button',{name:/^Driving Assault/});
 const drivingPanel=page=>page.getByRole('group',{name:'Driving Assault',exact:true});
 const drivingCheck=(page,state)=>expect.poll(()=>page.evaluate(drivingView),{timeout:15000}).toMatchObject(state);
+const drivingDestination=page=>page.getByRole('dialog',{name:'Driving Assault: Choose a destination',exact:true});
 async function enterDriving(page){
- page.removeAllListeners('dialog');
- page.once('dialog',async dialog=>{expect(dialog.message()).toContain('Forest Path');await dialog.accept('1')});
  await drivingHand(page).click();
- page.on('dialog',dialog=>dialog.dismiss());
+ await drivingDestination(page).getByRole('button',{name:'Forest Path',exact:true}).click();
 }
 
 test('H001-005 canceled and blocked Driving Assault keeps the actual card and both Actions',async({page})=>{
  await open(page);await page.evaluate(drivingFixture);
  const before=await page.evaluate(drivingView);
  await drivingHand(page).click();
+ await drivingDestination(page).getByRole('button',{name:'Cancel',exact:true}).click();
  await drivingCheck(page,before);
  await page.evaluate(drivingFixture,{blocked:true});
  await drivingHand(page).click();
+ await expect(drivingDestination(page)).toHaveCount(0);
  await drivingCheck(page,before);
 });
 
@@ -465,7 +466,7 @@ test('H001-005 Driving Assault survives a local save before the Attack and moves
  await drivingCheck(page,entered);
  await page.evaluate(()=>applyLoadedSave(buildSaveFile('Driving Assault')));
  await drivingCheck(page,entered);
- await drivingPanel(page).getByRole('button',{name:'Choose Driving Assault target'}).click();
+ await drivingPanel(page).getByRole('button',{name:'Attack Goblin Raider · 6 Health',exact:true}).click();
  await drivingCheck(page,{...entered,targets:[5,null],stage:'enemyMove'});
  await drivingPanel(page).getByRole('button',{name:'Move Enemy to Woodland Clearing'}).click();
  await drivingCheck(page,{...entered,targets:[null,5],stage:'finished'});
@@ -489,7 +490,7 @@ test('H001-005 two room clients verify the last-Action Attack and its optional E
   await expect(drivingPanel(peer)).toHaveCount(0);
   await actor.reload({waitUntil:'domcontentloaded'});await connect(actor,room,'Aldric');
   await drivingCheck(actor,entered);
-  await drivingPanel(actor).getByRole('button',{name:'Choose Driving Assault target'}).click();
+  await drivingPanel(actor).getByRole('button',{name:'Attack Goblin Raider · 6 Health',exact:true}).click();
   for(const page of [actor,peer])await drivingCheck(page,{...entered,targets:[5,null],stage:'enemyMove'});
   expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.drivingAssault1061.stage).toBe('enemyMove');
   await drivingPanel(actor).getByRole('button',{name:'Move Enemy to Woodland Clearing'}).click();

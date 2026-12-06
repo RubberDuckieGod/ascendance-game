@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const rules=require('../public/blight-encounter-rules-33624.js');
+const vm=require('node:vm'),status=require('../public/status-rules-33627.js'),survival=require('../public/too-angry-to-fall-1061.js');
 
 const heroes=['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha'];
 function fixture(){
@@ -91,4 +92,134 @@ test('Poisonous Spores shares the Bloomward use with EN061 through save and re-e
  save.campaign.questAttempt=1;
  assert.equal(rules.apply(save,pending(7)).plan.cureIgnored,true);
  assert.equal(rules.spendBloomward(save,'SD048'),false);
+});
+
+
+for(const [label,connected,bystander,accept] of [
+ ['solo acceptance',false,false,true],['solo decline',false,false,false],
+ ['room-owned acceptance',true,false,true],['room bystander approval',true,true,true],
+])test(`EN061 browser continuation preserves the precise lethal damage and physical card through ${label}`,async()=>{
+ const live=fixture(),source=fs.readFileSync(require.resolve('../public/blight-encounter-runtime-33624.js'),'utf8');
+ live.partyHeroes=bystander?['Rowan','Garruk','Aldric']:['Garruk'];
+ live.heroRuntimeStates.Garruk={hp:1,actions:2,x:0,y:0,conditions:[],discard:[],
+  hand:[{id:'H012-014',uid:'garruk-blight-held',name:'Too Angry to Fall',speed:'Reaction',cost:1}]};
+ const original=structuredClone(live),p=pending(bystander?6:4);
+ if(!bystander)p.hero='Garruk';
+ const events=[],confirmations=[];
+ const scope={g:live,remote:()=>connected,clone:value=>JSON.parse(JSON.stringify(value)),rules:()=>rules,
+  body:rules.body,ascTooAngryToFall1061:survival,ascStatusRules33627:status,log(){},
+  damageHeroBy(hero,amount){
+   const unit=rules.body(scope.g,hero),before=unit.hp;
+   status.damage(unit,amount);
+   status.afterHeroDamage(unit,()=>events.push({hero,before,after:unit.hp}));
+  },
+  ascGameChoice:{confirm(request){return new Promise(resolve=>confirmations.push({request,resolve}));}},
+ };
+ scope.window=scope;
+ vm.createContext(scope);
+ vm.runInContext(source.slice(source.indexOf('function chooseBlightSurvival('),source.indexOf('function requestBystander(')),scope);
+ const staged=scope.stage(p,{});
+ assert.equal(staged.bystander,bystander);
+ assert.deepEqual(JSON.parse(JSON.stringify(staged.proof)),{cardUid:'garruk-blight-held',lossId:rules.token(live,p),before:1,damage:1});
+ assert.deepEqual(live,original);
+ assert.equal(scope.g,live);
+ assert.deepEqual(events,bystander?[{hero:'Rowan',before:9,after:8}]:[]);
+ const modal=scope.chooseBlightSurvival();
+ assert.equal(confirmations[0].request.title,'Too Angry to Fall');
+ assert.equal(confirmations[0].request.acceptLabel,'Play Too Angry to Fall (1 Action)');
+ assert.equal(confirmations[0].request.declineLabel,'Decline Reaction');
+ assert.deepEqual(live,original);
+ confirmations[0].resolve(accept);
+ const result=staged.resume({cardUid:await modal?staged.proof.cardUid:null});
+ assert.equal(result.result.ok,true);
+ assert.deepEqual(live,original);
+ assert.equal(scope.g,live);
+ const unit=rules.body(result.trial,'Garruk');
+ assert.equal(unit.hp,accept?1:0);
+ assert.equal(unit.actions,accept?1:2);
+ assert.deepEqual(Array.from(unit.hand,card=>card.uid),accept?[]:['garruk-blight-held']);
+ assert.deepEqual(Array.from(unit.discard,card=>card.uid),accept?['garruk-blight-held']:[]);
+ assert.equal(result.trial.tooAngryToFall1061?.cardUid,accept?'garruk-blight-held':undefined);
+ assert.equal(result.trial.tooAngryToFall1061?.lossId,accept?staged.proof.lossId:undefined);
+ assert.equal(result.trial.inventory[p.hero].find(item=>item.id==='LT055').qty,1);
+ assert.deepEqual(events,bystander?[{hero:'Rowan',before:9,after:8},{hero:'Garruk',before:1,after:1},{hero:'Aldric',before:10,after:9}]:
+  [{hero:'Garruk',before:1,after:accept?1:0}]);
+});
+
+
+for(const variant of [
+ {name:'the same owned Encounter after a canonical state echo',settles:true},
+ {name:'the same bystander Encounter after a canonical state echo',bystander:true,settles:true},
+ {name:'a newer Hero authority sequence',change:scope=>{scope.heroSeq++}},
+ {name:'a different pending serial',change:scope=>{scope.pEnc.encounterSerial33621='NEW-EN061'}},
+ {name:'a different Quest attempt',change:scope=>{scope.g.campaign.questAttempt++}},
+ {name:'a new socket for the same room',change:scope=>{scope.mpSocket={}}},
+])test(`EN061 hosted lethal continuation checks ${variant.name}`,async()=>{
+ const serverRules=require('../server/blight-outcome-rules-33624.js');
+ const live=fixture(),actor=variant.bystander?'Rowan':'Garruk';
+ live.phase='Hero Phase';live.campaign.questAttempt=1;
+ live.partyHeroes=variant.bystander?['Rowan','Garruk']:['Garruk'];
+ live.heroRuntimeStates.Rowan.deck=[];
+ live.heroRuntimeStates.Garruk={hp:1,actions:2,x:0,y:0,conditions:[],deck:[],discard:[],
+  hand:[{id:'H012-014',uid:'garruk-room-card',name:'Too Angry to Fall',speed:'Reaction',cost:1}]};
+ const p={...pending(variant.bystander?6:4),roomAuthority3305:true,roomHero3300:actor,source:'First Visit'};
+ const sent=[];
+ let showChoice;
+ const offered=new Promise(resolve=>{showChoice=resolve});
+ const scope={
+  g:live,pEnc:p,heroSeq:22,mpMode:'remote',mpRoom:'blight-room',mpSocket:{},mpRole:actor,mpJoinReady:true,
+  mpConnected:()=>true,controlledHero:()=>actor,log(){},render(){},resolveEnc(){},
+  document:{querySelector:()=>null},
+  crypto:{randomUUID:()=> 'blight-request'},setTimeout,clearTimeout,
+  ascMechanics33621:{},ascBlightEncounterRules33624:rules,ascTooAngryToFall1061:survival,ascStatusRules33627:status,
+  ascendance3305:()=>({exploreSeq:18}),ascendance3312:()=>({resourceSeq:20}),
+  ascendance3303:()=>({heroSeq:scope.heroSeq}),
+  damageHeroBy:(hero,amount)=>status.damage(rules.body(scope.g,hero),amount),
+  mpHandleMessage(message){if(message.type==='STATE')scope.g=message.data.game},
+  mpSend(type,data){assert.equal(type,'BLIGHT_GARRUK_CHOICE_REQUEST1061');showChoice(data)},
+  ascGameChoice:{confirm(){return new Promise(resolve=>showChoice(resolve))}},
+  async ascExplorationCommand33615(op,cmd){
+   assert.equal(op,'ENCOUNTER_RESOLVE');sent.push(cmd);
+   const plan=rules.preview(scope.g,scope.pEnc,cmd.blightChoice).plan;
+   const authorizedBystander=variant.bystander?serverRules.canonicalTooAngry(scope.g,plan).receipt:undefined;
+   assert.equal(cmd.blightGarrukApproval1061,variant.bystander?'blight-challenge':null);
+   const result=serverRules.validate(scope.g,scope.pEnc,cmd.blightChoice,cmd.blightOutcome,{authorizedBystander});
+   assert.equal(result.error,undefined);
+   return {state:{game:result.trial}};
+  }
+ };
+ scope.window=scope;
+ vm.createContext(scope);
+ vm.runInContext(fs.readFileSync(require.resolve('../public/blight-encounter-runtime-33624.js'),'utf8'),scope);
+ const resolving=scope.ascBlightEncounter33624.resolve(),answer=await offered;
+ assert.equal(rules.body(scope.g,'Garruk').hp,1);
+ assert.equal(rules.body(scope.g,'Garruk').hand[0].uid,'garruk-room-card');
+ assert.deepEqual(sent,[]);
+
+ scope.g=structuredClone(live);
+ scope.pEnc=structuredClone(p);
+ variant.change?.(scope);
+ if(variant.bystander){
+  assert.equal(answer.proof.cardUid,'garruk-room-card');
+  scope.mpHandleMessage({type:'BLIGHT_GARRUK_CHOICE_RESULT1061',room:scope.mpRoom,from:'SERVER',
+   data:{id:answer.id,challenge:'blight-challenge',cardUid:'garruk-room-card'}});
+ }else answer(true);
+ const result=await resolving;
+ assert.equal(scope.ascBlightEncounter33624.pending(),false);
+ if(variant.settles){
+  assert.equal(result.ok,true);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].baseHeroSeq,22);
+  assert.equal(scope.pEnc,null);
+  assert.equal(scope.g.tooAngryToFall1061.cardUid,'garruk-room-card');
+  assert.equal(rules.body(scope.g,'Garruk').actions,1);
+  assert.equal(rules.body(scope.g,'Garruk').discard[0].uid,'garruk-room-card');
+  assert.equal(scope.g.inventory[actor][0].qty,1);
+ }else{
+  assert.match(result.error,/changed while Garruk answered/);
+  assert.equal(scope.pEnc.card.id,'EN061');
+  assert.equal(rules.body(scope.g,'Garruk').actions,2);
+  assert.equal(rules.body(scope.g,'Garruk').hand[0].uid,'garruk-room-card');
+  assert.deepEqual(sent,[]);
+ }
 });

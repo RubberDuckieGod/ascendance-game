@@ -1079,30 +1079,47 @@ for(const online of [false,true])for(const scenario of [
 }
 
 for(const scenario of [
- {online:false,recipient:'Garruk',encounter:'EN003',name:'Scout Patrol',scouts:1},
- {online:true,recipient:'Rowan',encounter:'EN003',name:'Scout Patrol',scouts:1},
+ {online:false,recipient:'Garruk',encounter:'EN003',name:'Scout Patrol',scouts:1,cancel:true},
+ {online:true,recipient:'Rowan',encounter:'EN003',name:'Scout Patrol',scouts:1,cancel:true,rejoin:true},
  {online:true,recipient:null,encounter:'EN003',name:'Scout Patrol',scouts:1},
  {online:false,recipient:null,encounter:'EN030',name:'Quiet Road',scouts:0},
 ]){
  signalTest(`SD074 chooses before setup in ${scenario.online?'a room':'solo'} with ${scenario.recipient|| (scenario.scouts?'decline':'no Scouts')}`,
  async({page,browser,server},info)=>{
-  const errors=[],prompts=[],acks=[];
-  page.on('websocket',socket=>socket.on('framereceived',frame=>{
-   const message=JSON.parse(String(frame.payload));
-   if(message.type==='EXPLORATION_COMMAND_ACK')acks.push(message.data);
-  }));
-  await open(page,server.url,errors);
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{
-   const text=dialog.message();
-   if(dialog.type()==='alert'){errors.push(text);return dialog.dismiss()}
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   if(!text.startsWith('Enemy Scouts'))return dialog.accept('1');
-   prompts.push(text);
-   const index=scenario.recipient?text.split('\n').find(line=>line.includes(scenario.recipient))?.match(/^([0-9]+)\./)?.[1]:'1';
-   return index?dialog.accept(index):dialog.dismiss();
+  const errors=[],choices=[],acks=[],commands=[];
+  let owner=page,pausedSetup;
+  const openOwner=async client=>{
+   client.on('websocket',socket=>{
+    socket.on('framereceived',frame=>{
+     const message=JSON.parse(String(frame.payload));
+     if(message.type==='EXPLORATION_COMMAND_ACK')acks.push(message.data);
+    });
+    socket.on('framesent',frame=>{
+     const message=JSON.parse(String(frame.payload));
+     if(message.type==='EXPLORATION_COMMAND'&&message.data.op==='ENEMY_SCOUTS_CHOOSE_1061')commands.push(message.data);
+    });
+   });
+   await open(client,server.url,errors,dialog=>{
+    if(dialog.type()!=='prompt'||!dialog.message().startsWith('Enemy Scouts'))return;
+    errors.push('Enemy Scouts opened a browser prompt instead of named choices.');
+    return dialog.dismiss();
+   });
+  };
+  // Drop the first setup message to rejoin after the real draw is saved, while the Encounter is still pending.
+  if(scenario.rejoin)await page.routeWebSocket(/\/ws(?:\?|$)/,connection=>{
+   const serverSocket=connection.connectToServer();
+   connection.onMessage(raw=>{
+    const message=JSON.parse(String(raw));
+    if(!pausedSetup&&message.type==='EXPLORATION_COMMAND'&&message.data.op==='ENCOUNTER_RESOLVE'){
+     pausedSetup=message.data;return;
+    }
+    serverSocket.send(raw);
+   });
   });
-  const initial=await seed(page,{search:'SD074',encounter:scenario.encounter,online:scenario.online,location:'L001',actions:1,fixed:1});
+  await openOwner(owner);
+  // Quiet Road clears the board, so keep one Action to prevent the next round from drawing or shuffling.
+  const remainingActions=scenario.scouts?0:1;
+  const initial=await seed(owner,{search:'SD074',encounter:scenario.encounter,online:scenario.online,location:'L001',actions:remainingActions+1,fixed:1});
   const peer=scenario.online?await browser.newPage():null;
   const state=(game=g)=>{
    const cards=Object.fromEntries(game.partyHeroes.map(hero=>{
@@ -1113,41 +1130,84 @@ for(const scenario of [
     scouts:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0&&ascEnemyWorld1074.enemyId(enemy)==='E004').length,
     searches:game.tiles['0,0'].searchCount,actions:game.heroRuntimeStates.Garruk.actions};
   };
+  const dialog=client=>client.getByRole('dialog',{name:'Enemy Scouts',exact:true});
   try{
    if(peer){
     fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state:initial}));
     await open(peer,server.url,errors);
-    await join(page,'Garruk');
+    await join(owner,'Garruk');
     await join(peer,'Rowan');
-    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
    }
-   await drawSearch(page,'SD074','Enemy Scouts');
-   await page.locator('#resolveSearch').click();
-   await encounterPending(page,scenario.encounter,scenario.name);
-   const before=await page.evaluate(state);
-   expect(before).toMatchObject({scouts:0,actions:0,searches:1,total:0});
+   await drawSearch(owner,'SD074','Enemy Scouts');
+   await owner.locator('#resolveSearch').click();
+   await encounterPending(owner,scenario.encounter,scenario.name);
+   const serial=await owner.evaluate(()=>pEnc.encounterSerial33621);
+   const before=await owner.evaluate(state);
+   expect(before).toMatchObject({scouts:0,actions:remainingActions,searches:1,total:0});
    const expectedCards=structuredClone(before.cards);
+   const label=scenario.recipient?await owner.evaluate(hero=>heroDisplayName(hero),scenario.recipient):'Decline the draw';
    if(scenario.recipient){
     const zones=expectedCards[scenario.recipient];
     expect(zones.deck.length).toBeGreaterThan(0);
     zones.hand.push(zones.deck.shift());
    }
-   await page.locator('#resolveEnc').click();
-   await page.waitForFunction(()=>!pEnc);
-   const expected={cards:expectedCards,scouts:scenario.scouts,total:scenario.scouts,actions:0,searches:1};
-   await expect.poll(()=>page.evaluate(state)).toMatchObject(expected);
+   await owner.locator('#resolveEnc').click();
+   if(scenario.scouts){
+    await expect(dialog(owner)).toBeVisible();
+    expect(await owner.evaluate(state)).toEqual(before);
+    expect(await owner.evaluate(()=>window.ascEncounterEffectsRuntime1070.pending())).toBe(true);
+    if(peer){
+     await expect(dialog(peer)).toBeHidden();
+     const held=await canonical(peer);
+     expect(held.explorationAuthority3305.pendingByHero.Garruk).toMatchObject({encounterSerial33621:serial,enemyScouts1061:{owner:'Garruk',decision:null}});
+     expect(held.explorationAuthority3305.pendingByHero.Rowan).toBeUndefined();
+    }
+    if(scenario.cancel){
+     await chooseSearchButton(owner,'Enemy Scouts','Cancel',choices);
+     await expect(dialog(owner)).toBeHidden();
+     await expect.poll(()=>owner.evaluate(()=>window.ascEncounterEffectsRuntime1070.pending())).toBe(false);
+     expect(await owner.evaluate(()=>pEnc?.enemyScouts1061?.decision)).toBeNull();
+     expect(await owner.evaluate(state)).toEqual(before);
+     expect(commands).toHaveLength(0);
+     await owner.locator('#resolveEnc').click();
+    }
+    await chooseSearchButton(owner,'Enemy Scouts',label,choices);
+   }
+   if(scenario.rejoin){
+    await expect.poll(()=>pausedSetup?.encounterSerial33621).toBe(serial);
+    const staged=await canonical(peer);
+    expect(staged.explorationAuthority3305.pendingByHero.Garruk).toMatchObject({encounterSerial33621:serial,
+     enemyScouts1061:{owner:'Garruk',decision:{recipient:scenario.recipient,drawn:1,scouts:1}}});
+    expect(await peer.evaluate(state,staged.game)).toEqual({...before,cards:expectedCards});
+    const context=owner.context();await owner.close();owner=await context.newPage();
+    await openOwner(owner);await join(owner,'Garruk');
+    await encounterPending(owner,scenario.encounter,scenario.name);
+    expect(await owner.evaluate(()=>pEnc.enemyScouts1061.decision)).toMatchObject({recipient:scenario.recipient,drawn:1});
+    expect(await owner.evaluate(state)).toEqual({...before,cards:expectedCards});
+    await owner.locator('#resolveEnc').click();
+   }
+   await owner.waitForFunction(()=>!pEnc);
+   await expect(dialog(owner)).toBeHidden();
+   const expected={cards:expectedCards,scouts:scenario.scouts,total:scenario.scouts,actions:remainingActions,searches:1};
+   await expect.poll(()=>owner.evaluate(state)).toMatchObject(expected);
    if(peer)await expect.poll(async()=>peer.evaluate(state,(await canonical(peer)).game)).toMatchObject(expected);
-   expect(prompts).toHaveLength(scenario.scouts?1:0);
+   expect(choices).toHaveLength(scenario.scouts?1+Number(!!scenario.cancel):0);
    const choice=acks.findIndex(packet=>packet.op==='ENEMY_SCOUTS_CHOOSE_1061');
    if(scenario.online&&scenario.scouts){
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toMatchObject({hero:'Garruk',encounterSerial33621:serial,recipient:scenario.recipient});
     expect(choice).toBeGreaterThan(-1);
     expect(acks[choice].result).toMatchObject({recipient:scenario.recipient,drawn:Number(!!scenario.recipient),scouts:1});
     expect(acks.findIndex(packet=>packet.op==='ENCOUNTER_RESOLVE')).toBeGreaterThan(choice);
    }
    await info.attach('enemy-scouts-native', {contentType:'application/json',
-    body:JSON.stringify({scenario,prompted:prompts.length,after:await page.evaluate(state)})});
+    body:JSON.stringify({scenario,choices,pausedSetup,after:await owner.evaluate(state)})});
    expect(errors).toEqual([]);
-  }finally{if(peer)await peer.close()}
+  }finally{
+   if(peer)await peer.close();
+   if(owner!==page)await owner.close();
+  }
  });
 }
 

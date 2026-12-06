@@ -168,6 +168,48 @@ for(const use of [false,true])for(const [enemyId,ability] of [
  t.diagnostic(JSON.stringify({ability,accepted:use,hp:[beforeHp,afterHp],rooted:!use,grant:granted,proof:approved.standFirmEnemy1061}));
 });
 
+for(const decline of [false,true])test(`Reckless Momentum owns the last Action combat receipt and ${decline?'decline':'connected free Move'}`,async()=>{
+ const rule=require('../public/garruk-reckless-momentum-1061.js'),hero='Garruk';
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:1,max:1,armor:0},setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,actions:3,x:0,y:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.xp[hero]=200;g.levels[hero]=2;g.equipped[hero]={Weapon:'EQ004',Armor:null,Shield:null,Accessory:[]};
+  g.inventory[hero]=[];
+ }});
+ const initial=(await a.canonical()).data.game;
+ const actions=initial.heroRuntimeStates[hero].actions;
+ if(actions>1)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-actions})).type,'TURN_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const before=(await a.canonical()).data.game,target=one(before),enemyId=target.roomEnemyId3301;
+ assert.equal(before.roomAuthority3300.turnHero,hero);assert.equal(before.heroRuntimeStates[hero].actions,0);
+ assert.match((await a.rpc('MECHANICS_COMMAND',rule.op,{offerId:'early',tileKey:'1,0'})).data.reason,/current offer/);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,ranged:false,eventId:'momentum-defeat'};
+ const combat=await a.rpc('COMBAT_COMMAND','',{changes:[{enemyId,remove:true}],
+  enemyEvents1074:[{enemyId,attack,incoming:3,afterDamage:1,beforeState:target.enemyState1074}]});
+ assert.equal(combat.type,'COMBAT_COMMAND_ACK',combat.data.reason);
+ const waiting=(await b.canonical()).data.game,offer=rule.pending(waiting,hero);
+ assert.equal(waiting.roomAuthority3300.turnHero,hero);assert.equal(waiting.heroRuntimeStates[hero].actions,0);
+ assert.equal(offer.enemyId,enemyId);assert.equal(offer.fromKey,'0,0');
+ assert.deepEqual(rule.moves(waiting,hero).map(({tileKey,cost})=>({tileKey,cost})),[{tileKey:'1,0',cost:0}]);
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Reckless Momentum/);
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rule.op,{offerId:offer.id,tileKey:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await a.rpc('MECHANICS_COMMAND',rule.op,{offerId:offer.id,tileKey:'2,0'})).data.reason,/connected revealed Location/);
+ const id='reckless-momentum-result',request={id,offerId:offer.id,tileKey:decline?null:'1,0'};
+ const moved=await a.rpc('MECHANICS_COMMAND',rule.op,request);
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);assert.equal(moved.data.result.cost,0);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',rule.op,request)).data.duplicate,true);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.heroRuntimeStates[hero].actions,0);
+ assert.equal(saved.heroRuntimeStates[hero].x,decline?0:1);
+ assert.equal(rule.receipt(saved).declined,decline);
+ assert.equal(rule.receipt(saved).used,!decline);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(rule.receipt((await rejoined.canonical()).data.game),rule.receipt(saved));
+});
+
 test('EQ107 Vanguard follows the paid wearer’s entry and first Attack in the canonical room',async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
  const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:28,max:28,armor:0},setup(g,enemy){
@@ -455,7 +497,9 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   boundObjectiveRoom:()=>!!requestChoice,online:()=>!!requestChoice,mpConnected:()=>!!requestChoice,
   mpMode:requestChoice?'remote':'local',roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',
   enemyTurns:enemy?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
-  confirm(prompt){prompts.push(prompt);return accept;},log:line=>log.push(line),
+  ascGameChoice:{async confirm({title,message,acceptLabel,declineLabel}){
+   prompts.push({title,message,acceptLabel,declineLabel});return accept;
+  }},log:line=>log.push(line),
   suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,postDamageCounters1061:{},
   async knightsLongswordRedirect1061(_game,enemy,victim,damage,range){
    if(redirect)return redirect({enemy,victim,damage,range,hitId:box.enemyHitId1061(enemy)});
@@ -473,6 +517,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   take(index,'function extraCardInHand(', 'function extraBasicAttackAgainst('),
   take(index,'function extraReactionOffer(', 'async function extraEnemyEntryReactionWindow('),
   take(runtime,'async function resolveAttack(', 'async function knightsLongswordRedirect1061('),
+  take(runtime,'function confirmEnemyReaction1074(', 'async function arcaneBarrierChoice1061('),
   take(runtime,'async function soulShieldAttack1061(', 'async function phaseShiftAttackChoice1061('),
   take(runtime,'function enemyHitId1061(', 'async function postDamageCounter1061('),
  ])vm.runInContext(source,ctx);
@@ -625,7 +670,9 @@ test('H005-018 typed Dodge Roll applies one Guarded before the Attack and restor
   game.phase='World Phase';
   const played=await resolvePrintedDodgeAttack(game,{accept});
   assert.equal(played.prompts.length,1);
-  assert.match(played.prompts[0],/targets Rowan/);
+  const {message,...buttons}=played.prompts[0];
+  assert.match(message,/targets Rowan/);
+  assert.deepEqual(buttons,{title:'Dodge Roll',acceptLabel:'Play Dodge Roll (0 Actions)',declineLabel:'Decline Reaction'});
   assert.equal(rowan.hp,health,played.log.join('\n'));
   assert.equal(rowan.actions,0);
   assert.equal(S.has(rowan,'Guarded'),prior);
@@ -648,7 +695,8 @@ test('H005-018 Q010 Fortress Gate Ballistas spend Dodge Roll on the first Attack
  game.phase='World Phase';
  const played=await resolvePrintedDodgeAttack(game,{accept:true,ballistas:true});
  assert.equal(played.prompts.length,1);
- assert.match(played.prompts[0],/Fortress Gate Ballista 1 targets Rowan/);
+ assert.deepEqual(played.prompts[0],{title:'Dodge Roll',message:'Fortress Gate Ballista 1 targets Rowan.',
+  acceptLabel:'Play Dodge Roll (0 Actions)',declineLabel:'Decline Reaction'});
  assert.deepEqual(played.log.filter(line=>line.startsWith('Q010 Ballista')), [
   'Q010 Ballista 1 (1+4 vs Armor 3): Rowan takes 2 damage.',
   'Q010 Ballista 2 (1+4 vs Armor 2): Rowan takes 3 damage.',
@@ -4682,6 +4730,56 @@ for(const hero of ['Kael','Garruk'])test(`${hero} recovers with the Morningstar 
  assert.equal(after.divineResolve1061.length,1);
 });
 
+for(const decline of [false,true])test(`Rampage settles its paid destination before Reckless Momentum can ${decline?'decline':'move Garruk'}`,async()=>{
+ const hero='Garruk',card={id:'H012-007',uid:'rampage-momentum-copy',name:'Rampage',cost:2,speed:'Normal'};
+ const R=require('../public/garruk-rampage-1061.js'),M=require('../public/garruk-reckless-momentum-1061.js');
+ const {a,b}=await room('E001',{owner:hero,enemy:{hp:1,max:1},setup(g,primary){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=200;g.levels[hero]=2;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ004',Accessory:[]};g.inventory[hero]=[];
+  const other=name=>({...C.get('E001'),enemyId:'E001',enemyUid1074:name,name,hp:30,max:30,armor:0,conditions:[]});
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[primary,other('same-location')];
+  g.tiles['2,0'].enemies=[other('later-location')];
+ }});
+ const opening=(await a.canonical()).data.game,actions=opening.heroRuntimeStates[hero].actions;
+ const primaryId=opening.tiles['1,0'].enemies[0].roomEnemyId3301,secondId=opening.tiles['1,0'].enemies[1].roomEnemyId3301;
+ const outsideId=opening.tiles['2,0'].enemies[0].roomEnemyId3301;
+ if(actions>2)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2-actions})).type,'TURN_COMMAND_ACK');
+ const paid=await a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_MOVE_1061',{tileKey:'1,0',cardUid:card.uid});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const moveId=paid.data.result.rampage.id;
+ const strike=enemyId=>a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_STRIKE_1061',{moveId,enemyId});
+ const primary=await strike(primaryId);
+ assert.equal(primary.type,'MECHANICS_COMMAND_ACK',primary.data.reason);
+ assert.equal(primary.data.result.rampage.stage,'bonus');
+ const held=(await b.canonical()).data.game,offer=M.pending(held,hero);
+ assert.equal(held.heroRuntimeStates[hero].actions,0);assert.equal(held.roomAuthority3300.turnHero,hero);
+ assert.deepEqual({enemyId:offer.enemyId,fromKey:offer.fromKey},{enemyId:primaryId,fromKey:'1,0'});
+ const action={offerId:offer.id,tileKey:decline?null:'2,0'};
+ assert.match((await a.rpc('MECHANICS_COMMAND',M.op,action)).data.reason,/current Rampage Attack/);
+ assert.match((await strike(outsideId)).data.reason,/Rampage’s destination/);
+ assert.deepEqual(R.targets((await b.canonical()).data.game,hero).map(row=>row.en.roomEnemyId3301),[secondId]);
+ const bonus=await strike(secondId);assert.equal(bonus.type,'MECHANICS_COMMAND_ACK',bonus.data.reason);
+ assert.equal(bonus.data.result.rampage.stage,'finished');
+ const ready=(await b.canonical()).data.game;
+ assert.equal(ready.roomAuthority3300.turnHero,hero);
+ assert.equal(bonus.data.turn.pendingByHero[hero],true);
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Reckless Momentum/);
+ assert.deepEqual(R.receipt(ready).attacks.map(row=>row.enemyId),[primaryId,secondId]);
+ assert.equal(W.find(ready,outsideId).en.hp,30);
+ assert.ok(M.moves(ready,hero).some(row=>row.tileKey==='2,0'&&row.cost===0));
+ const resolved=await a.rpc('MECHANICS_COMMAND',M.op,action);
+ assert.equal(resolved.type,'MECHANICS_COMMAND_ACK',resolved.data.reason);
+ assert.equal(resolved.data.result.cost,0);
+ const settled=(await b.canonical()).data.game;
+ assert.equal(settled.heroRuntimeStates[hero].actions,0);
+ assert.equal(settled.heroRuntimeStates[hero].x,decline?1:2);
+ assert.equal(W.find(settled,outsideId).en.hp,30);
+ assert.equal(R.receipt(settled).tileKey,'1,0');
+ assert.deepEqual(R.receipt(settled).attacks.map(row=>row.enemyId),[primaryId,secondId]);
+});
+
 test('EQ116 Channel adds the printed bonus to Garruk’s paid primary Rampage Attack',async()=>{
  const hero='Garruk',weapon='EQ116',card={id:'H012-007',uid:'rampage-channel',name:'Rampage',cost:2,speed:'Normal'};
  const A=require('../public/enemy-hero-attack-v1074.js');
@@ -4877,21 +4975,47 @@ for(const withStance of [false,true])test(`H001-006 leaves Aldric at the Enemy�
  }]});
  assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
  const before=await read(b),enemy=one(before),enemyId=enemy.roomEnemyId3301,eventId='shield-charge-origin-primary';
- const hit=await a.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-4}],enemyEvents1074:[{
+ const attackCommand={id:eventId,changes:[{enemyId,hpDelta:-4}],enemyEvents1074:[{
   enemyId,incoming:3,afterDamage:4,beforeState:enemy.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
    equipmentCard1061:charge.id,eventId,ranged:false,melee:true,damageType:'Physical',shieldChargeCardUid1061:charge.uid,
    channelAttack1061:{cardUid:charge.uid,round:before.round,minimum:1,withoutBonus:3}},
- }]});
+ }]};
+ const hit=await a.rpc('COMBAT_COMMAND','',attackCommand);
  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
- const struck=await read(b),push=cardUid=>a.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[{
+ assert.deepEqual(hit.data.shieldCharge1061,{cardUid:charge.uid,attackEventId:eventId,enemyId,fromKey:'1,0'});
+ assert.equal((await a.rpc('COMBAT_COMMAND','',attackCommand)).data.duplicate,true);
+ const struck=await read(b),required=W.pendingShieldChargePush1061(struck);
+ assert.equal(required.cardUid,charge.uid);assert.equal(required.enemyId,enemyId);
+ assert.equal(required.attackEventId,eventId);assert.ok(required.destinations.includes('2,0'));
+ const premature=await a.rpc('TURN_COMMAND','PASS');
+ assert.equal(premature.type,'TURN_COMMAND_REJECTED');assert.match(premature.data.reason,/Shield Charge Push destination/);
+ let charger=a;
+ if(!withStance){
+  const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(a.ws,'close');a.ws.close();await closed;
+  const waiting=(await b.wait(b.send('REQUEST_TURN_STATE',{}),message=>message.type==='TURN_STATE')).data;
+  assert.equal(waiting.turnHero,hero);
+  assert.equal(waiting.activationSeq,premature.data.turn.activationSeq);
+  assert.equal(waiting.pendingByHero[hero],true);
+  const unrelatedClaim=await b.rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(unrelatedClaim.type,'TURN_COMMAND_REJECTED');assert.match(unrelatedClaim.data.reason,/Aldric.*turn/);
+  charger=await connect(name,hero);
+  const restored=await charger.wait(charger.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.equal(restored.data.game.roomAuthority3300.turnHero,hero);
+  assert.deepEqual(W.pendingShieldChargePush1061(restored.data.game),required);
+ }
+ const push=cardUid=>charger.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[{
   kind:'forcedMove',enemyId,beforeState:one(struck).enemyState1074,fromKey:'1,0',toKey:'2,0',
   attackerId:hero,allowed:true,eventId:`shield-charge-push-${cardUid}`,shieldChargeCardUid1061:cardUid,
  }]});
+ assert.equal(one(struck).hp,21);
+ assert.deepEqual(struck.heroDiscard.map(card=>card.uid),withStance?[stance.uid,charge.uid]:[charge.uid]);
  const rejected=await push(stance.uid);
  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');assert.match(rejected.data.reason,/surviving Enemy damaged by its paid card/);
  const opened=await push(charge.uid);
  assert.equal(opened.type,'COMBAT_COMMAND_ACK',opened.data.reason);
  const pushed=await read(b),pending=W.pendingHoldLineDeparture(pushed);
+ assert.equal(W.pendingShieldChargePush1061(pushed),null);
  assert.deepEqual(pushed.heroDiscard.map(card=>card.uid),withStance?[stance.uid,charge.uid]:[charge.uid]);
  assert.equal(pushed.actions,1);assert.equal(pushed.hero.x,1);assert.equal(one(pushed).hp,21);
  const channel={round:before.round,cardUid:charge.uid,eventId};
@@ -19228,6 +19352,41 @@ for(const tidal of [false,true])test(`A paid ${tidal?'Tidal Pull':'Earthbreaker 
  assert.equal(S.body(saved,hero).actions,S.body(afterPush,hero).actions-1);
  assert.deepEqual(S.body(saved,hero).discard,[card]);assert.deepEqual(B.pieces(saved),[chosen,other]);
  assert.equal((await owner.rpc('MECHANICS_COMMAND',rules.forcedChoice,decision)).data.duplicate,true);
+});
+
+for(const branch of ['protected','defeat','no exit','Ancient Ruins'])test(`H001-006 leaves no required room Push after ${branch}`,async()=>{
+ const hero='Aldric',card={id:'H001-006',uid:'shield-charge-damage-gate',name:'Shield Charge',cost:2,speed:'Action'};
+ const blocked=branch==='protected',lethal=branch==='defeat';
+ const {a,b}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:lethal?1:25,max:25,armor:blocked?20:0,
+  conditions:blocked?['Protected']:[]},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Lyra'];g.heroDeck=[card];g.equipped[hero]={Weapon:'EQ003',Accessory:[]};
+  // Start at the paid card's Attack Location. The no-exit fixture represents a route that closed after entry.
+  g.hero={x:1,y:0};g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+  if(branch==='no exit')g.tiles['1,0'].edges={};
+  if(branch==='Ancient Ruins')g.tiles['1,0'].id='L005';
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:`shield-charge-card:${card.uid}`});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const before=await read(a),enemy=one(before),enemyId=enemy.roomEnemyId3301,eventId=`shield-charge-gate-${branch}`;
+ const damage=blocked?0:lethal?1:3;
+ const hit=await a.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
+  enemyId,incoming:blocked?1:3,afterDamage:damage,beforeState:enemy.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
+   equipmentCard1061:card.id,eventId,ranged:false,melee:true,damageType:'Physical',shieldChargeCardUid1061:card.uid},
+ }]});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ assert.deepEqual(hit.data.shieldCharge1061,{cardUid:card.uid,attackEventId:eventId});
+ assert.equal(hit.data.combat.shieldChargePush1061,null);
+ const saved=await read(b);
+ assert.equal(W.pendingShieldChargePush1061(saved),null);
+ assert.equal(saved.hero.x,1);assert.equal(saved.actions,1);
+ assert.deepEqual(saved.heroDiscard,[card]);
+ if(lethal)assert.equal(W.find(saved,enemyId,false),null);
+ else assert.equal(W.find(saved,enemyId,false).en.hp,25-damage);
+ if(blocked)assert.equal(S.has(one(saved),'Protected'),false);
+ if(branch==='Ancient Ruins')assert.equal(saved.tiles['1,0'].unstableMasonryUsedRound,saved.round);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
 });
 
 test('A paid Shield Charge stages Command the Fallen on the actual surviving pushed Enemy',async()=>{

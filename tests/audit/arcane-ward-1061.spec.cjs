@@ -36,7 +36,6 @@ test.afterAll(async()=>{
 
 async function open(page,wire,checkAccelerate=false){
  page.on('dialog',dialog=>{
-  if(dialog.type()==='prompt'&&dialog.message().startsWith('Arcane Ward:'))return dialog.accept('2');
   if(checkAccelerate&&dialog.type()==='prompt'&&/Arcane Bolt/i.test(dialog.message()))return dialog.accept('1');
   return dialog.dismiss();
  });
@@ -105,6 +104,10 @@ async function join(page,room,hero){
  await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
+async function selectWardTile(page,tileKey='1,0'){
+ const name=await page.evaluate(tileKey=>g.tiles[tileKey].name,tileKey);
+ await page.getByRole('dialog',{name:'Arcane Ward',exact:true}).getByRole('button',{name,exact:true}).click();
+}
 async function pass(page){
  const button=page.locator('#pass32521');await expect(button).toBeEnabled();await button.click();
 }
@@ -130,6 +133,7 @@ for(const online of [false,true])test(`EQ074 Wand of Time Accelerate gives Arcan
   await expect(card('Arcane Ward',0)).toBeEnabled();
   await expect(card('Arcane Bolt',0)).toBeEnabled();
   await card('Arcane Ward',0).click();
+  await selectWardTile(owner);
   const armed={actions:3,used:'native-arcane-ward-crypt',held:before.held.slice(1),discard:['H004-019'],ward:{key:'1,0',triggers:0},enemy:20};
   await expect.poll(()=>wardAccelerate(owner)).toEqual(armed);
   if(peer)await expect.poll(()=>wardAccelerate(peer)).toEqual(armed);
@@ -166,6 +170,7 @@ for(const online of [false,true])for(const vampiric of [false,true])test(`Arcane
   expect(before).toMatchObject({round:1,hp:4,actions:3,weapon,ward:null,arcane:false,uses:[],kills:0,drain:null,blood:[]});
   expect(before.enemies).toHaveLength(1);
   await vaelis.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Ward/}).click();
+  await selectWardTile(vaelis);
   const observer=peer||vaelis;
   await expect.poll(()=>observer.evaluate(view)).toMatchObject({hp:4,actions:1,ward:{owner:'Vaelis',triggers:0,locationKey:'1,0'},arcane:true,discard:1,uses:[]});
   const armed=await observer.evaluate(view);
@@ -217,6 +222,7 @@ test('EQ015 native room Arcane Ward sunders the surviving Enemy that enters the 
   expect(opening).toMatchObject({round:1,actions:3,weapon:'EQ015',stock:false,uses:[],
    enemy:{key:'2,0',hp:8,armor:2,effectiveArmor:2}});
   await vaelis.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Ward/}).click();
+  await selectWardTile(vaelis);
   await expect.poll(()=>read(peer)).toMatchObject({actions:1,ward:{owner:'Vaelis',triggers:0,locationKey:'1,0'}});
   const armed=await read(peer);
   expect(armed.discard).toHaveLength(1);
@@ -307,6 +313,7 @@ for(const [online,axe] of [[false,false],[true,false],[false,true],[true,true]])
   if(axe)Object.assign(fresh,{weapon:'EQ015',stock:false});
   await expect.poll(()=>observer.evaluate(crisisView)).toMatchObject(fresh);
   await vaelis.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Ward/}).click();
+  await selectWardTile(vaelis);
   await expect.poll(()=>observer.evaluate(crisisView)).toMatchObject({crisis:1,actions:1,ward:{locationKey:'1,0',triggers:0},enemies:[]});
   await pass(vaelis);
   if(peer){
@@ -383,6 +390,7 @@ for(const online of [false,true])test(`Arrows of the Dead arrivals trigger Arcan
   }
   const observer=peer||vaelis;
   await vaelis.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Ward/}).click();
+  await selectWardTile(vaelis);
   await expect.poll(()=>observer.evaluate(arrowsView)).toMatchObject({ward:{locationKey:'1,0',triggers:0},enemies:[]});
   await vaelis.locator('.tile[data-key="1,0"] .tname').click();
   await expect(vaelis.locator('#encName')).toHaveText('Arrows of the Dead');

@@ -913,6 +913,17 @@ function applyShardSetup(before,g,quest,carry=canonicalResources(before,quest)){
  if(Object.keys(marks).length)g.relicShardQuest33612=marks;else delete g.relicShardQuest33612;
  return {shardOwner:owner||null,shardToken:token,shardDraw};
 }
+function setupDecisionOptions(before,quest,choices={},carry=canonicalResources(before,quest)){
+ if(carry.error)return carry;
+ const c=before.campaign||{},heroes=party(before),n=Number(String(quest).slice(1));
+ const exalted=key=>Number(c.factionReputation3342?.[key])>=5;
+ const unused=!c.repPerks3360?.quest?.[quest]?.startPerks3360;
+ const spiritCourt=unused&&n>=43&&n<=48&&exalted('spiritCourt');
+ const openingGuard=unused&&(n>=49&&n<=60&&exalted('beaconOrder')||spiritCourt&&choices?.spiritCourt==='Guarded');
+ const sanctifiedVanguard=openingGuard&&heroes[0]==='Seraphine'&&Number(carry.values.levels?.Seraphine||1)>=11?
+  heroes.filter(hero=>hero!=='Seraphine'):[];
+ return {spiritCourt,sanctifiedVanguard};
+}
 // Rebuild only benefits already implemented by the equipment and Reputation
 // runtimes. Derive them from the pre-transaction campaign, so client preparation
 // and server validation can both call this without awarding a second Token.
@@ -921,7 +932,8 @@ function applySetupBenefits(before,g,quest,choices={}){
  if(carry.error)return carry;
  const n=Number(String(quest).slice(1)),score=key=>Math.max(-5,Math.min(6,Number(c.factionReputation3342?.[key])||0));
  const already=!!c.repPerks3360?.quest?.[quest]?.startPerks3360;
- if(!already&&n>=43&&n<=48&&score('spiritCourt')>=5&&!['Guarded','Inspired'].includes(choices?.spiritCourt))return {error:'Choose the Spirit Court Exalted opening blessing.'};
+ const {spiritCourt}=setupDecisionOptions(before,quest,choices,carry);
+ if(spiritCourt&&!['Guarded','Inspired'].includes(choices?.spiritCourt))return {error:'Choose the Spirit Court Exalted opening blessing.'};
  if(c.c34Quest?.id==='Q034'||c.c34Quest?.id==='Q035'){
   // Carry forward only aid proven by an older save's surviving objective state.
   const {fastDescent,facilities}=mountainAid(c);
@@ -939,7 +951,7 @@ function applySetupBenefits(before,g,quest,choices={}){
  const q=isObject(perks.quest[quest])?perks.quest[quest]:(perks.quest[quest]={});let blessing=null,spiritChoice=null;
  if(!already){
   if(n>=49&&n<=60&&score('beaconOrder')>=5)blessing='Guarded';
-  else if(n>=43&&n<=48&&score('spiritCourt')>=5){
+  else if(spiritCourt){
    spiritChoice=choices.spiritCourt;blessing=spiritChoice;
   }else if(n>=67&&n<=72&&score('firstDawn')>=5)blessing='Inspired';
  }
@@ -950,12 +962,8 @@ function applySetupBenefits(before,g,quest,choices={}){
  return {...shard,factionBlessing:blessing};
 }
 function applySetupPropagation(before,g,quest,choices={}){
- const c=before.campaign||{},carry=canonicalResources(before,quest);if(carry.error)return carry;
- const heroes=party(before),n=Number(String(quest).slice(1)),score=k=>Math.max(-5,Math.min(6,Number(c.factionReputation3342?.[k])||0));
- const openingGuard=!c.repPerks3360?.quest?.[quest]?.startPerks3360&&heroes[0]==='Seraphine'&&
-  (n>=49&&n<=60&&score('beaconOrder')>=5||n>=43&&n<=48&&score('spiritCourt')>=5&&choices?.spiritCourt==='Guarded');
- const eligible=openingGuard&&heroes.includes('Seraphine')&&Number(carry.values.levels?.Seraphine||1)>=11;
- const targets=eligible?heroes.filter(h=>h!=='Seraphine'):[],requested=choices?.sanctifiedVanguard;
+ const options=setupDecisionOptions(before,quest,choices);if(options.error)return options;
+ const targets=options.sanctifiedVanguard,requested=choices?.sanctifiedVanguard;
  if(requested!=null&&(typeof requested!=='string'||!targets.includes(requested)))return {error:'The Sanctified Vanguard setup target is not eligible.'};
  const selected=targets.length===1?targets[0]:requested||null;
  const marker='Seraphine::Sanctified Vanguard';
@@ -1117,5 +1125,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,fallenSunSetup,eclipseGateSetup,finishGoblinUprisingDefeat,validateGoblinUprisingDefeat,preserveGoblinUprisingDefeat,finishDrownedTideDefeat,validateDrownedTideOutcome,finishFallenSunDefeat,validateFallenSunOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,preserveAscendanceTokens,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,fallenSunSetup,eclipseGateSetup,finishGoblinUprisingDefeat,validateGoblinUprisingDefeat,preserveGoblinUprisingDefeat,finishDrownedTideDefeat,validateDrownedTideOutcome,finishFallenSunDefeat,validateFallenSunOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,preserveAscendanceTokens,sealStartingItems,startingItemsSettled,setupDecisionOptions,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

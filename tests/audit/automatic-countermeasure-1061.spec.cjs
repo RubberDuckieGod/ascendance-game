@@ -18,11 +18,8 @@ test.afterAll(async()=>{
  if(server.child.exitCode===null){const ended=once(server.child,'exit');server.child.kill();await ended;}
  await fs.rm(server.dir,{recursive:true,force:true});
 });
-async function open(page,wire=[],role='solo',accept=true){
- page.on('dialog',dialog=>{
-  if(dialog.type()==='prompt'&&dialog.message().startsWith('Driving Assault — choose a connected Location'))return dialog.accept('1');
-  return dialog.type()==='confirm'&&dialog.message().includes('Play Automatic Countermeasure')&&accept?dialog.accept():dialog.dismiss();
- });
+async function open(page,wire=[],role='solo'){
+ page.on('dialog',dialog=>dialog.dismiss());
  page.on('websocket',socket=>{
   for(const direction of ['framereceived','framesent'])socket.on(direction,frame=>{
    let packet;try{packet=JSON.parse(frame.payload)}catch{return;}
@@ -107,10 +104,15 @@ for(const {title,accept,enemyHp} of [
  {title:'damages a survivor before that Enemy continues its Attack',accept:true,enemyHp:4},
  {title:'declines and preserves the card',accept:false,enemyHp:2},
 ])test(`Automatic Countermeasure solo ${title}`,async({page})=>{
- await open(page,[],'solo',accept);
+ await open(page);
  const {uid}=await page.evaluate(seed,{enemyHp});
  expect(await page.evaluate(view,uid)).toMatchObject({hp:4,held:true,actions:2,kills:0});
  await pass(page);
+ const choice=page.getByRole('dialog',{name:'Automatic Countermeasure',exact:true});
+ const button=choice.getByRole('button',{name:accept?'Play Automatic Countermeasure (0 Actions)':'Decline Reaction',exact:true});
+ await expect(button).toBeVisible();
+ expect(await page.evaluate(view,uid)).toMatchObject({hp:4,held:true,actions:2,kills:0});
+ await button.click();
  await expect.poll(async()=>(await page.evaluate(view,uid)).round).toBe(2);
  const result=await page.evaluate(view,uid);
  const defeated=accept&&enemyHp===2;
@@ -165,12 +167,19 @@ async function pushToMira(page,destination){
  const push=page.getByRole('group',{name:'Earthbreaker choice'}).getByRole('button',{name:`Push to ${destination}`,exact:true});
  await push.click();
 }
-test('Automatic Countermeasure solo reacts to the actual Hero-phase Earthbreaker Push before the next Action',async({page})=>{
+for(const accept of [false,true])test(`Automatic Countermeasure solo ${accept?'reacts to':'can decline'} the actual Hero-phase Earthbreaker Push`,async({page})=>{
  await open(page);
  const {uid,destination}=await page.evaluate(seed,{earthbreaker:true,enemyHp:6});
  await pushToMira(page,destination);
- await expect.poll(()=>page.evaluate(view,uid)).toMatchObject({round:1,hp:5,kills:1,discard:1,held:false,enemies:[]});
- await expect(page.locator('#attack')).toBeDisabled();
+ const choice=page.getByRole('dialog',{name:'Automatic Countermeasure',exact:true});
+ await expect(choice).toContainText('enters Mira’s Location');
+ const opening=await page.evaluate(view,uid);
+ expect(opening).toMatchObject({round:1,hp:4,kills:0,discard:0,held:true,enemies:[{key:'1,0',hp:2}]});
+ await choice.getByRole('button',{name:accept?'Play Automatic Countermeasure (0 Actions)':'Decline Reaction',exact:true}).click();
+ await expect.poll(()=>page.evaluate(view,uid)).toMatchObject(accept?
+  {round:1,hp:5,kills:1,discard:1,held:false,enemies:[],actions:opening.actions}:
+  {round:1,hp:4,kills:0,discard:0,held:true,enemies:opening.enemies,actions:opening.actions});
+ if(accept)await expect(page.locator('#attack')).toBeDisabled();
 });
 test('Automatic Countermeasure room awaits Mira’s forced-entry choice across reconnect before Aldric can continue',async({browser},info)=>{
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
@@ -208,14 +217,18 @@ test('Automatic Countermeasure room awaits Mira’s forced-entry choice across r
 
 async function driveEnemyToMira(page,destination){
  await page.locator('#hand').getByRole('button',{name:/^Driving Assault/}).click();
+ const entry=page.getByRole('dialog',{name:'Driving Assault: Choose a destination',exact:true});
+ await entry.getByRole('button',{name:'Woodland Clearing',exact:true}).click();
  const panel=page.getByRole('group',{name:'Driving Assault',exact:true});
- await panel.getByRole('button',{name:'Choose Driving Assault target'}).click();
+ await panel.getByRole('button',{name:'Attack Goblin Raider · 3 Health',exact:true}).click();
  await panel.getByRole('button',{name:`Move Enemy to ${destination}`,exact:true}).click();
 }
 test('Automatic Countermeasure solo defeats the Enemy moved by the actual Driving Assault card',async({page})=>{
  await open(page);
  const {uid,destination}=await page.evaluate(seed,{drivingAssault:true,enemyHp:3});
  await driveEnemyToMira(page,destination);
+ const choice=page.getByRole('dialog',{name:'Automatic Countermeasure',exact:true});
+ await choice.getByRole('button',{name:'Play Automatic Countermeasure (0 Actions)',exact:true}).click();
  await expect.poll(()=>page.evaluate(view,uid)).toMatchObject({round:1,hp:5,kills:1,discard:1,held:false,enemies:[]});
  await expect(page.getByRole('group',{name:'Driving Assault',exact:true})).toBeHidden();
 });
@@ -314,6 +327,8 @@ test('EQ034 solo can decline Tidal Pull and use it after another actual paid Att
  expect(await page.evaluate(view,uid)).toMatchObject({round:1,hp:4,held:true,enemies:[{key:'0,0',hp:3}]});
  await page.locator('#attack').click();
  await choice.getByRole('button',{name:`Push to ${destination}`}).click();
+ const reaction=page.getByRole('dialog',{name:'Automatic Countermeasure',exact:true});
+ await reaction.getByRole('button',{name:'Play Automatic Countermeasure (0 Actions)',exact:true}).click();
  await expect.poll(()=>page.evaluate(view,uid)).toMatchObject({round:1,hp:5,kills:1,discard:1,held:false,enemies:[]});
 });
 
@@ -482,6 +497,8 @@ test('Enemy-turn Tidal Pull solo follows actual Countermeasure damage and pushes
  await open(page);
  const {uid,origin}=await page.evaluate(seed,{weapon:'EQ034',enemyHp:4});
  await pass(page);
+ const counter=page.getByRole('dialog',{name:'Automatic Countermeasure',exact:true});
+ await counter.getByRole('button',{name:'Play Automatic Countermeasure (0 Actions)',exact:true}).click();
  const choice=page.locator('#reactionOverlay');
  await expect(choice).toContainText('Tidal Pull');
  expect(await page.evaluate(view,uid)).toMatchObject({round:1,hp:4,discard:1,held:false,enemies:[{key:'1,0',hp:2}]});
