@@ -57,9 +57,10 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', followUp=null, ambushTarget=false, villageTrail=false, nextSearch=[] } = {}) {
-  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, villageTrail, nextSearch }) => {
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', event, followUp=null, ambushTarget=false, villageTrail=false, nextSearch=[] } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, event, followUp, ambushTarget, villageTrail, nextSearch }) => {
     init(quest, online ? ['Garruk', 'Rowan'] : ['Garruk']);
+    if (event) g.campaign.activeEvent = event;
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
     const tileId = location ?? (search === 'SD072' ? 'L010' : 'L006');
@@ -108,7 +109,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward, location, fixed, actions, quest, followUp, ambushTarget, villageTrail, nextSearch });
+  }, { search, encounter, online, reward, location, fixed, actions, quest, event, followUp, ambushTarget, villageTrail, nextSearch });
 }
 
 async function join(page, hero) {
@@ -501,7 +502,7 @@ for(const scenario of [
       if(packet.type==='EXPLORATION_COMMAND'&&packet.data?.op==='ENCOUNTER_DRAW')encounterCommands.push(packet.data.op);
     }));
     await open(page,server.url,errors);
-    const initial=await seed(page,{search:scenario.search,location:'L001',actions:1,quest:'Q010',online});
+    const initial=await seed(page,{search:scenario.search,location:'L001',actions:1,quest:'Q010',event:'WE004',online});
     const peer=online?await browser.newPage():null;
     const file=path.join(server.dir,`${room}.json`);
     try{
