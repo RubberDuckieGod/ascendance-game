@@ -3387,7 +3387,8 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
   const rejectNative=dialog=>{if(dialog.message().includes('Forgotten Remains'))errors.push(dialog.message())};
   try{
    await open(page,server.url,errors,rejectNative);
-   const initial=await seed(page,{search:'SD005',nextSearch:['SD039'],location:'L003',online,party:['Garruk','Rowan'],actions:2,searchLimit:1});
+   const initial=await seed(page,{search:'SD005',nextSearch:['SD039'],location:'L003',online,party:['Garruk','Rowan'],
+    actions:2,searchLimit:1,fixed:1});
    initial.game.pool=await page.evaluate(()=>{
     g.pool=['L005','L036','L049'].map(id=>g.pool.find(tile=>tile.id===id));
     return structuredClone(g.pool);
@@ -3420,6 +3421,19 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
    }
    const entrant=peer??page,hero=peer?'Rowan':'Garruk',movesBefore=await entrant.evaluate(h=>runtimeHeroState(h).actions,hero);
    await entrant.locator('#board .tile[data-key="1,0"]').click();
+   if(peer&&!accept){
+    const offer=entrant.getByRole('dialog',{name:'Forgotten Remains',exact:true});
+    await expect(offer).toBeVisible();
+    const beforeDecline=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    fs.mkdirSync(file+'.tmp');
+    try{
+     await chooseSearchButton(entrant,'Forgotten Remains','Skip Search');
+     await entrant.waitForFunction(()=>window.ascDebug3271?.events.some(event=>
+      event.type==='EXPLORATION_COMMAND_REJECTED_3305'&&event.detail?.op==='REVEAL_RESOLVE'&&/could not be saved/i.test(event.detail.reason)));
+     expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.tiles['1,0']).toEqual(beforeDecline.game.tiles['1,0']);
+     await expect(offer).toBeVisible();
+    }finally{fs.rmdirSync(file+'.tmp')}
+   }
    const choices=[];
    await chooseSearchButton(entrant,'Forgotten Remains',accept?'Search Ancient Ruins':'Skip Search',choices);
    prompts.push({hero,message:choices[0]});
@@ -3432,6 +3446,7 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
    });
    else await entrant.waitForFunction(()=>pEnc?.source==='First Visit'&&pEnc.card?.id==='EN030');
    await encounterPending(entrant,'EN030','Quiet Road');
+   expect(await entrant.evaluate(()=>pEnc?.severity)).toBe(1);
    const inFirstVisit=await entrant.evaluate(weatheredMapView);
    expect(inFirstVisit.heroes[hero].inspired).toBe(accept);
    if(peer)expect(inFirstVisit.tile.visited).toBe(false);

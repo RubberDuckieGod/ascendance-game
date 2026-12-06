@@ -278,17 +278,24 @@ function install(){
   const out=reveal.apply(this,arguments);
   if(!tile.revealResolved)return out;
   const tileKey=`${x},${y}`;
-  R.markReveal(g,tileKey,h);
-  if(remote()){
-   const wait=tile.id==='L005',room=mpRoom,socket=mpSocket;
-   const receipt=window.ascExplorationCommand33615?.('REVEAL_RESOLVE',{tileKey,resourceChoice1058:tile.resourceChoice1058||null},wait);
-   if(wait&&receipt)return receipt.then(ack=>{
-    if(room!==mpRoom||socket!==mpSocket)return out;
+  const request={tileKey,resourceChoice1058:tile.resourceChoice1058||null};
+  if(remote()&&tile.id==='L005'){
+   const room=mpRoom,socket=mpSocket;
+   const receipt=window.ascExplorationCommand33615?.('REVEAL_RESOLVE',request);
+   if(receipt)return receipt.then(ack=>{
+    if(room!==mpRoom||socket!==mpSocket)return;
     if(ack?.exploration)window.ascExplorationApply33615?.(ack.exploration,'forgotten-remains-reveal');
+    else{
+     if(g.tiles?.[tileKey]===tile&&!tile.firstReveal33627)tile.revealResolved=false;
+     window.mpSend('REQUEST_EXPLORATION_STATE',{});
+    }
+    if(ack?.reason)log(ack.reason);
     mpScheduleState();
-    return out;
    });
-  }else{
+  }
+  R.markReveal(g,tileKey,h);
+  if(remote())window.ascExplorationCommand33615?.('REVEAL_RESOLVE',request,false);
+  else{
    globalThis.ascPartyResourceSources1058?.migrate(g);
    const before=globalThis.ascPartyResources1058?.balances(g).evidence||0;
    globalThis.ascPartyResourceSources1058?.reveal(g,tile,tile.resourceChoice1058);
