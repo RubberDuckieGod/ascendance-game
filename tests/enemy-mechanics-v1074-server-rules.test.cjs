@@ -10247,6 +10247,15 @@ for(const ember of [false,true])test(ember?'LT147 Rapier Riposte Master applies 
  assert.deepEqual(riposte.receipt,receipt);
  const tempo={round:game.round,eventId:hit.hitId};
  assert.equal(starterUsed(game,hero,'EQ143')?.round,tempo.round);
+ const closeGuard=game[W.closeGuardField];
+ const entrant=Object.values(closeGuard?.byHero?.[hero]||{})[0];
+ assert.equal(original.equipped[hero].Armor,'EQ138');
+ assert.equal(original[W.closeGuardField],undefined);
+ assert.ok(entrant?.enemy,'Matron’s damage response spawns an Enemy and arms Close Guard');
+ const arrival=W.find(game,entrant.enemy);
+ assert.equal(arrival.key,target.key);
+ assert.equal(W.closeGuardArmor(game,hero,arrival.en),1);
+ assert.equal(W.find(original,entrant.enemy),null);
  W.activationEnd(game,matron);
  W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
  // The authoritative result uses the approved strike, including when a worker omits this round marker.
@@ -10260,17 +10269,24 @@ for(const ember of [false,true])test(ember?'LT147 Rapier Riposte Master applies 
   assert.match(failure.data.reason,ember?/Dragonfire Ember could not be saved/:/Riposte Master could not be saved/);
   const unchanged=await canonical();
   assert.equal(W.find(unchanged,hit.enemyId).en.hp,hit.enemyHpBefore);
+  assert.equal(S.body(unchanged,hero).hp,hit.heroHpBefore);
+  assert.equal(S.body(unchanged,hero).actions,hit.heroActionsBefore);
   assert.equal(starterUsed(unchanged,hero,'EQ143'),undefined);
   assert.equal(unchanged[W.dragonfireField],undefined);
+  assert.deepEqual(unchanged[W.closeGuardField],original[W.closeGuardField]);
+  assert.equal(W.find(unchanged,entrant.enemy),null);
  }finally{fs.rmdirSync(file+'.tmp')}
  const settled=await commit();
  assert.equal(settled.type,'ENEMY_ACTIVATION_ACK1074',settled.data.reason);
+ assert.equal((await commit()).data.duplicate,true);
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  for(const board of [saved,await canonical(),await restored()]){
   assert.deepEqual(starterUsed(board,hero,'EQ143'),tempo);
   assert.deepEqual(board.duelistRapierRiposte1061[hero],receipt);
   assert.equal(W.find(board,hit.enemyId).en.hp,receipt.hpAfter);
   assert.equal(S.body(board,hero).actions,0);
+  assert.deepEqual(board[W.closeGuardField],closeGuard);
+  assert.equal(W.find(board,entrant.enemy).key,target.key);
   if(ember)assert.deepEqual(board[W.dragonfireField][hero],receipt.dragonfire);
  }
 });
@@ -23017,10 +23033,10 @@ test('EQ094 reduces only typed preventable Fire and honors old Ancient Scales sa
  assert.equal(S.ancientScalesReady1061(g,'Lyra'),false);
 });
 
-for(const route of ['plain paid pair','etched paid pair','declined Twin Strike','second hit deals zero','forged pair'])test(`EQ041 room Flurry requires the same real paid pair (${route})`,async t=>{
+for(const route of ['plain paid pair','etched paid pair','declined Twin Strike','Ethereal Form prevents the first Basic hit','second hit deals zero','forged pair'])test(`EQ041 room Flurry requires the same real paid pair (${route})`,async t=>{
  const rule=require('../public/twinfang-flurry-1061.js'),hero='Lyra';
- const etched=route==='etched paid pair',max=etched?7:5;
- const {a,b,name}=await room('E001',{enemy:{hp:max,max,armor:0},setup(game){
+ const etched=route==='etched paid pair',prevented=route==='Ethereal Form prevents the first Basic hit',max=etched?7:prevented?2:5;
+ const {a,b,name}=await room(prevented?'E031':'E001',{enemy:{hp:max,max,armor:0},setup(game){
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   game.equipped[hero].Weapon='EQ041';
   if(etched){
@@ -23057,6 +23073,10 @@ for(const route of ['plain paid pair','etched paid pair','declined Twin Strike',
  const first=damagePacket(before,3,{attackerId:hero,attackerKind:'hero',melee:true,ranged:false,weaponAttack:true,
   ...(etching?{etchedWeapon1061:etching}:{})
  },enemyId);
+ if(prevented){
+  assert.equal(first.event.afterDamage,0);
+  assert.equal(one(first.trial).enemyState1074.receipts.EtherealForm,String(first.trial.round));
+ }
  const second=damagePacket(first.trial,route==='second hit deals zero'?0:2,{
   attackerId:hero,attackerKind:'hero',melee:true,ranged:false,weaponAttack:true,equipmentCard1061:'BASIC-EQ',
   ...(etching?{etchedWeapon1061:{...etching,equipmentAttack:{label:'Twin Strike',priorEventId:first.eventId}}}:{}),
@@ -23073,7 +23093,7 @@ for(const route of ['plain paid pair','etched paid pair','declined Twin Strike',
  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
  const ready=(await b.canonical()).data.game;
  assert.equal(ready.lyra.actions,0);
- if(!['plain paid pair','etched paid pair'].includes(route)){
+ if(!['plain paid pair','etched paid pair'].includes(route)&&!prevented){
   assert.equal(one(ready).hp,2);
   assert.equal(rule.offer(ready,hero),null);
   if(route==='second hit deals zero')assert.equal(ready.enemyRules1074[rule.field][hero].secondEventId,second.eventId);

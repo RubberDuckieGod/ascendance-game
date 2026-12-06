@@ -85,6 +85,8 @@ const regionalEncounterMatrix={
   {label:'Critical 5–6 Gold choice gives 25 without touching stock',severity:6,pressure:6,stock:['LT035'],choice:'gold',gold:25,damage:[1,0]},
   {label:'7+ material branch takes the available Rare Aether Bloom',severity:7,stock:['LT037','LT067'],choice:'material',material:'LT067'},
   {label:'Critical 7+ Gold choice gives 40 without touching stock',severity:8,pressure:7,stock:['LT067'],choice:'gold',gold:40,damage:[1,0]},
+  {label:'EQ108 takes the finite Uncommon reward before the hit and offers Vanish to the Mine Hero',severity:5,pressure:6,
+   stock:['LT001','LT060','LT065'],choice:'material',material:'LT060',damage:[1,0],vanish:'0,1',rewardBeforeVanish:true,saveFailure:true},
   {label:'Mountain roll remains unmodified by Critical Instability',site:'MOUNTAIN',pressure:7,rolled:true},
   {label:'Forest filters the printed Mine/Mountain draw',site:'FOREST',severity:3,forbidden:true},
  ],
@@ -97,6 +99,8 @@ const regionalEncounterMatrix={
   {label:'5–6 gives 40 Gold and leaves material in stock',severity:6,stock:['LT060'],choice:'gold',gold:40},
   {label:'Critical 7+ takes a Rare material and hits only the active Hero',severity:7,pressure:7,stock:['LT037','LT065'],choice:'material',material:'LT065',damage:[1,0]},
   {label:'7+ gives 60 Gold and leaves material in stock',severity:8,stock:['LT065'],choice:'gold',gold:60},
+  {label:'EQ108 takes the hit before the Rare reward and lets the High Forge Hero Stay',severity:7,pressure:7,
+   stock:['LT037','LT065'],choice:'material',material:'LT065',damage:[1,0],vanish:'stay',saveFailure:true},
   {label:'Critical Instability roll adds no Severity',pressure:7,rolled:true},
   {label:'Forest filters the printed Forge/Ruins/Deep Road draw',site:'FOREST',severity:3,forbidden:true},
  ],
@@ -146,18 +150,25 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
   for(let index=0;index<scenarios.length;index++){
    const spec=scenarios[index],room=`REGION-${id}-${index}`,file=path.join(dir,room+'.json'),g=fixture();
    const tile=regionalEncounterSites[spec.site??rule.site],quest=spec.quest??rule.quest;
-   const [currentKey,otherKey]=spec.implicitOrigin?['1,0','0,0']:['0,0','1,0'];
-   g.tiles={[currentKey]:{...tile,visited:true,revealed:true,edges:{E:1},enemies:[]},
-    [otherKey]:{...regionalEncounterSites.MOUNTAIN,visited:true,revealed:true,edges:{W:1},enemies:[]}};
+   const [currentKey,otherKey]=spec.vanish?['0,0','0,1']:spec.implicitOrigin?['1,0','0,0']:['0,0','1,0'];
+   g.tiles={[currentKey]:{...tile,visited:true,revealed:true,edges:spec.vanish?{S:1}:{E:1},enemies:[]},
+    [otherKey]:{...regionalEncounterSites.MOUNTAIN,visited:true,revealed:true,edges:spec.vanish?{N:1}:{W:1},enemies:[]}};
    if(spec.implicitOrigin){g.hero.x=1;g.lyra.x=1;}
    Object.assign(g.campaign,{currentQuest:quest,activeEvent:spec.event??rule.event,questStatus:{[quest]:'Available'},[rule.track]:spec.pressure??2});
    if(spec.firstCure)g.campaign.c4FirstCureDistilled=true;
    if(spec.guarded)g.conditions=['Guarded'];
    if(spec.peerGuarded)g.lyra.conditions=['Guarded'];
    if(spec.weathered)g.equipped.Aldric.Armor='EQ137';
+   if(spec.vanish){
+    g.equipped.Aldric.Accessory=['EQ108'];
+    g.equippedInstances1061={Aldric:{'Accessory:0':{
+     id:'EQ108',key:'equipment:EQ108',kind:'equipment',qty:1,instanceId:'vanish-'+id,
+    }}};
+   }
    if(spec.weatheredSpent)g.equipmentLoot33612={'eq137:round':g.round};
    g.heroHand=[{id:'H001-001',uid:'scree-iron',name:'Strike'}];
-   g.encDeck=[{...canonical,...(spec.rolled?{}:{fixedSeverity:spec.severity})}];g.encDiscard=[];g.activeEncounter320=null;
+   g.encDeck=[{...canonical,...(spec.rolled?{}:{fixedSeverity:spec.severity}),...(spec.vanish?{uid:'vanish-card-'+id}:{})}];
+   g.encDiscard=[];g.activeEncounter320=null;
    g.lootDeck=spec.stock??['LT001','LT037'];g.lootDiscard=[];g.actions=3;g.lyra.actions=3;
    if(spec.remote)g.lyra.x=1;
    fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
@@ -201,13 +212,28 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    }
    assert.equal(pending.severity,spec.severity);
    const before=read();
+   const reward=spec.choice?{[rule.choiceKey]:spec.choice}:{};
+   const vanish=spec.vanish?{'cloak-vanish':spec.vanish}:{};
    const command={id:'regional-resolve',encounterSerial33621:pending.encounterSerial33621,
-    ...(spec.choice?{encounterChoices1070:{[rule.choiceKey]:spec.choice}}:{})};
+    encounterChoices1070:{...reward,...vanish}};
    assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
    if(spec.choice){
     const unchosen=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'choice-required',encounterChoices1070:{}});
     assert.equal(unchosen.type,'EXPLORATION_COMMAND_REJECTED');
     assert.deepEqual(read(),before);
+    if(spec.vanish){
+     assert.match(unchosen.data.reason,spec.rewardBeforeVanish?/Choose the printed reward/:/Vanish.*connected Location/);
+     const first=spec.rewardBeforeVanish?reward:vanish;
+     const missing=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'second-choice-required',encounterChoices1070:first});
+     assert.equal(missing.type,'EXPLORATION_COMMAND_REJECTED');
+     assert.match(missing.data.reason,spec.rewardBeforeVanish?/Vanish.*connected Location/:/Choose the printed reward/);
+     assert.deepEqual(read(),before);
+     const invalid=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'wrong-vanish-destination',
+      encounterChoices1070:{...reward,'cloak-vanish':'2,0'}});
+     assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');
+     assert.match(invalid.data.reason,/current connected revealed Location/);
+     assert.deepEqual(read(),before);
+    }
    }
    if(index===0||spec.saveFailure){
     fs.mkdirSync(file+'.tmp');
@@ -233,6 +259,23 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    if(spec.peerGuarded)assert.equal(statusRules.has(settled.lyra,'Guarded'),true);
    if(spec.firstCure)assert.equal(settled.campaign.c4FirstCureDistilled,true);
    assert.equal(settled.actions,before.actions);
+   if(spec.vanish){
+    const moved=spec.vanish!=='stay';
+    assert.deepEqual(settled.hero,{x:0,y:Number(moved)});
+    assert.deepEqual(settled.lyra,before.lyra);
+    assert.equal(statusRules.has(settled,'Hidden'),true);
+    assert.equal(settled.cloakVanish1061.uses.Aldric.length,1);
+    assert.equal(settled.equippedInstances1061.Aldric['Accessory:0'].instanceId,'vanish-'+id);
+    assert.deepEqual(settled.encDiscard.map(card=>card.uid),['vanish-card-'+id]);
+    assert.deepEqual(accepted.data.result.cloakVanishMove1061,moved?{hero:'Aldric',fromKey:'0,0',toKey:spec.vanish}:undefined);
+    const logs=accepted.data.result.messages;
+    const firstReward=logs.findIndex(row=>row.includes('gains')&&!row.includes('Hidden'));
+    const hit=logs.findIndex(row=>row==='Aldric suffers 1 damage.');
+    const hidden=logs.findIndex(row=>row.includes('gains Hidden.'));
+    assert.ok(firstReward>=0&&hit>=0&&hidden>hit);
+    assert.equal(firstReward<hit,Boolean(spec.rewardBeforeVanish));
+    if(!spec.rewardBeforeVanish)assert.ok(firstReward>hidden);
+   }
    assert.deepEqual(settled.lootDeck,remaining);
    assert.deepEqual(settled.inventory.Aldric,spec.material?[{key:'loot:'+spec.material,kind:'loot',id:spec.material,qty:1}]:[]);
    assert.deepEqual(settled.inventory.Lyra,[]);
@@ -240,19 +283,22 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    assert.deepEqual(regionalEncounterEffects.hazardsAt(settled,'0,0').map(token=>token.kind),spec.hazard?['cave-in']:[]);
    assert.deepEqual(settled.encDiscard.map(card=>card.id),[id]);
    const remote=(await peer.canonical()).data.game;
-   for(const key of ['gold','hp','lyra','lootDeck','inventory','encDiscard','encounterHazards1070','armorDefense1061']){
+   for(const key of ['gold','hp','hero','lyra','lootDeck','inventory','encDiscard','encounterHazards1070','armorDefense1061','cloakVanish1061']){
     assert.deepEqual(remote[key],settled[key]);
    }
-   if(index===0||spec.saveFailure||spec.guarded||spec.firstCure)settlers.push({room,settled});
+   if(index===0||spec.saveFailure||spec.guarded||spec.firstCure){
+    const token=spec.vanish?(await actor.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token:null;
+    settlers.push({room,settled,token});
+   }
   });
   for(const client of clients)client.close();
   await stop(child);
   child=await start(dir,port);
-  for(const {room,settled} of settlers){
+  for(const {room,settled,token} of settlers){
    const restored=await connect(port,room,'Aldric');clients.push(restored);
-   await restored.wait(restored.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   await restored.wait(restored.send('JOIN',token?{rejoinToken3321:token}:{}),packet=>packet.type==='ROOM_STATE');
    const after=(await restored.canonical()).data.game;
-   for(const key of ['gold','hp','conditions','lootDeck','inventory','encDiscard','encounterHazards1070','armorDefense1061']){
+   for(const key of ['gold','hp','hero','actions','conditions','lootDeck','inventory','encDiscard','encounterHazards1070','armorDefense1061','cloakVanish1061']){
     assert.deepEqual(after[key],settled[key]);
    }
    assert.equal(after.campaign.c4FirstCureDistilled,settled.campaign.c4FirstCureDistilled);

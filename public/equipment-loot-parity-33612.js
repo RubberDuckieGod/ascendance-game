@@ -547,13 +547,16 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(eq(h,'EQ047')&&sameLocEnemyCount(h)===0&&confirm('Elven Longbow — Graceful Shot: move to a connected revealed Location?'))freeMove(h,'Graceful Shot',1);
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.shadowleatherFade(G(),h,en))
   logx(`Shadowleather Coat — Fade Away: ${globalThis.heroDisplayName?.(h)||h} gains Hidden.`);
- if(damage>0&&en.hp>0&&globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ041')&&
+ if(en.hp>0&&globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ041')&&
     !equipmentFollowupsInFlight.has(h+':EQ041')&&!twinStrikeUsed1061(h)){
   const named=basicWeaponFollowUp1061;
-  if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicTwinStrike1061(h,q,named);
-  const savedPrimary=c.twinfangNamedPrimary1061===true&&globalThis.ascTwinfangFlurry1061?.precisionPrimaryEvent(G(),h,c,en);
-  if(!savedPrimary&&confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`))
-   resolveTwinStrike1061(h,q,en);
+  if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G()){
+   if(damage>0||globalThis.ascEnemyRuntime1074?.twinfangPrimaryHit1061(h,en))return chooseBasicTwinStrike1061(h,q,named);
+  }else if(damage>0){
+   const savedPrimary=c.twinfangNamedPrimary1061===true&&globalThis.ascTwinfangFlurry1061?.precisionPrimaryEvent(G(),h,c,en);
+   if(!savedPrimary&&confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`))
+    resolveTwinStrike1061(h,q,en);
+  }
  }
  if(damage>0&&eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!used(h,'eq048','round')){
   const named=basicWeaponFollowUp1061;
