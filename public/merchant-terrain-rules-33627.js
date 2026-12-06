@@ -141,6 +141,7 @@ function purchase(g,h,id,kind='equipment'){
  return {...q,purchased:true};
 }
 const regionalEncounterTerrain={
+ EN035:['urban','structure','ruins'],
  EN030:['outdoor'],
  EN046:['mountain','mine'],
  EN049:['mountain','mine'],

@@ -3777,7 +3777,7 @@ function encounterSeverityResolution(source,origin={},card=null){
  let explicit=origin.fixedSeverity??origin.severity??card?.fixedSeverity??card?.severity,
      fixed=normalizeFixedEncounterSeverity(explicit);
  if(fixed!==null){return {mode:'fixed',severity:fixed,baseRoll:null,modifier:0,label:`Fixed Severity ${explicit}`}}
- const terrain=['EN037','EN040'].includes(card?.id)&&window.ascMerchantTerrainRules33627;
+ const terrain=['EN035','EN037','EN040'].includes(card?.id)&&window.ascMerchantTerrainRules33627;
  const camp=card?.id==='EN009'&&window.ascEncounterDeckRules33624;
  const modifier=terrain?terrain.terrainTravelWorldModifier(g,g.tiles[key(origin.x,origin.y)]):
   camp?camp.abandonedCampWorldRoll(g):worldEncounterSeverityModifier();
@@ -14249,7 +14249,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const encounterTerrain=window.ascMerchantTerrainRules33627;
    const nextFirstVisitCard=source==='First Visit'&&encounterTerrain&&
     g.encDeck[encounterTerrain.eligibleEncounterIndex(g.encDeck,firstVisitTile)];
-   const checksEntryPosition=card=>['EN037','EN040','EN085'].includes(card.id);
+   const checksEntryPosition=card=>['EN035','EN037','EN040','EN085'].includes(card.id);
    const checkedEntry=source==='First Visit'&&encounterTerrain&&(nextFirstVisitCard?checksEntryPosition(nextFirstVisitCard):
     g.encDiscard.some(card=>checksEntryPosition(card)&&encounterTerrain.eligibleEncounterIndex([card],firstVisitTile)===0));
    pEnc={roomWaiting3305:true,roomHero3300:hero,encounterRequest33026:draw.id,source,origin:roomOrigin,text:'Waiting for room Encounter draw…'};render();
