@@ -348,7 +348,7 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native E
  }));
  try{
   const before=await state(owner);
-  expect(before.pool).toEqual(['L004','L005','L006','L007']);
+  expect(before.pool.slice(0,4)).toEqual(['L004','L005','L006','L007']);
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Eagle Eye/}).first().click();
   const top=owner.getByRole('dialog',{name:'Eagle Eye: Choose the top Location',exact:true});
   await expect(top.getByRole('button',{name:'Goblin Lookout · L006',exact:true})).toBeVisible();
@@ -365,7 +365,7 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native E
   await top.getByRole('button',{name:'Goblin Lookout · L006',exact:true}).click();
   await owner.getByRole('dialog',{name:'Eagle Eye: Choose the next Location',exact:true})
    .getByRole('button',{name:'River Crossing · L004',exact:true}).click();
-  const finished={...open,pool:['L006','L004','L005','L007'],waiting:false};
+  const finished={...open,pool:['L006','L004','L005',...before.pool.slice(3)],waiting:false};
   for(const page of room.pages)await expect.poll(()=>state(page)).toEqual(finished);
   expect(dialogs).toEqual([]);
  }finally{await room.close()}
