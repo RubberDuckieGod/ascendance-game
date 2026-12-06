@@ -639,7 +639,61 @@ function magmaVentDamageContext(g,p){
  return /\bHazard\b/i.test(String(p.card.type||''))?
   {encounter:'ENC1070-'+R.sourceReceipt(g,'encounter-effect-1070',String(serial))}:{};
 }
+const screeBoneOwner1071='Mordren',screeBoneKey1071='screeBoneProtection1071';
+const battlefield1071=()=>typeof module==='object'&&module.exports?require('./battlefield-support-v1071.js'):globalThis.ascBattlefieldSupport1071;
+function screeBand1071(g,p){
+ const pressure=Number(g.campaign?.c3Instability??2),severity=band(p);
+ return pressure>=3&&pressure<=5?Math.min(3,severity+1):severity;
+}
+function screeImpact1071(g,p){
+ if(p?.kind!=='encounter'||p.card?.id!=='EN046'||p.truePaths33621?.chosen===null)return null;
+ const effective=screeBand1071(g,p),key=at(p.origin||pos(g,p.hero)),tile=g.tiles?.[key];
+ if(effective===0&&!p[screeBoneKey1071]?.damageChosen||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return null;
+ const victims=living(g).filter(h=>!S.offBoard(body(g,h))&&at(pos(g,h))===key&&(effective!==0||h===p.hero));
+ return {victims,damage:effective===3?2:1};
+}
+function screeProtectionOptions1071(game,impact,{protectedHeroes,used}){
+ return impact.victims.filter(victim=>!protectedHeroes.has(victim)).flatMap(victim=>
+  battlefield1071().boneProtectionChoices(game,victim,impact.damage,used).map(choice=>({
+   id:victim+'-'+choice.id,label:victim+' · '+choice.label,cardUid:choice.cardUid,pieceId:choice.pieceId,victim,
+  })));
+}
+function replayScreeProtection1071(game,impact,plays){
+ const protectedHeroes=new Set(),used=[];
+ for(const play of plays){
+  if(!impact.victims.includes(play.victim)||protectedHeroes.has(play.victim))return null;
+  const result=battlefield1071().useBoneProtection(game,{victim:play.victim,damage:impact.damage,
+   cardUid:play.cardUid,pieceId:play.pieceId,used});
+  if(result.error||result.damage!==0)return null;
+  protectedHeroes.add(play.victim);used.push(result.cardId);
+ }
+ return {protectedHeroes,used};
+}
+const screeDecline1071='finish-bone-reactions',screeReset1071='reset-bone-reactions';
+function screeOwnerChoices1071(g,p){
+ const impact=screeImpact1071(g,p),pending=p[screeBoneKey1071];
+ if(!impact)return [];
+ const trial=copy(g),played=replayScreeProtection1071(trial,impact,pending?.plays||[]);
+ if(!played)return [opt(screeReset1071,'Reset unavailable Bone Servant choices')];
+ if(pending?.finished)return [];
+ const options=screeProtectionOptions1071(trial,impact,played);
+ return options.length?[...options.map(({id,label})=>opt(id,label)),opt(screeDecline1071,'Finish Bone Servant Reactions')]:[];
+}
+function recordScreeProtection1071(g,p,choice){
+ const options=screeOwnerChoices1071(g,p);
+ if(!options.some(option=>option.value===choice))return false;
+ const pending=p[screeBoneKey1071]??={plays:[]};
+ if(choice===screeReset1071){pending.plays=[];delete pending.finished;return true;}
+ if(choice===screeDecline1071){pending.finished=true;return true;}
+ const trial=copy(g),impact=screeImpact1071(g,p);
+ const played=replayScreeProtection1071(trial,impact,pending.plays);
+ const selected=screeProtectionOptions1071(trial,impact,played).find(option=>option.id===choice);
+ if(!selected)return false;
+ const {victim,cardUid,pieceId}=selected;
+ pending.plays.push({victim,cardUid,pieceId});return true;
+}
 function hazardOwnerOptions(g,p,h){
+ if(p?.kind==='encounter'&&p.card?.id==='EN046'&&h===screeBoneOwner1071)return screeOwnerChoices1071(g,p);
  if(p?.kind==='encounter'&&p.card?.id==='EN056'&&magmaVentPhoenixHeart(g,p,p.hero,magmaVentDamageContext(g,p))===h)
   return phoenixHeartOptions();
  if(p?.kind!=='encounter'||p.hero===h||!living(g).includes(h))return [];
@@ -648,6 +702,7 @@ function hazardOwnerOptions(g,p,h){
  return [];
 }
 function recordHazardOwnerChoice(g,p,h,choice){
+ if(p?.kind==='encounter'&&p.card?.id==='EN046'&&h===screeBoneOwner1071)return recordScreeProtection1071(g,p,choice);
  if(!hazardOwnerOptions(g,p,h).some(option=>option.value===choice))return false;
  if(p.card?.id==='EN056'&&own(p.hazardChoices1070||{},h))return false;
  (p.hazardChoices1070??={})[h]=choice;
@@ -1062,9 +1117,34 @@ function resolve(current,p,choices={},env={}){
    case 'EN038':if(n<2){g.activeMerchant={name:p.card.name,sourceCard:id,locationKey:k,severity:Number(p.severity??p.roll),rarities:n===0?['Common','Uncommon','Rare','Epic']:['Common','Uncommon','Rare','Epic','Legendary'],discount:n===0?10:0,discountUsed:false,onePurchase:n===0,allowedKind:n===0?'loot':null};break}
     {const price=n===2?25:40,available=n===2?eligible(d=>d.consumable&&d.rarity==='Uncommon').length:g.equipmentDecks?.Rare?.length;const answer=choose('bargain','Choose the bargain or fight',[...(g.gold>=price&&available?[opt('pay','Pay '+price+' Gold for '+(n===2?'an Uncommon Item':'Rare Equipment'))]:[]),opt('fight','Fight the listed Enemies')]);if(answer==='pay'){gold(-price);if(n===2)item(actor,'Uncommon');else equip(actor,'Rare')}else if(n===2)group(['E033',1],['E036',1]);else group(['E037',1],['E036',1])}break;
    case 'EN044':if(n===0)discard(actor,'whispers','No effect');else if(n===1)for(const h of all){if(!discard(h,'whispers-'+h,'Suffer 1 damage'))damage(h,1)}else if(n===2){const h=hero('whispers-hero','Choose one Hero');const hand=R.zones(g,h)?.hand||[];const answer=choose('whispers-stun',h+': discard two cards or gain Stunned',[...(hand.length>=2?[opt('discard','Discard two cards')]:[]),opt('stunned','Gain Stunned until end of next turn')]);if(answer==='discard'){discard(h,'whispers-card1');discard(h,'whispers-card2')}else status(h,'Stunned','Until the end of your next turn.')}else {for(const h of all)discard(h,'whispers-'+h);spawn('E046')}break;
-   case 'EN046':{const pressure=perkTrack('c3Instability'),effective=pressure>=3&&pressure<=5?Math.min(3,n+1):n;
-    if(effective===0){if(!discard(actor,'scree','Suffer 1 damage'))damage(actor,1)}else here.forEach(h=>damage(h,effective===3?2:1));
-    if(effective>=2||pressure>=6&&pressure<=7)addHazard(g,receipt,id,'cave-in',[k],actor);material(actor,null,ore);break;}
+   case 'EN046':{
+    const pressure=perkTrack('c3Instability'),effective=screeBand1071(g,p),pending=copy({...p,kind:'encounter',hero:actor});
+    if(effective>=2||pressure>=6&&pressure<=7)addHazard(g,receipt,id,'cave-in',[k],actor);
+    const damageChosen=effective!==0||pending[screeBoneKey1071]?.damageChosen||!discard(actor,'scree','Suffer 1 damage');
+    if(damageChosen){
+     (pending[screeBoneKey1071]??={plays:[]}).damageChosen=true;
+     const impact=screeImpact1071(g,pending);
+     if(!impact){
+      if(effective===0)damage(actor,1);else here.forEach(h=>damage(h,effective===3?2:1));
+     }else{
+      if(env.room){
+       const remaining=screeOwnerChoices1071(g,pending);
+       if(remaining.length&&env.boneOwnerAvailable1071!==false)
+        return {screePending1071:pending[screeBoneKey1071]};
+      }else{
+       let count=0;
+       for(let options=screeOwnerChoices1071(g,pending);options.length;options=screeOwnerChoices1071(g,pending)){
+        const selected=choose('scree-bone-'+(++count),'Mordren: choose a Hero to protect before Falling Scree damage',options);
+        if(!recordScreeProtection1071(g,pending,selected))return {error:'Review Mordren’s Falling Scree Reaction choice.'};
+       }
+      }
+      const played=replayScreeProtection1071(g,impact,pending[screeBoneKey1071].plays);
+      if(!played)return {error:'Review Mordren’s unavailable Falling Scree Reaction choices.'};
+      partyDamage(impact.victims.filter(h=>!played.protectedHeroes.has(h)),impact.damage);
+     }
+    }
+    material(actor,null,ore);break;
+   }
    case 'EN049':{
     let extracted=true;
     if(n===0)extracted=Boolean(material(actor,'Common',ore));

@@ -11388,7 +11388,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
- globalThis.ascHazardEncounterPending1070=()=>Object.values(roomPending).filter(p=>p?.kind==='encounter'&&['EN010','EN021','EN056'].includes(p.card?.id));
+ globalThis.ascHazardEncounterPending1070=()=>Object.values(roomPending).filter(p=>p?.kind==='encounter'&&['EN010','EN021','EN046','EN056'].includes(p.card?.id));
  async function trackingMapCommand1061(op,extra){
    if(waitingTrackingMap1061||!remote())return false;
    waitingTrackingMap1061=true;

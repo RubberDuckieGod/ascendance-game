@@ -9121,8 +9121,14 @@ function finishEncounter3305(r,hero,cmd={}){
  if(encounterEffects1070.supports(p)){
   if(p.card?.id==='EN056'&&cmd.encounterSerial33621!==p.encounterSerial33621)return {error:'Resolve the current Magma Vent Encounter.'};
   if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
+  const boneOwnerAvailable1071=[...r.clients].some(peer=>peer.joinReady&&peer.readyState===1&&peer.role==='Mordren');
   const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{
-   room:true,makeEnemy:encounterEnemy1070,undertowOwner:roomHoldTheLineOwner1061(r),random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+   room:true,makeEnemy:encounterEnemy1070,undertowOwner:roomHoldTheLineOwner1061(r),boneOwnerAvailable1071,
+   random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+  if(out.screePending1071){
+   p.screeBoneProtection1071=out.screePending1071;
+   return {changed:true,screeWaiting1071:true,pending:clone3301(p)};
+  }
   if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
   const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
   if(Number(g.gold||0)!==oldGold)r.goldContext1067=out.result.dragonlordsHoard1061?
