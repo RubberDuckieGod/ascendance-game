@@ -2242,6 +2242,57 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E019 create
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native attacks the real E019 Totem only with a ready Ballista`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},equipped:{Lyra:{Weapon:'EQ058'}},enemies:[{id:'E019'}]},multi);
+ const [owner]=room.pages,object=owner.locator('[data-enemy-action1074="attackPiece"]').filter({hasText:'Totem'});
+ const read=page=>page.evaluate(()=>{
+  const source=ascEnemyWorld1074.all(g).find(row=>ascEnemyWorld1074.enemyId(row.en)==='E019');
+  const totem=ascEnemyWorld1074.state(g).pieces.find(piece=>piece.kind==='TribalTotem');
+  return {round:g.round,actions:heroActionCount('Lyra'),hp:source?.en.hp,copy:ascEnemyHeroAttack1074.arcaneBallistaCopy(g,'Lyra'),
+   spent:g.arcaneBallistaExhausted1061??null,totem:totem?{id:totem.id,key:totem.key,hp:totem.hp,armor:totem.armor}:null,
+   xp:g.xp,gold:g.gold};
+ });
+ try{
+  await finishRound(room);
+  await claim(room,'Lyra');
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,hp:18,copy:'EQ058',spent:null,totem:{id:expect.any(String),key:'0,0',hp:5,armor:0}});
+  await expect(object).toBeVisible();
+  await owner.locator('#attack').click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:2,hp:expect.any(Number),spent:{EQ058:true},totem:before.totem});
+  const afterBasic=await read(owner);
+  expect(afterBasic.hp).toBeLessThan(before.hp);
+  await object.click();
+  await expect(owner.locator('#log')).toContainText('Arcane Ballista is Exhausted');
+  expect(await read(owner)).toEqual(afterBasic);
+  await reload(room);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterBasic);
+  await expect(object).toBeVisible();
+  await object.click();
+  await expect(owner.locator('#log')).toContainText('Arcane Ballista is Exhausted');
+  expect(await read(owner)).toEqual(afterBasic);
+
+  await finishRound(room);
+  await claim(room,'Lyra');
+  const ready=await read(owner);
+  expect(ready).toMatchObject({actions:3,copy:'EQ058',spent:null,totem:before.totem});
+  await object.click();
+  const paid={...ready,actions:2,spent:{EQ058:true},totem:null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  await expect(object).toHaveCount(0);
+  await expect(owner.locator('#attack')).toBeDisabled();
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.arcaneBallistaExhausted1061).toEqual({EQ058:true});
+   expect(saved.enemyRules1074.pieces.some(piece=>piece.id===before.totem.id)).toBe(false);
+  }
+  await reload(room);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  await info.attach('paid-tribal-totem-ballista',{body:JSON.stringify({before,afterBasic,ready,paid}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E032 crossing 14 Health activates immediately once, then twice per phase, with one recurring summon per round`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Mira'],tiles:{'0,0':{id:'L021',name:'Goblin Throne Room'}},enemies:[{id:'E032',patch:{hp:15,armor:0}}]},multi);
  try{

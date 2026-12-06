@@ -7264,6 +7264,56 @@ test('hostile Tribal Totem Attack uses the shared Hero Attack resolver and break
  for(const c of [a,b]){const g=(await c.canonical()).data.game;assert.equal(g.lyra.actions,2);assert.equal(S.isConcealed(g.lyra),false);assert.equal(W.state(g).pieces.length,0)}
 });
 
+test('EQ058 hostile Totem Attack pays and exhausts one exact copy through room rollback and rejoin',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra',copyKey='EQ058:copy:lyra-totem-ballista';
+ const {a,b,name}=await room('E019',{setup(g,en){
+  g.equipped.Lyra.Weapon='EQ058';
+  g.equippedInstances1061={Lyra:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'lyra-totem-ballista',attachment:{id:'CR183'}}}};
+  g.lyra.conditions=['Hidden'];
+  W.activationStart(g,en);W.activationEnd(g,en);
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(b),[piece]=W.state(before).pieces,actions=before.lyra.actions;
+ assert.deepEqual([piece.kind,piece.hp,piece.armor],['TribalTotem',5,0]);
+ assert.equal(A.arcaneBallistaCopy(before,hero),copyKey);
+ const op='ENEMY_INTERACT_1074',interaction={id:piece.id,kind:'attackPiece'},id='EQ058-TOTEM-PAID';
+ const fire=(client,args)=>client.rpc('MECHANICS_COMMAND',op,{interaction,...args});
+ assert.equal((await fire(b,{id:'EQ058-TOTEM-WRONG-TURN'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await fire(a,{id:'EQ058-TOTEM-WRONG-KIND',interaction:{...interaction,kind:'removePiece'}})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await fire(a,{id:'EQ058-TOTEM-WRONG-SOURCE',sourceHash1074:'stale'})).type,'MECHANICS_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await fire(a,{id})).data.reason,/Arcane Ballista object Attack could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rollback=await read(b);
+ assert.equal(rollback.lyra.actions,actions);
+ assert.equal(A.arcaneBallistaExhausted(rollback,hero),false);
+ assert.equal(S.isConcealed(rollback.lyra),true);
+ assert.deepEqual(W.state(rollback).pieces,W.state(before).pieces);
+
+ const peerAt=b.messages.length,paid=await fire(a,{id});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);
+ assert.equal(paid.data.result.defeated,true);
+ assert.equal((await fire(a,{id})).data.duplicate,true);
+ const live=await b.wait(peerAt,m=>m.type==='COMBAT_STATE'&&m.data[A.arcaneBallistaField]?.[copyKey]);
+ assert.equal(live.data[A.arcaneBallistaField][copyKey],true);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(a.ws,'close');a.ws.terminate();await disconnected;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ for(const saved of [await read(owner),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(saved[A.arcaneBallistaField],{[copyKey]:true});
+  assert.equal(saved.lyra.actions,actions-1);
+  assert.equal(S.isConcealed(saved.lyra),false);
+  assert.deepEqual(W.state(saved).pieces,[]);
+  assert.deepEqual(saved.xp,before.xp);
+  assert.equal(saved.gold,before.gold);
+  assert.equal(one(saved).hp,one(before).hp);
+ }
+});
+
 test('server Hero activation boundaries expire sourced debuffs and buffs at their printed boundary',{timeout:20000},async()=>{
  const {a,b}=await room('E001',{setup(g){W.state(g).effects.push({type:'suppressDefense',targetId:'Lyra',ability:'E011.DirtyTricks',duration:'startNextHeroActivation',appliedHeroToken:'previous'},{type:'buff',targetId:'Lyra',ability:'test-armor',stat:'armor',amount:1,duration:'endNextHeroActivation',appliedHeroToken:'previous'})}});
  let g=(await a.canonical()).data.game;assert.ok(!W.state(g).effects.some(e=>e.type==='suppressDefense'));assert.ok(W.state(g).effects.some(e=>e.ability==='test-armor'));
