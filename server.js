@@ -9238,6 +9238,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
      !p.free&&(p.tileKey!==enemyWorld1074.key(position)||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))||
      !C1058.searchConditionEligible(searchId,searchSite))return {error:'Resolve the current Search at its eligible Location.'};
  }
+ const standFirmUid=cmd.standFirmCardUid1061;
+ if(standFirmUid!==undefined&&(!conditionSearch||searchId!=='SD046'||!C1058.hiddenSnareStandFirm(g,hero,standFirmUid)))
+  return {error:'Choose a Stand Firm card currently in the searching Seraphine’s hand.'};
  if(paysSearchGold){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
@@ -9446,10 +9449,15 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    sourceId:'SD048',ability:'Poisonous Spores',duration:'untilRemoved'}));
   poisonousSpores={ignored,poisoned};
  }
+ let standFirm1061=false;
  const conditionSearchRecipients=conditionSearch?C1058.applySearchCondition(g,searchId,p.tileKey,{
   actor:hero,
   random:()=>crypto.randomInt(0,0x100000000)/0x100000000,
   turnToken:recipient=>lightingLoot1061.roomActivationToken(g,recipient,ensureTurnAuthority3300(r)),
+  prevent:standFirmUid===undefined?undefined:recipient=>{
+   standFirm1061=C1058.payHiddenSnareStandFirm(g,recipient,standFirmUid);
+   return standFirm1061;
+  },
  }):null;
  if(grantsShortcut)searchShortcut1061.grant(g,hero);
  if(moveCard==='SD022'&&(!mechanics33621.equipped(g,hero,'EQ025')||verifiedAttackTurn1061(g,hero)))holdSearchMove1061(g,hero,moveCard);
@@ -9495,7 +9503,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(prisonerLoot?{prisonerMessageLoot1061:prisonerLoot,resourceChanged:true}:{}),
   ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!(recoveryReward.gold||recoveryReward.loot||recoveryReward.cabinLoot)}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
-  ...(conditionSearchRecipients?{conditionSearch1061:conditionSearchRecipients,fullStateChanged:true,heroChanged:true}:{}),
+  ...(conditionSearchRecipients?{conditionSearch1061:conditionSearchRecipients,fullStateChanged:true,heroChanged:true,
+   ...(standFirm1061?{standFirm1061:true,resourceChanged:true}:{})}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),
   ...(crateReward?{oldSupplyCrateReward:crateReward,resourceChanged:true}:{}),

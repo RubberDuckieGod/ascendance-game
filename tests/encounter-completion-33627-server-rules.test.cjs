@@ -3762,6 +3762,94 @@ for(const scenario of [
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+for(const scenario of [
+ {label:'Stand Firm on the final Action',site:regionalEncounterSites.FOREST,accept:true,start:1},
+ {label:'Stand Firm declined',site:inspiredSearchRoad},
+ {label:'a separate persistent Rooted grant',site:lookoutSearchSite,prior:true},
+ {label:'Ward',site:regionalEncounterSites.FOREST,protection:'Ward'},
+ {label:'Unstoppable',site:regionalEncounterSites.FOREST,protection:'Unstoppable'},
+ {label:'an ineligible River',site:recoveryRiverSearchSite,ineligible:true},
+])test(`SD046 hosted Hidden Snare at ${scenario.site.name} with ${scenario.label}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-hidden-snare-')),port=await freePort(),g=fixture(),clients=[];
+ const room='HIDDEN-SNARE',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const reply=(message,type)=>assert.equal(message.type,type,message.data.reason);
+ async function join(){
+  child=await start(dir,port,{confirmListeningChild:true});
+  actor=await connect(port,room,'Seraphine');peer=await connect(port,room,'Aldric');clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD046',site:scenario.site},'Q004','WE002');
+  const startActions=scenario.start??3,standFirm=uid=>({id:'H006-018',uid,name:'Stand Firm',speed:'Reaction',cost:0});
+  const first=standFirm('H006-018-0'),second=standFirm('H006-018-1');
+  Object.assign(g,{partyHeroes:['Seraphine','Aldric'],activeHero:'Seraphine',actions:0,
+   seraphine:{hp:10,maxHp:10,actions:startActions,x:0,y:0,conditions:scenario.protection?[scenario.protection]:scenario.prior?['Rooted']:[]},
+   seraphineHand:[first,second],seraphineDiscard:[],seraphineDeck:[{id:'H006-001',uid:'H006-001-0',name:'Blessed Strike',speed:'Action',cost:1}],
+   roomAuthority3300:{version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Seraphine',started:{Seraphine:true,Aldric:false},
+    actions:{Seraphine:startActions,Aldric:0},startSeqByHero:{Seraphine:1,Aldric:0},passed:{Seraphine:false,Aldric:false},activationSeq:1,seq:4}});
+  if(scenario.prior)g.seraphine.statusDurations33628={Rooted:{source:'earlier-effect',duration:'Until removed.',round:1}};
+  g.encDeck=[regionalEncounterCards.catalog(g).find(card=>card.id==='EN001')];g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await join();reply(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND_ACK');
+  const drawn=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD046']});
+  reply(drawn,'EXPLORATION_COMMAND_ACK');
+  if(scenario.ineligible){
+   assert.equal(drawn.data.result.noEligible,true);assert.equal(drawn.data.turn.actions.Seraphine,startActions);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);assert.deepEqual(read().game.searchDeck.map(card=>card.id),['SD046']);
+   return;
+  }
+  assert.equal(drawn.data.result.pending.card.id,'SD046');assert.equal(drawn.data.turn.actions.Seraphine,startActions-1);
+  const command={id:'hidden-snare-resolve',...(scenario.accept?{standFirmCardUid1061:second.uid}:{})};
+  const pending=read();
+  if(scenario.accept||scenario.protection){
+   reply(await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'snare-peer',standFirmCardUid1061:second.uid}),'EXPLORATION_COMMAND_REJECTED');
+   const premature=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'snare-wrong-card',standFirmCardUid1061:scenario.protection?second.uid:'H006-001-0'});
+   reply(premature,'EXPLORATION_COMMAND_REJECTED');assert.match(premature.data.reason,/Stand Firm/);
+   assert.deepEqual(read(),pending);
+  }
+  if(scenario.accept){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    reply(failed,'EXPLORATION_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+    assert.deepEqual(read(),pending);
+   }finally{fs.rmdirSync(file+'.tmp');}
+  }
+  const resolved=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  reply(resolved,'EXPLORATION_COMMAND_ACK');
+  const rooted=!scenario.accept&&!scenario.protection;
+  assert.deepEqual(resolved.data.result.conditionSearch1061,rooted?['Seraphine']:[]);
+  assert.equal(!!resolved.data.result.standFirm1061,!!scenario.accept);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const assertSettlement=game=>{
+   assert.equal(game.round,1);assert.equal(game.tiles['0,0'].searchCount,1);assert.equal(game.seraphine.actions,startActions-1);
+   assert.deepEqual(game.partySearchDiscard1058.map(card=>card.id),['SD046']);assert.deepEqual(game.encDeck.map(card=>card.id),['EN001']);
+   assert.deepEqual(game.conditions,[]);assert.deepEqual(game.seraphine.conditions,rooted?['Rooted']:[]);
+   assert.deepEqual(game.seraphineHand,scenario.accept?[first]:[first,second]);assert.deepEqual(game.seraphineDiscard,scenario.accept?[second]:[]);
+   if(rooted)assert.ok(game.seraphine.statusDurations33628.Rooted.sources.some(source=>source.source==='SD046'&&source.duration==='Until the end of your turn.'));
+  };
+  assertSettlement(read().game);assertSettlement((await peer.canonical()).data.game);
+  actor.close();peer.close();await stop(child);await join();assertSettlement((await peer.canonical()).data.game);
+  if(scenario.accept){
+   const finished=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+   reply(finished,'TURN_COMMAND_REJECTED');assert.match(finished.data.reason,/already completed their turn/);
+  }
+  else{
+   reply(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND_ACK');
+   reply(await actor.rpc('TURN_COMMAND','PASS'),'TURN_COMMAND_ACK');
+  }
+  const afterPass=read().game;
+  assert.equal(afterPass.round,1);assert.deepEqual(afterPass.seraphine.conditions,scenario.prior?['Rooted']:[]);
+  if(scenario.prior)assert.deepEqual(afterPass.seraphine.statusDurations33628.Rooted.sources.map(source=>source.source),['earlier-effect']);
+  t.diagnostic(JSON.stringify({site:scenario.site.id,actions:[startActions,startActions-1],rooted,
+   standFirmUid:scenario.accept?second.uid:null,protectionConsumed:scenario.protection||null,
+   expiredOnSameTurn:rooted,autoPassedFinalAction:!!scenario.accept,preservedEarlierRooted:!!scenario.prior,
+   heldThroughRestart:true,rollback:!!scenario.accept}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 const prisonerMessagePens={id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Outdoor','Prison']};
 for(const scenario of [
  {site:encampmentSearchSite,quest:'Q006',event:'WE002',gain:true},

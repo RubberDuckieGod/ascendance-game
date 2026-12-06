@@ -5439,7 +5439,8 @@ function chooseSearchDeckInspection1061(id){
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const extras=window.ascPartyResourceExtras1058;
  if(extras?.handlesSearchCondition(id)){
-  const recipients=extras.applySearchCondition(g,id,key(state.x,state.y),{actor:h,gain:addHeroCondition});
+  const recipients=extras.applySearchCondition(g,id,key(state.x,state.y),{actor:h,
+   gain:(hero,condition)=>addHeroCondition(hero,condition,id)});
   describeSearchCondition1061(c,recipients);
   return null;
  }
@@ -5471,7 +5472,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
  case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
- case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name,{armorSuppressed:true});break;
+ case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD047':searchDamage(h,1,c.name,{armorSuppressed:true});break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;
  case'SD050':{
@@ -6663,8 +6664,14 @@ mpEnsureLocalHero3256=function(){
  activeAttackValue=function(){return heroAttackDisplay(controlledHero())};
  heroHasCondition=function(h,n){let st=state32514(h),a=st?.conditions||[];return a.some(x=>(typeof x==='string'?x:x.name)===n)};
  removeHeroCondition=function(h,n){let st=state32514(h),a=st?.conditions||(st.conditions=[]),i=a.findIndex(x=>(typeof x==='string'?x:x.name)===n);if(i>=0)a.splice(i,1);return i>=0};
- addHeroCondition=function(h,n){
-   if(h==='Seraphine'&&['Rooted','Knocked Down'].includes(n)){let c=findSeraphineCard?.('Stand Firm');if(c&&g.seraphine.actions>=c.cost&&confirm(`Stand Firm: ignore ${n}?`)){spendSeraphineReaction(c);log(`Stand Firm: Seraphine ignores ${n}.`);return}}
+ addHeroCondition=function(h,n,source){
+   if(h==='Seraphine'&&['Rooted','Knocked Down'].includes(n)){
+    const card=source==='SD046'?window.ascPartyResourceExtras1058.hiddenSnareStandFirm(g,h):findSeraphineCard?.('Stand Firm');
+    if(card&&g.seraphine.actions>=card.cost&&confirm(`Stand Firm: ignore ${n}?`)&&spendSeraphineReaction(card)){
+     log(`Stand Firm: Seraphine ignores ${n}.`);
+     return false;
+    }
+   }
    let st=state32514(h);if(!st)return;let a=st.conditions||(st.conditions=[]);if(!a.some(x=>(typeof x==='string'?x:x.name)===n))a.push(n);
  };
  const _heal32514=healHeroBy;
@@ -12057,7 +12064,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
    const searchingHero=pSearch.hero;
    const roomSearchStats=['SD044','SD047','SD049','SD051'].includes(searchId)&&heroActionCount(searchingHero)===0;
-   const ack=await sendCommand('SEARCH_RESOLVE',roomSearchStats?{canonicalSearchStats1061:true}:{},true);if(!ack||ack.rejected)return false;
+   const hiddenSnareCard=searchId==='SD046'&&!window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles[key(pSearch.x,pSearch.y)])&&
+    window.ascPartyResourceExtras1058.hiddenSnareStandFirm(g,searchingHero);
+   const choice=roomSearchStats?{canonicalSearchStats1061:true}:{};
+   if(hiddenSnareCard&&confirm('Stand Firm: ignore Rooted?'))choice.standFirmCardUid1061=hiddenSnareCard.uid;
+   const ack=await sendCommand('SEARCH_RESOLVE',choice,true);
+   if(!ack||ack.rejected){if(searchId==='SD046'&&ack?.reason)log(ack.reason);return false}
    if(applyManifestSearch1061(ack))return true;
    if(ack.result?.beaconInstructions1061||Object.hasOwn(ack.result||{},'beaconInstructionsDraw1061')){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
@@ -12113,7 +12125,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(ack.result?.conditionSearch1061){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.result.standFirm1061&&ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
     if(ack.exploration)apply(ack.exploration,'search-condition');
+    if(ack.result.standFirm1061)log('Stand Firm: Seraphine ignores Rooted.');
     describeSearchCondition1061(searchCard,ack.result.conditionSearch1061);
     return true;
    }
