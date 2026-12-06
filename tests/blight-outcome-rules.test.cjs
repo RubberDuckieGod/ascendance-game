@@ -17,6 +17,34 @@ test('Blight outcome requires its one Moonleaf transfer from authoritative stock
  out.game.lootDeck=structuredClone(f.g.lootDeck);
  assert.match(O.validate(f.g,f.p,f.choice,out).error,/lootDeck/);
 });
+test('Blight treats an omitted and an empty Search discard projection as equivalent',()=>{
+ for(const savedEmpty of [false,true]){
+  const f=fixture(2);
+  if(savedEmpty)f.g.partySearchDiscard1058=[];
+  const out=stage(f);
+  if(savedEmpty)delete out.game.partySearchDiscard1058;
+  else out.game.partySearchDiscard1058=[];
+  const accepted=O.validate(f.g,f.p,f.choice,out);
+  assert.equal(accepted.error,undefined);
+  assert.equal(Object.hasOwn(accepted.trial,'partySearchDiscard1058'),savedEmpty);
+  if(savedEmpty)assert.deepEqual(accepted.trial.partySearchDiscard1058,[]);
+ }
+});
+test('Blight preserves a nonempty canonical Search discard and rejects changes to its cards',()=>{
+ const f=fixture(2);
+ const original=[{id:'SD001',uid:'cache-1'},{id:'SD044',uid:'lucky-1'}];
+ f.g.partySearchDiscard1058=structuredClone(original);
+ const untouched=O.validate(f.g,f.p,f.choice,stage(f));
+ assert.equal(untouched.error,undefined);
+ assert.deepEqual(untouched.trial.partySearchDiscard1058,original);
+ for(const changed of [undefined,[],original.slice(1),[...original,{id:'SD001',uid:'cache-2'}],[...original].reverse()]){
+  const out=stage(f);
+  if(changed===undefined)delete out.game.partySearchDiscard1058;
+  else out.game.partySearchDiscard1058=changed;
+  assert.match(O.validate(f.g,f.p,f.choice,out).error,/partySearchDiscard1058/);
+ }
+ assert.deepEqual(f.g.partySearchDiscard1058,original);
+});
 test('Blight outcome accepts a consumed equipment Hazard protection with conserved resources',()=>{
  const f=fixture();f.g.equipped.Rowan={Armor:'EQ085'};
  const out=stage(f),accepted=O.validate(f.g,f.p,f.choice,out);

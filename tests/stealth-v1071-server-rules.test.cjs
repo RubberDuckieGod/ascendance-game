@@ -122,11 +122,12 @@ test('old-save ROOM_STATE and HERO_STATE agree on canonical legacy flags before 
 
 for(const scenario of [
  {severity:1},{severity:3},{severity:5},{severity:7},
+ {severity:2,projectSearchDiscard:true,label:' with an empty Search discard projected from the room'},
  {severity:5,blightMove:true,label:' after a paid Move and failed save'},
  {severity:7,emptyHerbStock:true,label:' with exhausted physical stock'},
  {severity:7,bloomward:true,label:' with Bloomward prevention'},
 ])test('actual EN061 room command accepts a Hero snapshot projected onto an omitted-flag save at Severity '+scenario.severity+(scenario.label||''),{timeout:20000},async()=>{
- const {severity,emptyHerbStock,bloomward,blightMove}=scenario;
+ const {severity,emptyHerbStock,bloomward,blightMove,projectSearchDiscard}=scenario;
  const {a,b,name}=await room({conditions:[],legacy:false,blightSeverity:severity,emptyHerbStock,bloomward,blightMove});
  if(blightMove){
   assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
@@ -144,6 +145,11 @@ for(const scenario of [
  // The browser overlays HERO_STATE flags before staging an Encounter outcome.
  const game=structuredClone(canonical);
  for(const [hero,snapshot]of Object.entries(heroes.heroes))Object.assign(S.body(game,hero),snapshot.flags);
+ if(projectSearchDiscard){
+  assert.equal(Object.hasOwn(canonical,'partySearchDiscard1058'),false);
+  assert.deepEqual(exploration.partySearchDiscard1058,[]);
+  game.partySearchDiscard1058=structuredClone(exploration.partySearchDiscard1058);
+ }
  const effect=Blight.apply(game,pending,{}, {damage:(hero,n)=>{const target=S.body(game,hero),hp=target.hp;target.hp=Math.max(0,hp-n);return hp-target.hp}});
  assert.equal(effect.ok,true);
  const command={id:'resolve-blight',encounterSerial33621:pending.encounterSerial33621,baseExploreSeq:exploration.seq,
@@ -174,6 +180,7 @@ for(const scenario of [
   assert.equal(committed.hp,canonical.hp-Number(!bloomward&&severity>=5));
   assert.equal(committed.tiles['0,0'].blightPatches33624??0,Number(!bloomward&&severity>=5));
   assert.equal(committed.lyra.stealth,false);assert.equal(committed.stealth,false);
+  if(projectSearchDiscard)assert.equal(Object.hasOwn(committed,'partySearchDiscard1058'),false);
   if(bloomward)assert.deepEqual(committed.partyQuestItems,['LT173']);
  };
  for(const client of [a,b])check((await client.canonical()).data.game);
