@@ -3110,3 +3110,59 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
     body:JSON.stringify({online,accept,hero,before,prompts,inFirstVisit,after:await entrant.evaluate(weatheredMapView)})});
   }finally{if(peerContext)await peerContext.close()}
  });
+
+function shrineOfferingView(game=g){
+ const owners={};
+ for(const hero of ['Garruk','Rowan']){
+  const body=game.heroRuntimeStates[hero];
+  owners[hero]={hp:body.hp,actions:body.actions,position:[body.x,body.y],conditions:body.conditions};
+ }
+ return {owners,searches:game.tiles['0,0'].searchCount,search:game.searchDeck.map(card=>card.id),
+  discard:(game.partySearchDiscard1058||[]).map(card=>card.id)};
+}
+
+for(const cleanup of [false,true])for(const online of [false,true])signalTest(
+ `SD020 actual paid Shrine Offering ${cleanup?'removes a chosen condition':'recovers Health'} for one other local Hero ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],dialogs=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json');
+  try{
+   await open(page,server.url,errors,dialog=>{
+    const message=dialog.message();if(!message.startsWith('Shrine Offering:'))return;
+    dialogs.push(message);
+    if(message.includes('choose one Hero'))return dialog.accept('2');
+    return dialog.accept(cleanup?'2':'1');
+   });
+   const initial=await seed(page,{search:'SD020',location:'L005',online,party:['Garruk','Rowan'],actions:2,searchLimit:1});
+   initial.game.heroRuntimeStates.Rowan=await page.evaluate(()=>{
+    const body=runtimeHeroState('Rowan');body.hp=5;body.conditions=['Poisoned','Bleeding'];return structuredClone(body);
+   });
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(shrineOfferingView);
+   await drawSearch(page,'SD020','Shrine Offering');
+   await page.locator('#resolveSearch').click();
+   const after={...before,owners:{Garruk:{...before.owners.Garruk,actions:1},Rowan:{...before.owners.Rowan,
+    hp:cleanup?5:7,conditions:cleanup?['Bleeding']:['Poisoned','Bleeding']}},searches:1,search:[],discard:['SD020']};
+   const check=client=>expect.poll(()=>client.evaluate(shrineOfferingView)).toEqual(after);
+   await check(page);
+   if(peer){
+    await check(peer);
+    const state=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(shrineOfferingView,state.game)).toEqual(after);
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+   }else{
+    const save=path.join(server.dir,'shrine-offering.ascendance.json');
+    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+   }
+   expect(dialogs).toHaveLength(2);
+   expect(dialogs[0]).toContain('Rowan');expect(dialogs[1]).toContain('1. Recover 2 Health');
+   expect(dialogs[1]).toContain('2. Remove Poisoned');expect(dialogs[1]).toContain('3. Remove Bleeding');
+   expect(errors).toEqual([]);
+   await info.attach('shrine-offering-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,cleanup,before,dialogs,restored:await (peer??page).evaluate(shrineOfferingView)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });

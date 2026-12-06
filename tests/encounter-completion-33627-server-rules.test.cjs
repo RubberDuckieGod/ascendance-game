@@ -4247,3 +4247,64 @@ for(const locationId of ['L005','L043'])test(
    beforeReveal:hold.tiles['1,0'],firstReveal:resolved.tiles['1,0'].firstReveal33627,discard:resolved.partySearchDiscard1058.map(card=>card.id)}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+for(const mode of ['heal','cleanse','only eligible','forbidden terrain'])test(
+ `SD020 paid Shrine Offering chooses one co-located Hero, ${mode}`,{timeout:15000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-shrine-offering-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-SHRINE-OFFERING',file=path.join(dir,room+'.json');
+ const ruins={id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins'],edges:{N:1,E:1,S:0,W:1}};
+ const forest={id:'L003',name:'Woodland Clearing',terrain:'Forest',type:'Wilderness',traits:['Outdoor','Forest'],edges:{N:1,E:1,S:1,W:1}};
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ let child;
+ try{
+  configureTravelSearch(g,{id:'SD020',site:mode==='forbidden terrain'?forest:ruins},'Q003','WE001');
+  Object.assign(g.lyra,{hp:5,conditions:['Poisoned','Bleeding']});g.hp=10;g.conditions=['Diseased'];
+  if(mode==='only eligible'){
+   g.lyra.x=1;g.tiles['1,0']={...forest,visited:true,revealed:true,enemies:[]};g.conditions.push('Cursed','Rooted');
+  }
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);
+  const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of clients)await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD020']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(mode==='forbidden terrain'){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.turn.actions.Aldric,3);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);assert.deepEqual(read().game.searchDeck.map(card=>card.id),['SD020']);return;
+  }
+  assert.equal(paid.data.result.pending.card.id,'SD020');assert.equal(paid.data.turn.actions.Aldric,2);
+  const token=paid.data.result.pending.searchRecoveryToken1061;
+  const send=(client,choice)=>client.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{searchRecoveryToken1061:token,searchRecoveryChoice1061:choice});
+  assert.equal((await send(peer,{recipient:'Lyra',condition:null})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await send(actor,{recipient:'Aldric',condition:'Diseased'})).type,'EXPLORATION_COMMAND_REJECTED');
+  if(mode==='only eligible'){
+   assert.equal((await send(actor,{recipient:'Lyra',condition:'Poisoned'})).type,'EXPLORATION_COMMAND_REJECTED');
+   assert.equal((await send(actor,{recipient:'Aldric',condition:'Rooted'})).type,'EXPLORATION_COMMAND_REJECTED');
+  }
+  const choice={recipient:mode==='only eligible'?'Aldric':'Lyra',condition:mode==='cleanse'?'Poisoned':null};
+  const held=read();assert.equal(held.game.tiles['0,0'].searchCount,0);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejected=await send(actor,choice);assert.match(rejected.data.reason,/could not be saved/i);assert.deepEqual(read(),held);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const done=await send(actor,choice);assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  const game=read().game;
+  assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+  assert.deepEqual(game.partySearchDiscard1058.map(card=>card.id),['SD020']);
+  assert.equal(game.hp,mode==='only eligible'?11:10);
+  assert.equal(game.lyra.hp,mode==='heal'?7:5);
+  assert.equal(statusRules.has(game.lyra,'Poisoned'),mode!=='cleanse');
+  assert.equal(statusRules.has(game.lyra,'Bleeding'),true);
+  const credential=(await peer.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(peer.ws,'close');peer.close();await closed;
+  const restored=await connect(port,room,'Lyra');clients.push(restored);
+  await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  const snapshot=state=>({hp:state.hp,lyra:state.lyra,conditions:state.conditions,actions:state.actions,
+   tile:state.tiles['0,0'],deck:state.searchDeck,discard:state.partySearchDiscard1058});
+  assert.deepEqual(snapshot((await restored.canonical()).data.game),snapshot(game));
+  assert.equal((await send(actor,choice)).type,'EXPLORATION_COMMAND_REJECTED');
+  t.diagnostic(JSON.stringify({mode,paid:[3,2],health:[game.hp,game.lyra.hp],accepted:done.data.result.searchRecovery1061,
+   poison:statusRules.has(game.lyra,'Poisoned'),bleeding:statusRules.has(game.lyra,'Bleeding'),rollback:true,rejoined:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

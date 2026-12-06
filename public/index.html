@@ -5617,15 +5617,16 @@ function resolveLocalWoundedHunter1061(state,rules){
 }
 function chooseSearchRecovery1061(state){
  const id=state.card.id,tileKey=state.tileKey??key(state.x,state.y),choices=window.ascSearchRecovery1061.choices(g,state.hero,id,tileKey);
- if(id==='SD083'){
+ if(window.ascSearchRecovery1061.offersRecipientTreatment(id)){
   if(choices.length<2)return choices[0];
-  const target=choosePartyHero([...new Set(choices.map(option=>option.recipient))],'Herbalist: choose one Hero');
+  const label=state.card.name;
+  const target=choosePartyHero([...new Set(choices.map(option=>option.recipient))],`${label}: choose one Hero`);
   if(!target)return null;
   const options=choices.filter(option=>option.recipient===target);
   if(options.length===1)return options[0];
-  const promptText=options.map((option,index)=>`${index+1}. Remove ${option.condition}`).join('\n');
-  const selection=prompt(`Herbalist: choose a Condition for ${heroDisplayName(target)}
-`+promptText);
+  const promptText=options.map(({condition},index)=>`${index+1}. ${condition?`Remove ${condition}`:'Recover 2 Health'}`).join('\n');
+  const choiceLabel=id==='SD083'?'a Condition':'a benefit';
+  const selection=prompt(`${label}: choose ${choiceLabel} for ${heroDisplayName(target)}\n`+promptText);
   return selection?options[Number(selection)-1]??null:null;
  }
  if(id==='SD016'){
@@ -5649,7 +5650,7 @@ function describeSearchRecovery1061(state,reward){
  if(reward.choice==='draw'&&!reward.drawn)log(`${name}: no Hero card is available to draw.`);
  if(reward.choice==='decline')log(`${name}: ${actor} declines the benefit.`);
  if(reward.cardId==='SD016')log(reward.removed?`${name}: ${actor} removes ${reward.removed}.`:`${name}: no eligible Condition to remove.`);
- if(reward.cardId==='SD083'){
+ if(window.ascSearchRecovery1061.offersRecipientTreatment(reward.cardId)){
   if(reward.removed)log(`${name}: ${heroDisplayName(reward.recipient)} removes ${reward.removed}.`);
   else if(reward.recipient)log(`${name}: ${heroDisplayName(reward.recipient)} recovers ${reward.recovered} Health.`);
   else log(`${name}: no eligible treatment is available.`);
@@ -5803,7 +5804,7 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||['SD016','SD039'].includes(c.id)))extras.discardCompletedSearch(g,c,skipSearch,shuffle);
+ }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||['SD016','SD020','SD039'].includes(c.id)))extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
  else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}

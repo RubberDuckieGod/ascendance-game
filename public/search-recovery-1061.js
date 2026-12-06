@@ -15,6 +15,7 @@
 const cards={
  SD015:{elig:['Any Outdoor'],recovery:1},
  SD016:{elig:['Forest','Campsite','Outpost']},
+ SD020:{elig:['Sacred','Shrine','Ruins'],recovery:2},
  SD024:{elig:['Battlefield','Ruins','Settlement'],recovery:1},
  SD031:{elig:['Any'],recovery:1},
  SD034:{elig:['River','Water','Cave'],recovery:2},
@@ -27,11 +28,19 @@ const cards={
 };
 const tokenKey='searchRecoveryToken1061';
 const rationsId='SD015',rationsOp='SEARCH_RATIONS_ANSWER_1061',herbalistId='SD083';
-const herbalistConditions=['Poisoned','Bleeding','Burning'];
+const shrineOfferingId='SD020',herbalistConditions=['Poisoned','Bleeding','Burning'];
+const offersRecipientTreatment=id=>id===herbalistId||id===shrineOfferingId;
 const handles=id=>Object.hasOwn(cards,id);
 const eligible=(id,tile)=>!!tile&&handles(id)&&searchRules().eligible(cards[id],tile);
 function choices(game,hero,id,tileKey){
  if(id===herbalistId)return herbalistChoices(game,tileKey);
+ if(id===shrineOfferingId){
+  const S=statuses();
+  return searchRecipients(game,tileKey).flatMap(recipient=>[
+   {recipient,condition:null},
+   ...S.removableNegativeConditions(S.body(game,recipient)).map(condition=>({recipient,condition})),
+  ]);
+ }
  if(id===rationsId)return ['share'];
  if(id==='SD100')return ['hope'];
  if(id==='SD087')return ['refugees'];
@@ -52,17 +61,21 @@ function choices(game,hero,id,tileKey){
 }
 function selectedChoice(game,hero,id,choice,tileKey){
  const available=choices(game,hero,id,tileKey);
- if(id!==herbalistId)return available.includes(choice)?choice:null;
+ if(!offersRecipientTreatment(id))return available.includes(choice)?choice:null;
  return available.find(option=>option.recipient===choice?.recipient&&option.condition===choice.condition)??null;
 }
 function settle(game,hero,id,incoming,{random,drawLoot,tileKey}={}){
  const S=statuses(),unit=S.body(game,hero),choice=selectedChoice(game,hero,id,incoming,tileKey);
  if(!unit||Number(unit.hp)<=0||!choice)return {error:'Choose an available benefit for the searching Hero.'};
  const result={cardId:id,choice};
- if(id===herbalistId){
+ if(offersRecipientTreatment(id)){
   const {recipient,condition}=choice;
   if(!recipient)return result;
-  if(condition)return {...result,recipient,removed:S.remove(S.body(game,recipient),condition)?condition:null};
+  if(condition){
+   const removed=S.remove(S.body(game,recipient),condition)?condition:null;
+   if(removed==='Restrained'||removed==='Grappled')enemyWorld()?.reconcileTethers(game);
+   return {...result,recipient,removed};
+  }
   return {...result,recipient,recovered:recover(game,recipient,cards[id].recovery)};
  }
  if(id==='SD016'){
@@ -144,5 +157,5 @@ function shareRations(game,tileKey,answers){
   .map(hero=>({hero,recovered:recover(game,hero,cards[rationsId].recovery)}));
  return {cardId:rationsId,choice:'share',recovered};
 }
-return {tokenKey,handles,eligible,choices,selectedChoice,settle,recover,rationsId,rationsOp,rationsRecipients:searchRecipients,rationsOutstanding,openRations,answerRations,shareRations};
+return {tokenKey,handles,eligible,offersRecipientTreatment,choices,selectedChoice,settle,recover,rationsId,rationsOp,rationsRecipients:searchRecipients,rationsOutstanding,openRations,answerRations,shareRations};
 });
