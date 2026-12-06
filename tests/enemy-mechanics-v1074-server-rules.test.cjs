@@ -418,7 +418,9 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   boundObjectiveRoom:()=>!!requestChoice,online:()=>!!requestChoice,mpConnected:()=>!!requestChoice,
   mpMode:requestChoice?'remote':'local',roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',
   enemyTurns:enemy?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
-  confirm(prompt){prompts.push(prompt);return accept;},log:line=>log.push(line),
+  ascGameChoice:{async confirm({title,message,acceptLabel,declineLabel}){
+   prompts.push({title,message,acceptLabel,declineLabel});return accept;
+  }},log:line=>log.push(line),
   suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,postDamageCounters1061:{},
   async knightsLongswordRedirect1061(_game,enemy,victim,damage,range){
    if(redirect)return redirect({enemy,victim,damage,range,hitId:box.enemyHitId1061(enemy)});
@@ -436,6 +438,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   take(index,'function extraCardInHand(', 'function extraBasicAttackAgainst('),
   take(index,'function extraReactionOffer(', 'async function extraEnemyEntryReactionWindow('),
   take(runtime,'async function resolveAttack(', 'async function knightsLongswordRedirect1061('),
+  take(runtime,'function confirmEnemyReaction1074(', 'async function arcaneBarrierChoice1061('),
   take(runtime,'async function soulShieldAttack1061(', 'async function phaseShiftAttackChoice1061('),
   take(runtime,'function enemyHitId1061(', 'async function postDamageCounter1061('),
  ])vm.runInContext(source,ctx);
@@ -588,7 +591,9 @@ test('H005-018 typed Dodge Roll applies one Guarded before the Attack and restor
   game.phase='World Phase';
   const played=await resolvePrintedDodgeAttack(game,{accept});
   assert.equal(played.prompts.length,1);
-  assert.match(played.prompts[0],/targets Rowan/);
+  const {message,...buttons}=played.prompts[0];
+  assert.match(message,/targets Rowan/);
+  assert.deepEqual(buttons,{title:'Dodge Roll',acceptLabel:'Play Dodge Roll (0 Actions)',declineLabel:'Decline Reaction'});
   assert.equal(rowan.hp,health,played.log.join('\n'));
   assert.equal(rowan.actions,0);
   assert.equal(S.has(rowan,'Guarded'),prior);
@@ -611,7 +616,8 @@ test('H005-018 Q010 Fortress Gate Ballistas spend Dodge Roll on the first Attack
  game.phase='World Phase';
  const played=await resolvePrintedDodgeAttack(game,{accept:true,ballistas:true});
  assert.equal(played.prompts.length,1);
- assert.match(played.prompts[0],/Fortress Gate Ballista 1 targets Rowan/);
+ assert.deepEqual(played.prompts[0],{title:'Dodge Roll',message:'Fortress Gate Ballista 1 targets Rowan.',
+  acceptLabel:'Play Dodge Roll (0 Actions)',declineLabel:'Decline Reaction'});
  assert.deepEqual(played.log.filter(line=>line.startsWith('Q010 Ballista')), [
   'Q010 Ballista 1 (1+4 vs Armor 3): Rowan takes 2 damage.',
   'Q010 Ballista 2 (1+4 vs Armor 2): Rowan takes 3 damage.',
