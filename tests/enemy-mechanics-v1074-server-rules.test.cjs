@@ -11603,3 +11603,78 @@ test('Banner of Unity records an authenticated progression Attack for its Hero a
  await joined.wait(joined.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
  check((await joined.canonical()).data.game);
 });
+
+test('No Witnesses uses the authenticated paid Lyra defeat and preserves owner-controlled moves and a free Attack across rejoin',async()=>{
+ const NoWitnesses=require('../public/lyra-no-witnesses-1061.js');
+ const {a,b,name}=await room('E001',{enemy:{hp:1,max:1,armor:0},setup(g){
+  g.xp.Lyra=11900;g.levels.Lyra=15;
+  const champion=C.get('E015');
+  g.tiles['2,0'].enemies.push({...copy(champion),enemyId:'E015',name:champion.name,hp:12,max:12,armor:0,conditions:[]});
+ }});
+ const baseline=(await a.canonical()).data.game,source=one(baseline),sourceId=source.roomEnemyId3301;
+ const eventId='NO-WITNESSES-PAID-'+(++eventSerial);
+ const packet={id:eventId,changes:[{enemyId:sourceId,hpDelta:-1,remove:true}],weaponAttack33621:{enemyId:sourceId},enemyEvents1074:[{
+  enemyId:sourceId,incoming:1,afterDamage:1,beforeState:source.enemyState1074||{},
+  attack:{attackerId:'Lyra',attackerKind:'hero',isAttack:true,ranged:false,melee:true,damageType:'Physical',
+   equipmentRider1061:false,eventId,equipmentCard1061:'BASIC'}}]};
+ const choice=(peer,body)=>peer.rpc('MECHANICS_COMMAND',NoWitnesses.op,{eventId,...body});
+ assert.equal((await choice(a,{choice:'move',tileKey:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const paid=await a.rpc('COMBAT_COMMAND','',packet);
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ let canonical=(await b.canonical()).data.game;
+ assert.equal(W.find(canonical,sourceId,false),null);
+ assert.equal(NoWitnesses.pending(canonical)?.eventId,eventId);
+ assert.equal(canonical.lyra.actions,baseline.lyra.actions-1);
+ assert.equal((await choice(b,{hero:'Lyra',choice:'move',tileKey:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await choice(a,{choice:'move',tileKey:'2,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await choice(a,{choice:'move',tileKey:'1,0',eventId:'another-kill'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+
+ const stale=(await a.canonical()).data;
+ stale.game[NoWitnesses.field].moves=['2,0','1,0'];
+ stale.game[NoWitnesses.field].used=true;
+ stale.game[NoWitnesses.field].open=false;
+ const patched=await patch(a,stale);
+ assert.equal(patched.type,'STATE',patched.data.reason);
+ canonical=(await b.canonical()).data.game;
+ assert.deepEqual(NoWitnesses.pending(canonical)?.moves,[]);
+ assert.equal(NoWitnesses.used(canonical),false);
+
+ let move=await choice(a,{choice:'move',tileKey:'1,0'});
+ assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ canonical=(await owner.canonical()).data.game;
+ assert.deepEqual(NoWitnesses.pending(canonical)?.moves,['1,0']);
+ assert.equal(canonical.lyra.actions,baseline.lyra.actions-1);
+ if(move.data.result.entryReceipt){
+  const entry=move.data.result.entryReceipt;
+  assert.equal((await owner.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{entryId:entry.id,tileKey:entry.tileKey})).type,'MECHANICS_COMMAND_ACK');
+ }
+ move=await choice(owner,{choice:'move',tileKey:'2,0'});
+ assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+ if(move.data.result.entryReceipt){
+  const entry=move.data.result.entryReceipt;
+  assert.equal((await owner.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{entryId:entry.id,tileKey:entry.tileKey})).type,'MECHANICS_COMMAND_ACK');
+ }
+ assert.equal((await choice(owner,{choice:'move',tileKey:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ canonical=(await b.canonical()).data.game;
+ const target=W.all(canonical).find(row=>W.enemyId(row.en)==='E015').en;
+ const strike={id:'NO-WITNESSES-SETTLE',choice:'attack',targetId:target.roomEnemyId3301};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await choice(owner,strike)).data.reason,/No Witnesses could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const complete=await choice(owner,strike);
+ assert.equal(complete.type,'MECHANICS_COMMAND_ACK',complete.data.reason);
+ assert.equal(complete.data.result.cost,0);
+ assert.equal((await choice(owner,strike)).data.duplicate,true);
+ canonical=(await b.canonical()).data.game;
+ assert.equal(W.find(canonical,target.roomEnemyId3301,false).en.hp,10);
+ assert.deepEqual([NoWitnesses.receipt(canonical).attack.attackValue,NoWitnesses.receipt(canonical).attack.armor,NoWitnesses.receipt(canonical).attack.damage],[4,0,2]);
+ assert.equal(canonical.lyra.actions,baseline.lyra.actions-1);
+ assert.equal(NoWitnesses.used(canonical),true);
+ assert.equal(NoWitnesses.pending(canonical),null);
+});
