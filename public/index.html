@@ -1912,18 +1912,18 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
   return getOptions().find(target=>target.en===enemy)??null;
  }finally{if(pendingAttackTargetChoice===pending)pendingAttackTargetChoice=null}
 }
-async function resolveAttackFollowUp1061(hero,resolve,card){
+async function resolveBasicAttackFollowUp1061(hero,resolve){
  const runtime=window.ascEnemyRuntime1074;
  const equipment=window.ascBasicWeaponFollowUp1061;
- const weaponKind=card?null:equipment?.kind(hero);
- const kind=weaponKind??runtime?.namedBasicWandFollowUpType1061?.(hero,card);
+ const weaponKind=equipment?.kind(hero);
+ const kind=weaponKind??runtime?.namedBasicWandFollowUpType1061?.(hero);
  if(!kind)return resolve();
  closeStaleLegacyAttackFollowUp1061();
  if(legacyAttackFollowUp1061)return false;
  const game=g,round=g.round,mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room;
  const turn=hosted?window.ascRoomTurn33618?.state():null;
  if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero))return false;
- const followUp={hero,game,kind,weaponKind,card,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
+ const followUp={hero,game,kind,weaponKind,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
   controller:new AbortController(),saveBefore:hosted?null:JSON.parse(JSON.stringify(game)),
   discardPayment:hosted?()=>window.ascActionGuard33621?.reconcileServer(hero):null,
   isCurrent:()=>{
@@ -1951,7 +1951,7 @@ async function resolveAttackFollowUp1061(hero,resolve,card){
    }
   }finally{
    // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
-   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','wand-of-curses-card'].includes(kind);
+   const restoreOnAbandon=!!weaponKind||kind==='wand-of-sparks'||kind==='stormcleaver';
    if(followUp.abandoned&&restoreOnAbandon&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
     followUp.awaitingRoomState=true;
     followUp.waiting=true;
@@ -1983,13 +1983,13 @@ async function withBasicAttackTarget(hero,resolve){
     (!await mechanics.prepareWorldheartAttack(hero)||!basicAttackTargetOptions(hero).length))return false;
  const options=basicAttackTargetOptions(hero),world=window.ascEnemyWorld1074;
  const rider=world?.dragonsteelLongsword(g,hero)?'dragonStrike':world?.recklessAssaultReady(g,hero)?'recklessAssault':null;
- if(options.length<=1&&!rider)return resolveAttackFollowUp1061(hero,resolve);
+ if(options.length<=1&&!rider)return resolveBasicAttackFollowUp1061(hero,resolve);
  const target=options.length<=1?options[0]:await chooseClickableAttackTarget(hero,'Choose attack target',()=>basicAttackTargetOptions(hero));
  if(!target||document.getElementById('attack')?.disabled)return false;
  const choice=rider?await chooseBasicWeaponRider1061(hero,target.en,rider):undefined;
  if(choice===null)return false;
  selectedBasicAttackTarget={game:g,hero,enemy:target.en,...(choice?{[rider]:choice}:{})};
- try{return resolveAttackFollowUp1061(hero,resolve)}finally{selectedBasicAttackTarget=null}
+ try{return resolveBasicAttackFollowUp1061(hero,resolve)}finally{selectedBasicAttackTarget=null}
 }
 async function chooseBasicWeaponRider1061(hero,enemy,rider){
  const runtime=window.ascEnemyRuntime1074,world=window.ascEnemyWorld1074,status=window.ascStatusRules33627;
@@ -10084,11 +10084,8 @@ if(typeof addHeroCondition==='function'){
  }
  function sameHandAttackTarget(a,b){return a.en===b.en&&a.key===b.key}
  function playAgainstHandTargets(h,card,targets,site=null,overloadAttack=null){
-  const play=()=>{
-   selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets,site,overloadAttack};
-   try{return playExtraCard(card)}finally{selectedHandAttack=null}
-  };
-  return card.id==='H004-001'?resolveAttackFollowUp1061(h,play,card):play();
+  selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets,site,overloadAttack};
+  try{return playExtraCard(card)}finally{selectedHandAttack=null}
  }
  function takeHandAttackPlan(h,card,location=false){
   const selected=selectedHandAttack;
