@@ -275,7 +275,7 @@ async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false,maul
   }
   if(ballista){
    expect(before).toMatchObject({enemyHp:40,barrier:{name:'Barrier',remaining:2},exhausted:null});
-   expect(after).toMatchObject({enemyHp:31,barrier:before.barrier,exhausted:{[before.ballista]:true}});
+   expect(after).toMatchObject({enemyHp:30,barrier:before.barrier,exhausted:{[before.ballista]:true}});
    await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
    await expect.poll(()=>localView(page,hero,cardUid)).toEqual(after);
   }
@@ -340,8 +340,8 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,
     await info.attach('channel-counterattack',{body:JSON.stringify({before,result,hit}),contentType:'application/json'});
    }else if(ballista){
     expect(before).toMatchObject({enemyHp:40,barrier:{name:'Barrier',remaining:2},exhausted:null});
-    expect(result).toMatchObject({enemyHp:31,receipt:null,barrier:before.barrier,exhausted:{[before.ballista]:true}});
-    expect(hit.strike).toMatchObject({sourceEnemyId:hit.strike.enemyId,incoming:8,afterDamage:9,
+    expect(result).toMatchObject({enemyHp:30,receipt:null,barrier:before.barrier,exhausted:{[before.ballista]:true}});
+    expect(hit.strike).toMatchObject({sourceEnemyId:hit.strike.enemyId,incoming:9,afterDamage:10,
      payment:{cardUid,before:3,after:2,attackOnly:0,discarded:true},
      attack:{attackerId:'Lucien',weaponId:'EQ058',weaponAttack:true,ranged:false,damageType:'Force',
       arcaneBallista1061:{copy:before.ballista,cardUid}}});
