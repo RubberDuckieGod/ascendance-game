@@ -791,6 +791,9 @@ const galeSite=t=>[t.terrain,t.keywords].flat().flatMap(value=>String(value||'')
 const wardenPatrolPrivateKey='wardenPatrolPrivate1061';
 const crownWhispersPrivateKey='crownWhispersPrivate1061';
 const floodedPassagePrivateKey='floodedPassagePrivate1061';
+const healingSpringPrivateKey='healingSpringPrivate1061';
+const healingSpringOptions=(g,hero)=>S.has(body(g,hero),'Poisoned')?
+ [opt('yes','Remove Poisoned'),opt('no','Keep Poisoned')]:[];
 function floodedPassageItems(g,hero){
  return (g.inventory?.[hero]||[]).flatMap((item,index)=>{
   const def=LOOT[item.id],qty=Number(item.qty);
@@ -1564,7 +1567,28 @@ function resolve(current,p,choices={},env={}){
     }
     break;
    }
-   case 'EN064':if(n===0)heal(hero('spring','Choose one Hero'),2);else if(n===1)selected('spring-',2).forEach(h=>heal(h,2));else {all.forEach(h=>heal(h,n===3?3:2));if(n===3)for(const h of all)if(S.has(body(g,h),'Poisoned')){if(choose('spring-poison-'+h,'Remove Poisoned from '+h+'?',[opt('yes','Remove Poisoned'),opt('no','Keep Poisoned')])==='yes')remove(h,'Poisoned')}}break;
+   case 'EN064':{
+    const pressure=Number(g.campaign?.c4Blight)>=6&&g.campaign?.c4FirstCureDistilled!==true;
+    const recovery=(n===3?3:2)-Number(pressure);
+    if(n===0)heal(hero('spring',`Choose one Hero to recover ${recovery} Health`),recovery);
+    else if(n===1)selected('spring-',2).forEach(h=>heal(h,recovery));
+    else{
+     all.forEach(h=>heal(h,recovery));
+     if(n===3){
+      const recipients=all.flatMap(hero=>{
+       const options=healingSpringOptions(g,hero);
+       return options.length?[{hero,options}]:[];
+      });
+      const waiting=env.room?recipients.filter(({hero})=>!own(env.healingSpringReplies,hero)):[];
+      if(waiting.length)return {healingSpring:{recipients:waiting}};
+      for(const {hero,options} of recipients){
+       const answer=env.room?env.healingSpringReplies?.[hero]:choose('spring-poison-'+hero,`${hero}: remove Poisoned?`,options);
+       if(answer==='yes')remove(hero,'Poisoned');
+      }
+     }
+    }
+    break;
+   }
    case 'EN065':case 'EN080':break;
    case 'EN068':spawn('E076',n===3?2:1);if(n>0)spawn(n===1?'E073':'E075');blightRules()?.registerRite(g,k,'ENC1070-'+receipt);break;
    case 'EN067':if(n===0)inspect(g.pool,2,'Top Locations');else if(n===2){const answer=choose('rootwarden','Remove a Blight Patch or gain 25 Gold',[...(patchTiles().length?[opt('patch','Remove a Blight Patch')]:[]),opt('gold','Gain 25 Gold')]);if(answer==='patch')removePatch();else gold(25)}else{removePatch();const h=hero('rootwarden-hero','Choose a Hero to draw 2, discard 1');cycle(h,2,'rootwarden-discard')}break;
@@ -1680,5 +1704,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });

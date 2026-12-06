@@ -239,6 +239,7 @@
     if(el.matches?.('button[data-discarded-rations-choice1061]')&&el.closest?.('#partyRationsOffer1061'))return true;
     if(el.matches?.('button[data-hope-answer1061]')&&el.closest?.('#partyHopeOffer1061'))return true;
     if(me()==='Mordren'&&el.matches?.('button[data-scree-bone-choice1071]')&&el.closest?.('.hazard-owner-choice1070'))return true;
+    if(window.ascEncounterEffectsRuntime1070?.ownsEncounterControl?.(el,me()))return true;
     const countermeasure=window.ascAutomaticCountermeasure1061;
     if(el.closest?.('#automaticCountermeasureChoice1061')&&me()===countermeasure?.hero&&countermeasure.pendingForced(g))return true;
     const fallen=window.ascCommandTheFallen1061;
