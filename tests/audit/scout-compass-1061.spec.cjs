@@ -186,7 +186,7 @@ isolated('EQ100 native EN084 waits for its intermediate Arrival and actual final
  });
  await open(page,server.url);
  await specialState(page,'Q050',['EN084','EN080','EN078','EN079'],{
-  '0,0':{id:'L173',name:'Wreckers’ Beach',visited:true,edges:{E:1}},
+  '0,0':{id:'L181',name:'Ghost Anchorage',visited:true,edges:{E:1}},
   '1,0':{id:'L180',name:'Sea Caves',visited:false,enc:true,edges:{W:1,E:1}},
   '2,0':{id:'L185',name:'Undertow Channel',visited:true,edges:{W:1}}
  });

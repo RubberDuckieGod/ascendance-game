@@ -10757,8 +10757,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects th
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects Undertow’s selected damage after both forced moves`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q056',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
   heroes:{Lyra:{hp:8,maxHp:8},Rowan:{hp:12,maxHp:12}},equipped:{Rowan:{Weapon:'EQ005'}},questState:{c5Doomtide:2},
-  tiles:{'0,0':{id:'L173',name:'Wreckers’ Beach',terrain:'Sea',revealed:true,edges:{E:1}},
-   '1,0':{id:'L180',name:'Sea Caves',terrain:'Sea',revealed:true,edges:{W:1}}},encounterCard:'EN084',encounterFixedSeverity:7},multi);
+  tiles:{'0,0':{id:'L181',name:'Ghost Anchorage',terrain:'Sea',revealed:true,edges:{E:1}},
+   '1,0':{id:'L180',name:'Sea Caves',terrain:'Cave',revealed:true,edges:{W:1}}},encounterCard:'EN084',encounterFixedSeverity:7},multi);
  const [actor,wearer=actor]=room.pages,prompts=[];
  const read=page=>page.evaluate(()=>({positions:[g.lyra.x,runtimeHeroState('Rowan').x],lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,
   rowanActions:runtimeHeroState('Rowan').actions,discard:g.encDiscard.map(card=>card.id),uses:ascKnightsLongsword1061.uses(g),

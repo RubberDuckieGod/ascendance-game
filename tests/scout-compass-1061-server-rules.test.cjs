@@ -199,8 +199,8 @@ test('EN084 settles once in an authenticated room during paid Legendary Bastion 
  game.xp.Aldric=13500;
  game.levels.Aldric=16;
  Object.assign(game.campaign,{activeEvent:'WE019',currentQuest:'Q056',questStatus:{Q056:'Available'},c5Doomtide:6});
- Object.assign(game.tiles['0,0'],{id:'L173',name:'Wreckers’ Beach',terrain:'Sea',revealed:true,edges:{E:1}});
- Object.assign(game.tiles['1,0'],{id:'L180',name:'Sea Caves',terrain:'Sea',revealed:true,edges:{W:1}});
+ Object.assign(game.tiles['0,0'],{id:'L181',name:'Ghost Anchorage',terrain:'Sea',revealed:true,edges:{E:1}});
+ Object.assign(game.tiles['1,0'],{id:'L180',name:'Sea Caves',terrain:'Cave',revealed:true,edges:{W:1}});
  const undertow=encounterDeck.catalog(game).find(card=>card.id==='EN084');
  game.encDeck=[{...undertow,fixedSeverity:1}];
  fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
@@ -242,8 +242,8 @@ test('EQ005 EN084 pauses for First Visit, saves the exact forced-move casualty, 
  Object.assign(game.campaign,{activeEvent:'WE019',currentQuest:'Q056',questStatus:{Q056:'Available'},c5Doomtide:2});
  game.equipped.Aldric={};game.inventory.Aldric=[];
  game.equipped.Lyra={Weapon:'EQ005'};game.inventory.Lyra=[{id:'EQ005',key:'equipment:EQ005',kind:'equipment',qty:1}];
- Object.assign(game.tiles['0,0'],{id:'L173',name:'Wreckers’ Beach',terrain:'Sea',revealed:true,edges:{E:1}});
- Object.assign(game.tiles['1,0'],{id:'L180',name:'Sea Caves',terrain:'Sea',revealed:true,edges:{W:1}});
+ Object.assign(game.tiles['0,0'],{id:'L181',name:'Ghost Anchorage',terrain:'Sea',revealed:true,edges:{E:1}});
+ Object.assign(game.tiles['1,0'],{id:'L180',name:'Sea Caves',terrain:'Cave',revealed:true,edges:{W:1}});
  delete game.tiles['2,0'];delete game.tiles['3,0'];
  const cards=encounterDeck.catalog(game);
  game.encDeck=['EN084','EN080'].map((id,index)=>({...cards.find(card=>card.id===id),fixedSeverity:index?1:7}));
@@ -319,10 +319,10 @@ test('EN084 completes its two real forced links and the intermediate First Visit
  t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true});});
  const game=fixture();
  Object.assign(game.campaign,{activeEvent:'WE019',currentQuest:'Q056',questStatus:{Q056:'Available'},c5Doomtide:6});
- const tile=(id,name,edges,visited)=>({id,name,terrain:'Sea',revealed:true,visited,enc:false,enemies:[],edges});
+ const tile=(id,name,edges,visited,terrain='Sea')=>({id,name,terrain,revealed:true,visited,enc:false,enemies:[],edges});
  game.tiles={
-  '0,0':tile('L173','Wreckers’ Beach',{E:1},true),
-  '1,0':tile('L180','Sea Caves',{W:1,E:1},false),
+  '0,0':tile('L181','Ghost Anchorage',{E:1},true),
+  '1,0':tile('L180','Sea Caves',{W:1,E:1},false,'Cave'),
   '2,0':tile('L185','Undertow Channel',{W:1},true)
  };
  game.tiles['1,0'].enc=true;

@@ -45,7 +45,7 @@ async function join(page,room,hero){
 function setup({id,severity,online=false,third=false,track=3,phoenixHeart=false}){
  const coastal=['EN076','EN084'].includes(id),party=third?['Aldric','Lyra','Rowan']:['Aldric','Lyra'];
  init(coastal?'Q050':'Q062',party);lobbyClose();
- const source=coastal?'L173':'L208',other=coastal?'L172':'L207';
+ const source=id==='EN084'?'L181':coastal?'L173':'L208',other=coastal?'L172':'L207';
  const from=structuredClone(LOCS.find(row=>row.id===source)),to=structuredClone(LOCS.find(row=>row.id===other));
  if(!from||!to)throw Error('Missing the printed Encounter Location.');
  Object.assign(from,{edges:{E:true},enemies:[],visited:false,revealed:true,revealResolved:true,enc:true});
