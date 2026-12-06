@@ -8334,12 +8334,15 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  if(manifest)locationQuest33627.claimQ002Manifest(g,tile);
  const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>rations?
   searchRecovery1061.shareRations(g,p.tileKey,p.discardedRations1061.answers):
-  searchRecovery1061.settle(g,hero,searchId,recoveryChoice,{random:()=>crypto.randomInt(0,0x100000000)/0x100000000})):null;
+  searchRecovery1061.settle(g,hero,searchId,recoveryChoice,{
+   random:()=>crypto.randomInt(0,0x100000000)/0x100000000,
+   drawLoot:()=>searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count)),
+  })):null;
  if(recoveryReward?.error)return recoveryReward;
  if(recoveryReward){
   const cabinLoot=searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count));
   if(cabinLoot)recoveryReward.cabinLoot=cabinLoot;
-  if(cabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+  if(recoveryReward.loot?.dragonlordsHoard1061||cabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  }
  const crateReward=crateChoice==='manifest'?{kind:'manifest'}:crateChoice?settleOldSupplyCrate3305(g,hero,tile,crateChoice):null;
  const hiddenCacheReward=!cancel&&!manifest&&cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(p.card)==='SD001'?
@@ -8438,7 +8441,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
-  ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!recoveryReward.cabinLoot}:{}),
+  ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!recoveryReward.loot||!!recoveryReward.cabinLoot}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),

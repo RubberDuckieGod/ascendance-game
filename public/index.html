@@ -5361,7 +5361,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD083':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Herbalist: choose Hero');if(who){let a=searchConditions(who),cnd=['Poisoned','Bleeding','Burning'].find(x=>a.includes(x));if(cnd)searchRemoveCond(who,cnd);else searchHeal(who,2,c.name)}}break;
  case'SD084':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Old Soldier: choose Hero');if(who)searchAddCond(who,'Inspired')}break;case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
  case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;case'SD087':if(q001Active())g.gold+=20;else searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));break;
- case'SD088':drawSearchLootForHero(h,t);searchAddCond(h,'Inspired');break;case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
+ case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
  case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
  case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(!window.ascLocationQuestRules33627?.grantBeaconInstructions(g))searchDrawHero(h,1);break;
@@ -5496,7 +5496,7 @@ function resolveLocalWoundedHunter1061(state,rules){
 }
 function chooseSearchRecovery1061(state){
  const id=state.card.id,choices=window.ascSearchRecovery1061.choices(g,state.hero,id);
- if(id==='SD015'||id==='SD024')return choices[0];
+ if(id==='SD015'||id==='SD024'||id==='SD088')return choices[0];
  if(id==='SD034')return choices.includes('cure')&&confirm('Fresh Water: OK = remove Poisoned. Cancel = recover 2 Health.')?'cure':'recover';
  const pick=prompt('Moment of Calm\n1. Draw 1 Hero card\n2. Recover 1 Health\nCancel to decline the benefit.','1');
  if(pick===null)return 'decline';
@@ -5511,12 +5511,15 @@ function describeSearchRecovery1061(state,reward){
  if(reward.choice==='decline')log(`${name}: ${actor} declines the benefit.`);
  if(reward.choice==='share')for(const result of reward.recovered)
   log(`${name}: ${heroDisplayName(result.hero)} recovers ${result.recovered} Health.`);
- if(reward.cabinLoot){
-  const card=lootById(reward.cabinLoot.itemId);
-  if(!card){log('Well-Stocked Cabin: no eligible Loot card remains.');return}
-  log(`Well-Stocked Cabin: ${actor} gains ${card.name}.`);
-  showLootNotice(`${actor} gained ${card.name}`,`${card.category} · ${card.rarity}<br>${card.effect||''}`);
- }
+ if(reward.loot)describeSearchRecoveryLoot1061(actor,name,reward.loot);
+ if(reward.inspired)log(`${name}: ${heroDisplayName(reward.recipient)} gains Inspired until the end of their next turn.`);
+ if(reward.cabinLoot)describeSearchRecoveryLoot1061(actor,'Well-Stocked Cabin',reward.cabinLoot);
+}
+function describeSearchRecoveryLoot1061(hero,source,reward){
+ const card=lootById(reward.itemId);
+ if(!card){log(`${source}: no eligible Loot card remains.`);return}
+ log(`${source}: ${hero} gains ${card.name}.`);
+ showLootNotice(`${hero} gained ${card.name}`,`${card.category} · ${card.rarity}<br>${card.effect||''}`);
 }
 resolveSearch=function(packChoice){
  if(!pSearch||pSearch.scatteredDebris1061?.cards)return false;
@@ -5534,9 +5537,11 @@ resolveSearch=function(packChoice){
   const recovery=window.ascSearchRecovery1061;
   const answers=choice==='share'?Object.fromEntries(recovery.rationsRecipients(g,key(state.x,state.y)).map(hero=>
    [hero,confirm(`Discarded Rations: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline'])):null;
-  const reward=answers?recovery.shareRations(g,key(state.x,state.y),answers):recovery.settle(g,state.hero,c.id,choice);
+  const roll=count=>Math.floor(Math.random()*count);
+  const reward=answers?recovery.shareRations(g,key(state.x,state.y),answers):
+   recovery.settle(g,state.hero,c.id,choice,{drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
   if(reward.error){log(reward.error);return false}
-  const cabinLoot=rules.cabinLoot(g,state.hero,t,state.consumeSearch,count=>Math.floor(Math.random()*count));
+  const cabinLoot=rules.cabinLoot(g,state.hero,t,state.consumeSearch,roll);
   describeSearchRecovery1061(state,{...reward,cabinLoot});
  }else if(rules?.handles(c.id)){
   const hero=state.hero,roll=count=>Math.floor(Math.random()*count);

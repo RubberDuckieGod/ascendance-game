@@ -1816,3 +1816,85 @@ for(const garrukAccepts of [false,true])for(const online of [false,true]){
   }finally{await Promise.all(contexts.map(context=>context.close()))}
  });
 }
+
+async function claimInspiredSearchTurn(page,hero,round){
+ await page.waitForFunction(({hero,round})=>{
+  const turn=ascRoomTurn33618.state();
+  return turn?.round===round&&turn.phase==='Hero Phase'&&!turn.resolving&&(!turn.turnHero||turn.turnHero===hero);
+ },{hero,round});
+ expect(await page.evaluate(()=>ascRoomTurn33618.claim())).toBe(true);
+ await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
+}
+
+function inspiredSearchView(game=g){
+ const rules=ascStatusRules33627,attack=ascEnemyHeroAttack1074,hero=game.heroRuntimeStates.Garruk;
+ const owner=id=>{
+  const unit=game.heroRuntimeStates[id];
+  return {inspired:rules.has(unit,'Inspired'),attack:attack.attackValue(game,id),duration:unit.statusDurations33628?.Inspired?.sources?.[0]?.duration??null};
+ };
+ return {round:game.round,searches:game.tiles['0,0'].searchCount,actions:hero.actions,
+  owners:Object.fromEntries(game.partyHeroes.map(id=>[id,owner(id)])),stock:game.lootDeck,
+  inventory:game.inventory,activeHero:game.roomAuthority3300?.turnHero??game.activeHero};
+}
+
+for(const online of [false,true])signalTest('SD088 actual paid Search draws one Loot and retains Inspired through the recipient’s next turn in '+
+ (online?'two clients':'solo'),async({page,browser,server},info)=>{
+ const errors=[];
+ const peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),stock=['LT031','LT117','LT002'];
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD088',location:'L006',actions:2,searchLimit:1,online});
+  initial.game.lootDeck=stock;
+  await page.evaluate(stock=>{g.lootDeck=stock;render()},stock);
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);
+   await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(inspiredSearchView),base=before.owners.Garruk.attack;
+  expect(before).toMatchObject({round:10,actions:2,searches:0,stock,owners:{Garruk:{inspired:false}}});
+  await drawSearch(page,'SD088','Burned Farmstead');
+  await page.locator('#resolveSearch').click();
+  await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const check=(client,expected)=>expect.poll(()=>client.evaluate(inspiredSearchView)).toMatchObject(expected);
+  const inspired={inspired:true,attack:base+1,duration:'Until the end of your next turn.'};
+  const retired={inspired:false,attack:base,duration:null},expectedLoot=['LT031','LT117'];
+  await check(page,{actions:1,searches:1,stock:expectedLoot,owners:{Garruk:inspired}});
+  const settled=await page.evaluate(inspiredSearchView);
+  const ownQty=inv=>inv.Garruk.filter(row=>row.id==='LT002').reduce((n,row)=>n+row.qty,0);
+  expect(ownQty(settled.inventory)).toBe(ownQty(before.inventory)+1);
+  if(peer){
+   expect(settled.inventory.Rowan).toEqual(before.inventory.Rowan);
+   await check(peer,{stock:expectedLoot,owners:{Garruk:inspired,Rowan:before.owners.Rowan}});
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+   await check(peer,{stock:expectedLoot,owners:{Garruk:inspired}});
+   expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+   await claimInspiredSearchTurn(peer,'Rowan',10);
+   await check(peer,{round:10,owners:{Garruk:inspired}});
+   expect(await peer.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+   await claimInspiredSearchTurn(page,'Garruk',11);
+  }else{
+   const save=path.join(server.dir,'burned-farmstead.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);
+   await check(page,{stock:expectedLoot,owners:{Garruk:inspired}});
+   await page.evaluate(()=>endTurn());
+   await page.waitForFunction(()=>g.round===11&&g.phase==='Hero Phase');
+  }
+  const next=await page.evaluate(inspiredSearchView);
+  await check(page,{round:11,owners:{Garruk:inspired}});
+  if(peer)expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+  else await page.evaluate(()=>endTurn());
+  await check(page,{stock:expectedLoot,owners:{Garruk:retired}});
+  if(peer){
+   await check(peer,{owners:{Garruk:retired,Rowan:before.owners.Rowan}});
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(inspiredSearchView,disk.game)).toMatchObject({stock:expectedLoot,searches:1,owners:{Garruk:retired}});
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+  }
+  expect(errors).toEqual([]);
+  await info.attach('burned-farmstead-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({online,before,settled,next,expired:await page.evaluate(inspiredSearchView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
