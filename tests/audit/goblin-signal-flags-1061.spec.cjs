@@ -482,6 +482,61 @@ for (const scenario of directTravelSearches) for (const online of [false, true])
   });
 }
 
+function suppressedSearchState(game = g) {
+  return {
+    quest:game.campaign.currentQuest, event:game.campaign.activeEvent, gold:game.gold,
+    searches:game.tiles['0,0'].searchCount, encDeck:game.encDeck, encDiscard:game.encDiscard, lootDeck:game.lootDeck,
+  };
+}
+
+for(const scenario of [
+  { search:'SD057', name:'False Cache', gold:10 },
+  { search:'SD061', name:'Fresh Goblin Tracks', gold:0 },
+  { search:'SD090', name:'Missing Patrol', gold:0 },
+])for(const online of [false,true]){
+  signalTest(`${scenario.search} Q010 WE004 paid Search suppresses the Travel draw in ${online?'two clients':'solo'}`,async({page,browser,server},info)=>{
+    const errors=[], encounterCommands=[];
+    page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+      const packet=JSON.parse(String(payload));
+      if(packet.type==='EXPLORATION_COMMAND'&&packet.data?.op==='ENCOUNTER_DRAW')encounterCommands.push(packet.data.op);
+    }));
+    await open(page,server.url,errors);
+    const initial=await seed(page,{search:scenario.search,location:'L001',actions:1,quest:'Q010',online});
+    const peer=online?await browser.newPage():null;
+    const file=path.join(server.dir,`${room}.json`);
+    try{
+      if(peer){
+        fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+        await open(peer,server.url,errors);
+        await join(page,'Garruk');
+        await join(peer,'Rowan');
+        await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+      }
+      const before=await page.evaluate(suppressedSearchState);
+      expect(before).toMatchObject({quest:'Q010',event:'WE004',gold:100,searches:0,encDeck:[{id:'EN030'}],encDiscard:[]});
+      expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(1);
+      await drawSearch(page,scenario.search,scenario.name);
+      await expect.poll(()=>page.evaluate(()=>heroActionCount('Garruk'))).toBe(0);
+      expect(await page.evaluate(()=>g.gold)).toBe(before.gold);
+      await page.locator('#resolveSearch').click();
+      const expected={...before,gold:before.gold+scenario.gold,searches:1};
+      for(const client of [page,peer].filter(Boolean)){
+        await expect.poll(()=>client.evaluate(suppressedSearchState)).toEqual(expected);
+        await expect.poll(()=>client.evaluate(()=>[!!pSearch,!!pEnc,heroActionCount('Garruk')])).toEqual([false,false,0]);
+      }
+      if(peer){
+        const state=await canonical(peer);
+        expect(suppressedSearchState(state.game)).toEqual(expected);
+        expect(state.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+        expect(suppressedSearchState(JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(expected);
+      }
+      expect(encounterCommands).toEqual([]);
+      expect(errors).toEqual([]);
+      await info.attach('we004-search-receipt',{body:JSON.stringify({before,after:await page.evaluate(suppressedSearchState),encounterCommands}),contentType:'application/json'});
+    }finally{if(peer)await peer.close();}
+  });
+}
+
 for(const online of [false,true])for(const fixed of [null,2]){
  signalTest(`SD075 holds voluntary Retreat after ${fixed?'fixed':'rolled'} Quiet Road until a real Enemy defeat in ${online?'a room':'solo'}`,
  async({page,browser,server},info)=>{
