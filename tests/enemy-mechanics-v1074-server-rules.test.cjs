@@ -818,7 +818,7 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
@@ -876,6 +876,26 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   take(runtime,'function aldricDefenseWitness1061(', 'async function aldricProtectionChoice1061('),
   take(runtime,'function enemyHitId1061(', 'async function postDamageCounter1061('),
  ])vm.runInContext(source,ctx);
+ if(closeGuard){
+  Object.assign(box,{
+   temporalStasisWindow1061:()=>null,
+   boneProtectionWindow1071:(_game,_enemy,_hero,damage)=>damage,
+   damageHero(target,damage){const unit=S.body(game,target.id);unit.hp=Math.max(0,unit.hp-damage)},
+   markEnemyHeroDamage(){},queueStormwoven(){},handles:()=>false,standFirmEnemyDamage1061:()=>false,
+   enemyAfterDamage322(){},legendaryBastionRetaliation1061(){},lastCitadelReaction1061(){},
+   lyraUncannyDeclared1061(){},lyraTimingCard1061(){},lyraAcrobaticEscape1061(){},
+   lyraReactionMove(){},aldricProtectionChoice1061(){},lyraFeintAfterAttack1061(){},
+   clearHiddenOnEnemyHit(){},prompt:message=>{prompts.push(message);return accept?'1':null},
+   spendLyraReaction(card){
+    game.lyra.actions-=card.cost;
+    game.lyraDiscard.push(...game.lyraHand.splice(game.lyraHand.indexOf(card),1));
+    return true;
+   },
+  });
+  vm.runInContext(take(index,'function findLyraCard(', '\n')+'\n'+
+   take(index,'async function lyraDeclaredReactionWindow(', 'async function lyraAcrobaticEscape1061('),ctx);
+  vm.runInContext(take(runtime,'function closeGuardAttackArmor1061(', 'async function legendaryBastionRetaliation1061('),ctx);
+ }
  if(ballistas){
   box.q3231=()=>game.campaign.genericQuest;
   box.questTileEntry=id=>{const [key,t]=Object.entries(game.tiles).find(([,tile])=>tile.id===id),[x,y]=key.split(',').map(Number);return {x,y,t};};
@@ -904,7 +924,8 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
    enemyAttackValue322:enemy=>enemy.attack,log56:line=>log.push(line),render(){},mpScheduleState(){},
    damageHeroBy:(hero,damage)=>S.heroDamage(game,hero,damage),
    ascEnemyRuntime1074:{unyieldingStandRedirect1061:box.unyieldingStandRedirect1061,
-    dodgeRollReaction1061:box.dodgeRollReaction1061,finishDodgeRoll1061:box.finishDodgeRoll1061},
+    dodgeRollReaction1061:box.dodgeRollReaction1061,finishDodgeRoll1061:box.finishDodgeRoll1061,
+    closeGuardAttackArmor1061:box.closeGuardAttackArmor1061,settleCloseGuardAttack1061:box.settleCloseGuardAttack1061},
   });
   vm.runInContext(take(campaign,'async function c56ImmediateActivation(', 'function c56ObjectiveDestroyed('),ctx);
   await box.c56ImmediateActivation(enemy,scriptedLabel);
@@ -11625,6 +11646,111 @@ test('EQ138 Close Guard commits actual Enemy entry and its one same-Round defens
  assert.deepEqual(Object.values(saved[field].byHero.Aldric),[{enemy:uid,round:1,spent:true}]);
  assert.equal(W.closeGuardArmor(saved,'Aldric',W.find(saved,uid).en),0);
  assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),snapshot(saved));
+});
+
+test('EQ138 is Lucien’s actual room starter Armor',async()=>{
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8'),vm=require('node:vm');
+ const HERO_RUNTIME_DATA=JSON.parse(index.match(/^ const EXTRA_DATA=(.*);$/m)[1]);
+ const initialize=index.match(/^function equipExtraStartingItems\(h\).*$/m)[0];
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ const {a,b}=await room('E001',{peer:'Lucien',setup(g){
+  g.partyHeroes=['Lyra'];
+  g.heroRuntimeStates={Lucien:{hp:9,maxHp:9,x:0,y:0,actions:3,conditions:[],deck:[],hand:[],discard:[]}};
+  g.equipped.Lucien={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  vm.runInNewContext(initialize+"\nequipExtraStartingItems('Lucien');",{
+   g,HERO_RUNTIME_DATA,equipmentById:id=>merchant.definition(id,'equipment'),
+  });
+ }});
+ for(const player of [a,b]){
+  const game=(await player.canonical()).data.game;
+  assert.ok(game.partyHeroes.includes('Lucien'));
+  assert.deepEqual(game.equipped.Lucien,{Weapon:'EQ133',Armor:'EQ138',Shield:null,Offhand:null,Accessory:['EQ143']});
+  assert.deepEqual(game.inventory.Lucien.filter(row=>row.id==='EQ138'),[]);
+ }
+});
+
+test('EQ138 applies once to the same Enemy’s solo scripted final-objective Attack',async()=>{
+ const game=fixture('E097',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q051:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L176',name:'Sunken Bell Tower',enemies:[]});
+  g.tiles['1,0'].enemies=[enemy];g.lyra.x=2;
+  g.equipped.Aldric.Armor='EQ138';
+ }});
+ game.phase='Enemy Phase';
+ const attacker=one(game);
+ assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:W.uid(game,attacker),toKey:'0,0'}),true);
+ assert.equal(W.closeGuardArmor(game,'Aldric',attacker),1);
+ const withGuard=await resolvePrintedDodgeAttack(game,{scriptedLabel:'Q051 final Bell Lock',target:'Aldric',closeGuard:true});
+ assert.match(withGuard.log.join('\n'),/Brigandine Vest — Close Guard/);
+ assert.equal(W.closeGuardArmor(game,'Aldric',attacker),0);
+ const withoutGuard=await resolvePrintedDodgeAttack(game,{scriptedLabel:'Q051 final Bell Lock',target:'Aldric',closeGuard:true});
+ const effectiveArmor=result=>Number(result.log.find(line=>line.includes(' rolls '))?.match(/Armor (\d+)/)?.[1]);
+ assert.equal(effectiveArmor(withGuard),effectiveArmor(withoutGuard)+1);
+});
+
+for(const canceled of [true,false])test(`EQ138 in-place Encounter entry ${canceled?'survives an ended Attack':'expires on the entering Enemy’s Attack at another Hero'}`,async()=>{
+ const deck=require('../public/encounter-deck-rules-33624.js');
+ const vanish={id:'H002-021',uid:'brigandine-vanish',name:'Vanish Without a Trace',speed:'Reaction',cost:2};
+ const {a,b,name}=await room('E041',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L080',name:'Ossuary',terrain:'Crypt',visited:false,enc:true,enemies:[]});
+  g.equipped.Lyra.Armor='EQ138';
+  if(canceled)g.lyraHand=[vanish];
+  g.encDeck=[{...deck.catalog(g).find(card=>card.id==='EN040'),fixedSeverity:3}];
+ }});
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:0,y:0,hero:'Lyra'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const file=path.join(dir,name+'.json'),pending=draw.data.result.pending;
+ const resolve=()=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'close-guard-encounter-entry',encounterSerial33621:pending.encounterSerial33621});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await resolve()).data.reason,/Close Guard’s Encounter entry could not be saved/);
+  assert.equal((await b.canonical()).data.game[W.closeGuardField],undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const arrived=await resolve();
+ assert.equal(arrived.type,'EXPLORATION_COMMAND_ACK',arrived.data.reason);
+ const armed=(await b.canonical()).data.game,[first,second]=armed.tiles['0,0'].enemies;
+ assert.deepEqual([W.enemyId(first),W.enemyId(second)],['E041','E041']);
+ assert.equal(W.closeGuardArmor(armed,'Lyra',first),1);
+ assert.equal(W.closeGuardArmor(armed,'Lyra',second),0);
+ const armedReceipt={enemy:W.uid(armed,first),round:1,spent:false};
+ const receipt=g=>Object.values(g[W.closeGuardField].byHero.Lyra);
+ assert.deepEqual(receipt(arrived.data.state.game),[armedReceipt]);
+ assert.deepEqual(receipt(JSON.parse(fs.readFileSync(file,'utf8')).state.game),[armedReceipt]);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const phaseStart=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(phaseStart,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),g=state.game;
+ const attacker=W.find(g,armedReceipt.enemy).en;
+ const before={aldric:g.hp,lyra:g.lyra.hp,lyraActions:g.lyra.actions};
+ const observed=await resolvePrintedDodgeAttack(g,{target:canceled?'Lyra':'Aldric',attackerId:armedReceipt.enemy,
+  closeGuard:true,accept:canceled});
+ if(canceled){
+  assert.match(observed.log.join('\n'),/Attack against Lyra ends before damage/);
+  assert.equal(g.lyra.hp,before.lyra);
+  assert.equal(g.lyra.actions,before.lyraActions-2);
+  assert.deepEqual(g.lyraDiscard,[vanish]);
+  assert.equal(W.closeGuardArmor(g,'Lyra',attacker),1);
+ }else{
+  assert.match(observed.log.join('\n'),/Crypt Archer → Aldric/);
+  assert.ok(g.hp<before.aldric);
+  assert.equal(g.lyra.hp,before.lyra);
+  assert.equal(W.closeGuardArmor(g,'Lyra',attacker),0);
+ }
+ const expected={...armedReceipt,spent:!canceled};
+ assert.deepEqual(receipt(g),[expected]);
+ W.activationEnd(g,attacker);
+ Object.assign(g,{phase:'Hero Phase',round:2,passedHeroes32521:{},activeHero:'Lyra',turnHero:null});
+ delete g.roomAuthority3300;
+ const finish=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ assert.equal(finish.type,'ROUND_RESOLVE_ACK',finish.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.deepEqual(receipt(saved),[expected]);
+ assert.equal(W.closeGuardArmor(saved,'Lyra',W.find(saved,armedReceipt.enemy).en),0);
+ assert.deepEqual(receipt(JSON.parse(fs.readFileSync(file,'utf8')).state.game),[expected]);
 });
 
 test('room Caltrops reject foreign use, commit one physical copy, and resolve lethal forced entry once',{timeout:20000},async()=>{

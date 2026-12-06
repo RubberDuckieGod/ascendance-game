@@ -117,8 +117,23 @@ function c56UnlockGate(){let id=qid(),s=qs();
  if(id==='Q071'&&!campaignBoundRoom()&&window.ascLocationQuestRules33627?.releaseQ071CrownChamber?.(g,{legacyPending:{pLoc,skipLoc}}))
   log56('Q071: Crown Chamber is now available to Explore.');
 }
-async function c56ImmediateActivation(e,label='Immediate activation'){try{let p=findE(e);if(!p||e.hp<=0)return;let target=window.ascBattlefieldSupport1071.target(g,p.x,p.y)||chooseEnemyTarget(e,p.x,p.y);if(!target){log56(label+': '+e.name+' has no legal Hero target.');return}let rng=Number(e.range||0),d=distance(p.x,p.y,target.x,target.y);if(d>rng){log56(label+': '+e.name+' has no Hero in range and does not move during this immediate activation.');return}if(target.boneServant1071){const die=1+Math.floor(Math.random()*6),atk=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0),result=window.ascBattlefieldSupport1071.damage(g,target.id,Math.max(1,die+atk));if(!result.error)log56(label+': '+e.name+' attacks Bone Servant for '+result.damage+' damage. '+(result.defeated?'Bone Servant defeated and removed.':result.hp+'/2 Health remains.'));e.activatedRound=g.round;render();mpScheduleState();return}
+async function c56ImmediateActivation(e,label='Immediate activation'){try{
+ const p=findE(e);if(!p||e.hp<=0)return;
+ let target=window.ascBattlefieldSupport1071.target(g,p.x,p.y)||chooseEnemyTarget(e,p.x,p.y);
+ if(!target){log56(label+': '+e.name+' has no legal Hero target.');return}
+ const rng=Number(e.range||0);
+ if(distance(p.x,p.y,target.x,target.y)>rng){log56(label+': '+e.name+' has no Hero in range and does not move during this immediate activation.');return}
  const game=g,runtime=window.ascEnemyRuntime1074;
+ if(target.boneServant1071){
+  const die=1+Math.floor(Math.random()*6),attack=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0);
+  const result=window.ascBattlefieldSupport1071.damage(g,target.id,Math.max(1,die+attack));
+  if(!result.error){
+   runtime?.settleCloseGuardAttack1061?.(game,e);
+   log56(label+': '+e.name+' attacks Bone Servant for '+result.damage+' damage. '+(result.defeated?'Bone Servant defeated and removed.':result.hp+'/2 Health remains.'));
+  }
+  e.activatedRound=g.round;render();mpScheduleState();return;
+ }
+ const armorAt=hero=>heroArmorValue(hero)+(runtime?.closeGuardAttackArmor1061?.(game,hero,e)||0);
  if(!campaignBoundRoom()&&await runtime?.unyieldingStandRedirect1061?.(game,e,target.id))
   target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
  if(g!==game)return;
@@ -126,14 +141,14 @@ async function c56ImmediateActivation(e,label='Immediate activation'){try{let p=
  try{
   if(!campaignBoundRoom()&&target.id==='Rowan')dodgeRoll=await runtime?.dodgeRollReaction1061?.(e,target);
   if(g!==game)return;
-  let die=1+Math.floor(Math.random()*6),atk=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0),armor=heroArmorValue(target.id),dmg=Math.max(1,die+atk-armor);
+  let die=1+Math.floor(Math.random()*6),atk=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0),armor=armorAt(target.id),dmg=Math.max(1,die+atk-armor);
   const redirect=await runtime?.scriptedHoldTheLine1061?.(e,target.id,dmg,rng);
   if(g!==game)return;
   if(redirect){
    target={id:redirect,name:heroDisplayName(redirect),...heroPos(redirect)};
    if(!campaignBoundRoom()&&redirect==='Rowan'&&!dodgeRoll)dodgeRoll=await runtime?.dodgeRollReaction1061?.(e,target);
    if(g!==game)return;
-   atk=enemyAttackValue322(e,p,target);armor=heroArmorValue(redirect);dmg=Math.max(1,die+atk-armor);
+   atk=enemyAttackValue322(e,p,target);armor=armorAt(redirect);dmg=Math.max(1,die+atk-armor);
   }
   if(target.id!=='Aldric'){
    let attackPenalty=0;
@@ -154,11 +169,14 @@ async function c56ImmediateActivation(e,label='Immediate activation'){try{let p=
     if(interpose){
      target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
      atk=Math.max(0,enemyAttackValue322(e,p,target)-attackPenalty);
-     armor=heroArmorValue('Aldric')+interpose.bonus;dmg=Math.max(1,die+atk-armor);
+     armor=armorAt('Aldric')+interpose.bonus;dmg=Math.max(1,die+atk-armor);
     }
    }
   }
-  const applyDamage=amount=>damageHeroBy(target.id,amount,label+' — '+e.name);
+  const applyDamage=amount=>{
+   runtime?.settleCloseGuardAttack1061?.(game,e,target.id);
+   return damageHeroBy(target.id,amount,label+' — '+e.name);
+  };
   if(target.id==='Aldric'&&!campaignBoundRoom()&&runtime?.scriptedAldricDefense1061){
    const resolved=await runtime.scriptedAldricDefense1061(e,die,dmg,{armor,attack:atk,applyDamage});
    if(!resolved)return;

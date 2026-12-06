@@ -122,6 +122,80 @@ function salvageCopy(game, hero, sequence, source) {
  return match.itemRef;
 }
 
+test('EQ138 buys the physical Brigandine Vest, requires unequipping, and salvages it for one Refined Iron',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-brigandine-custody-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),{game}=fixture(),id='EQ138',vest=item('equipment',id),file=path.join(dir,room+'.json');
+  game.gold=150;game.equipmentDecks.Common=['EQ001',id];game.lootDeck=['LT039','LT038'];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Seraphine');players.push(owner,peer);
+  const resourceCommand=async(commandId,mutate)=>{
+   const {resource}=(await owner.available()).data;
+   const {lore,evidence,partyResources1058,goldLedger1067,...resources}=structuredClone(resource.resources);
+   mutate(resources);
+   const ack=await owner.command({id:commandId,round:game.round,baseSeq:resource.seq,resources,reason:'inventory-change'},'RESOURCE_COMMAND');
+   assert.equal(ack.type,'RESOURCE_COMMAND_ACK',ack.data.reason);
+  };
+  const baseline=(await peer.state()).data.game;
+  await resourceCommand('buy-brigandine',resources=>{
+   resources.inventory.Aldric.push(vest);resources.gold-=70;
+  });
+  const bought=(await peer.state()).data.game;
+  assert.equal(bought.gold,baseline.gold-70);
+  assert.deepEqual(bought.equipmentDecks.Common,['EQ001']);
+  assert.deepEqual(bought.inventory.Aldric,[...baseline.inventory.Aldric,vest]);
+  await resourceCommand('equip-brigandine',resources=>{
+   resources.inventory.Aldric=resources.inventory.Aldric.filter(row=>row.id!==id);
+   resources.equipped.Aldric.Armor=id;
+  });
+  const equipped=(await peer.state()).data.game;
+  assert.equal(equipped.equipped.Aldric.Armor,id);
+  assert.deepEqual(equipped.inventory.Aldric,baseline.inventory.Aldric);
+  const {downtime,resource}=(await owner.available()).data,token=downtime.preparation.token;
+  const unavailable=salvage.availability(equipped,'Aldric',{resourceSequence:resource.seq}).unavailable.find(option=>option.itemId===id);
+  assert.match(unavailable.reason,/Unequip/);
+  const rejected=await owner.command({id:'disallowed-worn-brigandine',token,type:'DT09',itemRef:unavailable.itemRef});
+  assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.deepEqual((await peer.state()).data.game,equipped);
+  await resourceCommand('unequip-brigandine',resources=>{
+   resources.inventory.Aldric.push(vest);resources.equipped.Aldric.Armor=null;
+  });
+  const before=(await peer.state()).data.game;
+  const sequence=(await owner.available()).data.resource.seq;
+  const option=salvage.options(before,'Aldric',{resourceSequence:sequence}).find(option=>option.itemId===id);
+  assert.deepEqual([option.source,option.materialId,option.quantity],['inventory','LT038',1]);
+  const command={id:'salvage-brigandine',token,type:'DT09',itemRef:option.itemRef};
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const result=await owner.command(command);
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  const check=settled=>{
+   assert.equal(settled.equipped.Aldric.Armor,null);
+   assert.deepEqual(settled.equipmentDecks.Common,['EQ001',id]);
+   assert.deepEqual(settled.lootDeck,['LT039']);
+   assert.deepEqual(settled.inventory.Aldric,[...baseline.inventory.Aldric,item('loot','LT038')]);
+   assert.deepEqual(settled.inventory.Seraphine,baseline.inventory.Seraphine);
+   assert.equal(settled.gold,baseline.gold-70);
+  };
+  check((await peer.state()).data.game);
+  check(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const restored=await connect(port,'Aldric',owner.token);players.push(restored);
+  assert.equal((await restored.command(command)).data.duplicate,true);
+  check((await restored.state()).data.game);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 for(const {donor,material,rarity} of [
  {donor:'EQ040',material:'LT064',rarity:'Epic'},
  {donor:'EQ102',material:'LT064',rarity:'Rare'},

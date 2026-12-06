@@ -121,17 +121,18 @@ function closeGuardEntry(g,en,tileKey){
   byEncounter[closeGuardEncounter(g,en)]??={enemy:uid(g,en),round,spent:false};
  }
 }
-function readyCloseGuard(g,h,en){
+function pendingCloseGuard(g,h,en){
  const enemy=militiaEnemyId(en);
- if(!enemy||g.equipped?.[h]?.Armor!==closeGuardArmorId||num(body(g,h)?.hp)<=0)return null;
+ if(!enemy)return null;
  const saved=closeGuardLedger(g)?.[h]?.[closeGuardEncounter(g,en)]||legacyCloseGuard(g,h);
  return saved&&!saved.spent&&saved.enemy===String(enemy)&&saved.round===Number(g.round)?saved:null;
 }
 function closeGuardArmor(g,h,en,{armorSuppressed=false}={}){
- return Number(!armorSuppressed&&!!readyCloseGuard(g,h,en));
+ return Number(!armorSuppressed&&g.equipped?.[h]?.Armor===closeGuardArmorId&&num(body(g,h)?.hp)>0&&
+  !!pendingCloseGuard(g,h,en));
 }
 function spendCloseGuard(g,h,en){
- const saved=readyCloseGuard(g,h,en);if(!saved)return false;
+ const saved=pendingCloseGuard(g,h,en);if(!saved)return false;
  const byHero=closeGuardLedger(g)||(g[closeGuardField]={scope:scope(g),byHero:{}}).byHero;
  const byEncounter=byHero[h]??={};
  byEncounter[closeGuardEncounter(g,en)]={...saved,spent:true};
@@ -608,7 +609,21 @@ function apply(g,e,options={}){
  case 'removePiece':return removePieces(g,p=>e.pieceId?p.id===e.pieceId:(!e.key||p.key===e.key)&&(!e.kind||p.kind===e.kind)&&(!e.sourceUid||p.sourceUid===e.sourceUid))>0;
  case 'spawn':{
   if(!g.tiles?.[e.key])return false;
-  const row=C.byId[e.enemyId],d=e.definition||row;if(!d)return false;for(let n=0;n<Math.min(10,num(e.count,1));n++){const en=options.spawn?.(e.enemyId,e.key,e)||{...clone(d),enemyId:e.enemyId||d.id,name:d.name||e.enemyId,hp:num(d.hp??d.health,2),max:num(d.maxHp??d.hp??d.health,2),attack:num(d.attack,1),armor:num(d.armor),range:num(d.range),move:num(d.move??d.movement,1),conditions:[]};if(!en)continue;if(e.variant)en.variant1074=e.variant;if(e.printedName)en.name=e.printedName;en.summoned1074=!!e.summoned;en.noXp1074=!!e.noXp;en.noLoot1074=!!e.noLoot;en.summonSource1074=e.sourceUid;en.summonEncounter1074=encounter(g);en.summonDuration1074=e.duration;uid(g,en);placeEnemy1061(g,e.key,en)}
+  const row=C.byId[e.enemyId],d=e.definition||row;if(!d)return false;
+  for(let n=0;n<Math.min(10,num(e.count,1));n++){
+   const en=options.spawn?.(e.enemyId,e.key,e)||{...clone(d),enemyId:e.enemyId||d.id,name:d.name||e.enemyId,hp:num(d.hp??d.health,2),max:num(d.maxHp??d.hp??d.health,2),attack:num(d.attack,1),armor:num(d.armor),range:num(d.range),move:num(d.move??d.movement,1),conditions:[]};
+   if(!en)continue;
+   if(e.variant)en.variant1074=e.variant;
+   if(e.printedName)en.name=e.printedName;
+   en.summoned1074=!!e.summoned;en.noXp1074=!!e.noXp;en.noLoot1074=!!e.noLoot;
+   en.summonSource1074=e.sourceUid;en.summonEncounter1074=encounter(g);en.summonDuration1074=e.duration;
+   uid(g,en);
+   const arr=g.tiles[e.key].enemies??=[];
+   if(!arr.includes(en)){
+    placeEnemy1061(g,e.key,en);
+    if(!e.noReactions)closeGuardEntry(g,en,e.key);
+   }
+  }
   return true;
  }
  case 'tether':{
