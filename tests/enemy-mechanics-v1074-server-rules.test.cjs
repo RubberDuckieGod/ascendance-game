@@ -4914,10 +4914,16 @@ for(const withStance of [false,true])test(`H001-006 leaves Aldric at the Enemyâ€
  if(!withStance){
   const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
   const closed=once(a.ws,'close');a.ws.close();await closed;
+  const waiting=(await b.wait(b.send('REQUEST_TURN_STATE',{}),message=>message.type==='TURN_STATE')).data;
+  assert.equal(waiting.turnHero,hero);
+  assert.equal(waiting.activationSeq,premature.data.turn.activationSeq);
+  assert.equal(waiting.pendingByHero[hero],true);
+  const unrelatedClaim=await b.rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(unrelatedClaim.type,'TURN_COMMAND_REJECTED');assert.match(unrelatedClaim.data.reason,/Aldric.*turn/);
   charger=await connect(name,hero);
-  await charger.wait(charger.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
-  assert.equal((await charger.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
-  assert.deepEqual(W.pendingShieldChargePush1061(await read(charger)),required);
+  const restored=await charger.wait(charger.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.equal(restored.data.game.roomAuthority3300.turnHero,hero);
+  assert.deepEqual(W.pendingShieldChargePush1061(restored.data.game),required);
  }
  const push=cardUid=>charger.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[{
   kind:'forcedMove',enemyId,beforeState:one(struck).enemyState1074,fromKey:'1,0',toKey:'2,0',
