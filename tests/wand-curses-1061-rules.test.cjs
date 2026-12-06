@@ -81,12 +81,13 @@ for(const scenario of [{name:'a named Armor selection',choice:'armor'},{name:'a 
   const scope={G:()=>game,W,num:Number,options:()=>({}),scheduleDrain(){},prompt:()=>assert.fail('The Basic Attack used a browser prompt.'),
    window:{ascGameChoice:{choose(input){return new Promise(resolve=>selection.push({input,resolve}))}}}};
   vm.createContext(scope);
-  vm.runInContext(source.slice(source.indexOf('let basicWandCapture1061='),source.indexOf('function incoming(')),scope);
-  const defer=source.slice(source.indexOf(' const capture=basicWandCapture1061;'),source.indexOf(' const consecrationCard33627='));
+  const incoming=source.indexOf('function incoming(');
+  vm.runInContext(source.slice(source.indexOf('let basicWandCapture1061='),incoming),scope);
+  const defer=source.slice(source.indexOf(' const capture=basicWandCapture1061;',incoming),source.indexOf(' const consecrationCard33627=',incoming));
   vm.runInContext(`function attackOptions(gg,event){const commitCurse=true,counter=null,phaseStrike=null,heroAttack={owlbearBasic1061:true};${defer}
     return {chooseWandCurseHex,deferWandCurseHex};}`,scope);
-  const followUp={controller:new AbortController(),isCurrent:()=>!scenario.stale};
-  const strike=scope.namedBasicWandCurse1061('Aldric',()=>{
+  const followUp={kind:'wand-of-curses',controller:new AbortController(),isCurrent:()=>!scenario.stale};
+  const strike=scope.namedBasicWandFollowUp1061('Aldric',()=>{
    const result=W.damageEnemy(game,target,3,event,scope.attackOptions(game,event));
    assert.equal(result.damage,3);
    assert.equal(result.curseHex,undefined);
