@@ -5464,6 +5464,52 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: E096 Resonant Toll
  }finally{await room.close();}
 });
 
+for(const ally of [false,true])test(`EQ069 solo Warding Hex weakens ${ally?'an Attack against an ally two links away':'the immediate Last Stand Attack'} and records Quick Cast`,async({browser},info)=>{
+ const room=await setup(browser,{party:ally?['Aldric','Veyra']:['Veyra'],turnActions:{Veyra:4,Aldric:3},
+  heroes:{Veyra:{key:ally?'2,0':'0,0'}},equipped:{Veyra:{Weapon:'EQ069'}},cards:{Veyra:['H013-014']},
+  tiles:{'0,0':{id:'L021',traits:[]}},enemies:[{id:ally?'E001':'E032',patch:{hp:16,armor:0,attack:5,move:0}}]},false);
+ const [page]=room.pages,target=ally?'Aldric':'Veyra';
+ const read=()=>page.evaluate(()=>{
+  const unit=runtimeHeroState('Veyra'),enemy=g.tiles['0,0'].enemies[0];
+  return {round:g.round,actions:unit.actions,hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   weakened:ascStatusRules33627.has(enemy,'Weakened'),receipt:g.enemyRules1074.apprenticeWandCasts1061?.Veyra??null};
+ });
+ let phase;
+ try{
+  await page.evaluate(()=>{
+   Math.random=()=>0.5;
+   const value=enemyAttackValue322;enemyAudit1074.wardingHex=[];
+   enemyAttackValue322=function(enemy,site,target){
+    const attack=value.apply(this,arguments);
+    enemyAudit1074.wardingHex.push({target:target.id,attack,weakened:ascStatusRules33627.has(enemy,'Weakened'),
+     sources:enemy.statusDurations33628?.Weakened?.sources??[]});
+    return attack;
+   };
+  });
+  const before=await read(),[uid]=before.hand;
+  expect(before).toMatchObject({round:3,actions:4,hand:[expect.stringContaining('H013-014')],discard:[],weakened:false,receipt:null});
+  if(ally)phase=finishRound(room);
+  else await page.locator('#attack').click();
+  const choice=page.getByRole('dialog',{name:'Warding Hex',exact:true});
+  await expect(choice).toContainText(`declares an Attack against ${target}`);
+  expect(await page.evaluate(()=>enemyAudit1074.wardingHex)).toEqual([]);
+  await choice.getByRole('button',{name:'Play Warding Hex (1 Action)',exact:true}).click();
+  if(phase)await phase;
+  const receipt={cardId:'H013-014',cardUid:uid,round:3};
+  await expect.poll(read).toMatchObject({hand:expect.not.arrayContaining([uid]),discard:[uid],weakened:false,receipt});
+  const measured=await page.evaluate(()=>({hits:enemyAudit1074.wardingHex,
+   payments:enemyAudit1074.reactions.filter(row=>row.id==='H013-014')}));
+  expect(measured.hits).toEqual([expect.objectContaining({target,weakened:true,
+   sources:[expect.objectContaining({source:expect.stringMatching(/^H013-014:/)})]})]);
+  if(ally)expect(measured.hits[0].attack).toBe(5);
+  expect(measured.payments).toEqual([expect.objectContaining({hero:'Veyra',id:'H013-014',accepted:true,inHand:false,inDiscard:true})]);
+  expect(measured.payments[0].before-measured.payments[0].after).toBe(1);
+  const settled=await read();
+  await reload(room);await expect.poll(read).toEqual(settled);
+  await info.attach('eq069-solo-warding-hex',{contentType:'application/json',body:JSON.stringify({before,settled,measured})});
+ }finally{await room.close();await phase?.catch(()=>{})}
+});
+
 test('E097 native Soul Shield prevents Drowning Toll before Health loss and preserves the exact first Spell',async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{quest:'Q051',party:['Aldric','Veyra'],actor:'Aldric',turnActions:{Aldric:2,Veyra:1},
