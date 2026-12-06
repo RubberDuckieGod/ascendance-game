@@ -53,10 +53,42 @@
  const shuffleLocal=a=>typeof shuffle==='function'?shuffle(a):a;
  function localSearchUi(p){const [x,y]=p.tileKey.split(',').map(Number);pSearch={...p,x,y};skipSearch=copy(p.skipped||[]);const el=id=>document.getElementById(id);el('searchDraw')?.classList.remove('hidden');if(el('searchName'))el('searchName').textContent=p.card.name;if(el('elig'))el('elig').textContent=(p.card.elig||[]).join(' / ');if(el('searchEffect'))el('searchEffect').textContent=p.card.text||'';if(el('searchSkipped'))el('searchSkipped').textContent='Free authored Search reward; no normal Search consumed.';window.render?.();}
  async function explore(op,args={}){if(remote()){const ack=await window.ascExplorationCommand33615?.(op,args,true);if(!ack||ack.rejected||ack.error){window.alert(ack?.reason||ack?.error||'Room rejected the Search choice.');return null}if(ack.exploration){lastExploration=ack.exploration;window.ascExplorationApply33615?.(ack.exploration,'resource-choice')}return ack.result||ack;}const gg=game(),h=hero();let out;if(op==='LOST_HISTORY_DRAW1058')out=C.drawTwo(gg,h,args.tileKey,shuffleLocal);else if(op==='LOST_HISTORY_CHOOSE1058')out=C.chooseSearch(gg,localSearch,h,args.index);else out=C.directSearch(gg,h,args.rewardId,shuffleLocal);if(out?.error){alert(out.error);return null}localSearch=out?.pending||null;if(localSearch?.kind==='search')localSearchUi(localSearch);show();return out;}
- function encounterChoice(gg,p){const k=p.card.id,n=Number(p.severity??p.roll);if(!C.choiceNeeded(p))return {kind:'immediate'};if(k==='EN067'){if(confirm('Salvage: gain 1 Party Supply? Cancel to inspect the top three Locations.'))return {kind:'supply'};const cards=(gg.pool||[]).slice(0,3);alert(cards.map(c=>c.name||c.id).join('\n')||'No unrevealed Locations.');return {kind:'inspect',fingerprint:JSON.stringify(cards)};}if(k==='EN053'){if(!confirm('Clan Memory: every living Hero discards one Hero card to avoid combat?'))return {kind:'fight'};const cards={};for(const h of gg.partyHeroes||[]){if(typeof searchHeroState==='function'&&Number(searchHeroState(h)?.hp)<=0)continue;const hand=R.zones(gg,h)?.hand||[];const i=promptIndex(h+': choose a card to discard',hand.map(c=>c.name||c.id));if(i===null)return null;cards[h]=i;}return {kind:'discard',cards};}if(k==='EN045')return {kind:confirm('Escort the civilians to an Urban Hub?')?'escort':'decline'};if(k==='EN065'&&n>=5&&n<=6)return {kind:'fight'};return {kind:confirm('Pacify the eligible Spirit rather than fight?')?'pacify':'fight'};}
+ async function encounterChoice(gg,p){
+  const id=p.card.id,severity=Number(p.severity??p.roll),title=p.card.name||'Encounter choice';
+  if(!C.choiceNeeded(p))return {kind:'immediate'};
+  if(id==='EN065'&&severity>=5&&severity<=6)return {kind:'fight'};
+  if(id==='EN067'){
+   const kind=await choice(title,[{id:'supply',label:'Gain 1 Party Supply'},{id:'inspect',label:'Inspect the top three Locations'}]);
+   if(!kind||kind==='supply')return kind?{kind}:null;
+   const cards=(gg.pool||[]).slice(0,3);
+   await window.ascGameChoice.choose({title:'Top Locations',message:cards.map(card=>card.name||card.id).join('\n')||'No unrevealed Locations.',
+    options:[{id:'continue',label:'Continue'}],cancelLabel:null});
+   return {kind,fingerprint:JSON.stringify(cards)};
+  }
+  if(id==='EN053'){
+   const kind=await choice(title,[{id:'discard',label:'Discard one card per living Hero'},{id:'fight',label:'Fight'}]);
+   if(kind!=='discard')return kind?{kind}:null;
+   const cards={},physicalCards={};
+   for(const h of gg.partyHeroes||[]){
+    if(typeof searchHeroState==='function'&&Number(searchHeroState(h)?.hp)<=0)continue;
+    const hand=R.zones(gg,h)?.hand||[],offered=[...hand];
+    const index=await chooseIndex(`${h}: choose a card to discard`,offered.map(card=>card.name||card.id));
+    if(index===null||R.zones(gg,h)?.hand?.[index]!==offered[index])return null;
+    cards[h]=index;
+    physicalCards[h]=offered[index];
+   }
+   if(Object.entries(cards).some(([h,index])=>R.zones(gg,h)?.hand?.[index]!==physicalCards[h]))return null;
+   return {kind,cards};
+  }
+  const kind=await choice(title,id==='EN045'?
+   [{id:'escort',label:'Escort the civilians to an Urban Hub'},{id:'decline',label:'Decline escort'}]:
+   [{id:'pacify',label:'Pacify the Spirit'},{id:'fight',label:'Fight'}]);
+  return kind?{kind}:null;
+ }
  const make=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e};
- function promptIndex(title,rows){const answer=window.prompt(title+'\n'+rows.map((x,i)=>`${i+1}: ${x}`).join('\n'),'1');if(answer===null||!/^\d+$/.test(answer.trim()))return null;const i=Number(answer)-1;return i>=0&&i<rows.length?i:null;}
- function chooseHero(){const heroes=game()?.partyHeroes||[];const i=promptIndex('Choose a party Hero:',heroes);return i===null?null:heroes[i];}
+ function choice(title,options){return window.ascGameChoice.choose({title,options});}
+ function chooseIndex(title,rows){return choice(title,rows.map((label,id)=>({id,label})));}
+ function chooseHero(){return choice('Choose a party Hero',(game()?.partyHeroes||[]).map(id=>({id,label:window.heroDisplayName?.(id)||id})));}
  function request(use,op,extra={}){
   resetRoom();const gg=game(),cmd={id:`PR1058-${Date.now()}-${++serial}-${Math.random().toString(36).slice(2)}`,hero:hero(),round:gg.round,scope:R.scope(gg),op,use,...extra};
   if(!ready())return Promise.resolve({error:'Reconnect to the party before using resources.'});
@@ -83,20 +115,49 @@
   if(Object.hasOwn(R.LORE_USES,use)){const error=loreError(game(),use);if(error){window.alert(error);return;}}
   busy=true;show();
   try{
-   const extra={};
-   if(use==='PACIFY_SPIRIT'){const es=(S.tileAt(game(),hero())?.enemies||[]).filter(e=>e.hp>0&&(e.workbookId||e.enemyId||e.type)==='E081'&&e.roomEnemyId3301);const i=promptIndex('Choose a Bound Dryad to pacify',es.map(e=>e.name||e.roomEnemyId3301));if(i===null)return;extra.enemyId=es[i].roomEnemyId3301;}
-   if(use==='DECIPHER'){const i=promptIndex('Decipher which stack?',['Search Deck','Location stack']);if(i===null)return;extra.deck=i===0?'search':'location';}
-   if(['ARCHIVE_RECALL','FIELD_DRESSING','PREPARED_PACK'].includes(use)){extra.target=chooseHero();if(!extra.target)return;}
-   if(use==='SHARED_PROVISIONS'){const first=chooseHero();if(!first)return;const others=(game().partyHeroes||[]).filter(x=>x!==first),idx=promptIndex('Choose a second Hero, or only the first:',['Only '+first,...others]);if(idx===null)return;extra.targets=idx===0?[first]:[first,others[idx-1]];}
+   const extra={},origin=game(),actor=hero(),round=origin.round,scope=R.scope(origin);
+   const current=()=>game()===origin&&hero()===actor&&origin.round===round&&R.scope(origin)===scope&&ready();
+   if(use==='PACIFY_SPIRIT'){
+    const eligible=()=>(S.tileAt(game(),hero())?.enemies||[]).filter(e=>e.hp>0&&(e.workbookId||e.enemyId||e.type)==='E081'&&e.roomEnemyId3301);
+    extra.enemyId=await choice('Choose a Bound Dryad to pacify',eligible().map(e=>({id:e.roomEnemyId3301,label:e.name||'Bound Dryad'})));
+    if(!extra.enemyId||!eligible().some(e=>e.roomEnemyId3301===extra.enemyId))return;
+   }
+   if(use==='DECIPHER'){
+    extra.deck=await choice('Decipher which stack?',[{id:'search',label:'Search Deck'},{id:'location',label:'Location stack'}]);
+    if(!extra.deck)return;
+   }
+   if(['ARCHIVE_RECALL','FIELD_DRESSING','PREPARED_PACK'].includes(use)){
+    extra.target=await chooseHero();
+    if(!extra.target||!origin.partyHeroes.includes(extra.target))return;
+   }
+   if(use==='SHARED_PROVISIONS'){
+    const first=await chooseHero();if(!first||!current())return;
+    const others=(origin.partyHeroes||[]).filter(h=>h!==first);
+    const second=await choice('Choose a second Hero or keep the first only',[
+     {id:first,label:`Only ${window.heroDisplayName?.(first)||first}`},
+     ...others.map(id=>({id,label:window.heroDisplayName?.(id)||id}))]);
+    if(second===null||!origin.partyHeroes.includes(second))return;
+    extra.targets=second===first?[first]:[first,second];
+   }
+   if(!current())return;
    if(['READ_AHEAD','DECIPHER','ARCHIVE_RECALL','PREPARED_PACK'].includes(use)){
     const peek=await request(use,'PEEK',extra);if(peek.error)throw Error(peek.error);extra.token=peek.token;
     const rows=peek.cards.map(c=>`${c.id} ${c.name}`);
     if(use==='READ_AHEAD'||use==='DECIPHER'){
-     const order=window.prompt('Return cards in order (e.g. '+rows.map((_,i)=>i+1).join(',')+').\n'+rows.map((s,i)=>`${i+1}: ${s}`).join('\n'),rows.map((_,i)=>i+1).join(','));
-     if(order!==null&&/^\s*\d+(\s*,\s*\d+)*\s*$/.test(order))extra.order=order.split(',').map(x=>Number(x.trim())-1);
-     if(!extra.order||extra.order.length!==rows.length||new Set(extra.order).size!==rows.length||extra.order.some(i=>i<0||i>=rows.length)){await request(use,'CANCEL',extra);return;}
-    }else{const i=promptIndex(use==='ARCHIVE_RECALL'?'Return which discard card to hand?':'Discard which card after drawing?',rows);if(i===null){await request(use,'CANCEL',extra);return;}extra.index=peek.cards[i].index;}
+     const remaining=rows.map((label,id)=>({id,label})),order=[];
+     while(remaining.length){
+      const selected=remaining.length===1?remaining[0].id:await choice('Choose the next card on top',remaining);
+      if(selected===null||!current()){await request(use,'CANCEL',extra);return;}
+      order.push(selected);remaining.splice(remaining.findIndex(card=>card.id===selected),1);
+     }
+     extra.order=order;
+    }else{
+     const index=await chooseIndex(use==='ARCHIVE_RECALL'?'Return a discard card to hand':'Choose the card to discard after drawing',rows);
+     if(index===null||!current()){await request(use,'CANCEL',extra);return;}
+     extra.index=peek.cards[index].index;
+    }
    }
+   if(!current()){if(extra.token)await request(use,'CANCEL',extra);return;}
    const out=await request(use,'COMMIT',extra);if(out.error)throw Error(out.error);if(['WITNESS_KEEP','HAZARD_KEEP','SECOND_INTERPRETATION','QUESTION_SUSPECT','ATTUNE_TONE','PACIFY_SPIRIT'].includes(use))window.checkGenericQuestObjective?.();
   }catch(e){window.alert(String(e.message||e));}finally{busy=false;show();}
  }
@@ -144,7 +205,7 @@
    const result=old.apply(this,arguments);show();return result;
   };
   const entry=window.enterHeroLocation;if(typeof entry==='function')window.enterHeroLocation=function(h,x,y){const gg=game(),from=!remote()&&gg&&typeof heroPos==='function'?{...heroPos(h)}:null;const out=entry.apply(this,arguments);if(from&&gg===game())settleLocalEntry(h,from,heroPos(h));return out};
-  const enc=window.resolveEnc;window.resolveEnc=async function(){const gg=game(),raw=typeof pEnc!=='undefined'?pEnc:null,room=remote()?lastExploration?.pendingByHero?.[hero()]:null,p=room||raw;if(!p||!C.special(p))return enc.apply(this,arguments);if(busy||raw?.goblinSignalSearch1061&&(!remote()||!mpJoinReady))return;busy=true;try{const choice=encounterChoice(gg,p);if(!choice)return;if(remote()){await explore('ENCOUNTER_RESOLVE',{resourceChoice1058:choice,spawnedEnemies:[],encounterSerial33621:p.encounterSerial33621});}else{const trial=copy(gg),prepared={...p,hero:hero(),severity:Number(p.severity??p.roll),encounterSerial33621:p.encounterSerial33621||((trial.mechanics33621??={}).encounterSerial=Number(trial.mechanics33621?.encounterSerial||0)+1)};const r=C.resolveSpecial(trial,prepared,choice,hero(),{makeEnemy:enemyFactory});if(r.error){alert(r.error);return}Object.assign(gg,trial);pEnc=null;document.getElementById('encPanel')?.classList.add('hidden');window.render?.();window.mpScheduleState?.();}}finally{busy=false;show()}};
+  const enc=window.resolveEnc;window.resolveEnc=async function(){const gg=game(),raw=typeof pEnc!=='undefined'?pEnc:null,actor=hero(),round=gg?.round,scope=R.scope(gg),room=remote()?lastExploration?.pendingByHero?.[actor]:null,p=room||raw;if(!p||!C.special(p))return enc.apply(this,arguments);if(busy||raw?.goblinSignalSearch1061&&(!remote()||!mpJoinReady))return;busy=true;try{const selected=await encounterChoice(gg,p);if(!selected||game()!==gg||hero()!==actor||gg.round!==round||R.scope(gg)!==scope||(remote()?lastExploration?.pendingByHero?.[actor]||pEnc:pEnc)!==p)return;if(remote()){await explore('ENCOUNTER_RESOLVE',{resourceChoice1058:selected,spawnedEnemies:[],encounterSerial33621:p.encounterSerial33621});}else{const trial=copy(gg),prepared={...p,hero:actor,severity:Number(p.severity??p.roll),encounterSerial33621:p.encounterSerial33621||((trial.mechanics33621??={}).encounterSerial=Number(trial.mechanics33621?.encounterSerial||0)+1)};const r=C.resolveSpecial(trial,prepared,selected,actor,{makeEnemy:enemyFactory});if(r.error){alert(r.error);return}Object.assign(gg,trial);pEnc=null;document.getElementById('encPanel')?.classList.add('hidden');window.render?.();window.mpScheduleState?.();}}finally{busy=false;show()}};
   const resolve=window.resolveSearch;window.resolveSearch=async function(){if(remote()||!localSearch||localSearch.kind!=='search')return resolve.apply(this,arguments);const p=localSearch,gg=game(),deck=copy(gg.searchDeck||[]);const out=await resolve.apply(this,arguments);if(typeof pSearch==='undefined'||!pSearch){gg.searchDeck=deck;const r=C.settleSearch(gg,p,false,shuffleLocal)||C.settleDirect(gg,p,false,shuffleLocal);if(r?.error)alert(r.error);localSearch=null;window.render?.();}return out};
   const cancel=window.cancelSearch;window.cancelSearch=function(){if(pSearch?.packChoice1061)return false;if(remote()||!localSearch||localSearch.kind!=='search')return cancel.apply(this,arguments);const r=C.settleSearch(game(),localSearch,true,shuffleLocal)||C.settleDirect(game(),localSearch,true,shuffleLocal);if(r?.error){alert(r.error);return}localSearch=r.pending||null;pSearch=null;skipSearch=[];document.getElementById('searchDraw')?.classList.add('hidden');window.render?.();};
   const render=window.render;window.render=function(){const out=render.apply(this,arguments);show();return out};show();

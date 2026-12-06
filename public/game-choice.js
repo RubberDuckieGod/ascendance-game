@@ -68,12 +68,20 @@
       queueMicrotask(showNext);
     }
 
-    for (const { id, label, description, disabled } of options) {
+    for (const [index, { id, label, description, disabled }] of options.entries()) {
       const button = element('button', 'asc-game-choice-option');
       button.type = 'button';
       button.disabled = Boolean(disabled);
-      button.append(element('span', 'asc-game-choice-label', label));
-      if (description) button.append(element('span', 'asc-game-choice-description', description));
+      const labelElement = element('span', 'asc-game-choice-label', label);
+      labelElement.id = `asc-game-choice-option-${index}`;
+      button.setAttribute('aria-labelledby', labelElement.id);
+      button.append(labelElement);
+      if (description) {
+        const detail = element('span', 'asc-game-choice-description', description);
+        detail.id = `${labelElement.id}-description`;
+        button.setAttribute('aria-describedby', detail.id);
+        button.append(detail);
+      }
       button.addEventListener('click', () => {
         if (!button.disabled) finish(id);
       });

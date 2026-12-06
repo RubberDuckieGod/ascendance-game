@@ -5351,7 +5351,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: E096 Resonant Toll
   await expect(discard).toBeVisible();
   if(multi)await expect(worker.getByRole('button',{name:'Discard 1 card',exact:true})).toHaveCount(0);
   await discard.click();
-  await owner.getByRole('button',{name:/^Arcane Intellect/}).click();
+  await owner.getByRole('dialog',{name:'Choose a card to discard',exact:true})
+   .getByRole('button',{name:/^Arcane Intellect/}).click();
   await end;
   expect(dialogs).toEqual([]);
   const receipt=page=>page.evaluate(()=>{
@@ -6473,7 +6474,6 @@ test('Room: a stale Quick Thrust target choice cannot Attack after Lucien passes
   await expect(dialog).toBeVisible();
   await actor.evaluate(()=>ascRoomTurn33618.end());
   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Lucien===true);
-  if(await dialog.isVisible())await dialog.getByRole('button',{name:/^Stale choice Raider\b/}).click();
   await expect(dialog).toBeHidden();
   expect(snapshot(await canonical(peer))).toEqual(before);
   expect(await actor.evaluate(()=>enemyAudit1074.commands.filter(row=>row.message.type==='COMBAT_COMMAND'))).toEqual([]);

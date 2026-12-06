@@ -1100,7 +1100,7 @@ function lyraMoveChoice(label,maxSteps=1,freeMoveAction=false){
 }
 function renderLyraHand(){
  if(!g.lyraHand)return;$('#lyraDeckSummary').textContent=`Deck ${g.lyraDeck.length} · Hand ${g.lyraHand.length} · Discard ${g.lyraDiscard.length}`;
- let b=$('#lyraHand');b.innerHTML='';g.lyraHand.forEach(c=>{let x=document.createElement('button');x.textContent=`${c.name} · ${c.cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';let ok=mpCanControl('Lyra')&&c.speed==='Action'&&controlledHero()==='Lyra'&&g.phase==='Hero Phase'&&g.lyra.actions>=c.cost&&!busy();if((c.name==='Shadow Ambush'||c.name==='Death from the Shadows')&&!lyraStealth())ok=false;x.disabled=!ok;x.title='';x.onmouseenter=ev=>showCardTip(ev,c,'Lyra');x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(ok)x.onclick=()=>playLyraCard(c);b.appendChild(x)})
+ let b=$('#lyraHand');b.innerHTML='';g.lyraHand.forEach(c=>{let x=document.createElement('button');x.textContent=`${c.name} · ${c.cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';let ok=mpCanControl('Lyra')&&c.speed==='Action'&&controlledHero()==='Lyra'&&g.phase==='Hero Phase'&&g.lyra.actions>=c.cost&&!busy();if((c.name==='Shadow Ambush'||c.name==='Death from the Shadows')&&!lyraStealth())ok=false;x.disabled=!ok;x.title='';x.onmouseenter=ev=>showCardTip(ev,c,'Lyra');x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(ok)x.onclick=()=>playLegacyHandButton1061('Lyra',c,playLyraCard);b.appendChild(x)})
 }
 function thievesToolsResolve(){
  let count=lyraStealth()?4:3;
@@ -1140,7 +1140,7 @@ function chooseTwinBladesTargets(enemies){
  const selected=indices.map(index=>visible[Number(index)-1]);
  return selected.every(Boolean)&&new Set(selected).size===selected.length?selected:[];
 }
-function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
+function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
  const followUp=window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(c.id);
@@ -1151,15 +1151,18 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
   if(!c||g.lyra.actions<c.cost||roomStrike&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!=='Lyra'))return;
  }
  let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res;
- if(['Quick Strike','Backstab','Expose Weakness','Twin Blades','Shadow Ambush','Hit and Run','Death from the Shadows'].includes(c.name)){
+ if(legacyHandAttacks1061.Lyra.has(c.name)&&c.id!=='H002-006'){
   if(c.name==='Twin Blades'){
    const world=window.ascEnemyWorld1074;
    if(world?.wargHunterAttackBlocked(g,'Lyra')){log(world.wargHunterSlowReload);return}
    const weaponError=window.ascEnemyHeroAttack1074?.twinBladesWeaponError(g,'Lyra');
    if(weaponError){log(weaponError);return}
-   let es=livingEnemies(t);if(!es.length)return;let mode=prompt('Twin Blades — choose:\n1. Two attacks against same Enemy (second -1 Attack)\n2. One attack against up to 2 different Enemies','1');if(!['1','2'].includes(mode))return;
+   let es=livingEnemies(t);if(!es.length)return;
+   const mode=choice?.mode??prompt('Twin Blades — choose:\n1. Two attacks against same Enemy (second -1 Attack)\n2. One attack against up to 2 different Enemies','1');
+   if(!['1','2'].includes(mode))return;
    const distinct=mode==='2';
-   const targets=distinct?chooseTwinBladesTargets(es):[chooseEnemyAtTile(t,'Twin Blades')].filter(Boolean);
+   const targets=choice?choice.targets.filter(target=>es.includes(target)):
+    distinct?chooseTwinBladesTargets(es):[chooseEnemyAtTile(t,'Twin Blades')].filter(Boolean);
    if(!targets.length)return;
    g.lyra.actions-=c.cost;
    window.ascEnemyRuntime1074?.beginTwinBlades1061(c,distinct?'distinct':'same',targets);
@@ -1167,7 +1170,8 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    else{e=targets[0];lyraAttackEnemy(e,'Twin Blades');if(e.hp>0)lyraAttackEnemy(e,'Twin Blades second Attack',-1)}
   }else{
    if(followUp?.requiresStealth&&!lyraStealth())return;
-   e=followUp?chooseEnemyAtTile({...t,enemies:livingEnemies(t).filter(enemy=>!ascStatusRules33627.isConcealed(enemy))},c.name):lyraEnemyHere(c.name);
+   e=choice?choice.targets[0]:
+    followUp?chooseEnemyAtTile({...t,enemies:livingEnemies(t).filter(enemy=>!ascStatusRules33627.isConcealed(enemy))},c.name):lyraEnemyHere(c.name);
    if(!e||roomStrike&&!e.roomEnemyId3301)return;
    if(!roomStrike)g.lyra.actions-=c.cost;
    if(paidBasic&&!roomStrike){g.lyra.difficultPrepared=false;g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-c.cost)}
@@ -1187,8 +1191,9 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
  }else if(c.id==='H002-006'){
    const options=window.ascEnemyWorld1074.throwingKnifeTargets1061(g);
    if(!options.length){log('Throwing Knife: no legal Enemy in a connected Location.');return}
-   const answer=prompt('Throwing Knife: choose Enemy\n'+options.map((row,i)=>`${i+1}. ${row.en.name} — ${row.t.name}`).join('\n'));
-   const target=options[Number(answer)-1];if(!target||roomStrike&&!target.en.roomEnemyId3301)return;
+   const target=choice?options.find(row=>row.en===choice.targets[0]):
+    options[Number(prompt('Throwing Knife: choose Enemy\n'+options.map((row,i)=>`${i+1}. ${row.en.name} — ${row.t.name}`).join('\n')))-1];
+   if(!target||roomStrike&&!target.en.roomEnemyId3301)return;
    if(!roomStrike){
     g.lyra.actions-=c.cost;
     g.lyra.difficultPrepared=false;
@@ -1304,12 +1309,97 @@ function showCardTip(ev,c,owner){
 }
 function moveCardTip(ev){let tip=$('#cardTip'),x=ev.clientX+16,y=ev.clientY+16,w=tip.offsetWidth||320,h=tip.offsetHeight||150;if(x+w>innerWidth-8)x=ev.clientX-w-16;if(y+h>innerHeight-8)y=ev.clientY-h-16;tip.style.left=x+'px';tip.style.top=y+'px'}
 function hideCardTip(){let tip=$('#cardTip');if(tip)tip.style.display='none'}
-function renderHand(){if(!g.heroHand)return;$('#deckSummary').textContent=`Deck ${g.heroDeck.length} · Hand ${g.heroHand.length} · Discard ${g.heroDiscard.length}`;let b=$('#hand');b.innerHTML='';g.heroHand.forEach(c=>{let x=document.createElement('button');x.textContent=`${c.name} · ${c.cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';let ok=mpCanControl('Aldric')&&c.impl&&c.speed==='Action'&&g.phase==='Hero Phase'&&g.actions>=c.cost&&!busy();x.disabled=!ok;x.title='';x.onmouseenter=ev=>showCardTip(ev,c,'Aldric');x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(ok)x.onclick=()=>playHandCard(c);b.appendChild(x)})}
-function chooseEnemyForCard(card,handCard){
+function renderHand(){if(!g.heroHand)return;$('#deckSummary').textContent=`Deck ${g.heroDeck.length} · Hand ${g.heroHand.length} · Discard ${g.heroDiscard.length}`;let b=$('#hand');b.innerHTML='';g.heroHand.forEach(c=>{let x=document.createElement('button');x.textContent=`${c.name} · ${c.cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';let ok=mpCanControl('Aldric')&&c.impl&&c.speed==='Action'&&g.phase==='Hero Phase'&&g.actions>=c.cost&&!busy();x.disabled=!ok;x.title='';x.onmouseenter=ev=>showCardTip(ev,c,'Aldric');x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(ok)x.onclick=()=>playLegacyHandButton1061('Aldric',c,playHandCard);b.appendChild(x)})}
+const legacyHandAttacks1061={
+ Aldric:new Set(['Shield Bash','Longsword Strike','Defensive Slash','Pommel Strike']),
+ Lyra:new Set(['Quick Strike','Backstab','Expose Weakness','Twin Blades','Shadow Ambush','Hit and Run','Death from the Shadows','Throwing Knife']),
+ Seraphine:new Set(['Blessed Strike','Shield Bash','Smite Evil','Cleansing Blow','Divine Smite','Hammer of Judgment','Holy Retribution','Avenging Light','Holy Challenge']),
+};
+let legacyHandChoicePending1061=false;
+function legacyHandTargetRows1061(hero,card){
+ if(card.id==='H002-006')return window.ascEnemyWorld1074.throwingKnifeTargets1061(g);
+ const p=heroPos(hero),tileKey=key(p.x,p.y),t=g.tiles[tileKey];
+ return livingEnemies(t).filter(en=>hero==='Seraphine'||!window.ascStatusRules33627?.isConcealed(en))
+  .map(en=>({en,t,key:tileKey}));
+}
+function legacyHandTargetId1061(en){
+ return en.roomEnemyId3301||en.enemyUid1074||null;
+}
+async function chooseLegacyHandTarget1061(card,rows,{optional=false,alwaysChoose=false}={}){
+ if(rows.length===1&&!optional&&!alwaysChoose)return rows[0];
+ const options=rows.map(({en,t},index)=>({
+  id:String(index),label:en.name,
+  description:`${t.name} · ${en.hp} HP${card.id?.startsWith('H001-')?` · Armor ${effArmor(en)}`:''}`,
+ }));
+ if(optional)options.push({id:'done',label:'Attack only the first Enemy'});
+ const selected=await window.ascGameChoice.choose({
+  title:`${card.name}: Choose ${optional?'a second Enemy':'an Enemy'}`,options,cancelLabel:'Keep Card',
+ });
+ return selected==='done'?false:selected===null?null:rows[Number(selected)]||null;
+}
+async function playLegacyHandButton1061(hero,card,play){
+ if(!legacyHandAttacks1061[hero].has(card.name))return play(card);
+ if(legacyHandChoicePending1061)return;
+ const round=g.round,scope=window.ascPartyResources1058.scope(g),room=mpRoom,mode=mpMode;
+ const origin=heroPos(hero),originKey=key(origin.x,origin.y),role=controlledHero();
+ const activation=window.ascStatusRules33627?.activationToken(g,hero);
+ const canPlay=()=>{
+  const pos=heroPos(hero),turn=window.ascRoomTurn33618?.state?.();
+  return g.phase==='Hero Phase'&&g.round===round&&window.ascPartyResources1058.scope(g)===scope&&
+   mpMode===mode&&mpRoom===room&&controlledHero()===role&&mpCanControl(hero)&&
+   (hero==='Aldric'||role===hero)&&!busy()&&!heroDefeated(hero)&&heroActionCount(hero)>=card.cost&&
+   key(pos.x,pos.y)===originKey&&window.ascStatusRules33627?.activationToken(g,hero)===activation&&
+   !(mode==='remote'&&room&&(!mpConnected()||!mpJoinReady||turn?.turnHero!==hero||turn?.resolving))&&
+   !(hero==='Lyra'&&window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(card.id)?.requiresStealth&&!lyraStealth());
+ };
+ if(!canPlay())return;
+ const twin=card.id==='H002-004',knife=card.id==='H002-006';
+ if(twin){
+  const world=window.ascEnemyWorld1074;
+  const block=world?.wargHunterAttackBlocked(g,hero)?world.wargHunterSlowReload:
+   window.ascEnemyHeroAttack1074?.twinBladesWeaponError(g,hero);
+  if(block){log(block);return}
+ }
+ const rows=legacyHandTargetRows1061(hero,card);
+ if(!rows.length){
+  log(knife?'Throwing Knife: no legal Enemy in a connected Location.':`${card.name}: no legal Enemy in ${hero}’s Location.`);
+  return;
+ }
+ let twinMode;
+ legacyHandChoicePending1061=true;
+ try{
+  if(twin){
+   twinMode=await window.ascGameChoice.choose({
+    title:'Twin Blades: Choose an attack pattern',cancelLabel:'Keep Card',options:[
+     {id:'1',label:'Attack the same Enemy twice',description:'The second Attack suffers −1 Attack.'},
+     {id:'2',label:'Attack up to two different Enemies',description:'Make one Attack against each chosen Enemy.'},
+    ],
+   });
+   if(!twinMode||!canPlay())return;
+  }
+  const first=await chooseLegacyHandTarget1061(card,rows,{alwaysChoose:knife});
+  if(!first||!canPlay())return;
+  const chosen=[first];
+  if(twinMode==='2'&&rows.length>1){
+   const second=await chooseLegacyHandTarget1061(card,rows.filter(row=>row!==first),{optional:true});
+   if(second===null||!canPlay())return;
+   if(second)chosen.push(second);
+  }
+  const available=legacyHandTargetRows1061(hero,card);
+  const targets=chosen.map(row=>available.find(current=>current.key===row.key&&
+   (current.en===row.en||legacyHandTargetId1061(row.en)&&legacyHandTargetId1061(current.en)===legacyHandTargetId1061(row.en)))?.en);
+  const hand=hero==='Aldric'?g.heroHand:hero==='Lyra'?g.lyraHand:g.seraphineHand;
+  const held=hand.find(c=>c.id===card.id&&c.uid===card.uid);
+  if(!held||!targets.every(Boolean)){log(`${card.name}: the card or target is no longer available.`);return}
+  return play(held,{mode:twinMode,targets});
+ }finally{legacyHandChoicePending1061=false}
+}
+function chooseEnemyForCard(card,handCard,choice){
  if(g.phase!=='Hero Phase'||busy()||g.actions<(handCard?handCard.cost:1))return;
  let es=livingEnemies(cur());if(!es.length){log(`${card}: no Enemy in Aldric's Location.`);return}
  let en=null;
- if(es.length===1)en=es[0];
+ if(choice){en=choice.targets[0];if(!es.includes(en))return}
+ else if(es.length===1)en=es[0];
  else{
    let raw=prompt(`${card}: choose Enemy (Cancel to keep card)\n`+es.map((x,i)=>`${i+1}. ${x.name} (${x.hp} HP, Armor ${effArmor(x)})`).join('\n'));
    if(raw===null)return;
@@ -1496,7 +1586,7 @@ function playAldricMultiCard(c){
  }
  discardHeroCard(c);log(`${c.name} resolves and enters Aldric's discard pile.`);render();mpScheduleState();
 }
-function playHandCard(c){if(heroDefeated('Aldric')){log('Aldric is Downed and cannot play Hero cards.');return}if(!mpCanControl('Aldric')){log(`MULTIPLAYER: ${mpRole} cannot play Aldric cards.`);return}if(['Shield Bash','Longsword Strike','Defensive Slash','Pommel Strike'].includes(c.name))return chooseEnemyForCard(c.name,c);if(['Hold the Line','Unyielding Stand'].includes(c.name))return playDefenseAction(c);if(['Driving Assault','Shield Charge','Rally','Coordinated Strike','Hold Fast','Shield Escort'].includes(c.name))return playAldricMultiCard(c);if(['Tactical Advance','Battlefield Assessment',"Veteran's Resolve",'Last Bastion','Heroic Charge'].includes(c.name))return playAdvancedAldric(c)}
+function playHandCard(c,choice){if(heroDefeated('Aldric')){log('Aldric is Downed and cannot play Hero cards.');return}if(!mpCanControl('Aldric')){log(`MULTIPLAYER: ${mpRole} cannot play Aldric cards.`);return}if(legacyHandAttacks1061.Aldric.has(c.name))return chooseEnemyForCard(c.name,c,choice);if(['Hold the Line','Unyielding Stand'].includes(c.name))return playDefenseAction(c);if(['Driving Assault','Shield Charge','Rally','Coordinated Strike','Hold Fast','Shield Escort'].includes(c.name))return playAldricMultiCard(c);if(['Tactical Advance','Battlefield Assessment',"Veteran's Resolve",'Last Bastion','Heroic Charge'].includes(c.name))return playAdvancedAldric(c)}
 
 const HERO_BUILD={
  Aldric:{baseAttack:1,baseArmor:3,equipment:[
@@ -1562,6 +1652,7 @@ let selectedBasicAttackTarget=null;
 let pendingAttackTargetChoice=null;
 function closeStaleAttackTargetChoice(){
  if(pendingAttackTargetChoice&&!pendingAttackTargetChoice.isCurrent())pendingAttackTargetChoice.controller.abort();
+ window.closeStaleClickableHandChoice?.();
 }
 function takeSelectedBasicAttackTarget(hero,options){
  const selection=selectedBasicAttackTarget;
@@ -1730,10 +1821,9 @@ function enemyDamagedHeroThisRound(e){return e&&e.damagedHeroRound===g.round}
 function enemyIsUnholy(e){let z=((e?.type||'')+' '+(e?.name||'')+' '+((e?.traits||[]).join(' '))).toLowerCase();return /undead|demon|corrupted/.test(z)}
 function chooseHarmfulHeroAtSeraphine(label){let choices=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y&&negativeHeroConditions().some(c=>heroHasCondition(h,c))});return chooseHeroFromList(choices,label)}
 function seraphinePushEnemy(e,label){let q=findE(e);if(!q)return false;let ns=neighbors(q.x,q.y).filter(n=>g.tiles[key(n.x,n.y)]);if(!ns.length)return false;let raw=prompt(`${label}: move ${e.name} to which connected Location?\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));if(raw===null)return false;let n=ns[parseInt(raw,10)-1];if(!n)return false;if(preventLocationForcedMove(q.t,label))return false;if(window.ascEnemyRuntime1074?.ready()){if(!ascEnemyRuntime1074.forceEnemy(e,key(n.x,n.y),'Seraphine'))return false}else{q.t.enemies=q.t.enemies.filter(x=>x!==e);let dest=g.tiles[key(n.x,n.y)];(dest.enemies??=[]).push(e)}let nt=g.tiles[key(n.x,n.y)];log(`${label}: ${e.name} moved to ${nt.name}.`);return true}
-function playSeraphineCard(c){if(heroDefeated('Seraphine')){log('Seraphine is Downed and cannot play Hero cards.');return}if(controlledHero()!=='Seraphine'||g.phase!=='Hero Phase'||g.seraphine.actions<c.cost||busy()||c.speed!=='Action')return;let e,res;
- let attackNames=['Blessed Strike','Shield Bash','Smite Evil','Cleansing Blow','Divine Smite','Hammer of Judgment','Holy Retribution','Avenging Light'];
- if(attackNames.includes(c.name)){
-  e=seraphineEnemyHere(c.name);if(!e)return;let cleanseTarget=null;if(c.name==='Cleansing Blow'){cleanseTarget=chooseHarmfulHeroAtSeraphine('Cleansing Blow: choose yourself or another Hero to remove one harmful Status');}
+function playSeraphineCard(c,choice){if(heroDefeated('Seraphine')){log('Seraphine is Downed and cannot play Hero cards.');return}if(controlledHero()!=='Seraphine'||g.phase!=='Hero Phase'||g.seraphine.actions<c.cost||busy()||c.speed!=='Action')return;let e,res;
+ if(legacyHandAttacks1061.Seraphine.has(c.name)&&c.name!=='Holy Challenge'){
+  e=choice?choice.targets[0]:seraphineEnemyHere(c.name);if(!e)return;let cleanseTarget=null;if(c.name==='Cleansing Blow'){cleanseTarget=chooseHarmfulHeroAtSeraphine('Cleansing Blow: choose yourself or another Hero to remove one harmful Status');}
   g.seraphine.actions-=c.cost;if(cleanseTarget)removeOneHarmful(cleanseTarget);
   let bonus={'Divine Smite':2,'Hammer of Judgment':2,'Holy Retribution':1,'Avenging Light':3}[c.name]||0;if(c.name==='Smite Evil'&&enemyDamagedHeroThisRound(e))bonus=1;
   let ignore=(c.name==='Divine Smite'&&enemyIsUnholy(e))||(c.name==='Avenging Light'&&enemyDamagedHeroThisRound(e));res=seraphineAttackEnemy(e,c.name,bonus,ignore);
@@ -1744,7 +1834,7 @@ function playSeraphineCard(c){if(heroDefeated('Seraphine')){log('Seraphine is Do
   if(c.name==='Avenging Light'&&enemyDamagedHeroThisRound(e))healHeroBy('Seraphine',1,'Avenging Light');
  }else if(c.name==='Radiant Judgment'){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)],a=[...livingEnemies(t)];if(!a.length)return;g.seraphine.actions-=c.cost;a.forEach(x=>seraphineAttackEnemy(x,'Radiant Judgment',2));
  }else if(c.name==='Lay on Hands'){let choices=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y});let h=chooseHeroFromList(choices,'Lay on Hands: choose Hero');if(!h)return;g.seraphine.actions-=c.cost;healHeroBy(h,2,'Lay on Hands');
- }else if(c.name==='Holy Challenge'){e=seraphineEnemyHere(c.name);if(!e)return;g.seraphine.actions-=c.cost;addCond(e,'Taunted');e.tauntedBy='Seraphine';e.tauntedUntilRound=g.round;log(`${e.name} is Taunted by Seraphine until the end of its next activation.`);
+ }else if(c.name==='Holy Challenge'){e=choice?choice.targets[0]:seraphineEnemyHere(c.name);if(!e)return;g.seraphine.actions-=c.cost;addCond(e,'Taunted');e.tauntedBy='Seraphine';e.tauntedUntilRound=g.round;log(`${e.name} is Taunted by Seraphine until the end of its next activation.`);
  }else if(c.name==="Oathkeeper's Resolve"){g.seraphine.actions-=c.cost;addHeroCondition('Seraphine','Guarded');drawSeraphineCards(1);
  }else if(c.name==='Aura of Courage'){g.seraphine.actions-=c.cost;g.seraphine.inspiredGranted=g.seraphine.inspiredGranted||{};partyHeroes().filter(h=>!heroDefeated(h)).forEach(h=>{let p=heroPos(h);if(p.x===g.seraphine.x&&p.y===g.seraphine.y){let already=h==='Aldric'?!!g.inspired:h==='Lyra'?!!g.lyra.inspired:heroHasCondition(h,'Inspired');if(!already)g.seraphine.inspiredGranted[h]=true;grantInspired(h)}});log('Aura of Courage: Heroes in Seraphine’s Location gain Inspired until the start of her next turn.');
  }else if(c.name==='Sanctuary'){g.seraphine.actions-=c.cost;g.seraphine.sanctuaryUntilRound=g.round+1;log('Sanctuary: Heroes in Seraphine’s Location reduce Enemy Attack damage by 1 until her next turn.');
@@ -1752,7 +1842,7 @@ function playSeraphineCard(c){if(heroDefeated('Seraphine')){log('Seraphine is Do
  }else if(c.name==='Faithful Advance'||c.name==="Guardian's Charge"){let ally=null,start={x:g.seraphine.x,y:g.seraphine.y};if(c.name==='Faithful Advance'){let eligible=livingPartyAlliesOf('Seraphine').filter(h=>{let p=heroPos(h);return p.x===start.x&&p.y===start.y});if(eligible.length&&confirm('Faithful Advance: move one allied Hero with Seraphine?'))ally=chooseHeroFromList(eligible,'Faithful Advance: choose allied Hero')}g.seraphine.actions-=c.cost;if(!seraphineMoveChoice(c.name)){g.seraphine.actions+=c.cost;return}if(ally)enterHeroLocation(ally,g.seraphine.x,g.seraphine.y,'Faithful Advance');if(c.name==="Guardian's Charge"){e=seraphineEnemyHere(c.name);if(e)seraphineAttackEnemy(e,"Guardian's Charge")}
  }else if(c.name==='Beacon of Hope'){g.seraphine.actions-=c.cost;g.seraphine.inspiredGranted=g.seraphine.inspiredGranted||{};partyHeroes().filter(h=>!heroDefeated(h)).forEach(h=>{let p=heroPos(h);if(p.x===g.seraphine.x&&p.y===g.seraphine.y){healHeroBy(h,2,'Beacon of Hope');removeOneHarmful(h);let already=h==='Aldric'?!!g.inspired:h==='Lyra'?!!g.lyra.inspired:heroHasCondition(h,'Inspired');if(!already)g.seraphine.inspiredGranted[h]=true;grantInspired(h)}});log('Beacon of Hope: Heroes in Seraphine’s Location recover 2 Health, cleanse one harmful Status, and gain Inspired until her next turn.')
  }else return;discardSeraphineCard(c);log(`${c.name} resolves and enters Seraphine's discard pile.`);render();mpScheduleState()}
-function renderSeraphineHand(){let b=$('#seraphineHand');if(!b)return;b.innerHTML='';(g.seraphineHand||[]).forEach(c=>{let x=document.createElement('button');x.textContent=`${c.name} · ${c.cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';x.disabled=!(mpCanControl('Seraphine')&&controlledHero()==='Seraphine'&&g.phase==='Hero Phase'&&g.seraphine.actions>=c.cost&&!busy()&&c.speed==='Action');x.title='';x.onmouseenter=ev=>showCardTip(ev,c,'Seraphine');x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(!x.disabled)x.onclick=()=>playSeraphineCard(c);b.appendChild(x)});$('#seraphineDeckSummary').textContent=`Deck ${g.seraphineDeck?.length||0} · Hand ${g.seraphineHand?.length||0} · Discard ${g.seraphineDiscard?.length||0}`}
+function renderSeraphineHand(){let b=$('#seraphineHand');if(!b)return;b.innerHTML='';(g.seraphineHand||[]).forEach(c=>{let x=document.createElement('button');x.textContent=`${c.name} · ${c.cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';x.disabled=!(mpCanControl('Seraphine')&&controlledHero()==='Seraphine'&&g.phase==='Hero Phase'&&g.seraphine.actions>=c.cost&&!busy()&&c.speed==='Action');x.title='';x.onmouseenter=ev=>showCardTip(ev,c,'Seraphine');x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(!x.disabled)x.onclick=()=>playLegacyHandButton1061('Seraphine',c,playSeraphineCard);b.appendChild(x)});$('#seraphineDeckSummary').textContent=`Deck ${g.seraphineDeck?.length||0} · Hand ${g.seraphineHand?.length||0} · Discard ${g.seraphineDiscard?.length||0}`}
 const STATUS_RULES={
 'Sanctuary':"Heroes in Seraphine's Location reduce damage from Enemy Attacks by 1 until the start of Seraphine's next turn.",
 'Stealth':'Enemies cannot target you, even in your Location. You may spend Actions to Move while Engaged, paying normal movement costs and obeying movement restrictions. Attacking removes Hidden and Stealth after determining any concealment bonuses. Explicit reveal effects also remove Stealth.',
@@ -6974,10 +7064,10 @@ mpEnsureLocalHero3256=function(){
 
   // Aldric can also receive Leyline's first-card discount.
   const _playHandCard32517=playHandCard;
-  playHandCard=function(c){
-    if(!g?.leylineDiscount32517&&!g?.nextCardDiscount)return _playHandCard32517(c);
+  playHandCard=function(c,choice){
+    if(!g?.leylineDiscount32517&&!g?.nextCardDiscount)return _playHandCard32517(c,choice);
     const before=g.actions,beforeHand=g.heroHand?.length||0,cc={...c,cost:Math.max(1,Number(c.cost||0)-1)};
-    const r=_playHandCard32517(cc);
+    const r=_playHandCard32517(cc,choice);
     if(g.actions!==before || (g.heroHand?.length||0)!==beforeHand){g.leylineDiscount32517=false;g.nextCardDiscount=0}
     return r;
   };
@@ -8932,7 +9022,10 @@ if(typeof addHeroCondition==='function'){
   'H016-001','H016-002','H016-003','H016-004','H016-005','H016-007',
  ]);
  const clickableTwoTargetAttacks=new Set(['H012-004','H015-004']);
- let pendingHandAttack=false,selectedHandAttack=null;
+ let pendingHandAttack=null,selectedHandAttack=null;
+ window.closeStaleClickableHandChoice=function(){
+  if(pendingHandAttack&&!pendingHandAttack.isCurrent())pendingHandAttack.controller.abort();
+ };
  function handAttackTargets(h,card){
   const range=Number((String(card.range||'').match(/(\d+)/)||[])[1]||0);
   const status=window.ascStatusRules33627;
@@ -8959,10 +9052,10 @@ if(typeof addHeroCondition==='function'){
   selectedHandAttack=null;
   return selected.targets;
  }
- async function chooseHandAttackTarget(chooser,title,targets,cancelLabel){
+ async function chooseHandAttackTarget(chooser,title,targets,cancelLabel,signal){
   const options=targets.map((target,index)=>({id:`target-${index}`,label:target.en.name,
    description:`${target.t.name} · ${target.en.hp} Health · ${effArmor(target.en)} Armor`}));
-  const choice=await chooser.choose({title,options,cancelLabel});
+  const choice=await chooser.choose({title,options,cancelLabel,signal});
   return targets[options.findIndex(row=>row.id===choice)];
  }
  window.ascPlayTargetedHandAttack=async function(card){
@@ -8975,12 +9068,14 @@ if(typeof addHeroCondition==='function'){
   if(targets.length===1)return playAgainstHandTargets(h,card,targets);
   const chooser=window.ascGameChoice;
   if(!chooser?.choose)return false;
-  const turn=window.ascStatusRules33627.activationToken(game,h),room=mpRoom;
-  const stillMine=()=>g===game&&mpRoom===room&&window.ascStatusRules33627.activationToken(game,h)===turn&&
-   handAttackAvailable(h,card);
-  pendingHandAttack=true;
+  const turn=window.ascStatusRules33627.activationToken(game,h),room=mpRoom,round=game.round,actions=heroActionCount(h);
+  const controller=new AbortController();
+  const stillMine=()=>g===game&&g.round===round&&mpRoom===room&&heroActionCount(h)===actions&&
+   window.ascStatusRules33627.activationToken(game,h)===turn&&handAttackAvailable(h,card);
+  const pending={controller,isCurrent:stillMine};
+  pendingHandAttack=pending;
   try{
-   const first=await chooseHandAttackTarget(chooser,`${card.name}: choose ${twoTargets?'the first':'an'} Enemy`,targets,'Cancel');
+   const first=await chooseHandAttackTarget(chooser,`${card.name}: choose ${twoTargets?'the first':'an'} Enemy`,targets,'Cancel',controller.signal);
    if(!first||!stillMine())return false;
    const current=handAttackTargets(h,card);
    if(!current.some(target=>sameHandAttackTarget(target,first)))return false;
@@ -8988,7 +9083,7 @@ if(typeof addHeroCondition==='function'){
    if(twoTargets){
     const others=current.filter(target=>!sameHandAttackTarget(target,first));
     if(others.length){
-     const second=await chooseHandAttackTarget(chooser,`${card.name}: choose a second Enemy`,others,'Attack first Enemy only');
+     const second=await chooseHandAttackTarget(chooser,`${card.name}: choose a second Enemy`,others,'Attack first Enemy only',controller.signal);
      if(second)picked.push(second);
     }
    }
@@ -8996,7 +9091,7 @@ if(typeof addHeroCondition==='function'){
    const ready=handAttackTargets(h,card),legal=picked.map(pick=>ready.find(target=>sameHandAttackTarget(target,pick)));
    if(legal.some(target=>!target))return false;
    return playAgainstHandTargets(h,card,legal);
-  }finally{pendingHandAttack=false}
+  }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
  };
  function chooseLocation(h,r,label,enemyOnly=false){let a=locationsWithin(h,r,true).filter(q=>!enemyOnly||livingEnemies(q.t).length);if(!a.length){log(`${label}: no legal Location.`);return null}if(a.length===1)return a[0];let z=prompt(label+'\\n'+a.map((q,i)=>`${i+1}. ${q.t.name}${enemyOnly?` — ${livingEnemies(q.t).length} Enemies`:''}`).join('\\n'));return a[parseInt(z,10)-1]||null}
  function chooseEnemy(h,r,label,tileOnly=null,exclude=null,locations=locationsWithin(h,r,true)){let a=[];for(const q of locations){if(tileOnly&&q.t!==tileOnly)continue;for(const en of livingEnemies(q.t))if(en!==exclude)a.push({en,t:q.t,dist:q.d})}if(!a.length){log(`${label}: no legal Enemy.`);return null}if(a.length===1)return a[0];let z=prompt(label+'\\n'+a.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\\n'));return a[parseInt(z,10)-1]||null}
