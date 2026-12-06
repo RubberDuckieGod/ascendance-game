@@ -19,10 +19,7 @@ test.afterAll(async()=>{
  await fs.rm(server.dir,{recursive:true,force:true});
 });
 async function open(page,wire=[],role='solo'){
- page.on('dialog',dialog=>{
-  if(dialog.type()==='prompt'&&dialog.message().startsWith('Driving Assault — choose a connected Location'))return dialog.accept('1');
-  return dialog.dismiss();
- });
+ page.on('dialog',dialog=>dialog.dismiss());
  page.on('websocket',socket=>{
   for(const direction of ['framereceived','framesent'])socket.on(direction,frame=>{
    let packet;try{packet=JSON.parse(frame.payload)}catch{return;}
@@ -220,8 +217,10 @@ test('Automatic Countermeasure room awaits Mira’s forced-entry choice across r
 
 async function driveEnemyToMira(page,destination){
  await page.locator('#hand').getByRole('button',{name:/^Driving Assault/}).click();
+ const entry=page.getByRole('dialog',{name:'Driving Assault: Choose a destination',exact:true});
+ await entry.getByRole('button',{name:'Woodland Clearing',exact:true}).click();
  const panel=page.getByRole('group',{name:'Driving Assault',exact:true});
- await panel.getByRole('button',{name:'Choose Driving Assault target'}).click();
+ await panel.getByRole('button',{name:'Attack Goblin Raider · 3 Health',exact:true}).click();
  await panel.getByRole('button',{name:`Move Enemy to ${destination}`,exact:true}).click();
 }
 test('Automatic Countermeasure solo defeats the Enemy moved by the actual Driving Assault card',async({page})=>{

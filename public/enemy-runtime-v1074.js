@@ -5159,6 +5159,29 @@ function install(){
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
  installed=true;ensure();
 }
+async function choosePaidCardMovement1061(game,rules,card,choices,inquiry,getContext){
+ const hero=rules.hero,picker=window.ascGameChoice,signal=inquiry.signal;
+ const selectedKey=await picker.choose({title:`${card.name}: Choose a destination`,message:'Choose a connected revealed Location.',signal,
+  options:choices.map(row=>({id:row.key,label:row.t.name,description:row.cost?`+${row.cost} Action${row.cost===1?'':'s'} for movement`:undefined}))});
+ const selected=choices.find(row=>row.key===selectedKey);
+ const current=()=>selected&&!signal.aborted&&inquiry.current()&&rules.moves(game,hero,card.uid,getContext()).some(row=>
+  row.key===selectedKey&&row.t===selected.t&&row.cost===selected.cost);
+ if(!current())return null;
+ const entry={},tile=selected.t;
+ const fogApplies=()=>tile.id==='L043'&&tile.hiddenMovementByHero33627?.[hero]!==game.round;
+ const growthApplies=()=>S.body(game,'Thorne')?.hp>0&&W.key(S.position(game,'Thorne'))===selectedKey&&
+  game.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==game.round;
+ const needsFog=fogApplies(),canGrow=growthApplies();
+ if(needsFog){
+  entry.fog=await picker.choose({title:'Foggy Meadow',message:'Choose your Hidden Movement benefit.',signal,
+   options:[{id:'Hidden',label:'Gain Hidden'},{id:'Armor',label:'Gain +1 Armor'}]});
+  if(!entry.fog||!current())return null;
+ }
+ if(canGrow)entry.wildGrowth=await picker.confirm({title:'Wild Growth',message:`Give ${heroDisplayName(hero)} Regenerating?`,
+  acceptLabel:'Give Regenerating',declineLabel:'Skip Wild Growth',signal});
+ if(!current()||fogApplies()!==needsFog||growthApplies()!==canGrow)return null;
+ return {cardUid:card.uid,tileKey:selectedKey,entryChoices:{[hero]:entry}};
+}
 let drivingAssaultBusy1061=false;
 function drivingAssaultContext1061(){
  const game=G(),h='Aldric';
@@ -5174,29 +5197,20 @@ function drivingAttackReady1061(enemy,cardUid){
 async function beginDrivingAssault1061(card){
  const game=G(),rules=globalThis.ascAldricDrivingAssault1061,hero='Aldric';
  if(!game||!rules||drivingAssaultBusy1061||boundObjectiveRoom()&&!online()||busy())return false;
- const context=drivingAssaultContext1061(),choices=rules.moves(game,hero,card.uid,context);
+ const choices=rules.moves(game,hero,card.uid,drivingAssaultContext1061());
  if(!choices.length){log('Driving Assault needs 2 Actions, any movement costs, and a connected Location with a visible Enemy.');return false}
- const answer=prompt('Driving Assault — choose a connected Location\n'+
-  choices.map((row,i)=>`${i+1}. ${row.t.name}${row.cost?` (+${row.cost} Actions)`:''}`).join('\n'));
- const selected=answer===null?null:choices[Number(answer)-1];
- if(!selected)return false;
- const entry={},tileKey=selected.key,tile=selected.t;
- if(tile.id==='L043'&&tile.hiddenMovementByHero33627?.[hero]!==game.round){
-  const fog=prompt('Foggy Meadow: choose Hidden Movement benefit\n1. Gain Hidden\n2. Gain +1 Armor');
-  entry.fog=fog==='1'?'Hidden':fog==='2'?'Armor':null;
-  if(!entry.fog)return false;
- }
- if(S.body(game,'Thorne')?.hp>0&&W.key(S.position(game,'Thorne'))===tileKey&&
-    game.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==game.round)entry.wildGrowth=confirm('Wild Growth: give Aldric Regenerating?');
- const request={cardUid:card.uid,tileKey,entryChoices:{[hero]:entry}};
- drivingAssaultBusy1061=true;
+ const inquiry=beginEntryCardChoice1061(game,hero,card);
+ if(!inquiry)return false;
  try{
+  const request=await choosePaidCardMovement1061(game,rules,card,choices,inquiry,drivingAssaultContext1061);
+  if(!request||!inquiry.current())return false;
+  drivingAssaultBusy1061=true;
   const result=online()?await window.ascMechanics33621?.command('DRIVING_ASSAULT_MOVE_1061',request,hero):
-   rules.move(game,hero,request,options({...context,commandId:crypto.randomUUID()}));
+   rules.move(game,hero,request,options({...drivingAssaultContext1061(),commandId:crypto.randomUUID()}));
   if(!result||result.error){if(result?.error&&!boundObjectiveRoom())log(result.error);return false}
   if(!online()){
    const [movement]=result.enemyEntries1074;
-   const [x,y]=movement.fromKey.split(',').map(Number),[tx,ty]=tileKey.split(',').map(Number);
+   const [x,y]=movement.fromKey.split(',').map(Number),[tx,ty]=request.tileKey.split(',').map(Number);
    window.ascPartyResourceEntry1058?.(hero,{x,y},{x:tx,y:ty});
   }
   if(result?.entryReceipt){
@@ -5204,7 +5218,7 @@ async function beginDrivingAssault1061(card){
    await window.ascHealingSummons33627?.processEntry(result.entryReceipt);
   }
   return result;
- }finally{drivingAssaultBusy1061=false;render();mpScheduleState()}
+ }finally{inquiry.release();drivingAssaultBusy1061=false;render();mpScheduleState()}
 }
 async function chooseDrivingAssault1061(tileKey){
  const game=G(),rules=globalThis.ascAldricDrivingAssault1061,stage=rules?.current(game);
@@ -5245,10 +5259,10 @@ function renderDrivingAssault1061(){
  if(stage.stage==='attack'){
   const targets=rules.targets(game,'Aldric');
   if(!targets.length){button('Finish Driving Assault',()=>chooseDrivingAssault1061(null));return}
-  button('Choose Driving Assault target',()=>{
-   const target=targets.length===1?targets[0]:targets[Number(prompt('Driving Assault — choose an Enemy here\n'+
-    targets.map((row,i)=>`${i+1}. ${row.en.name} (${row.en.hp} Health)`).join('\n')))-1];
-   if(target)window.playCard('Driving Assault',target.en,{id:rules.cardId,uid:stage.cardUid,name:'Driving Assault',cost:0});
+  for(const {en} of targets)button(`Attack ${en.name} · ${en.hp} Health`,()=>{
+   const current=rules.current(game,'Aldric');
+   if(G()!==game||current?.id!==stage.id||current.stage!=='attack'||drivingAssaultBusy1061||!drivingAttackReady1061(en,stage.cardUid))return false;
+   return window.playCard('Driving Assault',en,{id:rules.cardId,uid:stage.cardUid,name:'Driving Assault',cost:0});
   });
  }else{
   for(const edge of rules.destinations(game,'Aldric'))button('Move Enemy to '+game.tiles[edge.key].name,()=>chooseDrivingAssault1061(edge.key));
@@ -5257,32 +5271,24 @@ function renderDrivingAssault1061(){
 }
 
 let rampageBusy1061=false,rampagePrompted1061=null,rampageManual1061=null;
+function rampageContext1061(){return {turnHero:online()?window.ascRoomTurn33618?.state()?.turnHero:controlledHero()}}
 async function playGarrukRampage1061(card){
  const game=G(),rules=window.ascGarrukRampage1061,hero='Garruk';
  if(!game||!rules||rampageBusy1061||boundObjectiveRoom()&&!online()||busy())return false;
- const turnHero=online()?window.ascRoomTurn33618?.state()?.turnHero:controlledHero();
- const choices=rules.moves(game,hero,card.uid,{turnHero});
+ const choices=rules.moves(game,hero,card.uid,rampageContext1061());
  if(!choices.length){log('Rampage needs 2 Actions and a connected revealed Location with a visible Enemy.');return false}
- const selection=choices.length===1?choices[0]:choices[Number(prompt('Rampage — choose a connected revealed Location\n'+
-  choices.map((row,n)=>`${n+1}. ${row.t.name}`).join('\n')))-1];
- if(!selection)return false;
- const tileKey=selection.key,t=selection.t,entry={};
- if(t.id==='L043'&&t.hiddenMovementByHero33627?.[hero]!==game.round){
-  const answer=prompt('Foggy Meadow: choose Hidden Movement benefit\n1. Gain Hidden\n2. Gain +1 Armor');
-  entry.fog=answer==='1'?'Hidden':answer==='2'?'Armor':null;
-  if(!entry.fog)return false;
- }
- if(S.body(game,'Thorne')?.hp>0&&W.key(S.position(game,'Thorne'))===tileKey&&
-  game.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==game.round)entry.wildGrowth=confirm('Wild Growth: give Garruk Regenerating?');
- const request={cardUid:card.uid,tileKey,entryChoices:{[hero]:entry}};
- rampageBusy1061=true;
+ const inquiry=beginEntryCardChoice1061(game,hero,card);
+ if(!inquiry)return false;
  try{
+  const request=await choosePaidCardMovement1061(game,rules,card,choices,inquiry,rampageContext1061);
+  if(!request||!inquiry.current())return false;
+  rampageBusy1061=true;
   let result;
   if(online())result=await window.ascMechanics33621?.command('GARRUK_RAMPAGE_MOVE_1061',request,hero);
   else{
-   result=rules.move(game,hero,request,options({turnHero,commandId:crypto.randomUUID()}));
+   result=rules.move(game,hero,request,options({...rampageContext1061(),commandId:crypto.randomUUID()}));
    if(result.error){log(result.error);return false}
-   const [movement]=result.enemyEntries1074,[x,y]=movement.fromKey.split(',').map(Number),[tx,ty]=tileKey.split(',').map(Number);
+   const [movement]=result.enemyEntries1074,[x,y]=movement.fromKey.split(',').map(Number),[tx,ty]=request.tileKey.split(',').map(Number);
    window.ascPartyResourceEntry1058?.(hero,{x,y},{x:tx,y:ty});
   }
   if(result?.error)return false;
@@ -5291,16 +5297,63 @@ async function playGarrukRampage1061(card){
    await window.ascHealingSummons33627?.processEntry(result.entryReceipt);
   }
   return result;
- }finally{rampageBusy1061=false;render();mpScheduleState()}
+ }finally{inquiry.release();rampageBusy1061=false;render();mpScheduleState()}
+}
+function rampageStageReady1061(game,rules){
+ const hero=rules.hero;
+ return G()===game&&controlledHero()===hero&&!busy()&&!rules.eligible(game,hero,rampageContext1061())&&
+  (!boundObjectiveRoom()||online()&&mpJoinReady&&window.ascRoomTurn33618?.canTakeNormalAction(hero)===true);
+}
+async function chooseRampageAttack1061(game,rules,id,stage,hero){
+ const controller=new AbortController(),room=mpRoom,mode=mpMode,turn=S.activationToken(game,hero);
+ const current=()=>{
+  const receipt=rules.current(game,hero);
+  return !controller.signal.aborted&&rampageStageReady1061(game,rules)&&mpRoom===room&&mpMode===mode&&S.activationToken(game,hero)===turn&&
+   receipt?.id===id&&receipt.stage===stage;
+ };
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ try{
+  if(!current())return;
+  const enemyId=row=>row.en.roomEnemyId3301||row.uid;
+  const targets=rules.targets(game,hero);
+  const title=stage==='primary'?'Rampage: Choose an Enemy for the +2 Attack':'Rampage: Choose another Enemy for the Basic Attack';
+  const choice=targets.length?await window.ascGameChoice.choose({title,signal:controller.signal,
+   options:targets.map(row=>({id:enemyId(row),label:row.en.name,description:`${row.en.hp} Health`}))}):null;
+  if(!current())return;
+  const selected=targets.find(row=>enemyId(row)===choice);
+  const available=rules.targets(game,hero);
+  const reviewed=choice===null?targets.length===0&&available.length===0:
+   selected&&available.some(row=>row.en===selected.en&&enemyId(row)===choice);
+  if(!reviewed){
+   rampageManual1061=`${id}:${stage}`;return;
+  }
+  const request={moveId:id,enemyId:choice};
+  rampageBusy1061=true;
+  if(online()){
+   const result=await window.ascMechanics33621?.command('GARRUK_RAMPAGE_STRIKE_1061',request,hero);
+   if(result?.error)rampageManual1061=`${id}:${stage}`;
+  }else{
+   let result;
+   damageDepth++;
+   try{result=rules.strike(game,hero,request,options({turnHero:hero,credit:enemy=>window.creditKill3259?.(hero,enemy,'Rampage')}))}
+   finally{damageDepth--;scheduleDrain()}
+   if(result.error){log(result.error);rampageManual1061=`${id}:${stage}`}
+   else if(!rules.current(game,hero)&&!window.ascGarrukTitan1061?.pending(game,hero))window.checkGenericQuestObjective?.();
+  }
+ }finally{
+  clearInterval(monitor);controller.abort();
+  const committed=rampageBusy1061;
+  rampageBusy1061=false;rampagePrompted1061=null;render();
+  if(committed)mpScheduleState();
+ }
 }
 function renderRampage1061(){
  const game=G(),rules=window.ascGarrukRampage1061,hero='Garruk';
- if(!game||!rules||rampageBusy1061||controlledHero()!==hero||boundObjectiveRoom()&&!online()||
-  online()&&window.ascRoomTurn33618?.state()?.turnHero!==hero||busy()||window.ascHealingSummonsRules33627?.hasPending(game,hero))return;
+ if(!game||!rules||rampageBusy1061||!rampageStageReady1061(game,rules))return;
  const stage=rules.current(game,hero),id=stage&&`${stage.id}:${stage.stage}`;
  let resume=document.querySelector('#rampageResume1061');
  if(!id||rampageManual1061!==id)resume?.remove();
- if(!id||rampagePrompted1061===id)return;
+ if(!id||rampagePrompted1061)return;
  if(rampageManual1061===id&&W.wargHunterAttackBlocked(game,hero)){rampageManual1061=null;resume?.remove()}
  if(rampageManual1061===id){
   if(!resume){
@@ -5311,30 +5364,8 @@ function renderRampage1061(){
   return;
  }
  rampagePrompted1061=id;
- queueMicrotask(async()=>{
-  if(game!==G()){rampagePrompted1061=null;renderRampage1061();return}
-  if(rules.current(game,hero)?.stage!==stage.stage)return;
-  const targets=rules.targets(game,hero),label=stage.stage==='primary'?'Rampage — choose an Enemy for the +2 Attack':
-   'Rampage — choose another Enemy for the Basic Attack';
-  const selected=targets.length?targets[Number(prompt(label+'\n'+targets.map((row,n)=>`${n+1}. ${row.en.name} (${row.en.hp} Health)`).join('\n')))-1]:null;
-  if(targets.length&&!selected){rampagePrompted1061=null;rampageManual1061=id;renderRampage1061();return}
-  const request={moveId:stage.id,enemyId:selected?.en?.roomEnemyId3301||selected?.uid||null};
-  rampageBusy1061=true;
-  try{
-   if(online()){
-    const result=await window.ascMechanics33621?.command('GARRUK_RAMPAGE_STRIKE_1061',request,hero);
-    if(result?.error)rampageManual1061=id;
-   }
-   else{
-    let result;
-    damageDepth++;
-    try{result=rules.strike(game,hero,request,options({turnHero:hero,credit:enemy=>window.creditKill3259?.(hero,enemy,'Rampage')}))}
-    finally{damageDepth--;scheduleDrain()}
-    if(result.error){log(result.error);rampageManual1061=id}
-    else if(!rules.current(game,hero)&&!window.ascGarrukTitan1061?.pending(game,hero))window.checkGenericQuestObjective?.();
-   }
-  }finally{rampageBusy1061=false;rampagePrompted1061=null;render();mpScheduleState()}
- });
+ const moveId=stage.id,strikeStage=stage.stage;
+ queueMicrotask(()=>{chooseRampageAttack1061(game,rules,moveId,strikeStage,hero).catch(error=>log(error.message))});
 }
 async function chooseGarrukFollowUp1061(game,hero,rules,offer,ability,label){
  const round=game.round,phase=game.phase,scope=W.scope(game),room=mpRoom,hosted=online();
