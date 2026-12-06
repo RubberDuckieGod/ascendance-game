@@ -7232,15 +7232,18 @@ async function q010BallistaFire3231(){
   const target=heroes.find(hero=>distance(gate.x,gate.y,hero.x,hero.y)<=Q010_STATS_3231.ballistaRange);
   if(!target)continue;
   const runtime=window.ascEnemyRuntime1074;
-  let dodgeRoll=await runtime?.q010DodgeRoll1061?.(game,i,target.id);
+  const stand=await runtime?.unyieldingStandRedirect1061?.(game,null,target.id,{ballistaIndex:i});
+  if(g!==game||game.campaign?.currentQuest!=='Q010')return;
+  const declared=stand?'Aldric':target.id;
+  let dodgeRoll=await runtime?.q010DodgeRoll1061?.(game,i,declared);
   try{
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
-   const die=1+Math.floor(Math.random()*6),originalArmor=heroArmorValue(target.id);
-   const redirected=await runtime?.q010BallistaRedirect1061(game,i,target.id,die,originalArmor);
+   const die=1+Math.floor(Math.random()*6),originalArmor=heroArmorValue(declared);
+   const redirected=await runtime?.q010BallistaRedirect1061(game,i,declared,die,originalArmor,stand);
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
    if(redirected==='Rowan'&&!dodgeRoll)dodgeRoll=await runtime?.q010DodgeRoll1061?.(game,i,redirected);
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
-   let recipient=redirected||target.id,armor=redirected?heroArmorValue(redirected):originalArmor;
+   let recipient=redirected||declared,armor=redirected?heroArmorValue(redirected):originalArmor;
    const interpose=await runtime?.q010BallistaInterpose1061?.(game,i,recipient,die,armor);
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
    if(interpose){recipient='Aldric';armor=heroArmorValue(recipient)+interpose.bonus;}

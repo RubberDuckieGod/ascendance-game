@@ -1625,24 +1625,32 @@ function confirmUnyieldingStand1061(message,signal){
  return window.ascGameChoice.confirm({title:'Unyielding Stand',message,acceptLabel:'Redirect to Aldric',
   declineLabel:'Keep original target',signal});
 }
-async function unyieldingStandRedirect1061(game,en,victim,{legacy=false}={}){
+async function unyieldingStandRedirect1061(game,en,victim,{legacy=false,ballistaIndex}={}){
  const rules=window.ascBattlefieldSupport1071;
  if(!rules.canRedirect(game,victim))return false;
  const room=mpRoom,mode=mpMode,{round,phase}=game,from=W.key(S.position(game,victim));
- const source=W.find(game,en,false),standUid=game.unyieldingStand1071?.cardUid||null;
- if(!source)return false;
+ const ballista=ballistaIndex!==undefined,shot=ballista?W.q010BallistaShot(game,ballistaIndex):null;
+ const source=ballista?null:W.find(game,en,false),standUid=game.unyieldingStand1071?.cardUid||null;
+ if(ballista?shot?.victim!==victim:!source)return false;
+ const attacker=ballista?`Fortress Gate Ballista ${ballistaIndex+1}`:en.name;
+ const sourceCurrent=()=>{
+  if(!ballista)return W.find(game,en,false)?.key===source.key;
+  const live=W.q010BallistaShot(game,ballistaIndex);
+  return live?.hitId===shot.hitId&&live.sourceKey===shot.sourceKey&&live.victim===victim;
+ };
  const current=()=>G()===game&&game.round===round&&game.phase===phase&&mpMode===mode&&mpRoom===room&&
   rules.canRedirect(game,victim)&&heroCanBeEnemyTarget(victim)&&W.key(S.position(game,victim))===from&&
-  W.find(game,en,false)?.key===source.key&&(game.unyieldingStand1071?.cardUid||null)===standUid;
+  sourceCurrent()&&(game.unyieldingStand1071?.cardUid||null)===standUid;
  if(!current())return false;
  if(boundObjectiveRoom()){
   const phaseTxnId=equipmentPhaseId(),legacySpiderling=legacy&&window.ascKnightsLongsword1061.legacyEnemy(en);
-  if(!online()||!phaseTxnId||!en.roomEnemyId3301||legacy&&!legacySpiderling)return false;
-  const {attack,legacyBrace1061}=aldricDefenseWitness1061(game,en,legacySpiderling);
-  const witness=attack||legacyBrace1061;
+  const enemyId=ballista?shot.sourceId:en.roomEnemyId3301;
+  if(!online()||!phaseTxnId||!enemyId||legacy&&!legacySpiderling)return false;
+  const {attack,legacyBrace1061}=ballista?{}:aldricDefenseWitness1061(game,en,legacySpiderling);
+  const witness=ballista?{hitId:shot.hitId,heroKey:shot.victimKey,enemyKey:shot.sourceKey}:attack||legacyBrace1061;
   if(!witness)return false;
   const result=await roomEquipmentDamage('Aldric',phaseTxnId,'unyieldingStand1061',{
-   enemyId:en.roomEnemyId3301,victim,standUid,witness,...(legacySpiderling?{legacy:true}:{}),
+   enemyId,victim,standUid,witness,...(legacySpiderling?{legacy:true}:{}),...(ballista?{ballistaIndex}:{}),
   });
   if(result.optionId!=='redirect')return false;
   const receipt=result.unyieldingStand1061;
@@ -1652,11 +1660,11 @@ async function unyieldingStandRedirect1061(game,en,victim,{legacy=false}={}){
  }else{
   const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
   try{
-   if(!await confirmUnyieldingStand1061(`${en.name} declared an Attack against ${heroDisplayName(victim)}. Aldric may become the target.`,controller.signal)||
+   if(!await confirmUnyieldingStand1061(`${attacker} declared an Attack against ${heroDisplayName(victim)}. Aldric may become the target.`,controller.signal)||
       controller.signal.aborted||!current())return false;
   }finally{clearInterval(monitor);controller.abort()}
  }
- log(`PROTECTION: Aldric redirects ${en.name}’s Attack from ${heroDisplayName(victim)} using Unyielding Stand.`);
+ log(`PROTECTION: Aldric redirects ${attacker}’s Attack from ${heroDisplayName(victim)} using Unyielding Stand.`);
  return true;
 }
 async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack,{legacy=false}={}){
@@ -1706,12 +1714,13 @@ function scriptedHoldTheLine1061(en,victim,damage,range){
  return knightsLongswordRedirect1061(G(),en,victim,damage,range,
   {damageType:W.enemyAttackDamageType1061(en,{}),ranged,melee:!ranged});
 }
-async function q010BallistaRedirect1061(game,index,victim,die,armor){
+async function q010BallistaRedirect1061(game,index,victim,die,armor,afterStand=false){
  const rules=window.ascKnightsLongsword1061,shot=W.q010BallistaShot(game,index);
- if(!rules||shot?.victim!==victim)return null;
- const proof={...shot,die,armor};
+ const redirectedVictim=afterStand?'Aldric':undefined;
+ if(!rules||!shot||(redirectedVictim??shot.victim)!==victim)return null;
+ const proof={...shot,victim,die,armor};
  for(const hero of W.party(game)){
-  const offered=rules.ballistaOffer(game,hero,proof);
+  const offered=rules.ballistaOffer(game,hero,proof,redirectedVictim);
   if(!offered)continue;
   let approved;
   if(boundObjectiveRoom()){
@@ -1726,7 +1735,7 @@ async function q010BallistaRedirect1061(game,index,victim,die,armor){
    `Redirect Fortress Gate Ballista ${offered.ballista}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}.`,
    'Redirect Attack · 1 Action'))continue;
   if(G()!==game)return null;
-  const settled=rules.ballistaAccept(game,hero,proof);
+  const settled=rules.ballistaAccept(game,hero,proof,redirectedVictim);
   if(!settled||approved&&JSON.stringify(settled)!==JSON.stringify(approved))throw Error('Hold the Line could not settle the approved Fortress Gate Ballista Attack.');
   log(`Hold the Line — ${heroDisplayName(hero)} spends 1 Action to take the Fortress Gate Ballista Attack.`);
   return hero;

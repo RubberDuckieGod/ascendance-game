@@ -81,6 +81,12 @@ test('EQ005 identifies a live Fortress Gate Ballista and spends once on its near
  const shot=W.q010BallistaShot(g,1),proof={...shot,die:4,armor:1};
  assert.deepEqual([shot.victim,shot.distance,shot.sourceKey],['Lyra',2,'0,0']);
  assert.equal(Sword.ballistaOffer(g,'Aldric',{...proof,victim:'Aldric'}),null);
+ const redirected=structuredClone(g);
+ redirected.equipped.Lyra={Weapon:'EQ005'};redirected.lyra.actions=2;
+ const subsequentProof={...proof,victim:'Aldric'};
+ assert.equal(Sword.ballistaOffer(redirected,'Lyra',subsequentProof),null);
+ assert.equal(Sword.ballistaAccept(redirected,'Lyra',subsequentProof,'Aldric').victim,'Aldric');
+ assert.equal(redirected.lyra.actions,1);
  g.hero.x=3;
  assert.equal(Sword.ballistaOffer(g,'Aldric',proof),null);
  g.hero.x=2;g.conditions=['Invisible'];

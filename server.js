@@ -4141,6 +4141,9 @@ function sharedDefenseOrderStep1061(job,hitId,hero,cardUid){
 function holdTheLinePaid1061(job,hero){
  return [...(job?.holdTheLine1061?.values()||[])].filter(receipt=>receipt.hero===hero).length;
 }
+function unyieldingRedirectForHit1061(job,hitId){
+ return [...(job?.unyieldingStandRedirects1061?.values()||[])].find(redirect=>redirect.hitId===hitId);
+}
 function q010BallistaHoldTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  const W=enemyWorld1074,S=statusRules33627,R=knightsLongsword1061;
  const job=equipmentReactionJob1061(r,ws,cmd,g),hero=cmd.targetId,proof=cmd.q010BallistaHoldTheLine1061;
@@ -4155,7 +4158,8 @@ function q010BallistaHoldTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!unit){decline();return;}
  unit.actions=proof.actions;
  for(const use of job.holdTheLine1061?.values()||[])R.append(trial,use);
- const receipt=R.ballistaOffer(trial,hero,proof),offers=job.holdTheLineOffers1061??=new Set(),key=JSON.stringify([hero,shot.hitId]);
+ const stand=unyieldingRedirectForHit1061(job,shot.hitId);
+ const receipt=R.ballistaOffer(trial,hero,proof,stand?'Aldric':undefined),offers=job.holdTheLineOffers1061??=new Set(),key=JSON.stringify([hero,shot.hitId]);
  if(!receipt||offers.has(key)){decline();return;}
  offers.add(key);
  const choice={id,hero,ability:R.ability,jobToken:job.token,resolverRole:job.resolverRole,hand:[],holdTheLine1061:receipt,
@@ -6048,7 +6052,9 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   const attack=cmd.attack===undefined?null:roomBrace1061.defenseAttack(defenseGame,cmd.sourceUid,cmd.attack,{immediateEnemyId,legacy});
   if(cmd.attack!==undefined&&!attack){answer({optionId:'decline'});return}
   const uses=job.aldricDefenseHits1061??=new Map();
-  const ballistaRedirect=ballista&&job.holdTheLine1061?.get(ballista.hitId);
+  const stand=ballista&&unyieldingRedirectForHit1061(job,ballista.hitId);
+  const paidBallistaRedirect=ballista&&job.holdTheLine1061?.get(ballista.hitId);
+  const ballistaRedirect=stand?{hero:paidBallistaRedirect?.hero||'Aldric',sourceId:stand.enemyId,victim:stand.victim}:paidBallistaRedirect;
   if(stage==='interpose'){
    const proof=ballista===undefined?roomBrace1061.interpose(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,cmd.attack,{immediateEnemyId,legacy}):
     roomBrace1061.interposeBallista(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,ballista,ballistaRedirect);
@@ -6728,13 +6734,19 @@ function unyieldingStandChoice1061(r,rn,ws,id,cmd,g,reject){
   reject('Unyielding Stand requires the current Enemy Attack and its assigned rules worker.');return;
  }
  const {victim,witness,standUid}=request,position=W.key(S.position(g,victim));
- const source=W.find(g,cmd.sourceUid,false),actualUid=g.unyieldingStand1071?.cardUid||null;
+ const ballista=Object.hasOwn(request,'ballistaIndex');
+ const shot=ballista&&job===r.phaseTxn3320&&W.q010BallistaShot(g,request.ballistaIndex);
+ const source=ballista?null:W.find(g,cmd.sourceUid,false),actualUid=g.unyieldingStand1071?.cardUid||null;
  const immediate=job===r.enemyActivation1074,immediateEnemy=immediate?W.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
- if(!source||!position||!witness||witness.heroKey!==position||!S.canEnemyTarget(g,victim)||
+ if(!(shot||source)||!position||!witness||witness.heroKey!==position||!S.canEnemyTarget(g,victim)||
     !battlefield1071.canRedirect(g,victim)||actualUid!==standUid||immediate&&!immediateEnemy){decline();return;}
  let declared;
- if(request.legacy===true){
+ if(shot){
+  declared=request.legacy!==true&&shot.victim===victim&&shot.sourceId===cmd.sourceUid&&
+   shot.sourceKey===witness.enemyKey&&shot.hitId===witness.hitId&&!job.holdTheLine1061?.has(shot.hitId)&&
+   ![...(job.dodgeRollPlays1061?.values()||[])].some(play=>play.hitId===shot.hitId);
+ }else if(request.legacy===true){
   const attack=!immediate&&roomBrace1061.defenseAttack(g,cmd.sourceUid,undefined,{legacy:witness});
   if(attack){
    const ctx=W.context(g,source.en),threat=row=>['Aldric','Lyra','Seraphine'].includes(row.id)?0:row.threat;
@@ -6750,8 +6762,9 @@ function unyieldingStandChoice1061(r,rn,ws,id,cmd,g,reject){
   decline();return;
  }
  const proof={enemyId:cmd.sourceUid,hitId,victim,standUid};
+ const attacker=shot?`Fortress Gate Ballista ${shot.index+1}`:source.en.name;
  const choice={id,hero,ability:'H001-011.UnyieldingStand',hand:[],jobToken:job.token,resolverRole:job.resolverRole,
-  unyieldingStand1061:proof,prompt:`${source.en.name} declared an Attack against ${victim}. Aldric may become the target.`,
+  unyieldingStand1061:proof,prompt:`${attacker} declared an Attack against ${victim}. Aldric may become the target.`,
   options:[{id:'redirect',label:'Redirect to Aldric'},{id:'decline',label:'Keep original target'}]};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
@@ -6772,7 +6785,8 @@ function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
  const ballista=Object.hasOwn(request,'ballistaIndex');
  const shot=ballista&&job===r.phaseTxn3320&&enemyWorld1074.q010BallistaShot(g,request.ballistaIndex);
  const redirect=job.holdTheLine1061?.get(request.hitId);
- const ballistaProof=shot&&(shot.victim===rule.hero||redirect?.hero===rule.hero)&&request.enemyId===shot.sourceId&&
+ const stand=shot&&unyieldingRedirectForHit1061(job,shot.hitId);
+ const ballistaProof=shot&&(!stand&&shot.victim===rule.hero||redirect?.hero===rule.hero)&&request.enemyId===shot.sourceId&&
   request.hitId===shot.hitId&&rule.offer(g,request.cardUid)?{enemyId:shot.sourceId,hitId:shot.hitId,cardUid:request.cardUid}:null;
  const proof=ballista?ballistaProof:(job!==r.enemyActivation1074||immediateEnemy)&&dodgeRollRoom1061.offer(g,request,immediateEnemy,redirect);
  if(!proof||[...plays.values()].some(play=>play.cardUid===proof.cardUid)||
