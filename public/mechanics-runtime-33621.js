@@ -182,6 +182,13 @@ async function useWorldrootSeed(h,itemKey){
 }
 async function command(op,args={},h=controlledHero()){
  const enemies=window.ascEnemyWorld1074;
+ const timeShift=window.ascWandTimeShift1061;
+ if(op===timeShift?.op){
+  if(!remote()||!roomReady()||!mpCanControl(h)||!timeShift.pending(G(),h))return fail('That Temporal Shift choice has expired.');
+  const ack=await rpc('MECHANICS_COMMAND',op,{...args,hero:h});
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
  if(op===enemies?.arcLightningChoiceOp){
   if(!remote()||!roomReady()||!mpCanControl(h)||!enemies.pendingArcLightning(G(),h).some(offer=>offer.id===args.offerId))
    return fail('That Arc Lightning choice has expired.');

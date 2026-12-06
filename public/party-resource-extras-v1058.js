@@ -67,15 +67,32 @@ function discardCompletedSearch(g,card,skipped,shuffle){
  if(skipped.length)g.searchDeck=shuffle([...(g.searchDeck||[]),...skipped]);
 }
 const searchConditionCards={
+ SD046:{elig:['Forest','Road','Goblin Structure'],condition:'Rooted',duration:'Until the end of your turn.',actorOnly:true},
  SD052:{elig:['River','Cave','Marsh'],condition:'Slowed',duration:'Until the end of your next turn.'},
  SD055:{elig:['Goblin Camp','Fortress','Forge'],condition:'Burning',duration:'Until removed.',actorOnly:true},
 };
 const handlesSearchCondition=id=>Object.hasOwn(searchConditionCards,id);
 const searchConditionEligible=(id,tile)=>eligible(searchConditionCards[id],tile);
 const searchConditionName=id=>searchConditionCards[id]?.condition;
-function applySearchCondition(g,id,tileKey,{actor,gain,random,log,turnToken}={}){
+const searchStatusRules=()=>typeof module==='object'&&module.exports
+ ?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+function hiddenSnareStandFirm(g,hero,uid){
+ if(hero!=='Seraphine'||!living(g).includes(hero))return null;
+ const status=searchStatusRules(),unit=status.body(g,hero);
+ if(status.actionError(unit,{duringTurn:false})||status.has(unit,'Unstoppable')||status.has(unit,'Ward'))return null;
+ return (g.seraphineHand||[]).find(card=>card.id==='H006-018'&&typeof card.uid==='string'&&card.uid&&
+  (uid===undefined||card.uid===uid))||null;
+}
+function payHiddenSnareStandFirm(g,hero,uid){
+ const card=hiddenSnareStandFirm(g,hero,uid);
+ if(!card)return false;
+ const [used]=g.seraphineHand.splice(g.seraphineHand.indexOf(card),1);
+ (g.seraphineDiscard??=[]).push(used);
+ return true;
+}
+function applySearchCondition(g,id,tileKey,{actor,gain,random,log,turnToken,prevent}={}){
  const {condition,duration,actorOnly}=searchConditionCards[id];
- const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const status=searchStatusRules();
  const targets=living(g).filter(hero=>actorOnly?hero===actor:at(pos(g,hero))===tileKey);
  return targets.flatMap(hero=>{
   const unit=status.body(g,hero);
@@ -83,13 +100,14 @@ function applySearchCondition(g,id,tileKey,{actor,gain,random,log,turnToken}={})
   const prior=status.has(unit,condition),metadata=unit.statusDurations33628?.[condition];
   if(gain){
    const applied=gain(hero,condition);
-   if(applied===false||!status.has(unit,condition))return [];
-   if(prior&&unit.statusDurations33628){
+   if(prior&&status.has(unit,condition)&&unit.statusDurations33628){
     if(metadata)unit.statusDurations33628[condition]=metadata;
     else delete unit.statusDurations33628[condition];
    }
+   if(applied===false||!status.has(unit,condition))return [];
   }else{
    if(!status.application(unit,condition,{game:g,hero,random}).allowed)return [];
+   if(prevent?.(hero))return [];
    if(!prior)(unit.conditions??=[]).push(condition);
    if(!prior&&status.hollowPressure(g,hero,condition,{random,log})?.lost)return [];
   }
@@ -284,5 +302,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,searchConditionName,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,preserveTravelReductions,patrolScheduleEligible,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,searchConditionName,hiddenSnareStandFirm,payHiddenSnareStandFirm,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,preserveTravelReductions,patrolScheduleEligible,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

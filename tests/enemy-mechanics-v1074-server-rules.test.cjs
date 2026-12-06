@@ -3367,6 +3367,110 @@ test('H010-008 Overloaded Reactor replays an intercepted original selection and 
  assert.deepEqual((await b.canonical()).data.game.tiles['0,0'].enemies.map(enemy=>enemy.hp),[20,4]);
 });
 
+for(const beaconFirst of [false,true])test(`EQ069 saves Elara’s first ${beaconFirst?'Beacon of Hope':'Consecrated Blow'} with its Consecrated ground`,async()=>{
+ const hero='Elara',wand=require('../public/apprentice-wand-1061.js');
+ const card=(id,name,cost,uid)=>({id,name,cost,uid,speed:'Action',category:'Attack',traits:'Divine; Spell',keywords:'Consecrated'});
+ const blow=card('H003-004','Consecrated Blow',1,'quick-cast-elara-blow');
+ const beacon=card('H003-006','Beacon of Hope',2,'quick-cast-elara-beacon');
+ const [first,second]=beaconFirst?[beacon,blow]:[blow,beacon];
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:20,max:20},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ069',Accessory:[]};
+  g.inventory[hero]=[];g.heroRuntimeStates={[hero]:{hp:5,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[blow,beacon],deck:[],discard:[]}};
+  g.tiles['1,0'].enemies=[{...copy(enemy),enemyUid1074:'elara-connected-raider'}];
+ }});
+ const current=async(client=b)=>(await client.canonical()).data.game;
+ const read=game=>{
+  const unit=S.body(game,hero);
+  return {receipt:game.enemyRules1074?.[wand.field]?.[hero],actions:unit.actions,hand:unit.hand.map(row=>row.uid),
+   discard:unit.discard.map(row=>row.uid),ground:game.tiles['0,0'].consecratedAuthority33627,
+   neighborGround:game.tiles['1,0'].consecratedAuthority33627,
+   enemyHealth:['0,0','1,0'].map(key=>game.tiles[key].enemies[0].hp)};
+ };
+ const pay=(client,spell)=>client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-spell.cost,reason:'consecrating-attack-payment'});
+ function request(game,spell,id,selected=spell===blow?'1,0':'0,0',cardUid=spell.uid){
+  const enemy=game.tiles[selected].enemies[0],enemyId=enemy.roomEnemyId3301;
+  return {id,changes:[{enemyId,hpDelta:-2}],enemyEvents1074:[{enemyId,incoming:2,afterDamage:2,
+   beforeState:copy(enemy.enemyState1074||{}),attack:{eventId:id+'-hit',attackerId:hero,attackerKind:'hero',
+    equipmentCard1061:spell.id,consecrationClaim33627:{id:spell.id,uid:cardUid},isAttack:true,
+    weaponAttack:true,melee:selected==='0,0',ranged:selected!=='0,0',damageType:'Radiant',
+   }}]};
+ }
+ const send=(client,packet)=>client.rpc('COMBAT_COMMAND','',packet);
+ const initial=await current(a);
+ const denied=await send(a,request(initial,first,'elara-unpaid'));
+ assert.match(denied.data.reason,/current paid Attack card/);
+ assert.equal((await pay(a,first)).type,'TURN_COMMAND_ACK');
+ const paid=await current(a),attack=request(paid,first,'elara-first-quick-cast');
+ const file=path.join(dir,name+'.json'),disk=()=>read(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ assert.equal((await send(b,attack)).type,'COMBAT_COMMAND_REJECTED');
+ assert.match((await send(a,request(paid,first,'elara-unheld',undefined,'absent'))).data.reason,/current paid Attack card/);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await send(a,attack)).data.reason,/Consecrating Attack could not be saved/);
+  assert.deepEqual(read(await current()),read(paid));
+  assert.deepEqual(disk(),read(paid));
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const cast=await send(a,attack);
+ assert.equal(cast.type,'COMBAT_COMMAND_ACK',cast.data.reason);
+ const saved=read(await current()),receipt={cardId:first.id,cardUid:first.uid,round:1};
+ assert.deepEqual(saved.receipt,receipt);
+ assert.deepEqual(saved.hand,[second.uid]);assert.deepEqual(saved.discard,[first.uid]);
+ assert.equal(saved.actions,3-first.cost);
+ assert.deepEqual(saved.enemyHealth,beaconFirst?[18,20]:[20,18]);
+ assert.deepEqual([saved.ground.owner,saved.ground.cardId,saved.ground.active],[hero,first.id,true]);
+ assert.equal(saved.neighborGround,undefined);
+ assert.deepEqual(disk(),saved);
+ assert.equal((await send(a,attack)).data.duplicate,true);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(read(await current(resumed)),saved);
+ assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await pay(resumed,second)).type,'TURN_COMMAND_ACK');
+ const later=await send(resumed,request(await current(resumed),second,'elara-later-spell'));
+ assert.equal(later.type,'COMBAT_COMMAND_ACK',later.data.reason);
+ const final=read(await current());
+ assert.deepEqual(final.receipt,receipt);
+ assert.deepEqual(final.hand,[]);assert.deepEqual(final.discard,[first.uid,second.uid]);
+ assert.deepEqual(final.enemyHealth,[18,18]);assert.equal(final.actions,0);
+ assert.deepEqual([final.ground.owner,final.ground.cardId,final.ground.active],[hero,second.id,true]);
+ assert.equal(final.neighborGround,undefined);
+ assert.deepEqual(disk(),final);
+});
+
+test('EQ069 saves Elara’s Judgment of the Faithful as an ordinary Spell without Consecrating the Location',async()=>{
+ const hero='Elara',wand=require('../public/apprentice-wand-1061.js');
+ const card={id:'H003-005',uid:'quick-cast-elara-judgment',name:'Judgment of the Faithful',cost:2,speed:'Action',
+  category:'Attack',traits:'Divine; Spell',keywords:'Radiant'};
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:20,max:20},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ069',Accessory:[]};
+  g.inventory[hero]=[];g.heroRuntimeStates={[hero]:{hp:5,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[card],deck:[],discard:[]}};
+ }});
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment'});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const game=(await a.canonical()).data.game,{event,changes}=damagePacket(game,2,{attackerId:hero,attackerKind:'hero',
+  equipmentCard1061:card.id,equipmentCardUid1061:card.uid,weaponAttack:true,damageType:'Radiant'});
+ const wrong={...event,attack:{...event.attack,consecrationClaim33627:{id:card.id,uid:card.uid}}};
+ const rejected=await a.rpc('COMBAT_COMMAND','',{enemyEvents1074:[wrong],changes});
+ assert.match(rejected.data.reason,/current paid Attack card/);
+ const hit=await a.rpc('COMBAT_COMMAND','',{enemyEvents1074:[event],changes});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const {seq,resources}=copy((await a.wait(a.send('REQUEST_RESOURCE_STATE',{}),message=>message.type==='RESOURCE_STATE')).data);
+ const zones=resources.cards[hero],receipt={cardId:card.id,cardUid:card.uid,round:1};
+ zones.discard.push(zones.hand.splice(0,1)[0]);
+ const spent=await a.rpc('RESOURCE_COMMAND','',{baseSeq:seq,resources,apprenticeQuickCast1061:receipt});
+ assert.equal(spent.type,'RESOURCE_COMMAND_ACK',spent.data.reason);
+ for(const saved of [(await b.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game]){
+  assert.deepEqual(saved.enemyRules1074?.[wand.field]?.[hero],receipt);
+  assert.equal(one(saved).hp,18);assert.equal(S.body(saved,hero).actions,1);
+  assert.deepEqual(S.body(saved,hero).discard.map(row=>row.uid),[card.uid]);
+  assert.equal(saved.tiles['0,0'].consecratedAuthority33627,undefined);
+ }
+});
+
 test('EQ115 Sunhammer settles the first real hit and Elara’s paid Consecrated Location in an authenticated room',async()=>{
  const hero='Elara',card={id:'H003-004',uid:'sunhammer-consecrated-blow',name:'Consecrated Blow',category:'Attack',
   speed:'Action',cost:1,traits:'Divine; Spell',keywords:'Consecrated'};
@@ -11323,6 +11427,117 @@ for(const weapon of ['EQ061','EQ074'])test(`LT147 ${weapon} Arcane Missile carri
  });
 });
 
+const timeShiftWearer='Vaelis',timeShiftFinisher='Aldric',timeShiftToken='wand-of-time-real-turn-end';
+function timeShiftRoom({enemyTile='2,0',reverse=false}={}){
+ const wearer=timeShiftWearer,finisher=timeShiftFinisher;
+ const [owner,peer]=reverse?[wearer,finisher]:[finisher,wearer];
+ return room('E001',{owner,peer,enemy:{hp:20,max:20,armor:1},setup(g,enemy){
+  g.partyHeroes=[owner,peer];g.activeHero=owner;
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroRuntimeStates={[wearer]:{x:0,y:0,hp:7,maxHp:7,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped[wearer]={Weapon:'EQ074',Accessory:[]};g.inventory[wearer]=[];g.levels[wearer]=1;g.xp[wearer]=0;
+  g.equipped[finisher]={Weapon:'EQ003',Accessory:[]};
+  g.activeEncounter320={token:timeShiftToken,id:'EN001',name:'Goblin Ambush',severity:3,origin:{x:0,y:0,hero:finisher}};
+  enemy.encounterToken=timeShiftToken;
+  g.tiles['0,0'].enemies=[];g.tiles[enemyTile].enemies=[enemy];
+ }});
+}
+test('EQ074 Temporal Shift offers a free connected Move immediately after another Hero passes',async()=>{
+ const wearer=timeShiftWearer,finisher=timeShiftFinisher;
+ const {a,b,name}=await timeShiftRoom();
+ const current=async()=>(await b.canonical()).data.game;
+ const before=await current();
+ assert.equal(before.roomAuthority3300.turnHero,finisher);
+ assert.equal(before.equipped[wearer].Weapon,'EQ074');
+ assert.equal(before.activeEncounter320.token,timeShiftToken);
+ assert.match((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{targetHero:finisher,choice:'move',tileKey:'1,0'})).data.reason,/no longer available/);
+ assert.equal(await a.rpc('TURN_COMMAND','PASS').then(reply=>reply.type),'TURN_COMMAND_ACK');
+ const afterEnd=await current();
+ assert.equal(afterEnd.roomAuthority3300.turnHero,null);
+ assert.equal(afterEnd.passedHeroes32521[finisher],true);
+ assert.equal(W.key(S.position(afterEnd,finisher)),'0,0');
+ assert.equal(afterEnd.actions,3);
+ const base={
+  id:'EQ074-CONNECTED-MOVE',targetHero:finisher,choice:'move',tileKey:'1,0',
+  offerId:afterEnd.temporalShift1061?.offers?.[wearer]?.id,
+ };
+ assert.ok(base.offerId);
+ assert.match((await a.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{...base,id:'EQ074-FOREIGN-OWNER'})).data.reason,/Wand wielder/);
+ assert.match((await b.rpc('TURN_COMMAND','CLAIM_TURN')).data.reason,/Temporal Shift/);
+ assert.match((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{...base,id:'EQ074-TWO-LOCATIONS',tileKey:'2,0'})).data.reason,/legal connected Location/);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',base)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(W.key(S.position(await current(),finisher)),'0,0');
+ const answer=await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',base);
+ assert.equal(answer.type,'MECHANICS_COMMAND_ACK',`Temporal Shift receipt after genuine Aldric PASS: ${answer.data.reason}`);
+ const moved=await current();
+ assert.equal(W.key(S.position(moved,finisher)),'1,0');
+ assert.equal(W.key(S.position(moved,wearer)),'0,0');
+ assert.equal(moved.actions,afterEnd.actions);
+ assert.equal(S.body(moved,wearer).actions,S.body(afterEnd,wearer).actions);
+ assert.equal(moved.passedHeroes32521[finisher],true);
+ assert.equal((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',base)).data.duplicate,true);
+ assert.match((await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{...base,id:'EQ074-SECOND-USE'})).data.reason,/no longer available/);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,wearer);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const saved=(await rejoined.canonical()).data.game;
+ assert.equal(W.key(S.position(saved,finisher)),'1,0');
+ assert.deepEqual(saved.temporalShift1061.used[wearer],moved.temporalShift1061.used[wearer]);
+ assert.equal((await rejoined.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await rejoined.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const nextEnd=(await rejoined.canonical()).data.game;
+ assert.equal(nextEnd.activeEncounter320.token,timeShiftToken);
+ assert.deepEqual(nextEnd.temporalShift1061.offers,{});
+ assert.equal(nextEnd.roomAuthority3300.resolving,true);
+});
+
+test('EQ074 Temporal Shift can give the final passing ally one Basic Attack after the wearer declines their own offer',async()=>{
+ const wearer=timeShiftWearer,finisher=timeShiftFinisher;
+ const {a,b}=await timeShiftRoom({enemyTile:'0,0',reverse:true});
+ const canonical=async()=>(await b.canonical()).data.game;
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const own=(await canonical()).temporalShift1061.offers[wearer];
+ assert.equal(own.targetHero,wearer);
+ const decline=await a.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{offerId:own.id,targetHero:wearer,choice:'decline'});
+ assert.equal(decline.type,'MECHANICS_COMMAND_ACK',decline.data.reason);
+ assert.equal(decline.data.result.declined,true);
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const before=await canonical(),offer=before.temporalShift1061.offers[wearer],target=one(before);
+ assert.equal(offer.targetHero,finisher);
+ assert.equal(before.roomAuthority3300.resolving,false);
+ assert.deepEqual(before.passedHeroes32521,{[wearer]:true,[finisher]:true});
+ assert.equal(before.temporalShift1061.used[wearer],undefined);
+ const expected=require('../public/enemy-hero-attack-v1074.js').resolve(before,finisher,{key:'0,0'},{primaryWeaponOnly:true,enemy:target}).attackValue;
+ const result=await a.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{offerId:offer.id,targetHero:finisher,choice:'attack',enemyId:target.roomEnemyId3301});
+ assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+ assert.equal(result.data.result.enemyDamage[0].hpAfter,20-Math.max(1,expected-1));
+ const after=await canonical();
+ assert.equal(one(after).hp,20-Math.max(1,expected-1));
+ assert.equal(after.actions,before.actions);
+ assert.equal(S.body(after,wearer).actions,S.body(before,wearer).actions);
+ assert.equal(after.roomAuthority3300.resolving,true);
+ assert.equal(after.temporalShift1061.used[wearer].targetHero,finisher);
+});
+
+test('EQ074 Temporal Shift also follows an authenticated Hero’s automatic last-Action finish',async()=>{
+ const {a,b}=await timeShiftRoom();
+ for(let action=0;action<3;action++)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-test-ordinary-spend'})).type,'TURN_COMMAND_ACK');
+ const before=(await b.canonical()).data.game,offer=before.temporalShift1061.offers[timeShiftWearer];
+ assert.equal(offer.targetHero,timeShiftFinisher);
+ assert.equal(before.actions,0);
+ assert.equal(before.passedHeroes32521[timeShiftFinisher],true);
+ const moved=await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{offerId:offer.id,targetHero:timeShiftFinisher,choice:'move',tileKey:'1,0'});
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+ const after=(await b.canonical()).data.game;
+ assert.equal(after.actions,0);
+ assert.equal(W.key(S.position(after,timeShiftFinisher)),'1,0');
+});
+
 test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the two-Action charge',async()=>{
  const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
  const physical={id:'H015-014',uid:'room-arrows-sidestep',name:'Sidestep',cost:1,speed:'Reaction'};
@@ -12788,6 +13003,130 @@ for(const skipped of [false,true])test(`SD045 draws the searching Hero’s own c
  }
 });
 
+test('SD022 keeps the last paid Search at its owner until the immediate free Move is resolved',async t=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Outdoor','Goblin Structure'],
+   searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  Object.assign(g.tiles['1,0'],{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor'],revealed:true,
+   visited:false,enc:true});
+  g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',uid:'FOOTPATH-FIRST-VISIT',fixedSeverity:3}];
+  g.searchDeck=[{id:'SD022',name:'Secret Footpath',elig:['Forest','Hills','Meadow']}];
+ }});
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ assert.equal(pay.data.turn.actions.Lyra,1);
+ const paid=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD022']});
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.pending.card.id,'SD022');
+ assert.equal(paid.data.turn.actions.Lyra,0);
+ assert.equal(paid.data.turn.turnHero,'Lyra');
+ const offered=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'FOOTPATH-OPEN'});
+ assert.equal(offered.type,'EXPLORATION_COMMAND_ACK',offered.data.reason);
+ // The normal turn projection is allowed to settle spent Actions after a Search.
+ const reported=await a.rpc('TURN_COMMAND','STATUS',{pending:false});
+ assert.equal(reported.type,'TURN_COMMAND_ACK',reported.data.reason);
+ const held=(await b.canonical()).data;
+ t.diagnostic(JSON.stringify({round:held.game.round,action:held.game.lyra.actions,searches:held.game.tiles['0,0'].searchCount,
+  owner:held.game.roomAuthority3300.turnHero,pending:held.explorationAuthority3305?.pendingByHero?.Lyra?.kind??null,
+  obsoleteGrant:held.game.heavySwing1061?.searchMoves?.Lyra?.SD022??null}));
+ assert.equal(held.game.roomAuthority3300.turnHero,'Lyra');
+ assert.equal(held.game.lyra.actions,0);
+ assert.equal(held.game.tiles['0,0'].searchCount,0);
+ assert.equal(held.explorationAuthority3305.pendingByHero.Lyra?.card?.id,'SD022');
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const file=path.join(dir,name+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ assert.equal(read().game.roomAuthority3300.turnHero,'Lyra');
+ const settle=(socket,destination,id)=>socket.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id,secretFootpathTarget1061:destination});
+ assert.equal((await settle(b,'1,0','FOOTPATH-OTHER')).type,'EXPLORATION_COMMAND_REJECTED');
+ const unreachable=await settle(owner,'2,0','FOOTPATH-NONADJACENT');
+ assert.equal(unreachable.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(unreachable.data.reason,/connected revealed Location/);
+ const attempt=()=>settle(owner,'1,0','FOOTPATH-EXACT');
+ const saved=read();
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await attempt();assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(read(),saved);
+  assert.equal((await b.canonical()).data.game.lyra.x,0);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const moved=await attempt();
+ assert.equal(moved.type,'EXPLORATION_COMMAND_ACK',moved.data.reason);
+ assert.deepEqual(moved.data.result.secretFootpath1061,{destination:'1,0',cost:0});
+ assert.equal((await attempt()).data.duplicate,true);
+ const result=read();
+ assert.equal(result.game.lyra.x,1);
+ assert.equal(result.game.lyra.actions,0);
+ assert.equal(result.game.tiles['0,0'].searchCount,1);
+ assert.deepEqual(result.game.partySearchDiscard1058.map(card=>card.id),['SD022']);
+ assert.equal(result.game.healingEntries33627.Lyra.tileKey,'1,0');
+ assert.equal(result.game.roomAuthority3300.turnHero,'Lyra');
+ const travelToken=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(owner.ws,'close');owner.ws.terminate();await disconnected;
+ const traveler=await connect(name,'Lyra');
+ await traveler.wait(traveler.send('JOIN',{rejoinToken3321:travelToken}),m=>m.type==='ROOM_STATE');
+ const rejoined=(await traveler.canonical()).data.game;
+ t.diagnostic(JSON.stringify({afterMoveRejoin:rejoined.roomAuthority3300.turnHero,actions:rejoined.lyra.actions,
+  entry:rejoined.healingEntries33627?.Lyra?.tileKey??null}));
+ assert.equal(rejoined.roomAuthority3300.turnHero,'Lyra');
+ const next=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+  source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'},worldModifier:0});
+ assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+ assert.equal(next.data.result.pending.card.uid,'FOOTPATH-FIRST-VISIT');
+ const completed=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:next.data.result.pending.encounterSerial33621,
+  encounterChoices1070:{rest:'decline'}});
+ assert.equal(completed.type,'EXPLORATION_COMMAND_ACK',completed.data.reason);
+ assert.equal(read().game.tiles['1,0'].visited,true);
+});
+for(const branch of [
+ {name:'declines the available free Move',site:'L043',choice:null,actions:2,left:1},
+ {name:'uses one free Move plus the exact Difficult Terrain Action',site:'L002',difficult:true,choice:'1,0',actions:2,left:0},
+ {name:'cannot leave Difficult Terrain with only the granted Move',site:'L002',difficult:true,choice:null,actions:1,left:0},
+ {name:'cannot take an immediate voluntary Move while Rooted',site:'L006',rooted:true,choice:null,actions:2,left:1},
+])test(`SD022 paid Secret Footpath ${branch.name}`,async t=>{
+ const {a,b}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:branch.site,terrain:branch.site==='L043'?'Meadow':'Forest',
+   traits:['Outdoor',...(branch.difficult?['Difficult Terrain']:[])],searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  if(branch.rooted)g.lyra.conditions=['Rooted'];
+  g.searchDeck=[{id:'SD022',name:'Secret Footpath',elig:['Forest','Hills','Meadow']}];
+ }});
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:branch.actions-3});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const paid=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD022']});
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.turn.actions.Lyra,branch.actions-1);
+ if(branch.rooted||branch.difficult&&branch.actions===1){
+  const refused=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{secretFootpathTarget1061:'1,0'});
+  assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await b.canonical()).data.game.tiles['0,0'].searchCount,0);
+ }
+ const done=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{secretFootpathTarget1061:branch.choice});
+ assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+ assert.deepEqual(done.data.result.secretFootpath1061,{destination:branch.choice,cost:Number(!!branch.choice&&branch.difficult)});
+ const result=(await b.canonical()).data.game;
+ assert.deepEqual([result.lyra.x,result.lyra.actions,result.tiles['0,0'].searchCount],[Number(!!branch.choice),branch.left,1]);
+ assert.deepEqual(result.partySearchDiscard1058.map(card=>card.id),['SD022']);
+ t.diagnostic(JSON.stringify({site:branch.site,startActions:branch.actions,searchActions:branch.actions-1,endActions:result.lyra.actions,
+  destination:done.data.result.secretFootpath1061.destination,additional:done.data.result.secretFootpath1061.cost}));
+});
+test('SD022 does not grant an Engaged Hidden Hero a voluntary Move',()=>{
+ const Footpath=require('../public/search-shortcut-rules-1061.js');
+ const game=fixture('E001',{setup(g){
+  Object.assign(g.tiles['0,0'],{terrain:'Forest',traits:['Outdoor','Forest'],revealed:true});
+  g.tiles['1,0'].revealed=true;
+  g.lyra.conditions=['Hidden'];g.lyra.actions=2;
+ }});
+ assert.equal(W.openRevealedConnection(game,'0,0','1,0'),true);
+ assert.equal(S.isConcealed(game.lyra),true);
+ assert.equal(Footpath.footpathPlan(game,'Lyra','1,0'),null);
+ game.tiles['0,0'].enemies=[];
+ assert.equal(Footpath.footpathPlan(game,'Lyra','1,0').total,0);
+});
 function villageScoutFixture(g){
  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],

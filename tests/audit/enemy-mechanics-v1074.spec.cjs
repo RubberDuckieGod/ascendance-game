@@ -4729,6 +4729,51 @@ const searchReferences=[
  {card:'SD049',site:'L005',name:'Rotten Floorboards on the final Action',start:1,remaining:0,hp:8,peerHp:7},
  {card:'SD051',site:'L005',name:'Falling Debris on the final Action',start:1,remaining:0,hp:8,peerHp:6},
 ];
+for(const multi of [false,true])for(const accept of [false,true])test(
+ `SD046 ${multi?'room':'solo'} Hidden Snare ${accept?'accepts one physical Stand Firm on the final Action':'blocks voluntary Move until this turn ends when Stand Firm is declined'}`,
+ async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q004',party:['Seraphine','Aldric'],searchCard:'SD046',searchLocation:'L001',
+  cards:{Seraphine:['H006-018','H006-018']},turnActions:{Seraphine:accept?1:3},encounterCard:'EN001'},multi);
+ const [owner]=room.pages,dialogs=[];
+ const observe=dialog=>{
+  dialogs.push(dialog.message());
+  return accept?dialog.accept():dialog.dismiss();
+ };
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',observe);
+ const snapshot=page=>page.evaluate(()=>({round:g.round,actions:heroActionCount('Seraphine'),position:heroPos('Seraphine'),
+  rooted:partyHeroes().filter(hero=>heroHasCondition(hero,'Rooted')),searches:g.tiles['0,0'].searchCount,
+  hand:g.seraphineHand.filter(card=>card.id==='H006-018').map(card=>card.uid),discard:g.seraphineDiscard.map(card=>card.uid),
+  searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id),encounters:g.encDeck.map(card=>card.id)}));
+ try{
+  const before=await snapshot(owner);
+  expect(before).toMatchObject({round:3,actions:accept?1:3,position:{x:0,y:0},rooted:[],searches:0,discard:[],searchDiscard:[],encounters:['EN001']});
+  expect(before.hand).toHaveLength(2);
+  await owner.locator('#search').click();
+  await owner.waitForFunction(()=>pSearch?.card?.id==='SD046');
+  await owner.locator('#resolveSearch').click();
+  const settled={...before,actions:before.actions-1,rooted:accept?[]:['Seraphine'],searches:1,
+   hand:accept?before.hand.slice(1):before.hand,discard:accept?before.hand.slice(0,1):[],searchDiscard:['SD046']};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(settled);
+  expect(dialogs).toEqual(['Stand Firm: ignore Rooted?']);
+  if(multi&&accept){
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Seraphine===true);
+   await reload(room,0,{claimTurn:false});
+  }else await reload(room);
+  await expect.poll(()=>snapshot(owner)).toEqual(settled);
+  let afterPass=null;
+  if(!accept){
+   await owner.evaluate(()=>moveSeraphine(1,0));
+   await expect.poll(()=>snapshot(owner)).toEqual(settled);
+   expect(await owner.locator('#log').innerText()).toContain('Rooted or Knocked Down figures cannot voluntarily Move.');
+   await owner.evaluate(()=>passHero32521());
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toMatchObject({round:3,rooted:[],searches:1,hand:before.hand});
+   afterPass=await snapshot(owner);
+  }
+  await info.attach('hidden-snare-physical-stand-firm-and-current-turn',{body:JSON.stringify({before,settled,dialogs,afterPass},null,2),contentType:'application/json'});
+ }finally{owner.off('dialog',observe);await room.close();}
+});
+
 for(const multi of [false,true])test(`SD052 ${multi?'room':'solo'} native paid Search follows its printed Condition expiry`,async({browser},info)=>{
  const scenario={id:'SD052',site:'L012',status:'Slowed'};
  const room=await setup(browser,{party:['Aldric','Lyra','Rowan'],threeClients:true,searchCard:scenario.id,searchLocation:scenario.site,

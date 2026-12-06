@@ -5439,7 +5439,8 @@ function chooseSearchDeckInspection1061(id){
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const extras=window.ascPartyResourceExtras1058;
  if(extras?.handlesSearchCondition(id)){
-  const recipients=extras.applySearchCondition(g,id,key(state.x,state.y),{actor:h,gain:addHeroCondition});
+  const recipients=extras.applySearchCondition(g,id,key(state.x,state.y),{actor:h,
+   gain:(hero,condition)=>addHeroCondition(hero,condition,id)});
   describeSearchCondition1061(c,recipients);
   return null;
  }
@@ -5463,7 +5464,6 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD017':if(confirm('Old Battlefield Spoils: OK = 30 Gold; Cancel = draw Common Equipment.'))g.gold+=30;else searchDrawEquipment(h,['Common']);break;
  case'SD019':searchDrawTwoEquipmentChoose(h);break;
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
- case'SD022':log('Secret Footpath: one free Move is available now.');searchHeroState(h).freeMoveSearch=1;break;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
  case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
@@ -5471,7 +5471,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
  case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
- case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name,{armorSuppressed:true});break;
+ case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD047':searchDamage(h,1,c.name,{armorSuppressed:true});break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;
  case'SD050':{
@@ -5625,6 +5625,20 @@ function resolveLocalWoundedHunter1061(state,rules){
  }
  return true;
 }
+function chooseSecretFootpath1061(hero){
+ const rules=window.ascSearchShortcut1061,world=window.ascEnemyWorld1074,from=world.key(heroPos(hero));
+ if(window.heroMayMoveFree33621?.(hero)===false)return null;
+ const choices=world.edges(g,from).flatMap(edge=>{
+  const move=rules.footpathPlan(g,hero,edge.key);
+  return move?[{tileKey:edge.key,move}]:[];
+ });
+ if(!choices.length){log('Secret Footpath: no legal connected Move is available.');return null;}
+ const describe=option=>g.tiles[option.tileKey].name+(option.move.total?` (${option.move.total} additional Action)`:'');
+ if(choices.length===1)return confirm(`Secret Footpath: Move to ${describe(choices[0])}?`)?choices[0]:null;
+ const options=choices.map((option,index)=>`${index+1}. ${describe(option)}`).join('\n');
+ const answer=prompt('Secret Footpath: choose a connected revealed Location\n'+options+'\nCancel to decline the Move.');
+ return answer?choices[Number(answer)-1]??null:null;
+}
 function chooseSearchRecovery1061(state){
  const rules=window.ascSearchRecovery1061;
  const id=state.card.id,tileKey=state.tileKey??key(state.x,state.y),choices=rules.choices(g,state.hero,id,tileKey);
@@ -5752,6 +5766,7 @@ resolveSearch=function(packChoice){
  const hunterSearch=c.id===hunter?.cardId,recoverySearch=window.ascSearchRecovery1061?.handles(c.id);
  const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
  const trailMarker=c.id==='SD006'&&!q002Manifest,weatheredMap=c.id==='SD005'&&!q002Manifest;
+ const footpath=c.id==='SD022'&&!q002Manifest,footpathChoice=footpath?chooseSecretFootpath1061(state.hero):null;
  const route=c.id==='SD096'?{label:'Hidden Prison Route',directionField:'hiddenPrisonRoute1061',searchField:'hiddenPrisonRouteSearch1061'}:
   weatheredMap?{label:'Weathered Map',directionField:'weatheredMapDirection1061',searchField:'weatheredMapSearch1061'}:null;
  const searchReveal=q002Manifest?null:trailMarker?beginLocalTrailMarker1061(state,c):route?beginLocalSearchLocation1061(state,c,route):null;
@@ -5815,7 +5830,7 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||c.id==='SD042'||
+ }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||c.id==='SD042'||
    c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD039'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -5823,6 +5838,11 @@ resolveSearch=function(packChoice){
  else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
  skipSearch=[];pSearch=null;
  paintScatteredDebris1061();paintPackSearchChoice1061();$('#searchDraw').classList.add('hidden');log('Skipped Search cards returned; deck shuffled.');
+ if(footpathChoice){
+  const [x,y]=footpathChoice.tileKey.split(',').map(Number);
+  enterHeroLocation(state.hero,x,y,'Secret Footpath',{freeMoveAction:true,moveGrant1061:'SD022',
+   shortcutTerrain:footpathChoice.move.terrainCost,sureFooting:footpathChoice.move.sureFooting});
+ }
  if(c.id==='SD050'&&partyAllDefeated()&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&questStatus(g.campaign.currentQuest)!=='Completed'){
   log(`${g.campaign.currentQuest} FAILED: all Heroes are defeated.`);
   resolveQuestAttempt('Failed');
@@ -6663,8 +6683,14 @@ mpEnsureLocalHero3256=function(){
  activeAttackValue=function(){return heroAttackDisplay(controlledHero())};
  heroHasCondition=function(h,n){let st=state32514(h),a=st?.conditions||[];return a.some(x=>(typeof x==='string'?x:x.name)===n)};
  removeHeroCondition=function(h,n){let st=state32514(h),a=st?.conditions||(st.conditions=[]),i=a.findIndex(x=>(typeof x==='string'?x:x.name)===n);if(i>=0)a.splice(i,1);return i>=0};
- addHeroCondition=function(h,n){
-   if(h==='Seraphine'&&['Rooted','Knocked Down'].includes(n)){let c=findSeraphineCard?.('Stand Firm');if(c&&g.seraphine.actions>=c.cost&&confirm(`Stand Firm: ignore ${n}?`)){spendSeraphineReaction(c);log(`Stand Firm: Seraphine ignores ${n}.`);return}}
+ addHeroCondition=function(h,n,source){
+   if(h==='Seraphine'&&['Rooted','Knocked Down'].includes(n)){
+    const card=source==='SD046'?window.ascPartyResourceExtras1058.hiddenSnareStandFirm(g,h):findSeraphineCard?.('Stand Firm');
+    if(card&&g.seraphine.actions>=card.cost&&confirm(`Stand Firm: ignore ${n}?`)&&spendSeraphineReaction(card)){
+     log(`Stand Firm: Seraphine ignores ${n}.`);
+     return false;
+    }
+   }
    let st=state32514(h);if(!st)return;let a=st.conditions||(st.conditions=[]);if(!a.some(x=>(typeof x==='string'?x:x.name)===n))a.push(n);
  };
  const _heal32514=healHeroBy;
@@ -8121,56 +8147,6 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
     }
     return r;
   };
-})();
-</script>
-<script>
-// ===== 3.25.63 SD022 SECRET FOOTPATH IMMEDIATE FREE MOVE FIX =====
-(function(){
- function footpathMove32563(hero){
-   if(!isPartyHero(hero)||heroDefeated(hero)){log('Secret Footpath: the exploring Hero is Downed and cannot Move.');return}
-   if(window.heroMayMoveFree33621?.(hero)===false)return;
-   const p=heroPos(hero),tile=g.tiles[key(p.x,p.y)];
-   if(livingEnemies(tile).length){log(`Secret Footpath: ${heroDisplayName(hero)} is Engaged and cannot take the free Move.`);return}
-   // Use actual connected revealed neighbors, not the normal Move/action handler.
-   const opts=neighbors(p.x,p.y).filter(n=>g.tiles[key(n.x,n.y)]);
-   if(!opts.length){log('Secret Footpath: no connected revealed Location is available for the free Move.');return}
-   let dest=opts[0];
-   if(opts.length>1){
-     const raw=prompt(`Secret Footpath — choose a connected revealed Location for ${heroDisplayName(hero)} to Move to for free:\n`+
-       opts.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+
-       `\nCancel = do not use the free Move.`);
-     if(raw===null){log('Secret Footpath: free Move declined.');return}
-     dest=opts[parseInt(raw,10)-1];
-     if(!dest){log('Secret Footpath: no destination selected.');return}
-   }else if(!confirm(`Secret Footpath: Move ${heroDisplayName(hero)} to ${g.tiles[key(dest.x,dest.y)].name} for free?`)){
-     log('Secret Footpath: free Move declined.');return;
-   }
-   const before=heroActionCount(hero);
-   enterHeroLocation(hero,dest.x,dest.y,'SECRET FOOTPATH — FREE MOVE',{freeMoveAction:true,moveGrant1061:'SD022'});
-   const moved=heroPos(hero);
-   if(moved.x===p.x&&moved.y===p.y)return false;
-   // Explicitly preserve Actions; this effect never pays a Move cost, including Difficult Terrain.
-   const st=searchHeroState(hero);if(st)st.freeMoveSearch=0;
-   const after=heroActionCount(hero);
-   if(after!==before){
-     if(hero==='Aldric')g.actions=before;
-     else if(hero==='Lyra')g.lyra.actions=before;
-     else if(hero==='Seraphine')g.seraphine.actions=before;
-     else if(isRuntimeHero(hero))runtimeHeroState(hero).actions=before;
-   }
-   log(`Secret Footpath: ${heroDisplayName(hero)} completes the free Move. 0 Actions spent.`);
-   render();mpScheduleState();
- }
- const sr32563=searchResolveWorkbook;
- searchResolveWorkbook=function(state,c,t){
-   const r=sr32563.apply(this,arguments);
-   if(c?.id==='SD022'){
-     // Consume the old marker and execute the printed immediate effect directly.
-     const st=searchHeroState(state.hero);if(st)st.freeMoveSearch=0;
-     setTimeout(()=>footpathMove32563(state.hero),0);
-   }
-   return r;
- };
 })();
 </script>
 <script>
@@ -11907,6 +11883,26 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }
    panel.classList.toggle('hidden',!panel.childElementCount);
  }
+ let resolvingSecretFootpath1061=false;
+ async function resolveRoomSecretFootpath1061(){
+  if(!remote()){log('Reconnect before resolving Secret Footpath.');return false;}
+  const pending=ownPending();
+  if(resolvingSecretFootpath1061||!pSearch?.roomAuthority3305||cardKey(pending?.card)!=='SD022')return false;
+  const manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey]);
+  const choice=manifest?null:chooseSecretFootpath1061(pending.hero);
+  resolvingSecretFootpath1061=true;
+  try{
+   const ack=await sendCommand('SEARCH_RESOLVE',{secretFootpathTarget1061:choice?.tileKey??null},true);
+   if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
+   if(applyManifestSearch1061(ack))return true;
+   if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+   if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+   if(ack.exploration)apply(ack.exploration,'secret-footpath');
+   const move=ack.result?.secretFootpath1061;
+   if(move?.destination)log(`Secret Footpath: ${heroDisplayName(pending.hero)} moves to ${g.tiles[move.destination].name}.`);
+   return !!move;
+  }finally{resolvingSecretFootpath1061=false}
+ }
  let resolvingSearchRecovery1061=false;
  let resolvingHiddenPrisonRoute1061=false;
  let resolvingTrailMarker1061=false;
@@ -11990,6 +11986,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  window.resolveSearch=async function(packChoice){
    if(pSearch?.scatteredDebris1061?.cards)return false;
+   if(cardKey(pSearch?.card)==='SD022'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomSecretFootpath1061();
    if(pSearch?.roomAuthority3305&&cardKey(pSearch.card)===window.ascSearchPackCache1061?.alcoveId&&!remote()){
     log('Reconnect before resolving Hidden Alcove.');return false;
    }
@@ -12057,7 +12054,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    // Search count permanent and frees the room prompt before a Search card starts an Encounter.
    const searchingHero=pSearch.hero;
    const roomSearchStats=['SD044','SD047','SD049','SD051'].includes(searchId)&&heroActionCount(searchingHero)===0;
-   const ack=await sendCommand('SEARCH_RESOLVE',roomSearchStats?{canonicalSearchStats1061:true}:{},true);if(!ack||ack.rejected)return false;
+   const hiddenSnareCard=searchId==='SD046'&&!window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles[key(pSearch.x,pSearch.y)])&&
+    window.ascPartyResourceExtras1058.hiddenSnareStandFirm(g,searchingHero);
+   const choice=roomSearchStats?{canonicalSearchStats1061:true}:{};
+   if(hiddenSnareCard&&confirm('Stand Firm: ignore Rooted?'))choice.standFirmCardUid1061=hiddenSnareCard.uid;
+   const ack=await sendCommand('SEARCH_RESOLVE',choice,true);
+   if(!ack||ack.rejected){if(searchId==='SD046'&&ack?.reason)log(ack.reason);return false}
    if(applyManifestSearch1061(ack))return true;
    if(ack.result?.beaconInstructions1061||Object.hasOwn(ack.result||{},'beaconInstructionsDraw1061')){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
@@ -12113,7 +12115,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(ack.result?.conditionSearch1061){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.result.standFirm1061&&ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
     if(ack.exploration)apply(ack.exploration,'search-condition');
+    if(ack.result.standFirm1061)log('Stand Firm: Seraphine ignores Rooted.');
     describeSearchCondition1061(searchCard,ack.result.conditionSearch1061);
     return true;
    }
@@ -12596,6 +12600,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="masters-hunt-rules-1061.js"></script>
 <script src="coordinated-strike-1061.js"></script>
 <script src="heroic-charge-1061.js"></script>
+<script src="wand-time-shift-1061.js"></script>
 <script src="enemy-runtime-v1074.js?v=1074"></script>
 <script src="scout-compass-runtime-1061.js"></script>
 <script src="world-tree-bow-runtime-1061.js"></script>
