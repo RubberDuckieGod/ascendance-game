@@ -494,14 +494,15 @@ function duelistView(hero='Aldric'){
 for(const ember of [false,true])test(ember?'LT147 native solo Rapier Riposte Master adds a separate Ember hit and preserves the saved Action cost':
  'EQ010 Riposte Master spends a saved Action on the first melee attacker in solo and persists across save/load',async({page},info)=>{
  const prompts=[];
- page.on('dialog',dialog=>{
-  prompts.push(dialog.message());
-  return /Riposte Master/.test(dialog.message())?dialog.accept():dialog.dismiss();
- });
  await open(page);await seedDuelist(page,{ember});
  await pass(page);
  try{
-  await declineDefenses(page,2);
+  await declineDefenses(page,1);
+  const riposte=page.getByRole('dialog',{name:'Riposte Master',exact:true});
+  await expect(riposte).toContainText('rapier-attacker');
+  prompts.push(await riposte.innerText());
+  await riposte.getByRole('button',{name:'Riposte Master (1 Action)',exact:true}).click();
+  await declineDefenses(page,1);
   await expect.poll(()=>page.evaluate(duelistView),{timeout:12000}).toMatchObject({round:3,
    receipt:{round:2,hero:'Aldric',enemyId:'rapier-attacker',heroActionsBefore:3,heroActionsAfter:2,attackOnlyActions:0},
    enemies:{'later-attacker':18}});
@@ -514,7 +515,7 @@ for(const ember of [false,true])test(ember?'LT147 native solo Rapier Riposte Mas
  expect(resolved.enemies['rapier-attacker']).toBe(18-resolved.receipt.damage-Number(ember));
  if(ember)expect(resolved.ember).toEqual(resolved.receipt.dragonfire);
  expect(resolved.logs.filter(line=>line.includes('ENEMY ATTACK —'))).toHaveLength(2);
- expect(prompts.filter(line=>line.includes('Riposte Master'))).toHaveLength(1);
+ expect(prompts).toHaveLength(1);
  await page.evaluate(()=>applyLoadedSave(JSON.parse(JSON.stringify(buildSaveFile('Riposte Master')))));
  expect((await page.evaluate(duelistView)).receipt).toEqual(resolved.receipt);
  if(ember)expect((await page.evaluate(duelistView)).ember).toEqual(resolved.ember);
@@ -655,10 +656,6 @@ for(const multi of [false,true])test(`EQ143 Q039 ${multi?'room':'local'} uses Te
    if(/^(ENEMY_ACTIVATION|ENEMY_CHOICE|COMBAT_COMMAND|HERO_COMMAND)/.test(packet.type))wire.push({role,direction,...packet});
   });
  });
- page.on('dialog',dialog=>{
-  if(!multi&&/Riposte Master/.test(dialog.message())){prompts.push(dialog.message());return dialog.accept()}
-  return dialog.dismiss();
- });
  try{
   await Promise.all([open(page),...(peer?[open(peer)]:[])]);
   const {state,denKey,entryKey}=await seedMatronTempo(page);
@@ -683,11 +680,16 @@ for(const multi of [false,true])test(`EQ143 Q039 ${multi?'room':'local'} uses Te
    return Math.max(1,value-W.enemyAttackPenalty(trial,en,frame)-armor);
   });
   await page.locator('#questObjectivePanel').getByRole('button',{name:/^Damage Root Vein 3/}).click();
-  const riposte=page.locator('#reactionOverlay').getByRole('button',{name:'Riposte Master (1 Action)',exact:true});
+  const panel=multi?page.locator('#reactionOverlay'):page.getByRole('dialog',{name:'Riposte Master',exact:true});
+  const riposte=panel.getByRole('button',{name:'Riposte Master (1 Action)',exact:true});
   const decline=page.locator('#reactionOverlay #declineReaction');
   await expect.poll(async()=>{
    if((await read(page)).receipt)return true;
-   if(multi&&await riposte.isVisible()){await riposte.click();return true}
+   if(await riposte.isVisible()){
+    if(!multi)prompts.push(await panel.innerText());
+    await riposte.click();
+    return true;
+   }
    if(await decline.isVisible())await decline.click();
    return false;
   },{timeout:17000}).toBe(true);

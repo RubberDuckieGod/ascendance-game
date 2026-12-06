@@ -107,10 +107,15 @@ for(const {title,accept,enemyHp} of [
  {title:'damages a survivor before that Enemy continues its Attack',accept:true,enemyHp:4},
  {title:'declines and preserves the card',accept:false,enemyHp:2},
 ])test(`Automatic Countermeasure solo ${title}`,async({page})=>{
- await open(page,[],'solo',accept);
+ await open(page);
  const {uid}=await page.evaluate(seed,{enemyHp});
  expect(await page.evaluate(view,uid)).toMatchObject({hp:4,held:true,actions:2,kills:0});
  await pass(page);
+ const choice=page.getByRole('dialog',{name:'Automatic Countermeasure',exact:true});
+ const button=choice.getByRole('button',{name:accept?'Play Automatic Countermeasure (0 Actions)':'Decline Reaction',exact:true});
+ await expect(button).toBeVisible();
+ expect(await page.evaluate(view,uid)).toMatchObject({hp:4,held:true,actions:2,kills:0});
+ await button.click();
  await expect.poll(async()=>(await page.evaluate(view,uid)).round).toBe(2);
  const result=await page.evaluate(view,uid);
  const defeated=accept&&enemyHp===2;

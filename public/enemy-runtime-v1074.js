@@ -1460,8 +1460,8 @@ async function namedHoldTheLine1061(game,en,effect,damageOptions,resonantTollCho
  }
  return null;
 }
-function confirmEnemyReaction1074(title,message,acceptLabel){
- return window.ascGameChoice.confirm({title,message,acceptLabel,declineLabel:'Decline Reaction'});
+function confirmEnemyReaction1074(title,message,acceptLabel,signal){
+ return window.ascGameChoice.confirm({title,message,acceptLabel,declineLabel:'Decline Reaction',signal});
 }
 async function arcaneBarrierChoice1061(game,en,defender){
  const rule=window.ascArcaneBarrier1061,offer=rule?.offer(game,defender);
@@ -1966,7 +1966,9 @@ async function legendaryBastionRetaliation1061(game,en,hero,{before,after,p}){
   if(!accepted||G()!==game)return;
  }
  const plan=rules.plan(game,hero,sourceId,hit);
- const strike=accepted?!!accepted.attack:!!plan&&confirm(`Legendary Bastion: ${heroDisplayName(hero)} may make a free Basic Attack against ${en.name}.`);
+ const strike=accepted?!!accepted.attack:!!plan&&await confirmEnemyReaction1074('Legendary Bastion',
+  `${heroDisplayName(hero)} may make a free Basic Attack against ${en.name}.`,'Retaliate · Free Basic Attack');
+ if(G()!==game)return;
  const result=rules.resolve(game,hero,sourceId,hit,strike,{log,allowDragonfire:!accepted||!!accepted.attack?.dragonfire,credit:target=>{
   if(typeof recordKill32521==='function')recordKill32521(hero,target,'Legendary Bastion');
   else window.creditKill3259?.(hero,target,'Legendary Bastion');
@@ -2068,9 +2070,9 @@ async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
   targetId=approved.optionId==='decline'?null:approved.optionId;
  }else if(targets.length===1)targetId=targets[0].id;
  else if(targets.length){
-  const answer=prompt('Rage Beyond Death — choose an Enemy for a free Basic Attack\n'+
-   targets.map(({name,hp},index)=>`${index+1}. ${name} (${hp} HP)`).join('\n'));
-  targetId=targets[Number(answer)-1]?.id;
+  targetId=await window.ascGameChoice.choose({title:'Rage Beyond Death',message:'Choose an Enemy for the free Basic Attack.',
+   options:targets.map(({id,name,hp})=>({id,label:`${name} (${hp} Health)`})),cancelLabel:'Skip the free Basic Attack'});
+  if(G()!==game)return;
  }
  let receipt;
  settle(()=>{
@@ -2106,7 +2108,9 @@ async function offerDuelistRapierRiposte1061(game,en,attack){
   const answer=await roomEquipmentDamage(hero,phaseTxnId,'duelistRapierRiposte1061',evidence);
   expected=answer.riposte;
   if(answer.optionId!=='riposte'||!expected||G()!==game)return;
- }else if(!confirm(`Duelist's Rapier — Riposte Master: spend 1 Action for a Basic Attack against ${en.name}?`))return;
+ }else if(!await confirmEnemyReaction1074('Riposte Master',
+  `Duelist’s Rapier lets ${heroDisplayName(hero)} make a Basic Attack against ${en.name}.`,'Riposte Master (1 Action)'))return;
+ if(G()!==game)return;
  let result;
  damageDepth++;
  try{result=W.duelistRapierRiposte(game,hero,en,spend,options({immediate}))}finally{damageDepth--}
@@ -2163,7 +2167,7 @@ async function offerMaleficEcho(enemy,status){
  const payment=gear.apprenticeWeapon(gg,hero)?gear.reactionPayment(gg,hero,card):null;
  const cost=payment?.cost??card.cost;
  if(num(actor.actions)-num(actor.attackOnlyActions)<cost)return false;
- const prompt=`${enemy.name} removed ${status}. Play Malefic Echo for ${cost} Action${cost===1?'':'s'} to reapply it for the current activation?`;
+ const description=`${enemy.name} removed ${status}. Malefic Echo can reapply it for the current activation.`;
  let receiptId;
  if(online()){
   const phaseTxnId=equipmentPhaseId();if(!phaseTxnId||!enemy.roomEnemyId3301)return false;
@@ -2177,7 +2181,8 @@ async function offerMaleficEcho(enemy,status){
   if(answer.optionId!=='echo')return false;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Malefic Echo must use its approved Apprentice equipment payment.');
- }else if(!confirm(prompt))return false;
+ }else if(!await confirmEnemyReaction1074('Malefic Echo',description,
+  `Reapply ${status} (${cost} Action${cost===1?'':'s'})`))return false;
  if(G()!==gg||!W.find(gg,enemy,false)||S.has(enemy,status)||!actor.hand.some(held=>held.uid===card.uid)||
     !spendExtraReaction(hero,card,payment))return false;
  addCond(enemy,status);
@@ -2267,7 +2272,8 @@ async function automaticCountermeasure(en,route){
    ...offer,route,enemyHp:Number(en.hp),heroHp:Number(caster.hp),
   });
   if(approved.optionId!=='countermeasure')return;
- }else if(!confirm(`${en.name} enters Mira’s Location.\n\nPlay Automatic Countermeasure without spending an Action?`))return;
+ }else if(!await confirmEnemyReaction1074('Automatic Countermeasure',`${en.name} enters Mira’s Location.`,
+  'Play Automatic Countermeasure (0 Actions)'))return;
  if(G()!==game)return;
  let result;
  damageDepth++;
@@ -4666,7 +4672,12 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
   let answer;
   if(reaction)answer=await showEnemyReactionChoice(data);
   else if(data.lyraStage)answer=lyraReactionDialog1061(data);
-  else if(data.maleficEcho1061)answer={optionId:confirm(data.prompt)?'echo':'decline'};
+  else if(data.maleficEcho1061){
+   const reapply=data.options.find(option=>option.id==='echo');
+   if(!reapply)return;
+   const accepted=await confirmEnemyReaction1074('Malefic Echo',data.prompt,reapply.label,controller.signal);
+   answer={optionId:accepted?'echo':'decline'};
+  }
   else if(data.tooAngryToFall1061)answer={optionId:confirm(data.prompt)?'survive':'decline'};
   else answer=await chooseEnemyOption1074(data,{signal:controller.signal});
   if(!answer||controller.signal.aborted||mpRoom!==room)return;

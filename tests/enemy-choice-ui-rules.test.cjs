@@ -3,6 +3,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const runtime=fs.readFileSync(path.join(__dirname,'../public/enemy-runtime-v1074.js'),'utf8');
+const confirmReaction=runtime.slice(runtime.indexOf('function confirmEnemyReaction1074('),runtime.indexOf('async function arcaneBarrierChoice1061('));
 const select=runtime.slice(runtime.indexOf('async function chooseEnemyOption1074('),runtime.indexOf('function showEnemyReactionChoice('));
 const answer=runtime.slice(runtime.indexOf('async function answerRoomEnemyChoice1074('),runtime.indexOf('function installRoom('));
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -16,7 +17,7 @@ function chooser(choose,confirm=()=>{throw Error('Unexpected confirmation');}){
   AbortController,Coordinated:{},Charge:{},mpRoom:'room',log:reason=>{throw Error(reason);},
   mpSend:(type,packet)=>{assert.equal(type,'ENEMY_CHOICE_RESPONSE1074');sent.push(plain(packet));}};
  vm.createContext(scope);
- vm.runInContext(select+answer,scope);
+ vm.runInContext(confirmReaction+select+answer,scope);
  return {scope,sent,enemyChoicePickers};
 }
 
@@ -55,4 +56,29 @@ test('A hosted Enemy choice shares its in-flight picker and suppresses the resul
  await pending;
  assert.deepEqual(sent,[{id:toll.id,optionId:'damage',cardUid:null}]);
  assert.equal(enemyChoicePickers.has('TOLL-CANCELLED'),false);
+});
+
+
+test('Malefic Echo keeps a hosted decline explicit and drops a cancelled offer',async()=>{
+ const decisions=[],requests=[];
+ const {scope,sent,enemyChoicePickers}=chooser(()=>{throw Error('Unexpected chooser');},request=>{
+  requests.push(request);
+  return new Promise(resolve=>{
+   decisions.push(resolve);
+   request.signal.addEventListener('abort',()=>resolve(false),{once:true});
+  });
+ });
+ const echo={id:'ECHO',hero:'Veyra',ability:'H013-017',maleficEcho1061:true,prompt:'Goblin Raider removed Staggered.',
+  options:[{id:'echo',label:'Reapply Staggered'},{id:'decline',label:'Decline Reaction'}]};
+ const first=scope.answerRoomEnemyChoice1074(echo);
+ assert.equal(requests[0].title,'Malefic Echo');
+ assert.equal(requests[0].acceptLabel,'Reapply Staggered');
+ assert.equal(requests[0].declineLabel,'Decline Reaction');
+ decisions[0](false);
+ await first;
+ assert.deepEqual(sent,[{id:'ECHO',optionId:'decline'}]);
+ const pending=scope.answerRoomEnemyChoice1074({...echo,id:'ECHO-CANCELLED'});
+ enemyChoicePickers.get('ECHO-CANCELLED').abort();
+ await pending;
+ assert.deepEqual(sent,[{id:'ECHO',optionId:'decline'}]);
 });

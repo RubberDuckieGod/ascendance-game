@@ -2832,10 +2832,6 @@ for(const multi of [false,true])for(const ember of [false,true])test(ember?
  }));
  try{
   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.01});
-  if(!multi)await owner.evaluate(()=>{
-   const original=window.confirm;
-   window.confirm=function(message){return /^Legendary Bastion:/.test(message)||original.call(this,message)};
-  });
   const before=await read(owner);
   const ability=owner.locator('#heroAbilities3360 [data-lv3360="16"]');
   await expect(ability).toBeEnabled();
@@ -2844,7 +2840,8 @@ for(const multi of [false,true])for(const ember of [false,true])test(ember?
   await expect(ability).toBeDisabled();
   if(peer)await expect.poll(()=>read(peer)).toMatchObject({actions:before.actions-1,protection:2});
   const round=finishRound(room);
-  if(peer)await peer.getByRole('button',{name:'Retaliate · Free Basic Attack',exact:true}).click();
+  const retaliation=peer??owner.getByRole('dialog',{name:'Legendary Bastion',exact:true});
+  await retaliation.getByRole('button',{name:'Retaliate · Free Basic Attack',exact:true}).click();
   await round;
   const result=await read(owner),hit=result.state?.hits.Lyra?.attack;
   expect(result.Lyra).toBeLessThan(before.Lyra);
@@ -3671,17 +3668,7 @@ for (const scenario of [
  }, Boolean(scenario.multi));
  const worker = room.pages[0], owner = room.pages[scenario.multi ? 1 : 0];
  try {
-  const prompts = [[], []];
-  for (const [index, page] of room.pages.entries()) {
-   page.removeAllListeners('dialog');
-   page.on('dialog', dialog => {
-    if (/Reapply it|Malefic Echo/i.test(dialog.message())) {
-     prompts[index].push(dialog.message());
-     return page === owner && scenario.accepted ? dialog.accept() : dialog.dismiss();
-    }
-    return dialog.type() === 'prompt' ? dialog.accept('1') : dialog.dismiss();
-   });
-  }
+  const offered=[];
   await worker.evaluate(status => {
    enemyAudit1074.echoEnds = [];
    const end = ascStatus33627.enemyEnd;
@@ -3699,11 +3686,20 @@ for (const scenario of [
   const before = await worker.evaluate(() => ({
    actions: heroActionCount('Veyra'), uid: runtimeHeroState('Veyra').hand.find(card => card.id === 'H013-017').uid,
   }));
-  if (scenario.multi) await finishRound(room);
-  else await worker.evaluate(async () => {
-   g.phase = 'World Phase';
+  const phase=scenario.multi?finishRound(room):worker.evaluate(async()=>{
+   g.phase='World Phase';
    await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
   });
+  if(scenario.offered){
+   const reaction=owner.getByRole('dialog',{name:'Malefic Echo',exact:true});
+   await expect(reaction).toContainText(`removed ${scenario.status}`);
+   if(scenario.multi)await expect(worker.getByRole('dialog',{name:'Malefic Echo',exact:true})).toHaveCount(0);
+   offered.push(await reaction.innerText());
+   const reapply=scenario.multi?`Reapply ${scenario.status}`:`Reapply ${scenario.status} (1 Action)`;
+   await reaction.getByRole('button',{name:scenario.accepted?reapply:'Decline Reaction',exact:true}).click();
+  }
+  await phase;
+  for(const page of room.pages)await expect(page.getByRole('dialog',{name:'Malefic Echo',exact:true})).toHaveCount(0);
   const ends = await worker.evaluate(() => enemyAudit1074.echoEnds);
   expect(ends).toHaveLength(1);
   expect(ends[0]).toMatchObject({
@@ -3715,8 +3711,7 @@ for (const scenario of [
    expect(JSON.stringify(ends[0].marker)).toContain('H013-017');
    expect(JSON.stringify(ends[0].marker)).toContain(ends[0].token);
   }
-  if (scenario.multi) expect(prompts[0]).toEqual([]);
-  expect(prompts[scenario.multi ? 1 : 0]).toHaveLength(scenario.offered ? 1 : 0);
+  expect(offered).toHaveLength(scenario.offered?1:0);
   for (const page of room.pages) {
    expect(await page.evaluate(({ status, uid }) => ({
     exactRemoved: !ascStatusRules33627.has(g.tiles['0,0'].enemies[0], status),
@@ -5226,26 +5221,15 @@ test('Wand of Shadows follows room-owned Malefic Echo and settles one owner-sele
  },true);
  const [worker,owner]=room.pages;
  try{
-  const offered=[[],[]];
-  for(const [index,page] of room.pages.entries()){
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    const message=dialog.message();
-    if(/Reapply it|Malefic Echo/.test(message)){
-     offered[index].push('Echo');
-     return page===owner?dialog.accept():dialog.dismiss();
-    }
-    if(/Wand of Shadows.*Shadow Step/.test(message)){
-     offered[index].push('Shadow Step');
-     const choice=message.split('\n').find(line=>line.endsWith('Enemy rules road 3'));
-     return page===owner&&choice?dialog.accept(choice.split('.')[0]):dialog.dismiss();
-    }
-    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
-   });
-  }
   const original=await owner.evaluate(()=>runtimeHeroState('Veyra').hand.find(c=>c.id==='H013-017').uid);
-  await finishRound(room);
-  expect(offered).toEqual([[],['Echo','Shadow Step']]);
+  const phase=finishRound(room);
+  const echo=owner.getByRole('dialog',{name:'Malefic Echo',exact:true});
+  await expect(worker.getByRole('dialog',{name:'Malefic Echo',exact:true})).toHaveCount(0);
+  await echo.getByRole('button',{name:'Reapply Staggered',exact:true}).click();
+  const shadow=owner.getByRole('dialog',{name:/Veyra/}).filter({hasText:'Shadow Step'});
+  await expect(worker.getByRole('dialog',{name:/Veyra/}).filter({hasText:'Shadow Step'})).toHaveCount(0);
+  await shadow.getByRole('button',{name:'Enemy rules road 3',exact:true}).click();
+  await phase;
   const result=await canonical(worker),veyra=result.heroRuntimeStates.Veyra;
   expect([veyra.x,veyra.y]).toEqual([3,0]);
   expect(veyra.discard.filter(card=>card.uid===original)).toHaveLength(1);
@@ -5270,24 +5254,16 @@ for(const [start,blinkTo,shadowTo] of [[0,1,2],[1,2,1]])test(`Wand of Shadows fo
  },true);
  const [worker,owner]=room.pages;
  try{
-  const shadowPrompts=[0,0];
-  for(const [index,page] of room.pages.entries()){
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    const message=dialog.message();
-    const choose=tile=>{const line=message.split('\n').find(entry=>entry.endsWith('Enemy rules road '+tile));return line?dialog.accept(line.split('.')[0]):dialog.dismiss();};
-    if(/Wand of Shadows.*Shadow Step/.test(message)){shadowPrompts[index]++;return page===owner?choose(shadowTo):dialog.dismiss();}
-    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
-   });
-  }
   const before=await owner.evaluate(()=>({hp:heroCurrentHp('Vaelis'),uid:runtimeHeroState('Vaelis').hand.find(c=>c.id==='H004-008').uid}));
   const phase=finishRound(room);
   const picker=owner.locator('#reactionOverlay');
   await expect(picker).toContainText('targets Vaelis');
   await expect(worker.locator('#reactionOverlay')).toBeHidden();
   await picker.getByRole('button',{name:`Blink to Enemy rules road ${blinkTo} (1 Action)`}).click();
+  const shadow=owner.getByRole('dialog',{name:/Vaelis/}).filter({hasText:'Shadow Step'});
+  await expect(worker.getByRole('dialog',{name:/Vaelis/}).filter({hasText:'Shadow Step'})).toHaveCount(0);
+  await shadow.getByRole('button',{name:`Enemy rules road ${shadowTo}`,exact:true}).click();
   await phase;
-  expect(shadowPrompts).toEqual([0,1]);
   const game=await canonical(worker),vaelis=game.heroRuntimeStates.Vaelis;
   expect([vaelis.x,vaelis.y,vaelis.hp]).toEqual([shadowTo,0,before.hp]);
   expect(vaelis.discard.filter(card=>card.uid===before.uid)).toHaveLength(1);
@@ -5500,27 +5476,18 @@ test('Wand of Shadows follows Static Reprisal and credits Dark Hex to the defend
  },true);
  const [worker,owner]=room.pages;
  try{
-  const reactions=[0,0],shadowPrompts=[0,0];
-  for(const [index,page] of room.pages.entries()){
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    const message=dialog.message();
-    if(message.includes('Play Static Reprisal for')){reactions[index]++;return dialog.accept();}
-    if(/Wand of Shadows.*Shadow Step/.test(message)){
-     shadowPrompts[index]++;
-     const option=message.split('\n').find(line=>line.endsWith('Enemy rules road 1'));
-     return page===owner&&option?dialog.accept(option.split('.')[0]):dialog.dismiss();
-    }
-    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
-   });
-  }
   const before=await owner.evaluate(()=>({
    hp:heroCurrentHp('Malachar'),uid:runtimeHeroState('Malachar').hand.find(c=>c.id==='H011-018').uid,
    armor:ascEnemyWorld1074.enemyArmor(g,g.tiles['-1,0'].enemies.find(enemy=>enemyId322(enemy)==='E093')),
   }));
-  await finishRound(room);
-  expect(reactions.reduce((sum,count)=>sum+count,0)).toBe(1);
-  expect(shadowPrompts).toEqual([0,1]);
+  const phase=finishRound(room);
+  const reprise=owner.locator('#reactionOverlay').getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true});
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await reprise.click();
+  const shadow=owner.getByRole('dialog',{name:/Malachar/}).filter({hasText:'Shadow Step'});
+  await expect(worker.getByRole('dialog',{name:/Malachar/}).filter({hasText:'Shadow Step'})).toHaveCount(0);
+  await shadow.getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  await phase;
   const game=await canonical(worker),malachar=game.heroRuntimeStates.Malachar;
   const enemy=game.tiles['-1,0'].enemies.find(enemy=>(enemy.workbookId||enemy.id)==='E093');
   expect([malachar.x,malachar.y]).toEqual([1,0]);
@@ -7981,40 +7948,40 @@ for(const multi of [false,true])for(const ember of [false,true])test(ember?
  }finally{await room.close()}
 });
 
-for(const ember of [false,true])test(ember?
- 'LT147 Room Rage Beyond Death applies the separate Ember damage to Garruk’s selected two-connection target':
- 'Room: only Garruk’s owner chooses the two-connection Rage Beyond Death shot',async({browser},info)=>{
+for(const multi of [false,true])for(const ember of [false,true])test(ember?
+ `LT147 ${multi?'Room':'Solo'} Rage Beyond Death applies the separate Ember damage to Garruk’s selected two-connection target`:
+ `${multi?'Room: only Garruk’s owner chooses':'Solo: Garruk chooses'} the two-connection Rage Beyond Death shot`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Garruk'],actor:'Garruk',
   heroXp:{Garruk:11900},heroLevels:{Garruk:15},turnActions:{Garruk:2,Lyra:3},heroes:{Garruk:{hp:1},Lyra:{key:'3,0'}},
   equipped:{Garruk:{Weapon:'EQ054'}},emberOwner:ember?'Garruk':null,
   enemies:[{id:'E001',patch:{hp:40,max:40,armor:3,attack:20,move:0,range:0}},
    {id:'E018',key:'2,0',patch:{hp:40,max:40,armor:3,attack:0,move:0,range:0}}],
- },true);
- const [worker,owner]=room.pages,prompts=[[],[]];
+ },multi);
+ const [worker,owner=worker]=room.pages;
  try{
-  for(const [index,page]of room.pages.entries()){
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    if(!dialog.message().includes('Rage Beyond Death'))return dialog.dismiss();
-    prompts[index].push(dialog.message());
-    return dialog.accept('2');
-   });
-  }
-  await finishRound(room);
-  const committed=await canonical(owner),source=committed.tiles['0,0'].enemies[0],target=committed.tiles['2,0'].enemies[0];
-  expect(prompts[0]).toEqual([]);
-  expect(prompts[1]).toHaveLength(1);
-  expect(prompts[1][0]).toContain("Goblin Chieftain's Bodyguard");
+  const phase=multi?finishRound(room):worker.evaluate(async()=>{
+   g.phase='Enemy Phase';Math.random=()=>0;await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
+  });
+  const rage=multi?owner.getByRole('dialog',{name:/Garruk/}).filter({hasText:'Rage Beyond Death'}):
+   owner.getByRole('dialog',{name:'Rage Beyond Death',exact:true});
+  const targetButton=rage.getByRole('button',{name:/^Goblin Chieftain's Bodyguard/});
+  await expect(targetButton).toBeVisible();
+  if(multi)await expect(worker.getByRole('dialog',{name:/Garruk/})).toHaveCount(0);
+  await targetButton.click();
+  await phase;
+  const committed=multi?await canonical(owner):await owner.evaluate(()=>serializableGameState().game);
+  const source=committed.tiles['0,0'].enemies[0],target=committed.tiles['2,0'].enemies[0];
+  const sourceId=source.roomEnemyId3301||source.enemyUid1074,targetId=target.roomEnemyId3301||target.enemyUid1074;
   expect(source.hp).toBe(39);
   expect(target.hp).toBe(28-Number(ember));
-  expect(committed.garrukRageBeyondDeath1061.attack).toMatchObject({enemyId:target.roomEnemyId3301,armor:1,damage:12});
+  expect(committed.garrukRageBeyondDeath1061.attack).toMatchObject({enemyId:targetId,armor:1,damage:12});
   if(ember)expect(committed.dragonfireEmber1061?.Garruk).toMatchObject({eventId:committed.garrukRageBeyondDeath1061.lossId});
   expect(committed.garrukRageBeyondDeath1061.attack.dragonfire).toEqual(committed.dragonfireEmber1061?.Garruk);
-  expect(committed.garrukRageBeyondDeath1061.sourceId).toBe(source.roomEnemyId3301);
+  expect(committed.garrukRageBeyondDeath1061.sourceId).toBe(sourceId);
   expect(committed.explosiveCrossbow1061[committed.garrukRageBeyondDeath1061.attack.copy]).toBe(true);
   expect(committed.heroRuntimeStates.Garruk.hp).toBe(1);
   if(ember)await info.attach('rage-selected-target',{contentType:'application/json',body:JSON.stringify({
-   source:{id:source.roomEnemyId3301,health:source.hp},target:{id:target.roomEnemyId3301,health:target.hp},receipt:committed.garrukRageBeyondDeath1061},null,2)});
+   source:{id:sourceId,health:source.hp},target:{id:targetId,health:target.hp},receipt:committed.garrukRageBeyondDeath1061},null,2)});
  }finally{await room.close()}
 });
 
@@ -8951,10 +8918,18 @@ for(const multi of [false,true])for(const spell of [
    await expect(worker.locator('#reactionOverlay')).toBeHidden();
    await owner.locator('#reactionOverlay').getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
   }
+  if(!spell.damage){
+   const echo=owner.getByRole('dialog',{name:'Malefic Echo',exact:true});
+   if(multi){
+    await expect(echo).toContainText('for 1 Action');
+    await expect(worker.getByRole('dialog',{name:'Malefic Echo',exact:true})).toHaveCount(0);
+   }
+   await echo.getByRole('button',{name:multi?'Reapply Staggered':'Reapply Staggered (0 Actions)',exact:true}).click();
+  }
   await phase;
   const payment=await worker.evaluate(()=>enemyAudit1074.apprenticePayment);
   expect(payment).toEqual([{before:1,after:1-cost,result:true,uid:expect.any(String)}]);
-  if(!multi||!spell.damage)expect(prompts[multi?1:0]).toEqual([expect.stringContaining(`for ${cost} Action`)]);
+  if(!multi&&spell.damage)expect(prompts[0]).toEqual([expect.stringContaining(`for ${cost} Action`)]);
   if(multi)expect(prompts[0]).toEqual([]);
   if(!spell.damage){
    const echo=await worker.evaluate(()=>enemyAudit1074.echoEffect);
