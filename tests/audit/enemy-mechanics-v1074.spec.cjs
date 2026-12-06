@@ -2631,7 +2631,10 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ137 Weath
   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.25});
   const before=await fromBrowser(owner);
   expect(before).toEqual({hp:30,use:null});
-  await finishRound(room);
+  const declineDefenses=async()=>{
+   for(let attack=0;attack<3;attack++)await owner.locator('#reactionOverlay #declineReaction').click({timeout:10000});
+  };
+  await Promise.all([finishRound(room),declineDefenses()]);
   const observed=await owner.evaluate(()=>({log:g.adventureLog,attackers:enemyAudit1074.attacks.filter(attack=>attack.hero==='Aldric')}));
   expect(observed.attackers.map(attack=>attack.enemy)).toEqual(['E001','E024','E024']);
   const timeline=observed.log.toReversed();
