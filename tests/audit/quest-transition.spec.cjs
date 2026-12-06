@@ -3241,6 +3241,30 @@ async function rejoinMaelstrom(page,code,hero='Lyra'){
  await page.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1'&&g.campaign.currentQuest==='Q055');
 }
 
+// Read-only failure diagnostics for these two native solo routes. Do not retry or
+// synthesize a successful action: the same UI gesture must satisfy the assertion.
+async function soloRouteStep(page,label,operation){
+ return test.step(label,async()=>{
+  console.log('[solo route] '+label);
+  try{return await operation()}
+  catch(error){
+   try{
+    const snapshot=await page.evaluate(()=>{
+     const pos=heroPos('Aldric');
+     const visible=selector=>{const el=document.querySelector(selector);return !!(el&&el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden')};
+     return {quest:g.campaign.currentQuest,round:g.round,phase:g.phase,activeHero:g.activeHero,turnHero:g.turnHero,
+      position:{x:pos.x,y:pos.y},actions:heroActionCount('Aldric'),pendingLocation:pLoc?.id??null,pendingEncounter:pEnc?.card?.id??null,
+      firstVisitVisible:visible('#firstVisitDialog1061'),reactionVisible:visible('#reactionOverlay'),
+      tiles:Object.entries(g.tiles).map(([tileKey,tile])=>({tileKey,id:tile.id,edges:tile.edges,enemyCount:(tile.enemies||[]).filter(enemy=>enemy.hp>0).length})),
+      pool:(g.pool||[]).map(tile=>tile.id)};
+    });
+    console.log('[solo route failure] '+label+' '+JSON.stringify(snapshot));
+   }catch(diagnosticError){console.log('[solo route diagnostic unavailable] '+String(diagnosticError))}
+   throw error;
+  }
+ });
+}
+
 test('Quest transition: Q055 solo advances completed Cathedral Below, plays the full route and earns victory once',async({page})=>{
  await open(page);
  page.removeAllListeners('dialog');
@@ -3266,24 +3290,25 @@ test('Quest transition: Q055 solo advances completed Cathedral Below, plays the 
   g.encDeck=[{...g.encDeck.find(card=>card.id==='EN080'),fixedSeverity:1}];g.encDiscard=[];
   render();
  });
- const endRound=async round=>{
+ const endRound=async round=>soloRouteStep(page,'Q055 pass to Round '+round,async()=>{
   await page.locator('#pass32521').click();
-  await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',round);
- };
- const moveTo=async tileKey=>{
+  await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',round,{timeout:20000});
+ });
+ const moveTo=async tileKey=>soloRouteStep(page,'Q055 move to '+tileKey,async()=>{
   await page.locator(`#board .tile[data-key="${tileKey}"] .tname`).click();
-  await page.waitForFunction(tileKey=>{const p=heroPos('Aldric');return key(p.x,p.y)===tileKey},tileKey);
+  await page.waitForFunction(tileKey=>{const p=heroPos('Aldric');return key(p.x,p.y)===tileKey},tileKey,{timeout:20000});
   await settleMaelstromArrival(page);
- };
- await exploreMaelstrom(page,'L185','N');
- await exploreMaelstrom(page,'L186','W');
+ });
+ const exploreRoute=(id,dir)=>soloRouteStep(page,'Q055 Explore '+id+' '+dir,()=>exploreMaelstrom(page,id,dir));
+ await exploreRoute('L185','N');
+ await exploreRoute('L186','W');
  await endRound(2);
  await moveTo('-1,0');
- await exploreMaelstrom(page,'L187','N');
+ await exploreRoute('L187','N');
  await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({pool:['L180','L189'],
   release:{round:2,routeIds:['L185','L186','L187']}});
  await endRound(3);
- await exploreMaelstrom(page,'L189','S');
+ await exploreRoute('L189','S');
  await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({enemies:[{id:'E102',hp:18,location:'L189'},{id:'E104',hp:19,location:'L189'}],storm:1});
  await moveTo('-1,1');
  const before=await page.evaluate(()=>({guards:g.campaign.c56Quest.flags.q055Guards,rep:g.campaign.factionReputation3342?.tidewardens||0}));
@@ -3604,8 +3629,10 @@ test('Quest transition: Q056 solo clears and restores the Beacon, then starts Q0
  await page.waitForFunction(()=>pLoc?.id==='L188');
  await page.locator('#placements').getByRole('button',{name:/^Place N ·/}).first().click();
  await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toMatchObject({enemies:[{id:'E103',hp:22,location:'L188'}]});
- await page.locator('#board .tile[data-key="0,-1"] .tname').click();
- await page.waitForFunction(()=>heroPos('Aldric').y===-1);
+ await soloRouteStep(page,'Q056 move into the revealed Beacon Vault',async()=>{
+  await page.locator('#board .tile[data-key="0,-1"] .tname').click();
+  await page.waitForFunction(()=>{const pos=heroPos('Aldric');return pos.x===0&&pos.y===-1},null,{timeout:20000});
+ });
  await soloBeaconTurn(page);
  const vault=beaconSegment(page,'L188#0');
  await expect(vault).toBeDisabled();
