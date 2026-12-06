@@ -48,19 +48,36 @@ function legacySpiderlingAttack(g,enemyId,witness){
  return {hitId,heroKey,enemyKey};
 }
 
-function play(g,enemyId,cardUid,legacy){
- const target=legacy===undefined?indexedEnemy(g,enemyId):legacySpiderlingAttack(g,enemyId,legacy);
- if(!target)return {error:'Brace requires the original living Enemy in this room.'};
+function bracePaymentError(g,cardUid){
  const unit=Status.body(g,hero);
- if(!Healing.alive(g,hero)||Status.actionError(unit,{duringTurn:false}))return {error:'Aldric cannot play Brace right now.'};
+ if(!Healing.alive(g,hero)||Status.actionError(unit,{duringTurn:false}))return 'Aldric cannot play Brace right now.';
  const actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
- if(!points(actions)||!points(attackOnly)||actions-attackOnly<2)return {error:'Brace requires two saved general Actions.'};
+ if(!points(actions)||!points(attackOnly)||actions-attackOnly<2)return 'Brace requires two saved general Actions.';
  const held=(Array.isArray(g.heroHand)?g.heroHand:[]).filter(card=>card?.uid===cardUid);
  const card=held[0];
  // Older saves preserve the physical card ID and UID without its printed metadata.
  if(!identifier(cardUid)||held.length!==1||card.id!==cardId||(card.cost??2)!==2||(card.speed??'Reaction')!=='Reaction')
-  return {error:'Aldric must hold the exact Brace card for this reaction.'};
+  return 'Aldric must hold the exact Brace card for this reaction.';
+ return null;
+}
+
+function play(g,enemyId,cardUid,legacy){
+ const target=legacy===undefined?indexedEnemy(g,enemyId):legacySpiderlingAttack(g,enemyId,legacy);
+ if(!target)return {error:'Brace requires the original living Enemy in this room.'};
+ const error=bracePaymentError(g,cardUid);
+ if(error)return {error};
  return {enemyId,cardUid,enemyName:target.printed?.name??'Spiderling',...(legacy!==undefined?{legacyBrace1061:target}:{})};
+}
+
+function playBallista(g,enemyId,cardUid,witness,redirect){
+ const shot=World.q010BallistaShot(g,witness?.index);
+ if(!shot||enemyId!==shot.sourceId||witness.hitId!==shot.hitId||
+    (redirect?redirect.hero!==hero||redirect.victim!==shot.victim||redirect.sourceId!==shot.sourceId:shot.victim!==hero)||
+    !points(witness.die)||witness.die<1||witness.die>6||!points(witness.armor)||
+    World.heroEffects(g,hero,'suppressDefense').length)return {error:'Brace requires the current Fortress Ballista Attack on Aldric.'};
+ const error=bracePaymentError(g,cardUid);
+ if(error)return {error};
+ return {enemyId,cardUid,enemyName:`Fortress Gate Ballista ${shot.index+1}`,q010BallistaBrace1061:{hitId:shot.hitId}};
 }
 
 function immediatePlay(g,played,source){
@@ -107,6 +124,7 @@ function shieldDiscardError(game,cardUids){
 }
 
 function counter(g,played,hit){
+ if(played?.q010BallistaBrace1061)return {error:'A Fortress Ballista is outside Brace’s ordinary Basic Attack targets.'};
  const legacy=played?.legacyBrace1061;
  const target=legacy?World.find(g,played.enemyId,false):indexedEnemy(g,played?.enemyId);
  if(!target||!identifier(played.cardUid))return {error:'This counterattack needs its current Brace and original Enemy.'};
@@ -405,4 +423,4 @@ function settleArcaneBallista(g,approved,current,strike,options){
   ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:targetId,hpBefore:strike.enemyHpBefore}}:{})};
 }
 
-module.exports={play,immediatePlay,raiseShield,shieldDiscardError,counter,canReckless,settle};
+module.exports={play,playBallista,immediatePlay,raiseShield,shieldDiscardError,counter,canReckless,settle};

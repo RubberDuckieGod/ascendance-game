@@ -261,6 +261,46 @@ for(const mode of ['accepted','exactly two damage','lethal','out of range','decl
  assert.deepEqual(g.heroDiscard,[card]);
 });
 
+test('Q010 Brace protects Aldric against one of two real ranged Ballista Attacks',async()=>{
+ const g=game(),card={id:'H001-010',uid:'q010-ballista-brace',name:'Brace',speed:'Reaction',cost:2};
+ Object.assign(g,{partyHeroes:['Aldric'],heroHand:[card],heroDiscard:[],reactionsUsed:0,actions:3,hp:12,
+  conditions:[],hero:{x:1,y:0},phase:'World Phase'});
+ g.tiles['0,0'].id='L020';
+ Object.assign(g.campaign,{currentQuest:'Q010',questStatus:{Q010:'Available'},
+  genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,8],gateHp:12,gateDefense:4}}});
+ assert.equal(W.q010BallistaShot(g,0).distance,1);
+ const objective={tileKey:'0,0',targetId:'ballista-1'};
+ assert.match(W.q010AttackFortress(g,'Aldric',objective).error,/active Hero turn/);
+ assert.match(W.q010AttackFortress({...g,phase:'Hero Phase',activeHero:'Aldric'},'Aldric',objective).error,/Go to the revealed Goblin Fortress Gate/);
+ const {c,damage}=context(g),elements=new Map(),attackWindows=[];
+ c.Math.random=()=>0.95;
+ Object.assign(c,{ascEnemyWorld1074:W,ascEnemyAbilities1074:W.A,ascEnemyBehavior1074:W.B,ascEnemyCatalog1074:W.C,
+  heroArmorValue:()=>3,aldricArmor:()=>3,heroCurrentHp:()=>g.hp,findHandCard:name=>g.heroHand.find(row=>row.name===name),
+  questTileEntry:()=>({t:g.tiles['0,0'],x:0,y:0}),q3231:()=>g.campaign.genericQuest,
+  heroCandidates:()=>[{id:'Aldric',x:1,y:0}],Q010_STATS_3231:{ballistaAttack:4,ballistaRange:3},
+  discardHeroCard:used=>{g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
+  confirm:prompt=>{attackWindows.push(prompt);return false},
+  $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
+ });
+ c.document.readyState='loading';
+ const index=source('index.html'),reaction=index.indexOf('async function reactionWindow('),
+  start=index.indexOf('async function q010BallistaFire3231(');
+ vm.runInContext(index.slice(reaction,index.indexOf('function allyProtectionWindow(',reaction))+
+  index.slice(start,index.indexOf('const _genericQuestEndWorldPhase3231=',start)),c);
+ vm.runInContext(source('enemy-runtime-v1074.js'),c);
+ const resolution=c.q010BallistaFire3231();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(elements.get('#useReaction')?.textContent,'Use Brace — 2 Actions');
+ assert.match(elements.get('#reactionText').innerHTML,/Fortress Gate Ballista 1.*attacking Aldric/);
+ elements.get('#useReaction').onclick();
+ await resolution;
+ assert.deepEqual(damage,[{hero:'Aldric',damage:4},{hero:'Aldric',damage:7}]);
+ assert.equal(g.hp,1);assert.equal(g.actions,1);assert.equal(c.heroArmorValue('Aldric'),3);
+ assert.deepEqual(g.heroHand,[]);assert.deepEqual(g.heroDiscard,[card]);
+ assert.deepEqual(g.campaign.genericQuest.counters.ballistas,[8,8]);
+ assert.deepEqual(attackWindows,[]);
+});
+
 test('Q052 pressure can pass concealed Heroes, while a visible Hero or Bone Servant blocks pursuit',()=>{
  for(const blocker of ['concealed','visible','bone']){
   const g=game(),en={enemyId:'E090',name:'Drowned Corsair',hp:8,move:1,range:0};

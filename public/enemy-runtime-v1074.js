@@ -1203,6 +1203,13 @@ async function q010BallistaRedirect1061(game,index,victim,die,armor){
  }
  return null;
 }
+function q010BallistaBrace1061(game,index,die,armor,applyDamage){
+ const attack=4,damage=Math.max(1,die+attack-armor),shot=W.q010BallistaShot(game,index);
+ if(!shot)return applyDamage(damage,armor);
+ const source={name:`Fortress Gate Ballista ${index+1}`,roomEnemyId3301:shot.sourceId};
+ return scriptedAldricDefense1061(source,die,damage,{armor,attack,applyDamage,
+  q010Ballista:{index,hitId:shot.hitId,die,armor}});
+}
 async function resolveFinalObjectiveAttack(en,effect){
  const game=G(),row=W.find(game,en,false),receipt=W.finalObjectiveAttackReceipt(game),spec=W.finalObjectiveAttackSpec(game);
  if(!spec||!receipt||row?.key!==effect.key||effect.key!==(receipt.result.attackTileKey||receipt.result.tileKey)||
@@ -2330,10 +2337,11 @@ async function aldricDefense(en,die,damage,calculation){
  if(S.actionError(game,{duringTurn:false})||suppressed('Aldric'))return null;
  const held=id=>game.heroHand.find(card=>card.id===id&&!pendingAldricDefenses1061.has(card));
  const brace=!calculation.shieldOnly&&generalActions>=2?held('H001-010'):null;
- const shield=generalActions>=1?held('H001-007'):null;
+ const ballista=calculation.q010Ballista;
+ const shield=!ballista&&generalActions>=1?held('H001-007'):null;
  const defense={...calculation,shieldCard:shield??null,braceCard:brace??null,deferRaiseShield:true,deferBrace:true};
  if(!brace&&!shield){
-  if(calculation.shieldOnly||calculation.legacySpiderling&&boundObjectiveRoom())return null;
+  if(calculation.shieldOnly||ballista||calculation.legacySpiderling&&boundObjectiveRoom())return null;
   return reactionWindow(en,die,damage,defense);
  }
  if(!boundObjectiveRoom()){
@@ -2356,7 +2364,7 @@ async function aldricDefense(en,die,damage,calculation){
   hitId:enemyHitId1061(en,turn),heroKey:W.key(S.position(game,'Aldric')),enemyKey:W.find(game,en)?.key,
   ...(commander?{command:order.proof}:sourceRoute?.token===equipmentPhaseId()?{route:sourceRoute.keys}:{})}:null;
  const answer=await roomBraceChoice(en,'play',{cardUid:brace?.uid,shieldUid:shield?.uid,generalActions,damage,
-  ...(attack?{attack}:{}),...(hit?{immediate:hit}:{}),...(legacy?{legacyBrace1061:legacy}:{})});
+  ...(attack?{attack}:{}),...(hit?{immediate:hit}:{}),...(legacy?{legacyBrace1061:legacy}:{}),...(ballista?{q010BallistaBrace1061:ballista}:{})});
  if(!['brace','raise-shield'].includes(answer.optionId))return null;
  const pick=answer.optionId==='brace'?{card:brace,name:'Brace',cost:2,bonus:3,room:true}:{card:shield,name:'Raise Shield',cost:1,bonus:2};
  if(hit)pick.hitId=hit.hitId;
@@ -2374,15 +2382,15 @@ function finishAldricDefense1061(pick){
  discardHeroCard(pick.card);
  log(`REACTION: Aldric discards ${pick.name} after it resolves.`);
 }
-async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage,armorWithBonus=bonus=>armor+bonus,legacySpiderling=false}){
+async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage,armorWithBonus=bonus=>armor+bonus,legacySpiderling=false,q010Ballista}){
  const game=G();
- const reaction=await aldricDefense(en,die,damage,{armor,attack,legacySpiderling});
+ const reaction=await aldricDefense(en,die,damage,{armor,attack,legacySpiderling,q010Ballista});
  try{
   if(G()!==game)return null;
   const effectiveArmor=reaction?armorWithBonus(num(reaction.bonus)):armor,before=heroCurrentHp('Aldric');
   applyDamage(reaction?Math.max(1,die+attack-effectiveArmor):damage,effectiveArmor);
   const after=heroCurrentHp('Aldric'),dealt=Math.max(0,before-after);
-  if(reaction?.name==='Brace'&&dealt>2&&G()===game)await braceCounter(en,reaction,before,after);
+  if(!q010Ballista&&reaction?.name==='Brace'&&dealt>2&&G()===game)await braceCounter(en,reaction,before,after);
   return {armor:effectiveArmor,damage:dealt};
  }finally{
   if(G()===game)finishAldricDefense1061(reaction);
@@ -4633,7 +4641,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,q010BallistaRedirect1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,q010BallistaRedirect1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
