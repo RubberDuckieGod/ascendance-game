@@ -2641,7 +2641,7 @@ function planTwinfangPrecisionPrimary1061(game,cmd,hero,receipt){
  const redirect=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(game,target.en),attack).redirectUid;
  const actual=redirect?enemyWorld1074.find(game,redirect,false)?.en:target.en;
  if(!actual?.roomEnemyId3301||event.enemyId!==actual.roomEnemyId3301)return fail;
- return {receiptId:receipt.id,cardUid:card.uid,eventId:attack.eventId,enemyId:event.enemyId};
+ return {receiptId:receipt.id,cardUid:card.uid,eventId:attack.eventId,enemyId:event.enemyId,event};
 }
 function planPrecisionTwinStrike1061(game,cmd,hero){
  const requested=cmd.weaponAttack33621?.acceptTwinfangPrecision1061,pending=twinfangFlurry1061.precisionOffer(game,hero);
@@ -2659,7 +2659,7 @@ function planPrecisionTwinStrike1061(game,cmd,hero){
  if(redirect&&enemyWorld1074.find(game,redirect,false)?.en!==target.en)return fail;
  return {pending,event:{enemyId:pending.enemyId,beforeState:clone3301(target.en.enemyState1074||{}),attack}};
 }
-function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEntry,localStrike,precisionTwin}={}){
+function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEntry,localStrike,precisionTwin,precisionPrimary}={}){
 
  const events=cmd.enemyEvents1074||[],changes=Array.isArray(cmd.changes)?cmd.changes:[];
  if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy damage receipts.'};
@@ -2815,6 +2815,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   statusRules33627.breakConcealment(body);
  }
  let resolvedVolatileAttack1061=false,overloadAttackCardId1061=null;
+ let precisionPrimaryHit;
  let sacrificialAttack1061=false;
  const stormwovenReprisals=[],reprisalDefeats=new Map(),resolvedHits=new Set(),bowPaidCards=new Set(),maulPaidCards=new Set(),etchedPaidCards=new Set(),etchedHits=new Map(),twinfangHits=new Map();
  const emberEquipmentPrimaryHits1061=new Map();
@@ -3507,7 +3508,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
     recordDeepWoundsRoll1061:(kind,value)=>{usedDeepWoundsRolls[kind]=value},
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
-  if(result.error===enemyWorld1074.wargHunterSlowReload)return {error:result.error};
+  if(result.error&&(ev===precisionPrimary?.event||result.error===enemyWorld1074.wargHunterSlowReload))return {error:result.error};
   if(firstTwinfangHit){
    delete twinfangPaid.twinfangBasic1061;
    twinfangFlurry1061.arm(trial,hero,{firstEventId:firstTwinfangHit.eventId,secondEventId:eventId,enemyId:id});
@@ -3729,7 +3730,10 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    verifiedAttackers.add(hero);
    shieldChargePlayed={cardUid:card.uid,attackEventId:eventId,...(charge.enemyId?{enemyId:charge.enemyId,fromKey:charge.fromKey}:{})};
   }
-  applied.push({enemyId:id,hpBefore:hp,hpAfter:Number(q.enemy.hp),tileBefore:q.tileKey,tileAfter:enemyMap3301(trial).get(id)?.tileKey||q.tileKey,removed:Number(q.enemy.hp)<=0});
+  const damageReceipt={enemyId:id,hpBefore:hp,hpAfter:Number(q.enemy.hp),tileBefore:q.tileKey,
+   tileAfter:enemyMap3301(trial).get(id)?.tileKey||q.tileKey,removed:Number(q.enemy.hp)<=0};
+  applied.push(damageReceipt);
+  if(ev===precisionPrimary?.event)precisionPrimaryHit={...damageReceipt,eventId};
  }
  if(duelistTempo){
   if(duelistTempo.selected.size!==duelistTempo.hits.length)return {error:duelistTempoError1061};
@@ -3875,7 +3879,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   return next;
  });
  for(const id of covered)if(!clean.some(c=>String(c?.enemyId||'')===id))clean.push({enemyId:id,hpDelta:0,remove:Number(after.get(id)?.enemy.hp)<=0});
- return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,arcLightningChanged1061,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
+ return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,precisionPrimaryHit,arcLightningChanged1061,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
   livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,arcaneMissile1061,corpseExplosion,graveBurst,mordrenSpell,sacrificialAttack1061,
   militiaSpearChanged:!isDeepStrictEqual(g[enemyWorld1074.militiaSpearField],trial[enemyWorld1074.militiaSpearField]),
   closeGuardChanged:!isDeepStrictEqual(g[enemyWorld1074.closeGuardField],trial[enemyWorld1074.closeGuardField]),
@@ -13760,7 +13764,7 @@ wss.on('connection',ws=>{
     combatInput.divineBlessing_Aldric=0;
    }
    const enemyProof1074=prepareEnemyCombat1074(combatInput,cmd,hero,{
-    localStrike,precisionTwin,
+    localStrike,precisionTwin,precisionPrimary:twinfangPrecision,
     finale:finaleTarget?{id:finale.id,enemyId:finaleTarget.actual.id}:null,
     rotCloudChoice:rotCloudCombat?(trial,effect,damage)=>roomRotCloudDamage1061(r,trial,effect,damage):null,
     shieldChargeEntry:shieldChargeCombat?(trial,enemy,entry)=>stageShieldChargeCommandTheFallen1061(r,trial,enemy,entry):null});
@@ -13965,8 +13969,7 @@ wss.on('connection',ws=>{
      r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
      g.resourceAuthority3310={...r.latestState.resourceAuthority3310};
     }
-    if(twinfangPrecision)twinfangPrecisionOffer=twinfangFlurry1061.armPrecision(g,hero,twinfangPrecision,
-     result.applied.find(hit=>hit.enemyId===twinfangPrecision.enemyId));
+    if(twinfangPrecision)twinfangPrecisionOffer=twinfangFlurry1061.armPrecision(g,hero,twinfangPrecision,enemyProof1074.precisionPrimaryHit);
     t.pendingByHero[hero]=!!twinfangPrecisionOffer||healingSummons33627.hasPending(g,hero)||!!r.explorePending3305?.[hero];
     t.seq++;applyTurnAuthorityToGame3300(r);result.changed=true;r.revision=Number(r.revision||0)+1;
    }

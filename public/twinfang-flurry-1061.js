@@ -65,7 +65,7 @@
  function armPrecision(game,hero,{receiptId,cardUid,eventId,enemyId},hit){
   const activation=Q().activation(game,hero)?.start,weapon=copyId(game,hero),from=location(game,hero);
   if(!activation||!weapon||!receiptId||!eventId||!enemyId||used(game,hero)||!paidPrecision(game,hero,cardUid)||
-     hit?.enemyId!==enemyId||hit.hpAfter<=0||hit.hpBefore<=hit.hpAfter||hit.tileAfter!==from)return null;
+     hit?.eventId!==eventId||hit.enemyId!==enemyId||hit.hpAfter<=0||hit.tileAfter!==from)return null;
   const store=W().state(game),entries=store[precisionField]??={};
   if(entries[hero]?.activation===activation&&!entries[hero].declineCommand)return null;
   entries[hero]={receiptId,cardUid,eventId,enemyId,activation,weapon,from,round:game.round,actions:Number(S().body(game,hero).actions)};

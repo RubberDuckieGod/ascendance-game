@@ -23301,15 +23301,17 @@ for(const mode of ['movement','Stay','blocked'])test(`EQ108 hosted ordinary Atta
  assert.equal(shared[roomRule.proofField],undefined);
 });
 
-for(const route of ['same Location','far target','lethal hit','ordinary card','accept','second deals 0'])test(
+for(const route of ['same Location','far target','lethal hit','ordinary card','accept','second deals 0','Ethereal Form prevents the first hit'])test(
  `EQ041 saves the primary Precision Bolt before any Twin Strike (${route})`,async t=>{
  const R=require('../public/healing-summons-rules-33627.js'),F=require('../public/twinfang-flurry-1061.js');
  const hero='Mira',card={id:'H010-001',name:'Precision Bolt',uid:'paid-twinfang-precision-bolt',cost:1,category:'Attack',speed:'Action',
   range:'Within 3 Connections',traits:'Engineering; Artificer'};
  const lethal=route==='lethal hit',far=route==='far target',optIn=route!=='ordinary card';
- const zeroSecond=route==='second deals 0',accept=route==='accept'||zeroSecond,hasOffer=route==='same Location'||accept;
- const firstDamage=zeroSecond?1:3,enemyHpAfterFirst=lethal?0:6-firstDamage;
- const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:lethal?3:6,max:6,armor:zeroSecond?30:0},setup(game,enemy){
+ const zeroSecond=route==='second deals 0',preventedFirst=route==='Ethereal Form prevents the first hit';
+ const accept=route==='accept'||zeroSecond||preventedFirst,hasOffer=route==='same Location'||accept;
+ const firstDamage=zeroSecond?1:3,enemyHp=lethal||preventedFirst?3:6;
+ const enemyHpAfterFirst=lethal?0:preventedFirst?enemyHp:enemyHp-firstDamage;
+ const {a,b,name}=await room(preventedFirst?'E031':'E001',{owner:hero,peer:'Aldric',enemy:{hp:enemyHp,max:enemyHp,armor:zeroSecond?30:0},setup(game,enemy){
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;game.equipped[hero]={Weapon:'EQ041',Accessory:[]};
   game.heroRuntimeStates={[hero]:{hp:10,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[],hand:[card],discard:[]}};
@@ -23338,6 +23340,11 @@ for(const route of ['same Location','far target','lethal hit','ordinary card','a
  assert.equal(F.precisionOffer(paid,hero),null);
  const primary=damagePacket(paid,firstDamage,{attackerId:hero,attackerKind:'hero',isAttack:true,ranged:true,melee:false,
   equipmentCard1061:card.id,equipmentCardUid1061:card.uid},enemyId);
+ if(preventedFirst){
+  assert.equal(primary.event.incoming,3);
+  assert.equal(primary.event.afterDamage,0);
+  assert.equal(one(primary.trial).enemyState1074.receipts.EtherealForm,'1');
+ }
  const request={id:'exact-precision-primary',weaponAttack33621:{grandInventionId:receipt.id,
   ...(optIn?{twinfangPrecisionBolt1061:{cardUid:card.uid}}:{})},changes:[],enemyEvents1074:[primary.event]};
  const use=(client,data=request)=>client.rpc('COMBAT_COMMAND','',data);
@@ -23369,6 +23376,7 @@ for(const route of ['same Location','far target','lethal hit','ordinary card','a
  assert.equal(unit.actions,initial.heroRuntimeStates[hero].actions-1);
  assert.deepEqual(unit.discard.map(row=>row.uid),[card.uid]);
  assert.equal(one(saved)?.hp??0,enemyHpAfterFirst);
+ if(preventedFirst)assert.equal(one(saved).enemyState1074.receipts.EtherealForm,'1');
  const offer=F.precisionOffer(saved,hero);
  if(!hasOffer){
   assert.equal(offer,null);
@@ -23426,7 +23434,8 @@ for(const route of ['same Location','far target','lethal hit','ordinary card','a
   assert.equal(moved.heroRuntimeStates[hero].x,1);
   assert.equal(moved.heroRuntimeStates[hero].actions,0);
   assert.equal(F.offer(moved,hero),null);
-  t.diagnostic(JSON.stringify({primary:primary.eventId,second:flurry.secondEventId,before:enemyHpAfterFirst,after:afterStrike,move:move.data.result.cost}));
+  t.diagnostic(JSON.stringify({primary:primary.eventId,primaryDamage:primary.event.afterDamage,second:flurry.secondEventId,
+   before:enemyHpAfterFirst,after:afterStrike,move:move.data.result.cost}));
   return;
  }
  const differentAttack=await resumed.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[]});

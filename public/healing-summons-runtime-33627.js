@@ -502,7 +502,7 @@ function resolveGrandAttack(h,receipt){
  const finish=(deferredDefeat=false)=>{
   if(remote()){
    const events=g.pendingEnemyEvents1074||[],first=events.length===1&&events[0];
-   const livingTwin=localTwin&&first?.attack?.equipmentCard1061===receipt.card.id&&first.afterDamage>0&&
+   const livingTwin=localTwin&&first?.attack?.isAttack===true&&first.attack.equipmentCard1061===receipt.card.id&&
     W.find(g,first.enemyId,false)?.key===W.key(heroPos(h));
    g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,grandInventionId:receipt.id,
     ...(livingTwin?{twinfangPrecisionBolt1061:{cardUid:receipt.card.uid}}:{})};

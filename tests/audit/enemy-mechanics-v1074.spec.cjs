@@ -13031,11 +13031,12 @@ for(const {multi,choice} of [{multi:false,choice:'Forest Path'},{multi:true,choi
  });
 }
 
-for(const accept of [false,true])test(`EQ041 hosted Mira can ${accept?'take':'decline'} the saved Precision Bolt Twin Strike after rejoin`,async({browser},info)=>{
- const hero='Mira',cardId='H010-001';
+for(const {accept,prevented=false} of [{accept:false},{accept:true},{accept:true,prevented:true}])test(
+ `EQ041 hosted Mira can ${accept?'take':'decline'} the saved Precision Bolt Twin Strike after rejoin${prevented?' with Ethereal Form prevention':''}`,async({browser},info)=>{
+ const hero='Mira',cardId='H010-001',targetHp=prevented?3:8;
  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1},
   equipped:{[hero]:{Weapon:'EQ041'}},cards:{[hero]:[cardId]},enemies:[
-   {id:'E001',key:'0,0',patch:{name:'Chosen Bolt Raider',hp:8,max:8,armor:0}},
+   {id:prevented?'E031':'E001',key:'0,0',patch:{name:'Chosen Bolt Raider',hp:targetHp,max:targetHp,armor:0}},
    {id:'E001',key:'1,0',patch:{name:'Distant Bolt Raider',hp:24,max:24,armor:0}},
   ]},true);
  const [owner,peer]=room.pages,dialogs=[],wire=[];
@@ -13052,8 +13053,15 @@ for(const accept of [false,true])test(`EQ041 hosted Mira can ${accept?'take':'de
  const commands=page=>page.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message));
  const saved=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
  try{
-  expect(await read(owner)).toMatchObject({actions:1,turn:hero,paid:null,discard:[],offer:null,flurry:null,origin:[8],distant:[24]});
-  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Precision Bolt\b/}).first().click();
+  const before=await read(owner),card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Precision Bolt\b/}).first();
+  expect(before).toMatchObject({actions:1,turn:hero,paid:null,discard:[],offer:null,flurry:null,origin:[targetHp],distant:[24]});
+  if(prevented){
+   await card.click();
+   await owner.getByRole('dialog',{name:'Precision Bolt: choose an Enemy',exact:true}).getByRole('button',{name:'Cancel',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+   await expect(twin).toHaveCount(0);
+  }
+  await card.click();
   await chooseAttackTarget(owner,'Precision Bolt: choose an Enemy','Chosen Bolt Raider');
   await expect(twin).toBeEnabled();
   await expect(decline).toBeEnabled();
@@ -13066,9 +13074,13 @@ for(const accept of [false,true])test(`EQ041 hosted Mira can ${accept?'take':'de
   wire.push(first);
   expect(pending).toMatchObject({actions:0,turn:hero,paid:null,discard:[pending.offer.cardUid],flurry:null,
    offer:{eventId:hit.attack.eventId,enemyId:hit.enemyId,receiptId:first.data.weaponAttack33621.grandInventionId},
-   origin:[8-hit.afterDamage],distant:[24]});
+   origin:[targetHp-hit.afterDamage],distant:[24]});
   expect(pending.origin[0]).toBeGreaterThan(0);
-  expect(pending.origin[0]).toBeLessThan(8);
+  if(prevented){
+   expect(hit.incoming).toBeGreaterThan(0);
+   expect(hit.afterDamage).toBe(0);
+   expect(saved().tiles['0,0'].enemies[0].enemyState1074.receipts.EtherealForm).toBe('1');
+  }else expect(pending.origin[0]).toBeLessThan(targetHp);
   await expect.poll(()=>read(peer)).toEqual(pending);
   expect(saved().enemyRules1074.twinfangPrecisionBolt1061.Mira).toEqual(pending.offer);
   await reload(room,0,{claimTurn:false});
