@@ -4020,6 +4020,59 @@ for(const spec of [
 
 const additionalStonebrookStock=require('./stonebrook-consumable-proof-data.cjs').map(spec=>({...spec,result:spec.output,
  time:spec.craftTime,materials:spec.materials.map(([id,,quantity])=>[id,quantity]),singleSupplied:true}));
+test('CR147 reworks the same physical Fine Silk at the Loom across hosted rollback and rejoin',{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-fine-silk-room-')),players=[];
+ let host;
+ try{
+  const game=silverIngotFixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
+  const materials=[['LT106',1],['LT054',1]];
+  const original=item('LT106',1);
+  game.inventory.Aldric=[original,item('LT054',1)];game.lootDeck=['LT015'];
+  game.campaign.professionMastery3280={Blacksmithing:2};
+  assert.deepEqual(legacy.recipe('CR147').materials.map(({id,qty})=>[id,qty]),materials);
+  const {profession,tier,tool,actions,gold,resultId}=legacy.recipe('CR147');
+  assert.deepEqual([profession,tier,tool,actions,gold,resultId],['Tailoring','II','Loom',2,10,'LT106']);
+  for(const [alter,reason] of [
+   [trial=>{trial.campaign.facilityChanges={L000:{disabled:['Loom']}};},/Requires Loom/],
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing=1;},/Blacksmithing Tier II/],
+   [trial=>{trial.inventory.Aldric.shift();},/Missing Fine Silk/],
+  ]){
+   const trial=structuredClone(game);alter(trial);const before=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR147').error,reason);
+   assert.deepEqual(trial,before);
+  }
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=(await peer.state()).data.game;
+  const craft={id:'rework-fine-silk',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR147',token:legacy.token(before)};
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(craft)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await owner.command(craft);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,10);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),materials);
+  const savedByPeer=(await peer.state()).data.game;
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',owner.token);players.push(resumed);
+  assert.equal((await resumed.command(craft)).data.duplicate,true);
+  for(const settled of [savedByPeer,(await resumed.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   assert.equal(settled.gold,before.gold-10);
+   assert.equal(settled.actions,before.actions);
+   assert.deepEqual(settled.inventory.Aldric,[original]);
+   assert.deepEqual(settled.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(settled.lootDeck,before.lootDeck);
+   assert.deepEqual(settled.lootDiscard,[...before.lootDiscard,'LT054']);
+  }
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
 for(const spec of [
  ...additionalStonebrookStock,
  {id:'CR074',result:'LT014',copies:2,tool:'Alchemy Kit',profession:'Alchemy',mastery:2,tier:'II',time:2,gold:10,
