@@ -6,7 +6,7 @@ if(!R)return;
 let pending=false,finaleInFlight=null,finaleAttackActive=false;
 const entryInFlight=new Set();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
-const moveCardChoicePending=h=>R.passiveChoices(g,h).some(choice=>['moveCardBenefit','hitAndRunMove'].includes(choice.type));
+const moveCardChoicePending=h=>R.passiveChoices(g,h).some(choice=>choice.type==='moveCardBenefit'||R.isLyraStrikeMove1061(choice));
 const creditKill=(...args)=>(window.recordKill32521||window.creditKill3259)?.(...args);
 function permitted(h){
  if(!g||h!==controlledHero()||!R.alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||pLoc||pSearch||pEnc||!mpCanControl(h))return false;
@@ -141,10 +141,10 @@ async function resolvePassives(h){
    const benefit=R.CARDS[q.card.id].benefit;
    args.mode=choose([benefit,'draw'],`${q.label} — choose one`,mode=>mode==='armor'?'+1 Armor until the start of your next turn':mode==='stealth'?'Gain Stealth':'Draw 1 card',true);
    if(!args.mode)return false;
-  }else if(q.type==='hitAndRunMove'){
+  }else if(R.isLyraStrikeMove1061(q)){
    if(g.healingEntries33627?.[h]||!permitted(h))return false;
-   const moves=R.hitAndRunMoves1061(g);
-   const move=choose(moves,'Hit and Run: choose a connected revealed Location (Cancel stays)',
+   const moves=R.lyraStrikeMoves1061(g);
+   const move=choose(moves,`${q.label}: choose a connected revealed Location (Cancel stays)`,
     row=>row.t.name+(row.cost?` · ${row.cost} extra Action${row.cost===1?'':'s'}`:''),true);
    args.tileKey=move?.key??null;
    if(move){args.entryChoices=cardMoveEntryChoices(h,move.key);if(!args.entryChoices)return false}
@@ -158,7 +158,7 @@ async function resolvePassives(h){
    args.targetHero=choose(targets,`${q.label}: choose the Hero to benefit`,heroDisplayName,true);if(!args.targetHero){if(q.type==='livingArrowBloom')return false;args.accept=false}else if(q.type==='totemAid'){args.mode=choose(['heal','draw'],`${q.label}: choose the benefit`,x=>x==='heal'?'Recover 1 Health':'Draw 1 card',true);if(!args.mode)args.accept=false}
   }
   const out=await globalThis.ascMechanics33621.command('RESOLVE_HEAL_PASSIVE',args,h);if(out?.error)return false;
-  if(q.type==='hitAndRunMove'&&out?.moved?.includes(h)&&!remote()){
+  if(R.isLyraStrikeMove1061(q)&&out?.moved?.includes(h)&&!remote()){
    const {fromKey,toKey}=out.enemyEntries1074[0];
    const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number);
    window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});

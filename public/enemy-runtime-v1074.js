@@ -78,7 +78,7 @@ const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
 const paidLocalStrikeClaims1061={
  'H001-003':'defensiveSlash1061','H001-004':'pommelStrike1061',
  'H002-001':'quickStrikeCard1061','H002-003':'exposeWeaknessCard1061','H002-006':'throwingKnifeCard1061',
- 'H002-016':'hitAndRunCard1061',
+ 'H002-005':'shadowAmbushCard1061','H002-016':'hitAndRunCard1061','H002-020':'deathFromShadowsCard1061',
 };
 let aldricDefeatPayment1061=null;
 let paidLocalStrikePending1061=null;
@@ -2163,6 +2163,10 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
   if(choices.length)answer=promptChoice({hero,prompt:`Spiked Shield — Brutal Counter: Push ${en.name}?`,options:[{id:'decline',label:'Decline Push'},...choices]});
  }
  if(G()!==game)return;
+ if(answer?.sunderingBlow){
+  W.rememberSteelDamage(game,answer);
+  if(answer.sunderingBlow.applied)log(`Steel Battle Axe — Sundering Blow: ${en.name} suffers −1 Armor for the rest of this encounter.`);
+ }
  if(answer?.reward?.used)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0){q001AfterEnemyDefeat();return}
  if(answer?.optionId&&answer.optionId!=='decline'&&W.key(S.position(game,hero))===W.find(game,en)?.key&&forceEnemy(en,answer.optionId,hero)){
@@ -2614,6 +2618,7 @@ async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false}=
  if(!rules||G()!==game)return null;
  if(!boundObjectiveRoom()){
   const result=resolveArcaneWard1061(game,enemy,fromKey,toKey);
+  if(result?.killed)window.ascMechanicsRules33621?.resolveDeathPatience?.(game,toKey);
   if(result?.credited)window.ascHealingSummonsRules33627.divineResolve(game,rules.hero,enemy,{log});
   if(result?.killed)window.q001AfterEnemyDefeat?.();
   return result;
@@ -2636,8 +2641,10 @@ async function settleSnareEntry1061(game,enemy,route){
  const phaseTxnId=equipmentPhaseId();
  if(!online()||!phaseTxnId||G()!==game||enemy.hp!==0)return;
  const hit=window.ascSnare33622?.takeDefeat(enemy);
- const healing=window.ascHealingSummonsRules33627,hero=hit?.hero,gear=game.equipped?.[hero];
- if(!hit||hit.enemyId!==enemy.roomEnemyId3301||hit.tileKey!==route.at(-1)||
+ if(!hit||hit.enemyId!==enemy.roomEnemyId3301||hit.tileKey!==route.at(-1))return;
+ recordImmediatePatienceDefeat(enemy,hit.tileKey,hit.beforeHp,'Set Snare');
+ const healing=window.ascHealingSummonsRules33627,hero=hit.hero,gear=game.equipped?.[hero];
+ if(!hit.credited||
     !healing.morningstarTarget(enemy)||!healing.alive(game,hero)||
     (gear?.Weapon!=='EQ024'&&gear?.Offhand!=='EQ024')||S.has(S.body(game,hero),'Disarmed'))return;
  const receipt=await roomEquipmentDamage(hero,phaseTxnId,'snareDivineResolve1061',{

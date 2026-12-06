@@ -3030,3 +3030,72 @@ for(const scenario of [
  assert.deepEqual(restored.encDiscard.map(card=>card.id),ended.encDiscard.map(card=>card.id));
  assert.equal(restored.scoutPatrol1061?.entries[pending.encounterSerial33621]?.stage,row?.stage);
 });
+
+const supplyRouteMine={id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine']};
+for(const scenario of [
+ {site:inspiredSearchRoad,quest:'Q003',event:'WE001',rejoin:true},
+ {site:encampmentSearchSite,quest:'Q004',event:'WE002'},
+ {site:supplyRouteMine,quest:'Q009',event:'WE003'},
+ {site:caveSearchSite,quest:'Q009',event:'WE003',ineligible:true},
+])test(`SD093 paid Supply Route Search awards its independent supplies at ${scenario.site.name}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-supply-route-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-SUPPLY-ROUTE',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');
+  clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD093',site:scenario.site},scenario.quest,scenario.event);
+  g.encDeck=regionalEncounterCards.catalog(g).filter(card=>card.id==='EN001');g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD093']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  if(scenario.ineligible){
+   assert.equal(draw.data.result.noEligible,true);assert.equal(draw.data.result.pending,undefined);
+   const saved=read().game;
+   assert.equal(saved.gold,100);assert.equal(saved.tiles['0,0'].searchCount,0);
+   assert.deepEqual(saved.searchDeck.map(card=>card.id),['SD093']);
+   t.diagnostic(JSON.stringify({site:scenario.site.id,eligible:false,searches:0,gold:100,cardRetained:true}));
+   return;
+  }
+  assert.equal(draw.data.result.pending.card.id,'SD093');assert.equal(draw.data.turn.actions.Aldric,2);
+  const before=read(),command={id:'supply-route-gold-resolve'};
+  if(scenario.rejoin){
+   assert.equal((await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'supply-route-wrong-owner'})).type,'EXPLORATION_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),before);assert.equal((await peer.canonical()).data.game.gold,100);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const settled=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.deepEqual(settled.data.result.searchGoldReward,{cardId:'SD093',name:'Supply Route',gold:20,loot:[]});
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const assertState=state=>{
+   const {game}=state;
+   assert.equal(game.gold,120);assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(game.searchDeck.map(card=>card.id),['SD093']);assert.deepEqual(game.lootDeck,before.game.lootDeck);
+   assert.deepEqual(game.encDeck,before.game.encDeck);assert.deepEqual(game.encDiscard,before.game.encDiscard);
+   assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
+   const ledger=game.goldLedger1067.entries.filter(entry=>entry.cardId==='SD093');
+   assert.deepEqual(ledger.map(entry=>[entry.source,entry.cardId,entry.delta,entry.balance]),[['Search reward','SD093',20,120]]);
+  };
+  assertState(read());assertState((await peer.canonical()).data);
+  if(scenario.rejoin){
+   actor.close();peer.close();await stop(child);await open();assertState((await peer.canonical()).data);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+   assertState(read());
+  }
+  t.diagnostic(JSON.stringify({site:scenario.site.id,quest:scenario.quest,actions:[3,2],searches:1,gold:[100,120],
+   ledger:'SD093 Search reward',physicalSearchCardReturned:true,unchangedLootAndEncounters:true,duplicateIgnored:true,
+   ...(scenario.rejoin?{wrongOwnerRejected:true,rollback:true,rejoin:true}:{})}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

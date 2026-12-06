@@ -1071,14 +1071,15 @@ function shadowSignalDefeatDraw(heroName,wasExposed,dead){
  log(`Shadow Signal: ${heroName} is the first allied Hero this round to defeat an Exposed Enemy and draws 1 card.`);
 }
 function lyraAttackEnemy(e,label,bonus=0,source){
- // The server removes old concealment and grants any new Hit and Run Stealth in the same transaction.
- if(!source?.roomStrike||source.card?.id!=='H002-016')clearHiddenOnAttack('Lyra');
+ // These paid room strikes reveal and settle any new Stealth in the same transaction.
+ if(!source?.roomStrike||!window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(source.card?.id))clearHiddenOnAttack('Lyra');
  bonus+=legacyEquipmentAttackBonus('Lyra')+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Lyra',e)||0);
  if(!source?.roomStrike)triggerLyraOpportunist(e);
  if(source?.card?.id==='H002-006'){
   const from=g.tiles[key(g.lyra.x,g.lyra.y)],to=findE(e)?.t;
   bonus+=Number(hasCond(e,'Exposed'))+locationRangedAttackModifier(from,to,'Lyra').mod;
  }
+ if(source?.card?.id==='H002-020'&&hasCond(e,'Exposed'))bonus++;
  let divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;let exposed=hasCond(e,'Exposed'),av=lyraAttackValue()+bonus+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
  log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
  if(exposed)consumeExposed(e);
@@ -1140,11 +1141,12 @@ function chooseTwinBladesTargets(enemies){
 function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
- const paidBasic=c.id==='H002-001'||c.id==='H002-003'||c.id==='H002-006'||c.id==='H002-016';
+ const followUp=window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(c.id);
+ const paidBasic=!!followUp||['H002-001','H002-003','H002-006'].includes(c.id);
  const roomStrike=paidBasic&&mpMode==='remote'&&!!mpRoom;
  if(paidBasic){
   c=g.lyraHand.find(held=>held.id===c.id&&held.uid===c.uid);
-  if(!c||g.lyra.actions<1||roomStrike&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!=='Lyra'))return;
+  if(!c||g.lyra.actions<c.cost||roomStrike&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!=='Lyra'))return;
  }
  let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res;
  if(['Quick Strike','Backstab','Expose Weakness','Twin Blades','Shadow Ambush','Hit and Run','Death from the Shadows'].includes(c.name)){
@@ -1162,22 +1164,23 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    if(distinct){for(const en of targets)if(en.hp>0)lyraAttackEnemy(en,'Twin Blades')}
    else{e=targets[0];lyraAttackEnemy(e,'Twin Blades');if(e.hp>0)lyraAttackEnemy(e,'Twin Blades second Attack',-1)}
   }else{
-   e=c.id==='H002-016'?chooseEnemyAtTile({...t,enemies:livingEnemies(t).filter(enemy=>!ascStatusRules33627.isConcealed(enemy))},c.name):lyraEnemyHere(c.name);
+   if(followUp?.requiresStealth&&!lyraStealth())return;
+   e=followUp?chooseEnemyAtTile({...t,enemies:livingEnemies(t).filter(enemy=>!ascStatusRules33627.isConcealed(enemy))},c.name):lyraEnemyHere(c.name);
    if(!e||roomStrike&&!e.roomEnemyId3301)return;
-   if((c.name==='Shadow Ambush'||c.name==='Death from the Shadows')&&!lyraStealth())return;
    if(!roomStrike)g.lyra.actions-=c.cost;
-   if(paidBasic&&!roomStrike){g.lyra.difficultPrepared=false;g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-1)}
+   if(paidBasic&&!roomStrike){g.lyra.difficultPrepared=false;g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-c.cost)}
    const strike=paidBasic?{card:c,roomStrike}:undefined;
-   let startedExposed=hasCond(e,'Exposed');let bonus=c.name==='Backstab'&&lyraStealth()?2:c.name==='Shadow Ambush'?3:c.name==='Death from the Shadows'?(4+(startedExposed?1:0)):0;
+   const bonus=c.name==='Backstab'&&lyraStealth()?2:c.id==='H002-005'?3:c.id==='H002-020'?4:0;
    res=lyraAttackEnemy(e,c.name,bonus,strike);
    if(roomStrike){window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return}
    if(c.id==='H002-001'&&res?.dead)drawLyraCards(1);
    if(c.id==='H002-003'&&res?.dmg>0&&!res.dead)
     window.ascEnemyWorld1074?.exposeWeakness1061(g,strike.target||e,res.dmg,{log});
    if(c.name==='Backstab')g.lyra.stealth=false;
-   if(c.name==='Shadow Ambush'){if(res.dead){drawLyraCards(1);if(confirm('Shadow Ambush: move to a connected Location?'))lyraMoveChoice('Shadow Ambush',1,true)}g.lyra.stealth=false}
-   if(c.id==='H002-016'&&res)window.ascHealingSummonsRules33627.offerHitAndRun1061(g,c.uid,res.dead,{actor:'Lyra',log});
-   if(c.name==='Death from the Shadows'){let regained=false;if(res.dead){drawLyraCards(1);g.lyra.stealth=true;regained=true;if(confirm('Death from the Shadows: move to a connected Location?'))lyraMoveChoice('Death from the Shadows',1,true)}if(!regained)g.lyra.stealth=false}
+   if(followUp&&res){
+    if(res.dead&&c.id!=='H002-016')drawLyraCards(1);
+    window.ascHealingSummonsRules33627.offerLyraStrikeMove1061(g,c.id,c.uid,res.dead,{actor:'Lyra',log});
+   }
   }
  }else if(c.id==='H002-006'){
    const options=window.ascEnemyWorld1074.throwingKnifeTargets1061(g);
@@ -5405,7 +5408,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;
  case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
  case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
- case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
+ case'SD092':g.searchConditionWardRound=g.round;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(!window.ascLocationQuestRules33627?.grantBeaconInstructions(g))searchDrawHero(h,1);break;
  case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;
  default:log(`${c.id} ${c.name}: ${c.text}`)
@@ -10752,7 +10755,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(weaponAttack33621?.corpseExplosion1061)window.ascEnemyRuntime1074?.reserveCorpseExplosionCombat1061(data.id);
      const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||
        event.attack?.quickStrikeCard1061||event.attack?.exposeWeaknessCard1061||event.attack?.throwingKnifeCard1061||
-       event.attack?.hitAndRunCard1061||event.attack?.drivingAssault1061);
+       event.attack?.hitAndRunCard1061||event.attack?.shadowAmbushCard1061||event.attack?.deathFromShadowsCard1061||event.attack?.drivingAssault1061);
      if(localStrike)window.ascEnemyRuntime1074?.reservePaidLocalStrike1061(data.id,localStrike.attack.eventId);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});

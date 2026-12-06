@@ -2192,3 +2192,45 @@ for(const {online,phone=false} of [{online:false},{online:true},{online:true,pho
   }finally{if(peerContext)await peerContext.close()}
  });
 }
+
+function supplyRouteGoldView(game=g){
+ return {gold:game.gold,actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
+  searchDeck:game.searchDeck.map(card=>card.id),encounterDeck:game.encDeck.map(card=>card.id),
+  encounterDiscard:game.encDiscard.map(card=>card.id),lootDeck:game.lootDeck};
+}
+
+for(const online of [false,true])signalTest(`SD093 actual paid Supply Route Search awards its independent 20 Gold in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD093',encounter:'EN001',location:'L052',actions:2,searchLimit:1,online});
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(supplyRouteGoldView);
+  expect(before).toMatchObject({gold:100,actions:2,searches:0,searchDeck:['SD093'],encounterDeck:['EN001'],encounterDiscard:[]});
+  await drawSearch(page,'SD093','Supply Route');
+  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const expected={...before,gold:120,actions:1,searches:1};
+  const check=client=>expect.poll(()=>client.evaluate(supplyRouteGoldView)).toEqual(expected);
+  await check(page);
+  const settled=await page.evaluate(supplyRouteGoldView);
+  if(peer){
+   await check(peer);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(supplyRouteGoldView,disk.game)).toEqual(expected);
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+  }else{
+   const save=path.join(server.dir,'supply-route-gold.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('supply-route-independent-gold-receipt',{contentType:'application/json',
+   body:JSON.stringify({online,before,settled,restored:await (peer??page).evaluate(supplyRouteGoldView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});

@@ -38,6 +38,7 @@ function replay(g,hero,data,attacker,kind,damageType,options){
 
  const trial=structuredClone(g);
  if(!options.immediate&&!options.direct)trial.phase='World Phase';
+ for(const use of options.priorSteelDamage||[])World.rememberSteelDamage(trial,use);
  const {enemy,key}=indexedEnemy(trial,enemyId);
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
@@ -54,16 +55,19 @@ function replay(g,hero,data,attacker,kind,damageType,options){
  if(kind==='Shield Bash'&&Status.actionError(body,{duringTurn:false}))return {error:'This Hero cannot use Shield Bash while Stunned.'};
 
  const withRules=options.withRules||((_,apply)=>apply());
- const hit={isAttack:false,weaponAttack:false,attackerId:hero,attackerKind:'hero',damageType};
+ const sundering=options.sunderingBlow&&World.steelBattleAxe(trial,hero);
+ const hit={isAttack:false,weaponAttack:false,attackerId:hero,attackerKind:'hero',damageType,
+  ...(sundering?{eventId:options.steelEventId}:{})};
  const replayed=withRules(trial,()=>Bloodletter.damage(trial,enemy,hero,data.deepWoundsRolls1061,
-  bloodletterOptions=>World.damageEnemy(trial,enemy,1,hit,bloodletterOptions)));
+  bloodletterOptions=>World.damageEnemy(trial,enemy,1,hit,{...bloodletterOptions,
+   ...(sundering?{sunderingBlow:true}:{})})));
  if(replayed.error)return replayed;
  const {result:damage,proof:deepWounds}=replayed;
  if(enemy.hp!==enemyHpAfter||damage.damage!==enemyHpBefore-enemyHpAfter)return {error:`${kind} must resolve exactly one ${damageType} damage through the attacker’s defenses.`};
 
  const credited=damage.defeated&&!target.noXp1074&&!target.noLoot1074;
  const verdict={hero,enemyId,defeated:damage.defeated,credited,reward:{used:false,heal:0,encounter:null},
-  ...(deepWounds?{deepWounds}:{})};
+  ...(deepWounds?{deepWounds}:{}),...(damage.sunderingBlow?{sunderingBlow:damage.sunderingBlow}:{})};
  if(!credited)return {trial,enemy,verdict};
  const encounter=options.encounter?options.encounter(g,target):Healing.divineResolveEncounter(g,target);
  const uses=new Set([...(Array.isArray(g.divineResolve1061)?g.divineResolve1061:[]),...(Array.isArray(options.priorUses)?options.priorUses:[])]);
@@ -96,7 +100,9 @@ function verify(g,hero,data={},options={}){
   return {error:'Shield Bash only follows a blocked Attack that leaves the Hero’s Health unchanged.'};
  }
 
- const result=replay(g,hero,data,attacker,'Shield Bash','Physical',options);
+ const result=replay(g,hero,data,attacker,'Shield Bash','Physical',{
+  ...options,steelEventId:`shield-bash:${turnId}:${hero}`,
+ });
  if(result.error)return result;
  const {trial,enemy,verdict}=result,choices=[];
  if(!verdict.defeated&&heroKey===enemyKey&&Status.body(trial,hero).hp>0&&!Status.has(enemy,'Immovable')&&

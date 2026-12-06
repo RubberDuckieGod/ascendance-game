@@ -85,3 +85,32 @@ test('Legacy saves retain already recorded Sundering Armor without a second redu
  assert.equal(hit(restored,newTarget).sunderingBlow,undefined);
  assert.equal(newTarget.armor,2);
 });
+
+test('Verified Shield Bash Sundering distinguishes prevented, surviving and lethal damage in the same Encounter',()=>{
+ const Shield=require('../server/spiked-shield-1061.js');
+ function option(hp,conditions=[],priorSteelDamage=[]){
+  const target=enemy('shield-attacker','crypt',hp);target.roomEnemyId3301='shield-attacker';target.conditions=conditions;
+  const g=game(target);g.roomAuthority3300={};g.equipped.Aldric.Shield='EQ080';
+  const turnId=`${W.phaseToken(g)}:${W.uid(g,target)}:1`;
+  const result=Shield.verify(g,'Aldric',{enemyId:target.roomEnemyId3301,activeEnemyId:target.roomEnemyId3301,turnId,
+   heroHpBefore:12,heroHpAfter:12,heroKey:'0,0',enemyKey:'0,0',enemyHpBefore:hp,enemyHpAfter:hp-Number(!conditions.length),
+   beforeState:{activationToken:turnId,activationSerial:1},heroConditions:[],enemyConditions:conditions},
+  {sunderingBlow:true,priorSteelDamage});
+  assert.equal(result.error,undefined);
+  assert.equal(target.hp,hp);
+  assert.equal(receipt(g),undefined);
+  return {g,target,result};
+ }
+ const blocked=option(4,[{name:'Barrier',remaining:1}]);
+ assert.equal(blocked.result.sunderingBlow,undefined);
+ const surviving=option(4,[],[blocked.result]);
+ assert.equal(surviving.result.sunderingBlow.applied,true);
+ W.rememberSteelDamage(surviving.g,surviving.result);
+ assert.equal(surviving.target.armor,2);
+ assert.equal(loss(surviving.g,surviving.target),-1);
+ assert.equal(option(4,[],[surviving.result]).result.sunderingBlow,undefined);
+ const lethal=option(1);
+ assert.equal(lethal.result.defeated,true);
+ assert.equal(lethal.result.sunderingBlow.applied,false);
+ assert.equal(option(4,[],[lethal.result]).result.sunderingBlow,undefined);
+});
