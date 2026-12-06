@@ -2309,7 +2309,7 @@ async function standFirmEnemyDamage1061(game,en,target,before,after){
 }
 async function soloWolfPackDefeat1061(game,hero,enemy,hpBefore){
  const rules=window.ascEncounterEffects1070,picker=window.ascGameChoice;
- if(boundObjectiveRoom()||!rules?.beginWolfPackLoss||!picker)return;
+ if(boundObjectiveRoom()||!picker||!rules?.wolfPackEncounter?.(game,enemy))return;
  const hitId=enemyHitId1061(enemy)||crypto.randomUUID();
  const loss=rules.beginWolfPackLoss(game,hero,enemy,{hpBefore,hitId});
  if(!loss)return;
