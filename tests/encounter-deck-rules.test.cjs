@@ -25,6 +25,16 @@ test('WE004 suppresses ordinary Travel and First Visit without replacing explici
  g.campaign.activeEvent='WE001';
  assert.equal(rules.suppressesOrdinaryTravel(g,'First Visit'),false);
 });
+test('WE004 retains only the independent printed reward of each supported Search',()=>{
+ const g=game('Q010');
+ g.campaign.activeEvent='WE004';
+ assert.deepEqual(rules.suppressedSearchTravel(g,'SD057'),{cardId:'SD057',gold:10});
+ assert.deepEqual(rules.suppressedSearchTravel(g,'SD061'),{cardId:'SD061',gold:0});
+ assert.deepEqual(rules.suppressedSearchTravel(g,'SD090'),{cardId:'SD090',gold:0});
+ assert.equal(rules.suppressedSearchTravel(g,'SD099'),null);
+ g.campaign.activeEvent='WE001';
+ assert.equal(rules.suppressedSearchTravel(g,'SD057'),null);
+});
 test('Regional repair preserves legal deck/discard order, duplicate copies, and is idempotent',()=>{
  const g=game('Q001');g.encDeck=[{id:'EN003',uid:'a'},{id:'EN097'},{id:'EN003',uid:'b'},{id:'EN002'}];g.encDiscard=[{id:'EN061'},{id:'EN001'}];
  const first=rules.repair(g);assert.deepEqual(g.encDeck.map(c=>c.uid||c.id),['a','b','EN002']);assert.deepEqual(g.encDiscard,[{id:'EN001'}]);

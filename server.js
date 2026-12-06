@@ -7894,6 +7894,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const ambushSearch=!cancel&&!manifest&&searchId==='SD062';
  const warPartySearch=!cancel&&!manifest&&searchId==='SD072';
  const directTravelSearch=!cancel&&!manifest&&Object.hasOwn(directTravelSearchModifier,searchId);
+ const suppressedTravelSearch=!cancel&&!manifest?encounterDeck33624.suppressedSearchTravel(g,searchId):null;
  const villageScout=!cancel&&!manifest&&searchId==='SD081';
  if(villageScout){
   const position=statusRules33627.position(g,hero);
@@ -7954,18 +7955,27 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   if(signalEncounter.pending.severityMode==='rolled'&&Object.hasOwn(g,'searchNextEncounterMod'))g.searchNextEncounterMod=0;
  }
  let searchEncounter;
- if(ambushSearch||warPartySearch||directTravelSearch){
+ if(suppressedTravelSearch||ambushSearch||warPartySearch||directTravelSearch){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==`${position.x},${position.y}`){
    return {error:'Resolve the current Search at its Location.'};
   }
-  const prior=Number(g.searchNextEncounterMod||0),world=Number((g.campaign?.activeEvent||'WE001')==='WE001');
-  const printed=warPartySearch?2:directTravelSearch?directTravelSearchModifier[searchId]:0;
-  const worldModifier=ambushSearch?world+(Number.isSafeInteger(prior)?prior:0):goblinSignal1061.rolledSearchContextModifier(g,tile)+printed;
-  const origin={x:position.x,y:position.y,hero,...(!ambushSearch?{searchSeverityMod:printed}:{})};
-  searchEncounter=drawEncounter3305(r,hero,{source:'Search Card',origin,worldModifier},p);
-  if(searchEncounter.error)return searchEncounter;
-  if(searchEncounter.pending?.severityMode==='rolled'&&Object.hasOwn(g,'searchNextEncounterMod'))g.searchNextEncounterMod=0;
+  if(suppressedTravelSearch){
+   if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))
+    return {error:'Resolve the current Search at its eligible Location.'};
+   if(suppressedTravelSearch.gold){
+    g.gold=Number(g.gold||0)+suppressedTravelSearch.gold;
+    r.goldContext1067={source:'Search reward',hero,cardId:searchId,detail:p.card.name};
+   }
+  }else{
+   const prior=Number(g.searchNextEncounterMod||0),world=Number((g.campaign?.activeEvent||'WE001')==='WE001');
+   const printed=warPartySearch?2:directTravelSearch?directTravelSearchModifier[searchId]:0;
+   const worldModifier=ambushSearch?world+(Number.isSafeInteger(prior)?prior:0):goblinSignal1061.rolledSearchContextModifier(g,tile)+printed;
+   const origin={x:position.x,y:position.y,hero,...(!ambushSearch?{searchSeverityMod:printed}:{})};
+   searchEncounter=drawEncounter3305(r,hero,{source:'Search Card',origin,worldModifier},p);
+   if(searchEncounter.error)return searchEncounter;
+   if(searchEncounter.pending?.severityMode==='rolled'&&Object.hasOwn(g,'searchNextEncounterMod'))g.searchNextEncounterMod=0;
+  }
  }
  if(manifest)locationQuest33627.claimQ002Manifest(g,tile);
  const crateReward=crateChoice==='manifest'?{kind:'manifest'}:crateChoice?settleOldSupplyCrate3305(g,hero,tile,crateChoice):null;
@@ -8051,6 +8061,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const beaconDiscount=beaconInstructions&&locationQuest33627.grantBeaconInstructions(g);
  return {
   changed:true,cancelled:cancel,...travelSearch,
+  ...(suppressedTravelSearch?{suppressedTravelSearch,fullStateChanged:true,resourceChanged:!!suppressedTravelSearch.gold}:{}),
   ...(beaconDiscount?{beaconInstructions1061:true,fullStateChanged:true}:{}),
   ...(hunterResult?{woundedHunter1061:hunterResult,fullStateChanged:true,...(hunterResult.paid?{resourceChanged:true}:{})}:{}),
   ...(villageScout?{villageScout1061:C1058.grantVillageScout(g),fullStateChanged:true}:{}),
@@ -11280,6 +11291,7 @@ wss.on('connection',ws=>{
    const debrisTransaction=op==='SEARCH_DRAW'&&scatteredDebris1061.applies(g.tiles?.[cmd.tileKey],cmd.consumeSearch)||
     (op==='SEARCH_RESOLVE'||op==='SEARCH_CANCEL')&&!!pending?.scatteredDebris1061;
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
+    encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     ['SD004',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD095','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||

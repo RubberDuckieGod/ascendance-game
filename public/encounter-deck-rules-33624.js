@@ -51,5 +51,9 @@ function repair(g,options={}){
 function suppressesOrdinaryTravel(g,source){
  return g?.campaign?.activeEvent==='WE004'&&['Travel','First Visit','Encounter'].includes(String(source||'Encounter'));
 }
-return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,suppressesOrdinaryTravel};
+function suppressedSearchTravel(g,cardId){
+ if(g?.campaign?.activeEvent!=='WE004'||!['SD057','SD061','SD090'].includes(cardId))return null;
+ return {cardId,gold:cardId==='SD057'?10:0};
+}
+return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,suppressesOrdinaryTravel,suppressedSearchTravel};
 });
