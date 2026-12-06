@@ -3404,8 +3404,9 @@ for(const scenario of [
   try{
    await open(page,server.url,errors);
    const actions=online?1:2;
+   const needsUnlock=scenario.site==='L023';
    const initial=await seed(page,{search:'SD019',location:scenario.site,quest:scenario.quest,event:scenario.event,
-    online,actions,searchLimit:1,party:['Garruk','Rowan']});
+    online,actions:actions+Number(needsUnlock),searchLimit:1,party:['Garruk','Rowan']});
    initial.game.pool=await page.evaluate(({site,stock})=>{
     g.equipmentDecks=stock;
     g.pool=g.pool.filter(tile=>tile.id!==site);
@@ -3415,6 +3416,10 @@ for(const scenario of [
    if(peer){
     fs.writeFileSync(file,JSON.stringify({room,state:initial}));
     await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   if(needsUnlock){
+    await page.getByRole('button',{name:'Unlock · 1 Action',exact:true}).click();
+    await expect.poll(()=>page.evaluate(()=>ascMechanicsRules33621.restriction(g.tiles['0,0']))).toBeNull();
    }
    const before=await page.evaluate(armorySearchView);
    expect(before).toMatchObject({actions,searches:0,gold:100,stock:scenario.stock,search:['SD019'],discard:[]});
