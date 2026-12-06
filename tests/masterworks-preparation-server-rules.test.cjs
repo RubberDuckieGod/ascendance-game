@@ -4245,31 +4245,44 @@ test('LT075 CR176 spends Raider War Paint after a real Q001 Captain defeat in th
  }
 });
 
-test('CR168 room pays for one Sabotage Charges item after revealing Goblin War Camp',{timeout:20000},async()=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr168-room-')),players=[];
+for(const spec of [
+ {id:'CR168',name:'Sabotage Charges',quest:'Q004',event:'WE002',tile:'L019',location:'Goblin War Camp',
+  profession:'Alchemy',tool:'Alchemy Kit',gold:45,materials:[['LT016',2],['LT034',2],['LT065',1]]},
+ {id:'CR169',name:'Mine Collapse Charge',quest:'Q009',event:'WE004',tile:'L031',location:'Goblin Mines',
+  profession:'Alchemy',tool:'Alchemy Kit',gold:50,materials:[['LT016',2],['LT040',1],['LT034',2]]},
+ {id:'CR170',name:'Ritual Purification Kit',quest:'Q006',event:'WE003',tile:'L024',location:'Ritual Circle',
+  profession:'Sacred Crafting',masteryProfession:'Enchanting',tool:'Sacred Altar',gold:45,materials:[['LT059',2],['LT070',1],['LT068',1]]},
+])test(`${spec.id} room pays for one ${spec.name} item after revealing ${spec.location}`,{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-revealed-project-room-')),players=[];
  let host;
  try{
   const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
-  const completion={quest:'Q004',event:'WE002',day:2,outcome:'Completed'};
-  Object.assign(game.campaign,{currentQuest:'Q004',activeEvent:'WE002',day:3,lastQuestOutcome:completion,
-   questStatus:{Q004:'Completed',Q005:'Available'},history:[completion],serviceAccess:{L000:true},professionMastery3280:{Alchemy:4}});
+  const completion={quest:spec.quest,event:spec.event,day:2,outcome:'Completed'};
+  const masteryProfession=spec.masteryProfession??spec.profession;
+  Object.assign(game.campaign,{currentQuest:spec.quest,activeEvent:spec.event,day:3,lastQuestOutcome:completion,
+   questStatus:{[spec.quest]:'Completed'},history:[completion],serviceAccess:{L000:true},professionMastery3280:{[masteryProfession]:4}});
   game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,visited:true,enemies:[]},
-   '1,0':{id:'L019',name:'Goblin War Camp',revealed:true,visited:true,enemies:[]}};
+   '1,0':{id:spec.tile,name:spec.location,revealed:true,visited:true,enemies:[]}};
   game.lyra.x=0;
-  const materials=[['LT016',2],['LT034',2],['LT065',1]],recipeId='CR168';
-  const output='CRAFT:CR168:Sabotage Charges';
+  const {materials,id:recipeId}=spec;
+  const output=`CRAFT:${recipeId}:${spec.name}`;
   game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
   assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
   const fogged=structuredClone(game);
   Object.assign(fogged.tiles['1,0'],{revealed:false,visited:false,faceDown:true});
-  assert.match(legacy.craftState(fogged,'Aldric',recipeId).error,/Goblin War Camp/);
+  assert.match(legacy.craftState(fogged,'Aldric',recipeId).error,new RegExp(`${spec.location} revealed`));
+  const untrained=structuredClone(game);
+  untrained.campaign.professionMastery3280[masteryProfession]=3;
+  assert.match(legacy.craftState(untrained,'Aldric',recipeId).error,new RegExp(`${masteryProfession} Tier III`));
   const recipe=legacy.recipe(recipeId);
-  assert.deepEqual([recipe.tool,recipe.actions,recipe.gold,recipe.tier,recipe.result],['Alchemy Kit',4,45,'III','Sabotage Charges']);
+  assert.deepEqual([recipe.profession,recipe.tool,recipe.actions,recipe.gold,recipe.tier,recipe.result],
+   [spec.profession,spec.tool,4,spec.gold,'III',spec.name]);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),materials);
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
   const actor=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(actor,peer);
   const before=(await peer.state()).data.game;
-  const craft={id:'cr168-printed-craft',token:legacy.token(before),op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId};
+  const craft={id:`${recipeId}-printed-craft`,token:legacy.token(before),op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId};
   await fs.mkdir(file+'.tmp');
   const blocked=await actor.command(craft);
   assert.match(blocked.data.reason,/could not be saved/);
@@ -4279,7 +4292,7 @@ test('CR168 room pays for one Sabotage Charges item after revealing Goblin War C
   assert.equal(paid.type,'DOWNTIME_COMMAND_ACK',paid.data.reason);
   assert.deepEqual(paid.data.result.materials.map(({id,qty})=>[id,qty]),materials);
   const check=after=>{
-   assert.equal(after.gold,before.gold-45);
+   assert.equal(after.gold,before.gold-spec.gold);
    assert.equal(after.actions,before.actions);
    assert.deepEqual(after.inventory.Aldric,[]);
    assert.deepEqual(after.partyQuestItems,[output]);

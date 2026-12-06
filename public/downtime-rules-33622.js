@@ -247,8 +247,8 @@
   if(row.id==='CR172')return Object.values(g.tiles||{}).some(t=>t?.id==='L032'&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
   if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
   if(row.id==='CR174')return null; // The material quote checks all three exact documents.
-  const chargeSite={CR168:'L019',CR169:'L031'}[row.id];
-  if(chargeSite)return Object.values(g.tiles||{}).some(t=>t?.id===chargeSite&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
+  const revealSite={CR168:'L019',CR169:'L031',CR170:'L024'}[row.id];
+  if(revealSite)return Object.values(g.tiles||{}).some(t=>t?.id===revealSite&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
   // Only tracked requirements are accepted. An additional campaign condition after
   // an ownership clause must not be bypassed by the old prefix-only regular expression.
   if(/^Own LT\d+(?: [^;]*?)?$/i.test(u)){
