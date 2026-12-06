@@ -192,8 +192,8 @@ async function resolveOwnedPassives(h){
   try{
    const {choose,confirm}=choices;
    if(q.type==='moveCardBenefit'){
-    const benefit=R.CARDS[q.card.id].benefit;
-    args.mode=await choose([benefit,'draw'],`${q.label} — choose one`,mode=>mode==='armor'?'+1 Armor until the start of your next turn':mode==='stealth'?'Gain Stealth':'Draw 1 card',true);
+    const {benefit,drawAtTotem}=R.CARDS[q.card.id];
+    args.mode=drawAtTotem?'draw':await choose([benefit,'draw'],`${q.label} — choose one`,mode=>mode==='armor'?'+1 Armor until the start of your next turn':mode==='stealth'?'Gain Stealth':'Draw 1 card',true);
     if(!args.mode)return false;
    }else if(R.isLyraStrikeMove1061(q)){
     const move=await choose(R.lyraStrikeMoves1061(g),`${q.label}: choose a connected revealed Location`,
@@ -450,6 +450,13 @@ async function playChosenCard(card,h,choices){
   const target=await choose(targets,'Predator’s Mark: choose an Enemy',row=>row.en.name+' — '+row.t.name,true);
   if(!target)return {cancelled:true};
   return send('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid});
+ }
+ if(card.id==='H016-018'){
+  const targets=R.spiritSnareTargets(g,h);
+  if(!targets.length){const error='Spirit Snare needs a visible Enemy within two legal connections.';log(error);return {error}}
+  const target=await choose(targets,'Spirit Snare: choose an Enemy',row=>row.enemy.name+' at '+g.tiles[row.locationKey].name,true);
+  if(!target)return {cancelled:true};
+  return send('PLAY_HEAL_SUMMON',{...args,enemyId:target.id});
  }
  if(card.id==='H002-013'){
   const targets=R.createOpeningTargets(g);
