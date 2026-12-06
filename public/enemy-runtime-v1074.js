@@ -288,13 +288,19 @@ function noteOwlbearFletching(h,en,card){
  fletchingFrames.set(heroAttack,{en,plan});
  return true;
 }
-function settleSecondaryLightning(gg,en,tileKey,event,damage,recordStormcleaverRoll1061){
+function settleSecondaryLightning(effect){
+ const {game:gg,enemy:en,tileKey,event,damage}=effect;
  const targets=W.arcLightningTargets(gg,tileKey,en,event,damage);
  if(!targets.length)return;
  const ability=W.secondaryLightningAbility(gg,event),item=W.secondaryLightningItem(ability);
  const choice=targets.length===1?1:Number(prompt(item+' — choose another Enemy in this Location:\n'+
   targets.map((enemy,index)=>`${index+1}. ${enemy.name} — ${enemy.hp} HP`).join('\n'),'1'));
- const selected=targets[choice-1]||targets[0],targetId=W.arcLightningTargetId(gg,selected);
+ return applySecondaryLightning(effect,targets[choice-1]||targets[0]);
+}
+function applySecondaryLightning(effect,selected){
+ const {game:gg,enemy:en,tileKey,event,damage,recordStormcleaverRoll1061}=effect;
+ const ability=W.secondaryLightningAbility(gg,event),item=W.secondaryLightningItem(ability);
+ const targetId=W.arcLightningTargetId(gg,selected);
  damageDepth++;
  let arc;
  try{arc=W.resolveArcLightning(gg,tileKey,en,event,damage,targetId,options({recordStormcleaverRoll1061}))}
@@ -306,6 +312,38 @@ function settleSecondaryLightning(gg,en,tileKey,event,damage,recordStormcleaverR
   gg.tiles[tileKey].enemies=gg.tiles[tileKey].enemies.filter(enemy=>enemy!==selected);
   if(!online())window.q001AfterEnemyDefeat?.();
  }
+}
+async function settleLocalPhaseLightning1061(effect){
+ const {game,enemy,tileKey,event,damage}=effect,round=game.round,phase=game.phase;
+ const targets=()=>W.arcLightningTargets(game,tileKey,enemy,event,damage);
+ const available=targets();
+ if(!available.length)return;
+ if(available.length===1)return applySecondaryLightning(effect,available[0]);
+ const ability=W.secondaryLightningAbility(game,event),item=W.secondaryLightningItem(ability);
+ const candidates=available.map(target=>({id:W.arcLightningTargetId(game,target),label:target.name,description:`${target.hp} Health`}));
+ const sameActivation=()=>G()===game&&game.round===round&&game.phase===phase;
+ const controller=new AbortController();
+ const monitor=setInterval(()=>{if(!sameActivation()||!targets().length)controller.abort();},100);
+ try{
+  const choice=await window.ascGameChoice.choose({title:`${item} — ${ability}`,message:'Choose another Enemy in this Location.',
+   options:candidates,cancelLabel:null,signal:controller.signal});
+  if(!sameActivation()||!candidates.some(target=>target.id===choice))return;
+  const selected=targets().find(target=>W.arcLightningTargetId(game,target)===choice);
+  if(selected)applySecondaryLightning(effect,selected);
+ }finally{clearInterval(monitor);}
+}
+function queueDefeatedEnemyObjectives1061(game,enemy){
+ if(boundObjectiveRoom())return;
+ const id=W.enemyId(enemy);
+ if(W.q039IsMatron(game,enemy))queueMicrotask(()=>{
+  if(G()===game&&W.q039Victory(game))window.checkGenericQuestObjective?.();
+ });
+ if(id==='E084')queueMicrotask(()=>{
+  if(G()===game&&W.q045Victory(game))window.checkGenericQuestObjective?.();
+ });
+ if(['E097','E115'].includes(id))queueMicrotask(()=>{
+  if(G()===game&&(W.q051Victory(game)||W.q063Victory(game)))window.checkGenericQuestObjective?.();
+ });
 }
 let basicWandCapture1061=null,basicWandPending1061=null;
 function namedBasicWandReady1061(hero){
@@ -337,7 +375,7 @@ async function namedBasicWandCurse1061(hero,resolve,followUp){
   return result;
  }finally{basicWandPending1061=null;scheduleDrain()}
 }
-function incoming(en,amount,opts={},phaseBloodletterRolls){
+function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightning){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),equipmentAttackId:heroAttack?.eventId,eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
  const wargHunterAttackId=wargHunterFrames.get(heroAttack);
  if(event.isAttack&&!event.equipmentRider1061&&W.wargHunterAttackBlocked(gg,event.attackerId,wargHunterAttackId)){
@@ -806,7 +844,12 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   }
   if(online()&&gg.phase==='Hero Phase'&&!immediateWorker)event.lavaAttack1061=attackId;
  }
- if(!opts.authoritativePhaseArc1061)settleSecondaryLightning(gg,en,bowTarget?.key,event,result.primaryDamage??result.damage,recordStormcleaverRoll1061);
+ if(!opts.authoritativePhaseArc1061){
+  const effect={game:gg,enemy:en,tileKey:bowTarget?.key,event,damage:result.primaryDamage??result.damage,
+   defeated:result.defeated,recordStormcleaverRoll1061};
+  if(deferSecondaryLightning)deferSecondaryLightning(effect);
+  else settleSecondaryLightning(effect);
+ }
  if(Object.keys(stormcleaverRolls).length)event.stormcleaverRolls1061=stormcleaverRolls;
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike&&!opts.authoritativePhaseArc1061){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(rawAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  // The Health change can flush Combat while the card is still finishing its local play.
@@ -815,15 +858,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  });
  if(!roomBound&&gg.phase==='Hero Phase'&&event.attackerId&&event.attackerKind!=='enemy'&&event.attackerKind!=='environment')
   window.ascTridentOfTheTides1061?.record(gg,event.attackerId,en,{eventId:event.eventId,hpBefore:beforeHitHp});
- if(result.defeated&&W.q039IsMatron(gg,en)&&!boundObjectiveRoom())queueMicrotask(()=>{
-  if(G()===gg&&W.q039Victory(gg))window.checkGenericQuestObjective?.();
- });
- if(result.defeated&&W.enemyId(en)==='E084'&&!boundObjectiveRoom())queueMicrotask(()=>{
-  if(G()===gg&&W.q045Victory(gg))window.checkGenericQuestObjective?.();
- });
- if(result.defeated&&['E097','E115'].includes(W.enemyId(en))&&!boundObjectiveRoom())queueMicrotask(()=>{
-  if(G()===gg&&(W.q051Victory(gg)||W.q063Victory(gg)))window.checkGenericQuestObjective?.();
- });
+ if(result.defeated&&!deferSecondaryLightning)queueDefeatedEnemyObjectives1061(gg,en);
  if(localCoordinatedHit?.ally===event.attackerId&&event.isAttack&&!event.equipmentRider1061&&!localCoordinatedHit.enemy)
   Object.assign(localCoordinatedHit,{enemy:en,damage:result.damage});
  scheduleDrain();return result.damage;
@@ -2544,6 +2579,8 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHi
  if(!target)return;
  const phaseTxnId=equipmentPhaseId(),rolls=online()&&phaseTxnId&&en.roomEnemyId3301?{}:undefined;
  const phaseWand=!!rolls&&S.wearWeapon(game,hero,'EQ070');
+ let secondary;
+ const localWand=!boundObjectiveRoom()&&S.wearWeapon(game,hero,'EQ070');
  const routes=phaseWand?phaseArcLightningRoutes1061(game,phaseTxnId):null;
  const evidence={enemyId:en.roomEnemyId3301,round:game.round,heroHpBefore,heroHpAfter,
   heroKey:W.key(S.position(game,hero)),enemyKey:target.key,enemyHpBefore:Number(en.hp),
@@ -2551,7 +2588,12 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHi
   ...(tidalHit?{hitId:tidalHit.hitId,...(tidalHit.route?{route:tidalHit.route}:{})}:{}),
   ...(phaseWand?{arcLightningRoutes1061:routes}:{})};
  const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Lightning',
-  authoritativePhaseArc1061:phaseWand},rolls);
+  authoritativePhaseArc1061:phaseWand},rolls,localWand?effect=>{secondary=effect}:undefined);
+ if(secondary){
+  await settleLocalPhaseLightning1061(secondary);
+  if(G()!==game)return;
+  if(secondary.defeated)queueDefeatedEnemyObjectives1061(game,en);
+ }
  evidence.enemyHpAfter=Number(en.hp);
  if(rolls&&Object.keys(rolls).length)evidence.deepWoundsRolls1061=rolls;
  log(`Stormwoven Mail — Static Reprisal: ${heroDisplayName(hero)} deals ${damage} Lightning damage to ${en.name}.`);
@@ -3406,8 +3448,15 @@ async function postDamageCounter1061(en,hero,hit){
  try{
   if(ballista)firePhaseArcaneBallista1061(game,hero,target,frame,rule.label);
   else if(rule.direct){
+   let secondary;
    const damage=incoming(en,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',
-    equipmentCard1061:card.id,arcLightningCardUid1061:card.uid,authoritativePhaseArc1061:phaseWand});
+    equipmentCard1061:card.id,arcLightningCardUid1061:card.uid,authoritativePhaseArc1061:phaseWand},undefined,
+    !bound&&wand?effect=>{secondary=effect}:undefined);
+   if(secondary){
+    await settleLocalPhaseLightning1061(secondary);
+    if(G()!==game)return;
+    if(secondary.defeated)queueDefeatedEnemyObjectives1061(game,en);
+   }
    log(`Static Reprisal: ${en.name} suffers ${damage} Lightning damage.`);
    if(en.hp<=0){
     window.recordKill32521?.(hero,en,rule.label);
