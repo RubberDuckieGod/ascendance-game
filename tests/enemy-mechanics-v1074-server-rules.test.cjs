@@ -14400,3 +14400,52 @@ test('H014-014 Grave Recall moves the exact wounded Servant and saves one paid c
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(view((await resumed.canonical()).data.game),expected);
 });
+
+test('H014-005 Servant Assault commits one direct hit through protection without spending the Servant',async()=>{
+ const battlefield=require('../public/battlefield-support-v1071.js');
+ const card={id:'H014-005',name:'Servant Assault',uid:'mordren-servant-assault',cost:1,speed:'Action',
+  category:'Attack',target:'One Enemy',range:'Your Location'};
+ const {a,b,name}=await room('E001',{owner:'Mordren',setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mordren','Aldric'];g.activeHero='Mordren';g.levels.Mordren=4;
+  g.heroRuntimeStates={Mordren:{hp:8,maxHp:8,x:0,y:0,actions:3,conditions:['Hidden'],hand:[copy(card)],deck:[],discard:[]}};
+  g.equipped.Mordren={Weapon:null,Accessory:[]};g.inventory.Mordren=[];
+  Object.assign(enemy,{hp:10,max:10,armor:20,conditions:['Protected']});
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'assault-hidden',conditions:['Hidden']});
+  g.tiles['1,0'].enemies=[{...copy(enemy),enemyUid1074:'assault-outside'}];
+  for(const loc of ['0,0','0,0','1,0'])assert.ok(battlefield.place(g,loc));
+  battlefield.damage(g,battlefield.pieces(g)[1].id,1);
+ }});
+ const before=(await a.canonical()).data.game;
+ const [enemy,hidden]=before.tiles['0,0'].enemies,[outside]=before.tiles['1,0'].enemies;
+ const [,selected,remote]=battlefield.pieces(before);
+ const view=game=>({actions:S.body(game,'Mordren').actions,hand:S.body(game,'Mordren').hand.map(row=>row.uid),
+  discard:S.body(game,'Mordren').discard.map(row=>row.uid),concealed:S.isConcealed(S.body(game,'Mordren')),
+  pieces:battlefield.pieces(game).map(({id,locationKey,hp})=>({id,locationKey,hp})),
+  targets:['0,0','1,0'].flatMap(key=>game.tiles[key].enemies.map(({hp,conditions})=>({hp,conditions})))});
+ const args={id:'servant-assault-once',cardUid:card.uid,pieceId:selected.id,enemyId:enemy.roomEnemyId3301};
+ for(const [player,patch] of [[b,{}],[a,{pieceId:remote.id}],[a,{enemyId:outside.roomEnemyId3301}],[a,{enemyId:hidden.roomEnemyId3301}]]){
+  const reply=await player.rpc('MECHANICS_COMMAND','PLAY_SERVANT_ASSAULT_1071',{...args,...patch,id:`invalid-assault-${++commandSerial}`});
+  assert.equal(reply.type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const denied=await a.rpc('MECHANICS_COMMAND','PLAY_SERVANT_ASSAULT_1071',args);
+  assert.match(denied.data.reason,/could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }finally{fs.rmdirSync(blocker)}
+ const saved=await a.rpc('MECHANICS_COMMAND','PLAY_SERVANT_ASSAULT_1071',args);
+ assert.equal(saved.type,'MECHANICS_COMMAND_ACK',saved.data.reason);
+ assert.equal(saved.data.result.damage,1);
+ assert.equal(saved.data.result.pieceId,selected.id);
+ const expected={...view(before),actions:2,hand:[],discard:[card.uid],targets:[{hp:9,conditions:[]},...view(before).targets.slice(1)]};
+ assert.deepEqual(view((await b.canonical()).data.game),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLAY_SERVANT_ASSAULT_1071',args)).data.duplicate,true);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,'Mordren');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+});

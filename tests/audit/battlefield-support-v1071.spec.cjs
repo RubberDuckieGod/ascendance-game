@@ -32,6 +32,17 @@ function fixture(kind){
   const [wounded]=ascBattlefieldSupport1071.pieces(g);
   ascBattlefieldSupport1071.damage(g,wounded.id,1);
  }
+ if(kind==='servantAssault'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.find(card=>card.id==='H014-005');if(!physical)throw Error('Missing Servant Assault');
+  mordren.hand=[physical];mordren.deck=cards.filter(card=>card.uid!==physical.uid);mordren.discard=[];mordren.conditions=['Hidden'];
+  g.levels.Mordren=4;g.hero.x=2;
+  for(const key of ['0,0','0,0','1,0'])if(!ascBattlefieldSupport1071.place(g,key))throw Error('Missing a physical Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
+  const foe=(id,armor,conditions=[])=>({...encounterEnemy320(id),armor,hp:10,max:10,conditions});
+  g.tiles['0,0'].enemies=[foe('E001',20,['Protected']),foe('E003',0),foe('E039',0,['Hidden'])];
+  g.tiles['1,0'].enemies=[foe('E020',20,['Protected'])];
+ }
  if(kind==='inspector'){
   g.asc329.totem={'0,0':2};
   ascEnemyWorld1074.apply(g,{type:'piece',kind:'Fire',sourceId:'E014',ability:'E014.FireBomb',key:'0,0',duration:'encounter'});
@@ -98,6 +109,57 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Grave Recal
   await info.attach('grave-recall-exact-piece',{body:JSON.stringify({before,after,prompts}),contentType:'application/json'});
  }finally{await room.close()}
 });
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Servant Assault chooses one Servant and applies direct damage through Armor`,async({browser},info)=>{
+ const room=await setup(browser,'servantAssault',multi),[actor,peer]=room.pages;
+ const readState=page=>page.evaluate(()=>{
+  const hero=runtimeHeroState('Mordren');
+  return {actions:hero.actions,concealed:ascStatusRules33627.isConcealed(hero),hand:hero.hand.map(row=>row.uid),
+   discard:hero.discard.map(row=>row.uid),bones:ascBattlefieldSupport1071.pieces(g).map(({id,locationKey,hp})=>({id,locationKey,hp})),
+   targets:['0,0','1,0'].flatMap(key=>g.tiles[key].enemies.map(enemy=>({key,id:enemyId322(enemy),hp:enemy.hp,
+    hidden:ascStatusRules33627.isConcealed(enemy),protected:ascStatusRules33627.has(enemy,'Protected')}))),
+  };
+ });
+ const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Servant Assault · 1',exact:true});
+ const prompts=[];
+ let select=false;
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{
+  prompts.push(dialog.message());
+  if(dialog.type()!=='prompt'||!select)return dialog.dismiss();
+  return dialog.accept(dialog.message().includes('choose a Bone Servant')?'2':'1');
+ });
+ try{
+  const before=await readState(actor),[,chosen]=before.bones,[knownCard]=before.hand;
+  expect(before).toMatchObject({actions:3,concealed:true,bones:[{locationKey:'0,0',hp:1},{locationKey:'0,0',hp:2},
+   {locationKey:'1,0',hp:2}],targets:[{id:'E001',hp:10,protected:true},{id:'E003',hp:10},
+   {id:'E039',hp:10,hidden:true},{id:'E020',hp:10,protected:true}]});
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  for(const page of room.pages)expect(await readState(page)).toEqual(before);
+  select=true;
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(3);
+  expect(prompts[2]).toContain('Goblin Raider');
+  expect(prompts[2]).not.toContain('Sewer Stalker');
+  expect(prompts[2]).not.toContain('Wolf');
+  const after={...before,actions:2,hand:[],discard:[knownCard],targets:[
+   {...before.targets[0],hp:9,protected:false},...before.targets.slice(1),
+  ]};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  if(peer){
+   const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
+    message.data?.result?.cardId==='H014-005')?.data.result);
+   expect(receipt).toMatchObject({cardId:'H014-005',cost:1,pieceId:chosen.id,damage:1,hpBefore:10,hpAfter:9,killed:false});
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await info.attach('servant-assault-exact-piece-and-damage',{body:JSON.stringify({before,after,prompts}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Unyielding Stand gives exact allied Armor and does not double count',async({browser})=>{
  const r=await setup(browser,'stand',multi);try{const a=r.pages[0],before=await a.evaluate(()=>({aldric:aldricArmor(),mira:extraArmor('Mira'),miraParty:heroArmorValue('Mira'),actions:heroActionCount('Aldric')}));
  const result=await a.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-011')));expect(result?.error).toBeFalsy();

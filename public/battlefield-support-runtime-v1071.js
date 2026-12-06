@@ -25,10 +25,21 @@ async function play(card,h){
   if(!piece)return {cancelled:true};
   args.pieceId=piece.id;
  }
+ if(card.id==='H014-005'){
+  const {servants,enemies}=globalThis.ascMechanicsRules33621.servantAssaultOptions(g);
+  if(!servants.length)return fail('No living Bone Servant is in Mordren’s Location.');
+  if(!enemies.length)return fail('No visible Enemy is in the Bone Servant’s Location.');
+  const piece=chooseServant(servants,card);if(!piece)return {cancelled:true};
+  const listing=enemies.map((enemy,index)=>`${index+1}. ${enemy.name} (${enemy.hp} Health)`);
+  const enemy=enemies.length===1?enemies[0]:enemies[Number(prompt(`Servant Assault — choose an Enemy\n${listing.join('\n')}`))-1];
+  if(!enemy)return {cancelled:true};
+  args.pieceId=piece.id;
+  if(remote())args.enemyId=enemy.roomEnemyId3301;else args.localEnemy=enemy;
+ }
  pending=true;
  try{
   const op=card.id==='H001-008'?R.holdLineOp:h==='Aldric'?'PLAY_UNYIELDING_STAND_1071':
-   card.id==='H014-014'?'PLAY_GRAVE_RECALL_1071':'PLAY_TOTEM_1071';
+   card.id==='H014-014'?'PLAY_GRAVE_RECALL_1071':card.id==='H014-005'?'PLAY_SERVANT_ASSAULT_1071':'PLAY_TOTEM_1071';
   const result=await globalThis.ascMechanics33621.command(op,args,h);
   if(!result?.error&&h==='Asha')await globalThis.ascHealingSummons33627?.resolvePassives?.(h);
   return result;
@@ -43,7 +54,7 @@ function install(){
  const beforeA=window.playHandCard;window.playHandCard=function(card){return ['H001-008','H001-011'].includes(card?.id)?play(card,'Aldric'):beforeA.apply(this,arguments)};
  const beforeE=window.playExtraCard;window.playExtraCard=function(card){
   const hero=controlledHero();
-  if(hero==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)||hero==='Mordren'&&card?.id==='H014-014')
+  if(hero==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)||hero==='Mordren'&&['H014-005','H014-014'].includes(card?.id))
    return play(card,hero);
   return beforeE.apply(this,arguments);
  };
