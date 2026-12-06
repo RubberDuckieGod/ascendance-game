@@ -236,7 +236,7 @@ for (const spec of [
   game.campaign.professionMastery3280={Enchanting:spec.mastery??2};
   if(spec.tool)game.gold=spec.gold+13;
   game.inventory.Aldric=spec.materials.map(([id,qty])=>item(id,qty));
-  game.lootDeck=['LT039','LT015'];
+  game.lootDeck=['LT039','LT015',...(spec.id==='CR083'?['LT043']:[])];
   game.equipmentDecks={[spec.rarity]:[spec.result]};
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
@@ -290,6 +290,33 @@ for (const spec of [
    assert.deepEqual(settled.inventory.Lyra,before.inventory.Lyra);
    assert.deepEqual(settled.equipmentDecks[spec.rarity],[]);
    assert.deepEqual(settled.lootDiscard,[...before.lootDiscard,...spec.materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
+  }
+  if(spec.id==='CR083'){
+   const peer=await connect(port,'Lyra',lyra.token);
+   players.push(peer);
+   const crafted=(await rejoined.state()).data.game,token=prep.token(crafted);
+   const equipped=structuredClone(crafted);
+   equipped.inventory.Aldric=[];
+   equipped.equipped.Aldric.Weapon=spec.result;
+   const blocked=salvage.availability(equipped,'Aldric');
+   assert.equal(blocked.options.length,0);
+   assert.ok(blocked.unavailable.some(row=>row.itemId===spec.result&&row.reason==='Unequip this item before Salvaging.'));
+   const [copy]=salvage.options(crafted,'Aldric');
+   assert.deepEqual([copy.itemId,copy.materialId,copy.quantity],[spec.result,'LT043',1]);
+   const command={id:'salvage-crafted-eq116',type:'DT09',token,itemRef:copy.itemRef};
+   assert.equal((await peer.command(command)).type,'DOWNTIME_COMMAND_REJECTED');
+   const result=await rejoined.command(command);
+   assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+   assert.deepEqual(result.data.result.receipt,{hero:'Aldric',activity:'DT09',
+    details:{source:'inventory',itemId:'EQ116',materialId:'LT043',quantity:1}});
+   assert.equal((await rejoined.command(command)).data.duplicate,true);
+   assert.equal((await rejoined.command({...command,id:'repeat-salvage-eq116'})).type,'DOWNTIME_COMMAND_REJECTED');
+   for(const settled of [(await rejoined.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+    assert.deepEqual(settled.inventory.Aldric,[item('LT043',1)]);
+    assert.deepEqual(settled.equipmentDecks.Rare,['EQ116']);
+    assert.deepEqual(settled.lootDeck,['LT039','LT015']);
+    assert.equal(settled.gold,crafted.gold);
+   }
   }
  }finally{
   for(const player of players)player.socket.terminate();

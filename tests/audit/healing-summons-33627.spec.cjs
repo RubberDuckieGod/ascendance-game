@@ -75,10 +75,12 @@ test('Shepherd the Faithful: two native clients share only the acting Hero’s c
  a.on('dialog',d=>{actingPrompts.push(d.message());return d.accept(d.message().includes('recovers 1 Health')?'2':'1')});b.on('dialog',d=>{otherPrompts.push(d.message());return d.dismiss()});
  try{const result=await play(a);expect(result?.error).toBeFalsy();for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({elaraX:runtimeHeroState('Elara').x,allyX:g.hero.x,elaraHp:runtimeHeroState('Elara').hp,allyHp:g.hp,actions:heroActionCount('Elara'),discard:runtimeHeroState('Elara').discard.filter(c=>c.uid==='healing-summon-card').length}))).toEqual({elaraX:1,allyX:1,elaraHp:5,allyHp:6,actions:2,discard:1});expect(page.healSummonErrors).toEqual([])}expect(otherPrompts).toEqual([]);expect(actingPrompts.some(p=>p.includes('recovers 1 Health'))).toBe(true);await info.attach('two-client-healing',{body:JSON.stringify({result,actingPrompts,otherPrompts}),contentType:'application/json'})}finally{await room.close()}
 });
-function preparePrayerSearch(){
- const tile=g.tiles['1,0'];
- Object.assign(tile,{id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins'],searchLimit:1,searchCount:0});
- g.searchDeck=[{...SEARCH.find(card=>card.id==='SD051')}];
+function preparePrayerSearch(symbolOnly=false){
+ if(!symbolOnly){
+  const tile=g.tiles['1,0'];
+  Object.assign(tile,{id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins'],searchLimit:1,searchCount:0});
+  g.searchDeck=[{...SEARCH.find(card=>card.id==='SD051')}];
+ }
  ensureLootState();
  const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ142');
  if(index<0)throw Error('The fixture needs the stocked Pilgrim’s Holy Symbol.');
@@ -807,6 +809,62 @@ async function reconnectRestorationRecipient(page){
  await page.evaluate(()=>mpConnect());
  await page.waitForFunction(()=>mpJoinReady&&mpConnected());
 }
+
+function restorationSymbolFixture(equip){
+ (0,eval)('('+equip+')')(true);
+ runtimeHeroState('Elara').supportInnateRound=g.round;
+ render();
+}
+function restorationSymbolView(){
+ const elara=runtimeHeroState('Elara');
+ return {round:g.round,actions:heroActionCount('Elara'),elaraHp:elara.hp,allyHp:g.hp,
+  symbolUses:elara.equipmentLoot33612?.['eq142:round']??null,
+  elaraProtection:elara.equipmentLoot33612?.steadfastPrayerRound??null,
+  allyProtection:g.equipmentLoot33612?.steadfastPrayerRound??null,
+  equipped:g.equipped.Elara.Accessory.filter(id=>id==='EQ142').length,
+  held:elara.hand.filter(card=>card.uid==='healing-summon-card').length,
+  discarded:elara.discard.filter(card=>card.uid==='healing-summon-card').length};
+}
+for(const hosted of [false,true])test(`${hosted?'Two clients':'Solo'}: EQ142 Prayer of Restoration gives Steadfast Prayer to the other Hero only`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ const equip=preparePrayerSearch.toString();
+ const room=hosted?await nativeRoom(browser,'Elara','H003-013',restorationSymbolFixture,equip):null;
+ if(!room){
+  await solo(page,'Elara','H003-013');
+  await page.evaluate(restorationSymbolFixture,equip);
+ }
+ const [elara,aldric]=room?.pages??[page],pages=room?.pages??[page];
+ const benefit=member=>member.getByRole('dialog').getByRole('button',{name:'Recover Health',exact:true});
+ async function recipient(member,name){
+  await member.getByRole('dialog').getByRole('button',{name:new RegExp(name)}).click();
+ }
+ try{
+  const initial=await elara.evaluate(restorationSymbolView);
+  expect(initial).toMatchObject({elaraHp:5,allyHp:5,symbolUses:null,elaraProtection:null,allyProtection:null,equipped:1,held:1,discarded:0});
+  await elara.locator('#runtimeHeroHand').getByRole('button',{name:/Prayer of Restoration/}).click();
+  await recipient(elara,'Elara');
+  await recipient(elara,'Aldric');
+  if(aldric)await elara.locator('#restorationAnswer1061').click();
+  await benefit(elara).click();
+  if(aldric){
+   await expect(aldric.locator('#restorationAnswer1061')).toBeVisible();
+   for(const member of pages)expect(await member.evaluate(restorationSymbolView)).toEqual(initial);
+   await aldric.locator('#restorationAnswer1061').click();
+  }
+  await benefit(aldric??elara).click();
+  const expected={...initial,actions:initial.actions-1,elaraHp:6,allyHp:6,
+   symbolUses:initial.round,allyProtection:initial.round,held:0,discarded:1};
+  for(const member of pages){
+   await expect.poll(()=>member.evaluate(restorationSymbolView)).toEqual(expected);
+   expect(member.healSummonErrors).toEqual([]);
+  }
+  if(aldric){
+   await reconnectRestorationRecipient(aldric);
+   await expect.poll(()=>aldric.evaluate(restorationSymbolView)).toEqual(expected);
+  }
+  await info.attach('pilgrim-symbol-restoration-receipt',{body:JSON.stringify({hosted,initial,after:await elara.evaluate(restorationSymbolView)}),contentType:'application/json'});
+ }finally{await room?.close()}
+});
 
 test('H003-013 Prayer of Restoration waits for a disconnected recipient and lets only one owner select both benefits',async({browser})=>{
  const room=await nativeRoom(browser,'Elara','H003-013',consecratedRestorationFixture),[elara,aldric]=room.pages;

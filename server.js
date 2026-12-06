@@ -6149,7 +6149,11 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const rule=encounterEffects1070.arrowsReactions[isLyra?(smoke?'H002-008':escape?'H002-011':'H002-007'):'H015-014'];
  const plays=isLyra?(job.lyraPlays1061??=new Map()):(job.sidestepPlays1061??=new Map());
  const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...data}});
- if(job===r.enemyActivation1074&&(!(smoke||escape)||cmd.sourceUid!==job.enemyId)){answer({optionId:'decline'});return}
+ if(job===r.enemyActivation1074){
+  const source=enemyWorld1074.find(g,cmd.sourceUid,false)?.en;
+  const activating=enemyWorld1074.find(g,job.enemyId,false)?.en;
+  if(!(smoke||escape)||!source||source!==activating){answer({optionId:'decline'});return}
+ }
  if(stage==='settle-evasive'||stage==='settle-smoke'||stage==='settle-escape'||cmd.sidestepStage==='settle'){
   const play=plays.get(cmd.cardUid),proof=play?.arrowsReaction,expected=proof&&{beforeActions:play.actionsBefore,
    afterActions:play.actionsBefore-proof.option.cost,to:proof.option.to||null,
@@ -9905,7 +9909,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||armorySearch||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
-  recoverySearch&&['SD016','SD020','SD035','SD036','SD039','SD040'].includes(searchId)))
+  recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);

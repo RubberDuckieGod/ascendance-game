@@ -12623,6 +12623,86 @@ for(const optionId of ['stealth','move:3,0'])test(`Ordinary Acrobatic Escape con
  }
 });
 
+test('Immediate Last Stand authenticates Smoke Bomb and Acrobatic Escape on the same hit',async()=>{
+ const E=require('../public/encounter-effects-v1070.js');
+ const smoke={id:'H002-008',uid:'last-stand-smoke',name:'Smoke Bomb',cost:1,speed:'Reaction'};
+ const escape={id:'H002-011',uid:'last-stand-escape',name:'Acrobatic Escape',cost:1,speed:'Reaction'};
+ const name='KINGACROBATICPAIR';
+ const seeded=fixture('E032',{enemy:{hp:16,max:26,attack:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE002',questStatus:{Q003:'Available'}});
+  Object.assign(g,{activeHero:'Aldric',actions:3,adventureStarted32723:true});
+  g.hero.x=1;g.lyra.actions=3;g.lyraHand=[smoke,escape];
+  g.tiles['2,0'].enemies=[{...C.get('E001'),enemyId:'E001',enemyUid1074:'other-goblin',conditions:[]}];
+  g.equipped.Aldric.Weapon='EQ045';g.equipped.Lyra.Armor='EQ093';
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:true},
+   actions:{Aldric:3,Lyra:3},startSeqByHero:{Aldric:1,Lyra:1},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ }});
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const worker=await connect(name,'Aldric'),owner=await connect(name,'Lyra');
+ for(const client of [worker,owner])await client.wait(client.send('JOIN',{}),event=>event.type==='ROOM_STATE');
+ const paid=await worker.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const strike=await hit(worker,3,{attackerId:'Aldric',ranged:true,melee:false,weaponId:'EQ045'});
+ assert.equal(strike.ack.type,'COMBAT_COMMAND_ACK',strike.ack.data.reason);
+ const at=worker.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await worker.wait(at,event=>event.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ const state=copy(job.state),game=state.game,source=W.find(game,job.enemyId,false);
+ const activation=`${W.phaseToken(game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+ const base={phaseTxnId:job.token,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:source.en.roomEnemyId3301};
+ const loss={before:8,after:7},startActions=game.lyra.actions;
+ assert.equal(startActions,3);
+ assert.notEqual(base.sourceUid,job.enemyId);
+ const witness={activation,hitId:`${activation}/1`,from:source.key,enemyKey:source.key};
+ const other=game.tiles['2,0'].enemies[0].roomEnemyId3301;
+ assert.ok(other&&other!==base.sourceUid);
+ const refused=await worker.wait(worker.send('ENEMY_CHOICE_REQUEST1074',{...base,id:'OTHER-LAST-STAND-SOURCE',
+  sourceUid:other,lyraStage:'smoke',cardUid:smoke.uid,smokeProof:{...witness,actions:startActions}}),
+  event=>event.data?.id==='OTHER-LAST-STAND-SOURCE');
+ assert.equal(refused.data.optionId,'decline');
+ async function play(card,stage,option,key,proof){
+  const id=`KING-REACTION-${stage}`,pending=owner.messages.length;
+  const request=worker.send('ENEMY_CHOICE_REQUEST1074',{...base,id,lyraStage:stage,cardUid:card.uid,[key]:proof});
+  const offered=await Promise.race([
+   owner.wait(pending,event=>event.type==='ENEMY_CHOICE_OFFER1074'&&event.data?.id===id),
+   worker.wait(request,event=>event.type==='ENEMY_CHOICE_REJECTED1074'||event.type==='ENEMY_CHOICE_RESULT1074'&&event.data?.id===id),
+  ]);
+  assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify({answer:offered.data,proof,lyra:game.lyra,enemy:source.en,base}));
+  assert.equal(offered.data.responderRole,'Lyra');
+  assert.equal(offered.data.resolverRole,'Aldric');
+  assert.ok(offered.data.options.some(row=>row.id===option),JSON.stringify(offered.data.options));
+  owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:option});
+  const accepted=await worker.wait(request,event=>event.type==='ENEMY_CHOICE_RESULT1074'&&event.data?.id===id);
+  const result=E.applyArrowsReaction(game,'Lyra',card.uid,accepted.data[`${stage}Option`],{
+   ...(stage==='escape'?{hit:loss}:{}),
+  });
+  assert.ok(result);
+  const settledId=`${id}-SETTLE`,at=worker.send('ENEMY_CHOICE_REQUEST1074',{...base,id:settledId,
+   lyraStage:`settle-${stage}`,priorId:id,cardUid:card.uid,[`${stage}Result`]:result});
+  const confirmation=await worker.wait(at,event=>event.data?.id===settledId);
+  assert.equal(confirmation.data[`${stage}Settled`],true,confirmation.data.reason);
+  (game.lyraTimingReceipts1061??={})[id]={cardUid:card.uid,optionId:option,discardUid:null};
+  return result;
+ }
+ assert.deepEqual(await play(smoke,'smoke','stay','smokeProof',{...witness,actions:startActions}),
+  {beforeActions:startActions,afterActions:startActions-1,to:null});
+ game.lyra.hp=loss.after;
+ assert.deepEqual(await play(escape,'escape','move:1,0','escapeProof',{...witness,actions:startActions-1,hit:loss}),
+  {beforeActions:startActions-1,afterActions:startActions-2,to:'1,0',reduced:1,beforeHealth:8,afterHealth:8});
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ W.activationStart(game,source.en);W.activationEnd(game,source.en);
+ const finish={token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state};
+ const done=await worker.wait(worker.send('ENEMY_ACTIVATION_RESULT1074',finish),
+  event=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(event.type));
+ assert.equal(done.type,'ENEMY_ACTIVATION_ACK1074',done.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const peer=(await owner.canonical()).data.game;
+ for(const current of [disk,peer]){
+  assert.deepEqual(current.lyraDiscard,[smoke,escape]);assert.deepEqual(current.lyraHand,[]);
+  assert.deepEqual([current.lyra.hp,current.lyra.x,current.lyra.actions], [8,1,startActions-2]);
+  assert.equal(current.lyra.stealth,true);
+ }
+});
+
 for(const choice of ['Destroy','Seal'])test(`Q024 room ${choice} choice after the paid Ward and E050 defeat persists the Signet and exact LT165 stock`,async()=>{
  const Rewards=require('../public/quest-rewards-rules-33622.js'),name='Q024-CROWN-'+choice.toUpperCase();
  const seeded=fixture('E050',{enemy:{hp:15,armor:0},setup(g){
@@ -13927,6 +14007,62 @@ test('SD022 does not grant an Engaged Hidden Hero a voluntary Move',()=>{
  game.tiles['0,0'].enemies=[];
  assert.equal(Footpath.footpathPlan(game,'Lyra','1,0').total,0);
 });
+const favorableGroundCard={id:'SD038',name:'Favorable Ground',uid:'favorable-ground-search-copy',elig:['Any Outdoor']};
+for(const guarded of [false,true])test(`SD038 authenticated Outdoor Search ${guarded?'preserves the existing Guarded grant':'guards its owner'}`,async t=>{
+ const existingGuard={round:1,duration:'Until removed.',source:'earlier-guard'};
+ const {a,b}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{terrain:'Forest',traits:['Outdoor'],enemies:[],searchCount:0,searchLimit:1,revealed:true});
+  g.searchDeck=[favorableGroundCard];g.partySearchDiscard1058=[];
+  if(guarded){g.lyra.conditions=['Guarded'];g.lyra.statusDurations33628={Guarded:existingGuard};}
+  g.lyraHand=['H002-001','H002-002','H002-003','H002-004','H002-005'].map(id=>({id,uid:`held-${id}`}));
+  g.lyraDeck=['H002-006','H002-007','H002-008'].map(id=>({id,uid:`deck-${id}`}));
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const paid=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD038']});
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.turn.actions.Lyra,0);
+ assert.equal(paid.data.result.pending.card.uid,favorableGroundCard.uid);
+ const reserved=(await a.canonical()).data.game;
+ assert.deepEqual(reserved.lyraDeck.map(card=>card.uid),['deck-H002-008']);
+ const args={id:'favorable-ground-settle',searchRecoveryToken1061:paid.data.result.pending.searchRecoveryToken1061,
+  searchRecoveryChoice1061:'cover'};
+ assert.ok(args.searchRecoveryToken1061);
+ assert.equal((await b.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args)).type,'EXPLORATION_COMMAND_REJECTED');
+ const done=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args);
+ assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+ assert.deepEqual(done.data.result.searchRecovery1061,{cardId:'SD038',choice:'cover',...(guarded?{}:{guarded:true})});
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',args)).data.duplicate,true);
+ const after=(await b.canonical()).data.game;
+ assert.equal(after.lyra.actions,0);assert.equal(after.tiles['0,0'].searchCount,1);
+ assert.deepEqual(after.partySearchDiscard1058.map(card=>card.uid),[favorableGroundCard.uid]);
+ assert.deepEqual(after.searchDeck,[]);assert.deepEqual(after.conditions,[]);
+ assert.deepEqual(after.lyra.conditions,['Guarded']);
+ assert.deepEqual(after.lyraDeck,reserved.lyraDeck);assert.deepEqual(after.lyraHand,reserved.lyraHand);
+ if(guarded)assert.deepEqual(after.lyra.statusDurations33628.Guarded,reserved.lyra.statusDurations33628.Guarded);
+ else assert.equal(after.lyra.statusDurations33628.Guarded.source,'SD038');
+ t.diagnostic(JSON.stringify({guardedBefore:guarded,guard:after.lyra.statusDurations33628.Guarded,paidActions:1,
+  discarded:favorableGroundCard.uid,extraCards:0,wrongOwnerRejected:true,duplicateSuppressed:true}));
+});
+
+test('SD038 skips a cave with an Outdoor type but no Outdoor trait and preserves both cards on Cancel',async()=>{
+ const fallback={id:'SD001',name:'Hidden Cache',uid:'other-physical-search-copy',elig:['Any']};
+ const {a,b}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{terrain:'Cave',type:'Outdoor',traits:[],enemies:[],searchCount:0,searchLimit:1,revealed:true});
+  g.searchDeck=[favorableGroundCard,fallback];g.partySearchDiscard1058=[];
+ }});
+ const paid=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD038','SD001']});
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.pending.card.uid,fallback.uid);
+ assert.equal(paid.data.turn.actions.Lyra,2);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_ACK');
+ const after=(await b.canonical()).data.game;
+ assert.equal(after.lyra.actions,3);assert.equal(after.tiles['0,0'].searchCount,0);
+ assert.deepEqual(after.lyra.conditions,[]);assert.deepEqual(after.partySearchDiscard1058,[]);
+ assert.deepEqual(after.searchDeck.map(card=>card.uid).sort(),[fallback.uid,favorableGroundCard.uid].sort());
+});
+
 for(const scenario of [
  {terrain:'Forest',guarded:false},
  {terrain:'Ruins',guarded:true},
@@ -19966,4 +20102,51 @@ for(const play of [false,true])test(`E005 Counter Melody authenticates Cassianâ€
  assert.equal(S.has(S.body(final,affectedHero),'Weakened'),!play);
  assert.deepEqual(unit.hand,play?[other]:[card,other]);assert.deepEqual(unit.discard,play?[card]:[]);
  assert.equal(final.counterMelodyReceipts1061,undefined);
+});
+
+test('EQ116 Channel prices only the first authenticated Basic from the paid Twin Blades card in an Arcane Location',async()=>{
+ const hero='Lyra',card={id:'H002-004',uid:'twin-channel-physical',name:'Twin Blades',cost:2,speed:'Action',category:'Attack'};
+ const {a,b,canonical,restored}=await starterAttackRoom('CHANNEL-TWIN-'+(++roomSerial),(g,enemy)=>{
+  g.lyra.actions=3;g.roomAuthority3300.actions.Lyra=3;g.lyraHand=[card];
+  g.equipped.Lyra={Weapon:'EQ116'};
+  Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholarâ€™s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+  enemy.hp=enemy.max=24;
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'twin-channel-second'});
+ },hero);
+ const before=await canonical(),targets=before.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta:-2,reason:'twin-blades-attack-payment:'+card.uid,combatPending33621:true});
+ assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ const packet=(id,bonuses)=>{
+  const trial=copy(before);
+  const enemyEvents1074=targets.map((enemyId,index)=>{
+   const target=W.find(trial,enemyId,false).en,bonus=bonuses[index],basis={withoutBonus:4,minimum:1};
+   const attack={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,
+    equipmentCard1061:card.id,equipmentAttackId:'HA1074-'+(index+1),eventId:id+':'+index,twinBlades1061:basis,
+    ...(bonus?{channelAttack1061:{cardUid:card.uid,round:before.round,...basis}}:{})};
+   const beforeState=copy(target.enemyState1074);
+   const result=W.damageEnemy(trial,target,4+bonus,attack);
+   return {enemyId,beforeState,incoming:4,afterDamage:result.damage,attack};
+  });
+  return {id,enemyEvents1074,weaponAttack33621:{twinBlades1061:{cardUid:card.uid,mode:'distinct',targets}},
+   changes:enemyEvents1074.map(({enemyId,afterDamage})=>({enemyId,hpDelta:-afterDamage}))};
+ };
+ const settle=(client,input)=>client.rpc('COMBAT_COMMAND','',input);
+ assert.equal((await settle(b,packet('wrong-owner',[2,0]))).type,'COMBAT_COMMAND_REJECTED');
+ const duplicateBonus=await settle(a,packet('boost-both-basics',[2,2]));
+ assert.equal(duplicateBonus.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(duplicateBonus.data.reason,/Channel needs the equipped Staff/);
+ assert.deepEqual((await canonical()).tiles['0,0'].enemies.map(enemy=>enemy.hp),[24,24]);
+ const input=packet('channel-only-first-twin',[2,0]);
+ const accepted=await settle(a,input);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await settle(a,input)).data.duplicate,true);
+ for(const game of [await canonical(),await restored()]){
+  assert.equal(game.lyra.actions,1);
+  assert.deepEqual(game.lyraHand,[]);
+  assert.equal(game.lyraDiscard.filter(row=>row.uid===card.uid).length,1);
+  assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>enemy.hp),[18,20]);
+  assert.deepEqual(game.enemyRules1074.receipts.channelAttack1061.Lyra,
+   {round:1,eventId:'channel-only-first-twin:0',cardUid:card.uid});
+ }
 });
