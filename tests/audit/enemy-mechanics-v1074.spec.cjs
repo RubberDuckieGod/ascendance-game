@@ -3571,9 +3571,6 @@ for (const scenario of [
    page.on('dialog', dialog => {
     prompts.push(dialog.message());
     if (dialog.type() !== 'prompt') return dialog.dismiss();
-    if (dialog.message().startsWith('Feint: choose a card to discard')) {
-     return scenario.cancelDiscard ? dialog.dismiss() : dialog.accept('3');
-    }
     return dialog.accept(choice);
    });
   }
@@ -3623,6 +3620,22 @@ for (const scenario of [
   if (scenario.draw) expect(before.deck).toHaveLength(3);
   let priorLyraOffers;
   await worker.locator('#attack').click();
+  if(scenario.stage==='feint'){
+   const feint=owner.getByRole('dialog',{name:'Feint',exact:true});
+   await expect(worker.getByRole('dialog',{name:'Feint',exact:true})).toHaveCount(0);
+   await feint.getByRole('button',{name:scenario.draw?'Draw 2 cards, then discard 1':'The attacking Enemy gains Exposed',exact:true}).click();
+   if(scenario.draw){
+    await expect(feint).toContainText('Choose one card to discard.');
+    expect(await worker.evaluate(read)).toMatchObject({actions:before.actions,hand:before.hand,deck:before.deck,discard:before.discard});
+    if(scenario.cancelDiscard)await feint.getByRole('button',{name:'Cancel Feint',exact:true}).click();
+    else{
+     const drawn=await owner.evaluate(uid=>enemyAudit1074.packets.filter(message=>
+      message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.lyraStage==='feint-discard').at(-1)?.data.hand.find(card=>card.uid===uid),before.deck[1]);
+     expect(drawn?.uid).toBe(before.deck[1]);
+     await feint.getByRole('button',{name:`${drawn.name} ${drawn.id}`,exact:true}).click();
+    }
+   }
+  }
   if(scenario.wandCurse){
    const chooser=owner.locator('#reactionOverlay');
    await expect(chooser.getByText(/Wand of Curses/)).toBeVisible();
@@ -3671,7 +3684,7 @@ for (const scenario of [
   expect(offers[1]).toEqual(stages.map(stage => expect.objectContaining({
    hero: 'Lyra', responderRole: 'Lyra', resolverRole: 'Aldric', lyraStage: stage, jobToken: expect.any(String),
   })));
-  expect(ownerPrompts).toHaveLength(stages.length);
+  expect(ownerPrompts).toHaveLength(scenario.card==='H002-009'?0:stages.length);
   expect(workerPrompts.every(prompt => !/Feint|Uncanny Reflexes/.test(prompt))).toBe(true);
   expect(committed.enemyConditions?.includes('Exposed') || false).toBe(scenario.prevented && !scenario.draw);
   if (scenario.counter) {

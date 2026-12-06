@@ -4827,17 +4827,30 @@ function lyraTimingCard1061(id){
     Number(s.actions||0)-Number(s.attackOnlyActions||0)<1||window.ascStatusRules33627?.actionError(s,{duringTurn:false}))return null;
  return g.lyraHand.find(card=>card.id===id&&card.cost===1&&card.speed==='Reaction'&&card.uid)||null;
 }
-function lyraReactionDialog1061(data){
- const decline={optionId:'decline'};
- if(data.lyraStage==='feint-discard'){
-  const choices=data.hand||[],answer=prompt('Feint: choose a card to discard\n'+choices.map((card,index)=>`${index+1}. ${card.name}`).join('\n'));
-  const chosen=choices[Number(answer)-1];
-  return chosen?{optionId:'discard',cardUid:chosen.uid}:decline;
+async function chooseFeint1061(data,signal){
+ if(data.lyraStage==='feint'){
+  const options=data.options.filter(option=>option.id!=='decline');
+  const optionId=await window.ascGameChoice.choose({title:'Feint',options,cancelLabel:'Decline Reaction',signal});
+  return {optionId:optionId??'decline'};
  }
+ const hand=data.hand||[],copies=new Map();
+ for(const card of hand)copies.set(card.id,(copies.get(card.id)||0)+1);
+ const numbered=new Map();
+ const options=hand.map(card=>{
+  const copy=(numbered.get(card.id)||0)+1,total=copies.get(card.id);
+  numbered.set(card.id,copy);
+  return {id:card.uid,label:card.name,description:total>1?`${card.id} · Copy ${copy} of ${total}`:card.id};
+ });
+ const cardUid=await window.ascGameChoice.choose({title:'Feint',message:'Choose one card to discard.',
+  options,cancelLabel:'Cancel Feint',signal});
+ return cardUid?{optionId:'discard',cardUid}:{optionId:'decline'};
+}
+function lyraReactionDialog1061(data,{signal}={}){
+ if(data.lyraStage==='feint'||data.lyraStage==='feint-discard')return chooseFeint1061(data,signal);
  const choices=data.options.filter(option=>option.id!=='decline');
  const answer=prompt(`${data.prompt}\n${choices.map((option,index)=>`${index+1}. ${option.label}`).join('\n')}`);
  const chosen=choices[Number(answer)-1];
- return chosen?{optionId:chosen.id}:decline;
+ return {optionId:chosen?.id??'decline'};
 }
 function chooseLyraTiming1061(request){
  if(mpMode==='remote'&&mpRoom)return window.ascEnemyRuntime1074?.chooseLyraTiming?.(request)??{optionId:'decline'};
@@ -4875,13 +4888,13 @@ function lyraFeintDraw1061(card){
  return {hand,deck,discard,drawn};
 }
 async function lyraFeintAfterAttack1061(enemy,{before,after,damage}){
- const card=lyraTimingCard1061('H002-009');if(!card||damage!==0)return;
+ const game=g,card=lyraTimingCard1061('H002-009');if(!card||damage!==0)return;
  const handCount=g.lyraHand.length-1+Math.min(2,g.lyraDeck.length+g.lyraDiscard.length),options=[];
  if(handCount>0)options.push({id:'draw',label:'Draw 2 cards, then discard 1'});
  if(enemy.hp>0&&findE(enemy))options.push({id:'expose',label:'The attacking Enemy gains Exposed'});
  if(!options.length)return;
  const answer=await chooseLyraTiming1061({lyraStage:'feint',enemy,cardUid:card.uid,before,after,damage,canDraw:handCount>0,canExpose:options.some(option=>option.id==='expose'),options,prompt:'Feint — choose one:'});
- if(!options.some(option=>option.id===answer.optionId)||lyraTimingCard1061(card.id)?.uid!==card.uid)return;
+ if(g!==game||!options.some(option=>option.id===answer.optionId)||lyraTimingCard1061(card.id)?.uid!==card.uid)return;
  if(answer.optionId==='expose'){
   if(enemy.hp<=0||!findE(enemy)||!spendLyraReaction(card))return;
   addExposed(enemy);lyraTimingReceipt1061(answer,card);return;
@@ -4889,7 +4902,7 @@ async function lyraFeintAfterAttack1061(enemy,{before,after,damage}){
  const draw=lyraFeintDraw1061(card);
  const selection=await chooseLyraTiming1061({lyraStage:'feint-discard',enemy,cardUid:card.uid,priorId:answer.id,hand:draw.hand});
  const discard=draw.hand.find(held=>held.uid===selection.cardUid);
- if(selection.optionId!=='discard'||!discard||lyraTimingCard1061(card.id)?.uid!==card.uid||!spendLyraReaction(card))return;
+ if(g!==game||selection.optionId!=='discard'||!discard||lyraTimingCard1061(card.id)?.uid!==card.uid||!spendLyraReaction(card))return;
  g.lyraHand=draw.hand.filter(held=>held.uid!==discard.uid);g.lyraDeck=draw.deck;g.lyraDiscard=[...draw.discard,discard,card];
  log(`Feint: Lyra draws ${draw.drawn.length} card${draw.drawn.length===1?'':'s'} and discards ${discard.name}.`);
  lyraTimingReceipt1061(selection,card);

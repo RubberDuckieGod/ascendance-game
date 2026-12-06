@@ -99,17 +99,35 @@ async function soloAttack(page, fixture) {
 }
 
 for (const scenario of [
-  { name: 'nonzero damage never offers Feint', prevented: false, select: () => '2', hand: ['reaction-card', 'original-hand'], discard: [], action: 3, hp: 7 },
-  { name: 'zero damage may Expose the attacker', prevented: true, select: () => '2', hand: ['original-hand'], discard: ['reaction-card'], action: 2, hp: 8 },
-  { name: 'draws both exact cards then discards the chosen new card', prevented: true, select: prompt => prompt.startsWith('Feint: choose a card to discard') ? '3' : '1', hand: ['original-hand', 'draw-a'], discard: ['draw-b', 'reaction-card'], action: 2, hp: 8 },
-  { name: 'canceling the discard preserves all card zones and the Action', prevented: true, select: prompt => prompt.startsWith('Feint: choose a card to discard') ? null : '1', hand: ['reaction-card', 'original-hand'], discard: [], action: 3, hp: 8 },
+  { name: 'nonzero damage never offers Feint', prevented: false, option: 'expose', hand: ['reaction-card', 'original-hand'], discard: [], action: 3, hp: 7 },
+  { name: 'zero damage may Expose the attacker', prevented: true, option: 'expose', hand: ['original-hand'], discard: ['reaction-card'], action: 2, hp: 8 },
+  { name: 'draws both exact cards then discards the chosen new card', prevented: true, option: 'draw', hand: ['original-hand', 'draw-a'], discard: ['draw-b', 'reaction-card'], action: 2, hp: 8 },
+  { name: 'canceling the discard preserves all card zones and the Action', prevented: true, option: 'draw', cancelDiscard: true, hand: ['reaction-card', 'original-hand'], discard: [], action: 3, hp: 8 },
 ]) test(`H002-009 Feint ${scenario.name}`, async ({ page }) => {
-  const prompts = await open(page, scenario.select);
-  const actual = await soloAttack(page, { cardId: 'H002-009', prevented: scenario.prevented });
+  const prompts = await open(page);
+  const played=soloAttack(page,{cardId:'H002-009',prevented:scenario.prevented});
+  const feint=page.getByRole('dialog',{name:'Feint',exact:true});
+  if(scenario.prevented){
+    const draw=scenario.option==='draw';
+    await expect(feint).toBeVisible();
+    await feint.getByRole('button',{name:draw?'Draw 2 cards, then discard 1':'The attacking Enemy gains Exposed',exact:true}).click();
+    if(draw){
+      await expect(feint).toContainText('Choose one card to discard.');
+      expect(await page.evaluate(lyraState)).toMatchObject({actions:3,hand:['reaction-card','original-hand'],
+        deck:['draw-a','draw-b','left-in-deck'],discard:[]});
+      if(scenario.cancelDiscard)await feint.getByRole('button',{name:'Cancel Feint',exact:true}).click();
+      else{
+        const card=await page.evaluate(()=>g.lyraDeck.find(row=>row.uid==='draw-b'));
+        await feint.getByRole('button',{name:`${card.name} ${card.id}`,exact:true}).click();
+      }
+    }
+  }
+  const actual=await played;
+  await expect(feint).toHaveCount(0);
   expect(actual).toMatchObject({ hp: scenario.hp, actions: scenario.action, hand: scenario.hand, discard: scenario.discard, conditions: [] });
   expect(actual.deck).toEqual(scenario.discard.includes('draw-b') ? ['left-in-deck'] : ['draw-a', 'draw-b', 'left-in-deck']);
   expect(actual.enemyConditions).toEqual(scenario.discard.length === 1 ? ['Exposed'] : []);
-  expect(prompts.some(prompt => prompt.includes('Feint'))).toBe(scenario.prevented);
+  expect(prompts.some(prompt=>prompt.includes('Feint'))).toBe(false);
 });
 
 for (const scenario of [
@@ -183,10 +201,7 @@ for (const scenario of [
         });
       });
     }
-    await Promise.all([open(worker), open(owner, prompt => {
-      if (prompt.startsWith('Feint: choose a card to discard')) return scenario.cancelDiscard ? null : '8';
-      return scenario.prevented ? '1' : '2';
-    })]);
+    await Promise.all([open(worker),open(owner,()=>scenario.prevented?null:'2')]);
     await worker.evaluate(({ room, scenario, source }) => {
       if(scenario.unprovenHeal){
         const send=WebSocket.prototype.send;
@@ -227,6 +242,18 @@ for (const scenario of [
     await worker.evaluate(() => ascRoomTurn33618.claim());
     await worker.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Aldric');
     await worker.evaluate(() => ascRoomTurn33618.end());
+    if(scenario.stage==='feint'){
+      const feint=owner.getByRole('dialog',{name:'Feint',exact:true});
+      await expect(worker.getByRole('dialog',{name:'Feint',exact:true})).toHaveCount(0);
+      await feint.getByRole('button',{name:'Draw 2 cards, then discard 1',exact:true}).click();
+      await expect(feint).toContainText('Choose one card to discard.');
+      if(scenario.cancelDiscard)await feint.getByRole('button',{name:'Cancel Feint',exact:true}).click();
+      else{
+        const chosen=offers.find(offer=>offer.lyraStage==='feint-discard')?.hand.find(card=>card.uid==='draw-b');
+        expect(chosen?.uid).toBe('draw-b');
+        await feint.getByRole('button',{name:`${chosen.name} ${chosen.id}`,exact:true}).click();
+      }
+    }
     await expect.poll(() => offers.map(offer => offer.lyraStage), { timeout: 25000 }).toEqual(scenario.finalStage ? [scenario.stage, scenario.finalStage] : [scenario.stage]);
     for (const offer of offers) expect(offer).toMatchObject({ hero: 'Lyra', recipient: 'Lyra', responderRole: 'Lyra', resolverRole: 'Aldric' });
     if(scenario.unprovenHeal){

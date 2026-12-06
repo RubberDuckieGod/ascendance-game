@@ -4689,7 +4689,7 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
     'EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability);
   let answer;
   if(reaction)answer=await showEnemyReactionChoice(data);
-  else if(data.lyraStage)answer=lyraReactionDialog1061(data);
+  else if(data.lyraStage)answer=await lyraReactionDialog1061(data,{signal:controller.signal});
   else if(data.maleficEcho1061){
    const reapply=data.options.find(option=>option.id==='echo');
    if(!reapply)return;
