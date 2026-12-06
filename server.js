@@ -10087,7 +10087,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||armorySearch||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||armorySearch||spoilsSearch||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);

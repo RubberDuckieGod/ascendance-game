@@ -204,13 +204,12 @@ for(const multi of [false,true])for(const award of ['gold','common','rare'])test
   expect(terminal()).toEqual([]);
   await owner.locator('#resolveSearch').click();
   await picker.getByRole('button',{name:award==='gold'?'Gain 30 Gold':'Draw 1 Equipment card',exact:true}).click();
-  // The established SD017 reducer returns the settled Search card to its deck.
-  const expected={...reserved,pending:null,deck:[physical],searchCount:1,
+  const expected={...reserved,pending:null,deck:[],discard:[physical],searchCount:1,
    gold:award==='gold'?55:25,common:award==='common'?[]:initial.common,held:award==='common'?[{id:'EQ002',qty:1}]:[]};
   await expect.poll(()=>read(owner)).toEqual(expected);
   if(award==='rare')await expect.poll(()=>owner.evaluate(()=>g.adventureLog?.some(line=>line.includes("drew Knight's Longsword")))).toBe(true);
   if(peer){
-   await expect.poll(()=>read(peer)).toMatchObject({gold:expected.gold,deck:expected.deck,discard:[],searchCount:1,
+   await expect.poll(()=>read(peer)).toMatchObject({gold:expected.gold,deck:expected.deck,discard:expected.discard,searchCount:1,
     common:expected.common,rare:expected.rare,held:expected.held,pending:null,encounter:null});
    const [committed]=terminal();
    expect(terminal()).toHaveLength(1);expect(committed).toMatchObject({op:'SEARCH_RESOLVE'});
@@ -221,7 +220,7 @@ for(const multi of [false,true])for(const award of ['gold','common','rare'])test
     await owner.close();await saved.goto('/');await saved.waitForFunction(()=>window.ascRoomTurn33618);
     await connect(saved,room,'Rowan',false);
     await saved.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1');
-    await expect.poll(()=>read(saved)).toMatchObject({gold:25,pending:null,searchCount:1,rare:['EQ005'],held:[]});
+    await expect.poll(()=>read(saved)).toMatchObject({gold:25,pending:null,searchCount:1,rare:['EQ005'],held:[],discard:[physical]});
    }
   }
   expect(native).toEqual([]);
