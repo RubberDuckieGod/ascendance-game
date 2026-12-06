@@ -567,6 +567,17 @@ async function playChosenCard(card,h,choices){
   if(!target)return {cancelled:true};
   return send('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid});
  }
+ if(card.id==='H003-018'){
+  const site=R.holyInsightContext1061(g,h);
+  if(!site)return {error:'Holy Insight requires Elara’s current revealed Location.'};
+  const options=[{id:'reveal',label:'Reveal face-down tokens'}];
+  if(site.objective)options.push({id:'insight',label:'Gain 2 Insight toward the Objective'});
+  const choice=await choose(options,'Holy Insight',option=>option.label,true,'Keep Card');
+  if(!choice)return {cancelled:true};
+  const result=await send('PLAY_HEAL_SUMMON',{...args,tileKey:site.tileKey,insightScope:site.insightScope,insightChoice:choice.id});
+  if(result?.holyInsight?.suspect)window.checkGenericQuestObjective?.();
+  return result;
+ }
  if(card.id==='H009-020'){
   return send('PLAY_HEAL_SUMMON',args);
  }

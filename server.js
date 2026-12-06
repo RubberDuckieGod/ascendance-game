@@ -10795,6 +10795,7 @@ wss.on('connection',ws=>{
     delete m.data.game[healingSummons33627.restorationField1061];
     delete m.data.game[healingSummons33627.restorationReceipts1061];
     healingSummons33627.preserveRousingVerse1061(null,m.data.game);
+    healingSummons33627.preserveHolyInsight1061(null,m.data.game);
     masterworksDowntimeCapability1061.preserve(null,m.data.game);
     if(optIn&&!masterworksDowntimeCapability1061.activateFresh(m.data.game)){deny('Masterworks Downtime requires a fresh campaign.');return}
     if(optIn){
@@ -11393,7 +11394,7 @@ wss.on('connection',ws=>{
    const veteransResolve=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H001-018';
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
-   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H008-010','H008-012'].includes(cmd.cardId);
+   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H003-018','H008-010','H008-012'].includes(cmd.cardId);
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.isMoveCard(cmd.cardId);
    const moveChoice=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0];
@@ -11586,7 +11587,7 @@ wss.on('connection',ws=>{
     reject('Resolve the current effect before playing Veteran’s Resolve.');return;
    }
    if(cleansingSmoke&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before playing Cleansing Smoke.');return}
-   if(playLocalSupport&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using this support card.');return}
+   if(playLocalSupport&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using this card.');return}
    if(perfectForm1061&&(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){reject('Resolve the current effect before using Perfect Form.');return}
    if((startFinale1061||continueFinale1061)&&(resourceRollPending1058(g)||startFinale1061&&t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before using Perfect Finale.');return}
    if((playMoveCard||chooseMoveBenefit)&&(resourceRollPending1058(g)||playMoveCard&&t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g))){reject('Resolve the current effect before continuing this movement card.');return}
@@ -12404,6 +12405,7 @@ wss.on('connection',ws=>{
        !(r.adventureStarted&&masterworksDowntimeCapability1061.enabled(gameFromRoom3300(r)))){
       const snap=JSON.parse(JSON.stringify(submitted));
       healingSummons33627.preserveRousingVerse1061(r.adventureStarted?openingGame:null,snap.game);
+      healingSummons33627.preserveHolyInsight1061(r.adventureStarted?openingGame:null,snap.game);
       clearFreshScoutSeed1061(snap);
       goblinSignal1061.clearSeed(snap);searchTravelGold1061.clearSeed(snap);delete snap.game[scoutPatrol1061.field];
       delete snap.game[encounterEffects1070.beastRewardKey];

@@ -73,6 +73,56 @@ async function nativeRoom(browser,hero,id,configure=null,configuration=null,gues
  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
  return {pages,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
+function holyInsightFixture(holy){
+ const actor=runtimeHeroState('Elara'),deck=buildHeroRuntimeDeck('Elara'),copies=deck.filter(card=>card.id==='H003-018');
+ if(copies.length!==1)throw Error('Holy Insight needs its one authored copy.');
+ actor.hand=copies;actor.deck=deck.filter(card=>card.id!=='H003-018');actor.discard=[];
+ const site=g.tiles['0,0'];site.revealed=true;site.tokens=[{id:'covered-local-token',faceDown:true},{id:'revealed-local-token',faceDown:false}];
+ site.searchTokens=[{id:'covered-search-token',faceDown:true}];site.faceDownTokens=[{id:'covered-stored-token',faceDown:true}];
+ g.tiles['1,0'].tokens=[{id:'adjacent-token',faceDown:true}];
+ if(holy)site.consecratedUntilRound=g.round;else delete site.consecratedUntilRound;
+ render();
+}
+function holyInsightView(){
+ const actor=runtimeHeroState('Elara'),here=g.tiles['0,0'],away=g.tiles['1,0'];
+ const tokens=(tile=>['tokens','searchTokens','faceDownTokens'].flatMap(field=>(tile[field]||[]).map(token=>[token.id,token.faceDown])));
+ return {actions:heroActionCount('Elara'),hand:actor.hand.map(card=>card.uid),deck:actor.deck.map(card=>card.uid),
+  discard:actor.discard.map(card=>card.uid),insight:g.objectiveInsight??0,evidence:ascPartyResources1058.balances(g).evidence,
+  local:tokens(here),adjacent:tokens(away)};
+}
+for(const hosted of [false,true])test(`H003-018 Holy Insight ${hosted?'hosted Objective Insight and Consecrated draw':'solo local token reveal'} uses the named choice and saves the physical card`,async({browser,page})=>{
+ test.setTimeout(60000);
+ const room=hosted?await nativeRoom(browser,'Elara','H003-018',holyInsightFixture,true):null;
+ if(!room){await solo(page,'Elara','H003-018');await page.evaluate(holyInsightFixture,false)}
+ const players=room?.pages??[page],[elara,ally]=players,native=[];
+ for(const player of players)player.on('dialog',dialog=>{native.push(dialog.message());void dialog.dismiss()});
+ const card=elara.locator('#runtimeHeroHand').getByRole('button',{name:/^Holy Insight\b/}),dialog=elara.getByRole('dialog',{name:'Holy Insight',exact:true});
+ try{
+  const before=await elara.evaluate(holyInsightView);
+  expect(before.hand).toContain('H003-018-0');
+  if(hosted)expect(before.deck.length).toBeGreaterThan(0);
+  await card.click();await expect(dialog.getByRole('button',{name:'Reveal face-down tokens',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Gain 2 Insight toward the Objective',exact:true})).toBeVisible();
+  if(ally)await expect(ally.getByRole('dialog',{name:'Holy Insight',exact:true})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Keep Card',exact:true}).click();
+  expect(await elara.evaluate(holyInsightView)).toEqual(before);
+  await card.click();await dialog.getByRole('button',{
+   name:hosted?'Gain 2 Insight toward the Objective':'Reveal face-down tokens',exact:true}).click();
+  const after={...before,actions:before.actions-1,hand:before.hand.filter(uid=>uid!=='H003-018-0'),discard:['H003-018-0']};
+  if(hosted)Object.assign(after,{insight:before.insight+2,hand:[...after.hand,before.deck[0]],deck:before.deck.slice(1)});
+  else after.local=before.local.map(([id])=>[id,false]);
+  for(const player of players)await expect.poll(()=>player.evaluate(holyInsightView)).toEqual(after);
+  if(ally){await reconnectRestorationRecipient(ally);await expect.poll(()=>ally.evaluate(holyInsightView)).toEqual(after)}
+  else{
+   const saved=await elara.evaluate(()=>buildSaveFile('Holy Insight resolved'));
+   await elara.reload({waitUntil:'domcontentloaded'});await elara.waitForFunction(()=>window.ascHealingSummons33627);
+   await elara.evaluate(save=>{lobbyClose();applyLoadedSave(save)},saved);
+   await expect.poll(()=>elara.evaluate(holyInsightView)).toEqual(after);
+  }
+  expect(native).toEqual([]);
+ }finally{await room?.close()}
+});
+
 function distractingTuneFixture(){
  const actor=runtimeHeroState('Cassian'),copies=buildHeroRuntimeDeck('Cassian').filter(card=>card.id==='H008-010').sort((a,b)=>a.uid.localeCompare(b.uid));
  if(copies.length!==2||new Set(copies.map(card=>card.uid)).size!==2)throw Error('Distracting Tune requires both physical authored copies.');
