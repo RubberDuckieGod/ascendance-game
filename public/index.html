@@ -4441,6 +4441,7 @@ function attack(){
  }
  globalThis.equipmentBasicAttackAfter33612?.(hero,en,dead,q);
  globalThis.heroCardBasicAttackAfter33611?.(hero,en,dead,q);
+ if(hero==='Kael'&&!globalThis.ascRoomTurn33618?.online())globalThis.ascKaelPerfectSequence1061?.recordLocal(g,hero,'Attack');
  checkQ003Objective();render();mpScheduleState();
 }
 function cardDestinations(){return neighbors(g.hero.x,g.hero.y).filter(n=>g.tiles[key(n.x,n.y)])}
@@ -4800,9 +4801,9 @@ async function endTurn(){
     log(`${en.name} is Engaged at ${p.t.name} and cannot voluntarily leave to pursue ${target.name}.`);
     m=0;
   }
-  while(m>0&&d>effectiveEnemyRange){if(enemyEngagedAt(p.x,p.y)){log(`${en.name} is Engaged and cannot voluntarily Move.`);break}if(hasCond(en,'Rooted')){log(`${en.name} is Rooted and cannot Move.`);break}let cost=isDifficult(p.t)?2:1;if(m<cost){log(`${en.name} cannot leave ${p.t.name}; Difficult Terrain requires 2 Movement.`);break}let n=neighbors(p.x,p.y).sort((a,b)=>distance(a.x,a.y,target.x,target.y)-distance(b.x,b.y,target.x,target.y))[0];if(!n)break;m-=cost;window.ascEnemyRuntime1074?.legacyHoldTheLineEntry1061?.(en,key(p.x,p.y),key(n.x,n.y));p.t.enemies=(p.t.enemies||[]).filter(x=>x!==en);g.tiles[key(n.x,n.y)].enemies=g.tiles[key(n.x,n.y)].enemies||[];g.tiles[key(n.x,n.y)].enemies.push(en);p=findE(en);en.movedThisActivation322=(en.movedThisActivation322||0)+1;log(`${en.name} moves to ${p.t.name}.`);
+  while(m>0&&d>effectiveEnemyRange){if(enemyEngagedAt(p.x,p.y)){log(`${en.name} is Engaged and cannot voluntarily Move.`);break}if(hasCond(en,'Rooted')){log(`${en.name} is Rooted and cannot Move.`);break}let cost=isDifficult(p.t)?2:1;if(m<cost){log(`${en.name} cannot leave ${p.t.name}; Difficult Terrain requires 2 Movement.`);break}let n=neighbors(p.x,p.y).sort((a,b)=>distance(a.x,a.y,target.x,target.y)-distance(b.x,b.y,target.x,target.y))[0];if(!n)break;m-=cost;const entryRoute=[key(p.x,p.y),key(n.x,n.y)];window.ascEnemyRuntime1074?.legacyHoldTheLineEntry1061?.(en,...entryRoute);p.t.enemies=(p.t.enemies||[]).filter(x=>x!==en);g.tiles[key(n.x,n.y)].enemies=g.tiles[key(n.x,n.y)].enemies||[];g.tiles[key(n.x,n.y)].enemies.push(en);p=findE(en);en.movedThisActivation322=(en.movedThisActivation322||0)+1;log(`${en.name} moves to ${p.t.name}.`);
     if(window.ascEnemyRuntime1074?.entryLoot(en)?.stopMovement)m=0;
-    if(en.hp>0)await extraEnemyEntryReactionWindow(en,p);
+    if(en.hp>0)await extraEnemyEntryReactionWindow(en,p,entryRoute);
     if(en.hp<=0){p=findE(en);if(p)p.t.enemies=p.t.enemies.filter(x=>x!==en);log(`${en.name} is Defeated before completing its activation.`);break}
     const intercepted=window.ascBattlefieldSupport1071.target(g,p.x,p.y);if(intercepted){target=intercepted;d=0;break}
     let vanishedOnEntry=await lyraEnemyEntryReactionWindow(en);
@@ -5188,6 +5189,8 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange,{typed
  return out}
 async function extraEnemyEntryReactionWindow(en,p,route){
  const runtime=window.ascEnemyRuntime1074;
+ await runtime?.commandTheFallen(en,route);
+ if(en.hp<=0)return;
  if(runtime?.handles(en))await runtime.automaticCountermeasure(en,route);
  else if(isPartyHero('Mira')&&!heroDefeated('Mira')){let mp=heroPos('Mira');if(mp.x===p.x&&mp.y===p.y){let c=extraReactionOffer('Mira','H010-018',`${en.name} enters Mira's Location.`);if(c&&spendExtraReaction('Mira',c)){en.hp=Math.max(0,en.hp-2);log(`Automatic Countermeasure: ${en.name} suffers 2 damage before continuing.`)}}}
  if(en.hp>0&&isPartyHero('Rowan')&&!heroDefeated('Rowan')&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,'Rowan')){let rp=heroPos('Rowan'),d=graphDistance(rp.x,rp.y,p.x,p.y);if(d<=locationRangedAttackRange('Rowan',3,g.tiles[key(rp.x,rp.y)],p.t)){const held=extraCardInHand('Rowan','H005-017');if(await window.ascEnemyRuntime1074?.dragonfireOverwatch(en,p,held,route))return;let c=extraReactionOffer('Rowan','H005-017',`${en.name} enters ${p.t.name}, within Rowan's range.`);if(c&&spendExtraReaction('Rowan',c)){extraBasicAttackAgainst('Rowan',{en,t:p.t,dist:d},'Overwatch',c.uid)}}}
@@ -6525,7 +6528,8 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
     const lobby=document.getElementById('gameLobby');
     if(lobby&&!lobby.classList.contains('hidden'))return false;
     const living=partyHeroes().filter(h=>!heroDefeated(h));
-    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
+    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&
+      !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
     // One automatic resolution maximum for a given round. This prevents startup or sync loops.
     if(g.autoRoundResolvedRound32510===g.round)return false;
     if(mpConnected()&&mpMode==='remote'&&mpRole!==partyHeroes()[0])return false;
@@ -8545,7 +8549,10 @@ if(typeof addHeroCondition==='function'){
  function ready(){
    if(!g||g.phase!=='Hero Phase'||busy()||!authority())return false;ensure();
    const live=partyHeroes().filter(h=>!heroDefeated(h));
-   return !!live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length)));
+   return !!live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??
+    (!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&
+     (g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&
+      !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h))));
  }
  function reconcile(){
    if(!ready()||resolvingRound===g.round||g.autoRoundResolving3259)return;
@@ -8991,8 +8998,6 @@ if(typeof addHeroCondition==='function'){
  };
  // Asha Spirit Guide: first local Status application each Round permits draw 1, discard 1.
  const addES329=addEnemyStatus;addEnemyStatus=function(en,n){let r=addES329(en,n);if(isPartyHero('Asha')&&!heroDefeated('Asha')){let a=st('Asha'),ep=findE(en),ap=heroPos('Asha');if(a&&ep&&ep.x===ap.x&&ep.y===ap.y&&a.spiritGuideRound!==g.round){a.spiritGuideRound=g.round;let who=chooseHeroSame('Asha','Spirit Guide: choose a Hero to draw 1, then discard 1');if(who){drawCardsForHero(who,1);discardOne(who)}}}return r};
- // Enemy-entry reaction: Mordren Command the Fallen.
- const entry0=extraEnemyEntryReactionWindow;extraEnemyEntryReactionWindow=async function(en,p){if(isPartyHero('Mordren')&&!heroDefeated('Mordren')){let k=key(p.x,p.y);if((S().bone[k]||0)>0){let c=extraReactionOffer('Mordren','H014-018',`${en.name} enters a Location containing a Bone Servant.`);if(c&&spendExtraReaction('Mordren',c)){en.hp=Math.max(0,en.hp-2);log(`Command the Fallen: ${en.name} suffers 2 damage.`);if(en.hp<=0)p.t.enemies=p.t.enemies.filter(x=>x!==en)}}}if(en.hp>0)return entry0.apply(this,arguments)};
  // Reset turn-scoped effects as each round begins.
  const end0=endTurn;endTurn=async function(){let before=g?.round,r=await end0.apply(this,arguments);if(g&&g.round!==before){for(const h of NEW_HEROES){let x=st(h);if(x){x.turnAttackBonus=0;x.nextAttackBonus=0;x.conduitTarget=null;x.tauntTarget=null;x.duelTarget=null;x.movedTurn=false}}}return r};
  window.ascendance3290=()=>({version:V,coverage:{newHeroCardIds:ids.length,registered:ids.length},tokens:g?.asc329||null,party:[...(g?.partyHeroes||[])]});
@@ -10938,6 +10943,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(mpRole==='Aldric'&&g.phase==='Hero Phase'&&window.ascBattlefieldSupport1071.holdLineArmor(g,mpRole)>0&&
        enemyEvents1074.some(event=>event.attack?.attackerId===mpRole||event.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'hold-line-attack-payment');
+     else if(mpRole==='Kael'&&Number(g.xp?.Kael)>=11900&&g.phase==='Hero Phase'&&enemyEvents1074.some(({attack})=>
+       attack?.attackerId===mpRole&&attack.isAttack===true&&!attack.grant&&!attack.equipmentRider1061))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'perfect-sequence-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
@@ -11988,7 +11996,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch?.card)==='SD081'&&pSearch.roomAuthority3305&&!remote()){
     log('Reconnect before resolving Village Scout.');return false;
    }
-   if(!(remote()&&pSearch?.roomAuthority3305))return resolveSearchBefore.apply(this,arguments);
+   if(!(remote()&&pSearch?.roomAuthority3305)){
+    const search=pSearch;
+    const result=await resolveSearchBefore.apply(this,arguments);
+    if(search?.hero==='Kael'&&!search.free&&!pSearch&&result!==false&&!remote())
+     window.ascKaelPerfectSequence1061?.recordLocal(g,'Kael','Search');
+    return result;
+   }
    if(cardKey(pSearch.card)==='SD004')return resolveOldSupplyCrate();
    if(cardKey(pSearch.card)==='SD001')return resolveHiddenCache();
    const searchId=cardKey(pSearch.card);
@@ -12546,6 +12560,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="enemy-markers-v1074.js?v=1074"></script>
 <script src="scout-compass-1061.js"></script>
 <script src="enemy-world-v1074.js?v=1074"></script>
+<script src="command-the-fallen-1061.js"></script>
 <script src="temporal-stasis-1061.js"></script>
 <script src="garruk-titan-unbound-1061.js"></script>
 <script src="garruk-rage-beyond-death-1061.js"></script>

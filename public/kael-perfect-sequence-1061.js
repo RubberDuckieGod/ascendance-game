@@ -29,6 +29,17 @@
   g[historyField]={activation:current,types:[...typesForTurn,type]};
   return true;
  }
+ function recordLocal(g,h,type){
+  if(!eligibleHero(g,h)||g.phase!=='Hero Phase'||g.activeHero!==h||used(g))return false;
+  const level=currentLevel(g);
+  if(level?.round!==g.round)return false;
+  const actions=types(g);
+  if(actions.includes(type))return false;
+  const state=(level.hero??={})[h]??={used:{},round:{},buff:{},turnStart:null};
+  state.perfectSequenceTurn1061=activation(g);
+  (state.round??={}).actionTypes=[...actions,type];
+  return true;
+ }
  function crossbow(g,h){
   if(g.equipped?.[h]?.Weapon!==wargId)return attacks().reloadableCrossbow(g,h,heavyId);
   if(!world().S.wearWeapon(g,h,wargId))return null;
@@ -56,6 +67,9 @@
   if(!targets.length)return {error:`Choose a visible Enemy in range of the ${bow.name}.`};
   return {weaponId:bow.id,name:bow.name,copy:bow.copy,targets};
  }
+ function pendingSoloAttack(g,h){
+  return h===hero&&!offer(g,h).error;
+ }
  function resolve(g,h,request={},context={}){
   const available=offer(g,h,context);
   if(available.error)return available;
@@ -77,13 +91,15 @@
    W.enemyArmor(g,target.en,attack)-ignore);
   const damage=Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,attack)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked));
   S.breakConcealment(body);
-  const hpBefore=Number(target.en.hp),hit=W.damageEnemy(g,target.en,damage,attack,{...context,dragonfireAttack:false});
+  const hpBefore=Number(target.en.hp),hit=W.damageEnemy(g,target.en,damage,attack,context);
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const enemyId=idOf(target),hpAfter=Number(target.en.hp);
   if(hit.defeated){context.credit?.(target.en);target.t.enemies=target.t.enemies.filter(enemy=>enemy!==target.en)}
+  const attackDamage=hit.damage-(hit.dragonfire?.damage??0);
   const use=g[field]={scope:W.scope(g),round:g.round,commandId:context.commandId,targetId:request.targetId,enemyId,weaponId,copy:available.copy,
-   hpBefore,hpAfter,armor,damage:hit.damage};
-  context.log?.(`Perfect Sequence: Kael’s free Basic Attack deals ${hit.damage} damage to ${target.en.name}.`);
+   hpBefore,hpAfter,armor,damage:attackDamage,
+   ...(hit.dragonfire?{dragonfire:{...g[W.dragonfireField][hero]}}:{})};
+  context.log?.(`Perfect Sequence: Kael’s free Basic Attack deals ${attackDamage} damage to ${target.en.name}.`);
   return {cost:0,perfectSequence:use,enemyChanged1074:true,
    enemyDamage:[{enemyId,hpBefore,hpAfter,tileBefore:target.key,tileAfter:W.find(g,target.en)?.key||target.key,removed:hit.defeated}]};
  }
@@ -95,5 +111,5 @@
   if(history?.activation===activation(after))after[historyField]={...history,types:[...history.types]};
   else delete after[historyField];
  }
- return Object.freeze({field,hero,historyField,offer,op,preserve,receipt,record,resolve,types,used});
+ return Object.freeze({field,hero,historyField,offer,op,pendingSoloAttack,preserve,receipt,record,recordLocal,resolve,types,used});
 });

@@ -5143,7 +5143,10 @@ test('A Heavy Crossbow Counter Strike saves its exact copy unloaded only through
  assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
 });
 
-for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-Hunter Crossbow']])test(`Kael’s Perfect Sequence authenticates Attack, Move and Search before the 0 Action ${label} repeat`,async()=>{
+for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-Hunter Crossbow']])
+ for(const opening of ['none','lethal','spent'])test(opening==='none'?
+ `Kael’s Perfect Sequence authenticates Attack, Move and Search before the 0 Action ${label} repeat`:
+ `LT147 Kael’s Perfect Sequence ${label} ${opening==='lethal'?'adds the separate Ember hit after a lethal opener':'keeps an Ember spent by the real opening Attack'}`,async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js'),Sequence=require('../public/kael-perfect-sequence-1061.js');
  const hero='Kael',name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
  const heavy=weaponId==='EQ054',actions=heavy?4:3,instanceId='sequence-auth-equipped';
@@ -5152,9 +5155,16 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   game.xp[hero]=11900;game.levels[hero]=15;
   game.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions,conditions:[],deck:[],hand:[],discard:[]}};
-  game.equipped[hero]={Weapon:weaponId,Accessory:[]};game.inventory[hero]=[];
+  game.equipped[hero]={Weapon:weaponId,Accessory:[]};
+  game.inventory[hero]=opening==='none'?[]:[{id:'LT147',key:'loot:LT147',kind:'loot',qty:1}];
   game.equippedInstances1061={[hero]:{Weapon:{id:weaponId,instanceId}}};
   game.tiles['0,0'].enemies=[];game.tiles['2,0'].enemies=[enemy];
+  if(opening!=='none'){
+   const opener={...copy(C.byId.E001),id:'E001',roomEnemyId3301:'sequence-opener',enemyUid1074:'sequence-opener',
+    hp:opening==='lethal'?1:30,max:30,armor:0,conditions:[],enemyState1074:{}};
+   game.tiles['0,0'].edges.N=1;
+   game.tiles['0,-1']={...copy(game.tiles['0,0']),edges:{S:1},enemies:[opener]};
+  }
   Object.assign(game.tiles['1,0'],{id:'L007',searchLimit:1,searchCount:0});
   Object.assign(game.tiles['2,0'],{id:'L001'});
   game.searchDeck=[{id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}];
@@ -5166,18 +5176,23 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  const a=await connect(name,hero),b=await connect(name,'Aldric');
  for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
  const before=(await a.canonical()).data.game;
- const targetId=one(before).roomEnemyId3301;
+ const targetId=before.tiles['2,0'].enemies[0].roomEnemyId3301;
  const request={id:'PERFECT-SEQUENCE-SAVED',targetId,copy:weaponId+':copy:'+instanceId};
  const use=(client=a,command=request)=>client.rpc('MECHANICS_COMMAND',Sequence.op,command);
  assert.match((await use()).data.reason,/two other different Actions/);
  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'completed-basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
  const frame={eventId:'sequence-original-strike',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,
   weaponId,ranged:true,melee:false,damageType:'Physical'};
- const incoming=7;
- const original=await a.rpc('COMBAT_COMMAND','',{changes:[{enemyId:targetId,hpDelta:-incoming}],
-  enemyEvents1074:[{enemyId:targetId,incoming,attack:frame,beforeState:{},afterDamage:incoming}]});
+ const openerId=before.tiles['0,-1']?.enemies[0]?.roomEnemyId3301??targetId;
+ const originalFrame=opening==='spent'?{...frame,dragonfireEmber1061:true}:frame;
+ const packet=damagePacket(before,7,originalFrame,openerId);
+ const original=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
  assert.equal(original.type,'COMBAT_COMMAND_ACK',original.data.reason);
- assert.deepEqual(Sequence.types((await a.canonical()).data.game,true),['Attack']);
+ const afterOriginal=(await a.canonical()).data.game,earlierMark=afterOriginal[W.dragonfireField]?.[hero];
+ assert.deepEqual(Sequence.types(afterOriginal,true),['Attack']);
+ assert.equal(earlierMark?.eventId,opening==='spent'?frame.eventId:undefined);
+ if(opening==='lethal')assert.equal(W.find(afterOriginal,openerId,false),null);
+ if(opening==='spent')assert.equal(W.find(afterOriginal,openerId,false).en.hp,22);
  if(heavy)assert.equal((await a.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061')).type,'MECHANICS_COMMAND_ACK');
  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
  const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[
@@ -5198,7 +5213,9 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  try{assert.match((await use()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocked)}
  const rolledBack=(await b.canonical()).data.game;
  assert.equal(Sequence.used(rolledBack),false);
- assert.equal(one(rolledBack).hp,33);
+ const beforeRepeat=opening==='none'?33:40;
+ assert.equal(W.find(rolledBack,targetId,false).en.hp,beforeRepeat);
+ assert.deepEqual(rolledBack[W.dragonfireField]?.[hero],earlierMark);
  assert.equal(Attack.crossbowUnloaded(rolledBack,hero),false);
  const reply=await use();
  assert.equal(reply.type,'MECHANICS_COMMAND_ACK',reply.data.reason);
@@ -5207,8 +5224,12 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  const settled=(await b.canonical()).data.game;
  assert.equal(Attack.crossbowUnloaded(settled,hero),heavy);
  assert.equal(settled.heroRuntimeStates[hero].actions,0);
- assert.equal(one(settled).hp,33-reply.data.result.perfectSequence.damage);
- assert.deepEqual(Sequence.receipt(settled),reply.data.result.perfectSequence);
+ const receipt=reply.data.result.perfectSequence,mark=settled[W.dragonfireField]?.[hero];
+ assert.equal(receipt.damage,heavy?7:4);
+ assert.equal(W.find(settled,targetId,false).en.hp,beforeRepeat-receipt.damage-Number(opening==='lethal'));
+ assert.equal(mark?.eventId,opening==='lethal'?request.id:earlierMark?.eventId);
+ assert.deepEqual(receipt.dragonfire,opening==='lethal'?mark:undefined);
+ assert.deepEqual(Sequence.receipt(settled),receipt);
  assert.equal((await use()).data.duplicate,true);
  const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
  const ended=once(a.ws,'close');a.ws.terminate();await ended;
@@ -5216,13 +5237,81 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  for(const game of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
   assert.deepEqual(Sequence.receipt(game),Sequence.receipt(settled));
-  assert.equal(one(game).hp,one(settled).hp);
+  assert.equal(W.find(game,targetId,false).en.hp,receipt.hpAfter);
+  assert.deepEqual(game[W.dragonfireField]?.[hero],mark);
   assert.equal(Attack.crossbowUnloaded(game,hero),heavy);
   if(!heavy){
    assert.equal(game.enemyRules1074.receipts.wargHunter1061[hero].attacks.length,2);
    assert.equal(Sequence.receipt(game).copy,request.copy);
   }
  }
+});
+
+test('EQ015 automatic Level 14 Perfect Riposte settles the actual original attacker and Sundering without a card',async()=>{
+ const hero='Lucien',encounterToken='eq015-perfect-riposte-room',R=require('../public/perfect-riposte-1061.js');
+ const {a,b,name}=await room('E018',{owner:'Aldric',peer:hero,enemy:{hp:20,max:20,armor:2,encounterToken},setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.xp[hero]=10400;g.levels[hero]=14;
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ015',Accessory:[]};g.inventory[hero]=[];
+  const shaman=C.get('E005');
+  g.tiles['0,0'].enemies.push({...copy(shaman),enemyId:'E005',enemyUid1074:'perfect-riposte-shaman',conditions:[]});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,[source,shaman]=game.tiles['0,0'].enemies,enemyId=source.roomEnemyId3301;
+ const phaseToken=W.phaseToken(game);
+ const witness={hitId:`${phaseToken}:${source.enemyUid1074}:1/1`,heroHpBefore:9,heroHpAfter:7,
+  heroKey:'0,0',enemyKey:'0,0',enemyHp:20,heroConditions:[],enemyConditions:[],attackResolved:true};
+ const send=(client,id,proof)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero,perfectRiposte1061:proof}),m=>m.data?.id===id);
+ assert.equal((await send(b,'STEEL-PERFECT-RIPOSTE-FOREIGN',witness)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await send(a,'STEEL-PERFECT-RIPOSTE-TOO-MUCH',{...witness,heroHpAfter:6})).data.perfectRiposte,null);
+ const approved=await send(a,'STEEL-PERFECT-RIPOSTE-EXACT',witness),receipt=approved.data.perfectRiposte;
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ assert.equal(receipt.sourceEnemyId,enemyId);assert.equal(receipt.enemyId,enemyId);assert.equal(receipt.weaponId,'EQ015');
+ assert.equal(receipt.armor,2);assert.ok(receipt.damage>0);assert.equal(receipt.beforeHp-receipt.afterHp,receipt.damage);
+ assert.deepEqual(receipt.sunderingBlow,{hero,enemyId,eventId:witness.hitId,applied:true,
+  encounter:require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,source)});
+ assert.deepEqual((await send(a,'STEEL-PERFECT-RIPOSTE-REPEAT',witness)).data.perfectRiposte,receipt);
+ assert.equal((await send(a,'STEEL-PERFECT-RIPOSTE-CHANGED',{...witness,heroHpAfter:8})).type,'ENEMY_CHOICE_REJECTED1074');
+ game.heroRuntimeStates[hero].hp=7;
+ Object.assign(game,{round:game.round+1,phase:'Hero Phase',[R.field]:receipt});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ source.hp=receipt.afterHp;
+ assert.match((await commit()).data.reason,/Perfect Riposte Sundering Blow/);
+ const armorBefore=W.enemyArmor(game,source);
+ W.rememberSteelDamage(game,receipt);
+ source.hp=receipt.afterHp+1;
+ assert.match((await commit()).data.reason,/include the approved Perfect Riposte damage/);
+ const recoveryId='STEEL-PERFECT-RIPOSTE-HEAL',sourceUid=shaman.roomEnemyId3301,activationToken=`${phaseToken}:${shaman.enemyUid1074}:1`;
+ const recovery=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{id:recoveryId,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid,targetId:hero,dragonfireRecovery1061:{eventId:witness.hitId,targetId:enemyId,
+   sourceId:sourceUid,activationToken,tileKey:'0,0',ability:'E005.TribalBlessing',beforeHp:receipt.afterHp,afterHp:source.hp}}),
+  message=>message.data?.id===recoveryId);
+ assert.equal(recovery.data.recovery?.afterHp,source.hp,recovery.data.reason);
+ (shaman.enemyState1074??={}).receipts={activationStart:activationToken};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal((await b.canonical()).data.game[W.steelBattleAxeField],undefined);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(one(saved).hp,receipt.afterHp+1);assert.equal(W.enemyArmor(saved,one(saved)),armorBefore-1);
+ assert.equal(saved.heroRuntimeStates[hero].hp,7);assert.deepEqual(saved.heroRuntimeStates[hero].discard,[]);
+ assert.deepEqual(saved[R.field],receipt);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const loaded=(await rejoined.canonical()).data.game;
+ assert.deepEqual(loaded[W.steelBattleAxeField],saved[W.steelBattleAxeField]);
+ assert.deepEqual(loaded[R.field],receipt);
 });
 
 for(const ember of [false,true])test(ember?'LT147 Perfect Riposte adds the separate Ember hit to the authenticated Heavy Crossbow Attack':
@@ -17446,4 +17535,64 @@ for(const [cardId,cardName,cost,weapon] of [
  await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
  assert.deepEqual(view((await owner.canonical()).data.game),actual);
  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),actual);
+});
+
+for(const lethal of [false,true])test(`Command the Fallen authorizes the owner’s exact Servant on a two-link Enemy entry${lethal?' before a defeat':''}`,async()=>{
+ const rules=require('../public/command-the-fallen-1061.js'),B=require('../public/battlefield-support-v1071.js'),hero=rules.hero;
+ const card={id:rules.cardId,name:rules.name,uid:'command-the-fallen-room-held',cost:1,speed:'Reaction',category:'Attack'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=1;g.hp=6;g.levels[hero]=2;g.xp[hero]=200;
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:2,conditions:[],hand:[card],discard:[],deck:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles['2,0'].edges.E=true;
+  Object.assign(enemy,{move:1,range:0,hp:lethal?2:7,max:7,armor:20,conditions:lethal?[]:['Protected']});
+  g.tiles['3,0']={...copy(g.tiles['2,0']),edges:{W:1},enemies:[enemy]};
+  assert.ok(B.place(g,'2,0'));assert.ok(B.place(g,'2,0'));B.damage(g,B.pieces(g)[0].id,1);
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data,prior=(await a.canonical()).data;
+ const state=copy(prior),game=state.game,enemy=one(game),[wounded,chosen]=B.pieces(game),route=['3,0','2,0'];
+ game.phase='World Phase';W.activationStart(game,enemy,{activationPlan:plan=>plan});
+ const turn=enemy.enemyState1074.activationToken,sourceUid=enemy.roomEnemyId3301;
+ game.tiles['3,0'].enemies=[];game.tiles['2,0'].enemies=[enemy];
+ const {options,...entry}=rules.offer(game,enemy,route,turn);
+ const evidence={...entry,route,enemyHp:enemy.hp};
+ const ask=(player,id,request=evidence)=>player.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  targetId:hero,sourceUid,sourceHash1074:C.source.sha256,commandTheFallen1061:request});
+ for(const [id,bad] of [['wrong-card',{cardUid:'not-present'}],['wrong-route',{route:['3,0','1,0','2,0']}],['wrong-activation',{turn:turn+'-stale'}]]){
+  const response=await a.wait(ask(a,id,{...evidence,...bad}),m=>m.data?.id===id);
+  assert.equal(response.data.optionId,'decline');
+ }
+ const wrong=await b.wait(ask(b,'fallen-wrong-worker'),m=>m.data?.id==='fallen-wrong-worker');
+ assert.equal(wrong.type,'ENEMY_CHOICE_REJECTED1074');
+ const id='command-fallen-authorized',guestAt=b.messages.length,hostAt=ask(a,id);
+ const offer=(await b.wait(guestAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id)).data;
+ assert.equal(offer.hero,hero);assert.match(offer.prompt,/enters Road/);
+ assert.deepEqual(offer.options.filter(option=>option.id!=='decline').map(option=>option.id),options.map(option=>option.id));
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:chosen.id}),m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:chosen.id});
+ const result=(await a.wait(hostAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id)).data;
+ const proof=rules.play(game,enemy,route,turn,card.uid,chosen.id,{turnHero:null});
+ assert.deepEqual(result.commandTheFallen1061,proof);
+ assert.equal(proof.damage,lethal?2:1);assert.equal(proof.credited,lethal);
+ assert.equal(S.body(game,hero).actions,S.body(prior.game,hero).actions-1);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const submit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await submit()).data.reason,/exact approved Command the Fallen/);
+ game[rules.proofField]={[id]:proof};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await submit()).data.reason,/could not be saved/);assert.deepEqual(B.pieces(JSON.parse(fs.readFileSync(file,'utf8')).state.game),[wounded,chosen]);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const done=await submit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(S.body(saved,hero).discard,[card]);assert.equal(S.body(saved,hero).actions,0);
+ assert.deepEqual(B.pieces(saved),[wounded,chosen]);assert.equal(Number(W.find(saved,sourceUid,false)?.en.hp||0),proof.hpAfter);
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const survivor=await connect(name,hero);
+ await survivor.wait(survivor.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(S.body((await survivor.canonical()).data.game,hero).discard,[card]);
 });

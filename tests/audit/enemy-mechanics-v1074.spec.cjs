@@ -2367,6 +2367,132 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Kael’s Perfect S
  }finally{await room.close()}
 });
 
+const kaelSequenceCases=[false,true].flatMap(multi=>['EQ054','EQ114'].flatMap(weapon=>[false,true].map(spent=>({multi,weapon,spent}))));
+kaelSequenceCases.push({multi:false,weapon:'EQ114',spent:false,sole:true});
+for(const {multi,weapon,spent,sole=false} of kaelSequenceCases)test(sole?
+ 'LT147 Sole Hero EQ114 Perfect Sequence remains available after the last Action':
+ `LT147 ${multi?'Room':'Solo'} ${weapon} Perfect Sequence ${spent?'keeps the opener’s Ember receipt':'adds Ember after genuine Attack, Move and Search'}`,async({browser},info)=>{
+ const heavy=weapon==='EQ054',round=3,actions=heavy?4:3,instanceId='native-kael-crossbow';
+ const room=await setup(browser,{party:sole?['Kael']:['Kael','Aldric'],round,turnActions:{Kael:actions},heroLevels:{Kael:15},heroXp:{Kael:11900},
+  heroes:{Aldric:{key:'-2,0'}},questState:{levelRuntime3360:{quest:'Q003',round,hero:{Kael:{used:{},round:{},buff:{}}}}},
+  equipped:{Kael:{Weapon:weapon}},equippedInstances:{Kael:{Weapon:{id:weapon,instanceId}}},emberOwner:'Kael',searchCard:'SD002',
+  tiles:{'0,0':{id:'L001',edges:{W:1,E:1,N:1}},'0,-1':{id:'L001',name:'Opening Road',edges:{S:1}},
+   '1,0':{id:'L001',name:'Cleared Search Road',searchLimit:1,searchCount:0},'2,0':{id:'L001',name:'Repeat Road'}},
+  enemies:[{id:'E001',key:'0,-1',patch:{name:'Opening Raider',hp:spent?30:1,max:30,armor:0}},
+   {id:'E018',key:'2,0',patch:{name:'Repeat Bodyguard',hp:40,max:40,armor:3}}]},multi);
+ const [owner]=room.pages,ability=owner.locator('#heroAbilities3360 [data-lv3360="15"]');
+ const read=page=>page.evaluate(()=>({hp:g.tiles['2,0'].enemies[0]?.hp,opening:g.tiles['0,-1'].enemies[0]?.hp??0,
+  actions:heroActionCount('Kael'),key:ascEnemyWorld1074.key(heroPos('Kael')),gold:g.gold,
+  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Kael'),mark:g.dragonfireEmber1061?.Kael??null,
+  shots:g.enemyRules1074?.receipts?.wargHunter1061?.Kael?.attacks?.length??0,receipt:g.kaelPerfectSequence1061??null}));
+ const history=()=>owner.evaluate(hosted=>hosted?ascRoomTurn33618.state()?.kaelSequenceActions1061||[]:
+  ascKaelPerfectSequence1061.types(g),multi);
+ const expectHistory=types=>expect.poll(history).toEqual(types);
+ try{
+  expect(await owner.evaluate(()=>ascRoomTurn33618.online())).toBe(multi);
+  let desired='Opening Raider';
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const label=dialog.message().includes('repeat which Action')?'Attack':desired;
+   const line=dialog.message().split('\n').find(row=>row.includes(label)&&/^\s*\d+[.)]/.test(row));
+   return line?dialog.accept(line.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+  });
+  expect(await history()).toEqual([]);
+  expect(await read(owner)).toMatchObject({actions,opening:spent?30:1,hp:40,key:'0,0',unloaded:false,mark:null,shots:0,receipt:null});
+  await expect(owner.locator('#attack')).toBeEnabled();
+  await owner.locator('#attack').evaluate(button=>button.click());
+  await expectHistory(['Attack']);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:actions-1,unloaded:heavy});
+  const opened=await read(owner);
+  if(spent){expect(opened.opening).toBeGreaterThan(0);expect(opened.opening).toBeLessThan(30);expect(opened.mark).toBeTruthy()}
+  else expect(opened).toMatchObject({opening:0,mark:null});
+  if(heavy){
+   await owner.getByRole('button',{name:'Reload Heavy Crossbow · 1 Action',exact:true}).click();
+   await expect.poll(()=>read(owner)).toMatchObject({actions:2,unloaded:false});
+   await expectHistory(['Attack']);
+  }
+  await owner.locator('.tile[data-key="1,0"] .tname').click();
+  await expectHistory(['Attack','Move']);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:1,key:'1,0'});
+  const beforeSearch=await read(owner);
+  await owner.locator('#search').click();
+  await owner.locator('#resolveSearch').click();
+  await expectHistory(['Attack','Move','Search']);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:0,key:'1,0',gold:beforeSearch.gold+15});
+  if(sole){
+   await owner.waitForTimeout(300);
+   expect(await owner.evaluate(()=>({round:g.round,phase:g.phase,heroes:partyHeroes(),actions:heroActionCount('Kael')})))
+    .toEqual({round,phase:'Hero Phase',heroes:['Kael'],actions:0});
+  }
+  const quote=await owner.evaluate(()=>{
+   const trial=structuredClone(g),enemy=trial.tiles['2,0'].enemies[0];
+   return ascEnemyHeroAttack1074.resolve(trial,'Kael',{key:'2,0'},{primaryWeaponOnly:true,enemy});
+  });
+  const armor=heavy?0:2,damage=Math.max(1,quote.attackValue-armor);
+  desired='Repeat Bodyguard';
+  await expect(ability).toBeEnabled();
+  await ability.evaluate(button=>button.click());
+  const hp=40-damage-Number(!spent),copy=weapon+':copy:'+instanceId;
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({hp,...(sole?{}:{actions:0}),opening:opened.opening,unloaded:heavy,
+   shots:heavy?0:2,receipt:{weaponId:weapon,copy,armor,damage,hpBefore:40,hpAfter:hp}});
+  const after=await read(owner);
+  if(spent){expect(after.mark).toEqual(opened.mark);expect(after.receipt.dragonfire).toBeUndefined()}
+  else{expect(after.mark.eventId).toBe(after.receipt.commandId);expect(after.receipt.dragonfire).toEqual(after.mark)}
+  if(!sole){
+   await reload(room,0,{claimTurn:false});
+   expect(await read(owner)).toEqual(after);
+  }
+  await info.attach('kael-sequence-ember',{body:JSON.stringify({opened,beforeSearch,quote,after},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native automatic Perfect Riposte sunders the original Enemy`,async({browser},info)=>{
+ const hero='Lucien';
+ const room=await setup(browser,{party:['Aldric',hero],heroes:{Aldric:{key:'2,0'}},heroLevels:{[hero]:14},heroXp:{[hero]:10400},
+  tiles:{'0,0':{id:'L001'}},turnActions:{[hero]:0},equipped:{[hero]:{Weapon:'EQ015',Armor:'EQ092'}},
+  activeEncounterToken:'eq015-native-perfect-riposte',enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1,armor:3}}]},multi);
+ const [worker]=room.pages,owner=room.pages[multi?1:0];
+ const read=page=>page.evaluate(hero=>{
+  const W=ascEnemyWorld1074,enemy=g.tiles['0,0'].enemies[0],unit=W.S.body(g,hero);
+  const sheet=g[W.steelBattleAxeField];
+  return {hp:unit.hp,armor:effArmor(enemy),enemyHp:enemy.hp,enemyId:enemy.roomEnemyId3301||enemy.enemyUid1074,
+   riposte:g.perfectRiposte1061??null,uses:Object.values(sheet?.uses||{}),discard:unit.discard.map(card=>card.uid)};
+ },hero);
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.01;});
+  await worker.evaluate(hero=>{
+   const rules=window.ascPerfectRiposte1061,prior=rules.resolve;
+   rules.resolve=function(game){
+    const before=ascStatusRules33627.body(game,hero).actions,result=prior.apply(this,arguments);
+    const after=ascStatusRules33627.body(game,hero).actions;
+    if(result)(enemyAudit1074.perfectSteelRipostes??=[]).push({before,after,result});
+    return result;
+   };
+  },hero);
+  const before=await read(owner);
+  expect(before).toMatchObject({armor:3,enemyHp:40,riposte:null,uses:[]});
+  await finishRound(room);
+  const [play,...repeats]=await worker.evaluate(()=>enemyAudit1074.perfectSteelRipostes??[]);
+  expect(repeats).toEqual([]);
+  expect(play).toMatchObject({before:0,after:0,result:{weaponId:'EQ015',sourceEnemyId:before.enemyId,enemyId:before.enemyId,
+   armor:3,beforeHp:40,sunderingBlow:{hero,enemyId:before.enemyId,applied:true}}});
+  expect(play.result.damage).toBeGreaterThan(0);
+  const expected={armor:2,enemyHp:40-play.result.damage,riposte:play.result,discard:before.discard,
+   uses:[{hero,enemyId:before.enemyId,applied:true,eventId:play.result.eventId}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const after=await read(owner);
+  expect(before.hp-after.hp).toBeGreaterThanOrEqual(0);expect(before.hp-after.hp).toBeLessThanOrEqual(2);
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.perfectRiposte1061).toEqual(play.result);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await info.attach('steel-battle-axe-perfect-riposte',{body:JSON.stringify({before,play,after}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])for(const ember of [false,true])test(ember?
  `LT147 ${multi?'Room':'Solo'} Perfect Riposte adds a separate hit with the loaded Heavy Crossbow`:
  `${multi?'Room':'Solo'}: Lucien’s Perfect Riposte automatically fires and unloads his Heavy Crossbow`,async({browser},info)=>{
@@ -9248,4 +9374,51 @@ test('Solo: Drowning Toll removes the redirecting Mordren’s Inspired without o
    directAbility:'E097.DrowningToll',cost:1})]});
   await info.attach('mordren-toll-inspired-removal',{contentType:'application/json',body:JSON.stringify({before,after,prompts})});
  }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen uses Mordren’s chosen Servant at an actual two-link Enemy entry`,async({browser},info)=>{
+ const hero='Mordren',cardId='H014-018',room=await setup(browser,{quest:'Q003',party:['Lyra',hero],actor:'Lyra',
+  turnActions:{Lyra:2,[hero]:2},heroXp:{[hero]:200},heroLevels:{[hero]:2},
+  heroes:{Lyra:{key:'1,0',hp:20,maxHp:20},[hero]:{key:'0,0'}},cards:{[hero]:[cardId]},
+  boneServants:['2,0','2,0'],firstServantWounded:true,activeEncounterToken:'command-the-fallen-entry',
+  enemies:[{id:'E001',key:'3,0',patch:{hp:2,max:7,armor:20,move:1,range:0}}]},multi);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(cardId=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,'Mordren'),enemy=W.find(g,'fixture-E001-0',false);
+  return {round:g.round,hand:unit.hand.filter(card=>card.id===cardId).map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id===cardId).map(card=>card.uid),actions:unit.actions,
+   enemy:enemy?{id:enemy.en.roomEnemyId3301??null,key:enemy.key,hp:enemy.en.hp}:null,
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp,locationKey})=>({id,hp,locationKey})),
+   defeats:g.heroKills3259?.Mordren||0};
+ },cardId);
+ let completion;
+ try{
+  const before=await read(owner),[held]=before.hand,[wounded,healthy]=before.bones;
+  expect(before).toMatchObject({actions:2,enemy:{key:'3,0',hp:2},discard:[],bones:[
+   {hp:1,locationKey:'2,0'},{hp:2,locationKey:'2,0'}],defeats:0});
+  completion=multi?finishRound(room):worker.evaluate(()=>{
+   g.phase='Enemy Phase';return ascEnemyRuntime1074.activate(g.tiles['3,0'].enemies[0]);
+  });
+  completion.catch(()=>{});
+  const choices=owner.getByRole('group',{name:'Bone Servant Reaction choices'});
+  await expect(choices).toBeVisible();
+  await expect(owner.locator('#reactionText')).toContainText('enters Enemy rules road 2');
+  if(multi)await expect(worker.getByRole('group',{name:'Bone Servant Reaction choices'})).toHaveCount(0);
+  expect((await read(worker)).enemy).toMatchObject({key:'2,0',hp:2});
+  await expect(choices.getByRole('button',{name:/Command the Fallen.*1\/2 Health/})).toBeVisible();
+  await choices.getByRole('button',{name:/Command the Fallen.*2\/2 Health/}).click();
+  await completion;
+  const result={hand:[],discard:[held],enemy:null,bones:[wounded,healthy],defeats:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
+  let receipt=null;
+  if(multi){
+   receipt=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&
+    packet.data?.commandTheFallen1061)?.data);
+   expect(receipt).toMatchObject({answeredBy:hero,commandTheFallen1061:{cardUid:held,pieceId:healthy.id,
+    enemyId:before.enemy.id,from:'3,0',to:'2,0',cost:1,hpBefore:2,hpAfter:0,damage:2,credited:true}});
+  }else expect((await read(owner)).actions).toBe(1);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(result);
+  await info.attach('command-the-fallen-native-entry',{contentType:'application/json',body:JSON.stringify({before,result,receipt})});
+ }finally{await room.close();await completion?.catch(()=>{})}
 });
