@@ -4,6 +4,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),net=require('node:net'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const Quest=require('../public/quest-transition-rules-33626.js');
+const EnemyWorld=require('../public/enemy-world-v1074.js');
+const Status=require('../public/status-rules-33627.js');
 
 const campaignText=fs.readFileSync(path.join(__dirname,'../public/campaign2-3330.js'),'utf8');
 const locations=JSON.parse(campaignText.match(/const C2_LOCATIONS=(.*?);\n/)[1]);
@@ -98,6 +100,78 @@ async function eventually(read,check){
  for(let n=0;n<60;n++){const state=await read();if(check(state))return state;await new Promise(resolve=>setTimeout(resolve,30));}
  throw Error('Expected canonical state: '+JSON.stringify(await read()));
 }
+for(const caravan of [true,false])test(
+ `EQ138 and EQ084 react to the authenticated ${caravan?'Q013 second Survivor ambush':'Q017 paid Supply Cache wave'}`,
+ {timeout:18000},async t=>{
+  const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-paid-reinforcement-'));
+  const room=caravan?'CARAVAN-REINFORCEMENT':'CACHE-REINFORCEMENT',file=path.join(dir,room+'.json'),clients=[];
+  const state=lateRaid(),g=state.game,origin=caravan?'0,0':'1,0',arrival=caravan?'1,0':'0,0';
+  const coat={name:'Hidden',sourceId:'EQ084'},otherHidden={name:'Hidden',sourceId:'independent-source'};
+  g.partyHeroes.push('Seraphine');
+  Object.assign(g.lyra,{x:caravan?1:0,conditions:[]});
+  g.seraphine={x:g.lyra.x,y:0,hp:11,maxHp:11,actions:3,conditions:caravan?[coat]:[coat,otherHidden]};
+  g.seraphineHand=[];g.seraphineDeck=[];g.seraphineDiscard=[];
+  g.inventory.Seraphine=[];g.equipped.Seraphine={Armor:'EQ084',Accessory:[]};g.equipped.Lyra.Armor='EQ138';
+  if(caravan){
+   g.hero={x:0,y:0};g.partyEvidence1058=2;
+   g.tiles={'0,0':tile('L055'),'1,0':tile('L054')};
+   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',history:[],lastQuestOutcome:null,questStatus:{Q013:'Available'},
+    genericQuest:{id:'Q013',resolved:false,counters:{survivorsFreed:0,survivorsLost:0},flags:{coachSetup:true}}});
+  }else{
+   delete g.tiles['-2,0'];progress(g).counters.caches=1;
+   progress(g).flags.cacheLocs=['L078','L076'];
+  }
+  fs.writeFileSync(file,JSON.stringify({state}));
+  let host;
+  t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+  host=await launch(port,dir);
+  const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra'),wearer=await connect(port,room,'Seraphine');
+  clients.push(actor,peer,wearer);
+  const before=await actor.game();
+  accepted(await action(actor,before,'TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+  const op=caravan?'Q013_RESCUE_CARAVAN_1061':'Q017_SUPPLY_NETWORK_1061';
+  const fields=caravan?{tileKey:origin}:{tileKey:origin,action:'cache'};
+  const command={...fields,id:room+'-paid-arrival'};
+  if(caravan)assert.equal(accepted(await action(actor,before,'MECHANICS_COMMAND',op,fields),'MECHANICS_COMMAND').rescued,1);
+  const pending=await peer.game(),guardField=EnemyWorld.closeGuardField;
+  assert.equal(pending.actions,caravan?2:3);assert.equal(pending[guardField],undefined);
+  assert.deepEqual(pending.tiles[arrival].enemies,[]);
+  assert.deepEqual(pending.seraphine.conditions,caravan?[coat]:[coat,otherHidden]);
+  const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  const persisted=pending.campaign.genericQuest.counters;
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const refusedSave=await action(actor,pending,'MECHANICS_COMMAND',op,command);
+   assert.match(refused(refusedSave,'MECHANICS_COMMAND'),/could not be saved/i);
+   const rejected=await peer.game();
+   assert.equal(rejected.actions,pending.actions);assert.equal(rejected[guardField],undefined);
+   assert.deepEqual(rejected.seraphine.conditions,pending.seraphine.conditions);
+   assert.deepEqual(rejected.tiles[arrival].enemies,[]);
+   assert.deepEqual(saved().campaign.genericQuest.counters,persisted);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const result=accepted(await action(actor,pending,'MECHANICS_COMMAND',op,command),'MECHANICS_COMMAND');
+  assert.equal(result.cost,1);
+  const settled=await wearer.game(),enemies=settled.tiles[arrival].enemies;
+  assert.deepEqual(enemies.map(EnemyWorld.enemyId),caravan?['E036']:['E039','E035']);
+  const [first,second]=enemies;
+  assert.ok(first.roomEnemyId3301);
+  assert.equal(EnemyWorld.closeGuardArmor(settled,'Lyra',first),1);
+  assert.equal(EnemyWorld.closeGuardArmor(settled,'Aldric',first),0);
+  if(second)assert.equal(EnemyWorld.closeGuardArmor(settled,'Lyra',second),0);
+  assert.deepEqual(settled.seraphine.conditions,caravan?[]:[otherHidden]);
+  assert.equal(Status.has(settled.seraphine,'Hidden'),!caravan);
+  assert.equal(settled.actions,pending.actions-1);
+  assert.equal((await action(actor,settled,'MECHANICS_COMMAND',op,command)).data.duplicate,true);
+  assert.deepEqual(saved()[guardField],settled[guardField]);
+  assert.deepEqual(saved().seraphine.conditions,settled.seraphine.conditions);
+  for(const client of clients)client.ws.terminate();
+  await stop(host);host=await launch(port,dir);
+  const resumed=await connect(port,room,'Lyra',peer.token);clients.push(resumed);
+  const restored=await resumed.game();
+  assert.deepEqual(restored[guardField],settled[guardField]);
+  assert.deepEqual(restored.seraphine.conditions,settled.seraphine.conditions);
+  assert.equal(EnemyWorld.closeGuardArmor(restored,'Lyra',restored.tiles[arrival].enemies[0]),1);
+ });
 test('Authenticated final Supply Cache pays one Ledger, true Guildhall escape records the network and Q021 reveal omits one E035',
  {timeout:28000},async t=>{
   const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-ledger-room-')),room='QUIET-CROWN-LEDGER';
