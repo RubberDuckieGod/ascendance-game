@@ -647,12 +647,11 @@ for(const multi of [false,true])for(const harmful of [false,true])test(
  const reduction=harmful?3:2;
  const room=await setup(browser,{party:['Veyra','Aldric'],turnActions:{Veyra:4},equipped:{Veyra:{Weapon:'EQ069'}},
   heroes:{Aldric:{key:'-2,0'}},cards:{Veyra:['H013-015','H013-001']},tiles:{'0,0':{id:'L021',traits:[]}},
-  enemies:[{id:'E032',patch:{hp:16,armor:0,conditions:harmful?['Marked']:[]}},
-   {id:'E001',key:'2,0',patch:{name:'Shadow Bolt control Raider',hp:40,max:40,armor:0}}]},multi);
+  enemies:[{id:'E032',patch:{hp:16,armor:0,conditions:harmful?['Marked']:[]}}]},multi);
  const [owner]=room.pages,dialogs=[];
  const read=page=>page.evaluate(()=>{
-  const body=runtimeHeroState('Veyra'),king=g.tiles['0,0'].enemies[0],raider=g.tiles['2,0'].enemies[0];
-  return {round:g.round,actions:body.actions,health:body.hp,king:king?.hp,raider:raider?.hp,
+  const body=runtimeHeroState('Veyra'),king=g.tiles['0,0'].enemies[0];
+  return {round:g.round,actions:body.actions,health:body.hp,king:king?.hp,
    conditions:(king?.conditions||[]).map(ascStatusRules33627.name),hand:body.hand.map(({uid})=>uid),
    discard:body.discard.map(({uid})=>uid),receipt:g.enemyRules1074.apprenticeWandCasts1061?.Veyra??null};
  });
@@ -662,15 +661,15 @@ for(const multi of [false,true])for(const harmful of [false,true])test(
    const text=dialog.message();dialogs.push(text);
    if(dialog.type()==='confirm'&&text.includes('Play Soul Shield'))return multi?dialog.dismiss():dialog.accept();
    if(dialog.type()==='prompt'){
-    const target=text.startsWith('Shadow Bolt')?'Shadow Bolt control Raider':'Goblin King';
-    const row=text.split(/\\n|\n/).find(line=>line.includes(target)&&/^\s*\d+\./.test(line));
-    return dialog.accept(row?.match(/^\s*(\d+)/)?.[1]||'1');
+    const row=text.split(/\\n|\n/).find(line=>line.includes('Goblin King')&&/^\s*\d+[.)]/.test(line));
+    const selected=row?.match(/^\s*(\d+)/)?.[1];
+    return selected?dialog.accept(selected):dialog.dismiss();
    }
    return dialog.dismiss();
   });
   await owner.evaluate(()=>{Math.random=()=>0.5});
   const before=await read(owner),[shield,bolt]=before.hand;
-  expect(before).toMatchObject({round:3,actions:4,king:16,raider:40,discard:[],receipt:null});
+  expect(before).toMatchObject({round:3,actions:4,king:16,discard:[],receipt:null});
   expect(before.conditions.includes('Marked')).toBe(harmful);
   await owner.locator('#attack').click();
   if(multi){
@@ -689,12 +688,20 @@ for(const multi of [false,true])for(const harmful of [false,true])test(
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterShield);
   await reload(room);
   await expect.poll(()=>read(owner)).toEqual(afterShield);
-  const damage=await owner.evaluate(()=>heroAttackValueFor('Veyra')+1-effArmor(g.tiles['2,0'].enemies[0]));
+  const target=await owner.evaluate(()=>{
+   const king=g.tiles['0,0'].enemies[0],held=runtimeHeroState('Veyra').hand.find(card=>card.id==='H013-001');
+   const position=heroPos('Veyra'),marked=hasCond(king,'Marked')&&Number(king.markedUntilRound||0)>=g.round;
+   return {uid:king.enemyUid1074,distance:graphDistance(position.x,position.y,0,0),range:held.range,
+    living:Object.values(g.tiles).flatMap(tile=>tile.enemies).filter(enemy=>enemy.hp>0).map(enemy=>enemy.enemyUid1074),
+    damage:Math.max(0,heroAttackValueFor('Veyra')+1+Number(marked)-effArmor(king))};
+  });
+  expect(target).toMatchObject({uid:'fixture-E032-0',range:'Within 2 Connections',living:['fixture-E032-0']});
+  expect(target.distance).toBeLessThanOrEqual(2);
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Shadow Bolt/}).click();
-  const afterBolt={...afterShield,raider:40-damage,actions:1,hand:[],discard:[shield,bolt]};
+  const afterBolt={...afterShield,king:afterShield.king-target.damage,actions:1,hand:[],discard:[shield,bolt]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterBolt);
   await info.attach('eq069-soul-shield-first-spell',{
-   body:JSON.stringify({before,reaction,reduction,afterShield,afterBolt,dialogs},null,2),contentType:'application/json',
+   body:JSON.stringify({before,reaction,reduction,afterShield,target,afterBolt,dialogs},null,2),contentType:'application/json',
   });
  }finally{await room.close()}
 });
