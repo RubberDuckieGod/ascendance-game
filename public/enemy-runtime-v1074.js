@@ -2324,10 +2324,12 @@ async function damagedEnemyTidalPull(game,enemy,hero,damage,sourceId){
  }
  if(sourceId)(game[rules.phaseProofField]??={})[sourceId]=receipt;
 }
-function localForcedCountermeasure(game,enemy,{entryId,sourceHero,from,to}){
+async function localForcedCountermeasure(game,enemy,{entryId,sourceHero,from,to}){
  const rule=window.ascAutomaticCountermeasure1061;
  if(!rule?.recordForced(game,enemy,{entryId,sourceHero,from,to}))return;
- const accept=confirm(`${enemy.name} enters Mira’s Location.\n\nPlay Automatic Countermeasure without spending an Action?`);
+ const accept=await confirmEnemyReaction1074('Automatic Countermeasure',`${enemy.name} enters Mira’s Location.`,
+  'Play Automatic Countermeasure (0 Actions)');
+ if(G()!==game||rule.pendingForced(game)?.entryId!==entryId)return true;
  let result;
  damageDepth++;
  try{result=rule.resolveForced(game,rule.hero,{entryId,accept},options());}finally{damageDepth--;}
@@ -3278,7 +3280,8 @@ async function postDamageCounter1061(en,hero,hit){
   if(answer.optionId!=='counter')return;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Static Reprisal must use its approved Apprentice equipment payment.');
- }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+cost+' Action'+(cost===1?'':'s')+'?'))return;
+ }else if(!await confirmEnemyReaction1074(rule.label,
+  `${en.name} dealt ${dealt} damage.`,`Use ${rule.label} (${cost} Action${cost===1?'':'s'})`))return;
  if(!canAttack()||!canPay())return;
  const location=W.find(game,en),ballista=riposte&&weapons?.arcaneBallistaPlan(game,hero,{tileKey:location.key,basic:true});
  const frame=ballista&&{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Force',
@@ -3943,10 +3946,12 @@ function renderMaulChoice(){
       const ward=resolveArcaneWard1061(G(),unit,offer.from,result.tileKey);
       if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(G(),'Vaelis',unit,{log});
      }
-     if(result?.moved&&unit?.hp>0&&!localForcedCountermeasure(G(),unit,
+     const game=G();
+     if(result?.moved&&unit?.hp>0&&!await localForcedCountermeasure(game,unit,
       {entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
       await commandTheFallen(unit,[offer.from,result.tileKey],offer.id);
-     window.ascLucienStorm1061?.finishIfNoTarget(G(),offer.hero);
+     if(G()!==game)return;
+     window.ascLucienStorm1061?.finishIfNoTarget(game,offer.hero);
      if(result?.moved)log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
     }
    }finally{settlingMaulChoice=false;render()}
@@ -3985,8 +3990,9 @@ function renderTidalPull(){
        const ward=resolveArcaneWard1061(game,target,offer.from,result.tileKey);
        if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(game,'Vaelis',target,{log});
       }
-      if(target?.hp>0&&!localForcedCountermeasure(game,target,{entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
+      if(target?.hp>0&&!await localForcedCountermeasure(game,target,{entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
        await commandTheFallen(target,[offer.from,result.tileKey],offer.id);
+      if(G()!==game)return;
       log(`Tidal Pull: ${target?.name||'the Enemy'} moves to ${game.tiles[result.tileKey].name}.`);
      }
     }
@@ -5161,7 +5167,8 @@ async function chooseDrivingAssault1061(tileKey){
    if(result?.error)log(result.error);
    else{
     const entry=result.forcedEnemyEntry,enemy=entry&&W.find(game,entry.enemyId,false)?.en;
-    if(enemy?.hp>0)localForcedCountermeasure(game,enemy,{...entry,entryId:stage.id,sourceHero:'Aldric'});
+    if(enemy?.hp>0)await localForcedCountermeasure(game,enemy,{...entry,entryId:stage.id,sourceHero:'Aldric'});
+    if(G()!==game)return false;
     await drain();
    }
   }

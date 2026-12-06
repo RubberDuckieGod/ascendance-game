@@ -708,6 +708,46 @@ for(const multi of [false,true])for(const harmful of [false,true])test(
  }finally{await room.close()}
 });
 
+for(const accept of [false,true])test(`Solo: an ordinary Enemy Attack ${accept?'uses':'declines'} the held Soul Shield with a named button`,async({browser},info)=>{
+ const hero='Veyra',room=await setup(browser,{party:[hero],actor:hero,turnActions:{[hero]:2},
+  heroes:{[hero]:{hp:16,maxHp:16}},equipped:{[hero]:{Weapon:'EQ069'}},
+  cards:{[hero]:['H013-015']},enemies:[{id:'E001',patch:{attack:6,move:0,range:0}}]});
+ const [page]=room.pages,systemDialogs=[];
+ const read=()=>page.evaluate(()=>{
+  const unit=runtimeHeroState('Veyra');
+  return {health:unit.hp,round:g.round,actions:unit.actions,hand:unit.hand.map(card=>card.uid),
+   discard:unit.discard.map(card=>card.uid),receipt:g.enemyRules1074.apprenticeWandCasts1061?.Veyra??null};
+ });
+ try{
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{systemDialogs.push(dialog.message());return dialog.dismiss();});
+  const before=await read(),[cardUid]=before.hand;
+  expect(before).toMatchObject({health:16,actions:2,hand:[expect.any(String)],discard:[],receipt:null});
+  const activation=page.evaluate(async()=>{
+   g.phase='Enemy Phase';
+   const random=Math.random;Math.random=()=>0.5;
+   try{await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);}
+   finally{Math.random=random;}
+  });
+  const shield=page.getByRole('dialog',{name:'Soul Shield',exact:true});
+  await expect(shield).toContainText('Goblin Raider would damage Veyra.');
+  expect(await read()).toEqual(before);
+  await shield.getByRole('button',{name:accept?'Prevent up to 2 damage (1 Action)':'Decline Reaction',exact:true}).click();
+  await activation;
+  const hit=await page.evaluate(()=>enemyAudit1074.attacks.find(row=>row.enemy==='E001'&&row.hero==='Veyra'));
+  expect(hit?.rawDamage).toBeGreaterThan(2);
+  const expected={...before,health:before.health-hit.rawDamage+(accept?2:0),actions:before.actions-Number(accept),
+   hand:accept?[]:[cardUid],discard:accept?[cardUid]:[],
+   receipt:accept?{cardId:'H013-015',cardUid,round:before.round}:null};
+  expect(await read()).toEqual(expected);
+  await reload(room);
+  expect(await read()).toEqual(expected);
+  expect(systemDialogs).toEqual([]);
+  await info.attach('ordinary-held-soul-shield',{contentType:'application/json',
+   body:JSON.stringify({before,attack:hit,after:expected,accept},null,2)});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Blink moves and draws during the King’s immediate Attack`,async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:multi?4:1},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
   cards:{Vaelis:['H004-008']},deckCards:{Vaelis:['H004-001','H004-018','H004-012','H004-004']},
@@ -8867,21 +8907,11 @@ for(const multi of [false,true])for(const spell of [
   equipped:{[spell.hero]:{Weapon:weapon}},cards:{[spell.hero]:[spell.card]},activeEncounterToken:token,
   deckCards:{[spell.hero]:(spell.hero==='Malachar'?['H011-001','H011-002','H011-003']:['H013-001','H013-002','H013-003'])},
   enemies:[{id:'E001',key:spell.enemyKey,patch:{hp:20,max:20,move:spell.damage?1:0,conditions:spell.damage?[]:['Staggered']}}]},multi);
- const [worker,owner=worker]=room.pages,prompts=[[],[]];
+ const [worker,owner=worker]=room.pages;
  const read=(page,card)=>page.evaluate(({hero,card})=>({round:g.round,enemy:ascEnemyWorld1074.all(g).find(row=>row.en.enemyId==='E001')?.en.hp,
   staff:runtimeHeroState(hero).apprenticeStaffUsedEncounter32611,wand:g.enemyRules1074.apprenticeWandCasts1061?.[hero],
   paid:runtimeHeroState(hero).discard.find(held=>held.id===card)?.uid}),{hero:spell.hero,card});
  try{
-  for(const [index,page] of room.pages.entries()){
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    if(dialog.message().includes(`Play ${spell.name}`)){
-     prompts[index].push(dialog.message());
-     return page===owner?dialog.accept():dialog.dismiss();
-    }
-    return dialog.dismiss();
-   });
-  }
   await worker.evaluate(({hero,card})=>{
    enemyAudit1074.apprenticePayment=[];
    const spend=window.spendExtraReaction;
@@ -8905,6 +8935,9 @@ for(const multi of [false,true])for(const spell of [
    await expect(owner.locator('#reactionOverlay')).toContainText('Deal 2 Lightning damage');
    await expect(worker.locator('#reactionOverlay')).toBeHidden();
    await owner.locator('#reactionOverlay').getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  }else if(spell.damage){
+   const reprisal=owner.getByRole('dialog',{name:'Static Reprisal',exact:true});
+   await reprisal.getByRole('button',{name:'Use Static Reprisal (0 Actions)',exact:true}).click();
   }
   if(!spell.damage){
    const echo=owner.getByRole('dialog',{name:'Malefic Echo',exact:true});
@@ -8917,8 +8950,6 @@ for(const multi of [false,true])for(const spell of [
   await phase;
   const payment=await worker.evaluate(()=>enemyAudit1074.apprenticePayment);
   expect(payment).toEqual([{before:1,after:1-cost,result:true,uid:expect.any(String)}]);
-  if(!multi&&spell.damage)expect(prompts[0]).toEqual([expect.stringContaining(`for ${cost} Action`)]);
-  if(multi)expect(prompts[0]).toEqual([]);
   if(!spell.damage){
    const echo=await worker.evaluate(()=>enemyAudit1074.echoEffect);
    expect(echo.removed).toBe(true);expect(JSON.stringify(echo.reapplied)).toContain('H013-017');
@@ -9732,18 +9763,16 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native paid M
  try{
   const before=await read(owner),[cardUid]=before.hand;
   expect(before).toMatchObject({stock:false,weapon:'EQ015',enemy:{hp:8,armor:2,effectiveArmor:2},uses:[]});
-  if(!multi){
-   owner.removeAllListeners('dialog');
-   owner.on('dialog',dialog=>{
-    if(dialog.message().includes('Play Static Reprisal for 1 Action')){confirmed.push(dialog.message());return dialog.accept()}
-    return dialog.dismiss();
-   });
-  }
   const round=finishRound(room);
   if(multi){
    const choice=owner.locator('#reactionOverlay');
    await expect(choice).toContainText('damaged Malachar');
    await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  }else{
+   const choice=owner.getByRole('dialog',{name:'Static Reprisal',exact:true});
+   await expect(choice).toContainText('dealt');
+   confirmed.push(await choice.innerText());
    await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
   }
   await round;
@@ -9799,20 +9828,16 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Static
     return result;
    };
   });
-  else{
-   owner.removeAllListeners('dialog');
-   owner.on('dialog',dialog=>{
-    if(dialog.message().includes('Commanded Wolf dealt')&&dialog.message().includes('Play Static Reprisal for 1 Action')){
-     accepted.push(dialog.message());return dialog.accept();
-    }
-    return dialog.dismiss();
-   });
-  }
   const round=finishRound(room);
   if(multi){
    const choice=owner.locator('#reactionOverlay');
    await expect(choice).toContainText('Wolf damaged Malachar');
    await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  }else{
+   const choice=owner.getByRole('dialog',{name:'Static Reprisal',exact:true});
+   await expect(choice).toContainText('Commanded Wolf dealt');
+   accepted.push(await choice.innerText());
    await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
   }
   await round;
@@ -9856,14 +9881,6 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Static
  try{
   const before=await read(owner),[cardUid]=before.held;
   expect(before).toMatchObject({enemyHp:20,effectiveArmor:3,uses:[]});
-  if(!multi){
-   owner.removeAllListeners('dialog');
-   owner.on('dialog',async dialog=>{
-    const accept=dialog.message().includes('Play Static Reprisal for 1 Action');
-    if(accept)offers.push(dialog.message());
-    await (accept?dialog.accept():dialog.dismiss());
-   });
-  }
   const round=finishRound(room);
   if(multi){
    const choice=owner.locator('#reactionOverlay');
@@ -9872,9 +9889,14 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Static
    expect((await read(worker)).hp).toBe(before.hp-1);
    await expect(worker.locator('#reactionOverlay')).toBeHidden();
    await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  }else{
+   const choice=owner.getByRole('dialog',{name:'Static Reprisal',exact:true});
+   await expect(choice).toContainText('Morcant Bell-Keeper dealt 1 damage');
+   offers.push(await choice.innerText());
+   await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
   }
   await round;
-  if(!multi)expect(offers).toEqual([expect.stringMatching(/dealt 1 damage.*Play Static Reprisal/)]);
+  if(!multi)expect(offers).toEqual([expect.stringMatching(/dealt 1 damage[^]*Use Static Reprisal/)]);
   const expected={id:before.id,enemyHp:18,effectiveArmor:2,held:[],spent:[cardUid],uses:[{hero:'Malachar',enemyId:before.id,applied:true}]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
   const payment=await worker.evaluate(()=>enemyAudit1074.reactions.filter(reaction=>reaction.id==='H011-018'));
