@@ -79,14 +79,14 @@
   const guard=redirect.redirectUid&&W.find(g,redirect.redirectUid,false);
   return {target:guard&&attackSource(g,h,guard)?guard:enemy,attack};
  }
- function resolve(g,h,enemyId,hit,accept,{log,credit}={}){
+ function resolve(g,h,enemyId,hit,accept,{log,credit,allowDragonfire=true}={}){
   if(!eligible(g,h,hit))return null;
   const ready=accept?plan(g,h,enemyId,hit):null;
   const hitReceipt=receipt(g).hits[h]={enemyId,hitId:hit.hitId,before:hit.heroHpBefore,after:hit.heroHpAfter};
-  if(ready)hitReceipt.attack=settleBasicAttack(g,h,ready,hit.hitId,bastionActivation.name,{log,credit});
+  if(ready)hitReceipt.attack=settleBasicAttack(g,h,ready,hit.hitId,bastionActivation.name,{log,credit,allowDragonfire});
   return hitReceipt;
  }
- function settleBasicAttack(g,h,ready,eventId,name,{log,credit,extraAttack=0}){
+ function settleBasicAttack(g,h,ready,eventId,name,{log,credit,extraAttack=0,allowDragonfire}){
   const {target,attack}=ready,W=world(),S=status(),A=attacks();
   attack.eventId=eventId;
   const bow=A.reloadableCrossbow(g,h,'EQ054'),body=S.body(g,h);
@@ -98,14 +98,16 @@
   if(etching)attack.etchedWeapon1061=etching;
   const before=Number(target.en.hp);
   S.breakConcealment(body);
-  const result=W.damageEnemy(g,target.en,Math.max(1,attackValue-armor),attack,{log,dragonfireAttack:false});
+  const result=W.damageEnemy(g,target.en,Math.max(1,attackValue-armor),attack,{log,dragonfireAttack:allowDragonfire});
+  const damage=result.damage-(result.dragonfire?.damage??0);
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   if(result.defeated){
    credit?.(target.en);
    target.t.enemies=target.t.enemies.filter(unit=>unit!==target.en);
   }
-  log?.(`${name}: ${h} deals ${result.damage} damage to ${target.en.name}.`);
-  return {enemyId:id(target),attackValue,armor,before,after:Number(target.en.hp),damage:result.damage,
+  log?.(`${name}: ${h} deals ${damage} damage to ${target.en.name}.`);
+  return {enemyId:id(target),attackValue,armor,before,after:Number(target.en.hp),damage,
+   ...(result.dragonfire?{dragonfire:{...g[W.dragonfireField][h]}}:{}),
    ...(attack.encounterPiercing1061?{encounterPiercing1061:attack.encounterPiercing1061}:{}),
    ...(attack.weaponId?{weaponId:attack.weaponId}:{}),...(bow?{copy:bow.copy}:{}),...(result.defeated?{defeated:true}:{})};
  }
@@ -157,7 +159,7 @@
   if(!citadelEligible(g,h,hit)||!citadelCanAttack(g,h,hit))return [];
   return world().all(g).filter(row=>basicAttackPlan(g,h,id(row))).map(row=>({id:id(row),label:row.en.name||id(row)}));
  }
- function citadelResolve(g,h,sourceId,hit,targetId,{log,credit}={}){
+ function citadelResolve(g,h,sourceId,hit,targetId,{log,credit,allowDragonfire=true}={}){
   if(!citadelEligible(g,h,hit))return null;
   const ready=targetId&&citadelCanAttack(g,h,hit)?basicAttackPlan(g,h,targetId):null;
   if(targetId&&!ready)return null;
@@ -168,7 +170,7 @@
    receipt.actionsBefore=body.actions--;
    receipt.actionsAfter=body.actions;
    receipt.targetId=targetId;
-   receipt.attack=settleBasicAttack(g,h,ready,hit.hitId,citadelName,{log,credit});
+   receipt.attack=settleBasicAttack(g,h,ready,hit.hitId,citadelName,{log,credit,allowDragonfire});
   }
   return receipt;
  }

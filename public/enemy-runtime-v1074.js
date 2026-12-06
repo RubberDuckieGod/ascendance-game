@@ -1842,11 +1842,12 @@ async function legendaryBastionRetaliation1061(game,en,hero,{before,after,p}){
  }
  const plan=rules.plan(game,hero,sourceId,hit);
  const strike=accepted?!!accepted.attack:!!plan&&confirm(`Legendary Bastion: ${heroDisplayName(hero)} may make a free Basic Attack against ${en.name}.`);
- const result=rules.resolve(game,hero,sourceId,hit,strike,{log,credit:target=>{
+ const result=rules.resolve(game,hero,sourceId,hit,strike,{log,allowDragonfire:!accepted||!!accepted.attack?.dragonfire,credit:target=>{
   if(typeof recordKill32521==='function')recordKill32521(hero,target,'Legendary Bastion');
   else window.creditKill3259?.(hero,target,'Legendary Bastion');
  }});
  if(accepted&&JSON.stringify(result)!==JSON.stringify(accepted))throw Error('Legendary Bastion did not match the approved Attack.');
+ if(accepted)recordBastionDragonfire1061(game,hero,result?.attack);
  if(result?.attack?.defeated)window.q001AfterEnemyDefeat?.();
 }
 async function lastCitadelReaction1061(game,en,hero,{before,after,directEffect}){
@@ -1881,11 +1882,12 @@ async function lastCitadelReaction1061(game,en,hero,{before,after,directEffect})
    options:[...options.map(option=>({...option,label:`Attack ${option.label} · 1 Action`})),{id:'decline',label:'Decline Reaction'}]});
   if(answer?.optionId!=='decline')targetId=answer?.optionId;
  }
- const result=rules.resolve(game,hero,sourceId,hit,targetId,{log,credit:target=>{
+ const result=rules.resolve(game,hero,sourceId,hit,targetId,{log,allowDragonfire:!approved||!!approved.attack?.dragonfire,credit:target=>{
   if(typeof recordKill32521==='function')recordKill32521(hero,target,rules.name);
   else window.creditKill3259?.(hero,target,rules.name);
  }});
  if(approved&&JSON.stringify(result)!==JSON.stringify(approved))throw Error('Last Citadel did not match the approved Attack.');
+ if(approved)recordBastionDragonfire1061(game,hero,result?.attack);
  if(result?.attack?.defeated)window.q001AfterEnemyDefeat?.();
 }
 let lastCitadelDamagePrompt1061=null;
@@ -2665,6 +2667,11 @@ async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage
   if(!q010Ballista&&defense.brace&&dealt>2&&after>0&&G()===game)await braceCounter(en,defense.brace,before,after);
   return {armor:effectiveArmor,damage:dealt};
  }finally{finishAldricDefenses1061(game,defense.picks)}
+}
+function recordBastionDragonfire1061(game,hero,attack){
+ if(!attack?.dragonfire||attack.after<=0)return;
+ const target=W.find(game,attack.enemyId,false)?.en;
+ if(target)recordRiposteDragonfire1061(target,{hero,enemyId:attack.enemyId,hpAfter:attack.after,dragonfire:attack.dragonfire});
 }
 function recordRiposteDragonfire1061(enemy,strike){
  if(strike?.dragonfire&&strike.hpAfter>0)dragonfirePhaseHits1061.set(enemy,{hero:strike.hero,targetId:strike.enemyId,

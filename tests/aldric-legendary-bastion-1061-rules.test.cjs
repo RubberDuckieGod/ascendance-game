@@ -179,6 +179,32 @@ test('Legendary Bastion checks the original legal target, Powerful Shot and the 
  assert.equal(R.resolve(g,'Aldric',enemy.enemyUid1074,{...firstHit,hitId:'typed-attack/2'},true),null);
 });
 
+for(const citadel of [false,true])test(`LT147 ${citadel?'Last Citadel':'Legendary Bastion'} applies a separate hit from the actual reacting Hero’s carried Ember`,()=>{
+ const g=fixture(),enemy=g.tiles['0,0'].enemies[0],hero=citadel?'Lyra':'Aldric';
+ g.inventory[hero]=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
+ let shot;
+ if(citadel){
+  g.lyra.x=0;g.lyra.actions=2;g.lyra.conditions=['Poisoned'];g.equipped.Lyra.Weapon='EQ054';
+  assert.equal(R.lastCitadel.start(g,'Aldric').cost,1);
+  S.heroStart(g,'Lyra',{token:'citadel-poison'});
+  const pending=R.lastCitadel.pending(g,'Lyra');
+  assert.equal(pending.sourceId,'Poisoned');
+  shot=R.lastCitadel.answer(g,'Lyra',pending.hit.hitId,enemy.enemyUid1074);
+  assert.equal(shot.cost,1);
+  assert.equal(g.lyra.actions,1);
+ }else{
+  assert.equal(R.start(g,'Aldric').cost,1);
+  g.hp=firstHit.heroHpAfter;
+  shot=R.resolve(g,'Aldric',enemy.enemyUid1074,firstHit,true);
+ }
+ assert.equal(g.actions,2);
+ assert.equal(enemy.hp,40-shot.attack.damage-1);
+ assert.equal(shot.attack.after,enemy.hp);
+ assert.equal(shot.attack.dragonfire.eventId,shot.hitId);
+ assert.deepEqual(g[W.dragonfireField][hero],shot.attack.dragonfire);
+ assert.equal(A.crossbowUnloaded(g,hero),true);
+});
+
 test('Legendary Bastion records declined, unloaded and lethal first hits without firing again',()=>{
  for(const kind of ['declined','unloaded','lethal','unreachable']){
   const g=fixture(),enemy=g.tiles['0,0'].enemies[0];

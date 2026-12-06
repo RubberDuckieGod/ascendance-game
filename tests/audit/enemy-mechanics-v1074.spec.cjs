@@ -2427,16 +2427,19 @@ for(const multi of [false,true])for(const ember of [false,true])test(ember?
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: paid Legendary Bastion lets the damaged Hero fire their Heavy Crossbow`,async({browser},info)=>{
+for(const multi of [false,true])for(const ember of [false,true])test(ember?
+ `LT147 ${multi?'Room':'Solo'} Legendary Bastion adds the damaged owner’s separate Ember hit`:
+ `${multi?'Room':'Solo'}: paid Legendary Bastion lets the damaged Hero fire their Heavy Crossbow`,async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
   heroes:{Aldric:{key:'3,0'}},heroLevels:{Aldric:16},heroXp:{Aldric:13500},turnActions:{Aldric:3},
-  tiles:{'0,0':{id:'L001'}},equipped:{Lyra:{Weapon:'EQ054'}},enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40}}]},multi);
+  tiles:{'0,0':{id:'L001'}},equipped:{Lyra:{Weapon:'EQ054'}},emberOwner:ember?'Lyra':null,
+  enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40}}]},multi);
  const [owner,peer]=room.pages;
  const read=page=>page.evaluate(()=>({
   hp:g.tiles['0,0'].enemies[0]?.hp,Aldric:g.hp,Lyra:g.lyra.hp,
   actions:heroActionCount('Aldric'),protection:ascAldricLegendaryBastion1061.armor(g,'Lyra'),
-  state:g.aldricLegendaryBastion1061,unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lyra'),
+  state:g.aldricLegendaryBastion1061,unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lyra'),ember:g.dragonfireEmber1061?.Lyra??null,
  }));
  try{
   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.01});
@@ -2458,7 +2461,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: paid Legendary Bas
   expect(result.Lyra).toBeLessThan(before.Lyra);
   expect(result.Aldric).toBe(before.Aldric);
   expect(hit).toMatchObject({armor:1,weaponId:'EQ054',before:40});
-  expect(result.hp).toBe(40-hit.damage);
+  expect(result.hp).toBe(40-hit.damage-Number(ember));
+  if(ember)expect(result.ember).toEqual(hit.dragonfire);
   expect(hit.damage).toBe(hit.attackValue-1);
   expect(result.unloaded).toBe(true);
   if(peer){
@@ -2471,16 +2475,18 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: paid Legendary Bas
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Last Citadel gives a damaged ally a paid Basic Attack against a different Enemy`,async({browser},info)=>{
+for(const multi of [false,true])for(const ember of [false,true])test(ember?
+ `LT147 ${multi?'Room':'Solo'} Last Citadel applies the ally’s Ember to the selected different target`:
+ `${multi?'Room':'Solo'}: Last Citadel gives a damaged ally a paid Basic Attack against a different Enemy`,async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',heroLevels:{Aldric:12},heroXp:{Aldric:7700},
-  heroes:{Aldric:{conditions:['Hidden']},Lyra:{hp:50}},turnActions:{Aldric:3,Lyra:2},equipped:{Lyra:{Weapon:'EQ054'}},
+  heroes:{Aldric:{conditions:['Hidden']},Lyra:{hp:50}},turnActions:{Aldric:3,Lyra:2},equipped:{Lyra:{Weapon:'EQ054'}},emberOwner:ember?'Lyra':null,
   enemies:[{id:'E018',patch:{hp:40,max:40}},{id:'E018',patch:{name:'Second Bodyguard',hp:35,max:35}}]},multi);
  const [owner,peer]=room.pages;
  const read=page=>page.evaluate(()=>({health:[g.hp,g.lyra.hp],actions:heroActionCount('Aldric'),lyraActions:heroActionCount('Lyra'),
   armor:['Aldric','Lyra'].map(hero=>ascAldricLegendaryBastion1061.lastCitadel.armor(g,hero)),
   enemies:g.tiles['0,0'].enemies.map(row=>({name:row.name,id:row.roomEnemyId3301||row.enemyUid1074,hp:row.hp})),
-  state:g.aldricLastCitadel1061,unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lyra')}));
+  state:g.aldricLastCitadel1061,unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lyra'),ember:g.dragonfireEmber1061?.Lyra??null}));
  try{
   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.01});
   const before=await read(owner);
@@ -2496,7 +2502,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Last Citadel gives
   expect(hit).toMatchObject({cost:1,actionsBefore:2,actionsAfter:1,targetId:before.enemies[1].id,
    attack:{armor:1,weaponId:'EQ054',before:35}});
   expect(hit.sourceId).toBe(before.enemies[0].id);
-  expect(result.enemies.map(row=>row.hp)).toEqual([40,35-hit.attack.damage]);
+  expect(result.enemies.map(row=>row.hp)).toEqual([40,35-hit.attack.damage-Number(ember)]);
+  if(ember)expect(result.ember).toEqual(hit.attack.dragonfire);
   expect(result.unloaded).toBe(true);
   if(peer){
    await expect.poll(()=>read(peer)).toEqual(result);
@@ -2508,15 +2515,16 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Last Citadel gives
  }finally{await room.close()}
 });
 
-test('Room: Last Citadel keeps the damaged ally’s Broken Bridge choice after reconnect',async({browser},info)=>{
+for(const ember of [false,true])test(ember?'LT147 Room Last Citadel saves the ally’s Ember after the actual Broken Bridge hazard and reconnect':
+ 'Room: Last Citadel keeps the damaged ally’s Broken Bridge choice after reconnect',async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',heroLevels:{Aldric:12},heroXp:{Aldric:7700},
-  turnActions:{Aldric:3,Lyra:2},equipped:{Lyra:{Weapon:'EQ054'}},encounterCard:'EN010',encounterFixedSeverity:5,
+  turnActions:{Aldric:3,Lyra:2},equipped:{Lyra:{Weapon:'EQ054'}},emberOwner:ember?'Lyra':null,encounterCard:'EN010',encounterFixedSeverity:5,
   enemies:[{id:'E018',patch:{hp:40,max:40}}]},true);
  const [owner,peer]=room.pages;
  const read=page=>page.evaluate(()=>({health:[g.hp,g.lyra.hp],actions:[heroActionCount('Aldric'),heroActionCount('Lyra')],
   enemyHp:g.tiles['0,0'].enemies[0]?.hp,unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lyra'),
-  state:g.aldricLastCitadel1061,turn:ascRoomTurn33618.state()?.turnHero}));
+  state:g.aldricLastCitadel1061,turn:ascRoomTurn33618.state()?.turnHero,ember:g.dragonfireEmber1061?.Lyra??null}));
  const attack=page=>page.getByRole('button',{name:/^Attack .*Bodyguard · 1 Action$/i});
  try{
   const before=await read(owner);
@@ -2539,7 +2547,8 @@ test('Room: Last Citadel keeps the damaged ally’s Broken Bridge choice after r
    state:{hits:{Lyra:{sourceId:pending.state.pending.Lyra.sourceId,cost:1,actionsBefore:2,actionsAfter:1,attack:{armor:1,weaponId:'EQ054'}}}}});
   const after=await read(owner);
   expect(after.state.pending).toBeUndefined();
-  expect(after.enemyHp).toBe(40-after.state.hits.Lyra.attack.damage);
+  expect(after.enemyHp).toBe(40-after.state.hits.Lyra.attack.damage-Number(ember));
+  if(ember)expect(after.ember).toEqual(after.state.hits.Lyra.attack.dragonfire);
   await expect.poll(()=>read(peer)).toEqual(after);
   await reload(room,1);
   await expect(attack(peer)).toHaveCount(0);

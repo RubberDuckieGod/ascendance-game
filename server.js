@@ -4873,7 +4873,9 @@ function phaseDragonfireReceipts1061(job){
  });
  const perfect=job?.perfectRiposte1061?.receipt;
  if(perfect?.dragonfire)ripostes.push({hero:perfectRiposte1061.hero,targetId:perfect.enemyId,afterHp:perfect.afterHp,receipt:perfect.dragonfire});
- return heroCards.concat(ripostes);
+ const defensiveAttacks=[job?.legendaryBastionHits1061,job?.lastCitadelHits1061].flatMap(hits=>[...(hits?.entries()||[])])
+  .flatMap(([hero,{attack}])=>attack?.dragonfire?[{hero,targetId:attack.enemyId,afterHp:attack.after,receipt:attack.dragonfire}]:[]);
+ return heroCards.concat(ripostes,defensiveAttacks);
 }
 function phaseHeavyCrossbowPlays1061(job){
  return [job?.bracePlays,job?.dragonfireOverwatchPlays,job?.postDamageCounterPlays1061,job?.lyraPlays1061]
@@ -5009,14 +5011,14 @@ function validatePhaseHeavyCrossbow1061(job,before,next,{immediate=false}={}){
   return 'The Enemy job must settle the approved Legendary Bastion Reactions.';
  for(const hit of job?.legendaryBastionHits1061?.values()||[]){
   const attack=hit.attack,target=attack&&enemyWorld1074.find(next,attack.enemyId,true);
-  if(target&&Number(target.en.hp)>attack.after)return 'The Enemy job must settle the approved Legendary Bastion damage.';
+  if(target&&!attack.dragonfire&&Number(target.en.hp)>attack.after)return 'The Enemy job must settle the approved Legendary Bastion damage.';
  }
  const C=legendaryBastion1061.lastCitadel,state=C.receipt(before),citadelHits=job?.lastCitadelHits1061;
  const expectedCitadel=state&&citadelHits?.size?{...state,hits:{...state.hits,...Object.fromEntries(citadelHits)}}:state??undefined;
  if(!isDeepStrictEqual(next[C.field],expectedCitadel))return 'The Enemy job must settle the approved Last Citadel Reactions.';
  for(const [hero,hit] of citadelHits||[]){
   const attack=hit.attack,target=attack&&enemyWorld1074.find(next,attack.enemyId,true);
-  if(target&&Number(target.en.hp)>attack.after)return 'The Enemy job must settle the approved Last Citadel damage.';
+  if(target&&!attack.dragonfire&&Number(target.en.hp)>attack.after)return 'The Enemy job must settle the approved Last Citadel damage.';
   if(hit.cost&&immediate&&getHeroActions3300(next,hero)>hit.actionsAfter)return 'Last Citadel must spend its approved general Action.';
  }
  const rage=job?.rageBeyondDeath1061,expectedRage=rage??before[garrukRageBeyondDeath1061.field];
@@ -5110,7 +5112,8 @@ function legendaryBastionChoice1061(r,rn,ws,id,cmd,g,reject){
   (trial.tiles[proof.enemyKey].enemies??=[]).push(target.en);
  }
  const declined=R.resolve(clone3301(trial),hero,cmd.sourceUid,proof,false);
- const accepted=R.plan(trial,hero,cmd.sourceUid,proof)&&withEnemyRules1074(trial,()=>R.resolve(trial,hero,cmd.sourceUid,proof,true));
+ const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
+ const accepted=R.plan(trial,hero,cmd.sourceUid,proof)&&withEnemyRules1074(trial,()=>R.resolve(trial,hero,cmd.sourceUid,proof,true,{allowDragonfire}));
  (job.legendaryBastionHits1061??=new Map()).set(hero,declined);
  if(!accepted?.attack){
   const result={id,hero,optionId:'decline',legendaryBastion1061:declined};
@@ -5176,8 +5179,9 @@ function lastCitadelChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const choices=R.options(trial,hero,proof).filter(option=>witnessed.has(option.id));
  const proposed=new Map();
+ const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
  for(const option of choices){
-  const branch=clone3301(trial),hit=withEnemyRules1074(branch,()=>R.resolve(branch,hero,cmd.sourceUid,proof,option.id));
+  const branch=clone3301(trial),hit=withEnemyRules1074(branch,()=>R.resolve(branch,hero,cmd.sourceUid,proof,option.id,{allowDragonfire}));
   if(hit?.attack)proposed.set(option.id,hit);
  }
  const declined=R.resolve(trial,hero,cmd.sourceUid,proof,null);
@@ -6702,6 +6706,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    reject('Legendary Bastion is no longer pending.');return;
   }
   const receipt=option.id==='retaliate'?c.legendaryBastion1061.accepted:c.legendaryBastion1061.declined;
+  if(receipt.attack?.dragonfire&&phaseDragonfireReceipts1061(stageJob).length){reject('Dragonfire Ember was already used this Round.');return;}
   stageJob.legendaryBastionHits1061.set(c.hero,receipt);
   result.legendaryBastion1061=receipt;
  }
@@ -6711,6 +6716,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(stageJob?.token!==c.jobToken||!stageJob.lastCitadelHits1061?.has(c.hero)||!receipt){
    reject('Last Citadel is no longer pending.');return;
   }
+  if(receipt.attack?.dragonfire&&phaseDragonfireReceipts1061(stageJob).length){reject('Dragonfire Ember was already used this Round.');return;}
   stageJob.lastCitadelHits1061.set(c.hero,receipt);
   result.lastCitadel1061=receipt;
  }
