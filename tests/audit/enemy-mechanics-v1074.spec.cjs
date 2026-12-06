@@ -5901,6 +5901,38 @@ for(const [absorbed,heatSink] of [[false,false],[true,false],[false,true]])test(
  }finally{await room.close()}
 });
 
+test('EQ140 native solo Meteor reduces only Malachar’s own loss and saves the Heat Sink use',async({browser})=>{
+ const room=await setup(browser,{
+  party:['Malachar','Lyra'],actor:'Malachar',turnActions:{Malachar:3,Lyra:3},
+  heroes:{Malachar:{hp:6,key:'0,0'},Lyra:{key:'3,0'}},
+  equipped:{Malachar:{Armor:null,Accessory:['EQ140']}},
+  cards:{Malachar:['H011-017']},deckCards:{Malachar:['H011-001','H011-002','H011-003']},
+  enemies:[{id:'E001',key:'0,0',patch:{hp:30,move:0,armor:0}}],
+ },false);
+ const [owner]=room.pages;
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+  const view=()=>owner.evaluate(()=>{
+   const hero=runtimeHeroState('Malachar');
+   return {round:g.round,health:hero.hp,actions:hero.actions,enemyHp:g.tiles['0,0'].enemies[0]?.hp??0,
+    usedRound:hero.equipmentLoot33612?.['eq140:round']??null,
+    spent:hero.discard.filter(card=>card.id==='H011-017').map(card=>card.uid),
+    held:hero.hand.find(card=>card.id==='H011-017')?.uid??null};
+  });
+  const before=await view();
+  expect(before).toMatchObject({health:6,actions:3,usedRound:null,enemyHp:30,spent:[]});
+  expect(before.held).toBeTruthy();
+  await owner.locator('#runtimeHeroHand button').filter({hasText:'Meteor'}).click();
+  await expect.poll(view).toMatchObject({round:before.round,health:5,actions:0,
+   usedRound:before.round,spent:[before.held],held:null});
+  const after=await view();
+  expect(after.enemyHp).toBeLessThan(before.enemyHp);
+  await owner.evaluate(()=>applyLoadedSave(buildSaveFile('Ember Charm Meteor')));
+  await expect.poll(view).toEqual(after);
+ }finally{await room.close()}
+});
+
 for(const [choose,absorbed] of [[true,false],[true,true],[false,false]])test(`EQ083 Arcane Overload ${choose?'records the chosen self-damage':'keeps its prevention when declined'}${absorbed?' after full absorption':''}`,async({browser})=>{
  test.setTimeout(90000);
  const room=await setup(browser,{

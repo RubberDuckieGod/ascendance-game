@@ -1960,8 +1960,7 @@ function recklessAssaultReady(g,hero){
 function recklessAssaultDamage(g,hero,options){
  if(!recklessAssaultReady(g,hero))return 0;
  const unit=body(g,hero),round=Number(g.round),gear=unit.equipmentLoot33612;
- if(g.equipped[hero]?.Accessory?.includes('EQ140')&&gear?.['eq140:round']!==round){
-  (unit.equipmentLoot33612??={})['eq140:round']=round;
+ if(S.heatSinkReduction1061(g,hero,1,hero)===0){
   log(options,'Ember Charm — Heat Sink prevents the Reckless Assault damage.');
   return 0;
  }

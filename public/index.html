@@ -8772,7 +8772,11 @@ if(typeof addHeroCondition==='function'){
  function placeTotem(k,extra=false){let max=extra?2:1;if(totemTotal()>=max){log('Spirit Totem: maximum already in play.');return false}S().totem[k]=(S().totem[k]||0)+1;log(`Spirit Totem placed at ${g.tiles[k]?.name||k}.`);return true}
  function usedOnce(c){let k=`${g.campaign?.currentQuest||'quest'}:${c.id}`;if(S().used[k]){log(`${c.name}: limit 1 per Quest already used.`);return true}S().used[k]=true;return false}
  function bonusState(h,c,q){let x=st(h),b=0;if(x.nextAttackBonus){b+=x.nextAttackBonus;x.nextAttackBonus=0}if(h==='Malachar'&&x.conduitTarget===q?.en){b+=x.conduitBonus||0;x.conduitTarget=null;x.conduitBonus=0}if(h==='Garruk'&&x.bloodrageBonus){b+=x.bloodrageBonus;x.bloodrageBonus=0}if(h==='Veyra'&&x.hexTarget===q?.en&&x.hexBonus){b+=x.hexBonus;x.hexBonus=0;x.hexTarget=null}if(h==='Lucien'&&x.tauntTarget===q?.en){b+=x.tauntBonus||0;x.tauntTarget=null;x.tauntBonus=0}if(h==='Lucien'&&x.duelTarget===q?.en)b+=2;return b}
- function atk(h,c,q,b=0,ignore=0){if(!q)return {dead:false,damage:0};let x=st(h),before=q.en.hp;b+=bonusState(h,c,q);if(h==='Malachar'&&Number(c.cost)>=2&&x.overloadRound!==g.round&&confirm(`Arcane Overload: give ${c.name} +2 Attack, then Malachar suffers 1 damage?`)){b+=2;x.overloadRound=g.round;x.overloaded=true}let dead=runtimeHeroAttackEnemy(h,c,q,b,ignore),damage=Math.max(0,before-q.en.hp);if(h==='Malachar'&&x.overloaded){x.overloaded=false;damageHeroBy(h,1,'Arcane Overload')}if(x.volatileAfter){x.volatileAfter=false;damageHeroBy(h,1,'Volatile Magic')}if(h==='Lucien'&&x.openingDraw){if(x.movedTurn)drawCardsForHero(h,1);x.openingDraw=false}return {dead,damage}}
+ function ownEffectDamage(h,amount,label){
+  return globalThis.ascStatusRules33627.heroDamage(g,h,amount,{ownEffectHero1061:h},
+   pending=>damageHeroBy(h,pending,label));
+ }
+ function atk(h,c,q,b=0,ignore=0){if(!q)return {dead:false,damage:0};let x=st(h),before=q.en.hp;b+=bonusState(h,c,q);if(h==='Malachar'&&Number(c.cost)>=2&&x.overloadRound!==g.round&&confirm(`Arcane Overload: give ${c.name} +2 Attack, then Malachar suffers 1 damage?`)){b+=2;x.overloadRound=g.round;x.overloaded=true}let dead=runtimeHeroAttackEnemy(h,c,q,b,ignore),damage=Math.max(0,before-q.en.hp);if(h==='Malachar'&&x.overloaded){x.overloaded=false;ownEffectDamage(h,1,'Arcane Overload')}if(x.volatileAfter){x.volatileAfter=false;ownEffectDamage(h,1,'Volatile Magic')}if(h==='Lucien'&&x.openingDraw){if(x.movedTurn)drawCardsForHero(h,1);x.openingDraw=false}return {dead,damage}}
  function area(h,c,qs,b=0){for(const q of [...qs])if(q.en.hp>0)atk(h,c,q,b,0)}
  function finish(h,c,cost){let x=st(h);x.actions=Math.max(0,x.actions-cost);discardExtraCard(h,c);log(`${c.name} resolves and enters ${heroDisplayName(h)}'s discard pile.`);render();mpScheduleState();return true}
  function discardOne(h){let x=st(h);if(!x.hand.length)return;let z=prompt('Choose a card to discard\\n'+x.hand.map((c,i)=>`${i+1}. ${c.name}`).join('\\n'));let c=x.hand[parseInt(z,10)-1];if(c){x.hand=x.hand.filter(q=>q!==c);x.discard.push(c);log(`${heroDisplayName(h)} discards ${c.name}.`)}}
@@ -8792,14 +8796,14 @@ if(typeof addHeroCondition==='function'){
        }
        return true;
      }
-     if(['H011-005','H011-007','H011-017','H013-008','H014-004','H016-008'].includes(id)){let rr=id.startsWith('H011')?3:2;t=chooseLocation(h,rr,c.name,true);if(!t)return false;qs=livingEnemies(t.t).map(en=>({en,t:t.t,dist:t.d}));let bb={'H011-005':3,'H011-007':1,'H011-017':5,'H013-008':1,'H014-004':1,'H016-008':1}[id]||0;if(id==='H011-007')qs=qs.slice(0,3);area(h,c,qs,bb);if(id==='H011-017')damageHeroBy(h,2,'Meteor');return true}
+     if(['H011-005','H011-007','H011-017','H013-008','H014-004','H016-008'].includes(id)){let rr=id.startsWith('H011')?3:2;t=chooseLocation(h,rr,c.name,true);if(!t)return false;qs=livingEnemies(t.t).map(en=>({en,t:t.t,dist:t.d}));let bb={'H011-005':3,'H011-007':1,'H011-017':5,'H013-008':1,'H014-004':1,'H016-008':1}[id]||0;if(id==='H011-007')qs=qs.slice(0,3);area(h,c,qs,bb);if(id==='H011-017')ownEffectDamage(h,2,'Meteor');return true}
      if(id==='H011-006'){qs=[];for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))qs.push({en,t:z.t,dist:z.d});area(h,c,qs,2);return true}
      if(['H011-008','H012-008','H012-019','H016-006'].includes(id)){
       const location=tileAtHero(h),targets=livingEnemies(location);
       if(!targets.length){log(`${c.name}: no Enemies are in ${heroDisplayName(h)}'s Location.`);return false}
       const attackBonus={'H011-008':2,'H012-008':1,'H012-019':2,'H016-006':1}[id];
       area(h,c,targets.map(en=>({en,t:location,dist:0})),attackBonus);
-      if(id==='H012-019')damageHeroBy(h,1,'Berserker Frenzy');
+      if(id==='H012-019')ownEffectDamage(h,1,'Berserker Frenzy');
       return true;
      }
      if(id==='H013-020'){qs=[];for(const z of locationsWithin(h,2,true))for(const en of livingEnemies(z.t))if(hasHarmful(en))qs.push({en,t:z.t,dist:z.d});area(h,c,qs,3);return true}
@@ -8829,7 +8833,7 @@ if(typeof addHeroCondition==='function'){
       [...ascEnemyWorld1074.combustionDistances1061(g,h)].map(([k,d])=>({t:g.tiles[k],d})):undefined;
      q=chooseEnemy(h,rr,c.name,null,null,combustionLocations);if(!q)return false;
      const fixed={'H011-001':2,'H011-002':4,'H011-009':3,'H011-010':5,'H012-001':2,'H012-002':4,'H012-003':3,'H012-004':1,'H012-006':3,'H012-010':4,'H013-001':1,'H013-003':2,'H013-004':3,'H013-005':2,'H013-006':1,'H013-007':3,'H014-001':1,'H014-002':2,'H014-003':3,'H014-008':2,'H015-001':2,'H015-004':1,'H015-007':4,'H015-009':3,'H015-010':2,'H016-001':1,'H016-002':2,'H016-004':3,'H016-007':2}[id]||0; b=fixed;
-     if(id==='H012-002')damageHeroBy(h,1,'Reckless Swing');if(id==='H012-005'&&heroCurrentHp(h)<=heroMaxHp(h)/2)b+=3;if((id==='H012-006'||id==='H015-010')&&q.en.hp<=(q.en.max||q.en.maxHp)/2)b+=2;if(id==='H012-010'&&!hasHarmful(q.en)){log('No Mercy requires an Enemy with a harmful Status Effect.');return false}if(id==='H013-004'&&hasHarmful(q.en))b+=2;if(id==='H013-008'&&hasHarmful(q.en))b+=1;if(id==='H015-003'&&livingEnemies(q.t).length===1)b+=3;if(id==='H016-005'&&(S().totem[locKey(h)]||0)>0)b+=2;if(id==='H016-007'&&partyHeroes().some(w=>{let p=heroPos(w),hp=heroPos(h);return p.x===q.t.x&&p.y===q.t.y&&conds(w).length}))b+=1;if(id==='H012-003'||id==='H014-002')ignore=1;let ar=atk(h,c,q,b,ignore);
+     if(id==='H012-002')ownEffectDamage(h,1,'Reckless Swing');if(id==='H012-005'&&heroCurrentHp(h)<=heroMaxHp(h)/2)b+=3;if((id==='H012-006'||id==='H015-010')&&q.en.hp<=(q.en.max||q.en.maxHp)/2)b+=2;if(id==='H012-010'&&!hasHarmful(q.en)){log('No Mercy requires an Enemy with a harmful Status Effect.');return false}if(id==='H013-004'&&hasHarmful(q.en))b+=2;if(id==='H013-008'&&hasHarmful(q.en))b+=1;if(id==='H015-003'&&livingEnemies(q.t).length===1)b+=3;if(id==='H016-005'&&(S().totem[locKey(h)]||0)>0)b+=2;if(id==='H016-007'&&partyHeroes().some(w=>{let p=heroPos(w),hp=heroPos(h);return p.x===q.t.x&&p.y===q.t.y&&conds(w).length}))b+=1;if(id==='H012-003'||id==='H014-002')ignore=1;let ar=atk(h,c,q,b,ignore);
      if(ar.damage>0){
       const printedStatus=globalThis.ascStatusRules33627?.printedAttackStatus(id);
       if(printedStatus&&hasCond(q.en,printedStatus))noteVeyraHex(q.en);
@@ -8843,17 +8847,17 @@ if(typeof addHeroCondition==='function'){
      if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
    }
    switch(id){
-    case'H011-011':x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H011-012':damageHeroBy(h,1,'Mana Burn');x.actions=Math.min(3,x.actions+1);x.manaBurnAttackOnly=true;return true;case'H011-013':return moveOne(h,true,c.name);case'H011-015':x.nextAttackBonus=(x.nextAttackBonus||0)+3;x.volatileAfter=true;return true;case'H011-016':q=chooseEnemy(h,3,c.name);if(!q)return false;x.conduitTarget=q.en;x.conduitBonus=3;return true;
+    case'H011-011':x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H011-012':ownEffectDamage(h,1,'Mana Burn');x.actions=Math.min(3,x.actions+1);x.manaBurnAttackOnly=true;return true;case'H011-013':return moveOne(h,true,c.name);case'H011-015':x.nextAttackBonus=(x.nextAttackBonus||0)+3;x.volatileAfter=true;return true;case'H011-016':q=chooseEnemy(h,3,c.name);if(!q)return false;x.conduitTarget=q.en;x.conduitBonus=3;return true;
     case'H011-019':
      drawCardsForHero(h,2);
      discardOneHeroRuntime(h,c);
      if(confirm('Overcharged Casting: suffer 1 damage to draw 1 additional card?')){
-      damageHeroBy(h,1,c.name);
+      ownEffectDamage(h,1,c.name);
       drawCardsForHero(h,1);
      }
      return true;
-    case'H012-011':x.turnAttackBonus=1;return true;case'H012-012':damageHeroBy(h,1,c.name);drawCardsForHero(h,2);discardOne(h);return true;case'H012-015':if(!moveOne(h,false,c.name,true))return false;if(livingEnemies(tileAtHero(h)).length)x.nextAttackBonus=(x.nextAttackBonus||0)+1;return true;case'H012-016':for(const n of['Stunned','Rooted','Weakened']){let a=conds(h),i=a.findIndex(z=>(typeof z==='string'?z:z.name)===n);if(i>=0){a.splice(i,1);log(`Break Free removes ${n}.`);return true}}log('Break Free: no listed Status to remove.');return false;case'H012-017':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.challengeTarget=q.en;x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H012-020':if(usedOnce(c))return false;x.avatarUntilRound=g.round+1;x.turnAttackBonus=3;return true;
-    case'H013-009':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Weakened');return true;case'H013-010':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');return true;case'H013-011':q=chooseEnemy(h,2,'Spread the Misery: afflicted source');if(!q||!hasHarmful(q.en))return false;let q2=chooseEnemy(h,2,'Spread the Misery: second Enemy',q.t,q.en);if(!q2)return false;let n=(q.en.conditions||[]).find(globalThis.ascStatusRules33627.isHarmful);if(n)addEnemyStatus(q2.en,globalThis.ascStatusRules33627.name(n));return !!n;case'H013-012':damageHeroBy(h,1,c.name);drawCardsForHero(h,3);discardOne(h);return true;case'H013-013':return moveOne(h,true,c.name);
+    case'H012-011':x.turnAttackBonus=1;return true;case'H012-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,2);discardOne(h);return true;case'H012-015':if(!moveOne(h,false,c.name,true))return false;if(livingEnemies(tileAtHero(h)).length)x.nextAttackBonus=(x.nextAttackBonus||0)+1;return true;case'H012-016':for(const n of['Stunned','Rooted','Weakened']){let a=conds(h),i=a.findIndex(z=>(typeof z==='string'?z:z.name)===n);if(i>=0){a.splice(i,1);log(`Break Free removes ${n}.`);return true}}log('Break Free: no listed Status to remove.');return false;case'H012-017':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.challengeTarget=q.en;x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H012-020':if(usedOnce(c))return false;x.avatarUntilRound=g.round+1;x.turnAttackBonus=3;return true;
+    case'H013-009':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Weakened');return true;case'H013-010':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');return true;case'H013-011':q=chooseEnemy(h,2,'Spread the Misery: afflicted source');if(!q||!hasHarmful(q.en))return false;let q2=chooseEnemy(h,2,'Spread the Misery: second Enemy',q.t,q.en);if(!q2)return false;let n=(q.en.conditions||[]).find(globalThis.ascStatusRules33627.isHarmful);if(n)addEnemyStatus(q2.en,globalThis.ascStatusRules33627.name(n));return !!n;case'H013-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,3);discardOne(h);return true;case'H013-013':return moveOne(h,true,c.name);
     case'H013-016':
      drawCardsForHero(h,2);
      if(!livingEnemies(tileAtHero(h)).some(hasHarmful))discardOneHeroRuntime(h,c);

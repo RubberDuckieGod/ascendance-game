@@ -20,6 +20,10 @@ function pos(h){try{return globalThis.heroPos?.(h)||{x:9999,y:9999}}catch(_){ret
 function setPos(h,x,y){let gg=G();if(!gg)return;if(h==='Aldric'){gg.hero=gg.hero||{};gg.hero.x=x;gg.hero.y=y}else{let s=st(h);if(s){s.x=x;s.y=y}}}
 function actions(h){try{return Number(globalThis.heroActionCount?.(h)??st(h)?.actions??0)}catch(_){return Number(st(h)?.actions||0)}}
 function display(h){try{return globalThis.heroDisplayName?.(h)||h}catch(_){return h}}
+function ownEffectDamage(hero,amount,label){
+ return globalThis.ascStatusRules33627.heroDamage(G(),hero,amount,{ownEffectHero1061:hero},
+  pending=>globalThis.damageHeroBy(hero,pending,label));
+}
 function hconds(h){let s=st(h);if(h==='Aldric')return (G().conditions||(G().conditions=[]));return s?(s.conditions||(s.conditions=[])):[]}
 function cname(v){return globalThis.ascStatusRules33627.name(v)}
 function clearAllConditions(h){let a=hconds(h);if(a)a.splice(0,a.length)}
@@ -190,7 +194,7 @@ function manualCard(h,c){
    t=chooseLocation(h,3,c.name,true);if(!t)return true;let pool=enemyRefsIn(t.t),used=new Set();while(pool.length&&used.size<3){q=choose(pool.filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${used.size+1} of up to 3`,used.size>0);if(!q)break;used.add(q.en);attack(h,c,q,1,0)}if(!used.size)return true;finishManual(h,c);return true;
  }
  if(id==='H011-020'){
-   G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}let overload=confirm('Cataclysm: Overload this card for +2 Attack to every Cataclysm Attack, then Malachar suffers 1 damage?\n\nThis is allowed even if Arcane Overload was already used this Round.');let bonus=3+(overload?2:0);for(const z of refsWithin(h,2,true))for(const en of [...(globalThis.livingEnemies?.(z.t)||[])])attack(h,c,{en,t:z.t,dist:z.d},bonus,0);if(overload){s.overloadRound=G().round;globalThis.damageHeroBy?.(h,1,'Cataclysm — Arcane Overload')}G().asc329.used[once]=true;finishManual(h,c);return true;
+   G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}let overload=confirm('Cataclysm: Overload this card for +2 Attack to every Cataclysm Attack, then Malachar suffers 1 damage?\n\nThis is allowed even if Arcane Overload was already used this Round.');let bonus=3+(overload?2:0);for(const z of refsWithin(h,2,true))for(const en of [...(globalThis.livingEnemies?.(z.t)||[])])attack(h,c,{en,t:z.t,dist:z.d},bonus,0);if(overload){s.overloadRound=G().round;ownEffectDamage(h,1,'Cataclysm — Arcane Overload')}G().asc329.used[once]=true;finishManual(h,c);return true;
  }
  if(id==='H013-006'){
    t=chooseLocation(h,2,c.name,true);if(!t)return true;let used=new Set();for(let i=0;i<2;i++){q=choose(enemyRefsIn(t.t).filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${i+1} of up to 2`,i>0);if(!q)break;used.add(q.en);let r=attack(h,c,q,1,0);if(r.damage>0&&q.en.hp>0)globalThis.addCond?.(q.en,'Marked')}if(!used.size)return true;finishManual(h,c);return true;
@@ -257,7 +261,7 @@ function install(){
   return{bonus,ignore};
  };
  globalThis.heroCardBasicAttackAfter33611=function(h,en,dead,q){let s=st(h);if(!s)return;
-  if(h==='Malachar'&&s.volatileAfter){s.volatileAfter=false;globalThis.damageHeroBy?.(h,1,'Volatile Magic')}
+  if(h==='Malachar'&&s.volatileAfter){s.volatileAfter=false;ownEffectDamage(h,1,'Volatile Magic')}
   if(h==='Lucien'&&s.openingDraw){if(s.movedTurn)globalThis.drawCardsForHero?.(h,1);s.openingDraw=false}
   if(h==='Kael'&&s.connectedAttackThisTurn)s.connectedAttackThisTurn=false;
   globalThis.ascHeroRuntime3362?.afterAttack?.(h,en,!!dead,{id:'BASIC',name:'Basic Attack'},q);

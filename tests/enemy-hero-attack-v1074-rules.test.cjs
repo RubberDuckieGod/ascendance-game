@@ -580,6 +580,21 @@ test('Goblin Cleaver adds one to a damaging Hero Attack and respects the origina
  }
 });
 
+test('EQ140 Heat Sink reduces only the equipped Hero’s own damage once per saved Round',()=>{
+ const hero='Malachar',game=fixture(hero);
+ game.equipped[hero].Accessory=['EQ140'];
+ assert.equal(S.heatSinkReduction1061(game,hero,2,'Veyra'),2);
+ assert.equal(S.heatSinkReduction1061(game,hero,0,hero),0);
+ assert.equal(S.heatSinkReduction1061(game,hero,2,hero),1);
+ const loaded=JSON.parse(JSON.stringify(game));
+ assert.equal(S.heatSinkReduction1061(loaded,hero,2,hero),2);
+ loaded.round++;
+ assert.equal(S.heatSinkReduction1061(loaded,hero,1,hero),0);
+ loaded.round++;
+ loaded.equipped[hero].Accessory=[];
+ assert.equal(S.heatSinkReduction1061(loaded,hero,1,hero),1);
+});
+
 test('EQ016 Reckless Assault pays exactly one actual Health before adding two Damage to the selected Attack',()=>{
  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,melee:true,recklessAssault1061:true};
  function setup({equipped='EQ016',conditions=[],hp=10,enemyConditions=[]}={}){
