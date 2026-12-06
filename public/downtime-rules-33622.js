@@ -581,9 +581,9 @@
   const ordinaryRarity=legacyRarity||(!rarity?ordinaryEquipmentRarity(id):null);
   if(ordinaryRarity){
    const supply=g.equipmentDecks;
-   // Preserve the existing migration for the ordinary recipes that already used it.
-   const currentLocalCraft=localOrdinaryEquipmentCrafts.has(recipe.id)&&capability()?.enabled(g);
-   if(legacyRarity&&!Object.hasOwn(supply||{},ordinaryRarity)&&!requiredWorkbenchStock[recipe.id]&&!currentLocalCraft)return {};
+   const requiresStock=localOrdinaryEquipmentCrafts.has(recipe.id)||requiredWorkbenchStock[recipe.id];
+   // Some older ordinary recipes still support saves without a rarity pile.
+   if(legacyRarity&&!requiresStock&&!Object.hasOwn(supply||{},ordinaryRarity))return {};
    const deck=supply?.[ordinaryRarity];
    if(!Array.isArray(deck))return {error:`The ${ordinaryRarity} Equipment Deck is unavailable.`};
    const index=deck.indexOf(id);

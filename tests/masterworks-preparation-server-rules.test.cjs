@@ -1287,7 +1287,7 @@ const catalogueCrafting=[
   result:'EQ049',rarity:'Epic',gold:205,discount:0,mastery:7},
 ];
 
-function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,mastery=spec.mastery,disabled=false,unearned=false}={}){
+function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,emptyStock=false,mastery=spec.mastery,disabled=false,unearned=false}={}){
  const game=fixture(),[siteId,siteName]=spec.site;
  if(siteId==='L000'){
   const completed={quest:'Q003',day:1,outcome:'Completed'};
@@ -1327,6 +1327,8 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
  const rarity=spec.rarity||'Common';
  if(noStock){
   delete game.equipmentDecks[rarity];
+ }else if(emptyStock){
+  game.equipmentDecks[rarity]=[];
  }else if(!refinement){
   (game.equipmentDecks[rarity]??=[]).push(spec.result);
  }
@@ -1334,17 +1336,22 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
  return game;
 }
 
-for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room craft pays its printed costs and finite stock once`,
+for(const spec of catalogueCrafting)for(const modern of ['CR003','CR127'].includes(spec.id)?[true,false]:[true])
+test(`${spec.id} catalogue ordinary room craft pays its printed costs and finite stock once${modern?'':' with a tracked legacy pile'}`,
  {timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-printed-recipe-room-')),players=[];
  let host;
  try{
-  const game=catalogueCraftingFixture(spec),port=await reservePort(),file=path.join(dir,room+'.json');
+  const game=catalogueCraftingFixture(spec,{modern}),port=await reservePort(),file=path.join(dir,room+'.json');
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
   const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
   players.push(aldric,lyra);
   const recipe=legacy.recipe(spec.id),opening=(await lyra.state()).data.game;
+  if(!modern){
+   assert.equal(opening.campaign.masterworksDowntime1061,undefined);
+   assert.equal(opening.campaign.masterworksDowntimeAuthority1061,undefined);
+  }
   assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId,recipe.unlock],
    [spec.profession,spec.tier,spec.tool,spec.time??2,spec.gold,spec.result,spec.unlock]);
   assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),spec.materials);
@@ -1441,6 +1448,8 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
 
 const deniedCatalogueCrafts=catalogueCrafting.slice(0,2).flatMap(spec=>[
  [spec,'legacy off-site',{modern:false,offsite:true},/Requires (Forge|Workbench)/],
+ [spec,'legacy omitted Common pile',{modern:false,noStock:true},/Common Equipment Deck is unavailable/],
+ [spec,'legacy empty Common pile',{modern:false,emptyStock:true},/requires an available card in the Common Equipment Deck/],
  [spec,'modern missing rarity stock',{noStock:true},/available/],
 ]);
 const dwarvenSteel=catalogueCrafting.find(spec=>spec.id==='CR150');
@@ -1472,6 +1481,13 @@ for(const [spec,label,conditions,error] of deniedCatalogueCrafts)test(`${spec.id
   host=await startHost(dir,port);
   actor=await connect(port,'Aldric');
   const before=(await actor.state()).data.game,token=legacy.token(before);
+  if(conditions.modern===false){
+   assert.equal(before.campaign.masterworksDowntime1061,undefined);
+   assert.equal(before.campaign.masterworksDowntimeAuthority1061,undefined);
+  }
+  const rarity=spec.rarity??'Common';
+  if(conditions.noStock)assert.equal(Object.hasOwn(before.equipmentDecks,rarity),false);
+  if(conditions.emptyStock)assert.deepEqual(before.equipmentDecks[rarity],[]);
   const choice=await actor.command({id:'choose-craft',token,op:'ACTIVITY',type:'Craft'});
   assert.equal(choice.type,'DOWNTIME_COMMAND_ACK',choice.data.reason);
   const chosen=await actor.state();
