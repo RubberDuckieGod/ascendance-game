@@ -167,7 +167,7 @@ test('EQ058 paid Riposte accepts only the canonical Bodyguard redirect and exhau
  const choice=request(game,hero),approved=Counter.offer(game,choice);
  const attack={attackerId:hero,isAttack:true,ranged:false,weaponAttack:true,weaponId:'EQ058',damageType:'Force',eventId:'ballista-riposte',
   arcaneBallista1061:{copy:'EQ058',cardUid:choice.cardUid}};
- const incoming=A.arcaneBallistaRiposteValue(structuredClone(game),hero,'0,0',enemy,attack);
+ const incoming=A.arcaneBallistaCounterValue(structuredClone(game),hero,'0,0',enemy,attack);
  const proof={...strike(hero),sourceEnemyId:'raider',enemyId:'bodyguard',enemyHpBefore:24,enemyHpAfter:24-incoming,incoming,
   afterDamage:incoming,enemyConditions:[barrier],payment:{cardUid:choice.cardUid,before:1,after:0,attackOnly:0,discarded:true},attack};
  assert.equal(Counter.settle(game,approved,proof).enemyId,'bodyguard');

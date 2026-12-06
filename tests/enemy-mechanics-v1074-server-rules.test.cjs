@@ -3152,6 +3152,92 @@ test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal 
  t.diagnostic('Inferno resolved Fire immunity, the first eligible defeat, and a distinct connected target under one cast receipt. A later paid Fire Bolt dealt ordinary damage.');
 });
 
+test('EQ121 paid Cataclysm keeps one Kindled Focus across the first eligible hit and the two-connection area',async()=>{
+ const hero='Malachar',header='const EXTRA_CARDS=';
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const row=index.split('\n').find(line=>line.trimStart().startsWith(header)).trim();
+ const cards=JSON.parse(row.slice(header.length,-1))[hero];
+ const cataclysm={...cards.find(card=>card.id==='H011-020'),uid:'paid-cataclysm'};
+ const bolt={...cards.find(card=>card.id==='H011-001'),uid:'after-cataclysm-fire-bolt'};
+ const make=(name,hp=20,patch={})=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,name,hp,max:hp,
+  conditions:[],enemyState1074:{},...patch});
+ const {a,b,canonical,restored,file}=await starterAttackRoom('EMBER-WAND-CATACLYSM',g=>{
+  const body=S.body(g,hero);
+  Object.assign(body,{hand:[cataclysm,bolt],actions:5,hp:7,overloadRound:g.round});
+  g.roomAuthority3300.actions[hero]=5;
+  assert.equal(g.equipped[hero].Weapon,'EQ121');
+  g.equipped[hero]={Weapon:'EQ121',Accessory:[]};
+  g.tiles['0,0'].enemies=[make('Prevented',20,{armor:6,conditions:[{name:'Barrier',remaining:2},'Protected']}),make('First',8)];
+  g.tiles['1,0'].enemies=[make('One connection')];
+  g.tiles['2,0'].enemies=[make('Two connections')];g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...copy(g.tiles['2,0']),edges:{W:true},enemies:[make('Out of range')]};
+ },hero);
+ const pay=async card=>{
+  const ack=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment'});
+  assert.equal(ack.type,'TURN_COMMAND_ACK',ack.data.reason);
+ };
+ const discard=async card=>{
+  const at=a.send('REQUEST_RESOURCE_STATE',{});
+  const snapshot=(await a.wait(at,message=>message.type==='RESOURCE_STATE')).data;
+  const resources=copy(snapshot.resources),zone=resources.cards[hero];
+  const held=zone.hand.findIndex(value=>value.uid===card.uid);
+  assert.notEqual(held,-1);
+  zone.discard.push(zone.hand.splice(held,1)[0]);
+  const ack=await a.rpc('RESOURCE_COMMAND','',{baseSeq:snapshot.seq,resources});
+  assert.equal(ack.type,'RESOURCE_COMMAND_ACK',ack.data.reason);
+ };
+ const health=g=>Object.fromEntries(W.all(g).map(({en})=>[en.name,en.hp]));
+ await pay(cataclysm);
+ const opening=await canonical(),shadow=copy(opening),receipts=[];
+ const packets=W.all(shadow).slice(0,4).map(({key,en})=>{
+  const enemyId=en.roomEnemyId3301,hitBefore=en.hp,beforeState=copy(en.enemyState1074);
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,ranged:key!=='0,0',melee:key==='0,0',
+   eventId:'cataclysm-hit-'+(++eventSerial),damageType:'Lightning',equipmentCard1061:cataclysm.id,
+   kindledFocus1061:{cardUid:cataclysm.uid,castId:'one-cataclysm'}};
+  const incoming=9-en.armor,result=W.damageEnemy(shadow,en,incoming,attack);
+  receipts.push(W.kindledFocusReceipt(shadow,hero)?.cardUid);
+  return {event:{enemyId,attack,incoming,beforeState,afterDamage:result.damage},
+   changes:result.damage?[{enemyId,hpDelta:en.hp-hitBefore,...(en.hp<=0?{remove:true}:{})}]:[]};
+ });
+ assert.deepEqual(packets.map(({event})=>event.afterDamage),[0,8,9,9]);
+ assert.deepEqual(receipts,[undefined,cataclysm.uid,cataclysm.uid,cataclysm.uid]);
+ const send=()=>a.rpc('COMBAT_COMMAND','',{id:'CATACLYSM-ONE-CAST',
+  changes:packets.flatMap(packet=>packet.changes),enemyEvents1074:packets.map(packet=>packet.event)});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await send()).data.reason,/Kindled Focus could not be saved/);
+  const unchanged=await canonical(b);
+  assert.deepEqual(health(unchanged),health(opening));
+  assert.equal(W.kindledFocusReady(unchanged,hero),true);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const settled=await send();
+ assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+ assert.equal((await send()).data.duplicate,true);
+ const recoil=()=>a.rpc('HERO_COMMAND','',{id:'CATACLYSM-OVERLOAD-HEALTH',changes:[{hero,hpDelta:-1}]});
+ const harm=await recoil();
+ assert.equal(harm.type,'HERO_COMMAND_ACK',harm.data.reason);
+ assert.equal((await recoil()).data.duplicate,true);
+ await discard(cataclysm);
+ const after=await canonical(b),receipt=W.kindledFocusReceipt(after,hero);
+ assert.equal(S.body(after,hero).hp,6);
+ assert.equal(S.body(after,hero).actions,2);
+ assert.deepEqual(health(after),{Prevented:20,'One connection':11,'Two connections':11,'Out of range':20});
+ assert.deepEqual(receipt,{cardUid:cataclysm.uid,castId:'CATACLYSM-ONE-CAST:one-cataclysm',round:1});
+ await pay(bolt);
+ const later=await canonical(),target=later.tiles['2,0'].enemies[0];
+ const shot=damagePacket(later,5,{attackerId:hero,attackerKind:'hero',ranged:true,melee:false,damageType:'Fire',
+  equipmentCard1061:bolt.id,equipmentCardUid1061:bolt.uid},target.roomEnemyId3301);
+ const next=await a.rpc('COMBAT_COMMAND','',{id:'FIRE-BOLT-AFTER-CATACLYSM',changes:shot.changes,enemyEvents1074:[shot.event]});
+ assert.equal(next.type,'COMBAT_COMMAND_ACK',next.data.reason);
+ await discard(bolt);
+ for(const game of [await canonical(b),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(health(game),{Prevented:20,'One connection':11,'Two connections':6,'Out of range':20});
+  assert.equal(S.body(game,hero).hp,6);assert.equal(S.body(game,hero).actions,1);
+  assert.deepEqual(S.body(game,hero).discard.map(card=>card.uid),[cataclysm.uid,bolt.uid]);
+  assert.deepEqual(W.kindledFocusReceipt(game,hero),receipt);
+ }
+});
+
 for(const arcane of [true,false])test(`EQ121 paid Meteor Shard's positive selected hits ${arcane?'gain':'do not gain'} the Arcane start-only Burning`,async()=>{
  const hero='Vaelis',header='const HERO_RUNTIME_CARDS=';
  const fileSource=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
@@ -12235,6 +12321,81 @@ test('EQ058 Uncanny Reflexes saves Lyra’s one paid Force counter through rollb
  assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),true);
  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN',{round:round+1})).type,'TURN_COMMAND_ACK');
  assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),false);
+});
+
+test('EQ058 Brace settles the saved defensive card and its free local Force counterattack',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Aldric',card={id:'H001-010',uid:'real-ballista-brace',name:'Brace',cost:2,speed:'Reaction'};
+ const copyKey='EQ058:copy:brace-ballista',barrier={name:'Barrier',remaining:2};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:30,max:30,armor:18,conditions:[barrier,'Guarded']},setup(g){
+  g.activeHero=hero;g.heroHand=[card];g.equipped[hero]={Weapon:'EQ058',Accessory:[]};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equippedInstances1061={[hero]:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'brace-ballista',attachment:{id:'CR183'}}}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const activationToken=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1`,hitId=activationToken+'/1';
+ const request=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid:enemyId,
+  sourceHash1074:C.source.sha256,cardUid:card.uid,...details});
+ const offer=(id,details)=>a.wait(request(id,details),m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+ const choose=(client,id,optionId)=>client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ const defense=await offer('BALLISTA-BRACE-PAY',{braceStage:'play',generalActions:3,damage:7});
+ assert.ok(defense.data.options.some(option=>option.id==='brace'&&option.label==='Use Brace — 2 Actions'));
+ assert.equal(defense.data.responderRole,hero);
+ await a.wait(choose(a,defense.data.id,'brace'),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===defense.data.id);
+ const counter=await offer('BALLISTA-BRACE-COUNTER',{braceStage:'counter',hit:{heroHpBefore:12,heroHpAfter:8,
+  heroKey:'0,0',enemyKey:'0,0',heroConditions:[],hitId,attackResolved:true}});
+ await b.wait(choose(b,counter.data.id,'counter'),m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data?.id===counter.data.id);
+ await a.wait(choose(a,counter.data.id,'counter'),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===counter.data.id);
+ const attack={attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Force',weaponId:'EQ058',
+  eventId:'PAID-BRACE-FORCE',arcaneBallista1061:{copy:copyKey,cardUid:card.uid}};
+ const incoming=A.arcaneBallistaCounterValue(copy(game),hero,'0,0',enemy,attack);
+ const strike={enemyId,sourceEnemyId:enemyId,enemyHpBefore:30,enemyHpAfter:30-incoming,incoming,afterDamage:incoming,
+  beforeState:{activationToken},heroConditions:[],enemyConditions:enemy.conditions,attack};
+ const settle=(id,proof)=>a.wait(request(id,{braceStage:'settle',strike:proof}),m=>m.data?.id===id);
+ assert.match((await settle('BALLISTA-BRACE-WRONG-COPY',{...strike,attack:{...attack,
+  arcaneBallista1061:{copy:'EQ058:copy:wrong',cardUid:card.uid}}})).data.reason,/exact ready Arcane Ballista/);
+ const fire=await settle('BALLISTA-BRACE-EXACT',strike);
+ assert.equal(fire.data.arcaneBallistaCopy,copyKey,fire.data.reason);
+ assert.equal((await settle('BALLISTA-BRACE-REPLAY',strike)).data.arcaneBallistaCopy,copyKey);
+ assert.match((await settle('BALLISTA-BRACE-CHANGED',{...strike,incoming:incoming+1})).data.reason,/already settled/);
+ enemy.hp=strike.enemyHpAfter;
+ Object.assign(game,{phase:'Hero Phase',round:2,turnHero:null,passedHeroes32521:{},actions:1,hp:8,
+  heroHand:[],heroDiscard:[card],[A.arcaneBallistaField]:{[copyKey]:true}});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ delete game[A.arcaneBallistaField];
+ assert.match((await commit()).data.reason,/authorized Arcane Ballista exhaustion/);
+ game[A.arcaneBallistaField]={[copyKey]:true};
+ game.actions=2;
+ assert.match((await commit()).data.reason,/two saved general Actions/);
+ game.actions=1;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ const rollback=(await b.canonical()).data.game;
+ assert.equal(rollback.hp,12);
+ assert.equal(one(rollback).hp,30);
+ assert.equal(rollback.heroHand[0].uid,card.uid);
+ assert.equal(A.arcaneBallistaExhausted(rollback,hero),false);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(persisted.heroDiscard[0].uid,card.uid);
+ assert.equal(persisted.hp,8);
+ assert.equal(one(persisted).hp,strike.enemyHpAfter);
+ assert.deepEqual(one(persisted).conditions,[barrier,'Guarded']);
+ assert.equal(A.arcaneBallistaExhausted(persisted,hero),true);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.heroDiscard[0].uid,card.uid);
+ assert.equal(one(joined).hp,strike.enemyHpAfter);
+ assert.equal(A.arcaneBallistaExhausted(joined,hero),true);
 });
 
 test('EQ016 phase Brace binds Aldric’s owner-only choice, two saved Actions, Health and damage through rollback and rejoin',async()=>{

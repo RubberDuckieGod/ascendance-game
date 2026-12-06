@@ -74,6 +74,8 @@ function fixture(options={}){
    g.equipped[hero]={Weapon:options.startingWeapon===hero?startingWeapon:null,Offhand:null,Armor:null,Accessory:[],...options.equipped?.[hero]};
    g.inventory[hero]=[];
   }
+  if(options.equippedInstances?.[hero])
+   (g.equippedInstances1061??={})[hero]=structuredClone(options.equippedInstances[hero]);
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
    if(!['EQ058','EQ073','EQ019','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
@@ -1461,6 +1463,92 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno
   await reload(room);
   await expect.poll(()=>read(owner)).toMatchObject(final);
   await info.attach('ember-wand-inferno-native',{body:JSON.stringify({opening,hits,final:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Cataclysm keeps Kindled Focus on one resolved cast and permits Overload again`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const hero='Malachar',prevented='Protected Cataclysm target',first='First Cataclysm defeat',
+  connected='One-connection target',second='Two-connection target',distant='Out-of-range target';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,
+  heroes:{Malachar:{hp:7,maxHp:7,overloadRound:3}},turnActions:{Malachar:5},
+  cards:{Malachar:['H011-020','H011-001']},enemies:[
+   {id:'E001',key:'0,0',patch:{name:prevented,hp:20,max:20,armor:6,conditions:[{name:'Barrier',remaining:2},'Protected']}},
+   {id:'E001',key:'0,0',patch:{name:first,hp:8,max:8,armor:1}},
+   {id:'E001',key:'1,0',patch:{name:connected,hp:20,max:20,armor:1}},
+   {id:'E001',key:'2,0',patch:{name:second,hp:20,max:20,armor:1}},
+   {id:'E001',key:'3,0',patch:{name:distant,hp:20,max:20,armor:1}},
+  ]},multi);
+ const [owner,peer]=room.pages,dialogs=[];
+ const read=page=>page.evaluate(()=>{
+  const hero='Malachar',world=ascEnemyWorld1074,body=runtimeHeroState(hero);
+  return {actions:body.actions,hp:body.hp,round:g.round,oldOverloadRound:body.overloadRound,
+   questUse:!!g.asc329?.used?.[`${g.campaign.currentQuest}:H011-020`],
+   ready:world.kindledFocusReady(g,hero),receipt:world.kindledFocusReceipt(g,hero),
+   hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   enemies:Object.fromEntries(world.all(g).map(({en})=>[en.name,en.hp]))};
+ });
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  const message=dialog.message();dialogs.push(message);
+  if(message.startsWith('Cataclysm: Overload'))return dialog.accept();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const chosen=message.split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(second));
+  return chosen?dialog.accept(chosen.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+ });
+ try{
+  const opening=await read(owner),[card,bolt]=opening.hand;
+  expect(opening).toMatchObject({actions:5,hp:7,oldOverloadRound:opening.round,questUse:false,ready:true,discard:[]});
+  await owner.evaluate(()=>{
+   const W=ascEnemyWorld1074,damage=W.damageEnemy,heroDamage=window.damageHeroBy;
+   enemyAudit1074.cataclysm=[];
+   W.damageEnemy=function(game,enemy,amount,attack){
+    const result=damage.apply(this,arguments);
+    if(attack?.attackerId==='Malachar'&&attack.equipmentCard1061==='H011-020')
+     enemyAudit1074.cataclysm.push({name:enemy.name,amount,damage:result.damage,ready:W.kindledFocusReady(game,'Malachar'),
+      claim:attack.kindledFocus1061});
+    return result;
+   };
+   window.damageHeroBy=function(hero,amount,label){
+    if(hero==='Malachar'&&label==='Cataclysm — Arcane Overload')enemyAudit1074.cataclysm.push({overloadRecoil:amount});
+    return heroDamage.apply(this,arguments);
+   };
+  });
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Cataclysm/}).click();
+  const settled={actions:2,hp:6,oldOverloadRound:opening.round,questUse:true,ready:false,
+   enemies:{[prevented]:20,[connected]:11,[second]:11,[distant]:20},discard:[card],receipt:{cardUid:card,round:opening.round}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(settled);
+  expect((await read(owner)).enemies[first]).toBeUndefined();
+  expect(dialogs.filter(message=>message.startsWith('Cataclysm: Overload'))).toEqual([
+   expect.stringContaining('even if Arcane Overload was already used this Round'),
+  ]);
+  const hits=await owner.evaluate(()=>enemyAudit1074.cataclysm);
+  const claim=hits[0].claim;
+  expect(claim).toEqual({cardUid:card,castId:expect.any(String)});
+  expect(hits).toEqual([
+   {name:prevented,amount:3,damage:0,ready:true,claim},
+   {name:first,amount:8,damage:8,ready:false,claim},
+   {name:connected,amount:8,damage:9,ready:false,claim},
+   {name:second,amount:8,damage:9,ready:false,claim},
+   {overloadRecoil:1},
+  ]);
+  let wire;
+  if(peer){
+   const commands=await owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'&&
+    message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061==='H011-020')));
+   expect(commands).toHaveLength(1);wire=commands[0].message.data;
+   expect(wire.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061==='H011-020')).toHaveLength(4);
+   const start=await owner.evaluate(command=>{const position=enemyAudit1074.packets.length;mpSend('COMBAT_COMMAND',command);return position},wire);
+   await owner.waitForFunction(({start,id})=>enemyAudit1074.packets.slice(start).some(packet=>
+    packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===id&&packet.data.duplicate),{start,id:wire.id});
+   expect(await read(peer)).toMatchObject(settled);
+  }
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  const final={...settled,actions:1,discard:[card,bolt],enemies:{...settled.enemies,[second]:6}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
+  await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject(final);
+  await info.attach('ember-wand-cataclysm-native',{body:JSON.stringify({opening,hits,wire,final:await read(owner)}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -6194,6 +6282,89 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
   })).catch(()=>null)));
   await info.attach('greataxe-brace-diagnostics',{contentType:'application/json',body:JSON.stringify({diagnostics,dialogs})});
   throw error;
+ }finally{
+  await roundCompletion?.catch(()=>{});
+  await room.close();
+ }
+});
+
+for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Brace resolves the paid defense and ready Ballista`,async({browser},info)=>{
+ test.setTimeout(50000);
+ const barrier={name:'Barrier',remaining:2},enemyId=multi?'E002':'E001',key=multi?'1,0':'0,0';
+ const copy='EQ058:copy:native-brace-ballista';
+ const room=await setup(browser,{party:multi?['Lyra','Aldric']:['Aldric'],actor:'Aldric',
+  cards:{Aldric:['H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{hp:12,maxHp:14},Lyra:{key:'3,0'}},tiles:{'0,0':{id:'L001'},'1,0':{id:'L001'}},
+  equipped:{Aldric:{Weapon:'EQ058'}},equippedInstances:{Aldric:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',
+   qty:1,instanceId:'native-brace-ballista',attachment:{id:'CR183'}}}},
+  enemies:[{id:enemyId,key,patch:{attack:8,hp:40,max:40,maxHp:40,armor:18,conditions:['Guarded',barrier]}}]},multi);
+ let roundCompletion;
+ try{
+  const resolver=room.pages[0],owner=room.pages[multi?1:0],dialogs=[];
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   dialogs.push(dialog.message());
+   return dialog.message().includes('Brace: the Attack dealt')?dialog.accept():dialog.dismiss();
+  });
+  const read=page=>page.evaluate(({key,enemyId})=>{
+   const target=g.tiles[key].enemies.find(enemy=>enemyId322(enemy)===enemyId),status=ascStatusRules33627;
+   const cardUids=zone=>zone.filter(card=>card.id==='H001-010').map(card=>card.uid);
+   return {round:g.round,hp:g.hp,actions:heroActionCount('Aldric'),enemyHP:target?.hp,enemyArmor:target?.armor,
+    guarded:status.has(target,'Guarded'),barrier:target?.conditions.find(condition=>status.name(condition)==='Barrier'),
+    held:cardUids(g.heroHand),discard:cardUids(g.heroDiscard),copy:ascEnemyHeroAttack1074.arcaneBallistaCopy(g,'Aldric'),
+    exhausted:g.arcaneBallistaExhausted1061??null};
+  },{key,enemyId});
+  const before=await read(owner),[uid]=before.held;
+  expect(before).toMatchObject({hp:12,actions:3,enemyHP:40,enemyArmor:18,guarded:true,barrier,discard:[],copy,exhausted:null});
+  await resolver.evaluate(({uid,multi})=>{
+   if(!multi)Math.random=()=>0.01;
+   enemyAudit1074.braceBallista=[];
+   const world=ascEnemyWorld1074,original=world.damageEnemy;
+   world.damageEnemy=function(game,enemy,incoming,frame){
+    if(frame?.arcaneBallista1061?.cardUid!==uid)return original.apply(this,arguments);
+    const worn=()=>({actions:ascStatusRules33627.body(game,'Aldric').actions,held:game.heroHand.some(card=>card.uid===uid),
+     discarded:game.heroDiscard.some(card=>card.uid===uid),exhausted:ascEnemyHeroAttack1074.arcaneBallistaExhausted(game,'Aldric')});
+    const before=worn(),result=original.apply(this,arguments);
+    enemyAudit1074.braceBallista.push({incoming,before,after:worn(),damage:result.damage,frame,enemyId:enemyId322(enemy)});
+    return result;
+   };
+  },{uid,multi});
+  roundCompletion=finishRound(room);roundCompletion.catch(()=>{});
+  const overlay=owner.locator('#reactionOverlay');
+  await overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true}).click();
+  if(multi){
+   const offered=await (await owner.waitForFunction(()=>enemyAudit1074.packets.find(packet=>
+    packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H001-010.Counter')?.data)).jsonValue();
+   expect(offered).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra'});
+   expect(await read(resolver)).toMatchObject({actions:1,enemyHP:40,held:[uid],discard:[],exhausted:null});
+   await expect(resolver.locator('#reactionOverlay')).toBeHidden();
+   await overlay.getByRole('button',{name:'Make basic Attack',exact:true}).click();
+  }
+  await roundCompletion;
+  const after=await read(owner),shots=await resolver.evaluate(()=>enemyAudit1074.braceBallista),[shot]=shots;
+  expect(before.hp-after.hp).toBeGreaterThan(2);
+  expect(after.hp).toBeGreaterThan(0);
+  expect(shots).toHaveLength(1);
+  expect(shot).toMatchObject({enemyId,before:{actions:1,held:true,discarded:false,exhausted:false},
+   after:{actions:1,held:true,discarded:false,exhausted:true},frame:{attackerId:'Aldric',isAttack:true,weaponAttack:true,
+    ranged:multi,weaponId:'EQ058',damageType:'Force',arcaneBallista1061:{copy,cardUid:uid}}});
+  expect(shot.damage).toBeGreaterThan(0);
+  expect(shot.damage).toBe(shot.incoming);
+  expect(after).toMatchObject({round:before.round+1,enemyHP:40-shot.damage,enemyArmor:18,barrier,copy,
+   held:[],discard:[uid],actions:multi?0:3,exhausted:multi?{[copy]:true}:null});
+  if(!multi)expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toHaveLength(1);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.arcaneBallistaExhausted1061).toEqual({[copy]:true});
+   await claim(room,'Lyra');
+   expect((await read(owner)).exhausted).toEqual({[copy]:true});
+   await resolver.evaluate(()=>ascRoomTurn33618.end());
+   await claim(room,'Aldric');
+   await expect.poll(()=>read(owner)).toMatchObject({actions:3,enemyHP:after.enemyHP,exhausted:null});
+  }
+  await info.attach('brace-ballista',{contentType:'application/json',body:JSON.stringify({before,after,shot,dialogs},null,2)});
  }finally{
   await roundCompletion?.catch(()=>{});
   await room.close();

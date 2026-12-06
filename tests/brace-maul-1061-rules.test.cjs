@@ -120,6 +120,55 @@ test('Brace after being disarmed cannot claim that the Heavy Crossbow fired',()=
  assert.deepEqual(Brace.settle(game,armedBeforeHit,unarmed),{used:false,heal:0,encounter:null});
 });
 
+test('EQ058 Brace commits the ready equipped Ballista after more than two damage',()=>{
+ const {game,played,hit,strike}=fixture(),enemy=game.tiles['0,0'].enemies[0],barrier={name:'Barrier',remaining:2};
+ const copy='EQ058:copy:brace-ballista';
+ game.equipped.Aldric.Weapon='EQ058';game.equippedInstances1061.Aldric.Weapon={id:'EQ058',instanceId:'brace-ballista'};
+ Object.assign(enemy,{hp:30,max:30,armor:18,conditions:['Guarded',barrier]});
+ const activationToken=W.phaseToken(game)+':'+enemy.roomEnemyId3301+':1';
+ const resolved={...hit,hitId:activationToken+'/1',attackResolved:true,heroConditions:[]};
+ assert.match(Brace.counter(game,played,{...resolved,heroHpAfter:9}).error,/more than two damage/);
+ const approval=Brace.counter(game,played,resolved);
+ const {maulWeapon1061,...ordinary}=strike;
+ const attack={...strike.attack,weaponAttack:true,weaponId:'EQ058',damageType:'Force',
+  arcaneBallista1061:{copy,cardUid:played.cardUid}};
+ const incoming=Attack.arcaneBallistaCounterValue(structuredClone(game),'Aldric','0,0',enemy,attack);
+ const claimed={...ordinary,sourceEnemyId:enemy.roomEnemyId3301,attack,enemyConditions:enemy.conditions,beforeState:{activationToken},
+  enemyHpBefore:30,enemyHpAfter:30-incoming,incoming,afterDamage:incoming};
+ const result=Brace.settle(game,approval,claimed);
+ assert.equal(result.error,undefined,result.error);
+ assert.equal(result.arcaneBallistaCopy,copy);
+ assert.equal(result.afterHp,30-incoming);
+ assert.match(Brace.settle(game,approval,{...claimed,incoming:incoming+1}).error,/actual Arcane Ballista Attack value/);
+ enemy.id='E031';
+ const prevented=Brace.settle(game,approval,{...claimed,enemyHpAfter:30,afterDamage:0});
+ assert.equal(prevented.arcaneBallistaCopy,copy,prevented.error);
+ assert.equal(prevented.afterHp,30);
+ game[Attack.arcaneBallistaField]={[copy]:true};
+ assert.equal(Brace.play(game,enemy.roomEnemyId3301,played.cardUid).error,undefined);
+ assert.equal(Brace.counter(game,played,resolved).error,Attack.arcaneBallistaError);
+});
+
+test('EQ058 Brace uses the real connected ranged attacker during an immediate activation',()=>{
+ const {game,played,hit,strike}=fixture(),enemy=game.tiles['0,0'].enemies.pop();
+ Object.assign(enemy,{id:'E002',armor:18});
+ game.tiles['1,0'].enemies.push(enemy);
+ game.equipped.Aldric.Weapon='EQ058';game.equippedInstances1061.Aldric.Weapon={id:'EQ058',instanceId:'ranged-brace'};
+ const copy=Attack.arcaneBallistaCopy(game,'Aldric'),activationToken=W.phaseToken(game)+':'+enemy.roomEnemyId3301+':1';
+ const resolved={...hit,enemyKey:'1,0',hitId:activationToken+'/1',attackResolved:true,heroConditions:[]};
+ const source=Brace.immediatePlay(game,played,resolved),approved=Brace.counter(game,source,resolved);
+ assert.equal(approved.arcaneBallistaCopy,copy);
+ const attack={...strike.attack,ranged:true,weaponId:'EQ058',damageType:'Force',arcaneBallista1061:{copy,cardUid:played.cardUid}};
+ const incoming=Attack.arcaneBallistaCounterValue(structuredClone(game),'Aldric','1,0',enemy,attack,1);
+ const claim={...strike,sourceEnemyId:enemy.roomEnemyId3301,attack,beforeState:{activationToken},incoming,
+  enemyHpAfter:10-incoming,afterDamage:incoming};
+ const result=Brace.settle(game,approved,claim);
+ assert.equal(result.arcaneBallistaCopy,copy,result.error);
+ assert.equal(result.afterHp,10-incoming);
+ game.tiles['1,0'].edges.W=false;
+ assert.match(Brace.counter(game,source,resolved).error,/Ballista range/);
+});
+
 test('Immediate Brace binds the paid Maul counter to the original Enemy, activation and survived Attack',()=>{
  const {game,played,hit,strike}=fixture(),enemy=game.tiles['0,0'].enemies[0];
  const activationToken=W.phaseToken(game)+':'+enemy.roomEnemyId3301+':1';

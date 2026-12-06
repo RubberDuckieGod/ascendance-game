@@ -4727,6 +4727,81 @@ test('Quest transition: restoring a progressed legacy snapshot missing potion in
  expect(result.quest).toBe('Q002');expect(result.restored).toEqual(result.expected);expect(result.after).toEqual(result.expected);expect(result.flags).toEqual([true,true]);
 });
 
+function prepareGoblinUprisingDefeat({online=false,quest='Q012'}={}){
+ init(quest,online?['Aldric','Lyra']:['Aldric']);lobbyClose();
+ if(!online)lobbySetMultiplayerControls('local','GOBLIN-UPRISING-DEFEAT','Aldric');
+ const completed={event:'WE004',quest:'Q010',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{activeEvent:'WE004',instanceId32537:'goblin-uprising-defeat',day:2,downtime:false,
+  questStatus:{Q010:'Completed',Q011:'Available',Q012:'Available'},history:[completed],lastQuestOutcome:completed,
+  heroFates:online?{Lyra:{status:'Downed',quest,day:2}}:{}});
+ const place=quest==='Q012'?'L021':'L020';
+ const tile=g.pool.find(location=>location.id===place);
+ if(!tile)throw Error(`Expected ${quest}'s authored ${place} starting Location in its Location pool.`);
+ Object.assign(tile,{visited:true,revealed:true,firstVisitUsed:true,firstVisitTriggered:true,revealResolved:true,enemies:[]});
+ g.tiles['0,0']=tile;
+ g.pool=g.pool.filter(location=>location.id!==place);
+ if(quest==='Q012'){
+  q012Setup3231(tile);
+  if(!online){
+   const bodyguard=tile.enemies.find(enemy=>enemyId322(enemy)==='E018');
+   tile.enemies=tile.enemies.filter(enemy=>enemyId322(enemy)==='E032'||enemy===bodyguard);
+  }
+ }else spawnQuestEnemies(tile,[['E001',1]]);
+ g.round=4;g.hp=1;g.actions=1;g.conditions=[];g.heroHand=[];
+ g.lyra.hp=0;g.lyra.actions=0;g.lyra.conditions=[];
+ for(const hero of partyHeroes())g.equipped[hero]={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ if(online)g.roomAuthority3300={version:'3.36.21',round:4,phase:'Hero Phase',turnHero:'Aldric',activationSeq:1,
+  actions:{Aldric:1,Lyra:0},started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0}};
+ render();
+}
+function goblinUprisingDefeatView(game=g){
+ const c=game.campaign,quest=c.currentQuest;
+ return {round:game.round,hp:game.hp,xp:game.xp,gold:game.gold,items:game.partyQuestItems,loot:game.lootDeck,
+  quest,day:c.day,ended:!!c.campaignEnded,status:c.questStatus[quest],fallCount:(c.effects||[]).filter(effect=>effect==='Stonebrook Falls').length,
+  last:c.lastQuestOutcome,history:(c.history||[]).map(({quest,day,outcome})=>({quest,day,outcome})),
+  continuation:ascQuestTransitionRules33626.chapterContinuation(game,'Q025')};
+}
+for(const scenario of [{quest:'Q011',online:false},{quest:'Q012',online:false},{quest:'Q012',online:true}]){
+ test(`WE004 ${scenario.quest} ordinary Enemy Phase defeat ends Goblin Uprising in ${scenario.online?'two clients':'solo'}`,async({browser,page},info)=>{
+  const connected=scenario.online?await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:4,
+   prepare:prepareGoblinUprisingDefeat,prepareArgs:scenario}):null;
+  const [host,peer]=connected?.pages||[page];
+  try{
+   if(!connected){await open(host);await host.evaluate(prepareGoblinUprisingDefeat,scenario)}
+   const before=await host.evaluate(goblinUprisingDefeatView);
+   expect(before).toMatchObject({round:4,hp:1,ended:false,status:'Available',fallCount:0});
+   if(!connected)await host.evaluate(()=>{Math.random=()=>0.9});
+   const pass=host.locator('#pass32521');
+   await expect(pass).toBeEnabled();
+   await pass.click();
+   const expected={round:4,hp:0,quest:scenario.quest,day:2,ended:true,status:'Failed',fallCount:scenario.quest==='Q012'?1:0,
+    last:{quest:scenario.quest,day:2,outcome:'Failed',goblinUprisingDefeat1061:true},continuation:null,
+    history:[...before.history,{quest:scenario.quest,day:2,outcome:'Failed'}],xp:before.xp,gold:before.gold,items:before.items,loot:before.loot};
+   const read=async()=>{
+    for(const client of [host,peer].filter(Boolean))await declineEnemyReaction(client);
+    return host.evaluate(goblinUprisingDefeatView);
+   };
+   await expect.poll(read,{timeout:18000}).toMatchObject(expected).catch(async error=>{
+    const state=await host.evaluate(()=>({phase:g.phase,enemies:g.tiles['0,0']?.enemies.map(enemy=>[enemyId322(enemy),enemy.hp]),
+     reports:g.adventureLog?.slice(0,10),turn:ascendancePassAudit32748(),busy:busy(),
+     packets:questPackets.filter(packet=>/REJECTED|ROUND_RESOLVE/.test(packet.type)).slice(-6).map(packet=>[packet.type,packet.data?.reason])}));
+    throw Error(error.message+' '+JSON.stringify(state));
+   });
+   let rejoined=null;
+   if(peer){
+    const saved=await canonical(peer);
+    expect(await peer.evaluate(goblinUprisingDefeatView,saved)).toMatchObject(expected);
+    await rejoinBeaconOrChains(peer,connected.code,'Q012');
+    rejoined=await peer.evaluate(goblinUprisingDefeatView,await canonical(peer));
+    expect(rejoined).toMatchObject(expected);
+   }
+   expect(await host.evaluate(()=>ascQuestTransitionRules33626.available(g,'Q012'))).toBe(false);
+   await info.attach('we004-campaign-defeat-receipt',{body:JSON.stringify({before,after:await read(),rejoined}),
+    contentType:'application/json'});
+  }finally{if(connected)await connected.close()}
+ });
+}
+
 test('Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Campaign V once',async({browser})=>{
  const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:4,prepare:()=>{
   init('Q060',['Aldric','Lyra']);lobbyClose();

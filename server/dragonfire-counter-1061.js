@@ -194,7 +194,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(heavyCrossbow?{weaponId:heavyCrossbow.id}:{}),
   ...(ballista?{weaponId:'EQ058',arcaneBallista1061:ballista}:{}),
   ranged:false,melee:true,damageType,eventId:attack.eventId,etchedWeapon1061};
- if(ballista&&incoming!==HeroAttack.arcaneBallistaRiposteValue(trial,hero,hit.enemyKey,enemy,frame))
+ if(ballista&&incoming!==HeroAttack.arcaneBallistaCounterValue(trial,hero,hit.enemyKey,enemy,frame))
   return {error:'Riposte must use Lucien’s actual Arcane Ballista Attack value.'};
  const card=unit.hand.find(item=>item.id===current.cardId&&item.uid===current.cardUid);
  const channel=Channel.settle(trial,hero,card,frame,attack.channelAttack1061,incoming);
