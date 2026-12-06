@@ -8442,6 +8442,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
      !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)||
      !searchGoldRewards1061.eligible(searchId,searchSite))return {error:'Resolve the current Search at its eligible Location.'};
+  if(!searchGoldRewards1061.applyInspection(g,searchId,cmd.searchGoldInspection1061))
+   return {error:'Inspect the current top Encounter cards and choose their printed order.'};
  }
  const signal=!manifest&&searchId===goblinSignal1061.searchCardId;
  const ambushSearch=!cancel&&!manifest&&searchId==='SD062';

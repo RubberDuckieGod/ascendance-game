@@ -3198,3 +3198,81 @@ for(const scenario of [
    ...(scenario.rejoin?{wrongOwnerRejected:true,rollback:true,rejoin:true}:{})}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+for(const scenario of [
+ {id:'SD086',quest:'Q003',event:'WE001',choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],rejoin:true},
+ {id:'SD086',quest:'Q004',event:'WE002',choice:{action:'keep'}},
+ {id:'SD086',quest:'Q008',event:'WE003'},
+ {id:'SD086',quest:'Q010',event:'WE004'},
+ {id:'SD086',quest:'Q003',event:'WE001',empty:true},
+ {id:'SD086',quest:'Q009',event:'WE003',site:supplyRouteMine,ineligible:true},
+ {id:'SD094',quest:'Q010',event:'WE004',site:fortressSearchSite,choice:{order:[2,0,1]},end:['EN003','EN001','EN030','EN004'],rejoin:true},
+ {id:'SD094',quest:'Q004',event:'WE002',site:encampmentSearchSite,choice:{order:[1,0]},count:2,end:['EN030','EN001']},
+ {id:'SD094',quest:'Q009',event:'WE003',site:caveSearchSite,ineligible:true},
+])test(`${scenario.id} paid Encounter deck inspection at ${scenario.site?.name??'Forest Path'} in ${scenario.event}${scenario.empty?' with only discard stock':''}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-encounter-inspection-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-INSPECTION',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');
+  clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:scenario.id,site:scenario.site},scenario.quest,scenario.event);
+  const catalog=regionalEncounterCards.catalog(g),ids=['EN001','EN030','EN003','EN004'];
+  g.encDeck=scenario.empty?[]:ids.slice(0,scenario.count??ids.length).map(id=>catalog.find(card=>card.id===id));
+  g.encDiscard=[catalog.find(card=>card.id==='EN006')];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[scenario.id]});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(scenario.ineligible){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.result.pending,undefined);
+   const {game}=read();assert.equal(game.gold,100);assert.equal(game.tiles['0,0'].searchCount,0);
+   assert.deepEqual(game.encDeck,g.encDeck);assert.deepEqual(game.encDiscard,g.encDiscard);
+   t.diagnostic(JSON.stringify({site:scenario.site.id,allowed:false,gold:100,searches:0,physicalDecksUnchanged:true}));
+   return;
+  }
+  assert.equal(paid.data.result.pending.card.id,scenario.id);assert.equal(paid.data.turn.actions.Aldric,2);
+  const before=read(),limit=scenario.id==='SD086'?1:3;
+  const offer=before.game.encDeck.slice(0,limit),inspect=scenario.choice&&{...scenario.choice,expected:JSON.stringify(offer)};
+  const command={id:'inspection-search-resolve',...(inspect?{searchGoldInspection1061:inspect}:{})};
+  if(scenario.rejoin){
+   const wrong=await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,id:'inspection-wrong-owner'});
+   assert.equal(wrong.type,'EXPLORATION_COMMAND_REJECTED');
+   const stale=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,id:'inspection-stale',
+    searchGoldInspection1061:{...inspect,expected:'[]'}});
+   assert.equal(stale.type,'EXPLORATION_COMMAND_REJECTED');
+   const wrongChoice=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,id:'inspection-malformed',
+    searchGoldInspection1061:{...inspect,...(scenario.id==='SD086'?{action:'shuffle'}:{order:[0,0,0]})}});
+   assert.equal(wrongChoice.type,'EXPLORATION_COMMAND_REJECTED');assert.deepEqual(read(),before);
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),before);assert.deepEqual((await peer.canonical()).data.game.encDeck,before.game.encDeck);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.equal(done.data.result.searchGoldReward.gold,10);assert.deepEqual(done.data.result.searchGoldReward.loot,[]);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const expected=(scenario.end??before.game.encDeck.map(card=>card.id)).map(id=>before.game.encDeck.find(card=>card.id===id));
+  const assertState=state=>{
+   const {game}=state;
+   assert.equal(game.gold,110);assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(game.encDeck,expected);assert.deepEqual(game.encDiscard,before.game.encDiscard);
+   assert.deepEqual(game.searchDeck.map(card=>card.id),[scenario.id]);assert.deepEqual(game.lootDeck,before.game.lootDeck);
+   assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
+   assert.deepEqual(game.goldLedger1067.entries.filter(entry=>entry.cardId===scenario.id).map(entry=>entry.delta),[10]);
+  };
+  assertState(read());assertState((await peer.canonical()).data);
+  if(scenario.rejoin){actor.close();peer.close();await stop(child);await open();assertState((await peer.canonical()).data)}
+  t.diagnostic(JSON.stringify({site:scenario.site?.id??'L001',quest:scenario.quest,event:scenario.event,actions:[3,2],searches:1,
+   gold:[100,110],inspected:inspect?offer.map(card=>card.id):[],deck:expected.map(card=>card.id),discardUnchanged:true,
+   ...(scenario.rejoin?{wrongOwnerRejected:true,malformedOrderRejected:true,staleOfferRejected:true,rollback:true,rejoined:true}:{})}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

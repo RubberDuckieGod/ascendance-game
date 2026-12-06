@@ -166,6 +166,73 @@ async function drawSearch(page, cardId, name) {
   await expect(page.locator('#searchName')).toHaveText(name);
 }
 
+function inspectionSearchView(game=g){
+ return {gold:game.gold,actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
+  searchDeck:game.searchDeck.map(card=>card.id),deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+}
+
+for(const scenario of [
+ {id:'SD086',name:'Signs of the Uprising',quest:'Q003',event:'WE001',location:'L001',answer:'bottom',deck:['EN030','EN003','EN004','EN001']},
+ {id:'SD086',name:'Signs of the Uprising',quest:'Q004',event:'WE002',location:'L001',answer:'keep'},
+ {id:'SD086',name:'Signs of the Uprising',quest:'Q008',event:'WE003',location:'L001'},
+ {id:'SD094',name:"Chieftain's Orders",quest:'Q010',event:'WE004',location:'L020',answer:'3,1,2',deck:['EN003','EN001','EN030','EN004']},
+])for(const online of [false,true])signalTest(
+ `${scenario.id} actual paid Encounter deck inspection ${scenario.answer??'without a peek'} in ${scenario.event} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],prompts=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),starting=['EN001','EN030','EN003','EN004'];
+ try{
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('dialog',dialog=>{
+   const message=dialog.message();
+   if(message.startsWith('Top Encounter: ')){
+    prompts.push(message);return scenario.answer==='bottom'?dialog.accept():dialog.dismiss();
+   }
+   if(message.startsWith('Top 3 Encounter cards:')){prompts.push(message);return dialog.accept(scenario.answer)}
+   if(dialog.type()==='prompt')return dialog.accept('1');
+   if(dialog.type()==='alert')errors.push(message);
+   return dialog.dismiss();
+  });
+  await page.goto(server.url,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascDowntime33622);
+  const initial=await seed(page,{search:scenario.id,location:scenario.location,quest:scenario.quest,event:scenario.event,
+   actions:2,searchLimit:1,online});
+  initial.game.encDeck=await page.evaluate(ids=>{
+   g.encDeck=ids.map(id=>structuredClone(ENCS.find(card=>card.id===id)));return structuredClone(g.encDeck);
+  },starting);
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(inspectionSearchView);
+  expect(before).toEqual({gold:100,actions:2,searches:0,searchDeck:[scenario.id],deck:starting,discard:[]});
+  await drawSearch(page,scenario.id,scenario.name);
+  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const expected={...before,gold:110,actions:1,searches:1,deck:scenario.deck??starting};
+  const check=client=>expect.poll(()=>client.evaluate(inspectionSearchView)).toEqual(expected);
+  await check(page);
+  const settled=await page.evaluate(inspectionSearchView);
+  if(scenario.id==='SD094'){
+   expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Goblin Roadblock');
+   expect(prompts[0]).toContain('Quiet Road');expect(prompts[0]).toContain('Scout Patrol');expect(prompts[0]).not.toContain('Wolf Pack');
+  }else expect(prompts).toEqual(scenario.answer?['Top Encounter: Goblin Roadblock. Put it on the bottom?']:[]);
+  if(peer){
+   await check(peer);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(inspectionSearchView,disk.game)).toEqual(expected);
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+  }else{
+   const save=path.join(server.dir,'inspection-search.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('paid-encounter-deck-inspection',{contentType:'application/json',
+   body:JSON.stringify({scenario,online,prompts,before,settled,restored:await (peer??page).evaluate(inspectionSearchView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
 async function encounterPending(page, encounterId = 'EN030', name = 'Quiet Road') {
   await page.waitForFunction(encounterId => pEnc?.card?.id === encounterId, encounterId);
   await expect(page.locator('#encName')).toHaveText(name);
