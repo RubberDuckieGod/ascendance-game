@@ -34,6 +34,61 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+for(const [enemyId,ability] of [['E021','E021.SavagePounce'],['E024','E024.BoarCharge']])test(
+ `H006-018 authenticates the ${ability} owner, two-step attack and exact Stand Firm copy`,async t=>{
+ const card={id:'H006-018',uid:'H006-018-0',name:'Stand Firm',cost:0,speed:'Reaction'},other={...card,uid:'H006-018-1'};
+ const hero='Seraphine',startHp=11,endHp=8;
+ const {a:worker,b:owner,name}=await room(enemyId,{peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+  Object.assign(g,{partyHeroes:['Lyra',hero],seraphine:{hp:startHp,maxHp:startHp,actions:0,x:2,y:0,conditions:[]},
+   seraphineHand:[card,other],seraphineDeck:[],seraphineDiscard:[]});
+  g.tiles['-1,0']={id:'L011',name:'Isolated Grove',terrain:'Forest',traits:[],edges:{},visited:true,revealResolved:true,enemies:[]};
+  g.lyra.x=-1;g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,source=one(game),id=source.roomEnemyId3301;
+ const hitId=`${W.phaseToken(game)}:${source.enemyUid1074}:${Number(source.enemyState1074.activationSerial||0)+1}/1`;
+ const proof={enemyId:id,hitId,cardUid:card.uid,ability,heroHpBefore:startHp,heroHpAfter:endHp,route:['0,0','1,0','2,0']};
+ const request=(idName,sent)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id:idName,sourceUid:id,targetId:hero,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,standFirmEnemy1061:sent});
+ const result=idName=>message=>message.data?.id===idName&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type);
+ for(const [invalid,sent] of [['no-damage',{...proof,heroHpAfter:startHp}],['bad-copy',{...proof,cardUid:'H006-006-0'}],
+  ['short-path',{...proof,route:['0,0','2,0']}],['wrong-ability',{...proof,ability:'E010.CrushingBlow'}]]){
+  assert.equal((await worker.wait(request(invalid,sent),result(invalid))).data.optionId,'decline');
+ }
+ const offerAt=owner.messages.length,decision='stand-firm-valid',workerAt=request(decision,proof);
+ const offer=await Promise.race([owner.wait(offerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===decision),worker.wait(workerAt,result(decision))]);
+ assert.equal(offer.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offer.data));assert.equal(offer.data.responderRole,hero);
+ const response={id:decision,optionId:'standFirm'};
+ assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),result(decision))).type,'ENEMY_CHOICE_REJECTED1074');
+ const replyAt=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+ const approved=(await worker.wait(replyAt,result(decision))).data;
+ assert.equal(approved.answeredBy,hero);assert.equal(approved.standFirmEnemy1061.cardUid,card.uid);
+ const repeat=await owner.wait(owner.send('ENEMY_CHOICE_RESPONSE1074',response),message=>message.type==='ENEMY_CHOICE_RESPONSE_ACK1074'&&message.data.id===decision);
+ assert.equal(repeat.data.duplicate,true);
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:1,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ game.seraphine.hp=endHp;game.round=2;game.phase='Hero Phase';game.passedHeroes32521={};
+ game.standFirmEnemyReceipts1061={[decision]:approved.standFirmEnemy1061};
+ assert.match((await commit()).data.reason,/discard the exact approved card/);
+ game.seraphineHand=[other];game.seraphineDiscard=[card];
+ const save=path.join(dir,name+'.json'),prior=JSON.parse(fs.readFileSync(save,'utf8'));
+ fs.mkdirSync(save+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/Stand Firm could not be saved/i);
+  assert.deepEqual(JSON.parse(fs.readFileSync(save,'utf8')),prior);
+ }finally{fs.rmdirSync(save+'.tmp');}
+ const finished=await commit();assert.equal(finished.type,'ROUND_RESOLVE_ACK',finished.data.reason);
+ const saved=(await owner.canonical()).data.game;
+ assert.deepEqual(saved.seraphineHand,[other]);assert.deepEqual(saved.seraphineDiscard,[card]);assert.equal(saved.seraphine.hp,endHp);
+ t.diagnostic(JSON.stringify({ability,acceptedBy:approved.answeredBy,discard:card.uid,otherHeld:other.uid,damage:[startHp,endHp],
+  rejectedWrongOwner:true,rejectedUnsupportedEffect:true,rolledBack:true,proof:approved.standFirmEnemy1061}));
+});
+
 test('EQ107 Vanguard follows the paid wearer’s entry and first Attack in the canonical room',async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
  const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:28,max:28,armor:0},setup(g,enemy){

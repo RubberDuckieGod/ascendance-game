@@ -46,7 +46,7 @@
   const armor=Math.max(0,(Number(baseArmor)||0)+Number(!!coverSource)-(Number(ignoreArmor)||0));
   return {armor,coverSource};
  }
- const protectsPush=(g,hero,label)=>equipped(g,hero)&&/\bpush(?:ed)?\b|knock\s*back|knocked\s+back|^BoarCharge$/i.test(String(label||''));
+ const protectsPush=(g,hero,label)=>equipped(g,hero)&&/\bpush(?:ed)?\b|knock\s*back|knocked\s+back|(?:^|\.)BoarCharge$/i.test(String(label||''));
  const difficult=tile=>!!tile&&(tile.id==='L038'||tile.traits?.includes('Difficult Terrain'));
  return {field,equipped,cost,record,preserve,cover,incomingArmor,protectsPush,difficult};
 });

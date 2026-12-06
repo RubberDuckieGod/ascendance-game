@@ -9758,6 +9758,46 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
  }finally{await room.close();await completion?.catch(()=>{})}
 });
 
+for(const multi of [false,true])for(const [enemy,ability,label] of [
+ ['E021','E021.SavagePounce','Knocked Down'],['E024','E024.BoarCharge','Knockback'],
+])test(`H006-018 ${multi?'hosted':'solo'} Stand Firm prevents ${label} after an actual ${enemy} charge`,async({browser},info)=>{
+ const hero='Seraphine',cardId='H006-018';
+ const room=await setup(browser,{quest:'Q004',party:['Aldric',hero],turnActions:{Aldric:3,[hero]:0},
+  heroes:{Aldric:{key:'3,0'}},cards:{[hero]:[cardId,cardId]},
+  tiles:{'1,0':{edges:{W:true,E:false}},'2,0':{edges:{W:false,E:false}},'3,0':{edges:{W:false,E:false}}},
+  enemies:[{id:enemy,key:'-2,0'}]},multi);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(({hero,enemy,cardId})=>{
+  const source=ascEnemyWorld1074.all(g).find(row=>ascEnemyWorld1074.enemyId(row.en)===enemy);
+  return {hp:g.seraphine.hp,position:heroPos(hero),condition:heroHasCondition(hero,'Knocked Down'),
+   hand:g.seraphineHand.filter(card=>card.id===cardId).map(card=>card.uid),discard:g.seraphineDiscard.map(card=>card.uid),
+   enemy:{key:source?.key,moved:source?.en.enemyState1074?.moved}};
+ },{hero,enemy,cardId});
+ let completion;
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({position:{x:0,y:0},condition:false,discard:[],enemy:{key:'-2,0'}});
+  expect(before.hand).toHaveLength(2);
+  completion=finishRound(room);completion.catch(()=>{});
+  const use=owner.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true});
+  await expect(use).toBeVisible();
+  await expect(owner.locator('#reactionText')).toContainText(label);
+  if(multi)await expect(worker.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true})).toBeHidden();
+  const afterDamage=await read(worker);
+  const savedActions=await worker.evaluate(()=>g.seraphine.actions);
+  expect(afterDamage).toMatchObject({position:{x:0,y:0},condition:false,hand:before.hand,discard:[],enemy:{key:'0,0',moved:2}});
+  expect(afterDamage.hp).toBeLessThan(before.hp);
+  expect(savedActions).toBe(0);
+  await use.click();await completion;
+  const settled={...afterDamage,hand:before.hand.slice(1),discard:before.hand.slice(0,1)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  const receipt=multi?await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.standFirmEnemy1061)?.data):null;
+  if(multi)expect(receipt).toMatchObject({answeredBy:hero,standFirmEnemy1061:{cardUid:before.hand[0],ability,from:'0,0'}});
+  await reload(room,multi?1:0,{claimTurn:false});await expect.poll(()=>read(owner)).toEqual(settled);
+  await info.attach('stand-firm-after-actual-charge',{contentType:'application/json',body:JSON.stringify({before,afterDamage,savedActions,settled,receipt})});
+ }finally{await room.close();await completion?.catch(()=>{})}
+});
+
 for(const multi of [false,true])test(
  `SD005 ${multi?'hosted':'solo'} Weathered Map resolves Blanketing Fog on actual E010 Crushing Blow entry`,async({browser},info)=>{
  const quest='Q005',target='Lyra';

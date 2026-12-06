@@ -1761,6 +1761,34 @@ async function boneProtectionWindow1071(game,en,victim,damage,directWitness){
  }
  return damage;
 }
+async function standFirmEnemyDamage1061(game,en,target,before,after){
+ const rules=window.ascPartyResourceExtras1058,hero='Seraphine';
+ if(target.id!==hero||after<=0||after>=before||!['E021','E024'].includes(W.enemyId(en)))return false;
+ const card=rules.standFirmCard(game,hero);
+ if(!card)return false;
+ const ctx=context(en,{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage:before-after}});
+ const plan=A.afterDamage(ctx,ctx.heroes.find(row=>row.id===hero),before-after);
+ const rider=plan.effects.find(effect=>rules.standFirmEnemyRider(game,effect,W));
+ if(!rider)return false;
+ const phaseTxnId=equipmentPhaseId(),hitId=enemyHitId1061(en),route=enemyEntryRoutes1074.get(en);
+ const label=rider.status||'Knockback';
+ let answer;
+ if(boundObjectiveRoom()){
+  if(!online()||!phaseTxnId||!hitId||route?.token!==phaseTxnId||!en.roomEnemyId3301)return false;
+  answer=await roomEquipmentDamage(hero,phaseTxnId,'standFirmEnemy1061',{
+   enemyId:en.roomEnemyId3301,hitId,cardUid:card.uid,ability:rider.ability,heroHpBefore:before,heroHpAfter:after,route:route.keys,
+  });
+ }else answer=await showEnemyReactionChoice({id:crypto.randomUUID(),hero,ability:card.id,
+  prompt:`${en.name} would apply ${label}. Play Stand Firm?`,
+  options:[{id:'standFirm',label:'Play Stand Firm (0 Actions)'},{id:'decline',label:'Decline Reaction'}]});
+ if(answer?.optionId!=='standFirm')return false;
+ if(G()!==game||boundObjectiveRoom()&&answer.standFirmEnemy1061?.cardUid!==card.uid||!rules.payStandFirm(game,hero,card.uid))
+  throw Error('The selected physical Stand Firm cannot resolve.');
+ if(answer.standFirmEnemy1061)(game.standFirmEnemyReceipts1061??={})[answer.id]=answer.standFirmEnemy1061;
+ W.applyPlan(game,en,plan,options({filterEffects:(source,effects)=>filterEffects(source,effects).filter(effect=>effect!==rider)}));
+ log(`Stand Firm: Seraphine ignores ${label}.`);
+ return true;
+}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
  if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
@@ -1841,7 +1869,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
    {id:hitId,defender:target.id,before,after,heroKey:defender?.key,sourceHp:num(en.hp)});
   W.applyPlan(game,en,plan,options({filterEffects:(source,effects)=>filterEffects(source,effects,reflections)}));
   settleSpellReflection1061(game,en,reflections);
- }else enemyAfterDamage322(en,p,target,dealt);
+ }else if(!await standFirmEnemyDamage1061(game,en,target,before,after))enemyAfterDamage322(en,p,target,dealt);
  if(equipmentReprisal)await stormwovenReprisal(equipmentReprisal);
  if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
