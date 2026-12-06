@@ -470,7 +470,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
-  suppressQ004Journal:online()&&!equipmentPhaseId(),
+  suppressQ004Journal:online()&&!equipmentPhaseId(),trophyHunter:!roomBound,
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
   deepWounds:committedHeroDamage||paidBloodletterCounter||!!phaseBloodletterRolls,
   recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
@@ -491,7 +491,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   let splashes;
   try{
    splashes=quiver.resolveExplosiveBolt(gg,event.attackerId,event.explosiveBolt1061,en,online()?null:(other,n,fire,tile)=>{
-    const blast=W.damageEnemy(gg,other,n,fire,options());
+    const blast=W.damageEnemy(gg,other,n,fire,options({trophyHunter:!roomBound}));
     log(`Explosive Bolt: ${other.name} suffers ${blast.damage} Fire Damage.`);
     if(blast.defeated){
      window.recordKill32521?.(event.attackerId,other,'Explosive Bolt');
@@ -2877,7 +2877,8 @@ function wrapAttack(name,identify){
   const overwatch=overwatchUid&&S.body(G(),info.hero)?.discard?.find(row=>row.uid===overwatchUid);
   const uncannyBallista=info.label==='Uncanny Reflexes counterattack'?uncannyStrike?.arcaneBallista:null;
   const coordinated=activeGrant?.coordinated===true&&activeGrant.cardId===Coordinated.cardId;
-  const ballista=(!activeGrant||coordinated)&&(uncannyBallista||(overwatchUid?gear?.arcaneBallistaOverwatch(G(),info.hero,{tileKey:ballistaTarget,card:overwatch}):
+  const charged=activeGrant?.heroicCharge===true&&activeGrant.cardId===Charge.cardId;
+  const ballista=(!activeGrant||coordinated||charged)&&(uncannyBallista||(overwatchUid?gear?.arcaneBallistaOverwatch(G(),info.hero,{tileKey:ballistaTarget,card:overwatch}):
    G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
     basic:basicAttack||!!twin||!!inheritBallista||(!printedId&&info.weaponAttack===true),
     card:info.card?.uid?info.card:held.length===1?held[0]:null,tileKey:ballistaTarget,

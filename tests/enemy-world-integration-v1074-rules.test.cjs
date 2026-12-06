@@ -213,6 +213,32 @@ test('EQ058 Coordinated Strike offers a ready Ballista only against an Enemy at 
  assert.equal(Coordinated.current(g).enemyId,'source');
 });
 
+for(const wearer of ['Aldric','Lyra'])test(`EQ058 Heroic Charge moves and Inspires ${wearer} while their Exhausted Ballista cannot fire`,()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),Charge=require('../public/heroic-charge-1061.js');
+ const {g,enemy}=fixture('E001','Q003'),card={id:Charge.cardId,uid:'heroic-charge-printed-card'};
+ g.lyra.x=0;g.lyra.actions=0;g.heroHand=[card];
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ g.equipped={[wearer]:{Weapon:'EQ058'}};
+ A.exhaustArcaneBallista(g,wearer);
+ const paid=Charge.start(g,'Aldric',{id:'charge-eq058-move',cardUid:card.uid,allies:['Lyra'],destination:'1,0'},{turnHero:'Aldric'});
+ assert.equal(paid.cost,2);
+ for(const hero of ['Aldric','Lyra']){
+  assert.equal(W.key(W.S.position(g,hero)),'1,0');
+  const unit=W.S.body(g,hero);
+  assert.ok(W.S.has(unit,'Inspired')||unit.inspired);
+  assert.equal(unit.actions,hero==='Aldric'?1:0);
+ }
+ const charge=Charge.current(g),chooser=wearer==='Aldric'?'Lyra':'Aldric';
+ const choice=W.state(g).pending.find(Charge.isChoice);
+ assert.equal(choice.targetId,chooser);
+ assert.deepEqual(Charge.targets(g,charge,wearer),[]);
+ assert.deepEqual(choice.options.map(option=>option.id),['source','decline']);
+ assert.equal(Charge.answer(g,choice,'decline'),true);
+ assert.equal(Charge.current(g),null);
+ assert.equal(A.arcaneBallistaExhausted(g,wearer),true);
+ assert.equal(enemy.hp,C.get('E001').hp);
+});
+
 test('Fortress Plate adds exactly one Armor against two living Enemies sharing the wearer’s Location',()=>{
  const {g,enemy}=fixture('E010','Q003');
  g.equipped={Aldric:{Armor:'EQ093'}};
@@ -414,6 +440,37 @@ test('campaign defeat receipts count printed Goblins and feed recipe requirement
  assert.deepEqual(ready.lootDiscard,['LT072','LT072','LT072','LT049','LT073']);
  assert.deepEqual(ready.equipmentDecks.Uncommon,['EQ079']);
  assert.deepEqual(ready.inventory.Aldric,[{key:'equipment:EQ101',kind:'equipment',id:'EQ101',qty:1}]);
+});
+test('Trophy Hunter awards the equipped owner once per printed Goblin Encounter across save and stale merge',()=>{
+ const {g,enemy}=fixture('E001','Q003');
+ Object.assign(g,{gold:40,equipped:{Aldric:{Accessory:['EQ101']},Lyra:{Accessory:[]}}});
+ const first=enemy.encounterToken='first-travel';
+ const addEnemy=(id,uid,extra={})=>{
+  const target={...C.get(id),enemyId:id,roomEnemyId3301:uid,conditions:[],encounterToken:first,...extra};
+  g.tiles['0,0'].enemies.push(target);
+  return target;
+ };
+ const lethal=(target,attackerId='Aldric',attackerKind='hero')=>{
+  assert.equal(W.damageEnemy(g,target,target.hp,{attackerId,attackerKind,isAttack:true}).defeated,true);
+ };
+ lethal(addEnemy('E020','wolf',{name:'Governor Goblin',type:'Goblin'}));
+ lethal(addEnemy('E003','lyra-target'),'Lyra');
+ lethal(addEnemy('E003','hazard-target'),'Aldric','environment');
+ lethal(addEnemy('E023','summon',{summoned1074:true,noLoot1074:true}));
+ assert.equal(g.gold,40);
+ lethal(enemy);
+ assert.equal(g.gold,45);
+ const used=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(Object.values(used.trophyHunter1061.defeats),[{hero:'Aldric',enemyId:'source'}]);
+ const stale=structuredClone(used);
+ delete stale.trophyHunter1061;
+ W.preserveTrophyHunter(used,stale);
+ assert.deepEqual(stale.trophyHunter1061,used.trophyHunter1061);
+ lethal(addEnemy('E003','second'));
+ assert.equal(g.gold,45);
+ lethal(addEnemy('E003','new-travel',{encounterToken:'second-travel',summoned1074:true}));
+ assert.equal(g.gold,50);
+ assert.equal(Object.keys(g.trophyHunter1061.defeats).length,2);
 });
 test('Holy Strike augments one Blessed Morningstar weapon hit against a printed Undead target before defenses',()=>{
  const {g,enemy}=fixture('E041','Q013');

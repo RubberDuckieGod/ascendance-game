@@ -1116,13 +1116,101 @@ test('An unetched Apprentice’s Wand canonically binds Quick Cast to one exact 
  assert.deepEqual(await read(b),{receipt,actions:initial.actions-2,discard:[first.uid,second.uid]});
 });
 
-function damagePacket(g,amount,options={}){
- const trial=copy(g),en=one(trial),before=copy(en.enemyState1074||{}),hp=en.hp,heroHp=trial.lyra.hp,eventId='ENEMY-EVENT-'+(++eventSerial),attack={eventId,attackerId:'Lyra',isAttack:true,ranged:false,melee:true,damageType:'Physical',...options};
+function damagePacket(g,amount,options={},enemyId){
+ const trial=copy(g),en=enemyId?W.find(trial,enemyId,false).en:one(trial),before=copy(en.enemyState1074||{}),hp=en.hp,heroHp=trial.lyra.hp,eventId='ENEMY-EVENT-'+(++eventSerial),attack={eventId,attackerId:'Lyra',isAttack:true,ranged:false,melee:true,damageType:'Physical',...options};
  const result=W.damageEnemy(trial,en,amount,attack,{maulAttack:!!options.maulAttack1061}),event={enemyId:en.roomEnemyId3301,incoming:amount,attack,beforeState:before,afterDamage:result.damage};
  return {trial,event,eventId,heroDelta:trial.lyra.hp-heroHp,changes:result.damage?[{enemyId:en.roomEnemyId3301,hpDelta:en.hp-hp,...(en.hp<=0?{remove:true}:{})}]:[]};
 }
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
+
+test('Trophy Hunter saves the authenticated owner’s first printed Goblin award with rollback, replay and rejoin',async()=>{
+ const {a,b,name}=await room('E020',{enemy:{hp:1,name:'Goblin-named Wolf'},setup(g){
+  g.gold=40;
+  g.equipped.Lyra.Accessory=['EQ101'];
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  const roadblock=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN001');
+  g.encDeck=[{...roadblock,fixedSeverity:1}];
+  const targets=g.tiles['0,0'].enemies;
+  for(const [id,uid] of [['E001','qualifying-raider'],['E003','second-spearman']]){
+   const printed=C.get(id);
+   targets.push({...copy(printed),enemyId:id,enemyUid1074:uid,hp:1,conditions:[],enemyState1074:{}});
+  }
+ }});
+ const canonical=async()=>((await b.canonical()).data.game);
+ assert.equal((await hit(a,1)).ack.type,'COMBAT_COMMAND_ACK');
+ assert.equal((await canonical()).gold,40);
+ const before=await canonical(),packet=damagePacket(before,1),id='TROPHY-HUNTER-FIRST';
+ const command={id,changes:packet.changes,enemyEvents1074:[packet.event]};
+ assert.equal((await b.rpc('COMBAT_COMMAND','',command)).type,'COMBAT_COMMAND_REJECTED');
+
+ const roomFile=path.join(dir,name+'.json'),backup=roomFile+'.backup';
+ fs.renameSync(roomFile,backup);
+ fs.mkdirSync(roomFile);
+ try{
+  const failed=await a.rpc('COMBAT_COMMAND','',command);
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Trophy Hunter award could not be saved/);
+  assert.equal((await canonical()).gold,40);
+  assert.equal((await canonical()).trophyHunter1061,undefined);
+ }finally{
+  fs.rmdirSync(roomFile);
+  fs.renameSync(backup,roomFile);
+ }
+ const committed=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(committed.type,'COMBAT_COMMAND_ACK',committed.data.reason);
+ const first=(await canonical()).trophyHunter1061;
+ assert.deepEqual(Object.values(first.defeats),[{hero:'Lyra',enemyId:packet.event.enemyId}]);
+ assert.equal((await canonical()).gold,45);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).type,'COMBAT_COMMAND_ACK');
+ const forged=await b.canonical();
+ forged.data.game.gold=100;
+ delete forged.data.game.trophyHunter1061;
+ await patch(b,forged.data);
+ assert.equal((await canonical()).gold,45);
+ assert.deepEqual((await canonical()).trophyHunter1061,first);
+
+ a.ws.terminate();
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual((await owner.canonical()).data.game.trophyHunter1061,first);
+ const claim=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const same=await canonical(),spearman=same.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E003'&&enemy.hp>0);
+ const defeat=async(target,game)=>{
+  const packet=damagePacket(game,target.hp,{},target.roomEnemyId3301);
+  const result=await owner.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+  assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+  const remaining=(await canonical()).tiles['0,0'].enemies.find(enemy=>enemy.roomEnemyId3301===target.roomEnemyId3301);
+  assert.ok(!remaining||remaining.hp===0);
+  return packet;
+ };
+ await defeat(spearman,same);
+ const repeatedState=await canonical();
+ assert.equal(repeatedState.gold,45);
+ assert.deepEqual(repeatedState.trophyHunter1061,first);
+ const draw=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;
+ assert.equal(pending.card.id,'EN001');
+ assert.equal(pending.severity,1);
+ assert.equal(pending.text,'1 E001');
+ const printed=C.get('E001');
+ const resolved=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:pending.encounterSerial33621,
+  spawnedEnemies:[{tileKey:'0,0',clientSpawnId:'new-roadblock-raider',enemy:{...copy(printed),enemyId:'E001',conditions:[]}}]
+ });
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ const roadblock=await canonical(),raider=roadblock.tiles['0,0'].enemies.find(enemy=>enemy.roomSpawnNonce3306==='new-roadblock-raider');
+ assert.equal(raider.enemyId,'E001');
+ assert.equal(raider.roomDivineResolveEncounter1061,'ROOM-ENCOUNTER-'+pending.encounterSerial33621);
+ const next=await defeat(raider,roadblock);
+ const saved=JSON.parse(fs.readFileSync(roomFile,'utf8')).state.game;
+ assert.equal(saved.gold,65);
+ assert.deepEqual(Object.values(saved.trophyHunter1061.defeats),[
+  ...Object.values(first.defeats),{hero:'Lyra',enemyId:next.event.enemyId}
+ ]);
+});
 
 test('Piercing Note records its exact Enemy activation duration only after damage in the authenticated room',async()=>{
  const hero='Cassian',cardId='H008-001',source='Piercing Note',name='PIERCING-NOTE-PRINTED-STATUS';
@@ -7298,6 +7386,72 @@ test('Heroic Charge saves one paid group Move and exactly two owner-approved Bas
  assert.equal(use.cardUid,card.uid);assert.equal(use.cost,2);
  assert.deepEqual(Object.keys(use.attackers),['Aldric','Seraphine']);
  for(const attackerId of roomHeroes)assert.equal((await hit(resumedSponsor,2,{attackerId,grant})).ack.type,'COMBAT_COMMAND_REJECTED');
+});
+
+for(const wearer of ['Aldric','Lyra'])test(`EQ058 Heroic Charge fires ${wearer}’s owner-approved physical Ballista`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),self=wearer==='Aldric',weapon='EQ058',barrier={name:'Barrier',remaining:2};
+ const instanceId='heroic-charge-ballista',copyKey='EQ058:copy:'+instanceId;
+ const card=grantCard('H001-020','charge-ballista-card');
+ const {sponsor,lyra,file}=await savedChargeRoom(card,(g,enemy)=>{
+  g.equipped[wearer]={Weapon:weapon,Accessory:[]};
+  g.equippedInstances1061={[wearer]:{Weapon:{id:weapon,kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId,attachment:{id:'CR183'}}}};
+  const enemyId=self?'E001':'E031';
+  Object.assign(enemy,C.get(enemyId),{workbookId:enemyId,enemyId,hp:24,max:24,armor:18,conditions:[barrier]});
+ });
+ const grant=chargeGrant(card.uid,'PAID-BALLISTA-CHARGE'),paid=await payCharge(sponsor,grant,['Lyra']);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const moved=await readCoordinated(sponsor);
+ assert.deepEqual([moved.actions,moved.lyra.actions,chargeStatus(moved,'Aldric'),chargeStatus(moved,'Lyra')],[1,0,true,true]);
+ assert.deepEqual(['Aldric','Lyra'].map(hero=>W.key(S.position(moved,hero))),['1,0','1,0']);
+ if(!self)await chooseCharge(sponsor,HeroicCharge.selfAttackAbility,'decline');
+ const owner=self?sponsor:lyra,other=self?lyra:sponsor;
+ const offer=await openChargeChoice(owner,self?HeroicCharge.selfAttackAbility:HeroicCharge.allyAttackAbility);
+ assert.equal((await answerCoordinated(other,offer.id,offer.options[0].id)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await answerCoordinated(owner,offer.id,offer.options[0].id)).type,'ENEMY_CHOICE_RESULT1074');
+ const ready=await readCoordinated(sponsor),attack={attackerId:wearer,attackerKind:'hero',weaponAttack:true,weaponId:weapon,
+  damageType:'Force',equipmentCard1061:'BASIC',arcaneBallista1061:{copy:copyKey},grant};
+ assert.deepEqual(A.arcaneBallistaPlan(ready,wearer,{basic:true,tileKey:'1,0'}),attack.arcaneBallista1061);
+ assert.equal(W.effectiveEnemyArmor(ready,one(ready),{...attack,isAttack:true}),0);
+ const packet=damagePacket(ready,10,attack);
+ assert.equal(packet.event.afterDamage,self?10:0);
+ assert.deepEqual(one(packet.trial).conditions,[barrier]);
+ const fire=(id,attack=packet.event.attack)=>sponsor.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,enemyEvents1074:[{...packet.event,attack}]});
+ assert.match((await fire('HEROIC-CHARGE-RANGED',{...packet.event.attack,ranged:true,melee:false})).data.reason,/approved Basic Attack/);
+ assert.match((await fire('HEROIC-CHARGE-WRONG-COPY',{...packet.event.attack,arcaneBallista1061:{copy:'EQ058:copy:other'}})).data.reason,
+  /exact equipped Arcane Ballista/);
+ assert.match((await fire('HEROIC-CHARGE-NON-FORCE',{...packet.event.attack,weaponId:undefined,arcaneBallista1061:undefined,damageType:'Physical'})).data.reason,
+  /exact equipped Arcane Ballista/);
+ const shotId='HEROIC-CHARGE-BALLISTA-SHOT';
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await fire(shotId)).data.reason,/Arcane Ballista Attack could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rollback=await readCoordinated(lyra);
+ assert.equal(A.arcaneBallistaExhausted(rollback,wearer),false);
+ assert.equal(one(rollback).hp,24);
+ assert.equal(HeroicCharge.current(rollback).attacker,wearer);
+ const done=await fire(shotId);
+ assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
+ const after=await readCoordinated(lyra);
+ assert.equal(A.arcaneBallistaExhausted(after,wearer),true);
+ assert.deepEqual(after[A.arcaneBallistaField],{[copyKey]:true});
+ assert.deepEqual([after.actions,after.lyra.actions],[1,0]);
+ assert.equal(one(after).hp,24-packet.event.afterDamage);
+ assert.deepEqual(one(after).conditions,[barrier]);
+ if(self){
+  await chooseCharge(lyra,HeroicCharge.allyAttackAbility);
+  const ordinary=await hit(sponsor,3,{attackerId:'Lyra',grant});
+  assert.equal(ordinary.ack.type,'COMBAT_COMMAND_ACK',ordinary.ack.data.reason);
+ }
+ assert.equal((await fire('HEROIC-CHARGE-FRESH-ID-SAME-GRANT')).type,'COMBAT_COMMAND_REJECTED');
+ const resumed=await rejoinCharge(owner);
+ for(const state of [await readCoordinated(resumed),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(HeroicCharge.current(state),null);
+  assert.deepEqual(state.heroDiscard,[card]);
+  assert.deepEqual([state.actions,state.lyra.actions],[1,0]);
+  assert.deepEqual(state[A.arcaneBallistaField],{[copyKey]:true});
+  assert.deepEqual(Object.keys(Object.values(state.enemyRules1074.grantAttackUses)[0].attackers),self?['Aldric','Lyra']:['Lyra']);
+ }
 });
 
 test('EQ116 Channel recognizes Aldric’s own authorized Heroic Charge Attack',async()=>{

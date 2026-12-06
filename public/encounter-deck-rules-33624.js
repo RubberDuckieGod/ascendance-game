@@ -51,7 +51,9 @@ function repair(g,options={}){
 function suppressesOrdinaryTravel(g,source){
  return g?.campaign?.activeEvent==='WE004'&&['Travel','First Visit','Encounter'].includes(String(source||'Encounter'));
 }
-const suppressibleSearchTravelCards=new Set(['SD057','SD060','SD061','SD063','SD066','SD067','SD074','SD075','SD090']);
+const suppressibleSearchTravelCards=new Set([
+ 'SD057','SD060','SD061','SD063','SD064','SD066','SD067','SD070','SD071','SD074','SD075','SD090',
+]);
 function suppressedSearchTravel(g,cardId){
  if(g?.campaign?.activeEvent!=='WE004'||!suppressibleSearchTravelCards.has(cardId))return null;
  return {cardId,gold:cardId==='SD057'?10:0};

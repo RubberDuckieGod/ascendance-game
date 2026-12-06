@@ -51,10 +51,11 @@
   return {card,movers,quotes,cost:price,origin,destination};
  }
  function availableTarget(game,charge,attacker){
-  const W=world(),S=W.S,b=S.body(game,attacker);
+  const W=world(),S=W.S,b=S.body(game,attacker),weapons=gear();
   return charge.movers.includes(attacker)&&W.key(S.position(game,attacker))===charge.destination&&
    Number(b?.hp)>0&&!S.actionError(b,{duringTurn:attacker===hero})&&
-   !W.wargHunterAttackBlocked(game,attacker)&&!gear()?.crossbowUnloaded(game,attacker);
+   !W.wargHunterAttackBlocked(game,attacker)&&!weapons?.crossbowUnloaded(game,attacker)&&
+   !weapons?.arcaneBallistaExhausted(game,attacker);
  }
  function targets(game,charge,attacker){
   const W=world();

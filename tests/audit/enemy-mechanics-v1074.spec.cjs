@@ -1225,6 +1225,78 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focu
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 Combustion adds one to its paid Fire hit and leaves the separate damage at two`,async({browser},info)=>{
+ const hero='Malachar',primary='Kindled Raider',secondary='Follow-up Raider',decoy='Unselected Raider',other='Distant Raider';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},
+  cards:{Malachar:['H011-009','H011-001']},enemies:[
+   {id:'E001',key:'1,0',patch:{name:primary,hp:7,max:7}},
+   {id:'E001',key:'1,0',patch:{name:secondary,hp:20,max:20}},
+   {id:'E001',key:'1,0',patch:{name:decoy,hp:20,max:20}},
+   {id:'E001',key:'2,0',patch:{name:other,hp:20,max:20}},
+  ]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const hero='Malachar',body=runtimeHeroState(hero),world=ascEnemyWorld1074;
+  return {round:g.round,weapon:g.equipped[hero].Weapon,actions:body.actions,
+   hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   hp:Object.fromEntries(world.all(g).map(({en})=>[en.name,en.hp])),receipt:world.kindledFocusReceipt(g,hero)};
+ });
+ const chosen=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const [title,...choices]=dialog.message().split(/\r?\n|\\n/);
+  const name=title.includes('another Enemy')?secondary:title.startsWith('Fire Bolt')?other:primary;
+  const entry=choices.find(line=>/^\s*\d+\./.test(line)&&line.includes(name));
+  if(!entry)return dialog.dismiss();
+  chosen.push(name);
+  return dialog.accept(entry.match(/^\s*(\d+)/)[1]);
+ });
+ try{
+  const opening=await read(owner);
+  const baseline=await owner.evaluate(({primary,other})=>{
+   const world=ascEnemyWorld1074,attack=extraAttack('Malachar');
+   const foes=Object.fromEntries(world.all(g).map(({en})=>[en.name,en]));
+   const damage=world.damageEnemy;
+   enemyAudit1074.combustionHits=[];
+   world.damageEnemy=function(game,enemy,amount,frame){
+    const result=damage.apply(this,arguments);
+    if(frame?.attackerId==='Malachar'&&frame.isAttack)
+     enemyAudit1074.combustionHits.push({name:enemy.name,id:frame.equipmentCard1061,
+      incoming:amount,damage:result.damage,claim:frame.kindledFocus1061});
+    return result;
+   };
+   return {combustion:Math.max(1,attack+3-effArmor(foes[primary])),fireBolt:Math.max(1,attack+2-effArmor(foes[other]))};
+  },{primary,other});
+  expect(opening).toMatchObject({weapon:'EQ121',actions:5,receipt:null,discard:[],
+   hp:{[primary]:baseline.combustion+1,[secondary]:20,[decoy]:20,[other]:20}});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Combustion/}).click();
+  const cast={actions:3,round:opening.round,discard:[opening.hand[0]],
+   hp:{[secondary]:18,[decoy]:20,[other]:20},receipt:{cardUid:opening.hand[0],round:opening.round}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
+  expect((await read(owner)).hp[primary]).toBeUndefined();
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  const final={...cast,actions:2,discard:opening.hand,hp:{[secondary]:18,[decoy]:20,[other]:20-baseline.fireBolt}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
+  const hits=await owner.evaluate(()=>enemyAudit1074.combustionHits);
+  expect(hits).toEqual([
+   {name:primary,id:'H011-009',incoming:baseline.combustion,damage:baseline.combustion+1,
+    claim:{cardUid:opening.hand[0],castId:expect.any(String)}},
+   {name:other,id:'H011-001',incoming:baseline.fireBolt,damage:baseline.fireBolt},
+  ]);
+  expect(chosen).toEqual([primary,secondary,other]);
+  if(peer){
+   const authoritative=await canonical(peer);
+   expect(authoritative.heroRuntimeStates.Malachar.discard.map(card=>card.uid)).toEqual(opening.hand);
+   expect(authoritative.tiles['1,0'].enemies.map(en=>[en.name,en.hp])).toEqual([[secondary,18],[decoy,20]]);
+  }
+  await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject(final);
+  await info.attach('ember-wand-combustion-native',{body:JSON.stringify({opening,baseline,hits,chosen,final:await read(owner)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Solo: EQ122 buys the Storm Wand and spends two distinct Lightning Hero cards for one Static Focus',async({browser},info)=>{
  const hero='Mira',weapon='EQ122',room=await setup(browser,{party:[hero],turnActions:{Mira:5},
   gold:100,searchCard:'SD080',activeEncounterToken:'solo-storm-wand-stock',
@@ -3111,6 +3183,66 @@ test('Two clients: actual Heroic Charge commits both Heroes movement before its 
   expect(await actor.evaluate(()=>enemyAudit1074.packets.filter(m=>m.type==='COMBAT_COMMAND_REJECTED'||m.type==='HERO_COMMAND_REJECTED'))).toEqual([]);
   await evidence(info,room,[{enemy:'E015',clauses:['Heroic Charge commits both chosen Heroes to the selected connected Location','one explicit card play grants Aldric and exactly one ally an Attack','each owner accepts their Attack and both canonical proofs use the real same card resolution','Enemy damage and Hero movement survive rejoin without rejected gameplay commands']}]);
  }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Heroic Charge fires ${multi?'Lyra’s':'Aldric’s'} Ballista`,async({browser},info)=>{
+ const shooter=multi?'Lyra':'Aldric',enemyId=multi?'E031':'E001',cardId='H001-020';
+ const barrier={name:'Barrier',remaining:2},heroes=['Aldric','Lyra'];
+ const room=await setup(browser,{party:heroes,cards:{Aldric:[cardId]},turnActions:{Lyra:0},
+  equipped:{[shooter]:{Weapon:'EQ058'}},enemies:[
+   {id:enemyId,key:'1,0',patch:{hp:24,max:24,armor:18,conditions:[barrier]}},
+   {id:'E002',key:'2,0',patch:{hp:17,max:17}},
+  ]},multi);
+ const [sponsor,guest]=room.pages,ally=guest||sponsor;
+ const read=page=>page.evaluate(({shooter,enemyId,cardId,heroes})=>{
+  const status=ascStatusRules33627,target=g.tiles['1,0'].enemies.find(enemy=>enemyId322(enemy)===enemyId);
+  return {heroes:Object.fromEntries(heroes.map(hero=>[hero,{position:heroPos(hero),actions:heroActionCount(hero),
+   inspired:status.has(status.body(g,hero),'Inspired')}])),
+   card:g.heroHand.find(row=>row.id===cardId)?.uid??null,discarded:g.heroDiscard.find(row=>row.id===cardId)?.uid??null,
+   health:target.hp,barrier:target.conditions.find(condition=>status.name(condition)==='Barrier'),nonlocal:g.tiles['2,0'].enemies[0].hp,
+   stage:ascHeroicCharge1061.current(g)?.stage??null,
+   copy:ascEnemyHeroAttack1074.arcaneBallistaCopy(g,shooter),spent:g.arcaneBallistaExhausted1061??null};
+ },{shooter,enemyId,cardId,heroes});
+ try{
+  const before=await read(sponsor);
+  expect(before).toMatchObject({heroes:{Aldric:{actions:3},Lyra:{actions:0}},card:expect.any(String),discarded:null,
+   health:24,barrier,nonlocal:17,stage:null,copy:'EQ058',spent:null});
+  sponsor.removeAllListeners('dialog');
+  sponsor.on('dialog',dialog=>{
+   if(dialog.type()==='confirm'&&dialog.message().includes('choose Lyra for the charge?'))return dialog.accept();
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const line=dialog.message().split('\n').find(row=>row.includes('Enemy rules road 1'));
+   const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
+   return index?dialog.accept(index):dialog.dismiss();
+  });
+  await sponsor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  const paid={...before,heroes:{Aldric:{position:{x:1,y:0},actions:1,inspired:true},Lyra:{position:{x:1,y:0},actions:0,inspired:true}},
+   card:null,discarded:before.card,stage:'self-choice'};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  await expect(coordinatedOverlay(sponsor).getByRole('button',{name:/^Attack /})).toHaveCount(1);
+  if(multi){
+   await expect(coordinatedOverlay(ally)).toBeHidden();
+   await declineCoordinatedChoice(sponsor);
+   await expect(coordinatedOverlay(sponsor)).toBeHidden();
+   await reload(room,1,{claimTurn:false});
+   await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toHaveCount(1);
+  }
+  const damage=await sponsor.evaluate(hero=>heroAttackValueFor(hero),shooter);
+  await acceptCoordinatedAttack(multi?ally:sponsor);
+  const shot={...paid,health:multi?24:24-damage,spent:{EQ058:true},stage:multi?null:'ally-choice'};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(shot);
+  if(multi){
+   const wire=await sponsor.evaluate(cardId=>enemyAudit1074.commands.flatMap(row=>row.message.data.enemyEvents1074||[])
+    .filter(event=>event.attack?.grant?.cardId===cardId),cardId);
+   expect(wire).toHaveLength(1);
+   expect(wire[0]).toMatchObject({afterDamage:0,attack:{attackerId:shooter,weaponId:'EQ058',damageType:'Force',ranged:false,
+    weaponAttack:true,arcaneBallista1061:{copy:'EQ058'},grant:{cardUid:before.card,byHero:'Aldric'}}});
+   expect((await canonical(ally)).arcaneBallistaExhausted1061).toEqual({EQ058:true});
+  }else await declineCoordinatedChoice(sponsor);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({...shot,stage:null});
+  await info.attach('heroic-charge-ballista',{body:JSON.stringify({before,paid,shot,after:await read(ally)}),contentType:'application/json'});
+ }finally{await room.close();}
 });
 
 for(const multi of [false,true])test(`${multi?'Three clients':'Solo'}: Heroic Charge moves two selected allies, lets the selected owner decline, and expires its own Inspired`,async({browser},info)=>{
