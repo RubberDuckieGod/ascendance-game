@@ -7646,12 +7646,17 @@ mpEnsureLocalHero3256=function(){
 
   let timeStopFreeCard32525=null;
   window.isTimeStopFreeCard32525=card=>timeStopFreeCard32525===card;
-  function freeVaelisCard32525(){
+  async function freeVaelisCard32525(){
     if(!g?.timeStop32525||controlledHero()!=='Vaelis')return;let s=runtimeHeroState('Vaelis');if(!s)return;let opts=(s.hand||[]).filter(c=>c.id!=='H004-020'&&c.speed==='Action');if(!opts.length){log('Time Stop: no additional Action-speed Hero card is available to play.');return}
     let raw=prompt('Time Stop — play 1 additional Hero card without spending an Action (Cancel to decline)\n'+opts.map((c,i)=>`${i+1}. ${c.name}`).join('\n'));if(raw===null)return;let c=opts[parseInt(raw,10)-1];if(!c)return;
     const before=s.actions,beforeHand=s.hand.length;
-    s.actions=99;timeStopFreeCard32525=c;
-    try{playExtraCard(c)}finally{timeStopFreeCard32525=null;s.actions=before;}
+    // Arcane Ward records the free play synchronously and places it after the Location choice.
+    const deferredWard=c.id===window.ascArcaneWard1061?.cardId;
+    let play;
+    if(!deferredWard)s.actions=99;
+    timeStopFreeCard32525=c;
+    try{play=playExtraCard(c)}finally{timeStopFreeCard32525=null;if(!deferredWard)s.actions=before;}
+    if(deferredWard)await play;
     if(s.hand.length<beforeHand)log(`Time Stop: ${c.name} was played without spending an Action.`);
     render();mpScheduleState();
   }

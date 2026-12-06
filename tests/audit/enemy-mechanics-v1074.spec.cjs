@@ -457,6 +457,10 @@ for(const [weapon,price,printedDamage,moveFirst] of [['EQ128',40,5,false],['EQ13
   }finally{await room.close();}
  });
 
+async function selectWardTile(page,tileKey='0,0'){
+ const name=await page.evaluate(tileKey=>g.tiles[tileKey].name,tileKey);
+ await page.getByRole('dialog',{name:'Arcane Ward',exact:true}).getByRole('button',{name,exact:true}).click();
+}
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ067 Arcane Ward spends 1 and leaves the next card its own price`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q003',party:['Vaelis','Aldric'],turnActions:{Vaelis:3},equipped:{Vaelis:{Weapon:'EQ067'}},
   cards:{Vaelis:['H004-019','H004-004']},tiles:{'0,0':{id:'L001'}},enemies:[{id:'E001',patch:{hp:40,max:40}}]},multi);
@@ -477,6 +481,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ067 Arcane Ward 
   expect(before).toMatchObject({round:3,actions:3,archmage:null,encounter:null,discard:[],ward:null,enemy:40});
   await expect(hand.getByRole('button',{name:'Arcane Surge · 0',exact:true})).toBeVisible();
   await hand.getByRole('button',{name:'Arcane Ward · 1',exact:true}).click();
+  await selectWardTile(owner);
   await expect.poll(current).toMatchObject({actions:2,archmage:3,discard:['H004-019'],ward:{owner:'Vaelis',triggers:0},enemy:40});
   const ward=await current();
   if(peer)await expect.poll(()=>read(peer)).toEqual(ward);
@@ -519,6 +524,7 @@ test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on
  try{
   expect(await owner.evaluate(()=>ascEquipmentInstances1061.weaponEtchingDamage(g,'Vaelis','EQ061'))).toBeFalsy();
   await card('Arcane Ward').click();
+  await selectWardTile(owner);
   const ward={round:3,actions:5,active:'staff-first-encounter',used:'staff-first-encounter',discard:['H004-019']};
   await expect.poll(history).toEqual(ward);
   await reload(room,0);
@@ -4192,6 +4198,14 @@ test('Two clients: an ordinary E001 gets exactly one activation and one Attack w
  }finally{await room.pages[0].evaluate(()=>enemyAudit1074.enemyGate?.release()).catch(()=>{});await completion?.catch(()=>{});await room.close()}
 });
 
+async function selectHeroicCharge(page,allies){
+ const destination=page.getByRole('dialog',{name:'Heroic Charge: Choose a destination',exact:true});
+ await destination.getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+ const choices=page.getByRole('dialog',{name:'Heroic Charge: Choose allies',exact:true});
+ const names=await page.evaluate(allies=>allies.map(hero=>heroDisplayName(hero)),allies);
+ for(const name of names)await choices.getByRole('button',{name,exact:true}).click();
+ if(!allies.length)await choices.getByRole('button',{name:'Charge without allies',exact:true}).click();
+}
 function coordinatedOverlay(page){return page.locator('#reactionOverlay')}
 async function acceptCoordinatedAttack(page){
  await coordinatedOverlay(page).getByRole('button',{name:/^Attack /}).click();
@@ -4316,8 +4330,8 @@ test('Two clients: actual Heroic Charge commits both Heroes movement before its 
  const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-020']},enemies:[{id:'E015',key:'1,0'}]},true);
  try{
   const actor=room.pages[0],cost=await actor.evaluate(()=>g.heroHand.find(c=>c.id==='H001-020').cost);
-  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{if(dialog.type()==='confirm')return dialog.accept();if(dialog.type()!=='prompt')return dialog.dismiss();const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1')),index=line?.match(/^\s*(\d+)[.)]/)?.[1]||'1';return dialog.accept(index)});
-  await actor.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-020')));
+  await actor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  await selectHeroicCharge(actor,['Lyra']);
   const ally=room.pages[1];
   await expect(coordinatedOverlay(ally)).toBeHidden();
   await acceptCoordinatedAttack(actor);
@@ -4356,15 +4370,8 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Heroic
   const before=await read(sponsor);
   expect(before).toMatchObject({heroes:{Aldric:{actions:3},Lyra:{actions:0}},card:expect.any(String),discarded:null,
    health:24,barrier,nonlocal:17,stage:null,copy:'EQ058',spent:null});
-  sponsor.removeAllListeners('dialog');
-  sponsor.on('dialog',dialog=>{
-   if(dialog.type()==='confirm'&&dialog.message().includes('choose Lyra for the charge?'))return dialog.accept();
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   const line=dialog.message().split('\n').find(row=>row.includes('Enemy rules road 1'));
-   const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
-   return index?dialog.accept(index):dialog.dismiss();
-  });
   await sponsor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  await selectHeroicCharge(sponsor,['Lyra']);
   const paid={...before,heroes:{Aldric:{position:{x:1,y:0},actions:1,inspired:true},Lyra:{position:{x:1,y:0},actions:0,inspired:true}},
    card:null,discarded:before.card,stage:'self-choice'};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
@@ -4411,15 +4418,9 @@ for(const multi of [false,true])test(`${multi?'Three clients':'Solo'}: Heroic Ch
    enemy:g.tiles['1,0'].enemies[0]?.hp};
  });
  try{
-  actor.removeAllListeners('dialog');
-  actor.on('dialog',dialog=>{
-   if(dialog.type()==='confirm'&&/for the charge/.test(dialog.message()))return dialog.accept();
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   const row=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1'));
-   return dialog.accept(row?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
-  });
   const uid=await actor.evaluate(()=>g.heroHand.find(card=>card.id==='H001-020').uid);
-  await actor.evaluate(()=>playHandCard(g.heroHand.find(card=>card.id==='H001-020')));
+  await actor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  await selectHeroicCharge(actor,['Lyra','Mira']);
   const moved=Object.fromEntries(['Aldric','Lyra','Mira'].map(hero=>[hero,{position:{x:1,y:0},inspired:true,charge:true}]));
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({heroes:moved,actions:1,card:uid,stage:'self-choice',enemy:20});
   if(multi){
@@ -4474,15 +4475,8 @@ test('Two clients: Heroic Charge gives the Hexwood Wand owner a Basic Shadow Att
   const cardUid=await sponsor.evaluate(cardId=>g.heroHand.find(card=>card.id===cardId).uid,cardId);
   expect(before).toMatchObject({hp:35,rooted:true,weapon,aldricActions:3,allyActions:0,
    hex:null,aldricKey:'0,0',allyKey:'0,0',charge:null});
-  sponsor.removeAllListeners('dialog');
-  sponsor.on('dialog',dialog=>{
-   if(dialog.type()==='confirm'&&dialog.message().includes('choose Mordren for the charge?'))return dialog.accept();
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1'));
-   const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
-   return index?dialog.accept(index):dialog.dismiss();
-  });
-  await sponsor.evaluate(cardId=>playHandCard(g.heroHand.find(card=>card.id===cardId)),cardId);
+  await sponsor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  await selectHeroicCharge(sponsor,['Mordren']);
   await expect(coordinatedOverlay(owner)).toBeHidden();
   await declineCoordinatedChoice(sponsor);
   await expect(coordinatedOverlay(owner).getByRole('button',{name:/^Attack /})).toBeVisible();
@@ -4550,20 +4544,13 @@ for(const firstCardId of ['H001-013','H001-020']){
    const before=await read();
    expect(before).toMatchObject({hp:40,enemyKey:firstLocation,aldricActions:5,lyraActions:0,
     ember:{},lyraCopies:1,aldricCopies:0,stock:0,cast:[]});
-   sponsor.removeAllListeners('dialog');
-   sponsor.on('dialog',dialog=>{
-    if(dialog.type()==='confirm'&&dialog.message().includes('choose Lyra for the charge?'))return dialog.accept();
-    if(dialog.type()!=='prompt')return dialog.dismiss();
-    const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1'));
-    const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
-    return dialog.accept(index||'1');
-   });
    const grant=async(cardId,first)=>{
-    await sponsor.evaluate(id=>playHandCard(g.heroHand.find(card=>card.id===id)),cardId);
     if(cardId===charge){
+     await sponsor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+     await selectHeroicCharge(sponsor,['Lyra']);
      await expect(coordinatedOverlay(ally)).toBeHidden();
      await declineCoordinatedChoice(sponsor);
-    }
+    }else await sponsor.evaluate(id=>playHandCard(g.heroHand.find(card=>card.id===id)),cardId);
     await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toBeVisible();
     await expect(coordinatedOverlay(sponsor)).toBeHidden();
     await acceptCoordinatedAttack(ally);
@@ -4652,23 +4639,16 @@ test('Two clients: EQ114 caps allied Coordinated Strike and preserves Heroic Cha
   expect(await read(ally)).toEqual(cap);
 
   const prompts=[];
-  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{
-   const message=dialog.message();prompts.push(message);
-   if(dialog.type()==='confirm'&&message.includes('choose Lyra for the charge?'))return dialog.accept();
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   const line=message.split('\n').find(line=>line.includes('Enemy rules road 1'));
-   const index=line?.match(/^\s*(\d+)[.)]/)?.[1];
-   return index?dialog.accept(index):dialog.dismiss();
-  });
-  await play(charge);
+  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  await actor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  await selectHeroicCharge(actor,['Lyra']);
   await declineCoordinatedChoice(actor);
   for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>ascHeroicCharge1061.current(g))).toBeNull();
   await expect(coordinatedOverlay(ally)).toBeHidden();
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({shots:2,turn:cap.turn,
    aldric:0,lyra:0,aldricLocation:{x:1,y:0},lyraLocation:{x:1,y:0},lyraInspired:true,
    goblin:cap.goblin,wolf:40,discarded:[veteransResolve,physicalStrike,heroicCharge]});
-  expect(prompts.some(message=>/choose Lyra for the charge/i.test(message))).toBe(true);
-  expect(prompts.some(message=>/choose one other Hero for the immediate basic Attack|Lyra may immediately make a basic Attack/i.test(message))).toBe(false);
+  expect(prompts).toEqual([]);
   const proofs=await actor.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data.enemyEvents1074||[])
    .filter(event=>['H001-013','H001-020'].includes(event.attack?.grant?.cardId))
    .map(({attack})=>({hero:attack.attackerId,id:attack.grant.cardId,uid:attack.grant.cardUid,resolution:attack.grant.resolutionId})));
@@ -7428,10 +7408,6 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
   actor.on('dialog',dialog=>{
    const message=dialog.message();
    dialogs.push(message);
-   if(dialog.type()==='prompt'){
-    const line=message.split('\n').find(row=>row.includes('Enemy rules road 1'));
-    return dialog.accept(line?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
-   }
    if(dialog.type()==='confirm'&&/Reckless Assault/.test(message))return dialog.accept();
    return dialog.dismiss();
   });
@@ -7448,6 +7424,7 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
   const expected={health:11,allyHealth:before.allyHealth,aldric:{x:1,y:0},lyra:before.lyra,actions:before.actions-card.cost,
    allyActions:before.allyActions,enemyHp:before.enemyHp-unmodified-2,used:[card.uid]};
   await actor.locator('#hand').getByRole('button',{name:/^Heroic Charge/}).click();
+  await selectHeroicCharge(actor,[]);
   await acceptCoordinatedAttack(actor);
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
   expect(dialogs.filter(message=>message.includes('Reckless Assault'))).toHaveLength(1);

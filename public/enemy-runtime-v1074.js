@@ -3408,22 +3408,53 @@ function timeStopOfferFor1061(hero){
  const game=G(),offer=game?.runicTimeStopOffer1061;
  return online()&&hero==='Vaelis'&&mpRole===hero&&game?.phase==='Hero Phase'&&offer?.round===game.round?offer:null;
 }
-let wardPlacementPending=false;
+let entryCardChoice1061=null;
+function beginEntryCardChoice1061(game,hero,card){
+ if(entryCardChoice1061||!game||!card?.uid||!window.ascGameChoice)return null;
+ const round=game.round,scope=W.scope(game),origin=W.key(S.position(game,hero)),turn=S.activationToken(game,hero);
+ const mode=mpMode,room=mpRoom,remote=boundObjectiveRoom();
+ const body=S.body(game,hero),actions=body?.actions,attackOnly=body?.attackOnlyActions;
+ const current=()=>{
+  const owner=S.body(game,hero);
+  return G()===game&&game.phase==='Hero Phase'&&game.round===round&&W.scope(game)===scope&&!game.campaign?.downtime&&!game.campaign?.campaignEnded&&
+   controlledHero()===hero&&mpMode===mode&&mpRoom===room&&!game.passedHeroes32521?.[hero]&&num(owner?.hp)>0&&!S.actionError(owner)&&
+   owner.actions===actions&&owner.attackOnlyActions===attackOnly&&W.key(S.position(game,hero))===origin&&S.activationToken(game,hero)===turn&&
+   !window.busy()&&cardHand(hero).some(held=>held.uid===card.uid&&held.id===card.id)&&
+   (!remote||online()&&mpJoinReady&&window.ascRoomTurn33618?.canTakeNormalAction(hero)===true);
+ };
+ if(!current())return null;
+ const controller=new AbortController();
+ entryCardChoice1061=controller;
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ return {current,signal:controller.signal,release(){
+  clearInterval(monitor);controller.abort();
+  if(entryCardChoice1061===controller)entryCardChoice1061=null;
+ }};
+}
 async function playArcaneWard1061(card){
  const rules=window.ascArcaneWard1061,game=G(),hero=rules.hero;
- if(wardPlacementPending||busy())return false;
- const locations=rules.locations(game);
- if(!locations.length)return false;
- const choice=prompt('Arcane Ward: choose a revealed Location\n'+locations.map((location,index)=>`${index+1}. ${location.name}`).join('\n'));
- const tile=locations[Number(choice)-1];
- if(!tile||G()!==game)return false;
- const offer=timeStopOfferFor1061(hero);
- const free=offer?{offerId:offer.id,cardId:card.id,cardUid:card.uid}:null;
- const localTimeStop=!boundObjectiveRoom()&&window.isTimeStopFreeCard32525?.(card)===true;
- wardPlacementPending=true;
- try{return await window.ascMechanics33621.command(rules.op,{tileKey:tile.key,cardUid:card.uid,
-  ...(free?{runicTimeStop1061:free}:{}),...(localTimeStop?{localTimeStop:true}:{})},hero)}
- finally{wardPlacementPending=false;render()}
+ const inquiry=beginEntryCardChoice1061(game,hero,card);
+ if(!inquiry)return false;
+ try{
+  const locations=rules.locations(game);
+  if(!locations.length)return false;
+  const tiles=new Map(locations.map(({key})=>[key,game.tiles[key]]));
+  const offer=timeStopOfferFor1061(hero);
+  const free=offer?{offerId:offer.id,cardId:card.id,cardUid:card.uid}:null;
+  // The solo Time Stop wrapper lends this exact card before its synchronous caller returns.
+  const localTimeStop=!boundObjectiveRoom()&&window.isTimeStopFreeCard32525?.(card)===true;
+  const timeStop=localTimeStop?game.timeStop32525:null;
+  const cost=free||localTimeStop?0:rules.actionCost(game);
+  const tileKey=await window.ascGameChoice.choose({title:'Arcane Ward',
+   message:`Choose a revealed Location · ${cost} Action${cost===1?'':'s'}.`,
+   options:locations.map(location=>({id:location.key,label:location.name})),signal:inquiry.signal});
+  if(!tileKey||!inquiry.current()||!tiles.has(tileKey)||tiles.get(tileKey)!==game.tiles[tileKey]||
+     !rules.locations(game).some(location=>location.key===tileKey)||timeStopOfferFor1061(hero)?.id!==offer?.id||
+     localTimeStop&&(game.timeStop32525!==timeStop||timeStop?.round!==game.round)||
+     !free&&!localTimeStop&&rules.actionCost(game)!==cost)return false;
+  return await window.ascMechanics33621.command(rules.op,{tileKey,cardUid:card.uid,
+   ...(free?{runicTimeStop1061:free}:{}),...(localTimeStop?{localTimeStop:true}:{})},hero);
+ }finally{inquiry.release();render()}
 }
 function timeStopFreeCard1061(hero,card){
  return timeStopPlay1061?.game===G()&&timeStopPlay1061?.cardUid===card?.uid&&hero==='Vaelis';
@@ -4152,31 +4183,52 @@ function syncCoordinatedStrike1061(){
  });
 }
 async function playHeroicCharge1061(card){
- const game=G();
- if(game.phase!=='Hero Phase'||controlledHero()!=='Aldric'||window.busy()||num(game.actions)-num(game.attackOnlyActions)<Charge.cost(game))return;
- if(boundObjectiveRoom()&&!online()){log('Reconnect to play Heroic Charge.');return}
- const destinations=Charge.destinations(game);
- if(!destinations.length){log('Heroic Charge needs an open connected Location.');return}
- const choice=Number(prompt('Heroic Charge: choose a connected Location\n'+
-  destinations.map((edge,index)=>`${index+1}. ${game.tiles[edge.key].name}`).join('\n')))-1;
- const destination=destinations[choice]?.key;
- if(!destination)return;
- const allies=[];
- for(const ally of Charge.alliesAtOrigin(game)){
-  if(allies.length===2)break;
-  if(confirm(`Heroic Charge: choose ${ally} for the charge?`))allies.push(ally);
- }
- const request={cardUid:card.uid,allies,destination,sourceHash1074:C.source.sha256};
- if(online())return ascMechanics33621.command(Charge.op,request,'Aldric');
- const entry=(movers,_from,to)=>{
-  const [x,y]=to.split(',').map(Number),tile=game.tiles[to];
-  window.ascHealingSummonsRules33627.entryPassives(game,movers,to,{}, {log},'Aldric');
-  for(const hero of movers)triggerFirstVisitIfEligible(tile,x,y,hero);
- };
- const result=Charge.start(game,'Aldric',{...request,id:crypto.randomUUID()},{turnHero:'Aldric',entry,log});
- if(result.error){log(result.error);return result}
- render();mpScheduleState();
- return result;
+ const game=G(),hero=Charge.hero;
+ if(boundObjectiveRoom()&&!online()){log('Reconnect to play Heroic Charge.');return false}
+ const inquiry=beginEntryCardChoice1061(game,hero,card);
+ if(!inquiry)return false;
+ try{
+  const price=Charge.cost(game);
+  if(num(game.actions)-num(game.attackOnlyActions)<price)return false;
+  const destinations=Charge.destinations(game);
+  if(!destinations.length){log('Heroic Charge needs an open connected Location.');return false}
+  const tiles=new Map(destinations.map(({key})=>[key,game.tiles[key]]));
+  const destination=await window.ascGameChoice.choose({title:'Heroic Charge: Choose a destination',
+   message:'Choose an open connected Location.',signal:inquiry.signal,
+   options:destinations.map(({key})=>({id:key,label:game.tiles[key].name||game.tiles[key].id}))});
+  const current=()=>inquiry.current()&&Charge.cost(game)===price&&tiles.get(destination)===game.tiles[destination]&&
+   Charge.destinations(game).some(edge=>edge.key===destination);
+  if(!destination||!current())return false;
+  const allies=[];
+  const available=()=>Charge.alliesAtOrigin(game).filter(ally=>!allies.includes(ally));
+  while(allies.length<2){
+   const candidates=available();
+   if(!candidates.length)break;
+   const selection=await window.ascGameChoice.choose({title:'Heroic Charge: Choose allies',
+    message:allies.length?`${heroDisplayName(allies[0])} will charge with Aldric. You may add one ally.`:'You may bring up to two allied Heroes.',
+    options:[...candidates.map(ally=>({id:ally,label:heroDisplayName(ally)})),
+     {id:'continue',label:allies.length?'Charge with selected allies':'Charge without allies'}],signal:inquiry.signal});
+   if(!selection||!current())return false;
+   if(selection==='continue')break;
+   if(!candidates.includes(selection)||!available().includes(selection))return false;
+   allies.push(selection);
+  }
+  if(!current())return false;
+  // Entry passives keep the established party order after both selections.
+  const movers=Charge.alliesAtOrigin(game).filter(ally=>allies.includes(ally));
+  if(movers.length!==allies.length)return false;
+  const request={cardUid:card.uid,allies:movers,destination,sourceHash1074:C.source.sha256};
+  if(online())return await ascMechanics33621.command(Charge.op,request,hero);
+  const entry=(movers,_from,to)=>{
+   const [x,y]=to.split(',').map(Number),tile=game.tiles[to];
+   window.ascHealingSummonsRules33627.entryPassives(game,movers,to,{}, {log},hero);
+   for(const mover of movers)triggerFirstVisitIfEligible(tile,x,y,mover);
+  };
+  const result=Charge.start(game,hero,{...request,id:crypto.randomUUID()},{turnHero:hero,entry,log});
+  if(result.error){log(result.error);return result}
+  render();mpScheduleState();
+  return result;
+ }finally{inquiry.release()}
 }
 function heroicChargeAttack1061(record,enemy){
  const prior=heroicChargeBasicActor;
