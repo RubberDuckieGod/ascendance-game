@@ -9341,7 +9341,8 @@ wss.on('connection',ws=>{
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
-   const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&!!healingSummons33627.CARDS[cmd.cardId]?.benefit;
+   const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&typeof cmd.cardId==='string'&&
+    !!healingSummons33627.CARDS[cmd.cardId]?.benefit;
    const chooseMoveBenefit=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0]?.type==='moveCardBenefit';
    const finishFinale1061=continueFinale1061&&cmd.tileKey===null;
    const rallyingPresence=cmd.op==='RALLYING_PRESENCE';

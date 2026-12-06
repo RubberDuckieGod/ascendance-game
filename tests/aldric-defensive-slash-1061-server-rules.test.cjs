@@ -262,6 +262,7 @@ for(const [hero,id,name,prefix,mode] of [
  refused(await play(b,'borrowed',{hero}),'MECHANICS_COMMAND');
  refused(await play(a,'hidden',{tileKey:'0,1'}),'MECHANICS_COMMAND');
  refused(await play(a,'fake',{cardUid:'other-copy'}),'MECHANICS_COMMAND');
+ refused(await play(a,'malformed-card',{cardId:{toString:null}}),'MECHANICS_COMMAND');
  fs.mkdirSync(file+'.tmp');
  assert.match(refused(await play(a,'physical-move'),'MECHANICS_COMMAND'),/could not be saved/);
  fs.rmdirSync(file+'.tmp');

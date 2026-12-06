@@ -1106,7 +1106,8 @@ function miraAttackPlan(g,h,receipt,ref){
 }
 function playCard(g,h,args={},context={}){
  if(args?.cardId==='H001-018')return playVeteransResolve(g,h,args,context);
- if(Object.hasOwn(MOVE_BENEFIT_CARDS,args?.cardId))return playMoveCardBenefit(g,h,args,context);
+ if(typeof args?.cardId==='string'&&Object.hasOwn(MOVE_BENEFIT_CARDS,args.cardId))
+  return playMoveCardBenefit(g,h,args,context);
  const plan=preview(g,h,args);if(plan.error)return plan;
  context={...context,actor:h,enemyEntries1074:[]};
  const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
