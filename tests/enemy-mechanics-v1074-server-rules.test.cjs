@@ -9747,6 +9747,77 @@ function forcedPacket(g,to='1,0'){
  const event={kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:'FORCED-EVENT-'+(++eventSerial),attackerId:'Lyra',fromKey:q.key,toKey:to,beforeState:copy(en.enemyState1074||{}),allowed:!!permit.allowed};
  return {event,changes:permit.allowed?[{enemyId:en.roomEnemyId3301,toTileKey:to}]:[]};
 }
+
+test('EQ138 Close Guard commits actual Enemy entry and its one same-Round defense through rejoin',async()=>{
+ const {a,b,name}=await room('E001',{owner:'Lyra',peer:'Aldric',setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped.Aldric.Armor='EQ138';g.lyra.x=2;
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[en];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),enemy=one(before),uid=W.uid(before,enemy),field=W.closeGuardField;
+ const snapshot=g=>({round:g.round,key:W.find(g,uid).key,hp:g.hp,receipt:g[field]});
+ const {event,changes}=forcedPacket(before,'0,0');
+ const command={id:'EQ138-CANONICAL-FORCED-ENTRY',changes,enemyEvents1074:[event]};
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';
+
+ fs.mkdirSync(blocker);
+ try {
+  const rejected=await a.rpc('COMBAT_COMMAND','',command);
+  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(rejected.data.reason,/Brigandine Vest Close Guard could not be saved/);
+  assert.deepEqual(snapshot(await read(b)),snapshot(before));
+ } finally {fs.rmdirSync(blocker)}
+
+ const acknowledged=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(acknowledged.type,'COMBAT_COMMAND_ACK',acknowledged.data.reason);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+ const armed=await read(b),attacker=W.find(armed,uid).en;
+ assert.equal(W.find(armed,uid).key,'0,0');
+ assert.equal(W.closeGuardArmor(armed,'Aldric',attacker),1);
+ assert.equal(W.closeGuardArmor(armed,'Lyra',attacker),0);
+ assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),snapshot(armed));
+
+ const credential=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.close();await closed;
+ const wearer=await connect(name,'Aldric');
+ await wearer.wait(wearer.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(snapshot(await read(wearer)),snapshot(armed));
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await wearer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await wearer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),g=state.game,foe=W.find(g,uid).en;
+ W.activationStart(g,foe);
+ const die=5,recklessAssault=1,aldricBaseArmor=3,brigandineArmor=2;
+ const damage=die+foe.attack+recklessAssault-aldricBaseArmor-brigandineArmor-W.closeGuardArmor(g,'Aldric',foe);
+ assert.equal(damage,2);
+ assert.equal(W.spendCloseGuard(g,'Aldric',foe),true);
+ assert.equal(S.heroDamage(g,'Aldric',damage,{isAttack:true}),2);
+ W.activationEnd(g,foe);
+ Object.assign(g,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:'Lyra',turnHero:null});
+ delete g.roomAuthority3300;
+ const finish=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+
+ fs.mkdirSync(blocker);
+ try {
+  const rejected=await finish();
+  assert.equal(rejected.type,'ROUND_RESOLVE_REJECTED');
+  assert.match(rejected.data.reason,/Brigandine Vest Close Guard could not be saved/);
+  assert.deepEqual(snapshot(await read(wearer)),snapshot(armed));
+ } finally {fs.rmdirSync(blocker)}
+
+ const settled=await finish();
+ assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
+ const saved=await read(wearer);
+ assert.equal(saved.hp,armed.hp-damage);
+ assert.deepEqual(Object.values(saved[field].byHero.Aldric),[{enemy:uid,round:1,spent:true}]);
+ assert.equal(W.closeGuardArmor(saved,'Aldric',W.find(saved,uid).en),0);
+ assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),snapshot(saved));
+});
+
 test('room Caltrops reject foreign use, commit one physical copy, and resolve lethal forced entry once',{timeout:20000},async()=>{
  const {a,b}=await room('E001',{enemy:{hp:1,max:8,armor:99},setup(g){
   g.lyra.x=1;g.inventory.Lyra=[{key:'loot:LT021',id:'LT021',kind:'loot',qty:'2'}];g.lootDiscard=[];
