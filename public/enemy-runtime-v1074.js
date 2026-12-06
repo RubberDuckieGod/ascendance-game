@@ -248,6 +248,10 @@ function playRoomMordrenSpell1061(card,dispatch){
  return false;
 }
 const twinfangPrimaries1061=new WeakMap();
+function twinfangPrimaryHit1061(hero,enemy){
+ const game=G(),hit=twinfangPrimaries1061.get(enemy);
+ return !!hit&&hit.game===game&&hit.frame===heroAttack&&hit.hero===hero&&hit.copy===window.ascTwinfangFlurry1061.copyId(game,hero);
+}
 function withEtchedEquipmentAttack(h,label,en,previous,resolve,namedBasic=false){
  const gg=G(),rules=globalThis.ascEnemyHeroAttack1074,spec=rules?.etchedEquipmentAttack(label);
  const q=gg&&W.find(gg,en);
@@ -950,7 +954,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   if(splashes?.includes(true)&&!online()&&en.hp>0)window.q001AfterEnemyDefeat?.();
  }
  const primaryTwinfang=heroAttack?.twinfangBasic1061&&event.isAttack===true&&event.attackerKind==='hero'&&
-  !event.grant&&!event.equipmentRider1061&&!event.twinfangStrike1061&&result.damage>0&&!result.defeated;
+  !event.grant&&!event.equipmentRider1061&&!event.twinfangStrike1061&&!result.error&&!result.defeated;
  delete event.twinfangBasic1061;
  if(primaryTwinfang){
   const copy=globalThis.ascTwinfangFlurry1061?.copyId(gg,event.attackerId);
@@ -6255,7 +6259,7 @@ window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
 window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;
 window.ascEnemyRuntime1074.roomWolfPackDefeat1061=roomWolfPackDefeat1061;
-Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
+Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,twinfangPrimaryHit1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
 Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicDragonStrikeDecision1061});
 Object.assign(window.ascEnemyRuntime1074,{basicRecklessAssaultPlan1061,stageBasicRecklessAssault1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();

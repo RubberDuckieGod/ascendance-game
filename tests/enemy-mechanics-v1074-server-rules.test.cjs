@@ -23017,10 +23017,10 @@ test('EQ094 reduces only typed preventable Fire and honors old Ancient Scales sa
  assert.equal(S.ancientScalesReady1061(g,'Lyra'),false);
 });
 
-for(const route of ['plain paid pair','etched paid pair','declined Twin Strike','second hit deals zero','forged pair'])test(`EQ041 room Flurry requires the same real paid pair (${route})`,async t=>{
+for(const route of ['plain paid pair','etched paid pair','declined Twin Strike','Ethereal Form prevents the first Basic hit','second hit deals zero','forged pair'])test(`EQ041 room Flurry requires the same real paid pair (${route})`,async t=>{
  const rule=require('../public/twinfang-flurry-1061.js'),hero='Lyra';
- const etched=route==='etched paid pair',max=etched?7:5;
- const {a,b,name}=await room('E001',{enemy:{hp:max,max,armor:0},setup(game){
+ const etched=route==='etched paid pair',prevented=route==='Ethereal Form prevents the first Basic hit',max=etched?7:prevented?2:5;
+ const {a,b,name}=await room(prevented?'E031':'E001',{enemy:{hp:max,max,armor:0},setup(game){
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   game.equipped[hero].Weapon='EQ041';
   if(etched){
@@ -23057,6 +23057,10 @@ for(const route of ['plain paid pair','etched paid pair','declined Twin Strike',
  const first=damagePacket(before,3,{attackerId:hero,attackerKind:'hero',melee:true,ranged:false,weaponAttack:true,
   ...(etching?{etchedWeapon1061:etching}:{})
  },enemyId);
+ if(prevented){
+  assert.equal(first.event.afterDamage,0);
+  assert.equal(one(first.trial).enemyState1074.receipts.EtherealForm,String(first.trial.round));
+ }
  const second=damagePacket(first.trial,route==='second hit deals zero'?0:2,{
   attackerId:hero,attackerKind:'hero',melee:true,ranged:false,weaponAttack:true,equipmentCard1061:'BASIC-EQ',
   ...(etching?{etchedWeapon1061:{...etching,equipmentAttack:{label:'Twin Strike',priorEventId:first.eventId}}}:{}),
@@ -23073,7 +23077,7 @@ for(const route of ['plain paid pair','etched paid pair','declined Twin Strike',
  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
  const ready=(await b.canonical()).data.game;
  assert.equal(ready.lyra.actions,0);
- if(!['plain paid pair','etched paid pair'].includes(route)){
+ if(!['plain paid pair','etched paid pair'].includes(route)&&!prevented){
   assert.equal(one(ready).hp,2);
   assert.equal(rule.offer(ready,hero),null);
   if(route==='second hit deals zero')assert.equal(ready.enemyRules1074[rule.field][hero].secondEventId,second.eventId);

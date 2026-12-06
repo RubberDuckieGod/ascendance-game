@@ -74,3 +74,34 @@ for(const change of ['decline','copy changes','target becomes Hidden'])test(`EQ0
  assert.deepEqual([view.enemy.hp,view.other.hp,view.state.actions],[12,12,2]);
  assert.deepEqual(view.confirmation,[]);
 });
+
+test('EQ041 Basic offers a zero-Damage first hit only from the exact current attack frame',()=>{
+ const runtime=readFileSync(require.resolve('../public/enemy-runtime-v1074.js'),'utf8');
+ const receiptStart=runtime.indexOf('function twinfangPrimaryHit1061(');
+ const receiptEnd=runtime.indexOf('function withEtchedEquipmentAttack(',receiptStart);
+ const branchStart=source.indexOf(" if(en.hp>0&&globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ041')");
+ const branchEnd=source.indexOf(" if(damage>0&&eq(h,'EQ048')",branchStart);
+ assert.ok(receiptStart>=0&&receiptEnd>receiptStart&&branchStart>=0&&branchEnd>branchStart);
+ const game={},hero='Aldric',frame={},enemy={hp:5},other={hp:5},weapon='actual-twinfang-copy';
+ const named={hero,game},hits=new WeakMap([[enemy,{game,hero,frame,copy:weapon}]]),choices=[];
+ const sandbox={G:()=>game,heroAttack:frame,twinfangPrimaries1061:hits,ascTwinfangFlurry1061:{copyId:()=>weapon},
+  ascStatusRules33627:{wearWeapon:()=>true},equipmentFollowupsInFlight:new Set(),twinStrikeUsed1061:()=>false,
+  basicWeaponFollowUp1061:named,chooseBasicTwinStrike1061:(actor,target,attempt)=>choices.push({actor,target,attempt})};
+ vm.runInNewContext(`${runtime.slice(receiptStart,receiptEnd)}
+  globalThis.window=globalThis;
+  globalThis.ascEnemyRuntime1074={twinfangPrimaryHit1061};
+  globalThis.handleBasic=(h,en,damage)=>{
+   const q={en},c={id:'BASIC'},forBasic=true;
+   ${source.slice(branchStart,branchEnd)}
+  };`,sandbox);
+ sandbox.handleBasic(hero,enemy,0);
+ assert.equal(choices.length,1);
+ assert.equal(choices[0].target.en,enemy);
+ assert.equal(choices[0].attempt,named);
+ sandbox.handleBasic(hero,other,0);
+ sandbox.heroAttack={};
+ sandbox.handleBasic(hero,enemy,0);
+ assert.equal(choices.length,1);
+ sandbox.handleBasic(hero,enemy,2);
+ assert.equal(choices.length,2);
+});

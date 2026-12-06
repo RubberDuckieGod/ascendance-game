@@ -1102,7 +1102,8 @@ test('EQ041 native solo names the exact Twin Strike target and can decline witho
  expect(dialogs).toEqual([]);
 });
 
-for(const online of [false,true])test(`EQ041 native Flurry follows both Basic hits, then settles First Visit in ${online?'hosted':'solo'} play`,async({page})=>{
+for(const [online,prevented] of [[false,false],[true,false],[false,true],[true,true]])test(
+ `EQ041 native Flurry follows both Basic hits, then settles First Visit in ${online?'hosted':'solo'} play${prevented?' after Ethereal Form prevents the first hit':''}`,async({page})=>{
  test.setTimeout(60000);
  const nativeDialogs=[],combat=[];
  await open(page);
@@ -1112,7 +1113,7 @@ for(const online of [false,true])test(`EQ041 native Flurry follows both Basic hi
   const packet=JSON.parse(String(frame.payload));
   if(packet.type==='COMBAT_COMMAND')combat.push(packet.data);
  }));
- const prepared=await page.evaluate(({online,prepare})=>{
+ const prepared=await page.evaluate(({online,prevented,prepare})=>{
   (0,eval)('('+prepare+')')({online,hero:'Aldric'});
   Object.assign(g.equipped.Aldric,{Weapon:'EQ041',Shield:null,Offhand:null});
   g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
@@ -1120,13 +1121,13 @@ for(const online of [false,true])test(`EQ041 native Flurry follows both Basic hi
   const next={...structuredClone(start),id:'L001',name:'Flurry Trail',edges:{W:true},visited:false,enc:false,
    firstVisitUsed:false,firstVisitTriggered:false,revealed:true,revealResolved:true,enemies:[]};
   start.edges={E:true};
-  const hp=Number(activeAttackValue())+2;
-  start.enemies=[{...encounterEnemy320('E001'),name:'Paired Raider',hp,maxHp:hp,armor:0}];
+  const hp=prevented?2:Number(activeAttackValue())+2;
+  start.enemies=[{...encounterEnemy320(prevented?'E031':'E001'),name:'Paired Raider',hp,maxHp:hp,armor:0}];
   g.tiles={'0,0':start,'1,0':next};
   g.actions=3;
   render();
   return serializableGameState();
- },{online,prepare:prepareEtching.toString()});
+ },{online,prevented,prepare:prepareEtching.toString()});
  if(online){
   const room='PAIRED-FLURRY-'+Date.now();
   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:prepared}));
@@ -1139,6 +1140,14 @@ for(const online of [false,true])test(`EQ041 native Flurry follows both Basic hi
  await expect(flurry).toHaveCount(0);
  await page.locator('#attack').click();
  await expect(twin.getByRole('button',{name:'Paired Raider',exact:true})).toBeVisible();
+ if(prevented){
+  const {hp,recordedRound,round}=await page.evaluate(()=>{
+   const target=g.tiles['0,0'].enemies[0];
+   return {hp:target.hp,recordedRound:target.enemyState1074?.receipts?.EtherealForm,round:String(g.round)};
+  });
+  expect(hp).toBe(2);
+  expect(recordedRound).toBe(round);
+ }
  await expect(flurry).toHaveCount(0);
  await twin.getByRole('button',{name:'Paired Raider',exact:true}).click();
  await expect(flurry).toBeEnabled();
@@ -1150,6 +1159,7 @@ for(const online of [false,true])test(`EQ041 native Flurry follows both Basic hi
   expect(paired?.enemyEvents1074).toHaveLength(2);
   const [first,second]=paired.enemyEvents1074;
   expect(second.enemyId).toBe(first.enemyId);
+  if(prevented)expect(first.afterDamage).toBe(0);
   expect(second.attack.twinfangStrike1061).toEqual({priorEventId:first.attack.eventId,weapon:'EQ041'});
  }
  await flurry.click();

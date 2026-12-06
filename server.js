@@ -3512,7 +3512,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(firstTwinfangHit){
    delete twinfangPaid.twinfangBasic1061;
    twinfangFlurry1061.arm(trial,hero,{firstEventId:firstTwinfangHit.eventId,secondEventId:eventId,enemyId:id});
-  }else if(twinfangBasic&&(!attack.equipmentCard1061||attack.equipmentCard1061==='BASIC')&&result.damage>0&&!result.defeated){
+  }else if(twinfangBasic&&(!attack.equipmentCard1061||attack.equipmentCard1061==='BASIC')&&!result.error&&!result.defeated){
    twinfangHits.set(eventId,{eventId,enemyId:id});
   }
   if(ev===missile?.primary&&!missile.secondary)arcaneMissile1061={...missile.claim,primaryEnemyId:id,damage:result.damage,killed:q.enemy.hp===0};
