@@ -516,6 +516,16 @@ for(const expected of earlierTravelSearches)test(
    assert.deepEqual(game.lyraHand.map(card=>card.uid),['we004-search-lyra-card']);
    assert.deepEqual([game.heroDeck,game.lyraDeck],[[],[]]);
   }
+  if(gold!==undefined){
+   const settle=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+   assert.equal(settle.type,'EXPLORATION_COMMAND_ACK',settle.data.reason);
+   assert.equal(read().gold,100+gold);
+   assert.deepEqual(read().encDiscard.map(card=>card.id),[encounter]);
+   const exhausted=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[expected.id]});
+   assert.equal(exhausted.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(exhausted.data.reason,/limit/i);
+   assert.equal(read().actions,2);
+  }
   if(guarded!==undefined){
    assert.deepEqual(searchResult.scatteredBones1061,guarded?['Aldric','Lyra']:undefined);
    assert.equal(statusRules.has(game,'Guarded'),guarded);
