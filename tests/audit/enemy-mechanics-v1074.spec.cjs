@@ -4358,16 +4358,21 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E027 cannot
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E011 actual damage suppresses later defensive Reactions until the Hero next activates`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},cards:{Lyra:['Evasive Maneuver']},enemies:[{id:'E011'},{id:'E001'}]},multi),prompts=[];
  try{
-  for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{if(dialog.type()==='prompt')prompts.push(dialog.message());return dialog.dismiss()})}
-  await finishRound(room);
-  const first=prompts.filter(message=>message.includes('Available Reactions'));
-  expect(first).toHaveLength(1);expect(first[0]).toContain('Goblin Saboteur');expect(first[0]).toContain('Evasive Maneuver');
+  const [lyra]=room.pages;
+  const declineEvasive=async()=>{
+   const choice=multi?lyra.locator('#reactionOverlay'):lyra.getByRole('dialog',{name:'Evasive Maneuver',exact:true});
+   await expect(choice).toContainText('Goblin Saboteur');
+   prompts.push(await choice.innerText());
+   const decline=multi?choice.locator('#declineReaction'):choice.getByRole('button',{name:'Decline Reaction',exact:true});
+   await decline.click();
+  };
+  await Promise.all([finishRound(room),declineEvasive()]);
   for(const page of room.pages){expect(await page.evaluate(()=>g.lyra.hp)).toBeLessThan(70);expect(await page.evaluate(()=>g.lyraHand.some(card=>card.name==='Evasive Maneuver'))).toBe(true)}
   // Declining the first offered reaction leaves the exact same card available;
   // the later Raider attack has no offer because Dirty Tricks is now active.
-  const at=prompts.length;await finishRound(room);
-  const next=prompts.slice(at).filter(message=>message.includes('Available Reactions'));
-  expect(next).toHaveLength(1);expect(next[0]).toContain('Goblin Saboteur');expect(next[0]).toContain('Evasive Maneuver');
+  await Promise.all([finishRound(room),declineEvasive()]);
+  expect(prompts).toHaveLength(2);
+  expect(prompts.every(offer=>offer.includes('Evasive Maneuver'))).toBe(true);
   await info.attach('actual-reaction-offers',{body:JSON.stringify(prompts,null,2),contentType:'application/json'});
   await evidence(info,room,[{enemy:'E011',clauses:['a real defensive Reaction is offered before Dirty Tricks','actual Attack damage suppresses subsequent defensive Reaction offer','declined card remains in hand','start of next Hero activation expires suppression and permits next phase first reaction']}]);
  }finally{await room.close()}

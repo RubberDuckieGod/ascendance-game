@@ -1281,6 +1281,7 @@ async function resolveAttack(en,target,meta={}){
    }
    else if(target.id==='Lyra'){
     let lr=await lyraDeclaredReactionWindow(en,effectiveEnemyRange,range);
+    if(!lr||G()!==gg)return;
     lyraReaction=lr;
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
