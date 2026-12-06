@@ -259,6 +259,7 @@ for(const online of [false,true])for(const drainFirst of [false,true])test(
     if(peer){
      expect(snapshot(JSON.parse(await fs.readFile(file,'utf8')).state.game)).toEqual(expected);
      await open(owner,true);await join(owner,code,'Mordren');
+     await owner.evaluate(()=>ascRoomTurn33618.claim());
      await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mordren');
     }else{
      const saved=await owner.evaluate(()=>buildSaveFile('Mordren’s Quick Cast'));
