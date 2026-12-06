@@ -9821,7 +9821,7 @@ for(const multi of [false,true])for(const [enemy,ability,label] of [
 ])test(`H006-018 ${multi?'hosted':'solo'} Stand Firm prevents ${label} after an actual ${enemy} charge`,async({browser},info)=>{
  const hero='Seraphine',cardId='H006-018';
  const room=await setup(browser,{quest:'Q004',party:['Aldric',hero],turnActions:{Aldric:3,[hero]:0},
-  heroes:{Aldric:{key:'3,0'}},cards:{[hero]:[cardId,cardId]},
+  heroes:{Aldric:{key:'3,0'}},cards:{[hero]:[cardId,cardId]},deckCards:{[hero]:['H006-001','H006-002','H006-003']},
   tiles:{'1,0':{edges:{W:true,E:false}},'2,0':{edges:{W:false,E:false}},'3,0':{edges:{W:false,E:false}}},
   enemies:[{id:enemy,key:'-2,0'}]},multi);
  const [worker,owner=worker]=room.pages;
@@ -9836,6 +9836,7 @@ for(const multi of [false,true])for(const [enemy,ability,label] of [
   const before=await read(owner);
   expect(before).toMatchObject({position:{x:0,y:0},condition:false,discard:[],enemy:{key:'-2,0'}});
   expect(before.hand).toHaveLength(2);
+  if(!multi)await worker.evaluate(()=>{Math.random=()=>0.6});
   completion=finishRound(room);completion.catch(()=>{});
   const use=owner.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true});
   await expect(use).toBeVisible();
