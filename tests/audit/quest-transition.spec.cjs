@@ -960,14 +960,13 @@ test('Deepdelver Survey Map: solo earns the Map from one paid Cache and reveals 
  await page.evaluate(()=>move(0,-1));
  await page.waitForFunction(()=>g.hero.y===-1);
  await page.waitForFunction(()=>pEnc?.card?.id==='EN049',null,{timeout:5000});
- const chooseRichOre=dialog=>dialog.type()==='prompt'&&dialog.message().includes('Rich Ore Seam')?dialog.accept('1'):dialog.dismiss();
- page.on('dialog',chooseRichOre);
- try{
-  await page.locator('#resolveEnc').click({timeout:5000});
-  await page.waitForFunction(()=>!pEnc,null,{timeout:5000});
- }finally{
-  page.off('dialog',chooseRichOre);
- }
+ const oreReward=page.getByRole('dialog',{name:'Rich Ore Seam',exact:true}).getByRole('button',{name:/^(25|40) Gold$/});
+ await page.locator('#resolveEnc').click({timeout:5000});
+ await expect.poll(async()=>{
+  if(!await page.evaluate(()=>Boolean(pEnc)))return true;
+  if(await oreReward.isVisible())await oreReward.click();
+  return false;
+ }).toBe(true);
  await declineDeepheartVisit(page);
  if(await page.evaluate(()=>g.phase==='Hero Phase'&&heroActionCount('Aldric')===0))
   await page.locator('#pass32521').click({timeout:3000});
