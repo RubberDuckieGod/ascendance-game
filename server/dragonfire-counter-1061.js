@@ -20,8 +20,6 @@ const counters={
 };
 const rule=hero=>Object.hasOwn(counters,hero)?counters[hero]:null;
 const sunhammer=(game,hero)=>World.sunhammerWielder(game,{attackerId:hero});
-const reprisalWeapon=(game,hero)=>World.bloodletterAxe(game,hero)||Apprentice.apprenticeWeapon(game,hero)||
- World.secondaryLightningWeapon(game,hero)||sunhammer(game,hero);
 const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=300;
 const coordinate=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+$/.test(value);
 const points=value=>Number.isSafeInteger(value)&&value>=0;
@@ -54,8 +52,7 @@ function hitFromActivation(game,target,hitId,immediate){
 
 function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncounter}={}){
  const counter=rule(hero);
- if(!counter||counter.direct&&!reprisalWeapon(game,hero)||
-    !identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
+ if(!counter||!identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
   return {error:'A living Hero and the current resolved Enemy Attack are required for this Reaction.'};
  }
  const heavyCrossbow=counter.direct?null:HeroAttack.reloadableCrossbow(game,hero,'EQ054');
@@ -100,17 +97,17 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
   ...(counter.direct&&sunhammer(game,hero)?{sunhammerReprisal1061:true}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(arcaneBallistaCopy?{arcaneBallistaCopy}:{}),
-  ...(game.equipped?.[hero]?.Weapon==='EQ007'?{vampiricCounterRequired:true}:{}),
+  ...(!counter.direct&&game.equipped?.[hero]?.Weapon==='EQ007'?{vampiricCounterRequired:true}:{}),
   ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{})}};
 }
 
-function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning}={}){
+function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning,priorSteelDamage=[]}={}){
  if(!approved||approved.scope!==World.phaseToken(game))return {error:'This Reaction offer has expired.'};
  const current=offer(game,approved);
  if(current.error)return current;
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
- if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning});
+ if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning,priorSteelDamage});
  const ballistaCopy=current.arcaneBallistaCopy,damageType=ballistaCopy?'Force':HeroAttack.basicDamageType(game,hero);
  if(!strike||!ballistaCopy&&strike.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||
     !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!==damageType.toLowerCase()){
@@ -239,7 +236,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
 }
 
-function directDamage(game,approved,strike,{withRules,onLightning}){
+function directDamage(game,approved,strike,{withRules,onLightning,priorSteelDamage}){
  const {hero,enemyId,hit,immediate}=approved;
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,enemyConditions,attack}=strike||{};
  const trial=structuredClone(game),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
@@ -253,7 +250,7 @@ function directDamage(game,approved,strike,{withRules,onLightning}){
  const wearer=Status.body(trial,hero);
  wearer.hp=hit.heroHpAfter;
  wearer.conditions=structuredClone(heroConditions);
- if(Status.actionError(wearer,{duringTurn:false})||!reprisalWeapon(trial,hero))
+ if(Status.actionError(wearer,{duringTurn:false}))
   return {error:'Malachar must still be able to use the approved Static Reprisal.'};
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
@@ -265,13 +262,16 @@ function directDamage(game,approved,strike,{withRules,onLightning}){
  }
  const frame={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:attack.eventId};
  const priorImpact=trial.enemyRules1074?.receipts?.radiantImpact1061?.[hero];
- const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,rules)));
+ for(const use of priorSteelDamage)World.rememberSteelDamage(trial,use);
+ const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>
+  withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{...rules,sunderingBlow:true})));
  if(wound.error)return wound;
  if(wound.result.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'Static Reprisal must include the attacker’s actual defenses.'};
  if(onLightning&&afterDamage>0)onLightning(trial,enemy,afterDamage);
  const impact=trial.enemyRules1074?.receipts?.radiantImpact1061?.[hero];
  return {hero,enemyId,baseHp:enemyHpAfter,afterHp:enemyHpAfter,damage:afterDamage,
   ...(approved.sunhammerReprisal1061&&impact&&impact!==priorImpact?{radiantImpact1061:{scope:World.scope(trial),...impact}}:{}),
+  ...(wound.result.sunderingBlow?{sunderingBlow:wound.result.sunderingBlow}:{}),
   ...(wound.proof?{deepWounds:wound.proof}:{})};
 }
 

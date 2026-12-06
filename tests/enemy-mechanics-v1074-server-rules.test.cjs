@@ -16034,3 +16034,110 @@ test('H014-017 Grasping Dead saves the exact paid status and respects a separate
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(snapshots((await resumed.canonical()).data.game),after);
 });
+
+for(const killedByBarrier of [false,true])test(`EQ015 paid Static Reprisal follows ${killedByBarrier?'a lethal':'a surviving'} Arcane Barrier retaliation`,async()=>{
+ const hero='Malachar',caster='Vaelis',field=W.steelBattleAxeField,Barrier=require('../public/arcane-barrier-1061.js');
+ const card={id:'H011-018',uid:'eq015-paid-reprisal-card',name:'Static Reprisal',cost:1,speed:'Reaction'};
+ const ward={id:Barrier.cardId,uid:'eq015-paid-reprisal-barrier',name:'Arcane Barrier',cost:1,speed:'Reaction'};
+ const token='eq015-paid-reprisal-encounter',fullHp=killedByBarrier?1:6;
+ const {a,b,name}=await room('E001',{owner:caster,peer:hero,enemy:{hp:fullHp,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[caster,hero];g.activeHero=caster;g.tiles['0,0'].traits=['Arcane'];
+  g.heroRuntimeStates={[caster]:{hp:10,maxHp:10,x:0,y:0,actions:1,conditions:[],deck:[],hand:[ward],discard:[]},
+   [hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[caster]={Weapon:null,Accessory:[]};g.inventory[caster]=[];
+  g.equipped[hero]={Weapon:'EQ015',Accessory:[]};g.inventory[hero]=[];
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const hitId=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`;
+ const base={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId};
+ const barrier=(id,witness)=>a.send('ENEMY_CHOICE_REQUEST1074',{...base,id,targetId:caster,arcaneBarrier1061:witness});
+ const wardChoice='PAID-REPRISAL-PREVIOUS-BARRIER';
+ const offered=barrier(wardChoice,{stage:'offer',cardUid:ward.uid,enemyId,enemyKey:'0,0',defender:hero,hitId});
+ await a.wait(offered,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===wardChoice);
+ const wardResponse=a.send('ENEMY_CHOICE_RESPONSE1074',{id:wardChoice,optionId:'barrier'});
+ await a.wait(wardResponse,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===wardChoice);
+ const wardProof=(await a.wait(barrier('PAID-REPRISAL-BARRIER-SETTLE',{
+  stage:'settle',choiceId:wardChoice,hitId,resolved:true,enemyHp:fullHp,heroHp:10,
+ }),m=>m.data?.id==='PAID-REPRISAL-BARRIER-SETTLE')).data.arcaneBarrier1061;
+ assert.equal(wardProof.retaliation.hpAfter,fullHp-1);
+ const choose=(id,details,sourceUid=enemyId)=>a.send('ENEMY_CHOICE_REQUEST1074',{...base,id,sourceUid,targetId:hero,
+  postDamageCounter1061:{cardUid:card.uid,hitId,...details}});
+ const reply=(id,details,sourceUid)=>a.wait(choose(id,details,sourceUid),m=>m.data?.id===id);
+ const hit={heroHpBefore:8,heroHpAfter:7,heroKey:'0,0',enemyKey:'0,0',attackResolved:true};
+ const offer={stage:'offer',hit};
+ assert.equal((await reply('REPRISAL-ZERO-INCOMING',{...offer,hit:{...hit,heroHpAfter:8}})).data.optionId,'decline');
+ assert.equal((await reply('REPRISAL-LETHAL-INCOMING',{...offer,hit:{...hit,heroHpAfter:0}})).data.optionId,'decline');
+ if(killedByBarrier){
+  assert.equal((await reply('REPRISAL-SOURCE-ALREADY-DEFEATED',offer)).data.optionId,'decline');
+  assert.equal((await b.canonical()).data.game.heroRuntimeStates[hero].hand[0].uid,card.uid);
+  return;
+ }
+ assert.equal((await reply('REPRISAL-WRONG-ATTACKER',offer,'not-the-attacker')).data.optionId,'decline');
+ const choice='REPRISAL-OWNER-CHOICE',ownerAt=b.messages.length,choiceAt=choose(choice,offer);
+ const asked=(await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choice)).data;
+ assert.equal(asked.hero,hero);assert.equal(asked.options[0].label,'Use Static Reprisal (1 Action)');
+ const answer={id:choice,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choice);
+ b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+ await a.wait(choiceAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choice);
+ game.phase='World Phase';
+ W.activationStart(game,enemy);
+ const unit=game.heroRuntimeStates[hero],actor=game.heroRuntimeStates[caster];
+ S.heroDamage(game,hero,1);assert.equal(unit.hp,7);
+ actor.discard.push(actor.hand.shift());actor.actions--;
+ game[Barrier.proofField]={[wardChoice]:wardProof};
+ enemy.hp=wardProof.retaliation.hpAfter;
+ const frame={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:'actual-paid-reprisal'};
+ const strike={enemyId,enemyHpBefore:enemy.hp,enemyHpAfter:enemy.hp-2,incoming:2,afterDamage:2,
+  beforeState:copy(enemy.enemyState1074),heroConditions:copy(unit.conditions),enemyConditions:copy(enemy.conditions),attack:frame};
+ const settle=(id,witness)=>reply(id,{stage:'settle',strike:witness});
+ assert.match((await settle('REPRISAL-MISSING-DELIVERY',null)).data.reason,/direct Lightning damage receipt/);
+ assert.match((await settle('REPRISAL-IGNORES-BARRIER',{...strike,enemyHpBefore:fullHp,enemyHpAfter:fullHp-2})).data.reason,/approved Arcane Barrier retaliation/);
+ assert.match((await settle('REPRISAL-SWAPPED-SOURCE',{...strike,enemyId:'wrong-enemy'})).data.reason,/original attacker/);
+ const result=await settle('REPRISAL-REAL-DAMAGE',strike);
+ assert.equal(result.type,'ENEMY_CHOICE_RESULT1074',result.data.reason);
+ assert.equal(result.data.damage,2);
+ const encounter=require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,enemy);
+ assert.deepEqual(result.data.sunderingBlow,{hero,enemyId,eventId:frame.eventId,applied:true,encounter});
+ assert.deepEqual((await settle('REPRISAL-SAME-DELIVERY',strike)).data.sunderingBlow,result.data.sunderingBlow);
+ assert.match((await settle('REPRISAL-CHANGED-DELIVERY',{...strike,incoming:3})).data.reason,/already settled/);
+ assert.equal((await reply('REPRISAL-REPEAT-OFFER',offer)).data.optionId,'decline');
+ unit.discard.push(unit.hand.shift());unit.actions--;
+ assert.equal(W.damageEnemy(game,enemy,2,frame).damage,2);
+ W.rememberSteelDamage(game,result.data);
+ const expected=copy(game[field]);
+ W.activationEnd(game,enemy);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ unit.hand.push(unit.discard.pop());assert.match((await commit()).data.reason,/discard the approved counterattack Reaction/);
+ unit.discard.push(unit.hand.pop());
+ delete game[field];assert.match((await commit()).data.reason,/paid Static Reprisal Sundering Blow/);
+ game[field]=expected;
+ enemy.hp++;assert.match((await commit()).data.reason,/approved Static Reprisal damage/);
+ enemy.hp--;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Static Reprisal could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(one(rolledBack).hp,fullHp);
+ assert.equal(rolledBack[field],undefined);
+ assert.equal(rolledBack.heroRuntimeStates[hero].hand[0].uid,card.uid);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.heroRuntimeStates[hero].hp,7);
+ assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+ assert.equal(one(joined).hp,3);
+ assert.deepEqual(joined[field],expected);
+});

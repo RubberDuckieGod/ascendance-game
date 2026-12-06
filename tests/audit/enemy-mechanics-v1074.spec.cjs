@@ -8667,3 +8667,57 @@ test('Solo: Q021 Ritual Pulse leaves Bone Shield and Dead Interpose unspent when
   expect(prompts.some(prompt=>/RitualPulse.*(?:Bone Shield|Dead Interpose)/.test(prompt))).toBe(false);
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native paid Malachar Static Reprisal sunders the surviving attacker`,async({browser},info)=>{
+ const room=await setup(browser,{
+  party:multi?['Aldric','Malachar']:['Malachar'],turnActions:{Aldric:1,Malachar:1},
+  heroes:{Aldric:{key:'3,0'},Malachar:{key:'0,0'}},equipped:{Malachar:{Weapon:'EQ015'}},
+  cards:{Malachar:['H011-018']},activeEncounterToken:'eq015-native-paid-static-reprisal',
+  deckCards:{Malachar:['H011-001','H011-002','H011-003','H011-004','H011-005']},
+  enemies:[{id:'E093',key:'-1,0',patch:{hp:8,max:8,move:0,attack:8,armor:2}}],
+ },multi);
+ const worker=room.pages[0],owner=room.pages[multi?1:0],confirmed=[];
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,'Malachar'),enemy=g.tiles['-1,0'].enemies[0];
+  return {round:g.round,hand:unit.hand.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id==='H011-018').map(card=>card.uid),health:unit.hp,
+   stock:g.equipmentDecks.Uncommon.includes('EQ015'),weapon:g.equipped.Malachar.Weapon,
+   enemy:{id:enemy?.roomEnemyId3301||enemy?.enemyUid1074,hp:enemy?.hp,armor:enemy?.armor,
+    effectiveArmor:enemy&&enemy.armor+W.enemyArmor(g,enemy)},
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ });
+ try{
+  const before=await read(owner),[cardUid]=before.hand;
+  expect(before).toMatchObject({stock:false,weapon:'EQ015',enemy:{hp:8,armor:2,effectiveArmor:2},uses:[]});
+  if(!multi){
+   owner.removeAllListeners('dialog');
+   owner.on('dialog',dialog=>{
+    if(dialog.message().includes('Play Static Reprisal for 1 Action')){confirmed.push(dialog.message());return dialog.accept()}
+    return dialog.dismiss();
+   });
+  }
+  const round=finishRound(room);
+  if(multi){
+   const choice=owner.locator('#reactionOverlay');
+   await expect(choice).toContainText('damaged Malachar');
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  }
+  await round;
+  if(!multi)expect(confirmed).toHaveLength(1);
+  const expected={round:before.round+1,stock:false,weapon:'EQ015',hand:[],discard:[cardUid],
+   enemy:{id:before.enemy.id,hp:6,armor:2,effectiveArmor:1},uses:[{hero:'Malachar',enemyId:before.enemy.id,applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  expect((await read(owner)).health).toBeLessThan(before.health);
+  const payment=await worker.evaluate(()=>enemyAudit1074.reactions.filter(row=>row.id==='H011-018'));
+  expect(payment).toEqual([{hero:'Malachar',id:'H011-018',accepted:true,before:1,after:0,inHand:false,inDiscard:true}]);
+  const proof=multi&&await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>
+   packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.sunderingBlow?.hero==='Malachar')?.data);
+  if(multi)expect(proof).toMatchObject({enemyId:before.enemy.id,damage:2,afterHp:6,
+   sunderingBlow:{hero:'Malachar',enemyId:before.enemy.id,applied:true}});
+  await reload(room,multi?1:0);
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await info.attach('eq015-native-paid-static-reprisal',{contentType:'application/json',
+   body:JSON.stringify({before,payment,proof,confirmed,after:await read(owner)})});
+ }finally{await room.close()}
+});

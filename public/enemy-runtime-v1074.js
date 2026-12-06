@@ -2810,7 +2810,9 @@ function staticReprisalWeapon1061(game,hero){
   W.secondaryLightningWeapon(game,hero)||W.sunhammerWielder(game,{attackerId:hero});
 }
 function staticReprisalAttack1061(enemy){
- return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&staticReprisalWeapon1061(G(),'Malachar');
+ // Ordinary typed Attacks own the paid post-hit choice. Preserve the separate commanded-Attack route.
+ return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&
+  (!enemyAttack.meta.riposteOrder1061||staticReprisalWeapon1061(G(),'Malachar'));
 }
 function starterCounterCard1061(hero,enemy){
  if(hero==='Aldric'&&braceStrike?.enemy===enemy&&!braceStrike.receipt&&braceStrike.card?.id==='H001-010')return braceStrike.card;
@@ -2868,7 +2870,7 @@ async function postDamageCounter1061(en,hero,hit){
  const weapons=window.ascEnemyHeroAttack1074,riposte=rule.id==='H015-005';
  const gear=window.ascApprenticeStaff1061,apprentice=rule.direct&&gear.apprenticeWeapon(game,hero);
  const wand=rule.direct&&W.secondaryLightningWeapon(game,hero);
- if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!staticReprisalWeapon1061(game,hero))return;
+ if(dealt<0||(dealt>0)!==rule.requiresDamage)return;
  const canAttack=()=>{
   const entry=W.find(game,en,false),from=W.key(S.position(game,hero));
   if(G()!==game||!(num(unit?.hp)>0)||!entry||S.actionError(unit,{duringTurn:false}))return false;
@@ -2905,7 +2907,7 @@ async function postDamageCounter1061(en,hero,hit){
  if(!target||frame&&target.key!==location.key)return;
  const actionsBefore=num(unit.actions),attackOnly=num(unit.attackOnlyActions);
  if(!window.spendExtraReaction(hero,card,payment))return;
- const strike={hero,enemy:defender,receipt:null,direct:rule.direct,card,vampiric:W.vampiricSwordCopy(game,hero),
+ const strike={hero,enemy:defender,receipt:null,direct:rule.direct,card,vampiric:!rule.direct&&W.vampiricSwordCopy(game,hero),
   ...(ballista?{arcaneBallista:ballista.copy,sourceEnemyId:sourceUid,
    payment:{cardUid:card.uid,before:actionsBefore,after:num(unit.actions),attackOnly,discarded:unit.discard.some(row=>row.uid===card.uid)}}:{})};
  const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
@@ -2928,6 +2930,7 @@ async function postDamageCounter1061(en,hero,hit){
  if(bound){
   const result=await request('settle',{strike:strike.receipt,...(phaseWand?{arcLightningRoutes1061:routes}:{})});
   if(ballista&&result.arcaneBallistaCopy!==ballista.copy)throw Error('Riposte must settle the approved Arcane Ballista Attack.');
+  if(rule.direct&&G()===game)applyPhaseSundering1061(game,en,result);
   if(phaseWand)applyPhaseArcLightning1061(game,en,hero,strike.receipt?.afterDamage,result,card);
   if(strike.receipt)applyPhaseDragonfire(game,defender,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
   rememberPhaseStrikeDamage1061(game,defender,result);
