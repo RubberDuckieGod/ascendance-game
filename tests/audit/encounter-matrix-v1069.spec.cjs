@@ -73,6 +73,13 @@ async function run(browser,scenario,mode){
  let room=null,output={mode,error:null};
  try{
   room=await setup(browser,scenario,mode);const {actor,pages}=room;
+  const declineMaintenanceMask=async page=>{
+   const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L076"]');
+   if(!await arrival.isVisible())return;
+   await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(arrival).toBeHidden();
+  };
+  if(scenario.card.id==='EN037')for(const page of pages)await declineMaintenanceMask(page);
   const before=await actor.evaluate(measure);output.before=before;
   await actor.evaluate(({severity})=>startEncounter('Matrix fixed-severity audit',{x:0,y:0,hero:'Aldric',fixedSeverity:severity}),scenario);
   await actor.waitForFunction(({card,severity})=>pEnc?.card?.id===card.id&&Number(pEnc.severity??pEnc.roll)===severity,scenario,{timeout:8000});
@@ -94,6 +101,7 @@ async function run(browser,scenario,mode){
      const opened=await replying;
      expect(opened?.floodedPassageWaiting1061).toBe(true);
      for(const page of pages){
+      await declineMaintenanceMask(page);
       await page.getByRole('button',{name:'Choose how to cross',exact:true}).click();
       await takeDamage(page);
      }

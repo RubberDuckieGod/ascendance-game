@@ -273,16 +273,24 @@ for(const hosted of [false,true])gameTest(`EN037 ${hosted?'room':'solo'} named F
   const response=page=>page.getByRole('button',{name:'Choose how to cross',exact:true});
   const picker=page=>encounterPicker(page,'Flooded Passage');
   const ore=picker(actor).getByRole('button',{name:'Discard Iron Ore',exact:true});
+  const declineMaintenanceMask=async page=>{
+   const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L076"]');
+   if(!await arrival.isVisible())return;
+   await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(arrival).toBeHidden();
+  };
+  for(const page of [actor,peer].filter(Boolean))await declineMaintenanceMask(page);
   const before=await read(actor);
   expect(before).toMatchObject({hp:10,lyraHp:8,actions:3,ore:2,potion:1,encounter:[],lootDiscard:[]});
   await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
   await expect(actor.locator('#encName')).toHaveText('Flooded Passage');
+  await declineMaintenanceMask(actor);
   await resolve(actor);
   if(hosted)await response(actor).click();
   await expect(picker(actor).getByRole('button',{name:'Discard Minor Healing Potion',exact:true})).toHaveCount(0);
   await ore.click();
   const chooser=peer||actor;
-  if(hosted)await response(chooser).click();
+  if(hosted){await declineMaintenanceMask(chooser);await response(chooser).click();}
   await expect(picker(chooser).getByRole('button',{name:'Discard Minor Healing Potion',exact:true})).toBeVisible();
   await expect(picker(chooser).getByRole('button',{name:'Discard Iron Ore',exact:true})).toHaveCount(0);
   await picker(chooser).getByRole('button',{name:hosted?'Choose later':'Cancel',exact:true}).click();
