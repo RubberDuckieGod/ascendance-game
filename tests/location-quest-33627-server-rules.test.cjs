@@ -451,7 +451,7 @@ function authoredCampaignLocations(file, registry){
  return Object.fromEntries(JSON.parse(line.slice(line.indexOf('=')+1,-1)).map(tile=>[tile.id,tile]));
 }
 
-for(const use of [true,false])test(`LT157 room Magma Vent saves the holder’s ${use?'use':'decline'} decision before committing lethal damage`,{timeout:20000},async()=>{
+for(const [severity,use] of [[1,true],[1,false],[3,true],[7,false]])test(`LT157 room Magma Vent severity ${severity} saves the holder’s ${use?'use':'decline'} decision before committing lethal damage`,{timeout:20000},async()=>{
  const locations=authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS');
  const location=(id,visited)=>({...locations[id],enemies:[],revealed:true,revealResolved:true,visited});
  const g=game(false),heart={id:'LT157',key:'loot:LT157',kind:'loot',qty:1};
@@ -459,8 +459,9 @@ for(const use of [true,false])test(`LT157 room Magma Vent saves the holder’s $
   '0,0':location('L104',true),'1,0':location('L106',true),'2,0':location('L107',false),
  },pool:[],inventory:{Aldric:[],Rowan:[heart]}});
  Object.assign(g.campaign,{currentQuest:'Q029',activeEvent:'WE010',questStatus:{Q029:'Available'}});
+ if(severity>1)g.heroRuntimeStates.Rowan.x=2;
  const vent=require('../public/encounter-deck-rules-33624.js').catalog(g).find(row=>row.id==='EN056');
- g.encDeck=[{...vent,fixedSeverity:1}];
+ g.encDeck=[{...vent,fixedSeverity:severity}];
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-phoenix-magma-vent-room-')),p=await port(),room='MAGMA-VENT-HEART',clients=[];
  const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
  let host;
@@ -486,13 +487,14 @@ for(const use of [true,false])test(`LT157 room Magma Vent saves the holder’s $
   const draw=await explore(target.socket,'ENCOUNTER_DRAW',{source:'First Visit',origin:{x:2,y:0,firstVisitTileKey:'2,0'}});
   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
   const pending=draw.data.result.pending,serial=pending.encounterSerial33621;
-  assert.equal(pending.card.id,'EN056');assert.equal(pending.severity,1);
-  const decision=use?'use-phoenix-heart':'decline-phoenix-heart';
+  assert.equal(pending.card.id,'EN056');assert.equal(pending.severity,severity);
+  const saveAldric=severity===1?'use-phoenix-heart':'use-phoenix-heart:Aldric';
+  const decision=use?saveAldric:'decline-phoenix-heart';
   const resolve={id:'settle-lethal-magma-vent',encounterSerial33621:serial};
   const choose={id:'owner-heart-choice',encounterActor:'Aldric',encounterSerial33621:serial,choice:decision};
   const ownerChoice=(socket,args=choose)=>explore(socket,'HAZARD_OWNER_CHOICE_1070',args);
   assert.match((await explore(target.socket,'ENCOUNTER_RESOLVE',resolve)).data.reason,/Wait for Rowan’s Phoenix Heart choice/);
-  assert.match((await explore(target.socket,'ENCOUNTER_RESOLVE',{...resolve,encounterChoices1070:{'phoenix-heart':'use-phoenix-heart'}})).data.reason,/Wait for Rowan’s Phoenix Heart choice/);
+  assert.match((await explore(target.socket,'ENCOUNTER_RESOLVE',{...resolve,encounterChoices1070:{'phoenix-heart':saveAldric}})).data.reason,/Wait for Rowan’s Phoenix Heart choice/);
   assert.equal((await ownerChoice(target.socket,{...choose,id:'target-cannot-spend'})).type,'EXPLORATION_COMMAND_REJECTED');
   assert.equal((await ownerChoice(holder.socket,{...choose,id:'old-encounter',encounterSerial33621:serial-1})).type,'EXPLORATION_COMMAND_REJECTED');
   fs.mkdirSync(file+'.tmp');
@@ -503,7 +505,7 @@ for(const use of [true,false])test(`LT157 room Magma Vent saves the holder’s $
   }finally{fs.rmdirSync(file+'.tmp');}
   assert.equal((await ownerChoice(holder.socket)).type,'EXPLORATION_COMMAND_ACK');
   assert.equal((await ownerChoice(holder.socket)).data.duplicate,true);
-  assert.equal((await ownerChoice(holder.socket,{...choose,id:'change-saved-decision',choice:use?'decline-phoenix-heart':'use-phoenix-heart'})).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await ownerChoice(holder.socket,{...choose,id:'change-saved-decision',choice:use?'decline-phoenix-heart':saveAldric})).type,'EXPLORATION_COMMAND_REJECTED');
   const decided=read();beforeDamage(decided);
   assert.equal(decided.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Rowan,decision);
 
@@ -525,7 +527,9 @@ for(const use of [true,false])test(`LT157 room Magma Vent saves the holder’s $
   const check=state=>{
    const result=state.game;
    assert.equal(result.hp,use?fullHealth:0);
-   assert.equal(result.campaign.heroFates?.Aldric?.status,use?undefined:'Lost');
+   assert.equal(result.campaign.heroFates?.Aldric?.status,use?undefined:severity===1?'Lost':'Downed');
+   assert.equal(result.heroRuntimeStates.Rowan.hp,severity===1?9:severity===3?8:7);
+   assert.equal(result.tiles['2,0'].enemies.filter(row=>row.workbookId==='E061').length,Number(severity===7));
    assert.equal(result.campaign.phoenixHeartSpent33612,use?true:undefined);
    assert.deepEqual(result.campaign.magmaVentPhoenixHeart1061,use?{owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:serial,
     quest:'Q029',health:fullHealth}:undefined);

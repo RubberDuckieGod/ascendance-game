@@ -121,12 +121,13 @@ function choose(dialog,pattern){
 }
 const lyraChoice=page=>page.evaluate(()=>ascHazardEncounterPending1070().find(p=>p.hero==='Aldric')?.hazardChoices1070?.Lyra);
 
-function prepareMagmaVent(online){
+function prepareMagmaVent({online,severity}){
  init('Q029',['Aldric','Lyra']);
  const crystal=g.pool.find(tile=>tile.id==='L106'),shrine=g.pool.find(tile=>tile.id==='L107');
  if(!crystal||!shrine||g.tiles['0,0'].id!=='L104')throw Error('Expected Q029’s authored Crystal Fault and Forge-Shrine.');
  const vent=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN056');
- if(!vent||vent.a!=='Active Hero suffers 1 damage')throw Error('Expected the printed Magma Vent low band.');
+ if(!vent||vent.a!=='Active Hero suffers 1 damage'||vent.b!=='Each Hero here suffers 1 damage'||
+    !vent.d.startsWith('Each Hero here suffers 2 damage'))throw Error('Expected the printed Magma Vent damage bands.');
  const stock=g.lootDeck.indexOf('LT157');
  if(stock<0)throw Error('Expected the printed Phoenix Heart in the fixture supply.');
  g.lootDeck.splice(stock,1);
@@ -136,9 +137,10 @@ function prepareMagmaVent(online){
  g.tiles['2,0']={...shrine,revealed:true,revealResolved:true,visited:false,enemies:[]};
  g.pool=g.pool.filter(tile=>!['L106','L107'].includes(tile.id));
  g.hero={x:1,y:0};
- Object.assign(g.lyra,{x:1,y:0,hp:8,actions:0,conditions:[]});
+ const group=severity>1;
+ Object.assign(g.lyra,{x:group?2:1,y:0,hp:group?(severity===7?2:1):8,actions:0,conditions:[]});
  Object.assign(g,{round:1,phase:'Hero Phase',activeHero:'Aldric',actions:3,hp:1,conditions:['Weakened'],
-  encDeck:[{...vent,fixedSeverity:1}],encDiscard:[],forceNextEncounterSeverity320:1,adventureStarted32723:true});
+  encDeck:[{...vent,fixedSeverity:severity}],encDiscard:[],forceNextEncounterSeverity320:severity,adventureStarted32723:true});
  g.campaign.instanceId32537='magma-vent-phoenix-heart-native';
  if(!online)lobbySetMultiplayerControls('local','PHOENIX-MAGMA-VENT','Aldric');
  lobbyClose();
@@ -150,38 +152,42 @@ function phoenixHeartState(game=g){
  return {hp:game.hp,max:window.ascStatusRules33627.maxHp(game,'Aldric'),actions:game.actions,
   weakened:window.ascStatusRules33627.has(game,'Weakened'),spent:game.campaign.phoenixHeartSpent33612===true,
   held:(game.inventory.Lyra||[]).filter(row=>row.id==='LT157').reduce((sum,row)=>sum+Number(row.qty),0),
+  lyraHp:window.ascStatusRules33627.body(game,'Lyra')?.hp,
+  elementals:game.tiles['2,0'].enemies.filter(row=>row.workbookId==='E061').length,
   receipt:game.campaign.magmaVentPhoenixHeart1061||null,discard:game.encDiscard.filter(row=>row.id==='EN056').length};
 }
 
-async function enterMagmaVent(page){
+async function enterMagmaVent(page,severity){
  await page.locator('.tile[data-key="2,0"] .tname').click();
  await expect(page.locator('#encName')).toHaveText('Magma Vent');
- await expect(page.locator('#severity')).toContainText('1 (Fixed');
+ await expect(page.locator('#severity')).toContainText(`${severity} (Fixed`);
 }
 
-gameTest('LT157 solo Magma Vent offers the carried Phoenix Heart before Defeat and saves the full recovery',async({page,server})=>{
+for(const severity of [1,3])gameTest(`LT157 solo Magma Vent offers the carried Phoenix Heart before Defeat and saves the full recovery at severity ${severity}`,async({page,server})=>{
  await open(page,server);
  const prompts=[];
  page.on('dialog',dialog=>{
   if(dialog.type()!=='prompt'||!dialog.message().includes('Phoenix Heart'))return dialog.dismiss();
-  prompts.push(dialog.message());return choose(dialog,/^Use Phoenix Heart$/);
+  prompts.push(dialog.message());return choose(dialog,severity===1?/^Use Phoenix Heart$/:/^Use Phoenix Heart for Aldric$/);
  });
- await page.evaluate(prepareMagmaVent,false);
- await enterMagmaVent(page);
+ await page.evaluate(prepareMagmaVent,{online:false,severity});
+ await enterMagmaVent(page,severity);
  const before=await page.evaluate(phoenixHeartState);
  expect(before).toMatchObject({hp:1,actions:2,held:1,spent:false,weakened:true,discard:0});
  await page.locator('#resolveEnc').click();
- const expected={...before,hp:before.max,spent:true,discard:1,
+ const expected={...before,hp:before.max,lyraHp:severity===1?before.lyraHp:0,spent:true,discard:1,
   receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:'Q029',health:before.max})};
  await expect.poll(()=>page.evaluate(phoenixHeartState)).toMatchObject(expected);
- expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Lyra may prevent Aldric');
+ expect(prompts).toHaveLength(1);
+ expect(prompts[0]).toContain(severity===1?'Lyra may prevent Aldric':'Lyra may prevent one Hero');
+ if(severity>1)expect(prompts[0]).toContain('Use Phoenix Heart for Lyra');
  const saved=await page.evaluate(()=>buildSaveFile('Magma Vent Phoenix Heart'));
  await open(page,server);
  await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
  await expect.poll(()=>page.evaluate(phoenixHeartState)).toMatchObject(expected);
 });
 
-gameTest('LT157 room Magma Vent offers the real holder’s choice and preserves it through rejoin before damage',async({browser,server})=>{
+for(const severity of [1,7])gameTest(`LT157 room Magma Vent offers the real holder’s choice and preserves it through rejoin before damage at severity ${severity}`,async({browser,server})=>{
  test.setTimeout(65000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [target,holder]=await Promise.all(contexts.map(context=>context.newPage()));
@@ -189,23 +195,25 @@ gameTest('LT157 room Magma Vent offers the real holder’s choice and preserves 
  try{
   for(const page of [target,holder])page.on('dialog',dialog=>dialog.dismiss());
   await Promise.all([open(target,server),open(holder,server)]);
-  const position=await target.evaluate(prepareMagmaVent,true);
+  const position=await target.evaluate(prepareMagmaVent,{online:true,severity});
   fs.writeFileSync(file,JSON.stringify({room:code,state:position}));
   await join(target,code,'Aldric');await join(holder,code,'Lyra');await claim(target,'Aldric');
-  await enterMagmaVent(target);
-  const button=page=>page.getByRole('button',{name:'Use Phoenix Heart',exact:true});
+  await enterMagmaVent(target,severity);
+  const choice=severity===1?'use-phoenix-heart':'use-phoenix-heart:Aldric';
+  const button=page=>page.getByRole('button',{name:severity===1?'Use Phoenix Heart':'Use Phoenix Heart for Aldric',exact:true});
   await expect(button(target)).toHaveCount(0);
   await expect(button(holder)).toBeEnabled();
+  if(severity>1)await expect(holder.getByRole('button',{name:'Use Phoenix Heart for Lyra',exact:true})).toBeEnabled();
   const before=await target.evaluate(phoenixHeartState);
   expect(before).toMatchObject({hp:1,actions:2,held:1,spent:false,weakened:true,discard:0});
   await button(holder).click();
-  await expect.poll(()=>lyraChoice(target)).toBe('use-phoenix-heart');
-  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Lyra).toBe('use-phoenix-heart');
+  await expect.poll(()=>lyraChoice(target)).toBe(choice);
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Lyra).toBe(choice);
   await open(holder,server);await join(holder,code,'Lyra');
   await expect(button(holder)).toBeDisabled();
   await expect.poll(()=>holder.evaluate(phoenixHeartState)).toEqual(before);
   await target.locator('#resolveEnc').click();
-  const expected={...before,hp:before.max,spent:true,discard:1,
+  const expected={...before,hp:before.max,lyraHp:severity===1?before.lyraHp:0,elementals:Number(severity===7),spent:true,discard:1,
    receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:'Q029',health:before.max})};
   for(const page of [target,holder])await expect.poll(()=>page.evaluate(phoenixHeartState)).toMatchObject(expected);
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
