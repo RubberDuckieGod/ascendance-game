@@ -1971,6 +1971,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Meteor 
   const opening=await read(owner),[bolt,meteor]=opening.hand;
   expect(opening).toMatchObject({actions:4,ready:true,receipt:null});
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Bolt/}).click();
+  await owner.getByRole('dialog',{name:'Arcane Bolt: choose an Enemy'}).getByRole('button',{name:new RegExp(local)}).click();
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:3,ready:true,discard:[bolt]});
   const before=await read(owner);
   await owner.evaluate(()=>{
@@ -3262,7 +3263,7 @@ test('Solo: Cave Entrance checks printed Ranged card targets before spending the
  try{
   const [page]=room.pages;
   const state=()=>page.evaluate(()=>({actions:heroActionCount('Rowan'),card:runtimeHeroState('Rowan').hand.some(card=>card.id==='H005-001'),health:g.tiles['3,0'].enemies[0]?.hp}));
-  const use=()=>page.evaluate(()=>playExtraCard(runtimeHeroState('Rowan').hand.find(card=>card.id==='H005-001')));
+  const use=()=>page.locator('#runtimeHeroHand').getByRole('button',{name:/Hunter.s Shot/}).click();
   expect(await state()).toMatchObject({actions:3,card:true,health:40});
   await use();
   expect(await state()).toMatchObject({actions:3,card:true,health:40});
@@ -3271,6 +3272,47 @@ test('Solo: Cave Entrance checks printed Ranged card targets before spending the
   const after=await state();
   expect(after).toMatchObject({actions:2,card:false});
   expect(after.health).toBeLessThan(40);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Hunter’s Shot offers exact ranged hand Attack choices and pays only for the clicked Enemy`,async({browser})=>{
+ const hero='Rowan',id='H005-001';
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:3,Aldric:3},cards:{[hero]:[id]},
+  tiles:{'3,0':{id:'L012',name:'Cave Entrance',terrain:'Cave'}},enemies:[
+   {id:'E001',key:'1,0',patch:{name:'Spare open Raider',hp:40,max:40}},
+   {id:'E001',key:'2,0',patch:{name:'Chosen open Raider',hp:40,max:40}},
+   {id:'E001',key:'3,0',patch:{name:'Cave Raider',hp:40,max:40}},
+   {id:'E001',key:'2,0',patch:{name:'Concealed Raider',hp:40,max:40,conditions:['Hidden']}},
+  ]},multi);
+ const [owner,peer]=room.pages,prompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Rowan');
+  return {actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   health:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
+ });
+ try{
+  const before=await read(owner),[chosenCard]=before.hand;
+  const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Hunter.s Shot/});
+  const choice=owner.getByRole('dialog',{name:/Hunter.s Shot: choose an Enemy/});
+  await card.click();
+  await expect(choice.getByRole('button',{name:/^Spare open Raider/})).toBeVisible();
+  await expect(choice.getByRole('button',{name:/^Chosen open Raider/})).toBeVisible();
+  await expect(choice.getByRole('button',{name:/Cave Raider|Concealed Raider/})).toHaveCount(0);
+  if(peer)await expect(peer.getByRole('dialog',{name:/Hunter.s Shot: choose an Enemy/})).toHaveCount(0);
+  await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  await card.click();
+  await choice.getByRole('button',{name:/^Chosen open Raider/}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:2,hand:[],discard:[chosenCard]});
+  const after=await read(owner),{'Chosen open Raider':selected,...other}=after.health;
+  expect(selected).toBeLessThan(before.health['Chosen open Raider']);
+  for(const [name,hp] of Object.entries(other))expect(hp).toBe(before.health[name]);
+  expect(prompts).toEqual([]);
+  if(peer)await expect.poll(()=>read(peer)).toEqual(after);
+  await reload(room);
+  for(const page of room.pages)expect(await read(page)).toEqual(after);
  }finally{await room.close()}
 });
 
@@ -7402,9 +7444,10 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ045 Hunter’s E
     return result;
    };
   });
-  const strike=async(index,id,button)=>{
+ const strike=async(index,id,button,cardChoice=false)=>{
    await expect(button).toBeEnabled();
    await button.evaluate(element=>element.click());
+   if(cardChoice)await owner.getByRole('dialog',{name:/Hunter.s Shot: choose an Enemy/}).getByRole('button',{name:/^Wolf/}).click();
    await expect.poll(()=>owner.evaluate(()=>enemyAudit1074.huntingBowHits.length)).toBe(index+1);
    const hit=await owner.evaluate(i=>enemyAudit1074.huntingBowHits[i],index);
    expect(hit).toMatchObject({id,attack:true,damage:hit.amount+Number(id==='E020')});
@@ -7416,7 +7459,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ045 Hunter’s E
   };
   const first=await strike(0,'E020',owner.locator('#attack'));
   const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Hunter.s Shot/}).first();
-  const second=await strike(1,'E020',card);
+  const second=await strike(1,'E020',card,true);
   expect(second.card).toBe('H005-001');
   next='Goblin Beastmaster';
   const control=await strike(2,'E007',owner.locator('#attack'));
