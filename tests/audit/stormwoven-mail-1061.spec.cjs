@@ -33,17 +33,28 @@ function prepareStormwoven(scenario){
  if(!road)throw Error('Expected the Campaign II fixture Location.');
  const figure=(id,values={})=>({...encounterEnemy320(id),enemyUid1074:'stormwoven-'+id,...values});
  const ray=figure('E101');
+ const steel=scenario==='steel',reprisal=scenario==='reprisal'||steel;
  // Electrified needs Lightning to add the second point that defeats this Soldier.
- const attackers=scenario==='reprisal'?[ray,figure('E040',{hp:2,conditions:['Electrified']}),figure('E030')]:[figure('E104',{conditions:['Weakened']}),ray];
+ const soldier=steel?{hp:8,armor:2}:{hp:2,conditions:['Electrified']};
+ const attackers=reprisal?[ray,figure('E040',soldier),figure('E030')]:[figure('E104',{conditions:['Weakened']}),ray];
  g.tiles={'0,0':{...road,revealed:true,visited:true,revealResolved:true,edges:{},enemies:attackers},
   '2,0':{...road,id:'L053',name:'Auditor’s isolated road',revealed:true,visited:true,revealResolved:true,edges:{},enemies:[]}};
  g.hero={x:0,y:0};
  if(g.lyra){g.lyra.x=2;g.lyra.y=0;g.lyraHand=[]}
  g.actions=3;
- const reprisal=scenario==='reprisal';
  // The shield and ring hold each opening hit to one. The second fixture
  // lowers Armor to make every Stormray roll deal at least two before Grounded.
- g.equipped.Aldric={Weapon:'EQ002',Armor:'EQ090',Shield:reprisal?'EQ079':null,Offhand:null,Accessory:[reprisal?'EQ102':'EQ097']};
+ g.equipped.Aldric={Weapon:steel?'EQ015':'EQ002',Armor:'EQ090',Shield:reprisal?'EQ079':null,Offhand:null,Accessory:[reprisal?'EQ102':'EQ097']};
+ if(steel){
+  for(const id of ['EQ015','EQ090']){
+   const stock=g.equipmentDecks[equipmentById(id).rarity],index=stock.indexOf(id);
+   if(index<0)throw Error('Expected the stocked '+id);
+   stock.splice(index,1);
+  }
+  const token='native-stormwoven-steel';
+  for(const attacker of attackers)attacker.encounterToken=token;
+  g.activeEncounter320={id:'EN039',name:'Gravebound Patrol',token,origin:{x:0,y:0}};
+ }
  g.conditions=reprisal?[]:['Vulnerable','Cracked Armor'];
  g.hp=heroMaxHp('Aldric');
  const noDefenseCard=card=>!['H001-006','H001-010'].includes(card.id);
@@ -88,6 +99,19 @@ async function startRoom(browser,server,scenario){
  const close=()=>Promise.allSettled(contexts.map(context=>context.close()));
  try{
   await Promise.all([open(wearer,server.url),open(peer,server.url)]);
+  if(scenario==='steel'){
+   const state=await wearer.evaluate(({seed,scenario})=>{
+    init('Q013',['Aldric','Lyra']);
+    (0,eval)('('+seed+')')(scenario);
+    const save=serializableGameState();
+    save.adventureStarted32723=save.game.adventureStarted32723=true;
+    return save;
+   },{seed:prepareStormwoven.toString(),scenario});
+   fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state,adventureStarted32723:true}));
+   await connect(wearer,code,'Aldric');await connect(peer,code,'Lyra');
+   await wearer.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
+   return {wearer,peer,code,close};
+  }
   await wearer.evaluate(({seed,scenario})=>{
    window.stormwovenFixtureInit=init;
    init=function(){const out=stormwovenFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')(scenario);return out};
@@ -120,7 +144,7 @@ async function armorFromMail(page){
  });
 }
 
-async function finishRound(page,room,round,attackCount){
+async function finishRound(page,room,round,attackCount,captureText=false){
  if(room){await hold(page,'Aldric');await hold(room.peer,'Lyra')}
  else await page.locator('#pass32521').click();
  const reaction=page.locator('#reactionOverlay');
@@ -129,7 +153,8 @@ async function finishRound(page,room,round,attackCount){
  for(let index=0;index<attackCount;index++){
   await expect(decline).toBeVisible({timeout:12000});
   const prompt=await reaction.locator('#reactionText').innerText();
-  attacks.push({name:prompt.match(/^(.+?) is attacking Aldric/)?.[1],damage:Number(prompt.match(/=\s*(\d+) damage/)?.[1])});
+  attacks.push({name:prompt.match(/^(.+?) is attacking Aldric/)?.[1],damage:Number(prompt.match(/=\s*(\d+) damage/)?.[1]),
+   ...(captureText?{prompt}:{})});
   await decline.click();
  }
  await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',round);
@@ -142,6 +167,38 @@ function observed(game){
  const hpFor=id=>foes.find(enemy=>enemy.enemyUid1074==='stormwoven-'+id)?.hp??0;
  return {health:game.hp,kills:game.heroKills3259.Aldric,soldier:hpFor('E040'),hydra:hpFor('E030'),stormray:hpFor('E101'),herald:hpFor('E104')};
 }
+
+test('EQ015 native room Stormwoven Static Reprisal sunders the first damaging Enemy',async({browser},info)=>{
+ const server=await startServer();
+ let room;
+ let attacks=[];
+ try{
+  room=await startRoom(browser,server,'steel');
+  const read=page=>page.evaluate(()=>{
+   const W=ascEnemyWorld1074,enemy=g.tiles['0,0'].enemies.find(row=>row.enemyUid1074==='stormwoven-E040');
+   return {hp:enemy?.hp,id:enemy?.roomEnemyId3301,armor:enemy?.armor,effectiveArmor:enemy&&enemy.armor+W.enemyArmor(g,enemy),
+    uses:Object.values(g[W.steelBattleAxeField]?.uses||{}),stock:g.equipmentDecks.Uncommon.includes('EQ015')};
+  });
+  const {wearer,peer,code}=room,opening=await read(wearer);
+  expect(opening).toMatchObject({hp:8,armor:2,effectiveArmor:2,uses:[],stock:false});
+  attacks=await finishRound(wearer,room,2,4,true);
+  const expected={hp:7,id:opening.id,armor:2,effectiveArmor:1,stock:false,
+   uses:[{hero:'Aldric',enemyId:opening.id,applied:true}]};
+  for(const page of [wearer,peer])await expect.poll(()=>read(page)).toMatchObject(expected);
+  const proof=await wearer.evaluate(()=>stormwovenPackets.find(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&
+   message.data.sunderingBlow)?.data.sunderingBlow);
+  expect(proof).toMatchObject({hero:'Aldric',enemyId:opening.id,applied:true});
+  expect(observed(await canonical(wearer))).toMatchObject({soldier:7,hydra:30,stormray:13});
+  await open(wearer,server.url);await connect(wearer,code,'Aldric');
+  await expect.poll(()=>read(wearer)).toMatchObject(expected);
+  await info.attach('steel-stormwoven-native',{contentType:'application/json',body:JSON.stringify({opening,attacks,proof,after:await read(wearer)})});
+ }catch(error){
+  const debug=await room?.wearer.evaluate(()=>({game:serializableGameState().game,
+   results:stormwovenPackets.filter(message=>['ENEMY_CHOICE_RESULT1074','ROUND_RESOLVE_REJECTED'].includes(message.type))})).catch(()=>null);
+  await info.attach('steel-stormwoven-debug',{contentType:'application/json',body:JSON.stringify({attacks,debug})});
+  throw error;
+ }finally{await room?.close();await server.close()}
+});
 
 for(const mode of ['Solo','Two-client']){
  test(`${mode} Stormwoven Mail retaliates against the first damaging Enemy in each round`,async({page,browser},info)=>{
