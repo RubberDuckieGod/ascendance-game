@@ -117,18 +117,19 @@ async function chooseBasicRapidShot1061(hero,primary,{game,followUp}){
  const activation=status.activationToken(game,hero),actions=status.body(game,hero)?.actions,hp=primary.en.hp;
  const primaryTile=tileRef(primary.t)?.k,current=followUp.isCurrent;
  const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
- followUp.isCurrent=()=>current()&&world.scope(game)===scope&&world.key(pos(hero))===origin&&
+ const isCurrent=()=>current()&&world.scope(game)===scope&&world.key(pos(hero))===origin&&
   status.activationToken(game,hero)===activation&&status.body(game,hero)?.actions===actions&&
   status.wearWeapon(game,hero,'EQ048')&&weaponCopy()===copyId&&!used(hero,'eq048','round')&&
   !status.actionError(status.body(game,hero))&&(!hosted||globalThis.ascRoomTurn33618?.canTakeNormalAction(hero))&&
   game.tiles[primaryTile]===primary.t&&primary.en.hp===hp&&
   (hp<=0||world.find(game,primary.en,false)?.key===primaryTile);
+ if(!isCurrent())return;
+ followUp.isCurrent=isCurrent;
  followUp.waiting=true;
  followUp.abandoned=true;
  waitingRapidShot1061=game;
  const monitor=setInterval(()=>{if(!followUp.isCurrent())followUp.controller.abort()},100);
  try{
-  if(!followUp.isCurrent())return false;
   const id=await globalThis.ascGameChoice.choose({title:'Recurve Bow — Rapid Shot',
    message:'Choose a different Enemy for a second ranged Attack at −1 Damage.',cancelLabel:'Keep first Attack',
    options:targets.map(({en,t},index)=>({id:String(index),label:en.name,description:`${t.name} · ${en.hp} Health`})),
