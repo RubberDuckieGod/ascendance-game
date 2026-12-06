@@ -5398,7 +5398,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD081':window.ascPartyResourceExtras1058?.grantVillageScout(g);log('Village Scout: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD082':if(confirm('Goblin Deserter: OK = let flee for 25 Gold; Cancel = Encounter at -1 Severity + Loot after.'))g.gold+=25;else trigger={mod:-1,after:{loot:1,hero:h}};break;
  case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
- case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;case'SD087':if(q001Active())g.gold+=20;else searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));break;
+ case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;
  case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
  case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
  case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
@@ -5545,7 +5545,7 @@ function chooseSearchRecovery1061(state){
 `+promptText);
   return selection?options[Number(selection)-1]??null:null;
  }
- if(id==='SD015'||id==='SD024'||id==='SD088'||id==='SD100')return choices[0];
+ if(id==='SD015'||id==='SD024'||id==='SD087'||id==='SD088'||id==='SD100')return choices[0];
  if(id==='SD084')return choosePartyHero(choices,'Old Soldier: choose one Hero');
  if(id==='SD034')return choices.includes('cure')&&confirm('Fresh Water: OK = remove Poisoned. Cancel = recover 2 Health.')?'cure':'recover';
  const pick=prompt('Moment of Calm\n1. Draw 1 Hero card\n2. Recover 1 Health\nCancel to decline the benefit.','1');
@@ -5566,6 +5566,12 @@ function describeSearchRecovery1061(state,reward){
  }
  if(reward.choice==='share')for(const result of reward.recovered)
   log(`${name}: ${heroDisplayName(result.hero)} recovers ${result.recovered} Health.`);
+ if(reward.choice==='refugees'){
+  if(reward.gold)log(`${name}: the party recovers supplies worth ${reward.gold} Gold during the siege.`);
+  else if(reward.fallen)log(`${name}: Stonebrook has fallen.`);
+  else for(const {hero,recovered} of reward.recovered)
+   log(`${name}: ${heroDisplayName(hero)} recovers ${recovered} Health.`);
+ }
  if(reward.choice==='hope')for(const result of reward.results){
   const recipient=heroDisplayName(result.hero);
   log(`${name}: ${recipient} recovers ${result.recovered} Health.`);
