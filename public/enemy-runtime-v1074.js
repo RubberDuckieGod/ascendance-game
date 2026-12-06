@@ -2537,6 +2537,7 @@ async function uncannyReflexesStrike(enemy,reaction){
   throw Error('Uncanny Reflexes must settle the Arcane Ballista Attack.');
  if(G()===game&&game.lyraTimingReceipts1061?.[reaction.choiceId]){
   game.lyraTimingReceipts1061[reaction.choiceId].strike=result.strike;
+  applyPhaseSundering1061(game,exchange.target,result);
   if(result.wandCurseHex1061)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
   applyPhaseDragonfire(game,exchange.target,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
   rememberPhaseStrikeDamage1061(game,exchange.target,result);
@@ -2692,9 +2693,9 @@ async function settleDragonfireRecovery1061({phaseTxnId,hero,witness}){
  await wait;
 }
 function rememberPhaseStrikeDamage1061(game,enemy,result){
- const ballista=result.arcaneBallistaCopy&&result.strike;
+ const verified=(result.arcaneBallistaCopy||result.steelUncannyCounter1061)&&result.strike;
  const strike=result.channelAttack1061||result.starterRiposte1061||result.openChannelOverwatch1061||
-  (ballista?{hero:ballista.hero,receipt:ballista}:null);
+  (verified?{hero:verified.hero,receipt:verified}:null);
  const afterHp=result.afterHp??result.channelBraceAfterHp??result.strike?.afterHp;
  if(!strike||result.dragonfire||G()!==game||num(enemy.hp)!==afterHp||afterHp<=0)return;
  const phaseTxnId=equipmentPhaseId();

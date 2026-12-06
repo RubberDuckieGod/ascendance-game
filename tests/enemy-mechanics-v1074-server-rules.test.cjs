@@ -13472,6 +13472,104 @@ test(`EQ116 Channel commits ${label} against the original attacker`,async()=>{
  assert.equal(one(disk).hp,aldric?16:17);
 });
 
+for(const bodyguard of [false,true])test(`EQ015 Uncanny Reflexes saves its paid Basic against ${bodyguard?'the legal Bodyguard':'the original attacker'}`,async()=>{
+ const hero='Lyra',card={id:'H002-010',uid:'steel-axe-uncanny',name:'Uncanny Reflexes',cost:1,speed:'Reaction'};
+ const field=W.steelBattleAxeField,token='steel-axe-uncanny-encounter';
+ const {a,b,name}=await room(bodyguard?'E010':'E009',{owner:'Aldric',peer:hero,enemy:{hp:12,max:12,armor:2,encounterToken:token},setup(g){
+  g.activeHero='Aldric';g.lyraHand=[card];g.equipped[hero]={Weapon:'EQ015',Accessory:[]};
+  Object.assign(g.hero,{x:2,y:0});
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  if(bodyguard)g.tiles['0,0'].enemies.push({...copy(C.get('E018')),enemyId:'E018',enemyUid1074:'steel-axe-uncanny-guard',
+   hp:12,max:12,armor:2,conditions:[],enemyState1074:{},encounterToken:token});
+  else g.tiles['0,0'].enemies.push({...copy(C.get('E005')),enemyId:'E005',enemyUid1074:'steel-axe-uncanny-shaman',conditions:[]});
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,[source,support]=game.tiles['0,0'].enemies,target=bodyguard?support:source;
+ const sourceUid=source.roomEnemyId3301,enemyId=target.roomEnemyId3301,actions=game.lyra.actions;
+ const targetArmor=W.enemyArmor(game,target),sourceArmor=W.enemyArmor(game,source),choiceId='STEEL-UNCANNY-OWNER';
+ const phaseToken=W.phaseToken(game);
+ const request=(id,lyraStage,details={})=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  targetId:hero,sourceUid,sourceHash1074:C.source.sha256,cardUid:card.uid,lyraStage,...details});
+ const reply=(at,id)=>a.wait(at,message=>message.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type));
+ const offeredAt=b.messages.length;
+ request(choiceId,'declare');
+ const offer=(await b.wait(offeredAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data?.id===choiceId)).data;
+ assert.equal(offer.responderRole,hero);
+ assert.ok(offer.options.some(option=>option.id==='counter'));
+ const response={id:choiceId,optionId:'counter'};
+ assert.equal((await reply(a.send('ENEMY_CHOICE_RESPONSE1074',response),choiceId)).type,'ENEMY_CHOICE_REJECTED1074');
+ const acceptedAt=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',response);
+ assert.equal((await reply(acceptedAt,choiceId)).data.optionId,'counter');
+ const attack={attackerId:hero,isAttack:true,weaponAttack:false,ranged:false,damageType:'Physical',eventId:'STEEL-UNCANNY-ACTUAL'};
+ const strike={sourceEnemyId:sourceUid,sourceKey:'0,0',sourceConditions:[],enemyId,enemyKey:'0,0',enemyHpBefore:12,
+  enemyHpAfter:9,incoming:3,afterDamage:3,beforeState:{},enemyConditions:[],heroKey:'0,0',heroHp:6,heroConditions:[],
+  payment:{cardUid:card.uid,before:actions,after:actions-1,attackOnly:0,discarded:true},attack};
+ const settle=(id,proof)=>reply(request(id,'settle-counter',{priorId:choiceId,strike:proof}),id);
+ assert.match((await settle('STEEL-UNCANNY-WRONG-SOURCE',{...strike,sourceEnemyId:'wrong-source'})).data.reason,/declaring Enemy/);
+ if(bodyguard)assert.match((await settle('STEEL-UNCANNY-SKIP-GUARD',{...strike,enemyId:sourceUid})).data.reason,/legal defender/);
+ const approved=(await settle('STEEL-UNCANNY-EXACT',strike)).data;
+ assert.equal(approved.strike?.damage,3,approved.reason);
+ assert.equal(approved.strike.targetId,enemyId);
+ assert.deepEqual(approved.sunderingBlow,{hero,enemyId,eventId:attack.eventId,applied:true,
+  encounter:require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,target)});
+ assert.deepEqual((await settle('STEEL-UNCANNY-REPLAY',strike)).data.sunderingBlow,approved.sunderingBlow);
+ assert.match((await settle('STEEL-UNCANNY-CHANGED',{...strike,enemyHpAfter:8})).data.reason,/already settled/);
+ Object.assign(game,{phase:'Hero Phase',round:game.round+1,lyraHand:[],lyraDiscard:[card],
+  lyraTimingReceipts1061:{[choiceId]:{cardUid:card.uid,optionId:'counter',discardUid:null,strike:approved.strike}}});
+ game.lyra.hp=6;
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ target.hp=9;
+ W.rememberSteelDamage(game,approved);
+ const ledger=copy(game[field]);
+ assert.match((await commit()).data.reason,/pay one saved Action/);
+ game.lyra.actions--;
+ target.hp=12;
+ assert.match((await commit()).data.reason,/include the approved Uncanny Reflexes damage/);
+ target.hp=9;
+ delete game[field];
+ assert.match((await commit()).data.reason,/Uncanny Reflexes Sundering Blow/);
+ game[field]=ledger;
+ if(!bodyguard){
+  target.hp=10;
+  assert.match((await commit()).data.reason,/include the approved Uncanny Reflexes damage/);
+  const recoveryId='STEEL-UNCANNY-HEAL',activationToken=`${phaseToken}:${support.enemyUid1074}:1`;
+  const witness={eventId:attack.eventId,targetId:enemyId,sourceId:support.roomEnemyId3301,activationToken,
+   tileKey:'0,0',ability:'E005.TribalBlessing',beforeHp:9,afterHp:10};
+  const recovered=await reply(request(recoveryId,'',{sourceUid:witness.sourceId,dragonfireRecovery1061:witness}),recoveryId);
+  assert.equal(recovered.data.recovery?.afterHp,10,recovered.data.reason);
+  (support.enemyState1074??={}).receipts={activationStart:activationToken};
+ }
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}
+ finally{fs.rmdirSync(file+'.tmp')}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(rolledBack[field],undefined);
+ assert.deepEqual(rolledBack.lyraHand,[card]);
+ assert.equal(W.find(rolledBack,enemyId).en.hp,12);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const credential=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const saved=(await rejoined.canonical()).data.game,savedTarget=W.find(saved,enemyId).en;
+ assert.deepEqual(saved[field],ledger);
+ assert.equal(saved.lyra.actions,0);
+ assert.deepEqual(saved.lyraDiscard,[card]);
+ assert.equal(savedTarget.hp,bodyguard?9:10);
+ assert.equal(W.enemyArmor(saved,savedTarget),targetArmor-1);
+ if(bodyguard){
+  const savedSource=W.find(saved,sourceUid).en;
+  assert.equal(savedSource.hp,12);
+  assert.equal(W.enemyArmor(saved,savedSource),sourceArmor);
+ }
+});
+
 test('EQ058 Uncanny Reflexes saves Lyra’s one paid Force counter through rollback and the next turn',async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra',copyKey='EQ058';
  const card={id:'H002-010',uid:'lyra-paid-ballista-reaction',name:'Uncanny Reflexes',cost:1,speed:'Reaction'};

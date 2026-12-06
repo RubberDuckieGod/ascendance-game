@@ -29,6 +29,31 @@ test('H002-010 validates the paid Basic Attack without mutating the phase baseli
  assert.deepEqual(game,prior);
 });
 
+for(const immediate of [false,true])test(`EQ015 Uncanny Reflexes protects first actual damage and Basic range in ${immediate?'an immediate activation':'the World Phase'}`,()=>{
+ const {game,play,strike}=fixture(),[source,other]=game.tiles['0,0'].enemies;
+ game.equipped.Lyra.Weapon='EQ015';
+ game.roomAuthority3300={};
+ source.id='E010';other.id='E018';
+ Object.assign(source,{encounterToken:'steel-uncanny'});Object.assign(other,{encounterToken:'steel-uncanny'});
+ strike.enemyId='other';
+ const before=structuredClone(game),first=Rules.settle(game,play,strike,{immediate});
+ assert.deepEqual(first.sunderingBlow,{hero:'Lyra',enemyId:'other',eventId:'strike',applied:true,
+  encounter:require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,other)});
+ assert.deepEqual(game,before);
+ assert.match(Rules.settle(game,play,{...strike,enemyId:'attacker'},{immediate}).error,/original attacker or its legal defender/);
+ const prevented={...strike,enemyConditions:['Protected'],incoming:1,afterDamage:0,enemyHpAfter:8};
+ assert.equal(Rules.settle(game,play,prevented,{immediate}).strike.damage,0);
+ assert.equal(Rules.settle(game,play,prevented,{immediate}).sunderingBlow,undefined);
+ const subsequent=Rules.settle(game,play,strike,{immediate,priorSteelDamage:[first]});
+ assert.equal(subsequent.strike.damage,2);
+ assert.equal(subsequent.sunderingBlow,undefined);
+ const lethal={...strike,incoming:8,afterDamage:8,enemyHpAfter:0};
+ assert.deepEqual(Rules.settle(game,play,lethal,{immediate}).sunderingBlow,{...first.sunderingBlow,applied:false});
+ const adjacent={...strike,enemyId:'attacker',enemyKey:'1,0',sourceKey:'1,0',attack:{...strike.attack,ranged:true}};
+ assert.match(Rules.settle(game,play,adjacent,{immediate}).error,/original attacking Enemy must still be a legal Basic/);
+ assert.equal(Rules.settle(game,play,{...strike,heroConditions:['Disarmed']},{immediate}).sunderingBlow,undefined);
+});
+
 test('EQ116 Channel verifies Lyra’s physical Uncanny Reflexes with the current Round limit',()=>{
  const {game,play,strike}=fixture(),hero='Lyra';
  game.equipped[hero].Weapon='EQ116';

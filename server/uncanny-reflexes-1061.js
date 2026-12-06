@@ -42,7 +42,7 @@ function activeVampiricTurn(game,enemy,turn,immediate){
  return game.equipped?.[hero]?.Weapon==='EQ007'&&printed&&identifier(turn)&&hitFromActivation(game,{enemy,printed},turn+'/1',immediate);
 }
 
-function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[],vampiricUses=[],divineResolve}={}){
+function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[],vampiricUses=[],priorSteelDamage=[],divineResolve}={}){
  if(!identifier(play?.id)||play?.receipt?.optionId!=='counter'||!identifier(play.receipt.cardUid)||
     !identifier(strike?.sourceEnemyId)||strike.sourceEnemyId!==play.enemyId){
   return invalid('Uncanny Reflexes requires Lyra’s accepted counterattack against the declaring Enemy.');
@@ -122,6 +122,8 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  if((redirected||sourceEntry.uid)!==targetEntry.uid){
   return invalid('Uncanny Reflexes must strike the original attacker or its legal defender.');
  }
+ const steelUncannyCounter1061=World.steelBattleAxe(trial,hero);
+ if(steelUncannyCounter1061)for(const use of priorSteelDamage)World.rememberSteelDamage(trial,use);
  if(flamingSword)for(const use of flamingLongswordUses)World.rememberFlamingLongsword(trial,use);
  const channel=Channel.settle(trial,hero,held[0],frame,attack.channelAttack1061,incoming);
  if(channel.error)return channel;
@@ -130,7 +132,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  let missingRoll=false;
  const flamingLongswordRolls=flamingSword?strike.flamingLongswordRolls1061:null;
  const wound=Bloodletter.damage(trial,actual,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,actual,channel.incoming+starter.damage,frame,{...rules,
-  dragonfireAttack:false,maulAttack:!!maulWeapon,vampiricLongsword:!vampiricWeapon,
+  dragonfireAttack:false,maulAttack:!!maulWeapon,vampiricLongsword:!vampiricWeapon,sunderingBlow:steelUncannyCounter1061,
   flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
  })));
  if(wound.error)return wound;
@@ -159,6 +161,8 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
  const maulOffer=maulWeapon&&actual.hp>0?Maul.pending(trial,hero)[0]:null;
  const resolve=actual.hp===0?divineResolve?.(trial,hero,actual):null;
  return {strike:verified,...(wound.proof?{deepWounds:wound.proof}:{}),...(resolve?{divineResolve:resolve}:{}),...(wandCurseProof1061?{wandCurseProof1061}:{}),
+  ...(steelUncannyCounter1061?{steelUncannyCounter1061:true}:{}),
+  ...(result.sunderingBlow?{sunderingBlow:result.sunderingBlow}:{}),
   ...(channel.proof?{channelAttack1061:channel.proof}:{}),
   ...(starter.proof?{starterRiposte1061:starter.proof}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),

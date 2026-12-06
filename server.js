@@ -3620,7 +3620,14 @@ function phaseArcaneSundering1061(job,game){
 function phaseSunderingDamage1061(job,game){
  return [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game),...phaseArcaneSundering1061(job,game),
   ...phaseStormwovenSundering1061(job,game),...phaseBraceSundering1061(job,game),...phaseWardSundering1061(job,game),
-  ...phasePaidReprisalSundering1061(job,game),...phaseBasicCounterSundering1061(job,game)];
+  ...phasePaidReprisalSundering1061(job,game),...phaseBasicCounterSundering1061(job,game),...phaseUncannySundering1061(job,game)];
+}
+function phaseUncannySundering1061(job,game){
+ if(job?.uncannySunderingScope1061!==enemyWorld1074.scope(game))return [];
+ return phaseSteelUncannyCounters1061(job).filter(hit=>hit.sunderingBlow);
+}
+function phaseSteelUncannyCounters1061(job){
+ return [...(job?.lyraPlays1061?.values()||[])].map(play=>play.settled).filter(hit=>hit?.steelUncannyCounter1061);
 }
 function phasePaidReprisalSundering1061(job,game){
  if(job?.paidReprisalSunderingScope1061!==enemyWorld1074.scope(game))return [];
@@ -3657,10 +3664,11 @@ function validatePhaseSundering1061(job,before,next){
  const ward=phaseWardSundering1061(job,before).length;
  const reprisal=phasePaidReprisalSundering1061(job,before).length;
  const basicCounter=phaseBasicCounterSundering1061(job,before).length;
+ const uncanny=phaseUncannySundering1061(job,before).length;
  if(W.scope(before)!==W.scope(next))return null;
  if([...(job?.bracePlays?.values()||[])].some(play=>play.counter?.steelBrace1061&&!play.settled))
   return 'The Enemy job must settle the approved Steel Battle Axe Brace counterattack.';
- if(!shield&&!stormwoven&&!brace&&!ward&&!reprisal&&!basicCounter&&!phaseArcaneSundering1061(job,before).length)return null;
+ if(!shield&&!stormwoven&&!brace&&!ward&&!reprisal&&!basicCounter&&!uncanny&&!phaseArcaneSundering1061(job,before).length)return null;
  const expected={...before,[field]:clone3301(before[field])};
  for(const {sunderingBlow} of phaseSunderingDamage1061(job,before))W.rememberSteelDamage(expected,{sunderingBlow});
  if(!isDeepStrictEqual(next[field],expected[field]))return shield?'The Enemy job must retain the exact approved Shield Bash Sundering Blow.':
@@ -3669,6 +3677,7 @@ function validatePhaseSundering1061(job,before,next){
   ward?'The Enemy job must retain the exact approved Arcane Ward Sundering Blow.':
   reprisal?'The Enemy job must retain the exact approved paid Static Reprisal Sundering Blow.':
   basicCounter?'The Enemy job must retain the exact approved Basic counter Sundering Blow.':
+  uncanny?'The Enemy job must retain the exact approved Uncanny Reflexes Sundering Blow.':
   'The Enemy job must retain the exact approved Arcane Barrier or Spell Reflection Sundering Blow.';
  return null;
 }
@@ -4920,7 +4929,7 @@ function phaseStarterSaveLabel1061(job){
 }
 function phaseChannelHealthLimit1061(job,next,settled,targetId,afterHp){
  const use=settled.channelAttack1061||settled.starterRiposte1061||settled.openChannelOverwatch1061;
- const receipt=use?.receipt||(settled.arcaneBallistaCopy?settled.strike:null);
+ const receipt=use?.receipt||((settled.arcaneBallistaCopy||settled.steelUncannyCounter1061)?settled.strike:null);
  if(!receipt)return afterHp;
  const healing=[...(job.dragonfireRecoveries1061?.values()||[])].map(entry=>entry.receipt);
  return dragonfireRecovery1061.healthLimit(next,{receipt,targetId,afterHp:settled.dragonfire?.afterHp??afterHp},healing);
@@ -5384,11 +5393,11 @@ function dragonfireRecoveryChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),witness=cmd.dragonfireRecovery1061;
  if(!job||job!==r.phaseTxn3320||!witness||typeof witness!=='object'||witness.sourceId!==cmd.sourceUid||
     typeof witness.activationToken!=='string'||witness.activationToken.length>300){reject('Ember recovery requires the current phase worker and the acting Enemy.');return}
- const ballistaCounters=phaseArcaneBallistaPlays1061(job).flatMap(play=>{
-  const strike=play.settled?.strike;
+ const verifiedCounters=[...phaseArcaneBallistaPlays1061(job).map(play=>play.settled),...phaseSteelUncannyCounters1061(job)].flatMap(settled=>{
+  const strike=settled?.strike;
   return strike?[{hero:strike.hero,targetId:strike.targetId,afterHp:strike.afterHp,receipt:strike}]:[];
  });
- const proof=[...phaseDragonfireReceipts1061(job),...phaseChannelAttacks1061(job),...phaseStarterAttacks1061(job),...ballistaCounters]
+ const proof=[...phaseDragonfireReceipts1061(job),...phaseChannelAttacks1061(job),...phaseStarterAttacks1061(job),...verifiedCounters]
   .find(entry=>entry.hero===cmd.targetId&&entry.receipt.eventId===witness.eventId);
  if(!proof){reject('Ember recovery requires the already approved strike.');return}
  const answer=receipt=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,recovery:receipt}});
@@ -5983,6 +5992,7 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
   const result=uncannyReflexes1061.settle(projectPhaseReactionEquipment1061(g,job),play,cmd.strike,{withRules:withEnemyRules1074,immediate,allowDragonfire,
    flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job),
+   priorSteelDamage:phaseSunderingDamage1061(job,g),
    divineResolve:(trial,hero,enemy)=>stagePhaseDivineResolve1061(g,job,trial,hero,enemy)});
   if(result.error){
    if(cmd.strike?.maulWeapon1061!==undefined||maulOfTheMountain1061.weapon(g,hero))play.maulProofRejected=true;
@@ -5994,6 +6004,7 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   delete play.vampiricProofRejected;
   delete play.bloodletterCounterRejected1061;
   if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
+  if(result.sunderingBlow)job.uncannySunderingScope1061=enemyWorld1074.scope(g);
   if(result.arcaneBallistaCopy)play.arcaneBallistaCopy=result.arcaneBallistaCopy;
   play.strike=clone3301(cmd.strike);play.settled=result;
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
@@ -6061,7 +6072,7 @@ function validateLyraTiming1061(job,next,{immediate=false}={}){
  for(const play of job?.lyraPlays1061?.values()||[]){
   const expected=play.settled?{...play.receipt,strike:play.settled.strike}:play.receipt;
   if(!isDeepStrictEqual(next.lyraTimingReceipts1061?.[play.id],expected))return 'The result did not settle Lyra’s selected Reaction.';
-  if(play.settled?.channelAttack1061||play.settled?.starterRiposte1061||play.settled?.arcaneBallistaCopy){
+  if(play.settled?.channelAttack1061||play.settled?.starterRiposte1061||play.settled?.arcaneBallistaCopy||play.settled?.steelUncannyCounter1061){
    const strike=play.settled.strike,enemy=enemyMap3301(next).get(strike.targetId)?.enemy;
    if(enemy&&Number(enemy.hp)>phaseChannelHealthLimit1061(job,next,play.settled,strike.targetId,strike.afterHp))
     return 'The result must include the approved Uncanny Reflexes damage.';
@@ -6071,7 +6082,7 @@ function validateLyraTiming1061(job,next,{immediate=false}={}){
    const zones=heroCardZones3310(next,'Lyra');
    const matches=[...zones.hand,...zones.discard,...zones.deck].filter(card=>card.uid===play.uncannyCard.uid);
    if(matches.length!==1||!isDeepStrictEqual(matches[0],play.uncannyCard)||
-      (immediate||play.settled?.arcaneBallistaCopy)&&Number(statusRules33627.body(next,'Lyra')?.actions||0)>play.actionsBefore-1){
+      (immediate||play.settled?.arcaneBallistaCopy||play.settled?.steelUncannyCounter1061)&&Number(statusRules33627.body(next,'Lyra')?.actions||0)>play.actionsBefore-1){
     return 'Uncanny Reflexes must pay one saved Action and settle the approved physical card.';
    }
   }

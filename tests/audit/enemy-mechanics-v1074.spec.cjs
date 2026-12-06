@@ -8374,6 +8374,67 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} native ${name} uses its pa
  }
 });
 
+for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Uncanny Reflexes sunders the original surviving attacker`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-010';
+ const room=await setup(browser,{party:multi?['Aldric',hero]:[hero],actor:hero,cards:{Lyra:[cardId]},
+  deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004','H002-005','H002-006','H002-007','H002-008']},
+  heroes:{Aldric:{key:'2,0'}},equipped:{Lyra:{Weapon:'EQ015'}},activeEncounterToken:'eq015-uncanny-native',
+  enemies:[{id:'E009',patch:{attack:9,hp:24,max:24,maxHp:24,armor:2}}]},multi);
+ const [worker]=room.pages,owner=room.pages[multi?1:0],prompts=[];
+ const read=page=>page.evaluate(cardId=>{
+  const W=ascEnemyWorld1074,enemy=g.tiles['0,0'].enemies.find(en=>W.enemyId(en)==='E009');
+  return {round:g.round,health:g.lyra.hp,actions:g.lyra.actions,held:g.lyraHand.find(card=>card.id===cardId)?.uid??null,
+   spent:g.lyraDiscard.filter(card=>card.id===cardId).map(card=>card.uid),
+   target:{id:enemy?.roomEnemyId3301||enemy?.enemyUid1074,hp:enemy?.hp,armor:enemy&&effArmor(enemy)},
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ },cardId);
+ try{
+  for(const page of room.pages){
+   await page.evaluate(()=>{Math.random=()=>0.99;});
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const counter=dialog.message().includes('Uncanny Reflexes');
+    if(counter)prompts.push(page===owner);
+    return dialog.type()==='prompt'?dialog.accept(page===owner&&counter?'2':'1'):dialog.dismiss();
+   });
+  }
+  await worker.evaluate(cardId=>{
+   const prior=window.lyraAttackEnemy;
+   window.lyraAttackEnemy=function(enemy,label){
+    const paid={actions:g.lyra.actions,held:g.lyraHand.some(card=>card.id===cardId),
+     discarded:g.lyraDiscard.find(card=>card.id===cardId)?.uid,enemyHp:enemy.hp};
+    const result=prior.apply(this,arguments);
+    if(label==='Uncanny Reflexes counterattack')enemyAudit1074.uncannySundering={...paid,after:enemy.hp};
+    return result;
+   };
+  },cardId);
+  const before=await read(owner);
+  expect(before).toMatchObject({held:expect.any(String),spent:[],target:{id:expect.any(String),hp:24,armor:2},uses:[]});
+  await finishRound(room);
+  const paid=await worker.evaluate(()=>enemyAudit1074.uncannySundering);
+  expect(paid).toMatchObject({actions:before.actions-1,held:false,discarded:before.held,enemyHp:24});
+  expect(paid.after).toBeGreaterThan(0);
+  expect(paid.after).toBeLessThan(paid.enemyHp);
+  expect(prompts).toEqual([true]);
+  const expected={round:before.round+1,held:null,spent:[before.held],target:{...before.target,hp:paid.after,armor:1},
+   uses:[{hero,enemyId:before.target.id,eventId:expect.any(String),applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const after=await read(owner);
+  expect(after.health).toBeLessThan(before.health);
+  if(multi){
+   const proof=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.sunderingBlow)?.data);
+   expect(proof).toMatchObject({strike:{hero,cardUid:before.held,sourceEnemyId:before.target.id,targetId:before.target.id,
+    beforeHp:24,afterHp:paid.after},sunderingBlow:{...after.uses[0],encounter:expect.any(String)}});
+   const wire=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.data?.lyraStage==='settle-counter')?.data.strike);
+   expect(wire.payment).toMatchObject({cardUid:before.held,before:before.actions,after:before.actions-1,discarded:true});
+   await reload(room,1,{claimTurn:false});
+   await expect.poll(()=>read(owner)).toMatchObject(expected);
+  }else await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await info.attach('eq015-uncanny-reflexes-sundering',{body:JSON.stringify({before,paid,after}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Uncanny Reflexes fires one paid Arcane Ballista shot`,async({browser},info)=>{
  const hero='Lyra',cardId='H002-010',barrier={name:'Barrier',remaining:2};
  const room=await setup(browser,{party:multi?['Aldric',hero]:[hero],actor:hero,cards:{Lyra:[cardId]},
