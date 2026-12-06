@@ -20,13 +20,9 @@ test.afterAll(async()=>{
  fs.rmSync(dir,{recursive:true,force:true});
 });
 
-async function open(page,{overwatch,uncanny,decisions=[]}={}){
+async function open(page,{overwatch,decisions=[]}={}){
  page.removeAllListeners('dialog');
  page.on('dialog',dialog=>{
-  if(dialog.type()==='prompt'&&uncanny&&dialog.message().includes('Uncanny Reflexes')){
-   decisions.push(dialog.message());
-   return dialog.accept('2');
-  }
   if(dialog.type()==='prompt')return dialog.accept('1');
   if(dialog.type()==='confirm'&&dialog.message().includes('Play Overwatch')){
    decisions.push(dialog.message());
@@ -687,6 +683,14 @@ function uncannyArena({etched,online,maul=false,blocked=false,vampiric=false}){
  return {state,uid:card.uid,instance:g.equippedInstances1061?.Lyra?.Weapon?.instanceId||null};
 }
 
+async function chooseUncannyCounter(owner,{worker,decisions}={}){
+ const dialog=owner.getByRole('dialog',{name:'Uncanny Reflexes',exact:true});
+ await expect(dialog).toBeVisible();
+ if(worker)await expect(worker.getByRole('dialog',{name:'Uncanny Reflexes',exact:true})).toBeHidden();
+ if(decisions)decisions.push(await dialog.innerText());
+ await dialog.getByRole('button',{name:'After this Attack, make a basic Attack against the attacker if legal',exact:true}).click();
+}
+
 function uncannyResult(uid){
  const weapon=g.equippedInstances1061?.Lyra?.Weapon;
  const entry=Object.entries(g.tiles).map(([tileKey,tile])=>({tileKey,enemy:tile.enemies.find(enemy=>enemy.enemyUid1074==='runic-uncanny-soldier')})).find(row=>row.enemy);
@@ -716,7 +720,7 @@ test('EQ007 Lyra’s owned room Uncanny Reflexes drains once and grants Blood Hu
     if(/^(?:ENEMY_CHOICE|ROUND_RESOLVE)/.test(packet.type))wire.push({role,direction,...packet});
    });
   });
-  await Promise.all([open(worker),open(owner,{uncanny:true,decisions})]);
+  await Promise.all([open(worker),open(owner)]);
   const code='VAMPIRICUNCANNY'+Date.now(),file=path.join(server.dir,code+'.json');
   const {state,uid,instance}=await worker.evaluate(uncannyArena,{etched:true,online:true,vampiric:true});
   expect(state.game.equippedInstances1061.Lyra.Weapon).toMatchObject({id:'EQ007',instanceId:instance,attachment:{id:'CR183'}});
@@ -733,6 +737,7 @@ test('EQ007 Lyra’s owned room Uncanny Reflexes drains once and grants Blood Hu
   const offer=await reactionOffer(owner,'H002-010');
   expect(offer).toMatchObject({hero:'Lyra',responderRole:'Lyra',resolverRole:'Aldric',lyraStage:'declare'});
   expect(offer.options).toContainEqual(expect.objectContaining({id:'counter'}));
+  await chooseUncannyCounter(owner,{worker,decisions});
   await expect.poll(()=>wire.some(packet=>packet.role==='Lyra'&&packet.direction==='framesent'&&packet.type==='ENEMY_CHOICE_RESPONSE1074'&&
    packet.data.id===offer.id&&packet.data.optionId==='counter')).toBe(true);
   expect(decisions).toHaveLength(1);
@@ -820,7 +825,7 @@ test('EQ007 Lyra’s owned room Uncanny Reflexes drains during the Goblin King�
     if(/^(?:ENEMY_CHOICE|ENEMY_ACTIVATION)/.test(packet.type))wire.push({role,direction,...packet});
    });
   });
-  await Promise.all([open(worker),open(owner,{uncanny:true,decisions})]);
+  await Promise.all([open(worker),open(owner)]);
   const code='VAMPIRICUNCANNYKING'+Date.now(),file=path.join(server.dir,code+'.json');
   const {state,uid,instance}=await worker.evaluate(immediateVampiricUncannyArena);
   expect(state.game.equippedInstances1061.Lyra.Weapon).toMatchObject({id:'EQ007',instanceId:instance,attachment:{id:'CR183'}});
@@ -836,6 +841,7 @@ test('EQ007 Lyra’s owned room Uncanny Reflexes drains during the Goblin King�
   const offer=await reactionOffer(owner,'H002-010');
   expect(offer).toMatchObject({hero:'Lyra',responderRole:'Lyra',resolverRole:'Aldric',lyraStage:'declare'});
   expect(offer.options).toContainEqual(expect.objectContaining({id:'counter'}));
+  await chooseUncannyCounter(owner,{worker,decisions});
   await expect.poll(()=>wire.some(packet=>packet.role==='Lyra'&&packet.direction==='framesent'&&packet.type==='ENEMY_CHOICE_RESPONSE1074'&&
    packet.data.id===offer.id&&packet.data.optionId==='counter')).toBe(true);
   expect(decisions).toHaveLength(1);
@@ -885,11 +891,12 @@ test('EQ007 Lyra’s owned room Uncanny Reflexes drains during the Goblin King�
 
 test('CR183 adds one to Lyra’s native Uncanny Reflexes counter in solo',async({page})=>{
  const decisions=[];
- await open(page,{uncanny:true,decisions});
+ await open(page);
  const run=async etched=>{
   decisions.length=0;
   const {uid,instance}=await page.evaluate(uncannyArena,{etched,online:false});
   await passOverwatch(page);
+  await chooseUncannyCounter(page,{decisions});
   await expect.poll(()=>page.evaluate(uncannyResult,uid)).toMatchObject({round:2,held:false,spent:1,instance});
   expect(decisions).toHaveLength(1);
   return page.evaluate(uncannyResult,uid);
@@ -902,9 +909,10 @@ test('CR183 adds one to Lyra’s native Uncanny Reflexes counter in solo',async(
 
 test('EQ023 Lyra’s native solo Uncanny Reflexes can Push the same attacker after the hit',async({page})=>{
  const decisions=[];
- await open(page,{uncanny:true,decisions});
+ await open(page);
  const {uid,instance}=await page.evaluate(uncannyArena,{etched:true,online:false,maul:true});
  await passOverwatch(page);
+ await chooseUncannyCounter(page,{decisions});
  const overlay=page.locator('#reactionOverlay');
  await expect.poll(()=>page.evaluate(()=>({prompt:document.querySelector('#reactionText').textContent,
   visible:!document.querySelector('#reactionOverlay').classList.contains('hidden'),
@@ -929,7 +937,7 @@ test('EQ023 authentic room Uncanny Reflexes owns the Earthbreaker choice and add
   }));
   const run=async mode=>{
    requests.length=0;
-   await Promise.all([open(worker),open(owner,{uncanny:true})]);
+   await Promise.all([open(worker),open(owner)]);
    const code=`MAULUNCANNY${mode}${Date.now()}`.toUpperCase(),file=path.join(server.dir,code+'.json');
    const {state,uid,instance}=await worker.evaluate(uncannyArena,{etched:true,online:true,maul:true,blocked:mode==='blocked'});
    fs.writeFileSync(file,JSON.stringify({room:code,state}));
@@ -941,6 +949,7 @@ test('EQ023 authentic room Uncanny Reflexes owns the Earthbreaker choice and add
    await passOverwatch(owner);
    const original=await reactionOffer(owner,'H002-010');
    expect(original).toMatchObject({hero:'Lyra',responderRole:'Lyra',lyraStage:'declare'});
+   await chooseUncannyCounter(owner,{worker});
    if(mode!=='blocked'){
     const offer=await reactionOffer(owner,'EQ023.Earthbreaker');
     expect(offer).toMatchObject({hero:'Lyra',responderRole:'Lyra',resolverRole:'Aldric',phaseMaulCounter1061:true});
@@ -991,7 +1000,7 @@ test('CR183 adds one to an owner-selected room Uncanny Reflexes counter and pers
   }));
   const run=async etched=>{
    decisions.length=0;
-   await Promise.all([open(peer),open(owner,{uncanny:true,decisions})]);
+   await Promise.all([open(peer),open(owner)]);
    const code=`RUNEUNCANNY${etched?'ON':'OFF'}${Date.now()}`,file=path.join(server.dir,code+'.json');
    const {state,uid,instance}=await peer.evaluate(uncannyArena,{etched,online:true});
    fs.writeFileSync(file,JSON.stringify({room:code,state}));
@@ -1005,6 +1014,7 @@ test('CR183 adds one to an owner-selected room Uncanny Reflexes counter and pers
    const offer=await reactionOffer(owner,'H002-010');
    expect(offer).toMatchObject({hero:'Lyra',responderRole:'Lyra',lyraStage:'declare'});
    expect(offer.options).toContainEqual(expect.objectContaining({id:'counter'}));
+   await chooseUncannyCounter(owner,{worker:peer,decisions});
    await expect.poll(()=>responses.get(offer.id)).toBe('counter');
    expect(decisions).toHaveLength(1);
    await peer.waitForFunction(()=>runicReactionPackets.some(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.data.toRound===2));

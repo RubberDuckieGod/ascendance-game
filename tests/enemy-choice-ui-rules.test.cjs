@@ -86,7 +86,7 @@ test('Malefic Echo keeps a hosted decline explicit and drops a cancelled offer',
 
 for(const accept of [false,true])test(`Feint ${accept?'commits the exact duplicate copy':'keeps its held card and Action when the discard is cancelled'}`,async()=>{
  const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
- const source=html.slice(html.indexOf('async function chooseFeint1061('),html.indexOf('async function lyraEvasiveManeuver1061('));
+ const source=html.slice(html.indexOf('async function chooseLyraReactionOption1061('),html.indexOf('async function lyraEvasiveManeuver1061('));
  const reaction={id:'H002-009',uid:'reaction',name:'Feint'};
  const held={id:'H002-003',uid:'already-held',name:'Held card'};
  const first={id:'H002-001',uid:'draw-a',name:'Drawn card'};
@@ -117,4 +117,47 @@ for(const accept of [false,true])test(`Feint ${accept?'commits the exact duplica
   [['already-held','H002-003'],['draw-a','H002-001 · Copy 1 of 2'],['draw-b','H002-001 · Copy 2 of 2']]);
  assert.equal(requests[1].cancelLabel,'Cancel Feint');
  assert.deepEqual(snapshot(),accept?[0,['already-held','draw-a'],[],['draw-b','reaction']]:opening);
+});
+
+
+for(const mode of ['decline','stealth','counter','replaced game'])test(`Uncanny Reflexes preserves its declared Attack and physical card when the choice is ${mode}`,async()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const source=html.slice(html.indexOf('function spendLyraReaction('),html.indexOf('async function lyraUncannyAfter1061('));
+ const reaction={id:'H002-010',uid:'physical-uncanny',name:'Uncanny Reflexes',cost:1,speed:'Reaction'};
+ const opening={lyra:{hp:8,actions:2,attackOnlyActions:1,stealth:false},lyraHand:[reaction],lyraDiscard:[]};
+ const pending=[];
+ const scope={g:opening,mpMode:'local',mpRoom:null,partyHeroes:()=>['Lyra'],log(){},
+  discardLyraCard(card){
+   const index=scope.g.lyraHand.findIndex(held=>held.uid===card.uid);
+   scope.g.lyraDiscard.push(scope.g.lyraHand.splice(index,1)[0]);
+  },
+  window:{ascStatusRules33627:{actionError:()=>null},ascGameChoice:{choose(options) {
+   return new Promise(resolve=>pending.push({options:plain(options),resolve}));
+  }}},
+ };
+ vm.createContext(scope);
+ vm.runInContext(source,scope);
+ const attack=scope.lyraUncannyDeclared1061({name:'Goblin Raider'});
+ assert.deepEqual(plain(opening.lyra),{hp:8,actions:2,attackOnlyActions:1,stealth:false});
+ assert.equal(opening.lyraHand[0],reaction);
+ assert.deepEqual(opening.lyraDiscard,[]);
+ assert.deepEqual(pending[0].options,{title:'Uncanny Reflexes',message:'Goblin Raider declares an Attack against Lyra.',
+  cancelLabel:'Decline Reaction',options:[{id:'stealth',label:'Gain Stealth'},
+   {id:'counter',label:'After this Attack, make a basic Attack against the attacker if legal'}]});
+ if(mode==='replaced game')scope.g=structuredClone(opening);
+ if(mode==='counter')opening.lyraHand[0]=structuredClone(reaction);
+ pending[0].resolve(mode==='decline'?null:mode==='replaced game'?'counter':mode);
+ const result=plain(await attack);
+ if(mode==='decline'||mode==='replaced game'){
+  assert.equal(result,null);
+  assert.equal(scope.g.lyra.actions,2);
+  assert.equal(scope.g.lyraHand[0].uid,reaction.uid);
+  assert.deepEqual(scope.g.lyraDiscard,[]);
+ }else{
+  assert.deepEqual(result,{counter:mode==='counter',payment:{cardUid:reaction.uid,before:2,after:1,attackOnly:1,discarded:true}});
+  assert.equal(opening.lyra.stealth,mode==='stealth');
+  assert.equal(opening.lyra.hp,8);
+  assert.deepEqual(opening.lyraHand,[]);
+  assert.equal(opening.lyraDiscard[0].uid,reaction.uid);
+ }
 });

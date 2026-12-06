@@ -130,17 +130,33 @@ for (const scenario of [
   expect(prompts.some(prompt=>prompt.includes('Feint'))).toBe(false);
 });
 
+function uncannyReflexesPicker(page){
+  return page.getByRole('dialog',{name:'Uncanny Reflexes',exact:true});
+}
+async function chooseUncannyReflexes(page,option='counter'){
+  const labels={counter:'After this Attack, make a basic Attack against the attacker if legal',stealth:'Gain Stealth',decline:'Decline Reaction'};
+  await uncannyReflexesPicker(page).getByRole('button',{name:labels[option],exact:true}).click();
+}
+async function soloUncannyReflexes(page,fixture={},choice='counter'){
+  const resolution=soloAttack(page,{cardId:'H002-010',...fixture});
+  await expect(uncannyReflexesPicker(page)).toContainText('declares an Attack against Lyra.');
+  expect(await page.evaluate(lyraState)).toMatchObject({hp:8,actions:3,hand:['reaction-card','original-hand'],discard:[]});
+  await chooseUncannyReflexes(page,choice);
+  return resolution;
+}
+
 for (const scenario of [
-  { name: 'declares Stealth before damage', answer: '1', stealth: true, counter: false },
-  { name: 'makes the legal basic counterAttack after damage', answer: '2', stealth: false, counter: true },
-  { name: 'does not hit an illegal counterAttack target', answer: '2', stealth: false, counter: false, distant: true },
-  { name: 'canceling the declaration preserves the Action and card', answer: null, stealth: false, counter: false },
+  { name: 'declares Stealth before damage', answer: 'stealth', stealth: true, counter: false },
+  { name: 'makes the legal basic counterAttack after damage', answer: 'counter', stealth: false, counter: true },
+  { name: 'does not hit an illegal counterAttack target', answer: 'counter', stealth: false, counter: false, distant: true },
+  { name: 'canceling the declaration preserves the Action and card', answer: 'decline', stealth: false, counter: false },
 ]) test(`H002-010 Uncanny Reflexes ${scenario.name}`, async ({ page }) => {
-  const prompts = await open(page, () => scenario.answer);
-  const actual = await soloAttack(page, { cardId: 'H002-010', distant: scenario.distant });
-  expect(prompts.join('\n')).toMatch(/declares an Attack against Lyra[\s\S]*Uncanny Reflexes/);
-  expect(actual).toMatchObject({ hp: 7, stealth: scenario.stealth, actions: scenario.answer ? 2 : 3,
-    discard: scenario.answer ? ['reaction-card'] : [] });
+  const prompts=await open(page);
+  const actual=await soloUncannyReflexes(page,{distant:scenario.distant},scenario.answer);
+  const accepted=scenario.answer!=='decline';
+  expect(prompts.some(prompt=>prompt.includes('Uncanny Reflexes'))).toBe(false);
+  expect(actual).toMatchObject({hp:7,stealth:scenario.stealth,actions:accepted?2:3,
+    hand:accepted?['original-hand']:['reaction-card','original-hand'],discard:accepted?['reaction-card']:[]});
   if (scenario.counter) {
     expect(actual.enemyHp).toBeLessThan(20);
     expect(actual.damageAtCounter).toBe(1);
@@ -148,17 +164,17 @@ for (const scenario of [
 });
 
 test('H002-010 solo LT147 adds one damage only after the counterattack', async ({page})=>{
-  await open(page,()=> '2');
-  const basic=await soloAttack(page,{cardId:'H002-010'});
-  const actual=await soloAttack(page,{cardId:'H002-010',ember:true});
+  await open(page);
+  const basic=await soloUncannyReflexes(page);
+  const actual=await soloUncannyReflexes(page,{ember:true});
   expect(actual).toMatchObject({hp:7,actions:2,damageAtCounter:1,discard:['reaction-card'],
     enemyHp:basic.enemyHp-1,ember:{round:2,eventId:expect.any(String)}});
 });
 
 test('EQ116 Channel applies to Lyra’s actual solo Reaction at both Location types',async({page},info)=>{
-  await open(page,()=> '2');
-  const ordinary=await soloAttack(page,{cardId:'H002-010',channel:'ordinary'});
-  const arcane=await soloAttack(page,{cardId:'H002-010',channel:'arcane'});
+  await open(page);
+  const ordinary=await soloUncannyReflexes(page,{channel:'ordinary'});
+  const arcane=await soloUncannyReflexes(page,{channel:'arcane'});
   expect(ordinary).toMatchObject({hp:7,actions:2,damageAtCounter:1,discard:['reaction-card'],
     channel:{round:2,cardUid:'reaction-card',eventId:expect.any(String)}});
   expect(arcane).toMatchObject({hp:7,actions:2,damageAtCounter:1,discard:['reaction-card'],
@@ -170,6 +186,7 @@ for (const scenario of [
   { cardId: 'H002-009', name: 'Feint', prevented: true, stage: 'feint', finalStage: 'feint-discard' },
   { cardId: 'H002-009', name: 'Feint cancellation', prevented: true, stage: 'feint', finalStage: 'feint-discard', cancelDiscard: true },
   { cardId: 'H002-010', name: 'Uncanny Reflexes', prevented: false, stage: 'declare' },
+  { cardId: 'H002-010', name: 'Uncanny Reflexes decline preserves the exact held card after rejoin', prevented: false, stage: 'declare', decline: true },
   { cardId: 'H002-010', name: 'Uncanny Reflexes replays Thick Hide', prevented: false, stage: 'declare', thickHide: true },
   { cardId: 'H002-010', name: 'Uncanny Reflexes with LT147 Dragonfire Ember', prevented: false, stage: 'declare', ember: true },
   { cardId: 'H002-010', name: 'LT147 commits the later Tribal Blessing heal', prevented: false, stage: 'declare', ember:true, lateHeal:true },
@@ -201,7 +218,7 @@ for (const scenario of [
         });
       });
     }
-    await Promise.all([open(worker),open(owner,()=>scenario.prevented?null:'2')]);
+    await Promise.all([open(worker),open(owner)]);
     await worker.evaluate(({ room, scenario, source }) => {
       if(scenario.unprovenHeal){
         const send=WebSocket.prototype.send;
@@ -254,6 +271,14 @@ for (const scenario of [
         await feint.getByRole('button',{name:`${chosen.name} ${chosen.id}`,exact:true}).click();
       }
     }
+    if(scenario.stage==='declare'){
+      await expect(uncannyReflexesPicker(owner)).toContainText('declares an Attack against Lyra.');
+      await expect(uncannyReflexesPicker(worker)).toHaveCount(0);
+      const held=await worker.evaluate(lyraState);
+      expect(held.hand).toContain('reaction-card');
+      expect(held.discard).not.toContain('reaction-card');
+      await chooseUncannyReflexes(owner,scenario.decline?'decline':'counter');
+    }
     await expect.poll(() => offers.map(offer => offer.lyraStage), { timeout: 25000 }).toEqual(scenario.finalStage ? [scenario.stage, scenario.finalStage] : [scenario.stage]);
     for (const offer of offers) expect(offer).toMatchObject({ hero: 'Lyra', recipient: 'Lyra', responderRole: 'Lyra', resolverRole: 'Aldric' });
     if(scenario.unprovenHeal){
@@ -293,6 +318,23 @@ for (const scenario of [
     for (const page of [worker, owner]) await page.waitForFunction(() => g.round === 2 && g.phase === 'Hero Phase');
     const committed = await worker.evaluate(lyraState);
     expect(await owner.evaluate(lyraState)).toEqual(committed);
+    if(scenario.decline){
+      expect(committed.hp).toBeLessThan(8);
+      expect(committed.enemyHp).toBe(20);
+      expect(committed.hand).toContain('reaction-card');
+      expect(committed.discard).not.toContain('reaction-card');
+      expect(strikes).toEqual([]);
+      await owner.reload({waitUntil:'domcontentloaded'});
+      await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+      await owner.evaluate(code=>{
+        lobbySetMultiplayerControls('remote',code,'Lyra');
+        if(!mpConnected())mpConnect();
+      },room);
+      await owner.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+      await expect.poll(()=>owner.evaluate(lyraState)).toEqual(committed);
+      await info.attach('declined-room-reaction',{body:JSON.stringify({offers,strikes,committed}),contentType:'application/json'});
+      return;
+    }
     if (scenario.cancelDiscard) {
       expect(committed).toMatchObject({ hp: 8, enemyHp: 20, deck: ['draw-a', 'draw-b', 'left-in-deck'], discard: [] });
       expect(committed.hand).toContain('reaction-card');

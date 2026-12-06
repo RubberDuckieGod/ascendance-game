@@ -184,10 +184,11 @@ test(`Native Create Opening ${multi?'room':'solo'} pays one card, selects one En
 test('Solo: Uncanny Reflexes reaction Attack removes Hidden and Stealth',async({browser})=>{
  const room=await setup(browser,{conceal:'none',cards:['H002-010']});
  try{
-  const page=room.pages[0];page.removeAllListeners('dialog');page.on('dialog',dialog=>dialog.message().includes('Uncanny Reflexes')?dialog.accept('2'):dialog.dismiss());
+  const page=room.pages[0];page.removeAllListeners('dialog');page.on('dialog',dialog=>dialog.dismiss());
   await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
-  const before=await page.evaluate(()=>g.tiles['0,0'].enemies[0].hp);
-  const observed=await page.evaluate(async()=>{
+  const before=await page.evaluate(()=>({enemyHp:g.tiles['0,0'].enemies[0].hp,heroHp:g.lyra.hp,
+   cardUid:g.lyraHand.find(card=>card.id==='H002-010').uid,actions:heroActionCount('Lyra')}));
+  const resolving=page.evaluate(async()=>{
    g.phase='Enemy Phase';g.hero.x=1;
    const enemy=g.tiles['0,0'].enemies[0],hp=g.lyra.hp;
    const afterAttack=window.lyraUncannyAfter1061,random=Math.random;
@@ -205,9 +206,20 @@ test('Solo: Uncanny Reflexes reaction Attack removes Hidden and Stealth',async({
    finally{window.lyraUncannyAfter1061=afterAttack;Math.random=random}
    return beforeCounter;
   });
+  const declare=async()=>{
+   const dialog=page.getByRole('dialog',{name:'Uncanny Reflexes',exact:true});
+   await expect(dialog).toBeVisible();
+   expect(await page.evaluate(uid=>({hp:g.lyra.hp,held:g.lyraHand.some(card=>card.uid===uid),
+    discard:g.lyraDiscard.filter(card=>card.uid===uid).length,actions:heroActionCount('Lyra')}),before.cardUid))
+    .toEqual({hp:before.heroHp,held:true,discard:0,actions:before.actions});
+   await dialog.getByRole('button',{name:'After this Attack, make a basic Attack against the attacker if legal',exact:true}).click();
+  };
+  const [observed]=await Promise.all([resolving,declare()]);
   expect(observed).toEqual({tookDamage:1,concealed:true});
-  expect(await page.evaluate(()=>({concealed:ascStatusRules33627.isConcealed(g.lyra),discard:g.lyraDiscard.filter(c=>c.id==='H002-010').length,actions:heroActionCount('Lyra')}))).toEqual({concealed:false,discard:1,actions:2});
-  expect(await page.evaluate(()=>g.tiles['0,0'].enemies[0].hp)).toBeLessThan(before);
+  expect(await page.evaluate(uid=>({concealed:ascStatusRules33627.isConcealed(g.lyra),
+   discard:g.lyraDiscard.filter(card=>card.uid===uid).length,actions:heroActionCount('Lyra')}),before.cardUid))
+   .toEqual({concealed:false,discard:1,actions:before.actions-1});
+  expect(await page.evaluate(()=>g.tiles['0,0'].enemies[0].hp)).toBeLessThan(before.enemyHp);
  }finally{await room.close()}
 });
 

@@ -28,6 +28,13 @@ async function chooseAttackTarget(page,title,name){
  const chooser=page.getByRole('dialog',{name:title,exact:true});
  await chooser.getByRole('button',{name:new RegExp(`^${name}\\b`)}).click();
 }
+function uncannyReflexesPicker(page){
+ return page.getByRole('dialog',{name:'Uncanny Reflexes',exact:true});
+}
+async function answerUncannyReflexes(page,option='counter'){
+ const labels={counter:'After this Attack, make a basic Attack against the attacker if legal',stealth:'Gain Stealth',decline:'Decline Reaction'};
+ await uncannyReflexesPicker(page).getByRole('button',{name:labels[option],exact:true}).click();
+}
 async function observe(page){
  await page.evaluate(()=>{
   window.enemyAudit1074={attacks:[],activations:[],reactions:[],commands:[],packets:[],sent:[],objectiveTrace:[]};
@@ -3711,6 +3718,13 @@ for (const scenario of [
     }
    }
   }
+  if(scenario.stage==='declare'){
+   const chooser=uncannyReflexesPicker(owner);
+   await expect(chooser).toContainText('declares an Attack against Lyra');
+   await expect(uncannyReflexesPicker(worker)).toHaveCount(0);
+   expect(await worker.evaluate(read)).toMatchObject({actions:before.actions,hp:before.hp,hand:before.hand,deck:before.deck,discard:before.discard});
+   await answerUncannyReflexes(owner,scenario.stealth?'stealth':'counter');
+  }
   if(scenario.wandCurse){
    const chooser=owner.locator('#reactionOverlay');
    await expect(chooser.getByText(/Wand of Curses/)).toBeVisible();
@@ -3759,7 +3773,7 @@ for (const scenario of [
   expect(offers[1]).toEqual(stages.map(stage => expect.objectContaining({
    hero: 'Lyra', responderRole: 'Lyra', resolverRole: 'Aldric', lyraStage: stage, jobToken: expect.any(String),
   })));
-  expect(ownerPrompts).toHaveLength(scenario.card==='H002-009'?0:stages.length);
+  expect(ownerPrompts).toEqual([]);
   expect(workerPrompts.every(prompt => !/Feint|Uncanny Reflexes/.test(prompt))).toBe(true);
   expect(committed.enemyConditions?.includes('Exposed') || false).toBe(scenario.prevented && !scenario.draw);
   if (scenario.counter) {
@@ -9310,7 +9324,7 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} native ${name} uses its pa
     page.on('dialog',dialog=>{
      const message=dialog.message();
      dialogs.push({owner:page===owner,message});
-     if(dialog.type()==='prompt')return dialog.accept(page===owner&&message.includes('Uncanny Reflexes')?'2':'1');
+     if(dialog.type()==='prompt')return dialog.accept('1');
      return dialog.dismiss();
     });
    }
@@ -9334,6 +9348,9 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} native ${name} uses its pa
      await expect(worker.locator('#reactionOverlay')).toBeHidden();
      await reaction.getByRole('button',{name:'Make basic Attack',exact:true}).click();
     }else await answerSoloBraceCounter(owner);
+   }else{
+    if(multi)await expect(uncannyReflexesPicker(worker)).toHaveCount(0);
+    await answerUncannyReflexes(owner);
    }
    await completion;
    for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({
@@ -9354,7 +9371,7 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} native ${name} uses its pa
     await reload(room,1,{claimTurn:false});
     await expect.poll(()=>view(owner)).toEqual(after);
    }
-   if(hero==='Lyra')expect(dialogs.some(row=>row.owner&&row.message.includes('Uncanny Reflexes'))).toBe(true);
+   expect(dialogs.some(row=>row.message.includes('Uncanny Reflexes'))).toBe(false);
    await info.attach(`${hero}-${weapon}-${multi?'hosted':'solo'}`,{
     body:JSON.stringify({before,after},null,2),contentType:'application/json'});
   }finally{await room.close();}
@@ -9380,9 +9397,8 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Uncann
    await page.evaluate(()=>{Math.random=()=>0.99;});
    page.removeAllListeners('dialog');
    page.on('dialog',dialog=>{
-    const counter=dialog.message().includes('Uncanny Reflexes');
-    if(counter)prompts.push(page===owner);
-    return dialog.type()==='prompt'?dialog.accept(page===owner&&counter?'2':'1'):dialog.dismiss();
+    prompts.push(dialog.message());
+    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
    });
   }
   await worker.evaluate(cardId=>{
@@ -9397,12 +9413,18 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Uncann
   },cardId);
   const before=await read(owner);
   expect(before).toMatchObject({held:expect.any(String),spent:[],target:{id:expect.any(String),hp:24,armor:2},uses:[]});
-  await finishRound(room);
+  const round=finishRound(room);
+  const reaction=uncannyReflexesPicker(owner);
+  await expect(reaction).toBeVisible();
+  if(multi)await expect(uncannyReflexesPicker(worker)).toHaveCount(0);
+  expect(await read(worker)).toMatchObject({health:before.health,held:before.held,actions:before.actions});
+  await answerUncannyReflexes(owner);
+  await round;
   const paid=await worker.evaluate(()=>enemyAudit1074.uncannySundering);
   expect(paid).toMatchObject({actions:before.actions-1,held:false,discarded:before.held,enemyHp:24});
   expect(paid.after).toBeGreaterThan(0);
   expect(paid.after).toBeLessThan(paid.enemyHp);
-  expect(prompts).toEqual([true]);
+  expect(prompts.some(message=>message.includes('Uncanny Reflexes'))).toBe(false);
   const expected={round:before.round+1,held:null,spent:[before.held],target:{...before.target,hp:paid.after,armor:1},
    uses:[{hero,enemyId:before.target.id,eventId:expect.any(String),applied:true}]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
@@ -9440,9 +9462,8 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Uncann
    await page.evaluate(()=>{Math.random=()=>0.99;});
    page.removeAllListeners('dialog');
    page.on('dialog',dialog=>{
-    const message=dialog.message(),counter=message.includes('Uncanny Reflexes');
-    if(counter)prompts.push(page===owner);
-    return dialog.type()==='prompt'?dialog.accept(page===owner&&counter?'2':'1'):dialog.dismiss();
+    prompts.push(dialog.message());
+    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
    });
   }
   await worker.evaluate(()=>{
@@ -9458,10 +9479,16 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Uncann
   const before=await view(owner);
   expect(before).toMatchObject({hp:24,barrier,exhausted:null,held:expect.any(String),discarded:[]});
   const value=await owner.evaluate(()=>heroAttackValueFor('Lyra'));
-  await finishRound(room);
+  const round=finishRound(room);
+  const reaction=uncannyReflexesPicker(owner);
+  await expect(reaction).toBeVisible();
+  if(multi)await expect(uncannyReflexesPicker(worker)).toHaveCount(0);
+  expect(await view(worker)).toMatchObject({health:before.health,held:before.held,actions:before.actions});
+  await answerUncannyReflexes(owner);
+  await round;
   const paid=await worker.evaluate(()=>enemyAudit1074.uncannyBallista);
   expect(paid).toEqual({actions:before.actions-1,before:24,after:24-value,exhausted:true});
-  expect(prompts).toEqual([true]);
+  expect(prompts.some(message=>message.includes('Uncanny Reflexes'))).toBe(false);
   for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({round:before.round+1,hp:paid.after,
    barrier,held:null,discarded:[before.held]});
   expect((await view(owner)).health).toBeLessThan(before.health);

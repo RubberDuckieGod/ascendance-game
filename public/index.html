@@ -4827,12 +4827,13 @@ function lyraTimingCard1061(id){
     Number(s.actions||0)-Number(s.attackOnlyActions||0)<1||window.ascStatusRules33627?.actionError(s,{duringTurn:false}))return null;
  return g.lyraHand.find(card=>card.id===id&&card.cost===1&&card.speed==='Reaction'&&card.uid)||null;
 }
+async function chooseLyraReactionOption1061(title,options,signal,message){
+ const optionId=await window.ascGameChoice.choose({title,message,options:options.filter(option=>option.id!=='decline'),
+  cancelLabel:'Decline Reaction',signal});
+ return {optionId:optionId??'decline'};
+}
 async function chooseFeint1061(data,signal){
- if(data.lyraStage==='feint'){
-  const options=data.options.filter(option=>option.id!=='decline');
-  const optionId=await window.ascGameChoice.choose({title:'Feint',options,cancelLabel:'Decline Reaction',signal});
-  return {optionId:optionId??'decline'};
- }
+ if(data.lyraStage==='feint')return chooseLyraReactionOption1061('Feint',data.options,signal);
  const hand=data.hand||[],copies=new Map();
  for(const card of hand)copies.set(card.id,(copies.get(card.id)||0)+1);
  const numbered=new Map();
@@ -4847,6 +4848,8 @@ async function chooseFeint1061(data,signal){
 }
 function lyraReactionDialog1061(data,{signal}={}){
  if(data.lyraStage==='feint'||data.lyraStage==='feint-discard')return chooseFeint1061(data,signal);
+ if(data.lyraStage==='declare')return chooseLyraReactionOption1061('Uncanny Reflexes',data.options,signal,
+  data.prompt?.replace(/ Uncanny Reflexes — choose one:$/,''));
  const choices=data.options.filter(option=>option.id!=='decline');
  const answer=prompt(`${data.prompt}\n${choices.map((option,index)=>`${index+1}. ${option.label}`).join('\n')}`);
  const chosen=choices[Number(answer)-1];
@@ -4860,18 +4863,19 @@ function lyraTimingReceipt1061(answer,card){
  if(answer.id)(g.lyraTimingReceipts1061??={})[answer.id]={cardUid:card.uid,optionId:answer.optionId,discardUid:answer.cardUid||null};
 }
 async function lyraUncannyDeclared1061(enemy){
- const card=lyraTimingCard1061('H002-010');if(!card)return null;
+ const game=g,card=lyraTimingCard1061('H002-010');if(!card)return null;
  const options=[{id:'stealth',label:'Gain Stealth'}];
  const heroAttacks=window.ascEnemyHeroAttack1074;
  if(!heroAttacks?.arcaneBallistaExhausted(g,'Lyra')&&
     !(heroAttacks?.reloadableCrossbow(g,'Lyra','EQ054')&&heroAttacks.crossbowUnloaded(g,'Lyra')))
   options.push({id:'counter',label:'After this Attack, make a basic Attack against the attacker if legal'});
  const answer=await chooseLyraTiming1061({lyraStage:'declare',enemy,cardUid:card.uid,options,prompt:`${enemy.name} declares an Attack against Lyra. Uncanny Reflexes — choose one:`});
- const before=Number(g.lyra.actions),attackOnly=Number(g.lyra.attackOnlyActions||0);
- if(!options.some(option=>option.id===answer.optionId)||lyraTimingCard1061(card.id)?.uid!==card.uid||!spendLyraReaction(card))return null;
- lyraTimingReceipt1061(answer,card);
+ if(g!==game||!options.some(option=>option.id===answer.optionId))return null;
+ const held=lyraTimingCard1061(card.id),before=Number(g.lyra.actions),attackOnly=Number(g.lyra.attackOnlyActions||0);
+ if(held?.uid!==card.uid||!spendLyraReaction(held))return null;
+ lyraTimingReceipt1061(answer,held);
  if(answer.optionId==='stealth'){g.lyra.stealth=true;log('Uncanny Reflexes: Lyra gains Stealth.')}
- return {counter:answer.optionId==='counter',choiceId:answer.id,payment:{cardUid:card.uid,before,after:Number(g.lyra.actions),attackOnly,discarded:g.lyraDiscard.includes(card)}};
+ return {counter:answer.optionId==='counter',choiceId:answer.id,payment:{cardUid:held.uid,before,after:Number(g.lyra.actions),attackOnly,discarded:g.lyraDiscard.includes(held)}};
 }
 async function lyraUncannyAfter1061(enemy,reaction){
  if(!reaction?.counter||heroDefeated('Lyra')||window.ascStatusRules33627?.actionError(g.lyra,{duringTurn:false})||
