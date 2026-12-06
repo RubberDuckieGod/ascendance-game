@@ -4834,6 +4834,16 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  hits.add(key);
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
+function settleSteelLongswordTrophyHunter1061(r,before,game,job){
+ const play=job.steelLongswordRiposte1061;
+ if(!play?.credited||!play.defeated||enemyWorld1074.scope(before)!==enemyWorld1074.scope(game))return;
+ const {hero,enemyId,hpBefore,hpAfter}=play.receipt;
+ const original=enemyMap3301(before).get(enemyId)?.enemy;
+ if(!(hpBefore>0)||original?.hp!==hpBefore||hpAfter!==0||!enemyWorld1074.goblinFangTalisman(before,hero))return;
+ const log=message=>{const history=game.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250)};
+ if(enemyWorld1074.trophyHunter(game,hero,{...original,hp:0},{log,trophyHunter:true}))
+  r.goldContext1067??={source:'Equipment',hero,cardId:'EQ101',detail:'Goblin Fang Talisman — Trophy Hunter'};
+}
 function commitPhaseReactions1061(game,job){
  for(const use of phaseEncounterPiercingUses1061(job))enemyWorld1074.rememberEncounterPiercing(game,use.hero,use.pierce,use.eventId);
  commitPhaseChannelAttacks1061(game,job);
@@ -8832,6 +8842,7 @@ wss.on('connection',ws=>{
    const strongboxBefore1061=q002Strongbox1061.capture(prior);
    r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:true,q004ChiefDefeat,spiritWolf}),true);r.enemyActivation1074=null;r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);r.heroSeq3303++;r.combatSeq3301++;r.resourceSeq3310++;t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.revision++;
    commitPhaseReactions1061(r.latestState.game,job);
+   settleSteelLongswordTrophyHunter1061(r,prior,r.latestState.game,job);
    preparedAmbush1061.recordDefeats(r.latestState.game,
     preparedAmbushPhaseDefeats1061(prior,r.latestState.game,job,{immediate:true}));
    if(sweep)encounterEffects1070.recordWolfRiderActivation(r.latestState.game,job.effect);
@@ -11767,7 +11778,10 @@ wss.on('connection',ws=>{
    encounterGold1065.preserve(gameFromRoom3300(r),resolvedGame,failedQuestReset3302);if(!failedQuestReset3302)encounterGold1065.settle(resolvedGame);
    state.game.extraTurns33621=clone3301(r.latestState?.game?.extraTurns33621||{used:{},active:{}});state.game.extraTurns33621.active={};state.game.mechanicsProcessed33621=clone3301(r.latestState?.game?.mechanicsProcessed33621||[]);
    const merged=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:!failedQuestReset3302,freshAttempt:failedQuestReset3302,roundEnd:mineRound1061,q004ChiefDefeat,spiritWolf}),true,failedQuestReset3302);
-   if(phaseReactions)commitPhaseReactions1061(merged.game,phaseReactions);
+   if(phaseReactions){
+    commitPhaseReactions1061(merged.game,phaseReactions);
+    settleSteelLongswordTrophyHunter1061(r,priorGame,merged.game,phaseReactions);
+   }
    if(!failedQuestReset3302)preparedAmbush1061.recordDefeats(merged.game,
     preparedAmbushPhaseDefeats1061(priorGame,merged.game,phaseJob));
    if(ritualRound)firstVisit1061.ritualRoundEnd(merged.game,Number(t.round),{spawn:encounterEnemy1070});

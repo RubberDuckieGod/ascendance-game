@@ -1189,6 +1189,71 @@ function damagePacket(g,amount,options={},enemyId){
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
 
+test('Trophy Hunter settles the accepted lethal Steel Longsword Riposte with the saved Enemy phase',async()=>{
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:1,armor:0,attack:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero='Aldric';g.gold=40;g.equipped.Aldric={Weapon:'EQ004',Accessory:['EQ101']};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),game=state.game,enemy=one(game);
+ const read=async client=>(await client.canonical()).data.game;
+ game.phase='World Phase';
+ W.activationStart(game,enemy);
+ const hit={hitId:enemy.enemyState1074.activationToken+'/1',melee:true,heroHpBefore:game.hp,heroHpAfter:game.hp,
+  enemyId:enemy.roomEnemyId3301,enemyKey:'0,0',enemyHpBefore:enemy.hp,beforeState:copy(enemy.enemyState1074),
+  heroConditions:game.conditions,enemyConditions:enemy.conditions};
+ const request={id:'TROPHY-HUNTER-STEEL-RIPOSTE',targetId:'Aldric',sourceUid:enemy.roomEnemyId3301,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,steelLongswordRiposte1061:hit};
+ const reply=client=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',request),m=>m.data?.id===request.id);
+ assert.equal((await reply(b)).type,'ENEMY_CHOICE_REJECTED1074');
+ const approved=await reply(a);
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ const receipt=approved.data.riposte;
+ assert.equal(receipt.hpBefore,1);
+ assert.equal(receipt.hpAfter,0);
+ assert.deepEqual((await reply(a)).data.riposte,receipt);
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state:{...state,game:{...game,round:job.round+1,phase:'Hero Phase'}}}),
+  m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/exactly the approved Steel Longsword Riposte/);
+ const resolved=W.steelLongswordRiposte(game,'Aldric',enemy,hit);
+ assert.deepEqual(resolved.receipt,receipt);
+ assert.equal(resolved.defeated,true);
+ assert.equal(game.gold,40);
+ assert.equal(game.trophyHunter1061,undefined);
+ const kills=game.heroKills3259??={};kills.Aldric=Number(kills.Aldric||0)+1;
+ game.tiles['0,0'].enemies=[];
+ game.trophyHunter1061={scope:'worker-claimed-gold',defeats:{claimed:{hero:'Lyra',enemyId:'unrelated'}}};
+ const saveFile=path.join(dir,name+'.json'),blocked=saveFile+'.tmp';
+ fs.mkdirSync(blocked);
+ try{
+  const failure=await commit();
+  assert.equal(failure.type,'ROUND_RESOLVE_REJECTED',failure.data.reason);
+  assert.match(failure.data.reason,/Steel Longsword Riposte could not be saved/);
+  const unchanged=JSON.parse(fs.readFileSync(saveFile,'utf8')).state.game;
+  assert.equal(unchanged.gold,40);
+  assert.equal(unchanged.trophyHunter1061,undefined);
+  assert.equal(one(unchanged).hp,1);
+ }finally{fs.rmdirSync(blocked)}
+ const complete=await commit();
+ assert.equal(complete.type,'ROUND_RESOLVE_ACK',complete.data.reason);
+ const saved=JSON.parse(fs.readFileSync(saveFile,'utf8')).state.game;
+ assert.equal(saved.gold,45);
+ assert.equal(one(saved),undefined);
+ assert.deepEqual(Object.values(saved.trophyHunter1061.defeats),[{hero:'Aldric',enemyId:receipt.enemyId}]);
+ assert.equal((await commit()).type,'ROUND_RESOLVE_REJECTED');
+ assert.equal((await read(b)).gold,45);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const owner=await connect(name,'Aldric');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual((await read(owner)).trophyHunter1061,saved.trophyHunter1061);
+});
+
 test('Trophy Hunter saves the authenticated owner’s first printed Goblin award with rollback, replay and rejoin',async()=>{
  const {a,b,name}=await room('E020',{enemy:{hp:1,name:'Goblin-named Wolf'},setup(g){
   g.gold=40;
@@ -8418,17 +8483,20 @@ test('Steel Longsword Riposte replays an authenticated Enemy-phase block once an
  assert.deepEqual((await rejoin.canonical()).data.game[field],pick);
 });
 
-test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job and stays spent in the ordinary phase',{timeout:20000},async()=>{
+for(const lethal of [false,true])test(lethal?'Trophy Hunter settles the lethal Steel Longsword Riposte in the Goblin King’s immediate job':
+ 'Steel Longsword Riposte binds to the Goblin King’s exact immediate job and stays spent in the ordinary phase',{timeout:20000},async()=>{
  const kept={id:'H002-001',name:'Quick Slash',uid:'immediate-unused-lyra-card',cost:1,speed:'Action'};
  const {a,b,name}=await room('E032',{enemy:{hp:16,max:28},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
   g.equipped.Lyra.Weapon='EQ004';
+  if(lethal)g.equipped.Lyra.Accessory=['EQ101'];
+  g.gold=40;
   g.lyra.conditions=[{name:'Barrier',remaining:2}];g.lyraHand=[kept];
   g.tiles['0,0'].enemies.push({...copy(C.byId.E001),enemyId:'E001',enemyUid1074:'wrong-immediate-enemy',
    hp:6,max:6,conditions:[],enemyState1074:{}});
  }});
  const field=W.steelLongswordRiposteField;
- const trigger=await hit(a,3);
+ const trigger=await hit(a,lethal?15:3);
  assert.equal(trigger.ack.type,'COMBAT_COMMAND_ACK',trigger.ack.data.reason);
  const at=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
  const job=(await a.wait(at,m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
@@ -8454,6 +8522,12 @@ test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job a
  W.state(initial).pending=W.state(initial).pending.filter(e=>!(e.type==='immediateActivation'&&(e.targetUid||e.sourceUid)===job.enemyId));
  W.activationEnd(initial,king);
  king.hp=receipt.hpAfter;
+ if(lethal){
+  assert.equal(receipt.hpBefore,1);
+  assert.equal(king.hp,0);
+  initial.tiles['0,0'].enemies=initial.tiles['0,0'].enemies.filter(enemy=>enemy!==king);
+  initial.heroKills3259={Lyra:1};
+ }
  initial.lyra.conditions=original.heroConditions;
  const finish={token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state};
  const missingAt=a.send('ENEMY_ACTIVATION_RESULT1074',finish);
@@ -8466,8 +8540,16 @@ test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job a
  assert.deepEqual(committed[field],receipt);
  assert.deepEqual(committed.lyraHand,[kept]);
  assert.equal(committed.lyra.actions,job.state.game.lyra.actions);
- assert.equal(one(committed).hp,receipt.hpAfter);
- assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game[field],receipt);
+ const onDisk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(onDisk[field],receipt);
+ assert.equal(committed.gold,lethal?45:40);
+ if(lethal){
+  assert.equal(W.find(committed,receipt.enemyId,false),null);
+  assert.deepEqual(Object.values(onDisk.trophyHunter1061.defeats),[{hero:'Lyra',enemyId:receipt.enemyId}]);
+  const replayed=await a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',finish),m=>m.type==='ENEMY_ACTIVATION_ACK1074');
+  assert.equal(replayed.data.duplicate,true);
+  assert.equal((await b.canonical()).data.game.gold,45);
+ }else assert.equal(one(committed).hp,receipt.hpAfter);
 
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
