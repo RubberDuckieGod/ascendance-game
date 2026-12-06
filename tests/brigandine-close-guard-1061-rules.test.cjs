@@ -61,6 +61,25 @@ test('EQ138 Close Guard expires its Armor next Round without rearming in that En
  assert.equal(fresh[W.closeGuardField],undefined);
 });
 
+test('EQ138 Close Guard notices a Goblin Wolf Rider moving in with Hit and Run',()=>{
+ const {g}=fixture();
+ g.lyra.x=1;
+ g.tiles['1,0'].edges={W:1};
+ g.tiles['1,0'].enemies=[];
+ assert.equal(W.apply(g,{type:'spawn',enemyId:'E013',key:'1,0'}),true);
+ const [rider]=g.tiles['1,0'].enemies;
+ const context=W.context(g,rider);
+ const target=context.heroes.find(hero=>hero.id==='Lyra');
+ const hitAndRun=W.A.afterAttack({...context,attack:{damage:1,melee:true}},target);
+ assert.ok(hitAndRun.effects.some(effect=>effect.type==='moveEnemy'&&effect.toKey==='0,0'&&effect.noReactions));
+
+ W.applyPlan(g,rider,hitAndRun);
+
+ assert.equal(W.find(g,rider).key,'0,0');
+ assert.equal(W.closeGuardArmor(g,'Aldric',rider),1);
+ assert.equal(W.closeGuardArmor(g,'Lyra',rider),0);
+});
+
 test('EQ138 Close Guard arms from the first in-place spawn that permits entry effects',()=>{
  const {g}=fixture();
  g.activeEncounter320={token:'spawned-encounter'};

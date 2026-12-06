@@ -1336,7 +1336,7 @@ async function moveEnemy(en,to,opts={}){
  if(!opts.noReactions)enemyEntryRoutes1074.set(en,{token,keys:route});
  q.t.enemies=q.t.enemies.filter(e=>e!==en);(gg.tiles[to].enemies??=[]).push(en);en.movedThisActivation322=num(en.movedThisActivation322)+1;
  W.militiaSpearEntry(gg,en,to);
- if(!opts.noReactions)W.closeGuardEntry(gg,en,to);
+ W.closeGuardEntry(gg,en,to);
  log(en.name+' moves to '+gg.tiles[to].name+'.');
  if(!opts.forced)await settleSnareEntry1061(gg,en,route);
  const loot=entryLoot(en);

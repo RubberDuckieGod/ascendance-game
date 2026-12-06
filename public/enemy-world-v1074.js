@@ -986,7 +986,8 @@ function moveUnit(g,e,options={}){
  const hadEnemy=(g.tiles[to].enemies||[]).some(enemy=>num(enemy.hp)>0);
  q.t.enemies=q.t.enemies.filter(x=>x!==q.en);(g.tiles[to].enemies??=[]).push(q.en);(q.en.enemyState1074??={}).movedThisActivation=num(q.en.enemyState1074.movedThisActivation)+1;q.en.movedThisActivation322=q.en.enemyState1074.movedThisActivation;
  militiaSpearEntry(g,q.en,to);
- if(!e.noReactions)closeGuardEntry(g,q.en,to);
+ // Passive Armor still records Enemy entry when the Move skips Reaction windows.
+ closeGuardEntry(g,q.en,to);
  const entry=entryLoot1061(g,q.en,options);
  if(entry){options.entryLoot?.(entry,q.en);if(entry.defeated)g.tiles[to].enemies=g.tiles[to].enemies.filter(en=>en!==q.en)}
  if(q.en.hp>0&&!hadEnemy)shadowleatherEngagement(g,to);
