@@ -92,16 +92,14 @@ function immediatePlay(g,played,source){
  return {...played,immediate:{hitId,heroKey,enemyKey}};
 }
 
-function raiseShield(g,enemyId,cardUid,source,{immediateEnemyId=null,legacy}={}){
- const unit=Status.body(g,hero),target=legacy===undefined?indexedEnemy(g,enemyId):legacySpiderlingAttack(g,enemyId,legacy);
- const held=(g.heroHand||[]).filter(card=>card?.uid===cardUid);
- if(!target||!identifier(cardUid)||held.length!==1||held[0].id!=='H001-007'||held[0].cost!==1||held[0].speed!=='Reaction'||
-    !Healing.alive(g,hero)||g.campaign?.downtime||g.campaign?.campaignEnded||Status.actionError(unit,{duringTurn:false})||
-    World.heroEffects(g,hero,'suppressDefense').length||!points(unit.actions)||!points(unit.attackOnlyActions??0)||unit.actions-(unit.attackOnlyActions??0)<1)
-  return null;
- if(legacy!==undefined)return {shieldUid:cardUid,enemyId,enemyName:'Spiderling',hitId:target.hitId};
+function defenseAttack(g,enemyId,source,{immediateEnemyId=null,legacy}={}){
+ if(legacy!==undefined){
+  const shot=legacySpiderlingAttack(g,enemyId,legacy);
+  return shot&&{enemyId,enemyName:'Spiderling',hitId:shot.hitId};
+ }
+ const target=indexedEnemy(g,enemyId);
  const {hitId,heroKey,enemyKey,route,command}=source||{},immediate=immediateEnemyId!==null;
- if(!identifier(hitId)||heroKey!==World.key(Status.position(g,hero))||!revealed(g.tiles?.[heroKey])||!revealed(g.tiles?.[enemyKey]))return null;
+ if(!target||!identifier(hitId)||heroKey!==World.key(Status.position(g,hero))||!revealed(g.tiles?.[heroKey])||!revealed(g.tiles?.[enemyKey]))return null;
  let ordered=null;
  if(command!==undefined){
   if(!record(command)||route!==undefined)return null;
@@ -112,7 +110,27 @@ function raiseShield(g,enemyId,cardUid,source,{immediateEnemyId=null,legacy}={})
  const ctx=World.context(g,target.enemy),distance=World.B.distance(ctx,enemyKey,heroKey);
  const range=Math.max(Number(ordered?.range)||0,Number(ctx.enemy.range)||0);
  if(distance>World.B.attackRange(ctx,ctx.enemy,enemyKey,heroKey,distance,range))return null;
- return {shieldUid:cardUid,enemyId,enemyName:target.printed.name,hitId};
+ return {enemyId,enemyName:target.printed.name,hitId};
+}
+
+function oneActionDefenseCard(g,cardUid,id){
+ const unit=Status.body(g,hero),held=(g.heroHand||[]).filter(card=>card?.uid===cardUid);
+ return identifier(cardUid)&&held.length===1&&held[0].id===id&&held[0].cost===1&&held[0].speed==='Reaction'&&
+  Healing.alive(g,hero)&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&!Status.actionError(unit,{duringTurn:false})&&
+  !World.heroEffects(g,hero,'suppressDefense').length&&points(unit.actions)&&points(unit.attackOnlyActions??0)&&unit.actions-(unit.attackOnlyActions??0)>=1;
+}
+
+function raiseShield(g,enemyId,cardUid,source,options){
+ const attack=oneActionDefenseCard(g,cardUid,'H001-007')&&defenseAttack(g,enemyId,source,options);
+ return attack?{...attack,shieldUid:cardUid}:null;
+}
+
+function interpose(g,enemyId,cardUid,victim,source,options){
+ const from=World.key(Status.position(g,hero));
+ if(victim===hero||!World.party(g).includes(victim)||!Status.canEnemyTarget(g,victim)||!Status.canEnemyTarget(g,hero)||
+    World.key(Status.position(g,victim))!==from||!oneActionDefenseCard(g,cardUid,'H001-009'))return null;
+ const attack=defenseAttack(g,enemyId,source,options);
+ return attack&&{...attack,cardUid,victim};
 }
 
 function shieldDiscardError(game,cardUids){
@@ -135,6 +153,8 @@ function counter(g,played,hit){
  }
  if(!locationKey(heroKey)||!locationKey(enemyKey)||!Object.hasOwn(g.tiles,heroKey)||!Object.hasOwn(g.tiles,enemyKey)||
     !revealed(g.tiles[heroKey])||!revealed(g.tiles[enemyKey]))return {error:'Brace requires the current revealed locations of Aldric and his attacker.'};
+ if(played.defenseHitId&&(hit.hitId!==played.defenseHitId||hit.attackResolved!==true))
+  return {error:'Brace must counter the same resolved Attack.'};
  if(played.immediate&&(hit.hitId!==played.immediate.hitId||hit.attackResolved!==true||
     heroKey!==played.immediate.heroKey||enemyKey!==played.immediate.enemyKey))
   return {error:'Brace must counter the same resolved immediate Attack.'};
@@ -175,7 +195,7 @@ function counter(g,played,hit){
   ...(starter?{starterCounterWeapon1061:true}:{}),
   ...(weaponConditions?{heroConditions:weaponConditions}:{}),
   ...(arcaneBallistaCopy?{arcaneBallistaCopy,hitId:hit.hitId,attackResolved:true,...(hit.route?{route:hit.route}:{})}:{}),
-  ...(played.immediate?{hitId:hit.hitId,attackResolved:true}:{})};
+  ...(played.immediate||played.defenseHitId?{hitId:hit.hitId,attackResolved:true}:{})};
 }
 
 function canReckless(g,approved){
@@ -423,4 +443,4 @@ function settleArcaneBallista(g,approved,current,strike,options){
   ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:targetId,hpBefore:strike.enemyHpBefore}}:{})};
 }
 
-module.exports={play,playBallista,immediatePlay,raiseShield,shieldDiscardError,counter,canReckless,settle};
+module.exports={play,playBallista,immediatePlay,defenseAttack,raiseShield,interpose,shieldDiscardError,counter,canReckless,settle};

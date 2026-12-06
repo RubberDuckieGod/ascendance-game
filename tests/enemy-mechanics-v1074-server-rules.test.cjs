@@ -394,6 +394,78 @@ test('Q010 Brace offers only to the actual Ballista target and persists one paid
  assert.deepEqual(after.campaign.genericQuest.counters.ballistas,[0,8]);
 });
 
+for(const order of [['interpose','brace'],['raise-shield','brace'],['brace','raise-shield']])
+test(`Aldric’s room Brace rechecks the original Attack after ${order[0]} and pays both distinct defenses`,async()=>{
+ const cards={interpose:{id:'H001-009',uid:'paid-interpose',name:'Interpose',cost:1,speed:'Reaction'},
+  brace:{id:'H001-010',uid:'paid-brace-recheck',name:'Brace',cost:2,speed:'Reaction'},
+  'raise-shield':{id:'H001-007',uid:'paid-raise-recheck',name:'Raise Shield',cost:1,speed:'Reaction'}};
+ const redirect=order[0]==='interpose',extra={...cards[redirect?'interpose':'raise-shield'],uid:'separate-unused-copy'};
+ const {a:worker,b:owner,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroHand=[...order.map(type=>cards[type]),extra];
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,source=one(game),enemyId=source.roomEnemyId3301;
+ const attack={hitId:`${W.phaseToken(game)}:${W.uid(game,source)}:1/1`,heroKey:'0,0',enemyKey:'0,0'};
+ const result=id=>m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type);
+ const send=(id,fields,extra={})=>worker.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid:enemyId,
+  sourceHash1074:C.source.sha256,...fields,...extra});
+ const ask=(id,fields)=>worker.wait(send(id,fields),result(id));
+ const play=(actions,fields={})=>({braceStage:'play',generalActions:actions,damage:6,attack,
+  ...(redirect?{cardUid:cards.brace.uid,interposeHitId:attack.hitId}:{cardUid:cards.brace.uid,shieldUid:cards['raise-shield'].uid}),...fields});
+ const interpose=uid=>({braceStage:'interpose',cardUid:uid,generalActions:3,attack,victim:'Lyra'});
+ const choose=async(id,type,fields)=>{
+  const ownerAt=owner.messages.length,workerAt=send(id,fields);
+  const offered=await Promise.race([owner.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id),worker.wait(workerAt,result(id))]);
+  assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
+  assert.equal(offered.data.responderRole,'Aldric');assert.equal(offered.data.fallback,false);
+  assert.ok(offered.data.options.some(option=>option.id===type));
+  const response={id,optionId:type};
+  assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),result(id))).type,'ENEMY_CHOICE_REJECTED1074');
+  const acceptedAt=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+  const accepted=await worker.wait(acceptedAt,result(id));
+  assert.equal(accepted.data.answeredBy,'Aldric');
+  return offered.data.options.map(option=>option.id);
+ };
+ if(redirect){
+  assert.equal((await ask('BRACE-BEFORE-INTERPOSE',play(3))).data.optionId,'decline');
+  assert.equal((await ask('INTERPOSE-WRONG-VICTIM',{...interpose(cards.interpose.uid),victim:'Aldric'})).data.optionId,'decline');
+ }
+ const first=order[0],second=order[1];
+ await choose('DEFENSE-FIRST',first,redirect?interpose(cards.interpose.uid):play(3));
+ if(redirect||first==='raise-shield'){
+  const repeat=redirect?interpose(extra.uid):play(2,{cardUid:undefined,shieldUid:extra.uid});
+  assert.equal((await ask('DEFENSE-SAME-NAME',repeat)).data.optionId,'decline');
+ }
+ if(redirect)assert.equal((await ask('BRACE-OTHER-HIT',play(2,{attack:{...attack,hitId:attack.hitId.replace(/1$/,'2')}}))).data.optionId,'decline');
+ const options=await choose('DEFENSE-RECHECK',second,play(3-cards[first].cost));
+ assert.deepEqual(options,[second,'decline']);
+ assert.equal((await ask('DEFENSE-NO-ACTIONS',play(3))).data.optionId,'decline');
+ const damage=redirect?2:1;
+ Object.assign(game,{round:2,phase:'Hero Phase',hp:12-damage,actions:1,heroHand:[extra],heroDiscard:order.map(type=>cards[type])});
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/saved general Actions/);
+ game.actions=0;const discard=game.heroDiscard;game.heroDiscard=[discard[1]];
+ assert.match((await commit()).data.reason,/discard/);
+ game.heroDiscard=discard;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ const rollback=(await owner.canonical()).data.game;
+ assert.equal(rollback.hp,12);assert.deepEqual(rollback.heroHand,[...discard,extra]);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(owner.ws,'close');owner.ws.terminate();await ended;
+ const rejoined=await connect(name,'Aldric');await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const after=(await rejoined.canonical()).data.game;
+ assert.equal(after.hp,12-damage);assert.equal(after.lyra.hp,8);
+ assert.deepEqual(after.heroDiscard,discard);assert.deepEqual(after.heroHand,[extra]);
+});
+
 test('H005-018 supports the defined Reach Attack and never offers to an ineligible Hero',()=>{
  const rules=require('../public/dodge-roll-1061.js'),roomRules=require('../server/dodge-roll-1061.js');
  const game=fixture('E102',{setup:rowanDodgeFixture}),enemy=one(game),rowan=S.body(game,'Rowan');

@@ -301,6 +301,68 @@ test('Q010 Brace protects Aldric against one of two real ranged Ballista Attacks
  assert.deepEqual(attackWindows,[]);
 });
 
+for(const mode of ['Interpose','Interpose survives','Interpose lethal','Raise Shield first','Brace first'])test(`Brace rechecks the same Attack after ${mode}`,async t=>{
+ const gameState=game(),brace={id:'H001-010',uid:'physical-brace',name:'Brace',speed:'Reaction',cost:2};
+ const interpose={id:'H001-009',uid:'physical-interpose',name:'Interpose',speed:'Reaction',cost:1};
+ const shield={id:'H001-007',uid:'physical-raise-shield',name:'Raise Shield',speed:'Reaction',cost:1};
+ const redirect=mode.startsWith('Interpose'),lethal=mode==='Interpose lethal',survives=mode==='Interpose survives';
+ const first=redirect?interpose:mode==='Raise Shield first'?shield:brace,second=first===brace?shield:brace;
+ Object.assign(gameState,{partyHeroes:['Aldric','Lyra'],actions:3,hp:lethal?3:12,reactionsUsed:0,conditions:lethal||survives?['Vulnerable']:[],
+  heroHand:[brace,redirect?interpose:shield],heroDiscard:[]});
+ gameState.lyra.conditions=[];gameState.lyra.stealth=false;gameState.lyra.hp=8;
+ const enemy={...W.C.byId.E001,enemyId:'E001',enemyUid1074:'real-ordinary-raider',conditions:[]};
+ gameState.tiles['0,0'].enemies=[enemy];
+ const {c,logs}=context(gameState),elements=new Map(),windows=[],hits=[],counters=[];
+ function element(id){
+  if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){
+   if(id==='#reactionOverlay')windows.push({button:element('#useReaction').textContent,actions:gameState.actions,text:element('#reactionText').innerHTML});
+  }}});
+  return elements.get(id);
+ }
+ c.Math.random=()=>0.95;
+ Object.assign(c,{W,S,B:W.B,G:()=>gameState,context:en=>W.context(gameState,en),num:value=>Number(value)||0,
+  enemyAttack:null,Tower:null,options:()=>({}),ascHealingSummonsRules33627:{sanctuaryArmor:()=>0},
+  pendingAldricDefenses1061:new WeakSet(),boundObjectiveRoom:()=>false,suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,
+  heroCanBeEnemyTarget:id=>S.canEnemyTarget(gameState,id),heroCurrentHp:id=>S.body(gameState,id).hp,
+  heroTarget:id=>({id,...S.position(gameState,id)}),effAttack:en=>en.attack,enemyAttackValue322:()=>c.enemyAttack.attack,
+  enemyArmorIgnore322:()=>c.enemyAttack.ignore,aldricArmor:()=>S.armorValue(gameState,3),lyraArmor:()=>1,
+  heroArmorValue:id=>id==='Aldric'?S.armorValue(gameState,3):1,
+  knightsLongswordRedirect1061:()=>null,arcaneBarrierChoice1061:()=>null,sourceEffects(){},drain(){},lavaVentAfterEnemyAttack(){},
+  lyraDeclaredReactionWindow:()=>({}),lyraUncannyAfter1061(){},findHandCard:name=>gameState.heroHand.find(card=>card.name===name),
+  sanctuaryReduce:(_hero,amount)=>amount,seraphineIntercession:(_hero,amount)=>amount,
+  resolvedHeroDamage(_en,_p,target,amount){
+   const body=S.body(gameState,target.id),before=body.hp;
+   body.hp=Math.max(0,before-amount);hits.push({hero:target.id,amount,held:gameState.heroHand.map(card=>card.id)});
+   return {before,after:body.hp,dealt:before-body.hp};
+  },
+  discardHeroCard(card){gameState.heroHand=gameState.heroHand.filter(held=>held!==card);gameState.heroDiscard.push(card)},
+  braceCounter(attacker){counters.push(attacker.enemyUid1074)},$:element,prompt:()=>mode==='Brace first'?'2':'1',
+ });
+ const index=source('index.html'),runtime=source('enemy-runtime-v1074.js');
+ for(const [input,start,next] of [[index,'async function reactionWindow(','function lyraConnectedChoices('],
+  [runtime,'async function resolveAttack(','async function knightsLongswordRedirect1061('],
+  [runtime,'function aldricDefenseWitness1061(','async function scriptedAldricDefense1061(']])
+  vm.runInContext(input.slice(input.indexOf(start),input.indexOf(next,input.indexOf(start))),c);
+ const result=c.resolveAttack(enemy,{id:redirect?'Lyra':'Aldric',x:0,y:0});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(windows.length,1);
+ assert.equal(windows[0].button,redirect?'Use Interpose':'Choose Defensive Reaction');
+ element('#useReaction').onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(windows.length,2);
+ assert.equal(windows[1].button,`Use ${second.name} — ${second.cost} Action${second.cost===1?'':'s'}`);
+ assert.equal(windows[1].actions,3-first.cost);
+ element('#useReaction').onclick();
+ await result;
+ assert.equal(windows.length,2);
+ assert.deepEqual(hits,[{hero:'Aldric',amount:redirect?lethal||survives?3:2:1,held:redirect?[brace.id]:[brace.id,shield.id]}]);
+ assert.deepEqual(gameState.heroDiscard,[first,second]);
+ assert.equal(gameState.actions,0);assert.equal(gameState.lyra.hp,8);
+ assert.deepEqual(counters,survives?[enemy.enemyUid1074]:[]);
+ if(lethal)assert.equal(gameState.hp,0);
+ t.diagnostic(JSON.stringify({mode,spent:[first.id,second.id],windows,hits,logs}));
+});
+
 test('Q052 pressure can pass concealed Heroes, while a visible Hero or Bone Servant blocks pursuit',()=>{
  for(const blocker of ['concealed','visible','bone']){
   const g=game(),en={enemyId:'E090',name:'Drowned Corsair',hp:8,move:1,range:0};

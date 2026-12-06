@@ -4470,12 +4470,13 @@ async function reactionWindow(enemy,die,rawDamage,calculation){
 }
 
 
-function allyProtectionWindow(enemy,die,atk,target){
+function allyProtectionWindow(enemy,die,atk,target,{skipInterpose=false}={}){
  return new Promise(resolve=>{
   if(target.id==='Aldric'||!partyHeroes().includes('Aldric')||!heroCanBeEnemyTarget('Aldric')){resolve(null);return}
   let tp=heroPos(target.id),ap=heroPos('Aldric'),same=tp.x===ap.x&&tp.y===ap.y;
   let ip=findHandCard('Interpose'),choices=[];
-  if(same&&ip&&g.actions>=1)choices.push({kind:'Interpose',card:ip,cost:1,bonus:1});
+  if(!skipInterpose&&same&&ip&&g.actions-Number(g.attackOnlyActions||0)>=1&&
+     !window.ascStatusRules33627?.actionError(g,{duringTurn:false}))choices.push({kind:'Interpose',card:ip,cost:1,bonus:1});
   // Unyielding Stand's redirect is handled in the common Enemy Attack path.
   if(same&&g.lastBastion)choices.push({kind:'Last Bastion',card:null,cost:0,bonus:0});
   if(!choices.length){resolve(null);return}
@@ -4792,8 +4793,23 @@ async function endTurn(){
       let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+(lr.armorBonus||0)+shieldWallRangedBonus('Lyra',en);
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
-      let protect=await allyProtectionWindow(en,die,currentAtk,target);
-      if(protect){
+      const runtime=window.ascEnemyRuntime1074,legacySpiderling=window.ascKnightsLongsword1061?.legacyEnemy(en)===true;
+      const canRecheck=runtime?.aldricProtectionChoice1061&&(!(mpMode==='remote'&&mpRoom)||legacySpiderling);
+      const protect=canRecheck?await runtime.aldricProtectionChoice1061(en,die,currentAtk,target,{legacySpiderling}):
+       await allyProtectionWindow(en,die,currentAtk,target);
+      if(protect?.kind==='Interpose'&&canRecheck){
+        target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
+        window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');
+        const armorWithBonus=bonus=>aldricArmor()+protect.bonus+shieldWallRangedBonus('Aldric',en)+bonus;
+        const armor=armorWithBonus(0);
+        await runtime.scriptedAldricDefense1061(en,die,Math.max(1,die+currentAtk-armor),{
+         armor,attack:currentAtk,armorWithBonus,legacySpiderling,interposeHitId:protect.hitId,
+         applyDamage(amount,effectiveArmor){
+          const before=heroCurrentHp('Aldric');damageHero(target,parryEnemyDamage1061('Aldric',en,amount));
+          log(`${en.name}: redirected to Aldric by Interpose. ${die} + Attack ${currentAtk} − Aldric Armor ${effectiveArmor} = ${before-heroCurrentHp('Aldric')} damage.`);
+         },
+        });
+      }else if(protect){
         let aArmor=aldricArmor()+protect.bonus+shieldWallRangedBonus('Aldric',en),d2=Math.max(1,die+currentAtk-aArmor);
         if(protect.kind!=='Last Bastion')window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');
         d2=parryEnemyDamage1061('Aldric',en,d2);damageHero({id:'Aldric'},d2);
