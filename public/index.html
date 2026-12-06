@@ -9736,7 +9736,7 @@ if(typeof addHeroCondition==='function'){
   'H003-001','H003-004','H004-001',
   'H005-001','H005-002','H005-003','H005-005','H005-011',
   'H007-001','H007-002','H007-003','H007-005',
-  'H008-001','H008-003','H008-005',
+  'H008-001','H008-003','H008-005','H009-006',
  ]);
  const clickableLocationAttacks=new Set(['H004-006','H005-020','H011-005','H011-007','H011-017','H013-006','H013-008','H014-004','H014-007','H016-008']);
  const locationAttackCaps={'H004-006':3,'H011-007':3,'H013-006':2};
@@ -9745,8 +9745,12 @@ if(typeof addHeroCondition==='function'){
   if(pendingHandAttack&&!pendingHandAttack.isCurrent())pendingHandAttack.controller.abort();
  };
  function handAttackTargets(h,card){
-  if(card.id==='H004-002'||clickableExactTargetAttacks.has(card.id))return extraLegalEnemyTargets(h,card)
-   .map(target=>({...target,key:key(target.x,target.y)}));
+  if(card.id==='H004-002'||clickableExactTargetAttacks.has(card.id)){
+   const crane=h==='Kael'&&card.category==='Attack'&&st(h)?.connectedAttackThisTurn&&
+    !(Number(String(card.range||'').match(/\d+/)?.[0])>0);
+   const targeting=crane?{...card,range:'Within 1 Connections'}:card;
+   return extraLegalEnemyTargets(h,targeting).map(target=>({...target,key:key(target.x,target.y)}));
+  }
   if(h==='Mordren'&&window.ascMechanicsRules33621?.mordrenSpell1061(card.id))
    return window.ascMechanicsRules33621.mordrenSpellTargets1061(g,card.id).map(({enemy,locationKey,distance})=>
     ({en:enemy,t:g.tiles[locationKey],dist:distance,key:locationKey}));
