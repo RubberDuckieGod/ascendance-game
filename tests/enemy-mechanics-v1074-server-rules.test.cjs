@@ -7051,6 +7051,73 @@ test('Coordinated Strike requires exact payment, allied approval and a fresh pla
  assert.equal(one(game).hp,C.get('E015').hp-2);
  assert.deepEqual(Object.values(game.enemyRules1074.grantAttackUses).map(use=>use.resolutionId),['GRANT-1','RECOVERED-PLAY']);
 });
+for(const prevented of [false,true])test(`EQ058 Coordinated Strike ${prevented?'exhausts on a prevented hit':'commits the paid allied Force shot'}`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra',weapon='EQ058',barrier={name:'Barrier',remaining:2};
+ const copyKey='EQ058:copy:lyra-coordinated-ballista';
+ const card=grantCard('H001-013','sponsor-ballista-grant');
+ const r=await room(prevented?'E031':'E001',{enemy:{hp:24,max:24,armor:18,conditions:[barrier]},setup(g){
+  g.heroHand=[card];g.lyra.x=2;g.equipped.Lyra={Weapon:weapon,Accessory:[]};
+  g.equippedInstances1061={Lyra:{Weapon:{id:weapon,kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'lyra-coordinated-ballista',attachment:{id:'CR183'}}}};
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+ }}),sponsor=await aldricTurn(r);
+ const before=await readCoordinated(sponsor),allyActions=before.lyra.actions;
+ const resolutionId='PAID-BALLISTA-GRANT',grant={cardId:card.id,cardUid:card.uid,byHero:'Aldric',resolutionId};
+ const sponsored=await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{id:resolutionId,cardUid:card.uid,ally:hero});
+ assert.equal(sponsored.type,'MECHANICS_COMMAND_ACK',sponsored.data.reason);
+ const paid=await readCoordinated(sponsor);
+ assert.equal(paid.actions,before.actions-2);
+ assert.deepEqual(paid.heroDiscard,[card]);
+ const choice=coordinatedChoice(paid,Coordinated.attackAbility),offered=await requestCoordinated(r.a,choice);
+ assert.equal(offered.data.responderRole,hero);
+ assert.equal((await answerCoordinated(sponsor,offered.data.id,offered.data.options[0].id)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await answerCoordinated(r.a,offered.data.id,offered.data.options[0].id)).type,'ENEMY_CHOICE_RESULT1074');
+ const approved=await readCoordinated(sponsor);
+ const attack={attackerKind:'hero',weaponAttack:true,weaponId:weapon,damageType:'Force',equipmentCard1061:'BASIC',
+  arcaneBallista1061:{copy:copyKey},grant};
+ assert.deepEqual(A.arcaneBallistaPlan(approved,hero,{basic:true,tileKey:'2,0'}),attack.arcaneBallista1061);
+ assert.equal(W.effectiveEnemyArmor(approved,one(approved),{...attack,attackerId:hero,isAttack:true}),0);
+ const packet=damagePacket(approved,10,attack);
+ assert.equal(packet.event.afterDamage,prevented?0:10);
+ assert.deepEqual(one(packet.trial).conditions,[barrier]);
+ const fire=(id,attack=packet.event.attack)=>sponsor.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,
+  enemyEvents1074:[{...packet.event,attack}]});
+ assert.match((await fire('WRONG-GRANT-COPY',{...packet.event.attack,arcaneBallista1061:{copy:'EQ058:copy:other'}})).data.reason,/exact equipped Arcane Ballista/);
+ assert.match((await fire('ORDINARY-GRANT-FALLBACK',{...packet.event.attack,weaponId:undefined,arcaneBallista1061:undefined,damageType:'Physical'})).data.reason,
+  /exact equipped Arcane Ballista/);
+ const shotId='PAID-BALLISTA-GRANT-SHOT',file=path.join(dir,r.name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await fire(shotId)).data.reason,/Arcane Ballista Attack could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=await readCoordinated(r.a);
+ assert.equal(A.arcaneBallistaExhausted(rolledBack,hero),false);
+ assert.equal(Coordinated.current(rolledBack).stage,'attack');
+ assert.equal(one(rolledBack).hp,24);
+ const done=await fire(shotId);
+ assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
+ const after=await readCoordinated(r.a);
+ assert.deepEqual(after[A.arcaneBallistaField],{[copyKey]:true});
+ assert.equal(after.lyra.actions,allyActions);
+ assert.equal(one(after).hp,24-packet.event.afterDamage);
+ assert.deepEqual(one(after).conditions,[barrier]);
+ assert.equal(Boolean(coordinatedChoice(after,Coordinated.moveAbility)),!prevented);
+ if(!prevented)await declineCoordinatedMove(sponsor);
+ assert.equal((await fire('FRESH-COMMAND-SAME-GRANT')).type,'COMBAT_COMMAND_REJECTED');
+ const credential=(await r.a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(r.a.ws,'close');r.a.ws.terminate();await closed;
+ const owner=await connect(r.name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ for(const saved of [await readCoordinated(owner),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(saved[A.arcaneBallistaField],{[copyKey]:true});
+  assert.equal(saved.lyra.actions,allyActions);
+  assert.equal(saved.actions,paid.actions);
+  assert.equal(one(saved).hp,24-packet.event.afterDamage);
+  assert.deepEqual(one(saved).conditions,[barrier]);
+  assert.deepEqual(saved.heroDiscard,[card]);
+  assert.equal(Coordinated.current(saved),null);
+ }
+});
+
 test('Coordinated Strike preserves its paid ally and sponsor choices across rejoin, with one authorized surviving target',async()=>{
  const card=grantCard('H001-013','saved-coordination');
  const r=await room('E001',{enemy:{hp:12},setup(g,en){
@@ -9430,15 +9497,18 @@ for(const fixedSeverity of [null,2])test(
  assert.equal(ordinary.data.result.pending.severity,ordinary.data.result.pending.baseRoll+1);
 });
 
-test('SD075 blocks a voluntary room Retreat after its peaceful Encounter until a real Enemy defeat',{timeout:25000},async()=>{
+for(const suppressed of [false,true])test(suppressed?
+ 'SD075 WE004 saves its independent Retreat lock until a real Enemy defeat without drawing Travel':
+ 'SD075 blocks a voluntary room Retreat after its peaceful Encounter until a real Enemy defeat',{timeout:25000},async t=>{
  const Ambush=require('../public/search-prepared-ambush-1061.js');
+ const quest=suppressed?'Q010':'Q003',event=suppressed?'WE004':'WE001';
  const name='ENEMY1074-'+(++roomSerial),game=fixture('E001',{enemy:{hp:2,max:2},setup(g){
-  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'},
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},
    masterworksDowntime1061:true,masterworksDowntimeAuthority1061:g.campaign.instanceId32537});
   const site=g.tiles['0,0'],road=g.tiles['1,0'];
   road.enemies=site.enemies.splice(0);
   Object.assign(site,{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],searchLimit:2,searchCount:0,revealed:true});
-  Object.assign(road,{id:'L003',name:'Dirt Road',terrain:'Road',revealed:true});
+  Object.assign(road,{id:'L003',name:suppressed?'Woodland Clearing':'Dirt Road',terrain:suppressed?'Forest':'Road',revealed:true});
   g.searchDeck=[{id:'SD075',name:'Prepared Ambush',elig:['Forest','Road','Ruins']}];
   g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',a:'Recover 1 Health each',b:'One Hero may Rest'}];
  }});
@@ -9477,21 +9547,28 @@ test('SD075 blocks a voluntary room Retreat after its peaceful Encounter until a
  const resolved=await resolveSearch();
  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
  const {result}=resolved.data,pending=result.pending;
- assert.equal(result.directTravelSearch,'SD075');
  assert.equal(result.preparedAmbush1061,true);
- assert.equal(pending.card.id,'EN030');
- assert.equal(pending.worldModifier,2);
- assert.equal(pending.severity,pending.baseRoll+2);
  assert.equal((await resolveSearch()).data.duplicate,true);
- const quiet=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621,
-  encounterChoices1070:{rest:'decline'}});
- assert.equal(quiet.type,'EXPLORATION_COMMAND_ACK',quiet.data.reason);
+ if(suppressed){
+  assert.deepEqual(result.suppressedTravelSearch,{cardId:'SD075',gold:0});
+  assert.equal(pending,undefined);
+ }else{
+  assert.equal(result.directTravelSearch,'SD075');
+  assert.equal(pending.card.id,'EN030');
+  assert.equal(pending.worldModifier,2);
+  assert.equal(pending.severity,pending.baseRoll+2);
+  const quiet=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621,
+   encounterChoices1070:{rest:'decline'}});
+  assert.equal(quiet.type,'EXPLORATION_COMMAND_ACK',quiet.data.reason);
+ }
  const afterSearch=(await read(b)).data;
  assert.equal(Ambush.blocked(afterSearch.game),true);
- assert.deepEqual(afterSearch.game.encDiscard.map(c=>c.id),['EN030']);
+ assert.deepEqual(afterSearch.game.encDiscard.map(c=>c.id),suppressed?[]:['EN030']);
+ assert.deepEqual(afterSearch.game.encDeck.map(c=>c.id),suppressed?['EN030']:[]);
  assert.equal(afterSearch.game.tiles['0,0'].enemies.length,0);
- assert.match((await retreat(a,'AFTER-PEACEFUL-SEARCH')).data.reason,/Prepared Ambush/);
- assert.match((await retreat(b,'ALLY-RETREAT-BLOCKED')).data.reason,/Prepared Ambush/);
+ const retreatReason=suppressed?/Retreat is unavailable in this Quest/:/Prepared Ambush/;
+ assert.match((await retreat(a,'AFTER-SEARCH')).data.reason,retreatReason);
+ assert.match((await retreat(b,'ALLY-RETREAT-BLOCKED')).data.reason,retreatReason);
  const forged=copy(afterSearch);
  delete forged.game[Ambush.field];
  forged.game.heroKills3259={Lyra:5};
@@ -9530,11 +9607,19 @@ test('SD075 blocks a voluntary room Retreat after its peaceful Encounter until a
  assert.equal(Ambush.blocked(JSON.parse(fs.readFileSync(file,'utf8')).state.game),false);
  assert.ok(await patch(peer,afterSearch));
  assert.equal(Ambush.blocked((await read(a)).data.game),false);
- const accepted=await retreat(a,'AFTER-REAL-DEFEAT');
- assert.equal(accepted.type,'QUEST_RETREAT_1061_ACK',accepted.data.reason);
+ const afterDefeat=await retreat(a,'AFTER-REAL-DEFEAT');
  const withdrawn=(await read(peer)).data.game;
- assert.equal(withdrawn.campaign.downtime,true);
- assert.deepEqual(withdrawn.campaign.lastQuestOutcome,{quest:'Q003',outcome:'Retreated',day:1});
+ if(suppressed){
+  assert.equal(afterDefeat.type,'QUEST_RETREAT_1061_REJECTED');
+  assert.match(afterDefeat.data.reason,retreatReason);
+  assert.equal(withdrawn.campaign.downtime,false);
+  t.diagnostic(JSON.stringify({quest,event,retainedEncounter:withdrawn.encDeck[0].id,lockSurvivedRejoin:true,
+   survivingEnemyRetainedLock:true,defeatClearedLock:true,wholeQuestRetreatStillProhibited:true}));
+ }else{
+  assert.equal(afterDefeat.type,'QUEST_RETREAT_1061_ACK',afterDefeat.data.reason);
+  assert.equal(withdrawn.campaign.downtime,true);
+  assert.deepEqual(withdrawn.campaign.lastQuestOutcome,{quest,outcome:'Retreated',day:1});
+ }
 });
 
 for(const condition of ['Bleeding',null])test(

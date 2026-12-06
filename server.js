@@ -2273,8 +2273,16 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   const crossbowOwner=attack.attackerId,sourceCardId=attack.equipmentCard1061;
   const twinBladesHit=twinBlades?.hits.includes(ev);
   const ballistaClaim=attack.arcaneBallista1061;
+  const ballistaCopy=heroAttackValue1074.arcaneBallistaCopy(trial,crossbowOwner);
   let ballista=false;
-  if(heroAttackValue1074.arcaneBallistaCopy(trial,crossbowOwner)&&attack.isAttack===true&&!attack.grant&&!attack.equipmentRider1061){
+  if(ballistaCopy&&attack.grant?.cardId===coordinatedStrike1061.cardId){
+   const plan=heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic:true});
+   if(heroAttackValue1074.arcaneBallistaExhausted(trial,crossbowOwner))return {error:heroAttackValue1074.arcaneBallistaError};
+   if(!plan||!isDeepStrictEqual(plan,ballistaClaim)||sourceCardId!=='BASIC'||attack.weaponId!=='EQ058'||
+      attack.damageType!=='Force'||attack.weaponAttack!==true)
+    return {error:'Coordinated Strike requires the allied Hero’s exact equipped Arcane Ballista and Force Attack.'};
+   ballista=true;
+  }else if(ballistaCopy&&attack.isAttack===true&&!attack.grant&&!attack.equipmentRider1061){
    const basic=!sourceCardId||sourceCardId==='BASIC';
    const zones=basic?null:heroCardZones3310(trial,crossbowOwner),cards=zones&&[...zones.hand,...zones.discard];
    const paidMira=miraBallista?.primary===ev,paidHunt=mastersHuntPlan?.primary===eventIndex&&attack.mastersHunt1061===mastersHuntPlan.original.uid;
@@ -8068,7 +8076,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
   ...(inscriptionReward?{oldKingdomInscription1061:inscriptionReward,heroChanged:true,fullStateChanged:true}:{}),
   ...(quietDiscoveryReward?{quietDiscovery1061:quietDiscoveryReward,heroChanged:true,resourceChanged:true,fullStateChanged:true}:{}),
-  ...(preparedAmbush&&searchEncounter?.pending&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
+  ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
