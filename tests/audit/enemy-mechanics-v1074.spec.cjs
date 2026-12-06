@@ -186,6 +186,13 @@ function fixture(options={}){
   if(options.encounterFixedSeverity!==undefined)encounter.fixedSeverity=options.encounterFixedSeverity;
   g.encDeck=[encounter];g.encDiscard=[];
  }
+ if(options.caseArea){
+  const location=id=>structuredClone(LOCS.find(row=>row.id===id));
+  g.tiles={'0,0':{...location('L001'),visited:true,revealed:true,revealResolved:true,enemies:[],edges:{N:true,S:true}}};
+  g.pool=['L002','L043'].map(location);
+  g.encDeck=['EN001','EN004','EN005','EN008'].map(id=>structuredClone(ENCS.find(row=>row.id===id)));
+  g.encDiscard=[];
+ }
  if(options.searchCard){
   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===options.searchCard))];
   if(options.searchCardUid)g.searchDeck[0].uid=options.searchCardUid;
@@ -267,6 +274,87 @@ function state(){
 }
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
+}
+
+for(const [multi,stealth,branch] of [[false,false,'inspect'],[false,false,'reveal'],[true,true,'both']]){
+ test(`H002-019 Case the Area ${branch} uses named choices and one paid card in ${multi?'a room':'solo'}`,async({browser},info)=>{
+  const actions=branch==='inspect'?2:1;
+  const room=await setup(browser,{party:multi?['Lyra','Aldric']:['Lyra'],caseArea:true,turnActions:{Lyra:actions},
+   cards:{Lyra:['H002-019']},heroes:{Lyra:{stealth}}},multi);
+  const [owner,peer]=room.pages,native=[];
+  for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});}
+  const view=game=>({actions:game.lyra.actions,position:[game.lyra.x,game.lyra.y],order:game.encDeck.map(card=>card.id),
+   held:game.lyraHand.filter(card=>card.id==='H002-019').map(card=>card.uid),
+   discard:game.lyraDiscard.filter(card=>card.id==='H002-019').map(card=>card.uid),
+   tiles:Object.values(game.tiles).map(tile=>tile.id).sort()});
+  const snapshot=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),view.toString());
+  const play=()=>owner.locator('#lyraHand').getByRole('button',{name:/^Case the Area/}).click();
+  const chooser=owner.getByRole('dialog',{name:'Case the Area',exact:true});
+  const reorder=owner.getByRole('dialog',{name:'Case the Area: Reorder Encounters',exact:true});
+  const inspect=branch!=='reveal',reveal=branch!=='inspect';
+  const branchLabel={inspect:'Inspect and reorder the top Encounter cards',reveal:'Reveal up to two connected Locations',both:'Reveal Locations and reorder Encounters (Stealth)'}[branch];
+  const reject=async(page,body)=>{
+   await page.evaluate(command=>mpSend('EXPLORATION_COMMAND',command),body);
+   const packet=await page.waitForFunction(id=>enemyAudit1074.packets.find(message=>message.type==='EXPLORATION_COMMAND_REJECTED'&&message.data.id===id)?.data,body.id);
+   return (await packet.jsonValue()).reason;
+  };
+  try{
+   const initial=await snapshot(owner);
+   expect(initial).toMatchObject({actions,position:[0,0],order:['EN001','EN004','EN005','EN008'],discard:[],tiles:['L001']});
+   expect(initial.held).toHaveLength(1);
+   if(peer){
+    const top=await owner.evaluate(()=>ascEncounterDeckRules33624.caseAreaTop(g.encDeck));
+    const command={op:'CASE_AREA_1061',hero:'Lyra',round:3,choice:'both',cardUid:initial.held[0],top};
+    expect(await reject(peer,{...command,id:'other-owner-case-area',order:[2,0,1]})).toContain('their own Hero');
+    expect(await reject(owner,{...command,id:'duplicate-case-area-order',order:[2,0,0]})).toContain('top Encounter cards changed');
+    expect(await snapshot(owner)).toEqual(initial);
+   }
+   await play();
+   await expect(chooser.getByRole('button',{name:/Stealth/})).toHaveCount(stealth?1:0);
+   if(peer)await expect(peer.getByRole('dialog',{name:'Case the Area',exact:true})).toHaveCount(0);
+   if(inspect){await chooser.getByRole('button',{name:branchLabel,exact:true}).click();await reorder.getByRole('button',{name:'Keep Card',exact:true}).click();}
+   else await chooser.getByRole('button',{name:'Keep Card',exact:true}).click();
+   expect(await snapshot(owner)).toEqual(initial);
+   await play();
+   await chooser.getByRole('button',{name:branchLabel,exact:true}).click();
+   if(inspect){
+    await reorder.getByRole('button',{name:await owner.evaluate(()=>g.encDeck[2].name),exact:true}).click();
+    await reorder.getByRole('button',{name:'Keep remaining order',exact:true}).click();
+   }
+   const expected={...initial,actions:actions-1,held:[],discard:initial.held,order:inspect?['EN005','EN001','EN004','EN008']:initial.order};
+   await expect.poll(()=>snapshot(owner)).toEqual(expected);
+   if(reveal){
+    await expect(owner.locator('#locName')).toContainText('Dense Woods');
+    await owner.locator('#placements').getByRole('button',{name:/^Place N/}).first().click();
+    expected.tiles=['L001','L002'];
+    await expect.poll(()=>snapshot(owner)).toEqual(expected);
+    if(multi){
+     expect((await canonical(peer)).roomAuthority3300.turnHero).toBe('Lyra');
+     await reload(room);
+     await owner.getByRole('button',{name:'Reveal another Location',exact:true}).click();
+     await expect(owner.locator('#locName')).toContainText('Foggy Meadow');
+     await owner.locator('#placements').getByRole('button',{name:/^Place S/}).first().click();
+     expected.tiles.push('L043');
+     await expect.poll(async()=>!!(await canonical(owner)).caseAreaFollowUp1061).toBe(false);
+    }else{
+     expect(await owner.evaluate(()=>g.round)).toBe(3);
+     await owner.getByRole('button',{name:'Finish after one reveal',exact:true}).click();
+     await expect.poll(()=>owner.evaluate(()=>g.caseAreaRevealsRemaining||0)).toBe(0);
+     expect((await snapshot(owner)).tiles).toEqual(expected.tiles);
+     expect(native).toEqual([]);
+     await info.attach('case-area-physical-choices',{body:JSON.stringify({branch,stealth,initial,expected}),contentType:'application/json'});
+     return;
+    }
+   }
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(expected);
+   if(multi){
+    expect(view(await canonical(owner))).toEqual(expected);
+    expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+   }
+   expect(native).toEqual([]);
+   await info.attach('case-area-physical-choices',{body:JSON.stringify({branch,stealth,initial,expected}),contentType:'application/json'});
+  }finally{await room.close();}
+ });
 }
 
 test('Room: H010-013 Tactical Upgrade names its ally and preserves the held card on Cancel',async({browser},info)=>{
@@ -9300,6 +9388,68 @@ test('Solo: Aldric’s Brace waits for the actual Spiderling Attack before count
  }
 });
 
+test('H002-011 hosted Acrobatic Escape reduces the actual legacy Spiderling hit and survives Lyra’s rejoin',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Lyra',turnActions:{Aldric:3,Lyra:3},
+  cards:{Lyra:['H002-011']},heroes:{Aldric:{key:'-2,0'},Lyra:{hp:8,maxHp:8}},
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'},true);
+ const [worker,owner]=room.pages,native=[];
+ let completion;
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{native.push(dialog.message());void dialog.dismiss()});
+  }
+  const before=await owner.evaluate(()=>({round:g.round,hp:g.lyra.hp,actions:g.lyra.actions,
+   uid:g.lyraHand.find(card=>card.id==='H002-011').uid,
+   spider:g.tiles['1,0'].enemies.map(enemy=>({name:enemy.name,id:enemy.roomEnemyId3301,typed:ascEnemyRuntime1074.handles(enemy)}))}));
+  expect(before).toMatchObject({hp:8,actions:3,spider:[{name:'Spiderling',typed:false}]});
+  const sourceUid=before.spider[0].id;
+  const read=page=>page.evaluate(({uid,sourceUid})=>({round:g.round,hp:g.lyra.hp,position:[g.lyra.x,g.lyra.y],stealth:lyraStealth(),
+   held:g.lyraHand.some(card=>card.uid===uid),spent:g.lyraDiscard.filter(card=>card.uid===uid).length,
+   source:g.tiles['0,0'].enemies.some(enemy=>enemy.roomEnemyId3301===sourceUid)}),{uid:before.uid,sourceUid});
+  await worker.evaluate(()=>{
+   enemyAudit1074.legacyEscape=[];
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(value){
+    const message=JSON.parse(value);
+    if(message.type==='ENEMY_CHOICE_REQUEST1074'&&['escape','settle-escape'].includes(message.data?.lyraStage)){
+     enemyAudit1074.legacyEscape.push(message.data);
+    }
+    return send.apply(this,arguments);
+   };
+  });
+  completion=finishRound(room);completion.catch(()=>{});
+  const dialog=owner.getByRole('dialog',{name:'Acrobatic Escape',exact:true});
+  await expect(dialog).toContainText(/Spiderling dealt [1-7] damage to Lyra/);
+  await expect(worker.getByRole('dialog',{name:'Acrobatic Escape',exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:/^Move to/})).toHaveCount(0);
+  const loss=Number((await dialog.innerText()).match(/Spiderling dealt (\d+) damage to Lyra/)[1]);
+  await dialog.getByRole('button',{name:'Gain Stealth (1 Action)',exact:true}).click();
+  await completion;
+  const stages=await worker.evaluate(()=>enemyAudit1074.legacyEscape);
+  expect(stages.map(message=>message.lyraStage)).toEqual(['escape','settle-escape']);
+  expect(stages[0]).toMatchObject({sourceUid,cardUid:before.uid,
+   escapeProof:{legacySpiderling:true,from:'0,0',enemyKey:'0,0',route:['1,0','0,0'],actions:3,
+    hit:{before:before.hp,after:before.hp-loss}}});
+  expect(stages[0].escapeProof.hitId).toMatch(/:legacy\/1$/);
+  expect(stages[1]).toMatchObject({sourceUid,cardUid:before.uid,escapeResult:{beforeActions:3,afterActions:2,
+   to:null,reduced:1,beforeHealth:before.hp,afterHealth:before.hp-loss+1}});
+  const expected={round:before.round+1,hp:before.hp-loss+1,position:[0,0],stealth:true,held:false,spent:1,source:true};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  expect(disk.lyra).toMatchObject({hp:expected.hp,x:0,y:0,stealth:true});
+  expect(disk.lyraDiscard.filter(card=>card.uid===before.uid)).toHaveLength(1);
+  expect(disk.lyraHand.some(card=>card.uid===before.uid)).toBe(false);
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(expected);
+  expect(native).toEqual([]);
+  await info.attach('spiderling-acrobatic-escape',{contentType:'application/json',body:JSON.stringify({before,stages,expected})});
+ }finally{
+  await completion?.catch(()=>{});
+  await room.close();
+ }
+});
+
 test('Room: Aldric owns Brace against the legacy Spiderling and rejoins the saved result',async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Aldric',cards:{Aldric:['H001-010']},
   deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
@@ -11471,5 +11621,51 @@ for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
   await reload(room);
   await expect.poll(()=>snapshot(owner)).toMatchObject(expected);
   await info.attach('channel-twin-blades-native',{body:JSON.stringify({before,base,bonus,after:await snapshot(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const [multi,hero] of [[false,'Mordren'],[true,'Veyra']])test(`${multi?'Two clients':'Solo'}: EQ135 starting robes guard the first Fire Bomb damage each Round and preserve the receipt`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Lyra']:[hero],keepStartingEquipment:hero,
+  heroes:{[hero]:{hp:8,maxHp:8},Lyra:{key:'-2,0'}},turnActions:{[hero]:4},
+  enemyPieces:['1,0','2,0'].map(key=>({id:'spellguard-fire:'+key,key,kind:'Fire',sourceId:'E014',sourceUid:'eq135-firestarter',
+   ability:'E014.FireBomb',entryDamage:2,activationDamage:2,damageType:'Fire',duration:'encounter'}))},multi);
+ const [owner,peer=owner]=room.pages;
+ const read=(page)=>page.evaluate(hero=>{
+  const unit=ascStatusRules33627.body(g,hero);
+  return {hp:unit.hp,x:heroPos(hero).x,round:g.round,use:unit.armorDefense1061?.rounds?.EQ135??null,
+   equipped:g.equipped[hero].Armor,baseArmor:heroArmorValue(hero)-HERO_RUNTIME_DATA[hero].baseArmor,
+   actions:heroActionCount(hero)};
+ },hero);
+ const move=async(x,expected)=>{
+  await owner.evaluate(x=>runtimeHeroMove(x,0),x);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x,...expected});
+ };
+ try{
+  const opening=await read(owner);
+  expect(opening).toEqual({hp:8,x:0,round:3,use:null,equipped:'EQ135',baseArmor:1,actions:4});
+  const card=await owner.evaluate(()=>equipmentById('EQ135'));
+  expect(card).toMatchObject({family:'Robes',rarity:'Common',slot:'Armor',value:'40 Gold',armor:1});
+  await move(1,{hp:7,round:3,use:3,actions:3});
+  const afterFirst=await read(owner);
+  await reload(room,0);
+  await expect.poll(()=>read(owner)).toEqual(afterFirst);
+  if(multi){
+   const saved=await canonical(peer);
+   expect(saved.equipped[hero].Armor).toBe('EQ135');
+   expect(saved.heroRuntimeStates[hero]).toMatchObject({hp:7,armorDefense1061:{rounds:{EQ135:3}}});
+  }
+  await move(2,{hp:5,round:3,use:3,actions:2});
+  await move(3,{hp:5,round:3,use:3,actions:1});
+  if(multi){
+   await owner.evaluate(()=>ascRoomTurn33618.end());
+   await peer.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero&&!!ascRoomTurn33618.state()?.passed?.Veyra);
+   await claim(room,'Lyra');
+  }
+  await finishRound(room);
+  if(multi)await claim(room,hero);
+  await move(2,{hp:4,round:4,use:4});
+  await evidence(info,room,{sourceCells:['Equipment!A136:M136','Heroes!A69:K70','Enemies!A15:O15'],
+   wearer:hero,card,opening,afterFirst,afterNextRound:await read(owner)});
  }finally{await room.close()}
 });

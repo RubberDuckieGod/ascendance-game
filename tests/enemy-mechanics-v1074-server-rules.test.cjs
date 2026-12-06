@@ -5406,6 +5406,52 @@ test('A paid Maul Attack preserves the carried Dragonfire Ember and applies both
  assert.deepEqual((await b.canonical()).data.game.dragonfireEmber1061,after.dragonfireEmber1061);
 });
 
+for(const [weapon,label,location,ranged] of [['EQ011','Cleave','0,0',false],['EQ048','Rapid Shot','1,0',true]])
+test(`LT147 unetched ${label} requires its paid Basic Attack and applies the separate Ember hit once`,async()=>{
+ const hero='Aldric',ember={id:'LT147',key:'loot:LT147',kind:'loot',qty:1};
+ const {a,b}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:1,max:1,armor:0},setup(g){
+  g.equipped.Aldric.Weapon=weapon;g.inventory.Aldric=[ember];
+  const enemy=(name)=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,name,hp:20,max:20,armor:0,conditions:[],enemyState1074:{}});
+  g.tiles[location].enemies.push(enemy('Follow-up target'));
+  g.tiles['1,0'].enemies.push(enemy('Wrong Cleave Location'));
+ }});
+ const initial=(await a.canonical()).data.game,actions=initial.roomAuthority3300.actions.Aldric;
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'dragonfire-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const saved=(await b.canonical()).data.game,first=one(saved);
+ const second=saved.tiles[location].enemies.find(enemy=>enemy.name==='Follow-up target');
+ const elsewhere=saved.tiles['1,0'].enemies.find(enemy=>enemy.name==='Wrong Cleave Location');
+ const paid={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,eventId:'paid-primary'};
+ const followUp={attackerId:hero,attackerKind:'hero',isAttack:true,melee:!ranged,ranged,eventId:'named-followup',
+  equipmentCard1061:'BASIC-EQ',dragonfireEmber1061:true,
+  emberEquipmentFollowUp1061:{label,priorEventId:paid.eventId,weaponId:weapon,instanceId:null}};
+ const submit=(target,attack)=>a.rpc('COMBAT_COMMAND','',{
+  changes:[{enemyId:first.roomEnemyId3301,remove:true},{enemyId:target.roomEnemyId3301,hpDelta:-4}],
+  enemyEvents1074:[{enemyId:first.roomEnemyId3301,attack:paid,incoming:1,afterDamage:1,beforeState:first.enemyState1074},
+   {enemyId:target.roomEnemyId3301,attack,incoming:3,afterDamage:4,beforeState:target.enemyState1074}],
+ });
+ const assertRejected=response=>{
+  assert.equal(response.type,'COMBAT_COMMAND_REJECTED',response.data.reason);
+  assert.match(response.data.reason,/current paid Basic Attack/);
+ };
+ assertRejected(await submit(second,{...followUp,emberEquipmentFollowUp1061:{...followUp.emberEquipmentFollowUp1061,priorEventId:'other-hit'}}));
+ assertRejected(await submit(second,{...followUp,emberEquipmentFollowUp1061:{...followUp.emberEquipmentFollowUp1061,instanceId:'other-weapon-copy'}}));
+ assertRejected(await submit(second,{...followUp,weaponAttack:true}));
+ if(!ranged)assertRejected(await submit(elsewhere,followUp));
+ const omitted=await submit(second,{...followUp,dragonfireEmber1061:false});
+ assert.equal(omitted.type,'COMBAT_COMMAND_REJECTED',omitted.data.reason);
+ assert.match(omitted.data.reason,/exact Dragonfire Ember result/);
+ const accepted=await submit(second,followUp);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(accepted.data.applied.map(hit=>[hit.enemyId,hit.hpBefore,hit.hpAfter]),[
+  [first.roomEnemyId3301,1,0],[second.roomEnemyId3301,20,16],
+ ]);
+ const result=(await b.canonical()).data.game;
+ assert.equal(result.roomAuthority3300.actions.Aldric,actions-1);
+ assert.equal(result.dragonfireEmber1061.Aldric.eventId,followUp.eventId);
+ assert.deepEqual(result.inventory.Aldric,[ember]);
+ assert.equal(result.tiles['1,0'].enemies.find(enemy=>enemy.name==='Wrong Cleave Location').hp,20);
+});
+
 test('Heavy Crossbow Overwatch unloads on a prevented Enemy Phase Attack and persists on rejoin',async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js');
  const hero='Rowan',card={id:'H005-017',uid:'heavy-crossbow-overwatch',name:'Overwatch',cost:1,speed:'Reaction',category:'Attack'};
@@ -16665,6 +16711,83 @@ test('EQ005 redirects a room Spiderling Attack after one authenticated legacy mo
  assert.deepEqual(Sword.uses(final),[receipt]);
 });
 
+test('H002-011 authenticates legacy Spiderling Acrobatic Escape after the original hit',async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),Sword=require('../public/knights-longsword-1061.js');
+ const card={id:'H002-011',uid:'hosted-spiderling-escape',name:'Acrobatic Escape',cost:1,speed:'Reaction'};
+ const {a:worker,b:owner,name}=await room('E023',{owner:'Aldric',peer:'Lyra',setup(g,mother){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.tiles['0,0'].enemies=[];g.tiles['2,0'].enemies=[mother];
+  g.tiles['0,0'].edges.W=true;
+  g.tiles['-1,0']={id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:[],edges:{E:true},
+   revealed:true,visited:true,revealResolved:true,enc:false,enemies:[]};
+  g.tiles['-2,0']={id:'L006',name:'Lookout',terrain:'Road',traits:[],edges:{},visited:true,revealResolved:true,enc:false,enemies:[]};
+  g.hero.x=-2;g.lyraHand=[card];
+  W.activationStart(g,mother);
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const phaseStart=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(phaseStart,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game;
+ const source=W.all(game).find(row=>row.key==='1,0'&&Sword.legacyEnemy(row.en));
+ assert.ok(source);assert.equal(source.en.hp,2);
+ const sourceUid=source.en.roomEnemyId3301,hitId=Sword.legacyHitId(game,source.en);
+ const hit={before:8,after:6};
+ const proof={legacySpiderling:true,hitId,from:'0,0',enemyKey:'0,0',route:['1,0','0,0'],actions:3,hit};
+ const request=(id,stage,details,client=worker)=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  sourceUid,targetId:'Lyra',sourceHash1074:C.source.sha256,cardUid:card.uid,lyraStage:stage,...details});
+ const result=id=>message=>message.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type);
+ const ask=(id,stage,details)=>worker.wait(request(id,stage,details),result(id));
+ for(const [name,change] of [['wrong-origin',{route:['2,0','0,0']}],['wrong-hit',{hitId:hitId+'/1'}],
+  ['zero-loss',{hit:{before:8,after:8}}],['stale-actions',{actions:2}],['missing-legacy-source',{legacySpiderling:false}]]){
+  assert.equal((await ask(name,'escape',{escapeProof:{...proof,...change}})).data.optionId,'decline');
+ }
+ const id='SPIDERLING-ESCAPE',owned=owner.messages.length,sent=request(id,'escape',{escapeProof:proof});
+ const offered=await Promise.race([owner.wait(owned,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data?.id===id),
+  worker.wait(sent,result(id))]);
+ assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
+ assert.equal(offered.data.ability,'H002-011.AcrobaticEscape');
+ assert.equal(offered.data.responderRole,'Lyra');assert.equal(offered.data.resolverRole,'Aldric');
+ assert.match(offered.data.prompt,/Spiderling dealt 2 damage to Lyra/);
+ const optionId='stealth';
+ assert.deepEqual(offered.data.options.map(option=>option.id),['stealth','decline']);
+ const foreign=worker.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ assert.equal((await worker.wait(foreign,result(id))).type,'ENEMY_CHOICE_REJECTED1074');
+ owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ const approved=(await worker.wait(sent,message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.id===id)).data;
+ assert.equal(approved.answeredBy,'Lyra');
+
+ source.t.enemies=source.t.enemies.filter(enemy=>enemy!==source.en);
+ game.tiles['0,0'].enemies.push(source.en);game.lyra.hp=hit.after;
+ const outcome=E.applyArrowsReaction(game,'Lyra',card.uid,approved.escapeOption,{hit});
+ assert.deepEqual(outcome,{beforeActions:3,afterActions:2,to:null,reduced:1,beforeHealth:8,afterHealth:7});
+ assert.equal((await ask('NO-REDUCTION','settle-escape',{priorId:id,escapeResult:{...outcome,afterHealth:6}})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await ask('ESCAPE-SETTLED','settle-escape',{priorId:id,escapeResult:outcome})).data.escapeSettled,true);
+ game.lyraTimingReceipts1061={[id]:{cardUid:card.uid,optionId,discardUid:null}};
+ Object.assign(game,{phase:'Hero Phase',round:2});
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ const diskPath=path.join(dir,name+'.json'),blocker=diskPath+'.tmp';
+ fs.mkdirSync(blocker);
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ const rolledBack=(await worker.canonical()).data.game;
+ assert.deepEqual(rolledBack.lyraHand,[card]);assert.deepEqual(rolledBack.lyraDiscard,[]);
+ assert.deepEqual([rolledBack.lyra.hp,rolledBack.lyra.x,rolledBack.lyra.actions],[8,0,3]);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const verify=current=>{
+  assert.deepEqual([current.lyra.hp,current.lyra.x,!!current.lyra.stealth],[7,0,true]);
+  assert.deepEqual(current.lyraHand,[]);assert.deepEqual(current.lyraDiscard,[card]);
+  assert.equal(current.lyraTimingReceipts1061,undefined);
+ };
+ verify(JSON.parse(fs.readFileSync(diskPath,'utf8')).state.game);verify((await owner.canonical()).data.game);
+ const credential=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.close();await closed;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ verify((await resumed.canonical()).data.game);
+});
+
 test('H001-010 room Spiderling Brace belongs to Aldric and commits the same paid card and attacker',async()=>{
  const Sword=require('../public/knights-longsword-1061.js');
  const card={id:'H001-010',uid:'hosted-spiderling-brace',name:'Brace',cost:2,speed:'Reaction'};
@@ -20149,4 +20272,42 @@ test('EQ116 Channel prices only the first authenticated Basic from the paid Twin
   assert.deepEqual(game.enemyRules1074.receipts.channelAttack1061.Lyra,
    {round:1,eventId:'channel-only-first-twin:0',cardUid:card.uid});
  }
+});
+
+test('EQ135 Spellguard authoritatively prevents one Fire Bomb damage and persists through Burning and rejoin',{timeout:20000},async t=>{
+ const wearer='Veyra';
+ const {a,b,name}=await room('E014',{owner:wearer,setup(g,source){
+  g.activeHero=wearer;g.partyHeroes=[wearer,'Aldric'];
+  g.heroRuntimeStates={Veyra:{hp:8,maxHp:8,actions:0,x:0,y:0,conditions:['Bleeding','Burning'],deck:[],hand:[],discard:[]}};
+  g.equipped.Veyra={Weapon:'EQ123',Armor:'EQ135',Accessory:['EQ141']};
+  g.inventory.Veyra=[];g.levels.Veyra=1;g.xp.Veyra=0;
+  W.apply(g,{type:'piece',kind:'Fire',key:'1,0',sourceId:'E014',sourceUid:source.enemyUid1074,
+   ability:'E014.FireBomb',entryDamage:2,activationDamage:2,damageType:'Fire',duration:'encounter'});
+ }});
+ const view=game=>{
+  const unit=game.heroRuntimeStates.Veyra;
+  return [unit.hp,unit.x,unit.armorDefense1061?.rounds?.EQ135??null,game.equipped.Veyra.Armor];
+ };
+ const initial=(await a.canonical()).data.game;
+ assert.deepEqual(view(initial),[7,0,null,'EQ135'],'Bleeding at the real server activation start is Physical');
+ const move=(entryHpDelta)=>a.rpc('HERO_COMMAND','',{changes:[{hero:wearer,to:{x:1,y:0},hpDelta:entryHpDelta}],
+  enemyMoves1074:[{hero:wearer,fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta}]});
+ const rejected=await move(-2);
+ assert.equal(rejected.type,'HERO_COMMAND_REJECTED');
+ assert.match(rejected.data.reason,/Enemy entry damage changed/);
+ assert.deepEqual(view((await b.canonical()).data.game),view(initial));
+ const accepted=await move(-1);
+ assert.equal(accepted.type,'HERO_COMMAND_ACK',accepted.data.reason);
+ const afterFire=[6,1,1,'EQ135'];
+ assert.deepEqual(view((await b.canonical()).data.game),afterFire);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game),afterFire);
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,wearer);
+ await resumed.wait(resumed.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),afterFire);
+ const pass=await resumed.rpc('TURN_COMMAND','PASS');
+ assert.equal(pass.type,'TURN_COMMAND_ACK',pass.data.reason);
+ const afterBurning=[5,1,1,'EQ135'];
+ assert.deepEqual(view((await b.canonical()).data.game),afterBurning);
+ t.diagnostic(JSON.stringify({wearer,source:'E014.FireBomb',afterBleeding:view(initial),afterFire,afterBurning,rejected:rejected.data.reason}));
 });

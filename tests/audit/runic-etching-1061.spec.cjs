@@ -299,6 +299,80 @@ test('CR183 authentic Cleave, Twin Strike, Rapid Shot and Rapid Fire etch each W
  }finally{await context.close()}
 });
 
+for(const [weapon,label,rarity,location,penalty] of [
+ ['EQ011','Cleave','Epic','0,0',0],['EQ048','Rapid Shot','Rare','1,0',1],
+])for(const online of [false,true])test(`LT147 unetched ${label} adds its separate Ember hit in ${online?'two clients':'solo'}`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const sent=[];
+ owner.on('websocket',socket=>socket.on('framesent',event=>{
+  try{const packet=JSON.parse(event.payload);if(packet.type==='COMBAT_COMMAND')sent.push(packet.data)}catch(_){}
+ }));
+ try{
+  await open(owner);
+  const save=await owner.evaluate(({online,weapon,rarity,location})=>{
+   init('Q003',online?['Aldric','Lyra']:['Aldric']);lobbyClose();
+   if(!online)lobbySetMultiplayerControls('local','EMBER-FOLLOWUP-LOCAL','Aldric');
+   Object.assign(g.campaign,{instanceId32537:'ember-unetched-followup',downtime:false,day:2});
+   Object.assign(g,{round:2,activeHero:'Aldric',adventureStarted32723:true,actions:3,hero:{x:0,y:0}});
+   Object.assign(g.equipped.Aldric,{Weapon:null,Shield:null,Offhand:null,Accessory:[]});
+   const stock=g.equipmentDecks[rarity],weaponIndex=stock.indexOf(weapon),emberIndex=g.lootDeck.indexOf('LT147');
+   if(weaponIndex<0||emberIndex<0)throw Error('The fixture needs the one carried Ember and the stock weapon.');
+   stock.splice(weaponIndex,1);g.lootDeck.splice(emberIndex,1);
+   addInventoryItem('Aldric','LT147','loot',1);addInventoryItem('Aldric',weapon,'equipment',1);
+   equipInventoryItem('Aldric','equipment:'+weapon);
+   if(g.equipped.Aldric.Weapon!==weapon||ascEquipmentInstances1061.weaponEtchingDamage(g,'Aldric',weapon))
+    throw Error('The stock weapon must be equipped and unetched.');
+   const first={...encounterEnemy320('E001'),name:'Primary Raider',hp:1,max:1,maxHp:1,armor:0};
+   const second={...encounterEnemy320('E001'),name:'Follow-up Raider',hp:30,max:30,maxHp:30,armor:0};
+   const origin=g.tiles['0,0'];
+   Object.assign(origin,{name:'Ember starting road',terrain:'Road',traits:[],edges:{E:true},revealed:true,visited:true,revealResolved:true,enemies:[first]});
+   g.tiles['1,0']={...structuredClone(origin),name:'Ember connected road',edges:{W:true},enemies:[]};
+   g.tiles[location].enemies.push(second);
+   if(online)g.roomAuthority3300={round:g.round,phase:'Hero Phase',turnHero:'Aldric',seq:4,activationSeq:1,
+    actions:{Aldric:3,Lyra:3},started:{Aldric:true,Lyra:false},passed:{Aldric:false,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0}};
+   render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+  },{online,weapon,rarity,location});
+  if(peer){
+   const code='EMBERFOLLOWUP'+weapon+Date.now();
+   await fs.writeFile(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
+   await open(peer);await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  }
+  const view=page=>page.evaluate(()=>({actions:g.actions,weapon:g.equipped.Aldric.Weapon,
+   ember:ascEnemyWorld1074.carriesDragonfire(g,'Aldric'),receipt:g.dragonfireEmber1061?.Aldric??null,
+   enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))}));
+  const start=await view(owner),base=await owner.evaluate(()=>heroAttackValueFor('Aldric'));
+  expect(start).toMatchObject({actions:3,weapon,ember:true,receipt:null,enemies:{'Primary Raider':1,'Follow-up Raider':30}});
+  const attack=owner.locator('#attack');await attack.click();
+  await owner.getByRole('dialog',{name:'Choose attack target'}).getByRole('button',{name:'Primary Raider'}).click();
+  const title=label==='Cleave'?'Greatsword of the Vanguard — Cleave':'Recurve Bow — Rapid Shot';
+  const choice=owner.getByRole('dialog',{name:title});await expect(choice).toBeVisible();
+  expect(await view(owner)).toMatchObject({actions:2,receipt:null,enemies:{'Follow-up Raider':30}});
+  await choice.getByRole('button',{name:'Follow-up Raider'}).click();
+  const value=30-(base-penalty)-1;
+  for(const page of [owner,peer].filter(Boolean))await expect.poll(()=>view(page)).toMatchObject({
+   actions:2,weapon,ember:true,receipt:{eventId:expect.any(String)},enemies:{'Follow-up Raider':value},
+  });
+  const after=await view(owner);
+  if(peer){
+   const payment=sent.find(packet=>packet.enemyEvents1074?.some(event=>event.attack?.emberEquipmentFollowUp1061));
+   const events=payment?.enemyEvents1074;
+   expect(events).toHaveLength(2);
+   expect(events[1].attack.emberEquipmentFollowUp1061).toMatchObject({label,weaponId:weapon,priorEventId:events[0].attack.eventId});
+   expect(events[1].attack.etchedWeapon1061).toBeUndefined();
+   expect(events[1].attack.dragonfireEmber1061).toBe(true);
+   expect(after.receipt.eventId).toBe(events[1].attack.eventId);
+   const ack=await owner.evaluate(id=>runePackets.find(message=>
+    ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)&&message.data?.id===id),payment.id);
+   expect(ack?.type,ack?.data?.reason).toBe('COMBAT_COMMAND_ACK');
+  }
+  await attack.click();
+  for(const page of [owner,peer].filter(Boolean))await expect.poll(()=>view(page)).toMatchObject({
+   actions:1,receipt:after.receipt,enemies:{'Follow-up Raider':value-base},
+  });
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 test('CR183 uses explicit basic Attack instructions on native Movement and Signature cards and both Twin Blades strikes',async({browser})=>{
  test.setTimeout(115000);
  const ctx=await browser.newContext(),page=await ctx.newPage(),sent=new Map();

@@ -189,12 +189,43 @@ test('Hero passive: Cassian Level 5 Maestro draws only after an Inspired ally re
 });
 
 for(const level of [1,2,3])test(`Hero passive: Elara Level ${level} Bless uses the printed Divine Grace Health and Blessed Presence gate once per Round`,async({page},info)=>{
- await open(page);const answers=['1','0','3','1','0'],prompts=[];page.passiveDialogHandler=dialog=>{prompts.push(dialog.message());return dialog.type()==='prompt'?dialog.accept(answers.shift()||'0'):dialog.dismiss()};
+ await open(page);await page.waitForFunction(()=>window.ascHealingSummons33627);
+ const prompts=[];page.passiveDialogHandler=dialog=>{prompts.push(dialog.message());return dialog.dismiss()};
  const spec={hero:'Elara',unlock:level,ability:level===3?'Improved Divine Grace':level===2?'Blessed Presence':'Divine Grace',party:['Elara','Rowan','Thorne'],enemyCount:0};
- const actual=await page.evaluate(({spec,prepare})=>{
-  (0,eval)('('+prepare+')')({...spec,below:false});g.round=2;const actor=runtimeHeroState('Elara'),recipient=runtimeHeroState('Thorne');recipient.hp=3;actor.actions=6;actor.hand=[1,2].map(n=>({...HERO_RUNTIME_CARDS.Elara.find(c=>c.id==='H003-012'),uid:'grace-bless-'+n}));actor.deck=[];actor.discard=[];
-  playExtraCard(actor.hand.find(c=>c.uid==='grace-bless-1'));const first={hp:recipient.hp,inspired:heroHasCondition('Thorne','Inspired'),receipt:g.heroAbilityRuntime3362.round['Elara::Blessed Presence']??null};
-  playExtraCard(actor.hand.find(c=>c.uid==='grace-bless-2'));return {level:heroLevel('Elara'),first,second:{hp:recipient.hp,inspired:heroHasCondition('Thorne','Inspired'),receipt:g.heroAbilityRuntime3362.round['Elara::Blessed Presence']??null},actions:actor.actions,hand:actor.hand.map(c=>c.uid),discard:actor.discard.map(c=>c.uid),cardCost:HERO_RUNTIME_CARDS.Elara.find(c=>c.id==='H003-012').cost};
+ await page.evaluate(({spec,prepare})=>{
+  (0,eval)('('+prepare+')')({...spec,below:false});g.round=2;const actor=runtimeHeroState('Elara'),recipient=runtimeHeroState('Thorne');recipient.hp=3;actor.actions=6;actor.hand=[1,2].map(n=>({...HERO_RUNTIME_CARDS.Elara.find(c=>c.id==='H003-012'),uid:'grace-bless-'+n}));actor.deck=[];actor.discard=[];render();
  },{spec,prepare:prepare.toString()});
- const expected={hp:3+(level>=3?2:1),inspired:level>=2,receipt:level>=2?2:null};await evidence(info,spec,actual,{level,first:expected,second:expected});expect(actual.level).toBe(level);expect(actual.first).toEqual(expected);expect(actual.second).toEqual(expected);expect(actual.actions).toBe(6-2*actual.cardCost);expect(actual.hand).toEqual([]);expect(actual.discard).toEqual(['grace-bless-1','grace-bless-2']);expect(prompts.filter(message=>message.startsWith('Divine Grace:'))).toHaveLength(1);expect(page.passiveErrors).toEqual([]);
+ const openBless=page.locator('#runtimeHeroHand').getByRole('button',{name:/^Bless\b/});
+ const blessings=page.getByRole('dialog',{name:'Bless: Choose allied Heroes',exact:true});
+ const remaining=page.getByRole('dialog',{name:'Bless: Choose a second ally',exact:true});
+ const grace=page.getByRole('dialog',{name:'Divine Grace: Choose a Hero here to recover Health',exact:true});
+ const read=()=>page.evaluate(()=>{
+  const actor=runtimeHeroState('Elara'),recipient=runtimeHeroState('Thorne');
+  return {level:heroLevel('Elara'),status:{hp:recipient.hp,inspired:heroHasCondition('Thorne','Inspired'),
+   receipt:g.heroAbilityRuntime3362.round['Elara::Blessed Presence']??null},actions:actor.actions,hand:actor.hand.map(c=>c.uid),
+   discard:actor.discard.map(c=>c.uid),cardCost:HERO_RUNTIME_CARDS.Elara.find(c=>c.id==='H003-012').cost};
+ });
+ async function bless(chooseGrace){
+  await openBless.first().click();
+  await blessings.getByRole('button',{name:/Rowan/}).click();
+  await remaining.getByRole('button',{name:'Bless the selected Hero',exact:true}).click();
+  if(chooseGrace)await grace.getByRole('button',{name:/Thorne/}).click();
+ }
+ await bless(true);
+ await expect.poll(async()=>(await read()).discard).toEqual(['grace-bless-1']);
+ const first=(await read()).status;
+ await bless(false);
+ await expect.poll(async()=>(await read()).discard).toEqual(['grace-bless-1','grace-bless-2']);
+ await expect(grace).toBeHidden();
+ const {status,...after}=await read(),actual={...after,first,second:status};
+ expect(prompts).toEqual([]);
+ const expected={hp:3+(level>=3?2:1),inspired:level>=2,receipt:level>=2?2:null};
+ await evidence(info,spec,actual,{level,first:expected,second:expected});
+ expect(actual.level).toBe(level);
+ expect(actual.first).toEqual(expected);
+ expect(actual.second).toEqual(expected);
+ expect(actual.actions).toBe(6-2*actual.cardCost);
+ expect(actual.hand).toEqual([]);
+ expect(actual.discard).toEqual(['grace-bless-1','grace-bless-2']);
+ expect(page.passiveErrors).toEqual([]);
 });

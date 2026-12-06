@@ -513,6 +513,24 @@ async function playChosenCard(card,h,choices){
   const eligible=R.cleansingSmokeConditions(g,args.targetHero);
   args.condition=await choose(eligible,`Cleansing Smoke: choose a harmful Status Effect to remove from ${heroDisplayName(args.targetHero)}`,status=>status);
   if(!args.condition)return {cancelled:true};
+ }else if(card.id==='H003-012'){
+  args.targets=[];
+  const remaining=[...options.allies];
+  while(args.targets.length<2){
+   if(args.targets.length&&!remaining.length)break;
+   const first=!args.targets.length;
+   const target=await choose([...remaining,done],first?'Bless: Choose allied Heroes':'Bless: Choose a second ally',
+    option=>option===done?(first?'Bless without choosing a Hero':'Bless the selected Hero'):heroDisplayName(option),true,'Keep Card');
+   if(target===null)return {cancelled:true};
+   if(target===done)break;
+   args.targets.push(target);
+   remaining.splice(remaining.indexOf(target),1);
+  }
+  if(R.body(g,h).supportInnateRound!==g.round){
+   args.graceHero=await choose(R.choices(g,h,card.id).heroes,'Divine Grace: Choose a Hero here to recover Health',
+    heroDisplayName,true,'Keep Card');
+   if(!args.graceHero)return {cancelled:true};
+  }
  }else if(['H003-013','H003-014'].includes(card.id)){
   const holy=R.consecrated(g,`${R.position(g,h).x},${R.position(g,h).y}`),prayer=card.id==='H003-013';args.selections=[];
   let selected=[];

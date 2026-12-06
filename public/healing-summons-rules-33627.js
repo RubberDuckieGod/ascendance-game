@@ -17,7 +17,7 @@ const CARDS={
  ...Object.fromEntries(Object.entries(MIRA_ATTACKS).map(([id,d])=>[id,{hero:'Mira',name:d.name,cost:d.cost}])),
  'H010-015':{hero:'Mira',name:'Grapple Launcher',cost:1},
  'H010-020':{hero:'Mira',name:'Grand Invention',cost:3},'H010-016':{hero:'Mira',name:'Rocket Boots',cost:1},'H010-019':{hero:'Mira',name:'Master Engineer',cost:2},'H010-009':{hero:'Mira',name:'Deploy Turret',cost:2},'H010-011':{hero:'Mira',name:'Emergency Repair',cost:1},
- 'H003-013':{hero:'Elara',name:'Prayer of Restoration',cost:1},'H003-014':{hero:'Elara',name:'Divine Communion',cost:2},
+ 'H003-012':{hero:'Elara',name:'Bless',cost:1},'H003-013':{hero:'Elara',name:'Prayer of Restoration',cost:1},'H003-014':{hero:'Elara',name:'Divine Communion',cost:2},
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
  'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1},
  'H016-011':{hero:'Asha',name:'Ancestor’s Blessing',cost:1},
@@ -228,7 +228,13 @@ function finishAegis(g,protection,context={}){
  return recovered;
 }
 function constructs(g){return [...(g.heroCreatedPieces3294||[]).filter(p=>['turret','construct'].includes(p.type)),...(g.campaign?.levelRuntime3360?.constructs||[])]}
-function choices(g,h,cardId){const p=position(g,h),t=g.tiles?.[key(p)];return {heroes:cardId==='H016-011'?ancestorBlessingTargets(g,h):here(g,key(p)),allies:(g.partyHeroes||[]).filter(w=>w!==h&&alive(g,w)&&key(position(g,w))===key(p)),locations:neighbors(g,h),enemies:(t?.enemies||[]).map((en,index)=>({en,index})).filter(q=>Number(q.en?.hp)>0),cardId}}
+function choices(g,h,cardId){
+ const p=position(g,h),t=g.tiles?.[key(p)],local=here(g,key(p));
+ const heroes=cardId==='H016-011'?ancestorBlessingTargets(g,h):cardId==='H003-012'?
+  local.filter(target=>!enemyRules1074().S.offBoard(body(g,target))):local;
+ return {heroes,allies:(cardId==='H003-012'?heroes:local).filter(target=>target!==h),locations:neighbors(g,h),
+  enemies:(t?.enemies||[]).map((en,index)=>({en,index})).filter(q=>Number(q.en?.hp)>0),cardId};
+}
 function moveError(g,h,ignoreEngaged=false){const b=body(g,h),c=conditions(g,h),t=g.tiles?.[key(position(g,h))];
  const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
  if(named(c,'Stunned'))return `${h} cannot Move while Stunned.`;
@@ -265,7 +271,7 @@ function previewBase(g,h,args={}){
  if(named(conditions(g,h),'Knocked Down'))return {error:'Stand before playing another card.'};
  if(named(conditions(g,h),'Stunned'))return {error:'Stunned Heroes cannot play cards.'};
  if(hasPending(g,h))return {error:'Resolve the current card entry or passive choice before playing another card.'};
- if(['H005-007','H016-012','H015-020','H009-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
+ if(['H003-012','H005-007','H016-012','H015-020','H009-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
  const hand=Array.isArray(b.hand)?b.hand:[],index=hand.findIndex(c=>c?.id===args.cardId&&(!args.cardUid||String(c.uid||'')===String(args.cardUid)));
  if(index<0)return {error:'The card must be in the acting Hero’s hand.'};
  const cost=Math.max(0,authored.cost-Math.max(0,Number(b.nextCardDiscount)||0));
@@ -300,6 +306,20 @@ function previewBase(g,h,args={}){
   return {card:hand[index],index,cost,targetHero:args.targetHero,condition};
  }
  const options=choices(g,h,args.cardId),originKey=key(position(g,h));
+ if(args.cardId==='H003-012'){
+  const card=hand[index],tile=g.tiles?.[originKey],turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+  if((turnHero&&turnHero!==h)||g.passedHeroes32521?.[h]||g.campaign?.campaignEnded||!options.heroes.includes(h)||
+     !tile||tile.revealed===false||tile.unrevealed||tile.faceDown)
+   return {error:'Play Bless during Elara’s own turn in her Location.'};
+  if(hand.filter(held=>held.uid===args.cardUid).length!==1||(card.speed??'Action')!=='Action'||Number(card.cost??1)!==1)
+   return {error:'Choose the exact Bless card in your hand.'};
+  const targets=args.targets;
+  if(!Array.isArray(targets)||targets.length>2||new Set(targets).size!==targets.length||![...targets].every(target=>options.allies.includes(target)))
+   return {error:'Choose up to two different allied Heroes in Elara’s Location.'};
+  if(b.supportInnateRound!==g.round&&!options.heroes.includes(args.graceHero))
+   return {error:'Choose the Divine Grace recipient in Elara’s Location.'};
+  return {card,index,cost,targets,graceHero:args.graceHero,drawOnConsecrated:consecrated(g,originKey)};
+ }
  if(MIRA_ATTACKS[args.cardId]){
   const attack=heroAttackRules(),usesBallista=attack?.arcaneBallistaMiraCard(args.cardId)&&attack.arcaneBallistaCopy(g,h);
   if(usesBallista&&attack.arcaneBallistaExhausted(g,h))return {error:attack.arcaneBallistaError};
@@ -1375,6 +1395,18 @@ function playCard(g,h,args={},context={}){
  if(args.cardId==='H007-012'){
   const recovered=heal(g,plan.targetHero,1,context,h);if(plan.condition)removeCondition(g,plan.targetHero,plan.condition,context,h);
   return finish({cardId:args.cardId,cost:plan.cost,healHero:plan.targetHero,heal:recovered,removed:plan.condition,pendingChoices:passiveChoices(g,h).length>0});
+ }
+ if(args.cardId==='H003-012'){
+  for(const target of plan.targets)if(grant(g,target,'Inspired',context,h))log(g,`Bless: ${target} gains Inspired.`,context);
+  const drawn=plan.drawOnConsecrated?draw(g,h,1,context):0;
+  let graceHero=null,graceHeal=0;
+  if(b.supportInnateRound!==g.round){
+   b.supportInnateRound=g.round;graceHero=plan.graceHero;
+   graceHeal=heal(g,graceHero,level(g,h)>=3?2:1,context,h);
+   if(graceHeal)log(g,`Divine Grace: ${graceHero} recovers ${graceHeal} Health.`,context);
+  }
+  return finish({cardId:args.cardId,cardUid:card.uid,cost:plan.cost,targets:plan.targets,drawn,graceHero,graceHeal,
+   pendingChoices:passiveChoices(g,h).length>0});
  }
  if(['H003-013','H003-014'].includes(args.cardId)){
   const effects=[];for(const selection of plan.selections){const who=selection.hero,record={hero:who,heal:0,removed:null,inspired:false};

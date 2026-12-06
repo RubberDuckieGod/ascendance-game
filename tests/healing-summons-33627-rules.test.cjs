@@ -353,6 +353,46 @@ test('Support card: Divine Grace is a separate acting-Hero recipient choice for 
  const g=elaraCard('H003-013');delete g.heroRuntimeStates.Elara.supportInnateRound;
  const r=R.playCard(g,'Elara',{cardId:'H003-013',selections:[{hero:'Elara',options:['heal']}],graceHero:'Aldric'});assert.equal(r.error,undefined);assert.equal(g.heroRuntimeStates.Elara.hp,6);assert.equal(g.hp,6);assert.equal(g.heroRuntimeStates.Elara.supportInnateRound,1);
 });
+
+test('H003-012 Bless pays the exact card for zero, one, or two local allies and draws only on Consecrated ground',()=>{
+ const S=require('../public/status-rules-33627.js');
+ for(const [targets,holy] of [[[],false],[[],true],[['Aldric'],false],[['Aldric','Lyra'],true]]){
+  const g=elaraCard('H003-012'),elara=R.body(g,'Elara');
+  const selected=elara.hand[0],other={...selected,uid:'other-bless'},top={id:'H003-001',uid:'actual-top'},bottom={id:'H003-002',uid:'second-card'};
+  g.partyHeroes.push('Lyra','Rowan');
+  g.lyra={x:0,y:0,hp:5,conditions:[]};g.heroRuntimeStates.Rowan={x:1,y:0,hp:5,conditions:[]};
+  elara.hand.unshift(other);elara.deck=[top,bottom];
+  g.tiles['0,0'].consecratedUntilRound=holy?g.round:0;
+  const args={cardId:selected.id,cardUid:selected.uid,targets};
+  for(const invalid of [{cardUid:undefined},{cardUid:other.uid+'-missing'},{targets:['Elara']},{targets:['Rowan']},
+   {targets:['Aldric','Aldric']},{targets:['Aldric','Lyra','Rowan']},{targets:'Aldric'}]){
+   const snapshot=structuredClone(g);
+   assert.ok(R.playCard(g,'Elara',{...args,...invalid}).error);
+   assert.deepEqual(g,snapshot);
+  }
+  const result=R.playCard(g,'Elara',args);
+  assert.deepEqual(result,{...args,cost:1,drawn:Number(holy),graceHero:null,graceHeal:0,pendingChoices:false,enemyEntries1074:[]});
+  assert.deepEqual(elara.hand,holy?[other,top]:[other]);assert.deepEqual(elara.deck,holy?[bottom]:[top,bottom]);
+  assert.deepEqual(elara.discard,[selected]);assert.equal(elara.actions,2);
+  for(const target of g.partyHeroes)assert.equal(S.has(R.body(g,target),'Inspired'),targets.includes(target));
+ }
+});
+
+test('H003-012 Bless triggers Divine Grace once in a Round and never redraws its own pending discard',()=>{
+ const S=require('../public/status-rules-33627.js'),g=elaraCard('H003-012'),elara=R.body(g,'Elara');
+ const first=elara.hand[0],second={...first,uid:'second-bless'};
+ elara.hand.push(second);g.levels={Elara:3};delete elara.supportInnateRound;
+ const initial=structuredClone(g);
+ assert.match(R.playCard(g,'Elara',{cardId:first.id,cardUid:first.uid,targets:[]}).error,/Divine Grace/);
+ assert.deepEqual(g,initial);
+ const firstResult=R.playCard(g,'Elara',{cardId:first.id,cardUid:first.uid,targets:[],graceHero:'Aldric'});
+ assert.equal(firstResult.graceHeal,2);assert.equal(g.hp,7);assert.equal(S.has(g,'Inspired'),true);
+ assert.equal(elara.supportInnateRound,1);
+ elara.discard=[];elara.deck=[];g.tiles['0,0'].consecratedUntilRound=1;
+ const secondResult=R.playCard(g,'Elara',{cardId:second.id,cardUid:second.uid,targets:[],graceHero:'Elara'});
+ assert.equal(secondResult.graceHeal,0);assert.equal(secondResult.drawn,0);
+ assert.deepEqual(elara.hand,[]);assert.deepEqual(elara.discard,[second]);assert.equal(elara.actions,1);
+});
 test('Shepherd entry: both Foggy Meadow choices and movement passives apply once in shared state',()=>{
  const g=game();g.tiles['1,0'].id='L043';R.playCard(g,'Elara',{...shepherd('Aldric'),entryChoices:{Elara:{fog:'Hidden'},Aldric:{fog:'Armor'}}});assert.deepEqual(g.heroRuntimeStates.Elara.conditions,['Hidden']);assert.equal(g.locationArmorBuff,1);assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612.moveCount,1);assert.equal(g.equipmentAutoHit33613.movedRound.Aldric,1);
 });

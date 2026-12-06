@@ -73,6 +73,7 @@ function currentHeroAttack(en,opts={}){const frame=heroAttack||{};const h=opts.a
 const whetstoneFrames=new WeakMap();
 const weaponHitFrames=new WeakSet();
 const dragonStrikeFrames=new WeakMap();
+const emberEquipmentPrimaryHits1061=new WeakMap();
 const basicDragonStrikeFrames1061=new WeakMap();
 const bannerAttackValues=new WeakMap();
 const lavaAttackFrames=new WeakMap();
@@ -246,7 +247,7 @@ function playRoomMordrenSpell1061(card,dispatch){
  mpSend('REQUEST_STATE',{});
  return false;
 }
-function withEtchedEquipmentAttack(h,label,en,previous,resolve){
+function withEtchedEquipmentAttack(h,label,en,previous,resolve,namedBasic=false){
  const gg=G(),rules=globalThis.ascEnemyHeroAttack1074,spec=rules?.etchedEquipmentAttack(label);
  const q=gg&&W.find(gg,en);
  const plan=spec&&q&&rules.etchedWeaponAttack(gg,h,{basic:true,tileKey:q.key});
@@ -258,7 +259,17 @@ function withEtchedEquipmentAttack(h,label,en,previous,resolve){
    beganHidden:S.has(S.body(gg,h),'Hidden'),eventId:'HA1074-'+(++sequence),...(activeGrant?{grant:copy(activeGrant)}:{})};
   try{return resolve(false)}finally{heroAttack=prior}
  }
- if(!spec||plan?.weaponId!==spec.weaponId)return resolve(false);
+ if(!spec||plan?.weaponId!==spec.weaponId){
+  const prior=namedBasic&&previous&&emberEquipmentPrimaryHits1061.get(previous);
+  const claim=prior?.game===gg&&prior.frame===heroAttack&&q&&
+   (!boundObjectiveRoom()||online()&&q.en.roomEnemyId3301&&gg.roomAuthority3300?.turnHero===h)&&
+   rules.emberEquipmentFollowUp1061(gg,h,label,prior,q.en,q.key);
+  if(!claim)return resolve(false);
+  const parent=heroAttack;
+  heroAttack={attackerId:h,isAttack:true,equipmentCard1061:'BASIC-EQ',targetUid:q.uid,
+   ranged:label==='Rapid Shot',eventId:'HA1074-'+(++sequence),emberEquipmentFollowUp1061:claim};
+  try{return resolve(true)}finally{heroAttack=parent}
+ }
  const priorStrike=previous&&etchedWeaponHits.get(previous);
  const lastHit=priorStrike?.game===gg&&priorStrike.hero===h&&priorStrike.round===gg.round&&priorStrike.instanceId===plan.instanceId;
  const pendingId=gg.mechanics33621?.heroes?.[h]?.rapidPendingId;
@@ -826,6 +837,13 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  if(Object.keys(concussiveRolls).length)event.concussiveRolls1061=concussiveRolls;
  if(Object.keys(deepWoundsRolls).length)event.deepWoundsRolls1061=deepWoundsRolls;
  if(result.dragonfire)event.dragonfireEmber1061=true;
+ if(heroAttack?.owlbearBasic1061&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
+    heroAttack.targetUid===W.uid(gg,en)&&W.dragonfireAvailable(gg,event.attackerId)){
+  const target=W.find(gg,en,true),weapon=globalThis.ascGoblinbaneOil1061?.weapon(gg,event.attackerId);
+  if(target&&['EQ011','EQ048'].includes(weapon?.weaponId))emberEquipmentPrimaryHits1061.set(en,{game:gg,frame:heroAttack,
+   hero:event.attackerId,enemyId:String(en.roomEnemyId3301||target.uid),tileKey:target.key,eventId:event.eventId,
+   ...weapon,damage:result.primaryDamage??result.damage,defeated:result.defeated});
+ }
  if(result.curseHex)event.wandCurseHex1061=result.curseHex;
  if(event.titanBasic1061&&!online()){
   const primary=W.find(gg,en,true);
@@ -3078,11 +3096,15 @@ function roomBraceChoice(en,braceStage,details){
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:equipmentPhaseId(),sourceUid:en.roomEnemyId3301,sourceHash1074:C.source.sha256,braceStage,...details});
  return wait;
 }
-function arrowsReactionWitness1061(enemy,hero,phaseTxnId,{allowImmediate=false}={}){
+function arrowsReactionWitness1061(enemy,hero,phaseTxnId,{allowImmediate=false,legacySpiderling=false}={}){
  const turn=enemyTurns.findLast(entry=>entry.enemy===enemy),route=enemyEntryRoutes1074.get(enemy),game=G();
+ const position={from:W.key(S.position(game,hero)),enemyKey:W.find(game,enemy,false)?.key,
+  route:route?.token===phaseTxnId?route.keys:undefined,actions:Number(S.body(game,hero)?.actions)};
+ if(legacySpiderling&&!immediateWorker&&window.ascKnightsLongsword1061?.legacyEnemy(enemy)){
+  return {...position,legacySpiderling:true,hitId:window.ascKnightsLongsword1061.legacyHitId(game,enemy)};
+ }
  if(immediateWorker&&!allowImmediate||!turn||enemyAttack?.en!==enemy||enemyAttack.targetId!==hero)return null;
- return {activation:turn.id,hitId:enemyHitId1061(enemy,turn),from:W.key(S.position(game,hero)),
-  enemyKey:W.find(game,enemy)?.key,route:route?.token===phaseTxnId?route.keys:undefined,actions:Number(S.body(game,hero)?.actions)};
+ return {...position,activation:turn.id,hitId:enemyHitId1061(enemy,turn)};
 }
 function arrowsPhaseReactionWindow1061(){
  return online()&&!immediateWorker&&['Enemy Phase','World Phase'].includes(G()?.phase)&&
@@ -3108,12 +3130,13 @@ async function arrowsSidestep1061(enemy){
  (game.sidestepReceipts1061??={})[offered.id]={cardUid:card.uid,optionId:offered.optionId,discardUid:null};
  return !!result.to;
 }
-function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand,evasiveResult,smokeResult,escapeHit,escapeResult}){
+function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand,evasiveResult,smokeResult,escapeHit,escapeResult,legacySpiderling=false}){
  const phaseTxnId=equipmentPhaseId();
  if(!online()||!phaseTxnId||!enemy.roomEnemyId3301)return {optionId:'decline'};
  const vampiricTurn=lyraStage==='declare'&&G().equipped?.Lyra?.Weapon==='EQ007'?enemyTurns.findLast(entry=>entry.enemy===enemy)?.id:undefined;
  const ambush=['evasive','smoke','escape'].includes(lyraStage);
- const witness=ambush?arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId,{allowImmediate:lyraStage!=='evasive'}):undefined;
+ const witness=ambush?arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId,{allowImmediate:lyraStage!=='evasive',
+  legacySpiderling:lyraStage==='escape'&&legacySpiderling}):undefined;
  if(ambush&&!witness)return {optionId:'decline'};
 
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));

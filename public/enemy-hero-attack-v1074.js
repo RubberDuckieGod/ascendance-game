@@ -262,6 +262,22 @@
  function etchedEquipmentAttack(label){
   return Object.hasOwn(etchedEquipmentAttacks,label)?etchedEquipmentAttacks[label]:null;
  }
+ function emberEquipmentFollowUp1061(g,h,label,prior,target,tileKey){
+  const spec=etchedEquipmentAttack(label);
+  if(!['Cleave','Rapid Shot'].includes(label)||!['Aldric','Lyra','Seraphine'].includes(h)||
+     prior?.hero!==h||typeof prior.eventId!=='string'||!prior.eventId||!target||Number(target.hp)<=0||S.isConcealed(target))return null;
+  const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  const oil=typeof module==='object'&&module.exports?require('./goblinbane-oil-1061.js'):globalThis.ascGoblinbaneOil1061;
+  const instances=typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
+  if(!world?.dragonfireAvailable(g,h))return null;
+  const plan=oil?.equippedWeaponAttack(g,h,{basic:true,tileKey});
+  if(!plan||plan.weaponId!==spec.weaponId||prior.weaponId!==plan.weaponId||prior.instanceId!==plan.instanceId||
+     instances?.weaponEtchingDamage(g,h,plan.weaponId)||!oil.equippedWeaponAttack(g,h,{basic:true,tileKey:prior.tileKey})||
+     prior.enemyId===String(target.roomEnemyId3301||world.uid(g,target)))return null;
+  if(label==='Cleave'&&(!prior.defeated||prior.tileKey!==tileKey||tileKey!==key(pos(g,h)))||
+     label==='Rapid Shot'&&!(prior.damage>0))return null;
+  return {label,priorEventId:prior.eventId,...plan};
+ }
  function deepQuiverDamage(baseDamage,minimum,withoutBonus){
   if(!Number.isSafeInteger(withoutBonus)||(minimum!==0&&minimum!==1)||Math.max(minimum,withoutBonus)!==baseDamage)return null;
   return Math.max(minimum,withoutBonus+1);
@@ -394,5 +410,5 @@
  }
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,arcaneBallistaCounterValue,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,arcaneBallistaCounterValue,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,emberEquipmentFollowUp1061,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });
