@@ -3791,7 +3791,7 @@ test('SD010 authentic Ancient Ruins Reveal offers the first Outdoor Search card 
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-for(const accepts of [true,false])test(`Last-Action Ancient Ruins Reveal preserves the owner’s ${accepts?'free Journal Search':'decline'} across restart`,{timeout:15000},async t=>{
+for(const resumesLive of [true,false])for(const accepts of [true,false])test(`Last-Action Ancient Ruins Reveal preserves the owner’s ${accepts?'free Journal Search':'decline'} across ${resumesLive?'live rejoin':'restart'}`,{timeout:15000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-journal-free-')),port=await freePort(),g=fixture(),clients=[];
  const room='JOURNAL-FREE-SEARCH',file=path.join(dir,room+'.json');
  const cards=['SD010','SD001','SD002','SD003'].map(id=>printedSearchCards.find(card=>card.id===id));
@@ -3824,7 +3824,21 @@ for(const accepts of [true,false])test(`Last-Action Ancient Ruins Reveal preserv
   assert.equal(live.roomAuthority3300.turnHero,'Aldric');
   assert.equal(live.roomAuthority3300.actions.Aldric,0);
   assert.equal(live.tiles['1,0'].revealResolved,false);
-  actor.close();peer.close();await stop(child);await open();
+  if(resumesLive){
+   const beforeClose=peer.messages.length;
+   const closed=once(actor.ws,'close');actor.close();await closed;
+   await peer.wait(beforeClose,message=>message.type==='PARTY_ROSTER'&&!message.data.heroes.includes('Aldric'));
+   const persisted=read().game,observer=(await peer.canonical()).data.game;
+   for(const snapshot of [persisted,observer]){
+    assert.equal(snapshot.roomAuthority3300.turnHero,'Aldric');
+    assert.equal(snapshot.roomAuthority3300.actions.Aldric,0);
+    assert.equal(snapshot.tiles['1,0'].revealResolved,false);
+   }
+   actor=await connect(port,room,'Aldric');clients.push(actor);
+   await actor.wait(actor.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  }else{
+   actor.close();peer.close();await stop(child);await open();
+  }
   const resumed=(await actor.canonical()).data.game;
   assert.equal(resumed.roomAuthority3300.turnHero,'Aldric');
   assert.equal(resumed.tiles['1,0'].revealResolved,false);
@@ -3851,6 +3865,6 @@ for(const accepts of [true,false])test(`Last-Action Ancient Ruins Reveal preserv
   assert.deepEqual(game.searchDeck.map(card=>card.id),accepts?['SD002','SD001','SD003']:['SD010','SD001','SD002','SD003']);
   assert.deepEqual((game.partySearchDiscard1058||[]).map(card=>card.id),accepts?['SD010']:[]);
   t.diagnostic(JSON.stringify({accepts,site:'L005',zeroAfterExplore:true,ownerHeldDuringUnresolvedReveal:true,
-   resumedWithSameOwner:true,ownerReleasedAfterSettlement:true,searches:Number(accepts),moved:false,round:1}));
+   liveRoomObservedSameOwner:resumesLive,resumedWithSameOwner:true,ownerReleasedAfterSettlement:true,searches:Number(accepts),moved:false,round:1}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
