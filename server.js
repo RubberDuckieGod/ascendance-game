@@ -7896,12 +7896,17 @@ function quietRoadRollBonus3305(g){
  const modifier=Number(g.searchNextEncounterMod||0);
  return Number.isSafeInteger(modifier)&&modifier>0?modifier:0;
 }
+function encounterDrawTileKey3305(source,origin,actor,searchTileKey){
+ if(source==='First Visit')return String(origin?.firstVisitTileKey||`${Math.trunc(Number(origin?.x)||0)},${Math.trunc(Number(origin?.y)||0)}`);
+ return searchTileKey||`${origin?.x??actor?.x??0},${origin?.y??actor?.y??0}`;
+}
 function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  if(woundedHunterInspectionPending1061(r))return {error:'Finish the Wounded Hunter inspection before drawing an Encounter.'};
  const g=gameFromRoom3300(r),prior=r.explorePending3305?.[hero];if(prior&&prior!==searchPending)return {error:'This Hero already has a room-owned prompt pending.'};
  if(scoutPatrol1061.watchtowerPending(g))return {error:'Finish the Watchtower Patrol Encounter Deck choice before drawing.'};
- const source=String(cmd.source||'Encounter'),origin=clone3301(cmd.origin||{}),firstVisitTileKey=source==='First Visit'?String(origin.firstVisitTileKey||`${Math.trunc(Number(origin.x)||0)},${Math.trunc(Number(origin.y)||0)}`):'';
- const actor=locationQuest33627.pos(g,hero);
+ const source=String(cmd.source||'Encounter'),origin=clone3301(cmd.origin||{});
+ const actor=locationQuest33627.pos(g,hero),encounterTileKey=encounterDrawTileKey3305(source,origin,actor,searchPending?.tileKey);
+ const firstVisitTileKey=source==='First Visit'?encounterTileKey:'';
  if(g.campaign?.currentQuest==='Q035'&&g.tiles?.[firstVisitTileKey]?.id==='L122'){
   return {error:'The Worldforge Core has no random First Visit Encounter.'};
  }
@@ -7944,7 +7949,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   (g.adventureLog??=[]).unshift('Hidden Trail: Travel Encounter skipped.');
   return {changed:true,skipped:true,fullStateChanged:true};
  }
- const encounterLocation=g.tiles?.[firstVisitTileKey||searchPending?.tileKey||`${origin.x??actor?.x??0},${origin.y??actor?.y??0}`];
+ const encounterLocation=g.tiles?.[encounterTileKey];
  const encounterDeck=g.encDeck||[];
  let index=merchantTerrain33627.eligibleEncounterIndex(encounterDeck,encounterLocation);
  if(index<0){
@@ -7955,6 +7960,10 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   index=merchantTerrain33627.eligibleEncounterIndex(g.encDeck,encounterLocation);
  }
  const [card]=g.encDeck.splice(index,1),printedHazard=['EN007','EN010','EN021'].includes(card.id);
+ if(merchantTerrain33627.regionalTerrainEncounter(card.id)){
+  const [x,y]=encounterTileKey.split(',').map(Number);
+  Object.assign(origin,{x,y,hero});
+ }
  const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:printedHazard&&!searchPending?undefined:cmd.fixedSeverity);
  const fixed=parseFixedSeverity3305(forced??card.fixedSeverity??card.severity),base=fixed===null?crypto.randomInt(1,7):null;
  // Canonical Search continuations already include this saved roll modifier.
@@ -11047,11 +11056,11 @@ wss.on('connection',ws=>{
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
    const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
     (['EN020','EN023','EN027','EN056'].includes(pending?.card?.id)||pending?.card?.id==='EN019'&&encounterEffects1070.supports(pending)||
-     encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.ironspineTerrainEncounter(pending?.card?.id));
+     encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.regionalTerrainEncounter(pending?.card?.id));
    const tracksEncounter=card=>['EN015','EN019','EN020','EN022','EN023','EN027','EN056'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
-    encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id)||merchantTerrain33627.ironspineTerrainEncounter(card?.id);
-   const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[cmd.origin?.firstVisitTileKey||
-    enemyWorld1074.key(cmd.origin||statusRules33627.position(g,hero))];
+    encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id)||merchantTerrain33627.regionalTerrainEncounter(card?.id);
+   const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[
+    encounterDrawTileKey3305(cmd.source,cmd.origin,locationQuest33627.pos(g,hero))];
    const drawIndex=op==='ENCOUNTER_DRAW'?merchantTerrain33627.eligibleEncounterIndex(g.encDeck,drawLocation):-1;
    const nextEncounter=g.encDeck?.[drawIndex];
    const patrolSkipped=op==='ENCOUNTER_DRAW'&&g.encDeck?.slice(0,drawIndex<0?g.encDeck.length:drawIndex).some(card=>['EN015','EN019','EN022','EN023','EN027'].includes(card.id));

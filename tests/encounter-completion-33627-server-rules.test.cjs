@@ -13,17 +13,36 @@ async function connect(port,room,hero){
  return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<300;n++){const m=messages.slice(at).find(predicate);if(m)return m;await new Promise(r=>setTimeout(r,10))}throw Error('Missing local reply: '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,extra={}){const id=extra.id||`COMPLETION-${Date.now()}-${Math.random()}`,at=this.send(type,{id,op,hero,round:1,...extra});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},close(){ws.close()}};
 }
 
-const ironspineCards=require('../public/encounter-deck-rules-33624.js');
-const ironspineEffects=require('../public/encounter-effects-v1070.js');
-const ironspineSites={
+const regionalEncounterCards=require('../public/encounter-deck-rules-33624.js');
+const regionalEncounterEffects=require('../public/encounter-effects-v1070.js');
+const statusRules=require('../public/status-rules-33627.js');
+const regionalEncounterSites={
  MINE:{id:'L095',name:'Outer Mine',terrain:'Mine',type:'Mine',traits:['Ironspine','Mine','Industrial']},
  MOUNTAIN:{id:'L094',name:'Stonegate Pass',terrain:'Mountain',type:'Pass',traits:['Ironspine','Mountain']},
  FORGE:{id:'L089',name:'High Forge',terrain:'Urban',type:'Forge District',traits:['Ironspine','Forge','Industrial']},
  DEEP_ROAD:{id:'L102',name:'Deep Road Threshold',terrain:'Ancient',type:'Deep Road',traits:['Ironspine','Deep Road']},
  RUINS:{id:'L104',name:'Abandoned Clan Hall',terrain:'Ancient',type:'Clan Hall',traits:['Ironspine','Clan','Deep Road'],keywords:['Ruins','Civilian History','Restricted']},
  FOREST:{id:'L001',name:'Forest Path',terrain:'Forest',type:'Trail',traits:['Outdoor','Forest']},
+ VERDANT_FOREST:{id:'L136',name:'Rootway Crossing',terrain:'Forest',traits:['Verdant Reach','Rootway']},
+ GROVE:{id:'L138',name:'Moonherb Glade',terrain:'Grove',traits:['Verdant Reach','Herb','Spirit']},
+ RIVER:{id:'L135',name:'Whispering Stream',terrain:'River',traits:['Verdant Reach','Stream']},
+ VERDANT_HUB:{id:'L125',name:'Eldergrove',terrain:'Urban',traits:['Verdant Reach','Hub','Living City']},
+ COAST:{id:'L173',name:"Wreckers' Beach",terrain:'Coast',traits:['Storm Coast','Wreck']},
+ WRECK:{id:'L182',name:'Wreckfield',terrain:'Sea',traits:['Storm Coast','Wreckfield'],keywords:['Wreck','Hazard']},
+ DOCK:{id:'L168',name:'Stormgate Docks',terrain:'Dock',traits:['Storm Coast','Dock']},
+ DESERT:{id:'L207',name:'Salt Dunes',terrain:'Desert',traits:['Sunscar','Dunes']},
+ GLASS:{id:'L203',name:'Glasswright Enclave',terrain:'Urban',traits:['Sunspire','Glasswright'],keywords:['Crafting','Glass']},
+ SUNSPIRE:{id:'L200',name:'Sunspire',terrain:'Urban',traits:['Sunscar','Hub']},
 };
-const ironspineMatrix={
+const regionalEncounterRules={
+ EN046:{site:'MINE',quest:'Q025',event:'WE009',track:'c3Instability',choiceKey:'scree',suite:'Ironspine'},
+ EN049:{site:'MINE',quest:'Q025',event:'WE009',track:'c3Instability',choiceKey:'ore-reward',suite:'Ironspine'},
+ EN059:{site:'FORGE',quest:'Q025',event:'WE009',track:'c3Instability',choiceKey:'forge-cache',suite:'Ironspine'},
+ EN072:{site:'GROVE',quest:'Q039',event:'WE013',track:'c4Blight',choiceKey:'herb-cache',suite:'resource cache'},
+ EN086:{site:'WRECK',quest:'Q053',event:'WE018',track:'c5Doomtide',choiceKey:'wreck-cache',suite:'resource cache'},
+ EN098:{site:'DESERT',quest:'Q061',event:'WE021',track:'c6Sunfall',choiceKey:'wreck-cache',suite:'resource cache'},
+};
+const regionalEncounterMatrix={
  EN046:[
   {label:'calm 1–2 choice discards the owner’s card and awards one Ore',severity:1,pressure:2,choice:'0:scree-iron',discard:true,material:'LT037'},
   {label:'calm 1–2 damage alternative affects only the owner',severity:2,pressure:2,choice:'alternative',damage:[1,0],material:'LT037'},
@@ -63,20 +82,60 @@ const ironspineMatrix={
   {label:'Critical Instability roll adds no Severity',pressure:7,rolled:true},
   {label:'Forest filters the printed Forge/Ruins/Deep Road draw',site:'FOREST',severity:3,forbidden:true},
  ],
+ EN072:[
+  {label:'1–2 draws one stocked Common Herb after unrelated stock',severity:1,stock:['LT031','LT058','LT055','LT056'],material:'LT055'},
+  {label:'Critical 3–4 at River takes one Herb and 15 Gold and hits the active Hero',site:'RIVER',severity:3,pressure:6,stock:['LT031','LT059'],material:'LT059',gold:15,damage:[1,0],saveFailure:true},
+  {label:'First Cure Distilled prevents Critical damage at Forest without changing stock transfer',site:'VERDANT_FOREST',severity:4,pressure:7,firstCure:true,stock:['LT058','LT059'],material:'LT058',gold:15},
+  {label:'5–6 offers one Uncommon Alchemy material',severity:5,stock:['LT035','LT067','LT058'],choice:'material',material:'LT058'},
+  {label:'Critical 5–6 Gold choice pays 30 and deals one damage while the Cure is absent',severity:6,pressure:6,stock:['LT058'],choice:'gold',gold:30,damage:[1,0]},
+  {label:'7+ offers a finite Rare-eligible Alchemy material',severity:7,stock:['LT062','LT065','LT067'],choice:'material',material:'LT065'},
+  {label:'7+ Gold choice pays 50 without taking the Rare Herb',severity:8,stock:['LT067'],choice:'gold',gold:50},
+  {label:'7+ without eligible material pays 50 without consuming other stock',severity:8,stock:['LT062','LT001'],gold:50},
+  {label:'Critical Blight adds no Severity to a rolled Travel draw',pressure:7,rolled:true},
+  {label:'Eldergrove filters the printed Forest, Grove and River draw',site:'VERDANT_HUB',severity:3,forbidden:true},
+ ],
+ EN086:[
+  {label:'1–2 gives exactly 15 Gold',severity:1,stock:['LT031'],gold:15},
+  {label:'Critical 3–4 at the Hero’s implicit Coast origin takes 25 Gold and one Common material and hits the active Hero',site:'COAST',quest:'Q050',event:'WE017',severity:3,pressure:6,stock:['LT001','LT037','LT031'],material:'LT031',gold:25,damage:[1,0],saveFailure:true,implicitOrigin:true},
+  {label:'5–6 offers one finite Uncommon material',severity:5,stock:['LT001','LT065','LT039'],choice:'material',material:'LT039'},
+  {label:'Critical Doomtide hits only the unguarded extractor who takes 40 Gold',severity:6,pressure:6,stock:['LT039'],choice:'gold',gold:40,damage:[1,0],peerGuarded:true},
+  {label:'Guarded prevents Critical Wreck Cache damage when extracting Rare material',severity:7,pressure:7,stock:['LT001','LT065'],choice:'material',material:'LT065',guarded:true},
+  {label:'7+ Gold choice pays 60 without moving the Rare material',severity:8,stock:['LT065'],choice:'gold',gold:60},
+  {label:'Critical Doomtide adds no Severity to a rolled Travel draw',pressure:7,rolled:true},
+  {label:'Stormgate Docks filters the printed Wreck and Coast draw',site:'DOCK',severity:3,forbidden:true},
+ ],
+ EN098:[
+  {label:'1–2 gives exactly 15 Gold',severity:1,stock:['LT031'],gold:15},
+  {label:'Critical 3–4 gives 25 Gold and one Common material and hits the active Hero',severity:3,pressure:6,stock:['LT001','LT039','LT038'],material:'LT038',gold:25,damage:[1,0],saveFailure:true},
+  {label:'5–6 at a printed Glass site draws an Uncommon runic material past ordinary steel',site:'GLASS',quest:'Q070',event:'WE024',severity:5,stock:['LT039','LT069','LT063'],choice:'material',material:'LT069'},
+  {label:'5–6 without eligible Glass or Rune stock pays 40 instead',severity:5,stock:['LT039','LT062'],gold:40},
+  {label:'Critical Sunfall hits only the unguarded extractor who takes 40 Gold',severity:6,pressure:6,stock:['LT063'],choice:'gold',gold:40,damage:[1,0],peerGuarded:true},
+  {label:'Guarded prevents Critical Glasswright Cache damage when extracting a Rare material',severity:7,pressure:7,stock:['LT065','LT069'],choice:'material',material:'LT065',guarded:true},
+  {label:'7+ Gold choice pays 60 without taking the Rare material',severity:8,stock:['LT065'],choice:'gold',gold:60},
+  {label:'Critical Sunfall adds no Severity to a rolled Travel draw',pressure:7,rolled:true},
+  {label:'Urban Sunspire filters the printed Glass and Desert draw',site:'SUNSPIRE',severity:3,forbidden:true},
+ ],
 };
 
-for(const [id,scenarios] of Object.entries(ironspineMatrix))test(`${id} current authenticated Ironspine branches, terrain and saved receipts`,{timeout:45000},async t=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-iron-receipts-')),port=await freePort(),clients=[];
- const canonical=ironspineCards.catalog({campaign:{currentQuest:'Q025'}}).find(card=>card.id===id);
+for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} current authenticated ${regionalEncounterRules[id].suite} branches, terrain and saved receipts`,{timeout:45000},async t=>{
+ const rule=regionalEncounterRules[id];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-encounter-receipts-')),port=await freePort(),clients=[];
+ const canonical=regionalEncounterCards.catalog({campaign:{currentQuest:rule.quest}}).find(card=>card.id===id);
+ assert.ok(canonical,id);
  const settlers=[];
  let child;
  try{
   for(let index=0;index<scenarios.length;index++){
-   const spec=scenarios[index],room=`IRON-${id}-${index}`,file=path.join(dir,room+'.json'),g=fixture();
-   const tile=ironspineSites[spec.site??(id==='EN059'?'FORGE':'MINE')];
-   g.tiles={'0,0':{...tile,visited:true,revealed:true,edges:{E:1},enemies:[]},
-    '1,0':{...ironspineSites.MOUNTAIN,visited:true,revealed:true,edges:{W:1},enemies:[]}};
-   Object.assign(g.campaign,{currentQuest:'Q025',activeEvent:'WE009',questStatus:{Q025:'Available'},c3Instability:spec.pressure??2});
+   const spec=scenarios[index],room=`REGION-${id}-${index}`,file=path.join(dir,room+'.json'),g=fixture();
+   const tile=regionalEncounterSites[spec.site??rule.site],quest=spec.quest??rule.quest;
+   const [currentKey,otherKey]=spec.implicitOrigin?['1,0','0,0']:['0,0','1,0'];
+   g.tiles={[currentKey]:{...tile,visited:true,revealed:true,edges:{E:1},enemies:[]},
+    [otherKey]:{...regionalEncounterSites.MOUNTAIN,visited:true,revealed:true,edges:{W:1},enemies:[]}};
+   if(spec.implicitOrigin){g.hero.x=1;g.lyra.x=1;}
+   Object.assign(g.campaign,{currentQuest:quest,activeEvent:spec.event??rule.event,questStatus:{[quest]:'Available'},[rule.track]:spec.pressure??2});
+   if(spec.firstCure)g.campaign.c4FirstCureDistilled=true;
+   if(spec.guarded)g.conditions=['Guarded'];
+   if(spec.peerGuarded)g.lyra.conditions=['Guarded'];
    g.heroHand=[{id:'H001-001',uid:'scree-iron',name:'Strike'}];
    g.encDeck=[{...canonical,...(spec.rolled?{}:{fixedSeverity:spec.severity})}];g.encDiscard=[];g.activeEncounter320=null;
    g.lootDeck=spec.stock??['LT001','LT037'];g.lootDiscard=[];g.actions=3;g.lyra.actions=3;
@@ -85,14 +144,14 @@ for(const [id,scenarios] of Object.entries(ironspineMatrix))test(`${id} current 
   }
   child=await start(dir,port);
   for(let index=0;index<scenarios.length;index++)await t.test(scenarios[index].label,async()=>{
-   const spec=scenarios[index],room=`IRON-${id}-${index}`,file=path.join(dir,room+'.json');
+   const spec=scenarios[index],room=`REGION-${id}-${index}`,file=path.join(dir,room+'.json');
    const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
    const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');clients.push(actor,peer);
    for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
    const turn=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
    assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
-   const drawCommand={id:'ironspine-draw',source:'Travel',origin:{x:0,y:0,hero:'Aldric'}};
-   if(index===0){
+   const drawCommand={id:'regional-draw',source:'Travel',origin:spec.implicitOrigin?{}:{x:0,y:0,hero:'Aldric'}};
+   if(index===0||spec.implicitOrigin){
     const before=read();
     fs.mkdirSync(file+'.tmp');
     try{
@@ -112,6 +171,7 @@ for(const [id,scenarios] of Object.entries(ironspineMatrix))test(`${id} current 
    assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
    const pending=draw.data.result.pending;
    assert.equal(pending.card.id,id);
+   if(spec.implicitOrigin)assert.deepEqual(pending.origin,{x:1,y:0,hero:'Aldric'});
    if(spec.rolled){
     assert.equal(pending.severityMode,'rolled');
     assert.equal(pending.severity,pending.baseRoll);
@@ -121,16 +181,15 @@ for(const [id,scenarios] of Object.entries(ironspineMatrix))test(`${id} current 
    }
    assert.equal(pending.severity,spec.severity);
    const before=read();
-   const key={EN046:'scree',EN049:'ore-reward',EN059:'forge-cache'}[id];
-   const command={id:'ironspine-resolve',encounterSerial33621:pending.encounterSerial33621,
-    ...(spec.choice?{encounterChoices1070:{[key]:spec.choice}}:{})};
+   const command={id:'regional-resolve',encounterSerial33621:pending.encounterSerial33621,
+    ...(spec.choice?{encounterChoices1070:{[rule.choiceKey]:spec.choice}}:{})};
    assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
    if(spec.choice){
     const unchosen=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'choice-required',encounterChoices1070:{}});
     assert.equal(unchosen.type,'EXPLORATION_COMMAND_REJECTED');
     assert.deepEqual(read(),before);
    }
-   if(index===0){
+   if(index===0||spec.saveFailure){
     fs.mkdirSync(file+'.tmp');
     try{
      const rollback=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
@@ -148,27 +207,33 @@ for(const [id,scenarios] of Object.entries(ironspineMatrix))test(`${id} current 
    assert.equal(settled.gold,before.gold+(spec.gold??0));
    assert.equal(settled.hp,before.hp-(spec.damage?.[0]??0));
    assert.equal(settled.lyra.hp,before.lyra.hp-(spec.damage?.[1]??0));
+   if(spec.guarded)assert.equal(statusRules.has(settled,'Guarded'),true);
+   if(spec.peerGuarded)assert.equal(statusRules.has(settled.lyra,'Guarded'),true);
+   if(spec.firstCure)assert.equal(settled.campaign.c4FirstCureDistilled,true);
    assert.equal(settled.actions,before.actions);
    assert.deepEqual(settled.lootDeck,remaining);
    assert.deepEqual(settled.inventory.Aldric,spec.material?[{key:'loot:'+spec.material,kind:'loot',id:spec.material,qty:1}]:[]);
    assert.deepEqual(settled.inventory.Lyra,[]);
    assert.equal(settled.heroDiscard.filter(card=>card.uid==='scree-iron').length,Number(!!spec.discard));
-   assert.deepEqual(ironspineEffects.hazardsAt(settled,'0,0').map(token=>token.kind),spec.hazard?['cave-in']:[]);
+   assert.deepEqual(regionalEncounterEffects.hazardsAt(settled,'0,0').map(token=>token.kind),spec.hazard?['cave-in']:[]);
    assert.deepEqual(settled.encDiscard.map(card=>card.id),[id]);
    const remote=(await peer.canonical()).data.game;
    for(const key of ['gold','hp','lyra','lootDeck','inventory','encDiscard','encounterHazards1070']){
     assert.deepEqual(remote[key],settled[key]);
    }
-   settlers.push({room,settled});
+   if(index===0||spec.saveFailure||spec.guarded||spec.firstCure)settlers.push({room,settled});
   });
   for(const client of clients)client.close();
   await stop(child);
   child=await start(dir,port);
-  const {room,settled}=settlers[0],restored=await connect(port,room,'Aldric');clients.push(restored);
-  await restored.wait(restored.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
-  const after=(await restored.canonical()).data.game;
-  for(const key of ['gold','hp','lootDeck','inventory','encDiscard','encounterHazards1070']){
-   assert.deepEqual(after[key],settled[key]);
+  for(const {room,settled} of settlers){
+   const restored=await connect(port,room,'Aldric');clients.push(restored);
+   await restored.wait(restored.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   const after=(await restored.canonical()).data.game;
+   for(const key of ['gold','hp','conditions','lootDeck','inventory','encDiscard','encounterHazards1070']){
+    assert.deepEqual(after[key],settled[key]);
+   }
+   assert.equal(after.campaign.c4FirstCureDistilled,settled.campaign.c4FirstCureDistilled);
   }
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
