@@ -962,9 +962,10 @@ for(const severity of [1,2,3,5])test('actual two-client room: EN009 severity '+s
   assert.equal((await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',shepherd)).type,'MECHANICS_COMMAND_ACK');
   const draw=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:1,y:0,hero:'Elara',firstVisitTileKey:'1,0'}});
   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);assert.equal(draw.data.result.pending.severity,severity);
-  const res=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'EN009-ONCE',spawnedEnemies:[]});assert.equal(res.type,'EXPLORATION_COMMAND_ACK',res.data.reason);
+  const command={id:'EN009-ONCE',encounterSerial33621:draw.data.result.pending.encounterSerial33621};
+  const res=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);assert.equal(res.type,'EXPLORATION_COMMAND_ACK',res.data.reason);
   const gold=severity<=2?10:0;
-  const retry=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'EN009-ONCE',spawnedEnemies:[]});assert.ok(retry.type==='EXPLORATION_COMMAND_REJECTED'||retry.data.duplicate===true);
+  const retry=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);assert.ok(retry.type==='EXPLORATION_COMMAND_REJECTED'||retry.data.duplicate===true);
   for(const g of [(await r.a.canonical()).data.game,(await r.b.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game]){
    assert.equal(g.gold,before+gold);assert.equal(g.encDiscard.filter(c=>c.id==='EN009').length,1);assert.equal(g.tiles['1,0'].visited,true);
    const entries=g.goldLedger1067.entries.filter(e=>e.cardId==='EN009'&&e.delta===10);
