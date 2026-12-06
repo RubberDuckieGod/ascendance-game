@@ -179,6 +179,8 @@ test('Shadow Step keeps Vaelis’s earned Spellweaver discount at one Action min
   render();
  });
  await cast(page,'Arcane Intellect');
+ await page.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true})
+  .getByRole('button',{name:/Vaelis/}).click();
  await expect.poll(()=>page.evaluate(()=>g.heroAbilityRuntime3362.flags['Vaelis::Spellweaver Discount']===g.round)).toBe(true);
  await page.locator('[data-shadow-step="decline"]').click();
  await expect(page.locator('#runtimeHeroHand button').filter({hasText:'Arcane Infusion'})).toHaveText('Arcane Infusion · 1');

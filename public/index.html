@@ -8315,6 +8315,8 @@ mpEnsureLocalHero3256=function(){
   resolveExtraNonAttack=function(h,c){
     if(h!=='Vaelis'||!c)return _non32525(h,c);
     if(c.id==='H004-012'){
+      const intellect=window.ascHealingSummons33627?.drawSelectedArcaneIntellect1061(h,c);
+      if(intellect!==undefined)return !intellect.error;
       let who=chooseHeroHere(h,true,'Arcane Intellect: choose Hero');if(!who)return false;
       drawCardsForHero(who,2);
       if(extraArcaneHere(h))log('Arcane Intellect: Vaelis is in an Arcane Location; the chosen Hero does not discard.');
@@ -10136,6 +10138,9 @@ if(typeof addHeroCondition==='function'){
  }
  window.ascPlayTargetedHandAttack=async function(card){
   const h=controlledHero(),mechanics=window.ascMechanics33621;
+  if(h==='Vaelis'&&card.id==='H004-012'&&card.speed==='Action'&&
+     (!(mpMode==='remote'&&mpRoom)||window.ascHealingSummonsRules33627?.ordinaryHostedArcaneIntellect1061(g,card)))
+   return window.ascHealingSummons33627?.playArcaneIntellect1061(card,playExtraCard);
   if(card.id==='H011-020'&&card.speed==='Action')return chooseHandCataclysm(h,card);
   if(card.speed==='Action'&&card.category==='Attack'&&mechanics?.needsWorldheartStance(h)){
    if(pendingHandAttack||!handAttackAvailable(h,card)||!await mechanics.prepareWorldheartAttack(h))return false;

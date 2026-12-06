@@ -331,6 +331,54 @@ async function reload(room,index=0,{claimTurn=true}={}){
  await canonical(page);
  if(resume&&claimTurn)await claim(room,hero);
 }
+
+for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 ${multi?'hosted':'solo'} native Arcane Intellect names the ally ${arcane?'and waives the Arcane discard':'and persists their physical discard'}`,
+ async({browser})=>{
+  const room=await setup(browser,{party:['Vaelis','Mira','Lyra'],actor:'Vaelis',cards:{Vaelis:['H004-012'],Mira:['H010-001']},
+   deckCards:{Mira:['H010-003','H010-004']},heroes:{Lyra:{key:'1,0'}},tiles:{'0,0':{traits:arcane?['Arcane']:[]}}},multi);
+  const [owner,peer=owner]=room.pages,dialogs=[];
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  }
+  const read=(page=owner)=>page.evaluate(()=>({
+   actions:heroActionCount('Vaelis'),intellect:runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-012')?.uid??null,
+   paid:runtimeHeroState('Vaelis').discard.map(card=>card.uid),
+   hand:runtimeHeroState('Mira').hand.map(({id,uid})=>({id,uid})),
+   deck:runtimeHeroState('Mira').deck.map(({id,uid})=>({id,uid})),
+   discard:runtimeHeroState('Mira').discard.map(({id,uid})=>({id,uid})),
+   pending:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
+  }));
+  try{
+   const before=await read();
+   expect(before).toMatchObject({actions:3,intellect:expect.any(String),paid:[],deck:[{id:'H010-003'},{id:'H010-004'}],pending:null});
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
+   const targets=owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true});
+   await expect(targets.getByRole('button',{name:/Vaelis/})).toBeVisible();
+   await expect(targets.getByRole('button',{name:/Lyra/})).toHaveCount(0);
+   await targets.getByRole('button',{name:/Mira/}).click();
+   const expected={...before,actions:2,intellect:null,paid:[before.intellect],hand:[...before.hand,...before.deck],
+    deck:[],pending:arcane?null:'Mira'};
+   await expect.poll(read).toEqual(expected);
+   if(multi)await expect.poll(()=>read(peer)).toEqual(expected);
+   const discard=peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/});
+   const resume=peer.getByRole('button',{name:/Arcane Intellect — discard for .*Mira/});
+   if(arcane){await expect(discard).toBeHidden();await expect(resume).toBeHidden();expect(dialogs).toEqual([]);return}
+   if(multi){
+    await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
+    await expect(owner.getByRole('button',{name:/Arcane Intellect — discard for .*Mira/})).toBeHidden();
+    await resume.click();
+   }
+   await discard.getByRole('button',{name:'Choose later',exact:true}).click();
+   await reload(room,multi?1:0,{claimTurn:false});
+   expect(await read(peer)).toEqual(expected);
+   await resume.click();
+   await discard.getByRole('button',{name:'Shock Cartridge',exact:true}).click();
+   const settled={...expected,hand:expected.hand.filter(card=>card.id!=='H010-003'),discard:[before.deck[0]],pending:null};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+   expect(dialogs).toEqual([]);
+  }finally{await room.close()}
+ });
+
 function state(){
  return {round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(hero=>{const body=ascStatusRules33627.body(g,hero);return [hero,{hp:body.hp,conditions:structuredClone(body.conditions||[]),pos:heroPos(hero),actions:heroActionCount(hero)}]})),enemies:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({id:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,key,hp:enemy.hp,conditions:structuredClone(enemy.conditions||[]),state:structuredClone(enemy.enemyState1074||{})}))),rules:structuredClone(g.enemyRules1074||{}),xp:structuredClone(g.xp),gold:g.gold};
 }
@@ -923,6 +971,8 @@ test('Room: unetched Apprentice’s Wand treats a non-damaging first Spell as th
  try{
   const damage=await owner.evaluate(()=>heroAttackValueFor('Vaelis')+1-effArmor(g.tiles['0,0'].enemies[0]));
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Intellect/}).click();
+  await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true})
+   .getByRole('button',{name:/Vaelis/}).click();
   const intellect={hp:40,discard:['H004-012'],quickCast:'H004-012'};
   await expect.poll(read).toEqual(intellect);
   await reload(room,0);

@@ -292,6 +292,77 @@ function rousingVerseCommand1061(r,rn,ws,cmd){
  maybeRequestRoundResolution3300(r,rn,'rousing-verse-choice',actor);
 }
 
+function arcaneIntellectCommand1061(r,rn,ws,cmd){
+ const rules=healingSummons33627,actor='Vaelis',game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
+ const {id,hero,round,op,cardUid,recipient,offerId,discardUid}=cmd;
+ const cast=op===rules.arcaneIntellectCastOp1061;
+ const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,...data}});
+ const reject=reason=>publish('MECHANICS_COMMAND_REJECTED',{reason});
+ if(!game||typeof id!=='string'||!id.trim()||id.length>200||hero!==ws.role||!party3300(game).includes(hero)){
+  reject('Arcane Intellect requires the authenticated Hero owner.');return;
+ }
+ const signature=JSON.stringify([op,hero,round,cardUid,recipient,offerId,discardUid]);
+ const ledger=game[rules.arcaneIntellectReceipts1061]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
+ if(prior){
+  if(prior.signature!==signature){reject('That Arcane Intellect command id already belongs to another choice.');return}
+  publish('MECHANICS_COMMAND_ACK',{duplicate:true,result:prior.result,turn:turnPublic3300(r)});return;
+ }
+ if(!r.adventureStarted||turn?.phase!=='Hero Phase'||turn.resolving||Number(round)!==turn.round||
+    turn.turnHero!==actor||turn.passed[actor]||game.campaign?.downtime){
+  reject('That Arcane Intellect choice is outside Vaelis’s current turn.');return;
+ }
+ if(cast&&(hero!==actor||heroDefeated3300(game,actor)||turn.pendingByHero[actor]||rules.hasPending(game,actor)||
+    resourceRollPending1058(game)||firstVisit1061.blocking(game,actor)||r.enemyActivation1074||
+    pendingEnemyActivation1074(game)||canonicalChoicePending1074(r)||r.explorePending3305?.[actor])){
+  reject('Use Vaelis’s own turn and resolve any pending effect before playing Arcane Intellect.');return;
+ }
+ const next=clone3301(r.latestState),trial=next.game;
+ const context={commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000};
+ let result;
+ if(cast){
+  const caster=statusRules33627.body(trial,actor),zones=heroCardZones3310(trial,actor);
+  const card=zones.hand.find(row=>row.id==='H004-012'&&row.uid===cardUid);
+  if(!rules.ordinaryHostedArcaneIntellect1061(trial,card)){
+   reject('Choose an exact held paid Arcane Intellect card.');return;
+  }
+  if(getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<1||
+     ['Stunned','Knocked Down'].some(condition=>statusRules33627.has(caster,condition))){
+   reject('Vaelis needs one general Action to play Arcane Intellect.');return;
+  }
+  result=withEnemyRules1074(trial,()=>rules.drawArcaneIntellect1061(trial,recipient,card.uid,context));
+  if(!result.error){
+   const after=heroCardZones3310(trial,actor);
+   writeHeroCardZones3310(trial,actor,{...after,hand:after.hand.filter(row=>row.uid!==card.uid),discard:[...after.discard,card]});
+   setHeroActions3300(trial,actor,getHeroActions3300(trial,actor)-1);
+   quickStrike1061.forfeit(trial,actor);
+   const firstSpell=runicSpellweaverScope1061(trial,actor,card,{cardId:card.id,cardUid:card.uid,round:trial.round});
+   if(firstSpell&&!firstSpell.previous&&caster.playedSpellRound!==trial.round)
+    firstSpell.store.runicSpellweaver1061={cardId:card.id,cardUid:card.uid,round:trial.round,attack:false};
+   caster.playedSpellRound=trial.round;
+   if(caster.leylineDiscount32517){caster.leylineDiscount32517=false;caster.nextCardDiscount=0}
+   apprenticeWand1061.record(trial,actor,apprenticeWand1061.firstCast(trial,actor,card));
+   runicTimeStopLog1061(trial,'Vaelis plays Arcane Intellect.');
+  }
+ }else result=rules.discardArcaneIntellect1061(trial,hero,{offerId,discardUid},context);
+ if(result.error){reject(result.error);return}
+ const baseline=scoutRoomBaseline1061(r);
+ trial[rules.arcaneIntellectReceipts1061]=Object.fromEntries([...Object.entries(ledger),[id,{signature,result}]].slice(-60));
+ r.latestState=next;turn.actions[actor]=getHeroActions3300(trial,actor);
+ turn.pendingByHero[actor]=rules.hasPending(trial,actor);turn.seq++;
+ r.revision++;r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;
+ trial.resourceAuthority3310=next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
+ applyTurnAuthorityToGame3300(r);
+ if(!turn.pendingByHero[actor])autoCompleteSpentHero3300(r,actor);
+ if(!saveRoomState(rn,r.latestState)){
+  Object.assign(r,baseline);reject('The Arcane Intellect choice could not be saved. Retry the same choice.');return;
+ }
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+ broadcastResources3310(r,rn,{reason:'arcane-intellect'});
+ broadcastTurn3300(r,rn,{reason:'arcane-intellect'});
+ publish('MECHANICS_COMMAND_ACK',{result,turn:turnPublic3300(r)});
+ maybeRequestRoundResolution3300(r,rn,'arcane-intellect',actor);
+}
+
 const app=express();
 app.use(express.json({limit:'256kb'}));
 const noCacheHeaders=(res)=>{res.setHeader('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');res.setHeader('Pragma','no-cache');res.setHeader('Expires','0')};
@@ -10921,6 +10992,13 @@ wss.on('connection',ws=>{
   if(healingSummons33627.currentRousingVerse1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'The affected Hero must finish the pending Rousing Verse choice first.'}});return;
+  }
+  if(m.type==='MECHANICS_COMMAND'&&[healingSummons33627.arcaneIntellectCastOp1061,healingSummons33627.arcaneIntellectDiscardOp1061].includes(m.data?.op)){
+   arcaneIntellectCommand1061(r,rn,ws,m.data);return;
+  }
+  if(healingSummons33627.currentArcaneIntellect1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
+   const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
+   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'The chosen Hero must finish the Arcane Intellect discard first.'}});return;
   }
   if(m.type==='BONE_END_STATUS_CHOICE1071'){answerBoneEnd1071(r,rn,ws,m.data||{});return;}
   if(m.type==='ENEMY_CHOICE_REQUEST1074'||m.type==='ENEMY_CHOICE_RESPONSE1074'){enemyChoiceCommand1074(r,rn,ws,m.type,m.data||{});return}
