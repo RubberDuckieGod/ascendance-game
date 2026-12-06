@@ -938,13 +938,20 @@ function action(g,h,op,args={}){
   const hpRules=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   const inventory=g.inventory?.[h]||[],item=consumableIndex(inventory,'LT012'),rations=item>=0;
   const max=Number(hpRules.woundActive(g,h)?hpRules.maxHp(g,h):(args.maxHp||hpRules.maxHp(g,h))),regrouped=cond.some(c=>(typeof c==='string'?c:c?.name)==='Regrouped');
-  if(b.hp>=max&&!cond.some(c=>['Bleeding','Shaken','Mana Burn'].includes(typeof c==='string'?c:c?.name)))return {error:'No recovery is needed.'};
-  const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+  const status=hpRules,extra=status.blessedLinksRestOptions1061(g,h);
+  const condition=args.blessedLinksCondition1061??(extra.length===1?extra[0]:undefined);
+  if(condition!==undefined&&!extra.includes(condition)||extra.length>1&&condition===undefined)
+   return {error:'Choose one eligible harmful Condition for Blessed Links.'};
+  if(b.hp>=max&&!condition&&!cond.some(c=>['Bleeding','Shaken','Mana Burn'].includes(typeof c==='string'?c:c?.name)))return {error:'No recovery is needed.'};
   const lifeStance=equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g);
   const amount=3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+2*Number(lifeStance)+healingRules33627().chaliceRestBonus(g,h);
   const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round,game:g,hero:h}));
   b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
-  const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)discardUsedLoot(g,inventory,item);return {heal,draw:Number(regrouped),cost,rations};
+  const cleaned=status.conditions(b).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(status.name(c)));
+  if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;
+  if(condition)status.remove(b,condition);
+  if(rations)discardUsedLoot(g,inventory,item);
+  return {heal,draw:Number(regrouped),cost,rations,...(condition?{blessedLinksCondition1061:condition}:{})};
  }
  if(op==='RELOAD_EXPLOSIVE_CROSSBOW_1061'||op==='RELOAD_HEAVY_CROSSBOW_1061'){
   const attack=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;

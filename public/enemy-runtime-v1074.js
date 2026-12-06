@@ -1565,7 +1565,7 @@ async function resolveAttack(en,target,meta={}){
        if(hitId)postDamage={hitId,heroHpBefore:hit.before,heroHpAfter:hit.after,attackResolved:true,
         heroKey:W.key(S.position(gg,target.id)),enemyKey:W.find(gg,en)?.key,...(command?{command:command.proof}:{})};
        resolvedAttack=true;
-       if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
+       if(d2===0&&xr?.divineShield)recoverFromDivineShield(gg,target.id,xr.divineShield);
        if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
        log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);
       }

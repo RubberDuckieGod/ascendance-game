@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -28,6 +28,15 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
   }
  }
  if(passage){g.partyHeroes.push('Asha');g.heroRuntimeStates.Asha={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Asha={Accessory:[]};g.inventory.Asha=[];g.levels.Asha=5;g.asc329={totem:{'1,0':1}}}
+ if(worldrootSymbol){
+  g.partyHeroes.push('Thorne');
+  g.heroRuntimeStates.Thorne={hp:10,maxHp:10,actions:0,x:1,y:0,conditions:[],deck:[],hand:[],discard:[]};
+  g.equipped.Elara.Accessory=worldrootSymbol==='Elara'?['EQ142']:[];
+  g.equipped.Thorne={Accessory:worldrootSymbol==='Thorne'?['EQ142']:[]};
+  g.inventory.Thorne=[];
+  g.levels.Thorne=12;
+  Object.assign(g.tiles['1,0'],{worldroot3362:true,vineTerrain32526:true});
+ }
  if(prayer){g.partyHeroes.push('Seraphine');g.seraphine={hp:11,maxHp:11,actions:0,x:0,y:0,conditions:[],oathboundRound:0};g.seraphineDeck=[];g.seraphineHand=[];g.seraphineDiscard=[];g.equipped.Seraphine={Accessory:[]};g.inventory.Seraphine=[];g.levels.Seraphine=1}
  if(symbolSearch){
   const source=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
@@ -72,13 +81,72 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
  }
  return g;
 }
+function rousingVerseFixture(g){
+  g.activeHero='Cassian';g.partyHeroes=['Cassian','Aldric'];g.levels.Cassian=3;g.xp.Cassian=500;
+  g.inventory.Cassian=[];g.equipped.Cassian={Accessory:[]};
+  g.heroRuntimeStates.Cassian={hp:5,maxHp:9,actions:3,x:0,y:0,conditions:[],deck:[],discard:[],
+   hand:['song-one','song-two'].map(uid=>({id:'H008-012',uid,name:'Song of Rest',cost:1,category:'Support',speed:'Action'}))};
+  g.heroDeck=['draw-first','draw-second','deck-bottom'].map(uid=>({id:'H001-001',uid,name:'Aldric’s card'}));
+}
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options),a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
+
+test('Song of Rest authenticates Rousing Verse just for its recipient and preserves both paid and drawn physical cards',{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),S=require('../public/status-rules-33627.js'),r=await room({rousingVerse:true});
+ const file=path.join(r.dir,r.name+'.json');
+ try{
+  const read=async()=>(await r.b.canonical()).data.game;
+  const before=await read(),actor=R.body(before,'Cassian');
+  const commit=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:'H008-012',cardUid:'song-two',verseHero:'Aldric'});
+  assert.equal(commit.type,'MECHANICS_COMMAND_ACK',commit.data.reason);
+  const paid=await read(),offer=R.currentRousingVerse1061(paid);
+  assert.equal(offer.recipient,'Aldric');assert.equal(offer.count,2);
+  assert.equal((await r.a.turn()).pendingByHero.Cassian,true);
+  assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+  assert.equal(R.body(paid,'Cassian').actions,actor.actions-1);
+  assert.deepEqual(uids(R.body(paid,'Cassian').discard),['song-two']);
+  assert.deepEqual([R.body(paid,'Cassian').hp,paid.hp],[actor.hp+1,before.hp+1]);
+  assert.equal(S.has(paid,'Inspired'),true);assert.deepEqual(uids(paid.heroDeck),uids(before.heroDeck));
+  const args={offerId:offer.id,accept:true,id:'accept-own-verse'},op=R.rousingVerseReplyOp1061;
+  for(const spoof of [{}, {hero:'Aldric'}]){
+   const rejected=await r.a.rpc('MECHANICS_COMMAND',op,{...args,...spoof});
+   assert.equal(rejected.type,'MECHANICS_COMMAND_REJECTED');
+  }
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const denied=await r.b.rpc('MECHANICS_COMMAND',op,args);
+   assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/saved/);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const unchanged=await read();
+  assert.deepEqual(uids(unchanged.heroHand),uids(paid.heroHand));assert.equal(R.currentRousingVerse1061(unchanged).stage,'offer');
+  const drew=await r.b.rpc('MECHANICS_COMMAND',op,args);
+  assert.equal(drew.type,'MECHANICS_COMMAND_ACK',drew.data.reason);
+  assert.equal(drew.data.result.cardsDrawn,2);
+  const duplicate=await r.b.rpc('MECHANICS_COMMAND',op,args);
+  assert.equal(duplicate.data.duplicate,true);
+  const drawn=await read();assert.equal(R.currentRousingVerse1061(drawn).stage,'discard');
+  assert.deepEqual(uids(drawn.heroHand),[...uids(before.heroHand),...uids(before.heroDeck.slice(0,2))]);
+  assert.deepEqual(uids(drawn.heroDeck),uids(before.heroDeck.slice(2)));
+  const discard={offerId:offer.id,discardUid:before.heroDeck[1].uid};
+  const foreign=await r.a.rpc('MECHANICS_COMMAND',op,discard);
+  assert.equal(foreign.type,'MECHANICS_COMMAND_REJECTED');
+  const settled=await r.b.rpc('MECHANICS_COMMAND',op,discard);
+  assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
+  assert.equal((await r.a.turn()).pendingByHero.Cassian,false);
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.equal(R.currentRousingVerse1061(persisted),null);
+  assert.deepEqual(uids(persisted.heroDiscard),[discard.discardUid]);
+  const later=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:'H008-012',cardUid:'song-one'});
+  assert.equal(later.type,'MECHANICS_COMMAND_ACK',later.data.reason);assert.equal(later.data.result.awaitingVerse,null);
+  const final=await read();assert.deepEqual(uids(R.body(final,'Cassian').discard),['song-two','song-one']);
+  assert.deepEqual(uids(final.heroDiscard),[discard.discardUid]);
+ }finally{await r.close()}
+});
 
 test('H003-012 authenticates both Bless copies, local recipients, the Consecrated draw and Divine Grace in a hosted save',{timeout:20000},async()=>{
  const S=require('../public/status-rules-33627.js'),r=await room({bless:true});
@@ -240,6 +308,42 @@ test('actual room: atomic Shepherd commits pair movement, chosen ally Health and
   const replay=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...shepherd,id:'PAIR-ONCE'});assert.equal(replay.data.duplicate,true);const final=(await r.b.canonical()).data.game;assert.equal(final.hp,g.hp);assert.deepEqual(final.heroHand,g.heroHand);assert.deepEqual(final.heroRuntimeStates.Elara.hand,g.heroRuntimeStates.Elara.hand);assert.equal(final.heroRuntimeStates.Elara.actions,2);
   const saved=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;assert.equal(saved.hp,g.hp);assert.equal(saved.heroRuntimeStates.Elara.x,1);assert.ok(uids(saved.heroHand).includes('aldric-entry-draw'));
  }finally{await r.close()}
+});
+
+for(const wearer of ['Thorne','Elara'])test(`actual room: existing Worldroot Awakening recovery with EQ142 on ${wearer} follows Thorne’s ownership`,{timeout:20000},async t=>{
+ const r=await room({worldrootSymbol:wearer});let resumed;
+ try{
+  const initial=(await r.a.canonical()).data.game;
+  const move={...shepherd,id:'worldroot-symbol-movement',healHero:'Elara'};
+  const played=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',move);
+  assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+  assert.equal(played.data.result.heal,1);
+  const savePath=path.join(r.dir,r.name+'.json');
+  const witness=game=>({round:game.round,markers:[game.tiles['1,0'].worldroot3362,game.tiles['1,0'].vineTerrain32526],
+   aldric:{x:game.hero.x,hp:game.hp},
+   elara:{x:game.heroRuntimeStates.Elara.x,hp:game.heroRuntimeStates.Elara.hp,discard:uids(game.heroRuntimeStates.Elara.discard)},
+   entry:{elara:game.heroAbilityRuntime3362.quest['Elara::Worldroot Entry'],aldric:game.heroAbilityRuntime3362.quest['Aldric::Worldroot Entry']},
+   thorneUse:game.heroRuntimeStates.Thorne.equipmentLoot33612?.['eq142:round']??null,
+   elaraUse:game.heroRuntimeStates.Elara.equipmentLoot33612?.['eq142:round']??null,
+   elaraProtection:game.heroRuntimeStates.Elara.equipmentLoot33612?.steadfastPrayerRound??null,
+   aldricProtection:game.equipmentLoot33612?.steadfastPrayerRound??null});
+  const before={elara:initial.heroRuntimeStates.Elara.hp,aldric:initial.hp};
+  const peer=witness((await r.b.canonical()).data.game),saved=witness(JSON.parse(fs.readFileSync(savePath,'utf8')).state.game);
+  t.diagnostic(JSON.stringify({before,peer,saved}));
+  assert.deepEqual(peer,saved);
+  assert.deepEqual(peer.markers,[true,true]);
+  assert.deepEqual(peer.aldric,{x:1,hp:before.aldric+2});
+  assert.deepEqual(peer.elara,{x:1,hp:before.elara+3,discard:['shepherd']});
+  assert.deepEqual(peer.entry,{elara:true,aldric:true});
+  const expectedUse=wearer==='Thorne'?peer.round:null;
+  assert.deepEqual({thorneUse:peer.thorneUse,elaraUse:peer.elaraUse,elaraProtection:peer.elaraProtection,aldricProtection:peer.aldricProtection},
+   {thorneUse:expectedUse,elaraUse:null,elaraProtection:expectedUse,aldricProtection:null});
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',move)).data.duplicate,true);
+  const closed=once(r.b.ws,'close');r.b.close();await closed;
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,'Aldric');
+  await resumed.wait(resumed.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(witness((await resumed.canonical()).data.game),peer);
+ }finally{resumed?.close();await r.close()}
 });
 
 test('actual room: last Action card entry holds ownership and rejects Pass until its First Visit Encounter resolves',{timeout:20000},async()=>{

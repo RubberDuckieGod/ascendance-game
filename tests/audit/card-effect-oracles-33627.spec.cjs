@@ -83,12 +83,19 @@ test('Card effect oracle H007-014: Ancient Wisdom draws two exact cards only for
 
 for(const id of ['H008-012','H008-013'])test(`Card effect oracle ${id}: ${row(id).Name} affects each living co-located Hero and excludes the adjacent Hero`,async({page},info)=>{
  await open(page);const setup=await fixture(page,{hero:'Cassian',id,party:['Cassian','Rowan','Asha','Elara']});
- const actual=await page.evaluate(async()=>{
+ await page.evaluate(()=>{
   runtimeHeroState('Asha').x=1;runtimeHeroState('Elara').hp=0;
-  await playExtraCard(runtimeHeroState('Cassian').hand[0]);
-  return Object.fromEntries(['Cassian','Rowan','Asha','Elara'].map(hero=>{const b=runtimeHeroState(hero);
-   return [hero,{hp:b.hp,hand:b.hand.map(card=>card.uid),discard:b.discard.map(card=>card.uid),actions:b.actions}]}));
+  render();
  });
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(setup.card.name)}).click();
+ if(id==='H008-012'){
+  const choice=page.getByRole('dialog',{name:'Rousing Verse: choose another Hero in Cassian’s Location',exact:true});
+  await expect(choice.getByRole('button',{name:/Asha|Elara|Cassian/})).toHaveCount(0);
+  await choice.getByRole('button',{name:/Rowan/}).click();
+ }
+ await expect.poll(()=>page.evaluate(()=>runtimeHeroState('Cassian').discard.map(card=>card.uid))).toEqual(['oracle-played']);
+ const actual=await page.evaluate(()=>Object.fromEntries(['Cassian','Rowan','Asha','Elara'].map(hero=>{const b=runtimeHeroState(hero);
+   return [hero,{hp:b.hp,hand:b.hand.map(card=>card.uid),discard:b.discard.map(card=>card.uid),actions:b.actions}]})));
  for(const hero of ['Cassian','Rowan']){expect(actual[hero].hp).toBe(id==='H008-012'?5:4);expect(actual[hero].hand).toEqual(id==='H008-013'?[hero+'-draw-1']:[])}
  expect(actual.Elara.hp).toBe(0);expect(actual.Elara.hand).toEqual([]);
  expect(actual.Asha.hp).toBe(4);expect(actual.Asha.hand).toEqual([]);expect(actual.Cassian.discard).toEqual(['oracle-played']);expect(actual.Cassian.actions).toBe(10-setup.cost);expect(actual.Rowan.actions).toBe(10);expect(page.oracleErrors).toEqual([]);await attach(info,id,actual);
@@ -131,6 +138,41 @@ test('EQ142 legacy Healing Verse gives Steadfast Prayer only to the first other 
  await expect.poll(()=>page.evaluate(view)).toEqual(expected);
  expect(page.oraclePrompts).toEqual([]);expect(page.oracleErrors).toEqual([]);
  await info.attach('pilgrim-symbol-legacy-healing',{body:JSON.stringify({before,after:await page.evaluate(view)}),contentType:'application/json'});
+});
+
+test('EQ142 Asha owns the Ancestral Aid heal triggered by Cassian’s actual Inspiring Ballad',async({page},info)=>{
+ await open(page);
+ const id='H008-009',hero='Cassian';
+ const setup=await fixture(page,{hero,id,party:[hero,'Asha']});
+ await page.evaluate(()=>{
+  ensureLootState();
+  const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ142');
+  if(index<0)throw Error('Missing the stocked Pilgrim’s Holy Symbol.');
+  stock.splice(index,1);
+  addInventoryItem('Asha','EQ142','equipment',1);
+  equipInventoryItem('Asha','equipment:EQ142');
+  g.xp.Asha=HERO_LEVEL_XP[2];
+  g.levels.Asha=heroLevel('Asha');
+  runtimeHeroState('Cassian').supportInnateRound=g.round;
+  render();
+ });
+ const view=()=>{
+  const cassian=runtimeHeroState('Cassian'),asha=runtimeHeroState('Asha');
+  return {round:g.round,ashaLevel:heroLevel('Asha'),equipped:g.equipped.Asha.Accessory.filter(id=>id==='EQ142').length,
+   cassianHealth:cassian.hp,ashaHealth:asha.hp,protection:cassian.equipmentLoot33612?.steadfastPrayerRound??null,
+   ashaUse:asha.equipmentLoot33612?.['eq142:round']??null,cassianUse:cassian.equipmentLoot33612?.['eq142:round']??null,
+   inspired:heroHasCondition('Cassian','Inspired'),cardDiscard:cassian.discard.map(card=>card.uid),actions:heroActionCount('Cassian')};
+ };
+ const before=await page.evaluate(view);
+ expect(before).toEqual({round:2,ashaLevel:3,equipped:1,cassianHealth:4,ashaHealth:4,protection:null,ashaUse:null,cassianUse:null,inspired:false,cardDiscard:[],actions:10});
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(setup.card.name)}).click();
+ await expect.poll(async()=>{
+  const {protection,ashaUse,...result}=await page.evaluate(view);
+  return result;
+ }).toEqual({round:2,ashaLevel:3,equipped:1,cassianHealth:5,ashaHealth:4,cassianUse:null,inspired:true,cardDiscard:['oracle-played'],actions:10-setup.cost});
+ const after=await page.evaluate(view);
+ await info.attach('pilgrim-symbol-status-heal-owner',{body:JSON.stringify({before,after}),contentType:'application/json'});
+ expect(after).toMatchObject({protection:2,ashaUse:2});
 });
 
 test('Card effect oracle H008-011: Encore returns the selected ally Support UID and leaves its Attack discard untouched',async({page},info)=>{

@@ -5611,7 +5611,7 @@ async function endTurn(){
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
       const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,d2));d2=Math.max(0,beforeDamage33628-heroCurrentHp(target.id));markEnemyHeroDamage(en,target.id,d2);enemyAfterDamage322(en,p,target,d2);
-      if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
+      if(d2===0&&xr?.divineShield)recoverFromDivineShield(g,target.id,xr.divineShield);
       if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
       log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);
     }
@@ -5887,9 +5887,12 @@ function extraBasicAttackAgainst(h,q,label,overwatchUid){
  runtimeHeroAttackEnemy(h,basic,q,0,0);
 }
 function extraReactionOffer(h,id,msg){let c=extraCardInHand(h,id),st=runtimeHeroState(h);if(!c||!st||st.actions<c.cost||heroDefeated(h))return null;return confirm(`${msg}\n\nPlay ${c.name} for ${c.cost} Action${c.cost===1?'':'s'}?`)?c:null}
-async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange,{typedAttack=false}={}){let h=target.id;if(!isRuntimeHero(h))return {};let out={armor:0,reduce:0,cancel:false,floorOne:false,healIfZero:false,counter:false,name:''},c;
+function recoverFromDivineShield(game,hero,shield){
+ return window.ascStatusRules33627.withHealingOwner(game,hero,shield.owner,()=>healHeroBy(hero,1,shield.label));
+}
+async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange,{typedAttack=false}={}){let h=target.id;if(!isRuntimeHero(h))return {};let out={armor:0,reduce:0,cancel:false,floorOne:false,counter:false,name:''},c;
  if(h==='Elara'){
-  c=extraReactionOffer(h,'H003-007',`${en.name} targets Elara.`);if(c&&spendExtraReaction(h,c)){out.armor+=2;out.healIfZero=true;out.name=c.name}
+  c=extraReactionOffer(h,'H003-007',`${en.name} targets Elara.`);if(c&&spendExtraReaction(h,c)){out.armor+=2;out.divineShield={owner:h,label:c.name};out.name=c.name}
   c=extraReactionOffer(h,'H003-008',`${en.name}'s Attack would deal damage.`);if(c&&spendExtraReaction(h,c)){out.reduce+=2;out.name=c.name}
  }
  if(h==='Vaelis'){

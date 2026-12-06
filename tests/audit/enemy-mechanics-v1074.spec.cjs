@@ -193,6 +193,12 @@ function fixture(options={}){
   g.encDeck=['EN001','EN004','EN005','EN008'].map(id=>structuredClone(ENCS.find(row=>row.id===id)));
   g.encDiscard=[];
  }
+ if(options.worldrootSymbol){
+  const deck=g.equipmentDecks.Common,index=deck.indexOf('EQ142');
+  if(index<0)throw new Error('Expected the stocked Pilgrim’s Holy Symbol.');
+  deck.splice(index,1);
+  g.heroAbilityRuntime3362={round:{'Thorne::Wild Growth':g.round,'Thorne::Verdant Reach':g.round},quest:{},turn:{},buffs:{},counters:{},flags:{}};
+ }
  if(options.searchCard){
   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===options.searchCard))];
   if(options.searchCardUid)g.searchDeck[0].uid=options.searchCardUid;
@@ -275,6 +281,41 @@ function state(){
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
+
+test('EQ142 Worldroot Awakening is placed by Thorne and credits his actual hosted entry heal',async({browser},info)=>{
+ const room=await setup(browser,{party:['Thorne','Elara','Aldric'],threeClients:true,worldrootSymbol:true,
+  heroLevels:{Thorne:12},heroXp:{Thorne:7700},turnActions:{Thorne:3,Elara:3,Aldric:1},cards:{Elara:['H003-016']},
+  heroes:{Thorne:{key:'1,0'},Elara:{hp:4},Aldric:{hp:4}},equipped:{Thorne:{Accessory:['EQ142']}},
+  tiles:{'1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],revealResolved:true,visited:true}}},true);
+ const [thorne,elara,aldric]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss();});}
+ const state=game=>({marker:!!game.tiles['1,0'].worldroot3362,vines:!!game.tiles['1,0'].vineTerrain32526,
+  thorneActions:game.heroRuntimeStates.Thorne.actions,thorneUse:game.heroRuntimeStates.Thorne.equipmentLoot33612?.['eq142:round']??null,
+  elaraHp:game.heroRuntimeStates.Elara.hp,elaraArmor:game.heroRuntimeStates.Elara.equipmentLoot33612?.steadfastPrayerRound??null,
+  aldricHp:game.hp,aldricArmor:game.equipmentLoot33612?.steadfastPrayerRound??null,
+  used:!!game.heroAbilityRuntime3362?.quest['Thorne::Worldroot Awakening']});
+ try{
+  const before=state(await canonical(thorne));
+  expect(before).toMatchObject({marker:false,used:false,thorneActions:3,elaraHp:4,aldricHp:4});
+  const ability=thorne.locator('#heroAbilities3360 [data-ability3362="Worldroot Awakening"]');
+  await expect(ability).toBeEnabled();
+  await ability.evaluate(button=>button.click());
+  await expect.poll(async()=>state(await canonical(aldric))).toMatchObject({marker:true,vines:true,used:true,thorneActions:2});
+  await expect(ability).toBeDisabled();
+  await thorne.evaluate(()=>ascRoomTurn33618.end());
+  await elara.waitForFunction(()=>!ascRoomTurn33618.state().turnHero);
+  await claim(room,'Elara');
+  await elara.locator('#runtimeHeroHand').getByRole('button',{name:/^Shepherd the Faithful/}).click();
+  await elara.getByRole('dialog',{name:/Shepherd the Faithful: choose the same connected Location/i}).getByRole('button',{name:'Woodland Clearing',exact:true}).click();
+  await elara.getByRole('dialog',{name:/Shepherd the Faithful: after moving/i}).getByRole('button',{name:/Elara/}).click();
+  const expected={marker:true,vines:true,used:true,thorneActions:2,thorneUse:3,elaraHp:7,elaraArmor:3,aldricHp:6,aldricArmor:null};
+  for(const page of room.pages)await expect.poll(async()=>state(await canonical(page))).toEqual(expected);
+  await reload(room,2,{claimTurn:false});
+  expect(state(await canonical(aldric))).toEqual(expected);
+  expect(native).toEqual([]);
+  await info.attach('pilgrim-symbol-worldroot-placement-and-entry',{body:JSON.stringify({before,expected}),contentType:'application/json'});
+ }finally{await room.close();}
+});
 
 for(const [multi,stealth,branch] of [[false,false,'inspect'],[false,false,'reveal'],[true,true,'both']]){
  test(`H002-019 Case the Area ${branch} uses named choices and one paid card in ${multi?'a room':'solo'}`,async({browser},info)=>{
@@ -6658,6 +6699,63 @@ async function trackIncomingArmor(room,hero){
    return result;
   };
  },hero);
+}
+
+for(const multi of [false,true]){
+ const mode=multi?'room':'solo';
+ test(`EQ089 ${mode} native Blessed Links removes one chosen Condition in addition to normal Rest`,async({browser})=>{
+  const room=await setup(browser,{party:multi?['Mira','Lyra']:['Mira'],actor:'Mira',equipped:{Mira:{Armor:'EQ089'}},
+   heroes:{Mira:{hp:3,maxHp:9,conditions:['Bleeding','Poisoned','Burning']}}},multi);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(()=>({armor:g.equipped.Mira.Armor,hp:heroCurrentHp('Mira'),actions:heroActionCount('Mira'),
+   conditions:ascStatusRules33627.conditions(runtimeHeroState('Mira')).map(ascStatusRules33627.name)}));
+  try{
+   const before=await read(owner);
+   expect(before).toMatchObject({armor:'EQ089',conditions:['Bleeding','Poisoned','Burning']});
+   const rest=owner.getByRole('button',{name:'Rest · 2 Actions',exact:true});
+   const choice=owner.getByRole('dialog',{name:'Blessed Chain — Blessed Links',exact:true});
+   await rest.click();
+   await expect(choice.getByRole('button',{name:'Bleeding',exact:true})).toHaveCount(0);
+   if(peer)await expect(peer.getByRole('dialog',{name:'Blessed Chain — Blessed Links'})).toHaveCount(0);
+   await choice.getByRole('button',{name:'Cancel Rest',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+   await rest.click();
+   await choice.getByRole('button',{name:'Poisoned',exact:true}).click();
+   const expected={armor:'EQ089',hp:before.hp+3,actions:before.actions-2,conditions:['Burning']};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+   await reload(room,peer?1:0,{claimTurn:false});
+   await expect.poll(()=>read(peer||owner)).toEqual(expected);
+  }finally{await room.close()}
+ });
+
+ test(`EQ089 ${mode} native Consecrated Guard adds one Armor on Elara’s live ground`,async({browser})=>{
+  const room=await setup(browser,{party:multi?['Elara','Lyra']:['Elara'],actor:'Elara',startingWeapon:'Elara',equipped:{Elara:{Armor:'EQ089'}},
+   heroes:{Lyra:{key:'3,0',stealth:true,vanishUntargetable:true}},cards:{Elara:['H003-004']},
+   enemies:[{id:'E093',key:'-1,0',patch:{hp:20,armor:0,move:0,attack:9}}]},multi);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(()=>({armor:heroArmorValue('Elara'),hp:heroCurrentHp('Elara'),
+   ground:g.tiles['0,0'].consecratedAuthority33627?.active===true}));
+  try{
+   const before=await read(owner);
+   expect(before.ground).toBe(false);
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Consecrated Blow · 1',exact:true}).click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({...before,armor:before.armor+1,ground:true});
+   if(peer)await reload(room,1,{claimTurn:false});
+   if(peer)await expect.poll(()=>read(peer)).toEqual({...before,armor:before.armor+1,ground:true});
+   await trackIncomingArmor(room,'Elara');
+   await finishRound(room);
+   const attack=await owner.evaluate(()=>enemyAudit1074.attacks.find(hit=>hit.hero==='Elara'&&hit.enemy==='E093'));
+   expect(attack).toBeDefined();
+   expect(attack.rawDamage).toBe(Math.max(1,attack.die+attack.attackValue-before.armor-1));
+   await claim(room,'Elara');
+   if(peer)await expect.poll(async()=>(await canonical(peer)).tiles['0,0'].consecratedAuthority33627)
+    .toMatchObject({active:false,expiredToken:expect.any(String)});
+   await expect.poll(()=>read(owner)).toMatchObject({armor:before.armor,ground:false});
+   const after=await read(owner);
+   expect(after.hp).toBeLessThan(before.hp);
+   if(peer)await expect.poll(()=>read(peer)).toEqual(after);
+  }finally{await room.close()}
+ });
 }
 
 const printedAttackCards=[

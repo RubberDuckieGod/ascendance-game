@@ -253,6 +253,43 @@ function restorationCommand1061(r,rn,ws,cmd){
  maybeRequestRoundResolution3300(r,rn,'restoration-choice','Elara');
 }
 
+function rousingVerseCommand1061(r,rn,ws,cmd){
+ const rules=healingSummons33627,actor='Cassian',game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
+ const {id,hero,round,offerId,accept,discardUid}=cmd;
+ const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,...data}});
+ const reject=reason=>publish('MECHANICS_COMMAND_REJECTED',{reason});
+ if(!game||typeof id!=='string'||!id.trim()||id.length>200||hero!==ws.role||!party3300(game).includes(hero)){
+  reject('Reconnect as the affected Hero to answer Rousing Verse.');return;
+ }
+ const signature=JSON.stringify([hero,round,offerId,accept,discardUid]);
+ const ledger=game[rules.rousingVerseReceipts1061]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
+ if(prior){
+  if(prior.signature!==signature){reject('That Rousing Verse command id was already used for another choice.');return}
+  publish('MECHANICS_COMMAND_ACK',{duplicate:true,result:prior.result,turn:turnPublic3300(r)});return;
+ }
+ if(!r.adventureStarted||turn?.phase!=='Hero Phase'||turn.resolving||Number(round)!==turn.round||turn.turnHero!==actor||turn.passed[actor]){
+  reject('That Rousing Verse choice is no longer current.');return;
+ }
+ const next=clone3301(r.latestState),trial=next.game;
+ const result=rules.replyRousingVerse1061(trial,hero,cmd,{random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+ if(result.error){reject(result.error);return}
+ const baseline=scoutRoomBaseline1061(r);
+ trial[rules.rousingVerseReceipts1061]=Object.fromEntries([...Object.entries(ledger),[id,{signature,result}]].slice(-60));
+ r.latestState=next;turn.pendingByHero[actor]=rules.hasPending(trial,actor);
+ turn.seq++;r.revision++;r.heroSeq3303=Number(r.heroSeq3303||0)+1;
+ const authority={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};
+ trial.heroAuthority3303=next.heroAuthority3303=authority;
+ applyTurnAuthorityToGame3300(r);
+ if(!turn.pendingByHero[actor])autoCompleteSpentHero3300(r,actor);
+ if(!saveRoomState(rn,r.latestState)){
+  Object.assign(r,baseline);reject('The Rousing Verse choice could not be saved. Retry the same choice.');return;
+ }
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+ broadcastTurn3300(r,rn,{reason:'rousing-verse-choice'});broadcastHero3303(r,rn,{reason:'rousing-verse-choice'});
+ publish('MECHANICS_COMMAND_ACK',{result,turn:turnPublic3300(r)});
+ maybeRequestRoundResolution3300(r,rn,'rousing-verse-choice',actor);
+}
+
 const app=express();
 app.use(express.json({limit:'256kb'}));
 const noCacheHeaders=(res)=>{res.setHeader('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');res.setHeader('Pragma','no-cache');res.setHeader('Expires','0')};
@@ -10525,6 +10562,7 @@ wss.on('connection',ws=>{
     delete m.data[masterworksDowntimeCapability1061.field];
     delete m.data.game[healingSummons33627.restorationField1061];
     delete m.data.game[healingSummons33627.restorationReceipts1061];
+    healingSummons33627.preserveRousingVerse1061(null,m.data.game);
     masterworksDowntimeCapability1061.preserve(null,m.data.game);
     if(optIn&&!masterworksDowntimeCapability1061.activateFresh(m.data.game)){deny('Masterworks Downtime requires a fresh campaign.');return}
     if(optIn){
@@ -10718,9 +10756,16 @@ wss.on('connection',ws=>{
   if(m.type==='MECHANICS_COMMAND'&&restorationOps1061.has(m.data?.op)){
    restorationCommand1061(r,rn,ws,m.data);return;
   }
+  if(m.type==='MECHANICS_COMMAND'&&m.data?.op===healingSummons33627.rousingVerseReplyOp1061){
+   rousingVerseCommand1061(r,rn,ws,m.data);return;
+  }
   if(healingSummons33627.currentRestoration1061(gameFromRoom3300(r))&&restorationMutations1061.has(m.type)){
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Finish or cancel the pending Restoration choices first.'}});return;
+  }
+  if(healingSummons33627.currentRousingVerse1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
+   const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
+   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'The affected Hero must finish the pending Rousing Verse choice first.'}});return;
   }
   if(m.type==='BONE_END_STATUS_CHOICE1071'){answerBoneEnd1071(r,rn,ws,m.data||{});return;}
   if(m.type==='ENEMY_CHOICE_REQUEST1074'||m.type==='ENEMY_CHOICE_RESPONSE1074'){enemyChoiceCommand1074(r,rn,ws,m.type,m.data||{});return}
@@ -11108,7 +11153,7 @@ wss.on('connection',ws=>{
    const veteransResolve=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H001-018';
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
-   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012'].includes(cmd.cardId);
+   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H008-012'].includes(cmd.cardId);
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.isMoveCard(cmd.cardId);
    const moveChoice=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0];
@@ -11942,7 +11987,7 @@ wss.on('connection',ws=>{
      result=trial.campaign?.downtime?{error:'Cleansing requires an active adventure.'}:blightRules33624.cleanse(trial,hero);
      if(!result.error)result.patchChanged=true;
     }else{
-     const hpBefore=heroHpRead3303(trial,hero);result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,String(cmd.op||''),{stance:cmd.stance,stanceEncounter:cmd.stanceEncounter,key:cmd.key,kind:cmd.kind,tileKey:cmd.tileKey,cardUid:cmd.cardUid,trapId:id,...(worldrootSeed1061?{itemKey:cmd.itemKey,turnHero:t.turnHero}: {}),...(saintIcon1061?{itemKey:cmd.itemKey,targetHero:cmd.targetHero,turnHero:t.turnHero,commandId:id}: {}),...(worldTreeHeart1061?{itemKey:cmd.itemKey,cleanses:cmd.cleanses,turnHero:t.turnHero,commandId:id}:{})}));
+     const hpBefore=heroHpRead3303(trial,hero);result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,String(cmd.op||''),{stance:cmd.stance,stanceEncounter:cmd.stanceEncounter,key:cmd.key,kind:cmd.kind,tileKey:cmd.tileKey,cardUid:cmd.cardUid,trapId:id,blessedLinksCondition1061:cmd.blessedLinksCondition1061,...(worldrootSeed1061?{itemKey:cmd.itemKey,turnHero:t.turnHero}: {}),...(saintIcon1061?{itemKey:cmd.itemKey,targetHero:cmd.targetHero,turnHero:t.turnHero,commandId:id}: {}),...(worldTreeHeart1061?{itemKey:cmd.itemKey,cleanses:cmd.cleanses,turnHero:t.turnHero,commandId:id}:{})}));
      if(!result.error&&cmd.op==='REST'&&result.heal>0){const actual=heroHpRead3303(trial,hero)-hpBefore,heal=blightRules33624.reduceHealing(trial,hero,actual);if(heal!==actual){heroHpWrite3303(trial,hero,hpBefore+heal);result.heal=heal;result.patchChanged=true}}
     }
     if(!result.error)result=canonicalEnemyEntry1074(g,trial,hero,result);
@@ -12104,6 +12149,7 @@ wss.on('connection',ws=>{
     if(submitted&&typeof submitted==='object'&&submitted.game&&typeof submitted.game==='object'&&
        !(r.adventureStarted&&masterworksDowntimeCapability1061.enabled(gameFromRoom3300(r)))){
       const snap=JSON.parse(JSON.stringify(submitted));
+      healingSummons33627.preserveRousingVerse1061(r.adventureStarted?openingGame:null,snap.game);
       clearFreshScoutSeed1061(snap);
       goblinSignal1061.clearSeed(snap);searchTravelGold1061.clearSeed(snap);delete snap.game[scoutPatrol1061.field];
       delete snap.game[encounterEffects1070.beastRewardKey];

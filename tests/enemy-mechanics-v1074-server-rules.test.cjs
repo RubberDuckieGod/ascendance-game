@@ -34,6 +34,109 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+async function resolveDivineShieldAsWorker(game,worker,accept){
+ const vm=require('node:vm'),items=require('../audit/runtime-items.json'),heroes=require('../public/hero-reference-33628.js');
+ const enemy=one(game),body=id=>S.body(game,id),hp=id=>body(id).hp;
+ const armor=id=>heroes.get(id).armor+(items.equipment.find(item=>item.id===game.equipped[id]?.Armor)?.armor??0);
+ const target=id=>({id,name:id,...S.position(game,id)});
+ const replies=[],logs=[],hits=[];
+ const browser={g:game,G:()=>game,W,S,B:W.B,mpMode:'remote',enemyAttack:null,Tower:null,
+  Math:Object.create(Math,{random:{value:()=>0}}),
+  ascHealingSummonsRules33627:require('../public/healing-summons-rules-33627.js'),ascStatusRules33627:S,
+  mpConnected:()=>true,boundObjectiveRoom:()=>true,controlledHero:()=>worker,partyHeroes:()=>game.partyHeroes,
+  runtimeHeroState:body,heroHasEquipped:(id,item)=>Object.values(game.equipped[id]??{}).flat().includes(item),
+  heroDefeated:id=>hp(id)<=0,heroCurrentHp:hp,heroMaxHp:id=>S.maxHp(game,id),isRuntimeHero:id=>id==='Elara',
+  heroCanBeEnemyTarget:id=>S.canEnemyTarget(game,id),heroDisplayName:id=>id,heroPos:id=>S.position(game,id),
+  discardExtraCard(id,card){const unit=body(id);unit.discard.push(...unit.hand.splice(unit.hand.indexOf(card),1))},
+  healHeroBy(id,n){const unit=body(id),amount=S.recoveryAmount(unit,n,{capacity:S.maxHp(game,id)-hp(id),round:game.round,game,hero:id});unit.hp+=amount;return amount},
+  async resolvedHeroDamage(en,p,row,amount){
+   const before=hp(row.id),dealt=S.heroDamage(game,row.id,amount,{isAttack:true,meleeAttack:true,enemyRules1074:true});
+   hits.push({hero:row.id,amount,dealt});return {before,after:hp(row.id),dealt};
+  },
+  useConsumable(){},runtimeHeroAttackEnemy(){},findE(enemy){
+   const found=W.find(game,enemy),[x,y]=found.key.split(',').map(Number);
+   return {...found,x,y};
+  },
+  context:enemy=>W.context(game,enemy),num:n=>Number(n)||0,effAttack:enemy=>enemy.attack,
+  enemyAttackValue322:enemy=>enemy.attack,enemyArmorIgnore322:()=>0,heroArmorValue:armor,heroTarget:target,
+  distance:(x,y,a,b)=>Math.abs(x-a)+Math.abs(y-b),key:W.key,locationGrantsCover:()=>false,
+  hasCond:(unit,name)=>S.has(unit,name),suppressed:()=>false,options:()=>({}),unyieldingStandRedirect1061:()=>false,
+  knightsLongswordRedirect1061:()=>null,arcaneBarrierChoice1061:()=>null,settleShadowReactions(){},
+  sanctuaryReduce:(id,n)=>n,seraphineIntercession:(id,n)=>n,postDamageCounters1061:{},
+  sourceEffects(){},drain(){},lyraUncannyAfter1061(){},lavaVentAfterEnemyAttack(){},
+  log:line=>logs.push(line),confirm(message){replies.push(message);return accept},
+  setTimeout(callback,delay){if(delay===60)callback()},setInterval(){},
+  document:{readyState:'complete',documentElement:{dataset:{}},querySelector:()=>null}
+ };
+ browser.window=browser;
+ const source=relative=>fs.readFileSync(require.resolve(relative),'utf8');
+ const excerpt=(text,start,end)=>{
+  const a=text.indexOf(start),b=text.indexOf(end,a);
+  assert.ok(a>=0&&b>a);return text.slice(a,b);
+ };
+ vm.runInNewContext(source('../public/equipment-loot-parity-33612.js'),browser);
+ vm.runInNewContext(excerpt(source('../public/index.html'), 'function extraCardInHand(', 'async function extraEnemyEntryReactionWindow('),browser);
+ vm.runInNewContext(excerpt(source('../public/enemy-runtime-v1074.js'),'async function resolveAttack(en,target,meta={})','const unyieldingStandAbility1061='),browser);
+ W.activationStart(game,enemy);
+ await browser.resolveAttack(enemy,target('Elara'));
+ return {replies,logs,hits};
+}
+
+for(const {wearer,accept,reinforced,branch} of [
+ {wearer:'Lyra',accept:true,reinforced:true,branch:'paid recovery'},
+ {wearer:'Elara',accept:true,reinforced:true,branch:'paid recovery'},
+ {wearer:'Lyra',accept:false,reinforced:true,branch:'decline'},
+ {wearer:'Lyra',accept:true,reinforced:false,branch:'paid with damage'},
+])test(`EQ142 room resolver Divine Shield self-heal with ${wearer} wearing the Symbol (${branch})`,async t=>{
+ const hero='Elara',card={id:'H003-007',uid:'divine-shield-held',name:'Divine Shield',cost:1,speed:'Reaction'},
+  spare={...card,uid:'divine-shield-spare'};
+ const {a:worker,b:owner,name}=await room('E001',{peer:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Lyra',hero];g.lyra.x=2;
+  g.heroRuntimeStates={Elara:{hp:5,maxHp:10,actions:2,x:0,y:0,conditions:[],hand:[card,spare],deck:[],discard:[]}};
+  g.equipped.Elara={Armor:reinforced?'EQ083':null,Accessory:[]};g.inventory.Elara=[];
+  g.equipped[wearer].Accessory=['EQ142'];
+  const heroes=require('../public/hero-reference-33628.js');
+  enemy.attack=heroes.get(hero).armor+(reinforced?4:2);enemy.range=0;enemy.move=0;
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(at,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game;
+ const actor=S.body(game,hero),priorActions=actor.actions;
+ const view=board=>({hp:S.body(board,hero).hp,hand:S.body(board,hero).hand.map(c=>c.uid),discard:S.body(board,hero).discard.map(c=>c.uid),
+  protection:S.body(board,hero).equipmentLoot33612?.steadfastPrayerRound??null,
+  use:S.body(board,wearer).equipmentLoot33612?.['eq142:round']??null,
+  reinforced:S.body(board,hero).armorDefense1061?.rounds.EQ083??null});
+ game.phase='Enemy Phase';
+ const baseline=view(game),workerResult=await resolveDivineShieldAsWorker(game,worker.hero,accept),after=view(game);
+ assert.equal(workerResult.replies.length,1);assert.match(workerResult.replies[0],/Play Divine Shield for 1 Action/);
+ assert.equal(actor.actions,priorActions-(accept?1:0));
+ const restored=accept&&reinforced,dealt=accept?(reinforced?0:1):3;
+ assert.deepEqual(workerResult.hits,[{hero,amount:accept?1:3,dealt}]);
+ assert.equal(after.hp,baseline.hp-dealt+Number(restored));
+ assert.deepEqual(after.hand,accept?[spare.uid]:[card.uid,spare.uid]);
+ assert.deepEqual(after.discard,accept?[card.uid]:[]);
+ assert.equal(after.reinforced,restored?job.round:null);
+ Object.assign(game,{round:job.round+1,phase:'Hero Phase'});
+ const send=client=>client.wait(client.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ assert.match((await send(owner)).data.reason,/Resolution token is no longer valid/);
+ const done=await send(worker);assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const peer=view((await owner.canonical()).data.game),saved=view(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game);
+ t.diagnostic(JSON.stringify({worker:worker.hero,owner:hero,baseline,after,peer,saved,...workerResult}));
+ assert.deepEqual(peer,saved);
+ assert.deepEqual(peer,after);
+ assert.equal(after.protection,null);assert.equal(after.use,null);
+ const credential=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(owner.ws,'close');owner.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),after);
+});
+
 for(const [enemyId,ability] of [['E021','E021.SavagePounce'],['E024','E024.BoarCharge']])test(
  `H006-018 authenticates the ${ability} owner, two-step attack and exact Stand Firm copy`,async t=>{
  const card={id:'H006-018',uid:'H006-018-0',name:'Stand Firm',cost:0,speed:'Reaction'},other={...card,uid:'H006-018-1'};
@@ -11047,6 +11150,57 @@ test('damage and Hero receipt replay guards survive an actual room-server proces
  const combatReplay=await resumed.rpc('COMBAT_COMMAND','',{id:hitResult.ack.data.id,changes:hitResult.changes,enemyEvents1074:[hitResult.event]});assert.equal(combatReplay.data.duplicate,true);
  const heroReplay=await resumed.rpc('HERO_COMMAND','',{...heroData,id:heroAck.data.id});assert.equal(heroReplay.data.duplicate,true);
  const now=(await resumed.canonical()).data.game;assert.equal(now.lyra.hp,expected.lyra.hp);assert.equal(one(now).hp,one(expected).hp);assert.deepEqual(one(now).enemyState1074,one(expected).enemyState1074);
+});
+
+test('EQ089 Blessed Links removes only the selected additional Condition on paid and explicit free Rest',{timeout:20000},async()=>{
+ const quietRoad=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN030');
+ assert.ok(quietRoad);
+ const setup=game=>{
+  Object.assign(game.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[]});
+  game.equipped.Lyra.Armor='EQ089';
+  game.encDeck=[structuredClone(quietRoad)];
+ };
+ const conditions=['Bleeding','Poisoned','Burning'];
+ const saved=(client,game)=>{
+  const persisted=JSON.parse(fs.readFileSync(path.join(dir,client.room+'.json'),'utf8')).state.game;
+  assert.deepEqual(persisted.lyra.conditions,game.lyra.conditions);
+  assert.equal(persisted.lyra.hp,game.lyra.hp);
+  assert.equal(persisted.lyra.actions,game.lyra.actions);
+ };
+ const {a:lyra,b:aldric}=await room('E001',{setup(game){setup(game);game.lyra.conditions=conditions.slice();game.lyra.hp=8}});
+ const paidBegin=(await aldric.canonical()).data.game;
+ assert.deepEqual(paidBegin.lyra.conditions,conditions);
+ const rejected=await lyra.rpc('MECHANICS_COMMAND','REST',{blessedLinksCondition1061:'Bleeding'});
+ assert.equal(rejected.type,'MECHANICS_COMMAND_REJECTED',rejected.data.reason);
+ assert.match(rejected.data.reason,/choose one eligible harmful condition/i);
+ assert.deepEqual((await aldric.canonical()).data.game.lyra,paidBegin.lyra);
+ const paidCommand={id:'EQ089-paid-rest',blessedLinksCondition1061:'Poisoned'};
+ const paid=await lyra.rpc('MECHANICS_COMMAND','REST',paidCommand);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual(paid.data.result,{heal:Math.min(3,S.maxHp(paidBegin,'Lyra')-paidBegin.lyra.hp),draw:0,cost:2,rations:false,
+  blessedLinksCondition1061:'Poisoned'});
+ assert.equal((await lyra.rpc('MECHANICS_COMMAND','REST',paidCommand)).data.duplicate,true);
+ const afterPaid=(await aldric.canonical()).data.game;
+ assert.deepEqual(afterPaid.lyra.conditions,['Burning']);
+ assert.equal(afterPaid.lyra.actions,paidBegin.lyra.actions-2);
+ saved(lyra,afterPaid);
+
+ const {a:traveler,b:observer}=await room('E001',{setup(game){setup(game);game.lyra.conditions=conditions.slice();game.lyra.hp=3}});
+ const freeBegin=(await observer.canonical()).data.game;
+ const draw=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Search Card',origin:{x:0,y:0,hero:'Lyra'},fixedSeverity:3});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.id,'EN030');
+ const freeCommand={id:'EQ089-quiet-road-rest',encounterSerial33621:draw.data.result.pending.encounterSerial33621,
+  encounterChoices1070:{rest:'Lyra','blessed-links-Lyra':'Burning'}};
+ const free=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',freeCommand);
+ assert.equal(free.type,'EXPLORATION_COMMAND_ACK',free.data.reason);
+ assert.equal((await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',freeCommand)).data.duplicate,true);
+ const afterFree=(await observer.canonical()).data.game;
+ assert.deepEqual(afterFree.lyra.conditions,['Poisoned']);
+ assert.equal(afterFree.lyra.hp,freeBegin.lyra.hp+3);
+ assert.equal(afterFree.lyra.actions,freeBegin.lyra.actions);
+ assert.equal(afterFree.encDiscard.filter(card=>card.id==='EN030').length,1);
+ saved(traveler,afterFree);
 });
 
 test('LT141 room applies co-located Chalice to paid and explicit free Rest with one durable recovery each',{timeout:20000},async()=>{
