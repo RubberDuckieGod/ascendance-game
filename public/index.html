@@ -11706,9 +11706,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const roomSearchStats=['SD044','SD047','SD049','SD051'].includes(searchId)&&heroActionCount(searchingHero)===0;
    const ack=await sendCommand('SEARCH_RESOLVE',roomSearchStats?{canonicalSearchStats1061:true}:{},true);if(!ack||ack.rejected)return false;
    if(applyManifestSearch1061(ack))return true;
-   if(ack.result?.beaconInstructions1061){
+   if(ack.result?.beaconInstructions1061||Object.hasOwn(ack.result||{},'beaconInstructionsDraw1061')){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
     if(ack.exploration)apply(ack.exploration,'beacon-instructions');
+    if(ack.result.beaconInstructionsDraw1061)log(`Beacon Instructions: ${heroDisplayName(searchingHero)} draws 1 Hero card.`);
     render();return true;
    }
    if(ack.result?.lostMerchant1061){

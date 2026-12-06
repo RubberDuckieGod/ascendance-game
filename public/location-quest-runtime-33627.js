@@ -271,7 +271,9 @@ function install(){
  };
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(m){const out=receive.apply(this,arguments);if(m?.room===mpRoom){const meta=m.data?.locationQuest33627;if(meta?.quest==='Q003'&&g?.campaign?.currentQuest==='Q003'){g.campaign.q003??={};for(const field of ['vaultKeyClaimed3304','armoryOpened3304','vaultKeyReceipt33627','armoryReward33627'])if(Object.prototype.hasOwnProperty.call(meta,field))g.campaign.q003[field]=JSON.parse(JSON.stringify(meta[field]))}if(['STATE','ROOM_STATE','RESOURCE_STATE','COMBAT_STATE','MECHANICS_COMMAND_ACK','ADVENTURE_RESUME'].includes(m.type))renderStatus()}return out};
- window.ascLocationQuest33627={rules:R,openArmory,lightBeacon,renderBeacon,defeated,render:renderStatus,pending:()=>pending};capture();renderStatus();
+ window.ascLocationQuest33627={rules:R,openArmory,lightBeacon,renderBeacon,defeated,render:renderStatus,pending:()=>pending};
+ capture();renderStatus();
+ if(typeof g!=='undefined'&&g?.campaign?.currentQuest==='Q003')renderBeacon();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
 })();
