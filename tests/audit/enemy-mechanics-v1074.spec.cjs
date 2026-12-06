@@ -8154,7 +8154,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Hold the Lin
    await buy.click();
   }else{
    const choice=worker.getByRole('dialog',{name:'Hold the Line',exact:true});
-   await expect(choice).toContainText('Goblin Raider’s Attack from Lyra Nightshade to Aldric');
+   await expect(choice).toContainText('Goblin Raider’s Attack from Lyra Nightshade to Sir Aldric');
    await choice.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true}).click();
   }
   await worker.locator('#reactionOverlay').getByRole('button',{name:'Decline',exact:true}).click({timeout:12000});
