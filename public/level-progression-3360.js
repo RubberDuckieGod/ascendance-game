@@ -482,6 +482,7 @@ function installActionTracking(){
   window[name]=function(){/* LV3360_TRACK */
    const game=g,h=controlledHero(),before=heroActionCount(h),origin=pos(h);
    const localKael=h==='Kael'&&!worldAuthority3360();
+   if(localKael&&name==='search')return old.apply(this,arguments);
    const token=localKael?window.ascStatusRules33627?.activationToken(game,h):null;
    const record=()=>{
     if(g!==game||token&&window.ascStatusRules33627.activationToken(g,h)!==token)return;

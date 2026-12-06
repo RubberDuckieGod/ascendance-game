@@ -4,6 +4,7 @@ const {test}=require('node:test');
 const Attack=require('../public/enemy-hero-attack-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const Sequence=require('../public/kael-perfect-sequence-1061.js');
+const W=require('../public/enemy-world-v1074.js');
 
 function arena(){
  const enemy={id:'E018',roomEnemyId3301:'bodyguard',name:'Goblin Bodyguard',hp:40,armor:3,conditions:[]};
@@ -65,8 +66,37 @@ test('Kael Perfect Sequence requires distinct actions, the same active turn, a l
  assert.equal(Sequence.used(g),true);
 });
 
+test('Kael records resolved solo Actions once and discards the prior activation’s types',()=>{
+ const {g}=arena(),progression=g.campaign.levelRuntime3360.hero.Kael;
+ delete g.roomAuthority3300;
+ delete progression.round.actionTypes;
+ assert.equal(Sequence.recordLocal(g,'Kael','Attack'),true);
+ assert.equal(Sequence.recordLocal(g,'Kael','Attack'),false);
+ assert.equal(Sequence.recordLocal(g,'Kael','Move'),true);
+ assert.deepEqual(Sequence.types(g),['Attack','Move']);
+ g.heroAbilityRuntime3362={counters:{'turn:Kael':2}};
+ assert.deepEqual(Sequence.types(g),[]);
+ assert.equal(Sequence.recordLocal(g,'Kael','Search'),true);
+ assert.deepEqual(Sequence.types(g),['Search']);
+ assert.match(Sequence.offer(g,'Kael').error,/two other different Actions/);
+});
+
+test('A legal solo Perfect Sequence Attack can finish at 0 Actions before the round advances',()=>{
+ const {g,request}=arena();
+ assert.equal(Sequence.pendingSoloAttack(g,'Kael'),true);
+ assert.equal(Sequence.pendingSoloAttack(g,'Aldric'),false);
+ g.passedHeroes32521={Kael:true};
+ assert.equal(Sequence.pendingSoloAttack(g,'Kael'),false);
+ g.passedHeroes32521.Kael=false;
+ g[Attack.explosiveCrossbowField]={[request.copy]:true};
+ assert.equal(Sequence.pendingSoloAttack(g,'Kael'),false);
+ delete g[Attack.explosiveCrossbowField];
+ assert.equal(Sequence.resolve(g,'Kael',request,{commandId:'last-action-repeat'}).cost,0);
+ assert.equal(Sequence.pendingSoloAttack(g,'Kael'),false);
+});
+
 test('EQ114 Perfect Sequence uses its exact crossbow at one remaining Attack and leaves a capped use untouched',()=>{
- const W=require('../public/enemy-world-v1074.js'),{g,enemy}=arena(),hero='Kael';
+ const {g,enemy}=arena(),hero='Kael';
  g.equipped.Kael.Weapon='EQ114';
  g.equippedInstances1061.Kael.Weapon.id='EQ114';
  g.tiles['1,0'].enemies.push(g.tiles['2,0'].enemies.pop());
@@ -87,3 +117,39 @@ test('EQ114 Perfect Sequence uses its exact crossbow at one remaining Attack and
  assert.deepEqual(g,before);
  assert.equal(Sequence.used(g),false);
 });
+
+for(const weaponId of ['EQ054','EQ114'])for(const openingSurvives of [false,true])test(
+ `LT147 ${weaponId} Perfect Sequence ${openingSurvives?'keeps the previous Ember receipt':'adds one separate damage after the first qualifying repeat'}`,()=>{
+  const {g,enemy}=arena(),hero='Kael',heavy=weaponId==='EQ054';
+  const opening={id:'E001',roomEnemyId3301:'sequence-opening',name:'Opening Raider',hp:openingSurvives?30:1,conditions:[]};
+  g.tiles['1,0'].enemies.push(opening);
+  g.equipped.Kael.Weapon=weaponId;
+  g.equippedInstances1061.Kael.Weapon.id=weaponId;
+  g.inventory={Kael:[{id:'LT147',kind:'loot',qty:1}]};
+  const first=W.damageEnemy(g,opening,7,{attackerId:hero,attackerKind:'hero',eventId:'opening-strike',isAttack:true,weaponAttack:true,weaponId,ranged:true});
+  const earlierMark=g[W.dragonfireField]?.[hero];
+  assert.equal(first.defeated,!openingSurvives);
+  assert.equal(earlierMark?.eventId,openingSurvives?'opening-strike':undefined);
+  if(heavy){
+   assert.equal(Attack.crossbowUnloaded(g,hero),true);
+   delete g[Attack.explosiveCrossbowField][weaponId+':copy:sequence-bow'];
+  }else{
+   g.tiles['2,0'].enemies=[];
+   g.tiles['1,0'].enemies.push(enemy);
+  }
+  const openingHp=opening.hp,messages=[];
+  const result=Sequence.resolve(g,hero,{targetId:'bodyguard',copy:weaponId+':copy:sequence-bow'},
+   {commandId:'free-repeat',log:message=>messages.push(message)});
+  assert.equal(result.error,undefined);
+  assert.equal(result.cost,0);
+  const receipt=result.perfectSequence,mark=g[W.dragonfireField]?.[hero];
+  assert.equal(receipt.damage,heavy?7:4);
+  assert.equal(enemy.hp,40-receipt.damage-Number(!openingSurvives));
+  assert.equal(opening.hp,openingHp);
+  assert.equal(mark.eventId,openingSurvives?'opening-strike':'free-repeat');
+  assert.deepEqual(receipt.dragonfire,openingSurvives?undefined:mark);
+  assert.equal(messages.some(message=>message.includes('1 additional damage to Goblin Bodyguard')),!openingSurvives);
+  assert.equal(g.heroRuntimeStates.Kael.actions,0);
+  assert.equal(Attack.crossbowUnloaded(g,hero),heavy);
+  assert.equal(W.wargHunterAttackBlocked(g,hero),!heavy);
+ });

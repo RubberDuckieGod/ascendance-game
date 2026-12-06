@@ -4441,6 +4441,7 @@ function attack(){
  }
  globalThis.equipmentBasicAttackAfter33612?.(hero,en,dead,q);
  globalThis.heroCardBasicAttackAfter33611?.(hero,en,dead,q);
+ if(hero==='Kael'&&!globalThis.ascRoomTurn33618?.online())globalThis.ascKaelPerfectSequence1061?.recordLocal(g,hero,'Attack');
  checkQ003Objective();render();mpScheduleState();
 }
 function cardDestinations(){return neighbors(g.hero.x,g.hero.y).filter(n=>g.tiles[key(n.x,n.y)])}
@@ -6525,7 +6526,8 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
     const lobby=document.getElementById('gameLobby');
     if(lobby&&!lobby.classList.contains('hidden'))return false;
     const living=partyHeroes().filter(h=>!heroDefeated(h));
-    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
+    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&
+      !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
     // One automatic resolution maximum for a given round. This prevents startup or sync loops.
     if(g.autoRoundResolvedRound32510===g.round)return false;
     if(mpConnected()&&mpMode==='remote'&&mpRole!==partyHeroes()[0])return false;
@@ -8545,7 +8547,10 @@ if(typeof addHeroCondition==='function'){
  function ready(){
    if(!g||g.phase!=='Hero Phase'||busy()||!authority())return false;ensure();
    const live=partyHeroes().filter(h=>!heroDefeated(h));
-   return !!live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length)));
+   return !!live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??
+    (!(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&
+     (g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&
+      !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h))));
  }
  function reconcile(){
    if(!ready()||resolvingRound===g.round||g.autoRoundResolving3259)return;
@@ -10938,6 +10943,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(mpRole==='Aldric'&&g.phase==='Hero Phase'&&window.ascBattlefieldSupport1071.holdLineArmor(g,mpRole)>0&&
        enemyEvents1074.some(event=>event.attack?.attackerId===mpRole||event.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'hold-line-attack-payment');
+     else if(mpRole==='Kael'&&Number(g.xp?.Kael)>=11900&&g.phase==='Hero Phase'&&enemyEvents1074.some(({attack})=>
+       attack?.attackerId===mpRole&&attack.isAttack===true&&!attack.grant&&!attack.equipmentRider1061))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'perfect-sequence-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
@@ -11988,7 +11996,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch?.card)==='SD081'&&pSearch.roomAuthority3305&&!remote()){
     log('Reconnect before resolving Village Scout.');return false;
    }
-   if(!(remote()&&pSearch?.roomAuthority3305))return resolveSearchBefore.apply(this,arguments);
+   if(!(remote()&&pSearch?.roomAuthority3305)){
+    const search=pSearch;
+    const result=await resolveSearchBefore.apply(this,arguments);
+    if(search?.hero==='Kael'&&!search.free&&!pSearch&&result!==false&&!remote())
+     window.ascKaelPerfectSequence1061?.recordLocal(g,'Kael','Search');
+    return result;
+   }
    if(cardKey(pSearch.card)==='SD004')return resolveOldSupplyCrate();
    if(cardKey(pSearch.card)==='SD001')return resolveHiddenCache();
    const searchId=cardKey(pSearch.card);

@@ -5143,7 +5143,10 @@ test('A Heavy Crossbow Counter Strike saves its exact copy unloaded only through
  assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
 });
 
-for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-Hunter Crossbow']])test(`Kael’s Perfect Sequence authenticates Attack, Move and Search before the 0 Action ${label} repeat`,async()=>{
+for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-Hunter Crossbow']])
+ for(const opening of ['none','lethal','spent'])test(opening==='none'?
+ `Kael’s Perfect Sequence authenticates Attack, Move and Search before the 0 Action ${label} repeat`:
+ `LT147 Kael’s Perfect Sequence ${label} ${opening==='lethal'?'adds the separate Ember hit after a lethal opener':'keeps an Ember spent by the real opening Attack'}`,async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js'),Sequence=require('../public/kael-perfect-sequence-1061.js');
  const hero='Kael',name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
  const heavy=weaponId==='EQ054',actions=heavy?4:3,instanceId='sequence-auth-equipped';
@@ -5152,9 +5155,16 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   game.xp[hero]=11900;game.levels[hero]=15;
   game.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions,conditions:[],deck:[],hand:[],discard:[]}};
-  game.equipped[hero]={Weapon:weaponId,Accessory:[]};game.inventory[hero]=[];
+  game.equipped[hero]={Weapon:weaponId,Accessory:[]};
+  game.inventory[hero]=opening==='none'?[]:[{id:'LT147',key:'loot:LT147',kind:'loot',qty:1}];
   game.equippedInstances1061={[hero]:{Weapon:{id:weaponId,instanceId}}};
   game.tiles['0,0'].enemies=[];game.tiles['2,0'].enemies=[enemy];
+  if(opening!=='none'){
+   const opener={...copy(C.byId.E001),id:'E001',roomEnemyId3301:'sequence-opener',enemyUid1074:'sequence-opener',
+    hp:opening==='lethal'?1:30,max:30,armor:0,conditions:[],enemyState1074:{}};
+   game.tiles['0,0'].edges.N=1;
+   game.tiles['0,-1']={...copy(game.tiles['0,0']),edges:{S:1},enemies:[opener]};
+  }
   Object.assign(game.tiles['1,0'],{id:'L007',searchLimit:1,searchCount:0});
   Object.assign(game.tiles['2,0'],{id:'L001'});
   game.searchDeck=[{id:'SD001',name:'Hidden Cache',category:'Discovery',elig:['Any'],text:'Draw 1 Loot card.'}];
@@ -5166,18 +5176,23 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  const a=await connect(name,hero),b=await connect(name,'Aldric');
  for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
  const before=(await a.canonical()).data.game;
- const targetId=one(before).roomEnemyId3301;
+ const targetId=before.tiles['2,0'].enemies[0].roomEnemyId3301;
  const request={id:'PERFECT-SEQUENCE-SAVED',targetId,copy:weaponId+':copy:'+instanceId};
  const use=(client=a,command=request)=>client.rpc('MECHANICS_COMMAND',Sequence.op,command);
  assert.match((await use()).data.reason,/two other different Actions/);
  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'completed-basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
  const frame={eventId:'sequence-original-strike',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,
   weaponId,ranged:true,melee:false,damageType:'Physical'};
- const incoming=7;
- const original=await a.rpc('COMBAT_COMMAND','',{changes:[{enemyId:targetId,hpDelta:-incoming}],
-  enemyEvents1074:[{enemyId:targetId,incoming,attack:frame,beforeState:{},afterDamage:incoming}]});
+ const openerId=before.tiles['0,-1']?.enemies[0]?.roomEnemyId3301??targetId;
+ const originalFrame=opening==='spent'?{...frame,dragonfireEmber1061:true}:frame;
+ const packet=damagePacket(before,7,originalFrame,openerId);
+ const original=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
  assert.equal(original.type,'COMBAT_COMMAND_ACK',original.data.reason);
- assert.deepEqual(Sequence.types((await a.canonical()).data.game,true),['Attack']);
+ const afterOriginal=(await a.canonical()).data.game,earlierMark=afterOriginal[W.dragonfireField]?.[hero];
+ assert.deepEqual(Sequence.types(afterOriginal,true),['Attack']);
+ assert.equal(earlierMark?.eventId,opening==='spent'?frame.eventId:undefined);
+ if(opening==='lethal')assert.equal(W.find(afterOriginal,openerId,false),null);
+ if(opening==='spent')assert.equal(W.find(afterOriginal,openerId,false).en.hp,22);
  if(heavy)assert.equal((await a.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061')).type,'MECHANICS_COMMAND_ACK');
  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
  const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[
@@ -5198,7 +5213,9 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  try{assert.match((await use()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocked)}
  const rolledBack=(await b.canonical()).data.game;
  assert.equal(Sequence.used(rolledBack),false);
- assert.equal(one(rolledBack).hp,33);
+ const beforeRepeat=opening==='none'?33:40;
+ assert.equal(W.find(rolledBack,targetId,false).en.hp,beforeRepeat);
+ assert.deepEqual(rolledBack[W.dragonfireField]?.[hero],earlierMark);
  assert.equal(Attack.crossbowUnloaded(rolledBack,hero),false);
  const reply=await use();
  assert.equal(reply.type,'MECHANICS_COMMAND_ACK',reply.data.reason);
@@ -5207,8 +5224,12 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  const settled=(await b.canonical()).data.game;
  assert.equal(Attack.crossbowUnloaded(settled,hero),heavy);
  assert.equal(settled.heroRuntimeStates[hero].actions,0);
- assert.equal(one(settled).hp,33-reply.data.result.perfectSequence.damage);
- assert.deepEqual(Sequence.receipt(settled),reply.data.result.perfectSequence);
+ const receipt=reply.data.result.perfectSequence,mark=settled[W.dragonfireField]?.[hero];
+ assert.equal(receipt.damage,heavy?7:4);
+ assert.equal(W.find(settled,targetId,false).en.hp,beforeRepeat-receipt.damage-Number(opening==='lethal'));
+ assert.equal(mark?.eventId,opening==='lethal'?request.id:earlierMark?.eventId);
+ assert.deepEqual(receipt.dragonfire,opening==='lethal'?mark:undefined);
+ assert.deepEqual(Sequence.receipt(settled),receipt);
  assert.equal((await use()).data.duplicate,true);
  const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
  const ended=once(a.ws,'close');a.ws.terminate();await ended;
@@ -5216,7 +5237,8 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  for(const game of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
   assert.deepEqual(Sequence.receipt(game),Sequence.receipt(settled));
-  assert.equal(one(game).hp,one(settled).hp);
+  assert.equal(W.find(game,targetId,false).en.hp,receipt.hpAfter);
+  assert.deepEqual(game[W.dragonfireField]?.[hero],mark);
   assert.equal(Attack.crossbowUnloaded(game,hero),heavy);
   if(!heavy){
    assert.equal(game.enemyRules1074.receipts.wargHunter1061[hero].attacks.length,2);

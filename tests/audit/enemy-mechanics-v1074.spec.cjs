@@ -2367,6 +2367,86 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Kael’s Perfect S
  }finally{await room.close()}
 });
 
+const kaelSequenceCases=[false,true].flatMap(multi=>['EQ054','EQ114'].flatMap(weapon=>[false,true].map(spent=>({multi,weapon,spent}))));
+kaelSequenceCases.push({multi:false,weapon:'EQ114',spent:false,sole:true});
+for(const {multi,weapon,spent,sole=false} of kaelSequenceCases)test(sole?
+ 'LT147 Sole Hero EQ114 Perfect Sequence remains available after the last Action':
+ `LT147 ${multi?'Room':'Solo'} ${weapon} Perfect Sequence ${spent?'keeps the opener’s Ember receipt':'adds Ember after genuine Attack, Move and Search'}`,async({browser},info)=>{
+ const heavy=weapon==='EQ054',round=3,actions=heavy?4:3,instanceId='native-kael-crossbow';
+ const room=await setup(browser,{party:sole?['Kael']:['Kael','Aldric'],round,turnActions:{Kael:actions},heroLevels:{Kael:15},heroXp:{Kael:11900},
+  heroes:{Aldric:{key:'-2,0'}},questState:{levelRuntime3360:{quest:'Q003',round,hero:{Kael:{used:{},round:{},buff:{}}}}},
+  equipped:{Kael:{Weapon:weapon}},equippedInstances:{Kael:{Weapon:{id:weapon,instanceId}}},emberOwner:'Kael',searchCard:'SD002',
+  tiles:{'0,0':{id:'L001',edges:{W:1,E:1,N:1}},'0,-1':{id:'L001',name:'Opening Road',edges:{S:1}},
+   '1,0':{id:'L001',name:'Cleared Search Road',searchLimit:1,searchCount:0},'2,0':{id:'L001',name:'Repeat Road'}},
+  enemies:[{id:'E001',key:'0,-1',patch:{name:'Opening Raider',hp:spent?30:1,max:30,armor:0}},
+   {id:'E018',key:'2,0',patch:{name:'Repeat Bodyguard',hp:40,max:40,armor:3}}]},multi);
+ const [owner]=room.pages,ability=owner.locator('#heroAbilities3360 [data-lv3360="15"]');
+ const read=page=>page.evaluate(()=>({hp:g.tiles['2,0'].enemies[0]?.hp,opening:g.tiles['0,-1'].enemies[0]?.hp??0,
+  actions:heroActionCount('Kael'),key:ascEnemyWorld1074.key(heroPos('Kael')),gold:g.gold,
+  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Kael'),mark:g.dragonfireEmber1061?.Kael??null,
+  shots:g.enemyRules1074?.receipts?.wargHunter1061?.Kael?.attacks?.length??0,receipt:g.kaelPerfectSequence1061??null}));
+ const history=()=>owner.evaluate(hosted=>hosted?ascRoomTurn33618.state()?.kaelSequenceActions1061||[]:
+  ascKaelPerfectSequence1061.types(g),multi);
+ const expectHistory=types=>expect.poll(history).toEqual(types);
+ try{
+  expect(await owner.evaluate(()=>ascRoomTurn33618.online())).toBe(multi);
+  let desired='Opening Raider';
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const label=dialog.message().includes('repeat which Action')?'Attack':desired;
+   const line=dialog.message().split('\n').find(row=>row.includes(label)&&/^\s*\d+[.)]/.test(row));
+   return line?dialog.accept(line.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+  });
+  expect(await history()).toEqual([]);
+  expect(await read(owner)).toMatchObject({actions,opening:spent?30:1,hp:40,key:'0,0',unloaded:false,mark:null,shots:0,receipt:null});
+  await expect(owner.locator('#attack')).toBeEnabled();
+  await owner.locator('#attack').evaluate(button=>button.click());
+  await expectHistory(['Attack']);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:actions-1,unloaded:heavy});
+  const opened=await read(owner);
+  if(spent){expect(opened.opening).toBeGreaterThan(0);expect(opened.opening).toBeLessThan(30);expect(opened.mark).toBeTruthy()}
+  else expect(opened).toMatchObject({opening:0,mark:null});
+  if(heavy){
+   await owner.getByRole('button',{name:'Reload Heavy Crossbow · 1 Action',exact:true}).click();
+   await expect.poll(()=>read(owner)).toMatchObject({actions:2,unloaded:false});
+   await expectHistory(['Attack']);
+  }
+  await owner.locator('.tile[data-key="1,0"] .tname').click();
+  await expectHistory(['Attack','Move']);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:1,key:'1,0'});
+  const beforeSearch=await read(owner);
+  await owner.locator('#search').click();
+  await owner.locator('#resolveSearch').click();
+  await expectHistory(['Attack','Move','Search']);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:0,key:'1,0',gold:beforeSearch.gold+15});
+  if(sole){
+   await owner.waitForTimeout(300);
+   expect(await owner.evaluate(()=>({round:g.round,phase:g.phase,heroes:partyHeroes(),actions:heroActionCount('Kael')})))
+    .toEqual({round,phase:'Hero Phase',heroes:['Kael'],actions:0});
+  }
+  const quote=await owner.evaluate(()=>{
+   const trial=structuredClone(g),enemy=trial.tiles['2,0'].enemies[0];
+   return ascEnemyHeroAttack1074.resolve(trial,'Kael',{key:'2,0'},{primaryWeaponOnly:true,enemy});
+  });
+  const armor=heavy?0:2,damage=Math.max(1,quote.attackValue-armor);
+  desired='Repeat Bodyguard';
+  await expect(ability).toBeEnabled();
+  await ability.evaluate(button=>button.click());
+  const hp=40-damage-Number(!spent),copy=weapon+':copy:'+instanceId;
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({hp,...(sole?{}:{actions:0}),opening:opened.opening,unloaded:heavy,
+   shots:heavy?0:2,receipt:{weaponId:weapon,copy,armor,damage,hpBefore:40,hpAfter:hp}});
+  const after=await read(owner);
+  if(spent){expect(after.mark).toEqual(opened.mark);expect(after.receipt.dragonfire).toBeUndefined()}
+  else{expect(after.mark.eventId).toBe(after.receipt.commandId);expect(after.receipt.dragonfire).toEqual(after.mark)}
+  if(!sole){
+   await reload(room,0,{claimTurn:false});
+   expect(await read(owner)).toEqual(after);
+  }
+  await info.attach('kael-sequence-ember',{body:JSON.stringify({opened,beforeSearch,quote,after},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])for(const ember of [false,true])test(ember?
  `LT147 ${multi?'Room':'Solo'} Perfect Riposte adds a separate hit with the loaded Heavy Crossbow`:
  `${multi?'Room':'Solo'}: Lucien’s Perfect Riposte automatically fires and unloads his Heavy Crossbow`,async({browser},info)=>{
