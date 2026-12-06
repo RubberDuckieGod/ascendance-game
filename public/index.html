@@ -1889,15 +1889,19 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
  const options=getOptions();
  if(options.length<=1)return options[0]??null;
  if(!window.ascGameChoice||pendingAttackTargetChoice)return null;
- const game=g,round=g.round,room=mpMode==='remote'&&mpRoom,turn=window.ascRoomTurn33618?.state();
- const actions=heroActionCount(hero);
+ const game=g,round=g.round,mode=mpMode,room=mode==='remote'&&mpRoom,turn=window.ascRoomTurn33618?.state();
+ const world=window.ascEnemyWorld1074,scope=world?.scope(g),socket=mpSocket;
+ const {x:originX,y:originY}=heroPos(hero),weapon=g.equipped?.[hero]?.Weapon,actions=heroActionCount(hero);
  if(room&&(!mpJoinReady||turn?.turnHero!==hero))return null;
  const controller=new AbortController();
  const isCurrent=()=>{
-  const currentTurn=window.ascRoomTurn33618?.state();
-  return g===game&&g.round===round&&g.phase==='Hero Phase'&&controlledHero()===hero&&
-   !g.passedHeroes32521?.[hero]&&!busy()&&heroActionCount(hero)===actions&&
-   (!room||mpRoom===room&&mpJoinReady&&currentTurn?.turnHero===hero&&currentTurn?.activationSeq===turn.activationSeq);
+  if(!g||mpMode!==mode||g.round!==round||g.phase!=='Hero Phase'||controlledHero()!==hero||
+     g.passedHeroes32521?.[hero]||busy()||heroActionCount(hero)!==actions)return false;
+  if(!room)return g===game;
+  const currentTurn=window.ascRoomTurn33618?.state(),position=heroPos(hero);
+  return mpRoom===room&&mpSocket===socket&&mpJoinReady&&world?.scope(g)===scope&&
+   !currentTurn?.resolving&&currentTurn?.turnHero===hero&&currentTurn?.activationSeq===turn.activationSeq&&
+   position.x===originX&&position.y===originY&&g.equipped?.[hero]?.Weapon===weapon;
  };
  const pending={controller,isCurrent};
  pendingAttackTargetChoice=pending;
@@ -1909,7 +1913,8 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
   });
   if(selected===null||!isCurrent())return null;
   const enemy=options[Number(selected)]?.en;
-  return getOptions().find(target=>target.en===enemy)??null;
+  const identity=room&&(enemy?.roomEnemyId3301||enemy?.enemyUid1074);
+  return getOptions().find(({en})=>identity?(en.roomEnemyId3301||en.enemyUid1074)===identity:en===enemy)??null;
  }finally{if(pendingAttackTargetChoice===pending)pendingAttackTargetChoice=null}
 }
 async function resolveAttackFollowUp1061(hero,resolve,card,target){

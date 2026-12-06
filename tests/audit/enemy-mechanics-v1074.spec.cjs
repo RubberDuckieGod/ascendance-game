@@ -2159,7 +2159,14 @@ test(`EQ011 named Cleave after a ${multi?'room':card?'solo Precision Bolt':'solo
     .getByRole('button',{name:`${name} — Enemy rules road 0`,exact:true}).click();
   }else{
    await owner.locator('#attack').click();
-   await owner.getByRole('dialog',{name:'Choose attack target',exact:true}).getByRole('button',{name,exact:true}).click();
+   const target=owner.getByRole('dialog',{name:'Choose attack target',exact:true}).getByRole('button',{name,exact:true});
+   if(peer&&name==='Cleave Second Raider'){
+    await expect(target).toBeVisible();
+    await owner.evaluate(()=>{window.cleaveTargetGameFixture=g;});
+    await canonical(owner);
+    await owner.waitForFunction(()=>g!==window.cleaveTargetGameFixture);
+   }
+   await target.click();
   }
   await expect(cleave.getByRole('button',{name:'Cleave Visible Raider',exact:true})).toBeEnabled();
   for(const illegal of [name,'Cleave Hidden Raider','Cleave Distant Raider'])
