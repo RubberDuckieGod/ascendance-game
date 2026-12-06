@@ -9,7 +9,7 @@
  const hero='Lucien',field='perfectRiposte1061';
  const id=row=>row.en.roomEnemyId3301||row.uid;
  const visible=tile=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
- function active(g){return ['EQ054','EQ058'].includes(g?.equipped?.[hero]?.Weapon)&&Number(g.xp?.[hero]||0)>=10400}
+ function active(g){return ['EQ015','EQ054','EQ058'].includes(g?.equipped?.[hero]?.Weapon)&&Number(g.xp?.[hero]||0)>=10400}
  function used(g){
   const saved=g?.[field],legacy=g?.campaign?.levelRuntime3360;
   return saved?.scope===world().scope(g)&&saved.round===Number(g.round)||
@@ -19,14 +19,15 @@
   const W=world(),S=W.S,from=W.key(S.position(g,hero)),A=attacks();
   if(!target||!visible(g.tiles[from])||!visible(target.t)||S.isConcealed(target.en))return null;
   const weapon=A.reloadableCrossbow(g,hero,'EQ054');
+  const axe=S.wearWeapon(g,hero,'EQ015');
   const ballistaCopy=A.arcaneBallistaCopy(g,hero);
   const ballista=ballistaCopy&&A.arcaneBallistaPlan(g,hero,{tileKey:target.key,basic:true});
   if(weapon&&(!fletching().rangedAttack(g,hero,{tileKey:target.key,basic:true})||A.crossbowUnloaded(g,hero)))return null;
   if(ballistaCopy&&(!ballista||A.arcaneBallistaExhausted(g,hero)))return null;
   if(!weapon&&!ballista&&target.key!==from)return null;
   const ranged=!!weapon||!!ballista&&target.key!==from;
-  return {attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:!!(weapon||ballista),ranged,melee:!ranged,
-   weaponId:ballista?A.arcaneBallistaId:weapon?.id,equipmentCard1061:'BASIC',damageType:ballista?'Force':'Physical',
+  return {attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:!!(axe||weapon||ballista),ranged,melee:!ranged,
+   weaponId:ballista?A.arcaneBallistaId:axe?'EQ015':weapon?.id,equipmentCard1061:'BASIC',damageType:ballista?'Force':'Physical',
    ...(ballista?{arcaneBallista1061:ballista}:{})};
  }
  function plan(g,enemyId,{heroHpBefore,heroHpAfter}={}){
@@ -53,7 +54,8 @@
   const etching=A.etchedWeaponAttack(g,hero,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   S.breakConcealment(S.body(g,hero));
-  const beforeHp=Number(target.en.hp),result=W.damageEnemy(g,target.en,Math.max(1,value-armor),attack,{log,dragonfireAttack:allowDragonfire});
+  const beforeHp=Number(target.en.hp),result=W.damageEnemy(g,target.en,Math.max(1,value-armor),attack,
+   {log,dragonfireAttack:allowDragonfire,...(attack.weaponId==='EQ015'?{sunderingBlow:true}:{})});
   const damage=result.damage-(result.dragonfire?.damage??0);
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   if(result.defeated){
@@ -62,6 +64,7 @@
   }
   const receipt=g[field]={scope:W.scope(g),round:Number(g.round),sourceEnemyId,enemyId:id(target),eventId,armor,
    beforeHp,afterHp:Number(target.en.hp),damage,...(attack.weaponId?{weaponId:attack.weaponId}:{}),
+   ...(result.sunderingBlow?{sunderingBlow:result.sunderingBlow}:{}),
    ...(attack.arcaneBallista1061?{arcaneBallistaCopy:attack.arcaneBallista1061.copy,damageType:attack.damageType}:{}),
    ...(result.dragonfire?{dragonfire:{...g[W.dragonfireField][hero]}}:{}),
    ...(result.defeated?{defeated:true}:{})};

@@ -5247,6 +5247,73 @@ for(const [weaponId,label] of [['EQ054','Heavy Crossbow'],['EQ114','EQ114 Warg-H
  }
 });
 
+test('EQ015 automatic Level 14 Perfect Riposte settles the actual original attacker and Sundering without a card',async()=>{
+ const hero='Lucien',encounterToken='eq015-perfect-riposte-room',R=require('../public/perfect-riposte-1061.js');
+ const {a,b,name}=await room('E018',{owner:'Aldric',peer:hero,enemy:{hp:20,max:20,armor:2,encounterToken},setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.xp[hero]=10400;g.levels[hero]=14;
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ015',Accessory:[]};g.inventory[hero]=[];
+  const shaman=C.get('E005');
+  g.tiles['0,0'].enemies.push({...copy(shaman),enemyId:'E005',enemyUid1074:'perfect-riposte-shaman',conditions:[]});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,[source,shaman]=game.tiles['0,0'].enemies,enemyId=source.roomEnemyId3301;
+ const phaseToken=W.phaseToken(game);
+ const witness={hitId:`${phaseToken}:${source.enemyUid1074}:1/1`,heroHpBefore:9,heroHpAfter:7,
+  heroKey:'0,0',enemyKey:'0,0',enemyHp:20,heroConditions:[],enemyConditions:[],attackResolved:true};
+ const send=(client,id,proof)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero,perfectRiposte1061:proof}),m=>m.data?.id===id);
+ assert.equal((await send(b,'STEEL-PERFECT-RIPOSTE-FOREIGN',witness)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await send(a,'STEEL-PERFECT-RIPOSTE-TOO-MUCH',{...witness,heroHpAfter:6})).data.perfectRiposte,null);
+ const approved=await send(a,'STEEL-PERFECT-RIPOSTE-EXACT',witness),receipt=approved.data.perfectRiposte;
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ assert.equal(receipt.sourceEnemyId,enemyId);assert.equal(receipt.enemyId,enemyId);assert.equal(receipt.weaponId,'EQ015');
+ assert.equal(receipt.armor,2);assert.ok(receipt.damage>0);assert.equal(receipt.beforeHp-receipt.afterHp,receipt.damage);
+ assert.deepEqual(receipt.sunderingBlow,{hero,enemyId,eventId:witness.hitId,applied:true,
+  encounter:require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,source)});
+ assert.deepEqual((await send(a,'STEEL-PERFECT-RIPOSTE-REPEAT',witness)).data.perfectRiposte,receipt);
+ assert.equal((await send(a,'STEEL-PERFECT-RIPOSTE-CHANGED',{...witness,heroHpAfter:8})).type,'ENEMY_CHOICE_REJECTED1074');
+ game.heroRuntimeStates[hero].hp=7;
+ Object.assign(game,{round:game.round+1,phase:'Hero Phase',[R.field]:receipt});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ source.hp=receipt.afterHp;
+ assert.match((await commit()).data.reason,/Perfect Riposte Sundering Blow/);
+ const armorBefore=W.enemyArmor(game,source);
+ W.rememberSteelDamage(game,receipt);
+ source.hp=receipt.afterHp+1;
+ assert.match((await commit()).data.reason,/include the approved Perfect Riposte damage/);
+ const recoveryId='STEEL-PERFECT-RIPOSTE-HEAL',sourceUid=shaman.roomEnemyId3301,activationToken=`${phaseToken}:${shaman.enemyUid1074}:1`;
+ const recovery=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{id:recoveryId,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid,targetId:hero,dragonfireRecovery1061:{eventId:witness.hitId,targetId:enemyId,
+   sourceId:sourceUid,activationToken,tileKey:'0,0',ability:'E005.TribalBlessing',beforeHp:receipt.afterHp,afterHp:source.hp}}),
+  message=>message.data?.id===recoveryId);
+ assert.equal(recovery.data.recovery?.afterHp,source.hp,recovery.data.reason);
+ (shaman.enemyState1074??={}).receipts={activationStart:activationToken};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal((await b.canonical()).data.game[W.steelBattleAxeField],undefined);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(one(saved).hp,receipt.afterHp+1);assert.equal(W.enemyArmor(saved,one(saved)),armorBefore-1);
+ assert.equal(saved.heroRuntimeStates[hero].hp,7);assert.deepEqual(saved.heroRuntimeStates[hero].discard,[]);
+ assert.deepEqual(saved[R.field],receipt);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const loaded=(await rejoined.canonical()).data.game;
+ assert.deepEqual(loaded[W.steelBattleAxeField],saved[W.steelBattleAxeField]);
+ assert.deepEqual(loaded[R.field],receipt);
+});
+
 for(const ember of [false,true])test(ember?'LT147 Perfect Riposte adds the separate Ember hit to the authenticated Heavy Crossbow Attack':
  'Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack once per round',async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js');

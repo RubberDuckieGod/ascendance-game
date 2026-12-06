@@ -3623,9 +3623,11 @@ function phaseArcaneSundering1061(job,game){
  return barriers.concat(reflections).filter(hit=>hit?.sunderingBlow);
 }
 function phaseSunderingDamage1061(job,game){
+ const perfect=job?.perfectRiposte1061?.receipt;
  return [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game),...phaseArcaneSundering1061(job,game),
   ...phaseStormwovenSundering1061(job,game),...phaseBraceSundering1061(job,game),...phaseWardSundering1061(job,game),
-  ...phasePaidReprisalSundering1061(job,game),...phaseBasicCounterSundering1061(job,game),...phaseUncannySundering1061(job,game)];
+  ...phasePaidReprisalSundering1061(job,game),...phaseBasicCounterSundering1061(job,game),...phaseUncannySundering1061(job,game),
+  ...(perfect?.sunderingBlow&&perfect.scope===enemyWorld1074.scope(game)?[perfect]:[])];
 }
 function phaseUncannySundering1061(job,game){
  if(job?.uncannySunderingScope1061!==enemyWorld1074.scope(game))return [];
@@ -3670,10 +3672,11 @@ function validatePhaseSundering1061(job,before,next){
  const reprisal=phasePaidReprisalSundering1061(job,before).length;
  const basicCounter=phaseBasicCounterSundering1061(job,before).length;
  const uncanny=phaseUncannySundering1061(job,before).length;
+ const perfect=job?.perfectRiposte1061?.receipt?.sunderingBlow;
  if(W.scope(before)!==W.scope(next))return null;
  if([...(job?.bracePlays?.values()||[])].some(play=>play.counter?.steelBrace1061&&!play.settled))
   return 'The Enemy job must settle the approved Steel Battle Axe Brace counterattack.';
- if(!shield&&!stormwoven&&!brace&&!ward&&!reprisal&&!basicCounter&&!uncanny&&!phaseArcaneSundering1061(job,before).length)return null;
+ if(!shield&&!stormwoven&&!brace&&!ward&&!reprisal&&!basicCounter&&!uncanny&&!perfect&&!phaseArcaneSundering1061(job,before).length)return null;
  const expected={...before,[field]:clone3301(before[field])};
  for(const {sunderingBlow} of phaseSunderingDamage1061(job,before))W.rememberSteelDamage(expected,{sunderingBlow});
  if(!isDeepStrictEqual(next[field],expected[field]))return shield?'The Enemy job must retain the exact approved Shield Bash Sundering Blow.':
@@ -3683,6 +3686,7 @@ function validatePhaseSundering1061(job,before,next){
   reprisal?'The Enemy job must retain the exact approved paid Static Reprisal Sundering Blow.':
   basicCounter?'The Enemy job must retain the exact approved Basic counter Sundering Blow.':
   uncanny?'The Enemy job must retain the exact approved Uncanny Reflexes Sundering Blow.':
+  perfect?'The Enemy job must retain the exact approved Perfect Riposte Sundering Blow.':
   'The Enemy job must retain the exact approved Arcane Barrier or Spell Reflection Sundering Blow.';
  return null;
 }
@@ -5043,6 +5047,13 @@ function validatePhaseHeavyCrossbow1061(job,before,next,{immediate=false}={}){
  const riposte=job?.perfectRiposte1061?.receipt;
  const expectedRiposte=riposte??before[perfectRiposte1061.field];
  if(!isDeepStrictEqual(next[perfectRiposte1061.field],expectedRiposte))return 'The Enemy job must preserve the approved Perfect Riposte.';
+ const steelRiposte=phaseSteelPerfectRiposte1061(job);
+ if(steelRiposte){
+  const enemy=enemyMap3301(next).get(steelRiposte.targetId)?.enemy;
+  const recoveries=[...(job.dragonfireRecoveries1061?.values()||[])].map(entry=>entry.receipt);
+  if(enemy&&Number(enemy.hp)>dragonfireRecovery1061.healthLimit(next,steelRiposte,recoveries))
+   return 'The result must include the approved Perfect Riposte damage.';
+ }
  const bastion=projectLegendaryBastion1061(before,job);
  if(!isDeepStrictEqual(next[legendaryBastion1061.field],bastion))
   return 'The Enemy job must settle the approved Legendary Bastion Reactions.';
@@ -5104,6 +5115,7 @@ function perfectRiposteChoice1061(r,rn,ws,id,cmd,g,reject){
  if((route!==undefined||enemyKey!==source.key)&&path?.at(-1)!==enemyKey){reject('Perfect Riposte requires the original attacker’s legal entry.');return}
  const trial=clone3301(projectPhaseHeavyCrossbow1061(g,job)),target=W.find(trial,cmd.sourceUid,false);
  projectPhaseArcaneBallista1061(trial,job);
+ if(g.equipped?.[hero]?.Weapon==='EQ015')for(const hit of phaseSunderingDamage1061(job,g))W.rememberSteelDamage(trial,hit);
  Object.assign(statusRules33627.body(trial,hero),{hp:heroHpAfter,conditions:clone3301(heroConditions)});
  Object.assign(target.en,{hp:enemyHp,conditions:clone3301(enemyConditions)});
  if(enemyKey!==target.key){
@@ -5117,6 +5129,10 @@ function perfectRiposteChoice1061(r,rn,ws,id,cmd,g,reject){
  const heavyCrossbowCopy=heavy&&heroAttackValue1074.crossbowUnloaded(trial,hero)?heavy.copy:null;
  job.perfectRiposte1061={proof:clone3301(proof),receipt,heavyCrossbowCopy};
  answer(receipt);
+}
+function phaseSteelPerfectRiposte1061(job){
+ const receipt=job?.perfectRiposte1061?.receipt;
+ return receipt?.weaponId==='EQ015'?{hero:perfectRiposte1061.hero,targetId:receipt.enemyId,afterHp:receipt.afterHp,receipt}:null;
 }
 function legendaryBastionChoice1061(r,rn,ws,id,cmd,g,reject){
  const W=enemyWorld1074,S=statusRules33627,R=legendaryBastion1061;
@@ -5408,8 +5424,8 @@ function dragonfireRecoveryChoice1061(r,rn,ws,id,cmd,g,reject){
   const strike=settled?.strike;
   return strike?[{hero:strike.hero,targetId:strike.targetId,afterHp:strike.afterHp,receipt:strike}]:[];
  });
- const proof=[...phaseDragonfireReceipts1061(job),...phaseChannelAttacks1061(job),...phaseStarterAttacks1061(job),...verifiedCounters]
-  .find(entry=>entry.hero===cmd.targetId&&entry.receipt.eventId===witness.eventId);
+ const proof=[...phaseDragonfireReceipts1061(job),...phaseChannelAttacks1061(job),...phaseStarterAttacks1061(job),...verifiedCounters,
+  phaseSteelPerfectRiposte1061(job)].find(entry=>entry?.hero===cmd.targetId&&entry.receipt.eventId===witness.eventId);
  if(!proof){reject('Ember recovery requires the already approved strike.');return}
  const answer=receipt=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,recovery:receipt}});
  const claims=job.dragonfireRecoveries1061??=new Map(),key=JSON.stringify([witness.eventId,witness.activationToken]);

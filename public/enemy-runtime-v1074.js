@@ -2940,19 +2940,21 @@ async function perfectRiposte1061(game,en,hit){
   approved=(await wait).perfectRiposte;
   if(!approved||G()!==game)return;
  }
- const ballista=!!plan.attack.arcaneBallista1061;
+ const directReplay=!!plan.attack.arcaneBallista1061||plan.attack.weaponId==='EQ015';
  let result;
- if(ballista)damageDepth++;
+ if(directReplay)damageDepth++;
  try{
   result=rules.resolve(game,en.roomEnemyId3301||source.uid,hit,{eventId:hit.hitId,log,credit:target=>{
    if(typeof recordKill32521==='function')recordKill32521(hero,target,'Perfect Riposte');
    else window.creditKill3259?.(hero,target,'Perfect Riposte');
   }});
- }finally{if(ballista)damageDepth--;}
+ }finally{if(directReplay)damageDepth--;}
  if(approved&&JSON.stringify(result)!==JSON.stringify(approved))throw Error('Perfect Riposte did not match the approved Attack.');
- if(approved&&result.afterHp>0&&(result.dragonfire||result.arcaneBallistaCopy)){
+ if(approved&&result.afterHp>0&&(result.dragonfire||result.arcaneBallistaCopy||result.weaponId==='EQ015')){
   const target=W.find(game,result.enemyId,false)?.en;
   if(target&&result.dragonfire)recordRiposteDragonfire1061(target,{hero,enemyId:result.enemyId,hpAfter:result.afterHp,dragonfire:result.dragonfire});
+  else if(target&&result.weaponId==='EQ015')dragonfirePhaseHits1061.set(target,{hero,targetId:result.enemyId,afterHp:result.afterHp,
+   receipt:result,phaseTxnId:equipmentPhaseId()});
   else if(target)rememberPhaseStrikeDamage1061(game,target,{arcaneBallistaCopy:result.arcaneBallistaCopy,
     strike:{hero,eventId:result.eventId,afterHp:result.afterHp}});
  }

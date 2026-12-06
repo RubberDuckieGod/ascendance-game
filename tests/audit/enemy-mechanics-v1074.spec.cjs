@@ -2447,6 +2447,52 @@ for(const {multi,weapon,spent,sole=false} of kaelSequenceCases)test(sole?
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native automatic Perfect Riposte sunders the original Enemy`,async({browser},info)=>{
+ const hero='Lucien';
+ const room=await setup(browser,{party:['Aldric',hero],heroes:{Aldric:{key:'2,0'}},heroLevels:{[hero]:14},heroXp:{[hero]:10400},
+  tiles:{'0,0':{id:'L001'}},turnActions:{[hero]:0},equipped:{[hero]:{Weapon:'EQ015',Armor:'EQ092'}},
+  activeEncounterToken:'eq015-native-perfect-riposte',enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1,armor:3}}]},multi);
+ const [worker]=room.pages,owner=room.pages[multi?1:0];
+ const read=page=>page.evaluate(hero=>{
+  const W=ascEnemyWorld1074,enemy=g.tiles['0,0'].enemies[0],unit=W.S.body(g,hero);
+  const sheet=g[W.steelBattleAxeField];
+  return {hp:unit.hp,armor:effArmor(enemy),enemyHp:enemy.hp,enemyId:enemy.roomEnemyId3301||enemy.enemyUid1074,
+   riposte:g.perfectRiposte1061??null,uses:Object.values(sheet?.uses||{}),discard:unit.discard.map(card=>card.uid)};
+ },hero);
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.01;});
+  await worker.evaluate(hero=>{
+   const rules=window.ascPerfectRiposte1061,prior=rules.resolve;
+   rules.resolve=function(game){
+    const before=ascStatusRules33627.body(game,hero).actions,result=prior.apply(this,arguments);
+    const after=ascStatusRules33627.body(game,hero).actions;
+    if(result)(enemyAudit1074.perfectSteelRipostes??=[]).push({before,after,result});
+    return result;
+   };
+  },hero);
+  const before=await read(owner);
+  expect(before).toMatchObject({armor:3,enemyHp:40,riposte:null,uses:[]});
+  await finishRound(room);
+  const [play,...repeats]=await worker.evaluate(()=>enemyAudit1074.perfectSteelRipostes??[]);
+  expect(repeats).toEqual([]);
+  expect(play).toMatchObject({before:0,after:0,result:{weaponId:'EQ015',sourceEnemyId:before.enemyId,enemyId:before.enemyId,
+   armor:3,beforeHp:40,sunderingBlow:{hero,enemyId:before.enemyId,applied:true}}});
+  expect(play.result.damage).toBeGreaterThan(0);
+  const expected={armor:2,enemyHp:40-play.result.damage,riposte:play.result,discard:before.discard,
+   uses:[{hero,enemyId:before.enemyId,applied:true,eventId:play.result.eventId}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const after=await read(owner);
+  expect(before.hp-after.hp).toBeGreaterThanOrEqual(0);expect(before.hp-after.hp).toBeLessThanOrEqual(2);
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.perfectRiposte1061).toEqual(play.result);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await info.attach('steel-battle-axe-perfect-riposte',{body:JSON.stringify({before,play,after}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])for(const ember of [false,true])test(ember?
  `LT147 ${multi?'Room':'Solo'} Perfect Riposte adds a separate hit with the loaded Heavy Crossbow`:
  `${multi?'Room':'Solo'}: Lucien’s Perfect Riposte automatically fires and unloads his Heavy Crossbow`,async({browser},info)=>{

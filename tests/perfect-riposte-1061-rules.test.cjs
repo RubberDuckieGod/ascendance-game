@@ -45,6 +45,56 @@ test('Perfect Riposte rejects excess incoming damage, a stale use, blocked range
  assert.equal(Riposte.used(game),false);
 });
 
+test('EQ015 Perfect Riposte is free, requires local Basic range, and sunders the legal Bodyguard',()=>{
+ const {game,enemy:guard}=arena(),hero='Lucien';
+ game.equipped[hero].Weapon='EQ015';
+ game.roomAuthority3300={};
+ const encounterToken='perfect-riposte-steel';guard.encounterToken=encounterToken;
+ assert.equal(Riposte.plan(game,guard.roomEnemyId3301,hit()),null);
+ game.tiles['1,0'].enemies=[];
+ const leader={...W.C.get('E010'),roomEnemyId3301:'leader',hp:20,conditions:[],encounterToken};
+ game.tiles['0,0'].enemies=[leader,guard];
+ const priorArmor=W.enemyArmor(game,guard),leaderArmor=W.enemyArmor(game,leader);
+ const result=Riposte.resolve(game,'leader',hit(7,7),{eventId:'eq015-actual-counter'});
+ assert.equal(result.sourceEnemyId,'leader');
+ assert.equal(result.enemyId,guard.roomEnemyId3301);
+ assert.equal(result.weaponId,'EQ015');
+ assert.equal(result.armor,guard.armor+priorArmor);
+ assert.equal(leader.hp,20);
+ assert.ok(result.damage>0);
+ assert.equal(guard.hp,30-result.damage);
+ assert.equal(W.enemyArmor(game,guard),priorArmor-1);
+ assert.equal(W.enemyArmor(game,leader),leaderArmor);
+ assert.equal(game.heroRuntimeStates[hero].actions,0);
+ assert.equal(Riposte.resolve(game,'leader',hit(7,7),{eventId:'repeated'}),null);
+ game.round++;
+ const second=Riposte.resolve(game,'leader',hit(7,7),{eventId:'another-round'});
+ assert.equal(second.armor,result.armor-1);
+ assert.ok(second.damage>0);
+ assert.equal(second.sunderingBlow,undefined);
+});
+
+for(const mode of ['prevented','lethal','disarmed'])test(`EQ015 Perfect Riposte reports ${mode} damage through the shared Basic`,()=>{
+ const {game,enemy}=arena(),hero='Lucien';
+ game.equipped[hero].Weapon='EQ015';game.roomAuthority3300={};
+ game.tiles['1,0'].enemies=[];game.tiles['0,0'].enemies=[enemy];
+ enemy.encounterToken='steel-perfect-riposte';
+ if(mode==='prevented')Object.assign(enemy,W.C.get('E031'),{hp:30,conditions:[]});
+ if(mode==='lethal')enemy.hp=1;
+ if(mode==='disarmed')game.heroRuntimeStates[hero].conditions=['Disarmed'];
+ const result=Riposte.resolve(game,enemy.roomEnemyId3301,hit(7,7),{eventId:`steel-${mode}`});
+ assert.ok(result);
+ if(mode==='lethal'){
+  assert.equal(result.defeated,true);
+  assert.equal(result.sunderingBlow.applied,false);
+ }else{
+  assert.equal(result.sunderingBlow,undefined);
+  assert.equal(game[W.steelBattleAxeField],undefined);
+  if(mode==='prevented')assert.equal(result.damage,0);
+  else assert.equal(result.weaponId,undefined);
+ }
+});
+
 test('EQ058 Perfect Riposte fires Lucien’s ready equipped copy against the qualifying original attacker',()=>{
  const {game,enemy}=arena(),copy='EQ058:copy:perfect-riposte-ballista';
  game.equipped.Lucien.Weapon='EQ058';
