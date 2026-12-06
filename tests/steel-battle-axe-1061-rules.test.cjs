@@ -151,3 +151,33 @@ test('Paid Arcane reactions share the first actual Sundering Blow in a connected
  assert.equal(caster.Vaelis.actions,0);
  assert.deepEqual(caster.Vaelis.discard.map(card=>card.uid),['barrier-blocked','reflection-first','barrier-next']);
 });
+
+test('Verified Stormwoven damage spends Sundering only on an actual first point of Lightning damage',()=>{
+ const {verifyReprisal}=require('../server/spiked-shield-1061.js');
+ function verify(hp,conditions=[],priorSteelDamage=[]){
+  const en=enemy('stormwoven-attacker','crypt',hp);
+  en.roomEnemyId3301=en.enemyUid1074;
+  en.conditions=conditions;
+  const g=game(en);
+  g.equipped.Aldric.Armor='EQ090';
+  g.roomAuthority3300={};
+  const result=verifyReprisal(g,'Aldric',{
+   enemyId:en.roomEnemyId3301,round:g.round,heroHpBefore:12,heroHpAfter:11,heroKey:'0,0',enemyKey:'0,0',
+   enemyHpBefore:hp,enemyHpAfter:hp-Number(!conditions.length),beforeState:{},heroConditions:[],enemyConditions:conditions,
+  },{sunderingBlow:true,priorSteelDamage});
+  assert.equal(result.error,undefined);
+  assert.equal(receipt(g),undefined);
+  return {g,en,result};
+ }
+ const blocked=verify(4,[{name:'Barrier',remaining:1}]);
+ assert.equal(blocked.result.sunderingBlow,undefined);
+ const surviving=verify(4,[],[blocked.result]);
+ assert.equal(surviving.result.sunderingBlow.applied,true);
+ W.rememberSteelDamage(surviving.g,surviving.result);
+ assert.equal(loss(surviving.g,surviving.en),-1);
+ assert.equal(verify(4,[],[surviving.result]).result.sunderingBlow,undefined);
+ const lethal=verify(1);
+ assert.equal(lethal.result.defeated,true);
+ assert.equal(lethal.result.sunderingBlow.applied,false);
+ assert.equal(verify(4,[],[lethal.result]).result.sunderingBlow,undefined);
+});

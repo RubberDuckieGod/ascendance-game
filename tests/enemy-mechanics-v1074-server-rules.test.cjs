@@ -8363,6 +8363,60 @@ for(const shield of [true,false])test(`Bloodletter Axe settles authenticated ${s
  assert.equal(recovered.hp,2);
 });
 
+test('EQ015 Stormwoven Static Reprisal persists the original surviving source’s Sundering',async()=>{
+ const token='steel-stormwoven-encounter',field=W.steelBattleAxeField;
+ const {a,b,name}=await room('E001',{enemy:{hp:4,armor:2,encounterToken:token},setup(g){
+  g.equipped.Aldric={Weapon:'EQ015',Armor:'EQ090',Accessory:[]};
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ game.phase='World Phase';
+ W.activationStart(game,enemy);
+ const before=game.hp;
+ S.heroDamage(game,'Aldric',1);W.markStormwoven(game,'Aldric');
+ const evidence={enemyId,round:game.round,heroHpBefore:before,heroHpAfter:game.hp,heroKey:'0,0',enemyKey:'0,0',
+  enemyHpBefore:4,enemyHpAfter:3,beforeState:copy(enemy.enemyState1074),heroConditions:copy(game.conditions),enemyConditions:copy(enemy.conditions)};
+ const request=async(id,sourceUid=enemyId)=>(await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{
+  id,targetId:'Aldric',sourceUid,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,stormwovenReprisal:evidence,
+ }),m=>m.data.id===id)).data;
+ assert.match((await request('STEEL-STORMWOVEN-WRONG-SOURCE','different-enemy')).reason,/original Enemy/);
+ const approved=await request('STEEL-STORMWOVEN');
+ assert.equal(approved.used,true);
+ assert.match(approved.sunderingBlow?.eventId||'',/^stormwoven:/);
+ assert.deepEqual(approved.sunderingBlow,{hero:'Aldric',enemyId,eventId:`stormwoven:${W.phaseToken(game)}:Aldric:${enemyId}`,
+  applied:true,encounter:require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,enemy)});
+ const hit=W.damageEnemy(game,enemy,1,{attackerId:'Aldric',attackerKind:'hero',isAttack:false,damageType:'Lightning'});
+ assert.equal(hit.damage,1);
+ assert.equal((await request('STEEL-STORMWOVEN-SECOND')).used,false);
+ W.rememberSteelDamage(game,approved);
+ W.activationEnd(game,enemy);
+ const expected=copy(game[field]);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ delete game[field];assert.match((await commit()).data.reason,/Static Reprisal Sundering Blow/);
+ game[field]=expected;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game[field],undefined);
+ const result=await commit();assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
+ const key=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:key}),m=>m.type==='ROOM_STATE');
+ const saved=(await rejoined.canonical()).data.game;
+ assert.deepEqual(saved[field],expected);
+ assert.equal(one(saved).hp,3);
+ assert.equal(one(saved).armor,2);
+ assert.equal(W.enemyArmor(saved,one(saved)),-1);
+});
+
 for(const lethal of [false,true])test(`EQ015 Shield Bash saves the ${lethal?'lethal':'surviving'} first damage with one Sundering receipt`,async()=>{
  const hp=lethal?1:4,token='shield-bash-steel-encounter',field=W.steelBattleAxeField;
  const {a:worker,b:owner,name}=await room('E001',{enemy:{hp,max:4,armor:3,encounterToken:token},setup(g,first){

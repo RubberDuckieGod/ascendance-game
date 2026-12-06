@@ -124,7 +124,9 @@ function verifyReprisal(g,hero,data={},options={}){
  if(!points(heroHpBefore)||!points(heroHpAfter)||heroHpBefore>heroMax||heroHpAfter>=heroHpBefore){
   return {error:'Static Reprisal requires an Enemy to actually damage the Hero.'};
  }
- const result=replay(g,hero,data,attacker,'Static Reprisal','Lightning',options);
+ const result=replay(g,hero,data,attacker,'Static Reprisal','Lightning',{
+  ...options,steelEventId:`stormwoven:${World.phaseToken(g)}:${hero}:${enemyId}`,
+ });
  if(result.error)return result;
  const {enemyKey,heroKey,hitId,route,enemyHpBefore,enemyHpAfter}=data;
  if(options.onLightning&&enemyHpBefore>enemyHpAfter)

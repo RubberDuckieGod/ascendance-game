@@ -2162,11 +2162,18 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHi
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
  }
  const answer=online()&&phaseTxnId&&evidence.enemyId?await roomEquipmentDamage(hero,phaseTxnId,'stormwovenReprisal',evidence):null;
+ if(G()!==game)return;
+ applyPhaseSundering1061(game,en,answer);
  applyPhaseArcLightning1061(game,en,hero,damage,answer);
  if(answer?.reward?.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0&&G()===game)q001AfterEnemyDefeat();
  else if(G()===game&&tidalHit&&(answer?.tidalPullOffered||!boundObjectiveRoom()))
   await damagedEnemyTidalPull(game,en,hero,{enemyId:evidence.enemyId,hpBefore:evidence.enemyHpBefore,turn:tidalHit.turn},answer?.id);
+}
+function applyPhaseSundering1061(game,enemy,result){
+ if(!result?.sunderingBlow)return;
+ W.rememberSteelDamage(game,result);
+ if(result.sunderingBlow.applied)log(`Steel Battle Axe — Sundering Blow: ${enemy.name} suffers −1 Armor for the rest of this encounter.`);
 }
 async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
  const game=G(),turn=enemyTurns.at(-1);
@@ -2197,10 +2204,7 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
   if(choices.length)answer=promptChoice({hero,prompt:`Spiked Shield — Brutal Counter: Push ${en.name}?`,options:[{id:'decline',label:'Decline Push'},...choices]});
  }
  if(G()!==game)return;
- if(answer?.sunderingBlow){
-  W.rememberSteelDamage(game,answer);
-  if(answer.sunderingBlow.applied)log(`Steel Battle Axe — Sundering Blow: ${en.name} suffers −1 Armor for the rest of this encounter.`);
- }
+ applyPhaseSundering1061(game,en,answer);
  if(answer?.reward?.used)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0){q001AfterEnemyDefeat();return}
  if(answer?.optionId&&answer.optionId!=='decline'&&W.key(S.position(game,hero))===W.find(game,en)?.key&&forceEnemy(en,answer.optionId,hero)){

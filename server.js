@@ -3511,15 +3511,22 @@ function phaseArcaneSundering1061(job,game){
  return barriers.concat(reflections).filter(hit=>hit?.sunderingBlow);
 }
 function phaseSunderingDamage1061(job,game){
- return [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game),...phaseArcaneSundering1061(job,game)];
+ return [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game),...phaseArcaneSundering1061(job,game),
+  ...phaseStormwovenSundering1061(job,game)];
+}
+function phaseStormwovenSundering1061(job,game){
+ return job?.stormwovenSunderingScope1061===enemyWorld1074.scope(game)?
+  [...job.stormwovenReprisals1061.values()].filter(play=>play.sunderingBlow):[];
 }
 function validatePhaseSundering1061(job,before,next){
  const W=enemyWorld1074,field=W.steelBattleAxeField;
  const shield=phaseShieldBashSteel1061(job,before).length;
- if((!shield&&!phaseArcaneSundering1061(job,before).length)||W.scope(before)!==W.scope(next))return null;
+ const stormwoven=phaseStormwovenSundering1061(job,before).length;
+ if((!shield&&!stormwoven&&!phaseArcaneSundering1061(job,before).length)||W.scope(before)!==W.scope(next))return null;
  const expected={...before,[field]:clone3301(before[field])};
  for(const {sunderingBlow} of phaseSunderingDamage1061(job,before))W.rememberSteelDamage(expected,{sunderingBlow});
  if(!isDeepStrictEqual(next[field],expected[field]))return shield?'The Enemy job must retain the exact approved Shield Bash Sundering Blow.':
+  stormwoven?'The Enemy job must retain the exact approved Static Reprisal Sundering Blow.':
   'The Enemy job must retain the exact approved Arcane Barrier or Spell Reflection Sundering Blow.';
  return null;
 }
@@ -3967,7 +3974,7 @@ function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
  trial.tiles[entry.tileKey].enemies=trial.tiles[entry.tileKey].enemies.filter(other=>other!==enemy);
  (trial.tiles[route.at(-1)].enemies??=[]).push(enemy);
  enemy.hp=request.enemyHp;caster.hp=request.heroHp;
- for(const proof of [...phaseShieldBashSteel1061(job,g),...phaseArcaneSundering1061(job,g)])
+ for(const proof of [...phaseShieldBashSteel1061(job,g),...phaseArcaneSundering1061(job,g),...phaseStormwovenSundering1061(job,g)])
   enemyWorld1074.rememberSteelDamage(trial,proof);
  for(const proof of prior){
   const index=caster.hand.findIndex(card=>card.uid===proof.cardUid);
@@ -4617,6 +4624,7 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!job){reject('Static Reprisal requires the current room rules worker and the affected Hero.');return}
  const answer=(play,tidalPullOffered=false,arcLightning=null)=>{
   const result={id,hero,optionId:'decline',used:!!play,reward:play?.reward??{used:false,heal:0,encounter:null},
+   ...(play?.sunderingBlow?{sunderingBlow:play.sunderingBlow}:{}),
    ...(tidalPullOffered?{tidalPullOffered:true}:{}),...(arcLightning?{phaseArcLightning1061:arcLightning}:{})};
   if(play)rememberEnemyChoice1074(r,{id,hero,jobToken:job.token,resolverRole:job.resolverRole,result});
   send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:result});
@@ -4626,6 +4634,8 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  const immediate=job===r.enemyActivation1074;
  let tidalOffer,arcOffer;
  const sameSource=cmd.stormwovenReprisal?.enemyId===cmd.sourceUid;
+ const sundering=enemyWorld1074.steelBattleAxe(g,hero);
+ if(sundering&&!sameSource){reject('Static Reprisal requires the original Enemy that damaged the Steel Battle Axe wielder.');return}
  const wand=statusRules33627.wearWeapon(g,hero,'EQ070');
  if(wand&&!sameSource){reject('Arc Lightning requires the original Enemy’s approved Stormwoven damage.');return}
  const onLightning=wand?
@@ -4635,6 +4645,7 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  const play=spikedShield1061.verifyReprisal(g,hero,cmd.stormwovenReprisal,{
   withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,
   priorUses:phaseDivineResolveUses1061(job),immediate,onRetaliation,onLightning,
+  sunderingBlow:sundering,priorSteelDamage:phaseSunderingDamage1061(job,g),
  });
  if(arcOffer?.error){reject(arcOffer.error);return}
  if(play.error){
@@ -4644,6 +4655,7 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  if(equipmentReactionRepeatDefeat1061(job,play)){answer();return}
  plays.set(hero,{...play,reaction:'Static Reprisal',round:job.round});
+ if(play.sunderingBlow)job.stormwovenSunderingScope1061=enemyWorld1074.scope(g);
  if(tidalOffer)(job.phaseTidalPulls1061??=new Map()).set(id,tidalOffer);
  if(!arcOffer){answer(play,!!tidalOffer);return}
  const arcPlay={hero,reward:play.reward,options:arcOffer.options,ability:arcOffer.ability,tidalPullOffered:!!tidalOffer};
