@@ -1947,6 +1947,67 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Perfect Riposte fires Lucien’s Ballista`,async({browser},info)=>{
+ const hero='Lucien',barrier={name:'Barrier',remaining:2};
+ const room=await setup(browser,{party:['Aldric',hero],heroes:{Aldric:{key:'2,0'}},heroLevels:{[hero]:14},heroXp:{[hero]:10400},
+  tiles:{'0,0':{id:'L001'}},turnActions:{[hero]:0},equipped:{[hero]:{Weapon:'EQ058',Armor:'EQ092'}},
+  enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1,armor:18,conditions:[barrier]}}]},multi);
+ const [worker,guest]=room.pages;
+ const read=page=>page.evaluate(hero=>{
+  const target=g.tiles['0,0'].enemies[0],status=ascStatusRules33627;
+  return {hp:target.hp,heroHp:status.body(g,hero).hp,heroActions:heroActionCount(hero),
+   barrier:target.conditions.find(condition=>status.name(condition)==='Barrier'),
+   copy:ascEnemyHeroAttack1074.arcaneBallistaCopy(g,hero),spent:g.arcaneBallistaExhausted1061??null,
+   receipt:g.perfectRiposte1061??null};
+ },hero);
+ try{
+  if(!multi)await worker.evaluate(hero=>{
+   Math.random=()=>0.01;
+   const riposte=ascPerfectRiposte1061,original=riposte.resolve;
+   riposte.resolve=function(game,enemyId){
+    const target=ascEnemyWorld1074.find(game,enemyId,false)?.en,status=ascStatusRules33627;
+    const snapshot=()=>({actions:heroActionCount(hero),barrier:target?.conditions.find(condition=>status.name(condition)==='Barrier')??null});
+    const before=snapshot(),receipt=original.apply(this,arguments);
+    enemyAudit1074.perfectRiposte={before,after:snapshot(),receipt};
+    return receipt;
+   };
+  },hero);
+  const before=await read(worker);
+  expect(before).toMatchObject({hp:40,heroActions:0,barrier,copy:'EQ058',spent:null,receipt:null});
+  await finishRound(room);
+  const after=await read(worker);
+  expect(before.heroHp-after.heroHp).toBeGreaterThanOrEqual(0);
+  expect(before.heroHp-after.heroHp).toBeLessThanOrEqual(2);
+  expect(after).toMatchObject({heroActions:multi?0:3,copy:before.copy,spent:{EQ058:true},
+   receipt:{weaponId:'EQ058',damageType:'Force',armor:0,beforeHp:40,arcaneBallistaCopy:before.copy}});
+  expect(after.receipt.sourceEnemyId).toBe(after.receipt.enemyId);
+  expect(after.receipt.damage).toBe(9);
+  expect(after.hp).toBe(40-after.receipt.damage);
+  const localShot=multi?null:await worker.evaluate(()=>enemyAudit1074.perfectRiposte);
+  expect(after.barrier).toEqual(barrier);
+  if(!multi){
+   await info.attach('perfect-riposte-solo-resolver',{
+    body:JSON.stringify(localShot,null,2),contentType:'application/json'});
+   expect(localShot).toMatchObject({before:{actions:0,barrier},after:{actions:0,barrier},receipt:after.receipt});
+  }
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  if(multi){
+   const saved=await canonical(guest);
+   expect(saved.perfectRiposte1061).toEqual(after.receipt);
+   expect(saved.arcaneBallistaExhausted1061).toEqual({EQ058:true});
+   await claim(room,'Aldric');
+   expect((await read(guest)).spent).toEqual({EQ058:true});
+   await worker.evaluate(()=>ascRoomTurn33618.end());
+   await claim(room,hero);
+   await expect.poll(()=>read(guest)).toMatchObject({hp:after.hp,spent:null,receipt:after.receipt});
+  }
+  await info.attach('perfect-riposte-ballista',{
+   body:JSON.stringify({before,after,saved:await read(guest||worker)},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: paid Legendary Bastion lets the damaged Hero fire their Heavy Crossbow`,async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
