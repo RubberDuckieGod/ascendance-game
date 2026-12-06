@@ -1381,6 +1381,11 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
     trial.equipped.Aldric[spec.equipmentSlot]=equipment;
    },/Missing/]);
    failedQuotes.push([trial=>{trial.inventory.Aldric.find(row=>row.id===equipment).bound=true;},/Missing/]);
+   failedQuotes.push([trial=>{
+    const copy=trial.inventory.Aldric.find(row=>row.id===equipment);
+    Object.assign(copy,{instanceId:`forge-input-${spec.id}`,attachment:{id:spec.equipmentSlot==='Shield'?'XR017':'CR183'}});
+    assert.ok(require('../public/equipment-instances-1061.js').validCopy(copy));
+   },/Missing/]);
    failedQuotes.push([trial=>{trial.equipmentDecks[spec.rarity]=[];},/available/]);
   }
   for(const [mutate,error] of failedQuotes){
