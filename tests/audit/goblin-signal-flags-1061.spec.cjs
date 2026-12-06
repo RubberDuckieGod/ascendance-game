@@ -1772,6 +1772,68 @@ for(const branch of [
  });
 }
 
+for(const forced of [false,true])for(const online of [false,true]){
+ signalTest(`SD054 actual paid Search ${forced?'allows physical Undertow Forced Movement':'blocks the exploring Hero’s ordinary Move'} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],peer=online?await browser.newPage():null;
+  const file=path.join(server.dir,room+'.json');
+  try{
+   await open(page,server.url,errors);
+   const initial=await seed(page,{search:'SD054',online,location:forced?'L180':'L012',
+    quest:forced?'Q054':'Q009',event:forced?'WE018':'WE003',actions:3,searchLimit:2,
+    encounter:forced?'EN084':'EN030',fixed:1,nextSearch:forced?['SD067']:[]});
+   const tiles=await page.evaluate(forced=>{
+    const destination=structuredClone(LOCS.find(loc=>loc.id===(forced?'L185':'L026')));
+    Object.assign(destination,{revealed:true,visited:true,revealResolved:true,edges:{W:1},enemies:[]});
+    const origin=g.tiles['0,0'];origin.edges={E:1};g.tiles={'0,0':origin,'1,0':destination};
+    if(forced)g.campaign.c5Doomtide=2;
+    render();return structuredClone(g.tiles);
+   },forced);
+   initial.game.tiles=tiles;
+   if(forced)initial.game.campaign.c5Doomtide=2;
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const view=(game=g)=>({x:game.heroRuntimeStates.Garruk.x,otherX:game.heroRuntimeStates.Rowan.x,
+    actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
+    effects:ascEnemyWorld1074.heroEffects(game,'Garruk','endMovement').map(effect=>effect.sourceId),
+    otherEffects:ascEnemyWorld1074.heroEffects(game,'Rowan','endMovement').length,
+    sd:(game.partySearchDiscard1058??[]).map(card=>card.id),encounters:game.encDeck.map(card=>card.id),
+    resolved:game.encDiscard.map(card=>card.id)});
+   const before=await page.evaluate(view);
+   expect(before).toMatchObject({x:0,actions:3,searches:0,effects:[],otherEffects:0,sd:[],encounters:[forced?'EN084':'EN030']});
+   await drawSearch(page,'SD054','Unstable Ground');
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch&&ascEnemyWorld1074.heroEffects(g,'Garruk','endMovement').length===1);
+   const arming={...before,actions:2,searches:1,effects:['SD054'],sd:['SD054']};
+   await expect.poll(()=>page.evaluate(view)).toEqual(arming);
+   await page.evaluate(()=>runtimeHeroMove(1,0));
+   expect(await page.evaluate(()=>g.adventureLog.some(message=>message.includes('Movement has ended')))).toBe(true);
+   expect(await page.evaluate(view)).toEqual(arming);
+   if(forced){
+    await drawSearch(page,'SD067','Echoing Growl');await page.locator('#resolveSearch').click();
+    await encounterPending(page,'EN084','Undertow');
+    await page.locator('#resolveEnc').click();
+    await page.waitForFunction(()=>!pEnc&&!g.undertow1070&&runtimeHeroState('Garruk').x===1);
+    const result=await page.evaluate(view);
+    expect(result).toMatchObject({x:1,otherX:before.otherX,actions:1,searches:2,effects:['SD054'],otherEffects:0,
+     encounters:[],resolved:['EN084']});
+    await page.evaluate(()=>runtimeHeroMove(0,0));
+    expect(await page.evaluate(view)).toEqual(result);
+   }
+   if(peer){
+    const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+    expect(await peer.evaluate(view,saved)).toEqual(await page.evaluate(view));
+    expect(await peer.evaluate(view,(await canonical(peer)).game)).toEqual(await page.evaluate(view));
+   }
+   expect(errors).toEqual([]);
+   await info.attach('unstable-ground-native',{contentType:'application/json',
+    body:JSON.stringify({online,forced,before,armed:arming,after:await page.evaluate(view)})});
+  }finally{if(peer)await peer.close()}
+ });
+}
+
 for(const scenario of [
  {id:'SD031',name:'Moment of Calm',location:'L006',choice:'draw',button:'Draw 1 Hero card'},
  {id:'SD031',name:'Moment of Calm',location:'L017',choice:'recover',button:'Recover 1 Health',health:1},

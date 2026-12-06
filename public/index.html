@@ -6067,7 +6067,7 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||c.id==='SD042'||
+ }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||c.id==='SD042'||c.id==='SD054'||
    c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD039'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -12580,6 +12580,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.exploration)apply(ack.exploration,'quiet-discovery');
     const cabin=ack.result.quietDiscovery1061.cabinLoot;
     if(cabin?.itemId)showSearchLootReward(searchingHero,cabin);
+    return true;
+   }
+   if(ack.result?.unstableGround1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.exploration)apply(ack.exploration,'unstable-ground');
+    log('Unstable Ground: this Hero cannot Move again during this turn unless Forced Movement is granted.');
     return true;
    }
    if(ack.result?.villageScout1061||ack.result?.goblinPatrolSchedule1061){

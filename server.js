@@ -8995,6 +8995,8 @@ const weatheredMapEligible3305=tile=>C1058.eligible({elig:['Any Outdoor']},tile)
 function assignSearchRecoveryToken3305(pending){
  if(searchRecovery1061.handles(exploreCardKey3305(pending.card)))pending[searchRecovery1061.tokenKey]=crypto.randomUUID();
 }
+const unstableGroundTerrain3305={elig:['Mine','Cave','Battlefield']};
+const unstableGroundEligible3305=tile=>C1058.eligible(unstableGroundTerrain3305,tile);
 function drawSearch3305(r,hero,cmd){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile)return {error:'Search Location is not revealed in the room.'};
@@ -9021,6 +9023,7 @@ function drawSearch3305(r,hero,cmd){
    (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
    (!C1058.handlesSearchCondition(card.id)||C1058.searchConditionEligible(card.id,site))&&
    (!C1058.handlesSearchInspection(card.id)||C1058.searchInspectionEligible(card.id,site))&&
+   (card.id!=='SD054'||unstableGroundEligible3305(site))&&
    (card.id!=='SD022'||searchShortcut1061.footpathEligible(site))&&
    (card.id!=='SD042'||C1058.patrolScheduleEligible(site))&&
    (card.id!=='SD098'||beaconInstructionsEligible3305(site))&&
@@ -9050,6 +9053,7 @@ function drawSearch3305(r,hero,cmd){
      (!searchRecovery1061.handles(id)||(local||id==='SD039'&&ruinsRevealSearch)&&searchRecovery1061.eligible(id,tile))&&
      (!C1058.handlesSearchCondition(id)||(local||ruinsRevealSearch)&&C1058.searchConditionEligible(id,tile))&&
      (!C1058.handlesSearchInspection(id)||(local||ruinsRevealSearch)&&C1058.searchInspectionEligible(id,tile))&&
+     (id!=='SD054'||local&&unstableGroundEligible3305(tile))&&
      (id!=='SD022'||local&&searchShortcut1061.footpathEligible(tile))&&
      (id!=='SD042'||local&&C1058.patrolScheduleEligible(tile))&&
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
@@ -9277,6 +9281,11 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    return {changed:true,pending:clone3301(p),hopeEnduresOffered1061:true};
   }
  }
+ const unstableGround=!cancel&&!manifest&&searchId==='SD054';
+ if(unstableGround&&(p.hero!==hero||p.round!==Number(g.round||1)||
+     p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||!unstableGroundEligible3305(searchSite)||
+     tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))
+  return {error:'Resolve Unstable Ground at its eligible Search Location.'};
  const footpath=!cancel&&!manifest&&searchId==='SD022';
  let footpathMove;
  if(footpath){
@@ -9605,7 +9614,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD039'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -9652,6 +9661,10 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const webbedPassageCleared1061=clearWebs&&conditionSearchRecipients?.includes(hero)&&C1058.clearWebbedPassage(g,hero);
  if(webbedPassageCleared1061)setHeroActions3300(g,hero,getHeroActions3300(g,hero)-1);
  if(grantsShortcut)searchShortcut1061.grant(g,hero);
+ if(unstableGround)withEnemyRules1074(g,()=>enemyWorld1074.apply(g,{
+  type:'endMovement',sourceId:'SD054',ability:'Unstable Ground',targetId:hero,
+  duration:'endCurrentHeroActivation',round:Number(g.round||1),
+ }));
  const footpathResult=footpathMove?resolveFootpathMove3305(g,hero,footpathMove.destination,footpathMove.move,cmd.id):
   footpath?{destination:null,cost:0}:null;
  let quietDiscoveryReward;
@@ -9684,6 +9697,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(weatheredMap?{weatheredMapStage1061:'done'}:{}),
   ...(hunterResult?{woundedHunter1061:hunterResult,fullStateChanged:true,...(hunterResult.paid?{resourceChanged:true}:{})}:{}),
   ...(villageScout?{villageScout1061:C1058.grantVillageScout(g),fullStateChanged:true}:{}),
+  ...(unstableGround?{unstableGround1061:true,fullStateChanged:true,combatChanged:true}:{}),
   ...(footpathResult?{secretFootpath1061:footpathResult,fullStateChanged:true,
    ...(footpathMove?{heroChanged:true,combatChanged:true,resourceChanged:true}:{})}:{}),
   ...(patrolSchedule?{goblinPatrolSchedule1061:C1058.grantTravelReduction(g,'SD042'),fullStateChanged:true}:{}),
@@ -13244,7 +13258,7 @@ wss.on('connection',ws=>{
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
-    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD042','SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD042','SD045','SD054','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
