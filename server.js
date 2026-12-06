@@ -8341,9 +8341,36 @@ function drawHiddenPrisonRoute3305(r,hero,search,direction){
  pending.hiddenPrisonRouteSearch1061=clone3301(search);
  return {pending:clone3301(pending)};
 }
+function settleTrailMarker3305(r,hero,search,choice){
+ const g=gameFromRoom3300(r),offer=search.trailMarkerOffer1061;
+ const candidates=direction=>(g.pool||[]).filter(tile=>q004Journal1061.available(g,tile)&&
+  scoutKit1061.legalPlacements(g,hero,tile,direction).length);
+ if(!offer){
+  if(!candidates().length)return {done:true};
+  const direction=choice?.direction;
+  if(!['N','E','S','W'].includes(direction))return {error:'Choose an open connection to inspect for Forgotten Trail Marker.'};
+  const tile=candidates(direction)[0];
+  if(!tile)return {error:'No unrevealed Location can connect through that edge. Choose another connection.'};
+  search.trailMarkerOffer1061={token:crypto.randomUUID(),direction,tile:{id:tile.id,name:tile.name,terrain:tile.terrain,
+   traits:tile.traits,reveal:tile.reveal,special:tile.special,ongoing:tile.ongoing}};
+  return {changed:true,pending:clone3301(search),trailMarkerStage1061:'inspect'};
+ }
+ if(choice?.token!==offer.token||!['leave','reveal'].includes(choice.decision))return {error:'Choose whether to reveal the inspected Location.'};
+ if(choice.decision==='leave')return {done:true};
+ const tile=candidates(offer.direction)[0];
+ if(tile?.id!==offer.tile.id)return {error:'The inspected Location can no longer be revealed through that edge.'};
+ delete r.explorePending3305[hero];
+ const draw=drawLocation3305(r,hero,{validTileIds:[offer.tile.id],label:'Forgotten Trail Marker'});
+ if(draw.error||!draw.pending)return {error:draw.error||'The inspected Location could not be reserved.'};
+ const pending=r.explorePending3305[hero];
+ pending.trailMarkerDirection1061=offer.direction;
+ pending.trailMarkerSearch1061=clone3301(search);
+ return {changed:true,pending:clone3301(pending),trailMarkerStage1061:'place'};
+}
 function replaceLocation3305(r,hero,cmd){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];
  if(!p||p.kind!=='explore')return {error:'No room-owned Explore draw is pending.'};
+ if(p.trailMarkerDirection1061)return {error:'Forgotten Trail Marker reveals the inspected Location.'};
  const replacement=scoutKit1061.replacement(g,hero,p,cmd);
  if(replacement.error)return replacement;
  const {tile,skipped,discard}=replacement;
@@ -8360,8 +8387,8 @@ function replaceLocation3305(r,hero,cmd){
 }
 function placeLocation3305(r,hero,cmd,direct=false){
  const g=gameFromRoom3300(r);let p=r.explorePending3305?.[hero],tile=null,skipped=[],poolIndex=-1;
- const hiddenPrisonRoute=p?.hiddenPrisonRoute1061;
- if(hiddenPrisonRoute&&direct)return {error:'Place the Location drawn by Hidden Prison Route.'};
+ const hiddenPrisonRoute=p?.hiddenPrisonRoute1061,trailMarkerDirection=p?.trailMarkerDirection1061;
+ if((hiddenPrisonRoute||trailMarkerDirection)&&direct)return {error:'Place the Location drawn by the current Search.'};
  const x=Math.trunc(Number(cmd.x)),y=Math.trunc(Number(cmd.y));if(!Number.isFinite(x)||!Number.isFinite(y))return {error:'Invalid placement coordinates.'};
  const k=`${x},${y}`;
  if(!direct){if(!p||p.kind!=='explore')return {error:'No room-owned Explore draw is pending.'};if(String(cmd.tileId||'')!==exploreCardKey3305(p.tile))return {error:'Placement tile does not match the room draw.'};tile=clone3301(p.tile);skipped=clone3301(p.skipped||[])}
@@ -8378,7 +8405,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  if(!locationQuest33627.q047LocationAvailable(g,tile))return {error:tile.id==='L159'?
   'Reveal Briar Descent, Choking Rootway, and Spore Cavern before placing Bloom Gate.':
   'Reach Bloom Gate before placing Hollow Rootheart.'};
- const paidDirection=hiddenPrisonRoute||p?.[trackingMap1061.directionKey]||(p?.scoutKit1061===true?p.direction:null);
+ const paidDirection=hiddenPrisonRoute||trailMarkerDirection||p?.[trackingMap1061.directionKey]||(p?.scoutKit1061===true?p.direction:null);
  if(paidDirection){
   const origin=statusRules33627.position(g,hero);
   if(!origin||origin.x!==p.origin.x||origin.y!==p.origin.y)return {error:'Place from the original Explore Location.'};
@@ -8427,7 +8454,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  const heroChanged=inspiredReveal||locationQuest33627.grantRevealArmor(g,hero,tile.id)||!!lavaReveal;
  const recon=g.campaign?.[masterworksRecon1061.key];
  const reservedOrder=masterworksDowntimeCapability1061.enabled(g)&&recon?.consumed===true&&recon.quest===g.campaign.currentQuest;
- if(skipped.length||!reservedOrder&&!q004Journal1061.active(g))g.pool=shuffle3305([...(g.pool||[]),...skipped]);
+ if(skipped.length||!trailMarkerDirection&&!reservedOrder&&!q004Journal1061.active(g))g.pool=shuffle3305([...(g.pool||[]),...skipped]);
  delete r.explorePending3305[hero];
  const placementContext={pendingByHero:r.explorePending3305};
  locationQuest33627.repairLocationPool(g,placementContext);
@@ -8437,7 +8464,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  const descentGate=locationQuest33627.releaseQ059Deepheart(g,placementContext);
  const zenithGate=locationQuest33627.releaseQ071CrownChamber(g,placementContext);
  if(zenithGate)(g.adventureLog??=[]).unshift('Q071: Crown Chamber is now available to Explore.');
- const relics=explorationRelics1061.record(g,hero,k,{ordinaryExplore:!direct&&!hiddenPrisonRoute});
+ const relics=explorationRelics1061.record(g,hero,k,{ordinaryExplore:!direct&&!hiddenPrisonRoute&&!trailMarkerDirection});
  if(relics.gold)r.goldContext1067={source:'Location reveal',hero,cardId:'LT138',detail:'Cartographer’s Journal'};
  const chainworks=tile.id==='L189'&&enemyWorld1074.q055RevealChainworks?.(g,k);
  const vault=tile.id==='L188'&&enemyWorld1074.q056RevealBeaconVault?.(g,k);
@@ -8453,8 +8480,9 @@ function placeLocation3305(r,hero,cmd,direct=false){
  const routeActions=hiddenPrisonRoute&&locationQuest33627.hiddenPrisonRouteBonus(tile)?
   statusRules33627.additionalActions(statusRules33627.body(g,hero),1):0;
  let completedSearch;
- if(p?.hiddenPrisonRouteSearch1061){
-  r.explorePending3305[hero]=p.hiddenPrisonRouteSearch1061;
+ const completedLocationSearch=p?.hiddenPrisonRouteSearch1061||p?.trailMarkerSearch1061;
+ if(completedLocationSearch){
+  r.explorePending3305[hero]=completedLocationSearch;
   completedSearch=finishSearch3305(r,hero,false,{},true);
   if(completedSearch.error)return completedSearch;
  }
@@ -8489,6 +8517,7 @@ const authoredSearchEncounterTerrain3305=new Map([
 const beaconInstructionsEligible3305=tile=>C1058.eligible({elig:['Ruins','Watchtower','Outpost']},tile);
 const prisonerMessageEligible3305=tile=>C1058.eligible({elig:['Fortress','Prison','Goblin Camp']},tile);
 const hiddenPrisonSearchEligible3305=tile=>C1058.eligible({elig:['Fortress','Mine','Cave']},tile);
+const trailMarkerEligible3305=tile=>C1058.eligible({elig:['Forest','Hills','Road']},tile);
 function assignSearchRecoveryToken3305(pending){
  if(searchRecovery1061.handles(exploreCardKey3305(pending.card)))pending[searchRecovery1061.tokenKey]=crypto.randomUUID();
 }
@@ -8518,6 +8547,7 @@ function drawSearch3305(r,hero,cmd){
    (card.id!=='SD098'||beaconInstructionsEligible3305(site))&&
    (card.id!=='SD091'||prisonerMessageEligible3305(site))&&
    (card.id!=='SD096'||hiddenPrisonSearchEligible3305(site))&&
+   (card.id!=='SD006'||trailMarkerEligible3305(site))&&
    (card.id!==searchShortcut1061.cardId||searchShortcut1061.eligible(site))&&
    (card.id!==goblinSignal1061.searchCardId||goblinSignalSearchTile1061(g,hero,tileKey)));
   if(!drawn.cards.length)return {changed:true,noEligible:true};
@@ -8542,6 +8572,7 @@ function drawSearch3305(r,hero,cmd){
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
      (id!=='SD091'||local&&prisonerMessageEligible3305(tile))&&
      (id!=='SD096'||local&&hiddenPrisonSearchEligible3305(tile))&&
+     (id!=='SD006'||local&&trailMarkerEligible3305(tile))&&
      (id!==searchShortcut1061.cardId||revealed&&(cmd.free===true||local)&&searchShortcut1061.eligible(tile))&&
      (id!==woundedHunter1061.cardId||local&&C1058.eligible({elig:woundedHunter1061.terrain},tile))&&
      (id!=='SD081'||local&&C1058.eligible({elig:['Any Outdoor']},tile))){card=c;break}
@@ -8683,6 +8714,7 @@ function bindFirstVisitCache1061(r,pending,result){
 function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];if(!p||p.kind!=='search')return {error:'No room-owned Search is pending.'};
  if(cancel&&p.packChoice1061)return {error:'Choose a hand card to discard or lose 5 Gold to finish Abandoned Pack.'};
+ if(cancel&&p.trailMarkerOffer1061)return {error:'Finish the paid Forgotten Trail Marker inspection.'};
  if(cancel&&p.grottoInspection1061)return {error:'Finish the paid Hidden Grotto inspection.'};
  if(cancel&&woundedHunter1061.holds(p))return {error:'Finish the paid Wounded Hunter inspection.'};
  if(cancel&&p.source==='Weathered Headstone')return {error:'Resolve the Search chosen at the Weathered Headstone.'};
@@ -8772,6 +8804,17 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
     !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
     !p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))){
   return {error:'Resolve Prisoner Message at its eligible Search Location.'};
+ }
+ const trailMarker=!cancel&&!manifest&&searchId==='SD006';
+ if(trailMarker){
+  const position=statusRules33627.position(g,hero);
+  if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
+     !trailMarkerEligible3305(searchSite)||tile.revealed===false||tile.unrevealed||tile.faceDown||
+     !p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))return {error:'Resolve Forgotten Trail Marker at its current Search Location.'};
+  if(!routePlaced){
+   const result=settleTrailMarker3305(r,hero,p,cmd.trailMarkerChoice1061);
+   if(!result.done)return result;
+  }
  }
  const hiddenPrisonSearch=!cancel&&!manifest&&searchId==='SD096';
  if(hiddenPrisonSearch&&(p.hero!==hero||p.round!==Number(g.round||1)||!hiddenPrisonSearchEligible3305(searchSite)||
@@ -9005,7 +9048,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&(inspectedSearch||recoverySearch&&['SD016','SD039'].includes(searchId)))
+ else if(!special&&(trailMarker||inspectedSearch||recoverySearch&&['SD016','SD039'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);
@@ -9066,6 +9109,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(beaconDiscount?{beaconInstructions1061:true,fullStateChanged:true}:{}),
   ...(beaconDraw!==null?{beaconInstructionsDraw1061:beaconDraw,heroChanged:true,fullStateChanged:true}:{}),
   ...(prisonRoute?.noRoute?{hiddenPrisonRoute1061:'unavailable'}:{}),
+  ...(trailMarker?{trailMarkerStage1061:'done'}:{}),
   ...(hunterResult?{woundedHunter1061:hunterResult,fullStateChanged:true,...(hunterResult.paid?{resourceChanged:true}:{})}:{}),
   ...(villageScout?{villageScout1061:C1058.grantVillageScout(g),fullStateChanged:true}:{}),
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
@@ -12494,10 +12538,11 @@ wss.on('connection',ws=>{
    const debrisTransaction=op==='SEARCH_DRAW'&&scatteredDebris1061.applies(g.tiles?.[cmd.tileKey],cmd.consumeSearch)||
     (op==='SEARCH_RESOLVE'||op==='SEARCH_CANCEL')&&!!pending?.scatteredDebris1061;
    const hiddenPrisonPlacement=op==='EXPLORE_PLACE'&&!!pending?.hiddenPrisonRoute1061;
-   const searchRewardTransaction=hiddenPrisonPlacement||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
+   const trailMarkerPlacement=op==='EXPLORE_PLACE'&&!!pending?.trailMarkerDirection1061;
+   const searchRewardTransaction=hiddenPrisonPlacement||trailMarkerPlacement||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
-    ['SD004',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD006',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
@@ -12689,11 +12734,11 @@ wss.on('connection',ws=>{
     if(entry&&entry.tileKey===entryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:entryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
    }
    if(result?.changed&&!pendingBefore33010?.free&&r.explorePending3305?.[hero]!==pendingBefore33010){
-    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!result?.discardedRationsOffered1061&&!result?.hopeEnduresOffered1061&&!result?.searchGrottoOffer1061&&!result?.hiddenPrisonRouteRetry1061&&result?.hiddenPrisonRoute1061!=='place'&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
-    if(op==='EXPLORE_PLACE'&&pendingBefore33010?.kind==='explore')kaelSequence1061.record(gameFromRoom3300(r),hero,hiddenPrisonPlacement?'Search':'Explore');
+    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!result?.discardedRationsOffered1061&&!result?.hopeEnduresOffered1061&&!result?.searchGrottoOffer1061&&!['inspect','place'].includes(result?.trailMarkerStage1061)&&!result?.hiddenPrisonRouteRetry1061&&result?.hiddenPrisonRoute1061!=='place'&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
+    if(op==='EXPLORE_PLACE'&&pendingBefore33010?.kind==='explore')kaelSequence1061.record(gameFromRoom3300(r),hero,hiddenPrisonPlacement||trailMarkerPlacement?'Search':'Explore');
    }
    let turnChanged33010=!!result?.entryPendingChanged;
-   if(debrisTransaction||undertowContinue||scoutTransaction||hiddenPrisonPlacement||result?.inspiredReveal||result?.explorationRelics1061?.tome||tomeChoice||['FIRST_VISIT','ENCOUNTER_DRAW','ENCOUNTER_RESOLVE','LOST_HISTORY_DRAW1058','LOST_HISTORY_CHOOSE1058','RESOURCE_SEARCH_REWARD1058','REVEAL_RESOLVE','SEARCH_RESOLVE','SEARCH_CANCEL'].includes(op)){const pending=!!r.explorePending3305?.[hero]||!!explorationRelics1061.offer(gameFromRoom3300(r),hero)||healingSummons33627.hasPending(gameFromRoom3300(r),hero)||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.rapidPendingId||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.combatPending;if(!!t.pendingByHero[hero]!==pending){t.pendingByHero[hero]=pending;turnChanged33010=true}}
+   if(debrisTransaction||undertowContinue||scoutTransaction||hiddenPrisonPlacement||trailMarkerPlacement||result?.inspiredReveal||result?.explorationRelics1061?.tome||tomeChoice||['FIRST_VISIT','ENCOUNTER_DRAW','ENCOUNTER_RESOLVE','LOST_HISTORY_DRAW1058','LOST_HISTORY_CHOOSE1058','RESOURCE_SEARCH_REWARD1058','REVEAL_RESOLVE','SEARCH_RESOLVE','SEARCH_CANCEL'].includes(op)){const pending=!!r.explorePending3305?.[hero]||!!explorationRelics1061.offer(gameFromRoom3300(r),hero)||healingSummons33627.hasPending(gameFromRoom3300(r),hero)||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.rapidPendingId||!!gameFromRoom3300(r).mechanics33621?.heroes?.[hero]?.combatPending;if(!!t.pendingByHero[hero]!==pending){t.pendingByHero[hero]=pending;turnChanged33010=true}}
    // Action cost is committed atomically with the room draw, not inferred later from a client snapshot.
    if(costsAction33010&&result?.pending){t.actions[hero]=Math.max(0,Number(t.actions[hero]||0)-1);setHeroActions3300(g,hero,t.actions[hero]);turnChanged33010=true}
    // Cancelling a paid Search returns the Action exactly once.
