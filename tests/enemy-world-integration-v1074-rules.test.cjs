@@ -441,6 +441,37 @@ test('campaign defeat receipts count printed Goblins and feed recipe requirement
  assert.deepEqual(ready.equipmentDecks.Uncommon,['EQ079']);
  assert.deepEqual(ready.inventory.Aldric,[{key:'equipment:EQ101',kind:'equipment',id:'EQ101',qty:1}]);
 });
+test('Trophy Hunter awards the equipped owner once per printed Goblin Encounter across save and stale merge',()=>{
+ const {g,enemy}=fixture('E001','Q003');
+ Object.assign(g,{gold:40,equipped:{Aldric:{Accessory:['EQ101']},Lyra:{Accessory:[]}}});
+ const first=enemy.encounterToken='first-travel';
+ const addEnemy=(id,uid,extra={})=>{
+  const target={...C.get(id),enemyId:id,roomEnemyId3301:uid,conditions:[],encounterToken:first,...extra};
+  g.tiles['0,0'].enemies.push(target);
+  return target;
+ };
+ const lethal=(target,attackerId='Aldric',attackerKind='hero')=>{
+  assert.equal(W.damageEnemy(g,target,target.hp,{attackerId,attackerKind,isAttack:true}).defeated,true);
+ };
+ lethal(addEnemy('E020','wolf',{name:'Governor Goblin',type:'Goblin'}));
+ lethal(addEnemy('E003','lyra-target'),'Lyra');
+ lethal(addEnemy('E003','hazard-target'),'Aldric','environment');
+ lethal(addEnemy('E023','summon',{summoned1074:true,noLoot1074:true}));
+ assert.equal(g.gold,40);
+ lethal(enemy);
+ assert.equal(g.gold,45);
+ const used=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(Object.values(used.trophyHunter1061.defeats),[{hero:'Aldric',enemyId:'source'}]);
+ const stale=structuredClone(used);
+ delete stale.trophyHunter1061;
+ W.preserveTrophyHunter(used,stale);
+ assert.deepEqual(stale.trophyHunter1061,used.trophyHunter1061);
+ lethal(addEnemy('E003','second'));
+ assert.equal(g.gold,45);
+ lethal(addEnemy('E003','new-travel',{encounterToken:'second-travel',summoned1074:true}));
+ assert.equal(g.gold,50);
+ assert.equal(Object.keys(g.trophyHunter1061.defeats).length,2);
+});
 test('Holy Strike augments one Blessed Morningstar weapon hit against a printed Undead target before defenses',()=>{
  const {g,enemy}=fixture('E041','Q013');
  g.equipped={Aldric:{Weapon:'EQ024'}};

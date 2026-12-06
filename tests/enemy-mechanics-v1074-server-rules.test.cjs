@@ -1116,13 +1116,101 @@ test('An unetched Apprentice’s Wand canonically binds Quick Cast to one exact 
  assert.deepEqual(await read(b),{receipt,actions:initial.actions-2,discard:[first.uid,second.uid]});
 });
 
-function damagePacket(g,amount,options={}){
- const trial=copy(g),en=one(trial),before=copy(en.enemyState1074||{}),hp=en.hp,heroHp=trial.lyra.hp,eventId='ENEMY-EVENT-'+(++eventSerial),attack={eventId,attackerId:'Lyra',isAttack:true,ranged:false,melee:true,damageType:'Physical',...options};
+function damagePacket(g,amount,options={},enemyId){
+ const trial=copy(g),en=enemyId?W.find(trial,enemyId,false).en:one(trial),before=copy(en.enemyState1074||{}),hp=en.hp,heroHp=trial.lyra.hp,eventId='ENEMY-EVENT-'+(++eventSerial),attack={eventId,attackerId:'Lyra',isAttack:true,ranged:false,melee:true,damageType:'Physical',...options};
  const result=W.damageEnemy(trial,en,amount,attack,{maulAttack:!!options.maulAttack1061}),event={enemyId:en.roomEnemyId3301,incoming:amount,attack,beforeState:before,afterDamage:result.damage};
  return {trial,event,eventId,heroDelta:trial.lyra.hp-heroHp,changes:result.damage?[{enemyId:en.roomEnemyId3301,hpDelta:en.hp-hp,...(en.hp<=0?{remove:true}:{})}]:[]};
 }
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
+
+test('Trophy Hunter saves the authenticated owner’s first printed Goblin award with rollback, replay and rejoin',async()=>{
+ const {a,b,name}=await room('E020',{enemy:{hp:1,name:'Goblin-named Wolf'},setup(g){
+  g.gold=40;
+  g.equipped.Lyra.Accessory=['EQ101'];
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  const roadblock=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN001');
+  g.encDeck=[{...roadblock,fixedSeverity:1}];
+  const targets=g.tiles['0,0'].enemies;
+  for(const [id,uid] of [['E001','qualifying-raider'],['E003','second-spearman']]){
+   const printed=C.get(id);
+   targets.push({...copy(printed),enemyId:id,enemyUid1074:uid,hp:1,conditions:[],enemyState1074:{}});
+  }
+ }});
+ const canonical=async()=>((await b.canonical()).data.game);
+ assert.equal((await hit(a,1)).ack.type,'COMBAT_COMMAND_ACK');
+ assert.equal((await canonical()).gold,40);
+ const before=await canonical(),packet=damagePacket(before,1),id='TROPHY-HUNTER-FIRST';
+ const command={id,changes:packet.changes,enemyEvents1074:[packet.event]};
+ assert.equal((await b.rpc('COMBAT_COMMAND','',command)).type,'COMBAT_COMMAND_REJECTED');
+
+ const roomFile=path.join(dir,name+'.json'),backup=roomFile+'.backup';
+ fs.renameSync(roomFile,backup);
+ fs.mkdirSync(roomFile);
+ try{
+  const failed=await a.rpc('COMBAT_COMMAND','',command);
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Trophy Hunter award could not be saved/);
+  assert.equal((await canonical()).gold,40);
+  assert.equal((await canonical()).trophyHunter1061,undefined);
+ }finally{
+  fs.rmdirSync(roomFile);
+  fs.renameSync(backup,roomFile);
+ }
+ const committed=await a.rpc('COMBAT_COMMAND','',command);
+ assert.equal(committed.type,'COMBAT_COMMAND_ACK',committed.data.reason);
+ const first=(await canonical()).trophyHunter1061;
+ assert.deepEqual(Object.values(first.defeats),[{hero:'Lyra',enemyId:packet.event.enemyId}]);
+ assert.equal((await canonical()).gold,45);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',command)).type,'COMBAT_COMMAND_ACK');
+ const forged=await b.canonical();
+ forged.data.game.gold=100;
+ delete forged.data.game.trophyHunter1061;
+ await patch(b,forged.data);
+ assert.equal((await canonical()).gold,45);
+ assert.deepEqual((await canonical()).trophyHunter1061,first);
+
+ a.ws.terminate();
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual((await owner.canonical()).data.game.trophyHunter1061,first);
+ const claim=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const same=await canonical(),spearman=same.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E003'&&enemy.hp>0);
+ const defeat=async(target,game)=>{
+  const packet=damagePacket(game,target.hp,{},target.roomEnemyId3301);
+  const result=await owner.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+  assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+  const remaining=(await canonical()).tiles['0,0'].enemies.find(enemy=>enemy.roomEnemyId3301===target.roomEnemyId3301);
+  assert.ok(!remaining||remaining.hp===0);
+  return packet;
+ };
+ await defeat(spearman,same);
+ const repeatedState=await canonical();
+ assert.equal(repeatedState.gold,45);
+ assert.deepEqual(repeatedState.trophyHunter1061,first);
+ const draw=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;
+ assert.equal(pending.card.id,'EN001');
+ assert.equal(pending.severity,1);
+ assert.equal(pending.text,'1 E001');
+ const printed=C.get('E001');
+ const resolved=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:pending.encounterSerial33621,
+  spawnedEnemies:[{tileKey:'0,0',clientSpawnId:'new-roadblock-raider',enemy:{...copy(printed),enemyId:'E001',conditions:[]}}]
+ });
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ const roadblock=await canonical(),raider=roadblock.tiles['0,0'].enemies.find(enemy=>enemy.roomSpawnNonce3306==='new-roadblock-raider');
+ assert.equal(raider.enemyId,'E001');
+ assert.equal(raider.roomDivineResolveEncounter1061,'ROOM-ENCOUNTER-'+pending.encounterSerial33621);
+ const next=await defeat(raider,roadblock);
+ const saved=JSON.parse(fs.readFileSync(roomFile,'utf8')).state.game;
+ assert.equal(saved.gold,65);
+ assert.deepEqual(Object.values(saved.trophyHunter1061.defeats),[
+  ...Object.values(first.defeats),{hero:'Lyra',enemyId:next.event.enemyId}
+ ]);
+});
 
 test('Piercing Note records its exact Enemy activation duration only after damage in the authenticated room',async()=>{
  const hero='Cassian',cardId='H008-001',source='Piercing Note',name='PIERCING-NOTE-PRINTED-STATUS';

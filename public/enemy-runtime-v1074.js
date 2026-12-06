@@ -470,7 +470,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
-  suppressQ004Journal:online()&&!equipmentPhaseId(),
+  suppressQ004Journal:online()&&!equipmentPhaseId(),trophyHunter:!roomBound,
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
   deepWounds:committedHeroDamage||paidBloodletterCounter||!!phaseBloodletterRolls,
   recordConcussiveRoll1061:(kind,roll)=>{concussiveRolls[kind]=roll},
@@ -491,7 +491,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   let splashes;
   try{
    splashes=quiver.resolveExplosiveBolt(gg,event.attackerId,event.explosiveBolt1061,en,online()?null:(other,n,fire,tile)=>{
-    const blast=W.damageEnemy(gg,other,n,fire,options());
+    const blast=W.damageEnemy(gg,other,n,fire,options({trophyHunter:!roomBound}));
     log(`Explosive Bolt: ${other.name} suffers ${blast.damage} Fire Damage.`);
     if(blast.defeated){
      window.recordKill32521?.(event.attackerId,other,'Explosive Bolt');
