@@ -181,3 +181,38 @@ test('Verified Stormwoven damage spends Sundering only on an actual first point 
  assert.equal(lethal.result.sunderingBlow.applied,false);
  assert.equal(verify(4,[],[lethal.result]).result.sunderingBlow,undefined);
 });
+
+test('The approved Brace counter spends Sundering after a surviving, prevented or lethal Basic Attack',()=>{
+ const Brace=require('../room-brace-reaction-1061.js');
+ function settle(hp,conditions=[],priorSteelDamage=[]){
+  const en=enemy('brace-attacker','crypt',hp);
+  en.roomEnemyId3301=en.enemyUid1074;
+  en.conditions=conditions;
+  const g=game(en);
+  g.roomAuthority3300={};
+  g.heroHand=[{id:'H001-010',uid:'physical-brace',cost:2,speed:'Reaction'}];
+  g.actions=2;
+  const played=Brace.play(g,en.roomEnemyId3301,'physical-brace');
+  const counter=Brace.counter(g,played,{heroHpBefore:12,heroHpAfter:8,heroKey:'0,0',enemyKey:'0,0',heroConditions:[]});
+  assert.equal(counter.error,undefined);
+  const predicted=conditions.length?0:1;
+  const result=Brace.settle(g,counter,{
+   enemyId:en.roomEnemyId3301,sourceEnemyId:en.roomEnemyId3301,enemyHpBefore:hp,enemyHpAfter:hp-predicted,
+   incoming:1,afterDamage:predicted,beforeState:{},heroConditions:[],enemyConditions:conditions,attack,
+  },[],{priorSteelDamage});
+  assert.equal(result.error,undefined);
+  assert.equal(receipt(g),undefined);
+  return {g,en,result};
+ }
+ const blocked=settle(5,[{name:'Barrier',remaining:1}]);
+ assert.equal(blocked.result.sunderingBlow,undefined);
+ const surviving=settle(5);
+ assert.equal(surviving.result.sunderingBlow?.hero,'Aldric');
+ assert.equal(surviving.result.sunderingBlow.applied,true);
+ W.rememberSteelDamage(surviving.g,surviving.result);
+ assert.equal(loss(surviving.g,surviving.en),-1);
+ assert.equal(settle(5,[],[surviving.result]).result.sunderingBlow,undefined);
+ const lethal=settle(1);
+ assert.equal(lethal.result.sunderingBlow.applied,false);
+ assert.equal(settle(5,[],[lethal.result]).result.sunderingBlow,undefined);
+});

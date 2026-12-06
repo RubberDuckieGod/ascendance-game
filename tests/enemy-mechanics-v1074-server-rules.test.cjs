@@ -13249,6 +13249,78 @@ test('EQ058 Uncanny Reflexes saves Lyra’s one paid Force counter through rollb
  assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),false);
 });
 
+for(const bodyguard of [false,true])test(`EQ015 authenticated Brace Sundering applies to ${bodyguard?'the legal Bodyguard':'the original attacker'} after the paid Basic`,async()=>{
+ const hero='Aldric',card={id:'H001-010',uid:'steel-axe-brace',name:'Brace',cost:2,speed:'Reaction'};
+ const field=W.steelBattleAxeField,token='steel-axe-brace-encounter';
+ const {a,b,name}=await room(bodyguard?'E006':'E001',{owner:hero,peer:'Lyra',enemy:{hp:12,max:12,armor:2,encounterToken:token},setup(g){
+  g.activeHero=hero;g.heroHand=[card];g.equipped[hero]={Weapon:'EQ015',Accessory:[]};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  if(bodyguard)g.tiles['0,0'].enemies.push({...copy(C.get('E018')),enemyId:'E018',enemyUid1074:'steel-axe-brace-guard',
+   hp:12,max:12,armor:2,conditions:[],enemyState1074:{},encounterToken:token});
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(at,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,[source,guard]=game.tiles['0,0'].enemies,target=guard||source;
+ const sourceUid=source.roomEnemyId3301,enemyId=target.roomEnemyId3301;
+ const targetArmor=W.enemyArmor(game,target),sourceArmor=W.enemyArmor(game,source);
+ const activationToken=`${W.phaseToken(game)}:${source.enemyUid1074}:1`,hitId=activationToken+'/1';
+ const request=(id,fields)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid,
+  sourceHash1074:C.source.sha256,cardUid:card.uid,...fields});
+ const offer=(id,fields)=>a.wait(request(id,fields),message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id);
+ const choose=(client,id,optionId)=>client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ const result=id=>message=>message.data.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type);
+ const defense=await offer('STEEL-BRACE-DEFEND',{braceStage:'play',generalActions:3,damage:7,
+  attack:{hitId,heroKey:'0,0',enemyKey:'0,0'}});
+ assert.ok(defense.data.options.some(option=>option.id==='brace'&&option.label==='Use Brace — 2 Actions'));
+ await a.wait(choose(a,defense.data.id,'brace'),result(defense.data.id));
+ const counter=await offer('STEEL-BRACE-COUNTER',{braceStage:'counter',hit:{
+  heroHpBefore:12,heroHpAfter:8,heroKey:'0,0',enemyKey:'0,0',heroConditions:[],hitId,attackResolved:true,
+ }});
+ assert.equal((await b.wait(choose(b,counter.data.id,'counter'),result(counter.data.id))).type,'ENEMY_CHOICE_REJECTED1074');
+ await a.wait(choose(a,counter.data.id,'counter'),result(counter.data.id));
+ const attack={attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId:'STEEL-BRACE-ACTUAL'};
+ const strike={enemyId,sourceEnemyId:sourceUid,enemyHpBefore:12,enemyHpAfter:9,incoming:3,afterDamage:3,
+  beforeState:bodyguard?{}:{activationToken},heroConditions:[],enemyConditions:[],attack};
+ const settle=(id,proof)=>a.wait(request(id,{braceStage:'settle',strike:proof}),result(id));
+ assert.equal((await settle('STEEL-BRACE-WRONG-SOURCE',{...strike,sourceEnemyId:'wrong-source'})).type,'ENEMY_CHOICE_REJECTED1074');
+ if(bodyguard)assert.match((await settle('STEEL-BRACE-SKIP-BODYGUARD',{...strike,enemyId:sourceUid})).data.reason,/legal Bodyguard/);
+ Object.assign(game,{phase:'Hero Phase',round:2,actions:1,hp:8,heroHand:[],heroDiscard:[card]});
+ target.hp=9;
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/approved Steel Battle Axe Brace/);
+ const approved=(await settle('STEEL-BRACE-EXACT',strike)).data;
+ assert.deepEqual(approved.sunderingBlow,{hero,enemyId,eventId:attack.eventId,applied:true,
+  encounter:require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,target)});
+ assert.deepEqual((await settle('STEEL-BRACE-REPLAY',strike)).data.sunderingBlow,approved.sunderingBlow);
+ assert.match((await settle('STEEL-BRACE-CHANGED',{...strike,enemyHpAfter:8})).data.reason,/already settled/);
+ assert.match((await commit()).data.reason,/Brace Sundering Blow/);
+ W.rememberSteelDamage(game,approved);
+ const ledger=copy(game[field]);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal((await b.canonical()).data.game[field],undefined);
+ const accepted=await commit();assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await rejoined.canonical()).data.game,savedTarget=W.find(joined,enemyId).en;
+ assert.deepEqual(joined[field],ledger);
+ assert.deepEqual(joined.heroDiscard,[card]);
+ assert.equal(savedTarget.hp,9);
+ assert.equal(W.enemyArmor(joined,savedTarget),targetArmor-1);
+ if(bodyguard){
+  const savedSource=W.find(joined,sourceUid).en;
+  assert.equal(savedSource.hp,12);
+  assert.equal(W.enemyArmor(joined,savedSource),sourceArmor);
+ }
+});
+
 test('EQ058 Brace settles the saved defensive card and its free local Force counterattack',async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),hero='Aldric',card={id:'H001-010',uid:'real-ballista-brace',name:'Brace',cost:2,speed:'Reaction'};
  const copyKey='EQ058:copy:brace-ballista',barrier={name:'Barrier',remaining:2};

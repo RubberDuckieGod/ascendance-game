@@ -3512,21 +3512,30 @@ function phaseArcaneSundering1061(job,game){
 }
 function phaseSunderingDamage1061(job,game){
  return [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game),...phaseArcaneSundering1061(job,game),
-  ...phaseStormwovenSundering1061(job,game)];
+  ...phaseStormwovenSundering1061(job,game),...phaseBraceSundering1061(job,game)];
 }
 function phaseStormwovenSundering1061(job,game){
  return job?.stormwovenSunderingScope1061===enemyWorld1074.scope(game)?
   [...job.stormwovenReprisals1061.values()].filter(play=>play.sunderingBlow):[];
 }
+function phaseBraceSundering1061(job,game){
+ if(job?.braceSunderingScope1061!==enemyWorld1074.scope(game))return [];
+ return [...job.bracePlays.values()].map(play=>play.settled).filter(play=>play?.sunderingBlow);
+}
 function validatePhaseSundering1061(job,before,next){
  const W=enemyWorld1074,field=W.steelBattleAxeField;
  const shield=phaseShieldBashSteel1061(job,before).length;
  const stormwoven=phaseStormwovenSundering1061(job,before).length;
- if((!shield&&!stormwoven&&!phaseArcaneSundering1061(job,before).length)||W.scope(before)!==W.scope(next))return null;
+ const brace=phaseBraceSundering1061(job,before).length;
+ if(W.scope(before)!==W.scope(next))return null;
+ if([...(job?.bracePlays?.values()||[])].some(play=>play.counter?.steelBrace1061&&!play.settled))
+  return 'The Enemy job must settle the approved Steel Battle Axe Brace counterattack.';
+ if(!shield&&!stormwoven&&!brace&&!phaseArcaneSundering1061(job,before).length)return null;
  const expected={...before,[field]:clone3301(before[field])};
  for(const {sunderingBlow} of phaseSunderingDamage1061(job,before))W.rememberSteelDamage(expected,{sunderingBlow});
  if(!isDeepStrictEqual(next[field],expected[field]))return shield?'The Enemy job must retain the exact approved Shield Bash Sundering Blow.':
   stormwoven?'The Enemy job must retain the exact approved Static Reprisal Sundering Blow.':
+  brace?'The Enemy job must retain the exact approved Brace Sundering Blow.':
   'The Enemy job must retain the exact approved Arcane Barrier or Spell Reflection Sundering Blow.';
  return null;
 }
@@ -3974,7 +3983,7 @@ function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
  trial.tiles[entry.tileKey].enemies=trial.tiles[entry.tileKey].enemies.filter(other=>other!==enemy);
  (trial.tiles[route.at(-1)].enemies??=[]).push(enemy);
  enemy.hp=request.enemyHp;caster.hp=request.heroHp;
- for(const proof of [...phaseShieldBashSteel1061(job,g),...phaseArcaneSundering1061(job,g),...phaseStormwovenSundering1061(job,g)])
+ for(const proof of phaseSunderingDamage1061(job,g))
   enemyWorld1074.rememberSteelDamage(trial,proof);
  for(const proof of prior){
   const index=caster.hand.findIndex(card=>card.uid===proof.cardUid);
@@ -5547,7 +5556,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  }
  if(stage!=='settle'||!play.counter){reject('The affected Hero must accept the Brace counterattack first.');return}
  if(play.settled){
-  if((play.counter.legacyBrace1061||play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.arcaneBallistaCopy||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
+  if((play.counter.legacyBrace1061||play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.arcaneBallistaCopy||play.counter.steelBrace1061||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
   return;
  }
@@ -5556,7 +5565,8 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  let igniteProtection;
  const result=roomBrace1061.settle(projectPhaseReactionEquipment1061(g,job),play.counter,cmd.strike,priorUses,{withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,allowDragonfire,
   onIgniteProtection:protection=>{igniteProtection=protection},
-  flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job)});
+  flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job),
+  priorSteelDamage:phaseSunderingDamage1061(job,g)});
  if(result.error){
   if(play.counter.maulWeapon||cmd.strike?.maulWeapon1061!==undefined){play.maulProofRejected=true;reject(result.error);}
   else if(enemyWorld1074.bloodletterAxe(g,'Aldric')){
@@ -5565,7 +5575,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   else if(play.counter.legacyBrace1061||play.counter.heavyCrossbowCopy||play.counter.arcaneBallistaCopy||play.counter.vampiricWeapon||cmd.strike?.vampiricWeapon1061!==undefined||play.counter.recklessAssault1061||
           cmd.strike?.recklessAssault1061!==undefined)reject(result.error);
   else if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
-  else if(play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||cmd.strike?.attack?.starterRiposte1061!==undefined)reject(result.error);
+  else if(play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.steelBrace1061||cmd.strike?.attack?.starterRiposte1061!==undefined)reject(result.error);
   else answer({used:false});
   return;
  }
@@ -5574,6 +5584,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
  if(igniteProtection)play.igniteProtection1061=igniteProtection;
  play.strike=clone3301(cmd.strike);play.settled=result;
+ if(result.sunderingBlow)job.braceSunderingScope1061=enemyWorld1074.scope(g);
  if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
 }
 function phaseVampiricCounterUses1061(job){
