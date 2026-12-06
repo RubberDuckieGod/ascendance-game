@@ -2149,6 +2149,69 @@ test('EQ123 Lost Merchant sells the physical Common copy for 40 Gold at neutral 
  assert.equal(saved.inventory.Lyra.find(item=>item.id==='EQ123').qty,1);
 });
 
+for(const hasTargets of [true,false])test(`L001 Fresh Tracks authenticates ${hasTargets?'the one connected Enemy and retries its saved placement':'an empty Reveal without selecting an Enemy'}`,async()=>{
+ const Rules=require('../public/location-quest-rules-33627.js');
+ const {a,b,name}=await room('E001',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.pool=[{id:'L001',name:'Forest Path',terrain:'Forest',can:['Forest','Road','Meadow','Hills','River'],edges:{N:1,E:1,S:1,W:0},enemies:[]}];
+  g.tiles['0,0'].id='L003';g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].enemies=hasTargets?[enemy]:[];
+  delete g.tiles['1,0'];
+  if(hasTargets){
+   const add=(key,edges,extra,uid)=>g.tiles[key]={...g.tiles['2,0'],...extra,edges,
+    enemies:[{...enemy,enemyUid1074:uid}]};
+   add('1,-1',{S:1},{},'blocked-fresh-tracks');
+   add('1,1',{N:1},{revealed:false},'unrevealed-fresh-tracks');
+  }
+ }});
+ const rpc=(client,op,extra={})=>client.rpc('EXPLORATION_COMMAND',op,extra);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const draw=await rpc(a,'EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:['L001']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.tile.id,'L001');
+ const placed=await rpc(a,'EXPLORE_PLACE',{tileId:'L001',x:1,y:0,edges:{N:0,E:1,S:1,W:1}});
+ assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+ const initial=(await b.canonical()).data.game,tileKey='1,0',request={tileKey,freshTracksEnemy1061:null};
+ assert.equal(initial.lyra.actions,0);
+ assert.equal(initial.roomAuthority3300.turnHero,'Lyra');
+ assert.equal(Rules.freshTracksSite(initial,'Lyra')[0],tileKey);
+ const targets=Rules.freshTracksTargets(initial,tileKey);
+ assert.equal(targets.length,Number(hasTargets));
+ const chosen=targets[0]?.id??null;
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Fresh Tracks/);
+ assert.equal((await rpc(b,'REVEAL_RESOLVE',{...request,hero:'Lyra',freshTracksEnemy1061:chosen})).type,'EXPLORATION_COMMAND_REJECTED');
+ if(hasTargets){
+  assert.match((await rpc(a,'REVEAL_RESOLVE',request)).data.reason,/Choose a living Enemy/);
+  for(const key of ['1,-1','1,1']){
+   const blocked=initial.tiles[key].enemies[0].roomEnemyId3301;
+   assert.match((await rpc(a,'REVEAL_RESOLVE',{...request,freshTracksEnemy1061:blocked})).data.reason,/connected revealed Location/);
+  }
+ }
+ const proof={...request,freshTracksEnemy1061:chosen,id:'FRESH-TRACKS-ONE-RECEIPT'};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await rpc(a,'REVEAL_RESOLVE',proof)).data.reason,/Fresh Tracks could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game.tiles[tileKey].revealResolved,false);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const rejoined=await connect(name,'Lyra');
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal((await rejoined.canonical()).data.game.roomAuthority3300.turnHero,'Lyra');
+ const settled=await rpc(rejoined,'REVEAL_RESOLVE',proof);
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ assert.equal((await rpc(rejoined,'REVEAL_RESOLVE',proof)).data.duplicate,true);
+ const after=(await b.canonical()).data.game;
+ assert.deepEqual(after.tiles[tileKey].firstReveal33627,{location:'L001',hero:'Lyra',round:1});
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.tiles[tileKey],after.tiles[tileKey]);
+ const affected=W.all(after).filter(row=>row.en.locationMovePenaltyRound===1);
+ assert.deepEqual(affected.map(row=>row.en.roomEnemyId3301),hasTargets?[chosen]:[]);
+ if(hasTargets){
+  const target=affected[0],base=target.en.move;
+  assert.equal(W.normalEnemy(after,target).move,base-1);
+  assert.equal(W.normalEnemy({...after,round:2},target).move,base);
+ }
+});
+
 test('LT188 Q068 authenticates ordinary Explore on each authored Dawn Prism route link and repairs a saved pool',async()=>{
  const file=path.resolve(__dirname,'../public/campaign56-3350.js');
  const line=fs.readFileSync(file,'utf8').split('\n').find(row=>row.startsWith('const C56_LOCATIONS='));

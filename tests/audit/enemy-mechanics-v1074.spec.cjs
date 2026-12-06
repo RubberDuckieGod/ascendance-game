@@ -63,6 +63,10 @@ function fixture(options={}){
  g.tiles={};
  for(let x=-2;x<=3;x++)g.tiles[x+',0']={...structuredClone(base),name:'Enemy rules road '+x,edges:{W:x>-2,E:x<3}};
  for(const [key,patch]of Object.entries(options.tiles||{}))Object.assign(g.tiles[key]??=structuredClone(base),patch);
+ if(options.freshTracks1061){
+  delete g.tiles['1,0'];
+  g.pool=[structuredClone(LOCS.find(tile=>tile.id==='L001'))];
+ }
  if(options.searchLocation){
   const tile=LOCS.find(location=>location.id===options.searchLocation);
   if(!tile)throw new Error('Expected authored Search Location '+options.searchLocation);
@@ -325,6 +329,60 @@ async function canonical(page){
  await page.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(message=>message.type==='ROOM_STATE'),at);
  return page.evaluate(at=>enemyAudit1074.packets.slice(at).find(message=>message.type==='ROOM_STATE').data.game,at);
 }
+
+for(const multi of [false,true])test(`L001 Fresh Tracks selects the named Enemy and reduces only its same-Round movement in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:multi?['Aldric','Lyra']:['Aldric'],actor:'Aldric',
+  round:1,freshTracks1061:true,heroes:{Lyra:{key:'-2,0',stealth:true,vanishUntargetable:true}},
+  tiles:{'0,0':{edges:{E:1}},'2,0':{edges:{W:1}},'1,1':{id:'L004',name:'Southern Road',edges:{N:1}}},
+  enemies:[{id:'E001',key:'2,0',patch:{move:1,range:0}},{id:'E003',key:'1,1',patch:{move:0,range:0}}],
+ },multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const tile=g.tiles['1,0'];
+  return {round:g.round,actions:heroActionCount('Aldric'),site:tile?{id:tile.id,resolved:tile.revealResolved,
+   receipt:tile.firstReveal33627??null}:null,
+   foes:Object.fromEntries(ascEnemyWorld1074.all(g).map(row=>[enemyId322(row.en),{key:row.key,
+    penalty:row.en.locationMovePenalty??0,round:row.en.locationMovePenaltyRound??null}]))};
+ });
+ const modal=owner.getByRole('dialog',{name:'Fresh Tracks',exact:true});
+ const nativePrompts=[];
+ owner.on('dialog',dialog=>{if(dialog.message().includes('Fresh Tracks'))nativePrompts.push(dialog.message());});
+ try{
+  const before=await read(owner);
+  await owner.locator('#explore').click();
+  await owner.locator('#placements').getByRole('button',{name:'Place E · rotate 90°',exact:true}).click();
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('button')).toHaveCount(2);
+  await expect(modal.getByRole('button',{name:'Goblin Raider',exact:true})).toBeVisible();
+  await expect(modal.getByRole('button',{name:'Goblin Spearman',exact:true})).toBeVisible();
+  await owner.keyboard.press('Escape');
+  await expect(modal).toBeVisible();
+  const pending={...before,actions:before.actions-1,site:{id:'L001',resolved:false,receipt:null}};
+  await expect.poll(()=>read(owner)).toEqual(pending);
+  if(peer){
+   await expect(peer.getByRole('dialog',{name:'Fresh Tracks',exact:true})).toHaveCount(0);
+   await expect.poll(async()=>(await canonical(peer)).tiles['1,0'].revealResolved).toBe(false);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect(modal).toBeVisible();
+  await modal.getByRole('button',{name:'Goblin Raider',exact:true}).click();
+  const settled={...pending,site:{id:'L001',resolved:true,receipt:{location:'L001',hero:'Aldric',round:1}},
+   foes:{...before.foes,E001:{...before.foes.E001,penalty:1,round:1}}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  await finishRound(room);
+  const slowed=await read(owner);
+  expect(slowed.foes.E001.key).toBe('2,0');
+  expect(slowed.round).toBe(2);
+  await finishRound(room);
+  const next=await read(owner);
+  expect(next.foes.E001.key).toBe('1,0');
+  expect(next.round).toBe(3);
+  expect(nativePrompts).toEqual([]);
+  if(peer)await expect.poll(()=>read(peer)).toEqual(next);
+  await info.attach('l001-fresh-tracks-reveal',{body:JSON.stringify({before,pending,settled,slowed,next}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 async function reload(room,index=0,{claimTurn=true}={}){
  const page=room.pages[index];
  if(!room.multi){await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});return}
