@@ -82,3 +82,39 @@ test('Malefic Echo keeps a hosted decline explicit and drops a cancelled offer',
  await pending;
  assert.deepEqual(sent,[{id:'ECHO',optionId:'decline'}]);
 });
+
+
+for(const accept of [false,true])test(`Feint ${accept?'commits the exact duplicate copy':'keeps its held card and Action when the discard is cancelled'}`,async()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const source=html.slice(html.indexOf('async function chooseFeint1061('),html.indexOf('async function lyraEvasiveManeuver1061('));
+ const reaction={id:'H002-009',uid:'reaction',name:'Feint'};
+ const held={id:'H002-003',uid:'already-held',name:'Held card'};
+ const first={id:'H002-001',uid:'draw-a',name:'Drawn card'};
+ const second={id:'H002-001',uid:'draw-b',name:'Drawn card'};
+ const g={lyra:{actions:1},lyraHand:[reaction,held],lyraDeck:[first,second],lyraDiscard:[]};
+ const snapshot=()=>plain([g.lyra.actions,g.lyraHand.map(card=>card.uid),g.lyraDeck.map(card=>card.uid),g.lyraDiscard.map(card=>card.uid)]);
+ const opening=[1,['reaction','already-held'],['draw-a','draw-b'],[]],requests=[];
+ const scope={g,mpMode:'local',mpRoom:null,findE:()=>true,log(){},
+  lyraTimingCard1061:cardId=>g.lyraHand.find(card=>card.id===cardId),
+  spendLyraReaction(card){
+   assert.equal(card,reaction);g.lyra.actions--;
+   g.lyraHand=g.lyraHand.filter(held=>held!==card);
+   g.lyraDiscard.push(card);
+   return true;
+  },
+  window:{ascGameChoice:{async choose(request){
+   requests.push(plain(request));
+   assert.deepEqual(snapshot(),opening);
+   return requests.length===1?'draw':accept?'draw-b':null;
+  }}},
+ };
+ vm.createContext(scope);
+ vm.runInContext(source,scope);
+ await scope.lyraFeintAfterAttack1061({hp:5},{before:10,after:10,damage:0});
+ assert.deepEqual(requests[0].options.map(({id,label})=>[id,label]),
+  [['draw','Draw 2 cards, then discard 1'],['expose','The attacking Enemy gains Exposed']]);
+ assert.deepEqual(requests[1].options.map(({id,description})=>[id,description]),
+  [['already-held','H002-003'],['draw-a','H002-001 · Copy 1 of 2'],['draw-b','H002-001 · Copy 2 of 2']]);
+ assert.equal(requests[1].cancelLabel,'Cancel Feint');
+ assert.deepEqual(snapshot(),accept?[0,['already-held','draw-a'],[],['draw-b','reaction']]:opening);
+});
