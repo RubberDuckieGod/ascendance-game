@@ -483,3 +483,58 @@ gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced
   throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+gameTest('EN052 two clients choose named Causeway sites and see only the first valid Fracture ignored',async({browser,server},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='FRACTUREDCAUSEWAY'+Date.now();
+ try{
+  await Promise.all([open(actor,server),open(peer,server)]);
+  const state=await actor.evaluate(()=>{
+   init('Q028',['Aldric','Lyra']);lobbyClose();
+   const tile=id=>{
+    const source=LOCS.find(row=>row.id===id);
+    if(!source)throw Error('Missing Fractured Causeway Location '+id);
+    return {...structuredClone(source),enemies:[],revealed:true,revealResolved:true,visited:true};
+   };
+   g.tiles={'0,0':tile('L103'),'0,-1':tile('L104'),'0,1':tile('L105'),'-1,0':tile('L102')};
+   g.hero={x:0,y:0};Object.assign(g.lyra,{x:-1,y:0});
+   const card=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN052');
+   if(!card)throw Error('Missing Fractured Causeway.');
+   Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,adventureStarted32723:true,
+    encDeck:[{...card,uid:'native-fractured-causeway',fixedSeverity:7}],encDiscard:[]});
+   Object.assign(g.campaign,{c3Instability:2,c3SurveyNetworkRestored:true,activeEvent:'WE010'});
+   return serializableGameState();
+  });
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  const inspect=page=>page.evaluate(()=>({quest:g.campaign.currentQuest,actions:g.actions,gold:g.gold,used:g.surveyFractureScope1061||null,
+   physical:g.encDiscard.filter(card=>card.id==='EN052').map(card=>card.uid),
+   markers:Object.values(g.encounterHazards1070||{}).flatMap(row=>row.tokens)
+    .filter(token=>token.kind==='fracture').map(token=>g.tiles[token.tileKey]?.id).sort()}));
+  const drawTravel=async()=>{
+   await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+   await expect(actor.locator('#encName')).toHaveText('Fractured Causeway');
+   await expect(actor.locator('#severity')).toContainText('7 (Fixed');
+   await resolve(actor);
+  };
+  const picker=encounterPicker(actor,'Fractured Causeway');
+  await expect.poll(async()=>(await inspect(peer)).actions).toBe(3);
+  const before=await inspect(peer);
+  expect(before).toMatchObject({quest:'Q028',used:null,physical:[],markers:[]});
+  await drawTravel();
+  await picker.getByRole('button',{name:'Abandoned Clan Hall',exact:true}).click();
+  await picker.getByRole('button',{name:'Chasm Bridge',exact:true}).click();
+  const afterFirst={...before,used:expect.stringMatching(/^Q028:/),physical:['native-fractured-causeway'],markers:['L105']};
+  for(const page of [actor,peer])await expect.poll(()=>inspect(page)).toMatchObject(afterFirst);
+  await expect(actor.locator('#encPanel')).toBeHidden();
+  await open(peer,server);await join(peer,room,'Lyra');
+  await expect.poll(()=>inspect(peer)).toMatchObject(afterFirst);
+  await drawTravel();
+  await expect(picker.getByRole('button',{name:'Chasm Bridge',exact:true})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Abandoned Clan Hall',exact:true}).click();
+  const afterNext={...afterFirst,markers:['L102','L104','L105']};
+  for(const page of [actor,peer])await expect.poll(()=>inspect(page)).toMatchObject(afterNext);
+  await info.attach('fractured-causeway-physical-custody',{contentType:'application/json',
+   body:JSON.stringify({before,after:await inspect(actor),peer:await inspect(peer)})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
