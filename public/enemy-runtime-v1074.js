@@ -308,7 +308,7 @@ function applySecondaryLightning(effect,selected){
  if(!arc||arc.error)return;
  event.arcLightningTarget1061=targetId;
  if(arc.defeated){
-  if(!online())window.recordKill32521?.(event.attackerId,selected,item+' — '+ability);
+  if(!boundObjectiveRoom())creditKill3259(event.attackerId,selected,item+' — '+ability);
   gg.tiles[tileKey].enemies=gg.tiles[tileKey].enemies.filter(enemy=>enemy!==selected);
   if(!online())window.q001AfterEnemyDefeat?.();
  }
@@ -3461,7 +3461,7 @@ async function postDamageCounter1061(en,hero,hit){
    }
    log(`Static Reprisal: ${en.name} suffers ${damage} Lightning damage.`);
    if(en.hp<=0){
-    window.recordKill32521?.(hero,en,rule.label);
+    if(!bound)creditKill3259(hero,en,rule.label);
     target.t.enemies=target.t.enemies.filter(figure=>figure!==en);
     window.q001AfterEnemyDefeat?.();
    }
