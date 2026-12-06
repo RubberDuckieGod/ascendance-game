@@ -71,6 +71,10 @@
   }
   return {cost:base};
  }
+ function actionCost(g){
+  const body=status().body(g,hero);
+  return body?price(g,body).cost:2;
+ }
  function place(g,actor,{tileKey,cardUid}={},context={}){
   const S=status(),body=S.body(g,hero),actions=Number(body?.actions||0);
   const ownTurn=context.turnHero??g?.roomAuthority3300?.turnHero??g?.activeHero;
@@ -148,5 +152,5 @@
   const arrivals=q058CrisisArrivals(g);
   return arrivals?.enemies.length?enter(g,arrivals.enemies[0],null,arrivals.tileKey,{...context,entryRound:arrivals.round}):null;
  }
- return {field,hero,cardId,op,active,sync,restore,preserve,locations,place,ready,enter,q058CrisisArrivals,enterQ058CrisisWave,damageEventId};
+ return {field,hero,cardId,op,active,sync,restore,preserve,locations,actionCost,place,ready,enter,q058CrisisArrivals,enterQ058CrisisWave,damageEventId};
 });

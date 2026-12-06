@@ -20,6 +20,7 @@ const cards={
  SD031:{elig:['Any'],recovery:1},
  SD034:{elig:['River','Water','Cave'],recovery:2},
  SD035:{elig:['Forest','Meadow','Marsh'],recovery:1},
+ SD036:{elig:['Forest','Road','Campsite'],recovery:1},
  SD039:{elig:['Ruins','Shrine','Crypt']},
  SD083:{elig:['Forest','Meadow','Settlement'],recovery:2},
  SD084:{elig:['Road','Battlefield','Settlement']},
@@ -29,7 +30,9 @@ const cards={
 };
 const tokenKey='searchRecoveryToken1061';
 const rationsId='SD015',rationsOp='SEARCH_RATIONS_ANSWER_1061',herbalistId='SD083';
-const shrineOfferingId='SD020',medicinalHerbsId='SD035';
+const shrineOfferingId='SD020',medicinalHerbsId='SD035',campsiteId='SD036';
+const sharedRecovery=id=>id===rationsId||id===campsiteId;
+const campsiteBlocksExplore=(game,tileKey)=>Number(game?.tiles?.[tileKey]?.noExploreRound)===Number(game?.round||1);
 const herbConditions=['Poisoned','Bleeding'],herbalistConditions=[...herbConditions,'Burning'];
 const offersRecipientTreatment=id=>id===herbalistId||id===shrineOfferingId||id===medicinalHerbsId;
 const treatmentRecovery=id=>cards[id]?.recovery;
@@ -45,7 +48,7 @@ function choices(game,hero,id,tileKey){
    ...S.removableNegativeConditions(S.body(game,recipient)).map(condition=>({recipient,condition})),
   ]);
  }
- if(id===rationsId)return ['share'];
+ if(sharedRecovery(id))return ['share'];
  if(id==='SD100')return ['hope'];
  if(id==='SD087')return ['refugees'];
  if(id==='SD024')return ['draw'];
@@ -113,7 +116,7 @@ function settle(game,hero,id,incoming,{random,drawLoot,tileKey}={}){
  }
  if(choice==='cure')return {...result,cured:S.remove(unit,'Poisoned')};
  if(choice==='decline')return result;
- if(choice==='share')return {error:'Each participating Hero must choose their own share.'};
+ if(choice==='share')return {error:'Each participating Hero must choose their own recovery.'};
  if(choice==='hope')return {error:'Resolve Hope Endures for all affected Heroes.'};
  return {...result,recovered:recover(game,hero,cards[id].recovery)};
 }
@@ -161,15 +164,16 @@ function openRations(game,pending){
  pending.discardedRations1061={recipients:searchRecipients(game,pending.tileKey),answers:{}};
 }
 function answerRations(game,pending,hero,token,choice){
- if(pending?.kind!=='search'||pending.card?.id!==rationsId||pending.round!==Number(game.round||1)||
+ if(pending?.kind!=='search'||!sharedRecovery(pending.card?.id)||pending.round!==Number(game.round||1)||
     !pending[tokenKey]||pending[tokenKey]!==token||!['recover','decline'].includes(choice)||!rationsOutstanding(game,pending).includes(hero))return false;
  pending.discardedRations1061.answers[hero]=choice;
  return true;
 }
-function shareRations(game,tileKey,answers){
+function shareRations(game,tileKey,answers,id=rationsId){
  const recovered=searchRecipients(game,tileKey).filter(hero=>answers[hero]==='recover')
-  .map(hero=>({hero,recovered:recover(game,hero,cards[rationsId].recovery)}));
- return {cardId:rationsId,choice:'share',recovered};
+  .map(hero=>({hero,recovered:recover(game,hero,cards[id].recovery)}));
+ if(id===campsiteId)game.tiles[tileKey].noExploreRound=Number(game.round||1);
+ return {cardId:id,choice:'share',recovered};
 }
-return {tokenKey,handles,eligible,offersRecipientTreatment,treatmentRecovery,choices,selectedChoice,settle,recover,rationsId,rationsOp,rationsRecipients:searchRecipients,rationsOutstanding,openRations,answerRations,shareRations};
+return {tokenKey,handles,eligible,offersRecipientTreatment,treatmentRecovery,choices,selectedChoice,settle,recover,rationsId,rationsOp,sharedRecovery,campsiteBlocksExplore,rationsRecipients:searchRecipients,rationsOutstanding,openRations,answerRations,shareRations};
 });

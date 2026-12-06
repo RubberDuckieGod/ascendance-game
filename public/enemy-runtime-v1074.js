@@ -1260,6 +1260,7 @@ async function resolveAttack(en,target,meta={}){
       d2=Math.max(0,Math.max(1,die+atk-a)-(xr?.reduce||0));
       d2=sanctuaryReduce(target.id,d2);d2=seraphineIntercession(target.id,d2);
       if(xr?.floorOne)d2=Math.min(d2,Math.max(0,heroCurrentHp(target.id)-1));
+      if(target.id==='Veyra'&&!xr?.soulShieldLegacy1061)d2=await soulShieldAttack1061(gg,en,d2);
       const shift=target.id==='Vaelis'&&await phaseShiftAttackChoice1061(gg,en,d2,range);
       if(shift?.endsAttack){
        enemyAttack.phaseShiftEndedAttack=true;
@@ -1485,6 +1486,30 @@ function blinkAttackApplies1061(game,en,suppliedRange){
  const distanceAfter=distance(...entry.key.split(',').map(Number),position.x,position.y);
  const range=enemyAttack?.en===en?Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(enemyAttack.meta.range)):suppliedRange;
  return distanceAfter<=range&&distanceAfter<=B.attackRange(ctx,ctx.enemy,entry.key,to,distanceAfter,range);
+}
+async function soulShieldAttack1061(game,en,damage){
+ const rule=window.ascSoulShield1061,offer=rule?.offer(game,en,damage);
+ if(!offer)return damage;
+ let approved,choiceId;
+ if(boundObjectiveRoom()){
+  const entry=W.find(game,en,false),phaseTxnId=equipmentPhaseId(),order=enemyAttack?.meta.riposteOrder1061;
+  const commander=order?.game===game?order.source:null;
+  const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
+  const hitId=enemyHitId1061(en,turn),route=enemyEntryRoutes1074.get(en);
+  if(!online()||!phaseTxnId||!entry||!en.roomEnemyId3301||!hitId||turn?.game!==game)return damage;
+  const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'soulShield1061',{cardUid:offer.cardUid,damage,reduction:offer.reduction,
+   enemyId:en.roomEnemyId3301,enemyKey:entry.key,hitId,roll:enemyAttack.lastDie,
+   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})});
+  approved=answer.soulShield1061;choiceId=answer.id;
+  if(!approved)return damage;
+ }
+ else if(!confirm(`${en.name} would damage Veyra. Play Soul Shield for 1 Action to prevent up to ${offer.reduction} damage?`))return damage;
+ if(G()!==game)throw Error('The room changed before Soul Shield could resolve.');
+ const spent=rule.play(game,en,approved||offer);
+ if(!spent)throw Error('Soul Shield could not settle the approved damage and physical card.');
+ if(approved)(game[rule.proofField]??={})[choiceId]=approved;
+ log(`Soul Shield: Veyra spends 1 saved Action and prevents ${damage-spent.remaining} damage.`);
+ return spent.remaining;
 }
 async function blinkReaction1061(en,target,range){
  const rule=window.ascBlink1061,game=G(),plan=rule.offer(game);
@@ -1761,6 +1786,34 @@ async function boneProtectionWindow1071(game,en,victim,damage,directWitness){
  }
  return damage;
 }
+async function standFirmEnemyDamage1061(game,en,target,before,after){
+ const rules=window.ascPartyResourceExtras1058,hero='Seraphine';
+ if(target.id!==hero||after<=0||after>=before||!['E021','E024'].includes(W.enemyId(en)))return false;
+ const card=rules.standFirmCard(game,hero);
+ if(!card)return false;
+ const ctx=context(en,{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage:before-after}});
+ const plan=A.afterDamage(ctx,ctx.heroes.find(row=>row.id===hero),before-after);
+ const rider=plan.effects.find(effect=>rules.standFirmEnemyRider(game,effect,W));
+ if(!rider)return false;
+ const phaseTxnId=equipmentPhaseId(),hitId=enemyHitId1061(en),route=enemyEntryRoutes1074.get(en);
+ const label=rider.status||'Knockback';
+ let answer;
+ if(boundObjectiveRoom()){
+  if(!online()||!phaseTxnId||!hitId||route?.token!==phaseTxnId||!en.roomEnemyId3301)return false;
+  answer=await roomEquipmentDamage(hero,phaseTxnId,'standFirmEnemy1061',{
+   enemyId:en.roomEnemyId3301,hitId,cardUid:card.uid,ability:rider.ability,heroHpBefore:before,heroHpAfter:after,route:route.keys,
+  });
+ }else answer=await showEnemyReactionChoice({id:crypto.randomUUID(),hero,ability:card.id,
+  prompt:`${en.name} would apply ${label}. Play Stand Firm?`,
+  options:[{id:'standFirm',label:'Play Stand Firm (0 Actions)'},{id:'decline',label:'Decline Reaction'}]});
+ if(answer?.optionId!=='standFirm')return false;
+ if(G()!==game||boundObjectiveRoom()&&answer.standFirmEnemy1061?.cardUid!==card.uid||!rules.payStandFirm(game,hero,card.uid))
+  throw Error('The selected physical Stand Firm cannot resolve.');
+ if(answer.standFirmEnemy1061)(game.standFirmEnemyReceipts1061??={})[answer.id]=answer.standFirmEnemy1061;
+ W.applyPlan(game,en,plan,options({filterEffects:(source,effects)=>filterEffects(source,effects).filter(effect=>effect!==rider)}));
+ log(`Stand Firm: Seraphine ignores ${label}.`);
+ return true;
+}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
  if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
@@ -1841,7 +1894,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
    {id:hitId,defender:target.id,before,after,heroKey:defender?.key,sourceHp:num(en.hp)});
   W.applyPlan(game,en,plan,options({filterEffects:(source,effects)=>filterEffects(source,effects,reflections)}));
   settleSpellReflection1061(game,en,reflections);
- }else enemyAfterDamage322(en,p,target,dealt);
+ }else if(!await standFirmEnemyDamage1061(game,en,target,before,after))enemyAfterDamage322(en,p,target,dealt);
  if(equipmentReprisal)await stormwovenReprisal(equipmentReprisal);
  if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
@@ -4536,7 +4589,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke','escape'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||[Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability)||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['Mordren.BoneProtection','Command the Fallen','Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H005-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke','escape'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||[Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability)||data.ability===window.ascSoulShield1061?.ability||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['Mordren.BoneProtection','Command the Fallen','Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H005-018','H006-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){

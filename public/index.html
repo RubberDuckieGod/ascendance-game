@@ -3832,7 +3832,7 @@ $('#board').style.width=bw+'px';
 $('#board').style.height=bh+'px';
 for(let [k,tile] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=document.createElement('div');d.className='tile';d.dataset.key=k;d.style.left=(pad+(x-minX)*step)+'px';d.style.top=(pad+(y-minY)*step)+'px';let ah=isPartyHero('Aldric')&&x===g.hero.x&&y===g.hero.y,lh=isPartyHero('Lyra')&&g.lyra&&x===g.lyra.x&&y===g.lyra.y,sh=isPartyHero('Seraphine')&&g.seraphine&&x===g.seraphine.x&&y===g.seraphine.y,eh=partyHeroes().filter(isRuntimeHero).filter(h=>{let p=heroPos(h);return p.x===x&&p.y===y});if(ah||lh||sh||eh.length)d.classList.add('hero');d.innerHTML=`<div class="tname">${tile.name}${((tile.traits||[]).some(v=>/arcane/i.test(String(v)))||(tile.arcaneUntilRound||0)>=g.round)?' · ✦ ARCANE':''}</div><div class="sub">${tile.terrain}${isDifficult(tile)?' · DIFFICULT':''} · Search ${tile.searchCount}/${tile.searchLimit}</div><span class="n">${tile.edges.N?'✔N':'✘N'}</span><span class="e">${tile.edges.E?'E✔':'E✘'}</span><span class="s">${tile.edges.S?'S✔':'S✘'}</span><span class="w">${tile.edges.W?'✔W':'✘W'}</span>${ah?'<div class="heroMark">🛡 Aldric</div>':''}${lh?'<div class="heroMark" style="top:98px">🗡 Lyra</div>':''}${sh?'<div class="heroMark" style="top:116px">✦ Seraphine</div>':''}${eh.map((h,i)=>`<div class="heroMark" style="top:${134+i*18}px">◆ ${h}</div>`).join('')}${(typeof q002Active==='function'&&q002Active()?(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&w.x===x&&w.y===y).map((w,i)=>`<div class="wagonMark32559" style="top:${64+i*25}px">▣ Wagon ${w.id} · Supply ${'●'.repeat(w.supply)}${'○'.repeat(Math.max(0,4-w.supply))} (${w.supply}/4)</div>`).join(''):'')}<div class="enemyList"></div>`;let list=d.querySelector('.enemyList');renderLocationEnemyRows1073(list,tile);let localHero=controlledHero(),ap=activePos(),ax=ap.x,ay=ap.y,dx=x-ax,dy=y-ay,aa=activeActions(),ae=activeEngaged();if(Math.abs(dx)+Math.abs(dy)===1&&g.phase==='Hero Phase'&&(aa||window.ascSearchShortcut1061?.plan(g,localHero,k)?.total===0||window.ascSearchShortcut1061?.pathfinderPlan(g,localHero,k)?.total===0)&&(!ae||heroIsConcealed(localHero)||window.ascLocationQuestRules33627?.q054SaltCryptPassage?.(g,key(ax,ay),k))&&!busy()){let dir=dx===1?'E':dx===-1?'W':dy===1?'S':'N',origin=g.tiles[key(ax,ay)];if(origin.edges[dir]&&tile.edges[OP[dir]]){d.style.cursor='pointer';d.onclick=()=>controlledHero()==='Lyra'?moveLyra(x,y):controlledHero()==='Seraphine'?moveSeraphine(x,y):isRuntimeHero(controlledHero())?runtimeHeroMove(x,y):move(x,y)}}$('#board').appendChild(d)}
 wireEnemyConditionHovers($('#board'));
-let inStasis=window.ascStatusRules33627?.offBoard(window.ascStatusRules33627.body(g,controlledHero()));let ready=g.phase==='Hero Phase'&&!inStasis&&activeActions()>0&&!busy();$('#explore').disabled=!(ready&&!activeEngaged()&&g.pool.some(x=>legal(x,activePos()).length));$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
+let inStasis=window.ascStatusRules33627?.offBoard(window.ascStatusRules33627.body(g,controlledHero()));let ready=g.phase==='Hero Phase'&&!inStasis&&activeActions()>0&&!busy();$('#explore').disabled=!!window.ascSearchRecovery1061?.campsiteBlocksExplore(g,key(activePos().x,activePos().y))||!(ready&&!activeEngaged()&&g.pool.some(x=>legal(x,activePos()).length));$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
  const mapButton=$('#exploreTrackingMap1061'),mapHero=controlledHero();
  const mapRow=g.inventory?.[mapHero]?.find(row=>window.ascScoutTrackingMapRules1061?.held(g,mapHero,row.key));
  mapButton.hidden=!mapRow||!!g.campaign?.downtime;
@@ -3984,7 +3984,8 @@ function scoutKitExploreIssue1061(hero,itemName="Scout’s Kit"){
     window.ascFirstVisit1061?.blocking(g,hero)||window.ascPartyResourceExtras1058?.pending(g)||
     window.ascHealingSummonsRules33627?.hasPending(g,hero))
   return `Finish the current action before using ${itemName}.`;
- const position=heroPos(hero),tile=g.tiles[key(position.x,position.y)];
+ const position=heroPos(hero),tileKey=key(position.x,position.y),tile=g.tiles[tileKey];
+ if(window.ascSearchRecovery1061?.campsiteBlocksExplore(g,tileKey))return 'Safe Campsite: this Location cannot be Explored again this Round.';
  if(!tile||livingEnemies(tile).length)
   return 'You cannot Explore while Engaged.';
  if(Number(body?.actions||0)-Number(body?.attackOnlyActions||0)<1)
@@ -5060,6 +5061,8 @@ const vaelisArcaneConduitApplied3279=Symbol(),apprenticeStaffCostApplied3279=Sym
 function extraCardActionCost32611(h,c,s){
  if(window.ascEnemyRuntime1074?.timeStopFreeCard1061(h,c)||window.ascEnemyRuntime1074?.realityEchoCard1061(h,c)||
     window.ascEnemyRuntime1074?.archmageEchoFreeCard1061?.(h,c))return 0;
+ const ward=window.ascArcaneWard1061;
+ if(ward&&h===ward.hero&&c?.id===ward.cardId&&heroHasEquipped(h,'EQ074'))return ward.actionCost(g);
  let cost=Number(c?.cost||0);
  if(cost>0&&!c?.[vaelisParallelApplied1061]&&window.ascEnemyRuntime1074?.runicVaelisParallel1061(h,c))cost--;
  // Preserve Vaelis's existing first-Spell-per-round discount.
@@ -5194,13 +5197,15 @@ async function extraEnemyEntryReactionWindow(en,p,route){
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
 function moveExtraByCard(h,c,maxSteps=1,ignoreEngage=false){let st=runtimeHeroState(h);for(let step=0;step<maxSteps;step++){let ns=neighbors(st.x,st.y);if(!ns.length)break;let raw=prompt(`${c.name}: choose Location${step?' (0 = stop)':''}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(step?'\n0. Stop':''));if(step&&parseInt(raw,10)===0)break;let n=ns[parseInt(raw,10)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,c.name)} }
-function discardOneHeroRuntime(h,resolvingCard=null){
+function discardOneHeroRuntime(h,resolvingCard=null,showInLog=false){
  const hand=runtimeHeroState(h).hand;
  const choices=resolvingCard?hand.filter(card=>card!==resolvingCard&&(!resolvingCard.uid||card.uid!==resolvingCard.uid)):hand;
  if(!choices.length)return;
  const raw=prompt('Choose a card to discard\n'+choices.map((card,i)=>`${i+1}. ${card.name}`).join('\n'));
  const chosen=choices[parseInt(raw,10)-1]||(resolvingCard?choices[0]:null);
- if(chosen)discardExtraCard(h,chosen);
+ if(!chosen)return;
+ discardExtraCard(h,chosen);
+ if(showInLog)log(`${heroDisplayName(h)} discards ${chosen.name}.`);
 }
 function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  // Card draw / self recovery / simple statuses.
@@ -5467,7 +5472,6 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
  case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
- case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
  case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
@@ -5660,7 +5664,7 @@ function chooseSearchRecovery1061(state){
   const selection=prompt(`Makeshift Bedroll: choose a Condition for ${heroDisplayName(state.hero)}\n`+labels);
   return choices[Number(selection)-1]??null;
  }
- if(id==='SD015'||id==='SD024'||id==='SD039'||id==='SD087'||id==='SD088'||id==='SD100')return choices[0];
+ if(rules.sharedRecovery(id)||id==='SD024'||id==='SD039'||id==='SD087'||id==='SD088'||id==='SD100')return choices[0];
  if(id==='SD084')return choosePartyHero(choices,'Old Soldier: choose one Hero');
  if(id==='SD034')return choices.includes('cure')&&confirm('Fresh Water: OK = remove Poisoned. Cancel = recover 2 Health.')?'cure':'recover';
  const pick=prompt('Moment of Calm\n1. Draw 1 Hero card\n2. Recover 1 Health\nCancel to decline the benefit.','1');
@@ -5682,6 +5686,7 @@ function describeSearchRecovery1061(state,reward){
  }
  if(reward.choice==='share')for(const result of reward.recovered)
   log(`${name}: ${heroDisplayName(result.hero)} recovers ${result.recovered} Health.`);
+ if(reward.cardId==='SD036')log('Safe Campsite: Heroes cannot Explore from this Location again this Round.');
  if(reward.choice==='refugees'){
   if(reward.gold)log(`${name}: the party recovers supplies worth ${reward.gold} Gold during the siege.`);
   else if(reward.fallen)log(`${name}: Stonebrook has fallen.`);
@@ -5797,8 +5802,8 @@ resolveSearch=function(packChoice){
    reward=window.ascSearchHope1061.resolve(g,answers);
   }else if(choice==='share'){
    const answers=Object.fromEntries(recovery.rationsRecipients(g,tileKey).map(hero=>
-    [hero,confirm(`Discarded Rations: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline']));
-   reward=recovery.shareRations(g,tileKey,answers);
+    [hero,confirm(`${c.name}: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline']));
+   reward=recovery.shareRations(g,tileKey,answers,c.id);
   }else reward=recovery.settle(g,state.hero,c.id,choice,{tileKey,drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
   if(reward.error){log(reward.error);return false}
   const cabinLoot=rules.cabinLoot(g,state.hero,t,state.consumeSearch,roll);
@@ -5831,7 +5836,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||c.id==='SD042'||
-   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD039'].includes(c.id)))
+   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD039'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
@@ -8811,7 +8816,6 @@ if(typeof addHeroCondition==='function'){
   return first?[first,...targets.filter(target=>target!==first)]:null;
  }
  function finish(h,c,cost){let x=st(h);x.actions=Math.max(0,x.actions-cost);discardExtraCard(h,c);log(`${c.name} resolves and enters ${heroDisplayName(h)}'s discard pile.`);render();mpScheduleState();return true}
- function discardOne(h){let x=st(h);if(!x.hand.length)return;let z=prompt('Choose a card to discard\\n'+x.hand.map((c,i)=>`${i+1}. ${c.name}`).join('\\n'));let c=x.hand[parseInt(z,10)-1];if(c){x.hand=x.hand.filter(q=>q!==c);x.discard.push(c);log(`${heroDisplayName(h)} discards ${c.name}.`)}}
  function resolveAction(h,c){let x=st(h),id=c.id,r,qs,q,t,b=0,ignore=0;
    if(h==='Mordren'&&id==='H014-004'){
      if(!x.hand.some(held=>held.id===id&&held.uid===c.uid))return false;
@@ -8915,8 +8919,8 @@ if(typeof addHeroCondition==='function'){
       drawCardsForHero(h,1);
      }
      return true;
-    case'H012-011':x.turnAttackBonus=1;return true;case'H012-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,2);discardOne(h);return true;case'H012-015':if(!moveOne(h,false,c.name,true))return false;if(livingEnemies(tileAtHero(h)).length)x.nextAttackBonus=(x.nextAttackBonus||0)+1;return true;case'H012-016':for(const n of['Stunned','Rooted','Weakened']){let a=conds(h),i=a.findIndex(z=>(typeof z==='string'?z:z.name)===n);if(i>=0){a.splice(i,1);log(`Break Free removes ${n}.`);return true}}log('Break Free: no listed Status to remove.');return false;case'H012-017':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.challengeTarget=q.en;x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H012-020':if(usedOnce(c))return false;x.avatarUntilRound=g.round+1;x.turnAttackBonus=3;return true;
-    case'H013-009':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Weakened');return true;case'H013-010':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');return true;case'H013-011':q=chooseEnemy(h,2,'Spread the Misery: afflicted source');if(!q||!hasHarmful(q.en))return false;let q2=chooseEnemy(h,2,'Spread the Misery: second Enemy',q.t,q.en);if(!q2)return false;let n=(q.en.conditions||[]).find(globalThis.ascStatusRules33627.isHarmful);if(n)addEnemyStatus(q2.en,globalThis.ascStatusRules33627.name(n));return !!n;case'H013-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,3);discardOne(h);return true;case'H013-013':return moveOne(h,true,c.name);
+    case'H012-011':x.turnAttackBonus=1;return true;case'H012-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,2);discardOneHeroRuntime(h,c,true);return true;case'H012-015':if(!moveOne(h,false,c.name,true))return false;if(livingEnemies(tileAtHero(h)).length)x.nextAttackBonus=(x.nextAttackBonus||0)+1;return true;case'H012-016':for(const n of['Stunned','Rooted','Weakened']){let a=conds(h),i=a.findIndex(z=>(typeof z==='string'?z:z.name)===n);if(i>=0){a.splice(i,1);log(`Break Free removes ${n}.`);return true}}log('Break Free: no listed Status to remove.');return false;case'H012-017':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.challengeTarget=q.en;x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H012-020':if(usedOnce(c))return false;x.avatarUntilRound=g.round+1;x.turnAttackBonus=3;return true;
+    case'H013-009':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Weakened');return true;case'H013-010':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');return true;case'H013-011':q=chooseEnemy(h,2,'Spread the Misery: afflicted source');if(!q||!hasHarmful(q.en))return false;let q2=chooseEnemy(h,2,'Spread the Misery: second Enemy',q.t,q.en);if(!q2)return false;let n=(q.en.conditions||[]).find(globalThis.ascStatusRules33627.isHarmful);if(n)addEnemyStatus(q2.en,globalThis.ascStatusRules33627.name(n));return !!n;case'H013-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,3);discardOneHeroRuntime(h,c,true);return true;case'H013-013':return moveOne(h,true,c.name);
     case'H013-016':
      drawCardsForHero(h,2);
      if(!livingEnemies(tileAtHero(h)).some(hasHarmful))discardOneHeroRuntime(h,c);
@@ -8936,7 +8940,13 @@ if(typeof addHeroCondition==='function'){
  const rw0=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw0.apply(this,arguments)||{},h=target.id,c,x=st(h);out.armor=out.armor||0;out.reduce=out.reduce||0;if(!x)return out;x.lastEnemyAttacker329=en;function offer(id,msg){let c=extraReactionOffer(h,id,msg);if(c&&spendExtraReaction(h,c))return c;return null}
    if(h==='Malachar'&&(c=offer('H011-014',`${en.name} would damage Malachar.`)))out.reduce+=3;
    if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
-   if(h==='Veyra'){if((c=offer('H013-014',`${en.name} declares an Attack.`)))addEnemyStatus(en,'Weakened');if((c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2}
+   if(h==='Veyra'){
+    const ward=offer('H013-014',`${en.name} declares an Attack.`);
+    if(ward)addEnemyStatus(en,'Weakened');
+    // The legacy Warding Hex has no room receipt for its status yet.
+    out.soulShieldLegacy1061=!!ward;
+    if((!arguments[6]?.typedAttack||ward)&&(c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2;
+   }
    if(!arguments[6]?.typedAttack&&raw>0&&h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
    if(h==='Lucien'){
     if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;
@@ -10660,7 +10670,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    rawSend3300('TURN_COMMAND',data);diag3300('TURN_COMMAND_SENT_3300',data);return true;
  }
  function flushTurn3300(reason='sync',completedSpend=false,arrowsMovePayment1061,oasisMovePayment1061){
-   if(window.ascApplyingRoom33621||window.ascQuestRewards33622?.resolving?.()||window.ascMechanics33621?.commandPending?.())return;
+   if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascQuestRewards33622?.resolving?.()||window.ascMechanics33621?.commandPending?.())return;
    if(!remote3300()||!roomTurn3300||!g||resolve3300||roomTurn3300.resolving||!adventureActive3300())return;
    if(Number(g.round||0)!==Number(roomTurn3300.round||0)){rawSend3300('REQUEST_TURN_STATE',{});return}
    const h=mpRole;if(!(typeof partyHeroes==='function'&&partyHeroes().includes(h)))return;
@@ -11826,8 +11836,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(!pending)return;
    const outstanding=rules.rationsOutstanding(g,pending),owner=pending.hero===mpRole,panel=owner?ownerPanel:partyPanel;
    if(outstanding.includes(mpRole)){
-    const label=document.createElement('p');label.textContent=`Discarded Rations · ${heroDisplayName(mpRole)}`;panel.appendChild(label);
-    for(const [choice,caption] of [['recover','Recover 1 Health'],['decline','Decline Rations']]){
+    const label=document.createElement('p');label.textContent=`${pending.card.name} · ${heroDisplayName(mpRole)}`;panel.appendChild(label);
+    for(const [choice,caption] of [['recover','Recover 1 Health'],['decline',pending.card.id==='SD036'?'Decline Recovery':'Decline Rations']]){
      const button=document.createElement('button');button.type='button';button.textContent=caption;button.disabled=answeringRations1061;
      button.dataset.discardedRationsChoice1061=choice;
      button.onclick=async()=>{
@@ -12506,6 +12516,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="spell-reflection-1061.js"></script>
 <script src="phase-shift-1061.js"></script>
 <script src="dodge-roll-1061.js"></script>
+<script src="soul-shield-1061.js"></script>
 <script src="automatic-countermeasure-1061.js"></script>
 <script src="snare-rules-33622.js"></script>
 <script src="snare-runtime-33622.js"></script>

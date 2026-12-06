@@ -34,19 +34,24 @@ test.afterAll(async()=>{
  await fs.rm(dir,{recursive:true,force:true});
 });
 
-async function open(page,wire){
- page.on('dialog',dialog=>dialog.type()==='prompt'&&dialog.message().startsWith('Arcane Ward:')?dialog.accept('2'):dialog.dismiss());
+async function open(page,wire,checkAccelerate=false){
+ page.on('dialog',dialog=>{
+  if(dialog.type()==='prompt'&&dialog.message().startsWith('Arcane Ward:'))return dialog.accept('2');
+  if(checkAccelerate&&dialog.type()==='prompt'&&/Arcane Bolt/i.test(dialog.message()))return dialog.accept('1');
+  return dialog.dismiss();
+ });
  page.on('websocket',socket=>{
   for(const event of ['framesent','framereceived'])socket.on(event,frame=>{
    let packet;try{packet=JSON.parse(frame.payload)}catch{return}
    if(packet.data?.arcaneWardEntry1061||packet.data?.wardEntry||packet.data?.divineResolve||packet.data?.op==='PLACE_ARCANE_WARD_1061'||
+      checkAccelerate&&/^(?:MECHANICS_COMMAND|COMBAT_COMMAND|TURN_COMMAND|RESOURCE_COMMAND)/.test(packet.type)||
       ['ROUND_RESOLVE_REJECTED','ENEMY_CHOICE_REJECTED1074'].includes(packet.type))wire.push(packet);
   });
  });
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascPhaseSync33625?.ready()&&window.ascArcaneWard1061);
 }
-function seed({room,weapon}){
+function seed({room,weapon,accelerate=false}){
  init('Q013',room?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
  lobbySetMultiplayerControls('local','ARCANE-WARD-SOLO','Vaelis');
  g.campaign.instanceId32537='native-arcane-ward';
@@ -66,13 +71,17 @@ function seed({room,weapon}){
  equipInventoryItem('Vaelis','equipment:'+weapon);
  if(g.equipped.Vaelis.Weapon!==weapon)throw Error('The physical '+weapon+' failed to equip.');
  const actor=ascStatusRules33627.body(g,'Vaelis');
- const card=[...actor.hand,...actor.deck,...actor.discard].find(row=>row.id==='H004-019');
+ const cards=[...actor.hand,...actor.deck,...actor.discard],card=cards.find(row=>row.id==='H004-019');
  if(!card?.uid||card.cost!==2)throw Error('Missing the actual two-Action Arcane Ward.');
- Object.assign(actor,{x:0,y:0,hp:4,actions:3,conditions:[],hand:[card],
-  deck:actor.deck.filter(card=>card.id!=='H004-019'),discard:[]});
+ const bolt=accelerate&&cards.find(row=>row.id==='H004-001');
+ if(accelerate&&(!bolt?.uid||bolt.cost!==1))throw Error('Missing the actual one-Action Arcane Bolt.');
+ const held=accelerate?[card,bolt]:[card];
+ Object.assign(actor,{x:0,y:0,hp:4,actions:3,conditions:[],hand:held,
+  deck:actor.deck.filter(row=>!held.some(heldCard=>heldCard.uid===row.uid)&&row.id!=='H004-019'),discard:[]});
  const token='native-arcane-ward-crypt';
  g.activeEncounter320={id:'EN039',name:'Gravebound Patrol',token,origin:{x:2,y:0}};
- g.tiles['2,0'].enemies=[{...encounterEnemy320('E040'),enemyUid1074:'ward-crypt-enemy',hp:weapon==='EQ015'?8:2,encounterToken:token}];
+ g.tiles[accelerate?'1,0':'2,0'].enemies=[{...encounterEnemy320('E040'),enemyUid1074:'ward-crypt-enemy',
+  hp:accelerate?20:weapon==='EQ015'?8:2,encounterToken:token}];
  if(room){
   g.adventureStarted32723=true;
   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Vaelis',
@@ -99,6 +108,49 @@ async function join(page,room,hero){
 async function pass(page){
  const button=page.locator('#pass32521');await expect(button).toBeEnabled();await button.click();
 }
+function wardAccelerateView(game){
+ const actor=game.heroRuntimeStates.Vaelis,ward=game.arcaneWard3259;
+ return {actions:actor.actions,used:actor.wandTimeEncounter32612??null,held:actor.hand.map(row=>row.id),
+  discard:actor.discard.map(row=>row.id),ward:ward?{key:ward.locationKey,triggers:ward.triggers}:null,
+  enemy:game.tiles['1,0'].enemies[0]?.hp??0};
+}
+const wardAccelerate=page=>page.evaluate(source=>(0,eval)('('+source+')')(g),wardAccelerateView.toString());
+for(const online of [false,true])test(`EQ074 Wand of Time Accelerate gives Arcane Ward zero Actions and the next Arcane Bolt costs one in ${online?'hosted play':'solo play'}`,async({browser},info)=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ try{
+  await Promise.all([owner,peer].filter(Boolean).map(page=>open(page,wire,true)));
+  const state=await owner.evaluate(seed,{room:online,weapon:'EQ074',accelerate:true}),room=`WANDWARD${Date.now()}`;
+  const saveFile=path.join(server.dir,room+'.json');
+  if(peer){await fs.writeFile(saveFile,JSON.stringify({room,state}));await join(owner,room,'Vaelis');await join(peer,room,'Aldric')}
+  const hand=owner.locator('#runtimeHeroHand'),card=(name,cost)=>hand.getByRole('button',{name:`${name} · ${cost}`,exact:true}).first();
+  const before=await wardAccelerate(owner);
+  expect(before).toMatchObject({actions:3,used:null,discard:[],ward:null,enemy:20});
+  expect(before.held.slice(0,2)).toEqual(['H004-019','H004-001']);
+  await expect(card('Arcane Ward',0)).toBeEnabled();
+  await expect(card('Arcane Bolt',0)).toBeEnabled();
+  await card('Arcane Ward',0).click();
+  const armed={actions:3,used:'native-arcane-ward-crypt',held:before.held.slice(1),discard:['H004-019'],ward:{key:'1,0',triggers:0},enemy:20};
+  await expect.poll(()=>wardAccelerate(owner)).toEqual(armed);
+  if(peer)await expect.poll(()=>wardAccelerate(peer)).toEqual(armed);
+  await expect(card('Arcane Bolt',1)).toBeEnabled();
+  await card('Arcane Bolt',1).click();
+  await expect.poll(async()=>(await wardAccelerate(owner)).enemy).toBeLessThan(20);
+  const after=await wardAccelerate(owner);
+  expect(after).toEqual({...armed,actions:2,held:before.held.slice(2),discard:['H004-019','H004-001'],enemy:after.enemy});
+  if(peer){
+   await expect.poll(()=>wardAccelerate(peer)).toEqual(after);
+   await expect.poll(async()=>wardAccelerateView(JSON.parse(await fs.readFile(saveFile,'utf8')).state.game)).toEqual(after);
+   const placement=wire.find(packet=>packet.data?.op==='PLACE_ARCANE_WARD_1061');
+   expect(wire.find(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.id===placement?.data.id)?.data.result.cost).toBe(0);
+   expect(wire.some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.applied?.some(row=>row.hpAfter===after.enemy))).toBe(true);
+   await owner.reload({waitUntil:'domcontentloaded'});await join(owner,room,'Vaelis');
+  }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>wardAccelerate(owner)).toEqual(after);
+  await info.attach('eq074-accelerate-ward-bolt',{contentType:'application/json',body:JSON.stringify({armed,after,wire})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 for(const online of [false,true])for(const vampiric of [false,true])test(`Arcane Ward credits a moving Undead defeat with ${vampiric?'Vampiric Longsword':'Morningstar'} in ${online?'two-client play':'solo play'}`,async({browser},info)=>{
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [vaelis,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];

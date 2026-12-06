@@ -1954,12 +1954,15 @@ for(const scenario of [
  });
 }
 
-for(const {garrukAccepts,online,phone=false} of [
+for(const {garrukAccepts,online,phone=false,id='SD015'} of [
  {garrukAccepts:false,online:false},{garrukAccepts:false,online:true},
  {garrukAccepts:true,online:false},{garrukAccepts:true,online:true},
  {garrukAccepts:false,online:true,phone:true},
+ {id:'SD036',garrukAccepts:false,online:false},{id:'SD036',garrukAccepts:false,online:true,phone:true},
+ {id:'SD036',garrukAccepts:true,online:false},{id:'SD036',garrukAccepts:true,online:true},
 ]){
- signalTest('SD015 actual paid Search Garruk '+(garrukAccepts?'opts in':'declines')+' and Rowan '+
+ const campsite=id==='SD036',name=campsite?'Safe Campsite':'Discarded Rations',decline=campsite?'Decline Recovery':'Decline Rations';
+ signalTest(id+' actual paid Search Garruk '+(garrukAccepts?'opts in':'declines')+' and Rowan '+
   (garrukAccepts?'declines':'opts in')+' in '+(online?'three clients':'solo')+(phone?' with a phone peer':''),
  async({browser,server},info)=>{
   const party=['Garruk','Rowan','Elara'],errors=[],prompts=[];
@@ -1970,6 +1973,7 @@ for(const {garrukAccepts,online,phone=false} of [
   const file=path.join(server.dir,room+'.json');
   const state=(game=g)=>({hp:game.partyHeroes.map(hero=>game.heroRuntimeStates[hero].hp),
    actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
+   limitRound:game.tiles['0,0'].noExploreRound??null,discard:(game.partySearchDiscard1058??[]).map(card=>card.id),
    heroCards:game.partyHeroes.map(hero=>game.heroRuntimeStates[hero].hand.map(card=>card.uid||card.id)),
    encounterDeck:game.encDeck.map(card=>card.id),encounterDiscard:game.encDiscard.map(card=>card.id)});
   try{
@@ -1979,23 +1983,29 @@ for(const {garrukAccepts,online,phone=false} of [
     owner.on('dialog',dialog=>{
      const text=dialog.message();
      if(dialog.type()==='alert')errors.push(text);
-     if(!text.startsWith('Discarded Rations:'))return dialog.dismiss();
+     if(!text.startsWith(name+':'))return dialog.dismiss();
      prompts.push(text);
      return text.includes(garrukAccepts?'Garruk':'Rowan')?dialog.accept():dialog.dismiss();
     });
    }
-   const initial=await seed(owner,{search:'SD015',location:'L006',actions:2,searchLimit:1,online,party});
-   const fixtures=await owner.evaluate(()=>{
+   const initial=await seed(owner,{search:id,location:'L006',actions:2,searchLimit:1,online,party,
+    quest:campsite?'Q004':'Q003',event:campsite?'WE002':'WE001'});
+   const fixtures=await owner.evaluate(campsite=>{
     const tile=structuredClone(LOCS.find(loc=>loc.id==='L003'));
     Object.assign(tile,{revealed:true,visited:true,revealResolved:true,enemies:[]});
     g.tiles['1,0']=tile;
+    if(campsite){
+     g.tiles['0,0'].edges={E:1,W:1};
+     g.pool=[structuredClone(LOCS.find(loc=>loc.id==='L002'))];
+    }
     for(const hero of g.partyHeroes){
      const unit=runtimeHeroState(hero);
      Object.assign(unit,{x:hero==='Elara'?1:0,y:0,hp:heroMaxHp(hero)-2});
     }
-    render();return structuredClone({heroes:g.heroRuntimeStates,tile});
-   });
+    render();return structuredClone({heroes:g.heroRuntimeStates,tile,origin:g.tiles['0,0'],pool:g.pool});
+   },campsite);
    initial.game.heroRuntimeStates=fixtures.heroes;initial.game.tiles['1,0']=fixtures.tile;
+   if(campsite){initial.game.tiles['0,0']=fixtures.origin;initial.game.pool=fixtures.pool;}
    if(peer){
     fs.writeFileSync(file,JSON.stringify({room,state:initial}));
     await open(peer,server.url,errors);await open(outsider,server.url,errors);
@@ -2004,14 +2014,18 @@ for(const {garrukAccepts,online,phone=false} of [
    const before=await owner.evaluate(state);
    const during={...before,actions:1},after=structuredClone({...during,searches:1});
    after.hp[garrukAccepts?0:1]++;
-   await drawSearch(owner,'SD015','Discarded Rations');
+   if(campsite){
+    await expect(owner.locator('#explore')).toBeEnabled();
+    after.limitRound=10;after.discard.push(id);
+   }
+   await drawSearch(owner,id,name);
    await expect.poll(()=>owner.evaluate(state)).toEqual(during);
    await owner.locator('#resolveSearch').click();
    if(peer){
     const ownerOffer=owner.locator('#ownerRationsOffer1061');
     await expect(ownerOffer).toContainText('Waiting for Rowan');
     await expect(outsider.locator('#partyRationsOffer1061')).toBeHidden();
-    await ownerOffer.getByRole('button',{name:garrukAccepts?'Recover 1 Health':'Decline Rations'}).click();
+    await ownerOffer.getByRole('button',{name:garrukAccepts?'Recover 1 Health':decline}).click();
     await expect(ownerOffer.getByRole('button',{name:'Recover 1 Health'})).toHaveCount(0);
     expect(await owner.evaluate(state)).toEqual(during);
     const savedBeforeReply=(await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk;
@@ -2020,14 +2034,15 @@ for(const {garrukAccepts,online,phone=false} of [
     await peer.close();peer=await contexts[1].newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
     const peerOffer=peer.locator(phone?'#phoneSearchOffers1061 #partyRationsOffer1061':'#partyRationsOffer1061');
     await expect(peerOffer).toBeVisible();
-    await expect(peerOffer).toContainText('Discarded Rations');
-    await peerOffer.getByRole('button',{name:garrukAccepts?'Decline Rations':'Recover 1 Health'}).click();
+    await expect(peerOffer).toContainText(name);
+    await peerOffer.getByRole('button',{name:garrukAccepts?decline:'Recover 1 Health'}).click();
     await expect(ownerOffer).toContainText('All participating Heroes have chosen.');
     expect(await owner.evaluate(state)).toEqual(during);
     await owner.locator('#resolveSearch').click();
    }
    await owner.waitForFunction(()=>!pSearch&&!pEnc);
    await expect.poll(()=>owner.evaluate(state)).toEqual(after);
+   if(campsite)await expect(owner.locator('#explore')).toBeDisabled();
    if(peer){
     const saved=JSON.parse(fs.readFileSync(file,'utf8')).state;
     for(const client of [peer,outsider]){
@@ -2040,7 +2055,7 @@ for(const {garrukAccepts,online,phone=false} of [
     expect(prompts).toEqual([expect.stringContaining('Garruk'),expect.stringContaining('Rowan')]);
    }
    expect(errors).toEqual([]);
-   await info.attach('discarded-rations-native-receipt',{contentType:'application/json',
+   await info.attach(campsite?'safe-campsite-native-receipt':'discarded-rations-native-receipt',{contentType:'application/json',
     body:JSON.stringify({online,phone,garrukAccepts,before,after:await owner.evaluate(state),prompts,outsider:'Elara'})});
   }finally{await Promise.all(contexts.map(context=>context.close()))}
  });

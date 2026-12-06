@@ -6,15 +6,15 @@ const {hitFromActivation}=require('./dragonfire-counter-1061.js');
 const {enemyEntryRoute}=require('./dragonfire-overwatch-1061.js');
 const {commandedAttack}=require('./steel-longsword-riposte-1061.js');
 
-function offer(game,request,immediateEnemy=null,redirection){
- const {enemyId,enemyKey,hitId,cardUid,route,command}=request;
- if(typeof enemyId!=='string'||typeof hitId!=='string'||hitId.length>300||typeof cardUid!=='string'||!Roll.offer(game,cardUid))return null;
+function attackWitness(game,request,hero,immediateEnemy=null,redirection){
+ const {enemyId,enemyKey,hitId,route,command}=request;
+ if(typeof enemyId!=='string'||typeof hitId!=='string'||hitId.length>300)return null;
  const entry=W.find(game,enemyId,false),printed=entry&&W.C.get(W.enemyId(entry.en)),tile=game.tiles?.[enemyKey];
  if(!printed||entry.en.roomEnemyId3301!==enemyId||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
     W.S.actionError(entry.en,{duringTurn:true}))return null;
- const source={enemy:entry.en,key:entry.key,printed},trial=structuredClone(game),heroKey=W.key(W.S.position(game,Roll.hero));
- const redirected=redirection?.hero===Roll.hero&&redirection.sourceId===enemyId&&redirection.hitId===hitId&&redirection.tile===heroKey;
- const declaredTarget=redirected?redirection.victim:Roll.hero;
+ const source={enemy:entry.en,key:entry.key,printed},trial=structuredClone(game),heroKey=W.key(W.S.position(game,hero));
+ const redirected=redirection?.hero===hero&&redirection.sourceId===enemyId&&redirection.hitId===hitId&&redirection.tile===heroKey;
+ const declaredTarget=redirected?redirection.victim:hero;
  let ordered;
  if(command!==undefined){
   if(!command||typeof command!=='object'||route!==undefined)return null;
@@ -33,7 +33,13 @@ function offer(game,request,immediateEnemy=null,redirection){
  if(!attacks.length)return null;
  const range=Math.max(Number(context.enemy.range)||0,...attacks.map(attack=>Number(attack.range)||0));
  if(distance>W.B.attackRange(context,context.enemy,enemyKey,heroKey,distance,range))return null;
+ return {trial,enemy:row.en,context,distance,attacks};
+}
+
+function offer(game,request,immediateEnemy,redirection){
+ const {enemyId,hitId,cardUid}=request;
+ if(typeof cardUid!=='string'||!Roll.offer(game,cardUid)||!attackWitness(game,request,Roll.hero,immediateEnemy,redirection))return null;
  return {enemyId,hitId,cardUid};
 }
 
-module.exports={offer};
+module.exports={offer,attackWitness};

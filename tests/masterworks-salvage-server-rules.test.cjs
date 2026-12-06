@@ -126,6 +126,7 @@ for(const {donor,material,rarity} of [
  {donor:'EQ040',material:'LT064',rarity:'Epic'},
  {donor:'EQ102',material:'LT064',rarity:'Rare'},
  {donor:'EQ096',material:'LT069',rarity:'Rare'},
+ {donor:'EQ074',material:'LT067',rarity:'Epic'},
 ]) for(const available of [1,0]){
  test(`DT09 ${donor} ${available?'transfers the final stocked':'keeps the donor after exhausting'} ${material} in an authenticated room`,{timeout:16000},async()=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-runic-salvage-')),players=[];

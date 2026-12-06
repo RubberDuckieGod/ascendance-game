@@ -19,7 +19,9 @@ const CARDS={
  'H003-013':{hero:'Elara',name:'Prayer of Restoration',cost:1},'H003-014':{hero:'Elara',name:'Divine Communion',cost:2},
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
  'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1},
+ 'H016-011':{hero:'Asha',name:'Ancestor’s Blessing',cost:1},
  'H016-012':{hero:'Asha',name:'Cleansing Smoke',cost:1},
+ 'H016-017':{hero:'Asha',name:'Totemic Pulse',cost:1},
  'H001-012':{hero:'Aldric',name:'Rally',cost:1},
  'H001-018':{hero:'Aldric',name:'Veteran’s Resolve',cost:1},
  'H002-013':{hero:'Lyra',name:'Create Opening',cost:1},
@@ -121,6 +123,11 @@ function cleansingSmokeTargets(g,h){
   return (alive(g,target)||downed)&&key(position(g,target))===origin&&cleansingSmokeConditions(g,target).length>0;
  });
 }
+function ancestorBlessingTargets(g,h){
+ const origin=key(position(g,h)),tile=g.tiles?.[origin];
+ if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return [];
+ return here(g,origin).filter(target=>!enemyRules1074().S.offBoard(body(g,target)));
+}
 function consecrated(g,k){const t=g.tiles?.[k];return !!t&&(t.consecratedAuthority33627?.active===true||/consecrated/i.test([t.name,...(t.traits||[])].join(' '))||!!t.consecrated32526||Number(t.consecratedUntilRound||0)>=Number(g.round||1))}
 const consecratingAttackCards=new Set(['H003-004','H003-006']);
 const isConsecratingAttack=id=>consecratingAttackCards.has(id);
@@ -219,7 +226,7 @@ function finishAegis(g,protection,context={}){
  return recovered;
 }
 function constructs(g){return [...(g.heroCreatedPieces3294||[]).filter(p=>['turret','construct'].includes(p.type)),...(g.campaign?.levelRuntime3360?.constructs||[])]}
-function choices(g,h,cardId){const p=position(g,h),t=g.tiles?.[key(p)];return {heroes:here(g,key(p)),allies:(g.partyHeroes||[]).filter(w=>w!==h&&alive(g,w)&&key(position(g,w))===key(p)),locations:neighbors(g,h),enemies:(t?.enemies||[]).map((en,index)=>({en,index})).filter(q=>Number(q.en?.hp)>0),cardId}}
+function choices(g,h,cardId){const p=position(g,h),t=g.tiles?.[key(p)];return {heroes:cardId==='H016-011'?ancestorBlessingTargets(g,h):here(g,key(p)),allies:(g.partyHeroes||[]).filter(w=>w!==h&&alive(g,w)&&key(position(g,w))===key(p)),locations:neighbors(g,h),enemies:(t?.enemies||[]).map((en,index)=>({en,index})).filter(q=>Number(q.en?.hp)>0),cardId}}
 function moveError(g,h,ignoreEngaged=false){const b=body(g,h),c=conditions(g,h),t=g.tiles?.[key(position(g,h))];
  const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
  if(named(c,'Stunned'))return `${h} cannot Move while Stunned.`;
@@ -369,6 +376,19 @@ function previewBase(g,h,args={}){
 const enemyRules1074=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
 function preview(g,h,args={}){
  if(args?.cardId==='H001-018')return veteransResolvePlan(g,h,args);
+ if(args?.cardId==='H016-011'||args?.cardId==='H016-017'){
+  const payment=supportCardPayment(g,h,args);
+  if(payment.error)return payment;
+  const {b,cost,index}=payment,plan={card:b.hand[index],cost,index};
+  if(args.cardId==='H016-011'){
+   if(!ancestorBlessingTargets(g,h).includes(args.targetHero))return {error:'Choose one living Hero in Asha’s Location.'};
+   return {...plan,targetHero:args.targetHero};
+  }
+  const S=enemyRules1074().S;
+  const recipients=g.partyHeroes.filter(target=>alive(g,target)&&!S.offBoard(body(g,target))&&
+   (target===h||Number(g.asc329?.totem?.[key(position(g,target))]||0)>0));
+  return {...plan,recipients};
+ }
  const plan=previewBase(g,h,args);if(plan.error||!plan.tileKey||!['H003-015','H003-016','H003-017','H010-015','H010-016'].includes(args.cardId))return plan;
  const W=enemyRules1074();if(!W)return plan;const moved=args.cardId==='H003-016'?[h,plan.allyHero]:[h];
  for(const [index,who] of moved.entries()){const cost=W.moveCost(g,who,plan.tileKey,{free:true,arrowsMove:index===0});if(!cost.allowed)return {error:cost.error};const b=body(g,who),available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-(who===h?plan.cost:0);if(available<cost.cost)return {error:who+' needs '+cost.cost+' additional Action for this card-granted Move.'}}
@@ -1277,6 +1297,19 @@ function playCard(g,h,args={},context={}){
   const {enemyChanged}=enemyRules1074().removeHeroStatus(g,plan.targetHero,plan.condition);
   log(g,`Cleansing Smoke: ${plan.targetHero} removes ${plan.condition}.`,context);
   return finish({cardId:args.cardId,cost:plan.cost,targetHero:plan.targetHero,removed:plan.condition,...(enemyChanged?{enemyChanged1074:true}:{})});
+ }
+ if(args.cardId==='H016-011'){
+  const S=enemyRules1074().S,recipient=body(g,plan.targetHero),wasPresent=S.has(recipient,'Inspired');
+  grant(g,plan.targetHero,'Inspired',context,h);
+  const inspired=S.recordTemporaryApplication(recipient,'Inspired',{wasPresent,source:`H016-011:${card.uid}`,
+   round:g.round,duration:'Until the end of your next turn.'});
+  if(inspired)log(g,`Ancestor’s Blessing: ${plan.targetHero} gains Inspired until the end of their next turn.`,context);
+  return finish({cardId:args.cardId,cardUid:card.uid,cost:plan.cost,targetHero:plan.targetHero,inspired});
+ }
+ if(args.cardId==='H016-017'){
+  const healed=plan.recipients.map(hero=>({hero,amount:heal(g,hero,1,context,h)}));
+  for(const {hero,amount} of healed)if(amount)log(g,`Totemic Pulse: ${hero} recovers ${amount} Health.`,context);
+  return finish({cardId:args.cardId,cardUid:card.uid,cost:plan.cost,healed});
  }
  if(MIRA_ATTACKS[args.cardId]){
   b.attackOnlyActions=Math.max(0,Number(b.attackOnlyActions||0)-plan.cost);
