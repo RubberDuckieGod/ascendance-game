@@ -168,6 +168,35 @@ for(const use of [false,true])for(const [enemyId,ability] of [
  t.diagnostic(JSON.stringify({ability,accepted:use,hp:[beforeHp,afterHp],rooted:!use,grant:granted,proof:approved.standFirmEnemy1061}));
 });
 
+test('EQ068 authenticates the Worldheart stance for its wearer and current Encounter before spending an Action',async()=>{
+ const R=require('../public/mechanics-rules-33621.js'),hero='Malachar';
+ const {a,b,name}=await room('E001',{owner:hero,setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.equipped[hero]={Weapon:'EQ068',Accessory:[]};
+  g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),stanceEncounter=R.encounter(before),actions=R.body(before,hero).actions;
+ const select=(client,option={})=>client.rpc('MECHANICS_COMMAND','STANCE',{stance:'Storm',stanceEncounter,...option});
+ assert.equal((await select(b,{hero})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await select(a,{stanceEncounter:'older-encounter'})).data.reason,/different Encounter/);
+ assert.match((await select(a,{stance:'4'})).data.reason,/Choose a Worldheart stance/);
+ assert.equal((await read(b)).mechanics33621?.heroes?.[hero]?.stance,undefined);
+ const accepted=await select(a);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(accepted.data.result,{stance:'Storm'});
+ assert.equal(accepted.data.turn.actions[hero],actions);
+ assert.match((await select(a,{stance:'Flame'})).data.reason,/already chosen/);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ for(const saved of [await read(b),await read(resumed)]){
+  assert.equal(R.hero(saved,hero).stance,'Storm');
+  assert.equal(R.hero(saved,hero).stanceEncounter,stanceEncounter);
+  assert.equal(R.body(saved,hero).actions,actions);
+ }
+});
+
 for(const decline of [false,true])test(`Reckless Momentum owns the last Action combat receipt and ${decline?'decline':'connected free Move'}`,async()=>{
  const rule=require('../public/garruk-reckless-momentum-1061.js'),hero='Garruk';
  const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:1,max:1,armor:0},setup(g){

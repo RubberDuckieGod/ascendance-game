@@ -954,7 +954,14 @@ function action(g,h,op,args={}){
   if(!equipped(g,h,'EQ055'))return {error:'Equip Repeating Crossbow first.'};if(b.actions<1)return {error:'Reload needs 1 Action.'};if((s.rapidUses||0)===0)return {error:'Magazine is already full.'};b.actions--;s.rapidUses=0;return {cost:1};
  }
  if(op==='STANCE'){
-  if(!equipped(g,h,'EQ068'))return {error:'Equip Worldheart Staff first.'};if(!['Flame','Frost','Storm','Life'].includes(args.stance))return {error:'Choose a Worldheart stance.'};if(s.stanceEncounter===encounter(g))return {error:'Stance was already chosen for this encounter.'};s.stance=args.stance;s.stanceEncounter=encounter(g);return {stance:s.stance};
+  if(!equipped(g,h,'EQ068'))return {error:'Equip Worldheart Staff first.'};
+  if(!['Flame','Frost','Storm','Life'].includes(args.stance))return {error:'Choose a Worldheart stance.'};
+  const currentEncounter=encounter(g);
+  if(args.stanceEncounter!==undefined&&args.stanceEncounter!==currentEncounter)
+   return {error:'That Worldheart stance belongs to a different Encounter.'};
+  if(s.stanceEncounter===currentEncounter)return {error:'Stance was already chosen for this encounter.'};
+  s.stance=args.stance;s.stanceEncounter=currentEncounter;
+  return {stance:s.stance};
  }
  if(op==='REFRESH'){
   if(!equipped(g,h,'EQ068'))return {error:'Equip Worldheart Staff first.'};if(s.giftEncounter===encounter(g))return {error:'Worldheart’s Gift was already used this encounter.'};const q=cooldowns(g,h).find(x=>x.key===args.key&&x.kind===args.kind);if(!q)return {error:'Choose an Ability currently on cooldown.'};

@@ -420,12 +420,33 @@ async function truePaths(){
   render();return {keep};
  }finally{truePathsInFlight=false}
 }
-async function chooseWorldheartStance(h){
- const stances=['Flame','Frost','Storm','Life'];
- const stance=await askMechanic(h,'choose',{title:'Worldheart Staff',message:'Choose your stance for this Encounter.',
-  options:stances.map(label=>({id:label,label})),cancelLabel:'Cancel'});
- if(!stances.includes(stance)||S(h).stanceEncounter===R.encounter(g))return {cancelled:true};
- return command('STANCE',{stance},h);
+const worldheartStances=[
+ {id:'Flame',label:'Flame',description:'+2 Fire Damage'},
+ {id:'Frost',label:'Frost',description:'Cold damage inflicts Slowed'},
+ {id:'Storm',label:'Storm',description:'Lightning chains to another Enemy'},
+ {id:'Life',label:'Life',description:'+2 Healing'},
+];
+function needsWorldheartStance(h){
+ return !!G()&&eq(h,'EQ068')&&S(h).stanceEncounter!==R.encounter(G());
+}
+let worldheartChoicePending=false;
+async function chooseWorldheartStance(h,cancelLabel='Cancel'){
+ if(worldheartChoicePending||!needsWorldheartStance(h))return {cancelled:true};
+ const stanceEncounter=R.encounter(G());
+ worldheartChoicePending=true;
+ try{
+  const stance=await askMechanic(h,'choose',{title:'Worldheart Staff',message:'Choose your stance for this Encounter.',
+   options:worldheartStances,cancelLabel});
+  if(!worldheartStances.some(option=>option.id===stance)||!needsWorldheartStance(h)||
+     R.encounter(G())!==stanceEncounter)return {cancelled:true};
+  return await command('STANCE',{stance,stanceEncounter},h);
+ }finally{worldheartChoicePending=false}
+}
+async function prepareWorldheartAttack(h){
+ const scope=mechanicChoiceScope(h),encounter=R.encounter(G());
+ const result=await chooseWorldheartStance(h,'Cancel Attack');
+ return !!result?.stance&&canAct(h)&&eq(h,'EQ068')&&mechanicChoiceScope(h)===scope&&
+  S(h).stanceEncounter===encounter&&S(h).stance===result.stance;
 }
 async function refreshWorldheart(){
  const h=controlledHero(),options=R.cooldowns(g,h);if(!options.length)return fail('No Ability is on cooldown.');
@@ -577,7 +598,7 @@ function renderControls(){
   if(crossbow.crossbowUnloaded(g,h))add(`Reload ${reloadableCrossbow.name} · 1 Action`,()=>command(heavy?'RELOAD_HEAVY_CROSSBOW_1061':'RELOAD_EXPLOSIVE_CROSSBOW_1061',{},h));
   else if(!heavy)add('Explosive Bolt · 1 Action',()=>window.ascEnemyRuntime1074?.fireExplosiveBolt());
  }
- if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>chooseWorldheartStance(h),true);add('Worldheart’s Gift',refreshWorldheart,true)}
+ if(eq(h,'EQ068')){if(needsWorldheartStance(h))add('Choose Worldheart Stance',()=>chooseWorldheartStance(h),true);add('Worldheart’s Gift',refreshWorldheart,true)}
  if(eq(h,'EQ103')&&pEnc?.severityMode==='rolled'&&!pEnc.ancientWisdom1061&&(!pEnc.truePaths33621||pEnc.truePaths33621.chosen===null))add(pEnc.truePaths33621?'Choose True Paths Roll':'True Paths · Reroll',truePaths,true);
  if(R.orbAvailable(g,h))add('End turn / Orb of Ages',()=>window.extraTurn33621(h));
  globalThis.ascBlightPatch33624?.render?.();
@@ -589,7 +610,7 @@ function install(){
  window.commandBoneServant1059=commandBone1059;
  window.restHero33621=h=>command('REST',{},h||controlledHero());window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
- window.ascMechanics33621={commandPending:()=>requests.size>0,extraTurnAwaitingReaction1061,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,useWorldTreeHeart,useOwlbearFletching,useGoblinbaneOil,useWargHunterSalve,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
+ window.ascMechanics33621={commandPending:()=>requests.size>0,extraTurnAwaitingReaction1061,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,useWorldTreeHeart,useOwlbearFletching,useGoblinbaneOil,useWargHunterSalve,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,needsWorldheartStance,prepareWorldheartAttack,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};
  const use=window.useConsumable;
  window.useConsumable=function(h,key){

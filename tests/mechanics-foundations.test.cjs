@@ -32,6 +32,24 @@ test('Crystal keeps the required Gold Ingot and can replace a later eligible mat
 });
 test('Crystal is consumed only when the recipe explicitly requires it',()=>{assert.equal(R.craftPlan({consumeCrystal33621:true,materials:[{id:'a',qty:1}]},[],()=>({rarity:'Epic'}),true).consumeCrystal,true)});
 test('feature adjacency requires a connected revealed tile',()=>{const g=game('Elara'),t=g.tiles['0,0'];g.tiles['1,0']={terrain:'Forest',edges:{W:true}};assert.equal(R.nearFeature(g,t),true);g.tiles['1,0'].edges.W=false;assert.equal(R.nearFeature(g,t),false)});
+test('EQ068 stance binds a free named selection to one Encounter and rejects stale choices',()=>{
+ const h='Elara',g=game(h);
+ g.equipped[h]={Weapon:'EQ068'};R.state(g).encounterSerial=10;
+ const stanceEncounter=R.encounter(g),body=R.body(g,h),actions=body.actions;
+ assert.match(R.action(g,h,'STANCE',{stance:'1',stanceEncounter}).error,/Choose a Worldheart stance/);
+ assert.match(R.action(g,h,'STANCE',{stance:'Frost',stanceEncounter:'older-encounter'}).error,/different Encounter/);
+ assert.equal(R.hero(g,h).stance,undefined);
+ assert.deepEqual(R.action(g,h,'STANCE',{stance:'Frost',stanceEncounter}),{stance:'Frost'});
+ assert.equal(body.actions,actions);
+ g.round++;
+ assert.equal(R.encounter(g),stanceEncounter);
+ assert.match(R.action(g,h,'STANCE',{stance:'Life',stanceEncounter}).error,/already chosen/);
+ assert.equal(R.hero(g,h).stance,'Frost');
+ R.state(g).encounterSerial++;
+ assert.match(R.action(g,h,'STANCE',{stance:'Storm',stanceEncounter}).error,/different Encounter/);
+ assert.deepEqual(R.action(g,h,'STANCE',{stance:'Storm',stanceEncounter:R.encounter(g)}),{stance:'Storm'});
+ assert.equal(body.actions,actions);
+});
 test('Worldheart refresh clears one round cooldown, preserving Quest limits',()=>{const g=game('Garruk');g.equipped.Garruk={Weapon:'EQ068'};g.heroAbilityRuntime3362={round:{'Garruk::Bloodrage':1},quest:{'Garruk::Never Die':true}};const r=R.action(g,'Garruk','REFRESH',{key:'Garruk::Bloodrage',kind:'round'});assert.equal(r.refreshed,'Bloodrage');assert.equal(g.heroAbilityRuntime3362.round['Garruk::Bloodrage'],undefined);assert.equal(g.heroAbilityRuntime3362.quest['Garruk::Never Die'],true);assert.ok(R.action(g,'Garruk','REFRESH',{key:'Garruk::Bloodrage',kind:'round'}).error)});
 test('cooldown synchronization replaces only the acting Hero’s round flags',()=>{const g=game('Aldric');g.partyHeroes=['Aldric','Lyra'];g.heroAbilityRuntime3362={round:{'Aldric::Old':1,'Lyra::Existing':1},quest:{'Aldric::Signature':true}};R.applyCooldowns(g,{round:{'Aldric::New':1,'Lyra::Forged':1},levelRound:{}},'Aldric');assert.deepEqual(g.heroAbilityRuntime3362.round,{'Lyra::Existing':1,'Aldric::New':1});assert.equal(g.heroAbilityRuntime3362.quest['Aldric::Signature'],true)});
 test('paid Unlock and Interact cost Actions; Lockpick resolves the same interaction free',()=>{const g=game('Elara');g.tiles['0,0'].locked=true;g.tiles['0,0'].interaction={gold:7};g.gold=0;assert.ok(R.action(g,'Elara','INTERACT').error);assert.equal(R.action(g,'Elara','UNLOCK').cost,1);assert.equal(R.action(g,'Elara','INTERACT').gold,7);assert.equal(R.body(g,'Elara').actions,1);assert.equal(g.gold,7);const free=game('Elara');free.tiles['0,0'].locked=true;free.tiles['0,0'].interaction={gold:7};free.inventory.Elara=[{id:'LT026',qty:1}];assert.equal(R.action(free,'Elara','LOCKPICK').gold,7);assert.equal(R.body(free,'Elara').actions,3);assert.equal(R.owns(free,'Elara','LT026'),false)});

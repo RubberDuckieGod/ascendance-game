@@ -1373,6 +1373,9 @@ async function playLegacyHandButton1061(hero,card,play){
  let twinMode,destinationKey;
  legacyHandChoicePending1061=true;
  try{
+  const mechanics=window.ascMechanics33621;
+  if(mechanics?.needsWorldheartStance(hero)&&
+     (!await mechanics.prepareWorldheartAttack(hero)||!canPlay()))return;
   if(shieldCharge){
    const locations=aldricConnected().map(({x,y})=>key(x,y));
    const options=locations.map(id=>({id,label:g.tiles[id].name,
@@ -1825,6 +1828,9 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
  }finally{if(pendingAttackTargetChoice===pending)pendingAttackTargetChoice=null}
 }
 async function withBasicAttackTarget(hero,resolve){
+ const mechanics=window.ascMechanics33621;
+ if(mechanics?.needsWorldheartStance(hero)&&
+    (!await mechanics.prepareWorldheartAttack(hero)||!basicAttackTargetOptions(hero).length))return false;
  if(basicAttackTargetOptions(hero).length<=1)return resolve();
  const target=await chooseClickableAttackTarget(hero,'Choose attack target',()=>basicAttackTargetOptions(hero));
  if(!target||document.getElementById('attack')?.disabled)return false;
@@ -9493,13 +9499,19 @@ if(typeof addHeroCondition==='function'){
   return playAgainstHandTargets(hero,card,legal,null,overloadAttack);
  }
  window.ascPlayTargetedHandAttack=async function(card){
+  const h=controlledHero(),mechanics=window.ascMechanics33621;
+  if(card.speed==='Action'&&card.category==='Attack'&&mechanics?.needsWorldheartStance(h)){
+   if(pendingHandAttack||!handAttackAvailable(h,card)||!await mechanics.prepareWorldheartAttack(h))return false;
+   card=st(h).hand.find(held=>held.id===card.id&&held.uid===card.uid);
+   if(!card||!handAttackAvailable(h,card))return false;
+  }
   const twoTargets=clickableTwoTargetAttacks.has(card.id);
   const sequential=clickableSequentialAttacks.has(card.id);
   const area=clickableLocationAttacks.has(card.id);
   const missile=card.id==='H004-002';
   if((!area&&!twoTargets&&!sequential&&!missile&&!clickableSingleTargetAttacks.has(card.id)&&!clickableExactTargetAttacks.has(card.id))||
      card.speed!=='Action')return playExtraCard(card);
-  const game=g,h=controlledHero();
+  const game=g;
   if(pendingHandAttack||!handAttackAvailable(h,card))return false;
   const targets=area?null:handAttackTargets(h,card);
   if(targets&&!targets.length){log(`${card.name}: no legal Enemy.`);return false}
