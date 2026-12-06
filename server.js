@@ -127,6 +127,8 @@ const kaelSequence1061=require('./public/kael-perfect-sequence-1061.js');
 const mastersHunt1061=require('./public/masters-hunt-rules-1061.js');
 const quickStrike1061=require('./public/quick-strike-rules-1061.js');
 const shadowfangFadeAway1061=require('./public/shadowfang-fade-away-1061.js');
+const cloakVanish1061=require('./public/cloak-vanish-1061.js');
+const cloakVanishRoom1061=require('./server/cloak-vanish-1061.js');
 const twinfangFlurry1061=require('./public/twinfang-flurry-1061.js');
 const firstForgeMasterCraft1061=require('./public/first-forge-master-craft-1061.js');
 const maulOfTheMountain1061=require('./public/maul-of-the-mountain-1061.js');
@@ -4079,6 +4081,12 @@ function offerEnemyChoice1074(r,rn,c){
  const ownerOnly=['EQ005',temporalStasis1061.cardId,coordinatedStrike1061.cardId,heroicCharge1061.cardId].includes(c.questSource);
  if(ownerOnly&&!owner)return true;
  if(c.finalObjectiveHoldTheLine1061&&!owner&&c.responderRole===c.hero)return true;
+ if(c.cloakVanish1061&&!owner){
+  if(c.responderRole===c.hero)return true;
+  settleCloakVanish1061(r,c,'stay');
+  if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
+  return true;
+ }
  if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061)&&!owner)return true;
  if((c.dodgeRoll1061||c.unyieldingStand1061)&&!owner){
   if(c.responderRole===c.hero)return true;
@@ -4086,7 +4094,7 @@ function offerEnemyChoice1074(r,rn,c){
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
   return true;
  }
- if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.legendaryBastion1061||c.lastCitadel1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.boneProtection1071||c.arcaneBarrier1061||c.spellReflection1061||c.counterMelody1061||c.blink1061||c.phaseShift1061||c.soulShield1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.commandTheFallen1061||c.standFirmEnemy1061)&&!owner){
+ if((c.braceStage||c.shieldBash1061||c.lyraStage||c.arrowsReaction||c.maleficEcho1061||c.wandReaction1061||c.tooAngryToFall1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.legendaryBastion1061||c.lastCitadel1061||c.cloakVanish1061||c.dragonfireOverwatch1061||c.postDamageCounter1061||c.duelistRapierRiposte1061||c.elaraDefense1061||c.boneProtection1071||c.arcaneBarrier1061||c.spellReflection1061||c.counterMelody1061||c.blink1061||c.phaseShift1061||c.soulShield1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.commandTheFallen1061||c.standFirmEnemy1061)&&!owner){
   c.result={id:c.id,hero:c.hero,optionId:'decline',...(c.shieldBash1061?shieldBashReply1061(c.shieldBash1061):{}),
    ...(c.legendaryBastion1061?{legendaryBastion1061:c.legendaryBastion1061.declined}:{}),
    ...(c.lastCitadel1061?{lastCitadel1061:c.lastCitadel1061.declined}:{})};
@@ -7072,6 +7080,35 @@ function validateUnyieldingStand1061(job,next){
  delete next.unyieldingStandRedirects1061;
  return null;
 }
+function settleCloakVanish1061(r,choice,optionId){
+ const job=r.enemyActivation1074||r.phaseTxn3320,data=choice.cloakVanish1061;
+ const option=data.options.find(row=>row.id===optionId);
+ if(!option||job?.token!==choice.jobToken)return false;
+ const {enemyId,before,after,from,copy,hitId}=data.request;
+ const proof={hero:data.hero,enemyId,before,after,from,copy,hitId,tileKey:option.tileKey,choices:option.choices};
+ (job.cloakVanishPlays1061??=new Map()).set(choice.id,{id:choice.id,proof});
+ choice.result={id:choice.id,hero:data.hero,ability:cloakVanishRoom1061.ability,optionId,cardUid:null,cloakVanish1061:proof};
+ return true;
+}
+function cloakVanishChoice1061(r,rn,ws,id,cmd,g){
+ const job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.cloakVanish1061,hero=cmd.targetId;
+ const result=answer=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...answer}});
+ if(!job||!request||request.enemyId!==cmd.sourceUid||job.holdTheLine1061?.has(request.hitId)||unyieldingRedirectForHit1061(job,request.hitId)){
+  result({optionId:'stay'});return;
+ }
+ const immediate=job===r.enemyActivation1074?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
+ if(job===r.enemyActivation1074&&!immediate){result({optionId:'stay'});return;}
+ const proof=cloakVanishRoom1061.plan(g,hero,request,immediate);
+ if(!proof||[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&
+  choice.cloakVanish1061?.hero===hero&&choice.cloakVanish1061.offered.enc===proof.offered.enc)){
+  result({optionId:'stay'});return;
+ }
+ const choice={id,hero,ability:cloakVanishRoom1061.ability,prompt:'Cloak of Vanishing grants Hidden. Choose a connected Location or stay here.',
+  options:proof.options.map(({id,label})=>({id,label})),hand:[],jobToken:job.token,resolverRole:job.resolverRole,cloakVanish1061:proof};
+ rememberEnemyChoice1074(r,choice);
+ if(choice.options.length===1){settleCloakVanish1061(r,choice,'stay');result(choice.result);return;}
+ offerEnemyChoice1074(r,rn,choice);
+}
 function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=dodgeRoll1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.dodgeRoll1061;
  if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
@@ -7509,6 +7546,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'phaseShift1061')){phaseShiftChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'soulShield1061')){soulShieldChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'dodgeRoll1061')){dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'cloakVanish1061')){cloakVanishChoice1061(r,rn,ws,id,cmd,g);return}
   if(Object.hasOwn(cmd,'unyieldingStand1061')){unyieldingStandChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'temporalStasis1061')){temporalStasisChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'automaticCountermeasure1061')){automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject);return}
@@ -7583,6 +7621,12 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   }
   send(ws,{type:'ENEMY_CHOICE_RESPONSE_ACK1074',room:rn,from:'SERVER',data:{id}});
   return;
+ }
+ if(c.cloakVanish1061){
+  if(ws.role!==c.hero||c.fallback||!settleCloakVanish1061(r,c,option.id)){
+   reject('Only the equipped Hero’s owner may choose the current Vanish destination.');return;
+  }
+  result.cloakVanish1061=c.result.cloakVanish1061;
  }
  if(c.dodgeRoll1061&&option.id==='dodge'){
   const job=r.enemyActivation1074||r.phaseTxn3320,proof=c.dodgeRoll1061,plays=job?.dodgeRollPlays1061;
@@ -8560,6 +8604,8 @@ function preserveCraftingDefeats1061(current,next){
 }
 function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=false,startingQ005=false,questOpening=false,roundEnd=false,q004ChiefDefeat,spiritWolf}={}){
  const current=gameFromRoom3300(r),next=incoming?.game;if(!current||!next)return incoming;
+ cloakVanish1061.preserve(current,next,{freshAttempt:freshAttempt||questOpening,phaseResult});
+ delete next[cloakVanishRoom1061.proofField];
  encounterEffects1070.preserveWolfPackLosses(freshAttempt?null:current,next);
  delete next[arcaneBarrier1061.proofField];
  delete next[boneProtectionPhaseField1071];
@@ -11325,7 +11371,7 @@ wss.on('connection',ws=>{
        ['Q039','Q060','Q069','Q072'].includes(pendingActivation?.sourceId)||
        pendingActivation&&turnHero===ws.role&&heroicCharge1061.deferred(resumedGame))announceEnemyActivation1074(r,rn,ws);
     for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
-     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.boneProtection1071||c.commandTheFallen1061||c.arcaneBarrier1061||c.spellReflection1061||c.counterMelody1061||c.blink1061||c.phaseShift1061||c.dodgeRoll1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.unyieldingStand1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.boneProtection1071||c.commandTheFallen1061||c.arcaneBarrier1061||c.spellReflection1061||c.counterMelody1061||c.blink1061||c.phaseShift1061||c.dodgeRoll1061||c.cloakVanish1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.unyieldingStand1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
     if(pendingGoblinTrapQuestDefeat1061(resumedGame))maybeRequestRoundResolution3300(r,rn,'goblin-trap-quest-defeat');
@@ -11414,7 +11460,7 @@ wss.on('connection',ws=>{
     }
    }
    const bonesError=battlefield1071.validatePhaseBones(prior,next);if(bonesError){reject(bonesError);return}
-   const dodgeError=validateDodgeRoll1061(job,prior,next,{immediate:true})||validateUnyieldingStand1061(job,next);
+   const dodgeError=validateDodgeRoll1061(job,prior,next,{immediate:true})||validateUnyieldingStand1061(job,next)||cloakVanishRoom1061.validate(job,prior,next);
    if(dodgeError){reject(dodgeError);return;}
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(job));
    const reactionError=validateHoldTheLine1061(job,prior,next,{immediate:true})||validatePhaseHeavyCrossbow1061(job,prior,next,{immediate:true})||
@@ -11433,7 +11479,7 @@ wss.on('connection',ws=>{
    if(reactionError){reject(reactionError);return}
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateStandFirmEnemy1061(job,next)||validatePhaseApprenticeReactions1061(job,prior,next,{immediate:true})||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
-   const reactionSource=(wolfPack.losses.length?'Wolf Pack defeat':null)||(job.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(job.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(job.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(job.dodgeRollPlays1061?.size?'Dodge Roll':null)||(job.soulShieldPlays1061?.size?'Soul Shield':null)||
+   const reactionSource=(job.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(job.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(job.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(job.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(job.dodgeRollPlays1061?.size?'Dodge Roll':null)||(job.soulShieldPlays1061?.size?'Soul Shield':null)||
     (!isDeepStrictEqual(prior[enemyWorld1074.militiaSpearField],next[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(prior[enemyWorld1074.closeGuardField],next[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseChannelAttacks1061(job).length?'Channel':null)||phaseStarterSaveLabel1061(job)||(job.holdTheLine1061?.size?'Hold the Line':null)||(job.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(job)||(phasePaidReprisals1061(job).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(job.perfectRiposte1061?'Perfect Riposte':null)||(job.rageBeyondDeath1061?'Rage Beyond Death':null)||(job.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(job)).length?'Heavy Crossbow':null)||
@@ -14975,7 +15021,8 @@ wss.on('connection',ws=>{
    const wolfPack=wolfPackDefeat1061.prepare(priorGame,resolvedGame,{freshAttempt:failedQuestReset3302});
    if(wolfPack.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:wolfPack.error,turn:turnPublic3300(r)}});return}
    const phaseJob=r.phaseTxn3320,phaseReactions=failedQuestReset3302?null:phaseJob;
-   const dodgeError=!failedQuestReset3302&&(validateDodgeRoll1061(phaseReactions,priorGame,resolvedGame)||validateUnyieldingStand1061(phaseReactions,resolvedGame));
+   const dodgeError=!failedQuestReset3302&&(validateDodgeRoll1061(phaseReactions,priorGame,resolvedGame)||validateUnyieldingStand1061(phaseReactions,resolvedGame)||
+    cloakVanishRoom1061.validate(phaseReactions,priorGame,resolvedGame));
    if(dodgeError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:dodgeError,turn:turnPublic3300(r)}});return}
    const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateSidestep1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame)||validatePhaseApprenticeReactions1061(phaseReactions,priorGame,resolvedGame)||validateWandReaction1061(phaseReactions,resolvedGame)||
     (!failedQuestReset3302&&validateStandFirmEnemy1061(phaseReactions,resolvedGame))||
@@ -15063,7 +15110,7 @@ wss.on('connection',ws=>{
    const defenseCards=[...(phaseReactions?.aldricDefenseCards1061?.values()||[])];
    const phaseMapReveal=!failedQuestReset3302&&Object.keys(priorGame.tiles||{}).some(key=>
     locationQuest33627.weatheredFogPhaseReveal(priorGame,resolvedGame,key));
-   const phaseSaveSource=(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
+   const phaseSaveSource=(phaseReactions?.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.closeGuardField],resolvedGame[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseChannelAttacks1061(phaseReactions).length?'Channel':null)||phaseStarterSaveLabel1061(phaseReactions)||(phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(phaseReactions)||(phasePaidReprisals1061(phaseReactions).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||

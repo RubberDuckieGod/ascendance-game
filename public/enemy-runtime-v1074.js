@@ -2391,6 +2391,32 @@ async function ordinarySoloCloakVanish1061(game,enemy,hero,before,after){
  log(`${rule.label}: ${heroDisplayName(hero)} enters ${arrived.name}.`);
  triggerFirstVisitIfEligible(arrived,x,y,hero);
 }
+async function ordinaryRoomCloakVanish1061(game,enemy,hero,before,after){
+ const rule=window.ascCloakVanish1061,phaseTxnId=equipmentPhaseId();
+ const offer=rule?.offer(game,hero,enemy,before,after);
+ const source=phaseTxnId&&online()&&enemy.roomEnemyId3301&&W.find(game,enemy,false);
+ if(!offer||!source)return false;
+ const hitId=enemyHitId1061(enemy),route=enemyEntryRoutes1074.get(enemy);
+ if(!hitId)return false;
+ const answer=await roomEquipmentDamage(hero,phaseTxnId,'cloakVanish1061',{
+  enemyId:enemy.roomEnemyId3301,enemyKey:source.key,hitId,before,after,from:offer.key,copy:offer.copy,
+  ...(route?.token===phaseTxnId&&route.keys.length>1?{route:route.keys}:{}),
+ });
+ const proof=answer?.cloakVanish1061;
+ if(!proof)return false;
+ if(G()!==game||proof.hero!==hero||proof.hitId!==hitId||proof.copy!==offer.copy||proof.from!==offer.key||
+  proof.before!==before||proof.after!==after)throw Error('The room’s Vanish no longer matches the current Enemy Attack.');
+ const pending=rule.begin(game,hero,enemy,before,after);
+ if(!pending)throw Error('The equipped Hero cannot complete Vanish.');
+ log(`${rule.label}: ${heroDisplayName(hero)} gains Hidden.`);
+ if(proof.tileKey){
+  const move=rule.decide(game,pending,proof.tileKey,proof.choices,options({actor:hero}));
+  if(move.error)throw Error(move.error);
+  log(`${rule.label}: ${heroDisplayName(hero)} enters ${game.tiles[proof.tileKey].name}.`);
+ }
+ (game.cloakVanishProof1061??={})[answer.id]=proof;
+ return true;
+}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
  if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
@@ -2466,7 +2492,11 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
  const reflectClaws=dealt>0&&after>0&&handles(en)&&W.enemyId(en)==='E028'&&
   online()&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&
   window.ascSpellReflection1061.offer(game,[target.id]);
- const vanishManaged1061=!boundObjectiveRoom()&&actualTarget&&enemyAttack?.en===en&&enemyAttack.targetId===target.id;
+ const ordinaryVanish=actualTarget&&enemyAttack?.en===en&&enemyAttack.targetId===target.id;
+ const soloVanish=ordinaryVanish&&!boundObjectiveRoom();
+ const roomVanish=ordinaryVanish&&boundObjectiveRoom()&&dealt>0&&!equipmentReprisal&&
+  await ordinaryRoomCloakVanish1061(game,en,target.id,before,after);
+ const vanishManaged1061=soloVanish||roomVanish;
  const hitId=reflectClaws&&enemyHitId1061(en);
  if(hitId){
   const ctx=context(en,{attack:{...enemyAttack.meta,damage:dealt}}),defender=ctx.heroes.find(hero=>hero.id===target.id);
@@ -2476,7 +2506,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
   W.applyPlan(game,en,plan,options({filterEffects:(source,effects)=>filterEffects(source,effects,reflections)}));
   settleSpellReflection1061(game,en,reflections);
  }else if(!await standFirmEnemyDamage1061(game,en,target,before,after))enemyAfterDamage322(en,p,target,dealt,{vanishManaged1061});
- if(vanishManaged1061&&dealt>0)await ordinarySoloCloakVanish1061(game,en,target.id,before,after);
+ if(soloVanish&&dealt>0)await ordinarySoloCloakVanish1061(game,en,target.id,before,after);
  if(equipmentReprisal)await stormwovenReprisal(equipmentReprisal);
  if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);

@@ -11,7 +11,8 @@
  const label='Cloak of Vanishing — Vanish';
  const equipment='EQ108';
  function copyId(game,hero){
-  const index=game.equipped?.[hero]?.Accessory?.indexOf(equipment)??-1;
+  const accessories=game.equipped?.[hero]?.Accessory;
+  const index=Array.isArray(accessories)?accessories.indexOf(equipment):-1;
   return index<0?null:I().equippedAt(game,hero,'Accessory',index)?.instanceId??equipment;
  }
  function encounter(game,enemy){
@@ -58,6 +59,12 @@
   if(!result.error)pending.answered=true;
   return result;
  }
- const api={field,label,copyId,encounter,spent,offer,begin,moves,decide};
+ function preserve(before,next,{freshAttempt=false,phaseResult=false}={}){
+  const old=before?.[field];
+  if(!freshAttempt&&phaseResult)return;
+  if(!freshAttempt&&old?.scope===W().scope(next))next[field]=JSON.parse(JSON.stringify(old));
+  else delete next[field];
+ }
+ const api={field,label,copyId,encounter,spent,offer,begin,moves,decide,preserve};
  if(node)module.exports=api;else root.ascCloakVanish1061=api;
 })(globalThis);
