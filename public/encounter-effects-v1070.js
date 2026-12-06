@@ -328,7 +328,7 @@ const heatMiragePressureField='heatMiragePressure1070';
 const coastHazards=new Set(['EN076','EN084','EN087']),sunscarHazards=new Set(['EN091','EN104']);
 const regionalHazardCard=id=>coastHazards.has(id)||sunscarHazards.has(id);
 const canonicalRegionalHazard=id=>['EN076','EN084','EN091','EN104'].includes(id);
-const protectedHazard=id=>canonicalRegionalHazard(id)||['EN007','EN010','EN021','EN052'].includes(id);
+const protectedHazard=id=>canonicalRegionalHazard(id)||['EN007','EN010','EN021','EN052','EN056'].includes(id);
 const surveyFractureScope='surveyFractureScope1061';
 const deepRoadFractureField='deepRoadFractures1061';
 const deepRoadFractureLocations={Q028:['L102','L103','L104','L105'],Q029:['L103','L104'],Q030:['L104','L105']};
@@ -870,7 +870,58 @@ function resolvePhoenixHeartDamage(g,p,{choose,log,room,serial}){
   const target=targetsByChoice[answer];
   if(target)phoenixHeart={receipt:phoenixHeartReceipts[p.card.id],owner:holder,target,cardId:'LT157',encounterSerial:serial,quest:g.campaign?.currentQuest};
  }
- for(const hero of plan.targets)dealEncounterDamage(g,hero,plan.amount,{...plan.context,log,phoenixHeart:phoenixHeart?.target===hero?phoenixHeart:null});
+ return plan.targets.map(hero=>{
+  const before=Number(body(g,hero).hp);
+  dealEncounterDamage(g,hero,plan.amount,{...plan.context,log,phoenixHeart:phoenixHeart?.target===hero?phoenixHeart:null});
+  return {hero,before,after:Number(body(g,hero).hp)};
+ });
+}
+const cloakRules1061=()=>typeof module==='object'&&module.exports?
+ require('./cloak-vanish-1061.js'):globalThis.ascCloakVanish1061;
+const magmaVanishField='magmaVanishChoices1061';
+function magmaVanish1061(g,p,losses,{room,choose,log,random}){
+ const cloak=cloakRules1061(),plan=phoenixHeartDamagePlan(g,p),moves=[];
+ if(!cloak)return {moves};
+ for(const {hero,before,after} of losses){
+  const offered=cloak.begin(g,hero,{encounterToken:plan.context.encounter},before,after);
+  if(!offered)continue;
+  const options=cloak.options(g,offered),readable=options.map(option=>opt(option.id,'Vanish · '+option.label));
+  let picked;
+  if(room){
+   const reply=p[magmaVanishField]?.[hero];
+   const witness={copy:offered.copy,enc:offered.enc,key:offered.key,after:offered.after};
+   const current=reply&&Object.entries(witness).every(([key,value])=>reply[key]===value);
+   picked=options.length===1?options[0].id:current&&options.find(option=>option.id===reply.choice)?.id;
+   if(!picked)return {waiting:{hero,options:readable,witness}};
+  }else picked=choose('magma-vanish-'+hero,cloak.label+': '+hero+' gains Hidden. Choose a connected Location or stay here.',readable);
+  const choice=options.find(option=>option.id===picked);
+  log(cloak.label+': '+hero+' gains Hidden.');
+  if(!choice.tileKey)continue;
+  const result=cloak.decide(g,offered,choice.tileKey,choice.choices,{actor:hero,log,random,commandId:offered.enc+'-'+hero});
+  if(result.error)throw {error:result.error};
+  if(result.entryReceipt&&hero!==plan.actor){
+   const entry=g.healingEntries33627[hero];
+   if(room)entry.firstVisit1063=true;
+   else entry.magmaVanishActor1061=plan.actor;
+  }
+  moves.push(result.enemyEntries1074[0]);
+  log(cloak.label+': '+hero+' moves to '+g.tiles[choice.tileKey].name+'.');
+ }
+ return {moves};
+}
+function magmaVanishPending1061(g,p){
+ if(p?.kind!=='encounter'||p.card?.id!=='EN056'||p.truePaths33621?.chosen===null)return null;
+ if(!(g.partyHeroes||[]).some(hero=>cloakRules1061()?.copyId(g,hero)))return null;
+ const trial=copy(g),serial=Number(p.encounterSerial33621||Number(g.mechanics33621?.encounterSerial||0)+1);
+ const receipt=R.sourceReceipt(g,'encounter-effect-1070',String(serial));
+ const context={room:true,serial,log:()=>{},random:seeded(p.effectSeed1070||receipt)};
+ try{
+  const losses=resolvePhoenixHeartDamage(trial,p,context);
+  return magmaVanish1061(trial,p,losses,context).waiting||null;
+ }catch(error){
+  if(error?.error?.startsWith('Wait for ')&&error.error.endsWith('Phoenix Heart choice.'))return null;
+  throw error;
+ }
 }
 const screeBoneOwner1071='Mordren',screeBoneKey1071='screeBoneProtection1071';
 const battlefield1071=()=>typeof module==='object'&&module.exports?require('./battlefield-support-v1071.js'):globalThis.ascBattlefieldSupport1071;
@@ -929,7 +980,10 @@ function hazardOwnerOptions(g,p,h){
  if(p?.kind==='encounter'&&p.card?.id==='EN046'&&h===screeBoneOwner1071)return screeOwnerChoices1071(g,p);
  if(p?.kind==='encounter'&&phoenixHeartEncounter(p)){
   const offer=encounterPhoenixHeart(g,p,phoenixHeartDamagePlan(g,p));
-  return offer?.holder===h?offer.options:[];
+  if(p.card.id!=='EN056'||offer&&!offer.options.some(option=>option.value===p.hazardChoices1070?.[offer.holder]))
+   return offer?.holder===h?offer.options:[];
+  const vanish=magmaVanishPending1061(g,p);
+  return vanish?.hero===h?vanish.options:[];
  }
  if(p?.kind!=='encounter'||p.hero===h||!living(g).includes(h))return [];
  if(p.card?.id==='EN010'&&band(p)===1)return [opt('action','Spend 1 extra Action next turn'),opt('damage','Suffer 1 damage')];
@@ -938,6 +992,11 @@ function hazardOwnerOptions(g,p,h){
 }
 function recordHazardOwnerChoice(g,p,h,choice){
  if(p?.kind==='encounter'&&p.card?.id==='EN046'&&h===screeBoneOwner1071)return recordScreeProtection1071(g,p,choice);
+ const vanish=magmaVanishPending1061(g,p);
+ if(vanish?.hero===h&&vanish.options.some(option=>option.value===choice)){
+  (p[magmaVanishField]??={})[h]={...vanish.witness,choice};
+  return true;
+ }
  const options=hazardOwnerOptions(g,p,h);
  if(!options.some(option=>option.value===choice))return false;
  if(phoenixHeartEncounter(p)&&options.some(option=>option.value===p.hazardChoices1070?.[h]))return false;
@@ -1104,6 +1163,9 @@ function resolve(current,p,choices={},env={}){
  if(id===quietCrownCell&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
     merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Quiet Crown Cell at the Hero’s revealed Urban, Structure, or Ruins Location.'};
+ if(id==='EN065'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
+    merchantRules().eligibleEncounterIndex([p.card],t)!==0))
+  return {error:'Resolve Bound Spirit at the Hero’s revealed Spirit, Grove, or Ancient Forest Location.'};
  if(id===tempestHerald&&(t.revealed===false||t.unrevealed||t.faceDown||merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Tempest Herald at its revealed Storm or Coast Location.'};
  if((arrowsOfDead(id)||id==='EN019')&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))
@@ -1117,7 +1179,7 @@ function resolve(current,p,choices={},env={}){
    log('Place '+(kind==='Heat'?'a Heat Hazard':'a Gale Marker')+' at '+t.name+'.');
   }
  };
- let dragonHoard,undertowProgress,actionCost,tollPaid,standaloneWagon,cloakVanishMove1061;
+ let dragonHoard,undertowProgress,actionCost,tollPaid,standaloneWagon,cloakVanishMove1061,magmaVanishMoves1061;
  const choose=(key,label,options)=>chooseOption(choices,key,label,options);
  const hero=(key,label,pool=all)=>choose(key,label,pool.map(x=>opt(x)));
  const selected=(key,count,pool=all)=>{const remaining=[...pool],out=[];for(let i=0;i<Math.min(count,pool.length);i++){const h=hero(key+i,'Choose Hero '+(i+1),remaining);if(h){out.push(h);remaining.splice(remaining.indexOf(h),1)}}return out};
@@ -1128,8 +1190,7 @@ function resolve(current,p,choices={},env={}){
  const damageWithVanish=suffersDamage=>{
   const key='cloak-vanish',before=Number(body(g,actor)?.hp);
   if(suffersDamage)damage(actor,1);
-  const cloak=typeof module==='object'&&module.exports?
-   require('./cloak-vanish-1061.js'):globalThis.ascCloakVanish1061;
+  const cloak=cloakRules1061();
   const vanish=suffersDamage&&cloak?.begin(g,actor,{encounterToken:'ENC1070-'+receipt},before,Number(body(g,actor)?.hp));
   if(!vanish){
    if(own(choices,key))throw {error:'Vanish requires damage to the Hero wearing the Cloak of Vanishing.'};
@@ -1530,7 +1591,12 @@ function resolve(current,p,choices={},env={}){
    }
    case 'EN053':if(n===1){const who=choose('clan-heal','One Hero may recover 1 Health',[...all.map(h=>opt(h)),opt('none','No recovery')]);if(who!=='none')heal(who,1)}break;
    case 'EN056':{
-    resolvePhoenixHeartDamage(g,p,{choose,log,room:env.room,serial});
+    if(env.room&&Object.keys(choices).some(key=>key.startsWith('magma-vanish-')))
+     throw {error:'Only the Hero wearing the Cloak may choose their Vanish Move.'};
+    const context={...ctx,choose,room:env.room,serial};
+    const losses=resolvePhoenixHeartDamage(g,p,context),vanish=magmaVanish1061(g,p,losses,context);
+    if(vanish.waiting)throw {error:'Wait for '+vanish.waiting.hero+'’s Cloak of Vanishing choice.'};
+    magmaVanishMoves1061=vanish.moves;
     if(n>=2)spawn('E061');
     material(actor,null,fire);
     break;
@@ -1702,7 +1768,7 @@ function resolve(current,p,choices={},env={}){
   const heldRewardCard=spawned.length>0&&(id===tempestHerald||scoutPatrol()?.handles(id));
   if(!undertowProgress?.continuing&&!heldCombatCard&&!guardedMerchant?.pending&&!heldRewardCard)(g.encDiscard??=[]).push(copy(p.card));if(p.firstVisitTileKey&&g.tiles[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
   const logRows=g.adventureLog??=[];for(const m of messages)logRows.unshift(id+' '+p.card.name+': '+m);if(logRows.length>1000)logRows.length=1000;
-  return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(cloakVanishMove1061?{cloakVanishMove1061}:{}),...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
+  return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(cloakVanishMove1061?{cloakVanishMove1061}:{}),...(magmaVanishMoves1061?.length?{magmaVanishMoves1061}:{}),...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){
   if(err?.choice)return {choice:err.choice};
   if(err?.wardenPatrol)return {wardenPatrol:err.wardenPatrol};

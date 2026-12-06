@@ -4669,6 +4669,32 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E013 flanki
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ138 Close Guard notices a Wolf Rider’s Hit and Run`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],round:3,
+  heroes:{Lyra:{key:'1,0'}},tiles:{'1,0':{edges:{W:1}}},
+  equipped:{Aldric:{Armor:'EQ138'}},cards:{Aldric:[],Lyra:[]},enemies:[{id:'E013',key:'1,0'}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const rider=ascEnemyWorld1074.all(g).find(({en})=>enemyId322(en)==='E013');
+  return {round:g.round,lyraHealth:g.lyra.hp,aldricHealth:g.hp,key:rider?.key,uid:rider?.uid,
+   guard:g.brigandineCloseGuard1061??null};
+ });
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({round:3,key:'1,0',guard:null});
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.99});
+  await finishRound(room);
+  const after=await read(owner);
+  expect(after).toMatchObject({round:4,key:'0,0',uid:before.uid,aldricHealth:before.aldricHealth});
+  expect(after.lyraHealth).toBeLessThan(before.lyraHealth);
+  expect(Object.values(after.guard.byHero.Aldric)).toEqual([{enemy:before.uid,round:3,spent:false}]);
+  if(peer)expect((await canonical(peer)).brigandineCloseGuard1061).toEqual(after.guard);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(peer||owner)).toEqual(after);
+  await info.attach('wolf-rider-close-guard',{contentType:'application/json',body:JSON.stringify({before,after})});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Forgotten Shrine reduces an Undead Enemy's actual Attack by one`,async({browser},info)=>{
  const room=await setup(browser,{
   party:['Mira','Rowan'],heroes:{Rowan:{key:'2,0'}},

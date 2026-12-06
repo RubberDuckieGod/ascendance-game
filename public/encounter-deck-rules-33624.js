@@ -49,6 +49,9 @@ function repair(g,options={}){
  // an all-foreign collection; never refill a legitimately exhausted clean deck.
  if(!(g.encDeck||[]).length&&!(g.encDiscard||[]).length){
   const held=new Map();for(const [,p]of entries.filter(([,p])=>allowed(g,p.card)))held.set(p.card.id,Number(held.get(p.card.id)||0)+1);
+  for(const battle of Object.values(g.partyResourceSources1058?.battles||{})){
+   if(battle.cardId==='EN065'&&battle.card?.id==='EN065'&&allowed(g,battle.card))held.set('EN065',Number(held.get('EN065')||0)+1);
+  }
   g.encDeck=shuffle(catalog(g).filter(c=>{const n=Number(held.get(c.id)||0);if(!n)return true;held.set(c.id,n-1);return false}),options.random);
  }
  const replaced=[];

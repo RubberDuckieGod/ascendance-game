@@ -6458,3 +6458,190 @@ test('EN035 authentic rosters, campaign terrain, paid victory and durable reward
   fs.rmSync(dir,{recursive:true,force:true});
  }
 });
+
+const boundSpiritSources=require('../public/party-resource-sources-v1058.js');
+const boundSpiritExtras=require('../public/party-resource-extras-v1058.js');
+const boundSpiritWorld=require('../public/enemy-world-v1074.js');
+const boundSpiritResources=require('../public/party-resources-v1058.js');
+const boundSpiritLocations=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../public/campaign34-3340.js'),'utf8')
+ .match(/^const C34_LOCATIONS=(.*);$/m)[1]);
+const boundSpiritIds=g=>g.tiles['0,0'].enemies.filter(e=>e.hp>0).map(e=>e.workbookId).sort();
+const boundSpiritLore=g=>boundSpiritResources.balances(g).lore;
+const boundSpiritRep=g=>g.campaign.factionReputation3342.spiritCourt;
+function boundSpiritGame({room,quest='Q043',site='L147',severity,allied=false,faceDown=false,firstVisit=false,solo=false}){
+ const g=fixture();
+ const location=id=>{const printed=boundSpiritLocations.find(entry=>entry.id===id);assert.ok(printed);return structuredClone(printed);};
+ const event=quest==='Q039'?'WE013':quest==='Q041'?'WE014':'WE015';
+ Object.assign(g.campaign,{instanceId32537:room,currentQuest:quest,activeEvent:event,c4Blight:2,
+  c4FreeSpiritsAllied:allied,questStatus:{[quest]:'Available',...(allied?{Q044:'Completed'}:{})},
+  factionReputation3342:{spiritCourt:1}});
+ const card=regionalEncounterCards.catalog(g).find(entry=>entry.id==='EN065');
+ assert.ok(card);
+ Object.assign(g,{encDeck:[{...card,uid:'bound-spirit-copy',fixedSeverity:severity}],encDiscard:[],activeEncounter320:null,
+  actions:3,partyLore1058:0,inspired:true,tiles:{
+   '0,0':{...location(site),enemies:[],visited:!firstVisit,revealed:!faceDown,faceDown,revealResolved:true},
+   '1,0':{...location(site==='L147'?'L149':'L147'),enemies:[],visited:true,revealed:true},
+  }});
+ if(solo)g.partyHeroes=['Aldric'];
+ g.equipped.Aldric.Weapon='EQ008';
+ g.inventory.Aldric.push({id:'EQ008',kind:'equipment',key:'equipment:EQ008',qty:1});
+ return g;
+}
+
+test('EN065 solos use the exact Elite roster and settle both manual and allied deferred Pacify',()=>{
+ const makeEnemy=id=>{
+  const definition=boundSpiritWorld.C.get(id);assert.ok(definition);
+  return {type:id,workbookId:id,name:definition.name,hp:definition.hp,max:definition.hp,armor:definition.armor,
+   traits:definition.traits,difficulty:definition.difficulty,conditions:[]};
+ };
+ for(const allied of [false,true]){
+  const g=boundSpiritGame({room:`EN065-SOLO-${allied}`,severity:6,allied,solo:true});
+  const [card]=g.encDeck.splice(0);
+  const p={card,hero:'Aldric',severity:6,encounterSerial33621:1,origin:{x:0,y:0}};
+  assert.equal(boundSpiritExtras.resolveSpecial(g,p,{kind:'fight'},'Aldric',{makeEnemy}).changed,true);
+  assert.deepEqual(boundSpiritIds(g),['E081','E083']);
+  assert.deepEqual(g.encDiscard,[]);
+  const [dryad,rot]=g.tiles['0,0'].enemies;
+  assert.deepEqual(boundSpiritSources.boundSpiritOptions(g,'Aldric'),[]);
+  assert.match(boundSpiritExtras.pacify(g,'Aldric',dryad.roomEnemyId3301).error,/eligible Bound Dryad/);
+  const hurt=boundSpiritWorld.damageEnemy(g,rot,rot.hp,{attackerKind:'hero',attackerId:'Aldric'});
+  assert.equal(hurt.defeated,true);
+  if(!allied){
+   assert.deepEqual(boundSpiritSources.boundSpiritOptions(g,'Aldric').map(e=>e.roomEnemyId3301),[dryad.roomEnemyId3301]);
+   assert.equal(boundSpiritExtras.pacify(g,'Aldric',dryad.roomEnemyId3301).changed,true);
+  }
+  assert.deepEqual(boundSpiritIds(g),[]);
+  assert.equal(boundSpiritLore(g),1);
+  assert.equal(boundSpiritRep(g),2);
+  assert.deepEqual(g.encDiscard.map(entry=>entry.uid),['bound-spirit-copy']);
+ }
+});
+
+test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify',{timeout:45000},async t=>{
+ const scenarios=[
+  {room:'BOUND-LORE',quest:'Q039',site:'L138',severity:1,roster:[],lore:1},
+  {room:'BOUND-RELEASE',quest:'Q041',site:'L142',severity:3,choice:'pacify',roster:[],lore:1,rep:2},
+  {room:'BOUND-FIRST-VISIT',quest:'Q041',site:'L142',firstVisit:true,severity:4,choice:'pacify',roster:[],lore:1,rep:2},
+  {room:'BOUND-FIGHT',severity:4,choice:'fight',roster:['E081'],kill:'E081',earned:1},
+  {room:'BOUND-MANUAL',severity:5,choice:'fight',roster:['E081','E083'],kill:'E083',manual:true},
+  {room:'BOUND-ALLIED',quest:'Q045',site:'L151',severity:6,choice:'fight',allied:true,roster:['E081','E083'],kill:'E083',earned:1,earnedRep:2},
+  {room:'BOUND-HIGH-FIGHT',severity:7,choice:'fight',roster:['E081','E081','E083']},
+  {room:'BOUND-HIGH-PACIFY',severity:7,choice:'pacify',roster:['E081','E083'],rep:2},
+  {room:'BOUND-HIGH-ALLIED',quest:'Q045',site:'L151',severity:7,choice:'fight',allied:true,roster:['E081','E083'],rep:2},
+  {room:'BOUND-INELIGIBLE',quest:'Q039',site:'L136',severity:3,invalid:/No eligible Travel Encounter/},
+  {room:'BOUND-HIDDEN',severity:3,faceDown:true,invalid:/Enter the revealed Spirit, Grove, or Ancient Forest/},
+ ];
+ const read=async c=>(await c.canonical()).data.game;
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(index.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
+ const attackValue=Number(index.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+ const weapon=equipment.find(card=>card.id==='EQ008');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-bound-spirit-')),port=await freePort();
+ const clients=[];
+ let host;
+ async function join(room,hero,rejoinToken3321){
+  const client=await connect(port,room,hero);clients.push(client);
+  await client.wait(client.send('JOIN',rejoinToken3321?{rejoinToken3321}:{}),packet=>packet.type==='ROOM_STATE');
+  return client;
+ }
+ async function defeat(actor,id){
+  for(let strike=1;strike<=2;strike++){
+   const spent=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+   assert.equal(spent.type,'TURN_COMMAND_ACK',spent.data.reason);
+   const game=await read(actor),target=game.tiles['0,0'].enemies.find(e=>e.workbookId===id);
+   const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,
+    damageType:'Physical',eventId:`bound-spirit-paid-${id}-${strike}`};
+   assert.equal(boundSpiritWorld.dragonsteelLongsword(game,'Aldric'),true);
+   const incoming=Math.max(1,attackValue+weapon.attack+Number(game.inspired)-Math.max(0,target.armor-2));
+   const beforeState=structuredClone(target.enemyState1074||{});
+   const hit=boundSpiritWorld.damageEnemy(game,target,incoming,attack);
+   assert.ok(hit.damage>0);
+   const accepted=await actor.rpc('COMBAT_COMMAND',null,{sourceHash1074:boundSpiritWorld.C.source.sha256,
+    changes:[{enemyId:target.roomEnemyId3301,hpDelta:-hit.damage,remove:hit.defeated===true}],
+    enemyEvents1074:[{enemyId:target.roomEnemyId3301,incoming,afterDamage:hit.damage,beforeState,attack}]});
+   assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+   if(hit.defeated)return;
+  }
+  assert.fail(`Two paid strikes should defeat ${id}.`);
+ }
+ try{
+  for(const row of scenarios)fs.writeFileSync(path.join(dir,row.room+'.json'),JSON.stringify({state:{game:boundSpiritGame(row),adventureStarted32723:true}}));
+  host=await start(dir,port,{confirmListeningChild:true});
+  for(const row of scenarios)await t.test(row.room,async sub=>{
+   let actor=await join(row.room,'Aldric'),peer=await join(row.room,'Lyra');
+   const claim=await actor.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   const drawAt=origin=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:row.firstVisit?'First Visit':'Travel',origin});
+   if(row.invalid){
+    assert.match((await drawAt({x:0,y:0})).data.reason,row.invalid);
+    assert.match((await drawAt({x:1,y:0})).data.reason,/Enter the revealed Spirit, Grove, or Ancient Forest/);
+    assert.equal((await read(peer)).encDeck[0].uid,'bound-spirit-copy');return;
+   }
+   const draw=await drawAt({x:0,y:0});assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   const p=draw.data.result.pending;
+   assert.equal(p.card.id,'EN065');assert.equal(p.severity,row.severity);
+   const finish={id:row.room+'-resolve',encounterSerial33621:p.encounterSerial33621,
+    resourceChoice1058:{kind:row.choice||'immediate'}};
+   assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...finish,encounterSerial33621:0})).data.reason,/current Bound Spirit/);
+   const ok=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish);
+   assert.equal(ok.type,'EXPLORATION_COMMAND_ACK',ok.data.reason);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish)).data.duplicate,true);
+   const opened=await read(peer);
+   assert.deepEqual(boundSpiritIds(opened),row.roster);
+   assert.equal(boundSpiritLore(opened),row.lore||0);
+   assert.equal(boundSpiritRep(opened),row.rep||1);
+   assert.deepEqual(opened.encDiscard.map(card=>card.uid),row.roster.length?[]:['bound-spirit-copy']);
+   if(row.firstVisit){assert.equal(p.firstVisitTileKey,'0,0');assert.equal(opened.tiles['0,0'].visited,true);}
+   if(row.roster.length){
+    assert.equal(Object.values(opened.partyResourceSources1058.battles)[0].card.uid,'bound-spirit-copy');
+    assert.match((await drawAt({x:0,y:0})).data.reason,/Encounter Deck is empty/);
+   }
+   const manual={id:row.room+'-pacify',use:'PACIFY_SPIRIT',scope:boundSpiritResources.scope(opened),
+    enemyId:opened.tiles['0,0'].enemies.find(e=>e.workbookId==='E081')?.roomEnemyId3301};
+   if(row.manual){
+    assert.match((await actor.rpc('PARTY_LORE_COMMAND','COMMIT',manual)).data.reason,/eligible Bound Dryad/);
+    assert.match((await peer.rpc('PARTY_LORE_COMMAND','COMMIT',manual)).data.reason,/active turn/);
+   }
+   if(row.kill){
+    await defeat(actor,row.kill);
+    const fought=await read(peer);
+    assert.equal(boundSpiritLore(fought),row.earned||0);
+    assert.equal(boundSpiritRep(fought),row.earnedRep||1);
+    assert.deepEqual(boundSpiritIds(fought),row.manual?['E081']:[]);
+    assert.deepEqual(fought.encDiscard.map(card=>card.uid),row.manual?[]:['bound-spirit-copy']);
+   }
+   if(row.manual){
+    const file=path.join(dir,row.room+'.json'),before=await read(peer);
+    fs.mkdirSync(file+'.tmp');
+    try{
+     assert.match((await actor.rpc('PARTY_LORE_COMMAND','COMMIT',manual)).data.reason,/could not be saved/);
+     const after=await read(peer);
+     assert.deepEqual(boundSpiritIds(after),['E081']);assert.equal(boundSpiritLore(after),0);
+     assert.equal(boundSpiritRep(after),1);assert.equal(after.actions,before.actions);
+    }finally{fs.rmdirSync(file+'.tmp');}
+    const [actorToken,peerToken]=await Promise.all([actor,peer].map(async client=>
+     (await client.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token));
+    actor.close();peer.close();await stop(host);
+    host=await start(dir,port,{confirmListeningChild:true});
+    actor=await join(row.room,'Aldric',actorToken);peer=await join(row.room,'Lyra',peerToken);
+    const restored=await read(actor);
+    if(restored.roomAuthority3300.turnHero!=='Aldric')
+     assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+    assert.deepEqual(boundSpiritIds(restored),['E081']);
+    assert.deepEqual(restored.encDiscard,[]);
+    assert.equal(Object.values(restored.partyResourceSources1058.battles)[0].card.uid,'bound-spirit-copy');
+    const released=await actor.rpc('PARTY_LORE_COMMAND','COMMIT',manual);
+    assert.equal(released.type,'PARTY_LORE_ACK',released.data.reason);
+    assert.equal((await actor.rpc('PARTY_LORE_COMMAND','COMMIT',manual)).data.duplicate,true);
+    assert.match((await actor.rpc('PARTY_LORE_COMMAND','COMMIT',{...manual,enemyId:'unrelated-dryad'})).data.reason,/belongs to another request/);
+    const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+    for(const final of [await read(actor),await read(peer),saved]){
+     assert.deepEqual(boundSpiritIds(final),[]);assert.equal(boundSpiritLore(final),1);assert.equal(boundSpiritRep(final),2);
+     assert.equal(final.actions,before.actions-1);assert.equal(final.activeEncounter320,null);
+     assert.deepEqual(final.encDiscard.map(card=>card.uid),['bound-spirit-copy']);
+    }
+   }
+   sub.diagnostic(JSON.stringify({severity:row.severity,site:opened.tiles['0,0'].id,roster:row.roster,
+    lore:boundSpiritLore(await read(peer)),reputation:boundSpiritRep(await read(peer))}));
+  });
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});

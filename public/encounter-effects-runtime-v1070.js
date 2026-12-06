@@ -145,14 +145,14 @@ function install(){
      recordSearchGold(linked.award,g.goldLedger1067);
     }
     if(p.firstVisitTileKey)window.ascFirstVisit1061?.finish?.(g,p.firstVisitTileKey);
-    if(result.cloakVanishMove1061){
-     const {fromKey,toKey}=result.cloakVanishMove1061;
+    const vanishMoves=result.magmaVanishMoves1061||(result.cloakVanishMove1061?[result.cloakVanishMove1061]:[]);
+    for(const {hero:mover,fromKey,toKey} of vanishMoves){
      const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number),from={x,y},to={x:tx,y:ty};
      const sources=window.ascPartyResourceSources1058,extras=window.ascPartyResourceExtras1058,die=n=>1+Math.floor(Math.random()*n);
-     sources?.migrate(g);sources?.witnessStart(g,h,from,to,die);
-     extras?.entry(g,h,from,to,die);extras?.escortArrival(g,h);
+     sources?.migrate(g);sources?.witnessStart(g,mover,from,to,die);
+     extras?.entry(g,mover,from,to,die);extras?.escortArrival(g,mover);
      const dest=g.tiles[toKey],visit=window.ascFirstVisit1061;
-     if(dest.visited&&visit?.catalog[dest.id]?.campaign)visit.entry(g,toKey,h);
+     if(dest.visited&&visit?.catalog[dest.id]?.campaign)visit.entry(g,toKey,mover);
     }
    }
    if(pEnc===pending||pEnc?.card?.id===p.card.id)pEnc=null;

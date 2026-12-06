@@ -726,3 +726,65 @@ for(const route of ironspineVanishRoutes)gameTest(`EQ108 ${route.id} solo native
  await expect.poll(read).toEqual(settled);
  await info.attach(route.id+'-damage-order',{body:JSON.stringify({opening,after:await read()}),contentType:'application/json'});
 });
+
+gameTest('EQ108 EN056 two-client native wearer answers Vanish after the Phoenix Heart and reconnects',async({browser,server},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,wearer]=await Promise.all(contexts.map(context=>context.newPage())),room='MAGMAVANISH'+Date.now();
+ try{
+  await Promise.all([open(actor,server),open(wearer,server)]);
+  const state=await actor.evaluate(()=>{
+   init('Q029',['Aldric','Lyra']);lobbyClose();
+   const tile=id=>{
+    const row=LOCS.find(tile=>tile.id===id);
+    if(!row)throw Error('Missing '+id);
+    return {...structuredClone(row),revealed:true,revealResolved:true,visited:true,enemies:[]};
+   };
+   g.tiles={'0,0':tile('L106'),'1,0':tile('L107')};
+   g.hero={x:1,y:0};Object.assign(g.lyra,{x:1,y:0,hp:8,conditions:[]});
+   const epic=g.equipmentDecks.Epic,copyIndex=epic.indexOf('EQ108');
+   if(copyIndex<0)throw Error('Missing physical Cloak of Vanishing');
+   epic.splice(copyIndex,1);g.equipped.Lyra.Accessory=['EQ108'];
+   (g.equippedInstances1061??={}).Lyra={'Accessory:0':{
+    id:'EQ108',key:'equipment:EQ108',kind:'equipment',qty:1,instanceId:'magma-native-cloak',
+   }};
+   g.inventory.Lyra=[{id:'LT157',key:'loot:LT157',kind:'loot',qty:1}];
+   g.inventory.Aldric=[];
+   const vent=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN056');
+   if(!vent)throw Error('Missing Magma Vent');
+   Object.assign(g,{hp:1,activeHero:'Aldric',round:3,phase:'Hero Phase',adventureStarted32723:true,
+    lootDeck:['LT031','LT034'],encDeck:[{...vent,uid:'native-magma-vent',fixedSeverity:7}],encDiscard:[]});
+   Object.assign(g.campaign,{activeEvent:'WE010',c3Instability:2});
+   return serializableGameState();
+  });
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(wearer,room,'Lyra');await claim(actor);
+  const read=page=>page.evaluate(()=>({
+   hp:g.hp,max:ascStatusRules33627.maxHp(g,'Aldric'),lyra:g.lyra.hp,pos:g.lyra.x,
+   hidden:ascStatusRules33627.has(g.lyra,'Hidden'),uses:g.cloakVanish1061?.uses?.Lyra?.length||0,
+   heart:g.campaign.magmaVentPhoenixHeart1061?.target||null,
+   fire:g.inventory.Aldric?.find(row=>row.id==='LT034')?.qty||0,
+   enemy:g.tiles['1,0'].enemies.filter(enemy=>enemy.workbookId==='E061').length,
+   discard:g.encDiscard.map(row=>row.uid),
+  }));
+  await actor.evaluate(()=>startEncounter('Travel',{x:1,y:0,hero:'Aldric'}));
+  await expect(actor.locator('#encName')).toHaveText('Magma Vent');
+  await expect(actor.locator('#severity')).toContainText('7 (Fixed');
+  const before=await read(wearer),button=(page,name)=>page.locator('.hazard-owner-choice1070').getByRole('button',{name,exact:true});
+  expect(before).toMatchObject({hp:1,lyra:8,pos:1,hidden:false,uses:0,heart:null,fire:0,enemy:0,discard:[]});
+  await expect(button(wearer,'Use Phoenix Heart for Aldric')).toBeVisible();
+  await expect(button(wearer,'Vanish · Crystal Fault')).toHaveCount(0);
+  await button(wearer,'Use Phoenix Heart for Aldric').click();
+  await expect(button(wearer,'Vanish · Crystal Fault')).toBeVisible();
+  await expect(button(actor,'Vanish · Crystal Fault')).toHaveCount(0);
+  await button(wearer,'Vanish · Crystal Fault').click();
+  await expect(button(wearer,'Vanish · Crystal Fault')).toHaveCount(0);
+  await expect.poll(()=>read(wearer)).toEqual(before);
+  await open(wearer,server);await join(wearer,room,'Lyra');
+  await expect.poll(()=>read(wearer)).toEqual(before);
+  await expect(button(wearer,'Vanish · Crystal Fault')).toHaveCount(0);
+  await resolve(actor);
+  const settled={...before,hp:before.max,lyra:6,pos:0,hidden:true,uses:1,heart:'Aldric',fire:1,enemy:1,discard:['native-magma-vent']};
+  for(const page of [actor,wearer])await expect.poll(()=>read(page)).toEqual(settled);
+  await info.attach('magma-vent-wearer',{body:JSON.stringify({before,after:await read(wearer)}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
