@@ -74,8 +74,8 @@
   return state.offer;
  }
  function targets(g){
-  const current=pending(g);
-  if(!current||world().wargHunterAttackBlocked(g,hero))return [];
+  const current=pending(g),W=world();
+  if(!current||W.key(W.pos(g,hero))!==current.tileKey||W.wargHunterAttackBlocked(g,hero))return [];
   return basicTargets(g,current.enemyId,current.tileKey).map(row=>({id:row.en.roomEnemyId3301||row.uid,name:row.en.name,hp:row.en.hp}));
  }
  function resolve(g,h,request={},context={}){

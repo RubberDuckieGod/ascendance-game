@@ -96,6 +96,27 @@ test('Titan Unbound restores only the authority receipt and allows decline with 
  assert.equal(T.receipt(injected),null);
 });
 
+test('Titan Unbound excludes both old-location and new-location targets after an accepted Reckless Momentum Move',()=>{
+ const M=require('../public/garruk-reckless-momentum-1061.js'),hero='Garruk';
+ const {g,actor,primary,extra,away}=fixture();
+ assert.equal(T.start(g,hero,context).cost,1);
+ actor.actions=0;
+ primary.hp=1;
+ W.damageEnemy(g,primary,3,{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,eventId:'basic-defeat'});
+ const followUp=T.offer(g,hero,{eventId:'basic-defeat',enemyId:primary.roomEnemyId3301},context);
+ assert.deepEqual(T.targets(g).map(({id})=>id),[extra.roomEnemyId3301]);
+ const momentum=M.pending(g,hero);
+ assert.deepEqual(M.decide(g,hero,{offerId:momentum.id,tileKey:'1,0'}).moved,[hero]);
+ assert.deepEqual([actor.x,actor.actions],[1,0]);
+ assert.deepEqual(T.targets(g),[]);
+ for(const targetId of [extra.roomEnemyId3301,away.roomEnemyId3301]){
+  assert.match(T.resolve(g,hero,{offerId:followUp.id,targetId},context).error,/different visible Enemy/);
+ }
+ assert.equal(T.resolve(g,hero,{offerId:followUp.id,targetId:null},context).declined,true);
+ assert.equal(T.pending(g),null);
+ assert.deepEqual([extra.hp,away.hp],[30,30]);
+});
+
 test('EQ114 Titan Unbound ends its valid follow-up at the second Attack and never offers a third',()=>{
  const {g,primary,extra,actor}=fixture();
  g.equipped.Garruk.Weapon='EQ114';
