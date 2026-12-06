@@ -11,6 +11,7 @@ const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
 const Overwatch=require('./dragonfire-overwatch-1061.js');
 const Maul=require('../public/maul-of-the-mountain-1061.js');
 const Apprentice=require('../public/apprentice-staff-1061.js');
+const Longsword=require('../public/knights-longsword-1061.js');
 
 const counters={
  Kael:{id:'H009-018',name:'Counter Strike',cost:0,requiresDamage:false},
@@ -50,7 +51,42 @@ function hitFromActivation(game,target,hitId,immediate){
  return points(serial)&&points(ordinal)&&points(prior)&&serial>prior&&serial<=prior+allowed&&ordinal<=4;
 }
 
-function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncounter}={}){
+function reprisalCommand(game,source,hero,hit,{commandedAttack,immediateEnemyId}){
+ if(!record(hit.command)||hit.enemyRoute!==undefined||!commandedAttack||
+    Status.actionError(source.enemy,{duringTurn:true}))return false;
+ const trial=structuredClone(game);
+ if(!immediateEnemyId)trial.phase='World Phase';
+ const ordered=commandedAttack(game,trial,source,hero,hit,immediateEnemyId);
+ if(!ordered)return false;
+ const actor=World.find(trial,hit.enemyId,false),context=World.context(trial,actor.en);
+ const distance=World.B.distance(context,hit.enemyKey,hit.heroKey);
+ const range=Math.max(Number(context.enemy.range)||0,Number(ordered.range)||0);
+ return Number.isFinite(distance)&&distance<=World.B.attackRange(context,context.enemy,hit.enemyKey,hit.heroKey,distance,range);
+}
+
+function reprisalDrowningToll(game,source,hero,hit,hitId,redirect){
+ const {directEffect:effect,enemyKey,heroKey,heroHpBefore,heroHpAfter}=hit;
+ if(effect?.ability!=='E097.DrowningToll'||!Longsword.directRule(effect)||hitId!==Longsword.directHitId(effect)||
+    World.find(game,effect.sourceUid,false)?.en!==source.enemy||enemyKey!==heroKey||heroHpBefore-heroHpAfter!==effect.amount||
+    Status.has(Status.body(game,hero),'Inspired'))return false;
+ if(redirect&&(redirect.sourceId!==effect.sourceUid||redirect.victim!==effect.targetId||
+    redirect.directAbility!==effect.ability||redirect.tile!==heroKey))return false;
+ if((redirect?.hero??effect.targetId)!==hero)return false;
+ const trial=structuredClone(game),row=World.find(trial,effect.sourceUid,false);
+ if(row.key!==enemyKey){
+  row.t.enemies=row.t.enemies.filter(enemy=>enemy!==row.en);
+  (trial.tiles[enemyKey].enemies??=[]).push(row.en);
+ }
+ const {effects}=World.activationStart(trial,row.en,{choices:{[effect.ability]:effect.targetId},activationPlan:plan=>plan});
+ if(!isDeepStrictEqual(effects.find(candidate=>candidate.ability===effect.ability&&candidate.type==='damage'),effect))return false;
+ const recipient=Status.body(trial,hero);
+ recipient.hp=heroHpBefore;
+ Status.heroDamage(trial,hero,effect.amount,{damageType:effect.damageType,enemyEffect1061:{...effect,targetId:hero}});
+ return recipient.hp===heroHpAfter;
+}
+
+function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncounter}={},
+ {commandedAttack,immediateEnemyId=null,drowningRedirect}={}){
  const counter=rule(hero);
  if(!counter||!identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
   return {error:'A living Hero and the current resolved Enemy Attack are required for this Reaction.'};
@@ -72,25 +108,34 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
   return {error:`${counter.name} requires ${requirement} able to React.`};
  }
  const target=indexedEnemy(game,enemyId);
- if(!target||!hitFromActivation(game,target,hitId,immediate)){
+ const command=hit?.command,effect=hit?.directEffect;
+ if(!target||command===undefined&&effect===undefined&&!hitFromActivation(game,target,hitId,immediate)){
   return {error:`${counter.name} requires the original living Enemy and its current Attack.`};
  }
  const {heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved,enemyRoute}=hit||{};
  const max=Math.max(Status.maxHp(game,hero),Number(unit.hp));
- if(attackResolved!==true||!points(heroHpBefore)||!points(heroHpAfter)||heroHpAfter===0||heroHpBefore>max||heroHpAfter>heroHpBefore||
+ const resolved=effect===undefined?attackResolved===true:hit.effectResolved===true;
+ if(!resolved||!points(heroHpBefore)||!points(heroHpAfter)||heroHpAfter===0||heroHpBefore>max||heroHpAfter>heroHpBefore||
     (heroHpBefore>heroHpAfter)!==counter.requiresDamage){
   return {error:counter.requiresDamage?`${counter.name} requires actual damage that ${hero} survived.`:
    `${counter.name} requires a resolved Enemy Attack that dealt zero damage to ${hero}.`};
  }
- if(!coordinate(heroKey)||heroKey!==World.key(Status.position(game,hero))||!counter.direct&&heroKey!==enemyKey||
-    !revealed(game.tiles[heroKey])||!revealed(game.tiles[target.key])){
+ if(!coordinate(heroKey)||!coordinate(enemyKey)||heroKey!==World.key(Status.position(game,hero))||
+    !counter.direct&&heroKey!==enemyKey||!revealed(game.tiles[heroKey])||!revealed(game.tiles[enemyKey])||!revealed(game.tiles[target.key])){
   return {error:`${counter.name} needs its Enemy attacker in the Hero’s current revealed Location.`};
  }
  if(counter.direct&&World.B.distance(World.context(game,target.enemy),heroKey,enemyKey)>counter.range)
   return {error:'Static Reprisal requires the original attacker within 3 connections.'};
  const route=enemyRoute===undefined?null:Overwatch.enemyEntryRoute(game,enemyId,enemyRoute);
- if((enemyRoute!==undefined||target.key!==enemyKey)&&route?.at(-1)!==enemyKey){
+ if(command!==undefined){
+  if(!counter.direct||immediate&&!immediateEnemyId||!reprisalCommand(game,target,hero,{...hit,hitId,enemyId},
+     {commandedAttack,immediateEnemyId}))return {error:'Static Reprisal needs the current Enemy command and its legal original attacker.'};
+ }else if((enemyRoute!==undefined||target.key!==enemyKey)&&route?.at(-1)!==enemyKey){
   return {error:`${counter.name} needs the Enemy’s legal entry into that Location.`};
+ }
+ if(effect!==undefined&&(!counter.direct||command!==undefined||attackResolved===true||
+    !reprisalDrowningToll(game,target,hero,hit,hitId,drowningRedirect))){
+  return {error:'Static Reprisal needs the living Hero who actually lost Health to Drowning Toll.'};
  }
  return {hero,cardId:counter.id,cardUid,hitId,enemyId,enemyName:target.printed.name,scope:World.phaseToken(game),
   ...(apprentice?{apprentice,spentEncounter}:{}),
@@ -98,12 +143,14 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(arcaneBallistaCopy?{arcaneBallistaCopy}:{}),
   ...(!counter.direct&&game.equipped?.[hero]?.Weapon==='EQ007'?{vampiricCounterRequired:true}:{}),
-  ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{})}};
+  ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,...(route?{enemyRoute:route}:{}),
+   ...(effect===undefined?{attackResolved:true}:{directEffect:structuredClone(effect),effectResolved:true}),
+   ...(command!==undefined?{command:structuredClone(command)}:{})}};
 }
 
-function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning,priorSteelDamage=[]}={}){
+function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning,priorSteelDamage=[],commandedAttack,immediateEnemyId,drowningRedirect}={}){
  if(!approved||approved.scope!==World.phaseToken(game))return {error:'This Reaction offer has expired.'};
- const current=offer(game,approved);
+ const current=offer(game,approved,{commandedAttack,immediateEnemyId,drowningRedirect});
  if(current.error)return current;
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};

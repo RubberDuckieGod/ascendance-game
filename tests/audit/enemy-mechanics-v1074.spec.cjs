@@ -8721,3 +8721,123 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native paid M
    body:JSON.stringify({before,payment,proof,confirmed,after:await read(owner)})});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Static Reprisal hits the Wolf ordered by Crack the Whip`,async({browser},info)=>{
+ const room=await setup(browser,{
+  quest:'Q013',party:multi?['Aldric','Malachar']:['Malachar'],turnActions:{Aldric:1,Malachar:1},
+  heroes:{Aldric:{key:'3,0'},Malachar:{key:'0,0'}},equipped:{Malachar:{Weapon:'EQ015'}},
+  cards:{Malachar:['H011-018']},deckCards:{Malachar:['H011-001','H011-002','H011-003','H011-004','H011-005']},
+  activeEncounterToken:'eq015-native-commanded-reprisal',
+  enemies:[{id:'E007',patch:{move:0}},{id:'E020',patch:{name:'Commanded Wolf',hp:6,max:6,armor:2,move:0}}],
+ },multi);
+ const worker=room.pages[0],owner=room.pages[multi?1:0],accepted=[];
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,'Malachar'),tile=g.tiles['0,0'];
+  const wolf=tile.enemies.find(enemy=>W.enemyId(enemy)==='E020'),master=tile.enemies.find(enemy=>W.enemyId(enemy)==='E007');
+  const id=enemy=>enemy?.roomEnemyId3301||enemy?.enemyUid1074;
+  return {hp:unit.hp,commander:{id:id(master),hp:master?.hp},attacker:{id:id(wolf),hp:wolf?.hp,
+   effectiveArmor:wolf&&wolf.armor+W.enemyArmor(g,wolf)},
+   used:unit.discard.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   held:unit.hand.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ });
+ try{
+  const before=await read(owner),[cardUid]=before.held;
+  expect(before).toMatchObject({attacker:{hp:6,effectiveArmor:2},uses:[]});
+  if(multi)await worker.evaluate(()=>{
+   enemyAudit1074.commandedReprisals=[];
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(text){
+    const result=send.apply(this,arguments);
+    try{
+     const message=JSON.parse(text),data=message?.data;
+     if(message?.type==='ENEMY_CHOICE_REQUEST1074'&&data?.postDamageCounter1061)enemyAudit1074.commandedReprisals.push(data);
+    }catch(_){}
+    return result;
+   };
+  });
+  else{
+   owner.removeAllListeners('dialog');
+   owner.on('dialog',dialog=>{
+    if(dialog.message().includes('Commanded Wolf dealt')&&dialog.message().includes('Play Static Reprisal for 1 Action')){
+     accepted.push(dialog.message());return dialog.accept();
+    }
+    return dialog.dismiss();
+   });
+  }
+  const round=finishRound(room);
+  if(multi){
+   const choice=owner.locator('#reactionOverlay');
+   await expect(choice).toContainText('Wolf damaged Malachar');
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  }
+  await round;
+  if(!multi)expect(accepted).toHaveLength(1);
+  const expected={commander:before.commander,attacker:{id:before.attacker.id,hp:4,effectiveArmor:1},held:[],used:[cardUid],
+   uses:[{hero:'Malachar',enemyId:before.attacker.id,applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  expect((await read(owner)).hp).toBeLessThan(before.hp);
+  const payment=await worker.evaluate(()=>enemyAudit1074.reactions.filter(reaction=>reaction.id==='H011-018'));
+  expect(payment).toEqual([{hero:'Malachar',id:'H011-018',accepted:true,before:1,after:0,inHand:false,inDiscard:true}]);
+  const wire=multi&&await worker.evaluate(()=>enemyAudit1074.commandedReprisals);
+  if(multi){
+   const offer=wire.find(data=>data.postDamageCounter1061.stage==='offer');
+   expect(offer).toMatchObject({sourceUid:before.attacker.id,targetId:'Malachar',postDamageCounter1061:{cardUid,
+    hitId:expect.stringContaining('fixture-E007'),hit:{command:{sourceId:before.commander.id,ability:'E007.CrackTheWhip'}}}});
+  }
+  await reload(room,multi?1:0);
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await info.attach('eq015-commanded-static-reprisal',{contentType:'application/json',
+   body:JSON.stringify({before,payment,wire,after:await read(owner)})});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Static Reprisal follows Drowning Toll before an Attack`,async({browser},info)=>{
+ const room=await setup(browser,{
+  quest:'Q051',party:multi?['Aldric','Malachar']:['Malachar'],turnActions:{Aldric:1,Malachar:1},
+  heroes:{Aldric:{key:'3,0'},Malachar:{key:'0,0'}},equipped:{Malachar:{Weapon:'EQ015'}},
+  cards:{Malachar:['H011-018']},deckCards:{Malachar:['H011-001','H011-002','H011-003','H011-004','H011-005']},
+  activeEncounterToken:'eq015-native-paid-drowning-reprisal',
+  enemies:[{id:'E097',patch:{hp:20,armor:3,move:0}},{id:'E096',key:'-2,0',patch:{move:0}}],
+ },multi);
+ const worker=room.pages[0],owner=room.pages[multi?1:0],offers=[];
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,'Malachar'),enemy=g.tiles['0,0'].enemies.find(enemy=>W.enemyId(enemy)==='E097');
+  return {hp:unit.hp,id:enemy?.roomEnemyId3301||enemy?.enemyUid1074,enemyHp:enemy?.hp,
+   effectiveArmor:enemy&&enemy.armor+W.enemyArmor(g,enemy),
+   held:unit.hand.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   spent:unit.discard.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ });
+ try{
+  const before=await read(owner),[cardUid]=before.held;
+  expect(before).toMatchObject({enemyHp:20,effectiveArmor:3,uses:[]});
+  if(!multi){
+   owner.removeAllListeners('dialog');
+   owner.on('dialog',async dialog=>{
+    const accept=dialog.message().includes('Play Static Reprisal for 1 Action');
+    if(accept)offers.push(dialog.message());
+    await (accept?dialog.accept():dialog.dismiss());
+   });
+  }
+  const round=finishRound(room);
+  if(multi){
+   const choice=owner.locator('#reactionOverlay');
+   await expect(choice).toContainText('Morcant Bell-Keeper damaged Malachar');
+   expect(await worker.evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.hero==='Malachar'))).toEqual([]);
+   expect((await read(worker)).hp).toBe(before.hp-1);
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  }
+  await round;
+  if(!multi)expect(offers).toEqual([expect.stringMatching(/dealt 1 damage.*Play Static Reprisal/)]);
+  const expected={id:before.id,enemyHp:18,effectiveArmor:2,held:[],spent:[cardUid],uses:[{hero:'Malachar',enemyId:before.id,applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const payment=await worker.evaluate(()=>enemyAudit1074.reactions.filter(reaction=>reaction.id==='H011-018'));
+  expect(payment).toEqual([{hero:'Malachar',id:'H011-018',accepted:true,before:1,after:0,inHand:false,inDiscard:true}]);
+  await reload(room,multi?1:0);
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await info.attach('eq015-drowning-toll-paid-reprisal',{contentType:'application/json',body:JSON.stringify({before,payment,after:await read(owner),offers})});
+ }finally{await room.close()}
+});

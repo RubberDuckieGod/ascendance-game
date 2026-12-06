@@ -1871,17 +1871,20 @@ function meleeRiposteBasic(g,hero,en,weapon,target,eventId,options){
  const exposed=S.has(en,'Exposed'),armor=Math.max(0,S.armorValue(en,num(en.armor)+Number(S.has(en,'Guarded')))+enemyArmor(g,en,frame,options));
  const attackValue=Math.max(0,value.attackValue+Number(exposed)+Number(exposed&&!!g.shadowSignal)-enemyAttackPenalty(g,en,frame,options));
  const hpBefore=num(en.hp);
- const result=damageEnemy(g,en,Math.max(1,attackValue-armor),frame,{...options,dragonfireAttack:false});
+ const result=damageEnemy(g,en,Math.max(1,attackValue-armor),frame,options);
  if(exposed){S.remove(en,'Exposed');delete en.exposedExpiresRound}
- return {hpBefore,damage:result.damage,defeated:result.defeated,etched:!!frame.etchedWeapon1061,tempo};
+ const dragonfire=result.dragonfire?clone(g[dragonfireField][hero]):null;
+ return {hpBefore,damage:result.damage-(result.dragonfire?.damage||0),defeated:result.defeated,
+  etched:!!frame.etchedWeapon1061,tempo,dragonfire};
 }
 function steelLongswordRiposte(g,hero,en,hit,options={}){
  const plan=hit?.melee===true&&hit.heroHpBefore>0&&hit.heroHpBefore===hit.heroHpAfter&&
   hit.heroHpAfter===num(body(g,hero)?.hp)&&steelLongswordRiposteReady(g,hero,en,options);
  if(!plan)return null;
  const {weapon,target,scope,round}=plan,enemyId=en.roomEnemyId3301||target.uid,eventId=hit.hitId;
- const {hpBefore,damage,defeated,etched,tempo}=meleeRiposteBasic(g,hero,en,weapon,target,eventId,options);
+ const {hpBefore,damage,defeated,etched,tempo,dragonfire}=meleeRiposteBasic(g,hero,en,weapon,target,eventId,options);
  const receipt={scope,round,hero,enemyId,weapon,hitId:eventId,hpBefore,hpAfter:num(en.hp),damage,etched,
+  ...(dragonfire?{dragonfire}:{}),
   ...(hit.command?{command:{sourceId:hit.command.sourceId,ability:hit.command.ability}}:{})};
  g[steelLongswordRiposteField]=receipt;
  log(options,`Steel Longsword — Riposte: ${hero} makes a free melee Attack against ${en.name} for ${damage} damage.`);
@@ -1911,9 +1914,10 @@ function duelistRapierRiposte(g,hero,en,hit,options={}){
  const {weapon,target,unit,scope,round}=plan,enemyId=en.roomEnemyId3301||target.uid;
  const {heroActionsBefore,attackOnlyActions,hitId}=hit;
  unit.actions--;
- const {hpBefore,damage,defeated,etched,tempo}=meleeRiposteBasic(g,hero,en,weapon,target,hitId,options);
+ const {hpBefore,damage,defeated,etched,tempo,dragonfire}=meleeRiposteBasic(g,hero,en,weapon,target,hitId,options);
  const receipt={scope,round,hero,enemyId,weapon,hitId,heroActionsBefore,heroActionsAfter:unit.actions,attackOnlyActions,
   hpBefore,hpAfter:num(en.hp),damage,etched,
+  ...(dragonfire?{dragonfire}:{}),
   ...(hit.command?{command:{sourceId:hit.command.sourceId,ability:hit.command.ability}}:{})};
  (g[duelistRapierRiposteField]??={})[hero]=receipt;
  log(options,`Duelist's Rapier — Riposte Master: ${hero} spends 1 Action for a Basic Attack against ${en.name}, dealing ${damage} damage.`);
@@ -1959,16 +1963,11 @@ function recklessAssaultReady(g,hero){
 }
 function recklessAssaultDamage(g,hero,options){
  if(!recklessAssaultReady(g,hero))return 0;
- const unit=body(g,hero),round=Number(g.round),gear=unit.equipmentLoot33612;
  if(S.heatSinkReduction1061(g,hero,1,hero)===0){
   log(options,'Ember Charm — Heat Sink prevents the Reckless Assault damage.');
   return 0;
  }
- if(gear?.steadfastPrayerRound===round){
-  delete gear.steadfastPrayerRound;
-  log(options,'Steadfast Prayer prevents the Reckless Assault damage.');
-  return 0;
- }
+ if(S.steadfastPrayerDamage1061(g,hero,1,{log:options.log})===0)return 0;
  const paid=S.heroDamage(g,hero,1,{log:options.log});
  if(paid!==1)return 0;
  log(options,`Reckless Assault — ${hero} suffers 1 damage and adds 2 Damage to the Attack.`);

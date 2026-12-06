@@ -376,19 +376,20 @@ function installAttackPipeline(){
 
 function installDefenseHealing(){
  // Apply Equipment protections to every damage source routed through the shared damage function.
- if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions){n=Number(n||0);let s=es(h),txt=String(label||''),round=Number(G()?.round||0),hp=heroHp(h);
+ if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions){n=Number(n||0);let s=es(h),txt=String(label||''),hp=heroHp(h);
    if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
    if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    if(n>0&&eq(h,'EQ135')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.")}
    if(n>0&&eq(h,'EQ137')&&/hazard|environment|beast|wolf|bear|spider|warg|owlbear/i.test(txt)&&markOnce(h,'eq137','round')){n=Math.max(0,n-1);logx('Hardened Hide — Weathered: damage reduced by 1.')}
    const status=globalThis.ascStatusRules33627;
-   const ownEffect=status?.currentHeroDamageOptions?.(status.body(G(),h))?.ownEffectHero1061;
+   const scopedDamage=status?.currentHeroDamageOptions?.(status.body(G(),h));
+   const ownEffect=scopedDamage?.ownEffectHero1061;
    if(ownEffect){
     const reduced=status.heatSinkReduction1061(G(),h,n,ownEffect);
     if(reduced<n)logx('Ember Charm — Heat Sink: self-damage reduced by 1.');
     n=reduced;
    }
-   if(n>0&&s.steadfastPrayerRound===round){n=Math.max(0,n-1);delete s.steadfastPrayerRound;logx("Pilgrim's Holy Symbol — Steadfast Prayer: next source reduced by 1 Armor-equivalent.")}
+   n=status?.steadfastPrayerDamage1061?.(G(),h,n,{...scopedDamage,...damageOptions,log:logx})??n;
    const protectorSaves=n===hp&&globalThis.ascStatusRules33627?.knightPlateProtectorReady1061(G(),h,damageOptions);
    let fatal=n>=hp&&hp>0&&!protectorSaves;
    if(fatal){let prevented=false;for(const id of ['EQ012','EQ050','EQ094'])if(eq(h,id)&&!used(h,`${id}death`,'enc')){markOnce(h,`${id}death`,'enc');n=Math.max(0,hp-1);prevented=true;logx(`${globalThis.equipmentById?.(id)?.name||id}: defeat prevented; ${globalThis.heroDisplayName?.(h)||h} remains at 1 Health.`);break}
@@ -398,7 +399,7 @@ function installDefenseHealing(){
    return old.call(this,h,n,label,damageOptions);
   }}
  // Healing triggers: Staff of Renewal and Pilgrim's Holy Symbol.
- if(typeof globalThis.healHeroBy==='function'){const old=globalThis.healHeroBy;globalThis.healHeroBy=function(target,n,label='Effect'){if(eq(target,'EQ099')&&/\bRest\b/i.test(String(label)))n=Number(n||0)+1;let before=heroHp(target),r=old.call(this,target,n,label),gained=Math.max(0,heroHp(target)-before),healer=G()?.equipmentLootActingHero33612||globalThis.controlledHero?.();if(gained>0&&healer&&healer!==target&&eq(healer,'EQ065')){old.call(this,target,2,'Staff of Renewal — Healing Surge');logx('Staff of Renewal — Healing Surge: +2 additional Health.')}if(gained>0&&healer&&healer!==target&&eq(healer,'EQ142')&&markOnce(healer,'eq142','round')){es(target).steadfastPrayerRound=G().round;logx("Pilgrim's Holy Symbol — Steadfast Prayer: healed ally gains +1 Armor against the next damage source this round.")}return r}}
+ if(typeof globalThis.healHeroBy==='function'){const old=globalThis.healHeroBy;globalThis.healHeroBy=function(target,n,label='Effect'){if(eq(target,'EQ099')&&/\bRest\b/i.test(String(label)))n=Number(n||0)+1;let before=heroHp(target),r=old.call(this,target,n,label),gained=Math.max(0,heroHp(target)-before),healer=G()?.equipmentLootActingHero33612||globalThis.controlledHero?.();if(gained>0&&healer&&healer!==target&&eq(healer,'EQ065')){old.call(this,target,2,'Staff of Renewal — Healing Surge');logx('Staff of Renewal — Healing Surge: +2 additional Health.')}if(gained>0&&globalThis.ascHealingSummonsRules33627?.grantSteadfastPrayer1061(G(),target,healer))logx("Pilgrim's Holy Symbol — Steadfast Prayer: healed ally gains +1 Armor against the next damage source this round.");return r}}
  // Equipment defensive riders that know the attacking Enemy/range.
  if(typeof globalThis.runtimeHeroReactionWindow==='function'){const old=globalThis.runtimeHeroReactionWindow;globalThis.runtimeHeroReactionWindow=async function(en,target,die,atk,raw,range){let out=await old.apply(this,arguments)||{},h=target?.id;if(!h)return out;out.reduce=Number(out.reduce||0);out.armor=Number(out.armor||0);if(eq(h,'EQ003')&&Number(range||0)===0&&markOnce(h,'eq003','round'))out.reduce+=1;if(eq(h,'EQ138')&&es(h).closeGuardEnemy===en&&es(h).closeGuardRound===G().round){out.armor+=1;delete es(h).closeGuardEnemy;delete es(h).closeGuardRound;logx('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.')}return out}}
  // Enemy post-damage riders.

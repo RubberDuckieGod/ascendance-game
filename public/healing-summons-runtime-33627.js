@@ -314,13 +314,21 @@ async function play(card){
   }finally{pending=false;render()}
  }
  const moveCard=R.CARDS[card.id];
- if(moveCard?.benefit){
-  const cost=Math.max(0,moveCard.cost-Math.max(0,Number(R.body(g,h)?.nextCardDiscount)||0));
-  const destinations=R.perfectFinaleMoves(g,h,cost,{freeAbilityMove:true});
+ if(R.isMoveCard(card.id)){
+  const destinations=R.moveCardDestinations(g,h,card.id);
   if(!destinations.length){const error=`${moveCard.name} needs a legal connected revealed Location and enough Actions to Move.`;log(error);return {error}}
   const chosen=choose(destinations,`${moveCard.name}: choose a connected revealed Location (Cancel keeps the card)`,
    move=>move.t.name+(move.cost?` · ${move.cost} extra Action${move.cost===1?'':'s'}`:''),true);
   if(!chosen)return {cancelled:true};
+  if(moveCard.servant){
+   const servants=R.graveMarchServants(g);
+   if(servants.length){
+    const follower=choose([{id:null},...servants],'Grave March: choose a Bone Servant to move (Cancel keeps the card)',
+     piece=>piece.id?`Bone Servant · ${piece.hp} / ${piece.maxHp} Health`:'Leave every Bone Servant here',true);
+    if(!follower)return {cancelled:true};
+    args.pieceId=follower.id;
+   }
+  }
   args.tileKey=chosen.key;args.entryChoices=cardMoveEntryChoices(h,chosen.key);
   if(!args.entryChoices)return {cancelled:true};
   return settleCardMove('PLAY_HEAL_SUMMON',args,h);

@@ -75,6 +75,63 @@ test('Shepherd the Faithful: two native clients share only the acting Hero’s c
  a.on('dialog',d=>{actingPrompts.push(d.message());return d.accept(d.message().includes('recovers 1 Health')?'2':'1')});b.on('dialog',d=>{otherPrompts.push(d.message());return d.dismiss()});
  try{const result=await play(a);expect(result?.error).toBeFalsy();for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({elaraX:runtimeHeroState('Elara').x,allyX:g.hero.x,elaraHp:runtimeHeroState('Elara').hp,allyHp:g.hp,actions:heroActionCount('Elara'),discard:runtimeHeroState('Elara').discard.filter(c=>c.uid==='healing-summon-card').length}))).toEqual({elaraX:1,allyX:1,elaraHp:5,allyHp:6,actions:2,discard:1});expect(page.healSummonErrors).toEqual([])}expect(otherPrompts).toEqual([]);expect(actingPrompts.some(p=>p.includes('recovers 1 Health'))).toBe(true);await info.attach('two-client-healing',{body:JSON.stringify({result,actingPrompts,otherPrompts}),contentType:'application/json'})}finally{await room.close()}
 });
+function preparePrayerSearch(){
+ const tile=g.tiles['1,0'];
+ Object.assign(tile,{id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins'],searchLimit:1,searchCount:0});
+ g.searchDeck=[{...SEARCH.find(card=>card.id==='SD051')}];
+ ensureLootState();
+ const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ142');
+ if(index<0)throw Error('The fixture needs the stocked Pilgrim’s Holy Symbol.');
+ stock.splice(index,1);
+ addInventoryItem('Elara','EQ142','equipment',1);
+ equipInventoryItem('Elara','equipment:EQ142');
+ if(!g.equipped.Elara.Accessory.includes('EQ142'))throw Error('Elara could not equip the physical Holy Symbol.');
+ render();
+}
+for(const hosted of [false,true])test(`${hosted?'Two clients':'Solo'}: EQ142 Steadfast Prayer protects only the healed ally from Falling Debris`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ let room;
+ if(hosted)room=await nativeRoom(browser,'Elara','H003-016',preparePrayerSearch);
+ else{
+  await solo(page,'Elara','H003-016');
+  await page.evaluate(preparePrayerSearch);
+ }
+ const [owner,peer]=room?.pages??[page],pages=room?.pages??[page];
+ owner.on('dialog',dialog=>dialog.accept(dialog.message().includes('recovers 1 Health')?'2':'1'));
+ peer?.on('dialog',dialog=>dialog.dismiss());
+ const snapshot=()=>({aldric:g.hp,elara:runtimeHeroState('Elara').hp,
+  defense:g.equipmentLoot33612?.steadfastPrayerRound??null,
+  symbolUse:runtimeHeroState('Elara').equipmentLoot33612?.['eq142:round']??null,
+  searchCount:g.tiles['1,0'].searchCount});
+ async function reopen(){
+  if(peer){
+   await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
+  }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+ }
+ try{
+  const healed=await play(owner);expect(healed.error).toBeFalsy();
+  const armed={aldric:6,elara:5,defense:1,symbolUse:1,searchCount:0};
+  for(const member of pages)await expect.poll(()=>member.evaluate(snapshot)).toEqual(armed);
+  await reopen();
+  if(hosted){
+   await owner.evaluate(()=>ascRoomTurn33618.adjust(-1,{reason:'prayer-search-last-action'}));
+   await expect.poll(()=>owner.evaluate(()=>heroActionCount('Elara'))).toBe(1);
+  }
+  await owner.locator('#search').click();
+  await owner.waitForFunction(()=>pSearch?.card?.id==='SD051');
+  await owner.locator('#resolveSearch').click();
+  await owner.waitForFunction(()=>!pSearch);
+  const settled={aldric:6,elara:4,defense:null,symbolUse:1,searchCount:1};
+  for(const member of pages)await expect.poll(()=>member.evaluate(snapshot)).toEqual(settled);
+  await reopen();
+  for(const member of pages){
+   await expect.poll(()=>member.evaluate(snapshot)).toEqual(settled);
+   expect(member.healSummonErrors).toEqual([]);
+  }
+  await info.attach('physical-symbol-protection',{body:JSON.stringify({hosted,armed,settled}),contentType:'application/json'});
+ }finally{await room?.close()}
+});
 test('Spirit Wolf: two native clients share placement and exact damage, and removal cannot revive after save/load',async({browser},info)=>{
  test.setTimeout(45000);const room=await nativeRoom(browser,'Thorne','H007-006'),[a,b]=room.pages;
  try{const result=await play(a);expect(result?.error).toBeFalsy();for(const page of room.pages){await expect(page.locator('.ascSpiritWolfMarker33627')).toHaveCount(1);await expect.poll(()=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0].hp,actions:heroActionCount('Thorne'),pieces:g.heroCreatedPieces3294.filter(p=>p.type==='wolf').length}))).toEqual({hp:4,actions:1,pieces:1})}await a.locator('#defeatSpiritWolf33627').click();for(const page of room.pages){await expect(page.locator('.ascSpiritWolfMarker33627')).toHaveCount(0);await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});expect(await page.evaluate(()=>!!runtimeHeroState('Thorne').spiritWolf32526)).toBe(false);expect(page.healSummonErrors).toEqual([])}await info.attach('two-client-wolf',{body:JSON.stringify(result),contentType:'application/json'})}finally{await room.close()}

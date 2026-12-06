@@ -2950,3 +2950,83 @@ for(const online of [false,true])signalTest(`SD039 actual paid Inspirational Rel
     body:JSON.stringify({online,before,settled,next,expired:await page.evaluate(inspiredSearchView)})});
   }finally{if(peerContext)await peerContext.close()}
  });
+
+function trailMarkerSearchView(game=g){
+ const hero=game.heroRuntimeStates.Garruk;
+ return {actions:hero.actions,position:[hero.x,hero.y],originSearches:game.tiles['0,0'].searchCount,
+  map:Object.entries(game.tiles).map(([key,tile])=>({key,id:tile.id,visited:!!tile.visited,revealResolved:!!tile.revealResolved})),
+  stack:game.pool.map(tile=>tile.id),search:game.searchDeck.map(card=>card.id),
+  discard:(game.partySearchDiscard1058||[]).map(card=>card.id)};
+}
+
+for(const reveal of [false,true])for(const online of [false,true])signalTest(
+ `SD006 actual paid Forgotten Trail Marker ${reveal?'reveals the inspected Location':'leaves the inspected Location unrevealed'} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],dialogs=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json');
+  try{
+   await open(page,server.url,errors,dialog=>{
+    const message=dialog.message();
+    if(!message.startsWith('Forgotten Trail Marker'))return;
+    dialogs.push(message);
+    if(dialog.type()==='prompt')return dialog.accept('2');
+    return reveal?dialog.accept():dialog.dismiss();
+   });
+   const initial=await seed(page,{search:'SD006',location:'L003',online,actions:2,searchLimit:1});
+   initial.game.pool=await page.evaluate(()=>{
+    const wanted=['L005','L036','L049'];
+    const picked=wanted.map(id=>g.pool.find(tile=>tile.id===id));
+    if(picked.some(tile=>!tile))throw Error('Q003 must supply the two inspected candidates and its fallback Location.');
+    g.pool=picked;return structuredClone(g.pool);
+   });
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(trailMarkerSearchView);
+   expect(before).toMatchObject({actions:2,position:[0,0],originSearches:0,map:[{key:'0,0',id:'L003'}],search:['SD006'],discard:[]});
+   expect(before.stack.slice(0,2)).toEqual(['L005','L036']);
+   await drawSearch(page,'SD006','Forgotten Trail Marker');
+   await page.locator('#resolveSearch').click();
+   let held;
+   if(reveal){
+    await page.waitForFunction(()=>pLoc?.id==='L005');
+    held=await page.evaluate(trailMarkerSearchView);
+    expect(held).toMatchObject({actions:1,position:[0,0],originSearches:0,map:before.map,search:[],discard:[]});
+    expect(held.stack).not.toContain('L005');
+    if(peer){
+     const state=JSON.parse(fs.readFileSync(file,'utf8')).state;
+     expect(state.explorationAuthority3305.pendingByHero.Garruk.trailMarkerSearch1061.card.id).toBe('SD006');
+    }else{
+     const offer=path.join(server.dir,'trail-marker-held-location.ascendance.json');
+     const saved=await saveFile(page,offer);
+     expect(saved.pending.explorationPlacement1061.tile.trailMarkerSearch1061.card.id).toBe('SD006');
+     await loadFileAfterReload(page,offer);
+     await page.waitForFunction(()=>pLoc?.id==='L005');
+    }
+    await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
+   }
+   await page.waitForFunction(()=>!pSearch&&!pLoc);
+   expect(dialogs).toHaveLength(2);
+   expect(dialogs[0]).toContain('2. East');
+   expect(dialogs[1]).toContain('Ancient Ruins');expect(dialogs[1]).not.toContain('Hunter’s Lodge');
+   const expected={...before,actions:1,originSearches:1,search:[],discard:['SD006'],
+    ...(reveal?{map:[...before.map,{key:'1,0',id:'L005',visited:false,revealResolved:true}],stack:held.stack}:{})};
+   const check=client=>expect.poll(()=>client.evaluate(trailMarkerSearchView)).toEqual(expected);
+   await check(page);
+   if(peer){
+    await check(peer);
+    const state=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(trailMarkerSearchView,state.game)).toEqual(expected);
+    expect(state.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+   }else{
+    const save=path.join(server.dir,'forgotten-trail-marker.ascendance.json');
+    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('forgotten-trail-marker-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,reveal,dialogs,before,held,restored:await (peer??page).evaluate(trailMarkerSearchView)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });

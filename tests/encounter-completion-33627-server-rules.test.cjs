@@ -4036,3 +4036,91 @@ test('SD039 authentic Ancient Ruins Reveal gives the offsite searching Hero Insp
    recipient:'Aldric',duration:game.statusDurations33628.Inspired.duration,searchesAtRuins:1}));
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+for(const scenario of [{decision:'leave'},{decision:'reveal'},{decision:'no route'},{decision:'forbidden terrain'}])test(
+ `SD006 paid Forgotten Trail Marker ${scenario.decision}`,{timeout:15000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-trail-marker-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-TRAIL-MARKER',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const site={id:'L003',name:'Woodland Clearing',terrain:'Forest',can:['Forest','Road','Meadow','Hills','Ruins'],
+  traits:['Outdoor','Forest'],type:'Wilderness',edges:{N:1,E:1,S:1,W:1}};
+ const edges={N:1,E:1,S:0,W:1};
+ const ruins={id:'L005',name:'Ancient Ruins',terrain:'Ruins',can:['Forest','Hills','Road','Ruins'],traits:['Outdoor','Ruins'],
+  type:'Ruins',edges,searchCount:0,searchLimit:1,enemies:[],reveal:'Forgotten Remains — The revealing Hero may immediately Search this Location without spending an Action.'};
+ const second={id:'L036',name:'Hunter’s Lodge',terrain:'Forest',traits:['Outdoor','Structure'],type:'Structure',edges:{N:1,E:1,S:1,W:0},searchLimit:1,enemies:[]};
+ const portal={id:'L049',name:'Ancient Portal',terrain:'Ruins',traits:['Outdoor','Arcane'],type:'Arcane',edges:{N:1,E:1,S:0,W:1},searchLimit:1,enemies:[]};
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  const forbidden=scenario.decision==='forbidden terrain',empty=scenario.decision==='no route';
+  configureTravelSearch(g,{id:'SD006',site:forbidden?caveSearchSite:site},empty?'Q002':'Q003','WE001');
+  g.pool=empty?[]:[ruins,second,portal];g.encDeck=[];g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD006']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(forbidden){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.turn.actions.Aldric,3);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);return;
+  }
+  assert.equal(paid.data.result.pending.card.id,'SD006');assert.equal(paid.data.turn.actions.Aldric,2);
+  const before=read();
+  const inspected=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',empty?{}:{trailMarkerChoice1061:{direction:'E'}});
+  assert.equal(inspected.type,'EXPLORATION_COMMAND_ACK',inspected.data.reason);
+  if(empty){
+   assert.equal(inspected.data.result.trailMarkerStage1061,'done');assert.equal(read().game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(read().game.pool,[]);assert.deepEqual(read().game.partySearchDiscard1058.map(card=>card.id),['SD006']);return;
+  }
+  assert.equal(inspected.data.result.trailMarkerStage1061,'inspect');
+  const offer=inspected.data.result.pending.trailMarkerOffer1061;
+  assert.equal(offer.direction,'E');assert.equal(offer.tile.id,'L005');assert.equal(offer.tile.name,'Ancient Ruins');
+  assert.deepEqual(read().game.pool,before.game.pool);assert.deepEqual(read().game.tiles,before.game.tiles);
+  const command={trailMarkerChoice1061:{token:offer.token,decision:scenario.decision}};
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+  if(scenario.decision==='leave'){
+   actor.close();peer.close();await stop(child);await open();
+   const rejoined=(await actor.canonical()).data.explorationAuthority3305.pendingByHero.Aldric;
+   assert.equal(rejoined.trailMarkerOffer1061.token,offer.token);
+  }
+  const answer=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(answer.type,'EXPLORATION_COMMAND_ACK',answer.data.reason);
+  if(scenario.decision==='leave'){
+   assert.equal(answer.data.result.trailMarkerStage1061,'done');
+   assert.deepEqual(read().game.pool,before.game.pool);
+   assert.deepEqual(Object.keys(read().game.tiles),['0,0']);
+  }else{
+   assert.equal(answer.data.result.trailMarkerStage1061,'place');
+   assert.equal(answer.data.result.pending.tile.id,'L005');
+   const held=read();assert.equal(held.game.tiles['0,0'].searchCount,0);
+   assert.equal(held.explorationAuthority3305.pendingByHero.Aldric.trailMarkerSearch1061.card.id,'SD006');
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','EXPLORE_REPLACE',{tileId:'L036'})).type,'EXPLORATION_COMMAND_REJECTED');
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L005',x:0,y:-1,edges})).type,'EXPLORATION_COMMAND_REJECTED');
+   const place={id:'trail-marker-place',tileId:'L005',x:1,y:0,edges};
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',place);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),held);
+   }finally{fs.rmdirSync(file+'.tmp')}
+   const placed=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',place);
+   assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+   assert.equal(read().game.tiles['1,0'].id,'L005');
+   assert.equal(read().game.tiles['1,0'].revealResolved,false);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey:'1,0'})).type,'EXPLORATION_COMMAND_ACK');
+   assert.equal(read().game.tiles['1,0'].revealResolved,true);
+   assert.deepEqual(read().game.pool,held.game.pool);
+  }
+  const game=read().game;
+  assert.equal(game.tiles['0,0'].searchCount,1);assert.equal(game.actions,2);assert.deepEqual(game.hero,{x:0,y:0});
+  assert.deepEqual(game.partySearchDiscard1058.map(card=>card.id),['SD006']);
+  assert.equal(statusRules.has(game,'Inspired'),false);
+  t.diagnostic(JSON.stringify({decision:scenario.decision,origin:'L003',inspected:'L005',actions:[3,2,2],
+   searches:[0,0,1],mapIds:Object.values(game.tiles).map(tile=>tile.id),physicalStack:game.pool.map(tile=>tile.id),
+   leftInOrder:scenario.decision==='leave',placedAtSelectedEdge:scenario.decision==='reveal',heroStayed:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+ });

@@ -8030,11 +8030,13 @@ test('Q039 room awards one Blightheart Sample after the paid final Vein, immedia
  assert.equal(receipts.filter(r=>r.quest==='Q039').length,1);
  assert.deepEqual(receipts.find(r=>r.quest==='Q039').q039Matron,{uid:matron.enemyUid1074,round:1});
 });
-test('EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master during Matron’s immediate job',async()=>{
- const hero='Lucien',O=await starterAttackRoom('Q039-TEMPO',(g)=>{
+for(const ember of [false,true])test(ember?'LT147 Rapier Riposte Master applies the separate Ember hit during the authenticated Matron job':
+ 'EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master during Matron’s immediate job',async()=>{
+ const hero='Lucien',O=await starterAttackRoom(ember?'Q039-TEMPO-EMBER':'Q039-TEMPO',(g)=>{
   Object.assign(g.campaign,{currentQuest:'Q039',activeEvent:'WE013',questStatus:{Q039:'Available'},
    c34Quest:{id:'Q039',flags:{},objectives:{}}});
   g.equipped[hero].Weapon='EQ010';
+  if(ember)g.inventory[hero]=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
   Object.assign(g.tiles['0,0'],{id:'L137',name:'Fungal Hollow',terrain:'Fungal',enemies:[]});
   Object.assign(g.tiles['1,0'],{id:'L139',name:'Blightheart Den',terrain:'Fungal',enemies:[]});
   assert.equal(W.q039RevealDen(g,'1,0').changed,true);
@@ -8085,9 +8087,14 @@ test('EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master dur
  const replay=require('../server/steel-longsword-riposte-1061.js');
  const comparison=copy(original);
  comparison.equipped[hero].Accessory=[];
+ if(ember)comparison.inventory[hero]=[];
  const ordinary=replay.verify(comparison,hero,hit,{immediateEnemyId:hit.enemyId,duelist:true});
  assert.ok(ordinary.receipt,ordinary.error);
  assert.equal(receipt.damage,ordinary.receipt.damage+1);
+ if(ember){
+  assert.equal(receipt.hpAfter,ordinary.receipt.hpAfter-2);
+  assert.equal(receipt.dragonfire.eventId,hit.hitId);
+ }
  unit.hp=hit.heroHpAfter;
  const riposte=W.duelistRapierRiposte(game,hero,matron,hit,{immediate:true});
  assert.deepEqual(riposte.receipt,receipt);
@@ -8103,10 +8110,11 @@ test('EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master dur
  try{
   const failure=await commit();
   assert.equal(failure.type,'ENEMY_ACTIVATION_REJECTED1074');
-  assert.match(failure.data.reason,/Riposte Master could not be saved/);
+  assert.match(failure.data.reason,ember?/Dragonfire Ember could not be saved/:/Riposte Master could not be saved/);
   const unchanged=await canonical();
   assert.equal(W.find(unchanged,hit.enemyId).en.hp,hit.enemyHpBefore);
   assert.equal(starterUsed(unchanged,hero,'EQ143'),undefined);
+  assert.equal(unchanged[W.dragonfireField],undefined);
  }finally{fs.rmdirSync(file+'.tmp')}
  const settled=await commit();
  assert.equal(settled.type,'ENEMY_ACTIVATION_ACK1074',settled.data.reason);
@@ -8116,6 +8124,7 @@ test('EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master dur
   assert.deepEqual(board.duelistRapierRiposte1061[hero],receipt);
   assert.equal(W.find(board,hit.enemyId).en.hp,receipt.hpAfter);
   assert.equal(S.body(board,hero).actions,0);
+  if(ember)assert.deepEqual(board[W.dragonfireField][hero],receipt.dragonfire);
  }
 });
 
@@ -9982,12 +9991,14 @@ test('Bloodletter Axe replays the exact protected Condition roll and rejects a r
  assert.deepEqual(one((await b.canonical()).data.game).conditions,['Sanctified','Bleeding']);
 });
 
-test('Steel Longsword Riposte replays an authenticated Enemy-phase block once and keeps its exact attacker and kill credit',{timeout:20000},async()=>{
- const {a,b,name}=await room('E001',{enemy:{hp:1},setup(g){
+for(const ember of [false,true])test(ember?'LT147 Steel Longsword Riposte applies one separate Ember hit in the authenticated Enemy phase':
+ 'Steel Longsword Riposte replays an authenticated Enemy-phase block once and keeps its exact attacker and kill credit',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{enemy:{hp:ember?18:1,max:ember?18:undefined,maxHp:ember?18:undefined},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
   g.equipped.Lyra.Weapon='EQ004';
   g.lyra.conditions=[{name:'Barrier',remaining:1}];
   g.lyraHand=[{id:'H002-001',name:'Quick Slash',uid:'unused-lyra-card',cost:1,speed:'Action'}];
+  if(ember)g.inventory.Lyra=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
  }});
  const field=W.steelLongswordRiposteField;
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
@@ -10008,7 +10019,11 @@ test('Steel Longsword Riposte replays an authenticated Enemy-phase block once an
  const approved=await sendRiposte(a,'RIPOSTE-ACTUAL-BLOCK');
  assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
  const pick=approved.data.riposte;
- assert.equal(pick.enemyId,enemy.roomEnemyId3301);assert.equal(pick.hpAfter,0);
+ assert.equal(pick.enemyId,enemy.roomEnemyId3301);
+ if(ember){
+  assert.equal(pick.hpAfter,pick.hpBefore-pick.damage-1);
+  assert.equal(pick.dragonfire.eventId,hit.hitId);
+ }else assert.equal(pick.hpAfter,0);
  assert.deepEqual((await sendRiposte(a,'RIPOSTE-RETRY')).data.riposte,pick);
  assert.equal((await sendRiposte(a,'RIPOSTE-DIFFERENT-HIT',{[field]:{...hit,hitId:hit.hitId.replace('/1','/2')}})).type,
   'ENEMY_CHOICE_REJECTED1074');
@@ -10016,23 +10031,44 @@ test('Steel Longsword Riposte replays an authenticated Enemy-phase block once an
  const result=copy(before);
  Object.assign(result.game,{round:before.game.round+1,phase:'Hero Phase'});
  result.game.lyra.conditions=[];
- result.game.tiles['0,0'].enemies=[];
- result.game.heroKills3259={Lyra:1,Aldric:0};
+ if(ember){
+  one(result.game).hp=pick.hpAfter;
+  result.game[W.dragonfireField]={Lyra:pick.dragonfire};
+ }else{
+  result.game.tiles['0,0'].enemies=[];
+  result.game.heroKills3259={Lyra:1,Aldric:0};
+ }
  result.game[field]={...pick,enemyId:'false-attacker'};
  const finish={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state:result};
  const malformed=a.send('ROUND_RESOLVE_RESULT',finish);
  assert.match((await a.wait(malformed,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/exactly the approved Steel Longsword/);
  result.game[field]=pick;
+ if(ember){
+  one(result.game).hp++;
+  const missingDamage=a.send('ROUND_RESOLVE_RESULT',finish);
+  assert.match((await a.wait(missingDamage,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/unadjusted Health/);
+  one(result.game).hp--;
+  delete result.game[W.dragonfireField];
+  const missingUse=a.send('ROUND_RESOLVE_RESULT',finish);
+  assert.match((await a.wait(missingUse,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/approved Dragonfire Ember receipt/);
+  result.game[W.dragonfireField]={Lyra:pick.dragonfire};
+ }
  const good=a.send('ROUND_RESOLVE_RESULT',finish);
  const reply=await a.wait(good,m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  assert.equal(reply.type,'ROUND_RESOLVE_ACK',reply.data.reason);
  const persisted=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.deepEqual(persisted[field],pick);assert.equal(persisted.heroKills3259.Lyra,1);
+ assert.deepEqual(persisted[field],pick);
+ if(ember){
+  assert.deepEqual(persisted[W.dragonfireField].Lyra,pick.dragonfire);
+  assert.equal(one(persisted).hp,pick.hpAfter);
+ }else assert.equal(persisted.heroKills3259.Lyra,1);
  assert.equal(persisted.lyraHand[0].uid,'unused-lyra-card');
  assert.equal(persisted.lyra.hp,game.lyra.hp);
  const closed=once(a.ws,'close');a.ws.terminate();await closed;
  const rejoin=await connect(name,'Lyra');await rejoin.wait(rejoin.send('JOIN',{}),m=>m.type==='ROOM_STATE');
- assert.deepEqual((await rejoin.canonical()).data.game[field],pick);
+ const restored=(await rejoin.canonical()).data.game;
+ assert.deepEqual(restored[field],pick);
+ if(ember)assert.deepEqual(restored[W.dragonfireField].Lyra,pick.dragonfire);
 });
 
 for(const lethal of [false,true])test(lethal?'Trophy Hunter settles the lethal Steel Longsword Riposte in the Goblin King’s immediate job':
@@ -16230,4 +16266,232 @@ test('Mordren’s paid Life Drain preserves the equipped Wand of Shadows spell o
  assert.equal(turn.data.pendingByHero[hero],true);
  assert.deepEqual(wand.moves(game,hero).map(location=>location.tileKey),['1,0']);
  assert.equal(S.body(game,hero).hp,6);
+});
+
+test('Grave March saves the exact physical follower and holds a later last-Action entry at rejoin',async()=>{
+ const board=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const first={id:'H014-010',uid:'room-grave-march-first',name:'Grave March',cost:1,speed:'Action',category:'Movement'};
+ const second={...first,uid:'room-grave-march-second'};
+ const {a,b,name}=await room('E001',{owner:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=4;g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[first,second],deck:[],discard:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].traits=['Difficult Terrain'];
+  g.tiles['2,0'].visited=false;g.tiles['2,0'].enc=true;g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...g.tiles['0,0'],edges:{W:true},enemies:[]};
+  g.encDeck=[{id:'EN011',name:'Traveling Merchant'}];
+  for(const location of ['0,0','0,0','3,0'])assert.ok(board.place(g,location));
+  board.damage(g,board.pieces(g)[0].id,1);
+ }});
+ const before=(await a.canonical()).data.game,[wounded,selected,remote]=board.pieces(before);
+ const view=game=>{
+  const unit=S.body(game,hero);
+  return {x:unit.x,ap:unit.actions,hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   entry:game.healingEntries33627?.[hero]||null,pieces:board.pieces(game).map(({id,locationKey,hp})=>[id,locationKey,hp])};
+ };
+ const play=(player,id,changes={})=>player.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{
+  id,cardId:second.id,cardUid:second.uid,tileKey:'1,0',pieceId:selected.id,...changes,
+ });
+ for(const [player,patch] of [[b,{}],[a,{pieceId:remote.id}],[a,{cardUid:'another-player-copy'}],[a,{tileKey:'2,0'}]]){
+  assert.equal((await play(player,'grave-invalid-'+(++commandSerial),patch)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const failed=await play(a,'grave-march-commit');
+  assert.match(failed.data.reason,/movement card could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),view(before));
+ }finally{fs.rmdirSync(blocker)}
+ const committed=await play(a,'grave-march-commit');
+ assert.equal(committed.type,'MECHANICS_COMMAND_ACK',committed.data.reason);
+ assert.deepEqual(committed.data.result.servant,{id:selected.id,from:'0,0',to:'1,0',hp:2});
+ assert.equal(committed.data.result.cost,1);
+ assert.equal((await play(a,'grave-march-commit')).data.duplicate,true);
+ const followerView={x:1,ap:2,hand:[first.uid],discard:[second.uid],entry:null,
+  pieces:[[wounded.id,'0,0',1],[selected.id,'1,0',2],[remote.id,'3,0',2]]};
+ assert.deepEqual(view((await b.canonical()).data.game),followerView);
+ const alone=await play(a,'grave-march-no-follower',{cardUid:first.uid,tileKey:'2,0',pieceId:null});
+ assert.equal(alone.type,'MECHANICS_COMMAND_ACK',alone.data.reason);
+ assert.equal(alone.data.result.cost,2);assert.equal(alone.data.result.servant,undefined);
+ const entry=alone.data.result.entryReceipt;
+ assert.equal(entry.tileKey,'2,0');
+ const last={...followerView,x:2,ap:0,hand:[],discard:[second.uid,first.uid],entry};
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),last);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),last);
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{entryId:entry.id,tileKey:'3,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ const visit=await resumed.rpc('EXPLORATION_COMMAND','FIRST_VISIT',{tileKey:entry.tileKey});
+ assert.equal(visit.type,'EXPLORATION_COMMAND_ACK',visit.data.reason);
+});
+
+test('EQ015 paid Static Reprisal settles Crack the Whip against the actual Wolf and survives rejoin',async()=>{
+ const hero='Malachar',card={id:'H011-018',uid:'commanded-reprisal-card',name:'Static Reprisal',cost:1,speed:'Reaction'};
+ const token='commanded-reprisal-encounter',field=W.steelBattleAxeField;
+ const {a,b,name}=await room('E007',{owner:'Aldric',peer:hero,enemy:{encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ015',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies.push({...copy(C.byId.E020),enemyId:'E020',enemyUid1074:'actual-reprisal-wolf',
+   encounterToken:token,hp:6,max:6,conditions:[],enemyState1074:{}});
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=game.heroRuntimeStates[hero];
+ const commander=one(game),wolf=W.find(game,'actual-reprisal-wolf',false).en,enemyId=wolf.roomEnemyId3301;
+ const commanderHp=commander.hp;
+ game.phase='World Phase';await W.activationStart(game,commander);
+ const context=W.context(game,commander),plan=W.A.actionPlan(context,W.B.chooseTarget(context));
+ const order=plan.effects.find(effect=>effect.ability==='E007.CrackTheWhip');
+ assert.deepEqual([order.type,order.targetId,order.attackerUid],['immediateAttack',hero,wolf.enemyUid1074]);
+ assert.equal(wolf.enemyState1074.activationSerial??0,0);
+ const hitId=commander.enemyState1074.activationToken+'/1';
+ const command={ability:order.ability,sourceId:commander.roomEnemyId3301,sourceKey:'0,0',attackerFrom:'0,0'};
+ const hit={heroHpBefore:unit.hp,heroHpAfter:unit.hp-3,heroKey:'0,0',enemyKey:'0,0',attackResolved:true,command};
+ const request=(id,details,sourceUid=enemyId,sourceHit=hitId)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:hero,
+  postDamageCounter1061:{cardUid:card.uid,hitId:sourceHit,...details}});
+ const reply=(id,details,sourceUid,sourceHit)=>a.wait(request(id,details,sourceUid,sourceHit),m=>m.data?.id===id);
+ const offer={stage:'offer',hit};
+ assert.match((await reply('COMMAND-REPRISAL-WRONG-ABILITY',{...offer,hit:{...hit,command:{...command,ability:'E007.ReleaseTheBeasts'}}})).data.reason,/Enemy command/);
+ assert.match((await reply('COMMAND-REPRISAL-WRONG-SOURCE',offer,commander.roomEnemyId3301)).data.reason,/Enemy command/);
+ assert.match((await reply('COMMAND-REPRISAL-WRONG-OWNER-OF-HIT',offer,enemyId,`${W.phaseToken(game)}:${wolf.enemyUid1074}:1/1`)).data.reason,/Enemy command/);
+ assert.match((await reply('COMMAND-REPRISAL-ZERO',{...offer,hit:{...hit,heroHpAfter:hit.heroHpBefore}})).data.reason,/actual damage/);
+ const id='COMMAND-REPRISAL-ACTUAL',ownerAt=b.messages.length,workerAt=request(id,offer);
+ const asked=(await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+ assert.match(asked.prompt,/Wolf damaged Malachar/);
+ const choose={id,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',choose),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,id);
+ b.send('ENEMY_CHOICE_RESPONSE1074',choose);
+ await a.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:'actual-commanded-wolf-bolt'};
+ const strike={enemyId,enemyHpBefore:6,enemyHpAfter:4,incoming:2,afterDamage:2,
+  beforeState:copy(wolf.enemyState1074),heroConditions:[],enemyConditions:[],attack};
+ const settle=(id,receipt)=>reply(id,{stage:'settle',strike:receipt});
+ assert.match((await settle('COMMAND-REPRISAL-HIT-COMMANDER',{...strike,enemyId:commander.roomEnemyId3301})).data.reason,/original attacker/);
+ const settled=await settle('COMMAND-REPRISAL-ACTUAL-BOLT',strike);
+ assert.equal(settled.type,'ENEMY_CHOICE_RESULT1074',settled.data.reason);
+ const encounter=require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,wolf);
+ assert.deepEqual(settled.data.sunderingBlow,{hero,enemyId,eventId:attack.eventId,applied:true,encounter});
+ assert.deepEqual((await settle('COMMAND-REPRISAL-SAME-BOLT',strike)).data.sunderingBlow,settled.data.sunderingBlow);
+ S.heroDamage(game,hero,3);unit.discard.push(unit.hand.shift());unit.actions--;
+ assert.equal(W.damageEnemy(game,wolf,2,attack).damage,2);
+ W.rememberSteelDamage(game,settled.data);W.activationEnd(game,commander);
+ const exact=copy(game[field]);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ Object.values(game[field].uses)[0].enemyId=commander.roomEnemyId3301;
+ assert.match((await commit()).data.reason,/paid Static Reprisal Sundering Blow/);
+ game[field]=exact;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Static Reprisal could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const retained=(await b.canonical()).data.game;
+ assert.equal(retained.heroRuntimeStates[hero].hand[0].uid,card.uid);
+ assert.equal(W.find(retained,enemyId,false).en.hp,6);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+ assert.equal(joined.heroRuntimeStates[hero].hp,5);
+ assert.equal(W.find(joined,enemyId,false).en.hp,4);
+ assert.equal(W.find(joined,commander.roomEnemyId3301,false).en.hp,commanderHp);
+ assert.equal(W.find(joined,enemyId,false).en.enemyState1074.activationSerial??0,0);
+ assert.deepEqual(joined[field],exact);
+});
+
+for(const inspired of [false,true])test(`EQ015 paid Static Reprisal ${inspired?'declines Drowning Toll’s Inspired removal':'follows Drowning Toll’s real Health loss'}`,async()=>{
+ const hero='Malachar',card={id:'H011-018',uid:'drowning-paid-reprisal-card',name:'Static Reprisal',cost:1,speed:'Reaction'};
+ const Sword=require('../public/knights-longsword-1061.js'),field=W.steelBattleAxeField,token='reprisal-drowning-toll';
+ const {a,b,name}=await room('E097',{owner:'Aldric',peer:hero,enemy:{hp:20,encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:inspired?['Inspired']:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ015',Accessory:[]};g.inventory[hero]=[];
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),unit=game.heroRuntimeStates[hero];
+ const enemyId=enemy.roomEnemyId3301;
+ game.phase='World Phase';
+ const plan=W.activationStart(game,enemy,{activationPlan:plan=>plan});
+ const effect=plan.effects.find(row=>row.ability==='E097.DrowningToll');
+ assert.equal(effect.targetId,hero);
+ if(inspired)assert.equal(effect.type,'removeStatus');
+ else assert.equal(effect.type,'damage');
+ W.apply(game,effect);
+ assert.equal(unit.hp,inspired?8:7);
+ assert.equal(S.has(unit,'Inspired'),false);
+ const hitId=Sword.directHitId(effect),hit={heroHpBefore:8,heroHpAfter:unit.hp,heroKey:'0,0',enemyKey:'0,0',
+  directEffect:effect,effectResolved:true};
+ const choose=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,
+  sourceUid:enemyId,targetId:hero,postDamageCounter1061:{cardUid:card.uid,hitId,...details}});
+ const reply=(id,details)=>a.wait(choose(id,details),m=>m.data?.id===id);
+ if(inspired){
+  assert.equal((await reply('TOLL-REMOVES-INSPIRED',{stage:'offer',hit})).data.optionId,'decline');
+  assert.equal((await reply('TOLL-FORGED-HEALTH-LOSS',{stage:'offer',hit:{...hit,heroHpAfter:7,
+   directEffect:{...effect,type:'damage',amount:1}}})).data.optionId,'decline');
+  assert.equal((await b.canonical()).data.game.heroRuntimeStates[hero].hand[0].uid,card.uid);
+  return;
+ }
+ const invalid={stage:'offer',hit:{...hit,directEffect:{...effect,round:game.round+1}}};
+ assert.equal((await reply('TOLL-WRONG-ROUND',invalid)).data.optionId,'decline');
+ assert.equal((await reply('TOLL-PREVIOUSLY-PREVENTED',{stage:'offer',hit:{...hit,heroHpAfter:8}})).data.optionId,'decline');
+ assert.equal((await reply('TOLL-UNRESOLVED',{stage:'offer',hit:{...hit,effectResolved:false}})).data.optionId,'decline');
+ const id='TOLL-ACTUAL-OWNER-CHOICE',ownerAt=b.messages.length,workerAt=choose(id,{stage:'offer',hit});
+ const decision=await Promise.race([
+  b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),
+  a.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id),
+ ]);
+ assert.equal(decision.type,'ENEMY_CHOICE_OFFER1074',decision.data.reason);
+ assert.equal(decision.data.hero,hero);
+ assert.equal(decision.data.options[0].label,'Use Static Reprisal (1 Action)');
+ const select={id,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,id);
+ b.send('ENEMY_CHOICE_RESPONSE1074',select);
+ await a.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:'drowning-toll-reprisal'};
+ const strike={enemyId,enemyHpBefore:20,enemyHpAfter:18,incoming:2,afterDamage:2,
+  beforeState:copy(enemy.enemyState1074),heroConditions:[],enemyConditions:copy(enemy.conditions),attack};
+ const settle=(id,receipt)=>reply(id,{stage:'settle',strike:receipt});
+ const result=await settle('TOLL-EXACT-LIGHTNING',strike);
+ assert.equal(result.type,'ENEMY_CHOICE_RESULT1074',result.data.reason);
+ assert.equal(result.data.damage,2);assert.equal(result.data.sunderingBlow?.enemyId,enemyId);
+ assert.deepEqual((await settle('TOLL-REPEAT-SETTLEMENT',strike)).data.sunderingBlow,result.data.sunderingBlow);
+ unit.discard.push(unit.hand.shift());unit.actions--;
+ assert.equal(W.damageEnemy(game,enemy,2,attack).damage,2);W.rememberSteelDamage(game,result.data);
+ W.activationEnd(game,enemy);Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Static Reprisal could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game.heroRuntimeStates[hero].hand[0].uid,card.uid);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.heroRuntimeStates[hero].hp,7);
+ assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+ assert.equal(one(joined).hp,18);
+ assert.equal(Object.values(joined[field].uses)[0].enemyId,enemyId);
 });

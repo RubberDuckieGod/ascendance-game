@@ -910,6 +910,11 @@ async function begin(en,{immediate=false}={}){
    const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
    const after=heroCurrentHp(hero);
    if(after<before)await lastCitadelReaction1061(game,en,hero,{before,after,directEffect:toll});
+   if(G()===game&&hero==='Malachar'&&after>0&&after<before&&en.hp>0){
+    const hitId=window.ascKnightsLongsword1061.directHitId(toll);
+    await postDamageCounter1061(en,hero,{hitId,heroHpBefore:before,heroHpAfter:after,
+     heroKey:W.key(S.position(game,hero)),enemyKey:W.find(game,en,false)?.key,directEffect:toll,effectResolved:true});
+   }
    return result;
   }
   return W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
@@ -1217,13 +1222,16 @@ async function resolveAttack(en,target,meta={}){
        log(`${en.name}'s Attack against Vaelis ends after Phase Shift changes the target’s eligibility.`);
       }
       else{
-       const hasOwnedCounter=Object.hasOwn(postDamageCounters1061,target.id)&&(target.id!=='Malachar'||staticReprisalAttack1061(en));
-       const hitId=hasOwnedCounter?enemyHitId1061(en):null;
+       const hasOwnedCounter=Object.hasOwn(postDamageCounters1061,target.id);
+       const command=target.id==='Malachar'&&enemyAttack.meta.riposteOrder1061;
+       const commander=command?.game===gg?command.source:null;
+       const commanderTurn=commander&&enemyTurnHistory1061.get(commander);
+       const hitId=hasOwnedCounter&&(!command||commanderTurn?.id===command.activationToken)?enemyHitId1061(en,commanderTurn||undefined):null;
        const hit=await resolvedHeroDamage(en,p,shift?heroTarget(target.id):target,shift?shift.reduced:d2);
        d2=hit.dealt;
        if(shift)enemyAttack.phaseShiftDamage=d2;
        if(hitId)postDamage={hitId,heroHpBefore:hit.before,heroHpAfter:hit.after,attackResolved:true,
-        heroKey:W.key(S.position(gg,target.id)),enemyKey:W.find(gg,en)?.key};
+        heroKey:W.key(S.position(gg,target.id)),enemyKey:W.find(gg,en)?.key,...(command?{command:command.proof}:{})};
        resolvedAttack=true;
        if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
        if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
@@ -1952,6 +1960,7 @@ async function offerDuelistRapierRiposte1061(game,en,attack){
  try{result=W.duelistRapierRiposte(game,hero,en,spend,options({immediate}))}finally{damageDepth--}
  if(expected&&(!result||JSON.stringify(result.receipt)!==JSON.stringify(expected)))
   throw Error('Riposte Master no longer matches its authenticated Enemy Attack.');
+ recordRiposteDragonfire1061(en,result?.receipt);
  if(!result?.defeated)return;
  if(typeof window.recordKill32521==='function')window.recordKill32521(hero,en,"Duelist's Rapier — Riposte Master");
  else window.creditKill3259?.(hero,en,"Duelist's Rapier — Riposte Master");
@@ -1982,6 +1991,7 @@ async function steelLongswordRiposte1061(game,en,hero,before,after){
  damageDepth++;
  try{result=W.steelLongswordRiposte(game,hero,en,hit,options({immediate:turn.immediate}))}finally{damageDepth--}
  if(expectation&&(!result||JSON.stringify(expectation)!==JSON.stringify(result.receipt)))throw Error('Steel Longsword Riposte no longer matches the authenticated Enemy turn.');
+ recordRiposteDragonfire1061(en,result?.receipt);
  if(!result?.defeated)return;
  if(typeof window.recordKill32521==='function')window.recordKill32521(hero,en,'Steel Longsword — Riposte');
  else window.creditKill3259?.(hero,en,'Steel Longsword — Riposte');
@@ -2636,6 +2646,10 @@ async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage
   return {armor:effectiveArmor,damage:dealt};
  }finally{finishAldricDefenses1061(game,defense.picks)}
 }
+function recordRiposteDragonfire1061(enemy,strike){
+ if(strike?.dragonfire&&strike.hpAfter>0)dragonfirePhaseHits1061.set(enemy,{hero:strike.hero,targetId:strike.enemyId,
+  afterHp:strike.hpAfter,receipt:strike.dragonfire,phaseTxnId:equipmentPhaseId()});
+}
 function queueDragonfireRecovery1061({effect,source,target,tileKey,beforeHp,afterHp}){
  const game=G(),phaseTxnId=equipmentPhaseId(),proof=dragonfirePhaseHits1061.get(target);
  if(!online()||immediateWorker||!phaseTxnId||proof?.phaseTxnId!==phaseTxnId||
@@ -2849,14 +2863,8 @@ const postDamageCounters1061={
  Lucien:{id:'H015-005',label:'Riposte',cost:1,requiresDamage:false},
  Malachar:{id:'H011-018',label:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
-function staticReprisalWeapon1061(game,hero){
- return W.bloodletterAxe(game,hero)||window.ascApprenticeStaff1061?.apprenticeWeapon(game,hero)||
-  W.secondaryLightningWeapon(game,hero)||W.sunhammerWielder(game,{attackerId:hero});
-}
 function staticReprisalAttack1061(enemy){
- // Ordinary typed Attacks own the paid post-hit choice. Preserve the separate commanded-Attack route.
- return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&
-  (!enemyAttack.meta.riposteOrder1061||staticReprisalWeapon1061(G(),'Malachar'));
+ return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar';
 }
 function starterCounterCard1061(hero,enemy){
  if(hero==='Aldric'&&braceStrike?.enemy===enemy&&!braceStrike.receipt&&braceStrike.card?.id==='H001-010')return braceStrike.card;
@@ -2938,7 +2946,7 @@ async function postDamageCounter1061(en,hero,hit){
  if(bound){
   if(!online()||!phaseTxnId||!sourceUid)return;
   const route=enemyEntryRoutes1074.get(en);
-  const answer=await request('offer',{hit:{...hit,enemyRoute:route?.token===phaseTxnId?route.keys:undefined}});
+  const answer=await request('offer',{hit:{...hit,enemyRoute:!hit.command&&route?.token===phaseTxnId?route.keys:undefined}});
   if(answer.optionId!=='counter')return;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Static Reprisal must use its approved Apprentice equipment payment.');

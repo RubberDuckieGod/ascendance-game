@@ -5,12 +5,14 @@ const MIRA_ATTACKS={
  'H010-001':{name:'Precision Bolt',cost:1,range:3,bonus:0,ranged:true},'H010-002':{name:'Repeating Shot',cost:1,range:3,bonus:0,ranged:true},'H010-003':{name:'Shock Cartridge',cost:1,range:2,bonus:0},'H010-004':{name:'Scatter Shot',cost:2,range:0,bonus:0,area:true},
  'H010-005':{name:'Explosive Charge',cost:2,range:2,bonus:2},'H010-006':{name:'Armor Breaker',cost:2,range:3,bonus:1,ignore:2},'H010-007':{name:'Arc Cannon',cost:2,range:3,bonus:2},'H010-008':{name:'Overloaded Reactor',cost:3,range:0,bonus:3,area:true}
 };
-const MOVE_BENEFIT_CARDS={
+const MOVE_CARDS={
  'H001-015':{hero:'Aldric',name:'Tactical Advance',cost:1,benefit:'armor'},
  'H002-015':{hero:'Lyra',name:'Shadowstep',cost:1,benefit:'stealth'},
+ 'H014-010':{hero:'Mordren',name:'Grave March',cost:1,servant:true},
 };
+const isMoveCard=id=>typeof id==='string'&&Object.hasOwn(MOVE_CARDS,id);
 const CARDS={
- ...MOVE_BENEFIT_CARDS,
+ ...MOVE_CARDS,
  ...Object.fromEntries(Object.entries(MIRA_ATTACKS).map(([id,d])=>[id,{hero:'Mira',name:d.name,cost:d.cost}])),
  'H010-015':{hero:'Mira',name:'Grapple Launcher',cost:1},
  'H010-020':{hero:'Mira',name:'Grand Invention',cost:3},'H010-016':{hero:'Mira',name:'Rocket Boots',cost:1},'H010-019':{hero:'Mira',name:'Master Engineer',cost:2},'H010-009':{hero:'Mira',name:'Deploy Turret',cost:2},'H010-011':{hero:'Mira',name:'Emergency Repair',cost:1},
@@ -809,6 +811,16 @@ function preserveDivineResolve(before,after,{freshAttempt=false}={}){
  if(!freshAttempt&&uses.length)after[divineResolveField]=[...uses];
  else delete after[divineResolveField];
 }
+function grantSteadfastPrayer1061(g,hero,healer){
+ if(healer===hero||!equipped(g,healer,'EQ142'))return false;
+ const source=body(g,healer),target=body(g,hero),round=Number(g.round);
+ if(!source||!target||!Number.isSafeInteger(round))return false;
+ const gear=source.equipmentLoot33612??={};
+ if(gear['eq142:round']===round)return false;
+ gear['eq142:round']=round;
+ (target.equipmentLoot33612??={}).steadfastPrayerRound=round;
+ return true;
+}
 function healCore(g,h,n,context,actor){
  const b=body(g,h);if(b.noHealUntilTurnEnd||b.noHealUntilRound===g.round)return 0;
  g.campaign??={};
@@ -839,10 +851,7 @@ function healCore(g,h,n,context,actor){
  };
  const initial=applyAmount(n);
  if(initial>0&&actor!==h&&equipped(g,actor,'EQ065'))applyAmount(2);
- if(initial>0&&actor!==h&&equipped(g,actor,'EQ142')){
-  const equipment=body(g,actor).equipmentLoot33612??={};
-  if(equipment['eq142:round']!==g.round){equipment['eq142:round']=g.round;(b.equipmentLoot33612??={}).steadfastPrayerRound=g.round}
- }
+ if(initial>0)grantSteadfastPrayer1061(g,h,actor);
  if(Number(b.hp)>before&&h!=='Seraphine'&&alive(g,'Seraphine')&&key(position(g,h))===key(position(g,'Seraphine'))){
   const s=body(g,'Seraphine');if(s.oathboundRound!==g.round){s.oathboundRound=g.round;if(named(conditions(g,'Seraphine'),'Guarded'))heal(g,'Seraphine',1,context,'Seraphine');else grant(g,'Seraphine','Guarded',context,actor)}
  }
@@ -973,12 +982,13 @@ function perfectFinaleReceipt(g,h){
  const receipt=h==='Lucien'&&g?body(g,h)?.perfectFinale1061:null;
  return receipt&&receipt.scope===perfectFinaleScope(g)&&receipt.round===g.round&&receipt.token===rocketToken(g,h)?receipt:null;
 }
-function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false}={}){
+function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false,ordinaryMove=false}={}){
  const footwork=typeof damagedEnemyId==='string';
  if(!alive(g,h)||moveError(g,h,footwork))return [];
  const W=enemyRules1074(),b=body(g,h),from=key(position(g,h)),origin=g.tiles?.[from];
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
- if(!origin||b.partyMoveBlocked1058?.round===g.round||freeAbilityMove&&mechanics.freeMoveAllowed(g,h)===false)return [];
+ if(!origin||b.partyMoveBlocked1058?.round===g.round||freeAbilityMove&&mechanics.freeMoveAllowed(g,h)===false||
+    ordinaryMove&&W.S.movementError(b))return [];
  if(footwork&&(origin.enemies||[]).some(en=>Number(en.hp)>0&&finaleEnemyId(g,en)!==damagedEnemyId))return [];
  const FV=typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
  if(origin.id==='L029'&&FV?.gateNeeded?.(origin))return [];
@@ -988,39 +998,73 @@ function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false
  const difficult=(origin.id==='L038'||(origin.traits||[]).includes('Difficult Terrain'))&&!b.difficultPrepared;
  const sureFooting=difficult&&M.terrainFree(g,h,origin,false);
  const available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-cardCost;
+ const moveAction=freeAbilityMove||ordinaryMove;
  return neighbors(g,h).flatMap(row=>{
-  if(!edges.has(row.key)||row.t.faceDown)return [];
-  const enemy=W.moveCost(g,h,row.key,{free:footwork||freeAbilityMove,moveAction:freeAbilityMove}),hazards=E.tax(g,from,row.key);
+  if(!edges.has(row.key)||row.t.faceDown||ordinaryMove&&!W.openRevealedConnection(g,from,row.key))return [];
+  const enemy=W.moveCost(g,h,row.key,{free:footwork||freeAbilityMove,moveAction}),hazards=E.tax(g,from,row.key);
   const terrainCost=Number(difficult&&!sureFooting),cost=enemy.cost+hazards.cost+terrainCost;
   const moveActions=1+terrainCost;
-  if(freeAbilityMove&&W.S.heavyMoveError(g,h,moveActions))return [];
-  return enemy.allowed&&available>=cost?[{...row,cost,sureFooting,hazards:hazards.tokens,...(enemy.arrows?{arrows:enemy.arrows}:{}),...(freeAbilityMove?{moveActions}:{})}]:[];
+  if(moveAction&&W.S.heavyMoveError(g,h,moveActions))return [];
+  return enemy.allowed&&available>=cost?[{...row,cost,sureFooting,hazards:hazards.tokens,...(enemy.arrows?{arrows:enemy.arrows}:{}),...(moveAction?{moveActions}:{})}]:[];
  });
 }
+const battlefieldSupport1071=()=>typeof module==='object'&&module.exports?require('./battlefield-support-v1071.js'):globalThis.ascBattlefieldSupport1071;
+function graveMarchServants(g){
+ const origin=key(position(g,'Mordren'));
+ if(!Number(g.asc329?.bone?.[origin]))return [];
+ return battlefieldSupport1071().pieces(g).filter(piece=>piece.locationKey===origin&&Number(piece.hp)>0);
+}
+const moveCardCost=(game,h,spec)=>Math.max(0,spec.cost-Math.max(0,Number(body(game,h)?.nextCardDiscount)||0));
+function moveCardDestinations(g,h,id){
+ const spec=isMoveCard(id)&&MOVE_CARDS[id];
+ return spec&&spec.hero===h?perfectFinaleMoves(g,h,moveCardCost(g,h,spec),{
+  freeAbilityMove:!spec.servant,ordinaryMove:!!spec.servant
+ }):[];
+}
 function moveCardBenefitPlan(g,h,args){
- const spec=MOVE_BENEFIT_CARDS[args.cardId],turn=g.roomAuthority3300,b=body(g,h),z=zones(g,h);
+ const spec=MOVE_CARDS[args.cardId],turn=g.roomAuthority3300,z=zones(g,h);
  if(spec.hero!==h||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
     (turn?turn.resolving||turn.turnHero!==h||turn.passed?.[h]:g.activeHero!==h)||g.passedHeroes32521?.[h]||hasPending(g,h))
   return {error:`Play ${spec.name} during its owner’s turn without an unresolved action.`};
- const index=typeof args.cardUid==='string'&&args.cardUid.length<=200?
-  (z.owner[z.hand]||[]).findIndex(card=>card.id===args.cardId&&card.uid===args.cardUid):-1;
- if(index<0)return {error:`Choose the actual ${spec.name} card in your hand.`};
- const cardCost=Math.max(0,spec.cost-Math.max(0,Number(b.nextCardDiscount)||0));
- const move=perfectFinaleMoves(g,h,cardCost,{freeAbilityMove:true}).find(row=>row.key===args.tileKey);
- return move?{spec,index,z,cardCost,move}:{error:'Choose a legal connected revealed Location and pay its full movement costs.'};
+ const hand=z.owner[z.hand]||[],owned=typeof args.cardUid==='string'&&args.cardUid.length<=200?
+  hand.filter(card=>card.uid===args.cardUid):[];
+ const card=owned.length===1&&owned[0];
+ const index=card?.id===args.cardId?hand.indexOf(card):-1;
+ if(index<0||spec.servant&&(card.speed!=='Action'||Number(card.cost)!==spec.cost))
+  return {error:`Choose the actual ${spec.name} card in your hand.`};
+ const move=moveCardDestinations(g,h,args.cardId).find(row=>row.key===args.tileKey);
+ if(!move)return {error:'Choose a legal connected revealed Location and pay its full movement costs.'};
+ const chosen=spec.servant&&args.pieceId!=null;
+ const followers=chosen?graveMarchServants(g).filter(piece=>piece.id===args.pieceId):[];
+ if(chosen&&followers.length!==1)return {error:'Choose one living Bone Servant from Mordren’s current Location.'};
+ return {spec,index,z,cardCost:moveCardCost(g,h,spec),move,follower:followers[0]};
 }
 function playMoveCardBenefit(g,h,args,context){
  const plan=moveCardBenefitPlan(g,h,args);if(plan.error)return plan;
- const {spec,index,z,cardCost,move}=plan,b=body(g,h),card=z.owner[z.hand][index];
+ const {spec,index,z,cardCost,move,follower}=plan,b=body(g,h),card=z.owner[z.hand][index];
+ const from=follower?.locationKey;
+ const movedServant=follower&&battlefieldSupport1071().move(g,from,move.key,follower.id);
+ if(follower&&!movedServant)return {error:'The chosen Bone Servant is no longer in Mordren’s Location.'};
  b.actions-=cardCost;b.nextCardDiscount=0;z.owner[z.hand].splice(index,1);
+ if(!spec.benefit)(z.owner[z.discard]??=[]).push(card);
  const moved=perfectFinaleHop(g,h,null,move,args,{...context,actor:h},{ability:spec.name});
- if(alive(g,h))queueChoice(g,h,{type:'moveCardBenefit',owner:h,tileKey:move.key,key:`${card.id}:${card.uid}`,label:spec.name,card});
- else (z.owner[z.discard]??=[]).push(card);
- return {...moved,cardId:card.id,cardUid:card.uid,cost:cardCost+move.cost,pendingChoices:passiveChoices(g,h).length>0};
+ if(spec.servant&&moved.entryReceipt){
+  // The saved Move already owns this entry, even if the room releases
+  // Mordren’s seat while he reconnects at zero Actions.
+  g.healingEntries33627[h].firstVisit1063=true;
+  moved.entryReceipt.firstVisit1063=true;
+ }
+ if(spec.benefit){
+  if(alive(g,h))queueChoice(g,h,{type:'moveCardBenefit',owner:h,tileKey:move.key,key:`${card.id}:${card.uid}`,label:spec.name,card});
+  else (z.owner[z.discard]??=[]).push(card);
+ }
+ if(movedServant)log(g,`Grave March: a Bone Servant accompanies Mordren with ${movedServant.hp} Health.`,context);
+ return {...moved,cardId:card.id,cardUid:card.uid,cost:cardCost+move.cost,pendingChoices:passiveChoices(g,h).length>0,
+  ...(movedServant?{servant:{id:movedServant.id,from,to:move.key,hp:movedServant.hp}}:{})};
 }
 function resolveMoveCardBenefit(g,h,q,args,context,done){
- const spec=MOVE_BENEFIT_CARDS[q.card?.id],turn=g.roomAuthority3300;
- if(!spec||spec.hero!==h||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||
+ const spec=MOVE_CARDS[q.card?.id],turn=g.roomAuthority3300;
+ if(!spec?.benefit||spec.hero!==h||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||
     (turn?turn.resolving||turn.turnHero!==h||turn.passed?.[h]:g.activeHero!==h)||g.passedHeroes32521?.[h]||
     g.healingEntries33627?.[h])return {error:'Finish moving before choosing this card’s benefit.'};
  if(args.accept===false||!['draw',spec.benefit].includes(args.mode))return {error:`Choose one ${spec.name} benefit.`};
@@ -1209,7 +1253,7 @@ function playCard(g,h,args={},context={}){
  if(args?.cardId==='H001-012')return playRally(g,h,args,context);
  if(args?.cardId==='H001-018')return playVeteransResolve(g,h,args,context);
  if(args?.cardId==='H002-013')return playCreateOpening(g,h,args,context);
- if(typeof args?.cardId==='string'&&Object.hasOwn(MOVE_BENEFIT_CARDS,args.cardId))
+ if(isMoveCard(args?.cardId))
   return playMoveCardBenefit(g,h,args,context);
  const plan=preview(g,h,args);if(plan.error)return plan;
  context={...context,actor:h,enemyEntries1074:[]};
@@ -1428,5 +1472,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,rallyTargets,CARDS,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,rallyTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });
