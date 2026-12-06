@@ -2692,3 +2692,69 @@ for(const scenario of [
     body:JSON.stringify({scenario,online,inspected,atInspection,before,pending,settled,restored:await (peer??page).evaluate(view)})});
   }finally{if(peerContext)await peerContext.close()}
  });
+
+function journalAtRuinsView(game=g){
+ const actor=game.heroRuntimeStates.Garruk;
+ const ruins=game.tiles['1,0'];
+ return {actions:actor.actions,position:[actor.x,actor.y],originSearches:game.tiles['0,0'].searchCount,
+  ruins:ruins?{id:ruins.id,searches:ruins.searchCount}:null,stack:game.pool.map(tile=>tile.id),
+  search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id)};
+}
+
+for(const online of [false,true])signalTest(`SD010 actual Ancient Ruins Reveal free Search ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json'),dialogs=[];
+  try{
+   await open(page,server.url,errors,dialog=>{
+    if(dialog.type()!=='confirm')return;
+    if(!/^(Forgotten Remains|Traveler’s Journal)/.test(dialog.message()))return;
+    dialogs.push(dialog.message());return dialog.accept();
+   });
+   const initial=await seed(page,{search:'SD010',location:'L003',online,actions:3,searchLimit:1,
+    nextSearch:['SD001','SD002','SD003']});
+   initial.game.pool=await page.evaluate(()=>{
+    const ruins=g.pool.find(tile=>tile.id==='L005');
+    if(!ruins)throw Error('Q003 must supply its printed Ancient Ruins.');
+    g.pool=[ruins];return structuredClone(g.pool);
+   });
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(journalAtRuinsView);
+   expect(before).toEqual({actions:3,position:[0,0],originSearches:0,ruins:null,stack:['L005'],
+    search:['SD010','SD001','SD002','SD003'],discard:[]});
+   await page.locator('#explore').click();
+   await page.waitForFunction(()=>pLoc?.id==='L005');
+   await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
+   await page.waitForFunction(()=>pSearch?.card?.id==='SD010');
+   await expect(page.locator('#searchName')).toHaveText("Traveler's Journal");
+   const pending=await page.evaluate(journalAtRuinsView);
+   expect(pending).toEqual({...before,actions:2,stack:[],ruins:{id:'L005',searches:0},search:before.search.slice(1)});
+   expect(await page.evaluate(()=>({source:pSearch.source,free:pSearch.free,x:pSearch.x,y:pSearch.y})))
+    .toEqual({source:'Forgotten Remains',free:true,x:1,y:0});
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch);
+   expect(dialogs).toHaveLength(2);
+   expect(dialogs[0]).toContain('immediately Search Ancient Ruins without spending an Action');
+   expect(dialogs[1]).toContain('1. Hidden Cache\n2. Forgotten Coin Purse');
+   const expected={...pending,ruins:{id:'L005',searches:1},search:['SD002','SD001','SD003'],discard:['SD010']};
+   const check=client=>expect.poll(()=>client.evaluate(journalAtRuinsView)).toEqual(expected);
+   await check(page);
+   if(peer){
+    await check(peer);
+    const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(journalAtRuinsView,disk.game)).toEqual(expected);
+    expect(disk.game.tiles['1,0'].firstReveal33627.hero).toBe('Garruk');
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+   }else{
+    const save=path.join(server.dir,'free-search-travelers-journal.ascendance.json');
+    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('ancient-ruins-travelers-journal-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,dialogs,before,pending,restored:await (peer??page).evaluate(journalAtRuinsView)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });

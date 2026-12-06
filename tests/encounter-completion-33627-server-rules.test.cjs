@@ -3734,3 +3734,59 @@ for(const scenario of [
    actionCost:1,physicalDiscard:discarded,rollback:!!scenario.restart}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
  });
+
+test('SD010 authentic Ancient Ruins Reveal offers the first Outdoor Search card while the revealer remains offsite',{timeout:15000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-journal-free-')),port=await freePort(),g=fixture(),clients=[];
+ const room='JOURNAL-FREE-SEARCH',file=path.join(dir,room+'.json');
+ const cards=['SD010','SD001','SD002','SD003'].map(id=>printedSearchCards.find(card=>card.id===id));
+ configureTravelSearch(g,{id:'SD010',site:{id:'L003',name:'Woodland Clearing',terrain:'Forest',can:['Forest','Road','Meadow','Hills','Ruins'],
+  traits:['Outdoor','Forest'],type:'Wilderness',edges:{N:1,E:1,S:1,W:1}}},'Q003','WE001');
+ const edges={N:1,E:1,S:0,W:1};
+ g.pool=[{id:'L005',name:'Ancient Ruins',terrain:'Ruins',can:['Forest','Hills','Road','Ruins'],traits:['Outdoor','Ruins'],
+  type:'Ruins',edges,required:null,searchCount:0,searchLimit:1,enemies:[],
+  reveal:'Forgotten Remains — The revealing Hero may immediately Search this Location without spending an Action.'}];
+ g.searchDeck=cards;
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ let child,actor,peer;
+ const freeSearch={tileKey:'1,0',eligibleCardIds:cards.map(card=>card.id),free:true,source:'Forgotten Remains',consumeSearch:true};
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  await open();
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const explored=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:['L005']});
+  assert.equal(explored.type,'EXPLORATION_COMMAND_ACK',explored.data.reason);assert.equal(explored.data.turn.actions.Aldric,2);
+  const placed=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L005',x:1,y:0,edges});
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  assert.equal(placed.data.result.placed.tile.revealingHero33627,'Aldric');
+  assert.equal(placed.data.result.placed.tile.revealResolved,false);
+  const premature=await peer.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',freeSearch);
+  assert.equal(premature.type,'EXPLORATION_COMMAND_REJECTED');
+  const free=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',freeSearch);
+  assert.equal(free.type,'EXPLORATION_COMMAND_ACK',free.data.reason);
+  assert.equal(free.data.result.pending.card.id,'SD010');
+  assert.equal(free.data.result.pending.tileKey,'1,0');assert.equal(free.data.result.pending.free,true);
+  assert.equal(free.data.turn.actions.Aldric,2);
+  const reveal=await actor.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey:'1,0'});
+  assert.equal(reveal.type,'EXPLORATION_COMMAND_ACK',reveal.data.reason);
+  assert.equal(read().game.tiles['1,0'].revealResolved,true);
+  actor.close();peer.close();await stop(child);await open();
+  assert.equal((await actor.canonical()).data.explorationAuthority3305.pendingByHero.Aldric.card.id,'SD010');
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{journalSearchChoice1061:{expected:['SD001','SD002'],order:'swap'}});
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);assert.equal(done.data.result.journalSearch1061,true);
+  const {game}=read();
+  assert.deepEqual(game.hero,{x:0,y:0});assert.equal(game.actions,2);
+  assert.equal(game.tiles['1,0'].searchCount,1);assert.equal(game.tiles['0,0'].searchCount,0);
+  assert.deepEqual(game.searchDeck.map(card=>card.id),['SD002','SD001','SD003']);
+  assert.deepEqual(game.partySearchDiscard1058.map(card=>card.id),['SD010']);
+  const repeated=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',freeSearch);
+  assert.equal(repeated.type,'EXPLORATION_COMMAND_REJECTED');assert.match(repeated.data.reason,/Search limit/i);
+  t.diagnostic(JSON.stringify({source:'Forgotten Remains',heroPosition:game.hero,target:'L005',actions:[3,2,2,2],
+   searchCount:[0,1],inspected:['SD001','SD002'],order:game.searchDeck.map(card=>card.id),
+   oldRevealReceiptCompleted:true,rejoinedDuringOffer:true,wrongHeroRejected:true,repeatedRejected:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
