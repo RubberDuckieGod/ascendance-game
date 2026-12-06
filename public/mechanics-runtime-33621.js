@@ -597,6 +597,7 @@ function renderFirstForgeMasterCraft1061(){
  for(const option of rules.options){
   const button=document.createElement('button');
   button.type='button';button.textContent=option.label;button.title=option.description;
+  button.dataset.firstForgeCraftMode=option.id;
   button.disabled=firstForgeSaving1061||boundRoom()&&!roomReady();
   button.onclick=async()=>{
    const current=rules.offer(G(),h);
