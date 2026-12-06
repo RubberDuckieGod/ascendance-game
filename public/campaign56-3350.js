@@ -123,7 +123,31 @@ async function c56ImmediateActivation(e,label='Immediate activation'){try{let p=
   target={id:redirect,name:heroDisplayName(redirect),...heroPos(redirect)};
   atk=enemyAttackValue322(e,p,target);armor=heroArmorValue(redirect);dmg=Math.max(1,die+atk-armor);
  }
- if(target.id==='Aldric'&&typeof reactionWindow==='function'){let rr=await reactionWindow(e,die,dmg);if(rr)dmg=Math.max(1,die+atk-(armor+Number(rr.bonus||0)))}else if(target.id==='Lyra'&&typeof lyraDeclaredReactionWindow==='function'){let rr=await lyraDeclaredReactionWindow(e);if(rr?.ended){log56(label+': '+e.name+' attack ends before damage.');return}atk=Math.max(0,atk-Number(rr?.attackPenalty||0));armor+=Number(rr?.armorBonus||0);dmg=Math.max(1,die+atk-armor)}else if(typeof runtimeHeroReactionWindow==='function'&&!['Seraphine'].includes(target.id)){let rr=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng);if(rr?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}armor+=Number(rr?.armor||0);dmg=Math.max(0,die+atk-armor-Number(rr?.reduce||0))}damageHeroBy(target.id,dmg,label+' — '+e.name);log56(label+': '+e.name+' rolls '+die+' + Attack '+atk+' − Armor '+armor+' = '+dmg+' damage to '+heroDisplayName(target.id)+'.');e.activatedRound=g.round;render();mpScheduleState()}catch(err){console.error('[3.36 C56 immediate activation]',err)}}
+ const applyDamage=amount=>damageHeroBy(target.id,amount,label+' — '+e.name);
+ const scriptedAldricDefense=window.ascEnemyRuntime1074?.scriptedAldricDefense1061;
+ if(target.id==='Aldric'&&!campaignBoundRoom()&&scriptedAldricDefense){
+  const resolved=await scriptedAldricDefense(e,die,dmg,{armor,attack:atk,applyDamage});
+  if(!resolved)return;
+  armor=resolved.armor;dmg=resolved.damage;
+ }else{
+  if(target.id==='Aldric'&&typeof reactionWindow==='function'){
+   const reaction=await reactionWindow(e,die,dmg);
+   if(reaction)dmg=Math.max(1,die+atk-(armor+Number(reaction.bonus||0)));
+  }else if(target.id==='Lyra'&&typeof lyraDeclaredReactionWindow==='function'){
+   const reaction=await lyraDeclaredReactionWindow(e);
+   if(reaction?.ended){log56(label+': '+e.name+' attack ends before damage.');return}
+   atk=Math.max(0,atk-Number(reaction?.attackPenalty||0));armor+=Number(reaction?.armorBonus||0);
+   dmg=Math.max(1,die+atk-armor);
+  }else if(typeof runtimeHeroReactionWindow==='function'&&target.id!=='Seraphine'){
+   const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng);
+   if(reaction?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}
+   armor+=Number(reaction?.armor||0);dmg=Math.max(0,die+atk-armor-Number(reaction?.reduce||0));
+  }
+  applyDamage(dmg);
+ }
+ log56(label+': '+e.name+' rolls '+die+' + Attack '+atk+' − Armor '+armor+' = '+dmg+' damage to '+heroDisplayName(target.id)+'.');
+ e.activatedRound=g.round;render();mpScheduleState();
+}catch(err){console.error('[3.36 C56 immediate activation]',err)}}
 function c56ObjectiveDestroyed(id,loc,s){let n=completeCount(s);if(id==='Q049'){if(n===1)c56RemoveMarker('Flood');else if(n===2)c56SpawnAt(loc,'E089',1);}
  if(id==='Q051'){if(n===1)c56SpawnAt('L176','E088',1);else if(n===2)c56DamageHeroesAt('L176',1,'Q051 second Bell Lock surge');else if(n===3){let b=living(tile('L176')).find(e=>enemyId(e)==='E097');if(b)setTimeout(()=>c56ImmediateActivation(b,'Q051 final Bell Lock'),0)}}
  if(id==='Q061'){if(n===1)c56RemoveMarker('Mirage');else if(n===2){let h=controlledHero();healHeroBy(h,2,'Q061 second Road Ward')} }
