@@ -164,7 +164,7 @@ for(const mode of ['accepted','declined','exactly two damage','invalid attacker'
   partyAllDefeated:()=>false,findHandCard:name=>g.heroHand.find(row=>row.name===name),setTimeout:callback=>tasks.push(callback),
   discardHeroCard:used=>{g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
   enemiesInWeaponRange:()=>mode==='invalid attacker'?[]:[{en:boss}],
-  confirm:message=>{attackWindows.push({message,hp:g.hp,actions:g.actions,held:g.heroHand.includes(card)});return mode==='accepted'},
+  ascGameChoice:{confirm:async({message})=>{attackWindows.push({message,hp:g.hp,actions:g.actions,held:g.heroHand.includes(card)});return mode==='accepted'}},
   aldricCardAttack(enemy){shots.push(enemy);enemy.hp--},
   $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
  });
@@ -187,7 +187,7 @@ for(const mode of ['accepted','declined','exactly two damage','invalid attacker'
  const offered=['accepted','declined'].includes(mode);
  assert.equal(attackWindows.length,Number(offered));
  if(offered){
-  assert.match(attackWindows[0].message,/Brace: the Attack dealt 4 damage.*Bell-Keeper/);
+  assert.match(attackWindows[0].message,/The Attack dealt 4 damage.*Bell-Keeper/);
   assert.deepEqual(attackWindows.map(({hp,actions,held})=>({hp,actions,held})),[{hp:8,actions:0,held:true}]);
  }
  assert.deepEqual(shots,mode==='accepted'?[boss]:[]);
@@ -220,7 +220,8 @@ for(const [quest,bossId,bossSite,objectiveSite,event] of [
   heroCandidates:()=>g.partyHeroes.map((id,order)=>({id,name:id,...S.position(g,id),hp:S.body(g,id).hp,threat:0,order})),
   lyraDeclaredReactionWindow:()=>({}),runtimeHeroReactionWindow:()=>({}),
   discardHeroCard(used){g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
-  enemiesInWeaponRange:()=>distant?[]:[{en:boss}],confirm(text){counters.push(text);return true},aldricCardAttack(attacker){shots.push(attacker)},
+  enemiesInWeaponRange:()=>distant?[]:[{en:boss}],ascGameChoice:{confirm:async({message})=>{counters.push(message);return true}},
+  aldricCardAttack(attacker){shots.push(attacker)},
   $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
  });
  c.document.readyState='loading';
@@ -285,7 +286,7 @@ for(const mode of ['accepted','exactly two damage','lethal','out of range','decl
   }},
   discardHeroCard:used=>{g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
   enemiesInWeaponRange:()=>g.tiles['0,0'].enemies.map(en=>({en})),
-  confirm:message=>{attackWindows.push({message,hp:g.hp,actions:g.actions,held:g.heroHand.includes(card)});return mode!=='declined'},
+  ascGameChoice:{confirm:async({message})=>{attackWindows.push({message,hp:g.hp,actions:g.actions,held:g.heroHand.includes(card)});return mode!=='declined'}},
   aldricCardAttack(enemy){shots.push(enemy);enemy.hp--},
   q002EndEnemyPhase:noop,checkQ001Objective:noop,q001EndWorldPhase:noop,checkQ003Objective:noop,q003EndWorldPhase:noop,
   genericQuestEndWorldPhase:noop,partyAllDefeated:()=>g.hp===0,isPartyHero:id=>g.partyHeroes.includes(id),isRuntimeHero:()=>false,
@@ -314,7 +315,7 @@ for(const mode of ['accepted','exactly two damage','lethal','out of range','decl
  assert.match(logs.join('\n'),/Spiderling moves to Origin/);
  assert.equal(attackWindows.length,Number(offered));
  if(offered){
-  assert.match(attackWindows[0].message,/Brace: the Attack dealt 3 damage.*Spiderling/);
+  assert.match(attackWindows[0].message,/The Attack dealt 3 damage.*Spiderling/);
   assert.deepEqual(attackWindows.map(({hp,actions,held})=>({hp,actions,held})),[{hp:9,actions:1,held:true}]);
  }
  assert.deepEqual(hits,[{target:'Aldric',amount:dealt,held:true}]);

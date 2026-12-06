@@ -3115,7 +3115,10 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  if(!reaction.room){
   const localMaul=maul?.weapon(game,'Aldric')&&!boundObjectiveRoom();
   const localVampiric=!boundObjectiveRoom()&&W.vampiricSwordCopy(game,'Aldric');
-  if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
+  if(await confirmEnemyReaction1074('Brace counterattack',
+   `The Attack dealt ${heroHpBefore-heroHpAfter} damage. Aldric can make an immediate Basic Attack against ${en.name}.`,
+   'Make basic Attack')){
+   if(G()!==game||!W.find(game,en,false))return;
    if(ballista&&handles(en)){fireBraceArcaneBallista1061(game,en,reaction.card,ballista);return;}
    if(localMaul||localVampiric||channel||starter)braceStrike={enemy:en,receipt:null,card:reaction.card,vampiric:localVampiric};
    try{aldricCardAttack(en,'Brace counterattack')}finally{if(localMaul||localVampiric||channel||starter)braceStrike=null}

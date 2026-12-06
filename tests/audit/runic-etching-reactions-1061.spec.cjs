@@ -20,7 +20,7 @@ test.afterAll(async()=>{
  fs.rmSync(dir,{recursive:true,force:true});
 });
 
-async function open(page,{overwatch,uncanny,brace,decisions=[]}={}){
+async function open(page,{overwatch,uncanny,decisions=[]}={}){
  page.removeAllListeners('dialog');
  page.on('dialog',dialog=>{
   if(dialog.type()==='prompt'&&uncanny&&dialog.message().includes('Uncanny Reflexes')){
@@ -32,7 +32,6 @@ async function open(page,{overwatch,uncanny,brace,decisions=[]}={}){
    decisions.push(dialog.message());
    return overwatch?dialog.accept():dialog.dismiss();
   }
-  if(dialog.type()==='confirm'&&brace&&dialog.message().includes('Brace: the Attack dealt'))return dialog.accept();
   return dialog.dismiss();
  });
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
@@ -560,10 +559,10 @@ for(const room of [false,true])test(`EQ023 Brace counters the Goblin King’s re
    const packet=JSON.parse(String(payload));
    if(/^(?:ENEMY_CHOICE|ENEMY_ACTIVATION|COMBAT_COMMAND)/.test(packet.type))wire.push({direction,...packet});
   })});
-  await open(worker,{brace:true});
+  await open(worker);
   const {state,uid,instance}=await worker.evaluate(immediateBraceArena,{room}),code='MAULBRACEIMMEDIATE'+Date.now();
   if(peer){
-   await open(owner,{brace:true});
+   await open(owner);
    fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
    await join(worker,code,'Lyra');await join(owner,code,'Aldric');
    await worker.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
@@ -589,6 +588,9 @@ for(const room of [false,true])test(`EQ023 Brace counters the Goblin King’s re
    expect(push.options.map(option=>option.id)).toEqual(['decline','1,0']);
    await worker.evaluate(id=>mpSend('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'1,0'}),push.id);
    await worker.waitForFunction(id=>runicReactionPackets.some(packet=>packet.type==='ENEMY_CHOICE_REJECTED1074'&&packet.data.id===id&&/assigned Hero owner/.test(packet.data.reason)),push.id);
+  }else{
+   const counter=owner.getByRole('dialog',{name:'Brace counterattack',exact:true});
+   await counter.getByRole('button',{name:'Make basic Attack',exact:true}).click();
   }
   await expect(overlay.locator('#reactionText')).toContainText('Earthbreaker');
   await overlay.getByRole('button',{name:'Push to Brace passage',exact:true}).click();

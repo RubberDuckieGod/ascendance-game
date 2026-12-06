@@ -7321,6 +7321,14 @@ test('Room: EQ081 reduces the authored direct Physical Bleeding tick at activati
  }finally{await room.close();}
 });
 
+function soloBraceCounter(page){
+ return page.getByRole('dialog',{name:'Brace counterattack',exact:true});
+}
+async function answerSoloBraceCounter(page,accept=true){
+ const option=soloBraceCounter(page).getByRole('button',{name:accept?'Make basic Attack':'Decline Reaction',exact:true});
+ await option.click();
+}
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckless Assault adds only Health cost to the printed Heroic Charge Attack`,async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-020']},equipped:{Aldric:{Weapon:'EQ016'}},
   heroes:{Aldric:{hp:12,maxHp:14},Lyra:{hp:8,maxHp:8}},
@@ -7458,7 +7466,7 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
    page.on('dialog',dialog=>{
     const message=dialog.message();
     if(page===owner)dialogs.push(message);
-    if(!multi&&dialog.type()==='confirm'&&/Make an immediate basic Attack|Reckless Assault/.test(message))return dialog.accept();
+    if(!multi&&dialog.type()==='confirm'&&/Reckless Assault/.test(message))return dialog.accept();
     return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
    });
   }
@@ -7494,11 +7502,14 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
    await expect(host.locator('#reactionOverlay')).toBeHidden();
    await expect(reaction.getByRole('button',{name:'Make basic Attack',exact:true})).toBeVisible();
    await reaction.getByRole('button',{name:/Reckless Assault/}).click();
+  }else{
+   const counter=soloBraceCounter(owner);
+   await expect(counter).toBeVisible();
+   enemyDamage=Number((await counter.innerText()).match(/dealt (\d+) damage/)?.[1]);
+   await answerSoloBraceCounter(owner);
   }
   await roundCompletion;
   if(!multi){
-   const prompt=dialogs.find(message=>message.includes('Brace: the Attack dealt'));
-   enemyDamage=Number(prompt?.match(/dealt (\d+) damage/)?.[1]);
    expect(enemyDamage).toBeGreaterThan(2);
    expect(dialogs.filter(message=>message.includes('Reckless Assault'))).toHaveLength(1);
   }
@@ -7734,12 +7745,7 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Brace 
   enemies:[{id:enemyId,key,patch:{attack:8,hp:40,max:40,maxHp:40,armor:18,conditions:['Guarded',barrier]}}]},multi);
  let roundCompletion;
  try{
-  const resolver=room.pages[0],owner=room.pages[multi?1:0],dialogs=[];
-  owner.removeAllListeners('dialog');
-  owner.on('dialog',dialog=>{
-   dialogs.push(dialog.message());
-   return dialog.message().includes('Brace: the Attack dealt')?dialog.accept():dialog.dismiss();
-  });
+  const resolver=room.pages[0],owner=room.pages[multi?1:0];
   const read=page=>page.evaluate(({key,enemyId})=>{
    const target=g.tiles[key].enemies.find(enemy=>enemyId322(enemy)===enemyId),status=ascStatusRules33627;
    const cardUids=zone=>zone.filter(card=>card.id==='H001-010').map(card=>card.uid);
@@ -7773,7 +7779,7 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Brace 
    expect(await read(resolver)).toMatchObject({actions:1,enemyHP:40,held:[uid],discard:[],exhausted:null});
    await expect(resolver.locator('#reactionOverlay')).toBeHidden();
    await overlay.getByRole('button',{name:'Make basic Attack',exact:true}).click();
-  }
+  }else await answerSoloBraceCounter(owner);
   await roundCompletion;
   const after=await read(owner),shots=await resolver.evaluate(()=>enemyAudit1074.braceBallista),[shot]=shots;
   expect(before.hp-after.hp).toBeGreaterThan(2);
@@ -7786,7 +7792,6 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Brace 
   expect(shot.damage).toBe(shot.incoming);
   expect(after).toMatchObject({round:before.round+1,enemyHP:40-shot.damage,enemyArmor:18,barrier,copy,
    held:[],discard:[uid],actions:multi?0:3,exhausted:multi?{[copy]:true}:null});
-  if(!multi)expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toHaveLength(1);
   await reload(room,multi?1:0,{claimTurn:false});
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   if(multi){
@@ -7798,7 +7803,7 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Brace 
    await claim(room,'Aldric');
    await expect.poll(()=>read(owner)).toMatchObject({actions:3,enemyHP:after.enemyHP,exhausted:null});
   }
-  await info.attach('brace-ballista',{contentType:'application/json',body:JSON.stringify({before,after,shot,dialogs},null,2)});
+  await info.attach('brace-ballista',{contentType:'application/json',body:JSON.stringify({before,after,shot},null,2)});
  }finally{
   await roundCompletion?.catch(()=>{});
   await room.close();
@@ -7824,15 +7829,7 @@ for(const mode of ['two damage','declined three damage','authenticated accepted'
    dialogs.push(dialog.message());
    return dialog.dismiss();
   });
-  if(!multi)await owner.evaluate(()=>{
-   Math.random=()=>0;
-   const original=window.confirm;
-   window.confirm=function(message){
-    if(message.includes('Brace: the Attack dealt'))window.braceCounterWindow={
-     hand:g.heroHand.some(card=>card.id==='H001-010'),discard:g.heroDiscard.some(card=>card.id==='H001-010'),actions:g.actions};
-    return original.call(this,message);
-   };
-  });
+  if(!multi)await owner.evaluate(()=>{Math.random=()=>0;});
   const view=page=>page.evaluate(()=>({
    hp:g.hp,actions:g.actions,round:g.round,held:g.heroHand.filter(card=>card.id==='H001-010').map(card=>card.uid),
    discarded:g.heroDiscard.filter(card=>card.id==='H001-010').map(card=>card.uid),
@@ -7857,6 +7854,10 @@ for(const mode of ['two damage','declined three damage','authenticated accepted'
    expect(offer.options.map(option=>option.id)).toEqual(['counter','decline']);
    expect(await view(resolver)).toMatchObject({actions:1,held:[uid],discarded:[],raider:15});
    await reaction.getByRole('button',{name:'Make basic Attack'}).click();
+  }else if(decline){
+   await expect(soloBraceCounter(owner)).toContainText('The Attack dealt 3 damage');
+   expect(await view(owner)).toMatchObject({actions:1,held:[uid],discarded:[],raider:15});
+   await answerSoloBraceCounter(owner,false);
   }
   await roundCompletion;
   const after=await view(owner);
@@ -7871,8 +7872,7 @@ for(const mode of ['two damage','declined three damage','authenticated accepted'
   expect(damage).toBe(Math.max(1,die+attack-armor));
   if(!multi){
    expect(damage).toBe(decline?3:2);
-   expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toHaveLength(decline?1:0);
-   expect(await owner.evaluate(()=>window.braceCounterWindow)).toEqual(decline?{hand:true,discard:false,actions:1}:undefined);
+   await expect(soloBraceCounter(owner)).toHaveCount(0);
   }else expect(damage).toBeGreaterThan(2);
   const expected={hp:before.hp-damage,round:before.round+1,held:[],discarded:[uid],
    raider:before.raider-Number(multi),archer:before.archer};
@@ -8275,7 +8275,7 @@ test('Solo: Aldric’s Brace waits for the actual Spiderling Attack before count
   deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
   heroes:{Aldric:{hp:12,maxHp:14,conditions:['Vulnerable','Cracked Armor']}},
   enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'});
- const [page]=room.pages,dialogs=[];
+ const [page]=room.pages;
  let completion;
  try{
   const before=await page.evaluate(()=>({round:g.round,health:g.hp,armor:heroArmorValue('Aldric'),actions:g.actions,
@@ -8283,39 +8283,29 @@ test('Solo: Aldric’s Brace waits for the actual Spiderling Attack before count
    spider:g.tiles['1,0'].enemies.map(enemy=>({name:enemy.name,id:enemy.enemyUid1074,hp:enemy.hp,typed:ascEnemyRuntime1074.handles(enemy)}))}));
   expect(before).toMatchObject({health:12,armor:1,actions:3,spider:[{name:'Spiderling',typed:false,hp:2}]});
   const [attacker]=before.spider;
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{
-   dialogs.push(dialog.message());
-   return dialog.message().includes('Brace: the Attack dealt')?dialog.accept():dialog.dismiss();
-  });
-  await page.evaluate(({uid,spiderId})=>{
-   Math.random=()=>0.95;
-   const confirmAttack=window.confirm;
-   window.confirm=function(message){
-    if(message.includes('Brace: the Attack dealt'))enemyAudit1074.spiderBrace={hp:g.hp,actions:g.actions,
-     held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.some(card=>card.uid===uid),
-     attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===spiderId)?.hp};
-    return confirmAttack.call(this,message);
-   };
-  },{uid:before.uid,spiderId:attacker.id});
+  await page.evaluate(()=>{Math.random=()=>0.95;});
   completion=finishRound(room);completion.catch(()=>{});
   const reaction=page.locator('#reactionOverlay');
   await expect(reaction.locator('#reactionText')).toContainText('Spiderling is attacking Aldric');
   await reaction.getByRole('button',{name:'Use Brace — 2 Actions',exact:true}).click();
+  const counterChoice=soloBraceCounter(page);
+  await expect(counterChoice).toContainText('The Attack dealt 3 damage.');
+  await expect(counterChoice).toContainText('against Spiderling');
+  const counter=await page.evaluate(({uid,spiderId})=>({hp:g.hp,actions:g.actions,
+   held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.some(card=>card.uid===uid),
+   attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===spiderId)?.hp}),{uid:before.uid,spiderId:attacker.id});
+  await answerSoloBraceCounter(page);
   await completion;
   const read=()=>page.evaluate(({uid,spiderId})=>({round:g.round,health:g.hp,
    held:g.heroHand.some(card=>card.uid===uid),discardCount:g.heroDiscard.filter(card=>card.uid===uid).length,
    attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===spiderId)?.hp??0}),{uid:before.uid,spiderId:attacker.id});
-  const after=await read(),counter=await page.evaluate(()=>enemyAudit1074.spiderBrace);
+  const after=await read();
   expect(counter).toEqual({hp:9,actions:1,held:true,discarded:false,attacker:2});
   expect(after).toMatchObject({round:before.round+1,health:9,held:false,discardCount:1});
   expect(after.attacker).toBeLessThan(attacker.hp);
-  expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toEqual([
-   expect.stringContaining('Brace: the Attack dealt 3 damage. Make an immediate basic Attack against Spiderling?'),
-  ]);
   await reload(room,0);
   expect(await read()).toEqual(after);
-  await info.attach('spiderling-brace-local',{contentType:'application/json',body:JSON.stringify({before,after,counter,dialogs},null,2)});
+  await info.attach('spiderling-brace-local',{contentType:'application/json',body:JSON.stringify({before,after,counter},null,2)});
  }finally{
   await completion?.catch(()=>{});
   await room.close();
@@ -8477,8 +8467,6 @@ test(`H001-010 ${quest} Solo native Interpose and Brace after the paid final obj
  try{
   const before=await read();
   expect(before).toMatchObject({objectives:[0,0,1],hp:12,lyra:8,lyraActions:2,actions:3});
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.message().includes('Brace: the Attack dealt')?dialog.accept():dialog.dismiss()});
   await page.evaluate(()=>{Math.random=()=>0.55;});
   await page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
   const overlay=page.locator('#reactionOverlay');
@@ -8489,9 +8477,15 @@ test(`H001-010 ${quest} Solo native Interpose and Brace after the paid final obj
   expect(await read()).toMatchObject({objectives:[0,0,0],hp:12,lyra:8,lyraActions:1,actions:2,
    held:{'H001-010':before.held['H001-010']},discarded:{'H001-009':before.held['H001-009']}});
   await brace.click();
+  if(!distant){
+   const counterChoice=soloBraceCounter(page);
+   await expect(counterChoice).toContainText(before.enemy.name);
+   dialogs.push(await counterChoice.innerText());
+   await answerSoloBraceCounter(page);
+  }
   await expect.poll(read).toMatchObject({objectives:[0,0,0],round:before.round,hp:9,lyra:8,lyraActions:1,actions:0,
    discarded:before.held,enemy:{activatedRound:before.round}});
-  const after=await read(),counters=dialogs.filter(message=>message.includes('Brace: the Attack dealt'));
+  const after=await read(),counters=dialogs;
   expect(after.held).toEqual({});
   if(distant){expect(counters).toEqual([]);expect(after.enemy.hp).toBe(before.enemy.hp);}
   else{expect(counters).toEqual([expect.stringContaining(before.enemy.name)]);expect(after.enemy.hp).toBeLessThan(before.enemy.hp);}
@@ -8509,7 +8503,7 @@ test('Solo: Q051’s paid last Bell Lock resolves Brace against the living Bell-
    flags:{revealed:{L176:true},optional:{}},objectives:{'L176#0':{loc:'L176',hp:0,max:2},
     'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2},
    }}}});
- const [page]=room.pages,dialogs=[];
+ const [page]=room.pages;
  const read=()=>page.evaluate(()=>{
   const boss=g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E097');
   const cardUids=zone=>zone.filter(card=>card.id==='H001-010').map(card=>card.uid);
@@ -8520,40 +8514,29 @@ test('Solo: Q051’s paid last Bell Lock resolves Brace against the living Bell-
  try{
   const before=await read(),[uid]=before.held;
   expect(before).toMatchObject({locks:[0,0,1],alder:12,actions:3,bossHp:26,discarded:[],phase:'Hero Phase'});
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{
-   dialogs.push(dialog.message());
-   return dialog.message().includes('Brace: the Attack dealt')?dialog.accept():dialog.dismiss();
-  });
-  await page.evaluate(uid=>{
-   Math.random=()=>0.55;
-   const confirmAttack=window.confirm;
-   window.confirm=function(message){
-    if(message.includes('Brace: the Attack dealt'))enemyAudit1074.bellBrace={hp:g.hp,actions:g.actions,
-     held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.some(card=>card.uid===uid)};
-    return confirmAttack.call(this,message);
-   };
-  },uid);
+  await page.evaluate(()=>{Math.random=()=>0.55;});
   await page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
   const use=page.locator('#reactionOverlay').getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
   await expect(use).toBeVisible();
   expect(await read()).toMatchObject({locks:[0,0,0],actions:2,alder:12,bossHp:26,held:[uid],discarded:[]});
   await use.click();
+  const counterChoice=soloBraceCounter(page);
+  await expect(counterChoice).toContainText('against Morcant Bell-Keeper');
+  const midHit=await read();
+  const counter={hp:midHit.alder,actions:midHit.actions,held:midHit.held.includes(uid),discarded:midHit.discarded.includes(uid)};
+  await answerSoloBraceCounter(page);
   await expect.poll(read).toMatchObject({locks:[0,0,0],round:before.round,phase:before.phase,actions:0,
    armor:before.armor,held:[],discarded:[uid],activatedRound:before.round});
-  const after=await read(),counter=await page.evaluate(()=>enemyAudit1074.bellBrace);
+  const after=await read();
   expect(before.alder-after.alder).toBeGreaterThan(2);
   expect(after.alder).toBeGreaterThan(0);
   expect(after.bossHp).toBeLessThan(before.bossHp);
   expect(counter).toEqual({hp:after.alder,actions:0,held:true,discarded:false});
-  expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toEqual([
-   expect.stringMatching(/Make an immediate basic Attack against Morcant Bell-Keeper/),
-  ]);
   const scored=await page.evaluate(()=>g.adventureLog.find(line=>line.includes('Q051 final Bell Lock: Morcant Bell-Keeper rolls')));
   expect(scored).toContain(`− Armor ${before.armor+3} = ${before.alder-after.alder} damage`);
   await reload(room,0);
   expect(await read()).toEqual(after);
-  await info.attach('q051-solo-brace',{contentType:'application/json',body:JSON.stringify({before,after,counter,dialogs,scored},null,2)});
+  await info.attach('q051-solo-brace',{contentType:'application/json',body:JSON.stringify({before,after,counter,scored},null,2)});
  }finally{await room.close()}
 });
 
@@ -9202,7 +9185,6 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} native ${name} uses its pa
     page.on('dialog',dialog=>{
      const message=dialog.message();
      dialogs.push({owner:page===owner,message});
-     if(!multi&&page===owner&&dialog.type()==='confirm'&&/Make an immediate basic Attack/i.test(message))return dialog.accept();
      if(dialog.type()==='prompt')return dialog.accept(page===owner&&message.includes('Uncanny Reflexes')?'2':'1');
      return dialog.dismiss();
     });
@@ -9226,7 +9208,7 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} native ${name} uses its pa
     if(multi){
      await expect(worker.locator('#reactionOverlay')).toBeHidden();
      await reaction.getByRole('button',{name:'Make basic Attack',exact:true}).click();
-    }
+    }else await answerSoloBraceCounter(owner);
    }
    await completion;
    for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({
