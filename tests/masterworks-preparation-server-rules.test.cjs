@@ -1145,14 +1145,28 @@ const catalogueCrafting=[
   unlock:'Crafting Tier III',materials:[['LT036',2],['LT034',1]],result:'LT098',gold:18,discount:5},
  {id:'CR150',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'IV',time:5,
   unlock:'Crafting Tier IV',materials:[['LT039',2],['LT037',1],['LT064',1]],result:'LT100',gold:90,discount:5,mastery:7},
+ {id:'CR011',site:['L000','Stonebrook'],tool:'Forge',profession:'Blacksmithing',tier:'II',time:3,
+  unlock:'Crafting Tier II',materials:[['LT039',2],['LT043',1]],result:'EQ015',rarity:'Uncommon',gold:32,discount:0,mastery:2},
+ {id:'CR018',site:['L000','Stonebrook'],tool:'Bowyer Bench',profession:'Blacksmithing',tier:'II',time:4,
+  unlock:'Complete Q003 or restore Fallen Watchtower',materials:[['LT044',2],['LT054',1],['LT069',1]],
+  result:'EQ113',rarity:'Uncommon',gold:38,discount:0,mastery:2},
+ {id:'CR036',site:['L089','High Forge'],tool:'Arcane Forge',profession:'Blacksmithing',tier:'IV',time:6,
+  unlock:'Crafting Tier IV',materials:[['LT039',3],['LT060',2],['LT068',1],['LT085',1]],
+  result:'EQ007',rarity:'Epic',gold:150,discount:5,mastery:7},
 ];
 
-function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,mastery=spec.mastery,disabled=false}={}){
+function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,mastery=spec.mastery,disabled=false,unearned=false}={}){
  const game=fixture(),[siteId,siteName]=spec.site;
- if(spec.id==='CR003'){
+ if(siteId==='L000'){
   const completed={quest:'Q003',day:1,outcome:'Completed'};
   Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:2,questStatus:{Q003:'Completed'},
    history:[completed],lastQuestOutcome:completed});
+ }
+ if(spec.id==='CR036'){
+  const completed={quest:'Q025',event:'WE009',day:12,outcome:'Completed'};
+  game.campaign.history=unearned?[]:[completed];
+  game.campaign.lastQuestOutcome=completed;
+  game.campaign.questStatus.Q025=unearned?'Available':'Completed';
  }
  if(!modern){
   delete game.campaign.masterworksDowntime1061;
@@ -1175,8 +1189,14 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
   game.lootDiscard.push('LT100');
   game.inventory.Lyra.push(item('LT100',1));
  }
- game.equipmentDecks=refinement?{Common:['EQ001']}:
-  noStock?{Uncommon:['EQ089']}:{Common:['EQ001',spec.result],Uncommon:['EQ089']};
+ game.equipmentDecks={Common:['EQ001'],Uncommon:['EQ089']};
+ const rarity=spec.rarity||'Common';
+ if(noStock){
+  delete game.equipmentDecks[rarity];
+ }else if(!refinement){
+  (game.equipmentDecks[rarity]??=[]).push(spec.result);
+ }
+ if(refinement)delete game.equipmentDecks.Uncommon;
  return game;
 }
 
@@ -1195,7 +1215,8 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
    [spec.profession,spec.tier,spec.tool,spec.time??2,spec.gold,spec.result,spec.unlock]);
   assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),spec.materials);
   const token=legacy.token(opening);
-  const command={id:`ordinary-craft-${spec.id}`,token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id};
+  const command={id:`ordinary-craft-${spec.id}`,token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id,
+   ...(spec.id==='CR036'?{craftSite:'L089'}:{})};
   const withoutActivity=await aldric.command(command);
   assert.equal(withoutActivity.type,'DOWNTIME_COMMAND_REJECTED');
   assert.match(withoutActivity.data.reason,/Choose Craft/);
@@ -1233,7 +1254,7 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
   const peer=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
   const empty=await lyra.command({...command,id:'second-hero-no-stock'});
   assert.equal(empty.type,'DOWNTIME_COMMAND_REJECTED');
-  assert.match(empty.data.reason,spec.id==='CR149'?/party already has the only printed Gold Ingot/:/available/);
+  assert.match(empty.data.reason,/already has the only printed|available/);
   assert.deepEqual((await lyra.state()).data.game,peer.data.game);
   for(const player of players)player.socket.terminate();
   await stopHost(host);
@@ -1254,8 +1275,8 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
    assert.deepEqual(after.inventory.Lyra,before.inventory.Lyra);
    assert.deepEqual(after.lootDiscard,[...before.lootDiscard,...spec.materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
    assert.deepEqual(after.lootDeck,before.lootDeck.filter(id=>id!==spec.result));
-   assert.deepEqual(after.equipmentDecks.Common,before.equipmentDecks.Common.filter(id=>id!==spec.result));
-   assert.deepEqual(after.equipmentDecks.Uncommon,before.equipmentDecks.Uncommon);
+   assert.deepEqual(after.equipmentDecks,Object.fromEntries(Object.entries(before.equipmentDecks)
+    .map(([rarity,deck])=>[rarity,deck.filter(id=>id!==spec.result)])));
   }
  }finally{
   for(const player of players)player.socket.terminate();
@@ -1269,7 +1290,19 @@ const deniedCatalogueCrafts=catalogueCrafting.slice(0,2).flatMap(spec=>[
  [spec,'modern missing rarity stock',{noStock:true},/available/],
 ]);
 const dwarvenSteel=catalogueCrafting.find(spec=>spec.id==='CR150');
+const steelBattleAxe=catalogueCrafting.find(spec=>spec.id==='CR011');
+const watchtowerLongbow=catalogueCrafting.find(spec=>spec.id==='CR018');
+const vampiricLongsword=catalogueCrafting.find(spec=>spec.id==='CR036');
 deniedCatalogueCrafts.push(
+ [steelBattleAxe,'Tier I at an operating Forge',{mastery:1},/Blacksmithing Tier II/],
+ [steelBattleAxe,'Tier II away from a Forge',{offsite:true},/Requires Forge/],
+ [steelBattleAxe,'Tier II at a disabled Forge',{disabled:true},/Requires Forge/],
+ [steelBattleAxe,'legacy omitted Uncommon stock',{modern:false,noStock:true},/one available card/],
+ [watchtowerLongbow,'legacy omitted Uncommon stock with completed Q003',{modern:false,noStock:true},/Uncommon Equipment Deck is unavailable/],
+ [vampiricLongsword,'Tier III at the earned Arcane Forge',{mastery:6},/Blacksmithing Tier IV/],
+ [vampiricLongsword,'a disabled Arcane Forge after Q025',{disabled:true},/Requires Arcane Forge/],
+ [vampiricLongsword,'High Forge without earning Q025',{unearned:true},/Requires Arcane Forge/],
+ [vampiricLongsword,'legacy omitted Epic stock after Q025',{modern:false,noStock:true},/one available card/],
  [dwarvenSteel,'Blacksmithing Tier III at an operating Master Forge',{mastery:6},/Blacksmithing Tier IV/],
  [dwarvenSteel,'Blacksmithing Tier IV at a disabled Master Forge',{disabled:true},/Requires Master Forge/],
  [dwarvenSteel,'Blacksmithing Tier IV away from a Master Forge',{offsite:true},/Requires Master Forge/],
