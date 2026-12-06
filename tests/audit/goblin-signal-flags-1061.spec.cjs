@@ -1900,6 +1900,63 @@ async function claimInspiredSearchTurn(page,hero,round){
  await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
 }
 
+function prisonerMessageView(game=g){
+ const owned=game.inventory.Garruk.filter(item=>item.kind==='loot'&&item.id==='LT002');
+ return {actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,gold:game.gold,
+  lootDeck:game.lootDeck,lootCount:owned.reduce((quantity,item)=>quantity+item.qty,0),searchDeck:game.searchDeck.map(card=>card.id),
+  encDeck:game.encDeck.map(card=>card.id),encDiscard:game.encDiscard.map(card=>card.id)};
+}
+
+for(const scenario of [
+ {quest:'Q006',location:'L010',event:'WE002',gain:true},
+ {quest:'Q009',location:'L023',event:'WE003',gain:true},
+ {quest:'Q002',location:'L010',event:'WE001'},
+])for(const online of [false,true])signalTest(`SD091 actual paid Prisoner Message in ${scenario.quest} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),stock=['LT034','LT002','LT117'];
+ const unlock=scenario.location==='L023',spare=Number(!online&&!scenario.gain);
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD091',encounter:'EN001',location:scenario.location,quest:scenario.quest,event:scenario.event,
+   actions:1+Number(unlock)+spare,searchLimit:1,online});
+  initial.game.lootDeck=stock;initial.game.campaign.effects=['A rumor about captives in a different Quest'];
+  await page.evaluate(stock=>{g.lootDeck=stock;g.campaign.effects=['A rumor about captives in a different Quest'];render()},stock);
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  if(unlock){
+   const button=page.getByRole('button',{name:'Unlock · 1 Action',exact:true});await expect(button).toBeEnabled();await button.click();
+   await page.waitForFunction(()=>g.tiles['0,0'].lockpickBypassed33621===true);
+  }
+  const before=await page.evaluate(prisonerMessageView);
+  expect(before).toMatchObject({actions:1+spare,searches:0,gold:100,lootDeck:stock,searchDeck:['SD091'],encDeck:['EN001'],encDiscard:[]});
+  await drawSearch(page,'SD091','Prisoner Message');
+  await expect.poll(()=>page.evaluate(prisonerMessageView)).toMatchObject({actions:spare,searches:0,lootDeck:stock});
+  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const expected={...before,actions:spare+Number(!!scenario.gain),searches:1,lootDeck:scenario.gain?stock:['LT034','LT117'],
+   lootCount:before.lootCount+(scenario.gain?0:1)};
+  const check=client=>expect.poll(()=>client.evaluate(prisonerMessageView)).toEqual(expected);
+  await check(page);
+  const settled=await page.evaluate(prisonerMessageView);
+  if(peer){
+   await check(peer);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(prisonerMessageView,disk.game)).toEqual(expected);
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+  }else{
+   const save=path.join(server.dir,'prisoner-message.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('prisoner-message-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({scenario,online,before,settled,restored:await (peer??page).evaluate(prisonerMessageView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
 function beaconInstructionsView(game=g){
  const unit=game.heroRuntimeStates.Garruk,cards=rows=>rows.map(card=>card.uid??card.id);
  return {round:game.round,actions:unit.actions,searches:game.tiles['0,0'].searchCount,searchDeck:game.searchDeck.map(card=>card.id),

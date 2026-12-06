@@ -8209,6 +8209,7 @@ const authoredSearchEncounterTerrain3305=new Map([
  ['SD073',['Forest','Cave','Hills']],
 ]);
 const beaconInstructionsEligible3305=tile=>C1058.eligible({elig:['Ruins','Watchtower','Outpost']},tile);
+const prisonerMessageEligible3305=tile=>C1058.eligible({elig:['Fortress','Prison','Goblin Camp']},tile);
 function drawSearch3305(r,hero,cmd){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile)return {error:'Search Location is not revealed in the room.'};
@@ -8229,6 +8230,7 @@ function drawSearch3305(r,hero,cmd){
    (!searchPackCache1061.handles(card.id)||searchPackCache1061.eligible(card.id,site))&&
    (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
    (card.id!=='SD098'||beaconInstructionsEligible3305(site))&&
+   (card.id!=='SD091'||prisonerMessageEligible3305(site))&&
    (card.id!==searchShortcut1061.cardId||searchShortcut1061.eligible(site))&&
    (card.id!==goblinSignal1061.searchCardId||goblinSignalSearchTile1061(g,hero,tileKey)));
   if(!drawn.cards.length)return {changed:true,noEligible:true};
@@ -8249,6 +8251,7 @@ function drawSearch3305(r,hero,cmd){
      (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))&&
      (!searchRecovery1061.handles(id)||local&&searchRecovery1061.eligible(id,tile))&&
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
+     (id!=='SD091'||local&&prisonerMessageEligible3305(tile))&&
      (id!==searchShortcut1061.cardId||revealed&&(cmd.free===true||local)&&searchShortcut1061.eligible(tile))&&
      (id!==woundedHunter1061.cardId||local&&C1058.eligible({elig:woundedHunter1061.terrain},tile))&&
      (id!=='SD081'||local&&C1058.eligible({elig:['Any Outdoor']},tile))){card=c;break}
@@ -8453,6 +8456,12 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
     !p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))){
   return {error:'Resolve Beacon Instructions at its eligible Search Location.'};
  }
+ const prisonerMessage=!cancel&&!manifest&&searchId==='SD091';
+ if(prisonerMessage&&(p.hero!==hero||p.round!==Number(g.round||1)||!prisonerMessageEligible3305(searchSite)||
+    !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
+    !p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))){
+  return {error:'Resolve Prisoner Message at its eligible Search Location.'};
+ }
  const packCache=!cancel&&!manifest&&searchPackCache1061.handles(searchId);
  const abandonedPack=packCache&&searchId===searchPackCache1061.packId;
  let packCards,packPayment;
@@ -8645,6 +8654,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  }
  if(crateReward?.kind==='gold')r.goldContext1067={source:'Search reward',hero,cardId:'SD004',detail:'Old Supply Crate'};
  if(crateReward?.dragonlordsHoard1061||hiddenCacheReward?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+ const prisonerActions=prisonerMessage&&locationQuest33627.captiveRescueActive(g);
+ const prisonerLoot=prisonerMessage&&!prisonerActions?drawSearchLoot3305(g,hero,tile,{physical:true}):null;
+ if(prisonerLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  let packCacheReward;
  if(packCache){
   const roll=count=>crypto.randomInt(count);
@@ -8689,6 +8701,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   const actions=searchId==='SD044'?statusRules33627.additionalActions(statusRules33627.body(g,hero),1):searchId==='SD049'?-1:0;
   searchStats={name:p.card.name,damage,actions};
  }
+ if(prisonerActions)searchStats={name:p.card.name,damage:[],actions:statusRules33627.additionalActions(statusRules33627.body(g,hero),1)};
  let poisonousSpores;
  if(poisonousSporesSearch){
   const ignored=g.campaign?.currentQuest==='Q039'&&blightRules33624.spendBloomward(g,'SD048');
@@ -8732,6 +8745,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
+  ...(prisonerLoot?{prisonerMessageLoot1061:prisonerLoot,resourceChanged:true}:{}),
   ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!(recoveryReward.gold||recoveryReward.loot||recoveryReward.cabinLoot)}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
@@ -12110,7 +12124,7 @@ wss.on('connection',ws=>{
     (op==='SEARCH_RESOLVE'||op==='SEARCH_CANCEL')&&!!pending?.scatteredDebris1061;
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
-    ['SD004',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD095','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD091','SD095','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
