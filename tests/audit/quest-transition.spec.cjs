@@ -4770,22 +4770,15 @@ for(const scenario of [{quest:'Q011',online:false},{quest:'Q012',online:false},{
    if(!connected){await open(host);await host.evaluate(prepareGoblinUprisingDefeat,scenario)}
    const before=await host.evaluate(goblinUprisingDefeatView);
    expect(before).toMatchObject({round:4,hp:1,ended:false,status:'Available',fallCount:0});
-   if(connected){
-    const pass=host.locator('#pass32521');
-    await expect(pass).toBeEnabled();
-    await pass.click();
-   }else{
-    await host.evaluate(async()=>{
-     const random=Math.random;
-     Math.random=()=>0.9;
-     try{await endTurn()}finally{Math.random=random}
-    });
-   }
+   if(!connected)await host.evaluate(()=>{Math.random=()=>0.9});
+   const pass=host.locator('#pass32521');
+   await expect(pass).toBeEnabled();
+   await pass.click();
    const expected={round:4,hp:0,quest:scenario.quest,day:2,ended:true,status:'Failed',fallCount:scenario.quest==='Q012'?1:0,
     last:{quest:scenario.quest,day:2,outcome:'Failed',goblinUprisingDefeat1061:true},continuation:null,
     history:[...before.history,{quest:scenario.quest,day:2,outcome:'Failed'}],xp:before.xp,gold:before.gold,items:before.items,loot:before.loot};
    const read=async()=>{
-    if(connected)for(const client of [host,peer])await declineEnemyReaction(client);
+    for(const client of [host,peer].filter(Boolean))await declineEnemyReaction(client);
     return host.evaluate(goblinUprisingDefeatView);
    };
    await expect.poll(read,{timeout:18000}).toMatchObject(expected).catch(async error=>{
