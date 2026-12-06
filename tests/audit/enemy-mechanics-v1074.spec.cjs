@@ -103,13 +103,13 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   for(const item of [g.equipped[hero].Shield,g.equipped[hero].Armor]){
-   if(!['EQ077','EQ081','EQ137','EQ138'].includes(item))continue;
+   if(!['EQ077','EQ081','EQ082','EQ137','EQ138'].includes(item))continue;
    const stock=g.equipmentDecks.Common,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -9922,9 +9922,11 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
 for(const multi of [false,true])for(const [enemy,ability,label] of [
  ['E021','E021.SavagePounce','Knocked Down'],['E024','E024.BoarCharge','Knockback'],
 ])test(`H006-018 ${multi?'hosted':'solo'} Stand Firm prevents ${label} after an actual ${enemy} charge`,async({browser},info)=>{
- const hero='Seraphine',cardId='H006-018';
+ const hero='Seraphine',cardId='H006-018',needsGuaranteedPounce=multi&&enemy==='E021';
  const room=await setup(browser,{quest:'Q004',party:['Aldric',hero],turnActions:{Aldric:3,[hero]:0},
   heroes:{Aldric:{key:'3,0'}},cards:{[hero]:[cardId,cardId]},deckCards:{[hero]:['H006-001','H006-002','H006-003']},
+  // A minimum Dire Wolf roll still deals damage against Leather Jerkin without Parry.
+  equipped:needsGuaranteedPounce?{[hero]:{Weapon:'EQ001',Armor:'EQ082',Shield:null}}:undefined,
   tiles:{'1,0':{edges:{W:true,E:false}},'2,0':{edges:{W:false,E:false}},'3,0':{edges:{W:false,E:false}}},
   enemies:[{id:enemy,key:'-2,0'}]},multi);
  const [worker,owner=worker]=room.pages;
@@ -9939,6 +9941,14 @@ for(const multi of [false,true])for(const [enemy,ability,label] of [
   const before=await read(owner);
   expect(before).toMatchObject({position:{x:0,y:0},condition:false,discard:[],enemy:{key:'-2,0'}});
   expect(before.hand).toHaveLength(2);
+  const loadout=needsGuaranteedPounce?await owner.evaluate(()=>({
+   weapon:g.equipped.Seraphine.Weapon,armor:g.equipped.Seraphine.Armor,
+   shield:g.equipped.Seraphine.Shield,armorValue:seraphineArmor(),
+  })):null;
+  if(needsGuaranteedPounce){
+   expect(loadout).toMatchObject({weapon:'EQ001',armor:'EQ082',shield:null});
+   expect(loadout.armorValue).toBeLessThan(6);
+  }
   if(!multi)await worker.evaluate(()=>{Math.random=()=>0.6});
   completion=finishRound(room);completion.catch(()=>{});
   const use=owner.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true});
@@ -9956,7 +9966,7 @@ for(const multi of [false,true])for(const [enemy,ability,label] of [
   const receipt=multi?await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.standFirmEnemy1061)?.data):null;
   if(multi)expect(receipt).toMatchObject({answeredBy:hero,standFirmEnemy1061:{cardUid:before.hand[0],ability,from:'0,0'}});
   await reload(room,multi?1:0,{claimTurn:false});await expect.poll(()=>read(owner)).toEqual(settled);
-  await info.attach('stand-firm-after-actual-charge',{contentType:'application/json',body:JSON.stringify({before,afterDamage,savedActions,settled,receipt})});
+  await info.attach('stand-firm-after-actual-charge',{contentType:'application/json',body:JSON.stringify({before,loadout,afterDamage,savedActions,settled,receipt})});
  }finally{await room.close();await completion?.catch(()=>{})}
 });
 
