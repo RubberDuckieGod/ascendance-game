@@ -6672,7 +6672,10 @@ mpEnsureLocalHero3256=function(){
     q002RefreshCaptain(en);
     const total=roomCredits?'':` ${heroDisplayName(hero)} Kills: ${g.heroKills3259[hero]}.`;
     log(`${heroDisplayName(hero)} defeated ${en.name||'an Enemy'} with ${label}.${total}`);
-    if(!(mpMode==='remote'&&mpRoom))window.ascHealingSummonsRules33627?.divineResolve(g,hero,en,{log});
+    if(!(mpMode==='remote'&&mpRoom)){
+      window.ascHealingSummonsRules33627?.divineResolve(g,hero,en,{log});
+      window.ascLevel3360?.afterLocalKill?.(hero,en);
+    }
     return true;
   }
   creditKill3259=recordKill32521;
@@ -10506,6 +10509,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'hex-focus-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.channelAttack1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'channel-attack-payment');
+     else if(mpRole==='Lyra'&&window.ascLyraNoWitnesses1061?.eligible(g,mpRole)&&!window.ascLyraNoWitnesses1061.used(g)&&
+       enemyEvents1074.some(event=>event.attack?.attackerId===mpRole&&event.attack.isAttack===true&&!event.attack.grant&&
+        !event.attack.equipmentRider1061&&changes.some(change=>change.enemyId===event.enemyId&&change.remove)))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'no-witnesses-attack-payment');
      else if(mpRole==='Aldric'&&g.phase==='Hero Phase'&&window.ascBattlefieldSupport1071.holdLineArmor(g,mpRole)>0&&
        enemyEvents1074.some(event=>event.attack?.attackerId===mpRole||event.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'hold-line-attack-payment');
@@ -11848,6 +11855,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="perfect-riposte-1061.js"></script>
 <script src="kael-perfect-sequence-1061.js"></script>
 <script src="aldric-legendary-bastion-1061.js"></script>
+<script src="lyra-no-witnesses-1061.js"></script>
 <script src="knights-longsword-1061.js"></script>
 <script src="kael-beyond-motion-1061.js"></script>
 <script src="masters-hunt-rules-1061.js"></script>

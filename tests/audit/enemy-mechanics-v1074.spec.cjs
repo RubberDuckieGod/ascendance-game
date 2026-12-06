@@ -6491,3 +6491,75 @@ test('LT142 Room native progression applies the Banner to Kael’s Perfect Seque
    body:JSON.stringify({before,expected},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`No Witnesses native ${multi?'hosted':'solo'} paid knockout unlocks two legal moves and one free Basic Attack`,async({browser})=>{
+ const openingActions=multi?1:3,paidActions=openingActions-1;
+ const room=await setup(browser,{party:['Lyra','Aldric'],heroLevels:{Lyra:15},heroXp:{Lyra:11900},turnActions:{Lyra:openingActions},
+  tiles:{'0,0':{id:'L001',name:'Origin'},'1,0':{id:'L001',name:'Scout Road'},'2,0':{id:'L001',name:'Overlook'}},
+  enemies:[{id:'E001',patch:{hp:1,max:1,armor:0}},{id:'E002',key:'2,0',patch:{hp:20,max:20,armor:0}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  actions:heroActionCount('Lyra'),tile:ascEnemyWorld1074.key(heroPos('Lyra')),
+  foes:ascEnemyWorld1074.all(g).map(row=>[ascEnemyWorld1074.enemyId(row.en),row.en.hp]),
+  hostedPending:ascLyraNoWitnesses1061.pending(g)?.moves??null,
+  used:mpMode==='remote'?ascLyraNoWitnesses1061.used(g):ascLevel3360.state().hero.Lyra?.used?.noWitnesses===true,
+ }));
+ const button=page=>page.getByRole('button',{name:'Resolve No Witnesses',exact:true});
+ function dialogs(page,resolve){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   if(dialog.type()==='confirm')return dialog.message().startsWith('No Witnesses:')?dialog.accept():dialog.dismiss();
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const label=resolve(dialog.message());
+   const selected=label&&dialog.message().split('\n').find(row=>row.includes(label));
+   return dialog.accept(selected?.match(/^\s*(\d+)\./)?.[1]||'1');
+  });
+ }
+ try{
+  const before={actions:openingActions,tile:'0,0',foes:[['E001',1],['E002',20]],hostedPending:null,used:false};
+  expect(await read(owner)).toEqual(before);
+  let desired='Scout Road';
+  const seen=[];
+  dialogs(owner,message=>{
+   seen.push(message);
+   return /choose free Move 2/.test(message)?'Overlook':desired;
+  });
+  if(peer){
+   await expect(button(peer)).toHaveCount(0);
+   await owner.evaluate(()=>{
+    window.noWitnessesNativeSource=[];
+    const send=WebSocket.prototype.send;
+    WebSocket.prototype.send=function(packet){
+     const message=JSON.parse(packet);
+     if(message.type==='TURN_COMMAND'&&message.data?.delta<0||message.type==='COMBAT_COMMAND')
+      window.noWitnessesNativeSource.push({type:message.type,delta:message.data?.delta,reason:message.data?.reason});
+     return send.apply(this,arguments);
+    };
+   });
+  }
+  await owner.locator('#attack').click();
+  if(multi){
+   await expect.poll(()=>read(owner)).toEqual({...before,actions:paidActions,foes:[['E002',20]],hostedPending:[]});
+   const source=await owner.evaluate(()=>window.noWitnessesNativeSource);
+   expect(source[0]).toMatchObject({type:'TURN_COMMAND',delta:-1,reason:'no-witnesses-attack-payment'});
+   expect(source[1]?.type).toBe('COMBAT_COMMAND');
+   await expect(button(owner)).toBeVisible();await expect(button(peer)).toHaveCount(0);
+   await button(owner).click();
+   await expect.poll(()=>read(owner)).toEqual({...before,actions:paidActions,tile:'1,0',foes:[['E002',20]],hostedPending:['1,0'],used:true});
+   await reload(room,0);
+   desired='Overlook';
+   dialogs(owner,message=>{seen.push(message);return desired;});
+   await button(owner).click();
+   await expect.poll(()=>read(owner)).toEqual({...before,actions:paidActions,tile:'2,0',foes:[['E002',20]],hostedPending:['1,0','2,0'],used:true});
+   desired='Basic Attack';
+   await button(owner).click();
+   await expect(button(owner)).toHaveCount(0);
+   await expect(button(peer)).toHaveCount(0);
+   expect(seen.at(-1)).not.toMatch(/\. Move to /);
+  }
+  const expected={actions:paidActions,tile:'2,0',foes:[['E002',16]],hostedPending:null,used:true};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await reload(room,0);
+  await expect.poll(()=>read(owner)).toEqual(expected);
+ }finally{await room.close();}
+});
