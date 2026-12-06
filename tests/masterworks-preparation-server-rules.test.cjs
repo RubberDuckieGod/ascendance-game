@@ -1261,6 +1261,30 @@ const catalogueCrafting=[
  {id:'CR128',site:['L089','High Forge'],tool:'Arcane Forge',profession:'Enchanting',tier:'IV',time:6,
   unlock:'Crafting Tier IV',materials:[['LT043',2],['LT101',1],['LT068',1],['LT055',2]],
   result:'EQ065',rarity:'Epic',gold:180,discount:0,mastery:7},
+ {id:'CR054',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'III',time:5,
+  unlock:'Defeat a Goblin Captain',defeat:'Goblin Captain',materials:[['LT039',3],['LT078',1],['LT073',2]],
+  result:'EQ088',rarity:'Rare',gold:80,discount:5,mastery:4},
+ {id:'CR094',site:['L088','Ironhaven'],tool:'Master Workbench',profession:'Leatherworking',tier:'IV',time:5,
+  unlock:'Crafting Tier IV',materials:[['LT051',2],['LT100',1],['LT078',1]],
+  result:'EQ107',rarity:'Epic',gold:120,discount:0,mastery:7,masteryProfession:'Blacksmithing'},
+ {id:'CR096',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'IV',time:6,
+  unlock:'Defeat a Goblin War Chief',defeat:'Goblin War Chief',materials:[['LT039',4],['LT078',1],['LT093',1]],
+  result:'EQ117',rarity:'Epic',gold:160,discount:5,mastery:7},
+ {id:'CR101',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'III',time:4,
+  unlock:'Crafting Tier III',materials:[['EQ078',1],['LT039',1],['LT087',2]],equipmentSlot:'Shield',
+  result:'EQ080',rarity:'Rare',gold:100,discount:5,mastery:4},
+ {id:'CR111',site:['L089','High Forge'],tool:'Arcane Forge',profession:'Enchanting',tier:'IV',time:6,
+  unlock:'Crafting Tier IV',materials:[['LT039',2],['LT102',1],['LT057',2]],
+  result:'EQ034',rarity:'Epic',gold:165,discount:0,mastery:7},
+ {id:'CR115',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'IV',time:6,
+  unlock:'Crafting Tier IV',materials:[['LT039',2],['LT087',2],['LT051',2]],
+  result:'EQ041',rarity:'Epic',gold:170,discount:5,mastery:7},
+ {id:'CR116',site:['L089','High Forge'],tool:'Arcane Forge',profession:'Enchanting',tier:'IV',time:6,
+  unlock:'Crafting Tier IV',materials:[['EQ040',1],['LT104',1],['LT066',1]],equipmentSlot:'Weapon',
+  result:'EQ042',rarity:'Epic',gold:175,discount:0,mastery:7},
+ {id:'CR119',site:['L089','High Forge'],tool:'Arcane Forge',profession:'Enchanting',tier:'IV',time:6,
+  unlock:'Crafting Tier IV',materials:[['EQ047',1],['LT062',1],['LT102',1]],equipmentSlot:'Weapon',
+  result:'EQ049',rarity:'Epic',gold:205,discount:0,mastery:7},
 ];
 
 function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,mastery=spec.mastery,disabled=false,unearned=false}={}){
@@ -1270,7 +1294,7 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
   Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:2,questStatus:{Q003:'Completed'},
    history:[completed],lastQuestOutcome:completed});
  }
- if(spec.tool==='Arcane Forge'){
+ if(['Arcane Forge','Master Workbench'].includes(spec.tool)){
   const completed={quest:'Q025',event:'WE009',day:12,outcome:'Completed'};
   game.campaign.history=unearned?[]:[completed];
   game.campaign.lastQuestOutcome=completed;
@@ -1283,13 +1307,14 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
  game.campaign.serviceAccess={[siteId]:true,L094:true};
  const masteryProfession=spec.masteryProfession??spec.profession;
  game.campaign.professionMastery3280=mastery!=null?{[masteryProfession]:mastery}:spec.tier==='III'?{[masteryProfession]:4}:{};
+ if(spec.defeat)game.campaign.defeatedEnemyNames=[spec.defeat];
  if(disabled)game.campaign.facilityChanges={[siteId]:{disabled:[spec.tool]}};
  game.gold=Math.max(game.gold,2*(spec.gold-spec.discount)+5);
  game.tiles={'0,0':{id:offsite?'L094':siteId,name:offsite?'Stonegate Pass':siteName,revealed:true,enemies:[]}};
  game.actions=1;
  Object.assign(game.lyra,{x:0,actions:1});
- const materials=spec.materials.map(([id,qty])=>item(id,qty));
- game.inventory={Aldric:structuredClone(materials),Lyra:structuredClone(materials)};
+ const materials=spec.materials.map(([id,qty])=>id.startsWith('EQ')?{key:`equipment:${id}`,kind:'equipment',id,qty}:item(id,qty));
+ game.inventory={Aldric:structuredClone(materials),Lyra:structuredClone(materials.filter(row=>row.kind==='loot'))};
  game.lootDiscard=['LT015'];
  const refinement=spec.result.startsWith('LT');
  game.lootDeck=refinement?['LT039',spec.result,'LT015']:['LT039'];
@@ -1338,7 +1363,7 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
   const price=spec.gold-spec.discount;
   const failedQuotes=[
    [trial=>{trial.campaign.downtime=false;},/Campaign Downtime/],
-   [trial=>{trial.campaign.facilityChanges={[spec.site[0]]:{disabled:[spec.tool]}};},new RegExp('Requires '+spec.tool)],
+   [trial=>{trial.campaign.facilityChanges={[spec.site[0]]:{disabled:[spec.tool]}};},new RegExp(`Requires (?:a functioning )?${spec.tool}`)],
    [trial=>{trial.inventory.Aldric[0].qty--;},/Missing/],
    [trial=>{trial.gold=price-1;},/Gold/],
   ];
@@ -1346,7 +1371,18 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
   const masteryProfession=spec.masteryProfession??spec.profession;
   if(spec.mastery)failedQuotes.push([trial=>{trial.campaign.professionMastery3280[masteryProfession]--;},
    new RegExp(`${masteryProfession} Tier ${spec.tier}`)]);
-  if(spec.tool==='Arcane Forge')failedQuotes.push([trial=>{trial.campaign.questStatus.Q025='Available';},/Requires Arcane Forge/]);
+  if(['Arcane Forge','Master Workbench'].includes(spec.tool))failedQuotes.push([
+   trial=>{trial.campaign.questStatus.Q025='Available';},new RegExp(`Requires (?:a functioning )?${spec.tool}`)]);
+  if(spec.defeat)failedQuotes.push([trial=>{trial.campaign.defeatedEnemyNames=['Goblin Raider'];},new RegExp(spec.unlock)]);
+  if(spec.equipmentSlot){
+   const equipment=spec.materials.find(([id])=>id.startsWith('EQ'))[0];
+   failedQuotes.push([trial=>{
+    trial.inventory.Aldric=trial.inventory.Aldric.filter(row=>row.id!==equipment);
+    trial.equipped.Aldric[spec.equipmentSlot]=equipment;
+   },/Missing/]);
+   failedQuotes.push([trial=>{trial.inventory.Aldric.find(row=>row.id===equipment).bound=true;},/Missing/]);
+   failedQuotes.push([trial=>{trial.equipmentDecks[spec.rarity]=[];},/available/]);
+  }
   for(const [mutate,error] of failedQuotes){
    const trial=structuredClone(before);
    mutate(trial);
@@ -1367,7 +1403,7 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
   const peer=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
   const empty=await lyra.command({...command,id:'second-hero-no-stock'});
   assert.equal(empty.type,'DOWNTIME_COMMAND_REJECTED');
-  assert.match(empty.data.reason,/already has the only printed|available/);
+  assert.match(empty.data.reason,spec.equipmentSlot?/Missing/:/already has the only printed|available/);
   assert.deepEqual((await lyra.state()).data.game,peer.data.game);
   for(const player of players)player.socket.terminate();
   await stopHost(host);
@@ -1386,7 +1422,7 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
    assert.deepEqual(after.equipped,before.equipped);
    assert.deepEqual(after.inventory.Aldric,[output]);
    assert.deepEqual(after.inventory.Lyra,before.inventory.Lyra);
-   assert.deepEqual(after.lootDiscard,[...before.lootDiscard,...spec.materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
+   assert.deepEqual(after.lootDiscard,[...before.lootDiscard,...spec.materials.filter(([id])=>id.startsWith('LT')).flatMap(([id,qty])=>Array(qty).fill(id))]);
    assert.deepEqual(after.lootDeck,before.lootDeck.filter(id=>id!==spec.result));
    assert.deepEqual(after.equipmentDecks,Object.fromEntries(Object.entries(before.equipmentDecks)
     .map(([rarity,deck])=>[rarity,deck.filter(id=>id!==spec.result)])));
