@@ -8545,3 +8545,53 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Falling Scree pays
    body:JSON.stringify({before,after,prompts},null,2)});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(
+ `${multi?'Room':'Solo'}: Dead Interpose offers a fresh choice on the ally’s second start tick before Action gain`,
+ async({browser},info)=>{
+ const hero='Mordren',victim='Aldric',room=await setup(browser,{party:[hero,victim],actor:hero,
+  heroes:{[victim]:{hp:8,maxHp:12,conditions:['Bleeding','Poisoned']}},
+  heroXp:{[hero]:200},heroLevels:{[hero]:2},turnActions:{[hero]:2},cards:{[hero]:['H014-013']},
+  deckCards:{[hero]:['H014-001','H014-002','H014-003','H014-004','H014-005','H014-006']},
+  boneServants:['0,0','0,0'],firstServantWounded:true,
+ },multi);
+ const [owner,actor=owner]=room.pages,windows=[];
+ const read=page=>page.evaluate(()=>{
+  const m=runtimeHeroState('Mordren');
+  return {mordrenActions:m.actions,aldricActions:g.actions,hp:g.hp,hand:m.hand.map(card=>card.uid),discard:m.discard.map(card=>card.uid),
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp})=>({id,hp})),retired:g.boneRetired1071||[]};
+ });
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message(),status=message.match(/would suffer 1 (Bleeding|Poisoned) damage/)?.[1];
+    if(!status)return dialog.dismiss();
+    windows.push({owner:page===owner,status});
+    if(status==='Bleeding')return dialog.dismiss();
+    const pick=message.split('\n').find(line=>line.includes('Dead Interpose')&&line.includes('2/2 Health'))?.match(/^\d+/)?.[0];
+    return pick?dialog.accept(pick):dialog.dismiss();
+   });
+  }
+  if(multi)await owner.evaluate(()=>ascRoomTurn33618.end());
+  const before=await read(owner),[wounded,healthy]=before.bones,[card]=before.hand;
+  expect([wounded.hp,healthy.hp]).toEqual([1,2]);
+  expect(before.mordrenActions).toBe(2);
+  if(multi)expect(before.aldricActions).toBe(0);
+  await claim(room,victim);
+  const after={...before,mordrenActions:1,aldricActions:3,hp:before.hp-1,
+   hand:[],discard:[card],bones:[wounded],retired:[healthy.id]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  expect(windows).toEqual([{owner:true,status:'Bleeding'},{owner:true,status:'Poisoned'}]);
+  if(multi){
+   expect(await owner.evaluate(()=>enemyAudit1074.packets.filter(packet=>packet.type==='BONE_END_STATUS_OFFER1071')
+    .map(({data})=>({victim:data.victim,status:data.status})))).toEqual([
+     {victim,status:'Bleeding'},{victim,status:'Poisoned'},
+    ]);
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>read(owner)).toEqual(after);
+  }
+  await info.attach('mordren-paid-other-hero-start-tick',{contentType:'application/json',
+   body:JSON.stringify({before,after,windows},null,2)});
+ }finally{await room.close()}
+});

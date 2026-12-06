@@ -15723,3 +15723,57 @@ for(const severity of [1,7])test(`Falling Scree severity ${severity} saves Mordr
  await restored.wait(restored.send('JOIN',{rejoinToken3321:credentials}),message=>message.type==='ROOM_STATE');
  assert.deepEqual(snapshot((await restored.canonical()).data.game),expected);
 });
+
+test('Dead Interpose authenticates an ally’s second start tick before that Hero gains Actions',async()=>{
+ const Battlefield=require('../public/battlefield-support-v1071.js'),hero='Mordren',victim='Aldric';
+ const card={id:'H014-013',uid:'status-start-interpose',name:'Dead Interpose',cost:1,speed:'Reaction'};
+ const {a:owner,b:actor,name:roomName}=await room('E001',{owner:hero,peer:victim,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,victim];g.activeHero=hero;g.levels[hero]=2;g.conditions=['Bleeding','Poisoned'];
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  assert.ok(Battlefield.place(g,'0,0'));assert.ok(Battlefield.place(g,'0,0'));
+  Battlefield.damage(g,Battlefield.pieces(g)[0].id,1);
+ }});
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const snapshot=game=>({actions:S.body(game,hero).actions,targetActions:game.actions,hp:game.hp,
+  hand:S.body(game,hero).hand,discard:S.body(game,hero).discard,bones:Battlefield.pieces(game),
+  retired:game.boneRetired1071||[]});
+ const before=snapshot((await actor.canonical()).data.game),[wounded,chosen]=before.bones;
+ assert.equal(before.targetActions,0);
+ const command={id:'BONE-START-TWO-TICKS',op:'CLAIM_TURN',hero:victim,round:1};
+ const startAccept=owner.messages.length;actor.send('TURN_COMMAND',command);
+ const first=(await owner.wait(startAccept,m=>m.type==='BONE_END_STATUS_OFFER1071')).data;
+ assert.equal(first.status,'Bleeding');assert.equal(first.victim,victim);
+ const answer=async (data,optionId)=>{
+  const actorAt=actor.messages.length,ownerAt=owner.send('BONE_END_STATUS_CHOICE1071',{id:data.id,optionId});
+  const replied=await owner.wait(ownerAt,m=>m.data?.id===data.id&&/ACK1071|REJECTED1071/.test(m.type));
+  assert.equal(replied.type,'BONE_END_STATUS_CHOICE_ACK1071',replied.data.reason);
+  assert.deepEqual((await actor.wait(actorAt,m=>m.type==='BONE_END_STATUS_RESUME1071')).data.command,command);
+ };
+ await answer(first,'decline');
+ const at=owner.messages.length;actor.send('TURN_COMMAND',command);
+ const second=(await owner.wait(at,m=>m.type==='BONE_END_STATUS_OFFER1071')).data;
+ assert.equal(second.status,'Poisoned');assert.notEqual(second.id,first.id);
+ assert.deepEqual(snapshot((await actor.canonical()).data.game),before);
+ await answer(second,second.options.find(option=>option.label.includes('2/2 Health')).id);
+ const file=path.join(dir,roomName+'.json');fs.mkdirSync(file+'.tmp');
+ const finish=()=>actor.wait(actor.send('TURN_COMMAND',command),m=>
+  m.data?.id===command.id&&['TURN_COMMAND_ACK','TURN_COMMAND_REJECTED'].includes(m.type));
+ try{
+  const failure=await finish();
+  assert.equal(failure.type,'TURN_COMMAND_REJECTED');
+  assert.match(failure.data.reason,/Bone Servant Reaction could not be saved/);
+  assert.deepEqual(snapshot((await actor.canonical()).data.game),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal((await finish()).type,'TURN_COMMAND_ACK');
+ const after={actions:before.actions-1,targetActions:3,hp:before.hp-1,hand:[],discard:[card],bones:[wounded],retired:[chosen.id]};
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(snapshot(saved),after);
+ assert.equal((await finish()).data.duplicate,true);
+ const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(owner.ws,'close');owner.ws.terminate();await ended;
+ const restored=await connect(roomName,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(snapshot((await restored.canonical()).data.game),after);
+});

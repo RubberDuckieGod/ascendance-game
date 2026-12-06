@@ -5,35 +5,51 @@ const Battlefield=require('../public/battlefield-support-v1071.js');
 const Status=require('../public/status-rules-33627.js');
 
 const field='boneEndStatusOffer1071',hero='Mordren';
+const startStatuses=['Bleeding','Poisoned','Burning'];
 
-function ending(game,turn,victim,token){
+function choicesFrom(answers,options){
+ const answer=answers.findLast(row=>row.status===options.status&&row.damage===options.damage);
+ if(!answer)return undefined;
+ const {selected}=answer;
+ return selected?options.choices.find(choice=>choice.cardUid===selected.cardUid&&choice.pieceId===selected.pieceId)?.id:null;
+}
+function opportunity(game,turn,victim,token,side='end',answers=[]){
  const unit=Status.body(game,victim);
- if(turn.turnHero!==victim||!turn.started?.[victim]||turn.passed?.[victim]||
-    !Status.has(unit,'Burning')||!Battlefield.boneProtectionChoices(game,victim,1).length)return null;
+ if(!unit||turn.passed?.[victim])return null;
+ if(side==='start'){
+  if(victim===hero||turn.started?.[victim]||turn.turnHero||!startStatuses.some(status=>Status.has(unit,status)))return null;
+ }else if(turn.turnHero!==victim||!turn.started?.[victim]||!Status.has(unit,'Burning'))return null;
+ if(!Battlefield.boneProtectionChoices(game,victim,1).length)return null;
  const trial=structuredClone(game);
- let opportunity;
- const probe=Battlefield.boneStatusReaction(trial,victim,({status,damage,choices})=>{
+ let pending;
+ const probe=Battlefield.boneStatusReaction(trial,victim,options=>{
+  const prior=choicesFrom(answers,options);
+  if(prior!==undefined)return prior;
   const scope=[String(game.campaign?.instanceId32537||''),String(game.campaign?.currentQuest||''),String(game.campaign?.questAttempt||''),
    Number(game.round),Number(turn.activationSeq||0),Number(turn.startSeqByHero?.[victim]||0),token,Number(unit.hp),Number(Status.body(game,hero).actions)];
-  opportunity={scope,victim,status,damage,choices};
+  pending??={scope,...options};
+  return null;
  });
- Status.heroEnd(trial,victim,{token,beforeStatusDamage:probe.beforeStatusDamage});
- return opportunity||null;
+ const opts={token,beforeStatusDamage:probe.beforeStatusDamage};
+ if(side==='start')Status.heroStart(trial,victim,opts);
+ else Status.heroEnd(trial,victim,opts);
+ return pending||null;
 }
 
 function current(game,turn,token){
  const offer=game?.[field];
- if(!offer||!turn||!isDeepStrictEqual(offer.opportunity,ending(game,turn,offer.opportunity.victim,token)))return null;
+ if(!offer||!turn||!isDeepStrictEqual(offer.opportunity,opportunity(game,turn,offer.opportunity.victim,token,offer.side,offer.answers)))return null;
  return offer;
 }
 
-function resolution(game,offer){
- const {opportunity:{victim,status:source,damage:incoming,choices},chosen}=offer;
+function approved(offer){
+ const {opportunity:{status,damage,choices},chosen}=offer;
  const selected=choices.find(choice=>choice.id===chosen);
- return Battlefield.boneStatusReaction(game,victim,({status,damage,choices:fresh})=>{
-  if(!selected||status!==source||damage!==incoming)return null;
-  return fresh.find(choice=>choice.cardUid===selected.cardUid&&choice.pieceId===selected.pieceId)?.id;
- });
+ return [...(offer.answers||[]),{status,damage,selected:selected||null}];
+}
+function resolution(game,offer){
+ const {opportunity:{victim}}=offer,answers=approved(offer);
+ return Battlefield.boneStatusReaction(game,victim,options=>choicesFrom(answers,options));
 }
 
 function preserve(before,next,{freshAttempt=false}={}){
@@ -41,4 +57,4 @@ function preserve(before,next,{freshAttempt=false}={}){
  else delete next[field];
 }
 
-module.exports={field,hero,ending,current,resolution,preserve};
+module.exports={field,hero,opportunity,current,approved,resolution,preserve};

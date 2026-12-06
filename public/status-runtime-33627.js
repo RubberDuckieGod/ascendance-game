@@ -78,14 +78,14 @@ function applyRoomMetadata(message){
 function scope(){const gg=G();return `${gg?.campaign?.instanceId32537||''}:${gg?.campaign?.currentQuest||''}:${gg?.campaign?.day||0}:${gg?.round||1}`}
 function logEvents(label,out){for(const event of out?.events||[]){if(event.kind==='damage')log(`${label} suffers ${event.amount} ${event.status} damage.`);else if(event.kind==='heal')log(`${label} recovers ${event.amount} Health from ${event.status}.`);else if(event.kind==='remove')log(`${event.status} ends on ${label}.`)}}
 function ledger(){const gg=G();if(!gg)return null;const value=gg.statusHeroes33627??={};if(value.scope!==scope()){value.scope=scope();value.started={};value.ended={};value.tokens={};value.serial={};delete value.selected}return value}
-function askBoneEndStatusChoice({victim,status,damage,options}){
+function askBoneStatusChoice({victim,status,damage,options}){
  const menu=options.map(({label},index)=>`${index+1}. ${label}`).join('\n');
  const answer=prompt(`${heroDisplayName(victim)} would suffer ${damage} ${status} damage. Spend 1 saved Action and remove a Bone Servant?\n\n${menu}\nCancel to decline.`);
  return options[Number(answer)-1]?.id??'decline';
 }
-function boneEndStatusChoice(game,victim){
+function boneStatusChoice(game,victim){
  return window.ascBattlefieldSupport1071?.boneStatusReaction(game,victim,({status,damage,choices})=>
-  askBoneEndStatusChoice({victim,status,damage,options:choices}));
+  askBoneStatusChoice({victim,status,damage,options:choices}));
 }
 function heroStart(h,{extra=false}={}){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!gg||!state||!b||online())return null;
@@ -109,7 +109,10 @@ function heroStart(h,{extra=false}={}){
   b.actions=saved;
   return protectedFromDefeat;
  }:undefined;
- const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),log,beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
+ // Before the new Action grant, Mordren can spend a retained Action to protect an ally.
+ const boneReaction=h!=='Mordren'?boneStatusChoice(gg,h):null;
+ const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),log,beforeStatusDefeat,
+  beforeStatusDamage:boneReaction?.beforeStatusDamage,onDefeat:()=>handleHeroZero(h)});
  out.actions=Math.max(0,out.actions-spent);b.actions=out.actions;logEvents(heroDisplayName(h),out);
  if(!out.alive||out.stunned){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
  return out;
@@ -119,7 +122,7 @@ function heroEnd(h){
  state.ended[h]=true;
  const token=state.tokens[h];
  const beforeStatusDefeat=h==='Garruk'?(status,loss)=>window.ascTooAngryToFall1061?.soloChoice(gg,status,token+':end:'+status)?.(loss):undefined;
- const boneReaction=boneEndStatusChoice(gg,h);
+ const boneReaction=boneStatusChoice(gg,h);
  const out=R.heroEnd(gg,h,{token,log,beforeStatusDefeat,
   beforeStatusDamage:boneReaction?.beforeStatusDamage,onDefeat:()=>handleHeroZero(h)});
  window.ascMechanicsRules33621?.expireDeathPatience?.(gg,h);
@@ -187,7 +190,7 @@ function install(){
     if(!offer?.id||!Array.isArray(offer.options)||!offer.options.length)return;
     queueMicrotask(()=>{
      if(!boneAnswers.has(offer.id)){
-      boneAnswers.set(offer.id,askBoneEndStatusChoice(offer));
+      boneAnswers.set(offer.id,askBoneStatusChoice(offer));
       while(boneAnswers.size>16)boneAnswers.delete(boneAnswers.keys().next().value);
      }
      mpSend('BONE_END_STATUS_CHOICE1071',{id:offer.id,optionId:boneAnswers.get(offer.id)});
