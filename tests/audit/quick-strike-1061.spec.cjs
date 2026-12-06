@@ -313,7 +313,9 @@ test('EQ042 native room Shadowfang preserves a last-Action hit and settles two n
   for(const page of pages)await expect.poll(()=>fadeState(page)).toMatchObject({x:2,actions:0,offer:null});
   const moves=frames.filter(frame=>frame.index===0&&frame.direction==='framesent'&&frame.data.op==='SHADOWFANG_FADE_AWAY_1061');
   expect(moves.map(frame=>[frame.data.step,frame.data.tileKey])).toEqual([[0,'1,0'],[1,'2,0']]);
-  for(const move of moves)expect(frames.some(frame=>frame.type==='MECHANICS_COMMAND_ACK'&&frame.data.id===move.data.id)).toBe(true);
+  for(const move of moves){
+   await expect.poll(()=>frames.some(frame=>frame.type==='MECHANICS_COMMAND_ACK'&&frame.data.id===move.data.id)).toBe(true);
+  }
   await owner.evaluate(packet=>mpSend('MECHANICS_COMMAND',packet),moves[1].data);
   await expect.poll(()=>frames.filter(frame=>/^MECHANICS_COMMAND_(ACK|REJECTED)$/.test(frame.type)&&frame.data.id===moves[1].data.id).length).toBe(2);
   expect((await fadeState(peer)).x).toBe(2);
