@@ -276,7 +276,7 @@ for (const [id, condition] of [['LT004', 'Bleeding'], ['LT013', 'Bleeding'], ['L
    if(id==='LT014'){
     await actor.locator('#inventoryBtn').click();
     await actor.locator('#invTabInventory').click();
-    const item=actor.locator('#inventoryList .invCard').filter({hasText:'Purifying Herbs'});
+    const item=actor.locator('#materialsList .invCard').filter({hasText:'Purifying Herbs'});
     await item.getByRole('button',{name:'Use',exact:true}).click();
     const picker=await cleansePicker(actor,id);
     await expect(picker.getByRole('button',{name:'Poisoned',exact:true})).toBeVisible();
