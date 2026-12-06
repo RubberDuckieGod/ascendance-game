@@ -931,14 +931,18 @@ test('Masterworks room Salvaging transfers an exact Stash copy, synchronizes and
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
-test('A carried weapon can be salvaged after a real Unequip and a peer inventory change',async({browser})=>{
+for(const {weapon,name,material,materialName,rarity} of [
+ {weapon:'EQ003',name:'Iron Longsword',material:'LT031',materialName:'Iron Ore',rarity:'Common'},
+ {weapon:'EQ074',name:'Wand of Time',material:'LT067',materialName:'Aether Bloom',rarity:'Epic'},
+])test(weapon==='EQ074'?'EQ074 Wand of Time salvages the unequipped physical copy for one Aether Bloom':
+ 'A carried weapon can be salvaged after a real Unequip and a peer inventory change',async({browser})=>{
  test.slow();
  const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const room=`MWSALVAGEWEAPON${Date.now()}`,file=path.join(server.dir,room+'.json');
  try{
   const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
   await Promise.all([load(owner,server),load(peer,server)]);
-  const saved=await owner.evaluate(()=>{
+  const saved=await owner.evaluate(({weapon,material,rarity})=>{
    init('Q001',['Aldric','Lyra']);
    g.campaign.instanceId32537='salvage-restored-room';
    if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Could not activate fixture.');
@@ -947,19 +951,25 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
    g.campaign.questStatus.Q001='Completed';
    g.tiles['0,0'].enemies=[];
    g.inventory.Aldric=[{key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'}];
-   g.equipped.Aldric={Weapon:'EQ003',Accessory:[]};g.equipped.Lyra={Weapon:'EQ037',Accessory:[]};
-   g.lootDeck=['LT031'];g.lootDiscard=[];
-   g.equipmentDecks.Common=g.equipmentDecks.Common.filter(id=>id!=='EQ003');
+   g.equipped.Aldric={Weapon:null,Accessory:[]};g.equipped.Lyra={Weapon:'EQ037',Accessory:[]};
+   g.lootDeck=[material];g.lootDiscard=[];
+   const stock=g.equipmentDecks[rarity],index=stock.indexOf(weapon);
+   if(index<0&&weapon!=='EQ003')throw Error(`Missing the stocked ${weapon} copy.`);
+   if(index>=0)stock.splice(index,1);
+   g.equipmentDecks[rarity]=stock.filter(id=>id!==weapon);
+   addInventoryItem('Aldric',weapon,'equipment',1);equipInventoryItem('Aldric',`equipment:${weapon}`);
+   if(g.equipped.Aldric.Weapon!==weapon)throw Error(`Failed to equip ${weapon}.`);
    lobbyClose();render();
    const save=serializableGameState();
    save.adventureStarted32723=true;save.game.adventureStarted32723=true;
    return save;
-  });
+  },{weapon,material,rarity});
   fs.writeFileSync(file,JSON.stringify({room,state:saved}));
   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
   await Promise.all([openActivities(owner),openActivities(peer)]);
   const card=activityCard(owner,'Aldric'),picker=card.getByLabel('Item to salvage');
   await expect(card).toContainText('Unequip eligible gear first.');
+  await expect(picker.getByRole('option',{name:new RegExp(name)})).toHaveCount(0);
   const unequip=async page=>{
    await page.locator('#invTabInventory').click();
    await page.locator('#equippedList .invCard').filter({hasText:/^Weapon:/}).getByRole('button',{name:'Unequip',exact:true}).click();
@@ -967,8 +977,8 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
   await unequip(owner);
   await owner.locator('#invTabDowntime').click();
   await expect.poll(()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game.equipped.Aldric.Weapon).toBeNull();
-  const search=card.getByRole('searchbox',{name:'Find salvage item'}),label='Iron Longsword · Inventory → 1 × Iron Ore';
-  await search.fill('EQ003');
+  const search=card.getByRole('searchbox',{name:'Find salvage item'}),label=`${name} · Inventory → 1 × ${materialName}`;
+  await search.fill(weapon);
   await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
   await picker.selectOption({label});
   const oldSequence=JSON.parse(await picker.inputValue()).at(-1);
@@ -981,21 +991,23 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
   await owner.waitForFunction(()=>window.ascDowntime33622&&window.ascMasterworksResearch1061);
   await join(owner,room,'Aldric');
   await openActivities(owner);
-  await expect(search).toHaveValue('EQ003');
+  await expect(search).toHaveValue(weapon);
   await expect(picker.locator('option:checked')).toHaveText(label);
   await card.getByRole('button',{name:'Salvage item',exact:true}).click();
   await expect(card).toContainText('Preparation completed: Salvaging.');
 
   const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(persisted.inventory.Aldric).toEqual([
-   {key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'},{key:'loot:LT031',kind:'loot',id:'LT031',qty:1},
+   {key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'},{key:`loot:${material}`,kind:'loot',id:material,qty:1},
   ]);
   expect(persisted.equipped.Aldric.Weapon).toBeNull();
   expect(persisted.equipped.Lyra.Weapon).toBeNull();
-  expect(persisted.equipmentDecks.Common.at(-1)).toBe('EQ003');
+  expect(persisted.equipmentDecks[rarity].at(-1)).toBe(weapon);
   expect(persisted.lootDeck).toEqual([]);
   expect(persisted.gold).toBe(saved.game.gold);
   expect(persisted.campaign.masterworksPreparation1061.receipts).toHaveLength(1);
+  expect(persisted.campaign.masterworksPreparation1061.receipts[0]).toMatchObject({hero:'Aldric',activity:'DT09',
+   details:{source:'inventory',itemId:weapon,materialId:material,quantity:1}});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
