@@ -1384,9 +1384,34 @@ async function earnMountainEmber(page,crystalCraft=false){
  expect(before).toMatchObject({emberStock:1,crystalStock:1,crownStock:crystalCraft?1:0,status:'Available',choice:null,items:['LT170'],gold:400,awards:[],
   inventory:{Rowan:{...materials,LT155:0,LT159:0,EQ020:0,EQ109:0}}});
  await expect(option).toHaveCount(0);
+ const attack=await page.evaluate(()=>mpMode==='remote'&&mpRoom?{at:questPackets.length,
+  target:Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E068')?.roomEnemyId3301}:null);
  await page.locator('#attack').click();
- await expect(option).toBeEnabled({timeout:12000});
- await option.click();
+ if(attack){
+  expect(attack.target).toBeTruthy();
+  await page.waitForFunction(({at,target})=>questPackets.slice(at).some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&
+   packet.data.applied?.some(hit=>hit.enemyId===target&&hit.hpAfter===0)),attack,{timeout:12000});
+ }
+ for(let attempt=0;attempt<2;attempt++){
+  await expect(option).toBeEnabled({timeout:12000});
+  const at=await page.evaluate(()=>questPackets.length);
+  await option.click();
+  if(!attack)break;
+  const receipt=await page.waitForFunction(at=>questPackets.slice(at).find(packet=>
+   ['Q036_MOUNTAIN_HEART_CHOICE_ACK','Q036_MOUNTAIN_HEART_CHOICE_REJECTED'].includes(packet.type)),at);
+  const packet=await receipt.jsonValue();
+  if(packet.type==='Q036_MOUNTAIN_HEART_CHOICE_ACK')break;
+  if(attempt||!/^(The room changed\.|Finish the current action and outstanding prompts)/.test(packet.data.reason||''))
+   throw new Error(packet.data.reason||'The room rejected Harmonize.');
+  // The stale click was rejected. Continue only after the game's own refresh returns
+  // the current room and turn state, then explicitly choose the named option again.
+  await page.waitForFunction(at=>{
+   const received=questPackets.slice(at);
+   const rejection=received.findIndex(packet=>packet.type==='Q036_MOUNTAIN_HEART_CHOICE_REJECTED');
+   const refreshed=received.slice(rejection+1);
+   return refreshed.some(packet=>packet.type==='ROOM_STATE')&&refreshed.some(packet=>packet.type==='TURN_STATE');
+  },at);
+ }
  await expect.poll(()=>page.evaluate(()=>g.campaign.c3MountainHeartChoice)).toBe('Harmonize').catch(async error=>{
   const replies=await page.evaluate(()=>questPackets.filter(packet=>packet.type.startsWith('Q036_MOUNTAIN_HEART_CHOICE'))
    .map(packet=>({type:packet.type,reason:packet.data?.reason})));
