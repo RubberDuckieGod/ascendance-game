@@ -4788,8 +4788,9 @@ async function endTurn(){
      return dealt;
     };
     const defense=window.ascEnemyRuntime1074?.scriptedAldricDefense1061;
-    if(defense&&!(mpMode==='remote'&&mpRoom)){
-     await defense(en,die,dmg,{armor,attack:atk,armorWithBonus,applyDamage});
+    const legacySpiderling=window.ascKnightsLongsword1061?.legacyEnemy(en)===true;
+    if(defense&&(!(mpMode==='remote'&&mpRoom)||legacySpiderling)){
+     await defense(en,die,dmg,{armor,attack:atk,armorWithBonus,applyDamage,legacySpiderling});
     }else{
      const reaction=await reactionWindow(en,die,dmg),effectiveArmor=reaction?armorWithBonus(reaction.bonus):armor;
      const dealt=applyDamage(reaction?Math.max(1,die+atk-effectiveArmor):dmg,effectiveArmor);

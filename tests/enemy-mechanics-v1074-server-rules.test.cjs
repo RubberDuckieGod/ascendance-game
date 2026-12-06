@@ -13220,6 +13220,82 @@ test('EQ005 redirects a room Spiderling Attack after one authenticated legacy mo
  assert.deepEqual(Sword.uses(final),[receipt]);
 });
 
+test('H001-010 room Spiderling Brace belongs to Aldric and commits the same paid card and attacker',async()=>{
+ const Sword=require('../public/knights-longsword-1061.js');
+ const card={id:'H001-010',uid:'hosted-spiderling-brace',name:'Brace',cost:2,speed:'Reaction'};
+ const {a:worker,b:owner,name}=await room('E023',{setup(g,mother){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.tiles['0,0'].enemies=[];g.tiles['2,0'].enemies=[mother];g.lyra.x=2;
+  g.heroHand=[card];g.conditions=['Vulnerable','Cracked Armor'];
+  W.activationStart(g,mother);
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game;
+ const source=W.all(game).find(row=>row.key==='1,0'&&Sword.legacyEnemy(row.en));
+ assert.ok(source);assert.equal(source.en.hp,2);
+ const sourceUid=source.en.roomEnemyId3301,hitId=Sword.legacyHitId(game,source.en);
+ const legacy={hitId,heroKey:'0,0',enemyKey:'0,0',route:['1,0','0,0']};
+ const result=id=>m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type);
+ const request=(id,fields,client=worker)=>client.send('ENEMY_CHOICE_REQUEST1074',{
+  id,phaseTxnId:job.phaseTxnId,sourceUid,sourceHash1074:C.source.sha256,cardUid:card.uid,...fields});
+ const ask=(id,fields)=>worker.wait(request(id,fields),result(id));
+ const offer=(id,fields)=>{
+  const fromOwner=owner.messages.length,fromWorker=request(id,fields);
+  return Promise.race([owner.wait(fromOwner,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id),worker.wait(fromWorker,result(id))]);
+ };
+ const choose=async(id,optionId)=>{
+  const response={id,optionId},forged=await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),result(id));
+  assert.equal(forged.type,'ENEMY_CHOICE_REJECTED1074');
+  const before=worker.messages.length;
+  owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+  const accepted=await worker.wait(before,result(id));
+  assert.equal(accepted.data.answeredBy,'Aldric');
+  return accepted.data;
+ };
+ const play={braceStage:'play',generalActions:3,damage:6,legacyBrace1061:legacy};
+ assert.equal((await ask('SPIDERLING-WRONG-ORIGIN',{...play,legacyBrace1061:{...legacy,route:['2,0','0,0']}})).data.optionId,'decline');
+ assert.equal((await ask('SPIDERLING-ONE-ACTION',{...play,generalActions:1})).data.optionId,'decline');
+ const defense=await offer('SPIDERLING-BRACE-PLAY',play);
+ assert.equal(defense.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(defense.data));
+ assert.equal(defense.data.responderRole,'Aldric');assert.equal(defense.data.fallback,false);
+ assert.ok(defense.data.options.some(option=>option.id==='brace'&&option.label==='Use Brace — 2 Actions'));
+ assert.equal((await choose('SPIDERLING-BRACE-PLAY','brace')).optionId,'brace');
+ const counter=await offer('SPIDERLING-BRACE-COUNTER',{braceStage:'counter',hit:{hitId,heroKey:'0,0',enemyKey:'0,0',
+  heroHpBefore:12,heroHpAfter:9,attackResolved:true}});
+ assert.equal(counter.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(counter.data));
+ assert.equal(counter.data.responderRole,'Aldric');
+ assert.deepEqual(counter.data.options.map(option=>option.id),['counter','decline']);
+ assert.equal((await choose('SPIDERLING-BRACE-COUNTER','counter')).optionId,'counter');
+ const strike={enemyId:sourceUid,hitId,enemyHpBefore:2,enemyHpAfter:1};
+ assert.equal((await ask('SPIDERLING-OTHER-ATTACKER',{braceStage:'settle',strike:{...strike,enemyId:'wrong-spider'}})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await ask('SPIDERLING-BRACE-SETTLE',{braceStage:'settle',strike})).data.legacyBrace1061.afterHp,1);
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ source.t.enemies=source.t.enemies.filter(enemy=>enemy!==source.en);game.tiles['0,0'].enemies.push(source.en);
+ Object.assign(game,{round:2,phase:'Hero Phase',hp:9,actions:1});
+ assert.match((await commit()).data.reason,/played Brace must enter his discard/);
+ Object.assign(game,{heroHand:[],heroDiscard:[card]});
+ assert.match((await commit()).data.reason,/include the approved Brace damage/);
+ source.en.hp=1;game.actions=2;
+ assert.match((await commit()).data.reason,/two saved general Actions/);
+ game.actions=1;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ const before=(await owner.canonical()).data.game;
+ assert.equal(before.hp,12);assert.deepEqual(before.heroHand,[card]);assert.equal(W.find(before,sourceUid).en.hp,2);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const resumed=await connect(name,'Aldric');await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const after=(await resumed.canonical()).data.game;
+ assert.equal(after.hp,9);assert.deepEqual(after.heroDiscard,[card]);assert.equal(after.heroHand.length,0);
+ assert.equal(W.find(after,sourceUid).key,'0,0');assert.equal(W.find(after,sourceUid).en.hp,1);
+});
+
 for(const [quest,event,location,label,bossId,bossLabel,op,objectiveField,tileKey] of [
  ['Q051','WE017','L176','Bell Lock','E097','Bell-Keeper','Q051_FINAL_BELL_LOCK_1074','lockId','0,0'],
  ['Q063','WE021','L215','Solar Seal','E115','Cinder Seer','Q063_FINAL_SOLAR_SEAL_1074','sealId','1,0'],

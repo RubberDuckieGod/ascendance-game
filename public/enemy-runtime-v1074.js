@@ -2333,7 +2333,7 @@ async function aldricDefense(en,die,damage,calculation){
  const shield=generalActions>=1?held('H001-007'):null;
  const defense={...calculation,shieldCard:shield??null,braceCard:brace??null,deferRaiseShield:true,deferBrace:true};
  if(!brace&&!shield){
-  if(calculation.shieldOnly)return null;
+  if(calculation.shieldOnly||calculation.legacySpiderling&&boundObjectiveRoom())return null;
   return reactionWindow(en,die,damage,defense);
  }
  if(!boundObjectiveRoom()){
@@ -2349,14 +2349,18 @@ async function aldricDefense(en,die,damage,calculation){
  const order=enemyAttack?.meta.riposteOrder1061,commander=order?.game===game?order.source:null;
  const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
  const sourceRoute=enemyEntryRoutes1074.get(en);
+ const legacy=calculation.legacySpiderling?{
+  hitId:window.ascKnightsLongsword1061.legacyHitId(game,en),heroKey:W.key(S.position(game,'Aldric')),enemyKey:W.find(game,en,false)?.key,
+  ...(sourceRoute?.token===equipmentPhaseId()?{route:sourceRoute.keys}:{})}:null;
  const attack=shield&&turn?.game===game&&(!commander||turn.id===order.activationToken)?{
   hitId:enemyHitId1061(en,turn),heroKey:W.key(S.position(game,'Aldric')),enemyKey:W.find(game,en)?.key,
   ...(commander?{command:order.proof}:sourceRoute?.token===equipmentPhaseId()?{route:sourceRoute.keys}:{})}:null;
  const answer=await roomBraceChoice(en,'play',{cardUid:brace?.uid,shieldUid:shield?.uid,generalActions,damage,
-  ...(attack?{attack}:{}),...(hit?{immediate:hit}:{})});
+  ...(attack?{attack}:{}),...(hit?{immediate:hit}:{}),...(legacy?{legacyBrace1061:legacy}:{})});
  if(!['brace','raise-shield'].includes(answer.optionId))return null;
  const pick=answer.optionId==='brace'?{card:brace,name:'Brace',cost:2,bonus:3,room:true}:{card:shield,name:'Raise Shield',cost:1,bonus:2};
  if(hit)pick.hitId=hit.hitId;
+ if(legacy)pick.legacyHitId=legacy.hitId;
  game.actions-=pick.cost;
  game.reactionsUsed=num(game.reactionsUsed)+1;
  pick.discardAfterAttack=true;
@@ -2370,9 +2374,9 @@ function finishAldricDefense1061(pick){
  discardHeroCard(pick.card);
  log(`REACTION: Aldric discards ${pick.name} after it resolves.`);
 }
-async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage,armorWithBonus=bonus=>armor+bonus}){
+async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage,armorWithBonus=bonus=>armor+bonus,legacySpiderling=false}){
  const game=G();
- const reaction=await aldricDefense(en,die,damage,{armor,attack});
+ const reaction=await aldricDefense(en,die,damage,{armor,attack,legacySpiderling});
  try{
   if(G()!==game)return null;
   const effectiveArmor=reaction?armorWithBonus(num(reaction.bonus)):armor,before=heroCurrentHp('Aldric');
@@ -2534,13 +2538,24 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  }
  const heroKey=W.key(S.position(game,'Aldric'));
  const cardUid=reaction.card.uid;
- const recklessHitId=!immediateWorker&&W.recklessAssaultReady(game,'Aldric')?enemyHitId1061(en):null;
- const hitId=reaction.hitId||(ballista?enemyHitId1061(en):null),route=ballista&&enemyEntryRoutes1074.get(en);
+ const legacyHitId=reaction.legacyHitId;
+ const recklessHitId=!legacyHitId&&!immediateWorker&&W.recklessAssaultReady(game,'Aldric')?enemyHitId1061(en):null;
+ const hitId=legacyHitId||reaction.hitId||(ballista?enemyHitId1061(en):null),route=!legacyHitId&&ballista&&enemyEntryRoutes1074.get(en);
  const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,
-  ...(['EQ054','EQ058'].includes(game.equipped?.Aldric?.Weapon)?{heroConditions:copy(game.conditions||[])}:{}),
+  ...(legacyHitId||['EQ054','EQ058'].includes(game.equipped?.Aldric?.Weapon)?{heroConditions:copy(game.conditions||[])}:{}),
   ...(recklessHitId?{recklessHitId}:{}),...(hitId?{hitId,attackResolved:true}:{}),
   ...(route&&route.token===equipmentPhaseId()?{route:route.keys}:{})}});
  if(!['counter','reckless-counter'].includes(answer.optionId)||G()!==game||en.hp<=0)return;
+ if(legacyHitId){
+  const enemyId=en.roomEnemyId3301,enemyHpBefore=en.hp;
+  aldricCardAttack(en,'Brace counterattack');
+  const enemyHpAfter=en.hp,strike={enemyId,hitId:legacyHitId,enemyHpBefore,enemyHpAfter};
+  const result=await roomBraceChoice(en,'settle',{cardUid,strike});
+  if(result.legacyBrace1061?.targetId!==enemyId||result.legacyBrace1061.afterHp!==enemyHpAfter)
+   throw Error('Brace must settle the approved Spiderling Attack.');
+  log('Brace: Aldric immediately makes a basic Attack against the attacker.');
+  return;
+ }
  if(ballista){
   const exchange=fireBraceArcaneBallista1061(game,en,reaction.card,ballista);
   const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange?.receipt});
