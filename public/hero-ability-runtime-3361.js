@@ -66,14 +66,20 @@ async function triggerTrailblazer(scope=trailblazerScope(G()),placement=null){
     const [first,second,...rest]=deck;
     let ordered=deck,detail;
     if(L<3){
-      const keep=await picker.confirm({title:name,message:`Top Location: ${cardLabel(first)}`,
-        acceptLabel:'Leave on top',declineLabel:'Place on bottom',signal});
-      if(!keep&&second)ordered=[second,...rest,first];
-      detail=`Rowan inspects ${first.name} and ${!keep&&second?'places it on the bottom':'leaves it on top'} of the Exploration Deck.`;
+      const choice=await picker.choose({title:name,message:`Top Location: ${cardLabel(first)}`,options:[
+        {id:'top',label:'Leave on top'},
+        ...(second?[{id:'bottom',label:'Place on bottom'}]:[]),
+      ],cancelLabel:null,signal});
+      if(!choice)return false;
+      if(choice==='bottom')ordered=[second,...rest,first];
+      detail=`Rowan inspects ${first.name} and ${choice==='bottom'?'places it on the bottom':'leaves it on top'} of the Exploration Deck.`;
     }else if(second){
-      const keepSecond=await picker.confirm({title:name,message:`Top Locations:\n${cardLabel(first)}\n${cardLabel(second)}`,
-        acceptLabel:`Keep ${second.name} on top`,declineLabel:`Keep ${first.name} on top`,signal});
-      const [top,bottom]=keepSecond?[second,first]:[first,second];
+      const choice=await picker.choose({title:name,message:`Top Locations:\n${cardLabel(first)}\n${cardLabel(second)}`,options:[
+        {id:'first',label:`Keep ${first.name} on top`},
+        {id:'second',label:`Keep ${second.name} on top`},
+      ],cancelLabel:null,signal});
+      if(!choice)return false;
+      const [top,bottom]=choice==='second'?[second,first]:[first,second];
       ordered=[top,...rest,bottom];
       detail=`Rowan leaves ${top.name} on top and places ${bottom.name} on the bottom of the Exploration Deck.`;
     }else detail=`Rowan inspects ${first.name}; it is the only Location remaining and stays on top.`;

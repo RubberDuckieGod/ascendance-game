@@ -103,6 +103,9 @@ for(const [mode,inspect] of [['offline solo',false],['online two clients',true]]
    await expect(peer.getByRole('dialog',{name:'Trailblazer',exact:true})).toHaveCount(0);
    await trail.getByRole('button',{name:'Inspect top Location',exact:true}).click();
    await expect(trail).toContainText(`Top Location: ${placedPool[0]}`);
+   await owner.keyboard.press('Escape');
+   await expect(trail.getByRole('button',{name:'Leave on top',exact:true})).toBeVisible();
+   expect((await canonical(owner)).pool.map(tile=>tile.id)).toEqual(placedPool);
    await trail.getByRole('button',{name:'Place on bottom',exact:true}).click();
    const reordered=[...placedPool.slice(1),placedPool[0]];
    await expect.poll(()=>owner.evaluate(state)).toMatchObject({actions:expected.actions,pool:reordered});
