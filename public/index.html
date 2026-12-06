@@ -13063,12 +13063,15 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    return;
   }
   const watchtower=q003WatchtowerEntry();
-  if(!q.beaconLit&&watchtower){
+  const canPlace=window.ascLocationQuestRules33627?.q003WatchtowerEnemyAvailable;
+  if(!q.beaconLit&&watchtower&&canPlace?.(g,'E004')){
    q.reinforcementCount=(q.reinforcementCount||0)+1;
    const {x,y,t}=watchtower,tileKey=key(x,y);
    placeQuestEnemy1061(t,tileKey,enemy('Scout'));
    const wave=q.reinforcementCount;
-   const extra=wave===1||wave===3?'Raider':wave===2?'Archer':null;
+   let extra=null;
+   if((wave===1||wave===3)&&canPlace(g,'E001'))extra='Raider';
+   else if(wave===2&&canPlace(g,'E002'))extra='Archer';
    if(extra)placeQuestEnemy1061(t,tileKey,enemy(extra));
    log(`Q003 WATCHTOWER REINFORCEMENTS ${wave}: spawn 1 Goblin Scout${extra?' + 1 Goblin '+extra:''} at Fallen Watchtower.`);
   }
