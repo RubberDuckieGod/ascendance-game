@@ -3270,11 +3270,32 @@ test('Quest transition: Q055 solo advances completed Cathedral Below, plays the 
   await page.locator('#pass32521').click();
   await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',round);
  };
- const moveTo=async tileKey=>{
-  await page.locator(`#board .tile[data-key="${tileKey}"] .tname`).click();
-  await page.waitForFunction(tileKey=>{const p=heroPos('Aldric');return key(p.x,p.y)===tileKey},tileKey);
+ const moveTo=async tileKey=>test.step('Q055 native Move to '+tileKey,async()=>{
+  // Capture before the UI gesture as well as after it: a global test timeout
+  // can prevent a catch block from querying a still-live browser.
+  const snapshot=async stage=>{
+   const evidence=await page.evaluate(({tileKey,stage})=>{
+    const pos=heroPos('Aldric');
+    const visible=selector=>{const el=document.querySelector(selector);return !!(el&&el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden')};
+    const target=document.querySelector(`#board .tile[data-key="${tileKey}"] .tname`);
+    const rect=target?.getBoundingClientRect();
+    const hit=rect?document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2):null;
+    return {stage,tileKey,round:g.round,phase:g.phase,activeHero:g.activeHero,actions:heroActionCount('Aldric'),
+     position:{x:pos.x,y:pos.y},pendingLocation:pLoc?.id??null,pendingEncounter:pEnc?.card?.id??null,
+     firstVisitVisible:visible('#firstVisitDialog1061'),reactionVisible:visible('#reactionOverlay'),
+     hit:hit?{tag:hit.tagName,id:hit.id,className:String(hit.className||'')}:null,
+     tiles:Object.entries(g.tiles).map(([k,tile])=>({key:k,id:tile.id,edges:tile.edges,enemyCount:(tile.enemies||[]).filter(enemy=>enemy.hp>0).length}))};
+   },{tileKey,stage});
+   console.log('[Q055 native move] '+JSON.stringify(evidence));
+  };
+  await snapshot('before click');
+  await page.locator(`#board .tile[data-key="${tileKey}"] .tname`).click({timeout:8000});
+  await snapshot('after click');
+  await page.waitForFunction(tileKey=>{const p=heroPos('Aldric');return key(p.x,p.y)===tileKey},tileKey,{timeout:8000});
+  await snapshot('before arrival settlement');
   await settleMaelstromArrival(page);
- };
+  await snapshot('after arrival settlement');
+ });
  await exploreMaelstrom(page,'L185','N');
  await exploreMaelstrom(page,'L186','W');
  await endRound(2);
