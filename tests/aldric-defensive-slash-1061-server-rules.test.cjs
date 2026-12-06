@@ -387,3 +387,44 @@ test('Room Rally pays an exact card for two selected same-Location Heroes, saves
  assert.deepEqual(read(await returning.game()),done);
  assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),done);
 });
+
+for(const protectedHit of [false,true])test(`Room Quick Strike pays one exact Basic and ${protectedHit?'Protected prevents the high-Armor point':'high Armor leaves the Basic minimum'}`,{timeout:22000},async t=>{
+ const name='Quick Strike',id='H002-001',initialHP=1;
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-paid-lyra-basic-')),room='LYRA-BASIC-CARD';
+ const file=path.join(dir,room+'.json'),players=[],uid='exact-lyra-basic';
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),card={id,name,uid,category:'Attack',speed:'Action',cost:1};
+ setup.activeHero='Lyra';setup.roomAuthority3300.turnHero='Lyra';setup.roomAuthority3300.started={Aldric:false,Lyra:true};
+ setup.roomAuthority3300.startSeqByHero={Lyra:1};setup.lyraHand=[card];setup.lyraDeck=[{id:'H002-002',uid:'next-hero-card'}];
+ Object.assign(setup.tiles['0,0'].enemies[0],{hp:initialHP,maxHp:initialHP,armor:99,conditions:protectedHit?['Protected']:[],activatedRound:1});
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const owner=await connect(port,room,'Lyra'),peer=await connect(port,room,'Aldric');players.push(owner,peer);
+ const opening=await owner.game(),enemy=opening.tiles['0,0'].enemies[0],remote=opening.tiles['1,0'].enemies[0];
+ const play=(socket,key,selected=enemy,cardUid=uid)=>socket.rpc('COMBAT_COMMAND',null,{
+  id:key,sourceHash1074:W.C.source.sha256,changes:[],enemyEvents1074:[{enemyId:selected.roomEnemyId3301,incoming:1,
+   afterDamage:protectedHit?0:1,beforeState:selected.enemyState1074||{},attack:{eventId:key,attackerId:'Lyra',attackerKind:'hero',
+    isAttack:true,melee:true,equipmentCard1061:id,quickStrikeCard1061:{cardUid,selectedEnemyId:selected.roomEnemyId3301}}}],
+ });
+ const read=g=>({actions:g.lyra.actions,hand:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
+  hp:g.tiles['0,0'].enemies[0]?.hp||0,remoteHP:g.tiles['1,0'].enemies[0]?.hp,
+  protected:S.has(g.tiles['0,0'].enemies[0],'Protected')});
+ const before=read(opening);
+ refused(await play(peer,'wrong-owner'),'COMBAT_COMMAND');
+ refused(await play(owner,'wrong-card',enemy,'unheld-uid'),'COMBAT_COMMAND');
+ refused(await play(owner,'wrong-target',remote),'COMBAT_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await play(owner,'confirmed-hit'),'COMBAT_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual(read(await peer.game()),before);
+ accepted(await play(owner,'confirmed-hit'),'COMBAT_COMMAND');
+ const expected={...before,actions:2,discard:[uid],hand:protectedHit?[]:['next-hero-card'],hp:initialHP-Number(!protectedHit),protected:false};
+ assert.deepEqual(read(await peer.game()),expected);
+ const disconnected=once(peer.ws,'close');peer.ws.terminate();await disconnected;
+ const joined=await connect(port,room,'Aldric',peer.token);players.push(joined);
+ assert.deepEqual(read(await joined.game()),expected);
+ assert.equal((await play(owner,'confirmed-hit')).data.duplicate,true);
+ refused(await play(owner,'fresh-replay'),'COMBAT_COMMAND');
+ assert.deepEqual(read(await owner.game()),expected);
+});
