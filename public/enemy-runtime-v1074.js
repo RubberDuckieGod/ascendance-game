@@ -112,13 +112,17 @@ let arcaneMissileSettlement1061=null;
 function reserveArcaneMissile1061(id){
  arcaneMissileSettlement1061={game:G(),id};
 }
-let corpseExplosionPlay1061=null,corpseExplosionPending1061=null;
-function reserveCorpseExplosionServant1061(game,card,servant){
+let corpseExplosionPlay1061=null,corpseExplosionPending1061=null,corpseExplosionArea1061=null;
+function withCorpseExplosionArea1061(game,card,servant,resolve){
  const play=corpseExplosionPlay1061;
- if(play?.game!==game||play.cardUid!==card.uid)return;
- play.servantId=servant.id;
- play.locationKey=servant.locationKey;
- play.targets=game.tiles[servant.locationKey].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.roomEnemyId3301);
+ if(play?.game===game&&play.cardUid===card.uid){
+  play.servantId=servant.id;
+  play.locationKey=servant.locationKey;
+  play.targets=(game.tiles[servant.locationKey].enemies||[]).filter(enemy=>enemy.hp>0).map(enemy=>enemy.roomEnemyId3301);
+ }
+ const previous=corpseExplosionArea1061;
+ corpseExplosionArea1061={game,cardUid:card.uid,locationKey:servant.locationKey};
+ try{return resolve()}finally{corpseExplosionArea1061=previous}
 }
 function reserveCorpseExplosionCombat1061(id){if(corpseExplosionPending1061)corpseExplosionPending1061.id=id}
 function playRoomCorpseExplosion1061(card,dispatch){
@@ -2790,7 +2794,13 @@ async function roomChoice(effect,choices){
 }
 
 function scheduleDrain(){if(!pending.length||draining||attackDepth)return;queueMicrotask(()=>{drain().catch(error=>{console.error(error);log('Enemy effect resolution stopped: '+error.message)})})}
-function redirect(en,frame){if(!en||!handles(en)||!frame.isAttack)return en;if(S.isConcealed(en)){log(en.name+' is Hidden and cannot be targeted.');return null}const r=A.redirectTarget(context(en),frame),guard=r.redirectUid&&W.find(G(),r.redirectUid)?.en;if(guard){log(guard.name+' intercepts the Attack using Shield the Chieftain.');return guard}return en}
+function redirect(en,frame){
+ if(!en||!handles(en)||!frame.isAttack)return en;
+ if(S.isConcealed(en)&&!frame.corpseExplosionArea1061){log(en.name+' is Hidden and cannot be targeted.');return null}
+ const r=A.redirectTarget(context(en),frame),guard=r.redirectUid&&W.find(G(),r.redirectUid)?.en;
+ if(guard){log(guard.name+' intercepts the Attack using Shield the Chieftain.');return guard}
+ return en;
+}
 function etchingCardKey(hero,card){return card?.uid?JSON.stringify([hero,card.uid]):null}
 let realityPlay1061=null;
 const realityUtilities1061=new WeakMap();
@@ -3105,8 +3115,12 @@ function wrapAttack(name,identify){
    finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
-   if(printedId==='H014-007'&&corpseExplosionPlay1061?.game===G())
+   const corpseArea=corpseExplosionArea1061;
+   if(printedId==='H014-007'&&info.hero==='Mordren'&&corpseArea?.game===G()&&corpseArea.cardUid===cardUid&&
+      W.find(G(),selectedEnemy)?.key===corpseArea.locationKey){
+    frame.corpseExplosionArea1061=true;
     frame.corpseExplosionTarget1061=selectedEnemy.roomEnemyId3301;
+   }
    const en=redirect(info.enemy,frame);if(!en)return false;
    if(overwatchStrike?.enemy===selectedEnemy&&overwatchUid&&frame.arcaneBallista1061)overwatchStrike.enemy=en;
    if(online()&&info.hero==='Mira'&&printedId==='H010-008'&&selectedEnemy.roomEnemyId3301){
@@ -4645,6 +4659,6 @@ window.ascEnemyRuntime1074={dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeR
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
-Object.assign(window.ascEnemyRuntime1074,{reserveCorpseExplosionServant1061,reserveCorpseExplosionCombat1061});
+Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,reserveCorpseExplosionCombat1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

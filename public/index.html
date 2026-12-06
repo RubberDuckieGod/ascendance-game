@@ -8586,7 +8586,8 @@ if(typeof addHeroCondition==='function'){
      if(id==='H014-005'){let k=locKey(h);if(!(S().bone[k]>0)){log('Servant Assault: no Bone Servant in Mordren’s Location.');return false}q=chooseEnemy(h,0,c.name);if(!q)return false;q.en.hp=Math.max(0,q.en.hp-2);log(`Servant Assault: ${q.en.name} suffers 2 damage.`);return true}
      if(id==='H014-006'||id==='H014-020'){for(const [k,n] of Object.entries(S().bone)){if(!n)continue;let tt=g.tiles[k],en=livingEnemies(tt)[0];if(en){en.hp=Math.max(0,en.hp-(id==='H014-020'?3:2));log(`${c.name}: Bone Servant deals ${id==='H014-020'?3:2} damage to ${en.name}.`)}}if(id==='H014-020'){while(boneTotal()>0&&confirm('Death Unbound: remove a Bone Servant for draw 1 / recover 1 Health?')){removeBone();if(confirm('OK = draw 1 card. Cancel = recover 1 Health.'))drawCardsForHero(h,1);else healHeroBy(h,1,'Death Unbound')}}return true}
      if(id==='H014-007'){
-       const sites=locationsWithin(h,2,true).filter(({k,t})=>Number(g.asc329?.bone?.[k])>0&&t.revealed!==false&&!t.unrevealed&&!t.faceDown);
+       const sites=locationsWithin(h,2,true).filter(({k})=>Number(g.asc329?.bone?.[k])>0&&
+        ascEnemyWorld1074.corpseExplosionSite1061(g,h,k));
        if(!sites.length){log('Corpse Explosion: no Bone Servant within 2 connections.');return false}
        let site=sites[0];
        if(sites.length>1){
@@ -8595,8 +8596,10 @@ if(typeof addHeroCondition==='function'){
        }
        const servant=site&&window.ascBattlefieldSupport1071.remove(g,site.k);
        if(!servant)return false;
-       window.ascEnemyRuntime1074?.reserveCorpseExplosionServant1061(g,c,servant);
-       area(h,c,livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.d})),3);
+       const resolve=()=>area(h,c,livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.d})),3);
+       if(window.ascEnemyRuntime1074?.withCorpseExplosionArea1061)
+        window.ascEnemyRuntime1074.withCorpseExplosionArea1061(g,c,servant,resolve);
+       else resolve();
        return true;
      }
      if(['H012-007','H012-009','H015-002','H015-009'].includes(id)){let old={...heroPos(h)};if(!moveOne(h,id==='H015-009',c.name))return false;q=chooseEnemy(h,0,c.name);if(!q)return false;let bb={'H012-007':2,'H012-009':3,'H015-002':0,'H015-009':3}[id];let rr=atk(h,c,q,bb);if(id==='H012-007'&&rr.dead){let q2=chooseEnemy(h,0,'Rampage: bonus basic Attack');if(q2)atk(h,c,q2,0)}if(id==='H015-009'&&confirm('Dashing Assault: move back?'))enterHeroLocation(h,old.x,old.y,'Dashing Assault');return true}

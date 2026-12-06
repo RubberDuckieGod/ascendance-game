@@ -1868,16 +1868,15 @@ function planCorpseExplosion1061(g,cmd,hero,events,changes){
  if(hero!=='Mordren'||!body||!claim||typeof claim.cardUid!=='string'||typeof claim.servantId!=='string'||
     !Array.isArray(claim.targets)||!location||location.revealed===false||location.unrevealed||location.faceDown||
     g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||statusRules33627.actionError(body))return fail;
+ if(!enemyWorld1074.corpseExplosionSite1061(g,hero,claim.locationKey))return fail;
  const origin=enemyWorld1074.key(statusRules33627.position(g,hero));
- const link=(from,to)=>enemyWorld1074.openRevealedConnection(g,from,to);
- if(origin!==claim.locationKey&&!link(origin,claim.locationKey)&&!Object.keys(g.tiles).some(via=>
-    link(origin,via)&&link(via,claim.locationKey)))return fail;
  const owned=heroCardZones3310(g,hero).hand.filter(row=>row.uid===claim.cardUid);
  const card=owned.length===1&&owned[0];
  const servant=battlefield1071.pieces(g).find(piece=>piece.id===claim.servantId&&
   piece.locationKey===claim.locationKey&&Number(piece.hp)>0);
  if(!card||card.id!=='H014-007'||card.speed!=='Action'||card.category!=='Attack'||Number(card.cost)!==2||!servant)return fail;
- const targets=(location.enemies||[]).filter(enemy=>Number(enemy.hp)>0).map(enemy=>enemy.roomEnemyId3301);
+ const living=(location.enemies||[]).filter(enemy=>Number(enemy.hp)>0);
+ const targets=living.map(enemy=>enemy.roomEnemyId3301);
  if(targets.some(id=>typeof id!=='string'||!id)||!isDeepStrictEqual([...targets].sort(),[...claim.targets].sort()))return fail;
  const targetSet=new Set(targets),selected=new Set();
  for(const hit of hits){
@@ -1900,7 +1899,9 @@ function planCorpseExplosion1061(g,cmd,hero,events,changes){
  const conduit=body.arcaneConduitFreeCard32612===card.uid;
  const cost=archmage||wand||conduit?0:2-Number(staff);
  if(getHeroActions3300(g,hero)<cost)return {error:`Corpse Explosion needs ${cost} Actions.`};
- return {cardUid:card.uid,servantId:servant.id,locationKey:servant.locationKey,origin,cost,
+ const missing= living.filter(enemy=>enemyWorld1074.C.get(enemyWorld1074.enemyId(enemy))&&!selected.has(enemy.roomEnemyId3301))
+  .map(enemy=>enemy.roomEnemyId3301);
+ return {cardUid:card.uid,servantId:servant.id,locationKey:servant.locationKey,origin,cost,hits,missing,
   staffEncounter:staff?staffEncounter:null,archmage,wandEncounter:wand?encounter:null,conduit};
 }
 function finishCorpseExplosion1061(game,hero,plan){
@@ -2346,7 +2347,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    if(card&&attack.mastersHunt1061===card.uid&&attack.etchedWeapon1061?.cardUid===card.uid)etchedPaidCards.add(card.uid);
   }
   if(attack.ranged&&attack.melee)return {error:'An Attack cannot be both ranged and melee.'};const actorError=validateEnemyAttackActor1074(trial,attack,hero,q,cmd.id);if(actorError)return {error:actorError};
-  if(attack.isAttack&&statusRules33627.isConcealed(q.enemy))return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
+  const corpseAreaHit=corpseExplosion?.hits.includes(ev)&&attack.corpseExplosionArea1061===true&&
+   attack.corpseExplosionTarget1061===id&&q.tileKey===corpseExplosion.locationKey;
+  if(attack.isAttack&&statusRules33627.isConcealed(q.enemy)&&!corpseAreaHit)return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
   let shieldCharge=null;
   if(attack.shieldChargeCardUid1061!==undefined){
    const payment=store.heroActionSpends?.Aldric,charge=payment?.shieldCharge1061,zones=heroCardZones3310(trial,hero);
@@ -3108,9 +3111,16 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   grantRunicEcho1061(trial,hero,card);
   vaelisCardsPlayed=true;
  }
- if(corpseExplosion&&!finishCorpseExplosion1061(trial,hero,corpseExplosion))
-  return {error:'Mordren no longer holds this Corpse Explosion.'};
  const after=enemyMap3301(trial);
+ if(corpseExplosion){
+  // Earlier effects may defeat or move a selected Enemy before its Attack.
+  // Every typed Enemy still at the site needs its own Attack receipt.
+  if(corpseExplosion.missing.some(id=>{
+   const target=after.get(id);
+   return target?.tileKey===corpseExplosion.locationKey&&Number(target.enemy.hp)>0;
+  }))return {error:'Corpse Explosion needs an Attack receipt for every Enemy still in the chosen Location.'};
+  if(!finishCorpseExplosion1061(trial,hero,corpseExplosion))return {error:'Mordren no longer holds this Corpse Explosion.'};
+ }
  const clean=changes.map(c=>{
   const id=String(c?.enemyId||'');if(!covered.has(id))return c;
   const trap=trapMoves.has(id),handled=handledStatuses.get(id),next={...c,toTileKey:''};

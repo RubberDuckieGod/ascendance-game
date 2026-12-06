@@ -84,6 +84,57 @@ test('H014-007 Corpse Explosion saves the exact Servant, card cost and both Atta
  assert.deepEqual(snapshot((await b.canonical()).data.game),expected);
 });
 
+test('H014-007 Area reaches a Hidden Enemy only at the paid Servant site',async()=>{
+ const battlefield=require('../public/battlefield-support-v1071.js');
+ const card={id:'H014-007',name:'Corpse Explosion',uid:'mordren-area-corpse',cost:2,speed:'Action',
+  category:'Attack',target:'One Location',range:'Within 2 Connections',traits:'Arcane; Necromancy; Spell',keywords:'Area'};
+ const {a,b}=await room('E039',{owner:'Mordren',setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mordren','Aldric'];g.activeHero='Mordren';g.levels.Mordren=2;
+  g.heroRuntimeStates={Mordren:{hp:8,maxHp:8,x:0,y:0,actions:2,conditions:[],hand:[copy(card)],deck:[],discard:[]}};
+  g.equipped.Mordren={Weapon:null,Accessory:[]};g.inventory.Mordren=[];
+  g.tiles['0,0'].enemies=[];
+  const decoy={...copy(enemy),enemyUid1074:'outside-area',conditions:['Hidden']};
+  Object.assign(enemy,{conditions:['Hidden'],armor:1,hp:20,max:20});
+  g.tiles['2,0'].enemies=[enemy];g.tiles['1,0'].enemies=[decoy];
+  assert.ok(battlefield.place(g,'2,0'));
+ }});
+ const before=(await a.canonical()).data.game;
+ const [servant]=battlefield.pieces(before),[hidden]=before.tiles['2,0'].enemies,[decoy]=before.tiles['1,0'].enemies;
+ assert.ok(S.isConcealed(hidden)&&S.isConcealed(decoy));
+ const packet=(enemy,id,cardId='H014-007')=>({enemyId:enemy.roomEnemyId3301,incoming:4,afterDamage:4,
+  beforeState:enemy.enemyState1074||{},attack:{eventId:id,attackerId:'Mordren',attackerKind:'hero',damageType:'Physical',
+   isAttack:true,ranged:true,melee:false,equipmentCard1061:cardId,corpseExplosionTarget1061:enemy.roomEnemyId3301,
+   corpseExplosionArea1061:true}});
+ const claim={cardUid:card.uid,servantId:servant.id,locationKey:'2,0',targets:[hidden.roomEnemyId3301]};
+ const hit=packet(hidden,'hidden-area-hit');
+ const direct=await a.rpc('COMBAT_COMMAND',undefined,{id:'hidden-direct-control',enemyEvents1074:[packet(hidden,'direct-attempt','H014-001')],
+  changes:[{enemyId:hidden.roomEnemyId3301,hpDelta:-4}]});
+ assert.equal(direct.type,'COMBAT_COMMAND_REJECTED');assert.match(direct.data.reason,/Hidden or Stealthed/);
+ for(const [id,proof,events]of [
+  ['hidden-area-wrong-site',{...claim,locationKey:'1,0'},[packet(decoy,'decoy-hit')]],
+  ['hidden-area-omitted',claim,[]],
+  ['hidden-area-extra',claim,[hit,packet(decoy,'extra-decoy-hit')]],
+ ]){
+  const refused=await a.rpc('COMBAT_COMMAND',undefined,{id,weaponAttack33621:{corpseExplosion1061:proof},enemyEvents1074:events,
+   changes:events.map(event=>({enemyId:event.enemyId,hpDelta:-4}))});
+  assert.equal(refused.type,'COMBAT_COMMAND_REJECTED',id);
+  const state=(await b.canonical()).data.game;
+  assert.equal(state.tiles['2,0'].enemies[0].hp,20);
+  assert.equal(S.body(state,'Mordren').hand[0].uid,card.uid);
+  assert.equal(battlefield.pieces(state)[0].id,servant.id);
+ }
+ const accepted=await a.rpc('COMBAT_COMMAND',undefined,{id:'hidden-area-paid',weaponAttack33621:{corpseExplosion1061:claim},
+  enemyEvents1074:[hit],changes:[{enemyId:hidden.roomEnemyId3301,hpDelta:-4}]});
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const game=(await b.canonical()).data.game;
+ assert.equal(game.tiles['2,0'].enemies[0].hp,16);
+ assert.ok(S.isConcealed(game.tiles['2,0'].enemies[0]));
+ assert.equal(game.tiles['1,0'].enemies[0].hp,decoy.hp);
+ assert.deepEqual(battlefield.pieces(game),[]);
+ assert.deepEqual(S.body(game,'Mordren').discard.map(row=>row.uid),[card.uid]);
+});
+
 const dodgeRollCard={id:'H005-018',uid:'rowan-dodge-roll-physical-copy',name:'Dodge Roll',cost:0,speed:'Reaction',category:'Protection'};
 
 function rowanDodgeFixture(g){

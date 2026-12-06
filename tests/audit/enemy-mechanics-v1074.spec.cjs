@@ -4968,7 +4968,9 @@ for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCar
  });
 }
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion pays one Servant and hits only its Location`,async({browser},info)=>{
+for(const multi of [false,true])for(const concealed of [false,true])test(`${multi?'Room':'Solo'}: ${concealed?
+ 'Corpse Explosion Area includes a Hidden Enemy at the paid Servant’s site':
+ 'Corpse Explosion pays one Servant and hits only its Location'}`,async({browser},info)=>{
  const cardId='H014-007';
  const room=await setup(browser,{
   party:['Mordren','Aldric'],actor:'Mordren',turnActions:{Mordren:3},heroLevels:{Mordren:2},
@@ -4976,8 +4978,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion p
   tiles:{'3,0':{edges:{W:true,E:true}},'4,0':{name:'Further Servant road',edges:{W:true}}},
   enemies:[
    {id:'E001',key:'3,0',patch:{hp:20,max:20,armor:1}},
-   {id:'E003',key:'3,0',patch:{hp:20,max:20,armor:2}},
-   {id:'E020',key:'2,0',patch:{hp:20,max:20,armor:1}},
+   {id:concealed?'E039':'E003',key:'3,0',patch:{hp:20,max:20,armor:2,conditions:concealed?['Hidden']:[]}},
+   {id:'E020',key:'2,0',patch:{hp:20,max:20,armor:1,conditions:concealed?['Hidden']:[]}},
    {id:'E025',key:'4,0',patch:{hp:20,max:20,armor:0}},
   ],
  },multi);
@@ -4990,6 +4992,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion p
    pieces:ascBattlefieldSupport1071.pieces(g).map(piece=>({id:piece.id,key:piece.locationKey,hp:piece.hp})),
    enemies:Object.fromEntries(['2,0','3,0','4,0'].map(key=>[key,g.tiles[key].enemies.map(enemy=>({
     id:enemy.roomEnemyId3301??enemy.enemyUid1074,hp:enemy.hp,armor:effArmor(enemy),
+    concealed:ascStatusRules33627.isConcealed(enemy),
    }))])),
   };
  });
@@ -4999,6 +5002,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion p
   const before=await read(actor),[spent,retained]=before.pieces;
   expect(before).toMatchObject({actions:3,position:{x:0,y:0},hand:[card.uid],discard:[],retired:[],
    pieces:[{key:'3,0',hp:2},{key:'4,0',hp:2}]});
+  expect(before.enemies['3,0'].map(enemy=>enemy.concealed)).toEqual([false,concealed]);
   await expect(cardButton).toBeEnabled();
   await cardButton.click();
   await expect(actor.locator('#log')).toContainText('Corpse Explosion: no Bone Servant within 2 connections.');
@@ -5030,6 +5034,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion p
     enemy:event.enemyId,hero:event.attack.attackerId,attack:event.attack.isAttack,damage:event.afterDamage,
    }));
    expect(hits).toEqual(targets.map(target=>({enemy:target.id,hero:'Mordren',attack:true,damage:20-target.hp})));
+   if(concealed)expect(commit.enemyEvents1074.find(event=>event.enemyId===targets[1].id)?.attack?.corpseExplosionArea1061).toBe(true);
    const canonicalGame=await canonical(peer),body=canonicalGame.heroRuntimeStates.Mordren;
    expect(body).toMatchObject({actions:0,hand:[],discard:[{id:cardId,uid:card.uid}]});
    expect(canonicalGame.asc329.bone).toEqual({'4,0':1});
