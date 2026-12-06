@@ -14,7 +14,7 @@ async function isolatedServer(){
 }
 function fixture(kind){
  const origin=g.tiles['0,0'];origin.enemies=[];origin.edges={N:true,E:true,S:true,W:true};
- if(kind.startsWith('supplyRecovery:')){
+ if(kind.startsWith('revealRecovery:')){
   const id=kind.split(':')[1],location=id=>structuredClone(LOCS.find(tile=>tile.id===id));
   const tile=location(id);
   if(id==='L073'){
@@ -240,7 +240,7 @@ async function setup(browser,server,mode,kind){
   for(let i=0;i<count;i++){const c=await browser.newContext();contexts.push(c);const p=await c.newPage();pages.push(p);await open(p,server.url,errors)}
   await pages[0].evaluate(({source,kind,online,code})=>{
    const before=init;init=function(){const r=before.apply(this,arguments);(0,eval)('('+source+')')(kind);render();return r};
-   const quest=kind==='supplyRecovery:L057'?'Q013':kind==='supplyRecovery:L073'?'Q015':'Q003';
+   const quest={L057:'Q013',L073:'Q015',L104:'Q028',L150:'Q043'}[kind.split(':')[1]]||'Q003';
    init(quest,['Rowan']);lobbySetMultiplayerControls(online?'remote':'local',code,'Rowan');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}
   },{source:fixture.toString(),kind,online,code});
   if(online){
@@ -366,7 +366,9 @@ for(const mode of ['offline solo','online two clients'])test(`First Reveal: ${mo
 
 for(const source of [
  {id:'L057',title:'Washed Ashore',mode:'offline solo',button:'Recover 1 Health',hp:1,supply:0},
- {id:'L073',title:'Resupply',mode:'online two clients',button:'Gain 1 Supply',hp:0,supply:1},
+ {id:'L073',title:'Resupply',mode:'online two clients',button:'Gain 1 Supply',hp:0,supply:1,arrival:'L069'},
+ {id:'L104',title:'Prepared Refuge',mode:'offline solo',button:'Recover 1 Health',hp:1,supply:0,optional:true,arrival:'L101'},
+ {id:'L150',title:'Living Shelter',mode:'online two clients',button:'Skip recovery',hp:0,supply:0,optional:true,arrival:'L147',pathMarker:true},
 ])test(`${source.title}: ${source.mode} resumes the named Reveal reward after restoring play`,async({browser},info)=>{
  test.setTimeout(75000);
  const server=await isolatedServer(),native=[];let room;
@@ -378,25 +380,26 @@ for(const source of [
  const state=id=>{
   const [tileKey,tile]=Object.entries(g.tiles).find(([,candidate])=>candidate.id===id)||[];
   return {tileKey,hp:runtimeHeroState('Rowan').hp,supply:ascPartyResources1058.balances(g).supply,
-   location:heroPos('Rowan'),actions:heroActionCount('Rowan'),receipt:tile?.firstReveal33627||null};
+   location:heroPos('Rowan'),actions:heroActionCount('Rowan'),receipt:tile?.firstReveal33627||null,
+   pathMarker:g.campaign.c34Quest?.objectives?.['L150#0']||null};
  };
  try{
-  room=await setup(browser,server,source.mode,`supplyRecovery:${source.id}`);
+  room=await setup(browser,server,source.mode,`revealRecovery:${source.id}`);
   let [owner,peer]=room.pages,picker=show(owner);
-  if(peer){
-   show(peer);
-   const arrival=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L069"]');
+  if(peer)show(peer);
+  else await owner.evaluate(()=>{runtimeHeroState('Rowan').actions=2;render();});
+  if(source.arrival){
+   const arrival=owner.locator(`#firstVisitDialog1061[data-first-visit-feature1061="${source.arrival}"]`);
    await expect(arrival).toBeVisible();
    await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
    await expect(arrival).toBeHidden();
   }
-  else await owner.evaluate(()=>{runtimeHeroState('Rowan').actions=2;render();});
   const before=await owner.evaluate(state,source.id);
   expect(before.receipt).toBeNull();
   await owner.locator('#explore').click();
   await owner.waitForFunction(id=>pLoc?.id===id,source.id);
   await owner.locator('#placements button').first().click();
-  await expect(picker.getByRole('button',{name:'Gain 1 Supply',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:source.optional?'Skip recovery':'Gain 1 Supply',exact:true})).toBeVisible();
   await expect(picker.getByRole('button',{name:'Recover 1 Health',exact:true})).toBeVisible();
   await owner.keyboard.press('Escape');
   await expect(picker).toBeVisible();
@@ -417,6 +420,10 @@ for(const source of [
    actions:before.actions-1,receipt:{location:source.id,hero:'Rowan',round:1}};
   await expect.poll(()=>owner.evaluate(state,source.id)).toMatchObject(final);
   await expect(picker).toBeHidden();
+  if(source.pathMarker){
+   expect(pending.pathMarker).toMatchObject({loc:'L150',hp:1,max:1});
+   expect((await owner.evaluate(state,source.id)).pathMarker).toEqual(pending.pathMarker);
+  }
   if(peer){
    await expect.poll(()=>peer.evaluate(state,source.id)).toMatchObject({hp:final.hp,supply:final.supply,receipt:final.receipt});
    const saved=await canonical(owner);
@@ -424,6 +431,6 @@ for(const source of [
    expect(saved.heroRuntimeStates.Rowan.hp).toBe(final.hp);
   }
   expect(native).toEqual([]);expect(room.errors).toEqual([]);
-  await info.attach('supply-recovery-reveal',{contentType:'application/json',body:JSON.stringify({before,pending,after:await owner.evaluate(state,source.id)})});
+  await info.attach('location-recovery-reveal',{contentType:'application/json',body:JSON.stringify({before,pending,after:await owner.evaluate(state,source.id)})});
  }finally{if(room)await room.close();await server.close()}
 });

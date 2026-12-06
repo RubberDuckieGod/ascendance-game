@@ -12906,7 +12906,7 @@ wss.on('connection',ws=>{
       const life=startHeroTurn33621(r,hero,{...statusReaction?.reaction,bone:boneStatus?.reaction});lifecycleStarted33621=!!life.started;t.turnHero=life.canActivate?hero:null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true;debugEvent('ROOM_TURN_CLAIM_33621',{room:rn,hero,round:t.round,activationSeq:t.activationSeq,id,firstStart:lifecycleStarted33621,drawn:life.drawn})}
    }else if(op==='ADJUST_ACTIONS'){
      const pendingReveal=locationQuest33627.revealChoiceSite(g,hero);
-     if(Number(cmd.delta)<0&&locationQuest33627.supplyRecoveryRevealTitle(pendingReveal?.[1].id)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose the Location Reveal reward before spending another Action.',turn:turnPublic3300(r)}});return}
+     if(Number(cmd.delta)<0&&locationQuest33627.recoveryRevealTitle(pendingReveal?.[1].id)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose the Location Reveal reward before spending another Action.',turn:turnPublic3300(r)}});return}
      if(scoutKit1061.owned(r.explorePending3305?.[hero])){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish the current Scout’s Kit choice or placement first.',turn:turnPublic3300(r)}});return}
      if(C1058.pending(g)&&Number(cmd.delta)<0&&cmd.reaction!==true){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Keep or reroll the pending hazard before spending another Action.',turn:turnPublic3300(r)}});return}
      if(healingSummons33627.hasPending(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the card movement First Visit before spending another Action.',turn:turnPublic3300(r)}});return}
@@ -13088,7 +13088,7 @@ wss.on('connection',ws=>{
     send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish any pending effect and use the Ring of the Pathfinder during your Hero turn.',heroState:heroPublic3303(r)}});return;
    }
    const pendingReveal=locationQuest33627.revealChoiceSite(g,hero);
-   if(locationQuest33627.supplyRecoveryRevealTitle(pendingReveal?.[1].id)&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change?.to)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose the Location Reveal reward before moving.',heroState:heroPublic3303(r)}});return}
+   if(locationQuest33627.recoveryRevealTitle(pendingReveal?.[1].id)&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change?.to)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose the Location Reveal reward before moving.',heroState:heroPublic3303(r)}});return}
    if(healingSummons33627.hasPending(g,hero)&&(cmd.changes||[]).some(change=>change?.to)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the card movement First Visit before moving again.',heroState:heroPublic3303(r)}});return}
    if(firstVisit1061.oakOffers(g,hero).length&&(cmd.changes||[]).some(change=>change?.to)){send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the pending Ancient Oak effect before moving again.',heroState:heroPublic3303(r)}});return}
    if((cmd.changes||[]).some(change=>change?.to&&scoutCompass1061.ready(g,change.hero,pathfinderBlocked1061(r,g,change.hero)))){
@@ -14095,7 +14095,7 @@ wss.on('connection',ws=>{
    }
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){reject('A player may only resolve exploration prompts for their own Hero.');return}
    const pendingReveal=locationQuest33627.revealChoiceSite(g,hero);
-   if(locationQuest33627.supplyRecoveryRevealTitle(pendingReveal?.[1].id)&&(op!=='REVEAL_RESOLVE'||pendingReveal[0]!==cmd.tileKey)){
+   if(locationQuest33627.recoveryRevealTitle(pendingReveal?.[1].id)&&(op!=='REVEAL_RESOLVE'||pendingReveal[0]!==cmd.tileKey)){
     reject('Choose the pending Location Reveal reward first.');return;
    }
    if(namedRevealTitle&&(!ws.rejoinToken3321||!revealReceipt33627||t?.resolving||t?.turnHero!==hero||
@@ -14487,13 +14487,16 @@ wss.on('connection',ws=>{
      const stones=tile.id==='L009'?withEnemyRules1074(g,()=>locationQuest33627.applyLooseStones(g,tileKey,hero,cmd.looseStonesChoice1061)):null;
      const supplyRecovery=locationQuest33627.supplyRecoveryRevealTitle(tile.id)?
       locationQuest33627.supplyRecoveryChoice(g,tileKey,hero,cmd.supplyRecoveryRevealChoice1061):null;
-     const revealError=tracks?.error||stones?.error||supplyRecovery?.error;
+     const optionalRecovery=locationQuest33627.optionalRecoveryRevealTitle(tile.id)?
+      locationQuest33627.optionalRecoveryChoice(g,tileKey,hero,cmd.optionalRecoveryRevealChoice1061):null;
+     const recovery=supplyRecovery||optionalRecovery;
+     const revealError=tracks?.error||stones?.error||recovery?.error;
      if(revealError){reject(revealError);return;}
-     if(supplyRecovery?.choice==='recover'){
-      supplyRecovery.recovered=withEnemyRules1074(g,()=>healingSummons33627.heal(g,hero,1,{},hero));
-      (g.adventureLog??=[]).unshift(`${supplyRecovery.label}: ${hero} recovers ${supplyRecovery.recovered} Health.`);
+     if(recovery?.choice==='recover'){
+      recovery.recovered=withEnemyRules1074(g,()=>healingSummons33627.heal(g,hero,1,{},hero));
+      (g.adventureLog??=[]).unshift(`${recovery.label}: ${hero} recovers ${recovery.recovered} Health.`);
      }
-     const resourceChoice=supplyRecovery?.choice??cmd.resourceChoice1058;
+     const resourceChoice=supplyRecovery?.choice??(optionalRecovery?null:cmd.resourceChoice1058);
      let deferredChange=false;
      if(weatheredMapReveal){
       const lava=enemyWorld1074.lavaVentReveal(g,tileKey,hero);
@@ -14503,7 +14506,7 @@ wss.on('connection',ws=>{
       const armor=locationQuest33627.grantRevealArmor(g,hero,tile.id);
       deferredChange=!!(lava||oak||ritual||inspired||armor);
      }
-     partyResourceSources1058.migrate(g);locationQuest33627.markReveal(g,tileKey,hero);const before=partyResources1058.balances(g).evidence,gain=partyResourceSources1058.reveal(g,tile,resourceChoice),extra=C1058.revealExtra(g,tile,resourceChoice),suspicion=C1058.evidenceGain(g,before,'reveal');let spawn=partyResourceSources1058.onRevealQuest(g,tile)+partyResourceSources1058.exposeKiller(g);if(spawn)spawn+=C1058.reinforcement(g,[tile]);if(spawn)ensureEnemyIds3301(g,r);let pending=null;if(extra.searchChoice&&!r.explorePending3305?.[hero]){const offer=C1058.drawTwo(g,hero,tileKey,shuffle3305);if(offer.pending)r.explorePending3305[hero]=pending=offer.pending;}result={changed:true,...(deferredChange||stones||supplyRecovery?.choice==='recover'?{heroChanged:true}:{}),...(stones?{looseStones1061:stones}:{}),...(supplyRecovery?{supplyRecoveryReveal1061:supplyRecovery}:{}),resourceChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed,combatChanged:spawn>0||!!tracks?.enemyId,fullStateChanged:!!namedRevealTitle||deferredChange||gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed||spawn>0||['Q015','Q016'].includes(g.campaign?.currentQuest),...(pending?{pending}:{})}}}
+     partyResourceSources1058.migrate(g);locationQuest33627.markReveal(g,tileKey,hero);const before=partyResources1058.balances(g).evidence,gain=partyResourceSources1058.reveal(g,tile,resourceChoice),extra=C1058.revealExtra(g,tile,resourceChoice),suspicion=C1058.evidenceGain(g,before,'reveal');let spawn=partyResourceSources1058.onRevealQuest(g,tile)+partyResourceSources1058.exposeKiller(g);if(spawn)spawn+=C1058.reinforcement(g,[tile]);if(spawn)ensureEnemyIds3301(g,r);let pending=null;if(extra.searchChoice&&!r.explorePending3305?.[hero]){const offer=C1058.drawTwo(g,hero,tileKey,shuffle3305);if(offer.pending)r.explorePending3305[hero]=pending=offer.pending;}result={changed:true,...(deferredChange||stones||recovery?.choice==='recover'?{heroChanged:true}:{}),...(stones?{looseStones1061:stones}:{}),...(supplyRecovery?{supplyRecoveryReveal1061:supplyRecovery}:{}),...(optionalRecovery?{optionalRecoveryReveal1061:optionalRecovery}:{}),resourceChanged:gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed,combatChanged:spawn>0||!!tracks?.enemyId,fullStateChanged:!!namedRevealTitle||deferredChange||gain.granted>0||extra.granted>0||extra.searchChoice||suspicion.changed||spawn>0||['Q015','Q016'].includes(g.campaign?.currentQuest),...(pending?{pending}:{})}}}
    else {reject('Unknown exploration command.');return}
    if(result?.error){if(firstForgeTransaction||caseAreaTransaction||assessmentTransaction||debrisTransaction||villageScoutDraw||patrolScheduleDraw||supplyRouteDraw||enemyScoutsSetup||guardedMerchantTransaction||scoutPatrolRoll||scoutPatrolTransaction||searchTravelGoldTransaction||poisonousSporesTransaction||mapTransaction||quietRoadTransaction||hiddenTrailTransaction||signalTransaction||ambushSearchTransaction||warPartySearchTransaction||cacheTransaction||ledgerTransaction||searchRewardTransaction||beastTransaction||compassTransaction)Object.assign(r,explorationBaseline);reject(result.error);return}
    const goblinSearchToll=result?.tollPaid&&travelRewardLink?.searchId==='SD065';
