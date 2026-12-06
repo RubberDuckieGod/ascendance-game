@@ -469,6 +469,11 @@ for(const multi of [false,true])for(const stop of [false,true])test(`L009 Loose 
    expect(await snapshot(owner)).toEqual(settled);
    await finishRound(room);
    await expect.poll(()=>snapshot(owner)).toMatchObject({round:2,stopped:false,position:before.position});
+   if(peer){
+    await claim(room,'Garruk');
+    await expect.poll(()=>owner.evaluate(()=>({turn:ascRoomTurn33618.state()?.turnHero,actions:heroActionCount('Garruk')})))
+     .toMatchObject({turn:'Garruk',actions:3});
+   }
   }
   await site.click();
   await expect.poll(()=>snapshot(owner)).toMatchObject({position:{x:1,y:0},hp:settled.hp,stopped:false});
