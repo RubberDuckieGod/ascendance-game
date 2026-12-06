@@ -1094,3 +1094,31 @@ test('EN028 same-chapter Quest setup carries canonical earned skips and rejects 
  assert.equal(next.error,undefined);
  assert.equal(next.state.game.campaign.hiddenTrail1067,undefined);
 });
+
+test('Spirit Court honors the named Hero and expires the blessing after only that Hero’s first turn',()=>{
+ const status=require('../public/status-rules-33627.js');
+ for(const blessing of ['Guarded','Inspired']){
+  const {before,state,cmd}=regionalFixture('Q044');
+  before.campaign.factionReputation3342={spiritCourt:5};
+  state.game.campaign.factionReputation3342={spiritCourt:5};
+  state.game.questSetupChoices33626={spiritCourt:blessing,spiritCourtHero:'Garruk'};
+  const rejected=clone(state);rejected.game.questSetupChoices33626.spiritCourtHero='Elara';
+  assert.match(rules.validate(before,rejected,cmd).error,/Hero in the party/);
+  const result=rules.validate(before,state,cmd);
+  assert.equal(result.error,undefined);
+  const setup=result.state.game,{Rowan,Garruk}=setup.heroRuntimeStates;
+  assert.deepEqual(setup.questSetupChoices33626,state.game.questSetupChoices33626);
+  assert.deepEqual(Rowan.conditions,[]);
+  assert.deepEqual(Garruk.conditions,[blessing]);
+  const expiry=Garruk.statusDurations33628[blessing];
+  assert.equal(expiry.source,'Spirit Court Exalted');
+  assert.equal(expiry.duration,'Until the end of your next turn.');
+  status.heroStart(setup,'Rowan',{token:'rowan-first'});
+  status.heroEnd(setup,'Rowan',{token:'rowan-first'});
+  status.heroStart(setup,'Garruk',{token:'garruk-first'});
+  assert.equal(status.has(Garruk,blessing),true);
+  status.heroEnd(setup,'Garruk',{token:'garruk-first'});
+  assert.equal(status.has(Garruk,blessing),false);
+  assert.equal(Garruk.statusDurations33628[blessing],undefined);
+ }
+});

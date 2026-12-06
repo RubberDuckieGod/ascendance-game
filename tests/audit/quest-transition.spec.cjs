@@ -6807,3 +6807,63 @@ for(const weapon of ['EQ015','EQ022']){
   }finally{await connected.close()}
  });
 }
+
+function spiritCourtSetup(){
+ g.round=10;g.phase='Hero Phase';
+ Object.assign(g.campaign,{currentQuest:'Q043',activeEvent:'WE015',day:2,downtime:true,c4Blight:2,
+  questStatus:{Q043:'Completed',Q044:'Available'},factionReputation3342:{spiritCourt:5},heroFates:{},
+  afterQuestExplore32920:{active:false,quest:'Q043'},afterQuestExploreDismissed32920:{Q043:true},
+  lastQuestOutcome:{quest:'Q043',outcome:'Completed',event:'WE015',day:1},history:[{quest:'Q043',outcome:'Completed',event:'WE015',day:1}]});
+ g.tiles['0,0'].enemies=[];g.pool=[];render();
+}
+for(const online of [false,true])test(`Spirit Court ${online?'hosted':'solo'} uses named recipient and blessing buttons across save restore`,async({browser},info)=>{
+ test.setTimeout(50000);
+ let connected,solo,host,peer;
+ const native=[];
+ const choice=online?'Guarded':'Inspired';
+ const measure=({game,condition})=>({quest:game.campaign.currentQuest,receipt:game.questSetupChoices33626,
+  rowan:game.heroRuntimeStates.Rowan.conditions.some(row=>(row.name||row)===condition),
+  lyra:game.lyra.conditions.some(row=>(row.name||row)===condition),source:game.lyra.statusDurations33628?.[condition]?.source});
+ const view=page=>page.evaluate(({source,condition})=>(0,eval)('('+source+')')({game:g,condition}),{source:measure.toString(),condition:choice});
+ const expected={quest:'Q044',receipt:{spiritCourt:choice,spiritCourtHero:'Lyra'},rowan:false,lyra:true,source:'Spirit Court Exalted'};
+ try{
+  if(online){
+   connected=await room(browser,2,{prepare:spiritCourtSetup,fromDisk:true,orderedJoin:true});
+   [host,peer]=connected.pages;await settleFixtureWrites(connected);
+  }else{
+   solo=await browser.newContext();host=await solo.newPage();await open(host);
+   await host.evaluate(source=>{
+    init('Q001',['Rowan','Lyra']);lobbySetMultiplayerControls('local','SPIRIT-COURT-OPENING','Rowan');lobbyClose();
+    (0,eval)('('+source+')')();
+   },spiritCourtSetup.toString());
+  }
+  host.removeAllListeners('dialog');host.on('dialog',async dialog=>{native.push(dialog.message());await dialog.dismiss();});
+  const court=host.getByRole('dialog',{name:'Spirit Court Exalted',exact:true});
+  await host.evaluate(()=>startCampaignQuest('Q044'));
+  await expect(court.getByRole('button',{name:'Lyra Nightshade',exact:true})).toBeVisible();
+  expect((await view(host)).quest).toBe('Q043');
+  if(peer)await expect(peer.getByRole('dialog',{name:'Spirit Court Exalted',exact:true})).toHaveCount(0);
+  await court.getByRole('button',{name:'Lyra Nightshade',exact:true}).click();
+  await expect(court.getByRole('button',{name:'Begin Guarded',exact:true})).toBeVisible();
+  await expect(court.getByRole('button',{name:'Begin Inspired',exact:true})).toBeVisible();
+  await host.keyboard.press('Escape');
+  await expect(court).toBeVisible();
+  expect((await view(host)).quest).toBe('Q043');
+  await court.getByRole('button',{name:`Begin ${choice}`,exact:true}).click();
+  await expect.poll(()=>view(host)).toEqual(expected);
+  expect(native).toEqual([]);
+  if(peer){
+   await expect.poll(()=>view(peer)).toEqual(expected);
+   expect(measure({game:await canonical(host),condition:choice})).toEqual(expected);
+   await host.reload({waitUntil:'domcontentloaded'});await host.waitForFunction(()=>ascQuestTransition33626?.ready());
+   await host.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Rowan');mpConnect();},connected.code);
+   await host.waitForFunction(()=>mpJoinReady&&document.body.dataset.ascAdventureActive==='1');
+  }else{
+   const save=await host.evaluate(()=>buildSaveFile('Spirit Court Exalted opening blessing'));
+   await host.reload({waitUntil:'domcontentloaded'});await host.waitForFunction(()=>ascQuestTransition33626?.ready());
+   await host.evaluate(state=>applyLoadedSave(state),save);
+  }
+  await expect.poll(()=>view(host)).toEqual(expected);
+  await info.attach('Spirit Court recipient and saved status',{body:JSON.stringify(await view(host)),contentType:'application/json'});
+ }finally{if(connected)await connected.close();if(solo)await solo.close();}
+});
