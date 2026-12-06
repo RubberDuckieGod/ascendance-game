@@ -68,12 +68,13 @@ for(const [mode,inspect] of [['offline solo',false],['online two clients',true]]
    page.removeAllListeners('dialog');page.on('dialog',async dialog=>{native.push(dialog.message());await dialog.dismiss()});
   }
   const before=await owner.evaluate(state);
-  expect(before.pool).toEqual(['L017','L003','L001']);
+  expect(before.pool).toEqual(['L017','L003','L001','L049']);
   await owner.locator('#explore').click();await owner.waitForFunction(()=>pLoc?.id==='L017');
   await owner.locator('#placements button').first().click();
   const picker=owner.getByRole('dialog',{name:'Commanding View',exact:true});
   await expect(picker.getByRole('button',{name:'Woodland Clearing',exact:true})).toBeVisible();
   await expect(picker.getByRole('button',{name:'Forest Path',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Ancient Portal',exact:true})).toBeVisible();
   if(peer)await expect(peer.getByRole('dialog',{name:'Commanding View',exact:true})).toHaveCount(0);
   if(inspect){
    await picker.getByRole('button',{name:'Woodland Clearing',exact:true}).click();
@@ -84,7 +85,7 @@ for(const [mode,inspect] of [['offline solo',false],['online two clients',true]]
    await expect(peer.getByRole('dialog',{name:'L003 — Woodland Clearing',exact:true})).toHaveCount(0);
    await details.getByRole('button',{name:'Close',exact:true}).click();
   }else await picker.getByRole('button',{name:'Cancel',exact:true}).click();
-  const expected={actions:before.actions-1,pool:['L003','L001'],revealed:[...before.revealed,'L017'].sort(),
+  const expected={actions:before.actions-1,pool:before.pool.slice(1),revealed:[...before.revealed,'L017'].sort(),
    inspections:inspect?['Commanding View: inspected L003 Woodland Clearing; it remains unrevealed in the Quest Location Pool.']:[]};
   await expect.poll(()=>owner.evaluate(state)).toEqual(expected);
   if(peer){
