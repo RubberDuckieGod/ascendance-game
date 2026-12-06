@@ -419,6 +419,51 @@ function harvestEssenceOptions(g){
    location.revealed!==false&&!location.unrevealed&&!location.faceDown;
  });
 }
+const sacrificialPowerField='sacrificialPower1061';
+function sacrificialPowerReceipt(g,turnHero){
+ const stored=g?.[sacrificialPowerField],token=deathPatienceActivation(g,turnHero);
+ return token&&stored?.token===token&&stored.scope===boneCommandScope(g)?stored:null;
+}
+function sacrificialPower(g,h){
+ return h==='Mordren'?sacrificialPowerReceipt(g,g?.roomAuthority3300?.turnHero):null;
+}
+function expireSacrificialPower(g,h){if(g&&h==='Mordren')delete g[sacrificialPowerField]}
+function consumeSacrificialPower(g,h,cardUid){
+ const prepared=sacrificialPower(g,h);
+ if(!prepared||cardUid!==prepared.cardUid)return false;
+ expireSacrificialPower(g,h);
+ return true;
+}
+function sacrificialAttackDamage(g,actor,attack,amount,quote){
+ const prepared=sacrificialPower(g,actor),withoutBonus=quote?.withoutBonus,minimum=quote?.minimum;
+ if(!prepared||attack?.attackerId!==actor||attack.attackerKind!=='hero'||attack.isAttack!==true||
+    attack.equipmentRider1061||!Number.isSafeInteger(withoutBonus)||![0,1].includes(minimum)||
+    amount!==Math.max(minimum,withoutBonus))return null;
+ const value=withoutBonus+4;
+ return {cardUid:prepared.cardUid,withoutBonus,minimum,damage:Math.max(1,value)};
+}
+function preserveSacrificialPower(prior,next,{freshAttempt=false}={}){
+ const prepared=!freshAttempt&&sacrificialPowerReceipt(prior,'Mordren');
+ expireSacrificialPower(next,'Mordren');
+ if(prepared&&prepared.scope===boneCommandScope(next)&&
+    deathPatienceActivation(next,'Mordren')===prepared.token)
+  next[sacrificialPowerField]={...prepared};
+}
+function playSacrificialPower(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-011','Sacrificial Power');
+ if(payment.error)return payment;
+ const token=deathPatienceActivation(g,args.turnHero);
+ if(!token)return {error:'Sacrificial Power requires Mordren’s current turn.'};
+ const servants=harvestEssenceOptions(g).filter(piece=>piece.id===args.pieceId);
+ const chosen=servants.length===1&&servants[0];
+ if(!chosen||!battlefield1071().remove(g,chosen.locationKey,chosen.id))return {error:'Choose a living Bone Servant to remove for Sacrificial Power.'};
+ finishBoneCard(payment);
+ // Multiple copies of one named effect do not stack. A fresh paid copy
+ // prepares the same printed bonus on the next Attack.
+ g[sacrificialPowerField]={token,scope:boneCommandScope(g),cardUid:payment.card.uid};
+ (g.adventureLog??=[]).unshift('Sacrificial Power: Mordren’s next Attack this turn gains +4 Attack.');
+ return {cardId:payment.card.id,cost:1,pieceId:chosen.id,locationKey:chosen.locationKey,attackBonus:4};
+}
 function playHarvestEssence(g,h,args={}){
  const payment=boneCardPayment(g,h,args,'H014-015','Harvest Essence');
  if(payment.error)return payment;
@@ -822,6 +867,7 @@ function action(g,h,op,args={}){
  if(op==='PLAY_DEATHS_PATIENCE_1061')return playDeathPatience(g,h,args);
  if(op==='PLAY_GRAVE_RECALL_1071')return playGraveRecall(g,h,args);
  if(op==='PLAY_HARVEST_ESSENCE_1071')return playHarvestEssence(g,h,args);
+ if(op==='PLAY_SACRIFICIAL_POWER_1061')return playSacrificialPower(g,h,args);
  if(op==='PLAY_GRASPING_DEAD_1061')return playGraspingDead(g,h,args);
  if(op==='PLAY_SERVANT_ASSAULT_1071')return playServantAssault(g,h,args);
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
@@ -998,5 +1044,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,graveRecallOptions,harvestEssenceOptions,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,graveRecallOptions,harvestEssenceOptions,sacrificialPower,sacrificialAttackDamage,consumeSacrificialPower,expireSacrificialPower,preserveSacrificialPower,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

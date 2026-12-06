@@ -168,6 +168,8 @@ function playRoomCorpseExplosion1061(card,dispatch){
  return false;
 }
 let mordrenSpellPlay1061=null,mordrenSpellPending1061=null,currentMordrenSpell1061=null;
+const pendingSacrificialAttacks1061=new Set();
+function reserveSacrificialAttack1061(id){pendingSacrificialAttacks1061.add(id)}
 function withMordrenSpell1061(game,card,selected,resolve){
  const play=mordrenSpellPlay1061;
  if(online()&&(!play||play.game!==game||play.cardUid!==card.uid||!selected.roomEnemyId3301||!handles(selected)))return false;
@@ -327,8 +329,18 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
    log('Owlbear Fletching: +1 Weapon Bonus. The bundle is discarded.');
   }
  }
- const quiver=globalThis.ascEnemyHeroAttack1074,baseAmount=amount,quiverDamage=event.deepQuiverDamage1061;
- const weaponBasis=event.weaponAttackDamage1061??quiverDamage;
+ const quiver=globalThis.ascEnemyHeroAttack1074;
+ let quiverDamage=event.deepQuiverDamage1061;
+ const mechanics=globalThis.ascMechanicsRules33621;
+ let weaponBasis=event.weaponAttackDamage1061??quiverDamage;
+ const sacrifice=mechanics?.sacrificialAttackDamage?.(gg,event.attackerId,event,amount,weaponBasis);
+ if(sacrifice){
+  amount=sacrifice.damage;
+  weaponBasis={...weaponBasis,minimum:1,withoutBonus:sacrifice.withoutBonus+4};
+  if(quiverDamage)quiverDamage={...quiverDamage,minimum:1,withoutBonus:quiverDamage.withoutBonus+4};
+  if(online())event.sacrificialPower1061=sacrifice;
+ }
+ const baseAmount=amount;
  delete event.deepQuiverDamage1061;
  delete event.weaponAttackDamage1061;
  const piercing=W.encounterPiercingMath(W.encounterPiercingPlan(gg,event.attackerId,en,event),baseAmount,weaponBasis);
@@ -608,6 +620,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   recordDeepWoundsRoll1061:(kind,roll)=>{deepWoundsRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
  if(paidMordrenSpell&&!result.error)mordrenSpell.hit=true;
+ if(sacrifice&&!result.error&&mechanics.consumeSacrificialPower(gg,event.attackerId,sacrifice.cardUid))
+  log('Sacrificial Power: +4 Attack on Mordren’s current Attack.');
  if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
  if(Object.keys(concussiveRolls).length)event.concussiveRolls1061=concussiveRolls;
  if(Object.keys(deepWoundsRolls).length)event.deepWoundsRolls1061=deepWoundsRolls;
@@ -4312,6 +4326,9 @@ function installRoom(){
   if(meta&&G()&&meta.scope===W.scope(G()))G().enemyRules1074=copy(meta);
   if(message.type==='COMBAT_COMMAND_REJECTED'&&data.reason?.startsWith('Heroic Charge could not be saved.'))log(data.reason);
   if(['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','ADVENTURE_RESUME'].includes(message.type)){pendingFletching.clear();pendingGoblinbaneOil.clear()}
+  if(message.type==='ADVENTURE_RESUME')pendingSacrificialAttacks1061.clear();
+  if(['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)&&pendingSacrificialAttacks1061.delete(data.id)&&
+     message.type==='COMBAT_COMMAND_REJECTED'&&online())mpSend('REQUEST_STATE',{});
   if(message.type==='ADVENTURE_RESUME'||paidLocalStrikePending1061?.id&&data.id===paidLocalStrikePending1061.id&&
      ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
    paidLocalStrikePending1061=null;
@@ -4941,6 +4958,6 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
-Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,reserveCorpseExplosionCombat1061,withMordrenSpell1061,reserveMordrenSpell1061});
+Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,reserveCorpseExplosionCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

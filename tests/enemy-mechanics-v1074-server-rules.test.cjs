@@ -16495,3 +16495,125 @@ for(const inspired of [false,true])test(`EQ015 paid Static Reprisal ${inspired?'
  assert.equal(one(joined).hp,18);
  assert.equal(Object.values(joined[field].uses)[0].enemyId,enemyId);
 });
+
+for(const stopped of [false,true])test(`Sacrificial Power spends both copies for one +4 Attack${stopped?' even through prevention':''}`,async()=>{
+ const board=require('../public/battlefield-support-v1071.js'),M=require('../public/mechanics-rules-33621.js'),hero='Mordren';
+ const first={id:'H014-011',uid:'paid-sacrifice-first',name:'Sacrificial Power',cost:1,speed:'Action',category:'Support'};
+ const second={...first,uid:'paid-sacrifice-second'};
+ const attackCard={id:'H014-003',uid:'paid-touch',name:'Deathly Touch',cost:1,speed:'Action',category:'Attack',traits:'Arcane; Spell'};
+ const {a,b,name}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=2;g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[first,second,attackCard],deck:[],discard:[]}};
+  Object.assign(enemy,{hp:20,max:20,armor:stopped?20:1,conditions:stopped?['Protected']:[]});
+  assert.ok(board.place(g,'0,0'));assert.ok(board.place(g,'2,0'));
+ }});
+ const before=(await a.canonical()).data.game,[local,distant]=board.pieces(before),enemy=one(before),enemyId=enemy.roomEnemyId3301;
+ const choose=(player,id,card,piece)=>player.rpc('MECHANICS_COMMAND','PLAY_SACRIFICIAL_POWER_1061',{id,cardUid:card.uid,pieceId:piece.id});
+ const view=game=>{
+  const unit=S.body(game,hero),enemy=one(game);
+  return {ap:unit.actions,hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   power:game.sacrificialPower1061?.cardUid??null,pieces:board.pieces(game).map(p=>p.id),enemy:{hp:enemy.hp,conditions:enemy.conditions}};
+ };
+ assert.equal((await choose(b,'sacrifice-by-ally',first,distant)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await choose(a,'sacrifice-unheld',{uid:'wrong'},distant)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ const paid=await choose(a,'sacrifice-first',first,distant);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.attackBonus,4);assert.equal(paid.data.result.locationKey,'2,0');
+ assert.equal((await choose(a,'sacrifice-retired',second,distant)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await choose(a,'sacrifice-second',second,local)).type,'MECHANICS_COMMAND_ACK');
+ const prepared={...view(before),ap:1,hand:[attackCard.uid],discard:[first.uid,second.uid],power:second.uid,pieces:[]};
+ assert.deepEqual(view((await b.canonical()).data.game),prepared);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),prepared);
+ assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const actual=(await resumed.canonical()).data.game;
+ assert.equal(M.sacrificialPower(actual,hero).cardUid,second.uid);
+ const damage=stopped?0:8,incoming=stopped?1:8;
+ const proof={cardUid:second.uid,withoutBonus:stopped?-15:4,minimum:1,damage:incoming};
+ const packet=(id,quote)=>({id,weaponAttack33621:{mordrenSpell1061:{cardUid:attackCard.uid,selectedEnemyId:enemyId}},
+  enemyEvents1074:[{enemyId,incoming,afterDamage:damage,beforeState:enemy.enemyState1074||{},attack:{
+   eventId:id+'-hit',attackerId:hero,attackerKind:'hero',equipmentCard1061:attackCard.id,equipmentCardUid1061:attackCard.uid,
+   mordrenSelectedEnemy1061:enemyId,isAttack:true,weaponAttack:false,ranged:false,melee:true,damageType:'Physical',
+   ...(quote?{sacrificialPower1061:quote}:{}),
+  }}],changes:[{enemyId,hpDelta:-damage}]});
+ for(const [id,quote] of [['wrong-sacrifice',{...proof,cardUid:first.uid}],['missing-sacrifice',null],['double-sacrifice',{...proof,damage:12}]]){
+  const refused=await resumed.rpc('COMBAT_COMMAND',undefined,packet(id,quote));
+  assert.equal(refused.type,'COMBAT_COMMAND_REJECTED',id);assert.match(refused.data.reason,/Sacrificial Power/);
+  assert.deepEqual(view((await b.canonical()).data.game),prepared);
+ }
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp',hit=packet('sacrifice-paid-hit',proof);
+ fs.mkdirSync(blocker);
+ try{
+  const failed=await resumed.rpc('COMBAT_COMMAND',undefined,hit);
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),prepared);
+ }finally{fs.rmdirSync(blocker)}
+ const received=await resumed.rpc('COMBAT_COMMAND',undefined,hit);
+ assert.equal(received.type,'COMBAT_COMMAND_ACK',received.data.reason);
+ const after={...prepared,ap:0,hand:[],discard:[first.uid,second.uid,attackCard.uid],power:null,enemy:{hp:20-damage,conditions:[]}};
+ assert.deepEqual(view((await b.canonical()).data.game),after);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),after);
+ assert.equal((await resumed.rpc('COMBAT_COMMAND',undefined,hit)).data.duplicate,true);
+});
+
+test('Sacrificial Power follows the chosen first Corpse Explosion Attack across a shared Location',async()=>{
+ const B=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const sacrifice={id:'H014-011',uid:'area-physical-sacrifice',name:'Sacrificial Power',cost:1,speed:'Action',category:'Support'};
+ const area={id:'H014-007',uid:'area-physical-corpse',name:'Corpse Explosion',cost:2,speed:'Action',category:'Attack'};
+ const {a,b}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=2;g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[sacrifice,area],deck:[],discard:[]}};
+  g.tiles['0,0'].enemies=[];Object.assign(enemy,{hp:20,max:20,armor:1});
+  g.tiles['2,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'other-area-enemy'}];
+  assert.ok(B.place(g,'0,0'));assert.ok(B.place(g,'2,0'));
+ }});
+ const before=(await a.canonical()).data.game,[payment,servant]=B.pieces(before),enemies=before.tiles['2,0'].enemies;
+ const targets=enemies.map(enemy=>enemy.roomEnemyId3301);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLAY_SACRIFICIAL_POWER_1061',{cardUid:sacrifice.uid,pieceId:payment.id})).type,'MECHANICS_COMMAND_ACK');
+ const packet=(idx,incoming,prepared)=>({enemyId:targets[idx],incoming,afterDamage:incoming,beforeState:enemies[idx].enemyState1074||{},attack:{
+  eventId:'single-power-area-'+idx,attackerId:hero,attackerKind:'hero',equipmentCard1061:area.id,isAttack:true,weaponAttack:false,
+  ranged:true,melee:false,damageType:'Physical',corpseExplosionTarget1061:targets[idx],corpseExplosionArea1061:true,
+  ...(prepared?{sacrificialPower1061:{cardUid:sacrifice.uid,withoutBonus:4,minimum:1,damage:8}}:{}),
+ }});
+ const events=[packet(1,8,true),packet(0,4,false)];
+ const request={id:'single-power-area',weaponAttack33621:{corpseExplosion1061:{cardUid:area.uid,servantId:servant.id,locationKey:'2,0',targets}},
+  enemyEvents1074:events,changes:events.map(event=>({enemyId:event.enemyId,hpDelta:-event.incoming}))};
+ const refused=await a.rpc('COMBAT_COMMAND',undefined,{...request,id:'same-area-double-power',enemyEvents1074:[packet(1,8,true),packet(0,8,true)]});
+ assert.match(refused.data.reason,/Sacrificial Power/);
+ const settled=await a.rpc('COMBAT_COMMAND',undefined,request);
+ assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+ const actual=(await b.canonical()).data.game;
+ assert.deepEqual(actual.tiles['2,0'].enemies.map(enemy=>enemy.hp),[16,12]);
+ assert.equal(actual.sacrificialPower1061,undefined);assert.deepEqual(B.pieces(actual),[]);
+ assert.equal(S.body(actual,hero).actions,0);
+ assert.deepEqual(S.body(actual,hero).discard.map(card=>card.uid),[sacrifice.uid,area.uid]);
+});
+
+test('Sacrificial Power boosts the shared Q010 Fortress Basic Attack once',async()=>{
+ const B=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const card={id:'H014-011',uid:'fortress-sacrifice',name:'Sacrificial Power',cost:1,speed:'Action',category:'Support'};
+ const {a,b}=await room('E016',{owner:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
+   genericQuest:{id:'Q010',flags:{q010Setup:true,gateReinforced:false},counters:{
+    ballistas:[6,2],gateHp:8,gateDefense:4,ballistaRepairUsed:false,ballistaRepairPending:-1}}});
+  Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[card],deck:[],discard:[]}};
+  assert.ok(B.place(g,'0,0'));
+ }});
+ const [servant]=B.pieces((await a.canonical()).data.game);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLAY_SACRIFICIAL_POWER_1061',{cardUid:card.uid,pieceId:servant.id})).type,'MECHANICS_COMMAND_ACK');
+ const defend=id=>a.rpc('MECHANICS_COMMAND',W.q010FortressAttackOp,{id,tileKey:'0,0',targetId:'ballista-1'});
+ const boosted=await defend('fortress-with-sacrifice');assert.equal(boosted.type,'MECHANICS_COMMAND_ACK',boosted.data.reason);
+ assert.equal(boosted.data.result.damage,4);
+ assert.equal((await b.canonical()).data.game.sacrificialPower1061,undefined);
+ const normal=await defend('fortress-without-sacrifice');assert.equal(normal.type,'MECHANICS_COMMAND_ACK',normal.data.reason);
+ assert.equal(normal.data.result.damage,1);
+ assert.deepEqual((await b.canonical()).data.game.campaign.genericQuest.counters.ballistas,[1,2]);
+});
