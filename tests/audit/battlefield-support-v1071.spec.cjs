@@ -12,7 +12,8 @@ test.beforeAll(async()=>{
 test.afterAll(async()=>{await server?.close()});
 async function open(page){page.on('dialog',d=>d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascBattlefieldSupportRuntime1071?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascStatus33627?.ready());await page.evaluate(()=>{window.supportPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){supportPackets.push(m);return before.apply(this,arguments)}})}
 function fixture(kind){
- const party=kind==='stand'?['Aldric','Mira']:kind==='totem'||kind==='inspector'?['Asha','Aldric']:['Mordren','Aldric'];
+ const party=kind==='stand'?['Aldric','Mira']:kind==='totem'||kind==='inspector'?['Asha','Aldric']:
+  kind==='deathsPatienceWard'?['Mordren','Vaelis']:kind==='deathsPatienceSnare'?['Mordren','Rowan']:['Mordren','Aldric'];
  init('Q003',party);
  const tile=g.tiles['0,0'];Object.assign(tile,{id:'L003',name:'Support origin',enemies:[],visited:true,enc:false,traits:['Outdoor'],special:'None.',ongoing:'None.',reveal:'None.',edges:{E:true}});
  g.tiles={'0,0':tile,'1,0':{...structuredClone(tile),id:'L004',name:'Support middle',edges:{W:true,E:true}},'2,0':{...structuredClone(tile),id:'L005',name:'Support end',edges:{W:true}}};
@@ -47,6 +48,27 @@ function fixture(kind){
   if(!ascBattlefieldSupport1071.place(g,'1,0'))throw Error('Missing initial physical Servant');
   ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
  }
+ if(kind==='deathsPatienceWard'||kind==='deathsPatienceSnare'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const card=cards.find(row=>row.id==='H014-016');if(!card)throw Error('Missing Death’s Patience');
+  mordren.hand=[card];mordren.deck=cards.filter(row=>row.uid!==card.uid);mordren.discard=[];
+  runtimeHeroState(party[1]).x=1;
+  ascStatus33627.syncSolo();
+  const result=ascMechanicsRules33621.action(g,'Mordren','PLAY_DEATHS_PATIENCE_1061',{cardUid:card.uid,turnHero:'Mordren'});
+  if(result.error)throw Error(result.error);
+  if(kind==='deathsPatienceWard'){
+   const vaelis=runtimeHeroState('Vaelis'),deck=[...vaelis.hand,...vaelis.deck,...vaelis.discard],ward=deck.find(row=>row.id==='H004-019');
+   if(!ward)throw Error('Missing Arcane Ward');
+   vaelis.hand=[ward];vaelis.deck=deck.filter(row=>row.uid!==ward.uid);vaelis.discard=[];
+   const result=ascArcaneWard1061.place(g,'Vaelis',{cardUid:ward.uid,tileKey:'2,0'},{turnHero:'Vaelis',commandId:'nested-patience-ward'});
+   if(result.error)throw Error(result.error);
+  }else if(!ascSnareRules33622.arm(g,'2,0','Rowan','nested-patience-snare').placed)throw Error('Missing Set Snare');
+  g.tiles['2,0'].edges.E=true;
+  const enemy={...encounterEnemy320('E013'),hp:1,max:1};
+  g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Immediate entry road',edges:{W:true},enemies:[enemy]};
+  const uid=ascEnemyWorld1074.uid(g,enemy);
+  ascEnemyWorld1074.apply(g,{id:uid+':wolf-rider-sweep',type:'immediateActivation',sourceId:'EN023',targetUid:uid,sourceUid:uid,ability:'Wolf Rider Sweep'});
+ }
  if(kind==='graveRecall'){
   const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
   const physical=cards.find(card=>card.id==='H014-014');if(!physical)throw Error('Missing Grave Recall');
@@ -75,20 +97,65 @@ function fixture(kind){
   ascEnemyWorld1074.apply(g,{type:'piece',kind:'Snare',sourceId:'E012',ability:'E012.SetSnare',key:'0,0',duration:'encounter',hidden:true});
  }
  lobbyClose();render();const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
- save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:party[0],started:{[party[0]]:true,[party[1]]:false},actions:{[party[0]]:3,[party[1]]:0},startSeqByHero:{[party[0]]:1,[party[1]]:0},passed:{[party[0]]:false,[party[1]]:false},activationSeq:1,seq:4};
+ const ownerActions=kind==='deathsPatienceWard'||kind==='deathsPatienceSnare'?heroActionCount(party[0]):3;
+ save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:party[0],started:{[party[0]]:true,[party[1]]:false},actions:{[party[0]]:ownerActions,[party[1]]:0},startSeqByHero:{[party[0]]:1,[party[1]]:0},passed:{[party[0]]:false,[party[1]]:false},activationSeq:1,seq:4};
  save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};return {save,party};
 }
 async function setup(browser,kind,multi){
  const contexts=[],pages=[];for(let i=0;i<(multi?2:1);i++){const c=await browser.newContext();contexts.push(c);const page=await c.newPage();pages.push(page);await open(page)}
  const code='SUPPORT'+Date.now()+Math.floor(Math.random()*100000),{save,party}=await pages[0].evaluate(fixture,kind);
- if(multi){fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
- for(let i=0;i<2;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
- await pages[0].waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,party[0]);
+ const immediate=kind==='deathsPatienceWard'||kind==='deathsPatienceSnare';
+ if(multi){
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
+  if(immediate)await pages[0].evaluate(()=>{
+   const send=mpSend;
+   const gate=window.patienceEntryStart={request:null};
+   // The fixture starts with an immediate job already queued. Let both clients
+   // receive the armed room state before running the browser's actual worker.
+   mpSend=function(type,data){
+    if(type==='ENEMY_ACTIVATION_REQUEST1074'){gate.request=data;return}
+    return send.apply(this,arguments);
+   };
+   gate.run=()=>{mpSend=send;mpSend('ENEMY_ACTIVATION_REQUEST1074',gate.request)};
+  });
+  for(let i=0;i<2;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
+  await pages[0].waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,party[0]);
+  if(immediate){
+   for(const page of pages)await page.waitForFunction(()=>g.deathsPatience1061?.cardUid===runtimeHeroState('Mordren').discard.find(card=>card.id==='H014-016')?.uid&&
+    ascMechanicsRules33621.activeDeathPatience(g,g.roomAuthority3300?.turnHero));
+   await pages[0].waitForFunction(()=>!!window.patienceEntryStart.request);
+   await pages[0].evaluate(()=>window.patienceEntryStart.run());
+  }
  }else{await pages[0].evaluate(h=>{lobbySetMultiplayerControls('local','LOCALSUPPORT',h);g.activeHero=h;render()},party[0])}
  return {pages,party,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
 async function finish(page,h){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,h);await page.evaluate(()=>ascRoomTurn33618.end())}
 async function read(page){return page.evaluate(()=>({round:g.round,hp:g.hp,mordren:runtimeHeroState('Mordren')?.hp,bones:ascBattlefieldSupport1071.pieces(g).map(p=>({id:p.id,key:p.locationKey,hp:p.hp})),totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey})),enemyAt:Object.entries(g.tiles).find(([_,t])=>(t.enemies||[]).some(e=>e.name==='Audit pursuer'))?.[0],log:g.adventureLog.slice(0,30)}))}
+for(const multi of [false,true])for(const ward of [false,true])test(
+ `${multi?'Two clients':'Solo'}: Death’s Patience marks the lethal ${ward?'Arcane Ward':'Set Snare'} entry Location`,async({browser},info)=>{
+ const room=await setup(browser,ward?'deathsPatienceWard':'deathsPatienceSnare',multi),[actor]=room.pages;
+ const view=page=>page.evaluate(()=>({
+  round:g.round,pieces:ascBattlefieldSupport1071.pieces(g).map(({id,locationKey,hp})=>({id,locationKey,hp})),
+  remaining:['2,0','3,0'].flatMap(key=>g.tiles[key].enemies.map(enemy=>enemy.hp)),
+  pending:ascEnemyWorld1074.state(g).pending.some(effect=>effect.sourceId==='EN023'),
+  active:ascMechanicsRules33621.activeDeathPatience(g),ward:ascArcaneWard1061.active(g)?.triggers??null,
+  snare:!!g.tiles['2,0'].snare32526,discard:runtimeHeroState('Mordren').discard.map(card=>card.id),
+ }));
+ try{
+  const expected={round:3,pieces:[{id:'HCP-BONE-1071-1',locationKey:'2,0',hp:2}],remaining:[],pending:false,
+   active:false,ward:ward?1:null,snare:false,discard:['H014-016']};
+  for(const page of room.pages)await expect.poll(()=>view(page),{timeout:12000}).toEqual(expected);
+  const marker=actor.locator('#board .tile[data-key="2,0"]').getByRole('button',{name:ward?'Inspect 2 battlefield effects at Support end':'Inspect 1 battlefield effect at Support end'});
+  await marker.click();
+  const inspector=actor.getByRole('dialog',{name:'Battlefield · Support end'});
+  await expect(inspector).toContainText('Bone Servant');
+  const native=await view(actor);
+  const receipt=multi?await actor.evaluate(()=>supportPackets.find(message=>message.type==='ENEMY_ACTIVATION_ACK1074')?.data):null;
+  if(multi)expect(receipt).toMatchObject({token:expect.any(String),enemyId:expect.any(String)});
+  await info.attach('deaths-patience-immediate-entry',{body:JSON.stringify({native,receipt}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])for(const spell of [false,true])test(
  `${multi?'Two clients':'Solo'}: Death’s Patience ${spell?'observes a last-Action Grave Bolt defeat':'places a Servant at the first defeat within two connections'}`,async({browser},info)=>{
  const room=await setup(browser,spell?'deathsPatienceSpell':'deathsPatience',multi),[actor,peer]=room.pages;
