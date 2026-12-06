@@ -692,6 +692,32 @@ function renderWeaponMove1061(h,add,panel,{rules,label,selector}){
  add(`Finish ${label}`,()=>select(null));
  panel.lastElementChild.dataset[selector]='finish';
 }
+let precisionTwinInFlight1061=false;
+function renderPrecisionTwinStrike1061(h,add,panel){
+ const rules=window.ascTwinfangFlurry1061,offer=remote()&&rules?.precisionOffer(G(),h);
+ if(!offer||!canAct(h)||precisionTwinInFlight1061||pLoc||pSearch||pEnc||window.ascPartyResourceExtras1058?.pending(G()))return;
+ const target=rules.precisionTarget(G(),h),room=mpRoom,socket=mpSocket;
+ const choose=async accept=>{
+  if(precisionTwinInFlight1061||!canAct(h)||!remote()||mpRoom!==room||mpSocket!==socket||pLoc||pSearch||pEnc)return;
+  const current=rules.precisionOffer(G(),h);
+  if(current?.receiptId!==offer.receiptId||current.eventId!==offer.eventId||current.enemyId!==offer.enemyId||
+     accept&&!rules.precisionTarget(G(),h))return;
+  const {receiptId,eventId,enemyId}=current;
+  precisionTwinInFlight1061=true;
+  renderControls();
+  try{
+   const outcome=accept?await rpc('COMBAT_COMMAND','',{changes:[],weaponAttack33621:{acceptTwinfangPrecision1061:{receiptId,eventId,enemyId}}}):
+    await command(rules.declinePrecisionOp,{receiptId,eventId},h);
+   if(accept&&outcome?.error&&mpRoom===room&&mpSocket===socket){log(outcome.error);mpSend('REQUEST_STATE',{});}
+  }finally{precisionTwinInFlight1061=false;render();}
+ };
+ if(target){
+  add(`Twin Strike → ${target.en.name} · 0 Actions`,()=>choose(true));
+  panel.lastElementChild.dataset.twinfangPrecision='accept';
+ }
+ add('Decline Twin Strike',()=>choose(false));
+ panel.lastElementChild.dataset.twinfangPrecision='decline';
+}
 function renderControls(){
  const attack=document.querySelector('#attack');if(!attack||!G())return;let panel=document.querySelector('#mechanicsActions33621');if(!panel){panel=document.createElement('div');panel.id='mechanicsActions33621';panel.className='mechanicsActions';attack.parentElement.appendChild(panel)}panel.replaceChildren();
  renderFirstForgeMasterCraft1061();
@@ -737,6 +763,7 @@ function renderControls(){
   panel.lastElementChild.dataset.quickStrike='decline';
  }
  renderWeaponMove1061(h,add,panel,{rules:window.ascShadowfangFadeAway1061,label:'Fade Away',selector:'fadeAway'});
+ renderPrecisionTwinStrike1061(h,add,panel);
  renderWeaponMove1061(h,add,panel,{rules:window.ascTwinfangFlurry1061,label:'Flurry',selector:'flurry'});
  const wand=window.ascWandShadows1061,shadow=wand?.offer(g,h);
  if(shadow){
@@ -854,7 +881,8 @@ function install(){
  const schedule0=window.mpScheduleState;window.mpScheduleState=function(){if(window.ascApplyingRoom33621)return;return schedule0.apply(this,arguments)};
  const before=window.mpHandleMessage;window.mpHandleMessage=function(m){
   if(window.ascPhaseSync33625?.suppress?.(m))return;
-  if(m?.room===mpRoom&&/^(MECHANICS|EXPLORATION)_COMMAND_(ACK|REJECTED)$/.test(m.type)){const out=before.apply(this,arguments);const resolve=requests.get(m.data?.id);if(resolve){requests.delete(m.data.id);if(m.type==='MECHANICS_COMMAND_ACK')window.ascActionGuard33621?.reconcileServer(controlledHero());resolve(m.type.endsWith('REJECTED')?{error:m.data.reason,code:m.data.code,resourceSeq:m.data.resourceSeq}:m.data)}return out}
+  if(m?.room===mpRoom&&(/^(MECHANICS|EXPLORATION)_COMMAND_(ACK|REJECTED)$/.test(m.type)||
+    requests.has(m.data?.id)&&/^COMBAT_COMMAND_(ACK|REJECTED)$/.test(m.type))){const out=before.apply(this,arguments);const resolve=requests.get(m.data?.id);if(resolve){requests.delete(m.data.id);if(m.type==='MECHANICS_COMMAND_ACK')window.ascActionGuard33621?.reconcileServer(controlledHero());resolve(m.type.endsWith('REJECTED')?{error:m.data.reason,code:m.data.code,resourceSeq:m.data.resourceSeq}:m.data)}return out}
   let out;const snapshot=m?.room===mpRoom&&['ROOM_STATE','STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','ROUND_RESOLVE_ACK'].includes(m.type);if(snapshot){window.ascApplyingRoom33621=true;try{out=before.apply(this,arguments)}finally{window.ascCombat33621?.rebase('authoritative-snapshot');window.ascHeroLedger33621?.rebase('authoritative-snapshot');window.ascResourceLedger33621?.rebase();window.ascApplyingRoom33621=false}}else out=before.apply(this,arguments);if(m?.room===mpRoom&&m.type==='RESOURCE_STATE'&&g){if(m.data?.resources?.mechanics33621)g.mechanics33621=structuredClone(m.data.resources.mechanics33621);if(m.data?.resources?.extraTurns33621)g.extraTurns33621=structuredClone(m.data.resources.extraTurns33621);renderControls()}return out;
  };
  const spellCard=window.playExtraCard;

@@ -304,3 +304,48 @@ test('EQ041 Flurry uses the normal additional terrain Action and makes a durable
  assert.equal(Healing.completeEntry(g,'Aldric',{tileKey:'1,0',entryId:'flurry-entry'}).completed,true);
  assert.equal(Flurry.pending(g,'Aldric'),false);
 });
+
+test('EQ041 hosted Precision Bolt buttons use the saved receipt across an equivalent room snapshot',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const text=fs.readFileSync(require.resolve('../public/mechanics-runtime-33621.js'),'utf8');
+ const start=text.indexOf('let precisionTwinInFlight1061='),end=text.indexOf('function renderControls()',start);
+ assert.ok(start>=0&&end>start);
+ const receipt={receiptId:'paid-bolt',eventId:'saved-primary-hit',enemyId:'same-enemy'},buttons=[],commands=[];
+ let game={receipt},rendered=0;
+ const panel={},select=(accept=true)=>buttons.find(button=>button.dataset.twinfangPrecision===(accept?'accept':'decline'));
+ const add=(label,handler)=>{const button={label,handler,dataset:{}};buttons.push(button);panel.lastElementChild=button;};
+ const sandbox={
+  window:{ascTwinfangFlurry1061:{precisionOffer:state=>state.receipt,
+   precisionTarget:state=>state.receipt&&{en:{name:'Same Raider'}},declinePrecisionOp:'DECLINE_TWINFANG_PRECISION_1061'}},
+  remote:()=>true,G:()=>game,canAct:()=>true,pLoc:null,pSearch:null,pEnc:null,mpRoom:'owned-room',mpSocket:{},
+  renderControls(){},render(){rendered++;},rpc(...args){commands.push(args);return Promise.resolve({});},
+  command(...args){commands.push(args);return Promise.resolve({});},
+ };
+ vm.runInNewContext(text.slice(start,end),sandbox);
+ sandbox.renderPrecisionTwinStrike1061('Mira',add,panel);
+ assert.equal(select().label,'Twin Strike → Same Raider · 0 Actions');
+ assert.equal(select(false).label,'Decline Twin Strike');
+ game=structuredClone(game);
+ await select().handler();
+ assert.deepEqual(JSON.parse(JSON.stringify(commands.pop())),['COMBAT_COMMAND','',{
+  changes:[],weaponAttack33621:{acceptTwinfangPrecision1061:receipt},
+ }]);
+ game={receipt:{...receipt,eventId:'another-attack'}};
+ await select(false).handler();
+ assert.equal(commands.length,0);
+ game={receipt};
+ const originalSocket=sandbox.mpSocket;
+ sandbox.mpSocket={};
+ await select().handler();
+ assert.equal(commands.length,0);
+ sandbox.mpSocket=originalSocket;
+ sandbox.mpRoom='another-room';
+ await select().handler();
+ assert.equal(commands.length,0);
+ sandbox.mpRoom='owned-room';
+ await select(false).handler();
+ assert.deepEqual(JSON.parse(JSON.stringify(commands.pop())),['DECLINE_TWINFANG_PRECISION_1061',{
+  receiptId:receipt.receiptId,eventId:receipt.eventId,
+ },'Mira']);
+ assert.equal(rendered,2);
+});

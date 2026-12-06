@@ -8,6 +8,7 @@
  const Q=()=>load('./quick-strike-rules-1061.js','ascQuickStrike1061');
  const I=()=>load('./equipment-instances-1061.js','ascEquipmentInstances1061');
  const field='twinfangFlurry1061',op='TWINFANG_FLURRY_1061';
+ const precisionField='twinfangPrecisionBolt1061',declinePrecisionOp='DECLINE_TWINFANG_PRECISION_1061';
  const location=(game,hero)=>W().key(S().position(game,hero));
  function copyId(game,hero){
   if(!S().wearWeapon(game,hero,'EQ041'))return null;
@@ -24,9 +25,57 @@
   return ready&&!ready.finished&&ready.from===location(game,hero)&&ready.weapon===copyId(game,hero)&&
    ready.actions===Number(S().body(game,hero)?.actions)?ready:null;
  }
+ function paidPrecision(game,hero,cardUid){
+  return hero==='Mira'&&typeof cardUid==='string'&&cardUid&&S().body(game,hero)?.discard?.some(card=>
+   card.id==='H010-001'&&card.uid===cardUid);
+ }
+ function precisionOffer(game,hero){
+  const store=game?.enemyRules1074,entry=store?.[precisionField]?.[hero],body=entry&&S().body(game,hero);
+  if(!entry||entry.declineCommand||entry.strikeEventId||store.scope!==W().scope(game)||entry.round!==game.round||game.phase!=='Hero Phase'||
+     game.roomAuthority3300?.turnHero!==hero||game.campaign?.downtime||game.campaign?.campaignEnded||
+     entry.activation!==Q().activation(game,hero)?.start||entry.actions!==Number(body?.actions)||
+     entry.weapon!==copyId(game,hero)||I().weaponEtchingDamage(game,hero,'EQ041')||used(game,hero)||
+     entry.from!==location(game,hero)||!paidPrecision(game,hero,entry.cardUid)||!(Number(body?.hp)>0)||S().offBoard(body))return null;
+  return entry;
+ }
+ function precisionTarget(game,hero){
+  const entry=precisionOffer(game,hero);
+  if(!entry)return null;
+  const target=W().find(game,entry.enemyId,false);
+  return target?.key===entry.from&&target.t.revealed!==false&&!target.t.unrevealed&&!target.t.faceDown&&
+   !S().isConcealed(target.en)?target:null;
+ }
+ function precisionDeclineReceipt(game,hero,commandId){
+  const store=game?.enemyRules1074,entry=store?.[precisionField]?.[hero];
+  return entry&&store.scope===W().scope(game)&&entry.declineCommand===commandId?entry:null;
+ }
+ function declinePrecision(game,hero,{id,receiptId,eventId}={}){
+  const pending=precisionOffer(game,hero);
+  if(!pending||!id||pending.receiptId!==receiptId||pending.eventId!==eventId)return {error:'This Twin Strike choice has expired.'};
+  pending.declineCommand=id;
+  return {cost:0,declined:true,receiptId,eventId};
+ }
+ function completePrecision(game,hero,pending,strikeEventId){
+  const entry=game.enemyRules1074?.[precisionField]?.[hero];
+  if(!entry||entry.eventId!==pending.eventId||entry.declineCommand||entry.strikeEventId)return false;
+  entry.strikeEventId=strikeEventId;
+  arm(game,hero,{firstEventId:entry.eventId,secondEventId:strikeEventId,enemyId:entry.enemyId});
+  return true;
+ }
+ function armPrecision(game,hero,{receiptId,cardUid,eventId,enemyId},hit){
+  const activation=Q().activation(game,hero)?.start,weapon=copyId(game,hero),from=location(game,hero);
+  if(!activation||!weapon||!receiptId||!eventId||!enemyId||used(game,hero)||!paidPrecision(game,hero,cardUid)||
+     hit?.enemyId!==enemyId||hit.hpAfter<=0||hit.hpBefore<=hit.hpAfter||hit.tileAfter!==from)return null;
+  const store=W().state(game),entries=store[precisionField]??={};
+  if(entries[hero]?.activation===activation&&!entries[hero].declineCommand)return null;
+  entries[hero]={receiptId,cardUid,eventId,enemyId,activation,weapon,from,round:game.round,actions:Number(S().body(game,hero).actions)};
+  if(precisionTarget(game,hero))return entries[hero];
+  delete entries[hero];
+  return null;
+ }
  function pending(game,hero){
   const entry=game?.healingEntries33627?.[hero];
-  return !!offer(game,hero)||entry?.twinfangFlurry1061===true&&entry.round===game.round&&entry.tileKey===location(game,hero);
+  return !!precisionOffer(game,hero)||!!offer(game,hero)||entry?.twinfangFlurry1061===true&&entry.round===game.round&&entry.tileKey===location(game,hero);
  }
  function moves(game,hero){
   const active=offer(game,hero);
@@ -64,6 +113,6 @@
   if(context.log)context.log(message);else (game.adventureLog??=[]).unshift(message);
   return result;
  }
- const api={field,op,copyId,used,offer,pending,moves,arm,forfeit,decide};
+ const api={field,op,precisionField,declinePrecisionOp,copyId,used,offer,precisionOffer,precisionTarget,armPrecision,completePrecision,declinePrecision,precisionDeclineReceipt,pending,moves,arm,forfeit,decide};
  if(node)module.exports=api;else root.ascTwinfangFlurry1061=api;
 })(globalThis);

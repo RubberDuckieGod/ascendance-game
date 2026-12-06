@@ -479,6 +479,11 @@ function resolveGrandAttack(h,receipt){
  const ballista=receipt.attack1069&&gear?.arcaneBallistaMiraCard(receipt.card.id)&&gear.arcaneBallistaCopy(g,h);
  if(ballista&&gear.arcaneBallistaExhausted(g,h))return {error:gear.arcaneBallistaError};
  const t=g.tiles?.[receipt.tileKey];if(!t)return {error:'Grand Invention Location unavailable.'};
+ const flurry=window.ascTwinfangFlurry1061,W=window.ascEnemyWorld1074;
+ const twinCandidate=remote()&&h==='Mira'&&receipt.attack1069&&receipt.card.id==='H010-001'&&receipt.targets?.length===1&&
+  flurry?.copyId(g,h)&&!flurry.used(g,h)&&!window.ascEquipmentInstances1061?.weaponEtchingDamage(g,h,'EQ041');
+ const twinTarget=twinCandidate&&R.miraTarget(g,receipt.targets[0]);
+ const localTwin=twinTarget&&W.find(g,twinTarget.en,false)?.key===W.key(heroPos(h));
  grandInFlight=receipt.id;const prior=window.ascApplyingRoom33621;window.ascApplyingRoom33621=true;
  try{
   if(receipt.attack1069){
@@ -496,7 +501,11 @@ function resolveGrandAttack(h,receipt){
  }finally{window.ascApplyingRoom33621=prior}
  const finish=(deferredDefeat=false)=>{
   if(remote()){
-   g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,grandInventionId:receipt.id};
+   const events=g.pendingEnemyEvents1074||[],first=events.length===1&&events[0];
+   const livingTwin=localTwin&&first?.attack?.equipmentCard1061===receipt.card.id&&first.afterDamage>0&&
+    W.find(g,first.enemyId,false)?.key===W.key(heroPos(h));
+   g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,grandInventionId:receipt.id,
+    ...(livingTwin?{twinfangPrecisionBolt1061:{cardUid:receipt.card.uid}}:{})};
    if(!window.ascCombat33621.flush('grand-invention-1068')){grandInFlight=null;return {error:'Combat submission unavailable. Reconnect to resolve the saved Attack.'}}
   }else{
    R.completeGrand(g,h,receipt.id);
