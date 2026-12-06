@@ -216,7 +216,16 @@ for(const level of [1,2,3])test(`Hero passive: Elara Level ${level} Bless uses t
  const first=(await read()).status;
  await bless(false);
  await expect.poll(async()=>(await read()).discard).toEqual(['grace-bless-1','grace-bless-2']);
+ await expect(grace).toBeHidden();
  const {status,...after}=await read(),actual={...after,first,second:status};
  expect(prompts).toEqual([]);
- const expected={hp:3+(level>=3?2:1),inspired:level>=2,receipt:level>=2?2:null};await evidence(info,spec,actual,{level,first:expected,second:expected});expect(actual.level).toBe(level);expect(actual.first).toEqual(expected);expect(actual.second).toEqual(expected);expect(actual.actions).toBe(6-2*actual.cardCost);expect(actual.hand).toEqual([]);expect(actual.discard).toEqual(['grace-bless-1','grace-bless-2']);expect(prompts.filter(message=>message.startsWith('Divine Grace:'))).toHaveLength(1);expect(page.passiveErrors).toEqual([]);
+ const expected={hp:3+(level>=3?2:1),inspired:level>=2,receipt:level>=2?2:null};
+ await evidence(info,spec,actual,{level,first:expected,second:expected});
+ expect(actual.level).toBe(level);
+ expect(actual.first).toEqual(expected);
+ expect(actual.second).toEqual(expected);
+ expect(actual.actions).toBe(6-2*actual.cardCost);
+ expect(actual.hand).toEqual([]);
+ expect(actual.discard).toEqual(['grace-bless-1','grace-bless-2']);
+ expect(page.passiveErrors).toEqual([]);
 });

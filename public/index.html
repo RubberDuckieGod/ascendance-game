@@ -5957,7 +5957,7 @@ function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  if(id==='H003-014'){heroesAt(h,true).forEach(who=>{let pick=prompt(`${c.name} — ${heroDisplayName(who)}: 1 Heal 2; 2 Remove Condition; 3 Inspired`);if(pick==='1')healHeroBy(who,2,c.name);else if(pick==='2')removeOneHarmful(who);else if(pick==='3')addHeroCondition(who,'Inspired')});return true}
  if(id==='H003-021'){heroesAt(h,true).forEach(who=>{healHeroBy(who,2,c.name);removeOneHarmful(who);addHeroCondition(who,'Inspired')});return true}
  if(id==='H004-012'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who){drawCardsForHero(who,2);if(who===h)discardOneHeroRuntime(h)}return true}
- if(id==='H004-013'){let who=window.ascHeroCardParity33611?.arcaneInfusionRecipient?.(h,c);if(!who)return false;let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextAttackBonus=(q.nextAttackBonus||0)+1;return true}
+ if(id==='H004-013'){let who=chooseHeroHere(h,false,c.name+': choose allied Hero');if(who){let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextAttackBonus=(q.nextAttackBonus||0)+1}return true}
  if(id==='H004-014'){heroesAt(h,true).forEach(who=>{let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextCardDiscount=1});st.arcaneUntilRound=g.round+1;return true}
  if(['H003-015','H004-015','H005-015','H007-015','H008-016','H009-015','H010-015','H010-016'].includes(id)){moveExtraByCard(h,c,/up to 2/i.test(c.rules)?2:1,true);if(id==='H010-016'||id==='H009-016')st.nextAttackBonus=(st.nextAttackBonus||0)+1;return true}
  if(id==='H004-016'||id==='H003-016'){let ally=chooseHeroHere(h,false,c.name+': choose ally');let before=heroPos(h);moveExtraByCard(h,c,1,true);if(ally){let p=heroPos(h);if(p.x!==before.x||p.y!==before.y)enterHeroLocation(ally,p.x,p.y,c.name)}return true}
@@ -8158,7 +8158,7 @@ mpEnsureLocalHero3256=function(){
       return true;
     }
     if(c.id==='H004-013'){
-      let who=window.ascHeroCardParity33611?.arcaneInfusionRecipient?.(h,c);if(!who)return false;
+      let who=chooseHeroHere(h,false,'Arcane Infusion: choose allied Hero');if(!who)return false;
       let q=st(who);q.nextAttackBonus=(q.nextAttackBonus||0)+1;q.arcaneInfusion32525={source:'Vaelis',expiresAfterHeroTurn:true};
       if(extraArcaneHere(h)){addHeroCondition(who,'Inspired');q.arcaneInfusionInspired32525=true;log(`Arcane Infusion: ${heroDisplayName(who)} gains Inspired because Vaelis is in an Arcane Location.`)}
       return true;

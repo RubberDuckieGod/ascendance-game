@@ -398,46 +398,6 @@ test('Room: H010-013 Tactical Upgrade names its ally and preserves the held card
  }finally{await room.close();}
 });
 
-for(const multi of [false,true])test(`H004-013 ${multi?'room':'solo'} Arcane Infusion names its allied recipient`,async({browser},info)=>{
- const room=await setup(browser,{party:['Vaelis','Rowan','Mira'],actor:'Vaelis',threeClients:true,
-  cards:{Vaelis:['H004-013','H004-012']},tiles:multi?{}:{'0,0':{traits:['Arcane']}}},multi);
- const [owner,...peers]=room.pages,dialogs=[];
- for(const page of room.pages){
-  page.removeAllListeners('dialog');
-  page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss();});
- }
- const read=(game=g)=>{
-  const {Vaelis,Rowan,Mira}=game.heroRuntimeStates;
-  return {actions:Vaelis.actions,hand:Vaelis.hand.map(card=>card.uid),discard:Vaelis.discard.map(card=>card.uid),
-   casterBonus:Number(Vaelis.nextAttackBonus||0),rowanBonus:Number(Rowan.nextAttackBonus||0),miraBonus:Number(Mira.nextAttackBonus||0),
-   source:Rowan.arcaneInfusion32525?.source??null,rowanInspired:(Rowan.conditions||[]).some(condition=>
-    (typeof condition==='string'?condition:condition.name)==='Inspired')};
- };
- const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Infusion · 1',exact:true});
- const picker=owner.getByRole('dialog',{name:'Arcane Infusion',exact:true});
- try{
-  const before=await owner.evaluate(read);
-  expect(before).toMatchObject({actions:3,discard:[],casterBonus:0,rowanBonus:0,miraBonus:0,source:null,rowanInspired:false});
-  expect(before.hand).toHaveLength(2);
-  await card.first().click();
-  await expect(picker.getByRole('button',{name:'Rowan Greenward',exact:true})).toBeVisible();
-  await expect(picker.getByRole('button',{name:'Mira Gearwright',exact:true})).toBeVisible();
-  await expect(picker.getByRole('button',{name:/Vaelis/})).toHaveCount(0);
-  for(const page of peers)await expect(page.getByRole('dialog',{name:'Arcane Infusion',exact:true})).toHaveCount(0);
-  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
-  expect(await owner.evaluate(read)).toEqual(before);
-  if(multi)expect(read(await canonical(owner))).toEqual(before);
-  await card.first().click();
-  await picker.getByRole('button',{name:'Rowan Greenward',exact:true}).click();
-  const after={...before,actions:before.actions-1,hand:before.hand.slice(1),discard:[before.hand[0]],
-   rowanBonus:1,source:'Vaelis',rowanInspired:!multi};
-  for(const page of room.pages)await expect.poll(()=>page.evaluate(read)).toEqual(after);
-  if(multi)expect(read(await canonical(owner))).toEqual(after);
-  expect(dialogs).toEqual([]);
-  await info.attach('arcane-infusion-named-choice',{body:JSON.stringify({before,after}),contentType:'application/json'});
- }finally{await room.close();}
-});
-
 for(const multi of [false,true])test(`EQ107 ${multi?'room':'solo'} native Vanguard follows a paid Move and one Basic`,async({browser},info)=>{
  const hero='Lyra',belt='EQ107';
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,heroes:{Aldric:{key:'3,0'}},

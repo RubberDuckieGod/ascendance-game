@@ -159,10 +159,10 @@ function spendReaction(h,id,msg){
 }
 function finishManual(h,c){let s=st(h);if(!s)return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}s.actions=Math.max(0,s.actions-cost);globalThis.discardExtraCard?.(h,c);logx(`${c.name} resolves and enters ${display(h)}'s discard pile.`);renderx();return true}
 function canManual(h,c){let s=st(h);if(!s||c?.speed!=='Action'||G()?.phase!=='Hero Phase'||globalThis.busy?.()||globalThis.heroDefeated?.(h))return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}return true}
-let handRecipientChoice=null,arcaneInfusionSelection=null;
-async function chooseHandRecipient(h,c,{includeSelf,message,apply}){
- if(handRecipientChoice||!c.uid||!canManual(h,c))return false;
- const candidates=()=>globalThis.heroesAt(h,includeSelf);
+let tacticalUpgradeChoice=null;
+async function playTacticalUpgrade(h,c){
+ if(tacticalUpgradeChoice||!c.uid||!canManual(h,c))return false;
+ const candidates=()=>globalThis.heroesAt(h,true);
  const held=()=>st(h)?.hand?.find(card=>card.id===c.id&&card.uid===c.uid);
  const choices=candidates();
  if(!held()||!choices.length)return false;
@@ -184,38 +184,23 @@ async function chooseHandRecipient(h,c,{includeSelf,message,apply}){
  if(!current())return false;
  const resolve=who=>{
   if(!choices.includes(who)||!current()||!candidates().includes(who)||!canManual(h,c))return false;
-  return apply(who);
- };
- if(choices.length===1)return resolve(choices[0]);
- const picker=globalThis.ascGameChoice;
- if(!picker)return false;
- const controller=new AbortController();
- handRecipientChoice=controller;
- const watch=setInterval(()=>{if(!current())controller.abort();},100);
- try{
-  const who=await picker.choose({title:c.name,message,
-   options:choices.map(hero=>({id:hero,label:display(hero)})),cancelLabel:'Cancel',signal:controller.signal});
-  return !controller.signal.aborted&&resolve(who);
- }finally{clearInterval(watch);handRecipientChoice=null;}
-}
-function playTacticalUpgrade(h,c){
- return chooseHandRecipient(h,c,{includeSelf:true,message:'Choose a Hero here. Their next Attack this turn gains +2 Attack.',apply(who){
   const target=st(who);
   if(!target||!finishManual(h,c))return false;
   target.nextAttackBonus=Number(target.nextAttackBonus||0)+2;
   logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);
   return true;
- }});
-}
-function playArcaneInfusion(h,c,play){
- return chooseHandRecipient(h,c,{includeSelf:false,message:'Choose an allied Hero in your Location.',apply(who){
-  arcaneInfusionSelection={hero:h,cardUid:c.uid,recipient:who};
-  try{return play();}finally{arcaneInfusionSelection=null;}
- }});
-}
-function arcaneInfusionRecipient(h,c){
- const choice=arcaneInfusionSelection;
- return choice?.hero===h&&choice.cardUid===c.uid?choice.recipient:null;
+ };
+ if(choices.length===1)return resolve(choices[0]);
+ const picker=globalThis.ascGameChoice;
+ if(!picker)return false;
+ const controller=new AbortController();
+ tacticalUpgradeChoice=controller;
+ const watch=setInterval(()=>{if(!current())controller.abort();},100);
+ try{
+  const who=await picker.choose({title:c.name,message:'Choose a Hero here. Their next Attack this turn gains +2 Attack.',
+   options:choices.map(hero=>({id:hero,label:display(hero)})),cancelLabel:'Cancel',signal:controller.signal});
+  return !controller.signal.aborted&&resolve(who);
+ }finally{clearInterval(watch);tacticalUpgradeChoice=null;}
 }
 function directDamage(q,n,label,owner=null){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;q.en.hp=Math.max(0,q.en.hp-Number(n||0));let dealt=Math.max(0,before-q.en.hp);logx(`${label}: ${q.en.name} suffers ${dealt} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(owner,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(e=>e!==q.en)}catch(_){};logx(`${q.en.name} is Defeated${owner?` by ${display(owner)}`:''}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return dealt}
 function attack(h,c,q,bonus=0,ignore=0){if(!q?.en||q.en.hp<=0)return{dead:false,damage:0};let before=q.en.hp,dead=!!globalThis.runtimeHeroAttackEnemy?.(h,c,q,bonus,ignore);return{dead,damage:Math.max(0,before-q.en.hp)}}
@@ -377,7 +362,6 @@ function install(){
    }
    if(['H004-021','H007-016','H011-007','H011-020','H013-006','H014-006','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
    if(id==='H010-013'&&c.speed==='Action')return playTacticalUpgrade(h,c);
-   if(id==='H004-013'&&c.speed==='Action')return playArcaneInfusion(h,c,()=>old.apply(this,arguments));
    if(h==='Malachar'&&s.manaBurnRestrictedActions33611&&String(c.category)!=='Attack'&&actions(h)<=Number(s.manaBurnRestrictedActions33611)){logx(`Mana Burn: Malachar's remaining gained Action may only be spent to play an Attack card this turn.`);return false}
    const drawFromPerfectForm=String(c.category)==='Attack'&&globalThis.ascStatusRules33627?.perfectForm(G(),h);
    let wasIn=s.hand?.includes(c),beforeA=actions(h),savedRange=c.range,crane=h==='Kael'&&!!s.connectedAttackThisTurn&&String(c.category)==='Attack';if(crane){let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);if(rr<1)c.range='Within 1 Connections'}
@@ -493,7 +477,7 @@ if(typeof receiveBeforePerfectForm==='function')globalThis.mpHandleMessage=funct
 };
 const report=()=>({build:V,patched:[...PATCHED],patchedCount:PATCHED.size,battleRoarBasic:true,bloodrageSharedTrigger:true,
   nextAttackConsumption:true,directDamageRouted:true,dynamicBoneMax:boneMax(),dynamicTotemMax:totemMax()});
- globalThis.ascHeroCardParity33611=Object.assign(report,{perfectFormAttackProof,reservePerfectFormCombat,mastersHuntProof,reserveMastersHuntCombat,arcaneInfusionRecipient});
+ globalThis.ascHeroCardParity33611=Object.assign(report,{perfectFormAttackProof,reservePerfectFormCombat,mastersHuntProof,reserveMastersHuntCombat});
  function mark(){try{globalThis.ASCENDANCE_BUILD=V;document.documentElement.dataset.ascendanceBuild=V;let e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}catch(_){}}
  mark();setTimeout(mark,250);setTimeout(mark,1800);setTimeout(mark,5200);setTimeout(mark,8200);
  logx('3.36.11 HERO CARD PARITY: full Hero-card trigger/Attack modifier audit layer loaded.');
