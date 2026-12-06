@@ -78,8 +78,10 @@ function rousingVerseFixture(){
  if(copies.length!==2||new Set(copies.map(card=>card.uid)).size!==2)throw Error('Song of Rest requires both authored copies.');
  cassian.hand=copies;cassian.deck=[];cassian.discard=[];delete cassian.supportInnateRound;
  g.levels.Cassian=3;g.xp.Cassian=HERO_LEVEL_XP[2];g.hp=5;g.conditions=[];g.inspired=false;
- const cards=[...new Map(buildAldricDeck().map(card=>[card.name,card])).values()];
- g.heroHand=cards.slice(0,1);g.heroDeck=cards.slice(1,5);g.heroDiscard=[];
+ const cards=buildAldricDeck().sort((left,right)=>left.uid.localeCompare(right.uid));
+ const firstCopies=cards.filter(card=>card.uid.endsWith('-0'));
+ g.heroHand=firstCopies.slice(0,5);
+ g.heroDeck=[...firstCopies.slice(5),...cards.filter(card=>!card.uid.endsWith('-0'))];g.heroDiscard=[];
  render();
 }
 function rousingVerseView(){
@@ -96,6 +98,7 @@ test('H008-012 Song of Rest gives the named Improved Rousing Verse draw and phys
  const choose=cassian.getByRole('dialog',{name:'Rousing Verse: choose another Hero in Cassian’s Location',exact:true});
  try{
   const before=await cassian.evaluate(rousingVerseView),[firstCopy,secondCopy]=before.held;
+  expect(before.deck.length,'Aldric has at least two authored cards after the opening hand draws').toBeGreaterThanOrEqual(2);
   const [firstDraw,secondDraw,...remaining]=before.deck;
   await song.first().click();await choose.getByRole('button',{name:'Keep Card',exact:true}).click();
   expect(await cassian.evaluate(rousingVerseView)).toEqual(before);

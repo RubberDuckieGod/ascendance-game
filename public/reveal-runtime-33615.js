@@ -6,6 +6,7 @@
 const V='3.36.15';
 const SCENARIO_SPLIT='Scenario Reveal —';
 const NEW_LOCATION_IDS=new Set(['L000',...Array.from({length:148},(_,i)=>`L${String(i+88).padStart(3,'0')}`)]);
+const NEUTRAL_CHOSEN_RECOVERY_LOCATIONS=new Set(['L092','L107','L155','L211','L220']);
 const PATTERNS={
   'Read the Route — Look at the top Location Tile of the active Quest Location Stack; leave it on top or place it on the bottom.':'poolTop1',
   'Clear Bearing — The revealing Hero may immediately Move 1 Location without spending an Action.':'freeMove',
@@ -130,7 +131,15 @@ const HANDLERS={
   goldOrSupply:({label,tile})=>{if(confirm(`${label}: choose reward.\nOK = 10 Gold\nCancel = 1 Supply`))addGold(10,label);else addSupply(1,label,tile)},
   healOrCleanse:({hero,label})=>{if(confirm(`${label}: choose effect.\nOK = recover 1 Health\nCancel = remove 1 harmful Condition`))heal(hero,1,label);else cleanse(hero,label)},
   poolTop2:({label})=>reorderTop(g.pool||[],2,label,syncPool),
-  healChosen1:({label})=>{if(!confirm(`${label}: one Hero may recover 1 Health. Use this effect?`)){log(`${label}: recovery declined.`);return}const h=chooseHero(heroes(),`${label}: choose one Hero to recover 1 Health`);if(h)heal(h,1,label)},
+  healChosen1:({tile,label})=>{
+    if(!confirm(`${label}: one Hero may recover 1 Health. Use this effect?`)){log(`${label}: recovery declined.`);return}
+    const h=chooseHero(heroes(),`${label}: choose one Hero to recover 1 Health`);
+    if(!h)return;
+    const withHealingOwner=globalThis.ascStatusRules33627?.withHealingOwner;
+    if(NEUTRAL_CHOSEN_RECOVERY_LOCATIONS.has(tile.id)&&withHealingOwner)
+      withHealingOwner(g,h,null,()=>heal(h,1,label));
+    else heal(h,1,label);
+  },
   drawSearch:({hero,x,y,label})=>startRevealSearch(hero,x,y,label,false,false),
   encTop2:({label})=>reorderTop(g.encDeck||[],2,label,syncEncounter),
   cleanseOrSearch:({hero,x,y,label})=>{if(confirm(`${label}: choose effect.\nOK = remove 1 harmful Condition\nCancel = draw 1 Search card`))cleanse(hero,label);else startRevealSearch(hero,x,y,label,false,false)},

@@ -8323,6 +8323,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  statusRules33627.preservePerfectForm(current,next);
  worldTreeBow1061.preserve(current,next);
  healingSummons33627.preserveCanonical(current,next,{phaseResult,spiritWolf});
+ healingSummons33627.preserveWorldrootAwakening(current,next,{freshAttempt});
  healingSummons33627.preservePerfectFinale(current,next,{freshAttempt});
  healingSummons33627.preserveRallyingPresence(current,next,{freshAttempt});
  healingSummons33627.preserveDivineResolve(current,next,{freshAttempt});
@@ -11113,6 +11114,7 @@ wss.on('connection',ws=>{
    const bowObjectAttack=objectAttack&&worldTreeBow1061.current(g,hero)?.mode;
    const ballistaObjectAttack=objectAttack&&heroAttackValue1074.arcaneBallistaCopy(g,hero);
    const worldrootSeed1061=cmd.op==='USE_WORLDROOT_SEED_1061';
+   const placeWorldrootAwakening=cmd.op===healingSummons33627.worldrootAwakeningOp;
    const saintIcon1061=cmd.op==='USE_SAINT_ICON_1061';
    const worldTreeHeart1061=cmd.op==='USE_WORLD_TREE_HEART_1061';
    const quickStrikeMove=cmd.op==='QUICK_STRIKE_1061',momentumMove=cmd.op===garrukMomentum1061.op;
@@ -11214,6 +11216,14 @@ wss.on('connection',ws=>{
    if(timeStopUsed?.commandId===id){
     if(timeStopUsed.cardUid!==cmd.cardUid){reject('That Time Stop command belongs to another card.');return}
     send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,turn:turnPublic3300(r)}});return;
+   }
+   const worldrootReceipt=placeWorldrootAwakening&&healingSummons33627.worldrootAwakeningReceipt(g);
+   if(worldrootReceipt?.commandId===id){
+    if(worldrootReceipt.hero!==hero||worldrootReceipt.tileKey!==cmd.tileKey||worldrootReceipt.round!==Number(cmd.round)){
+     reject('That command id belongs to a different Worldroot placement.');return;
+    }
+    send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,
+     result:{cost:1,worldroot:clone3301(worldrootReceipt)},turn:turnPublic3300(r)}});return;
    }
    const oneShotReceipt=rowanOneShot&&hero==='Rowan'&&rowanOneShot1061.receipt(g);
    if(oneShotReceipt?.commandId===id){
@@ -11359,7 +11369,7 @@ wss.on('connection',ws=>{
    const spiritCourtChoice=fv&&cmd.feature==='L129'&&cmd.action==='pick'?
     String(g.firstVisit1061?.entries?.L129?.pending?.choices?.[cmd.indices?.[0]]||''):'';
    const runicFirstVisit=spiritCourtChoice.startsWith('craft-rune:'),rosaryFirstVisit=spiritCourtChoice==='craft:CR061';
-   const mechanicsBaseline1061=timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
      ...(timeShiftChoice||forcedEntryReaction||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
@@ -11517,6 +11527,11 @@ wss.on('connection',ws=>{
       encounterCompletion33627.closeDefeated(trial,encounterBefore,{actor:target,commandId:id,applied:result.enemyDamage});
      }
      if(result.moved?.length)t.pendingByHero[target]=healingSummons33627.hasPending(trial,target)||!!r.explorePending3305?.[target];
+    }else if(placeWorldrootAwakening){
+     const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||
+      r.enemyActivation1074||pendingEnemyActivation1074(g));
+     result=healingSummons33627.placeWorldrootAwakening(trial,hero,{tileKey:cmd.tileKey,commandId:id,
+      turnHero:t.turnHero,passed:t.passed?.[hero],pending});
     }else if(aldricDefenseStart){
      const pending=!!(resourceRollPending1058(g)||t.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero)||
        r.enemyActivation1074||pendingEnemyActivation1074(g));
@@ -12096,6 +12111,7 @@ wss.on('connection',ws=>{
     Object.assign(r,mechanicsBaseline1061);
     if(timeShiftChoice){reject('Temporal Shift could not be saved. Retry the same choice.');return}
     if(lightBeacon){reject('The Beacon Action could not be saved. Retry the same action.');return}
+    if(placeWorldrootAwakening){reject('Worldroot Awakening could not be saved. Retry the same action.');return}
     if(ballistaObjectAttack){reject('The Arcane Ballista object Attack could not be saved. Retry the same action.');return}
     if(playLocalSupport){reject(`${healingSummons33627.CARDS[cmd.cardId].name} could not be saved. Retry the same card.`);return}
     if(playMoveCard||chooseMoveBenefit){reject('The movement card could not be saved. Retry the same action.');return}

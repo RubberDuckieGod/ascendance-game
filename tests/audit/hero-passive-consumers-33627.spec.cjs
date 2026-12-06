@@ -173,8 +173,9 @@ test('Hero passive: Cassian Level 3 Improved Rousing Verse draws two, discards t
    (0,eval)('('+prepare+')')({...spec,below});g.round=2;
    const actor=runtimeHeroState('Cassian'),ally=runtimeHeroState('Rowan'),other=runtimeHeroState('Asha');
    actor.actions=6;actor.hand=[1,2].map(n=>({...HERO_RUNTIME_CARDS.Cassian.find(c=>c.id==='H008-012'),uid:'verse-support-'+n}));actor.deck=[];actor.discard=[];
-   ally.hand=[{...HERO_RUNTIME_CARDS.Rowan[0],uid:'verse-reserve',name:'Reserved card'}];
-   ally.deck=[1,2,3,4].map(n=>({...HERO_RUNTIME_CARDS.Rowan[0],uid:'verse-draw-'+n,name:`Drawn card ${n}`}));ally.discard=[];other.hand=[];render();
+   const stock=new Map(buildHeroRuntimeDeck('Rowan').map(card=>[card.uid,card]));
+   ally.hand=[stock.get('H005-001-0')];
+   ally.deck=['H005-001-1','H005-002-0','H005-003-0','H005-004-0'].map(uid=>stock.get(uid));ally.discard=[];other.hand=[];render();
   },{spec,below,prepare:prepare.toString()});
   const read=()=>page.evaluate(()=>{
    const actor=runtimeHeroState('Cassian'),ally=runtimeHeroState('Rowan'),other=runtimeHeroState('Asha');
@@ -190,15 +191,19 @@ test('Hero passive: Cassian Level 3 Improved Rousing Verse draws two, discards t
   if(below)await draw.getByRole('button',{name:'Decline the draw',exact:true}).click();
   else{
    await draw.getByRole('button',{name:'Draw 2 cards and discard 1 card',exact:true}).click();
-   await page.getByRole('dialog',{name:'Improved Rousing Verse: choose a card to discard',exact:true}).getByRole('button',{name:'Drawn card 1',exact:true}).click();
+   const discard=page.getByRole('dialog',{name:'Improved Rousing Verse: choose a card to discard',exact:true});
+   await expect(discard.getByRole('button',{name:"Hunter's Shot · Copy 1",exact:true})).toBeVisible();
+   await expect(discard.getByRole('button',{name:'Quick Shot',exact:true})).toBeVisible();
+   await discard.getByRole('button',{name:"Hunter's Shot · Copy 2",exact:true}).click();
   }
   await expect(page.locator('#rousingVerseAnswer1061')).toHaveCount(0);
   const first=await read();
   await song.click();await expect(verse).toBeHidden();
   await expect.poll(async()=>(await read()).actor.discard).toEqual(['verse-support-1','verse-support-2']);
   const second=await read();
-  const discard=below?[]:['verse-draw-1'],expectedHand=below?['verse-reserve']:['verse-reserve','verse-draw-2'];
-  const deck=(below?[1,2,3,4]:[3,4]).map(n=>'verse-draw-'+n),expected={level,hand:expectedHand,discard,deck,other:0,inspired:true};
+  const discard=below?[]:['H005-001-1'],expectedHand=below?['H005-001-0']:['H005-001-0','H005-002-0'];
+  const remaining=['H005-003-0','H005-004-0'],deck=below?['H005-001-1','H005-002-0',...remaining]:remaining;
+  const expected={level,hand:expectedHand,discard,deck,other:0,inspired:true};
   expect(first).toMatchObject(expected);expect(second).toMatchObject(expected);
   expect(second.actor).toEqual({hand:[],discard:['verse-support-1','verse-support-2'],actions:4});actual.push({first,second});
  }

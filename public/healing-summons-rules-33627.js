@@ -1035,6 +1035,60 @@ function q060TempestEntry(g,h,tileKey,context={}){
  if(damage)log(g,`Tempest Pressure: ${h} suffers ${damage} Damage.`,context);
  return {round,die,damage};
 }
+const worldrootAwakeningOp='PLACE_WORLDROOT_AWAKENING_1061';
+const worldrootAwakeningUsed='Thorne::Worldroot Awakening';
+function worldrootScope(g){
+ const c=g?.campaign;
+ return JSON.stringify([c?.instanceId32537,c?.currentQuest,c?.day,c?.questAttempt,g?.questTransitionAuthority33626?.epoch]);
+}
+function worldrootAwakeningReceipt(g){
+ const receipt=g?.worldrootAwakening1061;
+ return receipt&&receipt.scope===worldrootScope(g)?receipt:null;
+}
+function usedLegacyWorldrootAwakening(g){
+ return g?.heroAbilityRuntime3362?.quest?.[worldrootAwakeningUsed]===true||
+  Object.values(g?.tiles||{}).some(tile=>tile?.worldroot3362===true);
+}
+function placeWorldrootAwakening(g,hero,{tileKey,commandId,turnHero,passed,pending}={}){
+ const status=enemyRules1074().S,unit=body(g,hero);
+ if(hero!=='Thorne'||turnHero!==hero||passed||g?.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    !alive(g,hero)||status.offBoard(unit))return {error:'Use Worldroot Awakening during Thorne’s own living Hero turn.'};
+ if(level(g,hero)<12)return {error:'Thorne needs Level 12 to use Worldroot Awakening.'};
+ if(pending)return {error:'Resolve the current effect before using Worldroot Awakening.'};
+ const blocked=status.actionError(unit);if(blocked)return {error:blocked};
+ if(worldrootAwakeningReceipt(g)||usedLegacyWorldrootAwakening(g))
+  return {error:'Worldroot Awakening was already used this Quest.'};
+ const standingAt=key(position(g,hero)),tile=g.tiles?.[standingAt];
+ if(tileKey!==standingAt||!tile?.id||tile.revealed===false||tile.unrevealed||tile.faceDown)
+  return {error:'Worldroot Awakening must be placed in Thorne’s current revealed Location.'};
+ if(!Number.isFinite(unit.actions)||unit.actions-Number(unit.attackOnlyActions||0)<1)
+  return {error:'Worldroot Awakening requires 1 general Action.'};
+ unit.actions--;
+ runtime(g).quest[worldrootAwakeningUsed]=true;
+ tile.worldroot3362=true;
+ tile.vineTerrain32526=true;
+ const worldroot={hero,tileKey,tileId:tile.id,round:g.round,scope:worldrootScope(g),commandId};
+ g.worldrootAwakening1061=worldroot;
+ log(g,`Worldroot Awakening: ${tile.name||tile.id} becomes a Worldroot for this Quest.`,{});
+ return {cost:1,worldroot,patchChanged:true};
+}
+function preserveWorldrootAwakening(before,next,{freshAttempt=false}={}){
+ const sameQuest=!freshAttempt&&worldrootScope(before)===worldrootScope(next);
+ const receipt=sameQuest&&worldrootAwakeningReceipt(before);
+ const legacyUsed=sameQuest&&!receipt&&usedLegacyWorldrootAwakening(before);
+ if(receipt)next.worldrootAwakening1061={...receipt};
+ else delete next.worldrootAwakening1061;
+ if(receipt||legacyUsed)runtime(next).quest[worldrootAwakeningUsed]=true;
+ else if(next.heroAbilityRuntime3362?.quest)delete next.heroAbilityRuntime3362.quest[worldrootAwakeningUsed];
+ for(const [tileKey,tile] of Object.entries(next.tiles||{})){
+  if(!tile)continue;
+  const old=legacyUsed&&before.tiles?.[tileKey];
+  const marked=receipt?receipt.tileKey===tileKey&&receipt.tileId===tile.id:
+   old?.worldroot3362===true&&old.id===tile.id;
+  if(marked){tile.worldroot3362=true;tile.vineTerrain32526=true}
+  else delete tile.worldroot3362;
+ }
+}
 function entryPassives(g,moved,tileKey,args={},context={},actor=moved[0]){
  const t=g.tiles[tileKey],r=runtime(g),result=[];
  for(const h of moved){
@@ -1640,5 +1694,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

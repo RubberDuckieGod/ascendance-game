@@ -1392,6 +1392,7 @@ const legacyHandAttacks1061={
  Seraphine:new Set(['Blessed Strike','Shield Bash','Smite Evil','Cleansing Blow','Divine Smite','Hammer of Judgment','Holy Retribution','Avenging Light','Holy Challenge']),
 };
 let legacyHandChoicePending1061=false;
+let localCaseAreaChoice1061=null;
 let legacyAttackFollowUp1061=null;
 let commandingViewInspection1061=null;
 function legacyAttackFollowUpHeld1061(hero){
@@ -3460,17 +3461,18 @@ function mpDisconnect(){
 const ASC_STATE_VERSION='3.14.3';
 function serializableGameState(){
  const localScoutPlacement=!scoutKitRoomMode1061()&&!!pLoc?.scoutKitLocal1061;
- const localExplorePlacement=!scoutKitRoomMode1061()&&pLoc&&!localScoutPlacement&&!g.caseAreaRevealPending&&!g.specialLocationReveal;
+ const localExplorePlacement=!scoutKitRoomMode1061()&&pLoc&&!localScoutPlacement&&!g.specialLocationReveal;
  const localMapChoice=!scoutKitRoomMode1061()&&window.ascScoutTrackingMapRuntime1061?.save();
  return {version:ASC_STATE_VERSION,savedAt:new Date().toISOString(),game:JSON.parse(JSON.stringify(g)),
  pending:{pEnc:pEnc?JSON.parse(JSON.stringify(pEnc)):null,pSearch:pSearch?JSON.parse(JSON.stringify(pSearch)):null,skipSearch:JSON.parse(JSON.stringify(skipSearch||[])),
   ...(!scoutKitRoomMode1061()&&scoutKitLocalOffer1061()?{scoutKitChoice1061:JSON.parse(JSON.stringify(scoutKitLocalOffer1061()))}:{}),
   ...(localMapChoice?{scoutTrackingMap1061:localMapChoice}:{}),
   ...(localScoutPlacement?{scoutKitPlacement1061:JSON.parse(JSON.stringify({tile:pLoc,skipped:skipLoc,hero:g.pendingExploreHero3257}))}:{}),
-  ...(localExplorePlacement?{explorationPlacement1061:JSON.parse(JSON.stringify({tile:pLoc,skipped:skipLoc,hero:g.pendingExploreHero3257||controlledHero()}))}:{})}};
+  ...(localExplorePlacement?{explorationPlacement1061:JSON.parse(JSON.stringify({tile:pLoc,skipped:skipLoc,hero:g.pendingExploreHero3257||controlledHero(),caseArea:!!g.caseAreaRevealPending}))}:{})}};
 }
 function applySerializedGameState(payload){
  if(!payload||!payload.game)throw new Error('Invalid Ascendance state payload.');
+ localCaseAreaChoice1061?.controller.abort();
  // 3.27.38: Location placement is a local in-progress interaction until the player
  // chooses a position/rotation. Multiplayer STATE echoes used to clear pLoc and hide
  // the placement panel, making Explore flash briefly and become impossible to finish.
@@ -3524,6 +3526,10 @@ function applySerializedGameState(payload){
  if(pendingExplore32738)$('#locDraw').classList.remove('hidden');
  const scoutOffer=scoutKitLocalOffer1061();
  if(scoutOffer)showLocalScoutKitOffer1061(scoutOffer);
+ if(!scoutKitRoomMode1061()&&!pLoc&&g.caseAreaRevealsRemaining===1){
+  const restored=g;
+  setTimeout(()=>{if(g===restored)void chooseSecondCaseAreaReveal1061();},0);
+ }
  let s=$('#syncStatus');if(s)s.textContent=`State restored · ${payload.version||'legacy'}`;
 }
 function sanitizeSaveName(name){
@@ -4751,11 +4757,17 @@ async function chooseSecondCaseAreaReveal1061(){
   key(g.lyra.x,g.lyra.y)===position&&g.pool.some(tile=>legal(tile,g.lyra).length);
  if(!canReveal()){game.caseAreaRevealsRemaining=0;if(g===game)render();return}
  if(pSearch||pEnc){setTimeout(()=>{if(canReveal())void chooseSecondCaseAreaReveal1061();},100);return;}
- const choice=await window.ascGameChoice.choose({title:'Case the Area: Reveal another Location?',
-  options:[{id:'reveal',label:'Reveal another Location'},{id:'finish',label:'Finish after one reveal'}],cancelLabel:'Finish'});
- if(choice==='reveal'&&canReveal())return caseAreaRevealOne();
- game.caseAreaRevealsRemaining=0;
- if(g===game){render();mpScheduleState();}
+ if(localCaseAreaChoice1061?.game===g)return;
+ const controller=new AbortController(),request={controller,game};
+ localCaseAreaChoice1061=request;
+ try{
+  const choice=await window.ascGameChoice.choose({title:'Case the Area: Reveal another Location?',
+   options:[{id:'reveal',label:'Reveal another Location'},{id:'finish',label:'Finish after one reveal'}],cancelLabel:'Finish',signal:controller.signal});
+  if(controller.signal.aborted||g!==game)return;
+  if(choice==='reveal'&&canReveal())return caseAreaRevealOne();
+  game.caseAreaRevealsRemaining=0;
+  render();mpScheduleState();
+ }finally{if(localCaseAreaChoice1061===request)localCaseAreaChoice1061=null;}
 }
 function place(o){
  let wasCase=!!g.caseAreaRevealPending,roomCase=!!pLoc.caseAreaRoom1061,specialReveal=g.specialLocationReveal,placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
@@ -4799,6 +4811,7 @@ function place(o){
   const relics=window.ascLocationQuestRules33627?.explorationRelics1061.record(g,revealingHero,key(o.x,o.y),{ordinaryExplore:!wasCase&&!specialReveal&&!hiddenPrisonRoute&&!trailMarker&&!weatheredMap});
   if(relics?.gold)window.ascHotfix1067?.ledger(g,oldGold,{source:'Location reveal',hero:revealingHero,cardId:'LT138',detail:'Cartographer’s Journal'});
  }
+ if(wasCase)g.caseAreaRevealsRemaining=Math.max(0,Number(g.caseAreaRevealsRemaining||0)-1);
  pLoc=null;skipLoc=[];g.caseAreaRevealPending=false;g.specialLocationReveal=null;g.pendingExploreHero3257=null;$('#locDraw').classList.add('hidden');render();
  // Placement is a committed shared-map mutation. Push it immediately so every remote client
  // sees the exact tile position/rotation chosen by the exploring player instead of waiting
@@ -4806,11 +4819,7 @@ function place(o){
  mpObservedState=JSON.stringify(serializableGameState().game);
  mpLastSent='';
  mpScheduleState();
- if(wasCase&&g.caseAreaRevealsRemaining>0){
-   g.caseAreaRevealsRemaining--;
-   if(g.caseAreaRevealsRemaining>0)void chooseSecondCaseAreaReveal1061();
-   else {render();mpScheduleState();}
- }
+ if(wasCase&&g.caseAreaRevealsRemaining>0)void chooseSecondCaseAreaReveal1061();
 }
 function move(x,y){if(g.locationMovementEndedRound===g.round){log('MOVE: Aldric movement has ended for this turn.');return}if(!mpCanControl('Aldric')){log(`MULTIPLAYER: ${mpRole} cannot move ${'Aldric'}.`);return}let from=cur();if(paidMoveBlockedByEngagement33627('Aldric',from,key(x,y))){log('Aldric cannot voluntarily Move while Engaged.');return}if(!spendDifficultMove33627('Aldric',from))return;if(g.actions<1)return;g.actions--;g.difficultPrepared=false;enterHeroLocation('Aldric',x,y,'MOVE');render()}
 function encResult(c,n){return n<=2?c.a:n<=4?c.b:n<=6?c.c:c.d}

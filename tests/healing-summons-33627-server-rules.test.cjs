@@ -346,6 +346,61 @@ for(const wearer of ['Thorne','Elara'])test(`actual room: existing Worldroot Awa
  }finally{resumed?.close();await r.close()}
 });
 
+test('actual room: Worldroot Awakening saves exactly one Action and its current-location receipt atomically',{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-worldroot-placement-')),p=await port(),name='WORLDROOT-PLACEMENT';
+ const clients=[];let host;
+ try{
+  host=await server(dir,p);
+  const seed=fixture();
+  seed.partyHeroes=['Thorne','Aldric'];seed.activeHero='Thorne';
+  seed.heroRuntimeStates.Thorne={hp:9,maxHp:9,actions:3,x:1,y:0,conditions:[],deck:[],hand:[],discard:[]};
+  seed.levels.Thorne=12;seed.xp.Thorne=7700;seed.inventory.Thorne=[];seed.equipped.Thorne={Accessory:[]};
+  const thorne=await client(p,name,'Thorne');clients.push(thorne);
+  await thorne.wait(thorne.send('NEW_GAME_JOIN',{game:seed}),m=>m.type==='PARTY_LOBBY');
+  const aldric=await client(p,name,'Aldric');clients.push(aldric);
+  await aldric.wait(aldric.send('JOIN',{}),m=>m.type==='PARTY_LOBBY');
+  thorne.send('LOBBY_READY',{ready:true});aldric.send('LOBBY_READY',{ready:true});
+  await thorne.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(row=>row.ready));
+  await thorne.wait(thorne.send('START_ADVENTURE',{}),m=>m.type==='ADVENTURE_START');
+  assert.equal((await thorne.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const op='PLACE_WORLDROOT_AWAKENING_1061',request={id:'worldroot-placement',tileKey:'1,0'};
+  const place=(owner,args={})=>owner.rpc('MECHANICS_COMMAND',op,{...request,...args});
+  const saveFile=path.join(dir,name+'.json');
+  const view=g=>({actions:g.heroRuntimeStates.Thorne.actions,used:g.heroAbilityRuntime3362?.quest?.['Thorne::Worldroot Awakening']??false,
+   marked:Object.keys(g.tiles).filter(key=>g.tiles[key].worldroot3362),vines:Object.keys(g.tiles).filter(key=>g.tiles[key].vineTerrain32526),
+   receipt:g.worldrootAwakening1061??null});
+  const before=view((await thorne.canonical()).data.game);
+  assert.deepEqual(before,{actions:3,used:false,marked:[],vines:[],receipt:null});
+  const baseline=JSON.parse(fs.readFileSync(saveFile,'utf8'));
+  assert.equal((await place(aldric,{id:'foreign-placement'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await place(thorne,{id:'wrong-location',tileKey:'0,0'})).data.reason,/current revealed Location/);
+  fs.mkdirSync(saveFile+'.tmp');
+  try{
+   const failed=await place(thorne);
+   assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+   assert.deepEqual(view((await aldric.canonical()).data.game),before);
+   assert.deepEqual(JSON.parse(fs.readFileSync(saveFile,'utf8')),baseline);
+  }finally{fs.rmdirSync(saveFile+'.tmp')}
+  const paid=await place(thorne);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.cost,1);assert.equal(paid.data.turn.actions.Thorne,2);
+  const receipt=paid.data.result.worldroot;
+  assert.deepEqual(receipt,{hero:'Thorne',tileKey:'1,0',tileId:'L003',round:1,scope:receipt.scope,commandId:request.id});
+  const expected={actions:2,used:true,marked:['1,0'],vines:['1,0'],receipt};
+  assert.deepEqual(view((await aldric.canonical()).data.game),expected);
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(saveFile,'utf8')).state.game),expected);
+  assert.match((await place(thorne,{tileKey:'0,0'})).data.reason,/different Worldroot placement/);
+  assert.match((await place(thorne,{id:'second-worldroot'})).data.reason,/already used/);
+  const closed=once(thorne.ws,'close');thorne.close();await closed;
+  const resumed=await client(p,name,'Thorne');clients.push(resumed);
+  await resumed.wait(resumed.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  const replay=await place(resumed);assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result.worldroot,receipt);
+  assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+  t.diagnostic(JSON.stringify({before,paid:expected,replay:replay.data.duplicate}));
+ }finally{for(const player of clients)player.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('actual room: last Action card entry holds ownership and rejects Pass until its First Visit Encounter resolves',{timeout:20000},async()=>{
  const r=await room({entry:true});try{
   assert.equal((await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');const played=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',shepherd);assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);

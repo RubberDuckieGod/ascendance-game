@@ -569,7 +569,8 @@ function installDefenseHealing(){
    if(eq(target,'EQ099')&&/\bRest\b/i.test(String(label)))n=Number(n||0)+1;
    const owner=globalThis.ascStatusRules33627?.currentHealingOwner?.(G(),target);
    const before=heroHp(target),result=old.call(this,target,n,label),gained=Math.max(0,heroHp(target)-before);
-   const game=G(),healer=owner??(game?.equipmentLootActingHero33612||globalThis.controlledHero?.());
+   // Null marks neutral recovery. Only an absent context uses the legacy acting Hero fallback.
+   const game=G(),healer=owner===undefined?(game?.equipmentLootActingHero33612||globalThis.controlledHero?.()):owner;
    if(gained>0&&healer&&healer!==target&&eq(healer,'EQ065')){
     old.call(this,target,2,'Staff of Renewal — Healing Surge');
     logx('Staff of Renewal — Healing Surge: +2 additional Health.');

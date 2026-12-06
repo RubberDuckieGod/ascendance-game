@@ -359,6 +359,84 @@ test('Asha-owned recovery uses Asha’s Staff of Renewal for its separate healin
  assert.equal(S.currentHealingOwner(g,'Rowan'),undefined);
 });
 
+test('Worldroot Awakening charges one general Action for the exact current Location and only once per Quest',()=>{
+ const g=game();
+ g.activeHero='Thorne';g.partyHeroes.push('Thorne');g.levels={Thorne:12};
+ g.heroRuntimeStates.Thorne={x:1,y:0,hp:7,maxHp:10,actions:3,conditions:[]};
+ g.tiles['1,0'].id='L003';g.tiles['0,0'].id='L001';
+ const request={turnHero:'Thorne',tileKey:'1,0',commandId:'worldroot-first'};
+ for(const [change,args,error] of [
+  [draft=>{draft.levels.Thorne=11},{},/Level 12/],
+  [draft=>{draft.heroRuntimeStates.Thorne.attackOnlyActions=3},{},/general Action/],
+  [draft=>{draft.tiles['1,0'].faceDown=true},{},/revealed Location/],
+  [()=>{},{tileKey:'0,0'},/revealed Location/],
+  [()=>{},{turnHero:'Elara'},/Thorne’s own/],
+  [()=>{},{pending:true},/current effect/],
+ ]){
+  const draft=structuredClone(g);change(draft);const before=structuredClone(draft);
+  assert.match(R.placeWorldrootAwakening(draft,'Thorne',{...request,...args}).error,error);
+  assert.deepEqual(draft,before);
+ }
+ const stale=structuredClone(g);
+ const paid=R.placeWorldrootAwakening(g,'Thorne',request);
+ const receipt=R.worldrootAwakeningReceipt(g);
+ assert.deepEqual(paid,{cost:1,worldroot:receipt,patchChanged:true});
+ assert.deepEqual(receipt,{hero:'Thorne',tileKey:'1,0',tileId:'L003',round:g.round,scope:receipt.scope,commandId:request.commandId});
+ assert.equal(g.heroRuntimeStates.Thorne.actions,2);
+ assert.equal(g.tiles['0,0'].worldroot3362,undefined);
+ assert.deepEqual([g.tiles['1,0'].worldroot3362,g.tiles['1,0'].vineTerrain32526],[true,true]);
+ const paidBoard=structuredClone(g);
+ assert.match(R.placeWorldrootAwakening(g,'Thorne',{...request,commandId:'worldroot-second'}).error,/already used/);
+ assert.deepEqual(g,paidBoard);
+ stale.tiles['0,0'].worldroot3362=true;
+ stale.tiles['0,0'].vineTerrain32526=true;
+ R.preserveWorldrootAwakening(g,stale);
+ assert.deepEqual(R.worldrootAwakeningReceipt(stale),receipt);
+ assert.equal(stale.heroAbilityRuntime3362.quest['Thorne::Worldroot Awakening'],true);
+ assert.equal(stale.tiles['0,0'].worldroot3362,undefined);
+ assert.equal(stale.tiles['0,0'].vineTerrain32526,true);
+ assert.equal(stale.tiles['1,0'].worldroot3362,true);
+ const legacy=structuredClone(g);delete legacy.worldrootAwakening1061;
+ delete legacy.heroAbilityRuntime3362.quest['Thorne::Worldroot Awakening'];
+ const restored=structuredClone(stale);delete restored.tiles['1,0'].worldroot3362;
+ R.preserveWorldrootAwakening(legacy,restored);
+ assert.equal(restored.tiles['1,0'].worldroot3362,true);
+ assert.match(R.placeWorldrootAwakening(restored,'Thorne',request).error,/already used/);
+ R.preserveWorldrootAwakening(g,stale,{freshAttempt:true});
+ assert.equal(R.worldrootAwakeningReceipt(stale),null);
+ assert.equal(stale.tiles['1,0'].worldroot3362,undefined);
+ assert.equal(stale.heroAbilityRuntime3362.quest['Thorne::Worldroot Awakening'],undefined);
+});
+
+test('Five neutral chosen-Hero Reveals heal once without using the revealer’s Symbol or Staff',()=>{
+ const {readFileSync}=require('node:fs'),{runInNewContext}=require('node:vm');
+ const locations=require('../audit/catalog.json').Locations;
+ const reveal=readFileSync(require.resolve('../public/reveal-runtime-33615.js'),'utf8');
+ const ids=['L092','L107','L155','L211','L220'];
+ for(const mode of ['solo','room'])for(const id of ids){
+  const {browser,S,g,rowan}=legacyAshaHealing({ability:'Ancestral Aid',wearer:'Elara'});
+  g.equipped.Elara.Weapon='EQ065';
+  Object.assign(browser,{confirm:()=>true,prompt:()=>String(g.partyHeroes.indexOf('Rowan')+1),heroDisplayName:hero=>hero,
+   ascPartyResourceSources1058:{},resolveLocationReveal:()=>assert.fail('Generic recovery delegated to the legacy resolver')});
+  if(mode==='room')Object.assign(browser,{mpMode:'remote',mpRoom:'LOCATION-RECOVERY'});
+  runInNewContext(reveal,browser);
+  const location=locations.find(row=>row['Card ID']===id);
+  const tile={id,name:location.Location,reveal:location['Reveal Effect']};
+  const context=`${mode} ${id}`;
+  browser.resolveLocationReveal(tile,1,0,'Elara');
+  browser.resolveLocationReveal(tile,1,0,'Elara');
+  assert.equal(tile.revealResolved,true,context);
+  assert.equal(rowan.hp,5,context);
+  assert.equal(rowan.equipmentLoot33612?.steadfastPrayerRound,undefined,context);
+  assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612?.['eq142:round'],undefined,context);
+  assert.equal(S.currentHealingOwner(g,'Rowan'),undefined,context);
+  assert.equal(browser.healHeroBy('Rowan',1,'Elara healing'),1,context);
+  assert.equal(rowan.hp,8,context);
+  assert.equal(rowan.equipmentLoot33612.steadfastPrayerRound,g.round,context);
+  assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612['eq142:round'],g.round,context);
+ }
+});
+
 for(const wearer of ['Thorne','Elara'])test(`EQ142 Worldroot direct movement uses the marker’s Thorne source with the Symbol on ${wearer}`,()=>{
  const S=require('../public/status-rules-33627.js'),g=ashaSupportGame(),rowan=S.body(g,'Rowan');
  g.partyHeroes=['Thorne','Elara','Rowan'];

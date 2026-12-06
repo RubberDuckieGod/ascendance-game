@@ -332,12 +332,22 @@ for(const [multi,stealth,branch] of [[false,false,'inspect'],[false,false,'revea
   const play=()=>owner.locator('#lyraHand').getByRole('button',{name:/^Case the Area/}).click();
   const chooser=owner.getByRole('dialog',{name:'Case the Area',exact:true});
   const reorder=owner.getByRole('dialog',{name:'Case the Area: Reorder Encounters',exact:true});
+  const second=owner.getByRole('dialog',{name:'Case the Area: Reveal another Location?',exact:true});
   const inspect=branch!=='reveal',reveal=branch!=='inspect';
   const branchLabel={inspect:'Inspect and reorder the top Encounter cards',reveal:'Reveal up to two connected Locations',both:'Reveal Locations and reorder Encounters (Stealth)'}[branch];
   const reject=async(page,body)=>{
    await page.evaluate(command=>mpSend('EXPLORATION_COMMAND',command),body);
    const packet=await page.waitForFunction(id=>enemyAudit1074.packets.find(message=>message.type==='EXPLORATION_COMMAND_REJECTED'&&message.data.id===id)?.data,body.id);
    return (await packet.jsonValue()).reason;
+  };
+  const restoreSolo=async()=>{
+   const saved=await owner.evaluate(()=>buildSaveFile('Case the Area'));
+   await open(owner);
+   owner.removeAllListeners('dialog');
+   owner.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss();});
+   await owner.evaluate(payload=>{
+    lobbySetMultiplayerControls('local','CASE-AREA-RELOAD','Lyra');lobbyClose();applyLoadedSave(payload);
+   },saved);
   };
   try{
    const initial=await snapshot(owner);
@@ -365,6 +375,7 @@ for(const [multi,stealth,branch] of [[false,false,'inspect'],[false,false,'revea
    const expected={...initial,actions:actions-1,held:[],discard:initial.held,order:inspect?['EN005','EN001','EN004','EN008']:initial.order};
    await expect.poll(()=>snapshot(owner)).toEqual(expected);
    if(reveal){
+    if(!multi)await restoreSolo();
     await expect(owner.locator('#locName')).toContainText('Dense Woods');
     await owner.locator('#placements').getByRole('button',{name:/^Place N/}).first().click();
     expected.tiles=['L001','L002'];
@@ -379,7 +390,10 @@ for(const [multi,stealth,branch] of [[false,false,'inspect'],[false,false,'revea
      await expect.poll(async()=>!!(await canonical(owner)).caseAreaFollowUp1061).toBe(false);
     }else{
      expect(await owner.evaluate(()=>g.round)).toBe(3);
-     await owner.getByRole('button',{name:'Finish after one reveal',exact:true}).click();
+     await expect(second).toBeVisible();
+     await restoreSolo();
+     await expect.poll(()=>snapshot(owner)).toEqual(expected);
+     await second.getByRole('button',{name:'Finish after one reveal',exact:true}).click();
      await expect.poll(()=>owner.evaluate(()=>g.caseAreaRevealsRemaining||0)).toBe(0);
      expect((await snapshot(owner)).tiles).toEqual(expected.tiles);
      expect(native).toEqual([]);
