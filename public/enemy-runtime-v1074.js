@@ -307,6 +307,36 @@ function settleSecondaryLightning(gg,en,tileKey,event,damage,recordStormcleaverR
   if(!online())window.q001AfterEnemyDefeat?.();
  }
 }
+let basicWandCapture1061=null,basicWandPending1061=null;
+function namedBasicWandReady1061(hero){
+ const game=G();
+ return !!window.ascGameChoice&&game?.phase==='Hero Phase'&&W.wandCurseReady(game,hero);
+}
+async function namedBasicWandCurse1061(hero,resolve,followUp){
+ const game=G(),capture={game,hero};
+ let result;
+ basicWandCapture1061=capture;
+ try{result=resolve()}finally{basicWandCapture1061=null}
+ if(!capture.hex)return result;
+ const {enemy,receipt,event}=capture.hex,hp=num(enemy.hp);
+ const current=followUp.isCurrent;
+ followUp.isCurrent=()=>current()&&(hp===0||W.find(game,receipt.targetUid,false)?.en===enemy&&num(enemy.hp)===hp);
+ followUp.waiting=true;
+ followUp.abandoned=true;
+ basicWandPending1061=capture;
+ try{
+  const stat=await window.ascGameChoice.choose({title:'Wand of Curses',
+   message:`Choose one penalty for ${enemy.name} until the end of its next activation.`,
+   options:[{id:'attack',label:'−2 Attack'},{id:'armor',label:'−2 Armor'},{id:'movement',label:'−2 Movement'}],
+   cancelLabel:null,signal:followUp.controller.signal});
+  if(!W.wandCurseStats.includes(stat)||!followUp.isCurrent())return false;
+  W.settleWandCurseHex(game,{...receipt,stat},options());
+  const {round,targetId}=receipt;
+  event.wandCurseHex1061={hero,round,targetId,stat};
+  followUp.abandoned=false;
+  return result;
+ }finally{basicWandPending1061=null;scheduleDrain()}
+}
 function incoming(en,amount,opts={},phaseBloodletterRolls){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),equipmentAttackId:heroAttack?.eventId,eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
  const wargHunterAttackId=wargHunterFrames.get(heroAttack);
@@ -613,10 +643,18 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  const committedHeroDamage=!roomBound||dragonfireAttack&&!phaseStrike;
  const paidBloodletterCounter=Boolean(braceHit||counterHit||counter);
  const commitCurse=!boundObjectiveRoom()||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!!en.roomEnemyId3301;
- const chooseWandCurseHex=commitCurse?()=>{
+ const capture=basicWandCapture1061;
+ const namedCurse=capture?.game===gg&&capture.hero===event.attackerId?capture:null;
+ const chooseWandCurseHex=commitCurse&&!namedCurse?.hex?()=>{
   const pick=prompt('Wand of Curses — Hex: 1 = −2 Attack, 2 = −2 Armor, 3 = −2 Movement','1');
   return W.wandCurseStats[Number(pick)-1]||'attack';
  }:undefined;
+ const deferWandCurseHex=commitCurse&&namedCurse&&
+  heroAttack?.owlbearBasic1061&&event.isAttack&&!event.grant&&!counter&&!phaseStrike?(enemy,receipt)=>{
+   if(namedCurse.hex)return false;
+   namedCurse.hex={enemy,receipt,event};
+   return true;
+  }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const beforeHitHp=num(en.hp);
  const mordrenSpell=currentMordrenSpell1061;
@@ -632,7 +670,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,deferWandCurseHex,consecrationCard33627,
   ...(roomRotCloud?{holdTheLineDamage:(effect,context)=>effect.ability==='E069.RotCloud'&&context.rotCloudDefeat?{pending:true}:null}:{}),
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
@@ -2588,7 +2626,7 @@ async function pathfinderAfterReelIn1061(game,e){
  log(receipt.choice==='bottom'?'Pathfinder puts the Encounter card on the bottom.':'Pathfinder leaves the Encounter card on top.');
 }
 async function drain(elaraGroups){
- if(draining)return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
+ if(draining||basicWandPending1061?.game===G())return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
   else if(e.type==='temporalStasisDefeat1061'&&e.game===gg)await settleAbilityStasis1061(e);
   else if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
@@ -4783,7 +4821,7 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
  const controller=new AbortController();
  enemyChoicePickers.set(data.id,controller);
  try{
-  const reaction=data.braceStage||['evasive','smoke','escape'].includes(data.lyraStage)||data.phaseWandCurse1061||
+  const reaction=data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||
    data.phaseMaulCounter1061||data.postDamageCounter1061||
    [Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility,
     window.ascSoulShield1061?.ability,window.ascScoutCompass1061?.phaseAbility,window.ascKnightsLongsword1061?.ability,
@@ -5647,6 +5685,6 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
-Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
+Object.assign(window.ascEnemyRuntime1074,{namedBasicWandReady1061,namedBasicWandCurse1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

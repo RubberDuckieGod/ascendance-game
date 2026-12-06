@@ -712,3 +712,30 @@ test('Grave March pays the ordinary terrain surcharge and retains a last-Action 
  assert.equal(R.completeEntry(loaded,hero,{tileKey:'1,0',entryId:result.entryReceipt.id}).completed,true);
  assert.equal(R.hasPending(loaded,hero),false);
 });
+
+for(const [enemyId,wand,marked] of [
+ ['E032','equipped',true],['E114','equipped',true],['E109','equipped',false],['E114','carried',false],
+])test(`Predator’s Mark uses Lingering Curse against ${enemyId} only with an equipped Wand and eligible Enemy`,()=>{
+ const S=require('../public/status-rules-33627.js'),W=require('../public/enemy-world-v1074.js'),g=game();
+ const card={id:'H005-007',uid:'exact-mark-copy',name:'Predator’s Mark',speed:'Action',cost:1};
+ const target={id:enemyId,name:W.C.byId[enemyId].name,roomEnemyId3301:'exact-enemy',hp:20,max:20,conditions:['Ward']};
+ const rowan={hp:6,x:0,y:0,actions:2,conditions:[],hand:[card],deck:[],discard:[]};
+ g.partyHeroes=['Rowan'];g.activeHero='Rowan';g.heroRuntimeStates={Rowan:rowan};
+ g.equipped.Rowan={Weapon:wand==='equipped'?'EQ073':'EQ045'};
+ if(wand==='carried')g.inventory={Rowan:[{kind:'equipment',key:'equipment:EQ073',id:'EQ073',qty:1}]};
+ g.tiles['1,0'].enemies.push(target);
+
+ const args={cardId:card.id,cardUid:card.uid,enemyId:target.roomEnemyId3301};
+ const result=R.playCard(g,'Rowan',args,{random:()=>0.99});
+ assert.equal(result.error,undefined);
+ assert.equal(result.marked,marked);
+ assert.equal(S.has(target,'Marked'),marked);
+ if(enemyId!=='E109')assert.equal(S.has(target,'Ward'),marked);
+ assert.equal(rowan.actions,1);
+ assert.deepEqual(rowan.hand,[]);
+ assert.deepEqual(rowan.discard,[card]);
+ assert.equal(target.markedUntilRound,marked?g.round:undefined);
+ assert.equal(W.state(g).receipts.wandCurseHex1061,undefined);
+ assert.match(R.playCard(g,'Rowan',args).error,/acting Hero’s hand/);
+ assert.equal(rowan.actions,1);
+});

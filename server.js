@@ -11661,7 +11661,7 @@ wss.on('connection',ws=>{
      result=trial.campaign?.downtime?{error:'Cleansing requires an active adventure.'}:blightRules33624.cleanse(trial,hero);
      if(!result.error)result.patchChanged=true;
     }else{
-     const hpBefore=heroHpRead3303(trial,hero);result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,String(cmd.op||''),{stance:cmd.stance,key:cmd.key,kind:cmd.kind,tileKey:cmd.tileKey,cardUid:cmd.cardUid,trapId:id,...(worldrootSeed1061?{itemKey:cmd.itemKey,turnHero:t.turnHero}: {}),...(saintIcon1061?{itemKey:cmd.itemKey,targetHero:cmd.targetHero,turnHero:t.turnHero,commandId:id}: {}),...(worldTreeHeart1061?{itemKey:cmd.itemKey,cleanses:cmd.cleanses,turnHero:t.turnHero,commandId:id}:{})}));
+     const hpBefore=heroHpRead3303(trial,hero);result=withEnemyRules1074(trial,()=>mechanics33621.action(trial,hero,String(cmd.op||''),{stance:cmd.stance,stanceEncounter:cmd.stanceEncounter,key:cmd.key,kind:cmd.kind,tileKey:cmd.tileKey,cardUid:cmd.cardUid,trapId:id,...(worldrootSeed1061?{itemKey:cmd.itemKey,turnHero:t.turnHero}: {}),...(saintIcon1061?{itemKey:cmd.itemKey,targetHero:cmd.targetHero,turnHero:t.turnHero,commandId:id}: {}),...(worldTreeHeart1061?{itemKey:cmd.itemKey,cleanses:cmd.cleanses,turnHero:t.turnHero,commandId:id}:{})}));
      if(!result.error&&cmd.op==='REST'&&result.heal>0){const actual=heroHpRead3303(trial,hero)-hpBefore,heal=blightRules33624.reduceHealing(trial,hero,actual);if(heal!==actual){heroHpWrite3303(trial,hero,hpBefore+heal);result.heal=heal;result.patchChanged=true}}
     }
     if(!result.error)result=canonicalEnemyEntry1074(g,trial,hero,result);
