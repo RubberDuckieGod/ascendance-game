@@ -94,7 +94,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   for(const item of [g.equipped[hero].Shield,g.equipped[hero].Armor]){
-   if(!['EQ077','EQ081'].includes(item))continue;
+   if(!['EQ077','EQ081','EQ137'].includes(item))continue;
    const stock=g.equipmentDecks.Common,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
@@ -2320,15 +2320,17 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Kael’s Perfect S
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect Riposte automatically fires and unloads his Heavy Crossbow`,async({browser},info)=>{
+for(const multi of [false,true])for(const ember of [false,true])test(ember?
+ `LT147 ${multi?'Room':'Solo'} Perfect Riposte adds a separate hit with the loaded Heavy Crossbow`:
+ `${multi?'Room':'Solo'}: Lucien’s Perfect Riposte automatically fires and unloads his Heavy Crossbow`,async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Lucien'],heroes:{Aldric:{key:'2,0'}},heroLevels:{Lucien:14},heroXp:{Lucien:10400},
-  tiles:{'0,0':{id:'L001'}},equipped:{Lucien:{Weapon:'EQ054',Armor:'EQ092'}},
+  tiles:{'0,0':{id:'L001'}},equipped:{Lucien:{Weapon:'EQ054',Armor:'EQ092'}},emberOwner:ember?'Lucien':null,
   // The authenticated phase rolls its own d6. Any roll here must qualify for Perfect Riposte.
   enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1}}]},multi);
  const [owner]=room.pages;
  const read=page=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0]?.hp,Lucien:ascStatusRules33627.body(g,'Lucien').hp,
-  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lucien'),riposte:g.perfectRiposte1061}));
+  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Lucien'),riposte:g.perfectRiposte1061,ember:g.dragonfireEmber1061?.Lucien??null}));
  try{
   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.01});
   const before=await read(owner);
@@ -2339,7 +2341,11 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect
   expect(after.riposte.sourceEnemyId).toBe(after.riposte.enemyId);
   expect(before.Lucien-after.Lucien).toBeGreaterThanOrEqual(0);
   expect(before.Lucien-after.Lucien).toBeLessThanOrEqual(2);
-  expect(after.hp).toBe(40-after.riposte.damage);
+  expect(after.hp).toBe(40-after.riposte.damage-Number(ember));
+  if(ember){
+   expect(after.ember).toEqual(after.riposte.dragonfire);
+   expect(after.ember.eventId).toBe(after.riposte.eventId);
+  }
   expect(after.unloaded).toBe(true);
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   if(multi){
@@ -2353,10 +2359,12 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Perfect Riposte fires Lucien’s Ballista`,async({browser},info)=>{
+for(const multi of [false,true])for(const ember of [false,true])test(ember?
+ `LT147 ${multi?'Room':'Solo'} Perfect Riposte fires the Ballista before Barrier absorbs the separate Ember`:
+ `EQ058 ${multi?'Room':'Solo'} native Perfect Riposte fires Lucien’s Ballista`,async({browser},info)=>{
  const hero='Lucien',barrier={name:'Barrier',remaining:2};
  const room=await setup(browser,{party:['Aldric',hero],heroes:{Aldric:{key:'2,0'}},heroLevels:{[hero]:14},heroXp:{[hero]:10400},
-  tiles:{'0,0':{id:'L001'}},turnActions:{[hero]:0},equipped:{[hero]:{Weapon:'EQ058',Armor:'EQ092'}},
+  tiles:{'0,0':{id:'L001'}},turnActions:{[hero]:0},equipped:{[hero]:{Weapon:'EQ058',Armor:'EQ092'}},emberOwner:ember?hero:null,
   enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1,armor:18,conditions:[barrier]}}]},multi);
  const [worker,guest]=room.pages;
  const read=page=>page.evaluate(hero=>{
@@ -2364,7 +2372,7 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Perfec
   return {hp:target.hp,heroHp:status.body(g,hero).hp,heroActions:heroActionCount(hero),
    barrier:target.conditions.find(condition=>status.name(condition)==='Barrier'),
    copy:ascEnemyHeroAttack1074.arcaneBallistaCopy(g,hero),spent:g.arcaneBallistaExhausted1061??null,
-   receipt:g.perfectRiposte1061??null};
+   receipt:g.perfectRiposte1061??null,ember:g.dragonfireEmber1061?.[hero]??null};
  },hero);
  try{
   if(!multi)await worker.evaluate(hero=>{
@@ -2390,11 +2398,16 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Perfec
   expect(after.receipt.damage).toBe(9);
   expect(after.hp).toBe(40-after.receipt.damage);
   const localShot=multi?null:await worker.evaluate(()=>enemyAudit1074.perfectRiposte);
-  expect(after.barrier).toEqual(barrier);
+  const afterBarrier={...barrier,remaining:barrier.remaining-Number(ember)};
+  expect(after.barrier).toEqual(afterBarrier);
+  if(ember){
+   expect(after.ember).toEqual(after.receipt.dragonfire);
+   expect(after.ember.eventId).toBe(after.receipt.eventId);
+  }
   if(!multi){
    await info.attach('perfect-riposte-solo-resolver',{
     body:JSON.stringify(localShot,null,2),contentType:'application/json'});
-   expect(localShot).toMatchObject({before:{actions:0,barrier},after:{actions:0,barrier},receipt:after.receipt});
+   expect(localShot).toMatchObject({before:{actions:0,barrier},after:{actions:0,barrier:afterBarrier},receipt:after.receipt});
   }
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   await reload(room,multi?1:0,{claimTurn:false});
@@ -2605,6 +2618,69 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Knight’s 
    await evidence(info,room,{sameLocation,before,nominal,expected});
   }finally{await room.close()}
  }
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ137 Weathered reduces the first printed Beast Attack without counting a misnamed Goblin`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
+  heroes:{Aldric:{hp:30,maxHp:30},Lyra:{key:'3,0'}},equipped:{Aldric:{Armor:'EQ137'}},
+  enemies:[{id:'E001',patch:{name:'Wolf-painted Goblin',attack:5}},{id:'E024',patch:{attack:5}},{id:'E024',patch:{attack:6}}]},multi);
+ const [owner,peer=owner]=room.pages;
+ const read=game=>({hp:game.hp,use:game.armorDefense1061?.rounds?.EQ137??null});
+ const fromBrowser=page=>page.evaluate(source=>(0,eval)('('+source+')')(g),read.toString());
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.25});
+  const before=await fromBrowser(owner);
+  expect(before).toEqual({hp:30,use:null});
+  const declineDefenses=async()=>{
+   for(let attack=0;attack<3;attack++)await owner.locator('#reactionOverlay #declineReaction').click({timeout:10000});
+  };
+  await Promise.all([finishRound(room),declineDefenses()]);
+  const observed=await owner.evaluate(()=>({log:g.adventureLog,attackers:enemyAudit1074.attacks.filter(attack=>attack.hero==='Aldric')}));
+  expect(observed.attackers.map(attack=>attack.enemy)).toEqual(['E001','E024','E024']);
+  const timeline=observed.log.toReversed();
+  const declared=timeline.flatMap((line,index)=>/ENEMY ATTACK.*Aldric.*Pre-Reaction Damage/.test(line)?[{line,index}]:[]);
+  const beforeDamage=declared.map(({line})=>Number(line.match(/Pre-Reaction Damage (\d+)/)[1]));
+  expect(beforeDamage).toHaveLength(3);
+  expect(beforeDamage.every(amount=>amount>0)).toBe(true);
+  const prevention=timeline.flatMap((line,index)=>line.includes('Hardened Hide — Weathered')?[index]:[]);
+  expect(prevention).toHaveLength(1);
+  expect(prevention[0]).toBeGreaterThan(declared[1].index);
+  expect(prevention[0]).toBeLessThan(declared[2].index);
+  const expected={hp:before.hp-beforeDamage.reduce((sum,amount)=>sum+amount,0)+1,use:3};
+  for(const page of room.pages)await expect.poll(()=>fromBrowser(page)).toEqual(expected);
+  if(multi){
+   expect(read(await canonical(peer))).toEqual(expected);
+   expect(read(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>fromBrowser(room.pages[multi?1:0])).toEqual(expected);
+  await evidence(info,room,{before,beforeDamage,expected,observed});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ137 Weathered reduces Falling Scree only for the equipped Hero and persists`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q025',party:['Aldric','Lyra'],actor:'Aldric',questState:{c3Instability:2},
+  heroes:{Aldric:{hp:8},Lyra:{hp:8}},equipped:{Aldric:{Armor:'EQ137'}},encounterCard:'EN046',encounterFixedSeverity:7,
+  tiles:{'0,0':{name:'Falling Scree Mountain',terrain:'Mountain',traits:['Mountain'],revealed:true}}},multi);
+ const [owner,peer=owner]=room.pages;
+ const read=game=>({aldric:game.hp,lyra:game.lyra.hp,use:game.armorDefense1061?.rounds?.EQ137??null,
+  discarded:game.encDiscard.filter(card=>card.id==='EN046').length});
+ const fromBrowser=page=>page.evaluate(source=>(0,eval)('('+source+')')(g),read.toString());
+ try{
+  expect(await fromBrowser(owner)).toEqual({aldric:8,lyra:8,use:null,discarded:0});
+  await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(owner.locator('#encName')).toHaveText('Falling Scree');
+  await owner.locator('#resolveEnc').click();
+  const expected={aldric:7,lyra:6,use:3,discarded:1};
+  for(const page of room.pages)await expect.poll(()=>fromBrowser(page)).toEqual(expected);
+  if(multi){
+   expect(read(await canonical(peer))).toEqual(expected);
+   expect(read(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>fromBrowser(room.pages[multi?1:0])).toEqual(expected);
+  await evidence(info,room,{expected});
+ }finally{await room.close()}
 });
 
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E013 flanking chooses the isolated lower-Armor Hero instead of the nearest Hero`,async({browser},info)=>{
@@ -8839,5 +8915,94 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Static
   await reload(room,multi?1:0);
   await expect.poll(()=>read(owner)).toMatchObject(expected);
   await info.attach('eq015-drowning-toll-paid-reprisal',{contentType:'application/json',body:JSON.stringify({before,payment,after:await read(owner),offers})});
+ }finally{await room.close()}
+});
+
+test('EQ015 room native paid Static Reprisal follows Barrier, Tidal Pull and Caltrops at three connections',async({browser},info)=>{
+ const room=await setup(browser,{
+  party:['Vaelis','Malachar'],turnActions:{Vaelis:1,Malachar:1},
+  heroes:{Vaelis:{key:'0,0'},Malachar:{key:'0,0'}},equipped:{Vaelis:{Weapon:'EQ034',Armor:'EQ081'},Malachar:{Weapon:'EQ015'}},
+  cards:{Vaelis:['H004-007'],Malachar:['H011-018']},deckCards:{Malachar:['H011-001','H011-002','H011-003','H011-004','H011-005']},
+  tiles:{'0,0':{traits:['Arcane']},'3,0':{caltrops:1}},activeEncounterToken:'eq015-native-trident-caltrops',
+  enemies:[{id:'E034',key:'2,0',patch:{hp:7,max:7,armor:1,move:0,attack:8}}],
+ },true);
+ const [vaelis,malachar]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,hero=W.S.body(g,'Malachar'),caster=W.S.body(g,'Vaelis');
+  const source=W.all(g).find(row=>W.enemyId(row.en)==='E034');
+  return {hp:hero.hp,actions:hero.actions,barrierActions:caster.actions,held:hero.hand.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   discard:hero.discard.filter(card=>card.id==='H011-018').map(card=>card.uid),
+   barrierDiscard:caster.discard.filter(card=>card.id==='H004-007').map(card=>card.uid),caltrops:g.tiles['3,0'].caltrops||0,
+   target:{id:source?.en.roomEnemyId3301,key:source?.key,hp:source?.en.hp,effectiveArmor:source&&source.en.armor+W.enemyArmor(g,source.en)},
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ });
+ try{
+  const before=await read(malachar),[cardUid]=before.held;
+  expect(before).toMatchObject({caltrops:1,actions:1,barrierActions:1,target:{key:'2,0',hp:7,effectiveArmor:1},uses:[]});
+  const round=finishRound(room),barrier=vaelis.locator('#reactionOverlay'),reprisal=malachar.locator('#reactionOverlay');
+  await expect(barrier).toContainText('attacks Malachar in Vaelis’s Location');
+  await expect(reprisal).toBeHidden();
+  await barrier.getByRole('button',{name:'Play Arcane Barrier (1 Action)',exact:true}).click();
+  await expect(barrier).toContainText('Tidal Pull');
+  await barrier.getByRole('button',{name:'Push to Enemy rules road 3',exact:true}).click();
+  await expect(reprisal).toContainText('Crossbow Thug damaged Malachar');
+  await expect(barrier).toBeHidden();
+  const landed=await read(vaelis);
+  expect(landed).toMatchObject({caltrops:0,barrierActions:0,actions:1,target:{id:before.target.id,key:'3,0',hp:5,effectiveArmor:1}});
+  expect(landed.hp).toBeLessThan(before.hp);
+  await reprisal.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  await round;
+  const expected={caltrops:0,held:[],discard:[cardUid],target:{id:before.target.id,key:'3,0',hp:3,effectiveArmor:0},
+   uses:[{hero:'Malachar',enemyId:before.target.id,applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  expect(await vaelis.evaluate(()=>enemyAudit1074.reactions.filter(row=>row.id==='H011-018'))).toEqual([
+   {hero:'Malachar',id:'H011-018',accepted:true,before:1,after:0,inHand:false,inDiscard:true},
+  ]);
+  await reload(room,1);
+  await expect.poll(()=>read(malachar)).toMatchObject(expected);
+  await info.attach('paid-reprisal-tidal-caltrops',{contentType:'application/json',body:JSON.stringify({before,landed,after:await read(malachar)})});
+ }finally{await room.close()}
+});
+
+for(const [hero,id,label,cost,needsZero] of [
+ ['Kael','H009-018','Counter Strike',0,true],['Garruk','H012-018','Blood for Blood',1,false],['Lucien','H015-005','Riposte',1,true],
+])test(`EQ015 room native ${hero} ${label} spends Sundering on the approved Basic`,async({browser},info)=>{
+ const room=await setup(browser,{
+  party:['Aldric',hero],turnActions:{Aldric:1,[hero]:cost+1},
+  heroes:{Aldric:{key:'3,0'},[hero]:{key:'0,0',conditions:needsZero?[{name:'Barrier',remaining:2}]:[]}},
+  equipped:{[hero]:{Weapon:'EQ015',...(needsZero?{Armor:'EQ093'}:{})}},cards:{[hero]:[id]},activeEncounterToken:`eq015-native-${id}`,
+  enemies:[{id:'E001',patch:{hp:12,max:12,armor:2,move:0,attack:1}}],
+ },true);
+ const [worker,owner]=room.pages;
+ const read=page=>page.evaluate(({hero,id})=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,hero),target=g.tiles['0,0'].enemies[0];
+  return {hp:unit.hp,actions:unit.actions,held:unit.hand.filter(card=>card.id===id).map(card=>card.uid),
+   spent:unit.discard.filter(card=>card.id===id).map(card=>card.uid),
+   target:{id:target?.roomEnemyId3301,hp:target?.hp,effectiveArmor:target&&target.armor+W.enemyArmor(g,target)},
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ },{hero,id});
+ try{
+  const before=await read(owner),[cardUid]=before.held;
+  expect(before).toMatchObject({actions:cost+1,target:{hp:12,effectiveArmor:2},uses:[]});
+  const round=finishRound(room),choice=owner.locator('#reactionOverlay');
+  await expect(choice).toContainText('Make a Basic Attack against it?');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  const afterHit=await read(worker);
+  if(needsZero)expect(afterHit.hp).toBe(before.hp);
+  else expect(afterHit.hp).toBeLessThan(before.hp);
+  await choice.getByRole('button',{name:`Use ${label} (${cost} Action${cost===1?'':'s'})`,exact:true}).click();
+  await round;
+  const proof=await worker.evaluate(hero=>enemyAudit1074.packets.find(packet=>
+   packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.sunderingBlow?.hero===hero)?.data,hero);
+  expect(proof).toMatchObject({enemyId:before.target.id,sunderingBlow:{hero,enemyId:before.target.id,applied:true}});
+  expect(proof.damage).toBeGreaterThan(0);
+  const expected={held:[],spent:[cardUid],target:{id:before.target.id,hp:12-proof.damage,effectiveArmor:1},
+   uses:[{hero,enemyId:before.target.id,applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const payment=await worker.evaluate(id=>enemyAudit1074.reactions.filter(row=>row.id===id),id);
+  expect(payment).toEqual([{hero,id,accepted:true,before:cost+1,after:1,inHand:false,inDiscard:true}]);
+  await reload(room,1);
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await info.attach('eq015-paid-basic-sundering',{contentType:'application/json',body:JSON.stringify({before,afterHit,payment,proof,after:await read(owner)})});
  }finally{await room.close()}
 });

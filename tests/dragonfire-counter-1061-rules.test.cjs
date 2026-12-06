@@ -545,3 +545,53 @@ test('E097 Drowning Toll only gives Static Reprisal to its actual surviving dama
  unit.conditions=['Inspired'];
  assert.match(Counter.offer(game,choice).error,/actually lost Health to Drowning Toll/);
 });
+
+test('Static Reprisal replays Lightning at the room-approved destination after Tidal Pull',()=>{
+ const hero='Malachar',game=state(hero,false),approved=Counter.offer(game,request(game,hero));
+ const original=game.tiles['0,0'].enemies[0];
+ const bolt={...strike(hero),incoming:2,afterDamage:2,enemyHpAfter:4,
+  attack:{...strike(hero).attack,isAttack:false,damageType:'Lightning',eventId:'moved-static-reprisal'}};
+ let delivered;
+ const result=Counter.settle(game,approved,bolt,{reprisalTileKey:'1,0',onLightning:(trial,enemy)=>{
+  delivered=World.find(trial,enemy,false).key;
+ }});
+ assert.equal(result.damage,2,result.error);
+ assert.equal(delivered,'1,0');
+ assert.equal(World.find(game,original,false).key,'0,0');
+});
+
+for(const hero of ['Kael','Garruk','Lucien'])test(`EQ015’s ${Counter.rule(hero).name} Basic credits the first actual damage`,()=>{
+ const game=state(hero,false),choice=request(game,hero),target=game.tiles['0,0'].enemies[0];
+ game.roomAuthority3300={};game.equipped[hero].Weapon='EQ015';
+ const approved=Counter.offer(game,choice);
+ const basic={...strike(hero),sourceEnemyId:'raider',attack:{...strike(hero).attack,weaponId:'EQ015',weaponAttack:true}};
+ const result=Counter.settle(game,approved,basic);
+ assert.equal(result.afterHp,3,result.error);
+ const use=result.sunderingBlow;
+ assert.deepEqual(use,{hero,enemyId:'raider',eventId:basic.attack.eventId,applied:true,encounter:use?.encounter});
+ const blocked={...basic,incoming:2,enemyHpAfter:6,afterDamage:0,enemyConditions:[{name:'Barrier',remaining:2}]};
+ assert.equal(Counter.settle(game,approved,blocked).damage,0);
+ assert.equal(Counter.settle(game,approved,blocked).sunderingBlow,undefined);
+ assert.equal(Counter.settle(game,approved,basic,{priorSteelDamage:[{sunderingBlow:{...use,hero:'Vaelis'}}]}).sunderingBlow,undefined);
+ target.hp=3;
+ const lethal={...basic,enemyHpBefore:3,enemyHpAfter:0};
+ assert.deepEqual(Counter.settle(game,approved,lethal).sunderingBlow,{...use,applied:false});
+ assert.equal(target.hp,3);
+});
+
+test('A paid Steel Battle Axe Basic sunders the actual Bodyguard and rejects the overwritten target',()=>{
+ const hero='Lucien',game=state(hero,false);
+ game.roomAuthority3300={};game.equipped[hero].Weapon='EQ015';
+ const chief=game.tiles['0,0'].enemies[0];
+ Object.assign(chief,structuredClone(World.C.byId.E006),{workbookId:'E006',hp:8,conditions:[]});
+ game.tiles['0,0'].enemies.push({...structuredClone(World.C.byId.E018),workbookId:'E018',roomEnemyId3301:'physical-guard',hp:6,conditions:[]});
+ const approved=Counter.offer(game,request(game,hero));
+ const basic={...strike(hero),enemyId:'physical-guard',sourceEnemyId:'raider',
+  attack:{...strike(hero).attack,weaponId:'EQ015',weaponAttack:true}};
+ const result=Counter.settle(game,approved,basic);
+ assert.equal(result.afterHp,3,result.error);
+ assert.equal(result.sunderingBlow?.enemyId,'physical-guard');
+ assert.match(Counter.settle(game,approved,{...basic,enemyId:'raider'}).error,/original Enemy or its legal Bodyguard/);
+ assert.match(Counter.settle(game,approved,{...basic,sourceEnemyId:'physical-guard'}).error,/original attacker and current defenses/);
+ assert.equal(chief.hp,8);
+});

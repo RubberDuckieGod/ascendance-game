@@ -648,23 +648,35 @@ function chooseOption(choices,key,label,options){
  return value;
 }
 const ropeCopy=(g,h)=>(g.inventory?.[h]||[]).find(item=>item.kind==='loot'&&item.id==='LT025'&&Number(item.qty)>0);
-const phoenixHeartOptions=()=>[opt('use-phoenix-heart','Use Phoenix Heart'),opt('decline-phoenix-heart','Keep Phoenix Heart')];
-function magmaVentPhoenixHeart(g,p,target,damageContext){
- if(p?.card?.id!=='EN056'||band(p)!==0||p.truePaths33621?.chosen===null||g.campaign?.[phoenixHeartSpent]||g.phase!=='Hero Phase'||
-    !living(g).includes(target)||S.offBoard(body(g,target)))return null;
- const origin=p?.origin||pos(g,target),tile=g.tiles?.[at(origin)];
- if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||at(pos(g,target))!==at(origin))return null;
+function magmaVentPhoenixHeart(g,p,targets,amount,context){
+ if(p?.card?.id!=='EN056'||context.unavoidable||p.truePaths33621?.chosen===null||g.campaign?.[phoenixHeartSpent]||g.phase!=='Hero Phase')return null;
+ const tile=g.tiles?.[at(p.origin||pos(g,p.hero))];
+ if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return null;
  const held=(g.partyHeroes||[]).flatMap(hero=>(g.inventory?.[hero]||[])
   .filter(row=>row.kind==='loot'&&row.id==='LT157'&&Number(row.qty)>0).map(row=>({hero,qty:Number(row.qty)})));
  if(held.length!==1||held[0].qty!==1)return null;
- const trial=copy(g);
- dealEncounterDamage(trial,target,1,{...damageContext,log:()=>{}});
- return body(trial,target).hp===0?held[0].hero:null;
+ const trial=copy(g),affected=[];
+ for(const hero of targets){
+  dealEncounterDamage(trial,hero,amount,{...context,log:()=>{}});
+  if(body(trial,hero).hp===0)affected.push(hero);
+ }
+ if(!affected.length)return null;
+ const soloTarget=band(p)===0;
+ const targetsByChoice=Object.fromEntries(affected.map(hero=>[soloTarget?'use-phoenix-heart':'use-phoenix-heart:'+hero,hero]));
+ const options=Object.entries(targetsByChoice).map(([choice,hero])=>opt(choice,soloTarget?'Use Phoenix Heart':'Use Phoenix Heart for '+hero));
+ options.push(opt('decline-phoenix-heart','Keep Phoenix Heart'));
+ return {holder:held[0].hero,options,targetsByChoice};
 }
 function magmaVentDamageContext(g,p){
  const serial=Number(p.encounterSerial33621||Number(g.mechanics33621?.encounterSerial||0)+1);
- return /\bHazard\b/i.test(String(p.card.type||''))?
-  {encounter:'ENC1070-'+R.sourceReceipt(g,'encounter-effect-1070',String(serial))}:{};
+ const encounter=/\bHazard\b/i.test(String(p.card.type||''))?
+  'ENC1070-'+R.sourceReceipt(g,'encounter-effect-1070',String(serial)):null;
+ return {encounter,unavoidable:band(p)===2};
+}
+function magmaVentTargets(g,p){
+ const actor=p.hero||p.roomHero3300||p.origin?.hero||g.activeHero;
+ const origin=at(p.origin||pos(g,actor));
+ return living(g).filter(h=>!S.offBoard(body(g,h))&&at(pos(g,h))===origin&&(band(p)!==0||h===actor));
 }
 const screeBoneOwner1071='Mordren',screeBoneKey1071='screeBoneProtection1071';
 const battlefield1071=()=>typeof module==='object'&&module.exports?require('./battlefield-support-v1071.js'):globalThis.ascBattlefieldSupport1071;
@@ -721,8 +733,10 @@ function recordScreeProtection1071(g,p,choice){
 }
 function hazardOwnerOptions(g,p,h){
  if(p?.kind==='encounter'&&p.card?.id==='EN046'&&h===screeBoneOwner1071)return screeOwnerChoices1071(g,p);
- if(p?.kind==='encounter'&&p.card?.id==='EN056'&&magmaVentPhoenixHeart(g,p,p.hero,magmaVentDamageContext(g,p))===h)
-  return phoenixHeartOptions();
+ if(p?.kind==='encounter'&&p.card?.id==='EN056'){
+  const offer=magmaVentPhoenixHeart(g,p,magmaVentTargets(g,p),band(p)===3?2:1,magmaVentDamageContext(g,p));
+  return offer?.holder===h?offer.options:[];
+ }
  if(p?.kind!=='encounter'||p.hero===h||!living(g).includes(h))return [];
  if(p.card?.id==='EN010'&&band(p)===1)return [opt('action','Spend 1 extra Action next turn'),opt('damage','Suffer 1 damage')];
  if(p.card?.id==='EN021'&&band(p)===2&&ropeCopy(g,h))return [opt('offer','Offer Rope & Grapnel'),opt('withdraw','Withdraw Rope & Grapnel')];
@@ -730,8 +744,9 @@ function hazardOwnerOptions(g,p,h){
 }
 function recordHazardOwnerChoice(g,p,h,choice){
  if(p?.kind==='encounter'&&p.card?.id==='EN046'&&h===screeBoneOwner1071)return recordScreeProtection1071(g,p,choice);
- if(!hazardOwnerOptions(g,p,h).some(option=>option.value===choice))return false;
- if(p.card?.id==='EN056'&&own(p.hazardChoices1070||{},h))return false;
+ const options=hazardOwnerOptions(g,p,h);
+ if(!options.some(option=>option.value===choice))return false;
+ if(p.card?.id==='EN056'&&options.some(option=>option.value===p.hazardChoices1070?.[h]))return false;
  (p.hazardChoices1070??={})[h]=choice;
  return true;
 }
@@ -838,12 +853,12 @@ function continueUndertow(current,actor,{serial,choices={}}={},env={}){
   return {game:g,result:{changed:true,heroChanged:true,resourceChanged:true,fullStateChanged:true,messages,undertow:progress}};
  }catch(err){return err?.choice?{choice:err.choice}:{error:err?.error||String(err?.message||err)}}
 }
-function dealEncounterDamage(g,h,n,{encounter,unavoidable=false,log,hasLivingAlly,phoenixHeart}){
+function dealEncounterDamage(g,h,n,{encounter,unavoidable=false,log,hasLivingAlly,phoenixHeart,weatheredSource1061=false}){
  const b=body(g,h);if(!b||b.hp<=0)return;
  const before=Number(b.hp),amount=encounter?S.trailwiseDamage(g,h,n,{encounter,unavoidable,log}):n;
  let saved=false;
  if(unavoidable){b.hp=Math.max(0,before-amount);S.lastCitadelHealthLoss1061(g,h,before,b.hp,encounter||'Encounter damage')}
- else if(amount)S.heroDamage(g,h,amount,{log,damageSource1061:encounter||'Encounter damage',
+ else if(amount)S.heroDamage(g,h,amount,{log,damageSource1061:encounter||'Encounter damage',weatheredSource1061,
   beforeDefeat:phoenixHeart?()=>{saved=true;return true;}:undefined});
  if(saved){
   b.hp=S.maxHp(g,h);
@@ -903,10 +918,11 @@ function resolve(current,p,choices={},env={}){
  const selected=(key,count,pool=all)=>{const remaining=[...pool],out=[];for(let i=0;i<Math.min(count,pool.length);i++){const h=hero(key+i,'Choose Hero '+(i+1),remaining);if(h){out.push(h);remaining.splice(remaining.indexOf(h),1)}}return out};
  const gold=amount=>{if(amount<0&&Number(g.gold||0)<-amount)throw {error:'The party cannot afford this choice.'};g.gold=Number(g.gold||0)+amount;log((amount>=0?'Gain ':'Pay ')+Math.abs(amount)+' Party Gold.')};
  const hazard=/\bHazard\b/i.test(String(p.card.type||''));
- const damage=(h,n,unavoidable=false)=>dealEncounterDamage(g,h,n,{encounter:hazard?'ENC1070-'+receipt:null,unavoidable,log});
+ const fallingScree=id==='EN046';
+ const damage=(h,n,unavoidable=false)=>dealEncounterDamage(g,h,n,{encounter:hazard?'ENC1070-'+receipt:null,unavoidable,log,weatheredSource1061:fallingScree});
  const partyDamage=(targets,amount)=>{
   const positions=targets.map(h=>[h,all.some(other=>other!==h&&at(pos(g,other))===at(pos(g,h)))]);
-  for(const [h,hasLivingAlly] of positions)dealEncounterDamage(g,h,amount,{encounter:'ENC1070-'+receipt,log,hasLivingAlly});
+  for(const [h,hasLivingAlly] of positions)dealEncounterDamage(g,h,amount,{encounter:'ENC1070-'+receipt,log,hasLivingAlly,weatheredSource1061:fallingScree});
  };
  const heal=(h,n)=>{if(h&&body(g,h)?.hp>0)H.heal(g,h,n,ctx,null)};
  const status=(h,name,duration)=>{
@@ -1186,17 +1202,18 @@ function resolve(current,p,choices={},env={}){
     if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage'))damage(actor,1);if(n===2)spawn('E057');break;}
    case 'EN053':if(n===1){const who=choose('clan-heal','One Hero may recover 1 Health',[...all.map(h=>opt(h)),opt('none','No recovery')]);if(who!=='none')heal(who,1)}break;
    case 'EN056':{
-    if(n===0){
-     const context=magmaVentDamageContext(g,p),holder=magmaVentPhoenixHeart(g,p,actor,context);
-     let phoenixHeart;
-     if(holder){
-      const label='Phoenix Heart — '+holder+' may prevent '+actor+'’s Defeat and restore full Health';
-      const answer=env.room?p.hazardChoices1070?.[holder]:choose('phoenix-heart',label,phoenixHeartOptions());
-      if(!phoenixHeartOptions().some(option=>option.value===answer))throw {error:'Wait for '+holder+'’s Phoenix Heart choice.'};
-      if(answer==='use-phoenix-heart')phoenixHeart={owner:holder,target:actor,cardId:'LT157',encounterSerial:serial,quest:g.campaign?.currentQuest};
-     }
-     dealEncounterDamage(g,actor,1,{...context,log,phoenixHeart});
-    }else here.forEach(h=>damage(h,n===3?2:1,n===2));
+    const context=magmaVentDamageContext(g,p),targets=magmaVentTargets(g,p),amount=n===3?2:1;
+    const offer=magmaVentPhoenixHeart(g,p,targets,amount,context);
+    let phoenixHeart;
+    if(offer){
+     const {holder,options,targetsByChoice}=offer;
+     const label='Phoenix Heart — '+holder+' may prevent '+(n===0?actor+'’s':'one Hero’s')+' Defeat and restore full Health';
+     const answer=env.room?p.hazardChoices1070?.[holder]:choose('phoenix-heart',label,options);
+     if(!options.some(option=>option.value===answer))throw {error:'Wait for '+holder+'’s Phoenix Heart choice.'};
+     const target=targetsByChoice[answer];
+     if(target)phoenixHeart={owner:holder,target,cardId:'LT157',encounterSerial:serial,quest:g.campaign?.currentQuest};
+    }
+    for(const h of targets)dealEncounterDamage(g,h,amount,{...context,log,phoenixHeart:phoenixHeart?.target===h?phoenixHeart:null});
     if(n>=2)spawn('E061');
     material(actor,null,fire);
     break;

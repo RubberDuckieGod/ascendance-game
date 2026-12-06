@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const Attack=require('../public/enemy-hero-attack-v1074.js');
 const Riposte=require('../public/perfect-riposte-1061.js');
+const W=require('../public/enemy-world-v1074.js');
 
 function arena(){
  const enemy={id:'E018',roomEnemyId3301:'original-attacker',name:'Goblin Bodyguard',hp:30,armor:3,conditions:[]};
@@ -66,9 +67,10 @@ test('EQ058 Perfect Riposte fires Lucien’s ready equipped copy against the qua
 });
 
 test('EQ058 Perfect Riposte respects open weapon range and spends the copy on a prevented hit',()=>{
- const {game,enemy}=arena(),W=require('../public/enemy-world-v1074.js');
+ const {game,enemy}=arena();
  const barrier={name:'Barrier',remaining:2};
  game.equipped.Lucien.Weapon='EQ058';
+ equipRelic(game);
  Object.assign(enemy,W.C.byId.E031,{id:'E031',enemyId:'E031',hp:30,armor:18,conditions:[barrier]});
  game.tiles['0,0'].edges.E=false;
  assert.equal(Riposte.resolve(game,'original-attacker',hit(7,7),{eventId:'blocked'}),null);
@@ -86,4 +88,46 @@ test('EQ058 Perfect Riposte respects open weapon range and spends the copy on a 
  assert.deepEqual(enemy.conditions,[barrier]);
  assert.equal(Attack.arcaneBallistaExhausted(game,'Lucien'),true);
  assert.equal(Riposte.used(game),true);
+ assert.equal(result.dragonfire,undefined);
+ assert.equal(W.dragonfireAvailable(game,'Lucien'),true);
+});
+
+function equipRelic(game){
+ game.inventory={Lucien:[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}]};
+}
+
+for(const weapon of ['EQ054','EQ058'])test(`LT147 adds one separate damage after Lucien’s successful ${weapon} Perfect Riposte`,()=>{
+ const control=arena(),actual=arena();
+ control.game.equipped.Lucien.Weapon=actual.game.equipped.Lucien.Weapon=weapon;
+ equipRelic(actual.game);
+ const primary=Riposte.resolve(control.game,'original-attacker',hit(),{eventId:'no-ember'});
+ const result=Riposte.resolve(actual.game,'original-attacker',hit(),{eventId:'perfect-ember'});
+ assert.equal(result.damage,primary.damage);
+ assert.equal(actual.enemy.hp,control.enemy.hp-1);
+ assert.equal(result.afterHp,actual.enemy.hp);
+ assert.equal(result.dragonfire.eventId,'perfect-ember');
+ assert.deepEqual(actual.game[W.dragonfireField].Lucien,result.dragonfire);
+ assert.equal(W.dragonfireAvailable(actual.game,'Lucien'),false);
+ assert.equal(actual.game.heroRuntimeStates.Lucien.actions,0);
+ if(weapon==='EQ054')assert.equal(Attack.crossbowUnloaded(actual.game,'Lucien'),true);
+ else assert.equal(Attack.arcaneBallistaExhausted(actual.game,'Lucien'),true);
+});
+
+test('LT147 Ballista Force leaves Barrier for the separate Ember and a primary lethal hit leaves the relic ready',()=>{
+ const {game,enemy}=arena();
+ game.equipped.Lucien.Weapon='EQ058';
+ enemy.conditions=[{name:'Barrier',remaining:2}];
+ equipRelic(game);
+ const absorbed=Riposte.resolve(game,'original-attacker',hit(),{eventId:'separate-ember'});
+ assert.equal(enemy.hp,30-absorbed.damage);
+ assert.deepEqual(enemy.conditions,[{name:'Barrier',remaining:1}]);
+ assert.equal(absorbed.dragonfire.eventId,'separate-ember');
+ assert.equal(W.dragonfireAvailable(game,'Lucien'),false);
+ const lethal=arena();
+ lethal.enemy.hp=1;
+ equipRelic(lethal.game);
+ const result=Riposte.resolve(lethal.game,'original-attacker',hit(),{eventId:'primary-lethal'});
+ assert.equal(result.defeated,true);
+ assert.equal(result.dragonfire,undefined);
+ assert.equal(W.dragonfireAvailable(lethal.game,'Lucien'),true);
 });

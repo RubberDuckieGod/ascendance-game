@@ -316,6 +316,8 @@
   values.conditions+=num(status.bonus)-Number(wasStaggered);if(wasStaggered)S.remove(b,'Staggered');
   // Generic next-Attack bonuses are consumed exactly once, before a later stat read.
   values.pending+=num(b.nextAttackBonus);b.nextAttackBonus=0;
+  const sacrifice=M.sacrificialPower?.(g,h);
+  if(sacrifice&&M.consumeSacrificialPower(g,h,sacrifice.cardUid))values.pending+=4;
   if(num(b.cassianAttackBuffUntilRound,-1)>=R)values.pending++;
   if(h==='Garruk'){values.pending+=num(b.turnAttackBonus);if(num(b.avatarCardUntilRound33611,-1)>=R)values.pending+=3}
   if(h==='Aldric'){values.pending+=num(g.divineBlessing_Aldric);g.divineBlessing_Aldric=0}

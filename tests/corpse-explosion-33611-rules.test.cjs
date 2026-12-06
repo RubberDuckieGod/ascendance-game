@@ -6,6 +6,7 @@ const path=require('node:path');
 const test=require('node:test');
 const vm=require('node:vm');
 const battlefield=require('../public/battlefield-support-v1071.js');
+const mechanics=require('../public/mechanics-rules-33621.js');
 const world=require('../public/enemy-world-v1074.js');
 
 const source=path.join(__dirname,'../public/index.html');
@@ -18,6 +19,7 @@ function between(from,to){
 const sourcePath=[
  between(' function locationsWithin(', ' function chooseLocation('),
  between(' function removeBone(', ' function totemTotal('),
+ between(' function sacrificialAttackOrder(', ' function finish('),
  'function playCorpseExplosion(h,c){const id=c.id;\n'+between("     if(id==='H014-007')", "     if(['H012-007'")+'\n}'
 ].join('\n');
 
@@ -40,7 +42,7 @@ function prepare(bones,answers=[],connections=connectivity){
  battlefield.reconcile(g);
  const attacks=[],prompts=[];
  const context=vm.createContext({
-  g,window:{ascBattlefieldSupport1071:battlefield},ascEnemyWorld1074:world,S:()=>g.asc329,
+  g,window:{ascBattlefieldSupport1071:battlefield},ascEnemyWorld1074:world,ascMechanicsRules33621:mechanics,S:()=>g.asc329,
   heroPos:()=>({x:body.x,y:body.y}),livingEnemies:location=>location.enemies.filter(e=>e.hp>0),
   graphDistance:(ax,ay,bx,by)=>{
    const origin=ax+','+ay,target=bx+','+by,visited=new Set([origin]),queue=[[origin,0]];

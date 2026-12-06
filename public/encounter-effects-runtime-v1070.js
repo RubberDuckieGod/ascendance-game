@@ -194,7 +194,7 @@ function install(){
     if(option.value==='withdraw'&&selected!=='offer')continue;
     const button=document.createElement('button');button.type='button';button.textContent=option.label;
     if(pending.card.id==='EN046')button.dataset.screeBoneChoice1071='true';
-    button.disabled=busy||selected===option.value||pending.card.id==='EN056'&&!!selected||g.phase!=='Hero Phase';
+    button.disabled=busy||selected===option.value||pending.card.id==='EN056'&&options.some(value=>value.value===selected)||g.phase!=='Hero Phase';
     button.setAttribute('aria-pressed',String(selected===option.value));
     button.onclick=async()=>{
      busy=true;render();

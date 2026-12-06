@@ -40,7 +40,7 @@
   const target=guard&&source(g,guard)?guard:enemy;
   return {target,attack,sourceEnemyId:id(enemy)};
  }
- function resolve(g,enemyId,hit,{eventId,log,credit}={}){
+ function resolve(g,enemyId,hit,{eventId,log,credit,allowDragonfire=true}={}){
   const ready=plan(g,enemyId,hit);
   if(!ready)return null;
   const {target,attack,sourceEnemyId}=ready,W=world(),S=W.S,A=attacks();
@@ -53,17 +53,19 @@
   const etching=A.etchedWeaponAttack(g,hero,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   S.breakConcealment(S.body(g,hero));
-  const beforeHp=Number(target.en.hp),result=W.damageEnemy(g,target.en,Math.max(1,value-armor),attack,{log,dragonfireAttack:false});
+  const beforeHp=Number(target.en.hp),result=W.damageEnemy(g,target.en,Math.max(1,value-armor),attack,{log,dragonfireAttack:allowDragonfire});
+  const damage=result.damage-(result.dragonfire?.damage??0);
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   if(result.defeated){
    credit?.(target.en);
    target.t.enemies=target.t.enemies.filter(unit=>unit!==target.en);
   }
   const receipt=g[field]={scope:W.scope(g),round:Number(g.round),sourceEnemyId,enemyId:id(target),eventId,armor,
-   beforeHp,afterHp:Number(target.en.hp),damage:result.damage,...(attack.weaponId?{weaponId:attack.weaponId}:{}),
+   beforeHp,afterHp:Number(target.en.hp),damage,...(attack.weaponId?{weaponId:attack.weaponId}:{}),
    ...(attack.arcaneBallista1061?{arcaneBallistaCopy:attack.arcaneBallista1061.copy,damageType:attack.damageType}:{}),
+   ...(result.dragonfire?{dragonfire:{...g[W.dragonfireField][hero]}}:{}),
    ...(result.defeated?{defeated:true}:{})};
-  log?.(`Perfect Riposte: Lucien deals ${result.damage} damage to ${target.en.name}.`);
+  log?.(`Perfect Riposte: Lucien deals ${damage} damage to ${target.en.name}.`);
   return receipt;
  }
  function preserve(before,after){

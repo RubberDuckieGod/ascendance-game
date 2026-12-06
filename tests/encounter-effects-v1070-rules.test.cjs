@@ -77,6 +77,39 @@ test('LT157 Magma Vent waits for the held card after ordinary prevention and lea
  assert.equal(E.resolve(legacy,p,{},room).game.hp,0);
 });
 
+for(const [severity,amount] of [[3,1],[7,2]])test(`LT157 Magma Vent severity ${severity} offers only lethal targets to the holder`,()=>{
+ const vent=card('EN056'),g=fixture(vent),p={...pending(vent,severity),kind:'encounter'};
+ const room={...env,room:true},heart={key:'loot:LT157',kind:'loot',id:'LT157',qty:1};
+ g.hp=amount;g.heroRuntimeStates.Rowan.hp=amount;g.inventory.Rowan=[heart];g.lootDeck=['LT034'];
+ const before=structuredClone(g);
+ const options=['use-phoenix-heart:Aldric','use-phoenix-heart:Rowan','decline-phoenix-heart'];
+ assert.deepEqual(E.resolve(g,p,{},env).choice.options.map(option=>option.value),options);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Rowan').map(option=>option.value),options);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Aldric'),[]);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Aldric','use-phoenix-heart:Aldric'),false);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','use-phoenix-heart:Elara'),false);
+ assert.match(E.resolve(g,p,{'phoenix-heart':'use-phoenix-heart:Rowan'},room).error,/Wait for Rowan’s Phoenix Heart choice/);
+ assert.deepEqual(g,before);
+ const warded=structuredClone(g);warded.conditions.push('Protected');
+ assert.deepEqual(E.hazardOwnerOptions(warded,p,'Rowan').map(option=>option.value),options.slice(1));
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','use-phoenix-heart:Rowan'),true);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','use-phoenix-heart:Aldric'),false);
+ const saved=E.resolve(g,p,{},room).game;
+ assert.equal(saved.hp,0);assert.equal(saved.campaign.heroFates.Aldric.status,'Downed');
+ assert.equal(saved.heroRuntimeStates.Rowan.hp,S.maxHp(g,'Rowan'));
+ assert.deepEqual(saved.heroRuntimeStates.Rowan.conditions,before.heroRuntimeStates.Rowan.conditions);
+ assert.equal(saved.campaign.phoenixHeartSpent33612,true);
+ assert.deepEqual(saved.campaign.magmaVentPhoenixHeart1061,{owner:'Rowan',target:'Rowan',cardId:'LT157',encounterSerial:1,
+  quest:g.campaign.currentQuest,health:S.maxHp(g,'Rowan')});
+ assert.deepEqual(saved.inventory.Rowan,[heart]);assert.equal(saved.lootDeck.length,0);
+ assert.equal(saved.inventory.Aldric.find(item=>item.id==='LT034').qty,1);
+ assert.equal(saved.tiles['0,0'].enemies.filter(enemy=>enemy.workbookId==='E061').length,Number(severity===7));
+ assert.equal(saved.encDiscard.filter(card=>card.id==='EN056').length,1);
+ const replay=structuredClone(saved);
+ replay.hp=amount;
+ assert.match(E.resolve(replay,p,{},room).error,/already resolved/);
+});
+
 test('Runic Ink matches the authored Scholar’s Row alongside the existing Merchant and Ruins sources',()=>{
  const ink=E.LOOT.LT069;
  const scholarsRow={id:'L068',name:"Scholar's Row",terrain:'Urban',type:'District',traits:['Urban','Academic','Arcane']};

@@ -21,6 +21,7 @@ const counters={
 };
 const rule=hero=>Object.hasOwn(counters,hero)?counters[hero]:null;
 const sunhammer=(game,hero)=>World.sunhammerWielder(game,{attackerId:hero});
+const carriesSteelAxe=(game,hero)=>[game.equipped?.[hero]?.Weapon,game.equipped?.[hero]?.Offhand].includes('EQ015');
 const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=300;
 const coordinate=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+$/.test(value);
 const points=value=>Number.isSafeInteger(value)&&value>=0;
@@ -140,6 +141,7 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
  return {hero,cardId:counter.id,cardUid,hitId,enemyId,enemyName:target.printed.name,scope:World.phaseToken(game),
   ...(apprentice?{apprentice,spentEncounter}:{}),
   ...(counter.direct&&sunhammer(game,hero)?{sunhammerReprisal1061:true}:{}),
+  ...(!counter.direct&&carriesSteelAxe(game,hero)?{steelBasicCounter1061:true}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(arcaneBallistaCopy?{arcaneBallistaCopy}:{}),
   ...(!counter.direct&&game.equipped?.[hero]?.Weapon==='EQ007'?{vampiricCounterRequired:true}:{}),
@@ -148,15 +150,16 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
    ...(command!==undefined?{command:structuredClone(command)}:{})}};
 }
 
-function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning,priorSteelDamage=[],commandedAttack,immediateEnemyId,drowningRedirect}={}){
+function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning,priorSteelDamage=[],commandedAttack,immediateEnemyId,drowningRedirect,reprisalTileKey}={}){
  if(!approved||approved.scope!==World.phaseToken(game))return {error:'This Reaction offer has expired.'};
  const current=offer(game,approved,{commandedAttack,immediateEnemyId,drowningRedirect});
  if(current.error)return current;
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
- if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning,priorSteelDamage});
- const ballistaCopy=current.arcaneBallistaCopy,damageType=ballistaCopy?'Force':HeroAttack.basicDamageType(game,hero);
- if(!strike||!ballistaCopy&&strike.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||
+ if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning,priorSteelDamage,reprisalTileKey});
+ const ballistaCopy=current.arcaneBallistaCopy,steelBasic=current.steelBasicCounter1061;
+ const damageType=ballistaCopy?'Force':HeroAttack.basicDamageType(game,hero);
+ if(!strike||!ballistaCopy&&!steelBasic&&strike.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||
     !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!==damageType.toLowerCase()){
   return {error:'The receipt must identify the approved Basic Attack against the original Enemy.'};
  }
@@ -193,6 +196,19 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal counterattack target.'};
  }else if(approved.arcaneBallistaCopy||attack.arcaneBallista1061!==undefined||hero==='Lucien'&&attack.weaponId==='EQ058'){
   return {error:'Riposte cannot fire an unavailable Arcane Ballista.'};
+ }
+ if(steelBasic){
+  if(!approved.steelBasicCounter1061||strike.sourceEnemyId!==enemyId||!Array.isArray(strike.enemyConditions))
+   return {error:'The Steel Battle Axe counter needs the original attacker and current defenses.'};
+  if(!ballistaCopy){
+   const context=World.context(trial,enemy,{attack,preview:true});
+   const redirect=World.A.redirectTarget(context,attack);
+   const guard=redirect.redirectUid&&World.find(trial,redirect.redirectUid,false);
+   if(guard?.key===hit.enemyKey)enemy=guard.en;
+   if(enemy.roomEnemyId3301!==strike.enemyId)return {error:'The Steel Battle Axe counter must strike the original Enemy or its legal Bodyguard.'};
+   enemy.conditions=structuredClone(strike.enemyConditions);
+   if(Status.isConcealed(enemy))return {error:'The Steel Battle Axe counter needs a visible target.'};
+  }
  }
  const printed=World.C.byId[World.enemyId(enemy)];
  const max=Math.max(enemy.hp,Number(enemy.max||0),Number(enemy.maxHp||0),Number(printed.maxHp??printed.hp));
@@ -247,7 +263,9 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  if(starter.error)return starter;
  let missingRoll=false;
  const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
+ if(steelBasic)for(const use of priorSteelDamage)World.rememberSteelDamage(trial,use);
  const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming+starter.damage,frame,{...rules,dragonfireAttack:false,maulAttack:!!maulWeapon,
+  ...(steelBasic?{sunderingBlow:true}:{}),
   flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(game):null,
   vampiricLongsword:false,
   flamingLongswordRolls:rolls,recordFlamingLongswordRolls:(kind,roll)=>{if(rolls?.[kind]!==roll)missingRoll=true},
@@ -271,6 +289,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  const resolve=enemy.hp===0?divineResolve?.(trial,hero,enemy):null;
  return {hero,enemyId:targetId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,
+  ...(steelBasic&&base.sunderingBlow?{sunderingBlow:base.sunderingBlow}:{}),
   ...(ballista?{arcaneBallistaCopy:ballista.copy,strike:{hero,targetId,eventId:frame.eventId,afterHp:enemyHpAfter}}:{}),
   ...(channel.proof?{channelAttack1061:channel.proof}:{}),
   ...(starter.proof?{starterRiposte1061:starter.proof}:{}),
@@ -283,7 +302,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
 }
 
-function directDamage(game,approved,strike,{withRules,onLightning,priorSteelDamage}){
+function directDamage(game,approved,strike,{withRules,onLightning,priorSteelDamage,reprisalTileKey}){
  const {hero,enemyId,hit,immediate}=approved;
  const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,enemyConditions,attack}=strike||{};
  const trial=structuredClone(game),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
@@ -302,8 +321,9 @@ function directDamage(game,approved,strike,{withRules,onLightning,priorSteelDama
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
  enemy.conditions=structuredClone(enemyConditions);
- if(target.key!==hit.enemyKey){
-  const origin=trial.tiles[target.key],destination=trial.tiles[hit.enemyKey];
+ const deliveryTile=reprisalTileKey??hit.enemyKey;
+ if(target.key!==deliveryTile){
+  const origin=trial.tiles[target.key],destination=trial.tiles[deliveryTile];
   origin.enemies=origin.enemies.filter(candidate=>candidate!==enemy);
   (destination.enemies??=[]).push(enemy);
  }

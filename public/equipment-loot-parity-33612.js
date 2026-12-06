@@ -380,9 +380,12 @@ function installDefenseHealing(){
    if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
    if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    if(n>0&&eq(h,'EQ135')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.")}
-   if(n>0&&eq(h,'EQ137')&&/hazard|environment|beast|wolf|bear|spider|warg|owlbear/i.test(txt)&&markOnce(h,'eq137','round')){n=Math.max(0,n-1);logx('Hardened Hide — Weathered: damage reduced by 1.')}
    const status=globalThis.ascStatusRules33627;
    const scopedDamage=status?.currentHeroDamageOptions?.(status.body(G(),h));
+   if(scopedDamage?.weatheredSource1061===undefined){
+    const source=damageOptions?.weatheredSource1061??/hazard|environment|beast|wolf|bear|spider|warg|owlbear/i.test(txt);
+    n=status?.weatheredDamage1061?.(G(),h,n,{...scopedDamage,...damageOptions,weatheredSource1061:source,log:logx})??n;
+   }
    const ownEffect=scopedDamage?.ownEffectHero1061;
    if(ownEffect){
     const reduced=status.heatSinkReduction1061(G(),h,n,ownEffect);

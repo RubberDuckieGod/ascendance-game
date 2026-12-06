@@ -126,6 +126,7 @@ function heroEnd(h){
  const out=R.heroEnd(gg,h,{token,log,beforeStatusDefeat,
   beforeStatusDamage:boneReaction?.beforeStatusDamage,onDefeat:()=>handleHeroZero(h)});
  window.ascMechanicsRules33621?.expireDeathPatience?.(gg,h);
+ window.ascMechanicsRules33621?.expireSacrificialPower?.(gg,h);
  window.ascWhetstone1061?.expire(gg,h);
  logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;return out;
 }
