@@ -385,6 +385,58 @@ function configureTravelSearch(g,expected,quest,event){
  if(expected.lootBeforeTravel)g.lootDeck=['LT118','LT001'];
  if(expected.damageBeforeTravel)g.conditions=['Guarded'];
 }
+const conditionalQuestLoot=['LT116','LT117','LT124','LT125'];
+for(const [quest,event,site] of [
+ ['Q001','WE001',stonebrookSearchSite],
+ ['Q001','WE001',lookoutSearchSite],
+ ['Q013','WE005',{id:'L052',name:"King's Road",terrain:'Road',type:'Road',traits:['Outdoor','Road']}],
+])test(`Paid Hidden Cache at ${site.name} preserves reserved LT116 LT117 LT124 LT125 stock`,{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-conditional-quest-loot-')),port=await freePort(),players=[];
+ const room='CONDITIONAL-QUEST-LOOT',file=path.join(dir,room+'.json'),game=fixture();
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ let child;
+ const join=async hero=>{
+  const player=await connect(port,room,hero);players.push(player);
+  await player.wait(player.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+  return player;
+ };
+ try{
+  configureTravelSearch(game,{id:'SD001',site},quest,event);
+  game.searchDeck[0]={...game.searchDeck[0],uid:'ordinary-cache-copy'};
+  game.lootDeck=[...conditionalQuestLoot,'LT002'];
+  fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  child=await start(dir,port);
+  const actor=await join('Aldric'),peer=await join('Lyra');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD001']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'SD001');
+  assert.equal(draw.data.turn.actions.Aldric,2);
+  const resolve={id:'paid-cache-keeps-quest-stock',canonicalHiddenCache1061:true};
+  const awarded=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+  assert.equal(awarded.type,'EXPLORATION_COMMAND_ACK',awarded.data.reason);
+  assert.deepEqual(awarded.data.result.hiddenCacheReward,{kind:'loot',itemId:'LT002'});
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve)).data.duplicate,true);
+  const check=state=>{
+   assert.deepEqual(state.lootDeck,conditionalQuestLoot);
+   assert.deepEqual(state.partyQuestItems,[]);
+   assert.deepEqual(state.inventory,{Aldric:[{kind:'loot',id:'LT002',key:'loot:LT002',qty:1}],Lyra:[]});
+   assert.equal(state.tiles['0,0'].searchCount,1);
+   for(const id of conditionalQuestLoot){
+    const definition=merchant.definition(id,'loot');
+    assert.equal(definition.quest,true);
+    assert.equal(merchant.salePrice(definition,id),null);
+   }
+  };
+  check((await peer.canonical()).data.game);
+  check(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+  actor.close();peer.close();
+  await stop(child);child=await start(dir,port);
+  const rejoined=await join('Aldric');
+  check((await rejoined.canonical()).data.game);
+ }finally{for(const player of players)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('SD005 hosted forced Blanketing Fog saves the phase movement and Reveal together', {timeout:20000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-weathered-map-forced-')),port=await freePort(),g=fixture(),clients=[];
  const room='WEATHERED-MAP-FORCED',file=path.join(dir,room+'.json'),peek=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
