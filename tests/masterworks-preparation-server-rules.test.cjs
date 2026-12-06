@@ -2440,12 +2440,15 @@ test('CR123 room Arcane Forge upgrades one unequipped Heavy Crossbow after Q025'
  }
 });
 
-for(const {recipe, name, card, cost, materials, profession='Blacksmithing'} of [
+for(const {recipe, name, card, cost, materials, profession='Blacksmithing',mastery=profession,
+ site='L089',siteName='High Forge',rarity='Epic',reserve='EQ058'} of [
  {recipe:'CR035',name:'Flaming Longsword',card:'EQ006',cost:135,materials:[['LT039',3],['LT103',1],['LT065',1],['LT034',2]]},
  {recipe:'CR037',name:'Stormcleaver',card:'EQ018',cost:155,materials:[['LT039',4],['LT062',1],['LT103',1],['LT090',1]]},
  {recipe:'CR091',name:'Wand of Time',card:'EQ074',cost:165,profession:'Enchanting',materials:[['LT067',2],['LT062',2],['LT069',2]]},
  {recipe:'CR124',name:'Arcane Ballista',card:'EQ058',cost:180,profession:'Enchanting',materials:[['EQ054',1],['LT062',2],['LT069',2]]},
-])test(`${recipe} room transfers one stocked ${name} at an authorized High Forge`, {timeout: 20000}, async () => {
+ {recipe:'CR053',name:'Shadowleather Coat',card:'EQ084',cost:75,profession:'Leatherworking',mastery:'Blacksmithing',
+  materials:[['LT051',3],['LT060',1],['LT104',1]],site:'L088',siteName:'Ironhaven',rarity:'Rare',reserve:'EQ089'},
+])test(`${recipe} room transfers one stocked ${name} at an authorized ${siteName}`, {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-stocked-arcane-forge-room-'));
  const players = [];
  let host;
@@ -2453,16 +2456,16 @@ for(const {recipe, name, card, cost, materials, profession='Blacksmithing'} of [
   const port = await reservePort(), game = fixture(), file = path.join(dir, `${room}.json`);
   const victory = {...outcome, event: 'WE009'};
   Object.assign(game.campaign, {history: [victory], lastQuestOutcome: victory,
-   professionMastery3280: {[profession]: 7}});
-  game.campaign.serviceAccess.L089 = true;
-  game.tiles['1,0'] = {id: 'L089', name: 'High Forge', enemies: [], edges: {W: true}, revealed: true};
+   professionMastery3280: {[mastery]: 7}});
+  game.campaign.serviceAccess[site] = true;
+  game.tiles['1,0'] = {id: site, name: siteName, enemies: [], edges: {W: true}, revealed: true};
   game.hero.x = 1;
   game.lyra.x = 0;
   game.gold = 300;
   game.inventory.Aldric = materials.map(([id, count]) => id.startsWith('EQ') ?
    {key: `equipment:${id}`, kind: 'equipment', id, qty: count} : item(id, count));
-  const otherEpic = card === 'EQ058' ? 'EQ057' : 'EQ058';
-  game.equipmentDecks = {Epic: [card, otherEpic]};
+  const otherEquipment = card === 'EQ058' ? 'EQ057' : reserve;
+  game.equipmentDecks = {[rarity]: [card, otherEquipment]};
   assert.equal(legacy.act(game, 'Aldric', 'Craft').error, undefined);
   await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
   host = await startHost(dir, port);
@@ -2493,7 +2496,7 @@ for(const {recipe, name, card, cost, materials, profession='Blacksmithing'} of [
   for (const {game: state} of [peer.data, saved, (await restored.state()).data]) {
    assert.equal(state.gold, 300 - cost);
    assert.equal(state.actions, before.data.game.actions);
-   assert.deepEqual(state.equipmentDecks, {Epic: [otherEpic]});
+   assert.deepEqual(state.equipmentDecks, {[rarity]: [otherEquipment]});
    assert.deepEqual(state.inventory.Aldric, [{key: `equipment:${card}`, kind: 'equipment', id: card, qty: 1}]);
    assert.deepEqual(state.lootDiscard, materials.filter(([id])=>id.startsWith('LT')).flatMap(([id, count]) => Array(count).fill(id)));
   }

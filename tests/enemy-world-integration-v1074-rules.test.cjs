@@ -52,6 +52,38 @@ test('SD005 Weathered Map grants Blanketing Fog after the real forced Crushing B
  }
 });
 
+test('EQ084 Fade Away belongs to its wearer and ends on a new Attack or Enemy entry',()=>{
+ const own=(eventId,isAttack=true)=>({attackerId:'Aldric',attackerKind:'hero',isAttack,eventId,damageType:'Physical'});
+ const marked={name:'Hidden',sourceId:'EQ084'};
+ const raid=(uid,hp=12)=>({...C.get('E001'),enemyId:'E001',roomEnemyId3301:uid,hp,max:hp,conditions:[]});
+ const {g,enemy}=fixture('E001','Q003');
+ g.equipped={Aldric:{Armor:'EQ084'}};
+ assert.equal(W.damageEnemy(g,enemy,1,own('not-lethal')).shadowleatherFade,undefined);
+ assert.equal(W.damageEnemy(g,enemy,10,{...own('another-hero'),attackerId:'Lyra'}).shadowleatherFade,undefined);
+ assert.equal(W.S.has(g,'Hidden'),false);
+ const victim=raid('own-victim',1);
+ g.tiles['0,0'].enemies.push(victim);
+ assert.equal(W.damageEnemy(g,victim,1,own('own-lethal',false)).shadowleatherFade,true);
+ assert.deepEqual(g.conditions,[marked]);
+ assert.equal(W.S.canEnemyTarget(g,'Aldric'),false);
+ const saved=structuredClone(g);saved.round++;
+ assert.deepEqual(saved.conditions,[marked]);
+ const ranged=raid('ranged-attack');
+ saved.tiles['1,0'].enemies.push(ranged);
+ W.damageEnemy(saved,ranged,4,own('next-attack'));
+ assert.equal(W.S.has(saved,'Hidden'),false);
+ const entrance=raid('entering-enemy');
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[entrance];g.lyra.x=0;
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:entrance.roomEnemyId3301,toKey:'0,0'}),true);
+ assert.equal(W.S.has(g,'Hidden'),false);
+ g.tiles['0,0'].enemies=[];g.conditions=['Hidden'];
+ W.apply(g,{type:'spawn',enemyId:'E001',key:'0,0',count:1});
+ assert.deepEqual(g.conditions,['Hidden']);
+ g.tiles['0,0'].enemies=[];g.conditions=[marked];
+ W.apply(g,{type:'spawn',enemyId:'E001',key:'0,0',count:1});
+ assert.equal(W.S.has(g,'Hidden'),false);
+});
+
 test('EQ115 Radiant Impact uses the first positive Enemy damage and retains its spent Round through reload',()=>{
  const {g,enemy:spirit}=fixture('E031','Q003');
  g.equipped={Aldric:{Weapon:'EQ115'}};

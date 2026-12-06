@@ -95,6 +95,50 @@ test('EQ107 Vanguard follows the paid wearer’s entry and first Attack in the c
  assert.equal(W.vanguardLocation(saved,hero),null);assert.equal(one(saved).hp,used.health-start.attack);
 });
 
+test('EQ084 Fade Away grants the wearer Hidden after a paid Enemy defeat and ends on a new Engagement',async()=>{
+ const hero='Lyra';
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:4,armor:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped[hero]={Weapon:null,Armor:'EQ084',Accessory:[]};
+  const other=C.get('E001');
+  g.tiles['1,0'].enemies.push({...copy(other),enemyId:'E001',enemyUid1074:'living-remote-raider',hp:12,max:12,conditions:[]});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const before=(await a.canonical()).data.game,enemyId=one(before).roomEnemyId3301;
+ assert.equal(S.has(S.body(before,hero),'Hidden'),false);
+ const strike=damagePacket(before,4,{attackerId:hero,attackerKind:'hero'}),file=path.join(dir,name+'.json');
+ const attack=()=>a.rpc('COMBAT_COMMAND','',{id:'EQ084-LETHAL-BASIC',changes:strike.changes,enemyEvents1074:[strike.event]});
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await attack()).data.reason,/Fade Away could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(one(rolledBack).hp,4);assert.equal(S.has(S.body(rolledBack,hero),'Hidden'),false);
+ const hit=await attack();assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ assert.equal((await attack()).data.duplicate,true);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.tiles['0,0'].enemies.some(enemy=>enemy.roomEnemyId3301===enemyId),false);
+ assert.deepEqual(S.conditions(S.body(saved,hero)),[{name:'Hidden',sourceId:'EQ084'}]);
+ assert.equal(S.has(S.body(saved,'Aldric'),'Hidden'),false);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.equal(S.has(S.body((await owner.canonical()).data.game,hero),'Hidden'),true);
+ const claimed=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ const paid=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const move=()=>owner.rpc('HERO_COMMAND','',{id:'EQ084-NEW-ENGAGEMENT',changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]});
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await move()).data.reason,/Fade Away Move could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(S.has(S.body((await owner.canonical()).data.game,hero),'Hidden'),true);
+ const moved=await move();assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ const engaged=(await b.canonical()).data.game;
+ assert.equal(W.key(S.position(engaged,hero)),'1,0');assert.equal(S.has(S.body(engaged,hero),'Hidden'),false);
+});
+
 test('H014-007 Corpse Explosion saves the exact Servant, card cost and both Attack hits together',async()=>{
  const battlefield=require('../public/battlefield-support-v1071.js');
  const card={id:'H014-007',name:'Corpse Explosion',uid:'mordren-physical-corpse-explosion',cost:2,
@@ -1556,6 +1600,53 @@ test('LT188 Q072 authenticates one party cancellation across two Rest commands a
  assert.equal(after.hp,7);
  assert.deepEqual(after.campaign.eclipseRecovery1061.heroes,['Lyra','Aldric']);
  assert.deepEqual(after.partyQuestItems,['LT188']);
+});
+
+for(const prior of [false,true])test(`EQ067 Arcane Ward ${prior?'pays 2 after an earlier Arcane card':'pays 1 as the first Arcane card'} outside an Encounter`,async()=>{
+ const Ward=require('../public/arcane-ward-1061.js'),hero='Vaelis';
+ const ward={id:'H004-019',uid:'archmage-owned-ward',name:'Arcane Ward',speed:'Action',category:'Utility',
+  cost:2,traits:'Arcane; Ward; Ritual'};
+ const earlier={id:'H004-018',uid:'archmage-previous-detect-magic',name:'Detect Magic',speed:'Action',category:'Utility',
+  cost:1,traits:'Arcane; Divination; Spell'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.activeEncounter320=null;
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,actions:0,x:0,y:0,conditions:[],deck:[],hand:[ward],discard:prior?[earlier]:[],
+   ...(prior?{archmageStaffRound32612:g.round}:{})}};
+  g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ067',Accessory:[]};g.inventory[hero]=[];
+ }});
+ const before=(await a.canonical()).data.game,request={id:'ARCHMAGE-ARCANE-WARD',tileKey:'1,0',cardUid:ward.uid};
+ const view=game=>{
+  const body=game.heroRuntimeStates[hero];
+  return {actions:body.actions,used:body.archmageStaffRound32612,hand:body.hand.map(card=>card.uid),
+   discard:body.discard.map(card=>card.uid),ward:Ward.active(game),encounter:game.activeEncounter320??null};
+ };
+ const invalid=await a.rpc('MECHANICS_COMMAND',Ward.op,{...request,id:'ARCHMAGE-WARD-WRONG',cardUid:earlier.uid});
+ assert.equal(invalid.type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await a.rpc('MECHANICS_COMMAND',Ward.op,request);
+  assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const placed=await a.rpc('MECHANICS_COMMAND',Ward.op,request);
+ assert.equal(placed.type,'MECHANICS_COMMAND_ACK',placed.data.reason);
+ const cost=prior?2:1;
+ assert.equal(placed.data.result.cost,cost);
+ const after=view((await b.canonical()).data.game);
+ const original=view(before);
+ assert.deepEqual(after,{actions:original.actions-cost,used:before.round,hand:original.hand.filter(uid=>uid!==ward.uid),
+  discard:[...original.discard,ward.uid],ward:placed.data.result.ward,encounter:null});
+ assert.equal(after.ward.locationKey,request.tileKey);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',Ward.op,request)).data.duplicate,true);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),after);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),after);
 });
 
 test('The unetched Apprentice’s Staff pays 1 Action for the exact non-Spell Arcane Ward and remembers its Encounter',async()=>{

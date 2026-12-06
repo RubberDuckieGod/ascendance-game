@@ -93,7 +93,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const rareArmor=g.equipped[hero].Armor;
-  if(['EQ088','EQ089','EQ092'].includes(rareArmor)){
+  if(['EQ084','EQ088','EQ089','EQ092'].includes(rareArmor)){
    const stock=g.equipmentDecks.Rare,index=stock.indexOf(rareArmor);
    if(index<0)throw Error('Missing the physical Rare Armor '+rareArmor);
    stock.splice(index,1);
@@ -297,6 +297,36 @@ for(const multi of [false,true])test(`EQ107 ${multi?'room':'solo'} native Vangua
  }finally{await room.close();}
 });
 
+for(const multi of [false,true])test(`EQ084 ${multi?'room':'solo'} native Fade Away follows a paid defeat and next Engagement`,async({browser},info)=>{
+ const hero='Lyra',armor='EQ084';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,heroes:{Aldric:{key:'3,0'}},
+  equipped:{[hero]:{Armor:armor}},enemies:[{id:'E001',key:'0,0',patch:{hp:4,max:4,armor:0,move:0}},
+   {id:'E001',key:'1,0',patch:{hp:16,max:16,armor:0,move:0}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074;
+  return {tile:W.key(W.S.position(g,'Lyra')),actions:g.lyra.actions,armor:g.equipped.Lyra.Armor,
+   hidden:W.S.conditions(g.lyra).filter(status=>W.S.name(status)==='Hidden'),
+   canTarget:W.S.canEnemyTarget(g,'Lyra'),first:g.tiles['0,0'].enemies.length,second:g.tiles['1,0'].enemies[0].hp,
+   peerHidden:W.S.has(g,'Hidden')};
+ });
+ try{
+  const start=await read(owner);
+  expect(start).toMatchObject({tile:'0,0',armor,hidden:[],canTarget:true,first:1,second:16,peerHidden:false});
+  await owner.locator('#attack').click();
+  const faded={...start,actions:start.actions-1,hidden:[{name:'Hidden',sourceId:armor}],canTarget:false,first:0};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(faded);
+  await reload(room,0);
+  await expect.poll(()=>read(owner)).toMatchObject({tile:'0,0',armor,hidden:faded.hidden,canTarget:false,first:0});
+  const restored=await read(owner);
+  await owner.evaluate(()=>moveLyra(1,0));
+  const engaged={...restored,tile:'1,0',actions:restored.actions-1,hidden:[],canTarget:true};
+  await expect.poll(()=>read(owner)).toEqual(engaged);
+  if(peer)await expect.poll(()=>read(peer)).toEqual(engaged);
+  await info.attach('shadowleather-coat-fade-away',{body:JSON.stringify({start,faded,restored,engaged}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const [weapon,price,moveFirst] of [['EQ128',40,false],['EQ131',35,true]])
  test(`${weapon} native stocked purchase, paid Attack Armor and room rejoin`,async({browser},info)=>{
   test.setTimeout(65000);
@@ -421,6 +451,50 @@ for(const [weapon,price,printedDamage,moveFirst] of [['EQ128',40,5,false],['EQ13
    await info.attach('solo-stock-and-armor-save',{body:JSON.stringify({price,before,first,spent,second,after},null,2),contentType:'application/json'});
   }finally{await room.close();}
  });
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ067 Arcane Ward spends 1 and leaves the next card its own price`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:['Vaelis','Aldric'],turnActions:{Vaelis:3},equipped:{Vaelis:{Weapon:'EQ067'}},
+  cards:{Vaelis:['H004-019','H004-004']},tiles:{'0,0':{id:'L001'}},enemies:[{id:'E001',patch:{hp:40,max:40}}]},multi);
+ const [owner,peer]=room.pages;
+ const fields=game=>{
+  const body=game.heroRuntimeStates.Vaelis;
+  const enemy=Object.values(game.tiles).flatMap(tile=>tile.enemies).find(target=>
+   target.enemyUid1074==='fixture-E001-0'||target.roomEnemyId3301==='fixture-E001-0');
+  return {round:game.round,actions:body.actions,archmage:body.archmageStaffRound32612??null,
+   encounter:game.activeEncounter320?.token??null,discard:body.discard.map(card=>card.id),
+   ward:game.arcaneWard3259??null,enemy:enemy?.hp};
+ };
+ const read=async page=>fields(multi?await canonical(page):await page.evaluate(()=>serializableGameState().game));
+ const current=()=>read(owner);
+ const hand=owner.locator('#runtimeHeroHand');
+ try{
+  const before=await current();
+  expect(before).toMatchObject({round:3,actions:3,archmage:null,encounter:null,discard:[],ward:null,enemy:40});
+  await expect(hand.getByRole('button',{name:'Arcane Surge · 0',exact:true})).toBeVisible();
+  await hand.getByRole('button',{name:'Arcane Ward · 1',exact:true}).click();
+  await expect.poll(current).toMatchObject({actions:2,archmage:3,discard:['H004-019'],ward:{owner:'Vaelis',triggers:0},enemy:40});
+  const ward=await current();
+  if(peer)await expect.poll(()=>read(peer)).toEqual(ward);
+  await hand.getByRole('button',{name:'Arcane Surge · 1',exact:true}).click();
+  await expect.poll(current).toMatchObject({actions:1,archmage:3,discard:['H004-019','H004-004']});
+  const after=await current();
+  expect(after.enemy).toBeLessThan(before.enemy);
+  expect(after.ward).toEqual(ward.ward);
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(after);
+   expect(fields(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(after);
+   await reload(room,0);
+  }else{
+   const save=await owner.evaluate(()=>buildSaveFile('Archmage Arcane Ward'));
+   expect(fields(save.state.game)).toEqual(after);
+   await owner.reload({waitUntil:'domcontentloaded'});
+   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready());
+   await owner.evaluate(payload=>{lobbySetMultiplayerControls('local','','Vaelis');applyLoadedSave(payload);lobbyClose()},save);
+  }
+  await expect.poll(current).toEqual(after);
+  await info.attach('eq067-ward-then-arcane-surge',{body:JSON.stringify({before,ward,after},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
 
 test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on rejoin, and resets on the next Encounter',async({browser},info)=>{
  test.setTimeout(65000);
@@ -4697,6 +4771,33 @@ for(const multi of [false,true])test(`SD052 ${multi?'room':'solo'} native paid S
   await finishPlayedRound();
   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toMatchObject({round:5,affected:[]});
   await info.attach('paid-search-conditions-and-turn-expiry',{body:JSON.stringify({before,after,next},null,2),contentType:'application/json'});
+ }finally{await room.close();}
+});
+for(const multi of [false,true])test(`SD055 ${multi?'room':'solo'} native paid Burning Embers damages only the searching Hero at turn end`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q004',party:['Aldric','Lyra'],searchCard:'SD055',searchLocation:'L010',encounterCard:'EN001'},multi);
+ const [owner]=room.pages;
+ const view=page=>page.evaluate(()=>{
+  const S=ascStatusRules33627;
+  return {round:g.round,actions:heroActionCount('Aldric'),searches:g.tiles['0,0'].searchCount,
+   actors:partyHeroes().map(hero=>[hero,S.body(g,hero).hp,S.has(S.body(g,hero),'Burning')]),
+   searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id),encounters:g.encDeck.map(card=>card.id)};
+ });
+ try{
+  const before=await view(owner);
+  expect(before).toEqual({round:3,actions:3,searches:0,actors:[['Aldric',80,false],['Lyra',80,false]],
+   searchDiscard:[],encounters:['EN001']});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(()=>pSearch?.card?.id==='SD055');
+  await owner.locator('#resolveSearch').click();
+  const charged={...before,actions:2,searches:1,actors:[['Aldric',80,true],['Lyra',80,false]],searchDiscard:['SD055']};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(charged);
+  await reload(room);
+  await expect.poll(()=>view(owner)).toEqual(charged);
+  if(multi)await owner.evaluate(()=>ascRoomTurn33618.end());
+  else await owner.evaluate(()=>passHero32521());
+  const settled={round:3,actors:[['Aldric',79,true],['Lyra',80,false]],searches:1,searchDiscard:['SD055'],encounters:['EN001']};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject(settled);
+  await info.attach('burning-embers-paid-search-and-end-tick',{body:JSON.stringify({multi,before,charged,settled},null,2),contentType:'application/json'});
  }finally{await room.close();}
 });
 function inspectSearchReference(game=g){

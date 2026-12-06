@@ -35,6 +35,29 @@ test('Arcane Ward uses the exact owned card and accepts any revealed Location',(
  assert.deepEqual(body.discard,[card]);
  assert.deepEqual(g.tiles['3,0'].arcaneWard32527,Ward.active(g));
 });
+test('Archmage’s Staff applies Arcane Mastery to the exact Ward once each Round',()=>{
+ const g=scenario(),body=g.heroRuntimeStates.Vaelis;
+ g.equipped.Vaelis.Weapon='EQ067';
+ body.attackOnlyActions=3;
+ assert.match(place(g).error,/1 general Action/);
+ assert.equal(body.archmageStaffRound32612,undefined);
+ body.attackOnlyActions=0;
+ assert.equal(place(g).cost,1);
+ assert.equal(body.actions,2);
+ assert.equal(body.archmageStaffRound32612,1);
+ // A later return of the same physical card does not refund the Round use.
+ body.hand.push(body.discard.pop());
+ assert.equal(place(g,{id:'ward-returned'}).cost,2);
+ assert.equal(body.actions,0);
+ assert.equal(body.archmageStaffRound32612,1);
+ body.hand.push(body.discard.pop());
+ body.actions=1;body.nextCardDiscount=1;g.round=2;
+ assert.equal(place(g,{id:'ward-next-round'}).cost,0);
+ assert.equal(body.actions,1);
+ assert.equal(body.archmageStaffRound32612,2);
+ assert.equal(body.nextCardDiscount,0);
+});
+
 test('Arcane Ward treats its Location as Arcane until replacement or the exact third triggering Round',()=>{
  const g=scenario(),target=g.tiles['3,0'],present=foe('E040',10),second=foe('E041',9);
  target.enemies.push(present,second);

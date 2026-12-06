@@ -451,6 +451,79 @@ test('SD005 hosted forced Blanketing Fog saves the phase movement and Reveal tog
    armor:[0,1],revealRound:3,firstVisitUntouched:true,rollback:true,rejoined:true}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+const burningForgeSite={id:'L089',name:'High Forge',terrain:'Urban',type:'Forge District',traits:['Ironspine','Forge','Industrial']};
+for(const scenario of [
+ {site:encampmentSearchSite,quest:'Q004',event:'WE002',rollback:true},
+ {site:fortressSearchSite,quest:'Q010',event:'WE004',prior:true},
+ {site:burningForgeSite,quest:'Q025',event:'WE009'},
+ {site:regionalEncounterSites.FOREST,quest:'Q003',event:'WE001',ineligible:true},
+])test(`SD055 paid Burning Embers at ${scenario.site.name} follows the searching Hero’s normal Burning tick`,
+ {timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-burning-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-BURNING',file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ let child;
+ async function join(hero){
+  const joined=await connect(port,room,hero);clients.push(joined);
+  await joined.wait(joined.send('JOIN',{}),event=>event.type==='ROOM_STATE');
+  return joined;
+ }
+ try{
+  configureTravelSearch(g,{id:'SD055',site:scenario.site},scenario.quest,scenario.event);
+  g.encDeck=[regionalEncounterCards.catalog(g).find(card=>card.id===(scenario.quest==='Q025'?'EN048':'EN030'))];
+  if(scenario.prior){
+   g.conditions=['Burning'];
+   g.statusDurations33628={Burning:{source:'earlier-grant',round:1,duration:'Until removed.'}};
+  }
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);
+  const actor=await join('Aldric'),peer=await join('Lyra');
+  const claim=await actor.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD055']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(scenario.ineligible){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.turn.actions.Aldric,3);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);
+   assert.equal(statusRules.has(read().game,'Burning'),false);
+   assert.deepEqual(read().game.searchDeck.map(card=>card.id),['SD055']);
+   return;
+  }
+  assert.equal(paid.data.result.pending.card.id,'SD055');assert.equal(paid.data.turn.actions.Aldric,2);
+  const before=read(),command={id:'exact-burning-embers'};
+  if(scenario.rollback){
+   const wrongOwner=await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,hero:'Aldric'});
+   assert.equal(wrongOwner.type,'EXPLORATION_COMMAND_REJECTED');assert.deepEqual(read(),before);
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const refused=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');assert.match(refused.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),before);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.deepEqual(done.data.result.conditionSearch1061,['Aldric']);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const check=game=>{
+   assert.equal(game.actions,2);assert.equal(game.hp,before.game.hp);
+   assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.equal(game.conditions.filter(c=>statusRules.name(c)==='Burning').length,1);
+   assert.equal(statusRules.has(game.lyra,'Burning'),false);
+   assert.deepEqual(game.partySearchDiscard1058.map(card=>card.id),['SD055']);
+   assert.deepEqual(game.encDeck,before.game.encDeck);assert.deepEqual(game.encDiscard,before.game.encDiscard);
+  };
+  check(read().game);check((await peer.canonical()).data.game);
+  if(scenario.prior){
+   assert.ok(read().game.statusDurations33628.Burning.sources.some(row=>row.source==='earlier-grant'));
+  }
+  const pass=await actor.rpc('TURN_COMMAND','PASS');assert.equal(pass.type,'TURN_COMMAND_ACK',pass.data.reason);
+  const settled=read().game;
+  assert.equal(settled.hp,before.game.hp-1);assert.equal(statusRules.has(settled,'Burning'),true);
+  assert.equal(settled.lyra.hp,before.game.lyra.hp);
+  t.diagnostic(JSON.stringify({row:'SD055',quest:scenario.quest,location:scenario.site.id,recipient:'Aldric',
+   health:[before.game.hp,settled.hp],burningRemains:true,noEncounter:true,physicalDiscard:true,rollback:!!scenario.rollback}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
 const stashLoot={key:'loot:LT001',kind:'loot',id:'LT001',qty:1};
 function seedUnfinishedSearchReward(g,catalogue){
  const enemyId='older-search-scout';
