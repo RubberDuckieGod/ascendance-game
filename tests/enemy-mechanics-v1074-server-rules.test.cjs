@@ -2217,6 +2217,73 @@ test('Storm of Blades shares the same Divine Resolve receipt across separate com
  assert.equal(after.heroRuntimeStates.Lucien.x,1);
 });
 
+test('EQ058 Storm of Blades commits one Force shot and allows an authenticated Sword change',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),Storm=require('../public/lucien-storm-blades-1061.js');
+ const hero='Lucien',instanceId='storm-real-ballista',copyKey='EQ058:copy:'+instanceId,barrier={name:'Barrier',remaining:2};
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:30,max:30,armor:18,conditions:[barrier]},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=11900;g.levels[hero]=15;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ058',Accessory:[]};
+  g.inventory[hero]=[{key:'equipment:EQ003',kind:'equipment',id:'EQ003',qty:1}];
+  g.equippedInstances1061={[hero]:{Weapon:{key:'equipment:EQ058',kind:'equipment',id:'EQ058',qty:1,instanceId,
+   attachment:{id:'CR183'}}}};
+  const enemy=C.get('E001');
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyId:'E001',enemyUid1074:'storm-ballista-second',hp:20,max:20,conditions:[]});
+ }});
+ const read=async(client=a)=>(await client.canonical()).data.game;
+ const before=await read(),[firstId,secondId]=before.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const weapon={id:'EQ058',instanceId},op='LUCIEN_STORM_1061';
+ const request={id:'STORM-BALLISTA-FIRST',choice:'strike',targetId:firstId,weapon};
+ assert.equal((await b.rpc('MECHANICS_COMMAND',op,request)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await a.rpc('MECHANICS_COMMAND',op,{...request,id:'STORM-BALLISTA-FAKE-COPY',weapon:{...weapon,instanceId:'different'}})).data.reason,/Weapon changed/);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('MECHANICS_COMMAND',op,request)).data.reason,/Storm of Blades could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=await read(b);
+ assert.equal(Storm.used(rolledBack),false);
+ assert.equal(A.arcaneBallistaExhausted(rolledBack,hero),false);
+ assert.equal(W.find(rolledBack,firstId).en.hp,30);
+ const shot=await a.rpc('MECHANICS_COMMAND',op,request);
+ assert.equal(shot.type,'MECHANICS_COMMAND_ACK',shot.data.reason);
+ assert.equal(shot.data.result.attack.damageType,'Force');
+ assert.equal(shot.data.result.attack.arcaneBallistaCopy,copyKey);
+ assert.ok(shot.data.result.attack.damage>2);
+ const fired=await read(b);
+ assert.deepEqual(fired[A.arcaneBallistaField],{[copyKey]:true});
+ assert.deepEqual(W.find(fired,firstId).en.conditions,[barrier]);
+ assert.equal(W.find(fired,firstId).en.hp,30-shot.data.result.attack.damage);
+ assert.equal(W.find(fired,secondId).en.hp,20);
+ assert.deepEqual(Storm.options(fired,hero,{turnHero:hero}).targets,[]);
+ assert.match((await a.rpc('MECHANICS_COMMAND',op,{...request,id:'STORM-BALLISTA-REPEAT',targetId:secondId})).data.reason,/Exhausted/);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',op,request)).data.duplicate,true);
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game[A.arcaneBallistaField],{[copyKey]:true});
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=await read(resumed);
+ assert.equal(Storm.pending(joined).attacks.length,1);
+ assert.equal(A.arcaneBallistaExhausted(joined,hero),true);
+ assert.deepEqual(Storm.options(joined,hero,{turnHero:hero}).targets,[]);
+ await resources(resumed,snapshot=>{
+  snapshot.inventory[hero]=[snapshot.equippedInstances1061[hero].Weapon];
+  snapshot.equipped[hero].Weapon='EQ003';
+  delete snapshot.equippedInstances1061;
+ });
+ const reequipped=await read(resumed);
+ assert.equal(reequipped.inventory[hero][0].instanceId,instanceId);
+ assert.deepEqual(Storm.options(reequipped,hero,{turnHero:hero}).targets.map(enemy=>enemy.id),[secondId]);
+ const sword=await resumed.rpc('MECHANICS_COMMAND',op,{choice:'strike',targetId:secondId,weapon:{id:'EQ003',instanceId:null}});
+ assert.equal(sword.type,'MECHANICS_COMMAND_ACK',sword.data.reason);
+ assert.equal(sword.data.result.attack.weaponId,'EQ003');
+ const finished=await read(b);
+ assert.deepEqual(Storm.receipt(finished).attacks.map(hit=>hit.weaponId),['EQ058','EQ003']);
+ assert.equal(Storm.pending(finished),null);
+ assert.equal(finished[A.arcaneBallistaField][copyKey],true);
+ assert.equal(finished.heroRuntimeStates[hero].actions,before.heroRuntimeStates[hero].actions);
+});
+
 test('EQ111 Brace survives authentic Enemy entry, Round changes, rejoin, and one paid Attack',async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js');
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:20,max:20},setup(g,en){

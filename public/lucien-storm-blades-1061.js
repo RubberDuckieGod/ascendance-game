@@ -41,7 +41,7 @@
   }
  }
  function options(g,h,{turnHero,passed,prompts}={}){
-  const S=status(),body=S.body(g,hero),stage=pending(g,h);
+  const S=status(),A=attacks(),body=S.body(g,hero),stage=pending(g,h);
   if(h!==hero||!g?.partyHeroes?.includes(hero)||Number(g.xp?.[hero]||0)<11900)
    return {error:'Storm of Blades requires Level 15 Lucien.'};
   if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||Number(body?.hp)<=0||passed||
@@ -51,9 +51,13 @@
   if(prompts||healing().hasPending(g,hero))return {error:'Resolve the current effect before continuing Storm of Blades.'};
   if(used(g)&&!stage)return {error:'Storm of Blades has already been used this Quest.'};
   if(!stage&&world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
+  const exhausted=A.arcaneBallistaExhausted(g,h);
+  if(!stage&&exhausted)return {error:A.arcaneBallistaError};
   const weapon=currentWeapon(g);
   if(!weapon)return {error:'Lucien’s Weapon could not be verified.'};
-  return {weapon,continuing:!!stage,targets:targets(g,stage).map(row=>({id:idOf(row),tileKey:row.key,location:row.t.name,name:row.en.name,hp:row.en.hp}))};
+  // An existing sequence can finish or continue after Lucien legally equips another Weapon.
+  const available=exhausted?[]:targets(g,stage);
+  return {weapon,continuing:!!stage,targets:available.map(row=>({id:idOf(row),tileKey:row.key,location:row.t.name,name:row.en.name,hp:row.en.hp}))};
  }
  function resolve(g,h,request={},context={}){
   const plan=options(g,h,context);
@@ -66,6 +70,7 @@
    return {stormPending:false,finished:true};
   }
   if(W.wargHunterAttackBlocked(g,h))return {error:W.wargHunterSlowReload};
+  if(A.arcaneBallistaExhausted(g,h))return {error:A.arcaneBallistaError};
   if(request.choice!=='strike'||!plan.targets.some(row=>row.id===request.targetId))
    return {error:'Choose a different legal Enemy in Lucien’s or a connected Location.'};
   if(request.weapon?.id!==plan.weapon.id||request.weapon?.instanceId!==plan.weapon.instanceId)
@@ -86,9 +91,11 @@
   }
   delete state.selected;
   const physical=!!plan.weapon.id&&!S.has(S.body(g,hero),'Disarmed');
-  const ranged=physical&&/ranged|long range/i.test(A.equipment[plan.weapon.id]?.range||'');
+  const ballista=physical&&A.arcaneBallistaCopy(g,hero);
+  const ranged=!ballista&&physical&&/ranged|long range/i.test(A.equipment[plan.weapon.id]?.range||'');
   const attack={attackerId:h,isAttack:true,weaponAttack:physical,ranged,melee:!ranged,equipmentCard1061:'BASIC',
    weaponId:physical?plan.weapon.id:null,weaponInstanceId:physical?plan.weapon.instanceId:null,
+   ...(ballista?{damageType:'Force',arcaneBallista1061:{copy:ballista}}:{}),
    eventId:String(context.commandId||'storm-of-blades-'+state.round+'-'+(state.attacks.length+1))};
   const redirect=W.A.redirectTarget(W.context(g,target.en,{attack,preview:true}),attack);
   const guard=redirect.redirectUid&&W.find(g,redirect.redirectUid,false);
@@ -97,7 +104,8 @@
   const exposed=S.has(actual.en,'Exposed'),shadow=exposed&&g.shadowSignal;
   const value=A.resolve(g,h,{key:actual.key},{primaryWeaponOnly:true,enemy:actual.en}).attackValue;
   const penalty=W.enemyAttackPenalty(g,actual.en,attack);
-  const armor=W.encounterPiercingArmor(g,actual.en,attack,Math.max(0,Number(actual.en.armor||0)+Number(S.has(actual.en,'Guarded'))+W.enemyArmor(g,actual.en,attack)));
+  const armor=ballista?W.effectiveEnemyArmor(g,actual.en,attack):
+   W.encounterPiercingArmor(g,actual.en,attack,Math.max(0,Number(actual.en.armor||0)+Number(S.has(actual.en,'Guarded'))+W.enemyArmor(g,actual.en,attack)));
   const marked=Number(S.has(actual.en,'Marked')&&Number(actual.en.markedUntilRound||0)>=g.round);
   const etching=physical&&A.etchedWeaponAttack?.(g,h,{tileKey:actual.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
@@ -107,7 +115,8 @@
   if(exposed){S.remove(actual.en,'Exposed');delete actual.en.exposedExpiresRound}
   const hpAfter=Number(actual.en.hp);
   const recorded={enemyId:idOf(actual),targetId:idOf(target),tileKey:actual.key,weaponId:attack.weaponId,
-   weaponInstanceId:attack.weaponInstanceId,hpBefore,hpAfter,damage:result.damage,...(etching?{etched:true}:{})};
+   weaponInstanceId:attack.weaponInstanceId,hpBefore,hpAfter,damage:result.damage,...(etching?{etched:true}:{}),
+   ...(ballista?{damageType:attack.damageType,arcaneBallistaCopy:ballista}:{})};
   state.attacks.push(recorded);
   if(result.defeated){
    if(context.credit)context.credit(actual.en);
