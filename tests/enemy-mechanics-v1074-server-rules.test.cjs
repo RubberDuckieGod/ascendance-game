@@ -34,6 +34,56 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+test('H014-007 Corpse Explosion saves the exact Servant, card cost and both Attack hits together',async()=>{
+ const battlefield=require('../public/battlefield-support-v1071.js');
+ const card={id:'H014-007',name:'Corpse Explosion',uid:'mordren-physical-corpse-explosion',cost:2,
+  speed:'Action',category:'Attack',target:'One Location',range:'Within 2 Connections',traits:'Arcane; Necromancy; Spell'};
+ const {a,b,name}=await room('E001',{owner:'Mordren',setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mordren','Aldric'];g.activeHero='Mordren';g.levels.Mordren=2;
+  g.heroRuntimeStates={Mordren:{hp:8,maxHp:8,x:0,y:0,actions:2,conditions:[],hand:[copy(card)],deck:[],discard:[]}};
+  g.equipped.Mordren={Weapon:null,Accessory:[]};g.inventory.Mordren=[];
+  g.tiles['0,0'].enemies=[];
+  const other={...copy(enemy),enemyUid1074:'corpse-explosion-other',armor:2,hp:20,max:20};
+  Object.assign(enemy,{armor:1,hp:20,max:20});
+  g.tiles['2,0'].enemies=[enemy,other];
+  assert.ok(battlefield.place(g,'2,0'));
+  assert.ok(battlefield.place(g,'1,0'));
+ }});
+ const before=(await a.canonical()).data.game;
+ const [chosen,remaining]=battlefield.pieces(before);
+ const targets=before.tiles['2,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const snapshot=game=>({actions:S.body(game,'Mordren').actions,hand:S.body(game,'Mordren').hand.map(row=>row.uid),
+  discard:S.body(game,'Mordren').discard.map(row=>row.uid),hp:game.tiles['2,0'].enemies.map(enemy=>enemy.hp),
+  bones:battlefield.pieces(game).map(piece=>piece.id),retired:game.boneRetired1071||[]});
+ const payload={id:'corpse-explosion-commit',weaponAttack33621:{corpseExplosion1061:{cardUid:card.uid,servantId:chosen.id,locationKey:'2,0',targets}},
+  enemyEvents1074:targets.map((enemyId,index)=>({enemyId,incoming:4-index,afterDamage:4-index,
+   beforeState:before.tiles['2,0'].enemies[index].enemyState1074||{},sourceHash1074:C.source.sha256,
+   attack:{attackerId:'Mordren',attackerKind:'hero',eventId:`corpse-explosion-hit-${index}`,damageType:'Physical',
+    isAttack:true,ranged:true,melee:false,equipmentCard1061:card.id,corpseExplosionTarget1061:enemyId}})),
+  changes:targets.map((enemyId,index)=>({enemyId,hpDelta:-(4-index)}))};
+ for(const fields of [{servantId:remaining.id},{targets:targets.slice(0,1)},{cardUid:'other-copy'}]){
+  const rejected=await a.rpc('COMBAT_COMMAND',undefined,{...payload,id:`corpse-refused-${Object.keys(fields)[0]}`,
+   weaponAttack33621:{corpseExplosion1061:{...payload.weaponAttack33621.corpseExplosion1061,...fields}}});
+  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');
+  assert.deepEqual(snapshot((await b.canonical()).data.game),snapshot(before));
+ }
+ const file=path.join(dir,name+'.json');
+ const blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const rejected=await a.rpc('COMBAT_COMMAND',undefined,payload);
+  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/);
+  assert.deepEqual(snapshot((await b.canonical()).data.game),snapshot(before));
+ }finally{fs.rmdirSync(blocker)}
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,payload)).type,'COMBAT_COMMAND_ACK');
+ const expected={actions:snapshot(before).actions-2,hand:[],discard:[card.uid],hp:[16,17],
+  bones:[remaining.id],retired:[chosen.id]};
+ assert.deepEqual(snapshot((await b.canonical()).data.game),expected);
+ assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,payload)).data.duplicate,true);
+ assert.deepEqual(snapshot((await b.canonical()).data.game),expected);
+});
+
 const dodgeRollCard={id:'H005-018',uid:'rowan-dodge-roll-physical-copy',name:'Dodge Roll',cost:0,speed:'Reaction',category:'Protection'};
 
 function rowanDodgeFixture(g){

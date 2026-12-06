@@ -8598,7 +8598,9 @@ if(typeof addHeroCondition==='function'){
          const selected=prompt('Corpse Explosion: choose a Bone Servant (Cancel keeps the card)\n'+sites.map(({t},i)=>`${i+1}. ${t.name}`).join('\n'));
          site=sites[Number(selected)-1];
        }
-       if(!site||!window.ascBattlefieldSupport1071.remove(g,site.k))return false;
+       const servant=site&&window.ascBattlefieldSupport1071.remove(g,site.k);
+       if(!servant)return false;
+       window.ascEnemyRuntime1074?.reserveCorpseExplosionServant1061(g,c,servant);
        area(h,c,livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.d})),3);
        return true;
      }
@@ -10641,6 +10643,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
      if(weaponAttack33621?.mastersHunt1061)window.ascHeroCardParity33611?.reserveMastersHuntCombat?.(data.id,weaponAttack33621.mastersHunt1061);
      if(weaponAttack33621?.arcaneMissile1061)window.ascEnemyRuntime1074?.reserveArcaneMissile1061(data.id);
+     if(weaponAttack33621?.corpseExplosion1061)window.ascEnemyRuntime1074?.reserveCorpseExplosionCombat1061(data.id);
      const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||event.attack?.drivingAssault1061);
      if(localStrike)window.ascEnemyRuntime1074?.reserveAldricLocalStrike1061(data.id,localStrike.attack.eventId);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);

@@ -148,6 +148,9 @@ function fixture(options={}){
   const enemy=encounterEnemy320(spec.id);Object.assign(enemy,structuredClone(spec.patch||{}));enemy.enemyUid1074='fixture-'+spec.id+'-'+index;
   g.tiles[spec.key||'0,0'].enemies.push(enemy);
  }
+ for(const location of options.boneServants||[]){
+  if(!ascBattlefieldSupport1071.place(g,location))throw Error('Expected a legal resting Bone Servant at '+location);
+ }
  if(options.savedBrood){
   const mother=g.tiles[options.savedBrood].enemies.find(enemy=>enemyId322(enemy)==='E023');
   ascEnemyWorld1074.activationStart(g,mother);
@@ -4960,6 +4963,82 @@ for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCar
   }finally{await room.close();}
  });
 }
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion pays one Servant and hits only its Location`,async({browser},info)=>{
+ const cardId='H014-007';
+ const room=await setup(browser,{
+  party:['Mordren','Aldric'],actor:'Mordren',turnActions:{Mordren:3},heroLevels:{Mordren:2},
+  heroes:{Aldric:{key:'-2,0'}},cards:{Mordren:[cardId]},boneServants:['3,0','4,0'],
+  tiles:{'3,0':{edges:{W:true,E:true}},'4,0':{name:'Further Servant road',edges:{W:true}}},
+  enemies:[
+   {id:'E001',key:'3,0',patch:{hp:20,max:20,armor:1}},
+   {id:'E003',key:'3,0',patch:{hp:20,max:20,armor:2}},
+   {id:'E020',key:'2,0',patch:{hp:20,max:20,armor:1}},
+   {id:'E025',key:'4,0',patch:{hp:20,max:20,armor:0}},
+  ],
+ },multi);
+ const [actor,peer]=room.pages;
+ const cardButton=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Corpse Explosion · 2',exact:true});
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Mordren');
+  return {actions:body.actions,position:heroPos('Mordren'),hand:body.hand.map(card=>card.uid),
+   discard:body.discard.map(card=>card.uid),retired:g.boneRetired1071||[],
+   pieces:ascBattlefieldSupport1071.pieces(g).map(piece=>({id:piece.id,key:piece.locationKey,hp:piece.hp})),
+   enemies:Object.fromEntries(['2,0','3,0','4,0'].map(key=>[key,g.tiles[key].enemies.map(enemy=>({
+    id:enemy.roomEnemyId3301??enemy.enemyUid1074,hp:enemy.hp,armor:effArmor(enemy),
+   }))])),
+  };
+ });
+ try{
+  const card=await actor.evaluate(()=>runtimeHeroState('Mordren').hand[0]);
+  expect(card).toMatchObject({id:cardId,cost:2,range:'Within 2 Connections',target:'One Location',category:'Attack',speed:'Action'});
+  const before=await read(actor),[spent,retained]=before.pieces;
+  expect(before).toMatchObject({actions:3,position:{x:0,y:0},hand:[card.uid],discard:[],retired:[],
+   pieces:[{key:'3,0',hp:2},{key:'4,0',hp:2}]});
+  await expect(cardButton).toBeEnabled();
+  await cardButton.click();
+  await expect(actor.locator('#log')).toContainText('Corpse Explosion: no Bone Servant within 2 connections.');
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  if(peer)expect(await actor.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'))).toEqual([]);
+
+  await actor.locator('.tile[data-key="1,0"] .tname').click();
+  const positioned={...before,actions:2,position:{x:1,y:0}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(positioned);
+  const base=await actor.evaluate(()=>extraAttack('Mordren'));
+  expect(base).toBe(2);
+  const targets=positioned.enemies['3,0'].map(enemy=>({...enemy,hp:enemy.hp-(base+3-enemy.armor)}));
+  const after={...positioned,actions:0,hand:[],discard:[card.uid],retired:[spent.id],pieces:[retained],
+   enemies:{...positioned.enemies,'3,0':targets}};
+  await expect(cardButton).toBeEnabled();
+  await cardButton.click();
+  await expect(cardButton).toHaveCount(0);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+
+  let hits=[];
+  if(peer){
+   const commits=await actor.evaluate(()=>enemyAudit1074.commands.map(({message})=>message.data)
+    .filter(data=>data.weaponAttack33621?.corpseExplosion1061));
+   expect(commits).toHaveLength(1);
+   const [commit]=commits;
+   expect(commit.weaponAttack33621.corpseExplosion1061).toEqual({cardUid:card.uid,servantId:spent.id,locationKey:'3,0',
+    targets:targets.map(target=>target.id)});
+   hits=commit.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061==='H014-007').map(event=>({
+    enemy:event.enemyId,hero:event.attack.attackerId,attack:event.attack.isAttack,damage:event.afterDamage,
+   }));
+   expect(hits).toEqual(targets.map(target=>({enemy:target.id,hero:'Mordren',attack:true,damage:20-target.hp})));
+   const canonicalGame=await canonical(peer),body=canonicalGame.heroRuntimeStates.Mordren;
+   expect(body).toMatchObject({actions:0,hand:[],discard:[{id:cardId,uid:card.uid}]});
+   expect(canonicalGame.asc329.bone).toEqual({'4,0':1});
+   expect(canonicalGame.boneRetired1071).toContain(spent.id);
+   const onDisk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(onDisk.asc329.bone).toEqual({'4,0':1});
+   expect(onDisk.tiles['3,0'].enemies.map(enemy=>enemy.hp)).toEqual(targets.map(enemy=>enemy.hp));
+  }
+  await reload(room,0);
+  expect(await read(actor)).toEqual(after);
+  await info.attach('corpse-explosion-cost-and-site',{body:JSON.stringify({mode:multi?'room':'solo',card,before,positioned,after,hits},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
 
 const halfHealthAttackCards=[
  {hero:'Garruk',id:'H012-005',name:'Bloodied Strike',subject:'Hero',cost:1,baseBonus:0,halfBonus:3,
