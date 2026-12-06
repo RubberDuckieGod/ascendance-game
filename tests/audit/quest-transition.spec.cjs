@@ -4712,19 +4712,31 @@ test('Quest transition: retained-Level Quest-start abilities refresh without rep
 });
 
 test('Quest transition: existing relic and faction setup effects survive the new board without duplicate benefits',async({page},info)=>{
- await open(page);const result=await page.evaluate(()=>{
-  const effects=[];
-  for(const spec of [{quest:'Q043',faction:'spiritCourt',condition:'Inspired'},{quest:'Q049',faction:'beaconOrder',condition:'Guarded'},{quest:'Q067',faction:'firstDawn',condition:'Inspired'}]){
+ await open(page);
+ const effects=[];
+ for(const spec of [{quest:'Q043',faction:'spiritCourt',condition:'Inspired'},{quest:'Q049',faction:'beaconOrder',condition:'Guarded'},{quest:'Q067',faction:'firstDawn',condition:'Inspired'}]){
+  await page.evaluate(spec=>{
    init('Q001',['Rowan']);lobbyClose();g.campaign.activeEvent='WE'+String(Math.floor((Number(spec.quest.slice(1))-1)/3)+1).padStart(3,'0');g.campaign.currentQuest='Q001';g.campaign.questStatus[spec.quest]='Available';g.campaign.questStatus.Q001='Completed';g.campaign.downtime=true;g.campaign.factionReputation3342={[spec.faction]:5};
-   const previous=window.confirm;let prompts=0;window.confirm=function(text,...rest){if(String(text).startsWith('Spirit Court Exalted:')){prompts++;return false}return previous.call(this,text,...rest)};
-   try{startCampaignQuest(spec.quest);effects.push({...spec,actualQuest:g.campaign.currentQuest,conditions:[...searchHeroState('Rowan').conditions],prompts,marked:g.campaign.repPerks3360?.quest?.[spec.quest]?.startPerks3360,choices:g.questSetupChoices33626})}finally{window.confirm=previous}
+   startCampaignQuest(spec.quest);
+  },spec);
+  if(spec.faction==='spiritCourt'){
+   const blessing=page.getByRole('dialog',{name:'Spirit Court Exalted',exact:true});
+   await expect(blessing.getByRole('button',{name:'Begin Guarded',exact:true})).toBeVisible();
+   await page.keyboard.press('Escape');
+   await expect(blessing).toBeVisible();
+   expect(await page.evaluate(()=>g.campaign.currentQuest)).toBe('Q001');
+   await blessing.getByRole('button',{name:'Begin Inspired',exact:true}).click();
   }
+  await page.waitForFunction(quest=>g.campaign.currentQuest===quest,spec.quest);
+  effects.push(await page.evaluate(spec=>({...spec,actualQuest:g.campaign.currentQuest,conditions:[...searchHeroState('Rowan').conditions],marked:g.campaign.repPerks3360?.quest?.[spec.quest]?.startPerks3360,choices:g.questSetupChoices33626}),spec));
+ }
+ const noTokenRelic=await page.evaluate(()=>{
   init('Q001',['Rowan']);g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;g.inventory.Rowan.push({key:'loot:LT149',kind:'loot',id:'LT149',qty:1});g.campaign.usesAscendanceTokens=false;startCampaignQuest('Q002');
-  return {effects,noTokenRelic:{hand:searchHeroState('Rowan').hand.length,tokens:g.campaign.ascendanceTokens||0,marked:g.relicShardQuest33612?.['Q002:1:0']}};
+  return {hand:searchHeroState('Rowan').hand.length,tokens:g.campaign.ascendanceTokens||0,marked:g.relicShardQuest33612?.['Q002:1:0']};
  });
- for(const effect of result.effects){expect(effect.actualQuest).toBe(effect.quest);expect(effect.conditions).toContain(effect.condition);expect(effect.marked).toBe(true);expect(effect.prompts).toBe(effect.faction==='spiritCourt'?1:0);expect(effect.choices).toEqual(effect.faction==='spiritCourt'?{spiritCourt:'Inspired'}:{})}
- expect(result.noTokenRelic).toEqual({hand:6,tokens:0,marked:true});
- await info.attach('quest-setup-existing-benefits-measurement',{body:JSON.stringify(result),contentType:'application/json'});
+ for(const effect of effects){expect(effect.actualQuest).toBe(effect.quest);expect(effect.conditions).toContain(effect.condition);expect(effect.marked).toBe(true);expect(effect.choices).toEqual(effect.faction==='spiritCourt'?{spiritCourt:'Inspired'}:{})}
+ expect(noTokenRelic).toEqual({hand:6,tokens:0,marked:true});
+ await info.attach('quest-setup-existing-benefits-measurement',{body:JSON.stringify({effects,noTokenRelic}),contentType:'application/json'});
 });
 
 for(const count of [1,2])test(`Quest transition: ${count===1?'one online Hero':'two native browser clients'} atomically reset the board and replace a dead host without resource rollback`,async({browser},info)=>{
@@ -4803,7 +4815,8 @@ test('Quest transition: repeated lost confirmations stop retrying, show safe rec
 });
 
 test('Quest transition: Sanctified Vanguard starts at Level 11 only after Seraphine gains Guarded, without recursion or repeated round use',async({page},info)=>{
- await open(page);const measured=await page.evaluate(()=>{
+ await open(page);
+ const baseline=await page.evaluate(()=>{
   const rows=[],marker='Seraphine::Sanctified Vanguard';
   function campaign(level,heroes=['Seraphine','Rowan']){
    init('Q001',heroes);lobbyClose();g.xp.Seraphine=level===11?6500:5700;g.levels.Seraphine=level;
@@ -4812,15 +4825,26 @@ test('Quest transition: Sanctified Vanguard starts at Level 11 only after Seraph
   for(const level of [10,11]){campaign(level);startCampaignQuest('Q050');rows.push({level:heroLevel('Seraphine'),self:heroHasCondition('Seraphine','Guarded'),ally:heroHasCondition('Rowan','Guarded'),used:g.heroAbilityRuntime3362.round[marker]||0,choice:g.questSetupChoices33626.sanctifiedVanguard||null})}
   init('Q001',['Aldric','Seraphine']);g.xp.Aldric=3000;g.levels.Aldric=heroLevel('Aldric');g.xp.Seraphine=6500;g.levels.Seraphine=11;g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;startCampaignQuest('Q002');
   const otherHero={aldric:heroHasCondition('Aldric','Guarded'),seraphine:heroHasCondition('Seraphine','Guarded'),used:g.heroAbilityRuntime3362.round[marker]||0};
-  campaign(11,['Seraphine','Rowan','Lyra']);const previous=window.prompt;let prompts=0;window.prompt=function(text,...args){if(String(text).startsWith('Sanctified Vanguard:')){prompts++;return '2'}return previous.call(this,text,...args)};
+  campaign(11,['Seraphine','Rowan','Lyra']);startCampaignQuest('Q050');
+  return {rows,otherHero};
+ });
+ const allyChoice=page.getByRole('dialog',{name:'Sanctified Vanguard',exact:true});
+ await expect(allyChoice.getByRole('button',{name:'Decline the ally blessing',exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>g.campaign.currentQuest)).toBe('Q049');
+ await allyChoice.getByRole('button',{name:'Lyra Nightshade',exact:true}).click();
+ await page.waitForFunction(()=>g.campaign.currentQuest==='Q050');
+ const afterChoice=await page.evaluate(()=>{
+  const marker='Seraphine::Sanctified Vanguard';
+  const selected={self:heroHasCondition('Seraphine','Guarded'),rowan:heroHasCondition('Rowan','Guarded'),lyra:heroHasCondition('Lyra','Guarded'),used:g.heroAbilityRuntime3362.round[marker],choice:g.questSetupChoices33626.sanctifiedVanguard};
+  const previous=window.prompt;let prompts=0;window.prompt=function(text,...args){if(String(text).startsWith('Sanctified Vanguard:')){prompts++;return '2'}return previous.call(this,text,...args)};
   try{
-   startCampaignQuest('Q050');const selected={prompts,self:heroHasCondition('Seraphine','Guarded'),rowan:heroHasCondition('Rowan','Guarded'),lyra:heroHasCondition('Lyra','Guarded'),used:g.heroAbilityRuntime3362.round[marker],choice:g.questSetupChoices33626.sanctifiedVanguard};
    removeHeroCondition('Lyra','Guarded');removeHeroCondition('Seraphine','Guarded');addHeroCondition('Seraphine','Guarded');const repeated={prompts,ally:heroHasCondition('Lyra','Guarded'),used:g.heroAbilityRuntime3362.round[marker]};
-   g.round=2;removeHeroCondition('Seraphine','Guarded');addHeroCondition('Seraphine','Guarded');const nextRound={prompts,ally:heroHasCondition('Lyra','Guarded'),used:g.heroAbilityRuntime3362.round[marker]};return {rows,otherHero,selected,repeated,nextRound};
+   g.round=2;removeHeroCondition('Seraphine','Guarded');addHeroCondition('Seraphine','Guarded');const nextRound={prompts,ally:heroHasCondition('Lyra','Guarded'),used:g.heroAbilityRuntime3362.round[marker]};return {selected,repeated,nextRound};
   }finally{window.prompt=previous}
  });
+ const measured={...baseline,...afterChoice};
  expect(measured.rows).toEqual([{level:10,self:true,ally:false,used:0,choice:null},{level:11,self:true,ally:true,used:1,choice:'Rowan'}]);
- expect(measured.otherHero).toEqual({aldric:true,seraphine:false,used:0});expect(measured.selected).toEqual({prompts:1,self:true,rowan:false,lyra:true,used:1,choice:'Lyra'});expect(measured.repeated).toEqual({prompts:1,ally:false,used:1});expect(measured.nextRound).toEqual({prompts:2,ally:true,used:2});
+ expect(measured.otherHero).toEqual({aldric:true,seraphine:false,used:0});expect(measured.selected).toEqual({self:true,rowan:false,lyra:true,used:1,choice:'Lyra'});expect(measured.repeated).toEqual({prompts:0,ally:false,used:1});expect(measured.nextRound).toEqual({prompts:1,ally:true,used:2});
  await info.attach('quest-setup-vanguard-measurement',{body:JSON.stringify(measured),contentType:'application/json'});
 });
 
