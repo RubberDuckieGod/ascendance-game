@@ -2,7 +2,9 @@ const {test,expect,chromium}=require('@playwright/test');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const express=require('express');
 
-const ROOT=path.resolve(__dirname,'../..'),CACHE='ascendance-v1080-downtime-lifecycle',OLD_CACHE='ascendance-3.36.27-mechanics-1';
+const ROOT=path.resolve(__dirname,'../..'),OLD_CACHE='ascendance-3.36.27-mechanics-1';
+const CACHE=fs.readFileSync(path.join(ROOT,'public/sw-3365.js'),'utf8').match(/^const CACHE='([^']+)';/m)?.[1];
+if(!CACHE||CACHE===OLD_CACHE)throw Error('The active offline cache needs its own release name.');
 // The deployed worker's original navigation/network and asset/cache-first policy.
 // Keep this fixture independent of the implementation being tested.
 const LEGACY_WORKER=`const CACHE=${JSON.stringify(OLD_CACHE)};
@@ -91,6 +93,7 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   newModules.push(...['catalog','behavior','abilities','hero-attack','markers','world','runtime'].map(name=>`./enemy-${name}-v1074.js?v=1074`),'./mobile-v1074.css?v=1074','./mobile-v1074.js?v=1074');
   newModules.push('./masterworks-downtime-capability-1061.js','./equipment-instances-1061.js','./party-stash-rules-1061.js');
   newModules.push('./search-pack-cache-1061.js','./scattered-debris-1061.js');
+  newModules.push('./game-choice.js','./game-choice.css','./search-forgotten-armory-1061.js');
   newModules.push('./apprentice-staff-1061.js','./apprentice-wand-1061.js','./spell-reflection-1061.js','./blink-1061.js');
   await expect.poll(()=>page.evaluate(async({cacheName,urls})=>{const cache=await caches.open(cacheName);return Promise.all(urls.map(async url=>!!await cache.match(url)))},{cacheName:CACHE,urls:newModules})).toEqual(newModules.map(()=>true));
   measurements.cachedEffectModules=newModules;
