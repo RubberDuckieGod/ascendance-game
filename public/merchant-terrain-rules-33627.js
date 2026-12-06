@@ -146,7 +146,6 @@ const regionalEncounterTerrain={
  EN049:['mountain','mine'],
  EN059:['forge','ruins','deep road'],
  EN061:['forest','grove','fungal'],
- EN064:['river','grove','spirit'],
  EN072:['forest','grove','river'],
  EN076:['coast','sea','storm'],
  EN083:['coast','storm'],

@@ -121,7 +121,7 @@ function install(){
    const env={room:online(),boneOwnerAvailable1071:false,makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
    const preview=await choosePlan(p.card.name,choices,provided=>R.resolve(g,p,provided,env),current);
    if(preview.cancelled||!current())return {cancelled:true};
-   if(preview?.error||preview?.choice||!preview?.game&&!preview?.wardenPatrol&&!preview?.crownWhispers&&!preview?.floodedPassage&&!preview?.healingSpring){
+   if(preview?.error||preview?.choice||!preview?.game&&!preview?.wardenPatrol&&!preview?.crownWhispers&&!preview?.floodedPassage){
     const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}
    }
    let result;
@@ -134,7 +134,6 @@ function install(){
     if(result?.wardenPatrolWaiting1061){log('Wait for the selected Hero to discard a card for Warden Patrol.');return result;}
     if(result?.crownWhispersWaiting1061){log('Wait for each Hero to finish their Crown Whispers choice.');return result;}
     if(result?.floodedPassageWaiting1061){log('Each Hero chooses how to cross Flooded Passage.');return result;}
-    if(result?.healingSpringWaiting1061){log('Poisoned Heroes may choose whether to remove Poisoned.');return result;}
    }else{
     const old=g.goldLedger1067||window.ascHotfix1067.ledger(g);
     const costSource=localSearchGold?.searchId==='SD065'&&preview.result.tollPaid?'Encounter payment':'Encounter reward / cost';
@@ -313,7 +312,6 @@ function install(){
    if(pending.wardenPatrol1061){wardenPatrolControl(panel,pending);continue}
    if(pending.crownWhispers1061){crownWhispersControls(panel,pending);continue}
    if(pending.floodedPassage1061){floodedPassageControls(panel,pending);continue}
-   if(pending.healingSpring1061){healingSpringControls(panel,pending);continue}
    const options=R.hazardOwnerOptions(g,pending,mpRole);if(!options.length)continue;
    const line=document.createElement('div');line.textContent=pending.card.name+' · '+mpRole+' ';
    const selected=pending.hazardChoices1070?.[mpRole];
@@ -367,17 +365,6 @@ function install(){
    });
   }
  }
- function healingSpringControls(panel,pending){
-  for(const {hero,done} of pending.healingSpring1061.recipients){
-   if(done)continue;
-   encounterDiscardControl(panel,pending,hero,{
-    title:'Healing Spring',status:`${heroDisplayName(hero)} may remove Poisoned.`,
-    buttonLabel:'Choose whether to remove Poisoned',message:'Choose whether to remove Poisoned from your Hero.',
-    replyKey:'healingSpringReply1061',
-    privateOffer:row=>row.healingSpring1061?.recipients.find(recipient=>recipient.hero===hero&&!recipient.done)?.[R.healingSpringPrivateKey],
-   });
-  }
- }
  function encounterDiscardControl(panel,pending,recipient,control){
   const privateOffer=control.privateOffer(pending);
   const line=document.createElement('div');
@@ -388,11 +375,8 @@ function install(){
   button.disabled=busy||g.phase!=='Hero Phase';
   button.onclick=async()=>{
    const {token,options}=privateOffer;
-   const room=mpRoom,socket=mpSocket,round=g.round,phase=g.phase,scope=window.ascEnemyWorld1074.scope(g);
-   const current=()=>online()&&mpJoinReady&&mpRoom===room&&mpSocket===socket&&mpRole===recipient&&
-    g?.round===round&&g.phase===phase&&window.ascEnemyWorld1074.scope(g)===scope&&
-    window.ascHazardEncounterPending1070?.().some(row=>row.hero===pending.hero&&row.card?.id===pending.card?.id&&
-     row.encounterSerial33621===pending.encounterSerial33621&&control.privateOffer(row)?.token===token);
+   const current=encounterChoiceCurrent(()=>window.ascHazardEncounterPending1070?.().some(row=>
+    row.encounterSerial33621===pending.encounterSerial33621&&control.privateOffer(row)?.token===token));
    if(busy||!current())return;
    const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
    busy=true;render();

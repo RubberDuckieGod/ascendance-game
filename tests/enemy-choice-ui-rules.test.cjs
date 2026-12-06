@@ -24,61 +24,6 @@ function chooser(choose,confirm=()=>{throw Error('Unexpected confirmation');}){
  return {scope,sent,enemyChoicePickers};
 }
 
-for(const incoming of ['same offer on refreshed state','different offer token','different room socket','different Hero','next Round'])test(
- `Healing Spring keeps the owner’s named choice valid only for its live offer after ${incoming}`,async()=>{
-  const runtime=fs.readFileSync(path.join(__dirname,'../public/encounter-effects-runtime-v1070.js'),'utf8');
-  const source=runtime.slice(runtime.indexOf(' function encounterChoiceCurrent('),runtime.indexOf(' async function choosePlan('))+
-   runtime.slice(runtime.indexOf(' function healingSpringControls('),runtime.indexOf(' function settleSolo('));
-  const privateKey='healingSpringPrivate1061';
-  const offered={hero:'Aldric',card:{id:'EN064'},encounterSerial33621:9,healingSpring1061:{recipients:[
-   {hero:'Rowan',done:false,[privateKey]:{token:'owned-offer',options:[
-    {value:'yes',label:'Remove Poisoned'},{value:'no',label:'Keep Poisoned'}
-   ]}}
-  ]}};
-  const state={phase:'Hero Phase',round:3,quest:'Q039'};
-  const element=()=>({children:[],appendChild(child){this.children.push(child)}});
-  const panel=element(),shown=[],sent=[];
-  let pending=offered,inspect,answer;
-  const scope={g:state,busy:false,mpRoom:'HEALING',mpRole:'Rowan',mpJoinReady:true,mpSocket:{},
-   R:{healingSpringPrivateKey:privateKey},document:{createElement:element},heroDisplayName:hero=>hero,
-   boundRoom:()=>true,online:()=>true,controlledHero:()=>scope.mpRole,
-   AbortController,render(){},applyEncounterAck(){},
-   setInterval(check){inspect=check;return 1},clearInterval(){},
-   log(message){throw Error(message)},
-   window:{
-    ascEnemyWorld1074:{scope:game=>game.quest},ascHazardEncounterPending1070:()=>[pending],
-    ascGameChoice:{choose(options){
-     shown.push(options);
-     return new Promise(resolve=>{
-      answer=resolve;
-      options.signal.addEventListener('abort',()=>resolve(null),{once:true});
-     });
-    }},
-    async ascExplorationCommand33615(op,payload){sent.push({op,payload:plain(payload)});return {}},
-   },
-  };
-  vm.createContext(scope);
-  vm.runInContext(source,scope);
-  scope.healingSpringControls(panel,offered);
-  const button=panel.children[0].children[0];
-  assert.equal(button.textContent,'Choose whether to remove Poisoned');
-  const responding=button.onclick();
-  assert.equal(shown[0].title,'Healing Spring');
-  assert.deepEqual(plain(shown[0].options.map(option=>option.label)),['Remove Poisoned','Keep Poisoned']);
-  scope.g=structuredClone(state);pending=structuredClone(offered);
-  if(incoming==='different offer token')pending.healingSpring1061.recipients[0][privateKey].token='new-offer';
-  if(incoming==='different room socket')scope.mpSocket={};
-  if(incoming==='different Hero')scope.mpRole='Aldric';
-  if(incoming==='next Round')scope.g.round++;
-  inspect();
-  const unchanged=incoming==='same offer on refreshed state';
-  assert.equal(shown[0].signal.aborted,!unchanged);
-  answer('0');
-  await responding;
-  assert.deepEqual(sent,unchanged?[{op:'ENCOUNTER_RESOLVE',payload:{encounterSerial33621:9,
-   healingSpringReply1061:{actor:'Aldric',token:'owned-offer',discard:'yes'}}}]:[]);
- });
-
 test('Enemy decisions present named options and return the selected physical discard UID',async()=>{
  const shown=[];
  const {scope}=chooser(options=>{shown.push(plain(options));return shown.length===1?'discard':cards[1].uid;});
