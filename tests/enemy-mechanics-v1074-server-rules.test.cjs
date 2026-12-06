@@ -17069,6 +17069,63 @@ for(const prevented of [false,true])test(`Mordren’s paid Deathly Touch and Lif
  assert.deepEqual(view((await resumed.canonical()).data.game),expected);
 });
 
+for(const drainFirst of [false,true])test(`EQ069 saves Mordren’s first ${drainFirst?'Life Drain':'Deathly Touch'} together with its physical card and Actions`,async()=>{
+ const hero='Mordren',wand=require('../public/apprentice-wand-1061.js');
+ const card=(id,name,cost,uid)=>({id,name,cost,uid,speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell'});
+ const touch=card('H014-003','Deathly Touch',1,'quick-cast-mordren-touch');
+ const drain=card('H014-008','Life Drain',2,'quick-cast-mordren-drain');
+ const [first,second]=drainFirst?[drain,touch]:[touch,drain];
+ const {a,b,name}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ069',Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:5,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[touch,drain],deck:[],discard:[]}};
+  Object.assign(enemy,{hp:20,max:20,armor:1});
+ }});
+ const read=game=>{
+  const body=S.body(game,hero);
+  return {receipt:game.enemyRules1074?.[wand.field]?.[hero],actions:body.actions,health:body.hp,
+   hand:body.hand.map(row=>row.uid),discard:body.discard.map(row=>row.uid),enemyHealth:one(game).hp};
+ };
+ function request(game,spell,id){
+  const enemy=one(game),enemyId=enemy.roomEnemyId3301,incoming=spell===touch?4:3;
+  return {id,weaponAttack33621:{mordrenSpell1061:{cardUid:spell.uid,selectedEnemyId:enemyId}},
+   enemyEvents1074:[{enemyId,incoming,afterDamage:incoming,beforeState:enemy.enemyState1074||{},attack:{
+    eventId:id+'-hit',attackerId:hero,attackerKind:'hero',equipmentCard1061:spell.id,equipmentCardUid1061:spell.uid,
+    mordrenSelectedEnemy1061:enemyId,isAttack:true,weaponAttack:false,ranged:false,melee:true,damageType:'Physical',
+   }}],changes:[{enemyId,hpDelta:-incoming}]};
+ }
+ const before=(await a.canonical()).data.game,firstCommand=request(before,first,'quick-cast-mordren-first');
+ const file=path.join(dir,name+'.json'),readDisk=()=>read(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('COMBAT_COMMAND','',firstCommand)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(read((await b.canonical()).data.game),read(before));
+ assert.deepEqual(readDisk(),read(before));
+ const cast=await a.rpc('COMBAT_COMMAND','',firstCommand);
+ assert.equal(cast.type,'COMBAT_COMMAND_ACK',cast.data.reason);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',firstCommand)).data.duplicate,true);
+ const receipt={cardId:first.id,cardUid:first.uid,round:1},saved={
+  receipt,actions:3-first.cost,health:drainFirst?6:5,
+  hand:[second.uid],discard:[first.uid],enemyHealth:drainFirst?17:16,
+ };
+ assert.deepEqual(read((await b.canonical()).data.game),saved);
+ assert.deepEqual(readDisk(),saved);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.deepEqual(read(joined),saved);
+ assert.equal(wand.firstCast(joined,hero,second),null);
+ const claim=await resumed.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const later=await resumed.rpc('COMBAT_COMMAND','',request(joined,second,'quick-cast-mordren-second'));
+ assert.equal(later.type,'COMBAT_COMMAND_ACK',later.data.reason);
+ const final={receipt,actions:0,health:6,hand:[],discard:[first.uid,second.uid],enemyHealth:13};
+ assert.deepEqual(read((await b.canonical()).data.game),final);
+ assert.deepEqual(readDisk(),final);
+});
+
 test('Mordren’s paid Life Drain preserves the equipped Wand of Shadows spell offer',async()=>{
  const hero='Mordren',wand=require('../public/wand-shadows-1061.js');
  const card={id:'H014-008',uid:'wand-mordren-drain',name:'Life Drain',cost:2,speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell'};

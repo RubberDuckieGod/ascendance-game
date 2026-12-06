@@ -2103,6 +2103,7 @@ function finishMordrenAttack1061(game,hero,plan,commandId){
  if(!card)return false;
  if(plan.spellEcho&&!archmageEcho1061.spend(game,plan.spellEcho,card))return false;
  writeHeroCardZones3310(game,hero,{...zones,hand:zones.hand.filter(row=>row!==card),discard:[...zones.discard,card]});
+ apprenticeWand1061.record(game,hero,apprenticeWand1061.firstCast(game,hero,card));
  const body=statusRules33627.body(game,hero);
  if(plan.staffEncounter)body.apprenticeStaffUsedEncounter32611=plan.staffEncounter;
  if(plan.archmage)body.archmageStaffRound32612=game.round;

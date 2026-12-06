@@ -43,7 +43,7 @@ async function join(page,code,hero){
  },{code,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-function seed({online,prevented,names}){
+function seed({online,prevented,names,apprenticeWand=false}){
  const hero='Mordren',party=online?[hero,'Aldric']:[hero];
  if(online)init('Q003',party);
  else{
@@ -72,7 +72,7 @@ function seed({online,prevented,names}){
  blocked.enemies=[enemy('E002',names.blockedTarget)];
  g.tiles={'0,0':origin,'1,0':middle,'2,0':limit,'3,0':outside,'0,1':blocked};
  g.blockedConnections={'0,0>0,1':true};
- g.equipped[hero]={Weapon:null,Offhand:null,Armor:null,Accessory:[]};
+ g.equipped[hero]={Weapon:apprenticeWand?'EQ069':null,Offhand:null,Armor:null,Accessory:[]};
  g.inventory[hero]=[];
  const mordren=runtimeHeroState(hero),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
  const copies=cards.filter(card=>card.id==='H014-003'),life=cards.filter(card=>card.id==='H014-008');
@@ -97,6 +97,7 @@ function snapshot(game=g){
  ]));
  return {round:game.round,phase:game.phase,hp:hero.hp,actions:hero.actions,
   hand:hero.hand.map(card=>card.uid),discard:hero.discard.map(card=>card.uid),
+  quickCast:game.enemyRules1074?.apprenticeWandCasts1061?.Mordren??null,
   enemies:Object.fromEntries(enemies)};
 }
 function observeCommands(page){
@@ -217,5 +218,61 @@ for(const online of [false,true])for(const prevented of [false,true])test(
   await expect.poll(()=>owner.evaluate(snapshot)).toEqual(final);
   await info.attach('mordren-attack-custody-and-damage',{contentType:'application/json',
    body:JSON.stringify({before,afterTouch,final,prompts:selection.prompts,receipts},null,2)});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const online of [false,true])for(const drainFirst of [false,true])test(
+ `${online?'Room':'Solo'}: EQ069 adds one Attack to the first ${drainFirst?'Life Drain':'Deathly Touch'} and remembers it through reload`,async({browser},info)=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const pages=await Promise.all(contexts.map(context=>context.newPage())),[owner,peer]=pages;
+ const selection=chooseTarget(owner),wire=observeCommands(owner);
+ const names={touchTarget,touchDecoy,drainTarget,leaderTarget,guardTarget,concealedTarget,farTarget,blockedTarget};
+ try{
+  await Promise.all(pages.map(page=>open(page)));
+  const {state,touchUids,drainUid}=await owner.evaluate(seed,{online,apprenticeWand:true,names});
+  const code='MORDRENQUICK'+Date.now()+Math.floor(Math.random()*10000),file=path.join(server.dir,code+'.json');
+  if(peer){
+   await fs.writeFile(file,JSON.stringify({room:code,state}));
+   await join(owner,code,'Mordren');await join(peer,code,'Aldric');
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mordren');
+  }
+  const before=await owner.evaluate(snapshot);
+  expect(before).toMatchObject({round:3,actions:3,quickCast:null,discard:[]});
+  const baseAttack=await owner.evaluate(()=>heroAttackValueFor('Mordren'));
+  const touch={name:touchTarget,cardUid:touchUids[1],cardId:'H014-003',label:'Deathly Touch · 1',copy:1,ranged:false,cost:1,bonus:3};
+  const drain={name:drainTarget,cardUid:drainUid,cardId:'H014-008',label:'Life Drain · 2',copy:0,ranged:true,cost:2,bonus:2};
+  const spells=drainFirst?[drain,touch]:[touch,drain],states=[],receipts=[];
+  let expected=before;
+  for(const [index,spell] of spells.entries()){
+   const damage=baseAttack+spell.bonus-1+Number(index===0);
+   selection.select(spell.name);
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:spell.label,exact:true}).nth(spell.copy).click();
+   if(peer)receipts.push(await checkRoomCast(wire,before,{...spell,incoming:damage,damage}));
+   expected={...expected,actions:expected.actions-spell.cost,hp:expected.hp+Number(spell===drain),
+    hand:expected.hand.filter(uid=>uid!==spell.cardUid),discard:[...expected.discard,spell.cardUid],
+    enemies:{...expected.enemies,[spell.name]:{...expected.enemies[spell.name],hp:expected.enemies[spell.name].hp-damage}},
+    quickCast:{cardId:spells[0].cardId,cardUid:spells[0].cardUid,round:before.round},
+   };
+   for(const page of pages)await expect.poll(()=>page.evaluate(snapshot)).toEqual(expected);
+   states.push(expected);
+   if(index===0){
+    if(peer){
+     expect(snapshot(JSON.parse(await fs.readFile(file,'utf8')).state.game)).toEqual(expected);
+     await open(owner,true);await join(owner,code,'Mordren');
+     await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mordren');
+    }else{
+     const saved=await owner.evaluate(()=>buildSaveFile('Mordren’s Quick Cast'));
+     expect(snapshot(saved.state.game)).toEqual(expected);
+     await open(owner,true);
+     await owner.evaluate(payload=>{
+      lobbySetMultiplayerControls('local','','Mordren');
+      applyLoadedSave(payload);
+      lobbyClose();
+     },saved);
+    }
+    await expect.poll(()=>owner.evaluate(snapshot)).toEqual(expected);
+   }
+  }
+  await info.attach('eq069-mordren-first-cast',{contentType:'application/json',body:JSON.stringify({before,baseAttack,states,receipts},null,2)});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
