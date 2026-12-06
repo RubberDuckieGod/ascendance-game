@@ -6597,3 +6597,73 @@ for(const multi of [false,true])test(`No Witnesses native ${multi?'hosted':'solo
   await expect.poll(()=>read(owner)).toEqual(expected);
  }finally{await room.close();}
 });
+
+for(const [hero,cardId,name,cost] of [['Aldric','H001-010','Brace',2],['Lyra','H002-010','Uncanny Reflexes',1]])
+for(const weapon of ['EQ133','EQ134'])test(`${weapon} native ${name} uses its paid original-attacker Basic in solo and room`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const other=hero==='Aldric'?'Lyra':'Aldric';
+ for(const multi of [false,true]){
+  const room=await setup(browser,{party:multi?[other,hero]:[hero],actor:hero,cards:{[hero]:[cardId]},
+   deckCards:{[hero]:Array.from({length:8},(_,index)=>cardId.slice(0,5)+String(index+1).padStart(3,'0'))},
+   heroes:{[other]:{key:'2,0'}},equipped:{[hero]:{Weapon:weapon,Shield:null}},
+   enemies:[{id:'E009',patch:{attack:9,hp:24,max:24,maxHp:24}}]},multi);
+  const [worker]=room.pages,owner=room.pages[multi?1:0],dialogs=[];
+  let completion;
+  try{
+   for(const page of room.pages){
+    await page.evaluate(()=>{Math.random=()=>0.99;});
+    page.removeAllListeners('dialog');
+    page.on('dialog',dialog=>{
+     const message=dialog.message();
+     dialogs.push({owner:page===owner,message});
+     if(!multi&&page===owner&&dialog.type()==='confirm'&&/Make an immediate basic Attack/i.test(message))return dialog.accept();
+     if(dialog.type()==='prompt')return dialog.accept(page===owner&&message.includes('Uncanny Reflexes')?'2':'1');
+     return dialog.dismiss();
+    });
+   }
+   const view=page=>page.evaluate(({hero,cardId,weapon})=>{
+    const unit=ascStatusRules33627.body(g,hero);
+    const enemy=g.tiles['0,0'].enemies.find(en=>enemyId322(en)==='E009');
+    const held=hero==='Aldric'?g.heroHand:g.lyraHand,discard=hero==='Aldric'?g.heroDiscard:g.lyraDiscard;
+    return {round:g.round,health:unit.hp,enemyHp:enemy?.hp,held:held.find(card=>card.id===cardId)??null,
+     discarded:discard.filter(card=>card.id===cardId).map(card=>card.uid),
+     used:g.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?.[weapon]??null,
+     ordinary:enemy&&Math.max(1,heroAttackValueFor(hero)-effArmor(enemy))};
+   },{hero,cardId,weapon});
+   const before=await view(owner);
+   expect(before.held).toMatchObject({id:cardId,cost,speed:'Reaction'});
+   expect(before).toMatchObject({enemyHp:24,used:null});
+   completion=finishRound(room);completion.catch(()=>{});
+   if(hero==='Aldric'){
+    const reaction=owner.locator('#reactionOverlay');
+    await reaction.getByRole('button',{name:/Use Brace/}).click();
+    if(multi){
+     await expect(worker.locator('#reactionOverlay')).toBeHidden();
+     await reaction.getByRole('button',{name:'Make basic Attack',exact:true}).click();
+    }
+   }
+   await completion;
+   for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({
+    round:before.round+1,enemyHp:before.enemyHp-before.ordinary-1,held:null,discarded:[before.held.uid],
+    used:{round:before.round,eventId:expect.any(String)},
+   });
+   const after=await view(owner);
+   expect(after.health).toBeLessThan(before.health);
+   if(hero==='Aldric')expect(before.health-after.health).toBeGreaterThan(2);
+   if(multi){
+    const offers=await owner.evaluate(({hero,cardId})=>enemyAudit1074.packets.filter(packet=>
+     packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.hero===hero&&
+      (packet.data.ability?.startsWith(cardId)||packet.data.lyraStage==='declare')).map(packet=>packet.data),{hero,cardId});
+    expect(offers).toHaveLength(hero==='Aldric'?2:1);
+    expect(offers.every(offer=>offer.responderRole===hero&&offer.resolverRole===other)).toBe(true);
+    const saved=await canonical(owner);
+    expect(saved.enemyRules1074.receipts.starterAttackBonuses1061[hero][weapon]).toEqual(after.used);
+    await reload(room,1,{claimTurn:false});
+    await expect.poll(()=>view(owner)).toEqual(after);
+   }
+   if(hero==='Lyra')expect(dialogs.some(row=>row.owner&&row.message.includes('Uncanny Reflexes'))).toBe(true);
+   await info.attach(`${hero}-${weapon}-${multi?'hosted':'solo'}`,{
+    body:JSON.stringify({before,after},null,2),contentType:'application/json'});
+  }finally{await room.close();}
+ }
+});

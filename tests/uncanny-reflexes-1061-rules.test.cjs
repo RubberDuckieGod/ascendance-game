@@ -269,3 +269,30 @@ test('Lyra’s paid Uncanny Reflexes applies Deep Wounds only from her Axe on th
  assert.equal(Rules.settle(game,play,{...strike,enemyConditions:['Bleeding']}).deepWounds,undefined);
  assert.equal(Rules.settle(game,play,{...strike,heroConditions:['Disarmed']}).deepWounds,undefined);
 });
+
+for(const weapon of ['EQ133','EQ134'])test(`${weapon} authenticates the bonus on Lyra’s paid original-attacker Basic`,()=>{
+ const {game,play,strike}=fixture(),hero='Lyra';
+ game.equipped[hero].Weapon=weapon;
+ const [target,other]=game.tiles['0,0'].enemies;
+ if(weapon==='EQ133')game.tiles['0,0'].enemies=[target];
+ const make=(bonus,quote={weapon,round:game.round,cardUid:play.receipt.cardUid,minimum:1,withoutBonus:2})=>({
+  ...strike,enemyHpAfter:6-Number(bonus),afterDamage:2+Number(bonus),
+  attack:{...strike.attack,weaponAttack:true,...(bonus?{starterRiposte1061:quote}:{})},
+ });
+ const boosted=make(true),proof={hero,scope:World.scope(game),weapon,receipt:{round:3,eventId:'strike'}};
+ assert.deepEqual(Rules.settle(game,play,boosted).starterRiposte1061,proof);
+ assert.equal(Rules.settle(game,play,boosted).strike.damage,3);
+ assert.match(Rules.settle(game,play,make(false)).error,/exact starter weapon/);
+ assert.match(Rules.settle(game,play,make(true,{...boosted.attack.starterRiposte1061,cardUid:'another'})).error,/exact starter weapon/);
+ const blocked=structuredClone(game);
+ if(weapon==='EQ133')blocked.tiles['0,0'].enemies.push(other);
+ else{
+  blocked.partyHeroes.push('Aldric');
+  Object.assign(blocked,{hero:{x:0,y:0},hp:12,conditions:[]});
+ }
+ assert.match(Rules.settle(blocked,play,boosted).error,/exact starter weapon/);
+ assert.equal(Rules.settle(blocked,play,make(false)).strike.damage,2);
+ World.recordStarterAttackBonuses(game,hero,[weapon],'previous');
+ assert.match(Rules.settle(game,play,boosted).error,/unused Round/);
+ assert.equal(Rules.settle(game,play,make(false)).starterRiposte1061,undefined);
+});

@@ -213,3 +213,32 @@ test('H001-010 Brace requires the physical two-Action Reaction and a hit strictl
  assert.match(Brace.counter(game,{...paid,enemyId:'substitute'},hit).error,/original Enemy/);
  assert.match(Brace.counter(game,paid,{...hit,heroHpAfter:0}).error,/must survive/);
 });
+
+for(const weapon of ['EQ133','EQ134'])test(`${weapon} authenticates the bonus on Aldric’s approved Brace Basic`,()=>{
+ const {game,played,hit,strike}=fixture(),hero='Aldric';
+ game.equipped[hero].Weapon=weapon;
+ delete game.equippedInstances1061;
+ const approval=Brace.counter(game,played,hit);
+ assert.equal(approval.starterCounterWeapon1061,true);
+ assert.match(Brace.counter(game,played,{...hit,heroHpAfter:9}).error,/more than two damage/);
+ assert.match(Brace.counter(game,played,{...hit,enemyKey:'1,0'}).error,/Aldric’s Location/);
+ const {maulWeapon1061,...basic}=strike;
+ const quote={weapon,round:game.round,cardUid:played.cardUid,minimum:1,withoutBonus:2};
+ const boosted={...basic,enemyHpAfter:7,afterDamage:3,attack:{...basic.attack,starterRiposte1061:quote}};
+ assert.deepEqual(Brace.settle(game,approval,boosted).starterRiposte1061,
+  {hero,scope:W.scope(game),weapon,receipt:{round:2,eventId:'brace-hit'}});
+ assert.equal(Brace.settle(game,approval,boosted).afterHp,7);
+ assert.match(Brace.settle(game,approval,basic).error,/exact starter weapon/);
+ assert.match(Brace.settle(game,approval,{...boosted,attack:{...boosted.attack,weaponAttack:false}}).error,/actual equipped starter weapon/);
+ const blocked=structuredClone(game);
+ if(weapon==='EQ133')blocked.tiles['0,0'].enemies.push({...game.tiles['0,0'].enemies[0],roomEnemyId3301:'another-raider'});
+ else{
+  blocked.partyHeroes.push('Lyra');
+  blocked.lyra={x:0,y:0,hp:8,conditions:[]};
+ }
+ assert.match(Brace.settle(blocked,approval,boosted).error,/exact starter weapon/);
+ assert.equal(Brace.settle(blocked,approval,basic).afterHp,8);
+ W.recordStarterAttackBonuses(game,hero,[weapon],'previous');
+ assert.match(Brace.settle(game,approval,boosted).error,/unused Round/);
+ assert.equal(Brace.settle(game,approval,basic).starterRiposte1061,undefined);
+});

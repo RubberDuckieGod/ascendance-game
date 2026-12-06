@@ -4125,12 +4125,16 @@ function phaseChannelAttacks1061(job){
 function phaseStarterAttacks1061(job){
  return phaseHeavyCrossbowPlays1061(job).flatMap(({enemyId,settled})=>{
   const use=settled?.starterRiposte1061||settled?.openChannelOverwatch1061;
-  return use?[{...use,targetId:enemyId,afterHp:settled.afterHp}]:[];
+  return use?[{...use,targetId:settled.strike?.targetId??enemyId,afterHp:settled.afterHp??settled.strike?.afterHp}]:[];
  });
 }
 function phaseStarterSaveLabel1061(job){
  const use=phaseStarterAttacks1061(job)[0];
- return use?.weapon==='EQ136'?'Open Channel':use?dragonfireCounter1061.rule(use.hero).name:null;
+ if(!use)return null;
+ if(use.weapon==='EQ136')return 'Open Channel';
+ if(use.hero==='Aldric')return 'Brace';
+ if(use.hero==='Lyra')return 'Uncanny Reflexes';
+ return dragonfireCounter1061.rule(use.hero).name;
 }
 function phaseChannelHealthLimit1061(job,next,settled,targetId,afterHp){
  const use=settled.channelAttack1061||settled.starterRiposte1061||settled.openChannelOverwatch1061;
@@ -4443,10 +4447,11 @@ function validatePhaseSunhammerReprisal1061(play,before,next,enemy){
 function validatePhaseDragonfire1061(job,before,next){
  const field=enemyWorld1074.dragonfireField,prior=before[field]||{},expected={...prior};
  for(const play of job?.bracePlays?.values()||[]){
-  if(!play.counter?.channelBrace1061)continue;
-  if(!play.settled)return 'The Enemy job must settle the approved Arcane Channeling Staff Brace.';
+  if(!play.counter?.channelBrace1061&&!play.counter?.starterCounterWeapon1061)continue;
+  if(!play.settled)return 'The Enemy job must settle the approved Brace Basic Attack.';
   const enemy=enemyMap3301(next).get(play.enemyId)?.enemy;
-  if(enemy&&Number(enemy.hp)>phaseChannelHealthLimit1061(job,next,play.settled,play.enemyId,play.settled.channelBraceAfterHp))
+  const afterHp=play.settled.afterHp??play.settled.channelBraceAfterHp;
+  if(enemy&&Number(enemy.hp)>phaseChannelHealthLimit1061(job,next,play.settled,play.enemyId,afterHp))
    return 'The result must include the approved Brace damage.';
  }
  for(const play of job?.dragonfireOverwatchPlays?.values()||[]){
@@ -4833,7 +4838,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  }
  if(stage!=='settle'||!play.counter){reject('The affected Hero must accept the Brace counterattack first.');return}
  if(play.settled){
-  if((play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.counter.channelBrace1061||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
+  if((play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
   return;
  }
@@ -4851,7 +4856,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   else if(play.counter.heavyCrossbowCopy||play.counter.vampiricWeapon||cmd.strike?.vampiricWeapon1061!==undefined||play.counter.recklessAssault1061||
           cmd.strike?.recklessAssault1061!==undefined)reject(result.error);
   else if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
-  else if(play.counter.channelBrace1061)reject(result.error);
+  else if(play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||cmd.strike?.attack?.starterRiposte1061!==undefined)reject(result.error);
   else answer({used:false});
   return;
  }
@@ -5069,7 +5074,7 @@ function validateLyraTiming1061(job,next,{immediate=false}={}){
  for(const play of job?.lyraPlays1061?.values()||[]){
   const expected=play.settled?{...play.receipt,strike:play.settled.strike}:play.receipt;
   if(!isDeepStrictEqual(next.lyraTimingReceipts1061?.[play.id],expected))return 'The result did not settle Lyra’s selected Reaction.';
-  if(play.settled?.channelAttack1061){
+  if(play.settled?.channelAttack1061||play.settled?.starterRiposte1061){
    const strike=play.settled.strike,enemy=enemyMap3301(next).get(strike.targetId)?.enemy;
    if(enemy&&Number(enemy.hp)>phaseChannelHealthLimit1061(job,next,play.settled,strike.targetId,strike.afterHp))
     return 'The result must include the approved Uncanny Reflexes damage.';
