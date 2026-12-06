@@ -97,7 +97,10 @@
   (game.adventureLog??=[]).unshift(`Iron Shortsword — Quick Strike: ${hero} enters ${move.name}${move.cost?` for ${move.cost} additional Action${move.cost===1?'':'s'}`:''}.`);
   return result;
  }
- function moveWithoutReactions(game,hero,move,choices={},context={}){
+ function moveWithoutReactions(game,hero,move,choices,context){
+  return performFreeMove(game,hero,move,choices,{...context,noMovementReactions:true});
+ }
+ function performFreeMove(game,hero,move,choices={},context={}){
   const {tileKey}=move,print=entryOptions(game,hero,tileKey);
   if(print.fog&&!['Hidden','Armor'].includes(choices?.fog))return {error:'Choose a Foggy Meadow entry benefit.'};
   const entryChoices={[hero]:{fog:print.fog?choices.fog:undefined,wildGrowth:print.wildGrowth&&choices?.wildGrowth===true}};
@@ -110,11 +113,11 @@
   if(move.legacyMirage){game.campaign.parity3360??={};(game.campaign.parity3360.miragePaid??={})[`${game.round}:${hero}:${tileKey}`]=true;}
   encounter().settleMoveTax(game,move.hazard.tokens);
   Object.assign(S.position(game,hero),{x,y});
-  W.heroMoved(game,hero,fromKey,{...context,noMovementReactions:true,arrowsMove:move.arrows});
+  W.heroMoved(game,hero,fromKey,{...context,arrowsMove:move.arrows});
   H.entryPassives(game,[hero],tileKey,{entryChoices},{...context,actor:hero},hero);
   const entryReceipt=H.makeEntryReceipt(game,hero,tileKey,context);
   return {cost:move.cost,entryReceipt,enemyEntries1074:[{hero,fromKey,toKey:tileKey}]};
  }
- const api={field,activation,offer,moves,arm,forfeit,entryOptions,connectedMoves,moveWithoutReactions,decide};
+ const api={field,activation,offer,moves,arm,forfeit,entryOptions,connectedMoves,moveWithoutReactions,performFreeMove,decide};
  if(node)module.exports=api;else root.ascQuickStrike1061=api;
 })(globalThis);

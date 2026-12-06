@@ -7820,7 +7820,7 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
     const lobby=document.getElementById('gameLobby');
     if(lobby&&!lobby.classList.contains('hidden'))return false;
     const living=partyHeroes().filter(h=>!heroDefeated(h));
-    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascShadowfangFadeAway1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
+    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascShadowfangFadeAway1061?.pending(g,h)&&!window.ascTwinfangFlurry1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
       !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
     // One automatic resolution maximum for a given round. This prevents startup or sync loops.
     if(g.autoRoundResolvedRound32510===g.round)return false;
@@ -14606,6 +14606,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="quick-strike-rules-1061.js"></script>
 <script src="shadowfang-fade-away-1061.js"></script>
+<script src="twinfang-flurry-1061.js"></script>
 <script src="maul-of-the-mountain-1061.js"></script>
 <script src="trident-of-the-tides-1061.js"></script>
 <script src="wand-shadows-1061.js"></script>

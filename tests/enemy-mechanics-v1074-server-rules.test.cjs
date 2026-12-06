@@ -22846,3 +22846,105 @@ test('EQ094 reduces only typed preventable Fire and honors old Ancient Scales sa
  assert.equal(g.lyra.hp,1);
  assert.equal(S.ancientScalesReady1061(g,'Lyra'),false);
 });
+
+for(const route of ['plain paid pair','etched paid pair','declined Twin Strike','second hit deals zero','forged pair'])test(`EQ041 room Flurry requires the same real paid pair (${route})`,async t=>{
+ const rule=require('../public/twinfang-flurry-1061.js'),hero='Lyra';
+ const etched=route==='etched paid pair',max=etched?7:5;
+ const {a,b,name}=await room('E001',{enemy:{hp:max,max,armor:0},setup(game){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.equipped[hero].Weapon='EQ041';
+  if(etched){
+   const downtime=require('../public/downtime-rules-33622.js');
+   Object.assign(game.campaign,{currentQuest:'Q037',activeEvent:'WE013',downtime:true,day:2,
+    professionMastery3280:{Enchanting:4},factionReputation3342:{spiritCourt:1},
+    lastQuestOutcome:{quest:'Q037',day:1,outcome:'Completed'}});
+   game.gold=100;
+   const board=game.tiles['0,0'];
+   game.tiles['0,0']={...board,id:'L129',name:'Spirit Court',terrain:'Forest',enemies:[],facilities:['Enchanting Table']};
+   game.inventory[hero]=[['LT069',2],['LT064',1]].map(([id,qty])=>({id,qty,kind:'loot',key:'loot:'+id}));
+   assert.equal(downtime.act(game,hero,'Craft').error,undefined);
+   const quote=downtime.craftState(game,hero,'CR183');
+   assert.equal(quote.error,undefined);
+   const target=quote.targets?.find(row=>row.slot==='Weapon');
+   assert.ok(target,JSON.stringify(quote));
+   const installed=downtime.craft(game,hero,'CR183',{targetReference:target.reference,commandId:'forge-Flurry-weapon'});
+   assert.equal(installed.error,undefined);
+   game.tiles['0,0']=board;
+   Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',downtime:false});
+   delete game.campaign.lastQuestOutcome;
+  }
+  game.tiles['1,0'].visited=false;
+ }});
+ const started=(await a.canonical()).data.game,actions=started.lyra.actions;
+ assert.ok(actions>1);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-actions,reason:'earlier-moves'})).type,'TURN_COMMAND_ACK');
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:etched?'runic-weapon-attack-payment':'twinfang-blades-attack-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const before=(await a.canonical()).data.game,enemy=one(before),enemyId=enemy.roomEnemyId3301;
+ const etching=etched&&require('../public/enemy-hero-attack-v1074.js').etchedWeaponAttack(before,hero,{tileKey:'0,0',basic:true});
+ if(etched)assert.ok(etching?.instanceId);
+ const weapon=etching?.instanceId??'EQ041';
+ const first=damagePacket(before,3,{attackerId:hero,attackerKind:'hero',melee:true,ranged:false,weaponAttack:true,
+  ...(etching?{etchedWeapon1061:etching}:{})
+ },enemyId);
+ const second=damagePacket(first.trial,route==='second hit deals zero'?0:2,{
+  attackerId:hero,attackerKind:'hero',melee:true,ranged:false,weaponAttack:true,equipmentCard1061:'BASIC-EQ',
+  ...(etching?{etchedWeapon1061:{...etching,equipmentAttack:{label:'Twin Strike',priorEventId:first.eventId}}}:{}),
+  twinfangStrike1061:{priorEventId:route==='forged pair'?'different-attack':first.eventId,weapon}
+ },enemyId);
+ const events=route==='declined Twin Strike'?[first.event]:[first.event,second.event];
+ const submit=()=>a.rpc('COMBAT_COMMAND','',{enemyEvents1074:events,changes:[]});
+ const hit=await submit();
+ if(route==='forged pair'){
+  assert.match(hit.data.reason,/same paid Basic Attack/);
+  assert.equal(one((await b.canonical()).data.game).hp,max);
+  return;
+ }
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const ready=(await b.canonical()).data.game;
+ assert.equal(ready.lyra.actions,0);
+ if(!['plain paid pair','etched paid pair'].includes(route)){
+  assert.equal(one(ready).hp,2);
+  assert.equal(rule.offer(ready,hero),null);
+  if(route==='second hit deals zero')assert.equal(ready.enemyRules1074[rule.field][hero].secondEventId,second.eventId);
+  return;
+ }
+ assert.deepEqual(ready.tiles['0,0'].enemies,[]);
+ assert.equal(ready.roomAuthority3300.turnHero,hero);
+ assert.deepEqual([rule.offer(ready,hero)?.firstEventId,rule.offer(ready,hero)?.secondEventId],[first.eventId,second.eventId]);
+ const request={eventId:second.eventId,tileKey:'1,0'};
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rule.op,request)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await a.rpc('MECHANICS_COMMAND',rule.op,{...request,eventId:first.eventId})).data.reason,/expired/);
+ assert.match((await a.rpc('MECHANICS_COMMAND',rule.op,{...request,tileKey:'2,0'})).data.reason,/legal connected/);
+ const file=path.join(dir,name+'.json'),backup=file+'.bak';
+ fs.renameSync(file,backup);fs.mkdirSync(file);
+ try{
+  const failed=await a.rpc('MECHANICS_COMMAND',rule.op,request);
+  assert.match(failed.data.reason,/Flurry choice could not be saved/);
+  assert.deepEqual(rule.offer((await b.canonical()).data.game,hero),rule.offer(ready,hero));
+ }finally{fs.rmdirSync(file);fs.renameSync(backup,file);}
+ const move=await a.rpc('MECHANICS_COMMAND',rule.op,request);
+ assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+ assert.equal(move.data.result.cost,0);
+ assert.equal(move.data.result.entryReceipt.twinfangFlurry1061,true);
+ const moved=(await b.canonical()).data.game;
+ assert.equal(moved.lyra.x,1);
+ assert.equal(rule.offer(moved,hero),null);
+ assert.equal(rule.pending(moved,hero),true);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const reconnected=(await resumed.canonical()).data.game;
+ assert.equal(reconnected.roomAuthority3300.turnHero,hero);
+ assert.deepEqual(reconnected.healingEntries33627[hero],moved.healingEntries33627[hero]);
+ const entry=moved.healingEntries33627[hero];
+ const done=await resumed.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{entryId:entry.id,tileKey:entry.tileKey});
+ assert.equal(done.type,'MECHANICS_COMMAND_ACK',done.data.reason);
+ const after=(await b.canonical()).data.game,saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual([after.lyra.x,after.lyra.actions,after.tiles['1,0'].visited],[1,0,true]);
+ assert.deepEqual([saved.lyra.x,saved.lyra.actions,saved.tiles['1,0'].visited],[1,0,true]);
+ assert.equal(rule.pending(after,hero),false);
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND',rule.op,request)).type,'MECHANICS_COMMAND_REJECTED');
+ t.diagnostic(JSON.stringify({paired:events.map(event=>event.attack.eventId),entry,after:after.lyra.x}));
+});

@@ -270,3 +270,37 @@ test('EQ042 Strike from Darkness remains part of an Attack that its target can n
  assert.equal(enemy.hp,7);
  assert.equal(FadeAway.offer(g,'Aldric'),null);
 });
+
+const Flurry=require('../public/twinfang-flurry-1061.js');
+test('EQ041 Flurry admits one normal free Move from the exact paid pair and preserves Movement Reactions',()=>{
+ const g=game(),saboteur={...foe('E011','flurry-reaction'),hp:7};
+ g.equipped.Aldric.Weapon='EQ041';
+ g.actions=0;
+ g.tiles['1,0'].enemies.push(saboteur);
+ assert.match(Flurry.decide(g,'Aldric',{eventId:'later',tileKey:'1,0'}).error,/expired/);
+ assert.equal(Flurry.arm(g,'Aldric',{firstEventId:'paid',secondEventId:'later',enemyId:'defeated'}),true);
+ assert.equal(Flurry.offer(g,'Aldric').firstEventId,'paid');
+ assert.match(Flurry.decide(g,'Aldric',{eventId:'paid',tileKey:'1,0'}).error,/expired/);
+ assert.match(Flurry.decide(g,'Aldric',{eventId:'later',tileKey:'2,0'}).error,/legal connected/);
+ assert.equal(Flurry.decide(g,'Aldric',{eventId:'later',tileKey:'1,0'}).cost,0);
+ assert.equal(W.find(g,saboteur).key,'0,0');
+ assert.deepEqual([g.hero.x,g.actions,S.moveActionsUsed(g,'Aldric')],[1,0,1]);
+ assert.match(Flurry.decide(g,'Aldric',{eventId:'later',tileKey:'2,0'}).error,/expired/);
+ assert.equal(Flurry.used(g,'Aldric'),true);
+});
+
+test('EQ041 Flurry uses the normal additional terrain Action and makes a durable First Visit receipt',()=>{
+ const g=game();
+ g.equipped.Aldric.Weapon='EQ041';
+ g.tiles['1,0'].visited=false;
+ g.tiles['0,0'].traits=['Difficult Terrain'];
+ assert.equal(Flurry.arm(g,'Aldric',{firstEventId:'primary',secondEventId:'second',enemyId:'defeated'}),true);
+ const result=Flurry.decide(g,'Aldric',{eventId:'second',tileKey:'1,0'},{commandId:'flurry-entry'});
+ assert.equal(result.cost,1);
+ assert.deepEqual(result.entryReceipt,{id:'flurry-entry',actor:'Aldric',tileKey:'1,0',round:3,twinfangFlurry1061:true});
+ assert.deepEqual([g.hero.x,g.actions,S.moveActionsUsed(g,'Aldric')],[1,2,2]);
+ assert.equal(Flurry.offer(g,'Aldric'),null);
+ assert.equal(Flurry.pending(g,'Aldric'),true);
+ assert.equal(Healing.completeEntry(g,'Aldric',{tileKey:'1,0',entryId:'flurry-entry'}).completed,true);
+ assert.equal(Flurry.pending(g,'Aldric'),false);
+});

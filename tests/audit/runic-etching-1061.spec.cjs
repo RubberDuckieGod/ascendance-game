@@ -1101,3 +1101,63 @@ test('EQ041 native solo names the exact Twin Strike target and can decline witho
  await expect(dialog).toBeHidden();
  expect(dialogs).toEqual([]);
 });
+
+for(const online of [false,true])test(`EQ041 native Flurry follows both Basic hits, then settles First Visit in ${online?'hosted':'solo'} play`,async({page})=>{
+ test.setTimeout(60000);
+ const nativeDialogs=[],combat=[];
+ await open(page);
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()});
+ page.on('websocket',socket=>socket.on('framesent',frame=>{
+  const packet=JSON.parse(String(frame.payload));
+  if(packet.type==='COMBAT_COMMAND')combat.push(packet.data);
+ }));
+ const prepared=await page.evaluate(({online,prepare})=>{
+  (0,eval)('('+prepare+')')({online,hero:'Aldric'});
+  Object.assign(g.equipped.Aldric,{Weapon:'EQ041',Shield:null,Offhand:null});
+  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+  const start=g.tiles['0,0'];
+  const next={...structuredClone(start),id:'L001',name:'Flurry Trail',edges:{W:true},visited:false,enc:false,
+   firstVisitUsed:false,firstVisitTriggered:false,revealed:true,revealResolved:true,enemies:[]};
+  start.edges={E:true};
+  const hp=Number(activeAttackValue())+2;
+  start.enemies=[{...encounterEnemy320('E001'),name:'Paired Raider',hp,maxHp:hp,armor:0}];
+  g.tiles={'0,0':start,'1,0':next};
+  g.actions=3;
+  render();
+  return serializableGameState();
+ },{online,prepare:prepareEtching.toString()});
+ if(online){
+  const room='PAIRED-FLURRY-'+Date.now();
+  await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:prepared}));
+  await join(page,room,'Aldric');
+  await page.evaluate(()=>ascRoomTurn33618.claim());
+  await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+ }
+ const twin=page.getByRole('dialog',{name:'Twinfang Blades — Twin Strike'});
+ const flurry=page.getByRole('button',{name:'Flurry → Flurry Trail · 0 Actions',exact:true});
+ await expect(flurry).toHaveCount(0);
+ await page.locator('#attack').click();
+ await expect(twin.getByRole('button',{name:'Paired Raider',exact:true})).toBeVisible();
+ await expect(flurry).toHaveCount(0);
+ await twin.getByRole('button',{name:'Paired Raider',exact:true}).click();
+ await expect(flurry).toBeEnabled();
+ const state=()=>page.evaluate(()=>({x:g.hero.x,actions:g.actions,remaining:g.tiles['0,0'].enemies.length,
+  arrival:ascFirstVisit1061.rows(g).L001?.stage,declined:ascFirstVisit1061.rows(g).L001?.declined??false}));
+ await expect.poll(state).toMatchObject({x:0,actions:2,remaining:0});
+ if(online){
+  const paired=combat.find(packet=>packet.enemyEvents1074.some(event=>event.attack?.twinfangStrike1061));
+  expect(paired?.enemyEvents1074).toHaveLength(2);
+  const [first,second]=paired.enemyEvents1074;
+  expect(second.enemyId).toBe(first.enemyId);
+  expect(second.attack.twinfangStrike1061).toEqual({priorEventId:first.attack.eventId,weapon:'EQ041'});
+ }
+ await flurry.click();
+ const arrival=page.locator('#firstVisitDialog1061').filter({hasText:'Trailside Bearings'});
+ await expect(arrival.getByRole('heading',{name:'Trailside Bearings',exact:true})).toBeVisible();
+ await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
+ await expect(arrival).toBeHidden();
+ await expect.poll(state).toEqual({x:1,actions:2,remaining:0,arrival:'used',declined:true});
+ await expect(page.getByRole('button',{name:'Finish Flurry',exact:true})).toHaveCount(0);
+ expect(nativeDialogs).toEqual([]);
+});
