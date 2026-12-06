@@ -386,11 +386,11 @@
   return {attackValue:Math.max(0,Object.values(values).reduce((sum,x)=>sum+x,0)),breakdown:values,ranged};
  }
  function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
- function arcaneBallistaRiposteValue(g,h,tileKey,enemy,attack){
+ function arcaneBallistaCounterValue(g,h,tileKey,enemy,attack,minimum=0){
   const W=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
-  return Math.max(0,resolve(g,h,{key:tileKey},{primaryWeaponOnly:true,enemy}).attackValue-W.enemyAttackPenalty(g,enemy,attack));
+  return Math.max(minimum,resolve(g,h,{key:tileKey},{primaryWeaponOnly:true,enemy}).attackValue-W.enemyAttackPenalty(g,enemy,attack));
  }
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,arcaneBallistaRiposteValue,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,arcaneBallistaCounterValue,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });

@@ -1,5 +1,6 @@
 'use strict';
 
+const {isDeepStrictEqual}=require('node:util');
 const Bloodletter=require('./server/bloodletter-axe-1061.js');
 const Channel=require('./server/arcane-channeling-1061.js');
 const Starter=require('./server/starter-counter-1061.js');
@@ -106,10 +107,22 @@ function counter(g,played,hit){
  if(played.immediate&&(hit.hitId!==played.immediate.hitId||hit.attackResolved!==true||
     heroKey!==played.immediate.heroKey||enemyKey!==played.immediate.enemyKey))
   return {error:'Brace must counter the same resolved immediate Attack.'};
- const heavyConditions=g.equipped?.[hero]?.Weapon==='EQ054'&&Array.isArray(hit.heroConditions)?hit.heroConditions:null;
- const defender=heavyConditions?{...g,conditions:heavyConditions}:g;
+ const weapon=g.equipped?.[hero]?.Weapon;
+ const weaponConditions=['EQ054','EQ058'].includes(weapon)&&Array.isArray(hit.heroConditions)?hit.heroConditions:null;
+ const defender=weaponConditions?{...g,conditions:weaponConditions}:g;
  if(HeroAttack.reloadableCrossbow(defender,hero,'EQ054')&&HeroAttack.crossbowUnloaded(defender,hero))
   return {error:HeroAttack.reloadError(defender,hero)};
+ const arcaneBallistaCopy=HeroAttack.arcaneBallistaCopy(defender,hero);
+ if(arcaneBallistaCopy){
+  if(HeroAttack.arcaneBallistaExhausted(defender,hero))return {error:HeroAttack.arcaneBallistaError};
+  const {hitId,attackResolved,route}=hit;
+  if(!identifier(hitId)||attackResolved!==true||!hitFromActivation(g,target,hitId,!!played.immediate)||
+     heroKey!==World.key(Status.position(g,hero))||
+     (route===undefined?target.key!==enemyKey:enemyEntryRoute(g,played.enemyId,route)?.at(-1)!==enemyKey))
+   return {error:'Brace requires its original resolved Attack and the attacker’s legal entry.'};
+  if(!HeroAttack.arcaneBallistaPlan(defender,hero,{tileKey:enemyKey,basic:true}))
+   return {error:'Brace requires the original attacker in Aldric’s Arcane Ballista range.'};
+ }
  const qualifies=heroKey===enemyKey&&g.equipped?.[hero]?.Weapon==='EQ024'&&Healing.morningstarTarget(target.printed);
  const maulWeapon=Maul.weapon({...g,conditions:[]},hero);
  const vampiricWeapon=World.vampiricSwordCopy({...g,conditions:[]},hero);
@@ -120,7 +133,8 @@ function counter(g,played,hit){
   ...(vampiricWeapon?{vampiricWeapon}:{}),
   ...(g.equipped?.[hero]?.Weapon==='EQ116'?{channelBrace1061:true}:{}),
   ...(starter?{starterCounterWeapon1061:true}:{}),
-  ...(heavyConditions?{heroConditions:heavyConditions}:{}),
+  ...(weaponConditions?{heroConditions:weaponConditions}:{}),
+  ...(arcaneBallistaCopy?{arcaneBallistaCopy,hitId:hit.hitId,attackResolved:true,...(hit.route?{route:hit.route}:{})}:{}),
   ...(played.immediate?{hitId:hit.hitId,attackResolved:true}:{})};
 }
 
@@ -134,6 +148,8 @@ function canReckless(g,approved){
 function settle(g,approved,strike,uses=[],options={}){
  const current=counter(g,approved,approved);
  if(current.error)return current;
+ if(current.arcaneBallistaCopy||approved.arcaneBallistaCopy||strike?.attack?.arcaneBallista1061)
+  return settleArcaneBallista(g,approved,current,strike,options);
  const allowsEmber=current.heroKey===current.enemyKey&&options.allowDragonfire!==false&&World.dragonfireAvailable(g,hero);
  const wand=Status.wearWeapon(g,hero,'EQ073');
  const staff=g.equipped?.[hero]?.Weapon==='EQ116';
@@ -305,6 +321,59 @@ function settle(g,approved,strike,uses=[],options={}){
  trial.divineResolve1061=[...previous];
  const heal=withRules(trial,()=>Healing.divineResolve(trial,hero,enemy,{encounter,actor:hero}));
  return trial.divineResolve1061.includes(encounter)?{...result,used:true,heal,encounter}:result;
+}
+
+function settleArcaneBallista(g,approved,current,strike,options){
+ const frame=strike?.attack,copy=current.arcaneBallistaCopy;
+ const proof={copy,cardUid:current.cardUid},ranged=current.heroKey!==current.enemyKey;
+ if(!copy||copy!==approved.arcaneBallistaCopy||strike?.sourceEnemyId!==current.enemyId||frame?.attackerId!==hero||
+    frame.isAttack!==true||frame.weaponAttack!==true||frame.weaponId!=='EQ058'||frame.damageType!=='Force'||frame.ranged!==ranged||
+    !identifier(frame.eventId)||!isDeepStrictEqual(proof,frame.arcaneBallista1061)||!Array.isArray(strike.heroConditions)||
+    !Array.isArray(strike.enemyConditions)||!record(strike.beforeState)||
+    (strike.sourceActivationToken??strike.beforeState.activationToken)!==current.hitId.slice(0,current.hitId.lastIndexOf('/')))
+  return {error:'Brace needs the exact ready Arcane Ballista and its approved Force Attack.'};
+ const trial=structuredClone(g),source=indexedEnemy(trial,current.enemyId);
+ if(!current.immediate)trial.phase='World Phase';
+ trial.hp=current.heroHpAfter;trial.conditions=structuredClone(strike.heroConditions);
+ if(Status.actionError(trial,{duringTurn:false})||HeroAttack.arcaneBallistaCopy(trial,hero)!==copy||
+    !HeroAttack.arcaneBallistaPlan(trial,hero,{tileKey:current.enemyKey,basic:true}))
+  return {error:'Aldric must still be able to fire the approved Arcane Ballista.'};
+ if(source.key!==current.enemyKey){
+  trial.tiles[source.key].enemies=trial.tiles[source.key].enemies.filter(enemy=>enemy!==source.enemy);
+  (trial.tiles[current.enemyKey].enemies??=[]).push(source.enemy);
+ }
+ const redirect=World.A.redirectTarget(World.context(trial,source.enemy,{attack:frame,preview:true}),frame);
+ const guard=redirect.redirectUid&&World.find(trial,redirect.redirectUid,false);
+ const enemy=guard?.key===current.enemyKey?guard.en:source.enemy,targetId=enemy.roomEnemyId3301;
+ if(strike.enemyId!==targetId)return {error:'Brace must attack the original Enemy or its legal Bodyguard.'};
+ const original=indexedEnemy(g,targetId)?.enemy;
+ const warChief=Q004.boundChief(g,original),sovereign=original&&World.q024SovereignTarget(g,original);
+ const fallenSun=World.q072Boss(g,original)?.stage==='E125';
+ const max=Math.max(enemy.hp,Number(enemy.max||0),Number(enemy.maxHp||0),Number(World.C.byId[World.enemyId(enemy)]?.maxHp||0));
+ if(!points(strike.enemyHpBefore)||strike.enemyHpBefore===0||strike.enemyHpBefore>max||!points(strike.enemyHpAfter)||
+    strike.afterDamage!==strike.enemyHpBefore-strike.enemyHpAfter||!points(strike.incoming))
+  return {error:'The counterattack receipt does not match the Enemy’s current Health and damage.'};
+ enemy.hp=strike.enemyHpBefore;
+ enemy.conditions=structuredClone(strike.enemyConditions);
+ if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal target.'};
+ enemy.enemyState1074=structuredClone(strike.beforeState);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ058',arcaneBallista1061:proof,
+  ranged,melee:!ranged,damageType:'Force',eventId:frame.eventId,etchedWeapon1061:HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:current.enemyKey,basic:true})};
+ const value=HeroAttack.arcaneBallistaCounterValue(trial,hero,current.enemyKey,enemy,attack,1);
+ if(strike.incoming!==value)return {error:'Brace must use Aldric’s actual Arcane Ballista Attack value.'};
+ const apply=options.withRules||((_,run)=>run());
+ const damage=apply(trial,()=>World.damageEnemy(trial,enemy,value,attack,{dragonfireAttack:false}));
+ if(damage.error||damage.damage!==strike.afterDamage||enemy.hp!==strike.enemyHpAfter)
+  return {error:'The counterattack damage no longer matches the Enemy’s defenses.'};
+ if(!HeroAttack.arcaneBallistaExhausted(trial,hero))return {error:'Brace must exhaust the physical Arcane Ballista after firing.'};
+ const ember=!ranged&&options.allowDragonfire!==false&&apply(trial,()=>World.resolveDragonfire(trial,enemy,hero,damage.damage,frame.eventId));
+ return {...unchanged(),arcaneBallistaCopy:copy,targetId,afterHp:Number(enemy.hp),
+  strike:{hero,targetId,eventId:frame.eventId,afterHp:strike.enemyHpAfter},
+  ...(ember?{dragonfire:{hero,targetId,receipt:trial[World.dragonfireField][hero],baseHp:strike.enemyHpAfter,
+   afterHp:Number(enemy.hp),damage:ember.damage}}:{}),
+  ...(enemy.hp===0&&warChief?{q004ChiefDefeat:{enemyId:targetId,hpBefore:strike.enemyHpBefore}}:{}),
+  ...(sovereign&&World.q024SovereignVictory(trial)?{q024SovereignDefeat:{enemyId:targetId,hpBefore:strike.enemyHpBefore}}:{}),
+  ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:targetId,hpBefore:strike.enemyHpBefore}}:{})};
 }
 
 module.exports={play,immediatePlay,raiseShield,shieldDiscardError,counter,canReckless,settle};

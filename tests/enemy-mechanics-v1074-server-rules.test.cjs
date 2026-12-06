@@ -12237,6 +12237,81 @@ test('EQ058 Uncanny Reflexes saves Lyra’s one paid Force counter through rollb
  assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),false);
 });
 
+test('EQ058 Brace settles the saved defensive card and its free local Force counterattack',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Aldric',card={id:'H001-010',uid:'real-ballista-brace',name:'Brace',cost:2,speed:'Reaction'};
+ const copyKey='EQ058:copy:brace-ballista',barrier={name:'Barrier',remaining:2};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:30,max:30,armor:18,conditions:[barrier,'Guarded']},setup(g){
+  g.activeHero=hero;g.heroHand=[card];g.equipped[hero]={Weapon:'EQ058',Accessory:[]};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equippedInstances1061={[hero]:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'brace-ballista',attachment:{id:'CR183'}}}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const activationToken=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1`,hitId=activationToken+'/1';
+ const request=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid:enemyId,
+  sourceHash1074:C.source.sha256,cardUid:card.uid,...details});
+ const offer=(id,details)=>a.wait(request(id,details),m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id);
+ const choose=(client,id,optionId)=>client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ const defense=await offer('BALLISTA-BRACE-PAY',{braceStage:'play',generalActions:3,damage:7});
+ assert.ok(defense.data.options.some(option=>option.id==='brace'&&option.label==='Use Brace — 2 Actions'));
+ assert.equal(defense.data.responderRole,hero);
+ await a.wait(choose(a,defense.data.id,'brace'),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===defense.data.id);
+ const counter=await offer('BALLISTA-BRACE-COUNTER',{braceStage:'counter',hit:{heroHpBefore:12,heroHpAfter:8,
+  heroKey:'0,0',enemyKey:'0,0',heroConditions:[],hitId,attackResolved:true}});
+ await b.wait(choose(b,counter.data.id,'counter'),m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data?.id===counter.data.id);
+ await a.wait(choose(a,counter.data.id,'counter'),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===counter.data.id);
+ const attack={attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Force',weaponId:'EQ058',
+  eventId:'PAID-BRACE-FORCE',arcaneBallista1061:{copy:copyKey,cardUid:card.uid}};
+ const incoming=A.arcaneBallistaCounterValue(copy(game),hero,'0,0',enemy,attack);
+ const strike={enemyId,sourceEnemyId:enemyId,enemyHpBefore:30,enemyHpAfter:30-incoming,incoming,afterDamage:incoming,
+  beforeState:{activationToken},heroConditions:[],enemyConditions:enemy.conditions,attack};
+ const settle=(id,proof)=>a.wait(request(id,{braceStage:'settle',strike:proof}),m=>m.data?.id===id);
+ assert.match((await settle('BALLISTA-BRACE-WRONG-COPY',{...strike,attack:{...attack,
+  arcaneBallista1061:{copy:'EQ058:copy:wrong',cardUid:card.uid}}})).data.reason,/exact ready Arcane Ballista/);
+ const fire=await settle('BALLISTA-BRACE-EXACT',strike);
+ assert.equal(fire.data.arcaneBallistaCopy,copyKey,fire.data.reason);
+ assert.equal((await settle('BALLISTA-BRACE-REPLAY',strike)).data.arcaneBallistaCopy,copyKey);
+ assert.match((await settle('BALLISTA-BRACE-CHANGED',{...strike,incoming:incoming+1})).data.reason,/already settled/);
+ enemy.hp=strike.enemyHpAfter;
+ Object.assign(game,{phase:'Hero Phase',round:2,turnHero:null,passedHeroes32521:{},actions:1,hp:8,
+  heroHand:[],heroDiscard:[card],[A.arcaneBallistaField]:{[copyKey]:true}});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ delete game[A.arcaneBallistaField];
+ assert.match((await commit()).data.reason,/authorized Arcane Ballista exhaustion/);
+ game[A.arcaneBallistaField]={[copyKey]:true};
+ game.actions=2;
+ assert.match((await commit()).data.reason,/two saved general Actions/);
+ game.actions=1;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ const rollback=(await b.canonical()).data.game;
+ assert.equal(rollback.hp,12);
+ assert.equal(one(rollback).hp,30);
+ assert.equal(rollback.heroHand[0].uid,card.uid);
+ assert.equal(A.arcaneBallistaExhausted(rollback,hero),false);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(persisted.heroDiscard[0].uid,card.uid);
+ assert.equal(persisted.hp,8);
+ assert.equal(one(persisted).hp,strike.enemyHpAfter);
+ assert.deepEqual(one(persisted).conditions,[barrier,'Guarded']);
+ assert.equal(A.arcaneBallistaExhausted(persisted,hero),true);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.heroDiscard[0].uid,card.uid);
+ assert.equal(one(joined).hp,strike.enemyHpAfter);
+ assert.equal(A.arcaneBallistaExhausted(joined,hero),true);
+});
+
 test('EQ016 phase Brace binds Aldric’s owner-only choice, two saved Actions, Health and damage through rollback and rejoin',async()=>{
  const card={id:'H001-010',uid:'reckless-brace-card',name:'Brace',cost:2,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:20},setup(g){
