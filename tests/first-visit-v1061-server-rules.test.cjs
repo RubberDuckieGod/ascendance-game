@@ -222,20 +222,57 @@ for(const eligible of [true,false])test(`L009 Rocky Pass First Visit ${eligible?
 });
 
 for(const option of ['coin','search'])test(`Weathered Headstone ${option} waits for Disturbed Graves and the actual returned First Visit`,{timeout:20000},async t=>{
+ const world=require('../public/enemy-world-v1074.js');
+ const guard=option==='coin',coat={name:'Hidden',sourceId:'EQ084'},otherHidden={name:'Hidden',sourceId:'independent-source'};
  const road=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN030');
  const search={id:'SD002',name:'Forgotten Coin Purse',elig:['Any'],text:'Gain 15 Gold.'};
- const r=await cacheRoom(t,'L014',[{...road,fixedSeverity:1}],['LT099','LT114'],[],null,g=>{g.searchDeck=[search];});
+ const r=await cacheRoom(t,'L014',[{...road,fixedSeverity:1}],['LT099','LT114'],[],null,g=>{
+  g.searchDeck=[search];
+  g.equipped.Rowan.Armor=guard?'EQ138':'EQ084';
+  if(!guard)g.heroRuntimeStates.Rowan.conditions=[coat,otherHidden];
+ });
  const tile=()=>r.read().game.tiles['1,0'];
  const enter=async(client,dest)=>{
   assert.equal((await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
   const move=await client.rpc('HERO_COMMAND',null,{changes:[{hero:client===r.rowan?'Rowan':'Aldric',to:{x:dest,y:0}}]});
   assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
  };
- await enter(r.rowan,1);
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ const beforeMove=(await r.aldric.canonical()).data.game,entry={id:'ordinary-paid-cemetery-entry',
+  changes:[{hero:'Rowan',to:{x:1,y:0}}]};
+ const guardField=world.closeGuardField;
+ const assertBeforeArrival=game=>{
+  assert.equal(game.heroRuntimeStates.Rowan.x,0);
+  assert.equal(game.heroRuntimeStates.Rowan.actions,beforeMove.heroRuntimeStates.Rowan.actions);
+  assert.deepEqual(game.heroRuntimeStates.Rowan.conditions,beforeMove.heroRuntimeStates.Rowan.conditions);
+  assert.deepEqual(game.tiles['1,0'].enemies,[]);
+  assert.equal(game.firstVisit1061?.headstoneGraves,undefined);
+  assert.equal(game[guardField],undefined);
+ };
+ fs.mkdirSync(r.file+'.tmp');
+ try{
+  const rejected=await r.rowan.rpc('HERO_COMMAND',null,entry);
+  assert.equal(rejected.type,'HERO_COMMAND_REJECTED');
+  assert.match(rejected.data.reason,/Disturbed Graves entry could not be saved/);
+  assertBeforeArrival((await r.aldric.canonical()).data.game);
+  assertBeforeArrival(r.read().game);
+ }finally{fs.rmdirSync(r.file+'.tmp');}
+ const atPeer=r.aldric.messages.length;
+ const entered=await r.rowan.rpc('HERO_COMMAND',null,entry);
+ assert.equal(entered.type,'HERO_COMMAND_ACK',entered.data.reason);
+ const committed=r.read().game;
  assert.equal(tile().visited,false);
  assert.equal(tile().enemies.length,1);
  const bat=tile().enemies[0];
- assert.match(bat.name,/Giant Bat/);
+ assert.equal(world.enemyId(bat),'E026');assert.equal(bat.hp,5);
+ assert.equal(world.closeGuardArmor(committed,'Rowan',bat),Number(guard));
+ assert.deepEqual(committed.heroRuntimeStates.Rowan.conditions,guard?[]:[otherHidden]);
+ assert.deepEqual(committed.firstVisit1061.headstoneGraves,{tileKey:'1,0',hero:'Rowan',reentryRequired:true});
+ assert.equal(committed.heroRuntimeStates.Rowan.actions,beforeMove.heroRuntimeStates.Rowan.actions);
+ const published=await r.aldric.wait(atPeer,packet=>packet.type==='STATE'&&packet.data.game.firstVisit1061?.headstoneGraves?.reentryRequired);
+ assert.deepEqual(published.data.game[guardField],committed[guardField]);
+ assert.deepEqual(published.data.game.heroRuntimeStates.Rowan.conditions,committed.heroRuntimeStates.Rowan.conditions);
+ assert.equal((await r.rowan.rpc('HERO_COMMAND',null,entry)).data.duplicate,true);
  const blocked=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',cacheDraw);
  assert.equal(blocked.type,'EXPLORATION_COMMAND_REJECTED');
  assert.equal(r.read().game.encDeck.length,1);
@@ -1064,24 +1101,48 @@ test('Old Battlefield rolls Forgotten Relics only after its entered combat and t
  for(const field of ['lootDeck','inventory','firstVisitCaches1061','firstVisit1061'])assert.deepEqual(saved[field],awarded[field],field);
 });
 
-test('Q004 room Hunt transfers the stocked Talon and Feathers after the paid Owlbear defeat',{timeout:20000},async t=>{
+test('Q004 room Hunt opens the local armor defenses and transfers stocked Talon and Feathers after the paid Owlbear defeat',{timeout:20000},async t=>{
  const world=require('../public/enemy-world-v1074.js'),stats=require('../public/enemy-hero-attack-v1074.js');
  const sealed={id:'LT090',qty:1,sealed:true},stock=['LT089','LT089','LT090','LT089','LT031',sealed];
+ const coat={name:'Hidden',sourceId:'EQ084'};
  const r=await cacheRoom(t,'L022',[],stock,[],null,g=>{
   Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
   Object.assign(g.tiles['1,0'],{name:'Hidden Grove',terrain:'Forest',type:'Grove',visited:true,enc:false,revealed:true});
-  g.heroRuntimeStates.Rowan.x=1;
-  g.equipped.Rowan.Weapon='EQ008';
+  g.heroRuntimeStates.Rowan.x=1;g.hero.x=1;g.conditions=[coat];
+  Object.assign(g.equipped.Rowan,{Weapon:'EQ008',Armor:'EQ138'});
+  g.equipped.Aldric.Armor='EQ084';
  });
  const {rowan,aldric}=r,begin={id:'begin-owlbear-hunt',tileKey:'1,0'};
  assert.equal((await aldric.rpc('MECHANICS_COMMAND','Q004_OWLBEAR_HUNT_1061',begin)).type,'MECHANICS_COMMAND_REJECTED');
+ const guardField=world.closeGuardField,before=(await aldric.canonical()).data.game;
+ assert.deepEqual(before.conditions,[coat]);
+ fs.mkdirSync(r.file+'.tmp');
+ try{
+  const refused=await rowan.rpc('MECHANICS_COMMAND','Q004_OWLBEAR_HUNT_1061',begin);
+  assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(refused.data.reason,/could not be saved/);
+  const rolledBack=(await aldric.canonical()).data.game;
+  assert.deepEqual(rolledBack.conditions,[coat]);
+  assert.deepEqual(rolledBack.tiles['1,0'].enemies,[]);
+  assert.equal(rolledBack[guardField],undefined);
+  assert.equal(rolledBack.owlbearHunt1061,undefined);
+  assert.deepEqual(rolledBack.lootDeck,stock);
+ }finally{fs.rmdirSync(r.file+'.tmp');}
  const started=await rowan.rpc('MECHANICS_COMMAND','Q004_OWLBEAR_HUNT_1061',begin);
  assert.equal(started.type,'MECHANICS_COMMAND_ACK',started.data.reason);
  assert.equal(started.data.result.cost,0);
  const initial=r.read().game;
  assert.deepEqual(initial.lootDeck,stock);
+ const [owlbear]=initial.tiles['1,0'].enemies;
+ assert.equal(world.enemyId(owlbear),'E028');assert.equal(owlbear.hp,18);
+ assert.equal(world.closeGuardArmor(initial,'Rowan',owlbear),1);
+ assert.equal(world.closeGuardArmor(initial,'Aldric',owlbear),0);
+ assert.deepEqual(initial.conditions,[]);
+ assert.equal(initial.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
  assert.equal(initial.campaign.owlbearHuntVictory1061,undefined);
  const hunt=initial.owlbearHunt1061,peerAt=aldric.messages.length;
+ assert.equal(owlbear.enemyUid1074,hunt.uid);
+ assert.deepEqual((await aldric.canonical()).data.game[guardField],initial[guardField]);
  let lethal;
  for(let strike=0;strike<3;strike++){
   const paid=await rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
@@ -1128,6 +1189,7 @@ test('Q004 room Hunt transfers the stocked Talon and Feathers after the paid Owl
  assert.deepEqual(saved.campaign.owlbearHuntVictory1061,receipt);
  assert.deepEqual(saved.inventory,after.inventory);
  assert.deepEqual(saved.lootDeck,after.lootDeck);
+ assert.deepEqual(saved[guardField],initial[guardField]);
 });
 
 test('L024 paid First Visit gives its owner one source-matched Corrupted Totem Core across restart',{timeout:20000},async t=>{

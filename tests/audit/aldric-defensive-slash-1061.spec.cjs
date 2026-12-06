@@ -145,7 +145,7 @@ test('H001-003 commits the exact last Action in two clients and expires only on 
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
-function throwingKnifeFixture(online){
+function throwingKnifeFixture({online,lens}){
  const id='H002-006';
  init('Q003',online?['Lyra','Aldric']:['Lyra']);
  g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Lyra';g.turnHero='Lyra';
@@ -156,11 +156,18 @@ function throwingKnifeFixture(online){
  const origin=g.tiles['0,0'];
  const enemy=(name,conditions=[])=>Object.assign(encounterEnemy320('E001'),{name,hp:24,max:24,armor:0,conditions,activatedRound:2});
  Object.assign(origin,{id:'L001',edges:{N:1,E:1},enc:false,visited:true,enemies:[enemy('Same Location')]});
+ if(lens){
+  const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ106');
+  if(index<0)throw Error('The fixture needs a physical Arcane Lens.');
+  stock.splice(index,1);addInventoryItem('Lyra','EQ106','equipment',1);equipInventoryItem('Lyra','equipment:EQ106');
+  if(!g.equipped.Lyra.Accessory.includes('EQ106'))throw Error('Lyra must equip her Arcane Lens.');
+ }
  g.tiles={'0,0':origin,
   '1,0':{...structuredClone(origin),id:'L001',name:'Open Path',edges:{W:1,E:1},enemies:[enemy('Ordinary Raider'),enemy('Exposed Raider',['Exposed']),enemy('Hidden Raider',['Hidden'])]},
   '2,0':{...structuredClone(origin),id:'L001',name:'Far Path',edges:{W:1},enemies:[enemy('Far Raider')]},
   '0,-1':{...structuredClone(origin),id:'L001',name:'Sealed Path',edges:{S:1},sealed:true,enemies:[enemy('Sealed Raider')]},
  };
+ if(lens)origin.arcaneUntilRound=g.round;
  if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Lyra',seq:4,activationSeq:1,
   started:{Lyra:true,Aldric:false},startSeqByHero:{Lyra:1,Aldric:0},passed:{Lyra:false,Aldric:false},actions:{Lyra:3,Aldric:3}};
  else lobbySetMultiplayerControls('local','THROWING-KNIFE-SOLO','Lyra');
@@ -328,7 +335,9 @@ for(const online of [false,true])test(`Native ${name} ${online?'room':'solo'} pa
   await info.attach('lyra-stealth-strike-receipt',{body:JSON.stringify({before,receipt,final:await read(),prompts}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
-for(const online of [false,true])test(`Native Throwing Knife ${online?'room':'solo'} strikes one exposed Enemy on an open connection and preserves the paid copy`,async({browser},info)=>{
+for(const [online,lens] of [[false,false],[true,false],[false,true],[true,true]])test(
+ lens?`EQ106 Arcane Lens modifies Throwing Knife ${online?'room':'solo'} and saves the exact paid copy`:
+  `Native Throwing Knife ${online?'room':'solo'} strikes one exposed Enemy on an open connection and preserves the paid copy`,async({browser},info)=>{
  test.setTimeout(60000);
  const room='THROWING-KNIFE-'+randomUUID().slice(0,8).toUpperCase();
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
@@ -337,7 +346,7 @@ for(const online of [false,true])test(`Native Throwing Knife ${online?'room':'so
  try{
   if(peer)await open(peer);
   await open(page,dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
-  const seed=await page.evaluate(throwingKnifeFixture,online);
+  const seed=await page.evaluate(throwingKnifeFixture,{online,lens});
   if(peer){
    fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
    await connect(page,room,'Lyra');await connect(peer,room,'Aldric');
@@ -356,7 +365,7 @@ for(const online of [false,true])test(`Native Throwing Knife ${online?'room':'so
   await chooser.getByRole('button',{name:/Exposed Raider/}).click();
   expect(prompts).toEqual([]);
   const expected={actions:2,concealed:false,hand:[],discard:[uid],
-   targets:{...before.targets,'Exposed Raider':{hp:24-before.base-2,exposed:false}}};
+   targets:{...before.targets,'Exposed Raider':{hp:24-before.base-2-Number(lens),exposed:false}}};
   await expect.poll(()=>read()).toMatchObject(expected);
   if(peer){
    await expect.poll(()=>read(peer)).toMatchObject(expected);

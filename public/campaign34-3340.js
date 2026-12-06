@@ -120,6 +120,18 @@ function recordSavedSite(id){
  const sites=Array.isArray(campaign.c4SavedSites)?campaign.c4SavedSites:(campaign.c4SavedSites=[]);
  if(!sites.includes(id))sites.push(id);
 }
+const trappedCrewSites=new Set(['L095','L096','L097']);
+function recordRescuedCrew(id){
+ if(!trappedCrewSites.has(id))return;
+ const campaign=g.campaign;
+ const crews=Array.isArray(campaign.c3RescuedCrewSites)?campaign.c3RescuedCrewSites:(campaign.c3RescuedCrewSites=[]);
+ if(!crews.includes(id))crews.push(id);
+}
+function priorCrewSurvived(campaign){
+ if(Array.isArray(campaign.c3RescuedCrewSites))return campaign.c3RescuedCrewSites.some(id=>trappedCrewSites.has(id));
+ // Completing Q025 in a save from before this record required at least two rescues.
+ return campaign.questStatus?.Q025==='Completed'||campaign.history?.some(row=>row?.quest==='Q025'&&row.outcome==='Completed');
+}
 function damageBloomRoot(rootId){
  const hero=controlledHero(),pos=heroPos(hero),tileKey=key(pos.x,pos.y),state=qs();
  if(state?.id!=='Q048'||state.resolved||finaleComplete('Q048'))return false;
@@ -127,7 +139,7 @@ function damageBloomRoot(rootId){
  if(!rootId)return false;
  return window.ascEnemyRuntime1074?.q048Root?.(tileKey,rootId);
 }
-function action(){if(qid()==='Q048')return damageBloomRoot();if(qid()==='Q033')return window.ascEnemyRuntime1074?.q033Node?.();if(['Q038','Q039'].includes(qid()))return false;if(qid()==='Q032'&&window.ascPartyResourceCommand1058){window.ascPartyResourceCommand1058('ATTUNE_TONE');return}let c=C34_CFG[qid()]||{},s=qs(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!t)return;let target=Object.entries(s.objectives).find(([k,o])=>o.loc===t.id&&o.hp>0);if(target&&(c.allowWithEnemies||living(t).filter(e=>!c.boss||enemyId(e)!==c.boss).length===0)){if(!spend(h,1))return;target[1].hp=Math.max(0,target[1].hp-1);log34(qid()+': '+t.name+' objective '+target[1].hp+'/'+target[1].max+' HP.');if(target[1].hp===0){if(qid()==='Q034')recordSavedFacility(target[1].loc);if(qid()==='Q046')recordSavedSite(target[1].loc);if(c.item&&qid()!=='Q045'&&completeObjectives(s)>=(['Q041','Q044'].includes(qid())?objectiveTarget(s):Number(c.need||Object.keys(s.objectives).length)))gainItem(c.item);if((qid()==='Q025'||qid()==='Q037')&&completeObjectives(s)===Object.keys(s.objectives).length&&!s.flags.fullReduced){s.flags.fullReduced=true;adjustTrack(-1)}}check();render();mpScheduleState();return}
+function action(){if(qid()==='Q048')return damageBloomRoot();if(qid()==='Q033')return window.ascEnemyRuntime1074?.q033Node?.();if(['Q038','Q039'].includes(qid()))return false;if(qid()==='Q032'&&window.ascPartyResourceCommand1058){window.ascPartyResourceCommand1058('ATTUNE_TONE');return}let c=C34_CFG[qid()]||{},s=qs(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!t)return;let target=Object.entries(s.objectives).find(([k,o])=>o.loc===t.id&&o.hp>0);if(target&&(c.allowWithEnemies||living(t).filter(e=>!c.boss||enemyId(e)!==c.boss).length===0)){if(!spend(h,1))return;target[1].hp=Math.max(0,target[1].hp-1);log34(qid()+': '+t.name+' objective '+target[1].hp+'/'+target[1].max+' HP.');if(target[1].hp===0){if(qid()==='Q025')recordRescuedCrew(target[1].loc);if(qid()==='Q034')recordSavedFacility(target[1].loc);if(qid()==='Q046')recordSavedSite(target[1].loc);if(c.item&&qid()!=='Q045'&&completeObjectives(s)>=(['Q041','Q044'].includes(qid())?objectiveTarget(s):Number(c.need||Object.keys(s.objectives).length)))gainItem(c.item);if((qid()==='Q025'||qid()==='Q037')&&completeObjectives(s)===Object.keys(s.objectives).length&&!s.flags.fullReduced){s.flags.fullReduced=true;adjustTrack(-1)}}check();render();mpScheduleState();return}
  let opt=(c.optional||[]).find(x=>x[0]===t.id&&!s.flags.optional[x[1]]);if(opt&&living(t).length===0){if(!spend(h,1))return;s.flags.optional[opt[1]]=true;log34(qid()+': optional objective '+opt[1]+' completed.');if(['survivor','nemi'].includes(opt[1]))adjustTrack(-1);check();render();mpScheduleState();return}
  log34('No current 1-Action Quest interaction is available here.')}
 function transformTick(){
@@ -348,7 +360,7 @@ async function useCoreLift(event){
 }
 function protectAll(){if(!active())return;let s=qs(),rem=remainingObjectiveHp(s);for(const t of Object.values(g.tiles||{}))for(const e of t.enemies||[])if(C34_ENEMIES[enemyId(e)]){protect(e);if(e.__c34BaseArmor==null)e.__c34BaseArmor=Number(e.armor||0);if(qid()==='Q045'&&enemyId(e)==='E084')e.armor=e.__c34BaseArmor+Math.max(0,Object.keys(s.objectives||{}).length-completeObjectives(s));if(qid()==='Q033'&&enemyId(e)==='E066')e.armor=rem>0?e.__c34BaseArmor+1:Math.max(0,e.__c34BaseArmor-2)}transformTick()}
 function applyReward(id){let r=C34_REWARDS[id];if(!r)return;let [xp,goldBase,equip,item]=r;awardPartyXp(xp,id);let gg=gold(goldBase);g.gold=(g.gold||0)+gg;if(equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(equip){let n=psize()>=3?2:1,hs=partyHeroes().filter(h=>!heroDefeated(h));for(let i=0;i<n;i++)drawEquipmentReward(equip,hs[i%Math.max(1,hs.length)]||firstLivingPartyHero())}if(item)gainItem(item);log34(id+' reward applied: '+xp+' XP each, '+gg+' scaled Party Gold.')}
-function applyFollowOn(id){let c=g.campaign;if(['Q027','Q030','Q033'].includes(id))adjustTrack(-1);if(['Q042','Q045'].includes(id)||id==='Q039'&&Number(qs()?.flags?.q039MatronDefeat?.round)<=7)adjustTrack(-1);if(id==='Q026'&&qs()?.flags?.optional?.survivor)c.c3SurveyNetworkRestored=true;if(id==='Q029')c.c3EmberdeepAlliance=true;if(id==='Q034'){
+function applyFollowOn(id){let c=g.campaign;if(['Q027','Q030','Q033'].includes(id))adjustTrack(-1);if(['Q042','Q045'].includes(id)||id==='Q039'&&Number(qs()?.flags?.q039MatronDefeat?.round)<=7)adjustTrack(-1);if(id==='Q026'&&qs()?.flags?.optional?.survivor&&priorCrewSurvived(c))c.c3SurveyNetworkRestored=true;if(id==='Q029')c.c3EmberdeepAlliance=true;if(id==='Q034'){
  for(const objective of Object.values(qs()?.objectives||{}))if(objective.hp===0)recordSavedFacility(objective.loc);
 }
 if(id==='Q035'){

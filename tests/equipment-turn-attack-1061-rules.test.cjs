@@ -176,3 +176,78 @@ test('EQ124 Rooted Stance counts the first melee Attack, including Reach, during
  S.heroEnd(game,'Aldric',{token:'oak-2'});S.heroStart(game,'Aldric',{token:'oak-3'});
  assert.equal(S.takeRootedStance(game,'Aldric',true),1);
 });
+
+function lensCardHit({hero='Vaelis',lens=true,marker='own',listedCard=true,attack={},followUp=false}={}){
+ const game=fixture('EQ001');
+ game.partyHeroes.push('Vaelis','Lyra');
+ game.heroRuntimeStates={Vaelis:{hp:7,maxHp:7,x:0,y:0,conditions:[]}};
+ game.lyra={hp:7,maxHp:7,x:0,y:0,conditions:[]};
+ game.equipped[hero]={Accessory:lens?['EQ106']:[]};
+ game.inventory={[hero]:[{id:'EQ106',key:'equipment:EQ106',kind:'equipment',qty:1}]};
+ const enemy={...structuredClone(W.C.get('E001')),enemyId:'E001',hp:10,enemyState1074:{}};
+ game.tiles['1,0'].enemies.push(enemy);
+ if(marker==='target')game.tiles['1,0'].arcaneUntilRound=2;
+ if(marker==='own')game.tiles['0,0'].arcaneUntilRound=2;
+ if(marker==='expired')game.tiles['0,0'].tempArcane33612UntilRound=1;
+ if(marker==='ward'){
+  const ward=require('../public/arcane-ward-1061.js');
+  game[ward.field]={locationKey:'0,0',triggers:0};
+  assert.equal(ward.restore(game)?.locationKey,'0,0');
+ }
+ if(marker==='unrevealed')Object.assign(game.tiles['0,0'],{arcaneUntilRound:2,revealed:false});
+ const id=hero==='Lyra'?'H002-006':'H004-002',logs=[];
+ const result=W.damageEnemy(game,enemy,followUp?1:2,{
+  attackerId:hero,attackerKind:'hero',isAttack:!followUp,ranged:!followUp,weaponAttack:false,...attack,
+ },{arcaneLensCard1061:listedCard?{id,uid:'actual-hand-copy',missileFollowUp:followUp}:undefined,log:line=>logs.push(line)});
+ return {damage:result.damage,remaining:enemy.hp,lensLogs:logs.filter(line=>line.includes('Arcane Lens')).length};
+}
+
+test('EQ106 Arcane Focus adds one Damage to each exact paid Missile and Throwing Knife damage packet',()=>{
+ assert.deepEqual(lensCardHit(),{damage:3,remaining:7,lensLogs:1});
+ assert.deepEqual(lensCardHit({followUp:true}),{damage:2,remaining:8,lensLogs:1});
+ assert.deepEqual(lensCardHit({hero:'Lyra'}),{damage:3,remaining:7,lensLogs:1});
+ assert.deepEqual(lensCardHit({hero:'Lyra',marker:'ward'}),{damage:3,remaining:7,lensLogs:1});
+});
+
+test('EQ106 Arcane Focus uses the equipped Hero’s revealed source and excludes Basic and equipment damage',()=>{
+ const unchanged={damage:2,remaining:8,lensLogs:0};
+ assert.deepEqual(lensCardHit({lens:false}),unchanged);
+ for(const marker of ['target','expired','unrevealed'])assert.deepEqual(lensCardHit({marker}),unchanged);
+ assert.deepEqual(lensCardHit({listedCard:false,attack:{weaponAttack:true}}),unchanged);
+ assert.deepEqual(lensCardHit({attack:{equipmentRider1061:'other-equipment'}}),unchanged);
+ assert.deepEqual(lensCardHit({attack:{attackerId:'Aldric'}}),unchanged);
+});
+
+test('EQ106 legacy equipment context omits Basic and leaves an already typed card to its own damage resolver',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');
+ const extract=(start,end)=>{
+  const a=html.indexOf(start),b=html.indexOf(end,a);
+  assert.ok(a>=0&&b>a);
+  return html.slice(a,b);
+ };
+ const card={id:'H004-002',uid:'typed-missile'},enemy={id:'E001',hp:10},origin={traits:['Arcane']};
+ let attack,handled=true,lens=true,bonus;
+ const sandbox={g:{},eqIds321:()=>lens?['EQ106']:[],enemyTags321:()=>'',currentHeroTile:()=>origin,
+  ascEnemyRuntime1074:{equipmentAttackSource:()=>attack,handles:target=>target===enemy&&handled},
+  ascEnemyHeroAttack1074:{watchtowerLongbowBonus:()=>0},
+  runtimeHeroAttackEnemy(hero,held,target,value){bonus=value;return false;},equipmentAfterDamage321(){}};
+ const equipmentContext=extract('function equipmentAttackContext321(', 'function equipmentAfterDamage321(');
+ const fallback=extract('const _runtimeHeroAttackEnemy321=', 'const _addInventory321=');
+ vm.runInNewContext(equipmentContext+fallback,sandbox);
+ assert.equal(sandbox.equipmentAttackContext321('Vaelis',enemy).bonus,0);
+ assert.equal(sandbox.equipmentAttackContext321('Vaelis',enemy,{id:'BASIC'}).bonus,0);
+ const call=(current,expected)=>{
+  sandbox.runtimeHeroAttackEnemy('Vaelis',current,{en:enemy},2);
+  assert.equal(bonus,expected);
+ };
+ call(card,3);
+ attack={attackerId:'Vaelis',arcaneLensCard1061:card};
+ call(card,2);
+ call({...card,uid:'other-held-copy'},3);
+ call({id:'H004-003',uid:'untyped-frost-nova'},3);
+ handled=false;
+ call(card,3);
+ lens=false;
+ call(card,2);
+});

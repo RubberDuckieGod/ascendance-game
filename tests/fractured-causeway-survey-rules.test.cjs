@@ -1,60 +1,21 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const test=require('node:test'),assert=require('node:assert/strict');
 const Encounters=require('../public/encounter-effects-v1070.js');
 const Deck=require('../public/encounter-deck-rules-33624.js');
-const Transition=require('../public/quest-transition-rules-33626.js');
-const ironspineEnemies=require('../server/encounter-core-enemies-v1070.js');
-const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');
-const campaign=fs.readFileSync(require.resolve('../public/campaign34-3340.js'),'utf8');
-const sourceBetween=(from,to)=>{
- const start=html.indexOf('function '+from+'('),end=html.indexOf('function '+to+'(',start+1);
- assert.ok(start>=0&&end>start,from);return html.slice(start,end);
-};
-const noOp=()=>{};
-function gameRuntime(){
- const context={LOCS:[],LOOT_CARDS:[],ENCS:[],ENEMY_WORKBOOK_320:{},QUEST_RUNTIME_DATA:{},WORLD_EVENTS:{},HERO_LEVEL_XP:[],
-  document:{readyState:'complete',getElementById:()=>null,querySelector:()=>null,addEventListener:noOp},
-  setTimeout:(callback,delay)=>{if(delay===0)callback()},
-  encounterEnemy320:id=>structuredClone(ironspineEnemies[id]),
-  g:{phase:'Hero Phase',round:1,hp:12,maxHp:12,hero:{x:0,y:0},actions:3,partyHeroes:['Aldric'],conditions:[],
-   xp:{Aldric:2700},gold:100,partyQuestItems:[],campaign:{instanceId32537:'survey-route',day:1,history:[],c3Instability:3,questStatus:{}}},
-  cloneCampaignValue:structuredClone,ascQuestTransitionRules33626:Transition,ascEncounterEffects1070:Encounters,
-  ensureCampaign:noOp,resetQuestRuntime:noOp,resetLostHeroForNextQuest:noOp,genericQuestReveal:noOp,genericQuestAction:noOp,
-  selected:null,pLoc:null,pSearch:null,pEnc:null,skipLoc:[],skipSearch:[],mpLastSent:'',render:noOp,log:noOp,mpScheduleState:noOp,advanceWorldEvent:()=>assert.fail('Unexpected forced World Event'),
-  shuffle:rows=>rows,partyAllDefeated:()=>false,heroDefeated:()=>false,controlledHero:()=>'Aldric',heroDisplayName:hero=>hero,
-  key:(x,y)=>`${x},${y}`,questResolutionEpoch3283:0,mpMode:'local'};
- context.init=()=>{context.g.hero={x:0,y:0};context.g.actions=3};
- context.questStatus=id=>context.g.campaign.questStatus[id];
- context.campaignEvent=()=>context.WORLD_EVENTS[context.g.campaign.activeEvent];
- context.heroPos=()=>context.g.hero;
- context.partyHeroes=()=>context.g.partyHeroes;
- context.awardPartyXp=xp=>{context.g.xp.Aldric+=xp};
- context.window=context;
- vm.createContext(context);
- vm.runInContext(sourceBetween('resolveQuestAttempt','placeExploreDrawPanel')+
-  sourceBetween('campaignPersistentSnapshot','resetQuestRuntime')+sourceBetween('heroActionCount','q001SpendAction'),context);
- vm.runInContext(campaign,context,{filename:'campaign34-3340.js'});
- return context;
-}
-function occupy(runtime,location,x,y){
- const tile=runtime.g.pool.find(row=>row.id===location);
- assert.ok(tile,location);
- assert.equal(tile.enemies.length,0);
- runtime.g.tiles[`${x},${y}`]={...tile,revealed:true,visited:true};
- runtime.g.hero={x,y};
-}
+const {gameRuntime,occupy}=require('./ironspine-survey-fixture.cjs');
 
 test('EN052 campaign reducer earns Survey Network with paid Q025 crews and the optional Q026 Survivor before the final Cache',()=>{
  const runtime=gameRuntime(),g=runtime.g;
  runtime.init('Q025',['Aldric']);
- occupy(runtime,'L096',0,-1);
+ occupy(runtime,'L095',0,-1);
  runtime.genericQuestAction('primary');
  occupy(runtime,'L097',0,-2);
  runtime.genericQuestAction('primary');
  assert.equal(g.actions,1);
  assert.equal(g.campaign.questStatus.Q025,'Completed');
- assert.equal(g.campaign.c34Quest.objectives['L096#0'].hp,0);
+ assert.equal(g.campaign.c34Quest.objectives['L095#0'].hp,0);
  assert.equal(g.campaign.c34Quest.objectives['L097#0'].hp,0);
+ assert.deepEqual([...g.campaign.c3RescuedCrewSites],['L095','L097']);
  assert.equal(g.campaign.c3SurveyNetworkRestored,undefined);
 
  runtime.startCampaignQuest('Q026');
@@ -88,6 +49,38 @@ test('EN052 campaign reducer earns Survey Network with paid Q025 crews and the o
  const resumed=JSON.parse(JSON.stringify(first));
  const next=Encounters.resolve(resumed,{...plan,encounterSerial33621:2}).game;
  assert.equal(Encounters.hazardsAt(next,'0,-1').length,1);
+});
+
+for(const prior of ['no crew survived','one crew survived a failed Q025','older completed Q025 save'])test(`LT167 Q026 pays for the Survivor and Cache with ${prior}`,()=>{
+ const runtime=gameRuntime(),g=runtime.g,legacy=prior==='older completed Q025 save';
+ if(prior==='one crew survived a failed Q025'){
+  runtime.init('Q025',['Aldric']);
+  occupy(runtime,'L095',0,-1);
+  runtime.genericQuestAction('primary');
+  runtime.resolveQuestAttempt('Failed');
+  assert.deepEqual([...g.campaign.c3RescuedCrewSites],['L095']);
+  assert.equal(g.campaign.history.at(-1).outcome,'Failed');
+  runtime.startCampaignQuest('Q026');
+ }else{
+  runtime.init('Q026',['Aldric']);
+  g.campaign.questStatus.Q025=legacy?'Completed':'Failed';
+  g.campaign.history.push({event:'WE009',quest:'Q025',day:1,outcome:g.campaign.questStatus.Q025});
+ }
+ const instability=g.campaign.c3Instability;
+ occupy(runtime,'L099',0,-1);
+ runtime.genericQuestAction('primary');
+ assert.equal(g.actions,2);
+ assert.equal(g.campaign.c3Instability,Math.max(0,instability-1));
+ assert.equal(g.campaign.c34Quest.flags.optional.survivor,true);
+ assert.equal(g.campaign.c3SurveyNetworkRestored,undefined);
+ occupy(runtime,'L098',0,-2);
+ runtime.genericQuestAction('primary');
+ assert.equal(g.actions,1);
+ assert.equal(g.campaign.c3SurveyNetworkRestored,prior==='no crew survived'?undefined:true);
+ assert.deepEqual([...g.partyQuestItems],['LT167']);
+ runtime.startCampaignQuest('Q027');
+ assert.deepEqual(Object.values(g.campaign.c34Quest.objectives).map(({hp,max})=>[hp,max]),[[1,2],[2,2]]);
+ assert.deepEqual([...g.partyQuestItems],['LT167']);
 });
 
 test('EN052 currently transfers one stocked Obsidian Chunk or Runestone Fragment and refuses no-stock Stone',()=>{

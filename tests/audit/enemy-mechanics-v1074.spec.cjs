@@ -11852,7 +11852,7 @@ for(const multi of [false,true])test(
  `${multi?'Room':'Solo'}: Dead Interpose offers a fresh choice on the ally’s second start tick before Action gain`,
  async({browser},info)=>{
  const hero='Mordren',victim='Aldric',room=await setup(browser,{party:[hero,victim],actor:hero,
-  heroes:{[victim]:{hp:8,maxHp:12,conditions:['Bleeding','Poisoned']}},
+  heroes:{[victim]:{hp:8,maxHp:12,actions:0,conditions:['Bleeding','Poisoned']}},
   heroXp:{[hero]:200},heroLevels:{[hero]:2},turnActions:{[hero]:2},cards:{[hero]:['H014-013']},
   deckCards:{[hero]:['H014-001','H014-002','H014-003','H014-004','H014-005','H014-006']},
   boneServants:['0,0','0,0'],firstServantWounded:true,
@@ -11867,31 +11867,28 @@ for(const multi of [false,true])test(
   for(const page of room.pages){
    page.removeAllListeners('dialog');
    page.on('dialog',dialog=>{
-    const message=dialog.message(),status=message.match(/would suffer 1 (Bleeding|Poisoned) damage/)?.[1];
-    if(!status)return dialog.dismiss();
-    windows.push({owner:page===owner,status});
-    if(status==='Bleeding')return dialog.dismiss();
-    const pick=message.split('\n').find(line=>line.includes('Dead Interpose')&&line.includes('2/2 Health'))?.match(/^\d+/)?.[0];
-    return pick?dialog.accept(pick):dialog.dismiss();
+    if(/would suffer 1 (Bleeding|Poisoned) damage/.test(dialog.message()))windows.push({native:dialog.message()});
+    return dialog.dismiss();
    });
   }
   if(multi)await owner.evaluate(()=>ascRoomTurn33618.end());
   const before=await read(owner),[wounded,healthy]=before.bones,[card]=before.hand;
   expect([wounded.hp,healthy.hp]).toEqual([1,2]);
   expect(before.mordrenActions).toBe(2);
-  if(multi)expect(before.aldricActions).toBe(0);
-  if(multi){
-   await actor.evaluate(()=>ascRoomTurn33618.claim());
-   const choice=owner.getByRole('dialog',{name:'Bone Servant protection'});
-   await expect(choice).toContainText('would suffer 1 Bleeding damage');
-   await expect(actor.getByRole('dialog',{name:'Bone Servant protection'})).toHaveCount(0);
-   windows.push({owner:true,status:'Bleeding'});
-   await choice.getByRole('button',{name:'Decline Bone Servant protection',exact:true}).click();
-   await expect(choice).toContainText('would suffer 1 Poisoned damage');
-   windows.push({owner:true,status:'Poisoned'});
-   await choice.getByRole('button',{name:/Dead Interpose.*2\/2 Health/}).click();
-   await actor.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,victim);
-  }else await claim(room,victim);
+  expect(before.aldricActions).toBe(0);
+  if(multi)await actor.evaluate(()=>ascRoomTurn33618.claim());
+  else await claim(room,victim);
+  const choice=owner.getByRole('dialog',{name:'Bone Servant protection'});
+  await expect(choice).toContainText('would suffer 1 Bleeding damage');
+  if(multi)await expect(actor.getByRole('dialog',{name:'Bone Servant protection'})).toHaveCount(0);
+  expect(await read(owner)).toEqual(before);
+  windows.push({owner:true,status:'Bleeding'});
+  await choice.getByRole('button',{name:'Decline Bone Servant protection',exact:true}).click();
+  await expect(choice).toContainText('would suffer 1 Poisoned damage');
+  expect(await read(owner)).toEqual(before);
+  windows.push({owner:true,status:'Poisoned'});
+  await choice.getByRole('button',{name:/Dead Interpose.*2\/2 Health/}).click();
+  if(multi)await actor.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,victim);
   const after={...before,mordrenActions:1,aldricActions:3,hp:before.hp-1,
    hand:[],discard:[card],bones:[wounded],retired:[healthy.id]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);

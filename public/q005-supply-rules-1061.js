@@ -1,10 +1,11 @@
 // Shared Q005 Supply Crate progression for local games and authoritative rooms.
 (function(root, factory) {
  const node = typeof module === 'object' && module.exports;
- const api = factory(() => node ? require('./status-rules-33627.js') : root.ascStatusRules33627);
+ const api = factory(() => node ? require('./status-rules-33627.js') : root.ascStatusRules33627,
+  () => node ? require('./enemy-world-v1074.js') : root.ascEnemyWorld1074);
  if (node) module.exports = api;
  else root.ascQ005Supply1061 = api;
-})(globalThis, getStatus => {
+})(globalThis, (getStatus, getEnemyWorld) => {
  'use strict';
 
  const questId = 'Q005';
@@ -147,7 +148,7 @@
   state(g).counters.crates = result.cratesRemaining;
   getStatus().body(g, hero).actions -= result.cost;
   if (result.usedCharge) g.partyQuestItems.splice(chargeIndex, 1);
-  (tile.enemies ??= []).push(...enemies);
+  for (const enemy of enemies) getEnemyWorld().placeEnemy1061(g, result.tileKey, enemy, {triggerCloseGuard:true});
   return {...result, changed: true, victory: victory(g)};
  }
 

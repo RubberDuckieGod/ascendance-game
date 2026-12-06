@@ -199,6 +199,7 @@ test('EQ138 buys the physical Brigandine Vest, requires unequipping, and salvage
 for(const {donor,material,rarity} of [
  {donor:'EQ040',material:'LT064',rarity:'Epic'},
  {donor:'EQ102',material:'LT064',rarity:'Rare'},
+ {donor:'EQ106',material:'LT061',rarity:'Rare'},
  {donor:'EQ096',material:'LT069',rarity:'Rare'},
  {donor:'EQ074',material:'LT067',rarity:'Epic'},
  {donor:'EQ142',material:'LT041',rarity:'Common'},

@@ -392,7 +392,10 @@ function headstoneEntry(g,k,h,{makeEnemy}={}){
  const enemies=dep('./enemy-world-v1074.js','ascEnemyWorld1074');
  const supplyUsed=Object.values(g.tiles).some(t=>cards(t.enemies).some(e=>Number(e.hp)>0&&enemies.enemyId(e)===headstoneEnemyId));
  const bat=supplyUsed?null:makeEnemy?.(headstoneEnemyId);
- if(bat){(tile.enemies??=[]).push(bat);log(g,'Disturbed Graves — a Giant Bat emerges from the available Enemy supply.');}
+ if(bat){
+  enemies.placeEnemy1061(g,k,bat,{triggerCloseGuard:true});
+  log(g,'Disturbed Graves — a Giant Bat emerges from the available Enemy supply.');
+ }
  visit.headstoneGraves={tileKey:k,hero:h,reentryRequired:!clear(tile)};
  return {changed:true,spawned:!!bat};
 }

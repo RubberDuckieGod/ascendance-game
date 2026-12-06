@@ -23115,3 +23115,89 @@ for(const route of ['plain paid pair','etched paid pair','declined Twin Strike',
  assert.equal((await resumed.rpc('MECHANICS_COMMAND',rule.op,request)).type,'MECHANICS_COMMAND_REJECTED');
  t.diagnostic(JSON.stringify({paired:events.map(event=>event.attack.eventId),entry,after:after.lyra.x}));
 });
+
+for(const scenario of ['Arcane source','Arcane target only','spent Staff'])test(`EQ106 paid Arcane Missile in a saved room (${scenario})`,async()=>{
+ const hero='Vaelis',card={id:'H004-002',uid:'lens-missile-exact',name:'Arcane Missile',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'};
+ const spare={...card,uid:'lens-missile-spare'},arcane=scenario!=='Arcane target only';
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:12,max:12,armor:0},setup(game,enemy){
+  game.partyHeroes=[hero,'Lyra'];game.activeHero=hero;
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  (game.heroRuntimeStates??={})[hero]={x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:[card,spare],deck:[],discard:[],
+   ...(scenario==='spent Staff'?{archmageStaffRound32612:game.round}:{})};
+  game.equipped[hero]={Weapon:scenario==='spent Staff'?'EQ067':'EQ001',Accessory:['EQ106']};
+  game.inventory[hero]=[];
+  game.tiles[arcane?'0,0':'1,0'].arcaneUntilRound=game.round;
+  game.tiles['1,0'].enemies=[enemy];
+  game.tiles['0,0'].enemies=[{...copy(enemy),enemyUid1074:'lens-missile-second-enemy'}];
+ }});
+ const initial=(await a.canonical()).data.game;
+ const primary=initial.tiles['1,0'].enemies[0],secondary=initial.tiles['0,0'].enemies[0];
+ const primaryEventId='lens-primary-hit',secondaryEventId='lens-secondary-hit';
+ const packet=({uid=card.uid,extra=0,splash=arcane}={})=>{
+  const hits=[{enemyId:primary.roomEnemyId3301,incoming:2,afterDamage:2+Number(arcane)+extra,beforeState:primary.enemyState1074||{},
+   attack:{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:true,damageType:'Physical',
+    equipmentCard1061:card.id,arcaneMissileCardUid1061:uid,eventId:primaryEventId}}];
+  if(splash)hits.push({enemyId:secondary.roomEnemyId3301,incoming:1,afterDamage:2,beforeState:secondary.enemyState1074||{},
+   attack:{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,ranged:false,damageType:'Physical',
+    arcaneMissileSecond1061:true,eventId:secondaryEventId}});
+  return {changes:hits.map(({enemyId,afterDamage})=>({enemyId,hpDelta:-afterDamage})),enemyEvents1074:hits,weaponAttack33621:{
+   arcaneMissile1061:{cardUid:uid,primaryEventId,...(splash?{secondaryEventId}:{})}}};
+ };
+ const read=game=>({actions:S.body(game,hero).actions,hand:S.body(game,hero).hand.map(row=>row.uid),
+  discard:S.body(game,hero).discard.map(row=>row.uid),primary:game.tiles['1,0'].enemies[0].hp,secondary:game.tiles['0,0'].enemies[0].hp});
+ const base={actions:S.body(initial,hero).actions,hand:[card.uid,spare.uid],discard:[],primary:12,secondary:12};
+ const submit=(id,options,client=a)=>client.rpc('COMBAT_COMMAND','',{id,...packet(options)});
+ assert.equal((await submit('lens-foreign',undefined,b)).type,'COMBAT_COMMAND_REJECTED');
+ assert.match((await submit('lens-unknown',{uid:'unheld-lens-copy'})).data.reason,/exact held card/);
+ assert.equal((await submit('lens-extra-damage',{extra:1})).type,'COMBAT_COMMAND_REJECTED');
+ if(!arcane)assert.match((await submit('lens-illegal-splash',{splash:true})).data.reason,/second Enemy.*Arcane Location/);
+ assert.deepEqual(read((await b.canonical()).data.game),base);
+ const file=path.join(dir,name+'.json');
+ if(scenario==='Arcane source'){
+  fs.mkdirSync(file+'.tmp');
+  try {assert.match((await submit('lens-valid')).data.reason,/Arcane Missile could not be saved/);}
+  finally {fs.rmdirSync(file+'.tmp');}
+  assert.deepEqual(read((await b.canonical()).data.game),base);
+ }
+ const accepted=await submit('lens-valid');
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const saved={actions:base.actions-1,hand:[spare.uid],discard:[card.uid],primary:arcane?9:10,secondary:arcane?10:12};
+ assert.deepEqual(read((await b.canonical()).data.game),saved);
+ assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),saved);
+ assert.equal((await submit('lens-valid')).data.duplicate,true);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(read((await resumed.canonical()).data.game),saved);
+});
+
+for(const scenario of ['equipped at source','carried at source','equipped at target'])test(`EQ106 paid Throwing Knife checks physical access and origin (${scenario})`,async()=>{
+ const hero='Lyra',card={id:'H002-006',uid:'lens-knife-exact',name:'Throwing Knife',category:'Attack',speed:'Action',cost:1};
+ const bonus=scenario==='equipped at source'?1:0;
+ const {a,b}=await room('E001',{enemy:{hp:10,max:10,armor:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.lyraHand=[card];game.equipped[hero]={Weapon:'EQ001',Accessory:scenario==='carried at source'?[]:['EQ106']};
+  game.inventory[hero]=scenario==='carried at source'?[{id:'EQ106',key:'equipment:EQ106',kind:'equipment',qty:1}]:[];
+  game.tiles['0,0'].enemies=[];game.tiles['1,0'].enemies=[enemy];
+  game.tiles[scenario==='equipped at target'?'1,0':'0,0'].tempArcane33612UntilRound=game.round;
+ }});
+ const initial=(await a.canonical()).data.game,enemy=initial.tiles['1,0'].enemies[0],enemyId=enemy.roomEnemyId3301;
+ const submit=(eventId,cardUid=card.uid,damage=3+bonus)=>a.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:damage,beforeState:enemy.enemyState1074||{},
+  attack:{attackerId:hero,attackerKind:'hero',eventId,isAttack:true,ranged:true,melee:false,equipmentCard1061:card.id,
+   throwingKnifeCard1061:{cardUid,selectedEnemyId:enemyId}}
+ }]});
+ assert.equal((await submit('unowned-lens-knife','unheld-copy')).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await submit('false-lens-knife-amount',card.uid,bonus?3:4)).type,'COMBAT_COMMAND_REJECTED');
+ const unchanged=(await b.canonical()).data.game;
+ assert.equal(unchanged.tiles['1,0'].enemies[0].hp,10);
+ assert.equal(unchanged.lyra.actions,initial.lyra.actions);
+ const ack=await submit('qualified-lens-knife');
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.tiles['1,0'].enemies[0].hp,7-bonus);
+ assert.equal(saved.lyra.actions,initial.lyra.actions-1);
+ assert.deepEqual(saved.lyraHand,[]);
+ assert.deepEqual(saved.lyraDiscard.map(row=>row.uid),[card.uid]);
+});

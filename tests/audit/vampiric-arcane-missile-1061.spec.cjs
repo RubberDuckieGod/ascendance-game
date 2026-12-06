@@ -35,13 +35,19 @@ function seed(options){
  const online=typeof options==='boolean'?options:options.online,archmage=options?.archmage===true;
  const encounterWeapon=options?.encounterWeapon,freeMissile=archmage||!!encounterWeapon;
  init('Q003',online?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
- const hero='Vaelis',weapon=encounterWeapon??(archmage?'EQ067':'EQ007'),id='H004-002';
+ const hero='Vaelis',lens=options?.lens===true,weapon=encounterWeapon??(archmage?'EQ067':lens?'EQ045':'EQ007'),id='H004-002';
  if(g.equipped.Vaelis.Weapon!==weapon){
   const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
   if(index<0)throw Error('The fixture needs the physical '+weapon);
   stock.splice(index,1);addInventoryItem(hero,weapon,'equipment',1);equipInventoryItem(hero,'equipment:'+weapon);
  }
  if(g.equipped.Vaelis.Weapon!==weapon)throw Error('Vaelis must equip the selected physical Weapon.');
+ if(lens){
+  const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ106');
+  if(index<0)throw Error('The fixture needs a physical Arcane Lens.');
+  stock.splice(index,1);addInventoryItem(hero,'EQ106','equipment',1);equipInventoryItem(hero,'equipment:EQ106');
+  if(!g.equipped.Vaelis.Accessory.includes('EQ106'))throw Error('Vaelis must equip his Arcane Lens.');
+ }
  if(freeMissile){
   const ember=g.lootDeck.indexOf('LT147');
   if(ember<0)throw Error('The fixture needs the physical Dragonfire Ember.');
@@ -60,8 +66,8 @@ function seed(options){
  if(!!origin.traits.includes('Arcane')!==arcane)throw Error('The source Location must have its authored traits.');
  if(arcane)origin.arcaneUntilRound=g.round;
  destination.enemies=[
-  {...encounterEnemy320(freeMissile?'E001':'E031'),name:'Missile protected primary',enemyUid1074:'missile-primary',hp:20,maxHp:20,armor:0},
-  {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:freeMissile?20:1,maxHp:freeMissile?20:1,armor:0},
+  {...encounterEnemy320(freeMissile||lens?'E001':'E031'),name:'Missile protected primary',enemyUid1074:'missile-primary',hp:20,maxHp:20,armor:0},
+  {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:freeMissile||lens?20:1,maxHp:freeMissile||lens?20:1,armor:0},
  ];
  const encounter=encounterWeapon?`native-missile-${encounterWeapon}`:null;
  if(encounter){
@@ -260,5 +266,51 @@ test('EQ007 Arcane Missile commits two exact ordered room events and credits the
   await info.attach('vampiric-arcane-missile-wire',{contentType:'application/json',body:JSON.stringify(wire)});
   await info.attach('vampiric-arcane-missile-server',{contentType:'text/plain',body:server.log()});
   throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const online of [false,true])test(`EQ106 Arcane Lens modifies both paid Arcane Missile packets and saves the exact copy in ${online?'a room':'solo'}`,async({browser},info)=>{
+ test.setTimeout(45000);
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ try{
+  const prompts=watchTargetPrompts(owner);
+  owner.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    let packet;try{packet=JSON.parse(String(payload))}catch(_){return;}
+    if(/^COMBAT_COMMAND/.test(packet.type)||packet.type==='TURN_COMMAND'&&packet.data?.op==='ADJUST_ACTIONS')wire.push({direction,...packet});
+   });
+  });
+  await Promise.all([open(owner),...(peer?[open(peer)]:[])]);
+  const {state,uid}=await owner.evaluate(seed,{online,lens:true}),room='LENSMISSILE'+Date.now();
+  const file=path.join(server.dir,room+'.json');
+  if(peer){
+   await fs.writeFile(file,JSON.stringify({room,state}));
+   await join(owner,room,'Vaelis');await join(peer,room,'Aldric');
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
+  }
+  const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Missile · 1',exact:true});
+  const base=await owner.evaluate(()=>extraAttack('Vaelis')+1);
+  expect(await local(owner,uid)).toMatchObject({actions:3,held:true,discard:0,enemies:{'missile-primary':20,'missile-secondary':20}});
+  await card.click();
+  await owner.getByRole('dialog',{name:'Arcane Missile: choose an Enemy'}).getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await local(owner,uid)).toMatchObject({actions:3,held:true,discard:0,enemies:{'missile-primary':20,'missile-secondary':20}});
+  await card.click();await selectTargets(owner,true);
+  const expected={actions:2,held:false,discard:1,enemies:{'missile-primary':20-base-1,'missile-secondary':18}};
+  await expect.poll(()=>local(owner,uid)).toMatchObject(expected);
+  expect(prompts).toEqual([]);
+  if(peer){
+   const cast=wire.find(packet=>packet.direction==='framesent'&&packet.data?.weaponAttack33621?.arcaneMissile1061);
+   const reply=wire.find(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===cast?.data.id);
+   expect(reply?.data.arcaneMissile1061?.cardUid).toBe(uid);
+   expect(cast.data.enemyEvents1074.map(({incoming,afterDamage})=>({incoming,afterDamage}))).toEqual([
+    {incoming:base,afterDamage:base+1},{incoming:1,afterDamage:2}]);
+   expect(wire.filter(packet=>packet.direction==='framesent'&&packet.type==='TURN_COMMAND')).toEqual([]);
+   await expect.poll(()=>local(peer,uid)).toMatchObject(expected);
+   expect(snapshot(JSON.parse(await fs.readFile(file,'utf8')).state.game,uid)).toMatchObject(expected);
+   await open(owner);await join(owner,room,'Vaelis');
+  }else await owner.evaluate(()=>applyLoadedSave(buildSaveFile('Arcane Lens')));
+  await expect.poll(()=>local(owner,uid)).toMatchObject(expected);
+  await info.attach('arcane-lens-missile',{contentType:'application/json',body:JSON.stringify({after:await local(owner,uid),wire})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

@@ -139,7 +139,7 @@ function noteWhetstone(h,en,weaponId){
 const etchedWeaponFrames=new WeakMap(),etchedWeaponHits=new WeakMap(),legacyEtchedCards=new Map();
 const etchedCardOrigins=new WeakMap(),etchedCardHits=new WeakMap(),unverifiedEtchingCardCosts=new Set();
 const activeRunicCasts=new Map(),savedRunicCasts=new WeakMap(),activeRunicCardPlays=new Set();
-let arcaneMissilePlay1061=null;
+let arcaneMissilePlay1061=null,arcaneLensMissile1061=null;
 let twinBladesPlay1061=null;
 function beginTwinBlades1061(card,mode,targets){
  const game=G(),weapon=game&&W.starterCounterWeapon(game,'Lyra');
@@ -885,6 +885,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const beforeHitHp=num(en.hp);
+ const lensCard=event.arcaneLensCard1061;
+ delete event.arcaneLensCard1061;
  const mordrenSpell=currentMordrenSpell1061;
  const paidMordrenSpell=mordrenSpell?.game===gg&&event.attackerId==='Mordren'&&event.isAttack&&!event.equipmentRider1061&&
   event.equipmentCardUid1061===mordrenSpell.cardUid&&event.mordrenSelectedEnemy1061===mordrenSpell.selected.roomEnemyId3301&&
@@ -898,7 +900,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordFadeAway1061:!boundObjectiveRoom(),recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,deferWandCurseHex,consecrationCard33627,
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordFadeAway1061:!boundObjectiveRoom(),arcaneLensCard1061:lensCard,recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,deferWandCurseHex,consecrationCard33627,
   ...(roomRotCloud?{holdTheLineDamage:(effect,context)=>effect.ability==='E069.RotCloud'&&context.rotCloudDefeat?{pending:true}:null}:{}),
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
@@ -4044,13 +4046,15 @@ function arcaneMissileDamage1061(hero,card,original,target){
  const game=G(),origin=W.arcaneMissileOrigin(game,hero);
  if(!origin||card?.id!=='H004-002'||original===target||!W.arcaneMissileTarget(game,origin,target))return null;
  const frame={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false};
- if(!boundObjectiveRoom())return incoming(target,1,frame);
+ const lens=arcaneLensMissile1061?.game===game&&arcaneLensMissile1061.card.uid===card.uid?
+  {...arcaneLensMissile1061.card,missileFollowUp:true}:undefined;
+ if(!boundObjectiveRoom())return incoming(target,1,{...frame,arcaneLensCard1061:lens});
  const play=arcaneMissilePlay1061;
  if(play?.game!==game||play.cardUid!==card.uid||!target.roomEnemyId3301||!original.roomEnemyId3301)return null;
  const events=game.pendingEnemyEvents1074||[];
  const primary=arcaneMissilePrimary1061(play,original.roomEnemyId3301);
  if(!primary)return null;
- const result=incoming(target,1,{...frame,arcaneMissileSecond1061:true});
+ const result=incoming(target,1,{...frame,arcaneMissileSecond1061:true,arcaneLensCard1061:lens});
  const secondary=events.at(-1);
  if(result===null||!secondary?.attack?.arcaneMissileSecond1061)return null;
  claimArcaneMissile1061(play,primary,secondary);
@@ -4300,7 +4304,12 @@ function wrapAttack(name,identify){
   const piercingWeapon=primaryWeapon==='EQ053'||primaryWeapon==='EQ054'&&
    (info.weaponAttack===true||gear.crossbowCard(G(),info.hero,info.card)||['BASIC','BASIC-EQ'].includes(info.card?.id)||
     prior?.attackerId===info.hero&&prior.weaponId==='EQ054'||weaponCard(info.hero,info.card,info.label)===true&&!info.card);
+  const lensSource=printedId==='H004-002'&&arcaneLensMissile1061?.game===G()&&
+   arcaneLensMissile1061.card.uid===cardUid?arcaneLensMissile1061.card:
+   printedId==='H002-006'&&name==='lyraAttackEnemy'&&info.card?.uid&&
+   cardHand(info.hero).some(held=>held.id===printedId&&held.uid===info.card.uid)?{id:printedId,uid:info.card.uid}:null;
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
+   ...(lensSource?{arcaneLensCard1061:lensSource}:{}),
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
    ...((wandBasic||hexwoodBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
@@ -5509,11 +5518,20 @@ function install(){
   const encounterMissile=freeHeldMissile&&!wearsRune&&token&&(staff?.encounter===token||
    S.wearWeapon(game,hero,'EQ074')&&caster.wandTimeEncounter32612!==token&&!etchedWandCastUsed(hero,token));
   const freeWeaponMissile=archmageMissile||encounterMissile;
-  const arcaneMissile=freeWeaponMissile||caster&&missileCost===1&&
+  const heldLensMissile=hero==='Vaelis'&&card.id==='H004-002'&&card.speed==='Action'&&W.wearsArcaneLens1061(game,hero)&&
+   cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)&&!free&&!realityClaim&&!parallel;
+  const paidLensMissile=caster&&heldLensMissile&&missileCost===1;
+  const soloLensMissile=!boundObjectiveRoom()&&heldLensMissile&&!window.isTimeStopFreeCard32525?.(card)&&
+   window.extraCardActionCost32611?.(hero,card,S.body(game,hero))===1;
+  const arcaneMissile=freeWeaponMissile||paidLensMissile||caster&&missileCost===1&&
    (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'));
-  const priorMissile=freeWeaponMissile&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
+  const priorLensMissile=arcaneLensMissile1061;
+  if(soloLensMissile||paidLensMissile)
+   arcaneLensMissile1061={game,card:{id:card.id,uid:card.uid}};
+  const priorMissile=(freeWeaponMissile||paidLensMissile)&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
    archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound,
-   apprenticeStaffUsedEncounter32611:caster.apprenticeStaffUsedEncounter32611,wandTimeEncounter32612:caster.wandTimeEncounter32612};
+   apprenticeStaffUsedEncounter32611:caster.apprenticeStaffUsedEncounter32611,wandTimeEncounter32612:caster.wandTimeEncounter32612,
+   ...(paidLensMissile?{actions:caster.actions,attackOnlyActions:caster.attackOnlyActions,difficultPrepared:caster.difficultPrepared}:{})};
   if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0,
    encounter:encounterMissile?token:null};
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
@@ -5540,7 +5558,8 @@ function install(){
    kindledCast1061=priorKindled;
    channelCast1061=priorChannel;
    duelistTempo1061=priorTempo;
-   if(freeWeaponMissile&&G()===game&&!caster.hand.some(held=>held.uid===card.uid)){
+   arcaneLensMissile1061=priorLensMissile;
+   if(priorMissile&&G()===game&&!caster.hand.some(held=>held.uid===card.uid)){
     const primary=arcaneMissilePrimary1061(arcaneMissilePlay1061);
     if(primary&&!game.pendingWeaponAttack33621?.arcaneMissile1061)claimArcaneMissile1061(arcaneMissilePlay1061,primary);
     if(primary)Object.assign(caster,priorMissile);
