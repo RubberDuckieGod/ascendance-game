@@ -6,6 +6,111 @@ async function start(dir,p){const proc=spawn(process.execPath,['server.js'],{cwd
 async function stop(proc){if(proc&&proc.exitCode===null){const done=once(proc,'exit');proc.kill('SIGTERM');await done}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<250;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type).join(','))},async rpc(type,op,extra={}){const id=extra.id||`${type}-${op}-${Date.now()}-${Math.random()}`,at=this.send(type,{id,op,hero,round:1,...extra});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},close(){ws.close()}}}
 
+test('LT167 paid hosted Survey route records both crews, Survivor, physical Map, and the damaged Relay Anchor',{timeout:20000},async t=>{
+ const {gameRuntime,occupy}=require('./ironspine-survey-fixture.cjs');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-lt167-survivor-')),p=await port(),sockets=[];
+ const runtime=gameRuntime(),g=runtime.g;
+ Object.assign(g,{partyHeroes:['Aldric','Lyra'],activeHero:'Aldric',lyra:{x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[]},
+  inventory:{Aldric:[],Lyra:[]},equipped:{Aldric:{Accessory:[]},Lyra:{Accessory:[]}},levels:{Aldric:7,Lyra:7},
+  lootDeck:['LT001'],lootDiscard:[],equipmentDecks:{Common:[]},
+ });
+ runtime.init('Q025',['Aldric','Lyra']);
+ occupy(runtime,'L096',0,-2,'Lyra');
+ occupy(runtime,'L095',0,-1);
+ let proc;
+ try{
+  proc=await start(dir,p);
+  const room=async(name,snapshot)=>{
+   fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:snapshot,adventureStarted32723:true}}));
+   const [host,peer]=await Promise.all([client(p,name,'Aldric'),client(p,name,'Lyra')]);
+   sockets.push(host,peer);
+   for(const socket of [host,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   const claim=await host.rpc('TURN_COMMAND','CLAIM_TURN');
+   assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   return {host,peer};
+  };
+  const pay=async socket=>{
+   const ack=await socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'quest-interaction'});
+   assert.equal(ack.type,'TURN_COMMAND_ACK',ack.data.reason);
+   return ack;
+  };
+  const action=async(socket,hero)=>{
+   const before=await socket.canonical();
+   runtime.g=structuredClone(before.data.game);
+   runtime.controlledHero=()=>hero;
+   const available=runtime.heroActionCount(hero);
+   runtime.genericQuestAction('primary');
+   assert.equal(runtime.heroActionCount(hero),available-1);
+   await pay(socket);
+   const afterPay=await socket.canonical();
+   const posted=socket.send('GAME_PATCH_3322',{baseRevision:afterPay.revision,state:{...afterPay.data,game:runtime.g}});
+   const committed=await socket.wait(posted,message=>['STATE','STATE_REJECTED','GAME_PATCH_REJECTED_3322'].includes(message.type));
+   assert.equal(committed.type,'STATE',committed.data.reason);
+   return committed.data.game;
+  };
+  const crewRoom=await room('LT167-Q025-CREWS',g);
+  const crew1=await action(crewRoom.host,'Aldric');
+  assert.deepEqual(crew1.campaign.c3RescuedCrewSites,['L095']);
+  assert.equal(crew1.actions,2);
+  assert.equal((await crewRoom.host.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await crewRoom.peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const crew2=await action(crewRoom.peer,'Lyra');
+  assert.deepEqual(crew2.campaign.c3RescuedCrewSites,['L095','L096']);
+  assert.equal(crew2.campaign.questStatus.Q025,'Completed');
+  assert.deepEqual((await crewRoom.host.canonical()).data.game.campaign.c3RescuedCrewSites,['L095','L096']);
+  runtime.g=JSON.parse(fs.readFileSync(path.join(dir,'LT167-Q025-CREWS.json'),'utf8')).state.game;
+  assert.deepEqual(runtime.g.campaign.c3RescuedCrewSites,['L095','L096']);
+
+  runtime.controlledHero=()=> 'Aldric';
+  runtime.startCampaignQuest('Q026');
+  for(const key of ['roomAuthority3300','heroAuthority3303','resourceAuthority3310','phaseAuthority3311',
+   'explorationAuthority3305','legacyPatchAuthority3322'])delete runtime.g[key];
+  Object.assign(runtime.g,{activeHero:'Aldric',turnHero:'Aldric',passedHeroes32521:{},actions:3});
+  runtime.g.lyra.actions=3;
+  occupy(runtime,'L098',0,-2,'Lyra');
+  occupy(runtime,'L099',0,-1);
+  const survey=await room('LT167-Q026-SURVEY',runtime.g);
+  const survivor=await action(survey.host,'Aldric');
+  assert.equal(survivor.campaign.c34Quest.flags.optional.survivor,true);
+  assert.equal(survivor.campaign.c3SurveyNetworkRestored,undefined);
+  assert.deepEqual(survivor.partyQuestItems,[]);
+  assert.equal((await survey.host.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await survey.peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const first=await action(survey.peer,'Lyra');
+  assert.deepEqual(Object.values(first.campaign.c34Quest.objectives).map(row=>row.hp),[0,1]);
+  assert.deepEqual(first.partyQuestItems,[]);
+  const final=await action(survey.peer,'Lyra');
+  assert.equal(final.campaign.questStatus.Q026,'Completed');
+  assert.equal(final.campaign.c3SurveyNetworkRestored,true);
+  assert.deepEqual(final.partyQuestItems,['LT167']);
+  assert.deepEqual(final.lootDeck,['LT001']);
+  const awards=Object.values(final.campaign.questRewardReceipts33622||{}).filter(row=>row.quest==='Q026');
+  assert.deepEqual(awards.map(row=>row.questItems),[['LT167']]);
+  runtime.g=structuredClone(final);
+  runtime.genericQuestAction('primary');
+  assert.equal(runtime.g.lyra.actions,final.lyra.actions);
+  assert.deepEqual(runtime.g.partyQuestItems,['LT167']);
+  const accepted=await survey.host.canonical();
+  runtime.g=structuredClone(accepted.data.game);
+  runtime.controlledHero=()=> 'Aldric';
+  runtime.startCampaignQuest('Q027');
+  const command={id:'LT167-Q027',baseRevision:accepted.revision,fromQuest:'Q026',quest:'Q027',state:{...accepted.data,game:runtime.g}};
+  const beginRelay=()=>survey.host.wait(survey.host.send('QUEST_TRANSITION_33626',command),
+   message=>/^QUEST_TRANSITION_(?:ACK|REJECTED)_33626$/.test(message.type));
+  const transition=await beginRelay();
+  assert.equal(transition.type,'QUEST_TRANSITION_ACK_33626',transition.data.reason);
+  assert.equal((await beginRelay()).data.duplicate,true);
+  const relay=(await survey.peer.canonical()).data.game;
+  assert.deepEqual(relay.partyQuestItems,['LT167']);
+  assert.deepEqual(Object.values(relay.campaign.c34Quest.objectives).map(({hp,max})=>[hp,max]),[[1,2],[2,2],[2,2]]);
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,'LT167-Q026-SURVEY.json'),'utf8')).state.game;
+  assert.deepEqual(saved.campaign.c34Quest,relay.campaign.c34Quest);
+  assert.deepEqual(saved.partyQuestItems,['LT167']);
+  t.diagnostic(JSON.stringify({crews:relay.campaign.c3RescuedCrewSites,network:relay.campaign.c3SurveyNetworkRestored,
+   map:relay.partyQuestItems,awards,anchors:relay.campaign.c34Quest.objectives}));
+ }finally{for(const socket of sockets)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('actual room: Q001 Lookout spawns its own Captain and awards only one Captain’s Orders on a real defeat',{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q001-lookout-room-')),p=await port(),room='Q001-LOOKOUT-ORDERS',players=[];
  const file=path.join(dir,room+'.json'),g=game(false);
