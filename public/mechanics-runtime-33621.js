@@ -336,21 +336,54 @@ async function command(op,args={},h=controlledHero()){
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
  if(op!==ward?.op&&!weaponMove&&!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
+let localExtraChoice=null;
 function localExtra(h,source,encounter=R.encounter(g)){
- if(window.ascWorldTreeBow1061?.pending(G(),h)||window.ascHealingSummonsRules33627?.passiveChoices(G(),h)[0]?.type==='livingArrowBloom')
+ const game=G();
+ if(localExtraChoice?.game===game)return {waitingForDamageReaction:true};
+ if(window.ascWorldTreeBow1061?.pending(game,h)||window.ascHealingSummonsRules33627?.passiveChoices(game,h)[0]?.type==='livingArrowBloom')
   return fail('Finish the current Living Arrow choice before ending this turn.');
- if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
- const orb=source==='LT150',key=orb?R.orbScenarioKey(g):`${h}:${source}:${encounter}`;
- if(orb?!R.orbAvailable(g,h):extra.used[key])return fail('This extra turn is not available.');
- window.ascStatus33627?.heroEnd(h);if(heroDefeated(h)){render();return {ended:true,fatal:true}}
- extra.used[key]=true;extra.active[h]=source;const b=R.body(g,h);b.actions=3;b.difficultPrepared=false;for(const n of ['turnAttackBonus','nextAttackBonus','movedTurn','connectedAttackThisTurn'])b[n]=0;
- const root=window.ascHeroRuntime3362?.root()||(g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}});if(root){root.counters['turn:'+h]=Math.max(1,Number(root.counters['turn:'+h]||0))+1;for(const key of Object.keys(root.turn))if(key.startsWith(h+'::'))delete root.turn[key]}
- window.ascStatus33627?.heroStart(h,{extra:true});if(!heroDefeated(h))drawCardsForHero(h,2);if(!heroDefeated(h)&&!heroHasCondition(h,'Stunned'))delete g.passedHeroes32521?.[h];log(`${heroDisplayName(h)} starts a full extra turn from ${source}: 3 Actions and 2 cards.`);render();return {extraTurn:source};
+ if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');
+ const orb=source==='LT150',key=orb?R.orbScenarioKey(game):`${h}:${source}:${encounter}`;
+ const night=orb?null:S(h).pendingNight;
+ const available=()=>orb?R.orbAvailable(game,h):!!night&&S(h).pendingNight===night&&!game.extraTurns33621?.used?.[key];
+ if(!available())return fail('This extra turn is not available.');
+ const status=window.ascStatus33627;
+ const finish=()=>{
+  if(!orb)delete S(h).pendingNight;
+  if(heroDefeated(h)){render();return {ended:true,fatal:true}}
+  const extra=game.extraTurns33621??={used:{},active:{}};
+  extra.used[key]=true;extra.active[h]=source;const b=R.body(game,h);b.actions=3;b.difficultPrepared=false;
+  for(const n of ['turnAttackBonus','nextAttackBonus','movedTurn','connectedAttackThisTurn'])b[n]=0;
+  const root=window.ascHeroRuntime3362?.root()||(game.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}});
+  if(root){root.counters['turn:'+h]=Math.max(1,Number(root.counters['turn:'+h]||0))+1;for(const key of Object.keys(root.turn))if(key.startsWith(h+'::'))delete root.turn[key]}
+  status?.heroStart(h,{extra:true});if(!heroDefeated(h))drawCardsForHero(h,2);
+  if(!heroDefeated(h)&&!heroHasCondition(h,'Stunned'))delete game.passedHeroes32521?.[h];
+  log(`${heroDisplayName(h)} starts a full extra turn from ${source}: 3 Actions and 2 cards.`);render();return {extraTurn:source};
+ };
+ const waiting=status?.heroEnd(h)?.waiting;
+ if(!waiting)return finish();
+ if(waiting.game!==game||waiting.hero!==h)return {waitingForDamageReaction:true};
+ const entry={game},scope=mechanicChoiceScope(h),token=waiting.token;
+ localExtraChoice=entry;
+ return (async()=>{
+  let offer=waiting;
+  const current=()=>localExtraChoice===entry&&G()===game&&!boundRoom()&&canAct(h)&&!pLoc&&!pSearch&&!pEnc&&
+   mechanicChoiceScope(h)===scope&&game.statusHeroes33627?.tokens?.[h]===token&&available();
+  try{
+   while(offer){
+    if(offer.game!==game||offer.hero!==h||offer.token!==token||!await offer.promise||!current())return {cancelled:true};
+    const next=status.heroEnd(h)?.waiting;
+    if(!next)return finish();
+    if(next===offer)return {cancelled:true};
+    offer=next;
+   }
+  }finally{if(localExtraChoice===entry)localExtraChoice=null}
+ })();
 }
 function localPendingExtra(h){
  if(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRelentlessFury1061?.pending(g,h))return;
  const pending=S(h).pendingNight;if(!pending)return;
- delete S(h).pendingNight;localExtra(h,'EQ044',typeof pending==='string'?pending:undefined);
+ return localExtra(h,'EQ044',typeof pending==='string'?pending:undefined);
 }
 function attackMods(h,c,q,{preserveConcealment=false}={}){
  const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0},enemyId=q.en?.roomEnemyId3301,traits=String(c?.traits||'');

@@ -1,11 +1,12 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const R=require('../public/battlefield-support-v1071.js'),S=require('../public/status-rules-33627.js');
+const M=require('../public/mechanics-rules-33621.js');
 function fixture(){return {round:1,phase:'Hero Phase',hp:12,actions:3,conditions:[],hero:{x:0,y:0},levels:{},
  campaign:{currentQuest:'Q003',instanceId32537:'bone-end-runtime',day:1},tiles:{'0,0':{id:'L000',revealed:true,enemies:[]}}};}
 
 function burningRuntime(victim,loaded){
- const game=loaded??fixture(),choices=[],ends=[];
+ const game=loaded??fixture(),choices=[],ends=[],draws=[];
  if(!loaded){
   game.turnHero=game.activeHero=victim;
   game.partyHeroes=['Mordren','Aldric'];game.levels.Mordren=2;
@@ -15,21 +16,30 @@ function burningRuntime(victim,loaded){
   S.body(game,victim).conditions=['Burning'];
   R.place(game,'0,0');R.place(game,'0,0');R.damage(game,R.pieces(game)[0].id,1);
  }
- const context={g:game,mpMode:'local',mpRoom:'',ascStatusRules33627:S,ascBattlefieldSupport1071:R,
+ const context={g:game,mpMode:'local',mpRoom:'',ascStatusRules33627:S,ascBattlefieldSupport1071:R,ascMechanicsRules33621:M,
   ascMechanics33621:{},ascPhaseSync33625:{ready:()=>true},
   ascGameChoice:{choose(options){return new Promise(resolve=>{
    choices.push({options,resolve});options.signal.addEventListener('abort',()=>resolve(null),{once:true});
   });}},
   setTimeout,setInterval,clearInterval,AbortController,
-  controlledHero:()=>victim,heroDisplayName:hero=>hero,heroMaxHp:hero=>S.maxHp(context.g,hero),
+  controlledHero:()=>context.g.activeHero,heroDisplayName:hero=>hero,heroMaxHp:hero=>S.maxHp(context.g,hero),
   partyHeroes:()=>context.g.partyHeroes,log:()=>{},mpScheduleState:()=>{},render:()=>{},handleHeroZero:()=>{},
+  mpCanControl:()=>true,heroDefeated:hero=>S.body(context.g,hero).hp<=0,heroHasCondition:(hero,status)=>S.has(S.body(context.g,hero),status),
+  heroPos:hero=>S.position(context.g,hero),drawCardsForHero:(hero,n)=>draws.push({hero,n}),pLoc:null,pSearch:null,pEnc:null,
+  ascHeroRuntime3362:{root:()=>null},ascHeroCardParity33611:{},equipmentGrantedAttack33621:()=>{},equipmentById:()=>null,
+  document:{readyState:'complete',querySelector:()=>null,getElementById:()=>true},
   passHero32521(){(context.g.passedHeroes32521??={})[victim]=true;ends.push('pass');},
   async endTurn(){ends.push('round');context.g.phase='World Phase';},
   prompt(){throw Error('The end-of-turn choice must use the game dialog.');},
  };
  context.window=context;
+ const timers=[];
+ context.setTimeout=handler=>timers.push(handler);
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/mechanics-runtime-33621.js'),'utf8'),context);
+ timers.shift()();
+ context.setTimeout=setTimeout;
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/status-runtime-33627.js'),'utf8'),context);
- return {context,choices,ends};
+ return {context,choices,ends,draws};
 }
 const waitForChoice=()=>new Promise(resolve=>setTimeout(resolve,30));
 for(const {victim,route,accept} of [
@@ -85,4 +95,50 @@ test('solo ignores a Bone Servant answer after the current board was replaced',a
  await waitForChoice();
  assert.equal(context.g.hp,health-1);
  assert.deepEqual(ends,['pass']);
+});
+
+for(const source of ['LT150','EQ044'])test(`solo ${source} settles Burning before granting the extra turn`,async()=>{
+ const victim='Aldric',{context,choices,draws}=burningRuntime(victim),g=context.g;
+ g.actions=1;
+ const health=g.hp,[wounded,selected]=R.pieces(g),token=g.statusHeroes33627.tokens[victim];
+ const night=M.encounter(g),trigger=source==='LT150'?()=>context.extraTurn33621(victim):()=>context.ascMechanics33621.localPendingExtra(victim);
+ if(source==='LT150')g.inventory={[victim]:[{id:source,qty:1}]};
+ else M.hero(g,victim).pendingNight=night;
+ const result=trigger();
+ assert.equal(choices.length,1);
+ assert.equal(trigger().waitingForDamageReaction,true);
+ assert.equal(g.actions,1);
+ assert.equal(g.hp,health);
+ assert.equal(g.statusHeroes33627.tokens[victim],token);
+ assert.equal(g.extraTurns33621,undefined);
+ assert.equal(M.hero(g,victim).pendingNight,source==='EQ044'?night:undefined);
+ assert.deepEqual(draws,[]);
+ choices[0].resolve(choices[0].options.options[1].id);
+ assert.equal((await result).extraTurn,source);
+ assert.equal(g.actions,3);
+ assert.equal(g.hp,health);
+ assert.notEqual(g.statusHeroes33627.tokens[victim],token);
+ assert.deepEqual(Object.keys(g.extraTurns33621.used),[source==='LT150'?M.orbScenarioKey(g):`${victim}:EQ044:${night}`]);
+ assert.equal(g.extraTurns33621.active[victim],source);
+ assert.equal(M.hero(g,victim).pendingNight,undefined);
+ assert.deepEqual(R.pieces(g).map(piece=>piece.id),[wounded.id]);
+ assert.ok(g.boneRetired1071.includes(selected.id));
+ assert.deepEqual(draws,[{hero:victim,n:2}]);
+});
+
+test('solo extra turn ignores an answer for a replaced board and retains a synchronous no-wait result',async()=>{
+ const {context,choices,draws}=burningRuntime('Aldric'),previous=context.g;
+ previous.inventory={Aldric:[{id:'LT150',qty:1}]};previous.actions=1;
+ const result=context.extraTurn33621('Aldric');
+ context.g=structuredClone(previous);
+ choices[0].resolve(choices[0].options.options[1].id);
+ assert.equal((await result).cancelled,true);
+ assert.equal(previous.extraTurns33621,undefined);
+ assert.equal(context.g.extraTurns33621,undefined);
+ assert.equal(context.g.actions,1);
+ assert.deepEqual(draws,[]);
+ context.g.conditions=[];
+ const immediate=context.extraTurn33621('Aldric');
+ assert.equal(immediate.extraTurn,'LT150');
+ assert.deepEqual(draws,[{hero:'Aldric',n:2}]);
 });
