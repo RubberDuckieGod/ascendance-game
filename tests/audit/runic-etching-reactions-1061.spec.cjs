@@ -196,7 +196,7 @@ test('EQ058 solo Overwatch fires the exact saved card and exhausts on the enteri
   window.extraBasicAttackAgainst=function(hero,target,label,cardUid){
    const result=basic.apply(this,arguments);
    if(hero==='Rowan'&&label==='Overwatch')nativeBallistaBeforeReady.push({cardUid,hp:target.en.hp,
-    exhausted:g.arcaneBallistaExhausted1061,actions:runtimeHeroState(hero).actions});
+    exhausted:structuredClone(g.arcaneBallistaExhausted1061),actions:runtimeHeroState(hero).actions});
    return result;
   };
  });
@@ -238,14 +238,15 @@ for(const prevented of [false,true])test(`EQ058 room Overwatch ${prevented?'exha
   await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
   await worker.evaluate(()=>ascRoomTurn33618.claim());await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
   await passOverwatch(worker);
-  const offer=await reactionOffer(owner,'H005-017');
+  const offer=await reactionOffer(owner,'H005-017.Overwatch');
   expect(offer).toMatchObject({hero:'Rowan',responderRole:'Rowan',resolverRole:'Lyra'});
+  await owner.locator('#reactionOverlay').getByRole('button',{name:/Play Overwatch/}).click();
   await expect.poll(()=>wire.find(packet=>packet.type==='ROUND_RESOLVE_ACK')?.data.toRound,{timeout:22000}).toBe(2);
   const request=wire.find(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.dragonfireOverwatchStage==='settle');
   expect(request?.data.strike.attack).toMatchObject({weaponId:'EQ058',weaponAttack:true,damageType:'Force',ranged:true,
    arcaneBallista1061:{copy,cardUid:uid}});
   expect(await worker.evaluate(()=>nativeOverwatchPayment)).toEqual([{uid,before:3,after:2}]);
-  expect(decisions).toHaveLength(1);
+  expect(decisions).toHaveLength(0);
   const result=await owner.evaluate(stateBallistaOverwatch,uid);
   expect(result).toMatchObject({round:2,barrier:2,spent:1,held:false,exhausted:{[copy]:true}});
   if(prevented)expect(result.hp).toBe(35);else expect(result.hp).toBeLessThan(35);
