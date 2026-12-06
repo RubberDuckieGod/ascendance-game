@@ -12767,3 +12767,53 @@ for(const multi of [false,true])test((multi?'Room':'Solo')+': EQ134 Perfect Sequ
    contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`EN085 native ${multi?'hosted Loot':'solo Gold'} follows the real Wreckers’ Beach First Visit and defeat`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q050',party:multi?['Aldric','Lyra']:['Aldric'],
+  equipped:{Aldric:{Weapon:'EQ026'}},turnActions:{Aldric:6},encounterCard:'EN085',encounterFixedSeverity:2,
+  tiles:{'1,0':{id:'L173',name:'Wreckers’ Beach',terrain:'Coast',traits:['Storm Coast','Wreck'],enc:true,
+   visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const row=Object.values(g[ascEncounterEffects1070.beastRewardKey]||{}).find(entry=>entry.cardId==='EN085');
+  const enemies=g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0);
+  const lootCounts={};
+  for(const entry of ascMasterworksDowntime1061.lootStock(g)){
+   const id=typeof entry==='string'?entry:entry.id;
+   lootCounts[id]=(lootCounts[id]||0)+ascMasterworksDowntime1061.lootCopyCount(entry,id);
+  }
+  return {actions:g.actions,gold:g.gold,stage:row?.stage??null,reward:row?.reward??null,
+   enemy:enemies[0]?{id:enemyId322(enemies[0]),hp:enemies[0].hp}:null,
+   lootCounts,inventory:g.inventory.Aldric,discard:g.encDiscard.filter(card=>card.id==='EN085').length};
+ });
+ try{
+  const initial=await read(owner),panel=owner.locator('#beastEncounterReward1061');
+  await owner.evaluate(()=>move(1,0));
+  await expect(owner.locator('#encName')).toHaveText('Tempest Herald');
+  await owner.locator('#resolveEnc').click();
+  await expect.poll(()=>read(owner)).toMatchObject({stage:'combat',discard:0,enemy:{id:'E104',hp:19}});
+  await expect(panel.getByRole('button',{name:'Gain 45 Gold',exact:true})).toHaveCount(0);
+  for(let attacks=0;attacks<5;attacks++){
+   const before=await read(owner);
+   if(!before.enemy)break;
+   await owner.locator('#attack').click();
+   await expect.poll(async()=>(await read(owner)).enemy?.hp??0).toBeLessThan(before.enemy.hp);
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({stage:'ready',discard:0,enemy:null,gold:initial.gold});
+  if(peer)await expect(peer.locator('#beastEncounterReward1061').getByRole('button')).toHaveCount(0);
+  await reload(room,0,{claimTurn:false});
+  await panel.getByRole('button',{name:multi?'Draw one source-matched Loot card':'Gain 45 Gold',exact:true}).click();
+  const spent={stage:'resolved',discard:1,gold:initial.gold+(multi?0:45),reward:{choice:multi?'loot':'gold'}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(spent);
+  const after=await read(owner);
+  if(multi){
+   expect(after.reward.lootIds).toHaveLength(1);
+   const [id]=after.reward.lootIds;
+   expect(after.lootCounts[id]||0).toBe(initial.lootCounts[id]-1);
+   expect(after.inventory).toEqual(expect.arrayContaining([expect.objectContaining({id,kind:'loot',qty:1})]));
+  }else expect(after.lootCounts).toEqual(initial.lootCounts);
+  await reload(room,0,{claimTurn:false});
+  expect(await read(owner)).toEqual(after);
+  await info.attach('tempest-herald-physical-choice',{body:JSON.stringify({initial,after}),contentType:'application/json'});
+ }finally{await room.close()}
+});

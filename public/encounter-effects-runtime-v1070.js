@@ -352,7 +352,7 @@ function install(){
   if(busy)return;
   busy=true;
   try{
-   if(boundRoom()&&!online())return log('Reconnect to claim the Beast Encounter reward.');
+   if(boundRoom()&&!online())return log('Reconnect to claim the Encounter reward.');
    const cmd={receipt,choice};
    let result;
    if(online())result=await window.ascMechanics33621.command('CLAIM_BEAST_ENCOUNTER_1061',cmd,h);

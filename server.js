@@ -10623,6 +10623,10 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  if(searchId==='SD073')index=encounterDeck33624.beastTerritoryDrawIndex(g.encDeck,index,
   deck=>merchantTerrain33627.eligibleEncounterIndex(deck,encounterLocation));
  const arrows=encounterEffects1070.arrowsOfDead(g.encDeck[index]?.id);
+ const herald=g.encDeck[index]?.id==='EN085';
+ if(herald&&(!encounterLocation||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown||
+    !searchPending&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey)))
+  return {error:'Enter the revealed Storm or Coast Location before drawing Tempest Herald.'};
  if(arrows&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed Location before drawing Arrows of the Dead.'};
  const [card]=g.encDeck.splice(index,1),printedHazard=['EN007','EN010','EN021'].includes(card.id);
@@ -12485,6 +12489,7 @@ wss.on('connection',ws=>{
      merchantTerrain33627.completeGuardedOffer(trial);
      searchTravelGold1061.recordDefeats(trial,result.enemyDamage);
      scoutPatrol1061.recordDefeats(trial,result.enemyDamage);
+     encounterEffects1070.recordHeraldDefeats(trial,result.enemyDamage);
      preparedAmbush1061.recordDefeats(trial,result.enemyDamage||result.fvDamage);
      const gold1065=encounterGold1065.settle(trial);
      if(gold1065.granted||gold1065.searchAwards?.some(award=>award.loot?.itemId)){
@@ -13651,6 +13656,7 @@ wss.on('connection',ws=>{
    const encounterClosed33627=encounterCompletion33627.closeDefeated(g,encounterBefore33627,{actor:hero,commandId:id,applied:result.applied});
    searchTravelGold1061.recordDefeats(g,result.applied);
    scoutPatrol1061.recordDefeats(g,result.applied);
+   encounterEffects1070.recordHeraldDefeats(g,result.applied);
    const gold1065=encounterGold1065.settle(g),signalAwards=goblinSignal1061.settle(g,drawSearchLoot3305);
    const deserterLoot=gold1065.searchAwards?.some(award=>award.loot?.itemId);
    const strongboxKeyAward1061=q002Strongbox1061.award(g,strongboxBefore1061,hero,result.applied);
@@ -14312,6 +14318,9 @@ wss.on('connection',ws=>{
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
+   if(op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN085'&&cmd.spawnedEnemies?.length){
+    reject('Resolve the current Tempest Herald and its printed opponents.');return;
+   }
    const riteTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN068';
    const quietRoadTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN030'||op==='ENCOUNTER_DRAW'&&quietRoadRollBonus3305(g)>0;
    const hiddenTrailTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN028'||
@@ -14765,6 +14774,7 @@ wss.on('connection',ws=>{
    if(!failedQuestReset3302){
     const confirmed=Array.from(new Set([...reactionDefeats,...braceRewards].map(receipt=>receipt.enemyId).filter(Boolean)));
     scoutPatrol1061.recordDefeats(resolvedGame,confirmed.map(enemyId=>({enemyId,hpBefore:1,hpAfter:0})));
+    encounterEffects1070.recordHeraldDefeats(resolvedGame,confirmed.map(enemyId=>({enemyId,hpBefore:1,hpAfter:0})));
     if(priorGame.pendingMerchant320?.sourceCard==='EN011'||priorGame.activeMerchant?.sourceCard==='EN011'){
      merchantTerrain33627.preserveOffers(priorGame,resolvedGame);
      merchantTerrain33627.recordGuardDefeats(resolvedGame,confirmed.map(enemyId=>({enemyId,hpBefore:1,hpAfter:0})));

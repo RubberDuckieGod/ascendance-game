@@ -8,9 +8,9 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
- const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN085'||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
@@ -2071,3 +2071,69 @@ for(const {id,terrain,flag,marker} of [
   }
  });
 }
+
+test('EN085 uses the exact four printed rosters and adjusts only Standard allies',()=>{
+ const herald=card('EN085'),terrain=require('../public/merchant-terrain-rules-33627.js');
+ const rosters=[
+  [1,['E104'],null],[3,['E104','E088'],'E088'],[5,['E104','E090'],'E090'],[7,['E104','E092'],null],
+ ];
+ for(const [severity,printed,ordinary] of rosters)for(const size of [1,2,3,4]){
+  const g=fixture(herald);
+  if(size===1)g.partyHeroes.splice(1);
+  for(const h of ['Mira','Elara'].slice(0,Math.max(0,size-2))){
+   g.partyHeroes.push(h);g.heroRuntimeStates[h]={x:0,y:0,hp:8};
+  }
+  Object.assign(g.tiles['0,0'],{id:'L173',name:'Wreckers’ Beach',terrain:'Coast',revealed:true});
+  g.encDeck=[];
+  const p=pending(herald,severity),out=E.resolve(g,p,{},env);
+  assert.equal(out.error,undefined);
+  const expected=ordinary?['E104',...Array(size-1).fill(ordinary)]:printed;
+  assert.deepEqual(out.game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),expected);
+  assert.equal(out.game.gold,g.gold);
+  assert.deepEqual(out.game.encDiscard,[]);
+  assert.deepEqual(out.game.tiles['1,0'].enemies,[]);
+  for(const enemy of out.game.tiles['0,0'].enemies)assert.equal(enemy.encounterToken,out.game.activeEncounter320.token);
+  assert.deepEqual(E.beastRewardOffers(out.game,'Aldric'),[]);
+ }
+ assert.equal(terrain.eligibleEncounterIndex([herald],{terrain:'Sea',traits:['Storm']}),0);
+ assert.equal(terrain.eligibleEncounterIndex([herald],{terrain:'Coast'}),0);
+ assert.equal(terrain.eligibleEncounterIndex([herald],{terrain:'Dock',traits:['Storm Coast']}),-1);
+});
+
+test('EN085 holds its physical card for the owner’s choice after every confirmed defeat',()=>{
+ const W=require('../public/enemy-world-v1074.js'),herald={...card('EN085'),uid:'physical-tempest-herald'};
+ const game=fixture(herald);game.lootDeck=['LT179','LT055','LT001'];
+ Object.assign(game.tiles['0,0'],{id:'L173',name:'Wreckers’ Beach',terrain:'Coast',revealed:true});
+ const out=E.resolve(game,pending(herald,3),{},env);
+ assert.equal(out.error,undefined);
+ const g=out.game,rows=g.tiles['0,0'].enemies;
+ W.damageEnemy(g,rows[0],80,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,damageType:'Physical'});
+ assert.deepEqual(E.settleBeastRewards(g),[]);
+ assert.deepEqual(E.beastRewardOffers(g,'Aldric'),[]);
+ const escaped=structuredClone(g);
+ escaped.tiles['0,0'].enemies.pop();
+ E.settleBeastRewards(escaped);
+ assert.equal(escaped.gold,game.gold);
+ assert.deepEqual(E.beastRewardOffers(escaped,'Aldric'),[]);
+ assert.deepEqual(escaped.encDiscard,[herald]);
+ W.damageEnemy(g,rows[1],80,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,damageType:'Physical'});
+ E.settleBeastRewards(g);
+ const [offer]=E.beastRewardOffers(g,'Aldric');
+ assert.deepEqual({...offer,id:null},{id:null,name:'Tempest Herald',gold:45,loot:true});
+ assert.deepEqual(E.beastRewardOffers(g,'Rowan'),[]);
+ assert.equal(g.gold,game.gold);
+ assert.deepEqual(g.encDiscard,[]);
+ const claim={receipt:offer.id,choice:'loot'};
+ assert.ok(E.claimBeastReward(g,'Rowan',claim).error);
+ const gold=structuredClone(g);gold.lootDeck=['LT179','LT055'];
+ assert.equal(E.beastRewardOffers(gold,'Aldric')[0].loot,false);
+ assert.ok(E.claimBeastReward(gold,'Aldric',claim).error);
+ assert.equal(E.claimBeastReward(gold,'Aldric',{...claim,choice:'gold'}).beastReward.gold,45);
+ assert.equal(gold.gold,game.gold+45);
+ assert.deepEqual(gold.encDiscard,[herald]);
+ assert.deepEqual(E.claimBeastReward(g,'Aldric',claim,{random:()=>0}).beastReward.lootIds,['LT001']);
+ assert.deepEqual(g.lootDeck,['LT179','LT055']);
+ assert.equal(g.inventory.Aldric[0].qty,3);
+ assert.deepEqual(g.encDiscard,[herald]);
+ assert.ok(E.claimBeastReward(g,'Aldric',{...claim,choice:'gold'}).error);
+});

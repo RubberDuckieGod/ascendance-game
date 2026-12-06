@@ -5026,6 +5026,7 @@ function supplyRouteSeverityLabel1061(reduction){
 function startEncounter(source,origin=null){
  if(window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
  const ctx=origin||activePos(),location=g.tiles[key(ctx.x,ctx.y)],merchant=window.ascMerchantTerrainRules33627;
+ if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,location))return false;
  let index=merchant?merchant.eligibleEncounterIndex(g.encDeck,location):g.encDeck.length?0:-1;
  if(index<0){
   const eligible=merchant?merchant.eligibleEncounterIndex(g.encDiscard,location)>=0:g.encDiscard.length>0;
@@ -7107,7 +7108,7 @@ function encounterCompletion320(){
  const owned=window.ascEncounterEffects1070?.hazardCombatOwns(g,a.token);
  if(owned&&mpMode==='remote'&&mpRoom)return;
  if(owned)window.ascEncounterEffectsRuntime1070?.settleSolo();
- else if(!String(a.token).startsWith('ENC1070-')||!window.ascEncounterEffects1070?.beastEncounter(a.id))encAward320(a);
+ else if(!String(a.token).startsWith('ENC1070-')||!window.ascEncounterEffects1070?.managesCombatReward(a.id))encAward320(a);
  log(`ENCOUNTER COMPLETE: ${a.name}.`);g.activeEncounter320=null;render();
 }
 const _q001AfterEnemyDefeat320=q001AfterEnemyDefeat;q001AfterEnemyDefeat=function(){_q001AfterEnemyDefeat320();encounterCompletion320()};

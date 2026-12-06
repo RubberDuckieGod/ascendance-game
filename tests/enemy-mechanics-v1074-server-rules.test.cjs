@@ -22055,3 +22055,116 @@ for(const difficult of [false,true])test(`EQ028 Master’s Craft authentic Swift
  assert.equal(final.tiles['2,0'].visited,true);
  assert.equal(final.healingEntries33627?.Aldric,undefined);
 });
+
+for(const [severity,roster,choice] of [
+ [2,['E104'],'gold'],[4,['E104','E088'],'loot'],[6,['E104','E090'],null],[7,['E104','E092'],null],
+])test(`EN085 authentic Severity ${severity} preserves its printed roster${choice?' and '+choice+' choice':''}`,async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
+ const card={...D.catalog({campaign:{currentQuest:'Q050'}}).find(row=>row.id==='EN085'),uid:'physical-tempest-herald',fixedSeverity:severity};
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q050',activeEvent:'WE017',questStatus:{Q050:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L173',name:'Wreckers’ Beach',terrain:'Coast',traits:['Coast'],revealed:true,enemies:[]});
+  Object.assign(g.tiles['1,0'],{id:'L172',name:'Smuggler’s Cut',terrain:'Coast',revealed:true});
+  g.encDeck=[card];g.encDiscard=[];g.gold=70;
+  g.lootDeck=choice==='loot'?['LT179','LT055','LT001']:['LT179','LT055'];
+ }});
+ const file=path.join(dir,name+'.json'),read=async(client=b)=>(await client.canonical()).data.game;
+ const disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const initial=await read(),draw={id:'en085-draw',source:'Travel',origin:{x:0,y:0,hero:'Lyra'}};
+ if(severity===2){
+  const misplaced=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{...draw,id:'wrong-draw-origin',origin:{x:1,y:0,hero:'Lyra'}});
+  assert.equal(misplaced.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(misplaced.data.reason,/Enter the revealed Storm or Coast Location/);
+  assert.deepEqual(await read(),initial);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',draw)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),initial);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const drawn=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',draw);
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ const pending=drawn.data.result.pending;
+ assert.equal(pending.card.uid,card.uid);assert.equal(pending.severity,severity);
+ const settle={id:'en085-setup',encounterSerial33621:pending.encounterSerial33621};
+ assert.equal((await b.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...settle,id:'stale',encounterSerial33621:999})).type,'EXPLORATION_COMMAND_REJECTED');
+ const preSetup=await read();
+ if(severity===4){
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),preSetup);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const settled=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).data.duplicate,true);
+ const setup=await read(),group=setup.tiles['0,0'].enemies,receipt=Object.values(setup[E.beastRewardKey])[0];
+ for(const g of [setup,disk()]){
+  assert.deepEqual(g.tiles['0,0'].enemies.map(enemy=>W.enemyId(enemy)),roster);
+  assert.deepEqual(g.tiles['1,0'].enemies,[]);
+  assert.equal(g.gold,initial.gold);
+  assert.deepEqual([g.actions,g.lyra.actions],[initial.actions,initial.lyra.actions]);
+  assert.deepEqual(g.encDeck,[]);assert.deepEqual(g.encDiscard,[]);
+  assert.equal(g[E.beastRewardKey][receipt.id].card.uid,card.uid);
+ }
+ const cmd={id:'en085-reward',receipt:receipt.id,choice:choice||'gold'};
+ assert.equal((await a.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',cmd)).type,'MECHANICS_COMMAND_REJECTED');
+ if(!choice)return;
+ for(const [index,enemy] of group.entries()){
+  const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const packet=damagePacket(await read(a),60,{attackerKind:'hero',weaponAttack:true},enemy.roomEnemyId3301);
+  const done=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+  assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
+  if(index<group.length-1)assert.deepEqual(E.beastRewardOffers(await read(),'Lyra'),[]);
+ }
+ const ready=await read();
+ assert.equal(ready.lyra.actions,initial.lyra.actions-roster.length);
+ assert.deepEqual(E.beastRewardOffers(ready,'Lyra'),[{id:receipt.id,name:'Tempest Herald',gold:45,loot:choice==='loot'}]);
+ assert.equal((await b.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',cmd)).type,'MECHANICS_COMMAND_REJECTED');
+ if(choice==='gold')assert.equal((await a.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',{...cmd,id:'missing-loot',choice:'loot'})).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await a.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',cmd);
+  assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(await read(),ready);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const granted=await a.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',cmd);
+ assert.equal(granted.type,'MECHANICS_COMMAND_ACK',granted.data.reason);
+ assert.deepEqual(granted.data.result.beastReward,{id:receipt.id,hero:'Lyra',cardId:'EN085',name:'Tempest Herald',
+  choice,gold:choice==='gold'?45:0,lootIds:choice==='loot'?['LT001']:[]});
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ADVENTURE_RESUME');
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',cmd)).data.duplicate,true);
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',{...cmd,id:'second-claim'})).type,'MECHANICS_COMMAND_REJECTED');
+ for(const g of [await read(resumed),await read(),disk()]){
+  assert.equal(g.gold,initial.gold+(choice==='gold'?45:0));
+  assert.deepEqual(g.lootDeck,choice==='loot'?initial.lootDeck.filter(id=>id!=='LT001'):initial.lootDeck);
+  assert.deepEqual(g.inventory.Lyra,choice==='loot'?[{kind:'loot',id:'LT001',key:'loot:LT001',qty:1}]:[]);
+  assert.deepEqual(g.partyQuestItems,initial.partyQuestItems);
+  assert.deepEqual(g.encDiscard.map(row=>row.uid),[card.uid]);
+  assert.deepEqual(g.tiles['0,0'].enemies,[]);
+ }
+});
+
+for(const finale of [false,true])test(`EN085 unauthorised ${finale?'WE020 finale':'Dock terrain'} preserves its available card`,async()=>{
+ const D=require('../public/encounter-deck-rules-33624.js');
+ const card={...D.catalog({campaign:{currentQuest:'Q050'}}).find(row=>row.id==='EN085'),uid:'rejected-tempest-herald'};
+ const {a,b}=await room('E001',{setup(g){
+  const quest=finale?'Q060':'Q050',event=finale?'WE020':'WE017';
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+  Object.assign(g.tiles['0,0'],finale?{id:'L198',name:'Leviathan Heart',terrain:'Abyssal',traits:['Storm']}:
+   {id:'L162',name:'Stormgate Docks',terrain:'Dock',traits:['Storm Coast']},{enemies:[]});
+  g.encDeck=[card];g.encDiscard=[];
+ }});
+ const initial=(await b.canonical()).data.game;
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(draw.data.reason,finale?/finale Location has no random Travel Encounter/:/No eligible Travel Encounter/);
+ assert.deepEqual((await b.canonical()).data.game,initial);
+});
