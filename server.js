@@ -8121,6 +8121,14 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const recoveryChoice=cmd.searchRecoveryChoice1061;
  if(recoverySearch&&!searchRecovery1061.choices(g,hero,searchId).includes(recoveryChoice))
   return {error:'Choose an available benefit for the searching Hero.'};
+ const rations=recoverySearch&&searchId===searchRecovery1061.rationsId;
+ if(rations){
+  if(!p.discardedRations1061){
+   searchRecovery1061.openRations(g,p);
+   return {changed:true,pending:clone3301(p),discardedRationsOffered1061:true};
+  }
+  if(searchRecovery1061.rationsOutstanding(g,p).length)return {error:'Each participating Hero may choose a share of the rations or decline.'};
+ }
  const grantsShortcut=!cancel&&!manifest&&searchId===searchShortcut1061.cardId;
  if(grantsShortcut&&(p.hero!==hero||p.round!==Number(g.round||1)||!searchShortcut1061.eligible(searchSite)||
     tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&
@@ -8292,8 +8300,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
  }
  if(manifest)locationQuest33627.claimQ002Manifest(g,tile);
- const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>searchRecovery1061.settle(g,hero,searchId,recoveryChoice,
-  {random:()=>crypto.randomInt(0,0x100000000)/0x100000000})):null;
+ const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>rations?
+  searchRecovery1061.shareRations(g,p.tileKey,p.discardedRations1061.answers):
+  searchRecovery1061.settle(g,hero,searchId,recoveryChoice,{random:()=>crypto.randomInt(0,0x100000000)/0x100000000})):null;
  if(recoveryReward?.error)return recoveryReward;
  if(recoveryReward){
   const cabinLoot=searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count));
@@ -11647,6 +11656,22 @@ wss.on('connection',ws=>{
     send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,exploration:explorationPublic3305(r)}});
     broadcastExploration3305(r,rn,{reason:'hazard-owner-choice',by:hero});return;
    }
+   if(op===searchRecovery1061.rationsOp){
+    const actor=String(cmd.searchActor||''),asked=r.explorePending3305[actor];
+    const active=asked?.source==='Weathered Headstone'||t?.turnHero===actor;
+    if(!ws.rejoinToken3321||asked?.hero!==actor||!active||asked.round!==round||
+       !searchRecovery1061.rationsOutstanding(g,asked).includes(hero)){
+     reject('Only a participating Hero may choose their share of the current Discarded Rations.');return;
+    }
+    const before=scoutRoomBaseline1061(r);
+    if(!searchRecovery1061.answerRations(g,asked,hero,cmd[searchRecovery1061.tokenKey],cmd.choice)){
+     reject('Choose whether to recover from the current Discarded Rations.');return;
+    }
+    rememberExploreCommand3305(r,id);bumpExplore3305(r);
+    if(!saveRoomState(rn,r.latestState)){Object.assign(r,before);reject('The Discarded Rations choice could not be saved. Retry the same choice.');return;}
+    send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});
+    broadcastExploration3305(r,rn,{reason:'discarded-rations-answer',by:hero});return;
+   }
    const headstoneSearchResolution=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&pending.source==='Weathered Headstone';
    if(!revealReceipt33627&&!fvEntry1063&&!tomeChoice&&!crossingFollowUp&&!crossingFollowUpOwned&&!headstoneSearchResolution&&t?.turnHero!==hero){reject(t?.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before Exploring, Searching, or resolving a Hero-phase exploration action.");return}
    if(!revealReceipt33627&&!(undertowContinue&&undertow?.actor===hero)&&heroDefeated3300(g,hero)){if(t){t.actions[hero]=0;setHeroActions3300(g,hero,0)}reject('Downed Heroes cannot Explore, Search, or resolve Hero-phase exploration actions.');return}
@@ -11888,7 +11913,7 @@ wss.on('connection',ws=>{
     if(entry&&entry.tileKey===entryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:entryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
    }
    if(result?.changed&&!pendingBefore33010?.free&&r.explorePending3305?.[hero]!==pendingBefore33010){
-    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
+    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!result?.discardedRationsOffered1061&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
     if(op==='EXPLORE_PLACE'&&pendingBefore33010?.kind==='explore')kaelSequence1061.record(gameFromRoom3300(r),hero,'Explore');
    }
    let turnChanged33010=!!result?.entryPendingChanged;

@@ -57,9 +57,9 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', event, searchLimit=2, followUp=null, ambushTarget=false, villageTrail=false, nextSearch=[], lantern=false } = {}) {
-  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, event, searchLimit, followUp, ambushTarget, villageTrail, nextSearch, lantern }) => {
-    init(quest, online ? ['Garruk', 'Rowan'] : ['Garruk']);
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', event, searchLimit=2, followUp=null, ambushTarget=false, villageTrail=false, nextSearch=[], lantern=false, party } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, event, searchLimit, followUp, ambushTarget, villageTrail, nextSearch, lantern, party }) => {
+    init(quest, party??(online?['Garruk','Rowan']:['Garruk']));
     if (event) g.campaign.activeEvent = event;
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
@@ -115,7 +115,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward, location, fixed, actions, quest, event, searchLimit, followUp, ambushTarget, villageTrail, nextSearch, lantern });
+  }, { search, encounter, online, reward, location, fixed, actions, quest, event, searchLimit, followUp, ambushTarget, villageTrail, nextSearch, lantern, party });
 }
 
 async function join(page, hero) {
@@ -1669,5 +1669,150 @@ for(const scenario of [
    await info.attach('search-recovery-native-receipt',{contentType:'application/json',
     body:JSON.stringify({scenario,online,before,after:await owner.evaluate(view),dialogs,receipts,persisted:!!peer||!!scenario.rejoin})});
   }finally{await ownerContext.close();if(peerContext)await peerContext.close()}
+ });
+}
+
+for(const scenario of [
+ {location:'L017',hand:4,health:1},
+ {location:'L000',hand:5,health:0},
+ {location:'L017',hand:4,health:0,noDraw:true},
+])for(const online of [false,true]){
+ signalTest('SD024 actual paid Search '+scenario.location+' from '+scenario.hand+' cards'+(scenario.noDraw?' with no draw stock':'')+
+  ' in '+(online?'two clients':'solo'),async({page,browser,server},info)=>{
+  const errors=[],dialogs=[];
+  await open(page,server.url,errors);
+  page.on('dialog',dialog=>dialogs.push(dialog.message()));
+  const initial=await seed(page,{search:'SD024',location:scenario.location,actions:2,searchLimit:1,online});
+  const staged=await page.evaluate(({hand,noDraw})=>{
+   const hero=runtimeHeroState('Garruk'),cards=[...hero.hand,...hero.deck,...hero.discard];
+   if(cards.length<=hand)throw Error('Garruk needs one available physical card before the prepared exhaustion case.');
+   hero.hand=cards.slice(0,hand);hero.deck=noDraw?[]:cards.slice(hand);hero.discard=[];
+   render();
+   return structuredClone(hero);
+  },scenario);
+  initial.game.heroRuntimeStates.Garruk=staged;
+  const peer=online?await browser.newPage():null;
+  const file=path.join(server.dir,room+'.json');
+  const snapshot=(game=g)=>{
+   const visible=hero=>{
+    const unit=game.heroRuntimeStates[hero],ids=cards=>cards.map(card=>card.uid||card.id);
+    return {hp:unit.hp,hand:ids(unit.hand),deck:ids(unit.deck),discard:ids(unit.discard)};
+   };
+   return {garruk:visible('Garruk'),rowan:game.partyHeroes.includes('Rowan')?visible('Rowan'):null,
+    actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
+    encDeck:game.encDeck.map(card=>card.id),encDiscard:game.encDiscard.map(card=>card.id)};
+  };
+  try{
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(snapshot);
+   expect(before.garruk.hand).toHaveLength(scenario.hand);
+   expect(before.actions).toBe(2);
+   await drawSearch(page,'SD024','Forgotten Memorial');
+   await expect.poll(()=>page.evaluate(snapshot)).toEqual({...before,actions:1});
+   const expected=structuredClone(before);
+   expected.actions=1;expected.searches=1;
+   if(!scenario.noDraw)expected.garruk.hand.push(expected.garruk.deck.shift());
+   expected.garruk.hp+=scenario.health;
+   await page.locator('#resolveSearch').click();
+   await page.waitForFunction(()=>!pSearch&&!pEnc);
+   await expect.poll(()=>page.evaluate(snapshot)).toEqual(expected);
+   if(peer){
+    const saved=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(snapshot,saved.game)).toEqual(expected);
+    expect((await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   }
+   expect(dialogs).toEqual([]);expect(errors).toEqual([]);
+   await info.attach('forgotten-memorial-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({scenario,online,before,after:await page.evaluate(snapshot)})});
+  }finally{if(peer)await peer.close()}
+ });
+}
+
+for(const garrukAccepts of [false,true])for(const online of [false,true]){
+ signalTest('SD015 actual paid Search Garruk '+(garrukAccepts?'opts in':'declines')+' and Rowan '+
+  (garrukAccepts?'declines':'opts in')+' in '+(online?'three clients':'solo'),
+ async({browser,server},info)=>{
+  const party=['Garruk','Rowan','Elara'],errors=[],prompts=[];
+  const contexts=await Promise.all(Array.from({length:online?3:1},()=>browser.newContext()));
+  const [owner,originalPeer,outsider]=await Promise.all(contexts.map(context=>context.newPage()));
+  let peer=originalPeer;
+  const file=path.join(server.dir,room+'.json');
+  const state=(game=g)=>({hp:game.partyHeroes.map(hero=>game.heroRuntimeStates[hero].hp),
+   actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
+   heroCards:game.partyHeroes.map(hero=>game.heroRuntimeStates[hero].hand.map(card=>card.uid||card.id)),
+   encounterDeck:game.encDeck.map(card=>card.id),encounterDiscard:game.encDiscard.map(card=>card.id)});
+  try{
+   await open(owner,server.url,errors);
+   if(!online){
+    owner.removeAllListeners('dialog');
+    owner.on('dialog',dialog=>{
+     const text=dialog.message();
+     if(dialog.type()==='alert')errors.push(text);
+     if(!text.startsWith('Discarded Rations:'))return dialog.dismiss();
+     prompts.push(text);
+     return text.includes(garrukAccepts?'Garruk':'Rowan')?dialog.accept():dialog.dismiss();
+    });
+   }
+   const initial=await seed(owner,{search:'SD015',location:'L006',actions:2,searchLimit:1,online,party});
+   const fixtures=await owner.evaluate(()=>{
+    const tile=structuredClone(LOCS.find(loc=>loc.id==='L003'));
+    Object.assign(tile,{revealed:true,visited:true,revealResolved:true,enemies:[]});
+    g.tiles['1,0']=tile;
+    for(const hero of g.partyHeroes){
+     const unit=runtimeHeroState(hero);
+     Object.assign(unit,{x:hero==='Elara'?1:0,y:0,hp:heroMaxHp(hero)-2});
+    }
+    render();return structuredClone({heroes:g.heroRuntimeStates,tile});
+   });
+   initial.game.heroRuntimeStates=fixtures.heroes;initial.game.tiles['1,0']=fixtures.tile;
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await open(outsider,server.url,errors);
+    await join(owner,'Garruk');await join(peer,'Rowan');await join(outsider,'Elara');
+   }
+   const before=await owner.evaluate(state);
+   const during={...before,actions:1},after=structuredClone({...during,searches:1});
+   after.hp[garrukAccepts?0:1]++;
+   await drawSearch(owner,'SD015','Discarded Rations');
+   await expect.poll(()=>owner.evaluate(state)).toEqual(during);
+   await owner.locator('#resolveSearch').click();
+   if(peer){
+    const ownerOffer=owner.locator('#ownerRationsOffer1061');
+    await expect(ownerOffer).toContainText('Waiting for Rowan');
+    await expect(outsider.locator('#partyRationsOffer1061')).toBeHidden();
+    await ownerOffer.getByRole('button',{name:garrukAccepts?'Recover 1 Health':'Decline Rations'}).click();
+    await expect(ownerOffer.getByRole('button',{name:'Recover 1 Health'})).toHaveCount(0);
+    expect(await owner.evaluate(state)).toEqual(during);
+    const savedBeforeReply=(await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk;
+    expect(savedBeforeReply.discardedRations1061).toEqual({recipients:['Garruk','Rowan'],
+     answers:{Garruk:garrukAccepts?'recover':'decline'}});
+    await peer.close();peer=await contexts[1].newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+    const peerOffer=peer.locator('#partyRationsOffer1061');
+    await expect(peerOffer).toContainText('Discarded Rations');
+    await peerOffer.getByRole('button',{name:garrukAccepts?'Decline Rations':'Recover 1 Health'}).click();
+    await expect(ownerOffer).toContainText('All participating Heroes have chosen.');
+    expect(await owner.evaluate(state)).toEqual(during);
+    await owner.locator('#resolveSearch').click();
+   }
+   await owner.waitForFunction(()=>!pSearch&&!pEnc);
+   await expect.poll(()=>owner.evaluate(state)).toEqual(after);
+   if(peer){
+    const saved=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    for(const client of [peer,outsider]){
+     expect(await client.evaluate(state,(await canonical(client)).game)).toEqual(after);
+     await expect(client.locator('#partyRationsOffer1061')).toBeHidden();
+    }
+    expect(await peer.evaluate(state,saved.game)).toEqual(after);
+    expect(saved.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   }else{
+    expect(prompts).toEqual([expect.stringContaining('Garruk'),expect.stringContaining('Rowan')]);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('discarded-rations-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,garrukAccepts,before,after:await owner.evaluate(state),prompts,outsider:'Elara'})});
+  }finally{await Promise.all(contexts.map(context=>context.close()))}
  });
 }
