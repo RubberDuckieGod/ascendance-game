@@ -36,8 +36,10 @@ function seedLyra({ cardId, prevented, distant = false, openingHand = false, thi
   g.lyraDeck = [{ ...source[1], uid: 'draw-a' }, { ...source[2], uid: 'draw-b' }, { ...source[3], uid: 'left-in-deck' }];
   g.lyraDiscard = [];
   if (openingHand) {
-    g.lyraHand.push(...source.slice(4, 7).map((card, index) => ({ ...card, uid: `opening-${index}` })));
-    g.lyraDeck.unshift(...source.slice(7, 9).map((card, index) => ({ ...card, uid: `turn-draw-${index}` })));
+    // Keep the room's opening draws from offering unrelated Reactions during this Attack.
+    const fillers = source.slice(4).filter(card => card.speed !== 'Reaction');
+    g.lyraHand.push(...fillers.slice(0, 3).map((card, index) => ({ ...card, uid: `opening-${index}` })));
+    g.lyraDeck.unshift(...fillers.slice(3, 5).map((card, index) => ({ ...card, uid: `turn-draw-${index}` })));
   }
   g.equipped.Lyra = { Weapon: null, Armor: null, Shield: null, Offhand: null, Accessory: [] };
   if(channel){
@@ -198,23 +200,31 @@ for (const scenario of [
   test.setTimeout(120000);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   const [worker, owner] = await Promise.all(contexts.map(context => context.newPage()));
-  const offers = [], strikes = [], submissions = [], results = [], recoveries = [], errors = [];
+  const offers = [], strikes = [], submissions = [], results = [], recoveries = [], errors = [], wire = [];
+  const record = (direction, recipient, { type, data }) => {
+    if (!/^(ENEMY_CHOICE_|ROUND_RESOLVE)/.test(type)) return;
+    wire.push({ direction, recipient, type, id: data?.id, stage: data?.lyraStage, option: data?.optionId,
+      reason: data?.reason, error: data?.error, round: data?.round ?? data?.state?.game?.round,
+      phase: data?.turn?.phase ?? data?.state?.game?.phase });
+  };
   const room = `LYRA-${randomUUID()}`;
   try {
     for (const [page, recipient] of [[worker, 'Aldric'], [owner, 'Lyra']]) {
       page.on('websocket', socket => {
         socket.on('framereceived', ({ payload }) => {
           const message = JSON.parse(String(payload));
+          record('received', recipient, message);
           if (message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.lyraStage) offers.push({ recipient, ...message.data });
           if (message.type === 'ENEMY_CHOICE_RESULT1074' && message.data.strike) strikes.push({ recipient, ...message.data.strike, dragonfire: message.data.dragonfire,
             ...(message.data.channelAttack1061?{channel:message.data.channelAttack1061}:{}) });
           if(message.type==='ROUND_RESOLVE_REJECTED')errors.push(message.data.reason);
           if(message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.recovery)recoveries.push(message.data.recovery);
         });
-        if(scenario.thickHide||scenario.lateHeal)socket.on('framesent', ({ payload }) => {
+        socket.on('framesent', ({ payload }) => {
           const message=JSON.parse(String(payload));
-          if(message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data.lyraStage==='settle-counter')submissions.push(message.data.strike);
-          if(message.type==='ROUND_RESOLVE_RESULT')results.push(message.data.state.game);
+          record('sent', recipient, message);
+          if((scenario.thickHide||scenario.lateHeal)&&message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data.lyraStage==='settle-counter')submissions.push(message.data.strike);
+          if(scenario.lateHeal&&message.type==='ROUND_RESOLVE_RESULT')results.push(message.data.state.game);
         });
       });
     }
@@ -369,6 +379,9 @@ for (const scenario of [
       }
     } else expect(strikes).toEqual([]);
     await info.attach('room-reaction', { body: JSON.stringify({ offers, strikes, submissions, committed }), contentType: 'application/json' });
+  } catch (error) {
+    await info.attach('room-reaction-wire', { body: JSON.stringify(wire.slice(-50)), contentType: 'application/json' });
+    throw error;
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }
