@@ -5231,6 +5231,10 @@ function searchStartEncounter(state,c,mod=0,after=null){
   window.ascPartyResourceExtras1058?.unnaturalSilence(g);
   render();
  }
+ if(c.id==='SD068'&&pEnc?.card&&!(mpMode==='remote'&&mpRoom)){
+  window.ascPartyResourceExtras1058?.scatteredBones(g,pEnc.card,{actor:state.hero});
+  render();
+ }
  if(c.id==='SD075'&&pEnc?.card&&!(mpMode==='remote'&&mpRoom))window.ascSearchPreparedAmbush1061?.begin(g);
 }
 const _resolveEnc319=resolveEnc;resolveEnc=function(){let after=g.searchEncounterAfter;g.searchEncounterAfter=null;_resolveEnc319();if(after){if(after.gold){g.gold+=after.gold;log(`SEARCH FOLLOW-UP: +${after.gold} Gold.`)}if(after.loot)for(let i=0;i<after.loot;i++)drawLootForHero(after.hero||controlledHero(),{tags:['Exploration']});render()}}
@@ -5276,7 +5280,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD067':trigger={mod:0};break;case'SD064':trigger={mod:0};break;case'SD065':trigger={mod:0,goblinGold:10};break;case'SD066':trigger={mod:-1};break;
- case'SD068':trigger={mod:0,beastGuard:true};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;
+ case'SD068':trigger={mod:0};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;
  case'SD073':trigger={mod:0};log('Beast Territory: if the drawn Encounter is not Beast, use the Encounter deck controls to bottom it and draw again.');break;case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};break;
  case'SD077':if(g.gold>=15&&confirm('Traveling Tinker: pay 15 Gold to draw 2 Loot cards?')){g.gold-=15;drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.')}break;
  case'SD078':if(confirm('Frightened Refugee: OK = escort later for 10 Gold; Cancel = recover 1 Health now.')){g.refugeeEscort=(g.refugeeEscort||0)+1;log('Frightened Refugee: escort objective recorded.')}else searchHeal(h,1,c.name);break;
@@ -11379,7 +11383,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     }finally{resolvingSearchGold1061=false}
    }
    if(window.ascEncounterDeckRules33624?.suppressedSearchTravel(g,searchId)||
-     ['SD060','SD061','SD062','SD063','SD066','SD067','SD071','SD072','SD074','SD075'].includes(searchId)||
+     ['SD060','SD061','SD062','SD063','SD066','SD067','SD068','SD071','SD072','SD074','SD075'].includes(searchId)||
      window.ascSearchTravelGold1061?.handles(searchId))return resolveEncounterSearch1061(searchId);
    if(searchId==='SD048'&&(g.campaign?.currentQuest==='Q039'||heroActionCount(pSearch.hero)===0)){
     const ack=await sendCommand('SEARCH_RESOLVE',{},true);

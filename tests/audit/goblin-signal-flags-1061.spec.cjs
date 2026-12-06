@@ -497,6 +497,8 @@ function suppressedSearchState(game = g) {
     lantern:(game.inventory?.Garruk||[]).filter(row=>row.id==='LT137').reduce((total,row)=>total+row.qty,0),
     lanternAmbush:game.lanternAmbush1061??null,
     enemies:game.tiles['0,0'].enemies,
+    guarded:game.partyHeroes.filter(hero=>(game.heroRuntimeStates[hero].conditions||[]).some(condition=>
+      (typeof condition==='string'?condition:condition.name)==='Guarded')),
     preparedAmbush:!!game.preparedAmbush1061,
     hands:Object.fromEntries(game.partyHeroes.map(hero=>{
       const state=game.heroRuntimeStates[hero];
@@ -514,6 +516,7 @@ for(const scenario of [
   { search:'SD064', name:'Predator Signs', encounter:'EN012', fixed:1 },
   { search:'SD066', name:'Broken Barricade', location:'L006' },
   { search:'SD067', name:'Echoing Growl', location:'L012' },
+  { search:'SD068', name:'Scattered Bones', encounter:'EN004', fixed:1 },
   { search:'SD070', name:'Ransacked Wagon', location:'L000', encounter:'EN008', fixed:1 },
   { search:'SD071', name:'Unnatural Silence', fixed:2 },
   { search:'SD072', name:'Goblin War Party', location:'L020', encounter:'EN003' },
@@ -542,7 +545,7 @@ for(const scenario of [
       const before=await page.evaluate(suppressedSearchState);
       expect(before).toMatchObject({quest:'Q010',event:'WE004',gold:100,searches:0,searchLimit:1,site:scenario.location??'L001',
         encDeck:[{id:scenario.encounter??'EN030'}],encDiscard:[],linkedSearches:[],preparedAmbush:false,
-        lantern:Number(!!scenario.lantern),lanternAmbush:null,enemies:[]});
+        lantern:Number(!!scenario.lantern),lanternAmbush:null,enemies:[],guarded:[]});
       expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(1);
       await drawSearch(page,scenario.search,scenario.name);
       await expect.poll(()=>page.evaluate(()=>heroActionCount('Garruk'))).toBe(0);
@@ -564,6 +567,43 @@ for(const scenario of [
       await info.attach('we004-search-receipt',{body:JSON.stringify({before,after:await page.evaluate(suppressedSearchState),encounterCommands}),contentType:'application/json'});
     }finally{if(peer)await peer.close();}
   });
+}
+
+for(const online of [false,true])for(const beast of [false,true]){
+  const encounter=beast?'EN004':'EN030',name=beast?'Wolf Pack':'Quiet Road';
+  signalTest(`SD068 Scattered Bones applies Guarded before ${name} setup only for Beast in ${online?'two clients':'solo'}`,
+    async({page,browser,server},info)=>{
+      const errors=[];
+      await open(page,server.url,errors);
+      const state=await seed(page,{search:'SD068',location:'L001',encounter,fixed:1,actions:1,quest:'Q003',event:'WE001',online});
+      const peer=online?await browser.newPage():null;
+      try{
+        if(peer){
+          fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+          await open(peer,server.url,errors);
+          await join(page,'Garruk');await join(peer,'Rowan');
+          await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+        }
+        const view=(game=g)=>({guarded:game.partyHeroes.filter(hero=>(game.heroRuntimeStates[hero].conditions||[]).some(
+          condition=>(typeof condition==='string'?condition:condition.name)==='Guarded')),
+          enemies:game.tiles['0,0'].enemies.map(unit=>unit.workbookId||unit.enemyId||unit.type),searches:game.tiles['0,0'].searchCount});
+        const expected=beast?(online?['Garruk','Rowan']:['Garruk']):[];
+        const before=await page.evaluate(view);
+        expect(before).toEqual({guarded:[],enemies:[],searches:0});
+        await drawSearch(page,'SD068','Scattered Bones');
+        await page.locator('#resolveSearch').click();
+        await encounterPending(page,encounter,name);
+        const read=async()=>peer?view((await canonical(peer)).game):page.evaluate(view);
+        const beforeSetup={guarded:expected,enemies:[],searches:1};
+        await expect.poll(read).toEqual(beforeSetup);
+        await expect.poll(()=>page.evaluate(view)).toEqual(beforeSetup);
+        expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(0);
+        await page.locator('#resolveEnc').click();
+        await expect.poll(read).toEqual({...beforeSetup,enemies:beast?['E020']:[]});
+        expect(errors).toEqual([]);
+        await info.attach('scattered-bones-receipt',{body:JSON.stringify({before,beforeSetup,after:await read()}),contentType:'application/json'});
+      }finally{if(peer)await peer.close();}
+    });
 }
 
 for(const online of [false,true])for(const fixed of [null,2]){
