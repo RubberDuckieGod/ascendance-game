@@ -5759,11 +5759,13 @@ for(const multi of [false,true])for(const scenario of ['ordinary','concealed','a
  scenario==='concealed'?'Corpse Explosion Area includes a Hidden Enemy at the paid Servant’s site':
  scenario==='armor'?'Corpse Explosion hits the Armor minimum before Protected at the paid site':
  'Corpse Explosion pays one Servant and hits only its Location'}`,async({browser},info)=>{
- const concealed=scenario==='concealed',armorFloor=scenario==='armor';
+ const concealed=scenario==='concealed',armorFloor=scenario==='armor',chooseCopy=scenario==='ordinary';
  const cardId='H014-007';
  const room=await setup(browser,{
-  party:['Mordren','Aldric'],actor:'Mordren',turnActions:{Mordren:3},heroLevels:{Mordren:2},
-  heroes:{Aldric:{key:'-2,0'}},cards:{Mordren:[cardId]},boneServants:['3,0','4,0'],
+  party:['Mordren','Aldric'],actor:'Mordren',turnActions:{Mordren:3},heroLevels:{Mordren:chooseCopy?4:2},
+  heroXp:chooseCopy?{Mordren:900}:undefined,
+  heroes:{Aldric:{key:'-2,0'}},cards:{Mordren:[cardId]},boneServants:chooseCopy?['3,0','3,0','4,0']:['3,0','4,0'],
+  firstServantWounded:chooseCopy,
   tiles:{'3,0':{edges:{W:true,E:true}},'4,0':{name:'Further Servant road',edges:{W:true}}},
   enemies:[
    {id:'E001',key:'3,0',patch:{hp:20,max:20,armor:armorFloor?20:1}},
@@ -5790,9 +5792,9 @@ for(const multi of [false,true])for(const scenario of ['ordinary','concealed','a
  try{
   const card=await actor.evaluate(()=>runtimeHeroState('Mordren').hand[0]);
   expect(card).toMatchObject({id:cardId,cost:2,range:'Within 2 Connections',target:'One Location',category:'Attack',speed:'Action'});
-  const before=await read(actor),[spent,retained]=before.pieces;
+  const before=await read(actor),spent=before.pieces[chooseCopy?1:0],retained=before.pieces.filter(piece=>piece!==spent);
   expect(before).toMatchObject({actions:3,position:{x:0,y:0},hand:[card.uid],discard:[],retired:[],
-   pieces:[{key:'3,0',hp:2},{key:'4,0',hp:2}]});
+   pieces:[...(chooseCopy?[{key:'3,0',hp:1}]:[]),{key:'3,0',hp:2},{key:'4,0',hp:2}]});
   expect(before.enemies['3,0'].map(enemy=>enemy.concealed)).toEqual([false,concealed]);
   await expect(cardButton).toBeEnabled();
   await cardButton.click();
@@ -5807,10 +5809,22 @@ for(const multi of [false,true])for(const scenario of ['ordinary','concealed','a
   expect(base).toBe(2);
   const targets=positioned.enemies['3,0'].map(enemy=>({...enemy,
    hp:enemy.hp-(Math.max(1,base+3-enemy.armor)-Number(enemy.protected)),protected:false}));
-  const after={...positioned,actions:0,hand:[],discard:[card.uid],retired:[spent.id],pieces:[retained],
+  const after={...positioned,actions:0,hand:[],discard:[card.uid],retired:[spent.id],pieces:retained,
    enemies:{...positioned.enemies,'3,0':targets}};
   await expect(cardButton).toBeEnabled();
   await cardButton.click();
+  if(chooseCopy){
+   const picker=actor.getByRole('dialog',{name:'Corpse Explosion: choose a Bone Servant'});
+   const wounded=picker.getByRole('button').filter({hasText:'1 / 2 Health'});
+   const fullHealth=picker.getByRole('button').filter({hasText:'2 / 2 Health'});
+   await expect(wounded).toBeVisible();
+   await expect(fullHealth).toHaveCount(1);
+   await expect(picker.getByRole('button',{name:'Further Servant road',exact:true})).toHaveCount(0);
+   await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+   for(const page of room.pages)expect(await read(page)).toEqual(positioned);
+   await cardButton.click();
+   await fullHealth.click();
+  }
   await expect(cardButton).toHaveCount(0);
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
 
@@ -5832,10 +5846,10 @@ for(const multi of [false,true])for(const scenario of ['ordinary','concealed','a
    ]);
    const canonicalGame=await canonical(peer),body=canonicalGame.heroRuntimeStates.Mordren;
    expect(body).toMatchObject({actions:0,hand:[],discard:[{id:cardId,uid:card.uid}]});
-   expect(canonicalGame.asc329.bone).toEqual({'4,0':1});
+   expect(canonicalGame.asc329.bone).toEqual(chooseCopy?{'3,0':1,'4,0':1}:{'4,0':1});
    expect(canonicalGame.boneRetired1071).toContain(spent.id);
    const onDisk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
-   expect(onDisk.asc329.bone).toEqual({'4,0':1});
+   expect(onDisk.asc329.bone).toEqual(chooseCopy?{'3,0':1,'4,0':1}:{'4,0':1});
    expect(onDisk.tiles['3,0'].enemies.map(enemy=>enemy.hp)).toEqual(targets.map(enemy=>enemy.hp));
   }
   await reload(room,0);

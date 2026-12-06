@@ -102,16 +102,10 @@ function snapshot(game=g){
   enemies:game.tiles['0,0'].enemies.map(enemy=>({id:enemy.roomEnemyId3301??null,name:enemy.name,hp:enemy.hp,conditions:enemy.conditions||[]}))};
 }
 function watch(page){
- let selection=null;
  const prompts=[],requests=[],responses=[];
  page.on('dialog',dialog=>{
-  if(dialog.type()!=='prompt')return dialog.dismiss();
-  const message=dialog.message();
-  if(!/^(Sacrificial Power|Deathly Touch|Corpse Explosion)/.test(message))return dialog.dismiss();
-  prompts.push(message);
-  const row=selection&&message.split(/\\n|\n/).find(line=>line.includes(selection));
-  const answer=row?.match(/^\s*(\d+)\./)?.[1];
-  return answer?dialog.accept(answer):dialog.dismiss();
+  if(/^(Sacrificial Power|Deathly Touch|Corpse Explosion)/.test(dialog.message()))prompts.push(dialog.message());
+  return dialog.dismiss();
  });
  page.on('websocket',socket=>{
   for(const [direction,record] of [['framesent',requests],['framereceived',responses]])
@@ -125,7 +119,7 @@ function watch(page){
      record.push({type:packet.type,data:packet.data});
    });
  });
- return {prompts,requests,responses,select:value=>{selection=value}};
+ return {prompts,requests,responses};
 }
 async function receipt(wire,type,matches){
  const sent=()=>wire.requests.find(packet=>packet.type===type&&matches(packet.data));
@@ -262,20 +256,21 @@ for(const online of [false,true])test(
   for(const page of pages)await expect.poll(()=>read(page)).toEqual(expected);
   const prepared=await read(owner),receipts=[];
   if(peer)receipts.push(await receipt(wire,'MECHANICS_COMMAND',command=>command.cardUid===powerUid));
-  wire.select(null);
   await corpse.click();
-  await expect.poll(()=>wire.prompts.length).toBe(1);
-  expect(wire.prompts[0]).toContain('choose the first Attack for Sacrificial Power');
-  expect(wire.prompts[0]).toContain('1. First-listed Raider');
-  expect(wire.prompts[0]).toContain('2. Second-listed Archer');
+  const order=owner.getByRole('dialog',{name:'Corpse Explosion: choose the first Attack for Sacrificial Power'});
+  const archer=order.getByRole('button',{name:'Second-listed Archer',exact:true});
+  await expect(order.getByRole('button',{name:'First-listed Raider',exact:true})).toBeVisible();
+  await expect(archer).toBeVisible();
+  await order.getByRole('button',{name:'Cancel',exact:true}).click();
   for(const page of pages)expect(await read(page)).toEqual(prepared);
 
-  wire.select('Second-listed Archer');
   await corpse.click();
+  await archer.click();
   const [first,second]=prepared.enemies,ordinary=withoutBonus,boosted=ordinary+4;
   const settled={...prepared,actions:0,hand:[spare],discard:[powerUid,corpseUid],servants:[],counts:{},retired:[remote.id,local.id],
    power:null,enemies:[{...first,hp:first.hp-ordinary},{...second,hp:second.hp-boosted}]};
   for(const page of pages)await expect.poll(()=>read(page)).toEqual(settled);
+  expect(wire.prompts).toEqual([]);
   if(peer){
    const cast=await receipt(wire,'COMBAT_COMMAND',command=>command.weaponAttack33621?.corpseExplosion1061?.cardUid===corpseUid);
    expect(cast.command.weaponAttack33621.corpseExplosion1061).toMatchObject({cardUid:corpseUid,servantId:local.id,locationKey:'0,0'});

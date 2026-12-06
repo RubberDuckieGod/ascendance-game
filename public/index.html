@@ -5523,14 +5523,15 @@ function extraDealDirect(q,n,label,card){
   q001AfterEnemyDefeat();
  }
 }
-function resolveArcaneMissileSecondary1061(hero,card,primary){
+function resolveArcaneMissileSecondary1061(hero,card,primary,declared){
  const world=window.ascEnemyWorld1074,origin=world?.arcaneMissileOrigin(g,hero);
- if(!origin)return;
+ const selected=declared?.[1];
+ if(!origin||declared&&!selected)return;
  const choices=extraLegalEnemyTargets(hero,card).filter(q=>q.en!==primary&&world.arcaneMissileTarget(g,origin,q.en));
  if(!choices.length)return;
- const answer=prompt('Arcane Missile: choose another Enemy for 1 damage (0 = Decline)\n'+
-  choices.map((q,index)=>`${index+1}. ${q.en.name} — ${q.t.name}`).join('\n'));
- const choice=choices[Number(answer)-1];
+ const choice=selected?choices.find(({en,t})=>en===selected.en&&t===selected.t):
+  choices[Number(prompt('Arcane Missile: choose another Enemy for 1 damage (0 = Decline)\n'+
+   choices.map((q,index)=>`${index+1}. ${q.en.name} — ${q.t.name}`).join('\n')))-1];
  if(!choice)return;
  const damage=window.ascEnemyRuntime1074?.arcaneMissileDamage1061(hero,card,primary,choice.en);
  if(damage==null)return extraDealDirect({...choice,attackerId:hero},1,card.name,card);
@@ -5544,6 +5545,7 @@ function resolveArcaneMissileSecondary1061(hero,card,primary){
 function extraAttackOnce(h,c,q,bonus=0,ignore=0){let before=q.en.hp,dead=runtimeHeroAttackEnemy(h,c,q,bonus,ignore);return {q,damage:Math.max(0,before-q.en.hp),dead}}
 function extraChooseFrom(qs,label,optional=false){if(!qs.length)return null;if(qs.length===1)return qs[0];let raw=prompt(label+'\n'+qs.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n')+(optional?'\n0. Done':''));if(optional&&parseInt(raw,10)===0)return null;return qs[parseInt(raw,10)-1]||null}
 function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extraTileForHero(h), local=livingEnemies(here).map(en=>({en,t:here,dist:0}));let q,rs=[],bonus=0,ignore=0;
+ const missile=c.id==='H004-002'?window.ascTakeHandArcaneMissile?.(h,c):null;
  // Explicit selection before Attack/cost mutations; obey the printed target cap.
  const chooseMany=(options,max)=>{const chosen=[],remaining=[...options];while(remaining.length&&chosen.length<max){let picked;if(remaining.length===1&&chosen.length===0)picked=remaining[0];else{const answer=prompt(c.name+': choose Enemy '+(chosen.length+1)+' of up to '+max+' (0 = Done)\n'+remaining.map((x,i)=>(i+1)+'. '+x.en.name).join('\n'));if(answer===null||answer==='0')break;picked=remaining[Number(answer)-1]}if(!picked)break;chosen.push(picked);remaining.splice(remaining.indexOf(picked),1)}return chosen};
  const cap=String(c.target||'').match(/Up to (\d+) Enemies/i);
@@ -5561,7 +5563,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
   const victims=livingEnemies(loc.t).map(en=>({en,t:loc.t,dist:loc.dist}));
   rs=c.id==='H004-006'?(declared?.targets||chooseMany(victims,3)):victims;
  }
- else {q=chooseExtraEnemy(h,c);if(!q)return false;rs=[q]}
+ else {q=missile?pool.find(({en,t})=>en===missile[0].en&&t===missile[0].t):chooseExtraEnemy(h,c);if(!q)return false;rs=[q]}
  if(!rs.length)return false;
  // Workbook-defined unconditional/conditional Attack modifiers.
  const id=c.id;
@@ -5591,7 +5593,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(['H003-004','H003-006'].includes(id)&&hit.length){here.arcaneUntilRound=here.arcaneUntilRound||0;log(`${c.name}: ${here.name} is Consecrated until the start of ${h}'s next turn.`)}
  if(id==='H003-005'&&hit.length){let who=choosePartyHero(heroesAt(h,false),'Judgment of the Faithful: choose allied Hero to gain Inspired');if(who)addHeroCondition(who,'Inspired');if(extraEnemyTrait(primary.q.en,/undead|cursed/i))drawHeroRuntimeCards(h,1)}
  if(id==='H003-006'&&hit.length){let pool=heroesAt(h,false),chosen=[];for(let i=0;i<2&&pool.length;i++){let raw=prompt(`Beacon of Hope: choose allied Hero ${i+1} to recover 1 Health (0 = Done)\n`+pool.map((x,j)=>`${j+1}. ${heroDisplayName(x)}`).join('\n'));if(raw===null||parseInt(raw,10)===0)break;let z=pool[parseInt(raw,10)-1];if(!z)break;chosen.push(z);pool=pool.filter(x=>x!==z)}for(const z of chosen)healHeroBy(z,1,'Beacon of Hope')}
- if(id==='H004-002')resolveArcaneMissileSecondary1061(h,c,primary.q.en);
+ if(id==='H004-002')resolveArcaneMissileSecondary1061(h,c,primary.q.en,missile);
  if(id==='H004-003'&&hit.length)moveDamagedEnemyPrompt(h,c,hit.map(x=>x.q),extraArcaneHere(h)?2:1);
  if(id==='H004-004'&&hit.length){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));if(extraArcaneHere(h)){let z=extraChooseFrom(others,'Arcane Surge: choose another Enemy for 1 damage',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge',c);moveDamagedEnemyPrompt(h,c,[primary.q],1)}else if(confirm('Arcane Surge: deal 1 damage to another Enemy?')){let z=extraChooseFrom(others,'Choose Enemy',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge',c)}else moveDamagedEnemyPrompt(h,c,[primary.q],1)}
  if(id==='H004-006'&&ascEnemyWorld1074.arcaneLocation(g,ascEnemyWorld1074.key(heroPos(h))))
@@ -9212,14 +9214,14 @@ if(typeof addHeroCondition==='function'){
   'H007-001','H007-002','H007-003','H007-005',
   'H008-001','H008-003','H008-005',
  ]);
- const clickableLocationAttacks=new Set(['H004-006','H005-020','H011-005','H011-007','H011-017','H013-006','H013-008','H014-004','H016-008']);
+ const clickableLocationAttacks=new Set(['H004-006','H005-020','H011-005','H011-007','H011-017','H013-006','H013-008','H014-004','H014-007','H016-008']);
  const locationAttackCaps={'H004-006':3,'H011-007':3,'H013-006':2};
  let pendingHandAttack=null,selectedHandAttack=null;
  window.closeStaleClickableHandChoice=function(){
   if(pendingHandAttack&&!pendingHandAttack.isCurrent())pendingHandAttack.controller.abort();
  };
  function handAttackTargets(h,card){
-  if(clickableExactTargetAttacks.has(card.id))return extraLegalEnemyTargets(h,card)
+  if(card.id==='H004-002'||clickableExactTargetAttacks.has(card.id))return extraLegalEnemyTargets(h,card)
    .map(target=>({...target,key:key(target.x,target.y)}));
   if(h==='Mordren'&&window.ascMechanicsRules33621?.mordrenSpell1061(card.id))
    return window.ascMechanicsRules33621.mordrenSpellTargets1061(g,card.id).map(({enemy,locationKey,distance})=>
@@ -9252,9 +9254,21 @@ if(typeof addHeroCondition==='function'){
  window.ascTakeHandLocationAttack=(hero,card)=>takeHandAttackSelection(hero,card,true);
  window.ascTakeHandExactAttack=(hero,card)=>clickableExactTargetAttacks.has(card.id)?
   takeHandAttackSelection(hero,card)?.[0]:null;
+ window.ascTakeHandArcaneMissile=(hero,card)=>card.id==='H004-002'?takeHandAttackSelection(hero,card):null;
+ function arcaneMissileSecondTargets(hero,options,first){
+  const world=window.ascEnemyWorld1074,origin=world?.arcaneMissileOrigin(g,hero);
+  if(!origin)return [];
+  return options.filter(target=>target.en!==first.en&&world.arcaneMissileTarget(g,origin,target.en));
+ }
  function handAttackLocations(hero,card){
   if(card.id==='H014-004')return [...ascEnemyWorld1074.graveBurstSites1061(g,hero)]
    .map(([k,dist])=>({k,dist,t:g.tiles[k]}));
+  if(card.id==='H014-007'){
+   const sites=locationsWithin(hero,2).filter(({k})=>ascEnemyWorld1074.corpseExplosionSite1061(g,hero,k));
+   const servants=window.ascBattlefieldSupport1071.pieces(g).filter(piece=>piece.hp>0&&g.asc329?.bone?.[piece.locationKey]>0);
+   return sites.flatMap(site=>servants.filter(piece=>piece.locationKey===site.k)
+    .map(piece=>({...site,dist:site.d,piece})));
+  }
   return extraLocationTargets(hero,card,true).filter(({t})=>t.revealed!==false&&!t.unrevealed&&!t.faceDown);
  }
  function areaEnemyTargets(site){
@@ -9263,17 +9277,19 @@ if(typeof addHeroCondition==='function'){
  async function chooseHandAttackTarget(chooser,title,targets,cancelLabel,signal){
   const options=targets.map((target,index)=>({id:`target-${index}`,label:target.en?.name||target.t.name,
    description:target.en?`${target.t.name} · ${target.en.hp} Health · ${effArmor(target.en)} Armor`:
-    `${livingEnemies(target.t).length} living Enemies`}));
+    target.piece?`${target.piece.hp} / ${target.piece.maxHp} Health · ${livingEnemies(target.t).length} living Enemies`:
+     `${livingEnemies(target.t).length} living Enemies`}));
   const choice=await chooser.choose({title,options,cancelLabel,signal});
   return targets[options.findIndex(row=>row.id===choice)];
  }
  async function chooseHandLocationAttack(hero,card,chooser,stillMine,signal){
-  const locations=handAttackLocations(hero,card);
-  if(!locations.length){log(`${card.name}: no legal Location target.`);return false}
+  const locations=handAttackLocations(hero,card),corpse=card.id==='H014-007';
+  if(!locations.length){log(`${card.name}: ${corpse?'no Bone Servant within 2 connections.':'no legal Location target.'}`);return false}
   const site=locations.length===1?locations[0]:await chooseHandAttackTarget(chooser,
-   `${card.name}: choose a Location`,locations,'Cancel',signal);
+   `${card.name}: choose a ${corpse?'Bone Servant':'Location'}`,locations,'Cancel',signal);
   if(!site||!stillMine())return false;
-  const currentSite=()=>handAttackLocations(hero,card).find(location=>location.k===site.k&&location.t===site.t);
+  const currentSite=()=>handAttackLocations(hero,card).find(location=>location.k===site.k&&location.t===site.t&&
+   location.piece?.id===site.piece?.id);
   if(!currentSite())return false;
   const enemies=areaEnemyTargets(site),cap=locationAttackCaps[card.id];
   let picked=null;
@@ -9290,8 +9306,8 @@ if(typeof addHeroCondition==='function'){
     remaining.splice(remaining.indexOf(enemy),1);
    }
    if(!picked.length)return false;
-  }else if(card.id==='H014-004'&&enemies.length>1&&window.ascMechanicsRules33621?.sacrificialPower(g,hero)){
-   const first=await chooseHandAttackTarget(chooser,'Grave Burst: choose the first Attack for Sacrificial Power',enemies,'Cancel',signal);
+  }else if((corpse||card.id==='H014-004')&&enemies.length>1&&window.ascMechanicsRules33621?.sacrificialPower(g,hero)){
+   const first=await chooseHandAttackTarget(chooser,`${card.name}: choose the first Attack for Sacrificial Power`,enemies,'Cancel',signal);
    if(!first)return false;
    picked=[first,...enemies.filter(enemy=>enemy!==first)];
   }
@@ -9305,7 +9321,8 @@ if(typeof addHeroCondition==='function'){
  window.ascPlayTargetedHandAttack=async function(card){
   const twoTargets=clickableTwoTargetAttacks.has(card.id);
   const area=clickableLocationAttacks.has(card.id);
-  if((!area&&!twoTargets&&!clickableSingleTargetAttacks.has(card.id)&&!clickableExactTargetAttacks.has(card.id))||
+  const missile=card.id==='H004-002';
+  if((!area&&!twoTargets&&!missile&&!clickableSingleTargetAttacks.has(card.id)&&!clickableExactTargetAttacks.has(card.id))||
      card.speed!=='Action')return playExtraCard(card);
   const game=g,h=controlledHero();
   if(pendingHandAttack||!handAttackAvailable(h,card))return false;
@@ -9327,16 +9344,19 @@ if(typeof addHeroCondition==='function'){
    const current=handAttackTargets(h,card);
    if(!current.some(target=>sameHandAttackTarget(target,first)))return false;
    const picked=[first];
-   if(twoTargets){
-    const others=current.filter(target=>!sameHandAttackTarget(target,first));
+   if(twoTargets||missile){
+    const others=missile?arcaneMissileSecondTargets(h,current,first):current.filter(target=>!sameHandAttackTarget(target,first));
     if(others.length){
-     const second=await chooseHandAttackTarget(chooser,`${card.name}: choose a second Enemy`,others,'Attack first Enemy only',controller.signal);
+     const second=await chooseHandAttackTarget(chooser,
+      missile?'Arcane Missile: choose a different Enemy for 1 damage':`${card.name}: choose a second Enemy`,
+      others,missile?'Skip secondary damage':'Attack first Enemy only',controller.signal);
      if(second)picked.push(second);
     }
    }
    if(!stillMine())return false;
    const ready=handAttackTargets(h,card),legal=picked.map(pick=>ready.find(target=>sameHandAttackTarget(target,pick)));
    if(legal.some(target=>!target))return false;
+   if(missile&&legal[1]&&!arcaneMissileSecondTargets(h,ready,legal[0]).some(target=>sameHandAttackTarget(target,legal[1])))return false;
    return playAgainstHandTargets(h,card,legal);
   }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
  };
@@ -9442,18 +9462,20 @@ if(typeof addHeroCondition==='function'){
      if(id==='H014-005'){let k=locKey(h);if(!(S().bone[k]>0)){log('Servant Assault: no Bone Servant in Mordren’s Location.');return false}q=chooseEnemy(h,0,c.name);if(!q)return false;q.en.hp=Math.max(0,q.en.hp-2);log(`Servant Assault: ${q.en.name} suffers 2 damage.`);return true}
      if(id==='H014-006'||id==='H014-020'){for(const [k,n] of Object.entries(S().bone)){if(!n)continue;let tt=g.tiles[k],en=livingEnemies(tt)[0];if(en){en.hp=Math.max(0,en.hp-(id==='H014-020'?3:2));log(`${c.name}: Bone Servant deals ${id==='H014-020'?3:2} damage to ${en.name}.`)}}if(id==='H014-020'){while(boneTotal()>0&&confirm('Death Unbound: remove a Bone Servant for draw 1 / recover 1 Health?')){removeBone();if(confirm('OK = draw 1 card. Cancel = recover 1 Health.'))drawCardsForHero(h,1);else healHeroBy(h,1,'Death Unbound')}}return true}
      if(id==='H014-007'){
+       const declared=takeHandAttackSelection(h,c,true);
        const sites=locationsWithin(h,2,true).filter(({k})=>Number(g.asc329?.bone?.[k])>0&&
         ascEnemyWorld1074.corpseExplosionSite1061(g,h,k));
        if(!sites.length){log('Corpse Explosion: no Bone Servant within 2 connections.');return false}
-       let site=sites[0];
-       if(sites.length>1){
+       let site=declared?.site||sites[0];
+       if(!declared&&sites.length>1){
          const selected=prompt('Corpse Explosion: choose a Bone Servant (Cancel keeps the card)\n'+sites.map(({t},i)=>`${i+1}. ${t.name}`).join('\n'));
          site=sites[Number(selected)-1];
        }
        if(!site)return false;
-       const targets=sacrificialAttackOrder(h,c,livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.d})));
+       const targets=declared?(declared.targets||areaEnemyTargets(site)):
+        sacrificialAttackOrder(h,c,livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.d})));
        if(!targets)return false;
-       const servant=window.ascBattlefieldSupport1071.remove(g,site.k);
+       const servant=window.ascBattlefieldSupport1071.remove(g,site.k,declared?.site.piece.id);
        if(!servant)return false;
        const resolve=()=>area(h,c,targets,3);
        if(window.ascEnemyRuntime1074?.withCorpseExplosionArea1061)
