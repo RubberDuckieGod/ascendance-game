@@ -167,10 +167,9 @@ window.resolveLocationReveal=function(tile,x,y,hero){
     addArmorNextTurn(hero,tile,tile.id==='L021'?'Seat of Power':'Blanketing Fog');
     sync();return;
   }
-  if(globalThis.ascPartyResourceSources1058&&['L054','L057','L058','L060','L062','L068','L069','L070','L073','L075','L078','L083','L084','L085','L092'].includes(tile.id)){
+  if(globalThis.ascPartyResourceSources1058&&['L054','L058','L060','L062','L068','L069','L070','L075','L078','L083','L084','L085','L092'].includes(tile.id)){
     const S=globalThis.ascPartyResourceSources1058,id=tile.id,label=tile.name||id;
     tile.revealResolved=true;log('REVEAL EFFECT — '+label+': '+(tile.reveal||''));
-    if(['L057','L073'].includes(id)){if(confirm(label+': Gain 1 Supply? Cancel = recover 1 Health.'))tile.resourceChoice1058='supply';else heal(hero,1,label)}
     if(id==='L060'&&!S.objective(g))addGold(25,label);
     if(id==='L068'){if(confirm(label+': Gain 1 Evidence? Cancel = inspect Encounter.'))tile.resourceChoice1058='evidence';else inspectEncOne(label)}
     if(id==='L069'&&!(tile.enemies||[]).some(e=>Number(e.hp)>0)){if(confirm(label+': Gain 1 Evidence? Cancel = gain 10 Gold.'))tile.resourceChoice1058='evidence';else addGold(10,label)}

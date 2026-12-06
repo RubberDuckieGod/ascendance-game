@@ -14,6 +14,19 @@ async function isolatedServer(){
 }
 function fixture(kind){
  const origin=g.tiles['0,0'];origin.enemies=[];origin.edges={N:true,E:true,S:true,W:true};
+ if(kind.startsWith('supplyRecovery:')){
+  const id=kind.split(':')[1],location=id=>structuredClone(LOCS.find(tile=>tile.id===id));
+  const tile=location(id);
+  if(id==='L073'){
+   for(const [key,district] of [['-1,0','L065'],['-1,-1','L067'],['0,-1','L070']])
+    g.tiles[key]={...location(district),enemies:[],revealed:true,revealResolved:true,visited:true};
+   Object.assign(g.campaign.genericQuest.flags,{urbanEntered:3,firstHunters1058:true});
+  }
+  Object.assign(tile,{enemies:[],searchCount:0,visited:false,revealResolved:false});
+  if(!legal(tile,{x:0,y:0}).length)throw Error(`${tile.name} must have a legal placement from the authored starting tile`);
+  g.pool=[tile];runtimeHeroState('Rowan').hp-=3;
+  return;
+ }
  if(kind==='armorReveal'||kind.startsWith('inspiredReveal:')){
   const id=kind==='armorReveal'?'L088':kind.split(':')[1];
   const tile=structuredClone(LOCS.find(t=>t.id===id));
@@ -227,7 +240,8 @@ async function setup(browser,server,mode,kind){
   for(let i=0;i<count;i++){const c=await browser.newContext();contexts.push(c);const p=await c.newPage();pages.push(p);await open(p,server.url,errors)}
   await pages[0].evaluate(({source,kind,online,code})=>{
    const before=init;init=function(){const r=before.apply(this,arguments);(0,eval)('('+source+')')(kind);render();return r};
-   init('Q003',['Rowan']);lobbySetMultiplayerControls(online?'remote':'local',code,'Rowan');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}
+   const quest=kind==='supplyRecovery:L057'?'Q013':kind==='supplyRecovery:L073'?'Q015':'Q003';
+   init(quest,['Rowan']);lobbySetMultiplayerControls(online?'remote':'local',code,'Rowan');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}
   },{source:fixture.toString(),kind,online,code});
   if(online){
    await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Rowan'));
@@ -348,4 +362,62 @@ for(const mode of ['offline solo','online two clients'])test(`First Reveal: ${mo
   }
   measured.after=after;expect(room.errors).toEqual([]);
  }finally{await info.attach('first-reveal-measurement',{body:JSON.stringify(measured),contentType:'application/json'});await info.attach('isolated-server',{body:server.log(),contentType:'text/plain'});if(room)await room.close();await server.close()}
+});
+
+for(const source of [
+ {id:'L057',title:'Washed Ashore',mode:'offline solo',button:'Recover 1 Health',hp:1,supply:0},
+ {id:'L073',title:'Resupply',mode:'online two clients',button:'Gain 1 Supply',hp:0,supply:1},
+])test(`${source.title}: ${source.mode} resumes the named Reveal reward after restoring play`,async({browser},info)=>{
+ test.setTimeout(75000);
+ const server=await isolatedServer(),native=[];let room;
+ const show=page=>{
+  page.removeAllListeners('dialog');
+  page.on('dialog',async dialog=>{native.push(dialog.message());await dialog.dismiss();});
+  return page.getByRole('dialog',{name:source.title,exact:true});
+ };
+ const state=id=>{
+  const [tileKey,tile]=Object.entries(g.tiles).find(([,candidate])=>candidate.id===id)||[];
+  return {tileKey,hp:runtimeHeroState('Rowan').hp,supply:ascPartyResources1058.balances(g).supply,
+   location:heroPos('Rowan'),actions:heroActionCount('Rowan'),receipt:tile?.firstReveal33627||null};
+ };
+ try{
+  room=await setup(browser,server,source.mode,`supplyRecovery:${source.id}`);
+  let [owner,peer]=room.pages,picker=show(owner);
+  if(peer)show(peer);
+  else await owner.evaluate(()=>{runtimeHeroState('Rowan').actions=2;render();});
+  const before=await owner.evaluate(state,source.id);
+  expect(before.receipt).toBeNull();
+  await owner.locator('#explore').click();
+  await owner.waitForFunction(id=>pLoc?.id===id,source.id);
+  await owner.locator('#placements button').first().click();
+  await expect(picker.getByRole('button',{name:'Gain 1 Supply',exact:true})).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Recover 1 Health',exact:true})).toBeVisible();
+  await owner.keyboard.press('Escape');
+  await expect(picker).toBeVisible();
+  const pending=await owner.evaluate(state,source.id);
+  expect(pending).toMatchObject({hp:before.hp,supply:before.supply,location:before.location,receipt:null});
+  if(peer){
+   await expect(peer.getByRole('dialog',{name:source.title,exact:true})).toHaveCount(0);
+   owner=await rejoin(room,server);
+  }else{
+   const saved=await owner.evaluate(()=>buildSaveFile('Pending Explore Reveal reward'));
+   await owner.reload();await owner.waitForFunction(()=>window.ascLocationQuest33627?.renderBeacon);
+   await owner.evaluate(value=>applyLoadedSave(value),saved);
+  }
+  picker=show(owner);
+  await expect(picker.getByRole('button',{name:source.button,exact:true})).toBeVisible();
+  await picker.getByRole('button',{name:source.button,exact:true}).click();
+  const final={hp:before.hp+source.hp,supply:before.supply+source.supply,location:before.location,
+   actions:before.actions-1,receipt:{location:source.id,hero:'Rowan',round:1}};
+  await expect.poll(()=>owner.evaluate(state,source.id)).toMatchObject(final);
+  await expect(picker).toBeHidden();
+  if(peer){
+   await expect.poll(()=>peer.evaluate(state,source.id)).toMatchObject({hp:final.hp,supply:final.supply,receipt:final.receipt});
+   const saved=await canonical(owner);
+   expect(saved.tiles[pending.tileKey].firstReveal33627).toEqual(final.receipt);
+   expect(saved.heroRuntimeStates.Rowan.hp).toBe(final.hp);
+  }
+  expect(native).toEqual([]);expect(room.errors).toEqual([]);
+  await info.attach('supply-recovery-reveal',{contentType:'application/json',body:JSON.stringify({before,pending,after:await owner.evaluate(state,source.id)})});
+ }finally{if(room)await room.close();await server.close()}
 });
