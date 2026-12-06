@@ -126,7 +126,17 @@ async function run(browser,scenario,mode){
       await declineLocationFeature(recipient,locationFeature);
       await recipient.getByRole('button',{name:'Choose whether to remove Poisoned',exact:true}).click();
      }
-     await dialog(recipient).getByRole('button',{name:'Remove Poisoned',exact:true}).click();
+     const remove=dialog(recipient).getByRole('button',{name:'Remove Poisoned',exact:true});
+     await remove.click().catch(async error=>{
+      const context=await recipient.evaluate(()=>{
+       const outstanding=window.ascHazardEncounterPending1070?.().find(row=>row.card?.id==='EN064');
+       const entry=outstanding?.healingSpring1061?.recipients.find(row=>row.hero===mpRole);
+       return {role:mpRole,hero:controlledHero(),phase:g.phase,round:g.round,connected:mpConnected(),
+        ownerChoice:entry?{done:entry.done,hasOptions:!!entry[ascEncounterEffects1070.healingSpringPrivateKey]?.options?.length}:null,
+        openDialogs:Array.from(document.querySelectorAll('dialog[open]'),node=>node.querySelector('h2')?.textContent||node.id)};
+      });
+      throw Error(`${error.message}\nHealing Spring owner state: ${JSON.stringify(context)}`);
+     });
     }
    }
    const reply=await replying;

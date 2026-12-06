@@ -388,8 +388,11 @@ function install(){
   button.disabled=busy||g.phase!=='Hero Phase';
   button.onclick=async()=>{
    const {token,options}=privateOffer;
-   const current=encounterChoiceCurrent(()=>window.ascHazardEncounterPending1070?.().some(row=>
-    row.encounterSerial33621===pending.encounterSerial33621&&control.privateOffer(row)?.token===token));
+   const room=mpRoom,socket=mpSocket,round=g.round,phase=g.phase,scope=window.ascEnemyWorld1074.scope(g);
+   const current=()=>online()&&mpJoinReady&&mpRoom===room&&mpSocket===socket&&mpRole===recipient&&
+    g?.round===round&&g.phase===phase&&window.ascEnemyWorld1074.scope(g)===scope&&
+    window.ascHazardEncounterPending1070?.().some(row=>row.hero===pending.hero&&row.card?.id===pending.card?.id&&
+     row.encounterSerial33621===pending.encounterSerial33621&&control.privateOffer(row)?.token===token);
    if(busy||!current())return;
    const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
    busy=true;render();
