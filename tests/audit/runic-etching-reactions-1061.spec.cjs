@@ -905,13 +905,15 @@ function immediateAcrobaticArena(paired){
  const held=ids.map(id=>cards.find(card=>card.id===id));
  if(held.some(card=>!card?.uid))throw new Error('Expected Lyra’s physical Reactions.');
  const copyIds=held.map(card=>card.uid);
+ const remaining=cards.filter(card=>!held.includes(card));
+ const deck=[...remaining.filter(card=>card.speed!=='Reaction'),...remaining.filter(card=>card.speed==='Reaction')];
  const location=(id,edges)=>({...structuredClone(LOCS.find(row=>row.id===id)),traits:[],edges,
   revealed:true,visited:true,revealResolved:true,enc:false,enemies:[]});
  const throne=location('L021',{E:true,S:true});
  throne.enemies=[{...encounterEnemy320('E032'),enemyId:'E032',enemyUid1074:'acrobatic-escape-king',hp:17,attack:0,armor:0,conditions:[]}];
  const ruins=location('L005',{N:true});
  Object.assign(g,{tiles:{'0,0':throne,'1,0':location('L001',{W:true}),'0,1':ruins},hero:{x:1,y:0},hp:12,actions:3,conditions:[],heroHand:[],
-  lyraHand:[...held],lyraDeck:cards.filter(card=>!held.includes(card)),lyraDiscard:[],round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',
+  lyraHand:[...held],lyraDeck:deck,lyraDiscard:[],round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',
   adventureStarted32723:true,adventureLog:[]});
  Object.assign(g.lyra,{x:0,y:0,hp:8,actions:3,conditions:[],stealth:false});
  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:true},
