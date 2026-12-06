@@ -1899,3 +1899,48 @@ test('EN046 severity 1 waits to offer Dead Interpose until Aldric chooses damage
  assert.deepEqual(out.game.heroRuntimeStates.Mordren.discard,[interpose]);
  assert.equal(out.game.heroDiscard.length,0);
 });
+
+for(const {id,terrain,flag,marker} of [
+ {id:'EN083',terrain:['Coast','Storm'],flag:'c5BeaconRestored',marker:'Gale'},
+ {id:'EN102',terrain:['Solar','Desert'],flag:'c6DawnBeaconRestored',marker:'Mirage'},
+]){
+ test(id+' uses either printed terrain keyword and skips a mismatched physical draw',()=>{
+  const M=require('../public/merchant-terrain-rules-33627.js');
+  const physical=card(id);
+  assert.equal(M.eligibleEncounterIndex([physical,card('EN001')],{terrain:'Urban'}),1);
+  assert.equal(M.eligibleEncounterIndex([physical],{terrain:'Forest'}),-1);
+  for(const keyword of terrain){
+   assert.equal(M.eligibleEncounterIndex([physical],{terrain:keyword}),0);
+   assert.equal(M.eligibleEncounterIndex([physical],{terrain:'Ruins',traits:[keyword]}),0);
+  }
+ });
+ test(id+' grants authored recipients in each Severity band and clears one marker only after restoration',()=>{
+  const W=require('../public/enemy-world-v1074.js'),physical=card(id);
+  const bands=[
+   {severity:1,choices:{'boon-hero':'Lyra'},statuses:{Lyra:'Guarded'}},
+   {severity:3,choices:{'boon-hero':'Rowan'},statuses:{Rowan:'Inspired'}},
+   {severity:5,choices:{'boon-0':'Lyra','boon-1':'Rowan','boon-status-Lyra':'Inspired','boon-status-Rowan':'Guarded'},statuses:{Lyra:'Inspired',Rowan:'Guarded'}},
+   {severity:7,choices:{'boon-status-Aldric':'Inspired','boon-status-Rowan':'Guarded','boon-status-Lyra':'Inspired'},statuses:{Aldric:'Inspired',Rowan:'Guarded',Lyra:'Inspired'}},
+  ];
+  for(const {severity,choices,statuses} of bands)for(const restored of [false,true]){
+   const g=fixture(physical);
+   g.partyHeroes.push('Lyra');
+   g.lyra={x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[]};
+   g.campaign[flag]=restored;
+   g.tiles['0,0']['c56'+marker]=true;
+   for(const id of ['first-marker','second-marker'])assert.equal(W.apply(g,{type:'piece',id,key:'1,0',kind:marker,sourceId:'source-encounter'}),true);
+   const p=pending(physical,severity),before=structuredClone(g);
+   const out=E.resolve(g,p,restored?{...choices,['marker-'+marker]:'1,0|c56'+marker}:choices,env);
+   assert.ok(out.game,JSON.stringify(out));
+   assert.deepEqual(g,before);
+   for(const h of g.partyHeroes){
+    for(const status of ['Inspired','Guarded'])assert.equal(S.has(S.body(out.game,h),status),statuses[h]===status,h+' '+status);
+   }
+   assert.equal(out.game.tiles['0,0']['c56'+marker],true,'the unselected Location keeps its marker');
+   assert.equal(out.game.tiles['1,0']['c56'+marker],true,'stacked marker remains');
+   assert.deepEqual(out.game.enemyRules1074.pieces.map(row=>row.id),restored?['second-marker']:['first-marker','second-marker']);
+   assert.deepEqual(out.game.encDiscard.map(c=>c.id),[id]);
+   assert.match(E.resolve(out.game,p,choices,env).error,/already resolved/);
+  }
+ });
+}

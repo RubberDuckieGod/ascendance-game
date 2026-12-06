@@ -13927,6 +13927,75 @@ test('SD022 does not grant an Engaged Hidden Hero a voluntary Move',()=>{
  game.tiles['0,0'].enemies=[];
  assert.equal(Footpath.footpathPlan(game,'Lyra','1,0').total,0);
 });
+for(const scenario of [
+ {terrain:'Forest',guarded:false},
+ {terrain:'Ruins',guarded:true},
+ {terrain:'Plains',traits:['Battlefield'],guarded:true,empty:true},
+])test(`SD040 authenticated at ${scenario.traits?.[0]||scenario.terrain} settles the exact Hidden Cover Search`,async t=>{
+ const revealed={id:'SD040',name:'Hidden Cover',uid:'hidden-cover-search-copy',elig:['Forest','Ruins','Battlefield']};
+ const held=['H002-001','H002-003','H002-004','H002-005','H002-006']
+  .map((id,index)=>({id,uid:`hidden-cover-held-hero-copy-${index}`}));
+ const turnDraws=['H002-007','H002-008'].map((id,index)=>({id,uid:`hidden-cover-turn-draw-${index}`}));
+ const top={id:'H002-002',uid:'hidden-cover-top-hero-copy'};
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{terrain:scenario.terrain,traits:scenario.traits||[],enemies:[],searchCount:0,searchLimit:1,revealed:true});
+  g.searchDeck=[revealed];g.partySearchDiscard1058=[];
+  g.lyra.conditions=scenario.guarded?['Guarded']:[];g.conditions=['Guarded'];
+  g.lyraHand=held;g.lyraDeck=scenario.empty?[]:[...turnDraws,top];g.lyraDiscard=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const paid=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD040']});
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.turn.actions.Lyra,0);
+ assert.equal(paid.data.result.pending.card.uid,revealed.uid);
+ const token=paid.data.result.pending.searchRecoveryToken1061;
+ assert.ok(token);
+ const valid={searchRecoveryToken1061:token,searchRecoveryChoice1061:'cover'};
+ const finish=(client,extra={})=>client.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...valid,...extra});
+ assert.equal((await finish(b)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await finish(a,{searchRecoveryToken1061:'stale'})).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await finish(a,{searchRecoveryChoice1061:'draw'})).type,'EXPLORATION_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json'),snapshot=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const reserved=snapshot(),id='hidden-cover-settle';
+ const initialHand=[...held,...(scenario.empty?[]:turnDraws)].map(card=>card.uid);
+ assert.deepEqual(reserved.game.lyraHand.map(card=>card.uid),initialHand);
+ assert.deepEqual(reserved.game.lyraDeck.map(card=>card.uid),scenario.empty?[]:[top.uid]);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await finish(a,{id});
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(snapshot(),reserved);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const accepted=await finish(a,{id});
+ assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+ const effect=scenario.guarded?{drawn:scenario.empty?0:1}:{guarded:true};
+ assert.deepEqual(accepted.data.result.searchRecovery1061,{cardId:'SD040',choice:'cover',...effect});
+ assert.equal((await finish(a,{id})).data.duplicate,true);
+ const state=(await b.canonical()).data.game;
+ assert.equal(state.lyra.actions,0);assert.equal(state.tiles['0,0'].searchCount,1);
+ assert.deepEqual(state.partySearchDiscard1058.map(card=>card.uid),[revealed.uid]);
+ assert.deepEqual(state.searchDeck,[]);
+ assert.deepEqual(state.lyra.conditions,['Guarded']);assert.deepEqual(state.conditions,['Guarded']);
+ assert.deepEqual(state.lyraHand.map(card=>card.uid),[...initialHand,...(effect.drawn?[top.uid]:[])]);
+ assert.deepEqual(state.lyraDeck.map(card=>card.uid),scenario.empty||effect.drawn?[]:[top.uid]);
+ t.diagnostic(JSON.stringify({effect,site:scenario.traits?.[0]||scenario.terrain,paidActions:1,discarded:revealed.uid,
+  wrongOwnerRejected:true,staleTokenRejected:true,rolledBack:true,duplicateSuppressed:true}));
+});
+
+test('SD040 uses the printed eligible characteristics and rejects an ineligible Search Location',()=>{
+ const recovery=require('../public/search-recovery-1061.js');
+ for(const characteristic of ['Forest','Ruins','Battlefield']){
+  assert.equal(recovery.eligible('SD040',{terrain:characteristic,traits:[]}),true);
+  assert.equal(recovery.eligible('SD040',{terrain:'Road',traits:[characteristic]}),true);
+ }
+ const g=fixture('E001');
+ const prior=copy(g);
+ assert.match(recovery.settle(g,'Lyra','SD040','cover',{tileKey:'0,0'}).error,/eligible Search Location/);
+ assert.deepEqual(g,prior);
+});
+
 function safeCampsiteRoomFixture(g){
  Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
  Object.assign(g.tiles['0,0'],{id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Outdoor','Goblin Structure'],

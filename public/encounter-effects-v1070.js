@@ -985,7 +985,18 @@ function resolve(current,p,choices={},env={}){
  const inspect=(deck,count,label)=>log(label+': '+(deck||[]).slice(0,count).map(x=>x.name||x.id||x).join(' / '));
  const patchTiles=()=>Object.entries(g.tiles).filter(([,tile])=>Number(tile.blightPatches33624)>0);
  const removePatch=()=>{const key=choose('blight-patch','Choose a Blight Patch to remove',patchTiles().map(([k,t])=>opt(k,t.name||k)));if(key){const tile=g.tiles[key];blightRules()?.removePatch(tile);if(!tile.blightPatches33624)delete tile.blightPatches33624;log('Removed 1 Blight Patch from '+tile.name+'.')}return !!key};
- const marker=(name,fields)=>{const options=Object.entries(g.tiles).flatMap(([key,tile])=>fields.filter(f=>tile[f]).map(f=>opt(key+'|'+f,(tile.name||key)+' — '+f.replace(/^c56/,''))));const value=choose('marker-'+name,'Choose '+name+' marker to remove',options);if(!value)return false;const [key,f]=value.split('|');delete g.tiles[key][f];log('Removed '+name+' marker from '+g.tiles[key].name+'.');return true};
+ const marker=(name,fields)=>{
+  const options=Object.entries(g.tiles).flatMap(([key,tile])=>fields.filter(field=>tile[field])
+   .map(field=>opt(key+'|'+field,(tile.name||key)+' — '+field.replace(/^c56/,''))));
+  const value=choose('marker-'+name,'Choose '+name+' marker to remove',options);
+  if(!value)return false;
+  const [key,field]=value.split('|');
+  delete g.tiles[key][field];
+  // Reconcile the route flag with its owned pieces before this result is saved.
+  enemyRules()?.state(g);
+  log('Removed '+name+' marker from '+g.tiles[key].name+'.');
+  return true;
+ };
  const penalty=(h,n=1)=>{const b=body(g,h);b.encounterNextActionPenalty1070=Number(b.encounterNextActionPenalty1070||0)+n;log(h+' loses '+n+' Action on their next activation.')};
  const spawn=(enemyId,count=1,targetKey=k,onEntry)=>{
   const tile=g.tiles[targetKey];if(!tile||typeof env.makeEnemy!=='function')throw {error:'Missing authorized Encounter Enemy factory.'};

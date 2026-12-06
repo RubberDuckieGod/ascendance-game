@@ -6217,7 +6217,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
  case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
- case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
+ case'SD038':searchAddCond(h,'Guarded');break;
  case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD047':searchDamage(h,1,c.name,{armorSuppressed:true});break;
@@ -6432,7 +6432,7 @@ async function chooseSearchRecovery1061(state){
   return ui.choose({title,message:`Choose one Condition to remove from ${heroDisplayName(state.hero)}.`,
    options:choices.map(condition=>({id:condition,label:`Remove ${condition}`}))});
  }
- if(rules.sharedRecovery(id)||['SD024','SD039','SD087','SD088','SD100'].includes(id))return choices[0];
+ if(rules.sharedRecovery(id)||['SD024','SD039','SD040','SD087','SD088','SD100'].includes(id))return choices[0];
  if(id==='SD084')return chooseHero(choices);
  if(id==='SD034'){
   if(!choices.includes('cure'))return 'recover';
@@ -6567,6 +6567,10 @@ function describeSearchRecovery1061(state,reward){
  if(reward.choice==='draw'&&!reward.drawn)log(`${name}: no Hero card is available to draw.`);
  if(reward.choice==='decline')log(`${name}: ${actor} declines the benefit.`);
  if(reward.cardId==='SD016')log(reward.removed?`${name}: ${actor} removes ${reward.removed}.`:`${name}: no eligible Condition to remove.`);
+ if(reward.cardId==='SD040'){
+  if(reward.guarded)log(`${name}: ${actor} gains Guarded.`);
+  if(reward.drawn===0)log(`${name}: no Hero card is available to draw.`);
+ }
  if(window.ascSearchRecovery1061.offersRecipientTreatment(reward.cardId)){
   if(reward.removed)log(`${name}: ${heroDisplayName(reward.recipient)} removes ${reward.removed}.`);
   else if(reward.recipient)log(`${name}: ${heroDisplayName(reward.recipient)} recovers ${reward.recovered} Health.`);
@@ -6726,7 +6730,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||armorySearch||c.id==='SD042'||c.id==='SD054'||
-   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD039'].includes(c.id)))
+   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD039','SD040'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
