@@ -265,7 +265,7 @@ function install(){
   if(lastFracture()){
    reward=await chooseHazardOptions(current,signal=>window.ascGameChoice.choose({title:'Fractures',
     message:'Choose the reward for clearing the last Fracture.',
-    options:[{id:'gold',label:'Gain 20 Gold'},{id:'stone',label:'Gain a Stone material'}],signal}));
+    options:R.hazardClearRewardOptions1070(g,token),signal}));
    if(!reward||!current()||!lastFracture())return;
   }
   return hazardAction('CLEAR_ENCOUNTER_HAZARD',{tokenId:token.id,reward},hero);

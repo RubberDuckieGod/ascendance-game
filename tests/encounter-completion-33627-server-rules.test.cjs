@@ -5613,3 +5613,77 @@ test('EN052 hosted WE010 cancels exactly the first valid Fracture per Quest, ato
   }
  }finally{for(const client of clients)client.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+
+test('EN052 hosted last Fracture transfers exactly one available Stone with paid clear, save rollback and replay',{timeout:22000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-fracture-stone-')),port=await freePort(),clients=[];
+ let server;
+ const cases=[['STONE-OBSIDIAN','LT040','LT063'],['STONE-RUNESTONE','LT063','LT040'],['STONE-EMPTY',null,null]];
+ try{
+  for(const [room,stone,other] of cases){
+   const game=fixture();
+   Object.assign(game.campaign,{currentQuest:'Q028',activeEvent:'WE010',questStatus:{Q028:'Active'},c3Instability:2});
+   const card=regionalEncounterCards.catalog(game).find(card=>card.id==='EN052');
+   game.encDeck=[{...card,uid:'one-fractured-causeway',fixedSeverity:1}];game.encDiscard=[];
+   game.tiles={'0,0':{...causewayLocations['0,0'],revealed:true,visited:true,enemies:[]}};
+   game.lootDeck=['LT001',...(stone?[stone,other,stone]:[])];
+   fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  server=await start(dir,port,{confirmListeningChild:true});
+  for(const [room,stone,other] of cases){
+   const file=path.join(dir,room+'.json');
+   const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+   const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+   for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const first=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'draw',source:'Travel',origin:{x:0,y:0}});
+   assert.equal(first.type,'EXPLORATION_COMMAND_ACK',first.data.reason);
+   const resolved=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'resolve',encounterSerial33621:first.data.result.pending.encounterSerial33621});
+   assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+   const before=read(),[token]=regionalEncounterEffects.hazardsAt(before.game,'0,0');
+   const clear=(reward,id='clear-fracture')=>actor.rpc('MECHANICS_COMMAND','CLEAR_ENCOUNTER_HAZARD',{id,reward,tokenId:token.id});
+   if(!stone){
+    const missing=await clear('stone','missing-stone');
+    assert.match(missing.data.reason,/No Stone material remains/);
+    assert.deepEqual(read(),before);
+    const paid=await clear('gold');
+    assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+    assert.deepEqual(paid.data.result.reward,{gold:20});
+   }else{
+    if(stone==='LT040'){
+     fs.mkdirSync(file+'.tmp');
+     try{
+      const rejected=await clear('stone');
+      assert.equal(rejected.type,'MECHANICS_COMMAND_REJECTED');
+      assert.match(rejected.data.reason,/could not be saved/);
+      assert.deepEqual(read(),before);
+      const current=(await peer.canonical()).data.game;
+      assert.deepEqual(current.lootDeck,before.game.lootDeck);
+      assert.deepEqual(current.inventory,before.game.inventory);
+      assert.equal(current.actions,before.game.actions);
+      assert.deepEqual(regionalEncounterEffects.hazardsAt(current,'0,0'),[token]);
+     }finally{fs.rmdirSync(file+'.tmp');}
+    }
+    const paid=await clear('stone');
+    assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+    assert.deepEqual(paid.data.result.reward,{item:stone});
+    assert.equal(paid.data.result.cost,1);
+   }
+   const after=read();
+   if(stone){
+    assert.deepEqual(after.game.lootDeck,['LT001',other,stone]);
+    assert.equal(after.game.inventory.Aldric.find(item=>item.id===stone).qty,1);
+    assert.deepEqual(after.game.inventory.Lyra,before.game.inventory.Lyra);
+   }else assert.deepEqual(after.game.lootDeck,['LT001']);
+   assert.equal(after.game.gold,before.game.gold+(stone?0:20));
+   assert.equal(after.game.actions,before.game.actions-1);
+   assert.deepEqual(regionalEncounterEffects.hazardsAt(after.game,'0,0'),[]);
+   const replay=await clear(stone?'stone':'gold');
+   assert.equal(replay.type,'MECHANICS_COMMAND_ACK',replay.data.reason);
+   assert.equal(replay.data.duplicate,true);
+   const used=await clear(stone?'stone':'gold','clear-fracture-new-id');
+   assert.match(used.data.reason,/current clearable hazard/);
+   assert.deepEqual(read(),after);
+  }
+ }finally{for(const client of clients)client.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
+});
