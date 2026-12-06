@@ -154,6 +154,10 @@ function fixture(options={}){
  if(options.savedBrood){
   const mother=g.tiles[options.savedBrood].enemies.find(enemy=>enemyId322(enemy)==='E023');
   ascEnemyWorld1074.activationStart(g,mother);
+  for(const [tileKey,attack] of Object.entries(options.broodAttack||{})){
+   const spider=g.tiles[tileKey].enemies.find(enemy=>ascKnightsLongsword1061.legacyEnemy(enemy));
+   spider.attack=attack;
+  }
  }
  if(options.encounterCard){
   const encounter=structuredClone(ENCS.find(card=>card.id===options.encounterCard));
@@ -7073,6 +7077,61 @@ test('Solo: Aldric’s Brace waits for the actual Spiderling Attack before count
   await reload(room,0);
   expect(await read()).toEqual(after);
   await info.attach('spiderling-brace-local',{contentType:'application/json',body:JSON.stringify({before,after,counter,dialogs},null,2)});
+ }finally{
+  await completion?.catch(()=>{});
+  await room.close();
+ }
+});
+
+test('Room: Aldric owns Brace against the legacy Spiderling and rejoins the saved result',async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Aldric',cards:{Aldric:['H001-010']},
+  deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{hp:12,maxHp:14},Lyra:{key:'-2,0'}},
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0',broodAttack:{'1,0':8}},true);
+ const [worker,owner]=room.pages;
+ let completion;
+ try{
+  const before=await owner.evaluate(()=>({round:g.round,health:g.hp,armor:heroArmorValue('Aldric'),actions:g.actions,
+   uid:g.heroHand.find(card=>card.id==='H001-010')?.uid,
+   spider:g.tiles['1,0'].enemies.map(enemy=>({name:enemy.name,id:enemy.roomEnemyId3301,hp:enemy.hp,typed:ascEnemyRuntime1074.handles(enemy)}))}));
+  expect(before).toMatchObject({health:12,armor:3,actions:3,spider:[{name:'Spiderling',typed:false,hp:2}]});
+  const [attacker]=before.spider;
+  const read=page=>page.evaluate(({uid,id})=>({round:g.round,health:g.hp,actions:g.actions,
+   held:g.heroHand.some(card=>card.uid===uid),discardCount:g.heroDiscard.filter(card=>card.uid===uid).length,
+   attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.roomEnemyId3301===id)?.hp??0}),{uid:before.uid,id:attacker.id});
+  await worker.evaluate(()=>{
+   enemyAudit1074.spiderPackets=[];
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(value){
+    const message=JSON.parse(value);
+    if(message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data?.braceStage)enemyAudit1074.spiderPackets.push(message.data);
+    return send.apply(this,arguments);
+   };
+  });
+  completion=finishRound(room);completion.catch(()=>{});
+  const overlay=owner.locator('#reactionOverlay');
+  const play=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
+  await expect(play).toBeVisible();
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await play.click();
+  const counter=overlay.getByRole('button',{name:'Make basic Attack',exact:true});
+  await expect(counter).toBeVisible();
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  const overlaid=await read(worker);
+  expect(overlaid).toMatchObject({round:before.round,actions:1,held:true,discardCount:0,attacker:2});
+  expect(before.health-overlaid.health).toBeGreaterThan(2);
+  expect(overlaid.health).toBeGreaterThan(0);
+  await counter.click();
+  await completion;
+  const after=await read(owner),sent=await worker.evaluate(()=>enemyAudit1074.spiderPackets);
+  expect(after).toMatchObject({round:before.round+1,health:overlaid.health,actions:0,held:false,discardCount:1});
+  expect(after.attacker).toBeLessThan(attacker.hp);
+  expect(sent.map(packet=>packet.braceStage)).toEqual(['play','counter','settle']);
+  expect(sent[0]).toMatchObject({sourceUid:attacker.id,cardUid:before.uid,legacyBrace1061:{heroKey:'0,0',enemyKey:'0,0',route:['1,0','0,0']}});
+  expect(sent[2]).toMatchObject({sourceUid:attacker.id,cardUid:before.uid,strike:{enemyId:attacker.id,enemyHpBefore:2,enemyHpAfter:after.attacker}});
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('spiderling-brace-hosted',{contentType:'application/json',body:JSON.stringify({before,overlaid,after,sent},null,2)});
  }finally{
   await completion?.catch(()=>{});
   await room.close();
