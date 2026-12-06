@@ -77,6 +77,31 @@ test('EQ115 Consecrated Blow applies to the wearer’s damage until the creating
  assert.equal(W.damageEnemy(g,enemy,2,at('Elara')).damage,2);
 });
 
+test('Arcane Ballista ignores Armor and Barrier, keeps other reduction, and readies the exact stored copy on its next activation',()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),S=W.S,{g,enemy}=fixture('E004','Q003');
+ g.equipped={Aldric:{Weapon:'EQ058'},Lyra:{Weapon:'EQ058'}};
+ g.equippedInstances1061={Aldric:{Weapon:{id:'EQ058',instanceId:'first-ballista'}},Lyra:{Weapon:{id:'EQ058',instanceId:'other-ballista'}}};
+ enemy.hp=30;enemy.armor=105;enemy.conditions=[{name:'Barrier',remaining:2},'Protected','Arcane Shield'];
+ const shot={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ058',damageType:'Force'};
+ const spell={...shot,weaponId:undefined,weaponAttack:false,damageType:'Arcane'};
+ assert.equal(W.effectiveEnemyArmor(g,enemy,shot),0);
+ assert.ok(W.effectiveEnemyArmor(g,enemy,spell)>=105);
+ assert.equal(W.damageEnemy(g,enemy,6,shot).damage,5);
+ assert.deepEqual(enemy.conditions,[{name:'Barrier',remaining:2},'Arcane Shield']);
+ assert.equal(A.arcaneBallistaExhausted(g,'Aldric'),true);
+ assert.equal(A.arcaneBallistaExhausted(g,'Lyra'),false);
+ assert.match(W.damageEnemy(g,enemy,6,shot).error,/Exhausted/);
+ assert.equal(W.damageEnemy(g,enemy,6,{...spell,isAttack:false}).damage,2);
+ assert.equal(A.arcaneBallistaExhausted(g,'Aldric'),true);
+ const saved=structuredClone(g);
+ W.heroStart(saved,'Lyra',{token:'lyra-first-start'});
+ assert.equal(A.arcaneBallistaExhausted(saved,'Aldric'),true);
+ saved.inventory={Aldric:[{kind:'equipment',id:'EQ058',instanceId:'first-ballista'}]};
+ delete saved.equipped.Aldric.Weapon;delete saved.equippedInstances1061.Aldric.Weapon;
+ W.heroStart(saved,'Aldric',{token:'aldric-next-start'});
+ assert.equal(saved[A.arcaneBallistaField],undefined);
+});
+
 test('Fortress Plate adds exactly one Armor against two living Enemies sharing the wearer’s Location',()=>{
  const {g,enemy}=fixture('E010','Q003');
  g.equipped={Aldric:{Armor:'EQ093'}};

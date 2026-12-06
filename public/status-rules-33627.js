@@ -486,7 +486,7 @@ function damage(unit,amount,options={}){
  if(type==='fire'&&has(unit,'Fireproof'))value=Math.max(0,value-1);
  if(value&&['arcane','fire','cold','lightning'].includes(type)&&has(unit,'Arcane Shield')){value=Math.max(0,value-2);remove(unit,'Arcane Shield')}
  if(value&&has(unit,'Protected')){value=Math.max(0,value-1);remove(unit,'Protected')}
- if(value&&has(unit,'Barrier')){
+ if(value&&!options.ignoreMagicalBarriers1061&&has(unit,'Barrier')){
   const condition=conditions(unit).find(c=>name(c)==='Barrier'),remaining=Math.max(0,Math.min(2,Number(typeof condition==='object'?condition.remaining??2:2))),blocked=Math.min(value,remaining),left=remaining-blocked;value-=blocked;
   if(left===0)remove(unit,'Barrier');else unit.conditions=conditions(unit).map(c=>name(c)==='Barrier'?{name:'Barrier',remaining:left}:c);
  }

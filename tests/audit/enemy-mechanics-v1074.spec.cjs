@@ -75,7 +75,7 @@ function fixture(options={}){
    g.inventory[hero]=[];
   }
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
-   if(!['EQ073','EQ019','EQ034','EQ090','EQ093'].includes(item))continue;
+   if(!['EQ058','EQ073','EQ019','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
@@ -1596,6 +1596,59 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ054 Heavy Crossb
   await info.attach('heavy-crossbow-attack-and-reload',{body:JSON.stringify({value,fired,expected},null,2),contentType:'application/json'});
   await evidence(info,room,[{equipment:'EQ054',clauses:['Powerful Shot ignores two Armor',
    'the physical crossbow stays unloaded after the Attack and through save or rejoin','the owner spends one Action to Reload before firing again']}]);
+ }finally{await room.close()}
+});
+
+test('Solo Arcane Ballista fires a real Force Basic Attack through Armor and Barrier and saves the Exhausted copy',async({browser})=>{
+ const room=await setup(browser,{party:['Rowan'],turnActions:{Rowan:3},equipped:{Rowan:{Weapon:'EQ058'}},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'},'2,0':{id:'L004'}},
+  enemies:[{id:'E004',key:'2,0',patch:{hp:40,max:40,armor:8,conditions:[{name:'Barrier',remaining:2}]}}]});
+ const [owner]=room.pages,attack=owner.locator('#attack');
+ const read=()=>owner.evaluate(()=>{
+  const enemy=g.tiles['2,0'].enemies[0];
+  return {hp:enemy.hp,barrier:enemy.conditions.find(row=>row.name==='Barrier')?.remaining,
+   actions:heroActionCount('Rowan'),exhausted:ascEnemyHeroAttack1074.arcaneBallistaExhausted(g,'Rowan')};
+ });
+ try{
+  const value=await owner.evaluate(()=>heroAttackValueFor('Rowan')+locationRangedAttackModifier(g.tiles['0,0'],g.tiles['2,0'],'Rowan').mod);
+  expect(await read()).toEqual({hp:40,barrier:2,actions:3,exhausted:false});
+  await expect(attack).toBeEnabled();await attack.evaluate(element=>element.click());
+  const saved={hp:40-value,barrier:2,actions:2,exhausted:true};
+  await expect.poll(read).toEqual(saved);
+  await expect(attack).toBeDisabled();
+  await expect(owner.getByRole('button',{name:/Reload Arcane Ballista/})).toHaveCount(0);
+  await reload(room);
+  await expect.poll(read).toEqual(saved);
+ }finally{await room.close()}
+});
+
+test('Room Arcane Ballista applies the paid Hunter’s Shot at its third connection and stays Exhausted through rejoin',async({browser})=>{
+ const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},equipped:{Rowan:{Weapon:'EQ058'}},
+  cards:{Rowan:['H005-001','H005-001']},tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'},'2,0':{id:'L004'},'3,0':{id:'L005'}},
+  enemies:[{id:'E004',key:'3,0',patch:{hp:40,max:40,armor:8,conditions:[{name:'Barrier',remaining:2}]}}]},true);
+ const [owner,peer]=room.pages;
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Hunter.s Shot/}).first();
+ const read=page=>page.evaluate(()=>{
+  const enemy=g.tiles['3,0'].enemies[0];
+  return {hp:enemy.hp,barrier:enemy.conditions.find(row=>row.name==='Barrier')?.remaining,
+   actions:heroActionCount('Rowan'),exhausted:ascEnemyHeroAttack1074.arcaneBallistaExhausted(g,'Rowan')};
+ });
+ try{
+  await expect(owner.locator('#attack')).toBeDisabled();
+  await card.click();
+  await expect.poll(()=>read(peer)).toMatchObject({barrier:2,actions:2,exhausted:true});
+  const hit=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(row=>row.message.data?.enemyEvents1074||[])
+   .find(row=>row.attack?.arcaneBallista1061));
+  expect(hit).toMatchObject({attack:{weaponId:'EQ058',damageType:'Force',equipmentCard1061:'H005-001',
+   arcaneBallista1061:{copy:'EQ058',cardUid:expect.any(String)}}});
+  expect(hit.afterDamage).toBe(hit.incoming);
+  const saved={hp:40-hit.incoming,barrier:2,actions:2,exhausted:true};
+  await expect.poll(()=>read(peer)).toEqual(saved);
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(saved);
+  await card.evaluate(element=>element.click());
+  await expect(owner.locator('#log')).toContainText('The Arcane Ballista is Exhausted');
+  await expect.poll(()=>read(owner)).toEqual(saved);
  }finally{await room.close()}
 });
 

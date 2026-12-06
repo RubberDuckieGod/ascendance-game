@@ -865,6 +865,222 @@ test('EQ114 Night Sovereign rejects two targets before any cost or use when one 
  assert.deepEqual(saved.enemyRules1074.receipts.wargHunter1061,settled.enemyRules1074.receipts.wargHunter1061);
 });
 
+test('Arcane Ballista pays one Basic Attack, preserves Barrier, and readies only on the owner’s real next turn',async()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js');
+ const {a,b,name}=await room('E004',{enemy:{hp:40,max:40,armor:8,conditions:[{name:'Barrier',remaining:2}]},setup(g){
+  g.equipped.Lyra.Weapon='EQ058';
+ }});
+ const read=async owner=>(await owner.canonical()).data.game;
+ const attack={weaponAttack:true,weaponId:'EQ058',equipmentCard1061:'BASIC',damageType:'Force',
+  arcaneBallista1061:{copy:'EQ058'}};
+ const packetFor=(game,id)=>{const {changes,event}=damagePacket(game,6,attack);return {id,round:game.round,changes,enemyEvents1074:[event]}};
+ const shot=packetFor(await read(a),'BALLISTA-BASIC');
+ const fire=(owner,packet)=>owner.rpc('COMBAT_COMMAND','',packet);
+ assert.match((await fire(a,shot)).data.reason,/current paid Attack/);
+ const pay=(owner,round)=>owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{round,delta:-1,combatPending33621:true,reason:'arcane-ballista-attack-payment'});
+ assert.equal((await pay(a,1)).type,'TURN_COMMAND_ACK');
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';
+ fs.mkdirSync(blocker);
+ try{assert.match((await fire(a,shot)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ assert.equal(one(await read(b)).hp,40);
+ assert.equal(Attack.arcaneBallistaExhausted(await read(b),'Lyra'),false);
+ const accepted=await fire(a,shot);assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await fire(a,shot)).data.duplicate,true);
+ const exhausted=await read(b);
+ assert.equal(one(exhausted).hp,34);
+ assert.deepEqual(one(exhausted).conditions,[{name:'Barrier',remaining:2}]);
+ assert.equal(Attack.arcaneBallistaExhausted(exhausted,'Lyra'),true);
+ assert.match((await fire(a,packetFor(exhausted,'EXHAUSTED-BALLISTA'))).data.reason,/Exhausted/);
+ const reload=await a.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061');
+ assert.equal(reload.type,'MECHANICS_COMMAND_REJECTED');assert.equal((await read(b)).lyra.actions,exhausted.lyra.actions);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal(Attack.arcaneBallistaExhausted(await read(owner),'Lyra'),true);
+ const at=owner.messages.length,peerAt=b.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal(Attack.arcaneBallistaExhausted(await read(b),'Lyra'),true);
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const isJob=message=>message.type==='ROUND_RESOLVE';
+ const {worker,request}=await Promise.race([
+  owner.wait(at,isJob).then(request=>({worker:owner,request})),b.wait(peerAt,isJob).then(request=>({worker:b,request})),
+ ]);
+ const state=(await worker.canonical()).data;
+ Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:'Lyra',turnHero:null});
+ const result={token:request.data.token,phaseTxnId:request.data.phaseTxnId,beforeDigest:request.data.beforeDigest,fromRound:request.data.round,state};
+ const settled=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',result),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
+ assert.equal(Attack.arcaneBallistaExhausted(await read(owner),'Lyra'),true);
+ const claim=await owner.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ assert.equal(Attack.arcaneBallistaExhausted(await read(owner),'Lyra'),false);
+ assert.equal((await pay(owner,2)).type,'TURN_COMMAND_ACK');
+ const fresh=await fire(owner,packetFor(await read(owner),'BALLISTA-NEXT-TURN'));
+ assert.equal(fresh.type,'COMBAT_COMMAND_ACK',fresh.data.reason);
+ assert.equal(one(await read(b)).hp,28);
+});
+
+for(const [hero,card] of [
+ ['Rowan',{id:'H005-001',uid:'hunter-shot-ballista',name:'Hunter’s Shot',traits:'Martial; Bow; Ranger'}],
+ ['Rowan',{id:'H005-002',uid:'quick-shot-ballista',name:'Quick Shot',traits:'Martial; Bow; Ranger'}],
+ ['Rowan',{id:'H005-003',uid:'pinning-arrow-ballista',name:'Pinning Arrow',traits:'Martial; Bow; Ranger'}],
+ ['Rowan',{id:'H005-005',uid:'armor-piercer-ballista',name:'Armor Piercer',traits:'Martial; Bow; Ranger'}],
+ ['Mira',{id:'H010-001',uid:'precision-bolt-ballista',name:'Precision Bolt',traits:'Engineering; Artificer'}],
+ ['Mira',{id:'H010-002',uid:'repeating-shot-ballista',name:'Repeating Shot',traits:'Engineering; Artificer'}],
+])test(`Arcane Ballista uses ${hero}’s paid physical ${card.name} at its printed third connection`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js');
+ Object.assign(card,{category:'Attack',cost:1,speed:'Action',range:'Within 3 Connections',keywords:'Ranged'});
+ const {a,b}=await room('E004',{owner:hero,peer:'Aldric',enemy:{hp:40,max:40,armor:8,conditions:['Barrier']},setup(g,enemy){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.inventory[hero]=[];g.equipped[hero]={Weapon:'EQ058',Accessory:[]};
+  g.tiles['0,0'].enemies=[];g.tiles['2,0'].edges.E=1;
+  g.tiles['3,0']={id:'L005',name:'Ancient Ruins',terrain:'Ruins',edges:{W:1},visited:true,revealResolved:true,enemies:[enemy]};
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const before=await read(),target=one(before);
+ assert.equal(A.arcaneBallistaPlan(before,hero,{tileKey:'3,0',basic:true}),null);
+ assert.deepEqual(A.arcaneBallistaPlan(before,hero,{tileKey:'3,0',card}),{copy:'EQ058',cardUid:card.uid});
+ const attacked=(id,proof)=>a.rpc('COMBAT_COMMAND','',{id,changes:[{enemyId:target.roomEnemyId3301,hpDelta:-6}],
+  enemyEvents1074:[{enemyId:target.roomEnemyId3301,beforeState:target.enemyState1074||{},incoming:6,afterDamage:6,
+   attack:{eventId:id+'-effect',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,damageType:'Force',
+    weaponId:'EQ058',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,arcaneBallista1061:proof}}]});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'arcane-ballista-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const forged=await attacked('FORGED-CARD-BALLISTA',{copy:'EQ058',cardUid:'another-copy'});
+ assert.equal(forged.type,'COMBAT_COMMAND_REJECTED');assert.match(forged.data.reason,/exact equipped Arcane Ballista/);
+ assert.equal(one(await read()).hp,40);
+ const accepted=await attacked('OWNED-CARD-BALLISTA',{copy:'EQ058',cardUid:card.uid});
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const after=await read();assert.equal(one(after).hp,34);
+ assert.deepEqual(one(after).conditions,card.id==='H005-003'?['Barrier','Rooted']:['Barrier']);
+ assert.equal(A.arcaneBallistaExhausted(after,hero),true);
+ assert.equal(after.heroRuntimeStates[hero].actions,before.heroRuntimeStates[hero].actions-1);
+});
+
+for(const [cardId,title,price] of [['H010-001','Precision Bolt',1],['H010-002','Repeating Shot',1],['H010-007','Arc Cannon',2]]){
+ test(`Mira’s ${title} uses the saved exact Arcane Ballista payment`,async()=>{
+  const A=require('../public/enemy-hero-attack-v1074.js'),H=require('../public/healing-summons-rules-33627.js');
+  const hero='Mira',card={id:cardId,name:title,uid:'mira-'+cardId,cost:price,category:'Attack',speed:'Action',range:'Within 3 Connections',traits:'Engineering; Artificer'};
+  const cannon=cardId==='H010-007',instanceId=cannon?'mira-ballista-copy':null;
+  const follow={...card,id:'H010-002',uid:'mira-other-attack',cost:1};
+  const {a,b,name}=await room('E004',{owner:hero,enemy:{hp:40,max:40,armor:8,conditions:['Barrier']},setup(g,enemy){
+   g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.equipped[hero]={Weapon:'EQ058',Accessory:[]};g.inventory[hero]=[];
+   if(instanceId)g.equippedInstances1061={[hero]:{Weapon:{id:'EQ058',instanceId}}};
+   g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[],hand:[card,follow],discard:[]}};
+   g.tiles['0,0'].enemies=[];g.tiles['2,0'].edges.E=1;
+   g.tiles['3,0']={id:'L005',name:'Ancient Ruins',terrain:'Ruins',edges:{W:1},visited:true,revealResolved:true,enemies:[enemy]};
+   if(cannon)g.tiles['3,0'].enemies.push({...copy(enemy),enemyUid1074:'cannon-secondary',conditions:[{name:'Barrier',remaining:1}]},
+    {...copy(enemy),enemyUid1074:'cannon-unselected',conditions:[]});
+  }});
+  const read=async(owner=b)=>(await owner.canonical()).data.game;
+  const initial=await read(),[target,secondary]=H.miraTargets(initial,hero,card.id),actions=game=>game.heroRuntimeStates.Mira.actions;
+  const command={id:'MIRA-CARD-PAYMENT',cardId,cardUid:card.uid,target,...(cannon?{secondary}:{})};
+  const pay=(owner,extra={})=>owner.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...command,...extra});
+  const blocker=path.join(dir,name+'.json.tmp');
+  if(cannon){
+   const unavailable=await pay(a,{id:'WRONG-SECONDARY',secondary:target});
+   assert.equal(unavailable.type,'MECHANICS_COMMAND_REJECTED');assert.match(unavailable.data.reason,/different Enemy/);
+   fs.mkdirSync(blocker);
+   try{assert.match((await pay(a)).data.reason,/payment could not be saved/)}finally{fs.rmdirSync(blocker)}
+   assert.ok(!H.grandReceipt(await read(),hero));
+   assert.equal(actions(await read()),actions(initial));
+  }
+  const paid=await pay(a);assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);assert.equal(paid.data.result.cost,price);
+  const pending=await read(),receipt=H.grandReceipt(pending,hero);
+  const copyKey=instanceId?'EQ058:copy:'+instanceId:'EQ058';
+  assert.deepEqual(receipt.ballista,{copy:copyKey,cardUid:card.uid});
+  assert.equal(actions(pending),actions(initial)-price);
+  assert.equal(pending.heroRuntimeStates.Mira.hand.some(row=>row.uid===card.uid),false);
+  assert.equal(pending.heroRuntimeStates.Mira.discard.filter(row=>row.uid===card.uid).length,1);
+  assert.equal(pending.enemyRules1074?.receipts?.heroActionSpends?.Mira?.arcaneBallistaPaid1061,undefined);
+  const enemies=game=>game.tiles['3,0'].enemies,[first,second,third]=enemies(pending),firstId=first.roomEnemyId3301;
+  const packet={id:'MIRA-BALLISTA-COMBAT',weaponAttack33621:{grandInventionId:receipt.id},changes:[{enemyId:firstId,hpDelta:-8}],
+   enemyEvents1074:[{enemyId:firstId,beforeState:first.enemyState1074||{},incoming:8,afterDamage:8,
+    attack:{eventId:'mira-ballista-force',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,damageType:'Force',
+     weaponId:'EQ058',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,arcaneBallista1061:receipt.ballista}}]};
+  if(cannon){
+   packet.changes.push({enemyId:second.roomEnemyId3301,hpDelta:-1});
+   packet.enemyEvents1074.push({enemyId:second.roomEnemyId3301,beforeState:second.enemyState1074||{},incoming:2,afterDamage:1,
+    attack:{eventId:'arc-cannon-secondary',attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Physical',arcCannonSecondary1061:receipt.id}});
+  }
+  const fire=(owner,shot=packet)=>owner.rpc('COMBAT_COMMAND','',shot);
+  if(cannon){
+   const malformed=[
+    ['wrong weapon copy',p=>{p.enemyEvents1074[0].attack.arcaneBallista1061.copy='EQ058:copy:other'}],
+    ['wrong card UID',p=>{p.enemyEvents1074[0].attack.equipmentCardUid1061=follow.uid}],
+    ['wrong secondary',p=>{p.enemyEvents1074[1].enemyId=third.roomEnemyId3301}],
+    ['extra damage',p=>{p.enemyEvents1074[1].incoming=3}],
+    ['missing secondary',p=>{p.enemyEvents1074.pop();p.changes.pop()}],
+    ['second weapon shot',p=>{p.enemyEvents1074[1].attack={...p.enemyEvents1074[0].attack,eventId:'second-force-shot'}}],
+   ];
+   for(const [label,forge] of malformed){const shot=copy(packet);forge(shot);const out=await fire(a,shot);assert.equal(out.type,'COMBAT_COMMAND_REJECTED',label);assert.match(out.data.reason,/exact paid card and its selected Enemies/,label)}
+   fs.mkdirSync(blocker);
+   try{assert.match((await fire(a)).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+   const same=await read();assert.deepEqual(enemies(same).map(row=>row.hp),[40,40,40]);
+   assert.equal(A.arcaneBallistaExhausted(same,hero),false);assert.deepEqual(H.grandReceipt(same,hero),receipt);
+  }
+  const committed=await fire(a);assert.equal(committed.type,'COMBAT_COMMAND_ACK',committed.data.reason);
+  assert.equal((await fire(a)).data.duplicate,true);
+  const saved=await read();
+  assert.deepEqual(enemies(saved).map(row=>row.hp),cannon?[32,39,40]:[32]);
+  assert.deepEqual(enemies(saved).map(row=>row.conditions),cannon?[['Barrier'],[],[]]:[['Barrier']]);
+  assert.deepEqual(saved.arcaneBallistaExhausted1061,{[copyKey]:true});
+  assert.equal(actions(saved),actions(initial)-price);
+  assert.ok(!H.grandReceipt(saved,hero));
+  assert.match((await pay(a,{id:'MIRA-EXHAUSTED-PAYMENT',cardId:follow.id,cardUid:follow.uid})).data.reason,/Exhausted/);
+  if(cannon){
+   const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+   const closed=once(a.ws,'close');a.ws.terminate();await closed;
+   const owner=await connect(name,hero);
+   await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+   const joined=await read(owner);
+   assert.equal(actions(joined),actions(saved));assert.deepEqual(joined.arcaneBallistaExhausted1061,{[copyKey]:true});
+   assert.deepEqual(enemies(joined).map(row=>row.hp),[32,39,40]);
+  }
+ });
+}
+
+for(const lethal of [false,true])test(`EQ058 Arc Cannon saves Bodyguard interception and ${lethal?'skips the defeated selected secondary':'retains the selected direct target'}`,async()=>{
+ const hero='Mira',card={id:'H010-007',name:'Arc Cannon',uid:'ballista-bodyguard-arc-cannon',cost:2,category:'Attack',speed:'Action',range:'Within 3 Connections'};
+ const H=require('../public/healing-summons-rules-33627.js');
+ const {a,b}=await room('E006',{owner:hero,enemy:{hp:40,max:40,armor:8,conditions:['Barrier']},setup(g,leader){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.equipped[hero]={Weapon:'EQ058',Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  const enemy=(id,uid,conditions)=>({...copy(C.get(id)),enemyId:id,enemyUid1074:uid,hp:40,max:40,armor:8,conditions,enemyState1074:{}});
+  g.tiles['0,0'].enemies=[];
+  const guard=enemy('E018','cannon-bodyguard',['Barrier']);
+  if(lethal)guard.hp=1;
+  g.tiles['1,0'].enemies=[leader,...(lethal?[]:[enemy('E002','cannon-selected-rider',[{name:'Barrier',remaining:1}])]),guard];
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const before=await read(),[target,secondary]=H.miraTargets(before,hero,card.id);
+ const paid=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:card.id,cardUid:card.uid,target,secondary});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const pending=await read(),receipt=H.grandReceipt(pending,hero);
+ const [leader,other]=pending.tiles['1,0'].enemies,guard=pending.tiles['1,0'].enemies.at(-1);
+ assert.equal(W.A.redirectTarget(W.context(pending,leader),{isAttack:true}).redirectUid,W.find(pending,guard).uid);
+ const shot={id:'CANNON-GUARD-COMBAT',weaponAttack33621:{grandInventionId:receipt.id},changes:[],enemyEvents1074:[
+  {enemyId:guard.roomEnemyId3301,beforeState:guard.enemyState1074||{},incoming:8,afterDamage:lethal?1:8,
+   attack:{eventId:'mira-guard-force',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,damageType:'Force',
+    weaponId:'EQ058',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,arcaneBallista1061:receipt.ballista}},
+ ]};
+ if(!lethal)shot.enemyEvents1074.push({enemyId:other.roomEnemyId3301,beforeState:other.enemyState1074||{},incoming:2,afterDamage:1,
+  attack:{eventId:'cannon-guard-rider',attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Physical',arcCannonSecondary1061:receipt.id}});
+ const skippedInterception=copy(shot);skippedInterception.enemyEvents1074[0].enemyId=leader.roomEnemyId3301;
+ assert.match((await a.rpc('COMBAT_COMMAND','',skippedInterception)).data.reason,/exact paid card and its selected Enemies/);
+ const result=await a.rpc('COMBAT_COMMAND','',shot);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const settled=await read(),enemies=settled.tiles['1,0'].enemies;
+ assert.deepEqual(enemies.map(enemy=>enemy.hp),lethal?[40]:[40,39,32]);
+ assert.deepEqual(enemies.map(enemy=>enemy.conditions),lethal?[['Barrier']]:[['Barrier'],[],['Barrier']]);
+ assert.deepEqual(settled.arcaneBallistaExhausted1061,{EQ058:true});
+ assert.equal(settled.heroRuntimeStates.Mira.actions,before.heroRuntimeStates.Mira.actions-2);
+ assert.ok(!H.grandReceipt(settled,hero));
+});
+
 test('Heavy Crossbow requires its owner to pay one Action to Reload before a second room Attack',async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js');
  const {a,b,name}=await room('E018',{enemy:{hp:40,max:40},setup(g){

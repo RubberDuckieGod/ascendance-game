@@ -5567,7 +5567,6 @@ function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags
  if(ids.includes('EQ106')&&currentHeroTile(hero)?.traits?.includes('Arcane'))b+=1;
  b+=globalThis.ascEnemyHeroAttack1074?.watchtowerLongbowBonus(g,hero)||0;
  if(ids.includes('EQ021'))ignore=Math.max(ignore,1);
- if(ids.includes('EQ058'))ignore=99;
  if(ids.includes('EQ119'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ040')&&hasCond(e,'Poisoned'))ignore=Math.max(ignore,1);
  if(ids.includes('EQ017')&&Number(e?.hp||0)<=Math.ceil(Number(e?.max||e?.maxHp||e?.hp||0)*.25))post+=3;
@@ -8180,7 +8179,7 @@ if(typeof addHeroCondition==='function'){
  function hero(){try{return controlledHero()}catch(e){return g?.activeHero||'Aldric'}}
  function passed(h=hero()){return !!(g?.phase==='Hero Phase'&&g?.passedHeroes32521?.[h]===true)}
  function snap(stage,extra={}){try{const h=hero(),p=heroPos(h),tile=g?.tiles?.[key(p.x,p.y)],btn=document.getElementById('attack');const d={stage,build:V,hero:h,phase:g?.phase,round:g?.round,actions:typeof heroActionCount==='function'?heroActionCount(h):activeActions(),passed:passed(h),position:p,location:tile?.name||null,livingHere:(tile?.enemies||[]).filter(e=>e.hp>0).map(e=>({name:e.name,hp:e.hp,armor:e.armor})),targets:typeof enemiesInWeaponRange==='function'?enemiesInWeaponRange(h).map(q=>({name:q.en?.name,location:q.t?.name,d:q.d,hp:q.en?.hp})):[],attackDisabled:!!btn?.disabled,...extra};if(typeof window.ascDiag32719==='function')window.ascDiag32719('ACTION','BASIC_ATTACK_'+stage,d);else if(typeof window.ascendanceDiag==='function')window.ascendanceDiag('ACTION','BASIC_ATTACK_'+stage,d);window.__lastBasicAttack32754=d;return d}catch(e){return {stage,error:String(e)}}}
- function legal(){try{const h=hero();return g?.phase==='Hero Phase'&&!passed(h)&&heroActionCount(h)>0&&!busy()&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,h)&&enemiesInWeaponRange(h).length>0}catch(e){return false}}
+ function legal(){try{const h=hero();return g?.phase==='Hero Phase'&&!passed(h)&&heroActionCount(h)>0&&!busy()&&!window.ascEnemyHeroAttack1074?.crossbowUnloaded(g,h)&&!window.ascEnemyHeroAttack1074?.arcaneBallistaExhausted(g,h)&&enemiesInWeaponRange(h).length>0}catch(e){return false}}
  function reconcile(){const b=document.getElementById('attack');if(!b)return;const ok=legal();b.disabled=!ok;b.dataset.asc32754=ok?'ready':'blocked'}
  // Always bind the visible button to the final runtime attack function after every older wrapper has loaded.
  function bind(){const b=document.getElementById('attack');if(!b)return;b.onclick=function(ev){snap('CLICK');if(!legal()){snap('REJECTED',{reason:passed()?'PASSED':g?.phase!=='Hero Phase'?'WRONG_PHASE':heroActionCount(hero())<=0?'NO_ACTIONS':busy()?'BUSY':'NO_TARGETS'});reconcile();return false}const before=heroActionCount(hero());const targets=enemiesInWeaponRange(hero()).length;try{const r=window.attack();snap('RESOLVED',{beforeActions:before,afterActions:heroActionCount(hero()),targetCountBefore:targets});return r}catch(e){snap('ERROR',{error:String(e),stack:e?.stack||''});throw e}}}
@@ -10463,6 +10462,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'deep-quiver-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.rowanQuarry1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'rowan-quarry-attack-payment');
+     else if(!weaponAttack33621?.grandInventionId&&enemyEvents1074.some(event=>event.attack?.arcaneBallista1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'arcane-ballista-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.explosiveBolt1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'explosive-crossbow-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.titanBasic1061&&event.attack.attackerId===mpRole))
