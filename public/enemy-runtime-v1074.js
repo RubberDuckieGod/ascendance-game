@@ -2857,7 +2857,7 @@ async function pathfinderAfterReelIn1061(game,e){
  log(receipt.choice==='bottom'?'Pathfinder puts the Encounter card on the bottom.':'Pathfinder leaves the Encounter card on top.');
 }
 async function drain(elaraGroups){
- if(draining||basicWandPending1061?.game===G())return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
+ if(draining||basicWandPending1061?.game===G()||window.ascEquipmentRapidShot1061?.waiting(G()))return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
   else if(e.type==='temporalStasisDefeat1061'&&e.game===gg)await settleAbilityStasis1061(e);
   else if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
@@ -3708,6 +3708,24 @@ async function roomChoice(effect,choices){
 }
 
 function scheduleDrain(){if(!pending.length||draining||attackDepth)return;queueMicrotask(()=>{drain().catch(error=>{console.error(error);log('Enemy effect resolution stopped: '+error.message)})})}
+function retainBasicAttackFrame1061(resolve){
+ const game=G(),frame=heroAttack;
+ return (...args)=>{
+  if(G()!==game)return;
+  const prior=heroAttack;
+  heroAttack=frame;attackDepth++;
+  try{return resolve(...args)}finally{attackDepth--;heroAttack=prior}
+ };
+}
+function captureBasicAttackEffects1061(resolve,followUp){
+ const before=new Set(pending);
+ try{return resolve()}finally{
+  const own=new Set(pending.filter(effect=>!before.has(effect)));
+  followUp.discardBasicEffects=()=>{
+   for(let index=pending.length-1;index>=0;index--)if(own.has(pending[index]))pending.splice(index,1);
+  };
+ }
+}
 function redirect(en,frame,announce=true){
  if(!en||!handles(en)||!frame.isAttack)return en;
  if(S.isConcealed(en)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061){
@@ -5950,6 +5968,7 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
 Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,finishBasicWandLightning1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
+Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
 Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicDragonStrikeDecision1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

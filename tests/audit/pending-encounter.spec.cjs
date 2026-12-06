@@ -445,7 +445,8 @@ test('Forest Shrine inspires the Hero now and through the real next Quest’s fi
   if(await arrival.isVisible())await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
   await page.locator('#pass32521').click({timeout:10000});
   await expect.poll(read).toMatchObject({quest:'Q003',round:5,inspired:true,pending:earned.pending});
-  await page.getByRole('button',{name:'Retreat Quest',exact:true}).click({timeout:10000});
+  await page.locator('#campaignRetreatTop').click({timeout:10000});
+  await page.getByRole('dialog',{name:'Retreat from Q003?',exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
   await page.waitForFunction(()=>g.campaign.downtime&&g.campaign.lastQuestOutcome?.outcome==='Retreated');
   const save=await page.evaluate(()=>buildSaveFile('Forest Shrine after Retreat'));
   await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},save);
@@ -886,10 +887,6 @@ for(const scenario of [
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
  try{
   await open(owner,server,errors);if(peer)await open(peer,server,errors);
-  if(scenario.retreat){
-   owner.removeAllListeners('dialog');
-   owner.on('dialog',d=>/^Retreat from Q001/.test(d.message())?d.accept():d.type()==='prompt'?d.accept('1'):d.dismiss());
-  }
   await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready()&&window.ascQuestTransition33626?.ready());
   const save=await owner.evaluate(({hosted,severity,retreat})=>{
    init('Q001',hosted?['Garruk','Rowan']:['Garruk']);
@@ -937,7 +934,8 @@ for(const scenario of [
   expect(opened).toMatchObject({reputation:0,gold:37,actions:5,discards:[],active:'EN019'});
   expect(opened.enemies.map(enemy=>enemy.id)).toEqual(scenario.roster);
   if(scenario.retreat){
-   await owner.getByRole('button',{name:'Retreat Quest',exact:true}).click();
+   await owner.locator('#campaignRetreatTop').click();
+   await owner.getByRole('dialog',{name:'Retreat from Q001?',exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
    await expect.poll(read).toMatchObject({reputation:-1,gold:37,discards:['EN019'],active:null,resolved:'Retreated'});
    expect((await read()).enemies).toEqual(opened.enemies);
   }else{

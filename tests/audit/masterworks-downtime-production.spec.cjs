@@ -611,8 +611,8 @@ for(const [quest,hub,blockedBlueprint,blueprint] of [
  const server=await isolatedServer(),context=await browser.newContext();
  try{
   const solo=await context.newPage();await load(solo,server);await chooseNewScenario(solo,quest);
-  solo.on('dialog',dialog=>dialog.accept());
   await solo.locator('#campaignRetreatTop').click();
+  await solo.getByRole('dialog',{name:`Retreat from ${quest}?`,exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
   await solo.waitForFunction(quest=>g.campaign.downtime===true&&g.campaign.lastQuestOutcome.quest===quest&&
    g.campaign.lastQuestOutcome.outcome==='Retreated',quest);
   if(hub==='L125'){

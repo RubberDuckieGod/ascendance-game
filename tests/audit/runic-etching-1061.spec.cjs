@@ -228,7 +228,9 @@ test('CR183 authentic Cleave, Twin Strike, Rapid Shot and Rapid Fire etch each W
    {weapon:'EQ055',ability:'Rapid Fire',firstHealth:24},
   ]){
    await open(owner);owner.removeAllListeners('dialog');
+   const nativeRapidShot=[];
    owner.on('dialog',dialog=>{
+    if(weapon==='EQ048'&&dialog.message().includes('Rapid Shot'))nativeRapidShot.push(dialog.message());
     if(dialog.type()==='prompt')return dialog.accept('1');
     return dialog.message().includes(ability)?dialog.accept():dialog.dismiss();
    });
@@ -241,8 +243,9 @@ test('CR183 authentic Cleave, Twin Strike, Rapid Shot and Rapid Fire etch each W
     const result=ascDowntimeRules33622.craft(g,'Aldric','CR183',{targetReference:target.reference});
     if(result.error)throw Error(result.error);
     g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
-    const enemy=hp=>({...encounterEnemy320('E029'),hp,maxHp:hp});
-    g.tiles['0,0'].enemies=[enemy(firstHealth),...(secondHealth?[enemy(secondHealth)]:[])];
+    const enemy=(hp,name)=>({...encounterEnemy320('E029'),name,hp,maxHp:hp});
+    g.tiles['0,0'].enemies=[enemy(firstHealth,'First target'),...(secondHealth?[enemy(secondHealth,'Second target')]:[]),
+     ...(weapon==='EQ048'?[enemy(secondHealth,'Third target')]:[])];
     g.actions=3;render();
     return serializableGameState();
    },{prepare:prepareEtching.toString(),weapon,firstHealth,secondHealth});
@@ -255,7 +258,18 @@ test('CR183 authentic Cleave, Twin Strike, Rapid Shot and Rapid Fire etch each W
    if(ability==='Rapid Fire'){
     const rapid=owner.getByRole('button',{name:'Rapid Fire · 1 Action'});
     await expect(rapid).toBeVisible();await rapid.click();
-   }else await owner.locator('#attack').click();
+   }else{
+    await owner.locator('#attack').click();
+    if(secondHealth)await owner.getByRole('dialog',{name:'Choose attack target'}).getByRole('button',{name:'First target'}).click();
+    if(weapon==='EQ048'){
+     const rapid=owner.getByRole('dialog',{name:'Recurve Bow — Rapid Shot'});
+     await expect(rapid.getByRole('button',{name:'Second target'})).toBeVisible();
+     await expect(rapid.getByRole('button',{name:'First target'})).toHaveCount(0);
+     expect(await owner.evaluate(from=>runePackets.slice(from).filter(message=>
+      ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)),from)).toEqual([]);
+     await rapid.getByRole('button',{name:'Third target'}).click();
+    }
+   }
    const ack=await owner.waitForFunction(from=>runePackets.slice(from).find(message=>
     ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)),from,{timeout:15000});
    const packet=await ack.jsonValue();
@@ -267,6 +281,11 @@ test('CR183 authentic Cleave, Twin Strike, Rapid Shot and Rapid Fire etch each W
    expect(second.attack.etchedWeapon1061).toMatchObject({weaponId:weapon,instanceId:first.attack.etchedWeapon1061.instanceId,
     equipmentAttack:{label:ability,...(ability==='Rapid Fire'?{pendingId:expect.any(String)}:{priorEventId:first.attack.eventId})}});
    expect(packet.data.applied).toHaveLength(new Set(events.map(event=>event.enemyId)).size);
+   if(weapon==='EQ048'){
+    expect(nativeRapidShot).toEqual([]);
+    expect(await owner.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemy.name==='Second target')?.hp)).toBe(secondHealth);
+    expect(await owner.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemy.name==='Third target')?.hp)).toBeLessThan(secondHealth);
+   }
    for(const hit of packet.data.applied){
     const amount=events.filter(event=>event.enemyId===hit.enemyId).reduce((sum,event)=>sum+event.incoming+1,0);
     expect(hit.hpBefore-hit.hpAfter).toBe(Math.min(hit.hpBefore,amount));
