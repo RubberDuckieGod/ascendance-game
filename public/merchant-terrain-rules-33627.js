@@ -129,12 +129,17 @@ function purchase(g,h,id,kind='equipment'){
  return {...q,purchased:true};
 }
 const regionalEncounterTerrain={
+ EN030:['outdoor'],
  EN046:['mountain','mine'],
  EN049:['mountain','mine'],
  EN059:['forge','ruins','deep road'],
+ EN061:['forest','grove','fungal'],
  EN072:['forest','grove','river'],
+ EN076:['coast','sea','storm'],
  EN086:['wreck','coast'],
+ EN091:['desert','road'],
  EN098:['glass','desert'],
+ EN104:['solar','desert'],
 };
 const regionalTerrainEncounter=id=>Object.hasOwn(regionalEncounterTerrain,id);
 function eligibleEncounterIndex(deck,location){

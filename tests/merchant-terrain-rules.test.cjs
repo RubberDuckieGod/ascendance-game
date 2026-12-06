@@ -20,7 +20,7 @@ test('Ironspine Encounters match their printed terrain independently and keep sk
  for(const location of [{traits:['Forge']},{keywords:['Ruins']},{type:'Deep Road'}]){
   assert.equal(R.eligibleEncounterIndex(deck,location),2);
  }
- assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Forest'}),3);
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Forest',traits:['Outdoor']}),3);
  assert.deepEqual(deck.map(card=>card.id),['EN046','EN049','EN059','EN030']);
 });
 test('Verdant, Storm Coast and Sunscar resource caches each match only their printed terrain tags',()=>{
@@ -32,9 +32,25 @@ test('Verdant, Storm Coast and Sunscar resource caches each match only their pri
  for(const location of [{terrain:'Desert'},{terrain:'Urban',keywords:['Glass']}]){
   assert.equal(R.eligibleEncounterIndex(deck,location),2);
  }
- assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Dock',traits:['Storm Coast']}),3);
- assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Urban',traits:['Glasswright']}),3);
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Dock',traits:['Storm Coast']}),-1);
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Urban',traits:['Glasswright']}),-1);
  assert.deepEqual(deck.map(card=>card.id),['EN072','EN086','EN098','EN030']);
+});
+test('Quiet Road and four regional hazards use their printed terrain without blocking the next legal card',()=>{
+ const cases=[
+  {id:'EN030',allowed:[{terrain:'Cave',traits:['Outdoor']}],blocked:{terrain:'Crypt',traits:['Underground']}},
+  {id:'EN061',allowed:[{terrain:'Forest'},{terrain:'Grove'},{keywords:['Fungal']}],blocked:{terrain:'Urban',traits:['Verdant Reach']}},
+  {id:'EN076',allowed:[{terrain:'Coast'},{terrain:'Sea'},{keywords:['Storm']}],blocked:{terrain:'Dock',traits:['Storm Coast']}},
+  {id:'EN091',allowed:[{terrain:'Desert'},{terrain:'Road'}],blocked:{terrain:'Ruins',traits:['Sunscar','Royal Tomb']}},
+  {id:'EN104',allowed:[{terrain:'Desert'},{keywords:['Solar']}],blocked:{terrain:'Urban',keywords:['Glass']}},
+ ];
+ for(const {id,allowed,blocked} of cases){
+  const deck=[{id},{id:'EN017'}];
+  for(const tile of allowed)assert.equal(R.eligibleEncounterIndex(deck,tile),0,id);
+  assert.equal(R.eligibleEncounterIndex(deck,blocked),1,id);
+  assert.equal(R.eligibleEncounterIndex([deck[0]],blocked),-1,id);
+  assert.deepEqual(deck.map(card=>card.id),[id,'EN017']);
+ }
 });
 function fixture(h='Aldric'){
  const g={partyHeroes:[h],phase:'Hero Phase',round:4,gold:100,reputation:0,equipmentDecks:{Common:['EQ097']},hero:{x:0,y:0},hp:10,actions:3,lyra:{hp:8,actions:3,x:0,y:0},seraphine:{hp:11,actions:3,x:0,y:0},heroRuntimeStates:{},inventory:{[h]:[]},equipped:{[h]:{Accessory:['EQ098']}},campaign:{currentQuest:'Q002'},tiles:{'0,0':{id:'L001',traits:['Outdoor'],enemies:[]}}};
@@ -200,8 +216,8 @@ test('Traveling Merchant matches Road and Settlement, preserving the first skipp
  const cards=[{id:'EN029'},{id:'EN030'}];
  assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Road'}),0);
  assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Village',traits:['Settlement']}),0);
- assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Forest'}),1);
- assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Ruins'}),1);
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Forest',traits:['Outdoor']}),1);
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Ruins'}),-1);
  assert.deepEqual(cards.map(card=>card.id),['EN029','EN030']);
 });
 

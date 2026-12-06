@@ -1879,7 +1879,7 @@ test('Broken Barricade retries the same paid Search after a failed room save',{t
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-barricade-room-')),p=await port(),room='BARRICADE';
  const filename=path.join(dir,room+'.json'),g=game(false),sockets=[];
  g.activeHero='Aldric';g.hero={x:1,y:0};
- g.tiles['1,0']={id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Goblin Structure'],edges:{W:true},
+ g.tiles['1,0']={id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Outdoor','Goblin Structure'],edges:{W:true},
   visited:true,revealed:true,enemies:[],searchLimit:1,searchCount:0};
  g.searchDeck=[{id:'SD066'}];g.encDeck=[{id:'EN030',fixedSeverity:5}];
  fs.writeFileSync(filename,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
@@ -1962,6 +1962,90 @@ test('Q051 room uses the printed Tidecave Mouth and Bell Cavern route to reach S
  }finally{
   actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});
  }
+});
+
+test('SD033 paid Useful Shortcut expires on the first Move covered by the held LT140 Ring',{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-sd033-pathfinder-')),p=await port(),room='SD033-PATHFINDER';
+ const file=path.join(dir,room+'.json'),players=[],g=game(false);
+ const shortcut=require('../public/search-shortcut-rules-1061.js');
+ const {source}=require('../public/enemy-catalog-v1074.js');
+ const ring={key:'loot:LT140',kind:'loot',id:'LT140',qty:1};
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const tile=(id,name,edges)=>({id,name,terrain:'Forest',edges,revealed:true,visited:true,enemies:[],searchCount:0,searchLimit:1});
+ const join=async(hero,token)=>{
+  const player=await client(p,room,hero);players.push(player);
+  const at=player.send('JOIN',token?{rejoinToken3321:token}:{});
+  await player.wait(at,m=>m.type==='ADVENTURE_RESUME');
+  return {player,token:(await player.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ let proc;
+ try{
+  g.activeHero='Aldric';g.hero={x:0,y:0};g.heroRuntimeStates.Rowan.x=0;
+  g.tiles={'0,0':tile('L001','Forest Path',{N:1,E:1,S:1}),'1,0':tile('L003','Woodland Clearing',{N:1,E:1,S:1,W:1}),
+   '2,0':tile('L007','Abandoned Campsite',{N:1,E:1,W:1})};
+  g.searchDeck=[{id:'SD033',name:'Useful Shortcut',elig:['Road','Forest','Hills'],text:'The next Move Action taken by the exploring Hero this turn costs 0 Actions.'}];
+  g.inventory.Aldric=[ring];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const owner=await join('Aldric'),peer=await join('Rowan');
+  const {player:actor}=owner;
+  const turn=(player,op,extra)=>player.rpc('TURN_COMMAND',op,extra);
+  const search=(op,extra)=>actor.rpc('EXPLORATION_COMMAND',op,extra);
+  const move=(player,id,from,to,grant)=>player.rpc('HERO_COMMAND',null,{id,sourceHash1074:source.sha256,
+   changes:[{hero:'Aldric',to:{x:to,y:0}}],enemyMoves1074:[{hero:'Aldric',fromKey:`${from},0`,toKey:`${to},0`,
+    forced:false,surcharge:0,entryHpDelta:0,...(grant?{heavySwingFree1061:true,moveGrant1061:grant}:{ordinaryPaid1061:true})}]});
+  assert.equal((await turn(actor,'CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await search('SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD033']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'SD033');
+  assert.equal(draw.data.turn.actions.Aldric,2);
+  const resolved=await search('SEARCH_RESOLVE');
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  assert.equal(read().tiles['0,0'].searchCount,1);
+  assert.equal(shortcut.available(read(),'Aldric'),true);
+  assert.equal(shortcut.available(read(),'Rowan'),false);
+  assert.match((await move(actor,'invalid-ring-route',0,2,'LT140')).data.reason,/not eligible/);
+  assert.equal(shortcut.available(read(),'Aldric'),true);
+
+  fs.mkdirSync(file+'.tmp');
+  const blocked=await move(actor,'first-ring-move',0,1,'LT140');
+  assert.equal(blocked.type,'HERO_COMMAND_REJECTED');
+  assert.match(blocked.data.reason,/Useful Shortcut Move could not be saved/);
+  assert.deepEqual(blocked.data.heroState.searchShortcut1061,read().searchShortcut1061);
+  fs.rmdirSync(file+'.tmp');
+  for(const before of [(await peer.player.canonical()).data.game,read()]){
+   assert.equal(before.hero.x,0);
+   assert.equal(before.actions,2);
+   assert.equal(shortcut.available(before,'Aldric'),true);
+   assert.equal(shortcut.movedVoluntarilyThisRound(before,'Aldric'),false);
+  }
+  const first=await move(actor,'first-ring-move',0,1,'LT140');
+  assert.equal(first.type,'HERO_COMMAND_ACK',first.data.reason);
+  assert.equal((await move(actor,'first-ring-move',0,1,'LT140')).data.duplicate,true);
+  for(const after of [(await peer.player.canonical()).data.game,read()]){
+   assert.equal(after.hero.x,1);
+   assert.equal(after.actions,2);
+   assert.equal(shortcut.movedVoluntarilyThisRound(after,'Aldric'),true);
+   assert.equal(shortcut.available(after,'Aldric'),false);
+   assert.deepEqual(after.inventory.Aldric,[ring]);
+  }
+
+  for(const player of players)player.close();
+  await stop(proc);proc=await start(dir,p);
+  const {player:resumed}=await join('Aldric',owner.token);
+  const rejoined=(await resumed.canonical()).data.game;
+  assert.equal(shortcut.available(rejoined,'Aldric'),false);
+  assert.equal(shortcut.movedVoluntarilyThisRound(rejoined,'Aldric'),true);
+  assert.match((await move(resumed,'second-shortcut-move',1,2,'SD033')).data.reason,/not eligible/);
+  assert.match((await move(resumed,'second-ring-move',1,2,'LT140')).data.reason,/not eligible/);
+  const second=await move(resumed,'second-paid-move',1,2);
+  assert.equal(second.type,'HERO_COMMAND_ACK',second.data.reason);
+  const payment=await turn(resumed,'ADJUST_ACTIONS',{delta:-1,reason:'ordinary-paid-move'});
+  assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+  assert.equal(read().hero.x,2);
+  assert.equal(read().actions,1);
+  t.diagnostic('The paid SD033 Search used Forest Path’s single Search. The first Move cost zero, and the next Move cost one after rejoin.');
+ }finally{for(const player of players)player.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
 test('LT111: Q051 connects Drowned Shrine to Bell Cavern before a paid Search can award Dragon Incense',{timeout:20000},async t=>{

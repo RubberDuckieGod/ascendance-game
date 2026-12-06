@@ -33,6 +33,8 @@ const regionalEncounterSites={
  DESERT:{id:'L207',name:'Salt Dunes',terrain:'Desert',traits:['Sunscar','Dunes']},
  GLASS:{id:'L203',name:'Glasswright Enclave',terrain:'Urban',traits:['Sunspire','Glasswright'],keywords:['Crafting','Glass']},
  SUNSPIRE:{id:'L200',name:'Sunspire',terrain:'Urban',traits:['Sunscar','Hub']},
+ STORM:{id:'L179',name:'Stormwatch Isle',terrain:'Coast',traits:['Storm Coast','Isle'],keywords:['Storm','Watch']},
+ SOLAR:{id:'L210',name:'Fallen Obelisk',terrain:'Ruins',traits:['Sunscar','Obelisk'],keywords:['Ancient','Solar']},
 };
 const regionalEncounterRules={
  EN046:{site:'MINE',quest:'Q025',event:'WE009',track:'c3Instability',choiceKey:'scree',suite:'Ironspine'},
@@ -234,6 +236,88 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
     assert.deepEqual(after[key],settled[key]);
    }
    assert.equal(after.campaign.c4FirstCureDistilled,settled.campaign.c4FirstCureDistilled);
+  }
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+const terrainReceiptCases=[
+ {id:'EN030',quest:'Q003',event:'WE001',site:'FOREST',blocked:{id:'L079',name:'Forgotten Crypt',terrain:'Crypt',traits:['Underground','Crypt']},severity:7,heal:[2,2]},
+ {id:'EN061',quest:'Q039',event:'WE013',site:'GROVE',blocked:regionalEncounterSites.VERDANT_HUB,severity:5},
+ {id:'EN076',quest:'Q056',event:'WE019',site:'STORM',blocked:regionalEncounterSites.DOCK,severity:6,damage:[1,0],marker:'c56Gale'},
+ {id:'EN076',quest:'Q050',event:'WE017',site:'COAST',severity:7,damage:[1,1],marker:'c56Gale'},
+ {id:'EN091',quest:'Q062',event:'WE021',site:'DESERT',blocked:{id:'L215',name:'Tomb of Kings',terrain:'Ruins',traits:['Sunscar','Royal Tomb']},severity:7,damage:[1,0],marker:'c56Mirage'},
+ {id:'EN104',quest:'Q063',event:'WE022',site:'SOLAR',blocked:regionalEncounterSites.GLASS,severity:7,damage:[1,1],marker:'c56Heat'},
+];
+for(const spec of terrainReceiptCases)test(`${spec.id} authenticated printed terrain and Severity ${spec.severity} receipt`,{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-printed-terrain-')),port=await freePort(),clients=[];
+ let child;
+ try{
+  const {id,quest,event,severity}=spec;
+  const card=regionalEncounterCards.catalog({campaign:{currentQuest:quest}}).find(row=>row.id===id);
+  assert.ok(card,id);
+  const sites=[regionalEncounterSites[spec.site],...(spec.blocked?[spec.blocked]:[])];
+  for(const [index,tile] of sites.entries()){
+   const g=fixture();
+   Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+   g.encDeck=[{...card,fixedSeverity:severity}];g.encDiscard=[];g.activeEncounter320=null;
+   g.hp=8;g.lyra.hp=5;g.actions=3;g.lyra.actions=3;g.lyra.x=1;
+   g.tiles={'0,0':{...tile,visited:true,revealed:true,edges:{E:1},enemies:[]},
+    '1,0':{...regionalEncounterSites.FOREST,visited:true,revealed:true,edges:{W:1},enemies:[]}};
+   fs.writeFileSync(path.join(dir,`TERRAIN-${index}.json`),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  }
+  child=await start(dir,port);
+  for(const [index,tile] of sites.entries()){
+   const room=`TERRAIN-${index}`,file=path.join(dir,room+'.json');
+   const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+   for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   const turn=await actor.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
+   const draw={id:'terrain-draw',source:'Travel',origin:{}};
+   const before=read();
+   if(index===0){
+    fs.mkdirSync(file+'.tmp');
+    try{
+     const failed=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',draw);
+     assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED',tile.name);
+     assert.match(failed.data.reason,/could not be saved/i);
+     assert.deepEqual(read(),before);
+    }finally{fs.rmdirSync(file+'.tmp');}
+   }
+   const drawn=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',draw);
+   if(index>0){
+    assert.equal(drawn.type,'EXPLORATION_COMMAND_REJECTED',tile.name);
+    assert.match(drawn.data.reason,/No eligible Travel Encounter/);
+    assert.deepEqual(read(),before);
+    continue;
+   }
+   assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+   const pending=drawn.data.result.pending;
+   assert.equal(pending.card.id,id);assert.equal(pending.severity,severity);
+   assert.deepEqual(pending.origin,{x:0,y:0,hero:'Aldric'});
+   assert.equal(read().encDeck.length,0);
+   if(id==='EN061')continue;
+   const settle={id:'terrain-settle',encounterSerial33621:pending.encounterSerial33621};
+   const opened=read();
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
+    assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(failed.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),opened);
+   }finally{fs.rmdirSync(file+'.tmp');}
+   const accepted=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
+   assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).data.duplicate,true);
+   const settled=read();
+   assert.equal(settled.hp,before.hp+(spec.heal?.[0]??0)-(spec.damage?.[0]??0));
+   assert.equal(settled.lyra.hp,before.lyra.hp+(spec.heal?.[1]??0)-(spec.damage?.[1]??0));
+   assert.equal(settled.actions,before.actions);
+   assert.deepEqual(settled.encDiscard.map(row=>row.id),[id]);
+   if(spec.marker)assert.equal(settled.tiles['0,0'][spec.marker],true);
+   if(id==='EN030')assert.equal(settled.searchNextEncounterMod,1);
+   const shared=(await peer.canonical()).data.game;
+   assert.equal(shared.hp,settled.hp);assert.equal(shared.lyra.hp,settled.lyra.hp);
+   assert.deepEqual(shared.tiles['0,0'],settled.tiles['0,0']);
   }
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });

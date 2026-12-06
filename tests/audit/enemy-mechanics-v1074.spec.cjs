@@ -6456,6 +6456,40 @@ for(const multi of [false,true])test(`LT142 ${multi?'Room':'Solo'} native Q010 c
  }finally{await room.close();}
 });
 
+for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Q010 pays for Arcane Bolt against the Fortress Gate`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q010',party:['Lyra','Aldric'],bannerOwner:'Aldric',equipped:{Lyra:{Weapon:'EQ058'}},
+  tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true,revealResolved:true}},
+  questState:{genericQuest:{id:'Q010',resolved:false,revealed:{L020:true},flags:{q010Setup:true,gateReinforced:false},
+   counters:{ballistas:[8,8],gateHp:12,gateDefense:4,ballistaRepairPending:-1}}}},multi);
+ const [owner]=room.pages,panel=owner.locator('#questObjectiveStatus');
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Lyra'),exhausted:ascEnemyHeroAttack1074.arcaneBallistaExhausted(g,'Lyra'),
+  banner:ascEnemyWorld1074.bannerAttackBonus(g,'Lyra'),used:g.enemyRules1074?.receipts?.bannerAttacks1061?.Lyra??null,
+  gateHp:g.campaign.genericQuest.counters.gateHp,armor:g.campaign.genericQuest.counters.gateDefense,
+  ballistas:g.campaign.genericQuest.counters.ballistas,
+  wave:ascEnemyWorld1074.all(g).map(row=>ascEnemyWorld1074.enemyId(row.en))}));
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,exhausted:false,banner:1,used:null,gateHp:12,armor:4,ballistas:[8,8],wave:[]});
+  const preview=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Lyra',{key:'0,0'}));
+  expect(preview.breakdown).toMatchObject({equipment:6,relic:1});
+  await panel.getByRole('button',{name:'Attack Fortress Gate · 1 Action',exact:true}).click();
+  const paid={...before,actions:2,exhausted:true,banner:0,used:3,gateHp:Math.max(0,12-preview.attackValue),wave:['E015','E018','E018']};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  await expect(owner.locator('#log')).toContainText('against 0 Armor (Arcane Bolt)');
+  await panel.getByRole('button',{name:'Attack Ballista 2 · 1 Action',exact:true}).click();
+  await expect(owner.locator('#log')).toContainText('Arcane Ballista is Exhausted');
+  expect(await read(owner)).toEqual(paid);
+  await reload(room);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.arcaneBallistaExhausted1061).toEqual({EQ058:true});
+   expect(saved.campaign.genericQuest.counters.gateHp).toBe(paid.gateHp);
+  }
+  await info.attach('q010-arcane-bolt',{body:JSON.stringify({before,preview,paid}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 test('LT142 Room native progression applies the Banner to Kael’s Perfect Sequence',async({browser},info)=>{
  const round=3;
  const room=await setup(browser,{party:['Kael','Aldric'],bannerOwner:'Aldric',round,turnActions:{Kael:1},heroLevels:{Kael:15},heroXp:{Kael:11900},

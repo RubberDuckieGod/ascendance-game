@@ -7143,8 +7143,8 @@ test('LT141 room applies co-located Chalice to paid and explicit free Rest with 
  const quietRoad=deck.catalog({}).find(card=>card.id==='EN030'),chalice={key:'loot:LT141',kind:'loot',id:'LT141',qty:1};
  assert.ok(quietRoad);
  const prepared=g=>{
-  g.tiles['0,0'].enemies=[];g.lyra.hp=2;
-  g.inventory.Aldric=[{...chalice}];g.encDeck=[structuredClone(quietRoad)];
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[]});
+  g.lyra.hp=2;g.inventory.Aldric=[{...chalice}];g.encDeck=[structuredClone(quietRoad)];
  };
  const {a:lyra,b:aldric}=await room('E001',{setup:prepared});
  const rest={id:'rest-with-chalice'};
@@ -8685,15 +8685,15 @@ for(const scenario of [
  {search:'SD064',name:'Predator Signs',encounter:'EN012',card:'Spider Webs',type:'Beast / Hazard',text:'Clear webs; no combat',award:10},
  {search:'SD064',name:'Predator Signs',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:0},
  {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:15,
-  terrain:'Road',location:'L047',locationName:'Merchant Caravan',quest:'Q007',world:'WE003'},
- {search:'SD070',name:'Ransacked Wagon',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:15,
+  terrain:'Road',traits:['Outdoor','Caravan'],location:'L047',locationName:'Merchant Caravan',quest:'Q007',world:'WE003'},
+ {search:'SD070',name:'Ransacked Wagon',encounter:'EN029',card:'Traveling Merchant',type:'NPC',text:'Common Equipment only',award:15,
   terrain:'Village',traits:['Settlement'],location:'L000',locationName:'Stonebrook'},
  {search:'SD090',name:'Missing Patrol',encounter:'EN030',card:'Quiet Road',type:'Respite',text:'Recover 1 Health each',award:25},
 ])test(`${scenario.search} settles the linked ${scenario.encounter} after the authenticated final paid Search${scenario.location?' at '+scenario.locationName:''}`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
   const quest=scenario.quest||'Q003';
   Object.assign(g.campaign,{currentQuest:quest,activeEvent:scenario.world||'WE001',questStatus:{[quest]:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:scenario.location||'L001',name:scenario.locationName||'Forest Path',terrain:scenario.terrain||'Forest',traits:scenario.traits||[],searchLimit:2,searchCount:0,enemies:[],revealed:true});
+  Object.assign(g.tiles['0,0'],{id:scenario.location||'L001',name:scenario.locationName||'Forest Path',terrain:scenario.terrain||'Forest',traits:scenario.traits||['Outdoor','Forest'],searchLimit:2,searchCount:0,enemies:[],revealed:true});
   g.searchDeck=[{id:scenario.search,name:scenario.name,elig:[scenario.terrain||'Forest']}];
   g.encDeck=[{id:scenario.encounter,name:scenario.card,type:scenario.type,a:scenario.text,fixedSeverity:1}];
   g.gold=100;
@@ -8739,6 +8739,7 @@ for(const fixedSeverity of [null,2])test(
    searchLimit:2,searchCount:0,enemies:[],revealed:true});
   game.partyHeroes.push('Rowan');
   game.hero.x=1;
+  Object.assign(game.tiles['1,0'],{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor'],revealed:true});
   game.heroDeck=[card('H001-001','silence-aldric-first'),card('H001-002','silence-aldric-second')];
   game.lyraDeck=[card('H002-003','lyra-turn-one'),card('H002-004','lyra-turn-two'),
    card('H002-001','silence-lyra-first'),card('H002-002','silence-lyra-second')];
@@ -9556,7 +9557,7 @@ for(const scenario of [{search:'SD090',name:'Missing Patrol',bonus:25},{search:'
  `${scenario.search} waits for the mandatory EN027 fixed-Severity Encounter after the ordinary Equipment draw`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',traits:['Outdoor','Caravan'],searchLimit:1,searchCount:0,enemies:[],revealed:true});
   g.searchDeck=[{id:scenario.search,name:scenario.name,elig:['Road']}];
   g.encDeck=[{id:'EN027',name:'Supply Wagon Wreck',type:'Discovery',d:'Gain 1 Equipment, then draw another Encounter and resolve it at 3-4 severity',fixedSeverity:7},
    {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:6,b:'One Hero may Rest without spending an Action',c:'All Heroes recover 1 Health and one Hero removes a Condition'}];
@@ -9830,7 +9831,7 @@ for(const encounter of [{id:'EN003',name:'Scout Patrol'},{id:'EN026',name:"Chief
  const name='SCOUT-ESCAPE-'+(++roomSerial);
  const game=fixture('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[],revealed:true});
   g.encDeck=[
    {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:1,a:'Recover 1 Health each'},
    {id:'EN028',name:'Hidden Trail',type:'Discovery'},
@@ -9998,7 +9999,7 @@ test('EQ077 Quick Block saves its first Attack reduction through phase rollback 
 for(const fixed of [true,false])test(`EN026 Chieftain's Scouts resolves ${fixed?'fixed':'rolled'} Severity and clears any outstanding +1 on victory`,{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[],revealed:true});
   const respite={id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:7,d:'All Heroes recover 2 Health, then next Travel Encounter roll gains +1'};
   const scouts={id:'EN026',name:"Chieftain's Scouts",type:'Combat / Ongoing',a:'1 E004',b:'2 E004',c:'1 E011 + 1 E004',d:'1 E018 + 2 E004'};
   if(fixed)scouts.fixedSeverity=3;
@@ -10682,6 +10683,87 @@ test('LT142 Q010 pays a Banner-aware Fortress Attack once and restores the exact
  assert.equal(q.flags.gateReinforced,true);
  assert.deepEqual(W.all(saved).map(row=>W.enemyId(row.en)),['E016','E002','E002','E015','E018','E018']);
  assert.equal(saved.lyra.actions,actions-3);
+});
+
+test('EQ058 Q010 saves one Armor-bypassing Fortress Attack, repair, and owner recharge through room rejoin',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra',copyKey='EQ058:copy:lyra-q010-ballista';
+ const {a,b,name}=await room('E016',{setup(g){
+  g.equipped.Lyra.Weapon='EQ058';
+  g.equippedInstances1061={Lyra:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'lyra-q010-ballista',attachment:{id:'CR183'}}}};
+  g.inventory.Aldric=[{kind:'loot',id:'LT142',key:'loot:LT142',qty:1,name:'Banner of Unity'}];
+  Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true});
+  Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
+   genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,0],gateHp:12,gateDefense:4,
+    ballistaRepairUsed:false,ballistaRepairPending:-1}}});
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const fire=(client,targetId,id,round=1)=>client.rpc('MECHANICS_COMMAND',W.q010FortressAttackOp,{tileKey:'0,0',targetId,id,round});
+ const before=await read(b),actions=before.lyra.actions,actionId='EQ058-PAID-Q010';
+ assert.equal(A.arcaneBallistaCopy(before,hero),copyKey);
+ assert.equal((await fire(b,'ballista-1','EQ058-Q010-WRONG-TURN')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await fire(a,'ballista-2','EQ058-Q010-BROKEN')).data.reason,/standing Fortress Gate or Ballista/);
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';
+ fs.mkdirSync(blocker);
+ try{assert.match((await fire(a,'ballista-1',actionId)).data.reason,/Fortress Attack could not be saved/);}
+ finally{fs.rmdirSync(blocker);}
+ let saved=await read(b);
+ assert.equal(saved.lyra.actions,actions);
+ assert.equal(saved[A.arcaneBallistaField],undefined);
+ assert.deepEqual(saved.campaign.genericQuest.counters,before.campaign.genericQuest.counters);
+ assert.equal(W.state(saved).receipts.bannerAttacks1061,undefined);
+ const peerAt=b.messages.length;
+ const shot=await fire(a,'ballista-1',actionId);
+ assert.equal(shot.type,'MECHANICS_COMMAND_ACK',shot.data.reason);
+ assert.deepEqual([shot.data.result.armor,shot.data.result.damage,shot.data.result.bannerBonus],[0,8,1]);
+ assert.equal((await fire(a,'ballista-1',actionId)).data.duplicate,true);
+ const live=await b.wait(peerAt,message=>message.type==='STATE'&&message.data?.game?.[A.arcaneBallistaField]?.[copyKey]);
+ assert.equal(live.data.game.lyra.actions,actions-1);
+ assert.match((await fire(a,'gate','EQ058-Q010-EXHAUSTED')).data.reason,/Exhausted/);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061')).type,'MECHANICS_COMMAND_REJECTED');
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(a.ws,'close');a.ws.terminate();await disconnected;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ for(const state of [await read(owner),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(state.lyra.actions,actions-1);
+  assert.deepEqual(state[A.arcaneBallistaField],{[copyKey]:true});
+  assert.deepEqual(state.campaign.genericQuest.counters,{ballistas:[0,0],gateHp:12,gateDefense:2,
+   ballistaRepairUsed:true,ballistaRepairPending:0});
+  assert.equal(W.state(state).receipts.bannerAttacks1061.Lyra,1);
+  assert.deepEqual(W.all(state).map(row=>W.enemyId(row.en)),['E016','E002']);
+ }
+
+ const nextOwnerAt=owner.messages.length,nextPeerAt=b.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal(A.arcaneBallistaExhausted(await read(b),hero),true);
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const isJob=message=>message.type==='ROUND_RESOLVE';
+ const {worker,job}=await Promise.race([
+  owner.wait(nextOwnerAt,isJob).then(message=>({worker:owner,job:message.data})),
+  b.wait(nextPeerAt,isJob).then(message=>({worker:b,job:message.data})),
+ ]);
+ const state=(await worker.canonical()).data;
+ Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:hero,turnHero:null});
+ const resolved=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ assert.equal(resolved.type,'ROUND_RESOLVE_ACK',resolved.data.reason);
+ saved=await read(b);
+ assert.equal(A.arcaneBallistaExhausted(saved,hero),true);
+ assert.deepEqual(saved.campaign.genericQuest.counters,{ballistas:[8,0],gateHp:12,gateDefense:4,
+  ballistaRepairUsed:true,ballistaRepairPending:-1});
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+ assert.equal(A.arcaneBallistaExhausted(await read(b),hero),false);
+ const gate=await fire(owner,'gate','EQ058-Q010-GATE-NEXT-TURN',2);
+ assert.equal(gate.type,'MECHANICS_COMMAND_ACK',gate.data.reason);
+ assert.equal(gate.data.result.armor,0);
+ assert.equal(gate.data.result.afterHp,Math.max(0,12-gate.data.result.attack));
+ saved=await read(b);
+ assert.equal(saved.campaign.genericQuest.flags.gateReinforced,true);
+ assert.deepEqual(W.all(saved).map(row=>W.enemyId(row.en)),['E016','E002','E015','E018','E018']);
+ assert.equal(A.arcaneBallistaExhausted(saved,hero),true);
 });
 
 test('EQ005 Fortress Gate Ballista verifies its live slot, nearest Hero, and once-per-Encounter owner payment across rejoin',async()=>{
