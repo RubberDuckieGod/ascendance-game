@@ -6,7 +6,7 @@ if(!R)return;
 let pending=false,finaleInFlight=null,finaleAttackActive=false;
 const entryInFlight=new Set();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
-const moveBenefitPending=h=>R.passiveChoices(g,h).some(choice=>choice.type==='moveCardBenefit');
+const moveCardChoicePending=h=>R.passiveChoices(g,h).some(choice=>['moveCardBenefit','hitAndRunMove'].includes(choice.type));
 const creditKill=(...args)=>(window.recordKill32521||window.creditKill3259)?.(...args);
 function permitted(h){
  if(!g||h!==controlledHero()||!R.alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||pLoc||pSearch||pEnc||!mpCanControl(h))return false;
@@ -99,7 +99,7 @@ function markers(){
  if(choice?.key==='Rowan::Last Arrow discard'){
   for(const id of ['pass32521','end','attack']){const control=document.getElementById(id);if(control)control.disabled=true}
  }
- if(moveBenefitPending(h))for(const id of ['pass32521','end','attack']){
+ if(moveCardChoicePending(h))for(const id of ['pass32521','end','attack']){
   const control=document.getElementById(id);if(control)control.disabled=true;
  }
  if(panel&&choice){const button=document.createElement('button');button.id='resolveHealingPassive33627';button.textContent='Resolve '+choice.label;button.disabled=pending||!permitted(h)||(choice.type==='moveCardBenefit'&&!!g.healingEntries33627?.[h]);button.onclick=async()=>{pending=true;try{await resolvePassives(h);await processEntry(g.healingEntries33627?.[h])}finally{pending=false;render()}};panel.appendChild(button)}
@@ -141,6 +141,13 @@ async function resolvePassives(h){
    const benefit=R.CARDS[q.card.id].benefit;
    args.mode=choose([benefit,'draw'],`${q.label} — choose one`,mode=>mode==='armor'?'+1 Armor until the start of your next turn':mode==='stealth'?'Gain Stealth':'Draw 1 card',true);
    if(!args.mode)return false;
+  }else if(q.type==='hitAndRunMove'){
+   if(g.healingEntries33627?.[h]||!permitted(h))return false;
+   const moves=R.hitAndRunMoves1061(g);
+   const move=choose(moves,'Hit and Run: choose a connected revealed Location (Cancel stays)',
+    row=>row.t.name+(row.cost?` · ${row.cost} extra Action${row.cost===1?'':'s'}`:''),true);
+   args.tileKey=move?.key??null;
+   if(move){args.entryChoices=cardMoveEntryChoices(h,move.key);if(!args.entryChoices)return false}
   }else if(q.type==='drawDiscard'||q.type==='draw')args.accept=confirm(`${q.label}: ${heroDisplayName(q.hero)} may draw 1 card${q.type==='drawDiscard'?', then discard 1 card':''}. Use this ability?`);
   else if(q.type==='cleanseHero'){const list=R.harmful(g,q.hero);if(!list.length)args.accept=false;else{args.condition=choose(list,`${q.label}: choose a harmful Condition on ${heroDisplayName(q.hero)} (Cancel declines)`,x=>x,true);if(!args.condition)args.accept=false}}
   else if(q.type==='discard'){
@@ -151,6 +158,11 @@ async function resolvePassives(h){
    args.targetHero=choose(targets,`${q.label}: choose the Hero to benefit`,heroDisplayName,true);if(!args.targetHero){if(q.type==='livingArrowBloom')return false;args.accept=false}else if(q.type==='totemAid'){args.mode=choose(['heal','draw'],`${q.label}: choose the benefit`,x=>x==='heal'?'Recover 1 Health':'Draw 1 card',true);if(!args.mode)args.accept=false}
   }
   const out=await globalThis.ascMechanics33621.command('RESOLVE_HEAL_PASSIVE',args,h);if(out?.error)return false;
+  if(q.type==='hitAndRunMove'&&out?.moved?.includes(h)&&!remote()){
+   const {fromKey,toKey}=out.enemyEntries1074[0];
+   const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number);
+   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
+  }
  }
  return false;
 }
@@ -471,11 +483,11 @@ function install(){
   return actionBefore.apply(this,arguments);
  };
  const busyBefore=window.busy;
- window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveBenefitPending(h)||busyBefore.apply(this,arguments)};
+ window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||busyBefore.apply(this,arguments)};
  const passBefore=window.passHero32521;
  window.passHero32521=function(){
   if(R.perfectFinaleReceipt(g,controlledHero())){log('Finish Perfect Finale before ending this Hero’s turn.');return}
-  if(moveBenefitPending(controlledHero())){log('Choose the movement card’s benefit before ending this Hero’s turn.');return}
+  if(moveCardChoicePending(controlledHero())){log('Resolve the current movement card before ending this Hero’s turn.');return}
   return passBefore.apply(this,arguments);
  };
  const receiveBefore=window.mpHandleMessage;window.mpHandleMessage=function(message){

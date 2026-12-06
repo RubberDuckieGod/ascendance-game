@@ -278,6 +278,49 @@ test('Room Throwing Knife pays its single copy only against a visible open conne
  assert.deepEqual(read(await returning.game()),expected);
 });
 
+test('Room Hit and Run keeps the final-Action movement choice for the paid card owner after rejoin',{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-hit-and-run-')),room='HIT-AND-RUN';
+ const file=path.join(dir,room+'.json'),players=[],id='H002-016',uid='physical-hit-and-run';
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture();setup.activeHero='Lyra';setup.roomAuthority3300.turnHero='Lyra';
+ setup.roomAuthority3300.started={Aldric:false,Lyra:true};setup.roomAuthority3300.startSeqByHero={Lyra:1};
+ setup.roomAuthority3300.actions.Lyra=1;Object.assign(setup.lyra,{actions:1,stealth:true,conditions:['Stealth','Hidden']});
+ setup.lyraHand=[{id,uid,name:'Hit and Run',speed:'Action',category:'Movement',cost:1}];
+ const origin=setup.tiles['0,0'];Object.assign(origin.enemies[0],{hp:1,armor:99,conditions:[],activatedRound:1});
+ origin.enemies.push({...origin.enemies[0],name:'Other local Raider',hp:5});
+ const dest=setup.tiles['1,0'];dest.edges.E=1;dest.enemies=[];
+ setup.tiles['2,0']={...dest,edges:{W:1},name:'Beyond the first connection'};
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const owner=await connect(port,room,'Lyra'),peer=await connect(port,room,'Aldric');players.push(owner,peer);
+ const before=await owner.game(),target=before.tiles['0,0'].enemies[0];
+ const play=(socket,key,cardUid=uid)=>socket.rpc('COMBAT_COMMAND',null,{id:key,sourceHash1074:W.C.source.sha256,changes:[],
+  enemyEvents1074:[{enemyId:target.roomEnemyId3301,incoming:1,afterDamage:1,beforeState:target.enemyState1074||{},
+   attack:{eventId:key,attackerId:'Lyra',attackerKind:'hero',isAttack:true,melee:true,equipmentCard1061:id,
+    hitAndRunCard1061:{cardUid,selectedEnemyId:target.roomEnemyId3301}}}]});
+ refused(await play(peer,'unowned'),'COMBAT_COMMAND');refused(await play(owner,'unheld','bad-copy'),'COMBAT_COMMAND');
+ accepted(await play(owner,'paid-attack'),'COMBAT_COMMAND');
+ const waiting=await peer.game(),choice=waiting.healingPassiveChoices33627?.Lyra?.[0];
+ assert.equal(choice?.type,'hitAndRunMove');assert.equal(waiting.lyra.stealth,true);assert.equal(S.has(waiting.lyra,'Hidden'),false);
+ assert.equal(waiting.lyra.actions,0);assert.equal(waiting.lyra.x,0);
+ assert.deepEqual(waiting.lyraDiscard.map(c=>c.uid),[uid]);assert.deepEqual(waiting.lyraHand,[]);
+ assert.equal(waiting.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).length,1);
+ const move=(socket,key,tileKey)=>socket.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{id:key,choiceId:choice.id,tileKey});
+ refused(await move(peer,'peer-destination','1,0'),'MECHANICS_COMMAND');
+ refused(await move(owner,'two-away','2,0'),'MECHANICS_COMMAND');
+ refused(await owner.rpc('TURN_COMMAND','PASS',{heldActions:0}),'TURN_COMMAND');
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const resumed=await connect(port,room,'Lyra',owner.token);players.push(resumed);
+ assert.equal((await resumed.game()).healingPassiveChoices33627.Lyra[0].id,choice.id);
+ assert.equal((await resumed.game()).roomAuthority3300.turnHero,'Lyra');
+ const result=accepted(await move(resumed,'accepted-destination','1,0'),'MECHANICS_COMMAND');
+ assert.equal(result.cost,0);
+ const final=await peer.game();assert.equal(final.lyra.x,1);assert.equal(final.lyra.stealth,true);assert.equal(final.lyra.actions,0);
+ assert.deepEqual(final.lyraDiscard.map(c=>c.uid),[uid]);assert.deepEqual(final.healingPassiveChoices33627.Lyra,[]);
+ refused(await move(resumed,'fresh-second-move','2,0'),'MECHANICS_COMMAND');
+});
+
 for(const [hero,id,name,prefix,mode] of [
  ['Aldric','H001-015','Tactical Advance','hero','armor'],
  ['Lyra','H002-015','Shadowstep','lyra','stealth'],
