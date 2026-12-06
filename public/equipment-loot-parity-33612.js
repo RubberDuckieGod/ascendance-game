@@ -86,6 +86,17 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0,previ
  const resolve=sharedDamage=>resolveFreeBasic(h,q,label,finalDamageMod,sharedDamage);
  return globalThis.ascEnemyRuntime1074?.withEtchedEquipmentAttack?.(h,label,q.en,previous,resolve,namedBasic)??resolve(false);
 }
+function twinStrikeActivation1061(hero){
+ const game=G(),status=globalThis.ascStatusRules33627;
+ return status.body(game,hero)?.statusActivation33627?.start||status.activationToken(game,hero);
+}
+function twinStrikeUsed1061(hero){
+ const state=es(hero),game=G(),activation=twinStrikeActivation1061(hero);
+ if(state.eq041Turn1061===activation||!state.eq041Turn1061&&used(hero,'eq041','round'))return true;
+ const payment=game.enemyRules1074?.heroActionSpends?.[hero],room=game.roomAuthority3300;
+ return !!room&&payment?.activation===[globalThis.ascEnemyWorld1074.scope(game),game.round,hero,room.startSeqByHero?.[hero]||0].join(':')&&
+  payment.etchedFollowups1061?.EQ041===true;
+}
 function basicWeaponFollowUpKind1061(hero,card){
  const game=G(),status=globalThis.ascStatusRules33627;
  if(game?.phase!=='Hero Phase'||!globalThis.ascGameChoice)return null;
@@ -96,6 +107,7 @@ function basicWeaponFollowUpKind1061(hero,card){
    status?.wearWeapon(game,hero,'EQ011')?'vanguard-cleave':null;
  }
  if(status?.wearWeapon(game,hero,'EQ011'))return 'vanguard-cleave';
+ if(status?.wearWeapon(game,hero,'EQ041')&&!twinStrikeUsed1061(hero))return 'twinfang-blades';
  if(status?.wearWeapon(game,hero,'EQ048')&&!used(hero,'eq048','round'))return 'recurve-bow';
  return null;
 }
@@ -111,6 +123,23 @@ function resolveRapidShot1061(hero,target,previous,namedBasic=false){
  equipmentFollowupsInFlight.add(inFlight);
  try{return freeBasic33612(hero,target,'Rapid Shot',-1,previous,namedBasic)}
  finally{equipmentFollowupsInFlight.delete(inFlight);markOnce(hero,'eq048','round')}
+}
+function resolveTwinStrike1061(hero,target,previous,namedBasic=false){
+ const inFlight=hero+':EQ041',activation=twinStrikeActivation1061(hero);
+ es(hero).eq041Turn1061=activation;
+ equipmentFollowupsInFlight.add(inFlight);
+ try{freeBasic33612(hero,target,'Twin Strike',-1,previous,namedBasic)}
+ finally{equipmentFollowupsInFlight.delete(inFlight);es(hero).eq041Turn1061=activation}
+ if(globalThis.ascHealingSummonsRules33627?.ordinaryFreeMoves1061(G(),hero).length&&
+    confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(hero,'Flurry',1);
+}
+function chooseBasicTwinStrike1061(hero,primary,attempt){
+ const status=globalThis.ascStatusRules33627;
+ const available=()=>curTile(hero)===primary.t&&globalThis.livingEnemies?.(primary.t).includes(primary.en)&&
+  !status.isConcealed(primary.en)?[primary]:[];
+ return chooseBasicWeaponAttack1061(hero,primary,attempt,{weapon:'EQ041',available,resolve:resolveTwinStrike1061,
+  eligible:()=>!twinStrikeUsed1061(hero),title:'Twinfang Blades — Twin Strike',decline:'Decline Twin Strike',
+  message:'Make a second Attack against the same Enemy at −1 Damage.'});
 }
 function resolveCleave1061(hero,target,previous,namedBasic=false){
  const inFlight=hero+':EQ011';
@@ -513,7 +542,13 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(eq(h,'EQ047')&&sameLocEnemyCount(h)===0&&confirm('Elven Longbow — Graceful Shot: move to a connected revealed Location?'))freeMove(h,'Graceful Shot',1);
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.shadowleatherFade(G(),h,en))
   logx(`Shadowleather Coat — Fade Away: ${globalThis.heroDisplayName?.(h)||h} gains Hidden.`);
- if(damage>0&&en.hp>0&&eq(h,'EQ041')&&!equipmentFollowupsInFlight.has(h+':EQ041')&&!used(h,'eq041','round')&&confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`)){markOnce(h,'eq041','round');equipmentFollowupsInFlight.add(h+':EQ041');try{freeBasic33612(h,q,'Twin Strike',-1,en)}finally{equipmentFollowupsInFlight.delete(h+':EQ041');markOnce(h,'eq041','round')}if(confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(h,'Flurry',1)}
+ if(damage>0&&en.hp>0&&globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ041')&&
+    !equipmentFollowupsInFlight.has(h+':EQ041')&&!twinStrikeUsed1061(h)){
+  const named=basicWeaponFollowUp1061;
+  if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicTwinStrike1061(h,q,named);
+  if(confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`))
+   resolveTwinStrike1061(h,q,en);
+ }
  if(damage>0&&eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!used(h,'eq048','round')){
   const named=basicWeaponFollowUp1061;
   if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicRapidShot1061(h,q,named);
