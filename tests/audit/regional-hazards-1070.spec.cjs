@@ -116,15 +116,20 @@ gameTest('EN076 actual solo Black Squall at Severity 4 uses ordinary Trailwise a
  });
 });
 
-function blackSquallHeartState(game=g){
+function activeHeroHeartState(game=g){
  return {hp:game.hp,max:window.ascStatusRules33627.maxHp(game,'Aldric'),actions:game.actions,lyraHp:game.lyra.hp,
   weakened:window.ascStatusRules33627.has(game,'Weakened'),spent:game.campaign.phoenixHeartSpent33612===true,
   held:(game.inventory.Lyra||[]).filter(row=>row.id==='LT157').reduce((total,row)=>total+Number(row.qty),0),
-  receipt:game.campaign.blackSquallPhoenixHeart1061||null,gale:!!game.tiles['0,0'].c56Gale,
+  receipt:game.campaign.blackSquallPhoenixHeart1061||game.campaign.fallingStarfirePhoenixHeart1061||null,
+  gale:!!game.tiles['0,0'].c56Gale,heat:!!game.tiles['0,0'].c56Heat,
   discard:game.encDiscard.map(row=>row.id)};
 }
 
-gameTest('LT157 solo Black Squall uses the carried Heart at Severity 4 and restores the saved Hero',async({page,server})=>{
+const activeHeroPhoenixHazards=[
+ {id:'EN076',name:'Black Squall',severity:4,quest:'Q050',receipt:'blackSquallPhoenixHeart1061'},
+ {id:'EN104',name:'Falling Starfire',severity:1,quest:'Q062',receipt:'fallingStarfirePhoenixHeart1061'},
+];
+for(const hazard of activeHeroPhoenixHazards)gameTest(`LT157 solo ${hazard.name} uses the carried Heart at Severity ${hazard.severity} and restores the saved Hero`,async({page,server})=>{
  await open(page,server);
  const prompts=[];
  page.on('dialog',dialog=>{
@@ -132,51 +137,51 @@ gameTest('LT157 solo Black Squall uses the carried Heart at Severity 4 and resto
   if(!use)return dialog.dismiss();
   prompts.push(prompt);return dialog.accept(use[1]);
  });
- await page.evaluate(setup,{id:'EN076',severity:4,phoenixHeart:true});
- await draw(page,'Black Squall',4);
- const before=await page.evaluate(blackSquallHeartState);
- expect(before).toMatchObject({hp:1,held:1,weakened:true,spent:false,gale:false,discard:[]});
+ await page.evaluate(setup,{id:hazard.id,severity:hazard.severity,phoenixHeart:true});
+ await draw(page,hazard.name,hazard.severity);
+ const before=await page.evaluate(activeHeroHeartState);
+ expect(before).toMatchObject({hp:1,held:1,weakened:true,spent:false,gale:false,heat:false,discard:[]});
  await resolve(page);
- const expected={...before,hp:before.max,spent:true,discard:['EN076'],
-  receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:'Q050',health:before.max})};
- await expect.poll(()=>page.evaluate(blackSquallHeartState)).toEqual(expected);
+ const expected={...before,hp:before.max,spent:true,discard:[hazard.id],
+  receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:hazard.quest,health:before.max})};
+ await expect.poll(()=>page.evaluate(activeHeroHeartState)).toEqual(expected);
  expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Lyra may prevent Aldric');
- const saved=await page.evaluate(()=>buildSaveFile('Black Squall Phoenix Heart'));
+ const saved=await page.evaluate(name=>buildSaveFile(name+' Phoenix Heart'),hazard.name);
  await open(page,server);
  await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
- await expect.poll(()=>page.evaluate(blackSquallHeartState)).toEqual(expected);
+ await expect.poll(()=>page.evaluate(activeHeroHeartState)).toEqual(expected);
 });
 
-gameTest('LT157 room Black Squall restores the holder’s Severity 4 choice through rejoin and saves the Hero',async({browser,server})=>{
+for(const hazard of activeHeroPhoenixHazards)gameTest(`LT157 room ${hazard.name} restores the holder’s Severity ${hazard.severity} choice through rejoin and saves the Hero`,async({browser,server})=>{
  test.setTimeout(65000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
- const [actor,holder]=await Promise.all(contexts.map(context=>context.newPage())),room='BLACKSQUALLHEART'+Date.now();
+ const [actor,holder]=await Promise.all(contexts.map(context=>context.newPage())),room=hazard.id+'HEART'+Date.now();
  const file=path.join(server.dir,room+'.json');
  try{
   for(const page of [actor,holder])page.on('dialog',dialog=>dialog.dismiss());
   await Promise.all([open(actor,server),open(holder,server)]);
-  const state=await actor.evaluate(setup,{id:'EN076',severity:4,online:true,phoenixHeart:true});
+  const state=await actor.evaluate(setup,{id:hazard.id,severity:hazard.severity,online:true,phoenixHeart:true});
   fs.writeFileSync(file,JSON.stringify({room,state}));
   await join(actor,room,'Aldric');await join(holder,room,'Lyra');await claim(actor);
-  await draw(actor,'Black Squall',4);
+  await draw(actor,hazard.name,hazard.severity);
   const button=page=>page.getByRole('button',{name:'Use Phoenix Heart',exact:true});
   await expect(button(actor)).toHaveCount(0);
   await expect(button(holder)).toBeEnabled();
-  const before=await actor.evaluate(blackSquallHeartState);
-  expect(before).toMatchObject({hp:1,held:1,weakened:true,spent:false,gale:false,discard:[]});
+  const before=await actor.evaluate(activeHeroHeartState);
+  expect(before).toMatchObject({hp:1,held:1,weakened:true,spent:false,gale:false,heat:false,discard:[]});
   await button(holder).click();
   const holderChoice=page=>page.evaluate(()=>ascHazardEncounterPending1070().find(p=>p.hero==='Aldric')?.hazardChoices1070?.Lyra);
   await expect.poll(()=>holderChoice(actor)).toBe('use-phoenix-heart');
   expect(JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Lyra).toBe('use-phoenix-heart');
   await open(holder,server);await join(holder,room,'Lyra');
   await expect(button(holder)).toBeDisabled();
-  await expect.poll(()=>holder.evaluate(blackSquallHeartState)).toEqual(before);
+  await expect.poll(()=>holder.evaluate(activeHeroHeartState)).toEqual(before);
   await resolve(actor);
-  const expected={...before,hp:before.max,spent:true,discard:['EN076'],
-   receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:'Q050',health:before.max})};
-  for(const page of [actor,holder])await expect.poll(()=>page.evaluate(blackSquallHeartState)).toEqual(expected);
+  const expected={...before,hp:before.max,spent:true,discard:[hazard.id],
+   receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:hazard.quest,health:before.max})};
+  for(const page of [actor,holder])await expect.poll(()=>page.evaluate(activeHeroHeartState)).toEqual(expected);
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
-  expect(saved.campaign.blackSquallPhoenixHeart1061).toEqual(expected.receipt);
+  expect(saved.campaign[hazard.receipt]).toEqual(expected.receipt);
   expect(saved.hp).toBe(before.max);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

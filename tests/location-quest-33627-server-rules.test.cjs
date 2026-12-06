@@ -553,18 +553,24 @@ for(const [severity,use] of [[1,true],[1,false],[3,true],[7,false]])test(`LT157 
  }finally{for(const socket of clients)socket.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-for(const use of [true,false])test(`LT157 room Black Squall at Wreckers’ Beach saves the holder’s ${use?'use':'decline'}`,{timeout:20000},async()=>{
+const activeHeroPhoenixHazards=[
+ {id:'EN076',name:'Black Squall',location:'L173',locationName:'Wreckers’ Beach',neighbor:'L172',quest:'Q050',event:'WE017',
+  meter:'c5Doomtide',severity:4,receipt:'blackSquallPhoenixHeart1061',marker:'c56Gale',text:'Suffer 1 damage'},
+ {id:'EN104',name:'Falling Starfire',location:'L208',locationName:'Scorched Road',neighbor:'L207',quest:'Q062',event:'WE021',
+  meter:'c6Sunfall',severity:1,receipt:'fallingStarfirePhoenixHeart1061',marker:'c56Heat',text:'Active Hero suffers1'},
+];
+for(const hazard of activeHeroPhoenixHazards)for(const use of [true,false])test(`LT157 room ${hazard.name} at ${hazard.locationName} saves the holder’s ${use?'use':'decline'}`,{timeout:20000},async()=>{
  const locations=authoredCampaignLocations('campaign56-3350.js','C56_LOCATIONS');
  const tile=(id,edges)=>({...locations[id],edges,enemies:[],revealed:true,revealResolved:true,visited:true});
  const g=game(false),heart={id:'LT157',key:'loot:LT157',kind:'loot',qty:1};
  Object.assign(g,{activeHero:'Aldric',hp:1,conditions:['Weakened'],hero:{x:0,y:0},tiles:{
-  '0,0':tile('L173',{S:true}),'0,1':tile('L172',{N:true}),
+  '0,0':tile(hazard.location,{S:true}),'0,1':tile(hazard.neighbor,{N:true}),
  },pool:[],inventory:{Aldric:[],Rowan:[heart]}});
  Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:1});
- Object.assign(g.campaign,{currentQuest:'Q050',activeEvent:'WE017',questStatus:{Q050:'Available'},c5Doomtide:2});
- const squall=require('../public/encounter-deck-rules-33624.js').catalog(g).find(row=>row.id==='EN076');
- assert.equal(squall.b,'Suffer 1 damage');g.encDeck=[{...squall,fixedSeverity:4}];
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-phoenix-black-squall-room-')),p=await port(),room='BLACK-SQUALL-HEART',clients=[];
+ Object.assign(g.campaign,{currentQuest:hazard.quest,activeEvent:hazard.event,questStatus:{[hazard.quest]:'Available'},[hazard.meter]:2});
+ const card=require('../public/encounter-deck-rules-33624.js').catalog(g).find(row=>row.id===hazard.id);
+ assert.equal(hazard.severity===1?card.a:card.b,hazard.text);g.encDeck=[{...card,fixedSeverity:hazard.severity}];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-phoenix-hazard-room-')),p=await port(),room=hazard.id+'-HEART',clients=[];
  const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
  const join=async(hero,token)=>{
   const socket=await client(p,room,hero);clients.push(socket);
@@ -582,7 +588,7 @@ for(const use of [true,false])test(`LT157 room Black Squall at Wreckers’ Beach
   const draw=await exploration(actor.socket,'ENCOUNTER_DRAW',{source:'Travel',origin:{}});
   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
   const pending=draw.data.result.pending,serial=pending.encounterSerial33621;
-  assert.equal(pending.card.id,'EN076');assert.equal(pending.severity,4);
+  assert.equal(pending.card.id,hazard.id);assert.equal(pending.severity,hazard.severity);
   assert.deepEqual(pending.origin,{x:0,y:0,hero:'Aldric'});
   const resolve={id:'settle-black-squall',encounterSerial33621:serial};
   const choice=use?'use-phoenix-heart':'decline-phoenix-heart';
@@ -618,12 +624,13 @@ for(const use of [true,false])test(`LT157 room Black Squall at Wreckers’ Beach
    assert.equal(result.hp,use?fullHealth:0);
    assert.equal(result.campaign.heroFates?.Aldric?.status,use?undefined:'Lost');
    assert.equal(result.campaign.phoenixHeartSpent33612,use?true:undefined);
-   assert.deepEqual(result.campaign.blackSquallPhoenixHeart1061,use?{owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:serial,
-    quest:'Q050',health:fullHealth}:undefined);
-   assert.equal(result.campaign.magmaVentPhoenixHeart1061,undefined);
+   assert.deepEqual(result.campaign[hazard.receipt],use?{owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:serial,
+    quest:hazard.quest,health:fullHealth}:undefined);
+   for(const field of ['magmaVentPhoenixHeart1061','blackSquallPhoenixHeart1061','fallingStarfirePhoenixHeart1061'])
+    if(field!==hazard.receipt)assert.equal(result.campaign[field],undefined);
    assert.deepEqual(result.inventory.Rowan,[heart]);assert.equal(result.heroRuntimeStates.Rowan.hp,9);
-   assert.deepEqual(result.conditions,['Weakened']);assert.equal(result.tiles['0,0'].c56Gale,undefined);
-   assert.deepEqual(result.encDiscard.map(card=>card.id),['EN076']);
+   assert.deepEqual(result.conditions,['Weakened']);assert.equal(result.tiles['0,0'][hazard.marker],undefined);
+   assert.deepEqual(result.encDiscard.map(card=>card.id),[hazard.id]);
    assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
   };
   check(read());check((await peer.canonical()).data);

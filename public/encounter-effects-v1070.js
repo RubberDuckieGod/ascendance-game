@@ -218,7 +218,7 @@ function preserveDragonHoard(before,next){
  else if(next.lootAcquired321)delete next.lootAcquired321.LT153;
 }
 const phoenixHeartSpent='phoenixHeartSpent33612';
-const phoenixHeartReceipts={EN056:'magmaVentPhoenixHeart1061',EN076:'blackSquallPhoenixHeart1061'};
+const phoenixHeartReceipts={EN056:'magmaVentPhoenixHeart1061',EN076:'blackSquallPhoenixHeart1061',EN104:'fallingStarfirePhoenixHeart1061'};
 function preservePhoenixHeart(before,next){
  const old=before?.campaign,current=next?.campaign;
  if(!current)return;
@@ -650,7 +650,10 @@ function chooseOption(choices,key,label,options){
  return value;
 }
 const ropeCopy=(g,h)=>(g.inventory?.[h]||[]).find(item=>item.kind==='loot'&&item.id==='LT025'&&Number(item.qty)>0);
-const phoenixHeartEncounter=p=>p?.card?.id==='EN056'||p?.card?.id==='EN076'&&band(p)===1;
+function phoenixHeartEncounter(p){
+ const id=p?.card?.id;
+ return id==='EN056'||id==='EN076'&&band(p)===1||id==='EN104'&&band(p)===0;
+}
 function phoenixHeartDamagePlan(g,p){
  const actor=p.hero||p.roomHero3300||p.origin?.hero||g.activeHero;
  const origin=at(p.origin||pos(g,actor)),severity=band(p),magmaVent=p.card.id==='EN056';
@@ -1264,8 +1267,9 @@ function resolve(current,p,choices={},env={}){
     break;
    case 'EN094':if(Number(g.campaign?.factionReputation3342?.duneWardens||0)<=-3){log('Dune Wardens are Hostile: no effect.');break}if(n===0)inspect(g.pool,2,'Top Locations');else if(n===1){if(choose('warden','Choose Gold or inspect Locations',[opt('gold','Gain 20 Gold'),opt('inspect','Inspect top 3 Locations')])==='gold')gold(20);else inspect(g.pool,3,'Top Locations')}else if(n===2){const have=Object.values(g.tiles).some(t=>t.c56Mirage);if(choose('warden-mirage','Remove Mirage or gain 35 Gold',[...(have?[opt('marker','Remove Mirage')]:[]),opt('gold','Gain 35 Gold')])==='marker')marker('Mirage',['c56Mirage']);else gold(35)}else{marker('Mirage',['c56Mirage']);cycle(hero('warden-hero','Choose one Hero to draw 2 then discard 1'),2,'warden-discard')}break;
    case 'EN104':
+    if(n===0){resolvePhoenixHeartDamage(g,p,{choose,log,room:env.room,serial});break;}
     if(n===3)routeMarker('Heat','Encounter Deck!J105');
-    for(const h of n===0?[actor]:n===1&&all.length>2?selected('starfire-target-',2):n===2?here:all)
+    for(const h of n===1&&all.length>2?selected('starfire-target-',2):n===2?here:all)
      damage(h,1,n===3);
     break;
    case 'EN096':{const amount=perkTrack('c6Sunfall')>=6&&!g.campaign?.c6OasisCovenantRestored?1:2;if(n===0)heal(hero('oasis','Choose one Hero'),amount);else if(n===1)selected('oasis-',2).forEach(h=>heal(h,amount));else for(const h of here){if(n===3)heal(h,amount);cleanse(h,'oasis-cleanse-'+h,true)}}break;

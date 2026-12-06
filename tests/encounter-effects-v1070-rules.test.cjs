@@ -166,6 +166,52 @@ test('LT157 Black Squall keeps higher bands outside the Severity 3–4 offer',()
  assert.equal(settled.campaign.blackSquallPhoenixHeart1061,undefined);
 });
 
+test('LT157 Falling Starfire offers only its lethal Severity 1 active-Hero hit to the holder',()=>{
+ const starfire=card('EN104'),g=fixture(starfire),room={...env,room:true};
+ const p={...pending(starfire,1),kind:'encounter'},heart={key:'loot:LT157',kind:'loot',id:'LT157',qty:1};
+ g.campaign.currentQuest='Q062';g.tiles['0,0'].id='L208';g.tiles['0,0'].terrain='Desert';
+ g.hp=1;g.heroRuntimeStates.Rowan.x=1;g.inventory.Rowan=[heart];
+ const before=structuredClone(g);
+ assert.match(E.resolve(g,p,{},env).choice.label,/Rowan may prevent Aldric’s Defeat/);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Rowan').map(option=>option.value),['use-phoenix-heart','decline-phoenix-heart']);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Aldric'),[]);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Aldric','use-phoenix-heart'),false);
+ assert.match(E.resolve(g,p,{'phoenix-heart':'use-phoenix-heart'},room).error,/Wait for Rowan’s Phoenix Heart choice/);
+ assert.deepEqual(g,before);
+ const protectedGame=structuredClone(g);protectedGame.conditions.push('Protected');
+ assert.deepEqual(E.hazardOwnerOptions(protectedGame,p,'Rowan'),[]);
+ const protectedResult=E.resolve(protectedGame,p,{},room).game;
+ assert.equal(protectedResult.hp,1);assert.ok(!S.has(protectedResult,'Protected'));
+ assert.equal(protectedResult.campaign.phoenixHeartSpent33612,undefined);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','use-phoenix-heart'),true);
+ const restored=E.resolve(g,p,{},room).game;
+ const receipt={owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:1,quest:'Q062',health:S.maxHp(g,'Aldric')};
+ assert.equal(restored.hp,receipt.health);assert.equal(restored.actions,before.actions);
+ assert.equal(restored.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp);
+ assert.deepEqual(restored.conditions,before.conditions);assert.deepEqual(restored.inventory.Rowan,[heart]);
+ assert.equal(restored.campaign.phoenixHeartSpent33612,true);assert.deepEqual(restored.campaign.fallingStarfirePhoenixHeart1061,receipt);
+ assert.equal(restored.tiles['0,0'].c56Heat,undefined);assert.deepEqual(restored.encDiscard.map(card=>card.id),['EN104']);
+ const replayed=structuredClone(g);E.preservePhoenixHeart(restored,replayed);
+ assert.deepEqual(replayed.campaign.fallingStarfirePhoenixHeart1061,receipt);
+ const next={...pending(card('EN076'),4),kind:'encounter',encounterSerial33621:2};
+ replayed.campaign.currentQuest='Q050';
+ assert.deepEqual(E.hazardOwnerOptions(replayed,next,'Rowan'),[]);
+ assert.equal(E.resolve(replayed,next,{},room).game.hp,0);
+});
+
+test('LT157 Falling Starfire keeps its higher group damage outside the Severity 1–2 offer',()=>{
+ const starfire=card('EN104'),g=fixture(starfire),heart={key:'loot:LT157',kind:'loot',id:'LT157',qty:1};
+ g.campaign.currentQuest='Q062';g.tiles['0,0'].id='L208';g.tiles['0,0'].terrain='Desert';g.hp=1;g.inventory.Rowan=[heart];
+ for(const severity of [4,6,7]){
+  const p={...pending(starfire,severity),kind:'encounter'};
+  assert.deepEqual(E.hazardOwnerOptions(g,p,'Rowan'),[]);
+  const settled=E.resolve(g,p,{},env).game;
+  assert.equal(settled.hp,0);assert.equal(settled.heroRuntimeStates.Rowan.hp,4);
+  assert.equal(!!settled.tiles['0,0'].c56Heat,severity===7);
+  assert.equal(settled.campaign.phoenixHeartSpent33612,undefined);assert.deepEqual(settled.inventory.Rowan,[heart]);
+ }
+});
+
 test('Runic Ink matches the authored Scholar’s Row alongside the existing Merchant and Ruins sources',()=>{
  const ink=E.LOOT.LT069;
  const scholarsRow={id:'L068',name:"Scholar's Row",terrain:'Urban',type:'District',traits:['Urban','Academic','Arcane']};
