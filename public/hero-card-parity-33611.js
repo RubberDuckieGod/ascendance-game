@@ -260,7 +260,7 @@ function install(){
   if(h==='Malachar'&&s.volatileAfter){s.volatileAfter=false;globalThis.damageHeroBy?.(h,1,'Volatile Magic')}
   if(h==='Lucien'&&s.openingDraw){if(s.movedTurn)globalThis.drawCardsForHero?.(h,1);s.openingDraw=false}
   if(h==='Kael'&&s.connectedAttackThisTurn)s.connectedAttackThisTurn=false;
-  globalThis.ascHeroRuntime3362?.afterAttack?.(h,en,!!dead,{id:'BASIC',name:'Basic Attack'});
+  globalThis.ascHeroRuntime3362?.afterAttack?.(h,en,!!dead,{id:'BASIC',name:'Basic Attack'},q);
   if(h==='Lucien'&&s.duelTarget===en)moveOutAndBack(h,'Master Duelist');
  };
  // Action-cost flags that previously had writers but no readers.

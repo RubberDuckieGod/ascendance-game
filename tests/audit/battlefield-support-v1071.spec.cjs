@@ -30,6 +30,23 @@ function fixture(kind){
   if(!ascBattlefieldSupport1071.place(g,'0,0'))throw Error('Missing initial physical Servant');
   ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
  }
+ if(kind==='deathsPatience'||kind==='deathsPatienceSpell'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.find(card=>card.id==='H014-016');if(!physical)throw Error('Missing Death’s Patience');
+  const graveBolt=kind==='deathsPatienceSpell'?cards.find(card=>card.id==='H014-001'):null;
+  if(kind==='deathsPatienceSpell'&&!graveBolt)throw Error('Missing Grave Bolt');
+  mordren.hand=graveBolt?[physical,graveBolt]:[physical];
+  mordren.deck=cards.filter(card=>!mordren.hand.some(held=>held.uid===card.uid));mordren.discard=[];
+  g.xp.Mordren=200;refreshHeroLevels();g.equipped.Mordren.Weapon='EQ045';
+  g.tiles['0,0'].id='L017'; // Broken High Ground lets the Hunting Bow reach the 3-connection control.
+  g.tiles['2,0'].edges.E=true;
+  const foe=id=>({...encounterEnemy320(id),hp:1,max:1,armor:20});
+  g.tiles['2,0'].enemies=[foe('E001')];
+  if(graveBolt)g.tiles['2,0'].enemies[0].armor=0;
+  g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Beyond Death’s Patience',edges:{W:true},enemies:[foe('E003')]};
+  if(!ascBattlefieldSupport1071.place(g,'1,0'))throw Error('Missing initial physical Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
+ }
  if(kind==='graveRecall'){
   const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
   const physical=cards.find(card=>card.id==='H014-014');if(!physical)throw Error('Missing Grave Recall');
@@ -72,6 +89,53 @@ async function setup(browser,kind,multi){
 }
 async function finish(page,h){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,h);await page.evaluate(()=>ascRoomTurn33618.end())}
 async function read(page){return page.evaluate(()=>({round:g.round,hp:g.hp,mordren:runtimeHeroState('Mordren')?.hp,bones:ascBattlefieldSupport1071.pieces(g).map(p=>({id:p.id,key:p.locationKey,hp:p.hp})),totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey})),enemyAt:Object.entries(g.tiles).find(([_,t])=>(t.enemies||[]).some(e=>e.name==='Audit pursuer'))?.[0],log:g.adventureLog.slice(0,30)}))}
+for(const multi of [false,true])for(const spell of [false,true])test(
+ `${multi?'Two clients':'Solo'}: Death’s Patience ${spell?'observes a last-Action Grave Bolt defeat':'places a Servant at the first defeat within two connections'}`,async({browser},info)=>{
+ const room=await setup(browser,spell?'deathsPatienceSpell':'deathsPatience',multi),[actor,peer]=room.pages;
+ const beforeErrors=[];actor.on('pageerror',error=>beforeErrors.push(error.message));
+ const prompts=[];actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{
+  prompts.push(dialog.message());
+  const selected=dialog.message().split('\n').find(line=>line.includes('Beyond Death’s Patience'))?.match(/^\d+/)?.[0];
+  return selected&&dialog.type()==='prompt'?dialog.accept(selected):dialog.dismiss();
+ });
+ const readState=page=>page.evaluate(()=>{
+  const hero=runtimeHeroState('Mordren'),turn=mpMode==='remote'?ascRoomTurn33618.state()?.turnHero:undefined;
+  return {actions:hero.actions,hand:hero.hand.map(row=>row.uid),discard:hero.discard.map(row=>row.uid),
+   active:ascMechanicsRules33621.activeDeathPatience(g,turn),foes:['2,0','3,0'].map(key=>g.tiles[key].enemies.map(enemy=>enemy.hp)),
+   pieces:ascBattlefieldSupport1071.pieces(g).map(({id,locationKey,hp,armor})=>({id,locationKey,hp,armor}))};
+ });
+ const attack=actor.locator('#attack');
+ try{
+  const before=await readState(actor),[paid,bolt]=before.hand;
+  expect(before).toMatchObject({actions:3,active:false,foes:[[1],[1]],pieces:[{locationKey:'1,0',hp:1,armor:0}]});
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:"Death's Patience · 1",exact:true}).click();
+  const armed={...before,actions:2,hand:spell?[bolt]:[],discard:[paid],active:true};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(armed);
+  await expect(attack).toBeEnabled();await attack.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  expect(prompts[0]).toContain('Beyond Death’s Patience');
+  const distant={...armed,actions:1,foes:[[1],[]]};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(distant);
+  if(spell)await actor.locator('#runtimeHeroHand').getByRole('button',{name:'Grave Bolt · 1',exact:true}).click();
+  else{await expect(attack).toBeEnabled();await attack.click()}
+  const after={...distant,actions:0,hand:[],discard:spell?[paid,bolt]:[paid],active:false,foes:[[],[]],pieces:[...distant.pieces,
+   {id:'HCP-BONE-1071-2',locationKey:'2,0',hp:2,armor:0}]};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  const marker=actor.locator('#board .tile[data-key="2,0"]').getByRole('button',{name:'Inspect 1 battlefield effect at Support end'});
+  await expect(marker).toBeVisible();
+  if(peer){
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await expect(marker).toBeVisible();
+  expect(beforeErrors).toEqual([]);
+  await info.attach('deaths-patience-paid-armed-outside-and-first-defeat',{body:JSON.stringify({before,armed,distant,after,prompts}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Raise Bone Servant pays one copy and marks only Mordren's site`,async({browser},info)=>{
  const room=await setup(browser,'raiseBoneServant',multi),[actor,peer]=room.pages;
  const viewGame=(game=g)=>{

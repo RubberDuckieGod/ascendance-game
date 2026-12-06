@@ -104,6 +104,7 @@ function heroEnd(h){
  const token=state.tokens[h];
  const beforeStatusDefeat=h==='Garruk'?(status,loss)=>window.ascTooAngryToFall1061?.soloChoice(gg,status,token+':end:'+status)?.(loss):undefined;
  const out=R.heroEnd(gg,h,{token,log,beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
+ window.ascMechanicsRules33621?.expireDeathPatience?.(gg,h);
  window.ascWhetstone1061?.expire(gg,h);
  logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;return out;
 }
@@ -113,7 +114,7 @@ function syncSolo(){
   const state=ledger();if(state.selected&&state.selected!==h)R.expireSmoke?.(gg,state.selected);state.selected=h;
   heroStart(h);const b=R.body(gg,h);
   if(R.has(b,'Stunned')&&!state.ended[h]){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
-  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascTridentOfTheTides1061?.pending(gg).length&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
+  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascEnemyRuntime1074?.soloDeathPatienceAttackPending?.(h)&&!window.ascTridentOfTheTides1061?.pending(gg).length&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
  }}finally{syncing=false}
 }
 function beforeRoundEnd(){
@@ -126,7 +127,13 @@ function enemyStart(en,p){
  const gg=G();en.statusEnemyToken33627=`${scope()}:enemy:${en.statusEnemySerial33627=Number(en.statusEnemySerial33627||0)+1}`;
  const hpBefore=Number(en.hp);
  const out=R.start(en,{token:en.statusEnemyToken33627,maxHp:en.max||en.maxHp});logEvents(en.name,out);if(out.alive&&!out.stunned&&R.has(en,'Knocked Down')&&R.remove(en,'Knocked Down')){out.removedStatus='Knocked Down';out.standing=true}
- if(!out.alive){window.ascQ004ScoutJournal1061?.recordChiefDefeat(gg,en,{hpBefore});const ref=findE(en)||p;if(ref?.t)ref.t.enemies=(ref.t.enemies||[]).filter(e=>e!==en);log(`${en.name} is Defeated by a start-of-activation status.`)}
+ if(!out.alive){
+  window.ascQ004ScoutJournal1061?.recordChiefDefeat(gg,en,{hpBefore});
+  const ref=findE(en)||p;
+  if(hpBefore>0&&ref&&!online())window.ascMechanicsRules33621?.resolveDeathPatience?.(gg,`${ref.x},${ref.y}`);
+  if(ref?.t)ref.t.enemies=(ref.t.enemies||[]).filter(e=>e!==en);
+  log(`${en.name} is Defeated by a start-of-activation status.`);
+ }
  return out;
 }
 function enemyEnd(en,p){
@@ -137,7 +144,15 @@ function enemyEnd(en,p){
  if(hasCond(en,'Slowed')&&en.slowedUntilActivation){removeCond(en,'Slowed');delete en.slowedUntilActivation}
  // Rooted persists unless its source explicitly limits it to this activation.
  if(R.has(en,'Rooted')&&en.rootedUntilActivation33627){removeCond(en,'Rooted');delete en.rootedUntilActivation33627}
- if(!out.alive){window.ascQ004ScoutJournal1061?.recordChiefDefeat(G(),en,{hpBefore});const ref=findE(en)||p;if(ref?.t)ref.t.enemies=(ref.t.enemies||[]).filter(e=>e!==en);log(`${en.name} is Defeated by an end-of-activation status.`)}
+ if(!out.alive){
+  window.ascQ004ScoutJournal1061?.recordChiefDefeat(G(),en,{hpBefore});
+  const ref=findE(en)||p;
+  if(hpBefore>0&&ref&&!online())window.ascMechanicsRules33621?.resolveDeathPatience?.(G(),`${ref.x},${ref.y}`);
+  if(hpBefore>0&&ref&&out.events.some(event=>event.status==='Burning'&&event.kind==='damage'))
+   window.ascEnemyRuntime1074?.recordImmediatePatienceDefeat?.(en,`${ref.x},${ref.y}`,hpBefore,'Burning');
+  if(ref?.t)ref.t.enemies=(ref.t.enemies||[]).filter(e=>e!==en);
+  log(`${en.name} is Defeated by an end-of-activation status.`);
+ }
  return out;
 }
 function deny(h,movement=false){const b=R.body(G(),h),error=movement?R.movementError(b):R.actionError(b,{duringTurn:online()?window.ascRoomTurn33618?.state?.()?.turnHero===h:G()?.phase==='Hero Phase'&&controlledHero()===h});if(error){log(error);return true}return false}

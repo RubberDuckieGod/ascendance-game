@@ -8738,7 +8738,7 @@ if(typeof addHeroCondition==='function'){
      if(!livingEnemies(tileAtHero(h)).some(hasHarmful))discardOneHeroRuntime(h,c);
      return true;
     case'H013-018':q=chooseEnemy(h,2,c.name);if(!q||!hasHarmful(q.en))return false;healHeroBy(h,1,c.name);x.conduitTarget=q.en;x.conduitBonus=1;return true;case'H013-019':t=chooseLocation(h,2,c.name,true);if(!t)return false;for(const en of livingEnemies(t.t)){addEnemyStatus(en,'Weakened');addEnemyStatus(en,'Marked')}return true;
-    case'H014-009':return placeBone(locKey(h),c.name);case'H014-010':{let old=locKey(h);if(!moveOne(h,false,c.name))return false;let neu=locKey(h);if((S().bone[old]||0)>0&&confirm('Grave March: move a Bone Servant with Mordren?')){window.ascBattlefieldSupport1071.move(g,old,neu)}return true}case'H014-011':if(!removeBone())return false;x.nextAttackBonus=(x.nextAttackBonus||0)+4;return true;case'H014-014':{let ks=Object.keys(S().bone).filter(k=>S().bone[k]>0&&graphDistance(...k.split(',').map(Number),heroPos(h).x,heroPos(h).y)<=2);if(!ks.length)return false;return !!window.ascBattlefieldSupport1071.move(g,ks[0],locKey(h))}case'H014-015':if(!removeBone())return false;drawCardsForHero(h,2);healHeroBy(h,1,c.name);return true;case'H014-016':x.deathPatience=true;return true;case'H014-017':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H014-019':placeBone(locKey(h),c.name);for(const z of locationsWithin(h,1,false))placeBone(z.k,c.name);return true;
+    case'H014-009':return placeBone(locKey(h),c.name);case'H014-010':{let old=locKey(h);if(!moveOne(h,false,c.name))return false;let neu=locKey(h);if((S().bone[old]||0)>0&&confirm('Grave March: move a Bone Servant with Mordren?')){window.ascBattlefieldSupport1071.move(g,old,neu)}return true}case'H014-011':if(!removeBone())return false;x.nextAttackBonus=(x.nextAttackBonus||0)+4;return true;case'H014-014':{let ks=Object.keys(S().bone).filter(k=>S().bone[k]>0&&graphDistance(...k.split(',').map(Number),heroPos(h).x,heroPos(h).y)<=2);if(!ks.length)return false;return !!window.ascBattlefieldSupport1071.move(g,ks[0],locKey(h))}case'H014-015':if(!removeBone())return false;drawCardsForHero(h,2);healHeroBy(h,1,c.name);return true;case'H014-017':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H014-019':placeBone(locKey(h),c.name);for(const z of locationsWithin(h,1,false))placeBone(z.k,c.name);return true;
     case'H015-011':return moveOne(h,true,c.name);case'H015-012':{let start=locKey(h);if(!moveOne(h,true,c.name))return false;moveOne(h,true,c.name);if(locKey(h)===start){log('Vault cannot end in the starting Location.');return false}return true}case'H015-015':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.tauntTarget=q.en;x.tauntBonus=1;return true;case'H015-016':x.nextAttackBonus=(x.nextAttackBonus||0)+2;x.openingDraw=true;return true;case'H015-017':healHeroBy(h,2,c.name);return true;case'H015-019':q=chooseEnemy(h,0,c.name);if(!q)return false;x.duelTarget=q.en;return true;
     case'H016-009':return placeTotem(locKey(h));case'H016-010':{let w=chooseHeroSame(h,c.name);if(!w)return false;healHeroBy(w,2,c.name);return true}case'H016-011':{let w=chooseHeroSame(h,c.name);if(!w)return false;addHeroStatus(w,'Inspired');return true}case'H016-013':if(!moveOne(h,false,c.name))return false;if((S().totem[locKey(h)]||0)>0)drawCardsForHero(h,1);return true;case'H016-014':{let ks=Object.keys(S().totem).filter(k=>S().totem[k]>0&&graphDistance(heroPos(h).x,heroPos(h).y,...k.split(',').map(Number))<=2);if(!ks.length)return false;let k=ks[0];S().totem[k]--;S().totem[locKey(h)]=(S().totem[locKey(h)]||0)+1;return true}case'H016-017':for(const w of partyHeroes()){let k=locKey(w);if(w===h||(S().totem[k]||0)>0)healHeroBy(w,1,c.name)}return true;case'H016-018':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H016-019':if(!placeTotem(locKey(h),true))return false;for(const w of heroesAt(h,true))addHeroStatus(w,'Inspired');return true;case'H016-020':if(usedOnce(c))return false;for(const w of partyHeroes()){let p=heroPos(w),a=heroPos(h);if(graphDistance(a.x,a.y,p.x,p.y)<=1){healHeroBy(w,2,c.name);addHeroStatus(w,'Inspired')}}for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))addEnemyStatus(en,'Weakened');return true;
    }return false;
@@ -8747,7 +8747,7 @@ if(typeof addHeroCondition==='function'){
  // Persistent attack bonuses from Support/Signature cards.
  const atk0=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let x=st(h);if(x){b+=Number(x.turnAttackBonus||0);if(h==='Garruk'&&x.bloodrageBonus)b+=0}return atk0.call(this,h,c,q,b,ig)};
  // Mordren defeat triggers.
- const kill0=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let alive=q?.en?.hp>0,r=kill0.call(this,h,c,q,b,ig);if(alive&&q?.en?.hp<=0&&isPartyHero('Mordren')){let m=st('Mordren');if(m){let mk=Object.entries(g.tiles).find(([k,t])=>t===q.t)?.[0];let mp=heroPos('Mordren'),[ex,ey]=(mk||'999,999').split(',').map(Number);if(graphDistance(mp.x,mp.y,ex,ey)<=2){if(m.raiseRound!==g.round&&locKey('Mordren')===mk){m.raiseRound=g.round;placeBone(mk,'Raise Servant')}if(m.deathPatience){m.deathPatience=false;placeBone(mk,"Death's Patience")}}}}return r};
+ const kill0=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let alive=q?.en?.hp>0,r=kill0.call(this,h,c,q,b,ig);if(alive&&q?.en?.hp<=0&&isPartyHero('Mordren')){let m=st('Mordren');if(m){let mk=Object.entries(g.tiles).find(([k,t])=>t===q.t)?.[0];let mp=heroPos('Mordren'),[ex,ey]=(mk||'999,999').split(',').map(Number);if(graphDistance(mp.x,mp.y,ex,ey)<=2){if(m.raiseRound!==g.round&&locKey('Mordren')===mk){m.raiseRound=g.round;placeBone(mk,'Raise Servant')}}}}return r};
  // New-Hero reactions integrate into the existing enemy attack reaction window.
  const rw0=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw0.apply(this,arguments)||{},h=target.id,c,x=st(h);out.armor=out.armor||0;out.reduce=out.reduce||0;if(!x)return out;x.lastEnemyAttacker329=en;function offer(id,msg){let c=extraReactionOffer(h,id,msg);if(c&&spendExtraReaction(h,c))return c;return null}
    if(h==='Malachar'&&(c=offer('H011-014',`${en.name} would damage Malachar.`)))out.reduce+=3;
@@ -8791,7 +8791,7 @@ if(typeof addHeroCondition==='function'){
  // Enemy-entry reaction: Mordren Command the Fallen.
  const entry0=extraEnemyEntryReactionWindow;extraEnemyEntryReactionWindow=async function(en,p){if(isPartyHero('Mordren')&&!heroDefeated('Mordren')){let k=key(p.x,p.y);if((S().bone[k]||0)>0){let c=extraReactionOffer('Mordren','H014-018',`${en.name} enters a Location containing a Bone Servant.`);if(c&&spendExtraReaction('Mordren',c)){en.hp=Math.max(0,en.hp-2);log(`Command the Fallen: ${en.name} suffers 2 damage.`);if(en.hp<=0)p.t.enemies=p.t.enemies.filter(x=>x!==en)}}}if(en.hp>0)return entry0.apply(this,arguments)};
  // Reset turn-scoped effects as each round begins.
- const end0=endTurn;endTurn=async function(){let before=g?.round,r=await end0.apply(this,arguments);if(g&&g.round!==before){for(const h of NEW_HEROES){let x=st(h);if(x){x.turnAttackBonus=0;x.nextAttackBonus=0;x.conduitTarget=null;x.tauntTarget=null;x.duelTarget=null;x.movedTurn=false;x.deathPatience=false}}}return r};
+ const end0=endTurn;endTurn=async function(){let before=g?.round,r=await end0.apply(this,arguments);if(g&&g.round!==before){for(const h of NEW_HEROES){let x=st(h);if(x){x.turnAttackBonus=0;x.nextAttackBonus=0;x.conduitTarget=null;x.tauntTarget=null;x.duelTarget=null;x.movedTurn=false}}}return r};
  window.ascendance3290=()=>({version:V,coverage:{newHeroCardIds:ids.length,registered:ids.length},tokens:g?.asc329||null,party:[...(g?.partyHeroes||[])]});
  log('3.29.1 HERO MECHANICS: H011–H016 action/reaction mechanics layer loaded.');
 })();
@@ -8834,7 +8834,6 @@ if(typeof addHeroCondition==='function'){
  };
  function boneState(){g.asc329=g.asc329||{bone:{},totem:{},used:{},turn:{},round:{}};g.asc329.bone=g.asc329.bone||{};return g.asc329.bone}
  function tileKeyForEnemy(en){for(const [k,t] of Object.entries(g?.tiles||{}))if((t.enemies||[]).includes(en))return k;return null}
- function distKeys(a,b){if(!a||!b)return 999;let [ax,ay]=a.split(',').map(Number),[bx,by]=b.split(',').map(Number);return typeof graphDistance==='function'?graphDistance(ax,ay,bx,by):Math.abs(ax-bx)+Math.abs(ay-by)}
  function mordrenKey(){if(!isPartyHero('Mordren'))return null;let p=heroPos('Mordren');return key(p.x,p.y)}
  function placeBone3292(k,label){
    const bones=boneState(),total=Object.values(bones).reduce((n,v)=>n+Number(v||0),0);
@@ -8848,7 +8847,7 @@ if(typeof addHeroCondition==='function'){
    // Innate: once/Round, Enemy defeated in Mordren's Location -> Bone Servant, max 1.
    if(ek===mk&&m.raiseRound!==g.round){m.raiseRound=g.round;placeBone3292(ek,'Raise Servant')}
    // Death's Patience: first defeat within 2 connections this turn -> Bone Servant, max 1.
-   if(m.deathPatience&&distKeys(mk,ek)<=2){m.deathPatience=false;placeBone3292(ek,"Death's Patience")}
+   if(!(mpMode==='remote'&&mpRoom))window.ascMechanicsRules33621?.resolveDeathPatience?.(g,ek);
  }
  // Basic Attack credits the kill BEFORE removing the Enemy from its tile, making this a shared defeat hook
  // for the exact path shown in the diagnostic. Card attacks already have their own 3.29 defeat hook.
@@ -8871,7 +8870,7 @@ if(typeof addHeroCondition==='function'){
    }
  }
  const render3292=render;render=function(){const r=render3292.apply(this,arguments);renderTokens3292();return r};
- window.ascendance3292=()=>({build:V,party:liveParty(),bones:{...(g?.asc329?.bone||{})},mordrenDeathPatience:runtimeHeroState('Mordren')?.deathPatience||false});
+ window.ascendance3292=()=>({build:V,party:liveParty(),bones:{...(g?.asc329?.bone||{})},mordrenDeathPatience:!!(g&&window.ascMechanicsRules33621?.activeDeathPatience?.(g))});
  window.ASCENDANCE_BUILD=V;document.addEventListener('DOMContentLoaded',()=>{window.ASCENDANCE_BUILD=V;const e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V});
 })();
 </script>
