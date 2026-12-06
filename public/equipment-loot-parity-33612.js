@@ -551,7 +551,8 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
     !equipmentFollowupsInFlight.has(h+':EQ041')&&!twinStrikeUsed1061(h)){
   const named=basicWeaponFollowUp1061;
   if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicTwinStrike1061(h,q,named);
-  if(confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`))
+  const savedPrimary=c.twinfangNamedPrimary1061===true&&globalThis.ascTwinfangFlurry1061?.precisionPrimaryEvent(G(),h,c,en);
+  if(!savedPrimary&&confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`))
    resolveTwinStrike1061(h,q,en);
  }
  if(damage>0&&eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!used(h,'eq048','round')){

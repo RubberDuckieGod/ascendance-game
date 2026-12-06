@@ -29,6 +29,17 @@
   return hero==='Mira'&&typeof cardUid==='string'&&cardUid&&S().body(game,hero)?.discard?.some(card=>
    card.id==='H010-001'&&card.uid===cardUid);
  }
+ function precisionPrimaryEvent(game,hero,card,enemy){
+  const events=game?.pendingEnemyEvents1074;
+  const event=events?.length===1&&events[0],attack=event?.attack;
+  if(hero!=='Mira'||!paidPrecision(game,hero,card?.uid)||card.id!=='H010-001'||!attack||
+     attack.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.equipmentCard1061!==card.id||
+     typeof attack.eventId!=='string'||!attack.eventId||
+     attack.grant||attack.equipmentRider1061||attack.twinfangStrike1061!==undefined||
+     attack.equipmentCardUid1061!==undefined&&attack.equipmentCardUid1061!==card.uid)return null;
+  const target=W().find(game,event.enemyId,false);
+  return target?.key===location(game,hero)&&(!enemy||target.en===enemy)?event:null;
+ }
  function precisionOffer(game,hero){
   const store=game?.enemyRules1074,entry=store?.[precisionField]?.[hero],body=entry&&S().body(game,hero);
   if(!entry||entry.declineCommand||entry.strikeEventId||store.scope!==W().scope(game)||entry.round!==game.round||game.phase!=='Hero Phase'||
@@ -113,6 +124,6 @@
   if(context.log)context.log(message);else (game.adventureLog??=[]).unshift(message);
   return result;
  }
- const api={field,op,precisionField,declinePrecisionOp,copyId,used,offer,precisionOffer,precisionTarget,armPrecision,completePrecision,declinePrecision,precisionDeclineReceipt,pending,moves,arm,forfeit,decide};
+ const api={field,op,precisionField,declinePrecisionOp,copyId,used,offer,precisionPrimaryEvent,precisionOffer,precisionTarget,armPrecision,completePrecision,declinePrecision,precisionDeclineReceipt,pending,moves,arm,forfeit,decide};
  if(node)module.exports=api;else root.ascTwinfangFlurry1061=api;
 })(globalThis);

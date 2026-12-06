@@ -349,3 +349,23 @@ test('EQ041 hosted Precision Bolt buttons use the saved receipt across an equiva
  },'Mira']);
  assert.equal(rendered,2);
 });
+
+test('EQ041 replaces the legacy prompt only for the exact saved Precision Bolt event',()=>{
+ const g=game(),hero='Mira',card={id:'H010-001',uid:'physical-bolt'};
+ const enemy=foe('E031','protected-target'),other=foe('E001','different-target');
+ const event={enemyId:enemy.roomEnemyId3301,afterDamage:0,attack:{eventId:'primary-hit',attackerId:hero,
+  attackerKind:'hero',isAttack:true,equipmentCard1061:card.id}};
+ g.partyHeroes.push(hero);
+ g.heroRuntimeStates={Mira:{hp:7,actions:0,x:0,y:0,discard:[card]}};
+ g.tiles['0,0'].enemies.push(enemy,other);
+ g.pendingEnemyEvents1074=[event];
+ assert.equal(Flurry.precisionPrimaryEvent(g,hero,card,enemy),event);
+ assert.equal(Flurry.precisionPrimaryEvent(g,hero,card),event);
+ assert.equal(Flurry.precisionPrimaryEvent(g,hero,card,other),null);
+ assert.equal(Flurry.precisionPrimaryEvent(g,hero,{...card,uid:'other-copy'},enemy),null);
+ assert.equal(Flurry.precisionPrimaryEvent(g,hero,{...card,id:'H010-009'},enemy),null);
+ g.pendingEnemyEvents1074.push({...event,enemyId:other.roomEnemyId3301});
+ assert.equal(Flurry.precisionPrimaryEvent(g,hero,card,enemy),null);
+ g.pendingEnemyEvents1074=[event];g.tiles['0,0'].enemies.shift();g.tiles['1,0'].enemies.push(enemy);
+ assert.equal(Flurry.precisionPrimaryEvent(g,hero,card,enemy),null);
+});

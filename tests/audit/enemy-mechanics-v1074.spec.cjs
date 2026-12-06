@@ -13079,7 +13079,8 @@ for(const {accept,prevented=false} of [{accept:false},{accept:true},{accept:true
   if(prevented){
    expect(hit.incoming).toBeGreaterThan(0);
    expect(hit.afterDamage).toBe(0);
-   expect(saved().tiles['0,0'].enemies[0].enemyState1074.receipts.EtherealForm).toBe('1');
+   const persisted=saved();
+   expect(persisted.tiles['0,0'].enemies[0].enemyState1074.receipts.EtherealForm).toBe(String(persisted.round));
   }else expect(pending.origin[0]).toBeLessThan(targetHp);
   await expect.poll(()=>read(peer)).toEqual(pending);
   expect(saved().enemyRules1074.twinfangPrecisionBolt1061.Mira).toEqual(pending.offer);

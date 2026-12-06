@@ -489,7 +489,9 @@ function resolveGrandAttack(h,receipt){
   if(receipt.attack1069){
    const plans=receipt.targets.map(ref=>R.miraAttackPlan(g,h,receipt,ref)).filter(Boolean);
    const second=receipt.secondary?R.miraTarget(g,receipt.secondary):null;
-   for(const plan of plans){const {q,bonus,ignore,onHit}=plan;if(q.en.hp<=0)continue;const before=Number(q.en.hp);const safeCard={...receipt.card,rules:'Make an Attack.'};window.runtimeHeroAttackEnemy(h,safeCard,q,bonus,ignore);
+   for(const plan of plans){const {q,bonus,ignore,onHit}=plan;if(q.en.hp<=0)continue;const before=Number(q.en.hp);
+    const safeCard={...receipt.card,rules:'Make an Attack.',...(localTwin?{twinfangNamedPrimary1061:true}:{})};
+    window.runtimeHeroAttackEnemy(h,safeCard,q,bonus,ignore);
     if(q.en.hp>0&&before>q.en.hp&&onHit)addCond(q.en,onHit);
    }
    if(ballista&&!gear.arcaneBallistaExhausted(g,h)){grandInFlight=null;return {error:'The paid Arcane Ballista Attack has not resolved.'}}
@@ -501,9 +503,7 @@ function resolveGrandAttack(h,receipt){
  }finally{window.ascApplyingRoom33621=prior}
  const finish=(deferredDefeat=false)=>{
   if(remote()){
-   const events=g.pendingEnemyEvents1074||[],first=events.length===1&&events[0];
-   const livingTwin=localTwin&&first?.attack?.isAttack===true&&first.attack.equipmentCard1061===receipt.card.id&&
-    W.find(g,first.enemyId,false)?.key===W.key(heroPos(h));
+   const livingTwin=localTwin&&flurry.precisionPrimaryEvent(g,h,receipt.card);
    g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,grandInventionId:receipt.id,
     ...(livingTwin?{twinfangPrecisionBolt1061:{cardUid:receipt.card.uid}}:{})};
    if(!window.ascCombat33621.flush('grand-invention-1068')){grandInFlight=null;return {error:'Combat submission unavailable. Reconnect to resolve the saved Attack.'}}
