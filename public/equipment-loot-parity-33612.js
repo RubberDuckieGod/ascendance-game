@@ -271,7 +271,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const world=globalThis.ascEnemyWorld1074;
  const basicSource=forBasic||['BASIC','BASIC-EQ'].includes(c?.id);
  const starterMelee=basicSource?melee:world?.starterMeleeCard(c,q.t===curTile(h));
- const starterBonuses=world?.starterAttackBonuses(G(),h,en,{isAttack:true,melee:starterMelee})||[];
+ const starterBonuses=(world?.starterAttackBonuses(G(),h,en,{isAttack:true,melee:starterMelee})||[]).filter(id=>
+  id!=='EQ143'||!typedEnemy||!globalThis.ascEnemyRuntime1074?.flashingTempoCard1061(h,c));
  const deferredCounter=globalThis.ascEnemyRuntime1074?.deferStarterCounter1061?.(h,en);
  if(deferredCounter&&starterBonuses.includes(deferredCounter))starterBonuses.splice(starterBonuses.indexOf(deferredCounter),1);
  if(starterBonuses.length){

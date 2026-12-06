@@ -876,6 +876,82 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ116 Channel adds
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ143 Flashing Blades adds Tempo to both targets of one paid Attack`,async({browser},info)=>{
+ const hero='Lucien',first='First Tempo Raider',second='Second Tempo Raider',spare='Untargeted Raider';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],keepStartingEquipment:hero,turnActions:{Lucien:4},
+  cards:{Lucien:['H015-004']},enemies:[first,second,spare].map(name=>({
+   id:'E001',key:'1,0',patch:{name,hp:30,max:30,armor:2},
+  }))},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const hero='Lucien',world=ascEnemyWorld1074,unit=runtimeHeroState(hero);
+  return {round:g.round,actions:unit.actions,token:g.equipped[hero].Accessory.includes('EQ143'),x:unit.x,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   hp:Object.fromEntries(world.all(g).map(({en})=>[en.name,en.hp])),
+   receipt:g.enemyRules1074.receipts.starterAttackBonuses1061?.[hero]?.EQ143??null};
+ });
+ const choices=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  const title=dialog.message();
+  if(dialog.type()==='confirm')return title.includes('Attack a second different Enemy')?dialog.accept():dialog.dismiss();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const target=choices.length===0?first:choices.length===1?second:spare;
+  const option=title.split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(target));
+  if(!option)return dialog.dismiss();
+  choices.push(target);
+  return dialog.accept(option.match(/^\s*(\d+)/)[1]);
+ });
+ try{
+  const opening=await read(owner);
+  expect(opening).toMatchObject({actions:4,x:0,token:true,receipt:null,discard:[],
+   hp:{[first]:30,[second]:30,[spare]:30}});
+  await owner.evaluate(()=>runtimeHeroMove(1,0));
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,actions:3,receipt:null});
+  await owner.evaluate(()=>{
+   const status=ascStatusRules33627,damage=status.damage;
+   enemyAudit1074.tempoDamage=[];
+   status.damage=function(enemy,incoming,options){
+    const frame=ascEnemyRuntime1074.equipmentAttackSource();
+    const receipt=damage.apply(this,arguments);
+    if(frame?.attackerId==='Lucien'&&frame.equipmentCard1061==='H015-004')
+     enemyAudit1074.tempoDamage.push({enemy:enemy.name,incoming,damage:receipt});
+    return receipt;
+   };
+  });
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Flashing Blades/}).click();
+  const capture=()=>owner.evaluate(()=>enemyAudit1074.tempoDamage);
+  await expect.poll(capture).toHaveLength(2);
+  const hits=await capture();
+  expect(hits.map(hit=>hit.enemy)).toEqual([first,second]);
+  expect(hits.map(hit=>hit.damage-hit.incoming)).toEqual([1,1]);
+  const cast={x:1,actions:1,round:opening.round,hp:{[first]:30-hits[0].damage,[second]:30-hits[1].damage,[spare]:30},
+   discard:[opening.hand[0]],receipt:{round:opening.round,eventId:expect.any(String)}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
+  expect((await read(owner)).hand).not.toContain(opening.hand[0]);
+  if(peer){
+   const castEvents=await owner.evaluate(()=>enemyAudit1074.commands.find(({message})=>
+    message.type==='COMBAT_COMMAND'&&message.data.weaponAttack33621?.duelistTempoAttack1061)?.message.data.enemyEvents1074);
+   expect(castEvents?.map(e=>[e.attack.duelistTempoAttack1061.cardUid,e.afterDamage-e.incoming])).toEqual([
+    [opening.hand[0],1],[opening.hand[0],1]]);
+   expect((await canonical(peer)).enemyRules1074.receipts.starterAttackBonuses1061[hero].EQ143.eventId).toBe(castEvents[0].attack.eventId);
+  }
+  const receipt=(await read(owner)).receipt;
+  const ordinary=await owner.evaluate(name=>{
+   const target=ascEnemyWorld1074.all(g).find(({en})=>en.name===name).en;
+   return Math.max(1,extraAttack('Lucien')-effArmor(target));
+  },spare);
+  await owner.locator('#attack').click();
+  const final={...cast,actions:0,receipt,hp:{...cast.hp,[spare]:30-ordinary}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
+  expect(choices).toEqual([first,second,spare]);
+  await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject(final);
+  await info.attach('duelist-token-flashing-blades',{body:JSON.stringify({opening,hits,choices,final:await read(owner)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const [hero,id,title,multi,grouped] of [
  ['Malachar','H011-007','Arc Lightning',true,true],
  ['Lucien','H015-004','Flashing Blades',false,true],

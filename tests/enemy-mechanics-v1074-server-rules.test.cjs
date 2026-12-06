@@ -638,6 +638,71 @@ test('EQ133 and EQ143 publish independent paid Attack receipts from real starter
  }
 });
 
+test('EQ143 Flashing Blades pays once and adds Tempo to both targets of the same Attack',async()=>{
+ const hero='Lucien',card={id:'H015-004',uid:'physical-tempo-flashing-blades',name:'Flashing Blades',category:'Attack',
+  cost:2,speed:'Action',traits:'Martial; Finesse',range:'Your Location'};
+ const {a,b,canonical,restored,move,attack,file}=await starterAttackRoom('TEMPO-GROUP',(g,enemy)=>{
+  g.heroRuntimeStates[hero].hand=[card];
+  g.heroRuntimeStates[hero].actions=4;
+  g.roomAuthority3300.actions[hero]=4;
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'tempo-second-target'}];
+  g.tiles['2,0'].enemies=[{...copy(enemy),enemyUid1074:'tempo-distant-target'}];
+ });
+ await move('0,0','1,0');
+ const opening=await canonical();
+ assert.deepEqual(opening.equipped[hero].Accessory,['EQ143']);
+ assert.deepEqual(opening.heroRuntimeStates[hero].hand,[card]);
+ const targets=opening.tiles['1,0'].enemies,remote=opening.tiles['2,0'].enemies[0];
+ const cast={cardUid:card.uid};
+ const events=(targets,cardUid=card.uid)=>targets.map((enemy,index)=>({
+  enemyId:enemy.roomEnemyId3301,beforeState:enemy.enemyState1074,incoming:5,afterDamage:6,
+  attack:{attackerId:hero,attackerKind:'hero',isAttack:true,ranged:false,melee:true,
+   equipmentCard1061:card.id,equipmentAttackId:'HA1074-'+(index+1),eventId:'flashing-tempo-'+index,
+   duelistTempoAttack1061:{cardUid,minimum:0,withoutBonus:5}},
+ }));
+ const settle=(client,hits=events(targets),options={})=>client.rpc('COMBAT_COMMAND','',{
+  weaponAttack33621:{duelistTempoAttack1061:cast},enemyEvents1074:hits,
+  changes:hits.map(hit=>({enemyId:hit.enemyId,hpDelta:-hit.afterDamage})),...options,
+ });
+ assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await settle(b)).type,'COMBAT_COMMAND_REJECTED');
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'duelist-tempo-card:'+card.uid,combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ assert.equal((await settle(a,events(targets,'wrong-physical-copy'))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await settle(a,events([targets[0],targets[0]]))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await settle(a,events([targets[0],remote]))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await settle(a,events([...targets,remote]))).type,'COMBAT_COMMAND_REJECTED');
+ const id='tempo-flashing-settlement';
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await settle(a,events(targets),{id});
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Flashing Blades could not be saved/);
+  const unchanged=await canonical();
+  assert.deepEqual(unchanged.tiles['1,0'].enemies.map(enemy=>enemy.hp),[35,35]);
+  assert.deepEqual(unchanged.heroRuntimeStates[hero].hand,[card]);
+  assert.equal(starterUsed(unchanged,hero,'EQ143'),undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const resolved=await settle(a,events(targets),{id});
+ assert.equal(resolved.type,'COMBAT_COMMAND_ACK',resolved.data.reason);
+ assert.equal((await settle(a,events(targets),{id})).type,'COMBAT_COMMAND_ACK');
+ assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
+ const after=await canonical();
+ assert.deepEqual(after.tiles['1,0'].enemies.map(enemy=>enemy.hp),[29,29]);
+ assert.deepEqual(after.heroRuntimeStates[hero].hand,[]);
+ assert.deepEqual(after.heroRuntimeStates[hero].discard,[card]);
+ assert.equal(after.heroRuntimeStates[hero].actions,1);
+ const receipt={round:1,eventId:'flashing-tempo-0'};
+ assert.deepEqual(starterUsed(after,hero,'EQ143'),receipt);
+ await attack('1,0',5);
+ const rejoined=await restored();
+ assert.deepEqual(rejoined.tiles['1,0'].enemies.map(enemy=>enemy.hp),[24,29]);
+ assert.equal(rejoined.heroRuntimeStates[hero].actions,0);
+ assert.deepEqual(rejoined.heroRuntimeStates[hero].discard,[card]);
+ assert.deepEqual(starterUsed(rejoined,hero,'EQ143'),receipt);
+});
+
 test('EQ134 Lost Merchant sells the physical copy later used for Opening Cut against an unattended Enemy',async()=>{
  const id='EQ134',price=40;
  const {a,hero,canonical,restored,attack,move}=await starterAttackRoom('DAGGERS',(g,enemy)=>{
