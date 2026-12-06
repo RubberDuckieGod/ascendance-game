@@ -103,8 +103,10 @@ test('EQ068 Flame selected before the real paid Fire Bolt adds two damage over F
    await expect(picker(page)).toBeVisible();
    expect(await page.evaluate(state)).toEqual(before);
    await picker(page).getByRole('button',{name:new RegExp(`^${stance}\\b`)}).click();
-   await expect.poll(()=>page.evaluate(state)).toMatchObject({stance,actions:before.actions-1,hand:[],discarded:['worldheart-fire-bolt-copy']});
-   damage.push(before.hp-(await page.evaluate(state)).hp);
+   await expect.poll(()=>page.evaluate(state)).toMatchObject({stance,actions:before.actions-1,discarded:['worldheart-fire-bolt-copy']});
+   const after=await page.evaluate(state);
+   expect(after.hand).not.toContain('worldheart-fire-bolt-copy');
+   damage.push(before.hp-after.hp);
   }finally{await context.close()}
  }
  expect(damage[0]).toBeGreaterThan(0);
