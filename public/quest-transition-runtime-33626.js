@@ -121,6 +121,7 @@
   for(const name of rules.persistent){if(Object.prototype.hasOwnProperty.call(carry.values,name))g[name]=clone(carry.values[name]);else delete g[name]}
   g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
   if(!(typeof mpMode!=='undefined'&&mpMode==='remote')&&window.ascPartyResources1058){window.ascPartyResources1058.beginQuest(g,Number(before.partyResourceEpoch1058||0)+1);delete g.partyResourceSources1058;window.ascPartyResourceExtras1058?.setup(g);}
+  if(!roomMode())window.ascEncounterEffects1070?.setupDeepRoadFractures(g);
   rules.applySetupFates(before,g,quest,carry);
   for(const hero of partyHeroes()){
    const state=searchHeroState(hero);state.hp=rules.setupMaxHealth(g,hero);if(hero==='Aldric')g.conditions=[];else state.conditions=[];

@@ -3,6 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const Encounters=require('../public/encounter-effects-v1070.js');
 const Deck=require('../public/encounter-deck-rules-33624.js');
 const Transition=require('../public/quest-transition-rules-33626.js');
+const ironspineEnemies=require('../server/encounter-core-enemies-v1070.js');
 const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');
 const campaign=fs.readFileSync(require.resolve('../public/campaign34-3340.js'),'utf8');
 const sourceBetween=(from,to)=>{
@@ -14,9 +15,10 @@ function gameRuntime(){
  const context={LOCS:[],LOOT_CARDS:[],ENCS:[],ENEMY_WORKBOOK_320:{},QUEST_RUNTIME_DATA:{},WORLD_EVENTS:{},HERO_LEVEL_XP:[],
   document:{readyState:'complete',getElementById:()=>null,querySelector:()=>null,addEventListener:noOp},
   setTimeout:(callback,delay)=>{if(delay===0)callback()},
+  encounterEnemy320:id=>structuredClone(ironspineEnemies[id]),
   g:{phase:'Hero Phase',round:1,hp:12,maxHp:12,hero:{x:0,y:0},actions:3,partyHeroes:['Aldric'],conditions:[],
    xp:{Aldric:2700},gold:100,partyQuestItems:[],campaign:{instanceId32537:'survey-route',day:1,history:[],c3Instability:3,questStatus:{}}},
-  cloneCampaignValue:structuredClone,ascQuestTransitionRules33626:Transition,
+  cloneCampaignValue:structuredClone,ascQuestTransitionRules33626:Transition,ascEncounterEffects1070:Encounters,
   ensureCampaign:noOp,resetQuestRuntime:noOp,resetLostHeroForNextQuest:noOp,genericQuestReveal:noOp,genericQuestAction:noOp,
   selected:null,pLoc:null,pSearch:null,pEnc:null,skipLoc:[],skipSearch:[],mpLastSent:'',render:noOp,log:noOp,mpScheduleState:noOp,advanceWorldEvent:()=>assert.fail('Unexpected forced World Event'),
   shuffle:rows=>rows,partyAllDefeated:()=>false,heroDefeated:()=>false,controlledHero:()=>'Aldric',heroDisplayName:hero=>hero,
@@ -120,4 +122,60 @@ test('EN052 currently transfers one stocked Obsidian Chunk or Runestone Fragment
    assert.equal(out.actions,2);
   }
  }
+});
+
+test('WE010 solo setup waits at Deep Gate, captures starting Instability and counts only eligible revealed Locations',()=>{
+ for(const [pressure,quota] of [[2,0],[3,1],[5,1],[6,2],[7,2],[8,0]]){
+  const rt=gameRuntime(),g=rt.g;
+  g.campaign.c3Instability=pressure;
+  rt.init('Q028',['Aldric']);
+  assert.equal(g.tiles['0,0'].id,'L101');
+  assert.deepEqual(g.deepRoadFractures1061.locations,[]);
+  assert.equal(g.deepRoadFractures1061.remaining,quota);
+  assert.deepEqual(Encounters.hazardsAt(g,'0,0'),[]);
+  const crystal={...g.pool.find(tile=>tile.id==='L106'),revealed:true};
+  g.tiles['1,0']=crystal;
+  rt.genericQuestReveal(crystal,1,0);
+  assert.equal(g.deepRoadFractures1061.remaining,quota);
+  const threshold={...g.pool.find(tile=>tile.id==='L102'),revealed:false};
+  g.tiles['0,-1']=threshold;
+  rt.genericQuestReveal(threshold,0,-1);
+  assert.equal(g.deepRoadFractures1061.remaining,quota);
+  threshold.revealed=true;
+  g.campaign.c3Instability=2;
+  for(let i=0;i<2;i++)rt.genericQuestReveal(threshold,0,-1);
+  assert.equal(g.deepRoadFractures1061.remaining,Math.max(0,quota-1));
+  assert.equal(Encounters.hazardsAt(g,'0,-1').length,Number(quota>=1));
+  const second={...g.pool.find(tile=>tile.id==='L103'),revealed:true};
+  g.tiles['0,-2']=second;
+  rt.genericQuestReveal(second,0,-2);
+  assert.equal(g.deepRoadFractures1061.remaining,0);
+  assert.equal(Encounters.hazardsAt(g,'0,-2').length,Number(quota===2));
+ }
+});
+
+test('WE010 Solo opening Bridge and Clan Hall are immediately eligible, and an earlier EN052 uses the shared Survey allowance',()=>{
+ for(const [quest,opening] of [['Q029','L104'],['Q030','L105']]){
+  const rt=gameRuntime(),g=rt.g;
+  g.campaign.c3Instability=6;
+  rt.init(quest,['Aldric']);
+  assert.equal(g.tiles['0,0'].id,opening);
+  assert.deepEqual(g.deepRoadFractures1061.locations,[opening]);
+  assert.equal(g.deepRoadFractures1061.remaining,1);
+  assert.deepEqual(Encounters.hazardsAt(g,'0,0').map(token=>token.source),['WE010']);
+ }
+ const rt=gameRuntime(),g=rt.g;
+ Object.assign(g.campaign,{c3SurveyNetworkRestored:true,c3Instability:3});
+ rt.init('Q028',['Aldric']);
+ const card=Deck.catalog(g).find(row=>row.id==='EN052');
+ const first=Encounters.resolve(g,{card,hero:'Aldric',origin:{x:0,y:0},severity:1,encounterSerial33621:1}).game;
+ assert.equal(first.deepRoadFractures1061.remaining,1);
+ assert.deepEqual(Encounters.hazardsAt(first,'0,0'),[]);
+ assert.ok(first.surveyFractureScope1061);
+ const loaded=JSON.parse(JSON.stringify(first));
+ const threshold={...loaded.pool.find(tile=>tile.id==='L102'),revealed:true};
+ rt.g=loaded;loaded.tiles['0,-1']=threshold;
+ rt.genericQuestReveal(threshold,0,-1);
+ assert.deepEqual(Encounters.hazardsAt(loaded,'0,-1').map(token=>token.source),['WE010']);
+ assert.equal(loaded.deepRoadFractures1061.remaining,0);
 });
