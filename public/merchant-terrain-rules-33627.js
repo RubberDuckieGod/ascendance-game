@@ -161,6 +161,8 @@ function eligibleEncounterIndex(deck,location){
  const printedTerrain=String(location?.terrain||'').trim().toLowerCase();
  return (deck||[]).findIndex(card=>{
   if(regionalTerrainEncounter(card.id))return regionalEncounterTerrain[card.id].some(tag=>terrain.includes(tag));
+  if(card.id==='EN005')return ['forest','road'].includes(printedTerrain);
+  if(card.id==='EN014')return ['forest','hills'].includes(printedTerrain)||terrain.includes('cavern');
   if(['EN011','EN029'].includes(card.id))return permitsMerchant;
   if(card.id==='EN015')return printedTerrain==='road';
   if(card.id==='EN019')return permitsMerchant||printedTerrain==='forest';

@@ -2,6 +2,36 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const R=require('../public/merchant-terrain-rules-33627.js');
 const heroes=['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha'];
 const clone=x=>JSON.parse(JSON.stringify(x));
+test('solo Travel skips physical Warg Hunt and Bear Territory cards on unprinted Terrain',()=>{
+ const vm=require('node:vm'),deckRules=require('../public/encounter-deck-rules-33624.js');
+ const html=fs.readFileSync('public/index.html','utf8'),start=html.indexOf('function ambushSeverityLabel1061(');
+ const browserDraw=html.slice(start,html.indexOf('\nfunction spawn(',start));
+ const scenarios=[
+  [{id:'L009',terrain:'Hills',type:'Pass'},['EN005','EN014'],'EN014'],
+  [{id:'L047',terrain:'Road',type:'Caravan'},['EN014','EN005'],'EN005'],
+  [{id:'L001',terrain:'Forest',type:'Trail'},['EN005','EN014'],'EN005'],
+  [{id:'L026',terrain:'Cave',type:'Cavern'},['EN005','EN014'],'EN014'],
+  [{terrain:'Cavern'},['EN005','EN014'],'EN014'],
+  [{id:'L012',terrain:'Cave',type:'Cave Entrance'},['EN005','EN014'],null],
+  [{id:'L083',terrain:'Crypt',traits:['Underground']},['EN014','EN005'],null],
+ ];
+ for(const [tile,order,expected] of scenarios){
+  const encDeck=order.map(id=>({...deckRules.catalog({}).find(card=>card.id===id),uid:id+'-physical'}));
+  const messages=[],nodes=new Map();
+  const scope={
+   window:{ascMerchantTerrainRules33627:R,ascEncounterDeckRules33624:deckRules},
+   g:{tiles:{'0,0':tile},encDeck,encDiscard:[]},pEnc:null,
+   key:(x,y)=>`${x},${y}`,activePos:()=>({x:0,y:0,hero:'Aldric'}),log:message=>messages.push(message),render(){},
+   encounterSeverityResolution:()=>({mode:'fixed',severity:2}),encResult:card=>card.a,mpMode:'solo',
+   $:selector=>{if(!nodes.has(selector))nodes.set(selector,{classList:{remove(){}}});return nodes.get(selector)},
+  };
+  vm.runInNewContext(browserDraw+"\nstartEncounter('Travel')",scope);
+  assert.equal(scope.pEnc?.card.uid??null,expected&&expected+'-physical',tile.id||tile.terrain);
+  assert.deepEqual(scope.g.encDeck.map(card=>card.uid),order.filter(id=>id!==expected).map(id=>id+'-physical'));
+  assert.deepEqual(scope.g.encDiscard,[]);
+  if(!expected)assert.match(messages[0],/No eligible Travel Encounter/);
+ }
+});
 test('Wolf Rider Sweep matches the printed Terrain and preserves Guarded Merchant eligibility',()=>{
  const deck=['EN023','EN011','EN017','EN030'].map(id=>({id}));
  for(const terrain of ['Road','Plains','Forest'])assert.equal(R.eligibleEncounterIndex(deck,{terrain}),0);
