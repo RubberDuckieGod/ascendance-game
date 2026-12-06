@@ -482,3 +482,65 @@ test('Rally keeps the legacy Attack flag backed by its live source at Round roll
  g.conditions=['Inspired'];S.recordApplication(g,'Inspired',{source:'different-card'});
  assert.equal(S.rallyInspiration(g),false);
 });
+
+function graveMarchGame(){
+ const g=game(),board=require('../public/battlefield-support-v1071.js');
+ const hero='Mordren',card={id:'H014-010',uid:'grave-march-copy-one',name:'Grave March',cost:1,speed:'Action',category:'Movement'};
+ const second={...card,uid:'grave-march-copy-two'};
+ Object.assign(g,{activeHero:hero,partyHeroes:[hero,'Aldric'],levels:{Mordren:4,Aldric:1},
+  heroRuntimeStates:{[hero]:{x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[],hand:[card,second],discard:[],deck:[]}}});
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[];g.tiles['1,0'].visited=true;
+ g.tiles['1,0'].edges.E=true;g.tiles['2,0']={...g.tiles['1,0'],edges:{W:true},enemies:[]};
+ for(const location of ['0,0','0,0','2,0'])assert.ok(board.place(g,location));
+ const [wounded,healthy,remote]=board.pieces(g);board.damage(g,wounded.id,1);
+ world.state(g);
+ return {g,board,hero,card,second,wounded,healthy,remote,
+  args:{cardId:card.id,cardUid:second.uid,tileKey:'1,0',pieceId:healthy.id}};
+}
+
+test('Grave March spends one chosen physical card and moves only the selected origin Servant with its Health',()=>{
+ const {g,board,hero,card,second,wounded,healthy,remote,args}=graveMarchGame();
+ const unit=R.body(g,hero),result=R.playCard(g,hero,args),chosen={id:healthy.id,from:'0,0',to:'1,0',hp:2};
+ assert.equal(result.error,undefined);assert.equal(result.cost,1);assert.deepEqual(result.servant,chosen);
+ assert.deepEqual(result.moved,[hero]);assert.equal(unit.x,1);assert.equal(unit.actions,2);
+ assert.deepEqual(unit.hand,[card]);assert.deepEqual(unit.discard,[second]);
+ assert.equal(result.pendingChoices,false);assert.equal(R.hasPending(g,hero),false);
+ assert.deepEqual(board.pieces(g).map(({id,locationKey,hp})=>[id,locationKey,hp]),
+  [[wounded.id,'0,0',1],[healthy.id,'1,0',2],[remote.id,'2,0',2]]);
+ const save=structuredClone(g),unitAfter=R.body(save,hero);
+ const back=R.playCard(save,hero,{...args,cardUid:card.uid,tileKey:'0,0',pieceId:null});
+ assert.equal(back.cost,1);assert.equal(back.servant,undefined);
+ assert.deepEqual(board.pieces(save),board.pieces(g));
+ assert.equal(unitAfter.x,0);assert.equal(unitAfter.actions,1);assert.deepEqual(unitAfter.discard,[second,card]);
+});
+
+test('Grave March preserves cards and Servants on illegal movement or a stale follower choice',()=>{
+ for(const change of [
+  ({args})=>{args.cardUid='wrong'},({args,remote})=>{args.pieceId=remote.id},({args})=>{args.tileKey='2,0'},
+  ({g})=>{g.tiles['1,0'].faceDown=true},({g})=>{g.tiles['1,0'].gateLocked=true},
+  ({g})=>{g.blockedConnections={'0,0>1,0':true}},({g})=>{g.tiles['0,0'].edges.E={fractured:true}},
+  ({g,hero})=>{R.body(g,hero).conditions=['Rooted']},({g,hero})=>{R.body(g,hero).attackOnlyActions=3},
+  ({g})=>{g.tiles['0,0'].enemies=[{id:'E001',hp:2}]},
+  ({g,hero})=>{g.tiles['0,0'].traits=['Difficult Terrain'];R.body(g,hero).actions=1},
+ ]){
+  const example=graveMarchGame();change(example);const {g,hero,args}=example;
+  const before=structuredClone(g);
+  assert.ok(R.playCard(g,hero,args).error,JSON.stringify(args));assert.deepEqual(g,before);
+ }
+});
+
+test('Grave March pays the ordinary terrain surcharge and retains a last-Action first entry after save',()=>{
+ const {g,board,hero,args,wounded}=graveMarchGame(),unit=R.body(g,hero);
+ g.tiles['0,0'].traits=['Difficult Terrain'];unit.actions=2;
+ g.tiles['1,0'].visited=false;g.tiles['1,0'].enc=true;g.encDeck=[{id:'EN011'}];
+ const result=R.playCard(g,hero,{...args,pieceId:wounded.id},{commandId:'last-action-march'});
+ assert.equal(result.cost,2);assert.equal(unit.actions,0);assert.equal(result.servant.hp,1);
+ assert.equal(board.pieces(g).find(piece=>piece.id===wounded.id).locationKey,'1,0');
+ const loaded=structuredClone(g);
+ assert.equal(R.hasPending(loaded,hero),true);
+ assert.deepEqual(loaded.healingEntries33627[hero],result.entryReceipt);
+ assert.match(R.completeEntry(loaded,hero,{tileKey:'1,0',entryId:result.entryReceipt.id}).error,/First Visit/);
+ loaded.tiles['1,0'].visited=true;
+ assert.equal(R.completeEntry(loaded,hero,{tileKey:'1,0',entryId:result.entryReceipt.id}).completed,true);
+ assert.equal(R.hasPending(loaded,hero),false);
+});

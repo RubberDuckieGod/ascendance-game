@@ -10060,8 +10060,7 @@ wss.on('connection',ws=>{
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
    const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013'].includes(cmd.cardId);
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
-   const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&typeof cmd.cardId==='string'&&
-    !!healingSummons33627.CARDS[cmd.cardId]?.benefit;
+   const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.isMoveCard(cmd.cardId);
    const moveChoice=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0];
    const lyraStrikeMove=healingSummons33627.isLyraStrikeMove1061(moveChoice);
    const chooseMoveBenefit=moveChoice?.type==='moveCardBenefit'||lyraStrikeMove;

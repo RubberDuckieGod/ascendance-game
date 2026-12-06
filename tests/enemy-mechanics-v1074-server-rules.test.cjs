@@ -16231,3 +16231,64 @@ test('Mordren’s paid Life Drain preserves the equipped Wand of Shadows spell o
  assert.deepEqual(wand.moves(game,hero).map(location=>location.tileKey),['1,0']);
  assert.equal(S.body(game,hero).hp,6);
 });
+
+test('Grave March saves the exact physical follower and holds a later last-Action entry at rejoin',async()=>{
+ const board=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const first={id:'H014-010',uid:'room-grave-march-first',name:'Grave March',cost:1,speed:'Action',category:'Movement'};
+ const second={...first,uid:'room-grave-march-second'};
+ const {a,b,name}=await room('E001',{owner:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=4;g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[first,second],deck:[],discard:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].traits=['Difficult Terrain'];
+  g.tiles['2,0'].visited=false;g.tiles['2,0'].enc=true;g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...g.tiles['0,0'],edges:{W:true},enemies:[]};
+  g.encDeck=[{id:'EN011',name:'Traveling Merchant'}];
+  for(const location of ['0,0','0,0','3,0'])assert.ok(board.place(g,location));
+  board.damage(g,board.pieces(g)[0].id,1);
+ }});
+ const before=(await a.canonical()).data.game,[wounded,selected,remote]=board.pieces(before);
+ const view=game=>{
+  const unit=S.body(game,hero);
+  return {x:unit.x,ap:unit.actions,hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   entry:game.healingEntries33627?.[hero]||null,pieces:board.pieces(game).map(({id,locationKey,hp})=>[id,locationKey,hp])};
+ };
+ const play=(player,id,changes={})=>player.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{
+  id,cardId:second.id,cardUid:second.uid,tileKey:'1,0',pieceId:selected.id,...changes,
+ });
+ for(const [player,patch] of [[b,{}],[a,{pieceId:remote.id}],[a,{cardUid:'another-player-copy'}],[a,{tileKey:'2,0'}]]){
+  assert.equal((await play(player,'grave-invalid-'+(++commandSerial),patch)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const failed=await play(a,'grave-march-commit');
+  assert.match(failed.data.reason,/movement card could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),view(before));
+ }finally{fs.rmdirSync(blocker)}
+ const committed=await play(a,'grave-march-commit');
+ assert.equal(committed.type,'MECHANICS_COMMAND_ACK',committed.data.reason);
+ assert.deepEqual(committed.data.result.servant,{id:selected.id,from:'0,0',to:'1,0',hp:2});
+ assert.equal(committed.data.result.cost,1);
+ assert.equal((await play(a,'grave-march-commit')).data.duplicate,true);
+ const followerView={x:1,ap:2,hand:[first.uid],discard:[second.uid],entry:null,
+  pieces:[[wounded.id,'0,0',1],[selected.id,'1,0',2],[remote.id,'3,0',2]]};
+ assert.deepEqual(view((await b.canonical()).data.game),followerView);
+ const alone=await play(a,'grave-march-no-follower',{cardUid:first.uid,tileKey:'2,0',pieceId:null});
+ assert.equal(alone.type,'MECHANICS_COMMAND_ACK',alone.data.reason);
+ assert.equal(alone.data.result.cost,2);assert.equal(alone.data.result.servant,undefined);
+ const entry=alone.data.result.entryReceipt;
+ assert.equal(entry.tileKey,'2,0');
+ const last={...followerView,x:2,ap:0,hand:[],discard:[second.uid,first.uid],entry};
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),last);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),last);
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{entryId:entry.id,tileKey:'3,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ const visit=await resumed.rpc('EXPLORATION_COMMAND','FIRST_VISIT',{tileKey:entry.tileKey});
+ assert.equal(visit.type,'EXPLORATION_COMMAND_ACK',visit.data.reason);
+});
