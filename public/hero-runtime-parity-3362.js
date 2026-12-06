@@ -306,7 +306,7 @@ function chooseMasterworkSlot(equipped,{signal,required=false}={}){
 function questStart(options={}){let r=root(),previousChoices=options.reuseChoices?{...r.flags}:{};r.quest={};r.round={};r.turn={};r.counters={};r.buffs={};r.flags={};
  for(const h of party()){
   if(h==='Aldric'&&lvl(h)>=2){addStatus(h,'Guarded');logA(h,'Battle Ready','gains Guarded at Quest start.')}
-  if(h==='Mira'&&lvl(h)>=1&&!masterworkRoomMode()){
+  if(h==='Mira'&&window.ascMasterwork1066?.unlocked(G())&&!masterworkRoomMode()){
    const flag=k(h,'Masterwork'),slot=options.masterworkSlot??previousChoices[flag];
    if(slot&&window.ascMasterwork1066?.equipment(G()).includes(slot)){r.flags[flag]=slot;logA(h,'Masterwork',`${slot} selected.`)}
   }

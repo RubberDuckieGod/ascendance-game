@@ -1,14 +1,33 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),R=require('../public/masterwork-rules-1066.js');
-function game(quest='Q001',epoch=0){return {partyHeroes:['Garruk','Mira'],heroRuntimeStates:{Mira:{hp:9,actions:0}},equipped:{Mira:{Weapon:'EQ054',Armor:'EQ081',Accessory:[]}},phase:'Hero Phase',round:1,campaign:{instanceId32537:'test',currentQuest:quest,day:1,questStatus:{[quest]:'Available'}},questTransitionAuthority33626:{epoch}}}
+function game(quest='Q001',epoch=0,xp=1400){return {partyHeroes:['Garruk','Mira'],xp:{Mira:xp},heroRuntimeStates:{Mira:{hp:9,actions:0}},equipped:{Mira:{Weapon:'EQ054',Armor:'EQ081',Accessory:[]}},phase:'Hero Phase',round:1,campaign:{instanceId32537:'test',currentQuest:quest,day:1,questStatus:{[quest]:'Available'}},questTransitionAuthority33626:{epoch}}}
 test('only Mira may select, host cannot select for her, no action cost and valid equipment only',()=>{const g=game(),cmd={scope:R.scope(g),slot:'Armor'};assert.equal(R.ownerMayChoose(g,'Garruk'),false);assert.ok(R.apply(g,'Garruk',cmd,{started:true}).error);assert.equal(R.ownerMayChoose(g,'Mira'),true);assert.ok(R.apply(g,'Mira',{...cmd,slot:'Accessory'},{started:true}).error);assert.equal(R.apply(g,'Mira',cmd,{started:true}).selected,true);assert.equal(g.heroRuntimeStates.Mira.actions,0);assert.equal(g.heroAbilityRuntime3362.flags[R.flag],'Armor');assert.equal(R.ownerMayChoose(g,'Mira'),false);assert.equal(R.apply(g,'Mira',cmd,{started:true}).duplicate,true);assert.ok(R.apply(g,'Mira',{...cmd,slot:'Weapon'},{started:true}).error)});
 test('peer snapshot cannot overwrite choice; new Quest and epoch reset it',()=>{const g=game();R.apply(g,'Mira',{scope:R.scope(g),slot:'Armor'},{started:true});const stale=game();stale.heroAbilityRuntime3362={flags:{[R.flag]:'Weapon'}};R.preserve(g,stale);assert.equal(stale.heroAbilityRuntime3362.flags[R.flag],'Armor');const next=game('Q002',1);R.preserve(g,next);assert.equal(R.receipt(next),null);assert.equal(R.ownerMayChoose(next,'Mira'),true);assert.ok(R.apply(next,'Mira',{scope:R.scope(g),slot:'Weapon'},{started:true}).error)});
 
-function masterworkClient(role,room='ROOM',{localMenu=false,freshRemote=false,slot}={}){
+test('Masterwork requires earned Level 5, and a legacy slot remains recorded only in its saved Quest',()=>{
+ const below=game('Q001',0,1399);below.levels={Mira:5};
+ const command={scope:R.scope(below),slot:'Armor'};
+ assert.equal(R.ownerMayChoose(below,'Mira'),false);
+ assert.match(R.apply(below,'Mira',command,{started:true}).error,/Level 5/);
+ assert.equal(R.receipt(below),null);
+ const reached=game();reached.levels={Mira:4};
+ assert.equal(R.apply(reached,'Mira',command,{started:true}).selected,true);
+ const legacy=game('Q001',0,0);
+ legacy.masterworkAuthority1066={scope:R.scope(legacy),actor:'Mira',slot:'Weapon',round:1};
+ const rejoined=game('Q001',0,0);R.preserve(legacy,rejoined);
+ assert.deepEqual(R.receipt(rejoined),legacy.masterworkAuthority1066);
+ assert.equal(rejoined.heroAbilityRuntime3362.flags[R.flag],'Weapon');
+ assert.match(R.apply(rejoined,'Mira',{...command,slot:'Weapon'},{started:true}).error,/Level 5/);
+ const next=game('Q002',1,0);R.preserve(rejoined,next);
+ assert.equal(R.receipt(next),null);
+ assert.equal(R.ownerMayChoose(next,'Mira'),false);
+});
+
+function masterworkClient(role,room='ROOM',{localMenu=false,freshRemote=false,slot,xp=1400}={}){
  const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
  const source=fs.readFileSync(path.resolve(__dirname,'../public/hero-runtime-parity-3362.js'),'utf8');
  const setup=source.slice(source.indexOf('function masterworkRoomMode()'),source.indexOf('// ---------- wrappers ----------'));
- let gg=game(),timers=[],button=null,menu=localMenu;
+ let gg=game('Q001',0,xp),timers=[],button=null,menu=localMenu;
  const sent=[],offers=[],logs=[],intervals=new Set();
  const sandbox={AbortController,mpMode:'remote',mpRoom:room,mpRole:role,mpFreshNewGame32529:freshRemote,mpJoinReady:true,mpConnected:()=>!!sandbox.mpRoom,G:()=>gg,
   root:()=>gg.heroAbilityRuntime3362??={flags:{}},party:()=>gg.partyHeroes,lvl:()=>1,k:(h,n)=>h+'::'+n,logA:(...args)=>logs.push(args),sync:()=>sandbox.render(),log:()=>{},
@@ -27,6 +46,18 @@ function masterworkClient(role,room='ROOM',{localMenu=false,freshRemote=false,sl
 }
 const options=offer=>Array.from(offer.options,option=>option.id);
 const started={room:'ROOM',from:'SERVER',type:'ADVENTURE_START'};
+
+test('Level 1 Mira gets no hosted or solo Masterwork choice and cannot submit one through solo Quest setup',()=>{
+ const hosted=masterworkClient('Mira','ROOM',{xp:0});
+ hosted.sandbox.mpHandleMessage(started);hosted.flush();
+ const solo=masterworkClient('Mira','',{xp:0});
+ solo.sandbox.questStart({masterworkSlot:'Armor'});solo.sandbox.render();solo.flush();
+ for(const client of [hosted,solo]){
+  assert.equal(client.offers.length,0);
+  assert.equal(client.sent.length,0);
+  assert.equal(client.gg.heroAbilityRuntime3362.flags[R.flag],undefined);
+ }
+});
 
 test('only the hosted owner gets named slots and the accepted choice stays canonical on rejoin',async()=>{
  const host=masterworkClient('Garruk');host.sandbox.mpHandleMessage(started);host.flush();assert.equal(host.offers.length,0);assert.equal(host.sent.length,0);

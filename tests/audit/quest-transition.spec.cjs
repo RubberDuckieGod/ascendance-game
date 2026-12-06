@@ -4696,7 +4696,7 @@ test('Quest transition: a solo Downed survivor keeps progression and gear, recov
  await info.attach('downed-survivor-measurement',{body:JSON.stringify(result),contentType:'application/json'});
 });
 
-test('Quest transition: retained-Level Quest-start abilities refresh and replay Mira’s selected Masterwork once',async({page},info)=>{
+test('Quest transition: retained-Level abilities refresh and Level 5 Mira keeps her selected Masterwork once',async({page},info)=>{
  await open(page);
  const aldric=await page.evaluate(()=>{
   init('Q001',['Aldric']);lobbyClose();g.xp.Aldric=3000;g.levels.Aldric=heroLevel('Aldric');g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;
@@ -4706,10 +4706,13 @@ test('Quest transition: retained-Level Quest-start abilities refresh and replay 
  await page.waitForFunction(()=>window.ascMasterwork1066);
  await page.evaluate(()=>{init('Q001',['Mira']);lobbySetMultiplayerControls('local','','Mira');lobbyClose();render()});
  const masterwork=page.getByRole('dialog',{name:'Mira’s Masterwork',exact:true});
+ await expect(masterwork).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Choose Masterwork · Mira',exact:true})).toHaveCount(0);
+ await page.evaluate(()=>{g.xp.Mira=1400;g.levels.Mira=heroLevel('Mira');render()});
  await masterwork.getByRole('button',{name:'Weapon',exact:true}).click();
  await page.waitForFunction(()=>g.heroAbilityRuntime3362?.flags?.['Mira::Masterwork']==='Weapon');
  await page.evaluate(()=>{
-  g.xp.Mira=3000;g.levels.Mira=heroLevel('Mira');g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;
+  g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;
   startCampaignQuest('Q002');
  });
  await expect(masterwork).toBeVisible();
@@ -4722,7 +4725,7 @@ test('Quest transition: retained-Level Quest-start abilities refresh and replay 
  });
  await expect(masterwork).toHaveCount(0);
  expect(aldric.level).toBeGreaterThanOrEqual(2);expect(aldric.guarded).toBe(true);expect(aldric.quest).toBe('Q002');expect(aldric.oldUse).toBe(false);
- expect(mira.choice).toBe('Armor');expect(mira.level).toBeGreaterThanOrEqual(2);expect(mira.receipts).toBe(1);
+ expect(mira.choice).toBe('Armor');expect(mira.level).toBe(5);expect(mira.receipts).toBe(1);
  await info.attach('quest-start-ability-measurement',{body:JSON.stringify({aldric,mira}),contentType:'application/json'});
 });
 

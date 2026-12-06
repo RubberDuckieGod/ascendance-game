@@ -57,7 +57,9 @@
  }
  function masterworkSetupEquipment(quest){
   if(roomMode()||!g?.partyHeroes?.includes('Mira')||!window.ascHeroRuntime3362?.chooseMasterworkSlot)return null;
-  const rules=window.ascMasterwork1066,carry=window.ascQuestTransitionRules33626.canonicalResources(g,quest);
+  const rules=window.ascMasterwork1066;
+  if(!rules?.unlocked(g))return null;
+  const carry=window.ascQuestTransitionRules33626.canonicalResources(g,quest);
   const equipped=carry.values?.equipped;
   return rules?.equipment({equipped}).length?equipped.Mira:null;
  }
@@ -69,7 +71,7 @@
    !!pLoc,!!pSearch,!!pEnc,window.ascRoomTurn33618?.state?.()?.resolving,
    c?.factionReputation3342?.spiritCourt,c?.factionReputation3342?.beaconOrder,
    c?.repPerks3360?.quest?.[quest]?.startPerks3360,g?.xp?.Seraphine,g?.levels?.Seraphine,c?.heroFates?.Seraphine?.status,
-   g?.equipped?.Mira,c?.heroFates?.Mira?.status]);
+   g?.equipped?.Mira,g?.xp?.Mira,c?.heroFates?.Mira?.status]);
  }
  function chooseOpeningSetup(quest,start){
   const rules=window.ascQuestTransitionRules33626,options=rules.setupDecisionOptions(g,quest),masterwork=masterworkSetupEquipment(quest);
