@@ -7855,7 +7855,7 @@ function awardSearchEvidence1058(g,p,cancel){
  return partyResourceSources1058.search(g,g.tiles?.[p.tileKey]);
 }
 function isOldSupplyCrateManifest3305(g,tile){return locationQuest33627.q002ManifestAvailable(g,tile)}
-const directTravelSearchModifier={SD014:0,SD050:0,SD060:1,SD061:0,SD063:1,SD064:0,SD065:0,SD066:-1,SD067:0,SD068:0,SD070:0,SD071:1,SD074:0,SD075:1,SD090:0};
+const directTravelSearchModifier={SD014:0,SD050:0,SD060:1,SD061:0,SD063:1,SD064:0,SD065:0,SD066:-1,SD067:0,SD068:0,SD070:0,SD071:1,SD073:0,SD074:0,SD075:1,SD090:0};
 const oneDamageSearch1061=new Set(['SD047','SD049','SD050','SD051','SD059']);
 const roomSearchStats1061=new Set(['SD044','SD047','SD049','SD051']);
 function goblinSignalSearchTile1061(g,hero,tileKey){
@@ -8168,7 +8168,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
    const origin={x:position.x,y:position.y,hero,...(!ambushSearch?{searchSeverityMod:printed}:{})};
    searchEncounter=drawEncounter3305(r,hero,{source:'Search Card',origin,worldModifier},p);
    if(searchEncounter.error){
-    if(!(goblinTrap||paysBeforeTravel)||!['Encounter Deck is empty.','No eligible Travel Encounter is available at this Location.'].includes(searchEncounter.error))return searchEncounter;
+    if(!(goblinTrap||paysBeforeTravel||searchId==='SD073')||!['Encounter Deck is empty.','No eligible Travel Encounter is available at this Location.'].includes(searchEncounter.error))return searchEncounter;
     travelUnavailable=true;searchEncounter=undefined;
    }
    if(searchEncounter?.pending?.severityMode==='rolled'&&Object.hasOwn(g,'searchNextEncounterMod'))g.searchNextEncounterMod=0;
@@ -8358,6 +8358,9 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   g.encDeck=[...encounterDeck,...shuffle3305(discard)];g.encDiscard=[];
   index=merchantTerrain33627.eligibleEncounterIndex(g.encDeck,encounterLocation);
  }
+ const searchId=exploreCardKey3305(searchPending?.card);
+ if(searchId==='SD073')index=encounterDeck33624.beastTerritoryDrawIndex(g.encDeck,index,
+  deck=>merchantTerrain33627.eligibleEncounterIndex(deck,encounterLocation));
  const [card]=g.encDeck.splice(index,1),printedHazard=['EN007','EN010','EN021'].includes(card.id);
  if(merchantTerrain33627.regionalTerrainEncounter(card.id)){
   const [x,y]=encounterTileKey.split(',').map(Number);
@@ -8372,7 +8375,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const mod=fixed===null?worldModifier+quietRoadBonus+scoutPatrol1061.takeRollBonus(g):0;
  if(quietRoadBonus)g.searchNextEncounterMod=0;
  if(fixed===null)scoutPatrol1061.forgetQuietRoadIncreases(g);
- const searchId=exploreCardKey3305(searchPending?.card),ambush=lightingLoot1061.searchAmbush(g,searchId,card,hero,searchPending?.tileKey);
+ const ambush=lightingLoot1061.searchAmbush(g,searchId,card,hero,searchPending?.tileKey);
  const regionalPressure=encounterEffects1070.regionalPressure(g,card,fixed===null?'rolled':'fixed');
  if(encounterEffects1070.protectedHazard(card.id)&&actor&&!firstVisitTileKey)Object.assign(origin,{x:actor.x,y:actor.y,hero});
  const fixedSearchModifier=Number(searchId==='SD071'||searchId==='SD075')-Number(searchId==='SD066');

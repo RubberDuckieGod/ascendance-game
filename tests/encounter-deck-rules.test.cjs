@@ -35,6 +35,30 @@ test('WE004 retains only the independent printed reward of each supported Search
  g.campaign.activeEvent='WE001';
  for(const cardId of ['SD057',...withoutGold])assert.equal(rules.suppressedSearchTravel(g,cardId),null);
 });
+test('Beast Territory moves one eligible physical non-Beast to the bottom and never filters a replacement',()=>{
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ const stock=rules.catalog(game('Q004'));
+ const held=(id,uid)=>({...stock.find(card=>card.id===id),uid});
+ const searchSite={terrain:'Forest',traits:['Outdoor']};
+ const eligible=deck=>merchant.eligibleEncounterIndex(deck,searchSite);
+ const beast=held('EN013','printed-beast');
+ const combat=held('EN025','printed-combat');
+ const roadOnly=held('EN015','different-terrain');
+ const respite=held('EN030','printed-respite');
+ const deck=[roadOnly,combat,respite,beast];
+ const index=rules.beastTerritoryDrawIndex(deck,eligible(deck),eligible);
+ assert.deepEqual(deck,[roadOnly,respite,beast,combat]);
+ assert.equal(deck[index],respite);
+ assert.equal(rules.isBeastEncounter(beast),true);
+ assert.equal(rules.isBeastEncounter(combat),false);
+ const one=[roadOnly,combat];
+ assert.equal(rules.beastTerritoryDrawIndex(one,eligible(one),eligible),1);
+ assert.equal(one[1],combat);
+ const initialBeast=[beast,respite];
+ assert.equal(rules.beastTerritoryDrawIndex(initialBeast,eligible(initialBeast),eligible),0);
+ assert.deepEqual(initialBeast,[beast,respite]);
+});
+
 test('Regional repair preserves legal deck/discard order, duplicate copies, and is idempotent',()=>{
  const g=game('Q001');g.encDeck=[{id:'EN003',uid:'a'},{id:'EN097'},{id:'EN003',uid:'b'},{id:'EN002'}];g.encDiscard=[{id:'EN061'},{id:'EN001'}];
  const first=rules.repair(g);assert.deepEqual(g.encDeck.map(c=>c.uid||c.id),['a','b','EN002']);assert.deepEqual(g.encDiscard,[{id:'EN001'}]);
