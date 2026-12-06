@@ -6,16 +6,19 @@
   ()=>node?require('./healing-summons-rules-33627.js'):root.ascHealingSummonsRules33627,
   ()=>node?require('./party-resources-v1058.js'):root.ascPartyResources1058,
   ()=>node?require('./party-resource-extras-v1058.js'):root.ascPartyResourceExtras1058,
-  ()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627
+  ()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627,
+  ()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074
  );
  if(node)module.exports=api;else root.ascSearchRecovery1061=api;
-})(globalThis,(statuses,healingSummons,resources,searchRules,locations)=>{
+})(globalThis,(statuses,healingSummons,resources,searchRules,locations,enemyWorld)=>{
 'use strict';
 const cards={
  SD015:{elig:['Any Outdoor'],recovery:1},
+ SD016:{elig:['Forest','Campsite','Outpost']},
  SD024:{elig:['Battlefield','Ruins','Settlement'],recovery:1},
  SD031:{elig:['Any'],recovery:1},
  SD034:{elig:['River','Water','Cave'],recovery:2},
+ SD039:{elig:['Ruins','Shrine','Crypt']},
  SD083:{elig:['Forest','Meadow','Settlement'],recovery:2},
  SD084:{elig:['Road','Battlefield','Settlement']},
  SD087:{elig:['Road','Settlement','Plains'],recovery:1},
@@ -34,8 +37,12 @@ function choices(game,hero,id,tileKey){
  if(id==='SD087')return ['refugees'];
  if(id==='SD024')return ['draw'];
  if(id==='SD031')return ['draw','recover','decline'];
- if(id==='SD088')return [hero];
+ if(id==='SD039'||id==='SD088')return [hero];
  const S=statuses();
+ if(id==='SD016'){
+  const options=S.removableNegativeConditions(S.body(game,hero));
+  return options.length?options:['no-treatment'];
+ }
  if(id==='SD084')return (game.partyHeroes||[]).filter(recipient=>{
   const unit=S.body(game,recipient);
   return Number(unit?.hp)>0&&!S.offBoard(unit);
@@ -58,7 +65,12 @@ function settle(game,hero,id,incoming,{random,drawLoot,tileKey}={}){
   if(condition)return {...result,recipient,removed:S.remove(S.body(game,recipient),condition)?condition:null};
   return {...result,recipient,recovered:recover(game,recipient,cards[id].recovery)};
  }
- if(id==='SD084'||id==='SD088'){
+ if(id==='SD016'){
+  const removed=choice!=='no-treatment'&&S.remove(unit,choice)?choice:null;
+  if(removed==='Restrained'||removed==='Grappled')enemyWorld()?.reconcileTethers(game);
+  return {...result,recipient:hero,removed};
+ }
+ if(id==='SD039'||id==='SD084'||id==='SD088'){
   const loot=id==='SD088'?{loot:drawLoot()}:{};
   const inspired=locations().grantNextTurnInspired(game,choice,'search:'+id,{actor:hero,random});
   return {...result,...loot,recipient:choice,inspired};

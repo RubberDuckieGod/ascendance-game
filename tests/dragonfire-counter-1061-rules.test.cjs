@@ -10,7 +10,7 @@ const raider={workbookId:'E001',name:'Goblin Raider',roomEnemyId3301:'raider',hp
 const tile=(edges,enemies=[])=>({id:'L001',name:'Forest Path',terrain:'Forest',revealed:true,edges,enemies});
 
 function state(hero,withEmber=true){
- const card={id:cardId[hero],uid:cardId[hero]+'-0',speed:'Reaction',cost:Counter.rule(hero).cost};
+ const {id,cost}=Counter.rule(hero),card={id,uid:id+'-0',speed:'Reaction',cost};
  return {phase:'Hero Phase',round:2,campaign:{instanceId32537:'counter-example',currentQuest:'Q004',questAttempt:1},
   partyHeroes:[hero],heroRuntimeStates:{[hero]:{x:0,y:0,hp:8,actions:Counter.rule(hero).cost,conditions:[],hand:[card],discard:[]}},
   equipped:{[hero]:{}},inventory:{[hero]:withEmber?[{id:'LT147',kind:'loot',qty:1}]:[]},
@@ -18,8 +18,8 @@ function state(hero,withEmber=true){
 }
 
 function request(g,hero){
- return {hero,enemyId:'raider',cardUid:cardId[hero]+'-0',hitId:`${World.phaseToken(g)}:raider:1/1`,
-  hit:{heroKey:'0,0',enemyKey:'0,0',heroHpBefore:8,heroHpAfter:hero==='Garruk'?6:8,attackResolved:true}};
+ return {hero,enemyId:'raider',cardUid:Counter.rule(hero).id+'-0',hitId:`${World.phaseToken(g)}:raider:1/1`,
+  hit:{heroKey:'0,0',enemyKey:'0,0',heroHpBefore:8,heroHpAfter:['Garruk','Malachar'].includes(hero)?6:8,attackResolved:true}};
 }
 
 const strike=hero=>({enemyId:'raider',enemyHpBefore:6,enemyHpAfter:3,incoming:3,afterDamage:3,beforeState:{},heroConditions:[],enemyConditions:[],
@@ -449,5 +449,42 @@ test('Sunhammer’s Static Reprisal keeps its direct Lightning packet and claims
  (World.state(fixture).receipts.radiantImpact1061??={})[hero]={round:fixture.round,eventId:'earlier-paid-hit'};
  assert.equal(Counter.settle(fixture,approved,consecrated).radiantImpact1061,undefined);
  fixture.heroRuntimeStates[hero].conditions=['Disarmed'];
- assert.match(Counter.settle(fixture,approved,consecrated).error,/living Hero and the current resolved Enemy Attack/);
+ assert.equal(Counter.settle(fixture,approved,consecrated).damage,3);
+ assert.equal(Counter.settle(fixture,approved,consecrated).radiantImpact1061,undefined);
+});
+
+test('Malachar’s paid Static Reprisal needs no equipped Weapon',()=>{
+ const offers=[undefined,'EQ015'].map(weapon=>{
+  const game=state('Malachar',false),choice=request(game,'Malachar');
+  if(weapon)game.equipped.Malachar.Weapon=weapon;
+  return Counter.offer(game,choice).enemyId;
+ });
+ assert.deepEqual(offers,['raider','raider']);
+});
+
+
+test('EQ015 paid Static Reprisal Sundering follows actual Lightning damage and owned gear',()=>{
+ const hero='Malachar',game=state(hero,false),enemy=game.tiles['0,0'].enemies[0],unit=game.heroRuntimeStates[hero];
+ game.roomAuthority3300={};game.equipped[hero].Weapon='EQ015';
+ const choice=request(game,hero),approved=Counter.offer(game,choice);
+ const bolt={...strike(hero),incoming:2,afterDamage:2,enemyHpAfter:4,
+  attack:{...strike(hero).attack,isAttack:false,damageType:'Lightning',eventId:'paid-reprisal-bolt'}};
+ const result=Counter.settle(game,approved,bolt),use=result.sunderingBlow;
+ assert.deepEqual(use,{hero,enemyId:'raider',eventId:'paid-reprisal-bolt',applied:true,encounter:use.encounter});
+ assert.equal(enemy.hp,6);
+ assert.equal(game[World.steelBattleAxeField],undefined);
+ assert.equal(Counter.settle(game,approved,bolt,{priorSteelDamage:[{sunderingBlow:{...use,hero:'Vaelis'}}]}).sunderingBlow,undefined);
+ assert.equal(Counter.settle(game,approved,{...bolt,enemyHpAfter:6,afterDamage:0,enemyConditions:['Arcane Shield']}).sunderingBlow,undefined);
+ assert.equal(Counter.settle(game,approved,{...bolt,heroConditions:['Disarmed']}).sunderingBlow,undefined);
+ assert.match(Counter.settle(game,approved,{...bolt,enemyId:'other'}).error,/original attacker/);
+ assert.match(Counter.offer(game,{...choice,hit:{...choice.hit,heroHpAfter:8}}).error,/actual damage/);
+ assert.match(Counter.offer(game,{...choice,hit:{...choice.hit,heroHpAfter:0}}).error,/actual damage/);
+ unit.attackOnlyActions=1;
+ assert.match(Counter.offer(game,choice).error,/saved general Action/);
+ unit.attackOnlyActions=0;
+ unit.hand=[];
+ assert.match(Counter.offer(game,choice).error,/exact Static Reprisal Reaction/);
+ unit.hand=[{id:'H011-018',uid:choice.cardUid,cost:1,speed:'Reaction'}];
+ enemy.hp=2;
+ assert.deepEqual(Counter.settle(game,approved,{...bolt,enemyHpBefore:2,enemyHpAfter:0}).sunderingBlow,{...use,applied:false});
 });

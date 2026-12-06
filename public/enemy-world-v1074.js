@@ -2152,6 +2152,11 @@ function damageEnemy(g,en,amount,attack={},options={}){
   healingRules()?.createConsecratedGround(g,hero,key(pos(g,hero)),options.consecrationCard33627,options);
  const flamingLongsword=flamingLongswordFollowThrough(g,q,hero,damage,attack,options);
  vampiricLongswordFollowThrough(g,en,hero,damage,attack,options);
+ if(options.mordrenLifeDrain1061===true&&hero==='Mordren'&&attack.equipmentCard1061==='H014-008'&&
+    attack.isAttack===true&&attack.attackerKind==='hero'&&!attack.equipmentRider1061&&actual>0){
+  const healed=healingRules()?.heal(g,hero,1,options,hero)||0;
+  if(healed)log(options,`Life Drain: Mordren recovers ${healed} Health.`);
+ }
  const ember=attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind)&&
   options.dragonfireAttack!==false?resolveDragonfire(g,en,hero,damage,attack.eventId,options):null;
  const crash=before>0&&num(en.hp)<=0?thunderCrash(g,q,hero,attack,options):null;

@@ -5441,7 +5441,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD005':case'SD006':case'SD021':case'SD032':case'SD079':searchRevealNote(c);if(id==='SD021'&&/Goblin Structure|Goblin Camp|Fortress/i.test(t?.terrain+' '+(t?.traits||[]).join(' ')))drawSearchLootForHero(h,t);break;
  case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
  case'SD012':drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Hidden Compartment: two Loot cards drawn; choose one to keep from Inventory and discard the other manually if needed.');break;
- case'SD016':searchRemoveNegative(h);break;case'SD017':if(confirm('Old Battlefield Spoils: OK = 30 Gold; Cancel = draw Common Equipment.'))g.gold+=30;else searchDrawEquipment(h,['Common']);break;
+ case'SD017':if(confirm('Old Battlefield Spoils: OK = 30 Gold; Cancel = draw Common Equipment.'))g.gold+=30;else searchDrawEquipment(h,['Common']);break;
  case'SD018':drawSearchLootForHero(h,t);break;case'SD019':searchDrawTwoEquipmentChoose(h);break;
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
  case'SD022':log('Secret Footpath: one free Move is available now.');searchHeroState(h).freeMoveSearch=1;break;
@@ -5451,7 +5451,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
  case'SD035':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Medicinal Herbs: choose Hero');if(who){if(searchConditions(who).includes('Poisoned'))searchRemoveCond(who,'Poisoned');else if(searchConditions(who).includes('Bleeding'))searchRemoveCond(who,'Bleeding');else searchHeal(who,1,c.name)}}break;
  case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;
- case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;case'SD039':searchAddCond(h,'Inspired');break;
+ case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
  case'SD041':searchLookEncounter(1);break;case'SD042':g.searchNextEncounterMod=-1;window.ascScoutPatrol1061?.forgetQuietRoadIncreases(g);break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
@@ -5620,7 +5620,13 @@ function chooseSearchRecovery1061(state){
 `+promptText);
   return selection?options[Number(selection)-1]??null:null;
  }
- if(id==='SD015'||id==='SD024'||id==='SD087'||id==='SD088'||id==='SD100')return choices[0];
+ if(id==='SD016'){
+  if(choices.length===1)return choices[0];
+  const labels=choices.map((condition,index)=>`${index+1}. Remove ${condition}`).join('\n');
+  const selection=prompt(`Makeshift Bedroll: choose a Condition for ${heroDisplayName(state.hero)}\n`+labels);
+  return choices[Number(selection)-1]??null;
+ }
+ if(id==='SD015'||id==='SD024'||id==='SD039'||id==='SD087'||id==='SD088'||id==='SD100')return choices[0];
  if(id==='SD084')return choosePartyHero(choices,'Old Soldier: choose one Hero');
  if(id==='SD034')return choices.includes('cure')&&confirm('Fresh Water: OK = remove Poisoned. Cancel = recover 2 Health.')?'cure':'recover';
  const pick=prompt('Moment of Calm\n1. Draw 1 Hero card\n2. Recover 1 Health\nCancel to decline the benefit.','1');
@@ -5634,6 +5640,7 @@ function describeSearchRecovery1061(state,reward){
  if(reward.choice==='cure')log(`${name}: ${actor} removes Poisoned.`);
  if(reward.choice==='draw'&&!reward.drawn)log(`${name}: no Hero card is available to draw.`);
  if(reward.choice==='decline')log(`${name}: ${actor} declines the benefit.`);
+ if(reward.cardId==='SD016')log(reward.removed?`${name}: ${actor} removes ${reward.removed}.`:`${name}: no eligible Condition to remove.`);
  if(reward.cardId==='SD083'){
   if(reward.removed)log(`${name}: ${heroDisplayName(reward.recipient)} removes ${reward.removed}.`);
   else if(reward.recipient)log(`${name}: ${heroDisplayName(reward.recipient)} recovers ${reward.recovered} Health.`);
@@ -5768,7 +5775,7 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(inspectedSearch&&!q002Manifest)extras.discardInspectedSearch(g,c,skipSearch,shuffle);
+ }else if(!q002Manifest&&(inspectedSearch||['SD016','SD039'].includes(c.id)))extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
  else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
@@ -7463,7 +7470,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
  const _runtimeHeroAttackEnemy32532=runtimeHeroAttackEnemy;
  runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){
    if(!q?.en)return _runtimeHeroAttackEnemy32532(h,c,q,bonus,ignoreArmor);
-   const minimum=c?.id==='H014-007'?1:0;
+   const minimum=c?.id==='H014-007'||globalThis.ascMechanicsRules33621?.mordrenSpell1061(c?.id)?1:0;
    let mark=markedBonus32532(q.en),av=extraAttack(h)+bonus+mark,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(minimum,av-arm);
    clearHiddenOnAttack(h);
    if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{deepQuiverDamage1061:{withoutBonus:av-arm,minimum,armor:arm}});else q.en.hp=Math.max(0,q.en.hp-dmg);
@@ -8781,6 +8788,18 @@ if(typeof addHeroCondition==='function'){
  function finish(h,c,cost){let x=st(h);x.actions=Math.max(0,x.actions-cost);discardExtraCard(h,c);log(`${c.name} resolves and enters ${heroDisplayName(h)}'s discard pile.`);render();mpScheduleState();return true}
  function discardOne(h){let x=st(h);if(!x.hand.length)return;let z=prompt('Choose a card to discard\\n'+x.hand.map((c,i)=>`${i+1}. ${c.name}`).join('\\n'));let c=x.hand[parseInt(z,10)-1];if(c){x.hand=x.hand.filter(q=>q!==c);x.discard.push(c);log(`${heroDisplayName(h)} discards ${c.name}.`)}}
  function resolveAction(h,c){let x=st(h),id=c.id,r,qs,q,t,b=0,ignore=0;
+   const spell=globalThis.ascMechanicsRules33621?.mordrenSpell1061(id);
+   if(h==='Mordren'&&spell){
+     if(!x.hand.some(held=>held.id===id&&held.uid===c.uid))return false;
+     const targets=ascMechanicsRules33621.mordrenSpellTargets1061(g,id);
+     if(!targets.length){log(`${c.name}: no legal visible Enemy.`);return false}
+     const selected=targets.length===1?targets[0]:targets[Number(prompt(`${c.name}: choose an Enemy\n`+
+      targets.map(({enemy,locationKey},index)=>`${index+1}. ${enemy.name} — ${g.tiles[locationKey].name} — ${enemy.hp} HP`).join('\n')))-1];
+     if(!selected)return false;
+     const target={en:selected.enemy,t:g.tiles[selected.locationKey],dist:selected.distance};
+     const attack=()=>atk(h,c,target,spell.attackBonus);
+     return window.ascEnemyRuntime1074.withMordrenSpell1061(g,c,selected.enemy,attack);
+   }
    // Generic single-target and area Attack cards, with exact card exceptions below.
    if(c.category==='Attack'||['H011-020','H012-019','H013-020','H014-020','H015-020'].includes(id)){
      if(['H011-020','H012-020','H013-020','H014-020','H015-020'].includes(id)&&usedOnce(c))return false;
@@ -8832,7 +8851,7 @@ if(typeof addHeroCondition==='function'){
      const combustionLocations=id==='H011-009'?
       [...ascEnemyWorld1074.combustionDistances1061(g,h)].map(([k,d])=>({t:g.tiles[k],d})):undefined;
      q=chooseEnemy(h,rr,c.name,null,null,combustionLocations);if(!q)return false;
-     const fixed={'H011-001':2,'H011-002':4,'H011-009':3,'H011-010':5,'H012-001':2,'H012-002':4,'H012-003':3,'H012-004':1,'H012-006':3,'H012-010':4,'H013-001':1,'H013-003':2,'H013-004':3,'H013-005':2,'H013-006':1,'H013-007':3,'H014-001':1,'H014-002':2,'H014-003':3,'H014-008':2,'H015-001':2,'H015-004':1,'H015-007':4,'H015-009':3,'H015-010':2,'H016-001':1,'H016-002':2,'H016-004':3,'H016-007':2}[id]||0; b=fixed;
+     const fixed={'H011-001':2,'H011-002':4,'H011-009':3,'H011-010':5,'H012-001':2,'H012-002':4,'H012-003':3,'H012-004':1,'H012-006':3,'H012-010':4,'H013-001':1,'H013-003':2,'H013-004':3,'H013-005':2,'H013-006':1,'H013-007':3,'H014-001':1,'H014-002':2,'H015-001':2,'H015-004':1,'H015-007':4,'H015-009':3,'H015-010':2,'H016-001':1,'H016-002':2,'H016-004':3,'H016-007':2}[id]||0; b=fixed;
      if(id==='H012-002')ownEffectDamage(h,1,'Reckless Swing');if(id==='H012-005'&&heroCurrentHp(h)<=heroMaxHp(h)/2)b+=3;if((id==='H012-006'||id==='H015-010')&&q.en.hp<=(q.en.max||q.en.maxHp)/2)b+=2;if(id==='H012-010'&&!hasHarmful(q.en)){log('No Mercy requires an Enemy with a harmful Status Effect.');return false}if(id==='H013-004'&&hasHarmful(q.en))b+=2;if(id==='H013-008'&&hasHarmful(q.en))b+=1;if(id==='H015-003'&&livingEnemies(q.t).length===1)b+=3;if(id==='H016-005'&&(S().totem[locKey(h)]||0)>0)b+=2;if(id==='H016-007'&&partyHeroes().some(w=>{let p=heroPos(w),hp=heroPos(h);return p.x===q.t.x&&p.y===q.t.y&&conds(w).length}))b+=1;if(id==='H012-003'||id==='H014-002')ignore=1;let ar=atk(h,c,q,b,ignore);
      if(ar.damage>0){
       const printedStatus=globalThis.ascStatusRules33627?.printedAttackStatus(id);
@@ -8844,7 +8863,7 @@ if(typeof addHeroCondition==='function'){
       const q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en,combustionLocations);
       if(q2)extraDealDirect({...q2,attackerId:h},2,c.name,c);
      }
-     if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
+     if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
    }
    switch(id){
     case'H011-011':x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H011-012':ownEffectDamage(h,1,'Mana Burn');x.actions=Math.min(3,x.actions+1);x.manaBurnAttackOnly=true;return true;case'H011-013':return moveOne(h,true,c.name);case'H011-015':x.nextAttackBonus=(x.nextAttackBonus||0)+3;x.volatileAfter=true;return true;case'H011-016':q=chooseEnemy(h,3,c.name);if(!q)return false;x.conduitTarget=q.en;x.conduitBonus=3;return true;
@@ -10865,6 +10884,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(weaponAttack33621?.mastersHunt1061)window.ascHeroCardParity33611?.reserveMastersHuntCombat?.(data.id,weaponAttack33621.mastersHunt1061);
      if(weaponAttack33621?.arcaneMissile1061)window.ascEnemyRuntime1074?.reserveArcaneMissile1061(data.id);
      if(weaponAttack33621?.corpseExplosion1061)window.ascEnemyRuntime1074?.reserveCorpseExplosionCombat1061(data.id);
+     if(weaponAttack33621?.mordrenSpell1061)window.ascEnemyRuntime1074?.reserveMordrenSpell1061(data.id);
      const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||
        event.attack?.quickStrikeCard1061||event.attack?.exposeWeaknessCard1061||event.attack?.throwingKnifeCard1061||
        event.attack?.hitAndRunCard1061||event.attack?.shadowAmbushCard1061||event.attack?.deathFromShadowsCard1061||event.attack?.drivingAssault1061);

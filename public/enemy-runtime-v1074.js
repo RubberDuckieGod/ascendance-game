@@ -167,6 +167,44 @@ function playRoomCorpseExplosion1061(card,dispatch){
  mpSend('REQUEST_STATE',{});
  return false;
 }
+let mordrenSpellPlay1061=null,mordrenSpellPending1061=null,currentMordrenSpell1061=null;
+function withMordrenSpell1061(game,card,selected,resolve){
+ const play=mordrenSpellPlay1061;
+ if(online()&&(!play||play.game!==game||play.cardUid!==card.uid||!selected.roomEnemyId3301||!handles(selected)))return false;
+ const spell={game,cardId:card.id,cardUid:card.uid,selected,hit:false};
+ if(play)play.spell=spell;
+ const previous=currentMordrenSpell1061;
+ currentMordrenSpell1061=spell;
+ try{resolve()}finally{currentMordrenSpell1061=previous}
+ return spell.hit;
+}
+function reserveMordrenSpell1061(id){if(mordrenSpellPending1061)mordrenSpellPending1061.id=id}
+function playRoomMordrenSpell1061(card,dispatch){
+ const game=G(),hero='Mordren',body=S.body(game,hero),turn=window.ascRoomTurn33618;
+ if(!online()||!mpJoinReady||mordrenSpellPending1061||!turn?.canTakeNormalAction(hero)||
+    !body?.hand.includes(card)||busy())return false;
+ // Keep the ordinary Attack resolver and send its typed hit, but let the room
+ // settle the physical card, Actions and Health in the same saved transaction.
+ const before={...body,hand:[...body.hand],deck:[...body.deck],discard:[...body.discard]},prior=window.ascApplyingRoom33621;
+ const play={game,cardUid:card.uid};
+ mordrenSpellPlay1061=play;
+ window.ascApplyingRoom33621=true;
+ let result;
+ try{result=dispatch()}
+ finally{
+  window.ascApplyingRoom33621=prior;
+  mordrenSpellPlay1061=null;
+  if(play.spell?.hit)Object.assign(body,before);
+ }
+ if(!play.spell?.hit)return result;
+ (game.pendingWeaponAttack33621??={}).mordrenSpell1061={cardUid:card.uid,selectedEnemyId:play.spell.selected.roomEnemyId3301};
+ mordrenSpellPending1061={game,id:null};
+ if(window.ascCombat33621?.flush('mordren-spell'))return true;
+ mordrenSpellPending1061=null;
+ delete game.pendingWeaponAttack33621.mordrenSpell1061;
+ mpSend('REQUEST_STATE',{});
+ return false;
+}
 function withEtchedEquipmentAttack(h,label,en,previous,resolve){
  const gg=G(),rules=globalThis.ascEnemyHeroAttack1074,spec=rules?.etchedEquipmentAttack(label);
  const q=gg&&W.find(gg,en);
@@ -543,6 +581,10 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  }:undefined;
  const consecrationCard33627=event.isAttack&&!event.equipmentRider1061?event.consecrationClaim33627?.id:null;
  const beforeHitHp=num(en.hp);
+ const mordrenSpell=currentMordrenSpell1061;
+ const paidMordrenSpell=mordrenSpell?.game===gg&&event.attackerId==='Mordren'&&event.isAttack&&!event.equipmentRider1061&&
+  event.equipmentCardUid1061===mordrenSpell.cardUid&&event.mordrenSelectedEnemy1061===mordrenSpell.selected.roomEnemyId3301&&
+  frameMordrenSpell1061.get(heroAttack)===mordrenSpell&&!mordrenSpell.hit;
  const roomRotCloud=roomBound&&online()&&gg.phase==='Hero Phase'&&!immediateWorker&&event.isAttack===true&&
   event.attackerKind==='hero'&&event.attackerId===controlledHero()&&W.enemyId(en)==='E069'&&!!en.roomEnemyId3301;
  const flamingLongswordRolls={},concussiveRolls={},deepWoundsRolls=phaseBloodletterRolls??{};
@@ -557,6 +599,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
+  mordrenLifeDrain1061:paidMordrenSpell&&mordrenSpell.cardId==='H014-008'&&!roomBound,
   suppressQ004Journal:online()&&!equipmentPhaseId(),trophyHunter:!roomBound,
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,
   deepWounds:committedHeroDamage||paidBloodletterCounter||!!phaseBloodletterRolls,
@@ -564,6 +607,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   recordStormcleaverRoll1061,
   recordDeepWoundsRoll1061:(kind,roll)=>{deepWoundsRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
+ if(paidMordrenSpell&&!result.error)mordrenSpell.hit=true;
  if(Object.keys(flamingLongswordRolls).length)event.flamingLongswordRolls1061=flamingLongswordRolls;
  if(Object.keys(concussiveRolls).length)event.concussiveRolls1061=concussiveRolls;
  if(Object.keys(deepWoundsRolls).length)event.deepWoundsRolls1061=deepWoundsRolls;
@@ -2810,7 +2854,9 @@ function staticReprisalWeapon1061(game,hero){
   W.secondaryLightningWeapon(game,hero)||W.sunhammerWielder(game,{attackerId:hero});
 }
 function staticReprisalAttack1061(enemy){
- return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&staticReprisalWeapon1061(G(),'Malachar');
+ // Ordinary typed Attacks own the paid post-hit choice. Preserve the separate commanded-Attack route.
+ return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&
+  (!enemyAttack.meta.riposteOrder1061||staticReprisalWeapon1061(G(),'Malachar'));
 }
 function starterCounterCard1061(hero,enemy){
  if(hero==='Aldric'&&braceStrike?.enemy===enemy&&!braceStrike.receipt&&braceStrike.card?.id==='H001-010')return braceStrike.card;
@@ -2868,7 +2914,7 @@ async function postDamageCounter1061(en,hero,hit){
  const weapons=window.ascEnemyHeroAttack1074,riposte=rule.id==='H015-005';
  const gear=window.ascApprenticeStaff1061,apprentice=rule.direct&&gear.apprenticeWeapon(game,hero);
  const wand=rule.direct&&W.secondaryLightningWeapon(game,hero);
- if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!staticReprisalWeapon1061(game,hero))return;
+ if(dealt<0||(dealt>0)!==rule.requiresDamage)return;
  const canAttack=()=>{
   const entry=W.find(game,en,false),from=W.key(S.position(game,hero));
   if(G()!==game||!(num(unit?.hp)>0)||!entry||S.actionError(unit,{duringTurn:false}))return false;
@@ -2905,7 +2951,7 @@ async function postDamageCounter1061(en,hero,hit){
  if(!target||frame&&target.key!==location.key)return;
  const actionsBefore=num(unit.actions),attackOnly=num(unit.attackOnlyActions);
  if(!window.spendExtraReaction(hero,card,payment))return;
- const strike={hero,enemy:defender,receipt:null,direct:rule.direct,card,vampiric:W.vampiricSwordCopy(game,hero),
+ const strike={hero,enemy:defender,receipt:null,direct:rule.direct,card,vampiric:!rule.direct&&W.vampiricSwordCopy(game,hero),
   ...(ballista?{arcaneBallista:ballista.copy,sourceEnemyId:sourceUid,
    payment:{cardUid:card.uid,before:actionsBefore,after:num(unit.actions),attackOnly,discarded:unit.discard.some(row=>row.uid===card.uid)}}:{})};
  const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
@@ -2928,6 +2974,7 @@ async function postDamageCounter1061(en,hero,hit){
  if(bound){
   const result=await request('settle',{strike:strike.receipt,...(phaseWand?{arcLightningRoutes1061:routes}:{})});
   if(ballista&&result.arcaneBallistaCopy!==ballista.copy)throw Error('Riposte must settle the approved Arcane Ballista Attack.');
+  if(rule.direct&&G()===game)applyPhaseSundering1061(game,en,result);
   if(phaseWand)applyPhaseArcLightning1061(game,en,hero,strike.receipt?.afterDamage,result,card);
   if(strike.receipt)applyPhaseDragonfire(game,defender,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
   rememberPhaseStrikeDamage1061(game,defender,result);
@@ -2999,6 +3046,7 @@ function redirect(en,frame){
  if(guard){log(guard.name+' intercepts the Attack using Shield the Chieftain.');return guard}
  return en;
 }
+const frameMordrenSpell1061=new WeakMap();
 function etchingCardKey(hero,card){return card?.uid?JSON.stringify([hero,card.uid]):null}
 let realityPlay1061=null;
 const realityUtilities1061=new WeakMap();
@@ -3314,6 +3362,12 @@ function wrapAttack(name,identify){
    finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
+   const mordrenSpell=currentMordrenSpell1061;
+   if(mordrenSpell?.game===G()&&info.hero==='Mordren'&&mordrenSpell.cardUid===cardUid&&mordrenSpell.selected===selectedEnemy){
+    frameMordrenSpell1061.set(frame,mordrenSpell);
+    frame.equipmentCardUid1061=cardUid;
+    frame.mordrenSelectedEnemy1061=selectedEnemy.roomEnemyId3301;
+   }
    if(name==='lyraAttackEnemy'&&info.source?.roomStrike&&paidLocalStrikeClaims1061[info.card?.id]&&selectedEnemy.roomEnemyId3301)
     frame.paidLyraLocalCard1061={cardId:info.card.id,cardUid:info.card.uid,selectedEnemyId:selectedEnemy.roomEnemyId3301};
    const corpseArea=corpseExplosionArea1061;
@@ -4268,6 +4322,14 @@ function installRoom(){
     if(online())mpSend('REQUEST_STATE',{});
    }
   }
+  if(message.type==='ADVENTURE_RESUME'||mordrenSpellPending1061?.id&&data.id===mordrenSpellPending1061.id&&
+     ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
+   mordrenSpellPending1061=null;
+   if(message.type==='COMBAT_COMMAND_REJECTED'){
+    log(data.reason);
+    if(online())mpSend('REQUEST_STATE',{});
+   }
+  }
  const out=receive.apply(this,arguments);
  if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE','ADVENTURE_RESUME'].includes(message.type)){
   ensure();
@@ -4280,7 +4342,7 @@ function installRoom(){
  }
  return out;
  };
- const busy0=window.busy;if(busy0)window.busy=function(){return !!Coordinated.current(G())||!!Charge.current(G())||!!W.pendingArcLightning(G()).length||!!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||paidLocalStrikePending1061?.game===G()&&!!paidLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId)||e.ability===window.ascTemporalStasis1061?.ability)||busy0.apply(this,arguments)};
+ const busy0=window.busy;if(busy0)window.busy=function(){return !!Coordinated.current(G())||!!Charge.current(G())||!!W.pendingArcLightning(G()).length||!!window.ascTridentOfTheTides1061?.pending(G()).length||arcaneMissileSettlement1061?.game===G()||mordrenSpellPending1061?.game===G()||!!globalThis.ascAldricDrivingAssault1061?.current(G(),controlledHero())||paidLocalStrikePending1061?.game===G()&&!!paidLocalStrikePending1061||!!window.ascGarrukRelentlessFury1061?.pending(G(),controlledHero())||!!maulChoice()||!!window.ascAutomaticCountermeasure1061?.pendingForced(G())||choiceWaiters.size>0||immediatePending&&!immediateWorker||!immediateWorker&&window.ascEncounterEffects1070?.pendingWolfRiderSweep?.(G())||G()?.enemyRules1074?.pending?.some(e=>questEnemyChoice(e.sourceId)||e.ability===window.ascTemporalStasis1061?.ability)||busy0.apply(this,arguments)};
 }
 
 function install(){
@@ -4447,8 +4509,11 @@ function install(){
  };
  const playWithAttackReceipts=window.playExtraCard;
  if(playWithAttackReceipts)window.playExtraCard=function(card){
-  if(boundObjectiveRoom()&&controlledHero()==='Mordren'&&card?.id==='H014-007')
-   return playRoomCorpseExplosion1061(card,()=>playWithAttackReceipts.apply(this,arguments));
+  if(boundObjectiveRoom()&&controlledHero()==='Mordren'){
+   if(card?.id==='H014-007')return playRoomCorpseExplosion1061(card,()=>playWithAttackReceipts.apply(this,arguments));
+   if(window.ascMechanicsRules33621?.mordrenSpell1061(card?.id))
+    return playRoomMordrenSpell1061(card,()=>playWithAttackReceipts.apply(this,arguments));
+  }
   return playWithAttackReceipts.apply(this,arguments);
  };
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],weaponAttack:true,replace:e=>{a[1]=e}}));
@@ -4868,6 +4933,6 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
-Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,reserveCorpseExplosionCombat1061});
+Object.assign(window.ascEnemyRuntime1074,{withCorpseExplosionArea1061,reserveCorpseExplosionCombat1061,withMordrenSpell1061,reserveMordrenSpell1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();
