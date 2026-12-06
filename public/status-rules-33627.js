@@ -794,6 +794,11 @@ function heroEnd(g,h,options={}){
  const out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068;if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}}
  expireSmoke(g,h,opts.token);
  if(!out.duplicate&&temp&&String(temp.appliedToken??'')!==String(opts.token)){remove(b,'Regenerating');out.events.push({status:'Regenerating',kind:'remove',source:'Wild Growth'})}
+ if(!out.duplicate&&h==='Lyra')for(const tile of Object.values(g.tiles||{}))for(const enemy of tile.enemies||[]){
+  const sources=enemy.statusDurations33628?.Exposed?.sources;
+  const source=Array.isArray(sources)&&sources.find(entry=>entry?.source==='H002-003');
+  if(source&&String(source.appliedToken)!==String(opts.token))expire(enemy,'source',{source:'H002-003'});
+ }
  return out;
 }
 const HARMFUL=new Set(definitions.rows.filter(row=>row.Type==='Harmful').map(row=>row.Name));

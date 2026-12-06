@@ -79,7 +79,7 @@
   return equipmentDeckRarities.has(rarity)?rarity:null;
  }
  const requiredWorkbenchStock={CR043:'Common',CR046:'Uncommon',CR049:'Common'};
- const localOrdinaryEquipmentCrafts=new Set(['CR003','CR127']);
+ const localOrdinaryEquipmentCrafts=new Set(['CR003','CR018','CR127']);
  // An owned ordinary copy or another copy returned to the deck stays valid.
  const ordinaryEquipmentStock={CR001:'Common',CR003:'Common',CR004:'Common',CR005:'Common',
   CR010:'Uncommon',CR012:'Uncommon',CR014:'Uncommon',CR047:'Uncommon',CR048:'Uncommon',

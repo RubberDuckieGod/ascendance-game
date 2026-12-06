@@ -69,15 +69,21 @@ function play(g,enemyId,cardUid,legacy){
  return {enemyId,cardUid,enemyName:target.printed?.name??'Spiderling',...(legacy!==undefined?{legacyBrace1061:target}:{})};
 }
 
-function playBallista(g,enemyId,cardUid,witness,redirect){
+function ballistaTarget(g,enemyId,witness,redirect){
  const shot=World.q010BallistaShot(g,witness?.index);
  if(!shot||enemyId!==shot.sourceId||witness.hitId!==shot.hitId||
-    (redirect?redirect.hero!==hero||redirect.victim!==shot.victim||redirect.sourceId!==shot.sourceId:shot.victim!==hero)||
+    redirect&&(redirect.victim!==shot.victim||redirect.sourceId!==shot.sourceId)||
     !points(witness.die)||witness.die<1||witness.die>6||!points(witness.armor)||
-    World.heroEffects(g,hero,'suppressDefense').length)return {error:'Brace requires the current Fortress Ballista Attack on Aldric.'};
+    World.heroEffects(g,hero,'suppressDefense').length)return null;
+ return {...shot,victim:redirect?.hero||shot.victim,enemyName:`Fortress Gate Ballista ${shot.index+1}`};
+}
+
+function playBallista(g,enemyId,cardUid,witness,redirect,interposed=false){
+ const shot=ballistaTarget(g,enemyId,witness,redirect);
+ if(!shot||shot.victim!==hero&&!interposed)return {error:'Brace requires the current Fortress Ballista Attack on Aldric.'};
  const error=bracePaymentError(g,cardUid);
  if(error)return {error};
- return {enemyId,cardUid,enemyName:`Fortress Gate Ballista ${shot.index+1}`,q010BallistaBrace1061:{hitId:shot.hitId}};
+ return {enemyId,cardUid,enemyName:shot.enemyName,q010BallistaBrace1061:{hitId:shot.hitId}};
 }
 
 function immediatePlay(g,played,source){
@@ -125,12 +131,25 @@ function raiseShield(g,enemyId,cardUid,source,options){
  return attack?{...attack,shieldUid:cardUid}:null;
 }
 
-function interpose(g,enemyId,cardUid,victim,source,options){
+function raiseShieldBallista(g,enemyId,cardUid,witness,redirect,interposed){
+ const shot=oneActionDefenseCard(g,cardUid,'H001-007')&&ballistaTarget(g,enemyId,witness,redirect);
+ return shot&&(shot.victim===hero||interposed)?{enemyId,enemyName:shot.enemyName,hitId:shot.hitId,shieldUid:cardUid}:null;
+}
+
+function canInterpose(g,cardUid,victim){
  const from=World.key(Status.position(g,hero));
- if(victim===hero||!World.party(g).includes(victim)||!Status.canEnemyTarget(g,victim)||!Status.canEnemyTarget(g,hero)||
-    World.key(Status.position(g,victim))!==from||!oneActionDefenseCard(g,cardUid,'H001-009'))return null;
- const attack=defenseAttack(g,enemyId,source,options);
- return attack&&{...attack,cardUid,victim};
+ return victim!==hero&&World.party(g).includes(victim)&&Status.canEnemyTarget(g,victim)&&Status.canEnemyTarget(g,hero)&&
+  World.key(Status.position(g,victim))===from&&oneActionDefenseCard(g,cardUid,'H001-009');
+}
+
+function interpose(g,enemyId,cardUid,victim,source,options){
+ const attack=canInterpose(g,cardUid,victim)&&defenseAttack(g,enemyId,source,options);
+ return attack?{...attack,cardUid,victim}:null;
+}
+
+function interposeBallista(g,enemyId,cardUid,victim,witness,redirect){
+ const shot=canInterpose(g,cardUid,victim)&&ballistaTarget(g,enemyId,witness,redirect);
+ return shot&&shot.victim===victim?{enemyId,enemyName:shot.enemyName,hitId:shot.hitId,cardUid,victim}:null;
 }
 
 function shieldDiscardError(game,cardUids){
@@ -443,4 +462,4 @@ function settleArcaneBallista(g,approved,current,strike,options){
   ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:targetId,hpBefore:strike.enemyHpBefore}}:{})};
 }
 
-module.exports={play,playBallista,immediatePlay,defenseAttack,raiseShield,interpose,shieldDiscardError,counter,canReckless,settle};
+module.exports={play,playBallista,immediatePlay,defenseAttack,raiseShield,raiseShieldBallista,interpose,interposeBallista,shieldDiscardError,counter,canReckless,settle};

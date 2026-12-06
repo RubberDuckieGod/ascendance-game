@@ -1133,7 +1133,7 @@ function chooseTwinBladesTargets(enemies){
 function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
- const paidBasic=c.id==='H002-001';
+ const paidBasic=c.id==='H002-001'||c.id==='H002-003';
  const roomStrike=paidBasic&&mpMode==='remote'&&!!mpRoom;
  if(paidBasic){
   c=g.lyraHand.find(held=>held.id===c.id&&held.uid===c.uid);
@@ -1164,7 +1164,8 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    res=lyraAttackEnemy(e,c.name,bonus,strike);
    if(roomStrike){window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return}
    if(c.id==='H002-001'&&res?.dead)drawLyraCards(1);
-   if(c.name==='Expose Weakness'&&res.dmg>0&&!res.dead)addExposed(e,g.round+1);
+   if(c.id==='H002-003'&&res?.dmg>0&&!res.dead)
+    window.ascEnemyWorld1074?.exposeWeakness1061(g,strike.target||e,res.dmg,{log});
    if(c.name==='Backstab')g.lyra.stealth=false;
    if(c.name==='Shadow Ambush'){if(res.dead){drawLyraCards(1);if(confirm('Shadow Ambush: move to a connected Location?'))lyraMoveChoice('Shadow Ambush',1,true)}g.lyra.stealth=false}
    if(c.name==='Hit and Run'){if(res.dead)g.lyra.stealth=true;if(confirm('Hit and Run: move to a connected Location?'))lyraMoveChoice('Hit and Run',1,true)}
@@ -5370,7 +5371,6 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD080':break; // The merchant runtime creates the stock-backed offer.
  case'SD081':window.ascPartyResourceExtras1058?.grantVillageScout(g);log('Village Scout: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD082':if(confirm('Goblin Deserter: OK = let flee for 25 Gold; Cancel = Encounter at -1 Severity + Loot after.'))g.gold+=25;else trigger={mod:-1,after:{loot:1,hero:h}};break;
- case'SD083':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Herbalist: choose Hero');if(who){let a=searchConditions(who),cnd=['Poisoned','Bleeding','Burning'].find(x=>a.includes(x));if(cnd)searchRemoveCond(who,cnd);else searchHeal(who,2,c.name)}}break;
  case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
  case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;case'SD087':if(q001Active())g.gold+=20;else searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));break;
  case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
@@ -5507,7 +5507,18 @@ function resolveLocalWoundedHunter1061(state,rules){
  return true;
 }
 function chooseSearchRecovery1061(state){
- const id=state.card.id,choices=window.ascSearchRecovery1061.choices(g,state.hero,id);
+ const id=state.card.id,tileKey=state.tileKey??key(state.x,state.y),choices=window.ascSearchRecovery1061.choices(g,state.hero,id,tileKey);
+ if(id==='SD083'){
+  if(choices.length<2)return choices[0];
+  const target=choosePartyHero([...new Set(choices.map(option=>option.recipient))],'Herbalist: choose one Hero');
+  if(!target)return null;
+  const options=choices.filter(option=>option.recipient===target);
+  if(options.length===1)return options[0];
+  const promptText=options.map((option,index)=>`${index+1}. Remove ${option.condition}`).join('\n');
+  const selection=prompt(`Herbalist: choose a Condition for ${heroDisplayName(target)}
+`+promptText);
+  return selection?options[Number(selection)-1]??null:null;
+ }
  if(id==='SD015'||id==='SD024'||id==='SD088')return choices[0];
  if(id==='SD084')return choosePartyHero(choices,'Old Soldier: choose one Hero');
  if(id==='SD034')return choices.includes('cure')&&confirm('Fresh Water: OK = remove Poisoned. Cancel = recover 2 Health.')?'cure':'recover';
@@ -5522,6 +5533,11 @@ function describeSearchRecovery1061(state,reward){
  if(reward.choice==='cure')log(`${name}: ${actor} removes Poisoned.`);
  if(reward.choice==='draw'&&!reward.drawn)log(`${name}: no Hero card is available to draw.`);
  if(reward.choice==='decline')log(`${name}: ${actor} declines the benefit.`);
+ if(reward.cardId==='SD083'){
+  if(reward.removed)log(`${name}: ${heroDisplayName(reward.recipient)} removes ${reward.removed}.`);
+  else if(reward.recipient)log(`${name}: ${heroDisplayName(reward.recipient)} recovers ${reward.recovered} Health.`);
+  else log(`${name}: no eligible treatment is available.`);
+ }
  if(reward.choice==='share')for(const result of reward.recovered)
   log(`${name}: ${heroDisplayName(result.hero)} recovers ${result.recovered} Health.`);
  if(reward.loot)describeSearchRecoveryLoot1061(actor,name,reward.loot);
@@ -5552,7 +5568,7 @@ resolveSearch=function(packChoice){
    [hero,confirm(`Discarded Rations: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline'])):null;
   const roll=count=>Math.floor(Math.random()*count);
   const reward=answers?recovery.shareRations(g,key(state.x,state.y),answers):
-   recovery.settle(g,state.hero,c.id,choice,{drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
+   recovery.settle(g,state.hero,c.id,choice,{tileKey:key(state.x,state.y),drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
   if(reward.error){log(reward.error);return false}
   const cabinLoot=rules.cabinLoot(g,state.hero,t,state.consumeSearch,roll);
   describeSearchRecovery1061(state,{...reward,cabinLoot});
@@ -5880,10 +5896,13 @@ async function q010BallistaFire3231(){
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
    if(redirected==='Rowan'&&!dodgeRoll)dodgeRoll=await runtime?.q010DodgeRoll1061?.(game,i,redirected);
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
-   const recipient=redirected||target.id,armor=redirected?heroArmorValue(redirected):originalArmor;
+   let recipient=redirected||target.id,armor=redirected?heroArmorValue(redirected):originalArmor;
+   const interpose=await runtime?.q010BallistaInterpose1061?.(game,i,recipient,die,armor);
+   if(g!==game||game.campaign?.currentQuest!=='Q010')return;
+   if(interpose){recipient='Aldric';armor=heroArmorValue(recipient)+interpose.bonus;}
    const applyDamage=(damage,effectiveArmor)=>damageHeroBy(recipient,damage,
     `Q010 Ballista ${i+1} (${die}+${Q010_STATS_3231.ballistaAttack} vs Armor ${effectiveArmor})`);
-   if(recipient==='Aldric'&&runtime?.q010BallistaBrace1061)await runtime.q010BallistaBrace1061(game,i,die,armor,applyDamage);
+   if(recipient==='Aldric'&&runtime?.q010BallistaBrace1061)await runtime.q010BallistaBrace1061(game,i,die,armor,applyDamage,interpose);
    else applyDamage(Math.max(1,die+Q010_STATS_3231.ballistaAttack-armor),armor);
   }finally{if(dodgeRoll)runtime.finishDodgeRoll1061(game,dodgeRoll)}
  }
@@ -10674,7 +10693,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(weaponAttack33621?.arcaneMissile1061)window.ascEnemyRuntime1074?.reserveArcaneMissile1061(data.id);
      if(weaponAttack33621?.corpseExplosion1061)window.ascEnemyRuntime1074?.reserveCorpseExplosionCombat1061(data.id);
      const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||
-       event.attack?.quickStrikeCard1061||event.attack?.drivingAssault1061);
+       event.attack?.quickStrikeCard1061||event.attack?.exposeWeaknessCard1061||event.attack?.drivingAssault1061);
      if(localStrike)window.ascEnemyRuntime1074?.reservePaidLocalStrike1061(data.id,localStrike.attack.eventId);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});

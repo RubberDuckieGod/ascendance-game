@@ -336,13 +336,16 @@ test('H005-018 authenticated Q010 Ballista matches its nearest target and settle
  t.diagnostic(played.log.join('\n'));
 });
 
-test('Q010 Brace offers only to the actual Ballista target and persists one paid defensive card',async()=>{
+for(const first of ['brace','interpose','raise-shield'])test(`Q010 Brace offers only to the actual Ballista target and persists ${first} defenses`,async()=>{
  const card={id:'H001-010',uid:'q010-room-brace',name:'Brace',cost:2,speed:'Reaction'};
+ const interpose={id:'H001-009',uid:'q010-room-interpose',name:'Interpose',cost:1,speed:'Reaction'};
+ const shield={id:'H001-007',uid:'q010-room-raise-shield',name:'Raise Shield',cost:1,speed:'Reaction'};
+ const redirect=first==='interpose',stack=first==='raise-shield',paid=redirect?[interpose,card]:stack?[shield,card]:[card];
  const {a:worker,b:owner,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
    genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[0,8],gateHp:12,gateDefense:4}}});
   Object.assign(g.tiles['0,0'],{id:'L020',revealed:true,enemies:[]});
-  g.hero.x=1;g.lyra.x=2;g.heroHand=[card];
+  g.hero.x=1;g.lyra.x=redirect?1:2;g.heroHand=paid;
  }});
  assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
@@ -350,8 +353,9 @@ test('Q010 Brace offers only to the actual Ballista target and persists one paid
  assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  const job=(await worker.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
  const state=(await worker.canonical()).data,game=state.game,shot=W.q010BallistaShot(game,1);
- assert.equal(shot.victim,'Aldric');assert.equal(shot.distance,1);
- const play={braceStage:'play',generalActions:3,damage:7,q010BallistaBrace1061:{index:1,hitId:shot.hitId,die:6,armor:3}};
+ assert.equal(shot.victim,redirect?'Lyra':'Aldric');assert.equal(shot.distance,1);
+ const witness={index:1,hitId:shot.hitId,die:6,armor:3};
+ const play={braceStage:'play',generalActions:3,damage:7,q010BallistaBrace1061:witness};
  const result=id=>m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type);
  const ask=(id,fields=play)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
   sourceUid:shot.sourceId,sourceHash1074:C.source.sha256,cardUid:card.uid,...fields});
@@ -360,37 +364,57 @@ test('Q010 Brace offers only to the actual Ballista target and persists one paid
  assert.equal(rejected.data.optionId,'decline');
  assert.equal((await worker.wait(ask('BRACE-ONE-ACTION',{...play,generalActions:1}),result('BRACE-ONE-ACTION'))).data.optionId,'decline');
  assert.equal((await worker.wait(ask('BRACE-WRONG-CARD',{...play,cardUid:'different-copy'}),result('BRACE-WRONG-CARD'))).data.optionId,'decline');
- const id='BRACE-FORTRESS-VALID',ownerStart=owner.messages.length,workerStart=ask(id);
- const offered=await Promise.race([owner.wait(ownerStart,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),worker.wait(workerStart,result(id))]);
- assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
- assert.equal(offered.data.responderRole,'Aldric');assert.equal(offered.data.fallback,false);
- assert.match(offered.data.prompt,/Fortress Gate Ballista 2 targets Aldric/);
- assert.deepEqual(offered.data.options.map(option=>option.id),['brace','decline']);
- const response={id,optionId:'brace'};
- assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),result(id))).type,'ENEMY_CHOICE_REJECTED1074');
- const acceptedAt=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',response);
- const accepted=await worker.wait(acceptedAt,result(id));
- assert.equal(accepted.data.answeredBy,'Aldric');assert.equal(accepted.data.optionId,'brace');
+ const refuse=async(id,fields)=>assert.equal((await worker.wait(ask(id,fields),result(id))).data.optionId,'decline');
+ const choose=async(id,optionId,fields,options,victim)=>{
+  const ownerStart=owner.messages.length,workerStart=ask(id,fields);
+  const offered=await Promise.race([owner.wait(ownerStart,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),worker.wait(workerStart,result(id))]);
+  assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
+  assert.equal(offered.data.responderRole,'Aldric');assert.equal(offered.data.fallback,false);
+  assert.ok(offered.data.prompt.includes(`Fortress Gate Ballista 2 targets ${victim}`));
+  assert.deepEqual(offered.data.options.map(option=>option.id),options);
+  const response={id,optionId};
+  assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),result(id))).type,'ENEMY_CHOICE_REJECTED1074');
+  const acceptedAt=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+  const accepted=await worker.wait(acceptedAt,result(id));
+  assert.equal(accepted.data.answeredBy,'Aldric');assert.equal(accepted.data.optionId,optionId);
+  return accepted.data;
+ };
+ if(redirect){
+  const protect={...play,braceStage:'interpose',cardUid:interpose.uid,victim:'Lyra'};
+  await refuse('BRACE-BEFORE-REAL-REDIRECT',{...play,interposeHitId:shot.hitId});
+  await refuse('INTERPOSE-WRONG-VICTIM',{...protect,victim:'Aldric'});
+  await refuse('INTERPOSE-WRONG-SHOT',{...protect,q010BallistaBrace1061:{...witness,index:0}});
+  const approval=await choose('INTERPOSE-ACTUAL-SHOT','interpose',protect,['interpose','decline'],'Lyra');
+  assert.equal(approval.interpose1061.hitId,shot.hitId);
+  await refuse('INTERPOSE-SHOT-ALREADY-PROTECTED',protect);
+  await refuse('BRACE-BAD-REDIRECT',{...play,interposeHitId:'another-shot'});
+ }else if(stack){
+  await choose('RAISE-SHIELD-ACTUAL-SHOT','raise-shield',{...play,shieldUid:shield.uid},['raise-shield','brace','decline'],'Aldric');
+  await refuse('RAISE-SHIELD-SHOT-ALREADY-PROTECTED',{...play,cardUid:undefined,shieldUid:shield.uid});
+ }
+ await choose('BRACE-FORTRESS-VALID','brace',{...play,generalActions:redirect||stack?2:3,
+  ...(redirect?{interposeHitId:shot.hitId,q010BallistaBrace1061:{...witness,armor:4}}:{})},['brace','decline'],'Aldric');
  const impossible='BRACE-NO-STRUCTURE-BASIC';
  assert.equal((await worker.wait(ask(impossible,{braceStage:'counter',hit:{heroHpBefore:12,heroHpAfter:8,heroKey:'1,0',enemyKey:'0,0'}}),
   result(impossible))).data.optionId,'decline');
  const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
- Object.assign(game,{round:2,phase:'Hero Phase',hp:8,actions:1});
- assert.match((await commit()).data.reason,/played Brace must enter his discard/);
- Object.assign(game,{heroHand:[],heroDiscard:[card],actions:2});
+ const hp=redirect?9:stack?10:8,actions=redirect||stack?0:1;
+ Object.assign(game,{round:2,phase:'Hero Phase',hp,actions});
+ assert.match((await commit()).data.reason,/discard/);
+ Object.assign(game,{heroHand:[],heroDiscard:paid,actions:actions+1});
  assert.match((await commit()).data.reason,/two saved general Actions/);
- game.actions=1;
+ game.actions=actions;
  const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
  try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
  const prior=(await owner.canonical()).data.game;
- assert.equal(prior.hp,12);assert.deepEqual(prior.heroHand,[card]);
+ assert.equal(prior.hp,12);assert.deepEqual(prior.heroHand,paid);
  const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
  const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
  const ended=once(owner.ws,'close');owner.ws.terminate();await ended;
  const rejoined=await connect(name,'Aldric');await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  const after=(await rejoined.canonical()).data.game;
- assert.equal(after.hp,8);assert.deepEqual(after.heroDiscard,[card]);assert.equal(after.heroHand.length,0);
+ assert.equal(after.hp,hp);assert.equal(after.lyra.hp,8);assert.deepEqual(after.heroDiscard,paid);assert.equal(after.heroHand.length,0);
  assert.deepEqual(after.campaign.genericQuest.counters.ballistas,[0,8]);
 });
 

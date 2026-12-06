@@ -1221,6 +1221,7 @@ const paidLocalStrikes1061={
  'H001-003':{hero:'Aldric',name:'Defensive Slash',claim:'defensiveSlash1061'},
  'H001-004':{hero:'Aldric',name:'Pommel Strike',claim:'pommelStrike1061'},
  'H002-001':{hero:'Lyra',name:'Quick Strike',claim:'quickStrikeCard1061'},
+ 'H002-003':{hero:'Lyra',name:'Expose Weakness',claim:'exposeWeaknessCard1061'},
 };
 const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.claim);
 function planPaidLocalStrike1061(r,g,t,hero,command){
@@ -1252,9 +1253,10 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
      statusRules33627.actionError(statusRules33627.body(g,hero))||
      events.filter(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061).length!==1)return refuse;
  }else if(attack.ranged)return refuse;
- if(cardId==='H001-004'&&Array.isArray(command.changes)&&command.changes.some(row=>
-    Array.isArray(row?.addConditions)&&row.addConditions.some(status=>statusRules33627.name(status)==='Stunned')))
-  return {error:'Pommel Strike’s Stunned must come from the verified Attack damage.'};
+ const status=cardId==='H001-004'?'Stunned':cardId==='H002-003'?'Exposed':null;
+ if(status&&Array.isArray(command.changes)&&command.changes.some(row=>
+    Array.isArray(row?.addConditions)&&row.addConditions.some(value=>statusRules33627.name(value)===status)))
+  return {error:`${card.name}’s ${status} must come from the verified Attack damage.`};
  return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,
   ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
 }
@@ -5181,8 +5183,10 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   const attack=cmd.attack===undefined?null:roomBrace1061.defenseAttack(defenseGame,cmd.sourceUid,cmd.attack,{immediateEnemyId,legacy});
   if(cmd.attack!==undefined&&!attack){answer({optionId:'decline'});return}
   const uses=job.aldricDefenseHits1061??=new Map();
+  const ballistaRedirect=ballista&&job.holdTheLine1061?.get(ballista.hitId);
   if(stage==='interpose'){
-   const proof=ballista===undefined&&roomBrace1061.interpose(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,cmd.attack,{immediateEnemyId,legacy});
+   const proof=ballista===undefined?roomBrace1061.interpose(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,cmd.attack,{immediateEnemyId,legacy}):
+    roomBrace1061.interposeBallista(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,ballista,ballistaRedirect);
    if(!proof||job.aldricDefenseCards1061?.has(cmd.cardUid)||uses.get(proof.hitId)?.has('interpose')){answer({optionId:'decline'});return}
    offer(proof,[{id:'interpose',label:'Use Interpose — 1 Action'}],
     `${proof.enemyName} targets ${proof.victim}. Aldric may become the target and gain 1 Armor against this Attack.`,
@@ -5190,13 +5194,16 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
    return;
   }
   if(cmd.interposeHitId!==undefined&&!uses.get(cmd.interposeHitId)?.has('interpose')){answer({optionId:'decline'});return}
+  const interposed=cmd.interposeHitId!==undefined&&cmd.interposeHitId===ballista?.hitId;
   let held=null;
   if(validFinalBrace&&generalActions>=2&&cmd.cardUid&&!plays.has(cmd.cardUid)&&(!immediate||immediateEnemyId===cmd.sourceUid)){
    held=ballista===undefined?roomBrace1061.play(defenseGame,cmd.sourceUid,cmd.cardUid,legacy):
-    roomBrace1061.playBallista(defenseGame,cmd.sourceUid,cmd.cardUid,ballista,job.holdTheLine1061?.get(ballista?.hitId));
+    roomBrace1061.playBallista(defenseGame,cmd.sourceUid,cmd.cardUid,ballista,ballistaRedirect,interposed);
   }
   const brace=held&&!held.error&&(immediate?roomBrace1061.immediatePlay(defenseGame,held,cmd.immediate):held);
-  const shield=ballista===undefined&&cmd.shieldUid&&!job.braceShieldCards?.has(cmd.shieldUid)&&roomBrace1061.raiseShield(defenseGame,cmd.sourceUid,cmd.shieldUid,cmd.attack,{immediateEnemyId,legacy});
+  const shield=cmd.shieldUid&&!job.braceShieldCards?.has(cmd.shieldUid)&&(ballista===undefined?
+   roomBrace1061.raiseShield(defenseGame,cmd.sourceUid,cmd.shieldUid,cmd.attack,{immediateEnemyId,legacy}):
+   roomBrace1061.raiseShieldBallista(defenseGame,cmd.sourceUid,cmd.shieldUid,ballista,ballistaRedirect,interposed));
   const hitId=attack?.hitId??shield?.hitId??brace?.immediate?.hitId??brace?.legacyBrace1061?.hitId??brace?.q010BallistaBrace1061?.hitId;
   const used=uses.get(hitId);
   if(used?.has('decline')||cmd.interposeHitId!==undefined&&hitId!==cmd.interposeHitId){answer({optionId:'decline'});return}
@@ -8164,7 +8171,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
     (p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))))
   return {error:'Use the current recovery Search at an eligible Location.'};
  const recoveryChoice=cmd.searchRecoveryChoice1061;
- if(recoverySearch&&!searchRecovery1061.choices(g,hero,searchId).includes(recoveryChoice))
+ if(recoverySearch&&!searchRecovery1061.selectedChoice(g,hero,searchId,recoveryChoice,p.tileKey))
   return {error:'Choose an available benefit for the searching Hero.'};
  const rations=recoverySearch&&searchId===searchRecovery1061.rationsId;
  if(rations){
@@ -8348,6 +8355,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>rations?
   searchRecovery1061.shareRations(g,p.tileKey,p.discardedRations1061.answers):
   searchRecovery1061.settle(g,hero,searchId,recoveryChoice,{
+   tileKey:p.tileKey,
    random:()=>crypto.randomInt(0,0x100000000)/0x100000000,
    drawLoot:()=>searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count)),
   })):null;
@@ -11085,8 +11093,11 @@ wss.on('connection',ws=>{
       rejectPerfectForm('Defensive Slash has already resolved.');return;
      }
      (settled.adventureLog??=[]).unshift('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.');
-    }else if(localStrike.cardId==='H001-004')withEnemyRules1074(settled,()=>enemyWorld1074.pommelStrike1061(settled,enemy,applied.hpBefore-applied.hpAfter,
-     {log:line=>(settled.adventureLog??=[]).unshift(line),random:()=>crypto.randomInt(0,6)/6}));
+    }else if(localStrike.cardId==='H001-004'||localStrike.cardId==='H002-003'){
+     const effect=localStrike.lyra?enemyWorld1074.exposeWeakness1061:enemyWorld1074.pommelStrike1061;
+     withEnemyRules1074(settled,()=>effect(settled,enemy,applied.hpBefore-applied.hpAfter,
+      {log:line=>(settled.adventureLog??=[]).unshift(line),random:()=>crypto.randomInt(0,6)/6}));
+    }
     enemyProof1074.verifiedAttackers.add(hero);
    }
    if(drivingAttack){

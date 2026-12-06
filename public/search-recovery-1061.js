@@ -16,14 +16,17 @@ const cards={
  SD024:{elig:['Battlefield','Ruins','Settlement'],recovery:1},
  SD031:{elig:['Any'],recovery:1},
  SD034:{elig:['River','Water','Cave'],recovery:2},
+ SD083:{elig:['Forest','Meadow','Settlement'],recovery:2},
  SD084:{elig:['Road','Battlefield','Settlement']},
  SD088:{elig:['Plains','Road','Forest']},
 };
 const tokenKey='searchRecoveryToken1061';
-const rationsId='SD015',rationsOp='SEARCH_RATIONS_ANSWER_1061';
+const rationsId='SD015',rationsOp='SEARCH_RATIONS_ANSWER_1061',herbalistId='SD083';
+const herbalistConditions=['Poisoned','Bleeding','Burning'];
 const handles=id=>Object.hasOwn(cards,id);
 const eligible=(id,tile)=>!!tile&&handles(id)&&searchRules().eligible(cards[id],tile);
-function choices(game,hero,id){
+function choices(game,hero,id,tileKey){
+ if(id===herbalistId)return herbalistChoices(game,tileKey);
  if(id===rationsId)return ['share'];
  if(id==='SD024')return ['draw'];
  if(id==='SD031')return ['draw','recover','decline'];
@@ -36,10 +39,21 @@ function choices(game,hero,id){
  if(id!=='SD034')return [];
  return S.has(S.body(game,hero),'Poisoned')?['recover','cure']:['recover'];
 }
-function settle(game,hero,id,choice,{random,drawLoot}={}){
- const S=statuses(),unit=S.body(game,hero);
- if(!unit||Number(unit.hp)<=0||!choices(game,hero,id).includes(choice))return {error:'Choose an available benefit for the searching Hero.'};
+function selectedChoice(game,hero,id,choice,tileKey){
+ const available=choices(game,hero,id,tileKey);
+ if(id!==herbalistId)return available.includes(choice)?choice:null;
+ return available.find(option=>option.recipient===choice?.recipient&&option.condition===choice.condition)??null;
+}
+function settle(game,hero,id,incoming,{random,drawLoot,tileKey}={}){
+ const S=statuses(),unit=S.body(game,hero),choice=selectedChoice(game,hero,id,incoming,tileKey);
+ if(!unit||Number(unit.hp)<=0||!choice)return {error:'Choose an available benefit for the searching Hero.'};
  const result={cardId:id,choice};
+ if(id===herbalistId){
+  const {recipient,condition}=choice;
+  if(!recipient)return result;
+  if(condition)return {...result,recipient,removed:S.remove(S.body(game,recipient),condition)?condition:null};
+  return {...result,recipient,recovered:recover(game,recipient,cards[id].recovery)};
+ }
  if(id==='SD084'||id==='SD088'){
   const loot=id==='SD088'?{loot:drawLoot()}:{};
   const inspired=locations().grantNextTurnInspired(game,choice,'search:'+id,{actor:hero,random});
@@ -71,6 +85,16 @@ function rationsRecipients(game,tileKey){
   return !!pos&&tileKey===pos.x+','+pos.y&&Number(unit?.hp)>0&&!S.offBoard(unit);
  });
 }
+function herbalistChoices(game,tileKey){
+ const S=statuses(),heroes=rationsRecipients(game,tileKey);
+ const afflicted=heroes.flatMap(recipient=>herbalistConditions
+  .filter(condition=>S.has(S.body(game,recipient),condition)).map(condition=>({recipient,condition})));
+ if(afflicted.length){
+  const removable=afflicted.filter(({recipient})=>!S.has(S.body(game,recipient),'Cursed'));
+  return removable.length?removable:[{recipient:null,condition:null}];
+ }
+ return heroes.length?heroes.map(recipient=>({recipient,condition:null})):[{recipient:null,condition:null}];
+}
 function rationsOutstanding(game,pending){
  const offer=pending?.discardedRations1061;
  if(!offer)return [];
@@ -90,5 +114,5 @@ function shareRations(game,tileKey,answers){
   .map(hero=>({hero,recovered:recover(game,hero,cards[rationsId].recovery)}));
  return {cardId:rationsId,choice:'share',recovered};
 }
-return {tokenKey,handles,eligible,choices,settle,rationsId,rationsOp,rationsRecipients,rationsOutstanding,openRations,answerRations,shareRations};
+return {tokenKey,handles,eligible,choices,selectedChoice,settle,rationsId,rationsOp,rationsRecipients,rationsOutstanding,openRations,answerRations,shareRations};
 });
