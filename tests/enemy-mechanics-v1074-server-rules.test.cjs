@@ -7383,20 +7383,33 @@ test(`Shared declaration Reactions let both owners put ${first} first and save e
  assert.deepEqual(S.body(final,'Vaelis').discard,[barrier]);
 });
 
-test('Unetched Apprentice’s Staff authorizes and saves a 0-Action Arcane Barrier in a real room phase',async()=>{
- const Barrier=require('../public/arcane-barrier-1061.js'),token='barrier-staff-live-encounter';
+for(const [weapon,name,stamp,receiptField] of [
+ ['EQ061','Apprentice’s Staff','apprenticeStaffUsedEncounter32611','staffEncounter'],
+ ['EQ074','Wand of Time','wandTimeEncounter32612','wandEncounter'],
+])test(`Unetched ${name} authorizes and saves a 0-Action Arcane Barrier in a real room phase`,async()=>{
+ const Barrier=require('../public/arcane-barrier-1061.js'),token=`barrier-${weapon}-live-encounter`;
  const first={id:Barrier.cardId,uid:'staff-barrier-first',name:'Arcane Barrier',cost:1,speed:'Reaction',traits:'Arcane; Spell'};
  const second={...first,uid:'staff-barrier-second'};
- const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{encounterToken:token},setup(g,enemy){
+ const {a,b,name:roomName}=await room('E001',{owner:'Aldric',peer:'Vaelis',enemy:{encounterToken:token},setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Aldric','Vaelis'];g.activeHero='Aldric';g.activeEncounter320={token,id:'EN001'};
-  g.equipped.Vaelis={Weapon:'EQ061',Accessory:[]};g.inventory.Vaelis=[];
+  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.inventory.Vaelis=[];
   g.heroRuntimeStates={Vaelis:{hp:7,maxHp:7,x:0,y:0,actions:0,conditions:[],deck:[],hand:[first,second],discard:[]}};
   g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-staff-raider'});
  }});
+ const declineTimeShift=async targetHero=>{
+  if(weapon!=='EQ074')return;
+  const state=(await b.canonical()).data.game,offer=state.temporalShift1061?.offers?.Vaelis;
+  assert.equal(offer?.targetHero,targetHero);
+  const result=await b.rpc('MECHANICS_COMMAND','TEMPORAL_SHIFT_1061',{offerId:offer.id,targetHero,choice:'decline'});
+  assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+  assert.equal(result.data.result.declined,true);
+ };
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ await declineTimeShift('Aldric');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-3,reason:'spend-before-reaction'})).type,'TURN_COMMAND_ACK');
+ await declineTimeShift('Vaelis');
  const job=(await a.wait(0,m=>m.type==='ROUND_RESOLVE')).data;
  const state=(await a.canonical()).data,game=state.game,body=game.heroRuntimeStates.Vaelis;
  assert.equal(body.actions,0);
@@ -7416,7 +7429,7 @@ test('Unetched Apprentice’s Staff authorizes and saves a 0-Action Arcane Barri
  const proof=(await a.wait(send(settled,{stage:'settle',choiceId,hitId:initial.hitId,resolved:true,enemyHp:null,heroHp:7}),
   m=>m.data?.id===settled)).data.arcaneBarrier1061;
  assert.equal(proof.cost,0);
- assert.equal(proof.staffEncounter,token);
+ assert.equal(proof[receiptField],token);
  const another='STAFF-BARRIER-NEXT';
  assert.equal((await a.wait(send(another,offer(other,second)),m=>m.data?.id===another)).data.optionId,'decline');
  Object.assign(game,{round:2,phase:'Hero Phase'});
@@ -7425,11 +7438,21 @@ test('Unetched Apprentice’s Staff authorizes and saves a 0-Action Arcane Barri
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
- const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.equal(saved.heroRuntimeStates.Vaelis.apprenticeStaffUsedEncounter32611,token);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,roomName+'.json'),'utf8')).state.game;
+ assert.equal(saved.heroRuntimeStates.Vaelis[stamp],token);
  assert.equal(saved.heroRuntimeStates.Vaelis.discard[0].uid,first.uid);
  assert.equal(saved.heroRuntimeStates.Vaelis.hand[0].uid,second.uid);
  assert.equal(saved[Barrier.proofField],undefined);
+ if(weapon==='EQ074'){
+  const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(b.ws,'close');b.ws.terminate();await closed;
+  const resumed=await connect(roomName,'Vaelis');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  const restored=(await resumed.canonical()).data.game.heroRuntimeStates.Vaelis;
+  assert.equal(restored[stamp],token);
+  assert.deepEqual(restored.hand.map(card=>card.uid),[second.uid]);
+  assert.deepEqual(restored.discard.map(card=>card.uid),[first.uid]);
+ }
 });
 
 test('Enemy-turn Tidal Pull follows Vaelis’s owner-approved Arcane Barrier damage against its surviving attacker',async()=>{

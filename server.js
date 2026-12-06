@@ -4669,10 +4669,11 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
  if(!plays.size)return null;
  const zones=heroCardZones3310(next,rule.hero),prior=heroCardZones3310(before,rule.hero);
  const enemies=enemyMap3301(next),defeats=[];
- let blood,drain,staffEncounter,totalCost=0;
+ let blood,drain,staffEncounter,wandEncounter,totalCost=0;
  for(const {settled:{receipt,requiresAbsent}} of plays.values()){
   totalCost+=receipt.cost??rule.cost;
   if(receipt.staffEncounter)staffEncounter=receipt.staffEncounter;
+  if(receipt.wandEncounter)wandEncounter=receipt.wandEncounter;
   const {cardUid,retaliation}=receipt,card=priorArcaneCard1061(job,prior,cardUid),copies=zones.discard.filter(row=>row.uid===cardUid);
   if(!card||copies.length!==1||!isDeepStrictEqual(copies[0],card)||[...zones.hand,...zones.deck].some(row=>row.uid===cardUid))
    return 'Vaelis must discard the approved physical Arcane Barrier.';
@@ -4687,6 +4688,7 @@ function validateArcaneBarrierPhase1061(job,before,next,{immediate=false}={}){
  if(enemyWorld1074.scope(before)===enemyWorld1074.scope(next)){
   const store=enemyWorld1074.state(next);
   if(staffEncounter)statusRules33627.body(next,rule.hero).apprenticeStaffUsedEncounter32611=staffEncounter;
+  if(wandEncounter)statusRules33627.body(next,rule.hero)[rule.wandUseField]=wandEncounter;
   const effects=blood&&store.effects.filter(effect=>enemyWorld1074.effectKey(effect)===enemyWorld1074.effectKey(blood));
   if(blood&&(effects.length!==1||!isDeepStrictEqual(effects[0],blood))||drain&&store.receipts.lifeDrain1061?.[rule.hero]!==drain.turn)
    return 'The Enemy job must retain Arcane Barrier’s approved Vampiric Longsword effects.';
@@ -7168,6 +7170,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   }
   if(arcaneFocusReactionUsed1061(stageJob,proof.staffEncounter)){
    reject('Arcane Focus was already used in this Encounter.');return;
+  }
+  if(proof.wandEncounter&&phaseArcaneReactions1061(stageJob).some(play=>play.wandEncounter===proof.wandEncounter)){
+   reject('Accelerate was already used in this Encounter.');return;
   }
   stageJob.arcaneBarrierPlays1061.set(id,{proof});
   rememberPhaseQuickCast1061(stageJob,g,arcaneBarrier1061.hero,proof.cardUid);

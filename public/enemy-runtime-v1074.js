@@ -1710,7 +1710,7 @@ async function finishArcaneBarrier1061(game,en,proof,resolved){
  }
  if(approved){
   const receipt={cardUid:proof.cardUid,defender:proof.defender,enemyId:proof.enemyId,hitId:proof.hitId,resolved,retaliation,
-   ...(proof.staffEncounter?{staffEncounter:proof.staffEncounter,cost:proof.cost}:{})};
+   ...rule.discountReceipt(proof)};
   if(JSON.stringify(receipt)!==JSON.stringify(approved))throw Error('The Arcane Barrier retaliation changed during the Enemy Attack.');
   (game[rule.proofField]??={})[proof.choiceId]=receipt;
  }
