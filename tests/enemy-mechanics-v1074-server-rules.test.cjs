@@ -10445,18 +10445,22 @@ test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the tw
  }
 });
 
-test('EN040 Smoke Bomb authenticates the stationary Reaction without consuming the party Move surcharge',async()=>{
+for(const ordinary of [false,true])test(ordinary?'Ordinary Smoke Bomb confirms Lyra’s one-Action Move without EN040':
+ 'EN040 Smoke Bomb authenticates the stationary Reaction without consuming the party Move surcharge',async()=>{
  const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
  const physical={id:'H002-008',uid:'room-arrows-smoke',name:'Smoke Bomb',cost:1,speed:'Reaction'};
  const evasive={id:'H002-007',uid:'room-arrows-other-card',name:'Evasive Maneuver',cost:1,speed:'Reaction'};
  const {a,b,name}=await room('E041',{owner:'Aldric',peer:'Lyra',setup(g){
   Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L079',name:'Forgotten Crypt',terrain:'Crypt',enemies:[]});
-  const card=D.catalog(g).find(row=>row.id==='EN040');
-  const pending={card,hero:'Lyra',origin:{x:0,y:0},severity:5,encounterSerial33621:1};
-  const outcome=E.resolve(g,pending,{}, {room:true,makeEnemy:id=>({...C.get(id),enemyId:id,max:C.get(id).hp,conditions:[]})});
-  assert.equal(outcome.error,undefined);
-  Object.assign(g,outcome.game);g.lyra.x=2;g.hero.x=4;g.lyraHand=[physical,evasive];g.lyraDeck=[];g.lyraDiscard=[];
+  Object.assign(g.tiles['0,0'],{id:'L079',name:'Forgotten Crypt',terrain:'Crypt'});
+  if(!ordinary){
+   g.tiles['0,0'].enemies=[];
+   const card=D.catalog(g).find(row=>row.id==='EN040');
+   const pending={card,hero:'Lyra',origin:{x:0,y:0},severity:5,encounterSerial33621:1};
+   const outcome=E.resolve(g,pending,{}, {room:true,makeEnemy:id=>({...C.get(id),enemyId:id,max:C.get(id).hp,conditions:[]})});
+   assert.equal(outcome.error,undefined);Object.assign(g,outcome.game);
+  }
+  g.lyra.x=2;g.hero.x=4;g.lyraHand=[physical,evasive];g.lyraDeck=[];g.lyraDiscard=[];
   Object.assign(g.tiles['2,0'],{id:'L082',name:'Buried Plaza',edges:{W:1,E:1}});
   g.tiles['3,0']={id:'L084',name:'Sealed Archive',edges:{W:1,E:1},revealed:true,visited:true,enemies:[]};
   g.tiles['4,0']={id:'L085',name:'Ancient Throneway',edges:{W:1},revealed:true,visited:true,enemies:[]};
@@ -10474,27 +10478,32 @@ test('EN040 Smoke Bomb authenticates the stationary Reaction without consuming t
  assert.equal((await b.wait(request(b,'SMOKE-FOREIGN'),m=>m.data?.id==='SMOKE-FOREIGN')).type,'ENEMY_CHOICE_REJECTED1074');
  const stale={...smokeProof,actions:2};
  assert.equal((await a.wait(request(a,'SMOKE-STALE','smoke',{smokeProof:stale}),m=>m.data?.id==='SMOKE-STALE')).data.optionId,'decline');
- const other=b.messages.length;
- const evasiveOffer=a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'SMOKE-OTHER-REACTION',lyraStage:'evasive',cardUid:evasive.uid,evasiveProof:smokeProof});
- const priorChoice=await b.wait(other,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='SMOKE-OTHER-REACTION');
- assert.equal(priorChoice.data.ability,'H002-007.Evasive');
- b.send('ENEMY_CHOICE_RESPONSE1074',{id:priorChoice.data.id,optionId:'decline'});
- assert.equal((await a.wait(evasiveOffer,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===priorChoice.data.id)).data.optionId,'decline');
+ if(!ordinary){
+  const other=b.messages.length;
+  const evasiveOffer=a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'SMOKE-OTHER-REACTION',lyraStage:'evasive',cardUid:evasive.uid,evasiveProof:smokeProof});
+  const priorChoice=await b.wait(other,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='SMOKE-OTHER-REACTION');
+  assert.equal(priorChoice.data.ability,'H002-007.Evasive');
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id:priorChoice.data.id,optionId:'decline'});
+  assert.equal((await a.wait(evasiveOffer,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===priorChoice.data.id)).data.optionId,'decline');
+ }
  const target=b.messages.length,sent=request(a,'SMOKE-OWNED');
  const offer=await b.wait(target,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='SMOKE-OWNED');
  assert.equal(offer.data.ability,'H002-008.SmokeBomb');
  assert.equal(offer.data.responderRole,'Lyra');
  assert.ok(offer.data.options.some(option=>option.id==='stay'&&option.label.endsWith('(1 Action)')));
- assert.ok(offer.data.options.some(option=>option.id==='move:3,0'&&option.label.endsWith('(2 Actions)')));
- b.send('ENEMY_CHOICE_RESPONSE1074',{id:offer.data.id,optionId:'stay'});
+ assert.ok(offer.data.options.some(option=>option.id==='move:3,0'&&option.label.endsWith(ordinary?'(1 Action)':'(2 Actions)')));
+ const optionId=ordinary?'move:3,0':'stay';
+ const unauthorized=a.send('ENEMY_CHOICE_RESPONSE1074',{id:offer.data.id,optionId});
+ assert.equal((await a.wait(unauthorized,m=>m.data?.id===offer.data.id)).type,'ENEMY_CHOICE_REJECTED1074');
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:offer.data.id,optionId});
  const approved=(await a.wait(sent,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===offer.data.id)).data.smokeOption;
  const state=copy(prior),used=E.applyArrowsReaction(state.game,'Lyra',physical.uid,approved);
- assert.deepEqual(used,{beforeActions:3,afterActions:2,to:null});
+ assert.deepEqual(used,{beforeActions:3,afterActions:2,to:ordinary?'3,0':null});
  const settle=(id,stage,details)=>a.wait(request(a,id,stage,{priorId:offer.data.id,...details}),m=>m.data?.id===id);
  assert.equal((await settle('SMOKE-MISLABELED','settle-evasive',{evasiveResult:used})).type,'ENEMY_CHOICE_REJECTED1074');
  assert.equal((await settle('SMOKE-INVALID','settle-smoke',{smokeResult:{...used,afterActions:3}})).type,'ENEMY_CHOICE_REJECTED1074');
  assert.equal((await settle('SMOKE-APPROVED','settle-smoke',{smokeResult:used})).data.smokeSettled,true);
- state.game.lyraTimingReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId:'stay',discardUid:null}};
+ state.game.lyraTimingReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId,discardUid:null}};
  Object.assign(state.game,{phase:'Hero Phase',round:2});
  const committed=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state}),
   m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
@@ -10502,9 +10511,9 @@ test('EN040 Smoke Bomb authenticates the stationary Reaction without consuming t
  const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
  const peer=(await b.canonical()).data.game;
  for(const game of [disk,peer]){
-  assert.equal(game.lyra.x,2);assert.equal(game.lyra.stealth,true);
+  assert.equal(game.lyra.x,ordinary?3:2);assert.equal(game.lyra.stealth,true);
   assert.deepEqual(game.lyraHand,[evasive]);assert.deepEqual(game.lyraDiscard,[physical]);
-  assert.deepEqual(Object.values(E.arrowsMoveState(game)),[null]);
+  assert.deepEqual(Object.values(E.arrowsMoveState(game)),ordinary?[]:[null]);
   assert.equal(game.lyraTimingReceipts1061,undefined);
  }
 });

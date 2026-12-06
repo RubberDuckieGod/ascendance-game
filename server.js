@@ -5511,7 +5511,7 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const rule=encounterEffects1070.arrowsReactions[isLyra?(smoke?'H002-008':'H002-007'):'H015-014'];
  const plays=isLyra?(job.lyraPlays1061??=new Map()):(job.sidestepPlays1061??=new Map());
  const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,...data}});
- if(job===r.enemyActivation1074){answer({optionId:'decline'});return}
+ if(job===r.enemyActivation1074&&(!smoke||cmd.sourceUid!==job.enemyId)){answer({optionId:'decline'});return}
  if(stage==='settle-evasive'||stage==='settle-smoke'||cmd.sidestepStage==='settle'){
   const play=plays.get(cmd.cardUid),proof=play?.arrowsReaction,expected=proof&&{beforeActions:play.actionsBefore,
    afterActions:play.actionsBefore-proof.option.cost,to:proof.option.to||null};
@@ -5529,7 +5529,7 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const decline=()=>answer({optionId:'decline'});
  if(!witness||!source||!card||witness.actions!==actions||witness.from!==enemyWorld1074.key(statusRules33627.position(trial,hero))||
     plays.has(cmd.cardUid)||statusRules33627.has(source.en,'Stunned')||statusRules33627.has(source.en,'Knocked Down')||
-    phaseArrowsMoves1061(job).length){decline();return}
+    !smoke&&phaseArrowsMoves1061(job).length){decline();return}
  const activation=`${enemyWorld1074.phaseToken(trial)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
  if(witness.activation!==activation||typeof witness.hitId!=='string'||!witness.hitId.startsWith(activation+'/')||
     !/^[1-9]\d*$/.test(witness.hitId.slice(activation.length+1))){decline();return}
@@ -5544,7 +5544,8 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  if(target?.id!==hero||!Number.isFinite(distance)||distance>W.B.attackRange(context,context.enemy,witness.enemyKey,witness.from,distance)){
   decline();return;
  }
- const options=encounterEffects1070.arrowsReactionChoices(trial,hero,cmd.cardUid,actionsSpent);
+ const options=encounterEffects1070.arrowsReactionChoices(trial,hero,cmd.cardUid,actionsSpent).filter(option=>
+  !option.arrows||!phaseArrowsMoves1061(job).length);
  const offered=[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.arrowsReaction?.hitId===witness.hitId&&
   (choice.arrowsReaction.card.id===rule.id||!choice.result||choice.result.optionId!=='decline'));
  if(!options.length||offered){
@@ -6258,7 +6259,8 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   plays.set(id,proof);result.dodgeRoll1061=proof;
  }
  if(c.arrowsReaction&&option.id!=='decline'){
-  const phase=r.phaseTxn3320,proof=c.arrowsReaction,isLyra=proof.hero==='Lyra',plays=isLyra?phase?.lyraPlays1061:phase?.sidestepPlays1061;
+  const phase=c.lyraStage==='smoke'?(r.enemyActivation1074||r.phaseTxn3320):r.phaseTxn3320;
+  const proof=c.arrowsReaction,isLyra=proof.hero==='Lyra',plays=isLyra?phase?.lyraPlays1061:phase?.sidestepPlays1061;
   const selected=proof.options.find(entry=>entry.id===option.id);
   if(!selected||phase?.token!==c.jobToken||!plays||plays.has(proof.card.uid)||selected.arrows&&phaseArrowsMoves1061(phase).length){
    reject('This Arrows of the Dead Reaction is no longer available.');return;

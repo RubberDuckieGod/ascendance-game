@@ -1112,7 +1112,7 @@ async function resolveAttack(en,target,meta={}){
     log(`${en.name}: ${die} + Attack ${atk} − Seraphine Armor ${sArmor} = ${sDmg} damage to Seraphine.`);
    }
    else if(target.id==='Lyra'){
-    let lr=await lyraDeclaredReactionWindow(en,effectiveEnemyRange);
+    let lr=await lyraDeclaredReactionWindow(en,effectiveEnemyRange,range);
     lyraReaction=lr;
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
@@ -2325,9 +2325,9 @@ function roomBraceChoice(en,braceStage,details){
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:equipmentPhaseId(),sourceUid:en.roomEnemyId3301,sourceHash1074:C.source.sha256,braceStage,...details});
  return wait;
 }
-function arrowsReactionWitness1061(enemy,hero,phaseTxnId){
+function arrowsReactionWitness1061(enemy,hero,phaseTxnId,{allowImmediate=false}={}){
  const turn=enemyTurns.findLast(entry=>entry.enemy===enemy),route=enemyEntryRoutes1074.get(enemy),game=G();
- if(immediateWorker||!turn||enemyAttack?.en!==enemy||enemyAttack.targetId!==hero)return null;
+ if(immediateWorker&&!allowImmediate||!turn||enemyAttack?.en!==enemy||enemyAttack.targetId!==hero)return null;
  return {activation:turn.id,hitId:enemyHitId1061(enemy,turn),from:W.key(S.position(game,hero)),
   enemyKey:W.find(game,enemy)?.key,route:route?.token===phaseTxnId?route.keys:undefined,actions:Number(S.body(game,hero)?.actions)};
 }
@@ -2360,7 +2360,7 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
  if(!online()||!phaseTxnId||!enemy.roomEnemyId3301)return {optionId:'decline'};
  const vampiricTurn=lyraStage==='declare'&&G().equipped?.Lyra?.Weapon==='EQ007'?enemyTurns.findLast(entry=>entry.enemy===enemy)?.id:undefined;
  const ambush=['evasive','smoke'].includes(lyraStage);
- const witness=ambush?arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId):undefined;
+ const witness=ambush?arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId,{allowImmediate:lyraStage==='smoke'}):undefined;
  if(ambush&&!witness)return {optionId:'decline'};
 
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
