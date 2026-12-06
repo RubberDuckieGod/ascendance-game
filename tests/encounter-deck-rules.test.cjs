@@ -59,6 +59,22 @@ test('Beast Territory moves one eligible physical non-Beast to the bottom and ne
  assert.deepEqual(initialBeast,[beast,respite]);
 });
 
+test('Abandoned Goblin Camp, Spider Webs, Undertow, Warden Patrol, and Crown Whispers conserve ineligible physical cards',()=>{
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ const cases=[
+  ['EN009','Forest; Hills','Plains'],['EN012','Forest; Cave; Cavern','Village'],['EN084','Sea; Cave','Coast'],
+  ['EN094','Desert; Road','Urban'],['EN105','Eclipse; Solar','Ruins'],
+ ];
+ for(const [id,allowed,blocked] of cases){
+  const card={...catalogs.find(entry=>entry.id===id),uid:id+'-reveal-copy'};
+  for(const terrain of allowed.split('; '))assert.equal(merchant.eligibleEncounterIndex([card],{terrain}),0,id+' '+terrain);
+  const fallback={id:'EN013',uid:'eligible-following-copy'},deck=[card,fallback];
+  assert.equal(merchant.eligibleEncounterIndex([card],{terrain:blocked}),-1);
+  assert.equal(merchant.eligibleEncounterIndex(deck,{terrain:blocked}),1);
+  assert.deepEqual(deck,[card,fallback]);
+ }
+});
+
 test('Regional repair preserves legal deck/discard order, duplicate copies, and is idempotent',()=>{
  const g=game('Q001');g.encDeck=[{id:'EN003',uid:'a'},{id:'EN097'},{id:'EN003',uid:'b'},{id:'EN002'}];g.encDiscard=[{id:'EN061'},{id:'EN001'}];
  const first=rules.repair(g);assert.deepEqual(g.encDeck.map(c=>c.uid||c.id),['a','b','EN002']);assert.deepEqual(g.encDiscard,[{id:'EN001'}]);

@@ -182,6 +182,12 @@ function eligibleEncounterIndex(deck,location){
   if(card.id==='EN022')return ['road','ruins','hills'].includes(printedTerrain);
   if(card.id==='EN023')return ['road','plains','forest'].includes(printedTerrain);
   if(card.id==='EN027')return ['road','plains'].includes(printedTerrain);
+  if(card.id==='EN009')return ['forest','hills'].some(tag=>terrain.includes(tag));
+  // The original chapter's cave Locations use Cave where Spider Webs prints Cavern.
+  if(card.id==='EN012')return ['forest','cavern','cave'].some(tag=>terrain.includes(tag));
+  if(card.id==='EN084')return ['sea','cave'].some(tag=>terrain.includes(tag));
+  if(card.id==='EN094')return ['desert','road'].some(tag=>terrain.includes(tag));
+  if(card.id==='EN105')return ['eclipse','solar'].some(tag=>terrain.includes(tag));
   return true;
  });
 }
