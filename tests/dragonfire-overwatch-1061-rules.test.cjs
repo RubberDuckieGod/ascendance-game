@@ -187,3 +187,51 @@ test('Overwatch still unloads the Heavy Crossbow if an earlier Attack has reserv
  const result=Overwatch.settle(game,Overwatch.offer(game,request),hit,{allowDragonfire:false});
  assert.deepEqual(result,{heavyCrossbowCopy,targetId:'raider',baseHp:3,afterHp:3});
 });
+
+test('Arcane Ballista Overwatch uses the exact physical Force shot and preserves the target’s Barrier',()=>{
+ const game=state();game.equipped.Rowan.Weapon='EQ058';game.inventory.Rowan=[];
+ game.equippedInstances1061={Rowan:{Weapon:{id:'EQ058',instanceId:'rowan-overwatch-ballista'}}};
+ const target=game.tiles['2,0'].enemies[0];Object.assign(target,{hp:12,max:12,armor:8,conditions:['Barrier']});
+ const copy=Attack.arcaneBallistaCopy(game,'Rowan'),before=structuredClone(game),approved=Overwatch.offer(game,request);
+ assert.equal(approved.arcaneBallistaCopy,copy);
+ const attack={...hit.attack,weaponAttack:true,weaponId:'EQ058',damageType:'Force',arcaneBallista1061:{copy,cardUid:card.uid}};
+ const strike={...hit,enemyHpBefore:12,enemyHpAfter:9,attack};
+ assert.deepEqual(Overwatch.settle(game,approved,strike),{targetId:'raider',baseHp:9,afterHp:9,arcaneBallistaCopy:copy});
+ assert.deepEqual(game,before);
+ const invalid=structuredClone(strike);invalid.attack.arcaneBallista1061.cardUid='other-card';
+ assert.match(Overwatch.settle(game,approved,invalid).error,/approved physical card/);
+ invalid.attack.arcaneBallista1061.cardUid=card.uid;invalid.attack.arcaneBallista1061.copy='EQ058:copy:other';
+ assert.match(Overwatch.settle(game,approved,invalid).error,/approved physical card/);
+ game[Attack.arcaneBallistaField]={[copy]:true};
+ assert.match(Overwatch.offer(game,request).error,/Exhausted/);
+ assert.match(Overwatch.settle(game,approved,strike).error,/Exhausted/);
+});
+
+test('Arcane Ballista Overwatch requires an open revealed path at the printed third connection',()=>{
+ const game=state();game.equipped.Rowan.Weapon='EQ058';game.inventory.Rowan=[];
+ const target=game.tiles['2,0'].enemies.pop();
+ game.tiles['2,0'].edges.E=1;game.tiles['3,0']=tile({W:1,E:1});game.tiles['4,0']=tile({W:1},[target]);
+ const adjacent={...request,route:['4,0','3,0']};
+ assert.equal(Overwatch.offer(game,adjacent).arcaneBallistaCopy,'EQ058');
+ game.tiles['3,0'].edges.E=0;game.tiles['4,0'].edges.W=0;
+ game.tiles['3,0'].edges.N=1;game.tiles['3,-1']=tile({S:1},[target]);game.tiles['4,0'].enemies=[];
+ assert.match(Overwatch.offer(game,{...request,route:['3,-1','3,0','2,0']}).error,/entry route/);
+ game.tiles['0,0'].edges.E={blocked:true};
+ assert.match(Overwatch.offer(game,{...request,route:['3,-1','3,0']}).error,/Location Rowan can target/);
+ game.tiles['0,0'].edges.E=1;game.heroRuntimeStates.Rowan.attackOnlyActions=1;
+ assert.match(Overwatch.offer(game,{...request,route:['3,-1','3,0']}).error,/saved general Action/);
+});
+
+test('Arcane Ballista Overwatch retains the approved entry when a Bodyguard intercepts at that Location',()=>{
+ const game=state();game.equipped.Rowan.Weapon='EQ058';game.inventory.Rowan=[];
+ const leader=game.tiles['2,0'].enemies[0];Object.assign(leader,{id:'E006',workbookId:'E006',name:'Goblin leader'});
+ const guard={...leader,id:'E018',workbookId:'E018',name:'Bodyguard',roomEnemyId3301:'bodyguard',hp:10,max:10,conditions:['Barrier']};
+ game.tiles['1,0'].enemies.push(guard);
+ const approved=Overwatch.offer(game,request);
+ assert.equal(approved.enemyId,leader.roomEnemyId3301);
+ const attack={...hit.attack,weaponAttack:true,weaponId:'EQ058',damageType:'Force',arcaneBallista1061:{copy:'EQ058',cardUid:card.uid}};
+ const wrong={...hit,attack};
+ assert.match(Overwatch.settle(game,approved,wrong).error,/original Enemy/);
+ const intercepted={...hit,enemyId:guard.roomEnemyId3301,enemyHpBefore:10,enemyHpAfter:7,attack};
+ assert.deepEqual(Overwatch.settle(game,approved,intercepted),{targetId:guard.roomEnemyId3301,baseHp:7,afterHp:7,arcaneBallistaCopy:'EQ058'});
+});
