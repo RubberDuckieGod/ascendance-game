@@ -2062,7 +2062,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
   if(mark)markEnemyHeroDamage(en,target.id,dealt);
   return {before,after,dealt};
  }
- const equipmentReprisal=dealt>0&&queueStormwoven(game,en,target.id,before,after);
+ const equipmentReprisal=dealt>0&&queueStormwoven(game,en,target.id,before,after,true);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
  const reflectClaws=dealt>0&&after>0&&handles(en)&&W.enemyId(en)==='E028'&&
   online()&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&
@@ -2538,7 +2538,7 @@ function renderForcedFallen(){
  }
  host.append(group);
 }
-function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
+function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter,awaitedAttack){
  const target=G()===game&&W.find(game,en);
  if(!target||game.equipped?.[hero]?.Armor!=='EQ090'||heroHpBefore<=heroHpAfter||en.hp<=0||
     W.stormwovenUsed(game,hero)||online()&&!equipmentPhaseId())return;
@@ -2547,8 +2547,11 @@ function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter){
  const hitId=window.ascTridentOfTheTides1061?.weapon(game,hero)&&active?.game===game&&active.enemy===en&&
   enemyAttack?.en===en&&enemyAttack.targetId===hero&&target.key===W.key(S.position(game,hero))&&enemyHitId1061(en,active);
  const tidalHit=hitId?{hitId,turn:active.id,...(route&&route.token===phaseTxnId?{route:route.keys}:{})}:null;
- const reprisal={type:'stormwovenReprisal1061',game,en,hero,heroHpBefore,heroHpAfter,tidalHit};
- if(tidalHit||online()&&S.wearWeapon(game,hero,'EQ070'))return reprisal;
+ const wand=S.wearWeapon(game,hero,'EQ070');
+ // Keep a named follow-up inside the Attack that can await it.
+ const soloLightning=awaitedAttack===true&&!boundObjectiveRoom()&&wand;
+ const reprisal={type:'stormwovenReprisal1061',game,en,hero,heroHpBefore,heroHpAfter,tidalHit,soloLightning};
+ if(tidalHit||wand&&(online()||soloLightning))return reprisal;
  pending.push(reprisal);
  scheduleDrain();
 }
@@ -2574,13 +2577,12 @@ function applyPhaseArcLightning1061(game,en,hero,damage,answer,card){
  }
  (game[W.arcLightningPhaseField]??={})[sourceId]=arc;
 }
-async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHit}){
+async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHit,soloLightning}){
  const target=G()===game&&W.find(game,en,false);
  if(!target)return;
  const phaseTxnId=equipmentPhaseId(),rolls=online()&&phaseTxnId&&en.roomEnemyId3301?{}:undefined;
  const phaseWand=!!rolls&&S.wearWeapon(game,hero,'EQ070');
  let secondary;
- const localWand=!boundObjectiveRoom()&&S.wearWeapon(game,hero,'EQ070');
  const routes=phaseWand?phaseArcLightningRoutes1061(game,phaseTxnId):null;
  const evidence={enemyId:en.roomEnemyId3301,round:game.round,heroHpBefore,heroHpAfter,
   heroKey:W.key(S.position(game,hero)),enemyKey:target.key,enemyHpBefore:Number(en.hp),
@@ -2588,7 +2590,7 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHi
   ...(tidalHit?{hitId:tidalHit.hitId,...(tidalHit.route?{route:tidalHit.route}:{})}:{}),
   ...(phaseWand?{arcLightningRoutes1061:routes}:{})};
  const damage=incoming(en,1,{attackerId:hero,isAttack:false,weaponAttack:false,damageType:'Lightning',
-  authoritativePhaseArc1061:phaseWand},rolls,localWand?effect=>{secondary=effect}:undefined);
+  authoritativePhaseArc1061:phaseWand},rolls,soloLightning?effect=>{secondary=effect}:undefined);
  if(secondary){
   await settleLocalPhaseLightning1061(secondary);
   if(G()!==game)return;
