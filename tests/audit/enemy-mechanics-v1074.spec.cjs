@@ -117,7 +117,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -657,6 +657,60 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Apprentice’s Wan
    discard:['H004-007','H004-001']};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterBolt);
   await info.attach('apprentice-wand-barrier-then-bolt',{body:JSON.stringify({afterBarrier,afterBolt}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ074 ${multi?'room':'solo'} Accelerate gives Arcane Barrier zero Actions during Last Stand before paid Arcane Bolt`,async({browser},info)=>{
+ const token='eq074-arcane-barrier-active-encounter';
+ const room=await setup(browser,{party:multi?['Vaelis','Aldric']:['Vaelis'],turnActions:{Vaelis:4},
+  heroes:{Aldric:{key:'-2,0'}},equipped:{Vaelis:{Weapon:'EQ074'}},cards:{Vaelis:['H004-007','H004-001']},
+  tiles:{'0,0':{id:'L021',traits:[]}},activeEncounterToken:token,enemies:[{id:'E032',patch:{hp:16,armor:0}}]},multi);
+ const [owner,peer]=room.pages,soloChoices=[];
+ const snapshot=game=>{
+  const unit=game.heroRuntimeStates.Vaelis,king=game.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E032-0');
+  return {actions:unit.actions,health:unit.hp,round:game.round,king:king.hp,
+   weapon:game.equipped.Vaelis.Weapon,stocked:game.equipmentDecks.Epic.includes('EQ074'),
+   encounter:game.activeEncounter320?.token??null,accelerated:unit.wandTimeEncounter32612??null,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid)};
+ };
+ const read=page=>page.evaluate(fn=>(0,eval)(`(${fn})`)(g),snapshot.toString());
+ const confirmText='Play Arcane Barrier for 0 Actions?';
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(!multi&&dialog.type()==='confirm'&&dialog.message().includes('Play Arcane Barrier')){
+    soloChoices.push(dialog.message());
+    return dialog.message().includes(confirmText)?dialog.accept():dialog.dismiss();
+   }
+   return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+  });
+  await owner.evaluate(()=>{Math.random=()=>0.5});
+  const before=await read(owner),[barrier,bolt]=before.hand;
+  expect(before).toMatchObject({actions:4,round:3,king:16,weapon:'EQ074',stocked:false,encounter:token,accelerated:null,discard:[]});
+  expect([barrier,bolt]).toEqual([expect.stringContaining('H004-007'),expect.stringContaining('H004-001')]);
+  await owner.locator('#attack').click();
+  if(multi){
+   const overlay=owner.locator('#reactionOverlay');
+   await expect(peer.locator('#reactionOverlay')).toBeHidden();
+   await overlay.getByRole('button',{name:'Play Arcane Barrier (0 Actions)',exact:true}).click();
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'));
+  }else await expect.poll(()=>soloChoices).toEqual([expect.stringContaining(confirmText)]);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:3,round:3,accelerated:token,hand:[bolt],discard:[barrier]});
+  const afterBarrier=await read(owner);
+  expect(afterBarrier.king).toBeLessThan(before.king);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterBarrier);
+  if(multi)expect(snapshot(await canonical(owner))).toEqual(afterBarrier);
+  await reload(room);
+  expect(await read(owner)).toEqual(afterBarrier);
+  const damage=await owner.evaluate(()=>heroAttackValueFor('Vaelis')+(extraArcaneHere('Vaelis')?1:0)-effArmor(g.tiles['0,0'].enemies[0]));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Bolt · 1',exact:true}).click();
+  const final={...afterBarrier,actions:2,king:afterBarrier.king-damage,hand:[],discard:[barrier,bolt]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(final);
+  if(multi){
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(snapshot(disk)).toEqual(final);
+  }
+  await info.attach('eq074-arcane-barrier-then-paid-bolt',{contentType:'application/json',body:JSON.stringify({before,afterBarrier,final,soloChoices})});
  }finally{await room.close()}
 });
 
@@ -5724,6 +5778,57 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: E096 Resonant Toll
  }finally{await room.close();}
 });
 
+for(const ally of [false,true])test(`EQ069 solo Warding Hex weakens ${ally?'an Attack against an ally two links away':'the immediate Last Stand Attack'} and records Quick Cast`,async({browser},info)=>{
+ const room=await setup(browser,{party:ally?['Aldric','Veyra']:['Veyra'],turnActions:{Veyra:4,Aldric:3},
+  heroes:{Veyra:{key:ally?'2,0':'0,0'}},equipped:{Veyra:{Weapon:'EQ069'}},cards:{Veyra:['H013-014']},
+  deckCards:{Veyra:['H013-001','H013-002','H013-003','H013-004']},
+  tiles:{'0,0':{id:'L021',traits:[]}},enemies:[{id:ally?'E001':'E032',patch:{hp:16,armor:0,attack:5,move:0}}]},false);
+ const [page]=room.pages,target=ally?'Aldric':'Veyra';
+ const read=()=>page.evaluate(()=>{
+  const unit=runtimeHeroState('Veyra'),enemy=g.tiles['0,0'].enemies[0];
+  return {round:g.round,actions:unit.actions,hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   weakened:ascStatusRules33627.has(enemy,'Weakened'),receipt:g.enemyRules1074.apprenticeWandCasts1061?.Veyra??null};
+ });
+ let phase;
+ try{
+  await page.evaluate(()=>{
+   Math.random=()=>0.5;
+   const value=enemyAttackValue322;enemyAudit1074.wardingHex=[];
+   enemyAttackValue322=function(enemy,site,target){
+    const attack=value.apply(this,arguments);
+    enemyAudit1074.wardingHex.push({target:target.id,attack,weakened:ascStatusRules33627.has(enemy,'Weakened'),
+     sources:enemy.statusDurations33628?.Weakened?.sources??[]});
+    return attack;
+   };
+  });
+  const before=await read(),[uid]=before.hand;
+  expect(before).toMatchObject({round:3,actions:4,hand:[expect.stringContaining('H013-014')],discard:[],weakened:false,receipt:null});
+  if(ally)phase=finishRound(room);
+  else await page.locator('#attack').click();
+  const choice=page.getByRole('dialog',{name:'Warding Hex',exact:true});
+  const targetName=await page.evaluate(hero=>heroDisplayName(hero),target);
+  await expect(choice).toContainText(`declares an Attack against ${targetName}`);
+  expect(await page.evaluate(()=>enemyAudit1074.wardingHex)).toEqual([]);
+  await choice.getByRole('button',{name:'Play Warding Hex (1 Action)',exact:true}).click();
+  if(phase){
+   await page.locator('#reactionOverlay').getByRole('button',{name:'Decline',exact:true}).click();
+   await phase;
+  }
+  const receipt={cardId:'H013-014',cardUid:uid,round:3};
+  await expect.poll(read).toMatchObject({hand:expect.not.arrayContaining([uid]),discard:[uid],weakened:false,receipt});
+  const measured=await page.evaluate(()=>({hits:enemyAudit1074.wardingHex,
+   payments:enemyAudit1074.reactions.filter(row=>row.id==='H013-014')}));
+  expect(measured.hits).toEqual([expect.objectContaining({target,weakened:true,
+   sources:[expect.objectContaining({source:expect.stringMatching(/^H013-014:/)})]})]);
+  if(ally)expect(measured.hits[0].attack).toBe(5);
+  expect(measured.payments).toEqual([expect.objectContaining({hero:'Veyra',id:'H013-014',accepted:true,inHand:false,inDiscard:true})]);
+  expect(measured.payments[0].before-measured.payments[0].after).toBe(1);
+  const settled=await read();
+  await reload(room);await expect.poll(read).toEqual(settled);
+  await info.attach('eq069-solo-warding-hex',{contentType:'application/json',body:JSON.stringify({before,settled,measured})});
+ }finally{await room.close();await phase?.catch(()=>{})}
+});
+
 test('E097 native Soul Shield prevents Drowning Toll before Health loss and preserves the exact first Spell',async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{quest:'Q051',party:['Aldric','Veyra'],actor:'Aldric',turnActions:{Aldric:2,Veyra:1},
@@ -10470,6 +10575,86 @@ for(const multi of [false,true])for(const [enemy,ability,label] of [
   if(multi)expect(receipt).toMatchObject({answeredBy:hero,standFirmEnemy1061:{cardUid:before.hand[0],ability,from:'0,0'}});
   await reload(room,multi?1:0,{claimTurn:false});await expect.poll(()=>read(owner)).toEqual(settled);
   await info.attach('stand-firm-after-actual-charge',{contentType:'application/json',body:JSON.stringify({before,loadout,afterDamage,savedActions,settled,receipt})});
+ }finally{await room.close();await completion?.catch(()=>{})}
+});
+
+for(const multi of [false,true])for(const use of [true,false])test(
+ `H006-018 ${multi?'hosted':'solo'} Spider Webs ${use?'accepts Stand Firm':'applies Rooted on decline'}`,
+ async({browser},info)=>{
+ const hero='Seraphine',room=await setup(browser,{quest:'Q004',party:[hero,'Aldric'],cards:{[hero]:['H006-018','H006-018']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest']}},encounterCard:'EN012',encounterFixedSeverity:5},multi);
+ const [owner]=room.pages,dialogs=[];
+ const answer=dialog=>{dialogs.push(dialog.message());return dialog.dismiss()};
+ owner.removeAllListeners('dialog');owner.on('dialog',answer);
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Seraphine'),rooted:partyHeroes().filter(hero=>heroHasCondition(hero,'Rooted')),
+  hand:g.seraphineHand.filter(card=>card.id==='H006-018').map(card=>card.uid),discard:g.seraphineDiscard.map(card=>card.uid),
+  enemies:g.tiles['0,0'].enemies.map(enemy=>ascEnemyWorld1074.enemyId(enemy)),encounters:g.encDiscard.map(card=>card.id),
+  webSources:ascEncounterEffects1070.spiderWebs(g,'Seraphine').length,loot:g.lootDeck}));
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,rooted:[],discard:[],enemies:[],encounters:[],webSources:0});
+  expect(before.hand).toHaveLength(2);
+  await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Seraphine'}));
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN012'&&pEnc.severity===5);
+  await owner.locator('#resolveEnc').click();
+  const picker=owner.getByRole('dialog',{name:'Spider Webs',exact:true});
+  await picker.getByRole('button',{name:use?'Play Stand Firm (0 Actions)':'Decline Stand Firm',exact:true}).click();
+  const settled={...before,rooted:use?[]:[hero],hand:use?before.hand.slice(1):before.hand,discard:use?before.hand.slice(0,1):[],
+   enemies:['E022','E022'],encounters:['EN012'],webSources:use?0:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  expect(dialogs).toEqual([]);
+  await reload(room);await expect.poll(()=>read(owner)).toEqual(settled);
+  await info.attach('spider-webs-stand-firm-and-unchanged-combat',{contentType:'application/json',body:JSON.stringify({before,settled,dialogs})});
+ }finally{owner.off('dialog',answer);await room.close()}
+});
+
+for(const multi of [false,true])for(const use of [false,true])for(const [enemy,ability] of [
+ ['E022','E022.WebShot'],['E077','E077.GraspingCrown'],
+])test(`H006-018 ${multi?'hosted':'solo'} ${enemy} ${use?'plays the physical Stand Firm':'declines and gains Rooted'}`,async({browser},info)=>{
+ const hero='Seraphine',cardId='H006-018';
+ const room=await setup(browser,{quest:enemy==='E077'?'Q042':'Q004',party:['Aldric',hero],
+  turnActions:{Aldric:3,[hero]:0},heroes:{Aldric:{key:'3,0'}},cards:{[hero]:[cardId,cardId]},
+  deckCards:{[hero]:['H006-001','H006-002','H006-003']},
+  equipped:{[hero]:{Weapon:'EQ001',Armor:'EQ082',Shield:null}},
+  tiles:{'1,0':{edges:{W:true,E:false}},'2,0':{edges:{W:false,E:false}},'3,0':{edges:{W:false,E:false}}},
+  enemies:[{id:enemy,key:'0,0'}]},multi);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(({hero,enemy,cardId,ability})=>{
+  const W=ascEnemyWorld1074,source=W.all(g).find(row=>W.enemyId(row.en)===enemy);
+  return {round:g.round,hp:g.seraphine.hp,position:W.key(heroPos(hero)),rooted:heroHasCondition(hero,'Rooted'),
+   hand:g.seraphineHand.filter(card=>card.id===cardId).map(card=>card.uid),discard:g.seraphineDiscard.filter(card=>card.id===cardId).map(card=>card.uid),
+   effects:W.heroEffects(g,hero).filter(row=>row.ability===ability).map(({status,duration,removalActionCost})=>({status,duration,removalActionCost:removalActionCost??null})),
+   usedCrown:source?.en.enemyState1074?.receipts?.GraspingCrown??null};
+ },{hero,enemy,cardId,ability});
+ let completion;
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({position:'0,0',rooted:false,discard:[],effects:[],usedCrown:null});
+  expect(before.hand).toHaveLength(2);
+  if(!multi)await worker.evaluate(()=>{Math.random=()=>0.6});
+  completion=finishRound(room);completion.catch(()=>{});
+  const play=owner.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true});
+  await expect(play).toBeVisible();
+  await expect(owner.locator('#reactionText')).toContainText('Rooted');
+  if(multi)await expect(worker.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true})).toBeHidden();
+  const resolving=await read(worker);
+  expect(resolving).toMatchObject({position:'0,0',rooted:false,hand:before.hand,discard:[],effects:[]});
+  expect(await owner.evaluate(()=>g.seraphine.actions)).toBe(0);
+  if(enemy==='E022')expect(resolving.hp).toBe(before.hp);
+  else expect(resolving.hp).toBeLessThan(before.hp);
+  await (use?play:owner.locator('#declineReaction')).click();
+  await completion;
+  const settled={...resolving,round:before.round+1,rooted:!use,hand:use?before.hand.slice(1):before.hand,
+   discard:use?before.hand.slice(0,1):[],
+   effects:use?[]:[{status:'Rooted',duration:'endNextHeroActivation',removalActionCost:enemy==='E022'?1:null}],
+   usedCrown:enemy==='E077'?String(before.round):null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  const receipt=multi&&use?await worker.evaluate(ability=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&
+   packet.data?.standFirmEnemy1061?.ability===ability)?.data,ability):null;
+  if(multi&&use)expect(receipt).toMatchObject({answeredBy:hero,standFirmEnemy1061:{cardUid:before.hand[0],ability,status:'Rooted',from:'0,0'}});
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(settled);
+  await info.attach('stand-firm-after-active-rooted-source',{contentType:'application/json',body:JSON.stringify({before,resolving,settled,receipt})});
  }finally{await room.close();await completion?.catch(()=>{})}
 });
 

@@ -97,7 +97,13 @@ function registerTests(test,assert,api){
   assert.ok(R.execute(g,{id:'bad2',use:'FOREWARNED'},{actor:'Mordren',pending:{...pendingEncounter(),resolved:true}}).error);assert.equal(g.partyLore1058,12);
  });
  test('legacy HUD is a compatibility loader and updated service worker caches canonical controls',()=>{
-  assert.ok(!legacy.includes('online actions are not enabled'));assert.ok(legacy.includes('party-resource-controls-v1058.js'));assert.ok(sw.includes('ascendance-v1080-clickable-choices'));assert.ok(sw.includes('./game-choice.js'));assert.ok(sw.includes('./game-choice.css'));assert.ok(sw.includes('./party-resource-controls-v1058.js'));assert.ok(sw.includes('./encounter-effects-v1070.js?v=1070'));assert.ok(sw.includes('./party-resources-runtime-v1058.js'));assert.ok(controls.includes('1058-lore-live-1'));
+  assert.ok(!legacy.includes('online actions are not enabled'));
+  assert.ok(legacy.includes('party-resource-controls-v1058.js'));
+  assert.match(sw,/^const CACHE='ascendance-v\d+-[a-z0-9-]+';$/m);
+  for(const asset of ['game-choice.js','game-choice.css','party-resource-controls-v1058.js','encounter-effects-v1070.js?v=1070','party-resources-runtime-v1058.js']){
+   assert.ok(sw.includes(`"./${asset}"`),`Offline asset: ${asset}`);
+  }
+  assert.ok(controls.includes('1058-lore-live-1'));
  });
 }
 registerTests(test,assert,{R:require('../public/party-resources-v1058.js'),S:require('../public/party-resource-sources-v1058.js'),C:require('../public/party-resource-extras-v1058.js'),Room:require('../server/party-resource-room-v1058.js'),controls:read('public/party-resource-controls-v1058.js'),legacy:read('public/party-resources-runtime-v1058.js'),sw:read('public/sw-3365.js')});

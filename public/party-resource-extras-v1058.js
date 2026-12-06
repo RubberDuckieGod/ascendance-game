@@ -109,10 +109,15 @@ function payStandFirm(g,hero,uid){
  (g.seraphineDiscard??=[]).push(used);
  return true;
 }
+const standFirmEnemyStatuses={
+ 'E021.SavagePounce':'Knocked Down',
+ 'E022.WebShot':'Rooted',
+ 'E077.GraspingCrown':'Rooted',
+};
 function standFirmEnemyRider(g,effect,world){
  if(effect.targetId!=='Seraphine')return false;
  const status=searchStatusRules(),unit=status.body(g,'Seraphine');
- if(effect.ability==='E021.SavagePounce'&&effect.type==='status'&&effect.status==='Knocked Down')
+ if(effect.type==='status'&&standFirmEnemyStatuses[effect.ability]===effect.status)
   return !status.equipmentImmunity(g,'Seraphine',effect.status)&&!status.has(unit,'Unstoppable')&&!status.has(unit,'Ward');
  if(effect.ability!=='E024.BoarCharge'||effect.type!=='moveHero'||!effect.forced)return false;
  const tile=g.tiles?.[effect.toKey],shield=typeof module==='object'&&module.exports

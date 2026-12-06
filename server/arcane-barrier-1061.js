@@ -35,12 +35,13 @@ function offer(game,witness,{immediateEnemy,plays=[],otherReactions=[],priorPosi
 function applyPriorArcaneReactions(game,reactions,priorPosition){
  const caster=World.S.body(game,Barrier.hero);
  if(!caster)return false;
- for(const {cardUid,cost=1,moveCost=0,staffEncounter,tileKey,drawUid,target,stasis} of reactions){
+ for(const {cardUid,cost=1,moveCost=0,staffEncounter,wandEncounter,tileKey,drawUid,target,stasis} of reactions){
   const index=caster.hand.findIndex(card=>card.uid===cardUid);
   if(index<0)return false;
   caster.actions-=cost+moveCost;
   (caster.discard??=[]).push(caster.hand.splice(index,1)[0]);
   if(staffEncounter)caster.apprenticeStaffUsedEncounter32611=staffEncounter;
+  if(wandEncounter)caster[Barrier.wandUseField]=wandEncounter;
   if(drawUid){
    const draw=caster.deck?.findIndex(card=>card.uid===drawUid)??-1;
    if(draw>=0)caster.hand.push(caster.deck.splice(draw,1)[0]);
@@ -91,7 +92,7 @@ function settle(game,play,witness,{immediate=false,prior=[],ignitions=[],priorSu
   if(retaliation?.damage>0&&retaliation.hpAfter>0)onRetaliation?.(trial,entry.en,retaliation,vampiricTurn);
  }
  const receipt={cardUid:play.cardUid,defender:play.defender,enemyId:play.enemyId,hitId:play.hitId,resolved,retaliation,
-  ...(play.staffEncounter?{staffEncounter:play.staffEncounter,cost:play.cost}:{})};
+  ...Barrier.discountReceipt(play)};
  return {receipt,requiresAbsent:resolved&&play.arcane&&enemyHp===null};
 }
 

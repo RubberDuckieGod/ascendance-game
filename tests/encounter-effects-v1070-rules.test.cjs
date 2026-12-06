@@ -436,6 +436,30 @@ test('Bear Territory uses all four printed bands and pays exactly one post-comba
  }
 });
 
+test('H006-018 Spider Webs allows its owner to decline or discard one exact copy before Rooted',()=>{
+ const c=card('EN012'),g=fixture(c),hero='Seraphine';
+ const held={id:'H006-018',uid:'H006-018-1',name:'Stand Firm',speed:'Reaction',cost:0},other={...held,uid:'H006-018-0'};
+ Object.assign(g,{partyHeroes:[hero,'Rowan'],activeHero:hero,seraphine:{x:0,y:0,hp:11,maxHp:11,actions:0,conditions:[]},
+  seraphineHand:[held,other],seraphineDeck:[],seraphineDiscard:[]});
+ const p={...pending(c,5),hero},before=structuredClone(g),key='webs-stand-firm';
+ assert.deepEqual(E.resolve(g,p,{},env).choice.options.map(option=>option.value),[held.uid,'decline']);
+ assert.match(E.resolve(g,p,{[key]:other.uid},env).error,/Invalid or stale choice/);
+ assert.deepEqual(g,before);
+ const played=E.resolve(g,p,{[key]:held.uid},env),declined=E.resolve(g,p,{[key]:'decline'},env);
+ assert.deepEqual(played.game.seraphineHand,[other]);assert.deepEqual(played.game.seraphineDiscard,[held]);
+ assert.deepEqual(declined.game.seraphineHand,[held,other]);assert.deepEqual(declined.game.seraphineDiscard,[]);
+ assert.equal(played.game.seraphine.actions,0);assert.equal(S.has(played.game.seraphine,'Rooted'),false);
+ assert.equal(S.has(declined.game.seraphine,'Rooted'),true);
+ assert.equal(E.spiderWebs(played.game,hero).length,0);assert.equal(E.spiderWebs(declined.game,hero).length,1);
+ assert.deepEqual(played.result.spawned,declined.result.spawned);assert.equal(played.result.spawned.length,2);
+ assert.match(E.resolve(played.game,p,{[key]:held.uid},env).error,/already resolved/);
+ const ward=structuredClone(g);ward.seraphine.conditions=['Ward'];
+ const defended=E.resolve(ward,p,{},env).game;
+ assert.deepEqual(defended.seraphineHand,[held,other]);assert.deepEqual(defended.seraphine.conditions,[]);
+ const noCombat=E.resolve(g,{...p,severity:1},{},env).game;
+ assert.deepEqual(noCombat.seraphineHand,[held,other]);assert.deepEqual(noCombat.seraphine.conditions,[]);
+});
+
 test('Spider Webs earns one source-matched draw with cleared webs, or two physical copies only after its Severity-five fight',()=>{
  const c=card('EN012'),g=fixture(c);
  g.lootDeck=['LT087',{id:'LT084',qty:2},'LT094','LT091'];

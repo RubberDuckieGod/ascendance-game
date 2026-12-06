@@ -946,6 +946,14 @@ function resolve(current,p,choices={},env={}){
  const status=(h,name,duration)=>{
   const unit=body(g,h);
   if(!unit||!S.application(unit,name,{game:g,hero:h,random:ctx.random}).allowed)return false;
+  const standFirm=id==='EN012'&&name==='Rooted'&&Extra.standFirmCard(g,h);
+  if(standFirm&&choose('webs-stand-firm','Spider Webs would Root Seraphine. Play Stand Firm?',[
+   opt(standFirm.uid,'Play Stand Firm (0 Actions)'),opt('decline','Decline Stand Firm'),
+  ])===standFirm.uid){
+   if(!Extra.payStandFirm(g,h,standFirm.uid))throw {error:'The chosen Stand Firm must still be in Seraphine’s hand.'};
+   log('Stand Firm: Seraphine ignores the Spider Webs’ Rooted effect.');
+   return false;
+  }
   const prior=S.has(unit,name);
   if(!prior)H.grant(g,h,name,ctx,actor);
   if(!S.has(unit,name))return false;

@@ -8,6 +8,17 @@
 })(globalThis,(world,staff,wand)=>{
  'use strict';
  const hero='Vaelis',cardId='H004-007',cost=1,armor=2,proofField='arcaneBarrierProof1061';
+ const wandUseField='wandTimeEncounter32612';
+ function accelerate(game,caster){
+  const W=world(),token=game.activeEncounter320?.token;
+  if(typeof token!=='string'||!token||!W.S.wearWeapon(game,hero,'EQ074')||
+     caster[wandUseField]===token||game.enemyRules1074?.runicWandCasts1061?.[hero]?.encounter===token)return null;
+  return W.all(game).some(({en})=>en.encounterToken===token)?token:null;
+ }
+ function discountReceipt(proof){
+  if(proof.staffEncounter)return {staffEncounter:proof.staffEncounter,cost:proof.cost};
+  return proof.wandEncounter?{wandEncounter:proof.wandEncounter,cost:proof.cost}:{};
+ }
  function offer(game,defender,cardUid){
   const W=world(),S=W.S,caster=S.body(game,hero),origin=W.key(S.position(game,hero));
   const tile=game?.tiles?.[origin];
@@ -19,10 +30,10 @@
    typeof card.uid==='string'&&card.uid&&(cardUid===undefined||card.uid===cardUid));
   const card=cardUid===undefined?cards[0]:cards.length===1?cards[0]:null;
   if(!card)return null;
-  const staffEncounter=staff.discount(game,hero),price=staffEncounter?0:cost;
+  const staffEncounter=staff.discount(game,hero),wandEncounter=accelerate(game,caster),price=staffEncounter||wandEncounter?0:cost;
   if(price&&Number(caster.actions)-Number(caster.attackOnlyActions||0)<price)return null;
   return {cardUid:card.uid,defender,origin,arcane:W.arcaneMissileOrigin(game,hero)===origin,
-   ...(staffEncounter?{staffEncounter,cost:price}:{})};
+   ...discountReceipt({staffEncounter,wandEncounter,cost:price})};
  }
  function play(game,defender,cardUid,{log}={}){
   const proof=offer(game,defender,cardUid);
@@ -32,11 +43,11 @@
   const card=caster.hand[index];
   caster.actions-=price;
   if(proof.staffEncounter)caster[staff.field]=proof.staffEncounter;
+  if(proof.wandEncounter)caster[wandUseField]=proof.wandEncounter;
   (caster.discard??=[]).push(caster.hand.splice(index,1)[0]);
   wand.record(game,hero,wand.firstCast(game,hero,card));
-  log?.(proof.staffEncounter?
-   `Arcane Barrier: Arcane Focus costs 0 Actions. ${defender} gains +2 Armor against this Attack.`:
-   `Arcane Barrier: Vaelis spends 1 saved Action. ${defender} gains +2 Armor against this Attack.`);
+  const payment=proof.staffEncounter?'Arcane Focus costs 0 Actions':proof.wandEncounter?'Accelerate costs 0 Actions':'Vaelis spends 1 saved Action';
+  log?.(`Arcane Barrier: ${payment}. ${defender} gains +2 Armor against this Attack.`);
   return proof;
  }
  function retaliate(game,enemy,proof,context={}){
@@ -63,5 +74,5 @@
    ...(effects?{vampiric:{weapon,effects}}:{}),...(deepWounds?{deepWounds}:{}),
    ...(result.sunderingBlow?{sunderingBlow:result.sunderingBlow}:{})};
  }
- return {hero,cardId,cost,armor,proofField,offer,play,retaliate};
+ return {hero,cardId,cost,armor,proofField,wandUseField,discountReceipt,offer,play,retaliate};
 });
