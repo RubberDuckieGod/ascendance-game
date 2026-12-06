@@ -6725,3 +6725,52 @@ for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Uncann
   await info.attach('arcane-ballista-uncanny-reflexes',{body:JSON.stringify({before,paid,after:await view(owner)}),contentType:'application/json'});
  }finally{await room.close();}
 });
+
+for(const [weapon,multi,mode] of [['EQ054',false,'same'],['EQ054',true,'distinct'],['EQ058',false,'distinct'],['EQ058',true,'same']])
+test(`${weapon} ${multi?'Room':'Solo'} native Twin Blades stops after the first physical Crossbow shot (${mode})`,async({browser},info)=>{
+ const hero='Lyra',ballista=weapon==='EQ058',barrier={name:'Barrier',remaining:2};
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{Lyra:4},
+  equipped:{Lyra:{Weapon:weapon}},cards:{Lyra:['H002-004','H002-004']},
+  enemies:['First Twin Target','Second Twin Target'].map(name=>({id:'E001',
+   patch:{name,hp:24,max:24,armor:ballista?12:4,conditions:ballista?[barrier]:[]}}))},multi);
+ const [owner]=room.pages,button=owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}),prompts=[];
+ const view=page=>page.evaluate(()=>({actions:g.lyra.actions,hp:g.tiles['0,0'].enemies.map(enemy=>enemy.hp),
+  barriers:g.tiles['0,0'].enemies.map(enemy=>enemy.conditions.find(condition=>ascStatusRules33627.name(condition)==='Barrier')??null),
+  unavailable:ascEnemyHeroAttack1074.twinBladesWeaponError(g,'Lyra'),
+  hand:g.lyraHand.filter(card=>card.id==='H002-004').map(card=>card.uid),discard:g.lyraDiscard.filter(card=>card.id==='H002-004').map(card=>card.uid)}));
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   const message=dialog.message();prompts.push(message);
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   if(message.startsWith('Twin Blades — choose:'))return dialog.accept(mode==='same'?'1':'2');
+   if(message.startsWith('Twin Blades: choose one or two'))return dialog.accept('2,1');
+   return dialog.accept('1');
+  });
+  const before=await view(owner);
+  expect(before).toEqual({actions:4,hp:[24,24],barriers:ballista?[barrier,barrier]:[null,null],unavailable:null,
+   hand:[expect.any(String),expect.any(String)],discard:[]});
+  await button.first().click();
+  const hp=[24,24];hp[mode==='same'?0:1]-=ballista?10:7;
+  const reason=ballista?/Arcane Ballista is Exhausted/:/Reload the Heavy Crossbow/;
+  for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({actions:2,hp,barriers:before.barriers,
+   unavailable:expect.stringMatching(reason),hand:[before.hand[1]],discard:[before.hand[0]]});
+  const after=await view(owner),promptCount=prompts.length;
+  await button.click();
+  await expect(owner.locator('#log')).toContainText(reason);
+  expect(prompts).toHaveLength(promptCount);
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(after);
+  if(multi){
+   const cast=await owner.evaluate(()=>enemyAudit1074.commands.find(row=>row.message.data?.weaponAttack33621?.twinBlades1061)?.message.data);
+   expect(cast.weaponAttack33621.twinBlades1061).toMatchObject({mode,cardUid:before.hand[0]});
+   expect(cast.enemyEvents1074).toHaveLength(1);
+   expect(cast.enemyEvents1074[0].attack).toMatchObject({weaponId:weapon,
+    ...(ballista?{damageType:'Force',arcaneBallista1061:{copy:weapon,cardUid:before.hand[0]}}:{})});
+   const saved=await canonical(owner);
+   expect(ballista?saved.arcaneBallistaExhausted1061:saved.explosiveCrossbow1061).toEqual({[weapon]:true});
+  }
+  await reload(room);
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(after);
+  await info.attach('twin-blades-physical-crossbow',{body:JSON.stringify({before,after,prompts}),contentType:'application/json'});
+ }finally{await room.close();}
+});
