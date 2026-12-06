@@ -8029,19 +8029,26 @@ for(const [weapon,earlierUse] of [['EQ024',false],['EQ015',false],['EQ015',true]
  }
 });
 
-test('Time Stop can place Arcane Ward with the exact offered non-Spell card for zero Actions',async()=>{
+for(const quickCast of [false,true])test(quickCast?'EQ069 Time Stop saves the first Spell before its free non-Spell Arcane Ward':
+ 'Time Stop can place Arcane Ward with the exact offered non-Spell card for zero Actions',async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
- const cards=[{id:'H004-020',uid:'STOP-SCOPE',name:'Time Stop',cost:3,speed:'Action',traits:'Arcane; Spell'},
+ const wand=require('../public/apprentice-wand-1061.js');
+ const cards=[{id:'H004-020',uid:'STOP-SCOPE',name:'Time Stop',cost:3,speed:'Action',traits:'Arcane; Time; Legendary Spell'},
   {id:Ward.cardId,uid:'STOP-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action',traits:'Arcane; Ward; Ritual'}];
- const {a,b}=await room('E040',{owner:'Vaelis',setup(g){
+ const {a,b,name}=await room('E040',{owner:'Vaelis',setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
   g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
   g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:cards,discard:[]}};
-  g.equipped.Vaelis={Weapon:'EQ024',Accessory:[]};g.inventory.Vaelis=[];
+  g.equipped.Vaelis={Weapon:quickCast?'EQ069':'EQ024',Accessory:[]};g.inventory.Vaelis=[];
  }});
  const stop=await a.rpc('MECHANICS_COMMAND','RUNIC_TIME_STOP_START_1061',{cardUid:cards[0].uid});
  assert.equal(stop.type,'MECHANICS_COMMAND_ACK',stop.data.reason);
  const pending=(await a.canonical()).data.game,offerId=pending.runicTimeStopOffer1061.id;
+ const getReceipt=game=>game.enemyRules1074?.[wand.field]?.Vaelis,readDisk=()=>JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const expected=quickCast?{cardId:cards[0].id,cardUid:cards[0].uid,round:1}:undefined;
+ assert.deepEqual(getReceipt(pending),expected);
+ assert.deepEqual(getReceipt((await b.canonical()).data.game),expected);
+ assert.deepEqual(getReceipt(readDisk()),expected);
  const choice={offerId,cardId:cards[1].id,cardUid:cards[1].uid};
  const place={cardUid:cards[1].uid,tileKey:'2,0',runicTimeStop1061:choice};
  assert.equal((await a.rpc('MECHANICS_COMMAND',Ward.op,{...place,runicTimeStop1061:{...choice,offerId:'stale'}})).type,'MECHANICS_COMMAND_REJECTED');
@@ -8053,6 +8060,18 @@ test('Time Stop can place Arcane Ward with the exact offered non-Spell card for 
  assert.deepEqual(after.heroRuntimeStates.Vaelis.discard.map(card=>card.uid),cards.map(card=>card.uid));
  assert.equal(after.runicTimeStopOffer1061,undefined);
  assert.equal(Ward.active(after).locationKey,'2,0');
+ assert.deepEqual(getReceipt(after),expected);
+ assert.deepEqual(getReceipt(readDisk()),expected);
+ if(quickCast){
+  const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+  a.ws.terminate();await closed;
+  const resumed=await connect(name,'Vaelis');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  const joined=(await resumed.canonical()).data.game;
+  assert.deepEqual(getReceipt(joined),expected);
+  assert.equal(joined.runicTimeStopOffer1061,undefined);
+  assert.equal(Ward.active(joined).locationKey,'2,0');
+ }
 });
 
 test('Q012 room awards one Ancient Banner after four paid Banners and an actual E032 defeat', {timeout:20000}, async()=>{

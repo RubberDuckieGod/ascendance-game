@@ -1858,6 +1858,7 @@ function startRunicTimeStop1061(g,hero,cmd){
  if(body.nextCardDiscount)body.nextCardDiscount=0;
  zones.discard.push(zones.hand.splice(zones.hand.indexOf(card),1)[0]);
  writeHeroCardZones3310(g,hero,zones);
+ apprenticeWand1061.record(g,hero,apprenticeWand1061.firstCast(g,hero,card));
  (g.campaign.signatureUses32525??={})[runicTimeStopCard1061]=true;
  g.campaign.runicTimeStopUse1061={commandId:cmd.id,cardUid:card.uid};
  g.timeStop32525={hero,round:g.round,attackBonus:Object.fromEntries(party3300(g).filter(h=>!heroDefeated3300(g,h)).map(h=>[h,true]))};
