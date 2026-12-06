@@ -88,17 +88,19 @@ function equipReactionMaul(hero,other){
  Object.assign(g.equipped[hero],{Armor:null,Shield:null,Offhand:null,Accessory:[]});
 }
 
-function overwatchArena({online=false,etched=false}={}){
+function overwatchArena({online=false,etched=false,ballista=false,prevented=false}={}){
  init('Q003',online?['Rowan','Lyra']:['Rowan']);lobbyClose();
  g.campaign.instanceId32537='native-overwatch-etching';
- g.equipped.Rowan={Weapon:'EQ126',Armor:null,Shield:null,Offhand:null,Accessory:[]};
- for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ126');
+ const weapon=ballista?'EQ058':'EQ126';
+ g.equipped.Rowan={Weapon:weapon,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!==weapon);
  if(etched)installReactionEtching('Rowan');
  g.activeHero=g.turnHero='Rowan';g.round=1;g.phase='Hero Phase';
  const placed={terrain:'Forest',traits:['Outdoor'],edges:{E:true,W:true},visited:true,revealed:true,revealResolved:true,enc:false,enemies:[]};
  const ids=['L001','L002','L003','L004','L005','L006'];
  g.tiles=Object.fromEntries(ids.map((id,x)=>[`${x},0`,{...structuredClone(placed),id,name:`Overwatch course ${x}`} ]));
- g.tiles['4,0'].enemies.push({...encounterEnemy320('E001'),hp:35,maxHp:35,enemyUid1074:'overwatch-raider'});
+ g.tiles['4,0'].enemies.push({...encounterEnemy320(prevented?'E031':'E001'),hp:35,maxHp:35,enemyUid1074:'overwatch-raider',
+  ...(ballista?{armor:8,conditions:[{name:'Barrier',remaining:2}]}:{})});
  const body=runtimeHeroState('Rowan');Object.assign(body,{x:0,y:0,actions:3});
  const held=[...body.deck,...body.hand].find(card=>card.id==='H005-017');
  if(!held?.uid)throw Error('Expected the actual printed Overwatch card and physical UID');
@@ -173,6 +175,85 @@ test('CR183 native room Overwatch adds one to its extended-range hit and persist
   expect(etched.result.hp).toBe(ordinary.result.hp-1);
   await open(peer);await join(peer,etched.code,'Lyra');
   await expect.poll(()=>peer.evaluate(overwatchResult,etched.uid)).toEqual(etched.result);
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
+
+function stateBallistaOverwatch(uid){
+ const body=runtimeHeroState('Rowan');
+ const enemy=Object.values(g.tiles).flatMap(tile=>tile.enemies).find(piece=>piece.enemyUid1074==='overwatch-raider');
+ return {round:g.round,hp:enemy?.hp,barrier:enemy?.conditions.find(condition=>condition.name==='Barrier')?.remaining,
+  spent:body.discard.filter(card=>card.uid===uid).length,held:body.hand.some(card=>card.uid===uid),
+  exhausted:g.arcaneBallistaExhausted1061??null};
+}
+
+test('EQ058 solo Overwatch fires the exact saved card and exhausts on the entering Enemy',async({page})=>{
+ const decisions=[];
+ await open(page,{overwatch:true,decisions});
+ const {uid}=await page.evaluate(overwatchArena,{ballista:true});
+ await page.evaluate(()=>{
+  window.nativeBallistaBeforeReady=[];
+  const basic=window.extraBasicAttackAgainst;
+  window.extraBasicAttackAgainst=function(hero,target,label,cardUid){
+   const result=basic.apply(this,arguments);
+   if(hero==='Rowan'&&label==='Overwatch')nativeBallistaBeforeReady.push({cardUid,hp:target.en.hp,
+    exhausted:g.arcaneBallistaExhausted1061,actions:runtimeHeroState(hero).actions});
+   return result;
+  };
+ });
+ await passOverwatch(page);
+ await expect.poll(()=>page.evaluate(stateBallistaOverwatch,uid)).toMatchObject({round:2,barrier:2,spent:1,held:false});
+ const strikes=await page.evaluate(()=>nativeBallistaBeforeReady);
+ expect(strikes).toHaveLength(1);
+ expect(strikes[0]).toMatchObject({cardUid:uid,hp:expect.any(Number),exhausted:{EQ058:true},actions:2});
+ expect(strikes[0].hp).toBeLessThan(35);expect(decisions).toHaveLength(1);
+});
+
+for(const prevented of [false,true])test(`EQ058 room Overwatch ${prevented?'exhausts on the prevented hit':'fires at three connections'} with distinct Rowan and phase worker`,async({browser})=>{
+ test.setTimeout(65000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),wire=[],decisions=[];
+ try{
+  worker.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    let packet;try{packet=JSON.parse(String(payload))}catch(_){return}
+    if(/^(ENEMY_CHOICE|ROUND_RESOLVE)/.test(packet.type))wire.push({direction,...packet});
+   });
+  });
+  await Promise.all([open(worker),open(owner,{overwatch:true,decisions})]);
+  const code=`BALLISTAOVERWATCH${prevented?'ZERO':'HIT'}${Date.now()}`,file=path.join(server.dir,code+'.json');
+  const {state,uid,instance}=await owner.evaluate(overwatchArena,{online:true,ballista:true,etched:prevented,prevented});
+  const copy=instance?`EQ058:copy:${instance}`:'EQ058';
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(worker,code,'Lyra');await join(owner,code,'Rowan');
+  await worker.evaluate(()=>{
+   window.nativeOverwatchPayment=[];
+   const spend=window.spendExtraReaction;
+   window.spendExtraReaction=function(hero,card){
+    const before=runtimeHeroState(hero).actions,result=spend.apply(this,arguments);
+    if(hero==='Rowan'&&card.id==='H005-017')nativeOverwatchPayment.push({uid:card.uid,before,after:runtimeHeroState(hero).actions});
+    return result;
+   };
+  });
+  await passOverwatch(owner);
+  await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+  await worker.evaluate(()=>ascRoomTurn33618.claim());await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+  await passOverwatch(worker);
+  const offer=await reactionOffer(owner,'H005-017');
+  expect(offer).toMatchObject({hero:'Rowan',responderRole:'Rowan',resolverRole:'Lyra'});
+  await expect.poll(()=>wire.find(packet=>packet.type==='ROUND_RESOLVE_ACK')?.data.toRound,{timeout:22000}).toBe(2);
+  const request=wire.find(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.dragonfireOverwatchStage==='settle');
+  expect(request?.data.strike.attack).toMatchObject({weaponId:'EQ058',weaponAttack:true,damageType:'Force',ranged:true,
+   arcaneBallista1061:{copy,cardUid:uid}});
+  expect(await worker.evaluate(()=>nativeOverwatchPayment)).toEqual([{uid,before:3,after:2}]);
+  expect(decisions).toHaveLength(1);
+  const result=await owner.evaluate(stateBallistaOverwatch,uid);
+  expect(result).toMatchObject({round:2,barrier:2,spent:1,held:false,exhausted:{[copy]:true}});
+  if(prevented)expect(result.hp).toBe(35);else expect(result.hp).toBeLessThan(35);
+  await expect.poll(()=>worker.evaluate(stateBallistaOverwatch,uid)).toEqual(result);
+  await open(owner,{overwatch:true,decisions});await join(owner,code,'Rowan');
+  await expect.poll(()=>owner.evaluate(stateBallistaOverwatch,uid)).toEqual(result);
+  await owner.evaluate(()=>ascRoomTurn33618.claim());await owner.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Rowan');
+  for(const page of [owner,worker])await expect.poll(()=>page.evaluate(stateBallistaOverwatch,uid)).toMatchObject({exhausted:null});
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 

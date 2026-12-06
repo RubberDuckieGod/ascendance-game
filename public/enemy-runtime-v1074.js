@@ -517,6 +517,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   ...(braceHit&&event.recklessAssault1061?{recklessAssault1061:{heroHpBefore:heroHpBefore.Aldric,heroHpAfter:gg.hp}}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
    ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
+   ...(overwatchHit&&event.arcaneBallista1061?{weaponId:event.weaponId,arcaneBallista1061:event.arcaneBallista1061}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{}),
    ...(event.channelAttack1061?{channelAttack1061:event.channelAttack1061}:{}),
    ...(event.openChannelOverwatch1061?{openChannelOverwatch1061:event.openChannelOverwatch1061}:{}),
@@ -2473,13 +2474,15 @@ async function dragonfireOverwatch(en,p,card,route){
  const game=G(),phaseTxnId=equipmentPhaseId();
  const recorded=enemyEntryRoutes1074.get(en),entryRoute=Array.isArray(route)?route:recorded&&recorded.token===phaseTxnId?recorded.keys:null;
  const gear=window.ascEnemyHeroAttack1074,heavy=gear?.reloadableCrossbow(game,'Rowan','EQ054');
+ const ballista=gear?.arcaneBallistaCopy(game,'Rowan');
  const channel=S.wearWeapon(game,'Rowan','EQ116');
  const robes=game.equipped?.Rowan?.Armor==='EQ136';
  const unit=S.body(game,'Rowan'),actions=Number(unit?.actions||0),cost=Number(card?.cost||1);
- if(heavy&&(gear.crossbowUnloaded(game,'Rowan')||actions-Number(unit?.attackOnlyActions||0)<cost||
-    S.actionError(unit,{duringTurn:false})||S.isConcealed(en)))return true;
+ if((heavy||ballista)&&(heavy&&gear.crossbowUnloaded(game,'Rowan')||ballista&&gear.arcaneBallistaExhausted(game,'Rowan')||
+    actions-Number(unit?.attackOnlyActions||0)<cost||S.actionError(unit,{duringTurn:false})||S.isConcealed(en)))return true;
+ if(ballista&&!gear.arcaneBallistaOverwatch(game,'Rowan',{tileKey:W.find(game,en)?.key,card}))return true;
  if(!online()||!phaseTxnId||!card?.uid||!en.roomEnemyId3301||!entryRoute||
-    !heavy&&!channel&&!robes&&!W.dragonfireAvailable(game,'Rowan')||actions<cost)return Boolean((heavy||robes)&&boundObjectiveRoom());
+    !heavy&&!ballista&&!channel&&!robes&&!W.dragonfireAvailable(game,'Rowan')||actions<cost)return Boolean((heavy||ballista||robes)&&boundObjectiveRoom());
  const request=(stage,detail={})=>{
   const id=crypto.randomUUID(),result=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid:en.roomEnemyId3301,targetId:'Rowan',
@@ -2487,10 +2490,11 @@ async function dragonfireOverwatch(en,p,card,route){
   return result;
  };
  const offer=await request('offer');
- if(offer.unavailable)return Boolean(heavy||robes);
+ if(offer.unavailable)return Boolean(heavy||ballista||robes);
  if(offer.optionId!=='overwatch'||G()!==game||en.hp<=0)return true;
  if(!window.spendExtraReaction('Rowan',card)){
   if(heavy)throw Error('The approved Heavy Crossbow Overwatch needs its saved Action.');
+  if(ballista)throw Error('The approved Arcane Ballista Overwatch needs its saved Action.');
   return true;
  }
  const strike={enemy:en,receipt:null,card},position=window.heroPos('Rowan');
@@ -2503,9 +2507,11 @@ async function dragonfireOverwatch(en,p,card,route){
   const result=await request('settle',{strike:strike.receipt});
   if(heavy&&(result.heavyCrossbowCopy!==heavy.copy||!gear.crossbowUnloaded(game,'Rowan')))
    throw Error('Overwatch must unload Rowan’s approved Heavy Crossbow.');
-  applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt);
-  rememberPhaseStrikeDamage1061(game,en,result);
- }else if(heavy||channel||robes){
+  if(ballista&&(result.arcaneBallistaCopy!==ballista||!gear.arcaneBallistaExhausted(game,'Rowan')))
+   throw Error('Overwatch must exhaust Rowan’s approved Arcane Ballista.');
+  applyPhaseDragonfire(game,strike.enemy,result.dragonfire,strike.receipt);
+  rememberPhaseStrikeDamage1061(game,strike.enemy,result);
+ }else if(heavy||ballista||channel||robes){
   throw Error('The approved Overwatch needs its Attack receipt.');
  }
  return true;
@@ -2772,11 +2778,14 @@ function wrapAttack(name,identify){
    !printedId&&heroicChargeBasicActor===info.hero;
   const inheritBallista=!printedId&&prior?.attackerId===info.hero&&prior.arcaneBallista1061&&!prior.arcaneBallista1061.cardUid;
   const mastersHunt=globalThis.ascHeroCardParity33611?.mastersHuntProof?.(info.hero);
-  const ballista=!activeGrant&&G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
-   basic:basicAttack||!!inheritBallista||(!printedId&&info.weaponAttack===true),
-   card:info.card?.uid?info.card:held.length===1?held[0]:null,
-   tileKey:info.enemy?W.find(G(),info.enemy)?.key:W.key(S.position(G(),info.hero)),
-  });
+  const ballistaTarget=info.enemy?W.find(G(),info.enemy)?.key:W.key(S.position(G(),info.hero));
+  const overwatchUid=info.card?.overwatchUid1061;
+  const overwatch=overwatchUid&&S.body(G(),info.hero)?.discard?.find(row=>row.uid===overwatchUid);
+  const ballista=!activeGrant&&(overwatchUid?gear?.arcaneBallistaOverwatch(G(),info.hero,{tileKey:ballistaTarget,card:overwatch}):
+   G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
+    basic:basicAttack||!!inheritBallista||(!printedId&&info.weaponAttack===true),
+    card:info.card?.uid?info.card:held.length===1?held[0]:null,tileKey:ballistaTarget,
+   }));
   if(ballista&&gear.arcaneBallistaExhausted(G(),info.hero)){log(gear.arcaneBallistaError);return false}
   const wandBasic=['EQ070','EQ122'].includes(primaryWeapon)&&S.wearWeapon(G(),info.hero,primaryWeapon)&&
    basicAttack;
@@ -2822,6 +2831,7 @@ function wrapAttack(name,identify){
   if(info.enemy){
    const selectedEnemy=info.enemy;
    const en=redirect(info.enemy,frame);if(!en)return false;
+   if(overwatchStrike?.enemy===selectedEnemy&&overwatchUid&&frame.arcaneBallista1061)overwatchStrike.enemy=en;
    if(online()&&info.hero==='Mira'&&printedId==='H010-008'&&selectedEnemy.roomEnemyId3301){
     const receipt=globalThis.ascHealingSummonsRules33627?.grandReceipt(G(),info.hero);
     if(receipt?.card?.id===printedId&&receipt.card.uid===cardUid)

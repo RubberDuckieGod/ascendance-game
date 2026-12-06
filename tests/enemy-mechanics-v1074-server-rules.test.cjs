@@ -2910,6 +2910,92 @@ test('Heavy Crossbow Overwatch unloads on a prevented Enemy Phase Attack and per
  assert.deepEqual(resumed[Attack.explosiveCrossbowField],saved[Attack.explosiveCrossbowField]);
 });
 
+for(const prevented of [false,true])test(`EQ058 Overwatch ${prevented?'exhausts on a prevented shot':'fires on the approved third connection'} and readies on Rowan’s next activation`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Rowan';
+ const card={id:'H005-017',uid:'arcane-ballista-overwatch',name:'Overwatch',cost:1,speed:'Reaction',category:'Attack'};
+ const copyKey=prevented?'EQ058:copy:overwatch-physical-ballista':'EQ058';
+ const {a,b,name}=await room(prevented?'E031':'E001',{owner:'Aldric',peer:hero,enemy:{hp:30,max:30,armor:8,conditions:['Barrier']},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';
+  g.heroRuntimeStates={Rowan:{hp:8,maxHp:8,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Rowan={Weapon:'EQ058',Accessory:[]};g.inventory.Rowan=[];
+  if(prevented)g.equippedInstances1061={Rowan:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'overwatch-physical-ballista',attachment:{id:'CR183'}}}};
+  g.tiles['2,0'].edges.E=1;
+  g.tiles['3,0']={id:'L005',name:'Ancient Ruins',terrain:'Ruins',edges:{W:1,E:1},visited:true,revealResolved:true,enemies:[]};
+  g.tiles['4,0']={id:'L001',name:'Far road',terrain:'Road',edges:{W:1},visited:true,revealResolved:true,enemies:g.tiles['0,0'].enemies.splice(0)};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,message=>message.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemy=one(prior.game),sourceUid=enemy.roomEnemyId3301;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:hero,cardUid:card.uid,route:['4,0','3,0']};
+ const request=(client,id,stage,extra={})=>client.send('ENEMY_CHOICE_REQUEST1074',{...common,id,dragonfireOverwatchStage:stage,...extra});
+ const reply=(client,at,id)=>client.wait(at,message=>message.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type));
+ const wrongResolver='BALLISTA-OVERWATCH-WRONG-RESOLVER',wrongRoute='BALLISTA-OVERWATCH-WRONG-ROUTE';
+ assert.equal((await reply(b,request(b,wrongResolver,'offer'),wrongResolver)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await reply(a,request(a,wrongRoute,'offer',{route:['4,0','2,0']}),wrongRoute)).data.unavailable,true);
+ const offered=b.messages.length,choiceId='BALLISTA-OVERWATCH-OFFER';
+ request(a,choiceId,'offer');
+ assert.equal((await b.wait(offered,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===choiceId)).data.hero,hero);
+ const choice={id:choiceId,optionId:'overwatch'};
+ assert.equal((await reply(a,a.send('ENEMY_CHOICE_RESPONSE1074',choice),choiceId)).type,'ENEMY_CHOICE_REJECTED1074');
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',choice);
+ assert.equal((await reply(a,accepted,choiceId)).data.optionId,'overwatch');
+
+ const state=copy(prior),g=state.game,rowan=g.heroRuntimeStates.Rowan;
+ const target=g.tiles['4,0'].enemies.pop();g.tiles['3,0'].enemies.push(target);
+ g.phase='World Phase';
+ const aim=A.arcaneBallistaOverwatch(g,hero,{tileKey:'3,0',card});
+ assert.deepEqual(aim,{copy:copyKey,cardUid:card.uid});
+ const attack={attackerId:hero,attackerKind:'hero',weaponId:'EQ058',isAttack:true,weaponAttack:true,ranged:true,damageType:'Force',
+  eventId:'ARCANE-BALLISTA-OVERWATCH-ATTACK',arcaneBallista1061:aim};
+ const beforeState=copy(target.enemyState1074||{}),played=W.damageEnemy(g,target,7,attack);
+ assert.equal(played.damage,prevented?0:7);assert.deepEqual(target.conditions,['Barrier']);
+ assert.equal(A.arcaneBallistaExhausted(g,hero),true);
+ const strike={enemyId:sourceUid,enemyHpBefore:enemy.hp,enemyHpAfter:target.hp,incoming:7,afterDamage:played.damage,beforeState,heroConditions:[],attack};
+ const settle=(id,strike)=>reply(a,request(a,id,'settle',{strike}),id);
+ const otherCopy=copy(strike);otherCopy.attack.arcaneBallista1061.copy='EQ058:copy:another';
+ assert.match((await settle('BALLISTA-OVERWATCH-WRONG-COPY',otherCopy)).data.reason,/approved physical card/);
+ const settled=await settle('BALLISTA-OVERWATCH-SETTLE',strike);
+ assert.equal(settled.data.arcaneBallistaCopy,copyKey,settled.data.reason);
+ assert.equal(settled.data.afterHp,target.hp);
+ assert.equal((await settle('BALLISTA-OVERWATCH-DUPLICATE',strike)).data.arcaneBallistaCopy,copyKey);
+ assert.match((await settle('BALLISTA-OVERWATCH-DUPLICATE-CHANGED',otherCopy)).data.reason,/already settled/);
+ rowan.discard.push(rowan.hand.shift());
+ Object.assign(g,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:hero,turnHero:null});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ assert.match((await commit()).data.reason,/spend the saved general Action/);
+ rowan.actions--;
+ delete g[A.arcaneBallistaField];
+ assert.match((await commit()).data.reason,/authorized Arcane Ballista exhaustion/);
+ g[A.arcaneBallistaField]={[copyKey]:true};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Ballista Overwatch could not be saved/i)}finally{fs.rmdirSync(file+'.tmp')}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(A.arcaneBallistaExhausted(rolledBack,hero),false);
+ assert.equal(rolledBack.heroRuntimeStates.Rowan.hand[0].uid,card.uid);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const combat=await a.wait(a.send('REQUEST_COMBAT_STATE',{}),message=>message.type==='COMBAT_STATE');
+ assert.deepEqual(combat.data[A.arcaneBallistaField],{[copyKey]:true});
+ const saved=(await b.canonical()).data.game;
+ assert.equal(A.arcaneBallistaExhausted(saved,hero),true);
+ assert.equal(one(saved).hp,enemy.hp-played.damage);
+ assert.deepEqual(one(saved).conditions,['Barrier']);
+ assert.equal(saved.heroRuntimeStates.Rowan.discard[0].uid,card.uid);
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),true);
+ const nextTurn=await owner.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(nextTurn.type,'TURN_COMMAND_ACK',nextTurn.data.reason);
+ assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),false);
+});
+
 for(const gear of ['EQ116','EQ136'])test(gear==='EQ116'?'EQ116 Channel settles Rowan’s exact physical Overwatch without a Dragonfire Ember':
  'EQ136 Open Channel independently settles and saves Rowan’s exact paid Overwatch',async()=>{
  const robes=gear==='EQ136',hero='Rowan',card={id:'H005-017',uid:'channel-overwatch',name:'Overwatch',cost:1,speed:'Reaction',category:'Attack'};
