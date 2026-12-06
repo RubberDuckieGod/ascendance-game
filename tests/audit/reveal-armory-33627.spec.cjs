@@ -383,7 +383,13 @@ for(const source of [
  try{
   room=await setup(browser,server,source.mode,`supplyRecovery:${source.id}`);
   let [owner,peer]=room.pages,picker=show(owner);
-  if(peer)show(peer);
+  if(peer){
+   show(peer);
+   const arrival=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L069"]');
+   await expect(arrival).toBeVisible();
+   await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(arrival).toBeHidden();
+  }
   else await owner.evaluate(()=>{runtimeHeroState('Rowan').actions=2;render();});
   const before=await owner.evaluate(state,source.id);
   expect(before.receipt).toBeNull();
