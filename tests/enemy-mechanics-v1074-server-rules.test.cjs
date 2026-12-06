@@ -3367,6 +3367,110 @@ test('H010-008 Overloaded Reactor replays an intercepted original selection and 
  assert.deepEqual((await b.canonical()).data.game.tiles['0,0'].enemies.map(enemy=>enemy.hp),[20,4]);
 });
 
+for(const beaconFirst of [false,true])test(`EQ069 saves Elara’s first ${beaconFirst?'Beacon of Hope':'Consecrated Blow'} with its Consecrated ground`,async()=>{
+ const hero='Elara',wand=require('../public/apprentice-wand-1061.js');
+ const card=(id,name,cost,uid)=>({id,name,cost,uid,speed:'Action',category:'Attack',traits:'Divine; Spell',keywords:'Consecrated'});
+ const blow=card('H003-004','Consecrated Blow',1,'quick-cast-elara-blow');
+ const beacon=card('H003-006','Beacon of Hope',2,'quick-cast-elara-beacon');
+ const [first,second]=beaconFirst?[beacon,blow]:[blow,beacon];
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:20,max:20},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ069',Accessory:[]};
+  g.inventory[hero]=[];g.heroRuntimeStates={[hero]:{hp:5,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[blow,beacon],deck:[],discard:[]}};
+  g.tiles['1,0'].enemies=[{...copy(enemy),enemyUid1074:'elara-connected-raider'}];
+ }});
+ const current=async(client=b)=>(await client.canonical()).data.game;
+ const read=game=>{
+  const unit=S.body(game,hero);
+  return {receipt:game.enemyRules1074?.[wand.field]?.[hero],actions:unit.actions,hand:unit.hand.map(row=>row.uid),
+   discard:unit.discard.map(row=>row.uid),ground:game.tiles['0,0'].consecratedAuthority33627,
+   neighborGround:game.tiles['1,0'].consecratedAuthority33627,
+   enemyHealth:['0,0','1,0'].map(key=>game.tiles[key].enemies[0].hp)};
+ };
+ const pay=(client,spell)=>client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-spell.cost,reason:'consecrating-attack-payment'});
+ function request(game,spell,id,selected=spell===blow?'1,0':'0,0',cardUid=spell.uid){
+  const enemy=game.tiles[selected].enemies[0],enemyId=enemy.roomEnemyId3301;
+  return {id,changes:[{enemyId,hpDelta:-2}],enemyEvents1074:[{enemyId,incoming:2,afterDamage:2,
+   beforeState:copy(enemy.enemyState1074||{}),attack:{eventId:id+'-hit',attackerId:hero,attackerKind:'hero',
+    equipmentCard1061:spell.id,consecrationClaim33627:{id:spell.id,uid:cardUid},isAttack:true,
+    weaponAttack:true,melee:selected==='0,0',ranged:selected!=='0,0',damageType:'Radiant',
+   }}]};
+ }
+ const send=(client,packet)=>client.rpc('COMBAT_COMMAND','',packet);
+ const initial=await current(a);
+ const denied=await send(a,request(initial,first,'elara-unpaid'));
+ assert.match(denied.data.reason,/current paid Attack card/);
+ assert.equal((await pay(a,first)).type,'TURN_COMMAND_ACK');
+ const paid=await current(a),attack=request(paid,first,'elara-first-quick-cast');
+ const file=path.join(dir,name+'.json'),disk=()=>read(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ assert.equal((await send(b,attack)).type,'COMBAT_COMMAND_REJECTED');
+ assert.match((await send(a,request(paid,first,'elara-unheld',undefined,'absent'))).data.reason,/current paid Attack card/);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await send(a,attack)).data.reason,/Consecrating Attack could not be saved/);
+  assert.deepEqual(read(await current()),read(paid));
+  assert.deepEqual(disk(),read(paid));
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const cast=await send(a,attack);
+ assert.equal(cast.type,'COMBAT_COMMAND_ACK',cast.data.reason);
+ const saved=read(await current()),receipt={cardId:first.id,cardUid:first.uid,round:1};
+ assert.deepEqual(saved.receipt,receipt);
+ assert.deepEqual(saved.hand,[second.uid]);assert.deepEqual(saved.discard,[first.uid]);
+ assert.equal(saved.actions,3-first.cost);
+ assert.deepEqual(saved.enemyHealth,beaconFirst?[18,20]:[20,18]);
+ assert.deepEqual([saved.ground.owner,saved.ground.cardId,saved.ground.active],[hero,first.id,true]);
+ assert.equal(saved.neighborGround,undefined);
+ assert.deepEqual(disk(),saved);
+ assert.equal((await send(a,attack)).data.duplicate,true);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(read(await current(resumed)),saved);
+ assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await pay(resumed,second)).type,'TURN_COMMAND_ACK');
+ const later=await send(resumed,request(await current(resumed),second,'elara-later-spell'));
+ assert.equal(later.type,'COMBAT_COMMAND_ACK',later.data.reason);
+ const final=read(await current());
+ assert.deepEqual(final.receipt,receipt);
+ assert.deepEqual(final.hand,[]);assert.deepEqual(final.discard,[first.uid,second.uid]);
+ assert.deepEqual(final.enemyHealth,[18,18]);assert.equal(final.actions,0);
+ assert.deepEqual([final.ground.owner,final.ground.cardId,final.ground.active],[hero,second.id,true]);
+ assert.equal(final.neighborGround,undefined);
+ assert.deepEqual(disk(),final);
+});
+
+test('EQ069 saves Elara’s Judgment of the Faithful as an ordinary Spell without Consecrating the Location',async()=>{
+ const hero='Elara',wand=require('../public/apprentice-wand-1061.js');
+ const card={id:'H003-005',uid:'quick-cast-elara-judgment',name:'Judgment of the Faithful',cost:2,speed:'Action',
+  category:'Attack',traits:'Divine; Spell',keywords:'Radiant'};
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:20,max:20},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ069',Accessory:[]};
+  g.inventory[hero]=[];g.heroRuntimeStates={[hero]:{hp:5,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[card],deck:[],discard:[]}};
+ }});
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment'});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const game=(await a.canonical()).data.game,{event,changes}=damagePacket(game,2,{attackerId:hero,attackerKind:'hero',
+  equipmentCard1061:card.id,equipmentCardUid1061:card.uid,weaponAttack:true,damageType:'Radiant'});
+ const wrong={...event,attack:{...event.attack,consecrationClaim33627:{id:card.id,uid:card.uid}}};
+ const rejected=await a.rpc('COMBAT_COMMAND','',{enemyEvents1074:[wrong],changes});
+ assert.match(rejected.data.reason,/current paid Attack card/);
+ const hit=await a.rpc('COMBAT_COMMAND','',{enemyEvents1074:[event],changes});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const {seq,resources}=copy((await a.wait(a.send('REQUEST_RESOURCE_STATE',{}),message=>message.type==='RESOURCE_STATE')).data);
+ const zones=resources.cards[hero],receipt={cardId:card.id,cardUid:card.uid,round:1};
+ zones.discard.push(zones.hand.splice(0,1)[0]);
+ const spent=await a.rpc('RESOURCE_COMMAND','',{baseSeq:seq,resources,apprenticeQuickCast1061:receipt});
+ assert.equal(spent.type,'RESOURCE_COMMAND_ACK',spent.data.reason);
+ for(const saved of [(await b.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game]){
+  assert.deepEqual(saved.enemyRules1074?.[wand.field]?.[hero],receipt);
+  assert.equal(one(saved).hp,18);assert.equal(S.body(saved,hero).actions,1);
+  assert.deepEqual(S.body(saved,hero).discard.map(row=>row.uid),[card.uid]);
+  assert.equal(saved.tiles['0,0'].consecratedAuthority33627,undefined);
+ }
+});
+
 test('EQ115 Sunhammer settles the first real hit and Elara’s paid Consecrated Location in an authenticated room',async()=>{
  const hero='Elara',card={id:'H003-004',uid:'sunhammer-consecrated-blow',name:'Consecrated Blow',category:'Attack',
   speed:'Action',cost:1,traits:'Divine; Spell',keywords:'Consecrated'};

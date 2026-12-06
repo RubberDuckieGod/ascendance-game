@@ -3160,9 +3160,10 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   }
 
   if(consecratingCard){
-   const {zones,index}=consecratingCard;
+   const {card,zones,index}=consecratingCard;
    zones.discard.push(zones.hand.splice(index,1)[0]);
    writeHeroCardZones3310(trial,hero,zones);
+   apprenticeWand1061.record(trial,hero,apprenticeWand1061.firstCast(trial,hero,card));
    consecratingCardPlayed33627=true;
   }
   if(bolt){
