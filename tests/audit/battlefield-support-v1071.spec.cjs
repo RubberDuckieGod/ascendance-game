@@ -69,6 +69,16 @@ function fixture(kind){
   const uid=ascEnemyWorld1074.uid(g,enemy);
   ascEnemyWorld1074.apply(g,{id:uid+':wolf-rider-sweep',type:'immediateActivation',sourceId:'EN023',targetUid:uid,sourceUid:uid,ability:'Wolf Rider Sweep'});
  }
+ if(kind==='harvestEssence'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.find(card=>card.id==='H014-015');if(!physical)throw Error('Missing Harvest Essence');
+  mordren.hand=[physical];mordren.deck=cards.filter(card=>card.uid!==physical.uid);mordren.discard=[];
+  g.xp.Mordren=900;refreshHeroLevels();mordren.hp=4;
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Harvest remote site',edges:{W:true}};
+  for(const key of ['0,0','3,0','3,0'])if(!ascBattlefieldSupport1071.place(g,key))throw Error('Missing a physical Harvest Essence Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[1].id,1);
+ }
  if(kind==='graveRecall'){
   const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
   const physical=cards.find(card=>card.id==='H014-014');if(!physical)throw Error('Missing Grave Recall');
@@ -439,5 +449,50 @@ for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Battlefield
    await expect(page.locator('#phoneMoreBody1074').getByRole('button',{name:'Inspect 2 battlefield effects at Support origin'})).toBeVisible();
    expect(await snapshot()).toEqual(before);
   }
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Harvest Essence pays the chosen remote Servant, draws two and recovers one`,async({browser},info)=>{
+ const room=await setup(browser,'harvestEssence',multi),[actor,peer]=room.pages;
+ const viewGame=(game=g)=>{
+  const hero=game.heroRuntimeStates.Mordren;
+  return {actions:hero.actions,hp:hero.hp,hand:hero.hand.map(row=>row.uid),deck:hero.deck.map(row=>row.uid),
+   discard:hero.discard.map(row=>row.uid),retired:game.boneRetired1071||[],
+   bones:game.heroCreatedPieces3294.filter(piece=>piece.type==='bone').map(({id,locationKey,hp})=>({id,locationKey,hp}))};
+ };
+ const read=page=>page.evaluate(viewGame),prompts=[];
+ let select=false;
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{
+  const text=dialog.message();prompts.push(text);
+  if(!select||!text.startsWith('Harvest Essence'))return dialog.dismiss();
+  const choice=text.split('\n').find(line=>line.includes('Harvest remote site (2 / 2 Health)'))?.match(/^\d+/)?.[0];
+  return choice?dialog.accept(choice):dialog.dismiss();
+ });
+ try{
+  const before=await read(actor),[local,wounded,chosen]=before.bones,[card]=before.hand,[first,second,...rest]=before.deck;
+  expect(before).toMatchObject({hp:4,actions:3,hand:[expect.stringContaining('H014-015')],discard:[],
+   bones:[{locationKey:'0,0',hp:2},{locationKey:'3,0',hp:1},{locationKey:'3,0',hp:2}]});
+  const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Harvest Essence · 1',exact:true});
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  select=true;await button.click();
+  const after={actions:2,hp:5,hand:[first,second],deck:rest,discard:[card],retired:[chosen.id],bones:[local,wounded]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  expect(prompts[1]).toContain('3. Harvest remote site (2 / 2 Health)');
+  if(peer){
+   const reply=await actor.evaluate(()=>supportPackets.find(message=>
+    message.type==='MECHANICS_COMMAND_ACK'&&message.data?.result?.cardId==='H014-015')?.data.result);
+   expect(reply).toEqual({cardId:'H014-015',locationKey:'3,0',pieceId:chosen.id,cost:1,drawn:2,healed:1});
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(viewGame(saved)).toEqual(after);
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>read(actor)).toEqual(after);
+  await info.attach('harvest-essence-exact-sacrifice',{contentType:'application/json',body:JSON.stringify({before,after,prompts})});
  }finally{await room.close()}
 });

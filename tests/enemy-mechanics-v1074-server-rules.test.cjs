@@ -15840,3 +15840,56 @@ test('Dead Interpose authenticates an ally’s second start tick before that Her
  await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(snapshot((await restored.canonical()).data.game),after);
 });
+
+test('H014-015 Harvest Essence saves the distant Servant sacrifice, draw and recovery in one owned action',async()=>{
+ const Battlefield=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const card={id:'H014-015',name:'Harvest Essence',uid:'mordren-harvest-owned',cost:1,speed:'Action',category:'Utility'};
+ const opening=['H014-001','H014-002'].map(id=>({id,uid:'opening-'+id,cost:1,speed:'Action'}));
+ const top={id:'H014-003',uid:'mordren-harvest-top',cost:1,speed:'Action'};
+ const discarded={id:'H014-004',uid:'mordren-harvest-prior-discard',cost:1,speed:'Action'};
+ const {a,b,name}=await room('E001',{owner:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=4;
+  g.heroRuntimeStates={[hero]:{hp:4,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[copy(card)],
+   deck:copy([...opening,top]),discard:[copy(discarded)]}};
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...copy(g.tiles['2,0']),name:'Far road',edges:{W:true}};
+  for(const location of ['0,0','3,0','3,0'])assert.ok(Battlefield.place(g,location));
+  Battlefield.damage(g,Battlefield.pieces(g)[1].id,1);
+ }});
+ const view=game=>{
+  const m=S.body(game,hero);
+  return {actions:m.actions,hp:m.hp,hand:m.hand,discard:m.discard,deck:m.deck,
+   pieces:Battlefield.pieces(game),retired:game.boneRetired1071||[]};
+ };
+ const before=view((await a.canonical()).data.game),[local,wounded,chosen]=before.pieces;
+ assert.deepEqual(before.hand,[card,...opening]);
+ assert.deepEqual(before.deck,[top]);
+ const args={id:'harvest-one-transaction',cardUid:card.uid,pieceId:chosen.id},op='PLAY_HARVEST_ESSENCE_1071';
+ for(const [player,patch]of [[b,{}],[a,{cardUid:'another-copy'}],[a,{pieceId:'absent'}]]){
+  const refused=await player.rpc('MECHANICS_COMMAND',op,{...args,...patch,id:'invalid-harvest-'+(++commandSerial)});
+  assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(view((await b.canonical()).data.game),before);
+ }
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  const failure=await a.rpc('MECHANICS_COMMAND',op,args);
+  assert.match(failure.data.reason,/Harvest Essence could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const complete=await a.rpc('MECHANICS_COMMAND',op,args);
+ assert.equal(complete.type,'MECHANICS_COMMAND_ACK',complete.data.reason);
+ assert.deepEqual(complete.data.result,{cardId:card.id,cost:1,pieceId:chosen.id,locationKey:'3,0',drawn:2,healed:1});
+ const expected={actions:before.actions-1,hp:5,hand:[...opening,top,discarded],discard:[card],
+  deck:[],pieces:[local,wounded],retired:[chosen.id]};
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ assert.deepEqual(view((await b.canonical()).data.game),expected);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',op,args)).data.duplicate,true);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view((await rejoined.canonical()).data.game),expected);
+});

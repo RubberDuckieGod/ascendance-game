@@ -25,6 +25,13 @@ async function play(card,h){
   if(!piece)return {cancelled:true};
   args.pieceId=piece.id;
  }
+ if(card.id==='H014-015'){
+  const options=globalThis.ascMechanicsRules33621.harvestEssenceOptions(g);
+  if(!options.length)return fail('Harvest Essence needs a living Bone Servant.');
+  const piece=chooseServant(options,card);
+  if(!piece)return {cancelled:true};
+  args.pieceId=piece.id;
+ }
  if(card.id==='H014-005'){
   const {servants,enemies}=globalThis.ascMechanicsRules33621.servantAssaultOptions(g);
   if(!servants.length)return fail('No living Bone Servant is in Mordren’s Location.');
@@ -40,10 +47,10 @@ async function play(card,h){
  try{
   const op=card.id==='H001-008'?R.holdLineOp:h==='Aldric'?'PLAY_UNYIELDING_STAND_1071':
    card.id==='H014-009'?'PLAY_RAISE_BONE_SERVANT_1071':card.id==='H014-014'?'PLAY_GRAVE_RECALL_1071':
-   card.id==='H014-016'?'PLAY_DEATHS_PATIENCE_1061':
+   card.id==='H014-015'?'PLAY_HARVEST_ESSENCE_1071':card.id==='H014-016'?'PLAY_DEATHS_PATIENCE_1061':
    card.id==='H014-005'?'PLAY_SERVANT_ASSAULT_1071':'PLAY_TOTEM_1071';
   const result=await globalThis.ascMechanics33621.command(op,args,h);
-  if(!result?.error&&h==='Asha')await globalThis.ascHealingSummons33627?.resolvePassives?.(h);
+  if(!result?.error&&(h==='Asha'||card.id==='H014-015'))await globalThis.ascHealingSummons33627?.resolvePassives?.(h);
   return result;
  }finally{pending=false;render()}
 }
@@ -56,7 +63,7 @@ function install(){
  const beforeA=window.playHandCard;window.playHandCard=function(card){return ['H001-008','H001-011'].includes(card?.id)?play(card,'Aldric'):beforeA.apply(this,arguments)};
  const beforeE=window.playExtraCard;window.playExtraCard=function(card){
   const hero=controlledHero();
-  if(hero==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)||hero==='Mordren'&&['H014-005','H014-009','H014-014','H014-016'].includes(card?.id))
+  if(hero==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)||hero==='Mordren'&&['H014-005','H014-009','H014-014','H014-015','H014-016'].includes(card?.id))
    return play(card,hero);
   return beforeE.apply(this,arguments);
  };
