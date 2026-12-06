@@ -6334,7 +6334,7 @@ for(const multi of [false,true])for(const printed of printedLucienCards){
    await expect(cards).toHaveCount(copies);
    const button=cards.nth(copies-1);
    await expect(button).toBeEnabled();
-   let chosenTarget=null;
+   let chosenTarget=null,baseAttack=null;
    actor.removeAllListeners('dialog');
    actor.on('dialog',dialog=>{
     const message=dialog.message();
@@ -6352,9 +6352,10 @@ for(const multi of [false,true])for(const printed of printedLucienCards){
     for(const page of room.pages)expect(await page.evaluate(lucienState)).toEqual(before);
     expect(await actor.evaluate(()=>enemyAudit1074.commands)).toEqual([]);
     chosenTarget='Selected local target';
-    const base=await actor.evaluate(()=>heroAttackValueFor('Lucien'));
-    expect(base).toBe(4);
-    expected.enemies={...before.enemies,[chosenTarget]:before.enemies[chosenTarget]-(base+bonus-1)};
+    baseAttack=await actor.evaluate(()=>heroAttackValueFor('Lucien'));
+    // The in-game balance override is 3. These cards add their printed bonus to that value.
+    expect(baseAttack).toBe(3);
+    expected.enemies={...before.enemies,[chosenTarget]:before.enemies[chosenTarget]-(baseAttack+bonus-1)};
    }else expected.hp=9;
    await button.click();
    for(const page of room.pages)await expect.poll(()=>page.evaluate(lucienState)).toEqual(expected);
@@ -6373,7 +6374,7 @@ for(const multi of [false,true])for(const printed of printedLucienCards){
    }
    await reload(room);
    for(const page of room.pages)expect(await page.evaluate(lucienState)).toEqual(expected);
-   await info.attach('printed-lucien-effect',{body:JSON.stringify({card,chosenUid,before,expected,prompts},null,2),contentType:'application/json'});
+   await info.attach('printed-lucien-effect',{body:JSON.stringify({card,chosenUid,baseAttack,before,expected,prompts},null,2),contentType:'application/json'});
   }finally{await room.close()}
  });
 }
