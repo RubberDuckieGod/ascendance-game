@@ -1047,9 +1047,10 @@ for(const flow of ['decline','lethal','vanish'])test(`Room: H001-008 settles ${f
  }finally{await room.close()}
 });
 
-test('Room: Hasted Shield Charge retains its Follow after Hold the Line, Channel and rejoin',async({browser},info)=>{
- const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:4},cards:{Aldric:['H001-008','H001-006']},
-  equipped:{Aldric:{Weapon:'EQ116'}},enemies:[{id:'E001',key:'1,0',patch:{name:'Charge target',hp:36,max:36}}]},true);
+for(const withStance of [false,true])test(`Room: Shield Charge stays at the Enemy’s origin ${withStance?'after Hasted Hold the Line and rejoin':'after the ordinary paid push'}`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:withStance?4:3},
+  cards:{Aldric:withStance?['H001-008','H001-006']:['H001-006']},equipped:{Aldric:{Weapon:'EQ116'}},
+  enemies:[{id:'E001',key:'1,0',patch:{name:'Charge target',hp:36,max:36}}]},true);
  const [owner,peer]=room.pages;
  const read=page=>page.evaluate(()=>{
   const enemy=ascEnemyWorld1074.all(g).find(({en})=>en.name==='Charge target');
@@ -1059,10 +1060,10 @@ test('Room: Hasted Shield Charge retains its Follow after Hold the Line, Channel
    used:g.heroDiscard.filter(card=>['H001-008','H001-006'].includes(card.id)).map(({id,uid})=>({id,uid})),
   };
  });
- const departure=owner.getByRole('group',{name:'Hold the Line departure'});
- const follow=owner.getByRole('group',{name:'Shield Charge follow'});
+ const departure=owner.getByRole('group',{name:'Hold the Line departure'}),dialogs=[];
  owner.removeAllListeners('dialog');
  owner.on('dialog',dialog=>{
+  dialogs.push(dialog.message());
   if(dialog.type()==='confirm')return /move Charge target/.test(dialog.message())?dialog.accept():dialog.dismiss();
   if(dialog.type()!=='prompt')return dialog.dismiss();
   const key=dialog.message().includes('choose connected Location')?1:2;
@@ -1070,30 +1071,36 @@ test('Room: Hasted Shield Charge retains its Follow after Hold the Line, Channel
   return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
  });
  try{
-  const start=await read(owner);
-  await owner.locator('#hand').getByRole('button',{name:/^Hold the Line/}).click();
-  await expect.poll(()=>read(peer)).toMatchObject({actions:3,used:[{id:'H001-008',uid:expect.any(String)}]});
+  const start=await read(owner),used=[{id:'H001-006',uid:expect.any(String)}];
+  if(withStance){
+   const hold={id:'H001-008',uid:expect.any(String)};
+   await owner.locator('#hand').getByRole('button',{name:/^Hold the Line/}).click();
+   await expect.poll(()=>read(peer)).toMatchObject({actions:3,used:[hold]});
+   used.unshift(hold);
+  }
   await owner.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
-  await expect.poll(()=>read(peer)).toMatchObject({actions:1,aldric:'1,0',tile:'1,0',pending:{fromKey:'1,0',toKey:'2,0'},
-   used:[{id:'H001-008',uid:expect.any(String)},{id:'H001-006',uid:expect.any(String)}]});
-  await expect(departure).toBeVisible();
-  const waiting=await read(peer);
-  expect(waiting.health).toBeLessThan(start.health);
-  expect(waiting.channel.cardUid).toBe(waiting.used[1].uid);
-  await departure.getByRole('button',{name:'Strike (1 Action)',exact:true}).click();
-  await expect(follow).toBeVisible();
-  await expect(peer.getByRole('group',{name:'Shield Charge follow'})).toHaveCount(0);
-  await expect.poll(()=>read(peer)).toMatchObject({actions:0,aldric:'1,0',tile:'2,0',pending:{kind:'shieldChargeFollow'}});
-  const pushed=await read(peer);
-  expect(pushed.health).toBeLessThan(waiting.health);
-  expect(pushed.channel).toEqual(waiting.channel);
-  await reload(room);
-  await expect(follow).toBeVisible();
-  await expect.poll(()=>read(owner)).toMatchObject(pushed);
-  await follow.getByRole('button',{name:'Follow',exact:true}).click();
-  for(const page of [owner,peer])await expect.poll(()=>read(page)).toMatchObject({round:start.round,actions:0,aldric:'2,0',tile:'2,0',
-   health:pushed.health,pending:null,used:waiting.used});
-  await info.attach('shield-charge-follow-proof',{body:JSON.stringify({start,waiting,pushed,settled:await read(peer)},null,2),contentType:'application/json'});
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,aldric:'1,0',tile:withStance?'1,0':'2,0',
+   pending:withStance?{fromKey:'1,0',toKey:'2,0'}:null,used});
+  const paid=await read(peer);
+  expect(paid.health).toBeLessThan(start.health);
+  expect(paid.channel.cardUid).toBe(paid.used.at(-1).uid);
+  if(withStance){
+   await expect(departure).toBeVisible();
+   await reload(room);
+   await expect.poll(()=>read(owner)).toMatchObject(paid);
+   await departure.getByRole('button',{name:'Strike (1 Action)',exact:true}).click();
+  }
+  for(const page of [owner,peer])await expect.poll(()=>read(page)).toMatchObject({round:start.round,actions:withStance?0:1,
+   aldric:'1,0',tile:'2,0',pending:null,used:paid.used,channel:paid.channel});
+  const settled=await read(peer);
+  if(withStance)expect(settled.health).toBeLessThan(paid.health);
+  else expect(settled.health).toBe(paid.health);
+  await expect(departure).toHaveCount(0);
+  expect(dialogs).toHaveLength(3);
+  expect(dialogs.every(message=>!message.includes('Follow'))).toBe(true);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(settled);
+  await info.attach('shield-charge-origin-proof',{body:JSON.stringify({withStance,start,paid,settled,dialogs},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

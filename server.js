@@ -2021,8 +2021,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    const permit=enemyWorld1074.A.forcedMoveAllowed(beforeContext);if(ev.allowed!==!!permit.allowed)return {error:'The forced movement does not match this Enemy’s movement protection.'};
    enemyWorld1074.applyPlan(trial,q.enemy,permit);
    const hpBefore=Number(q.enemy.hp);
-   const move={type:'moveEnemy',targetUid:beforeContext.enemy.uid,fromKey:q.tileKey,toKey:ev.toKey,forced:true,
-    ...(shieldChargeUid?{shieldChargeCardUid:shieldChargeUid}:{})};
+   const move={type:'moveEnemy',targetUid:beforeContext.enemy.uid,fromKey:q.tileKey,toKey:ev.toKey,forced:true};
    const holdLine=permit.allowed&&enemyWorld1074.deferHoldLineDeparture(trial,q.enemy,move,{trapRolls:rolls});
    if(permit.allowed&&!holdLine){
     q.tile.enemies=q.tile.enemies.filter(e=>e!==q.enemy);(trial.tiles[ev.toKey].enemies??=[]).push(q.enemy);
@@ -8906,7 +8905,7 @@ wss.on('connection',ws=>{
       if(enemy&&automaticCountermeasure1061.recordForced(trial,enemy,{...entry,entryId:id,sourceHero:hero}))
        result.countermeasurePending=true;
      }
-     if(!result.error&&(rampageMove||drivingMove||(kaelBeyond||holdLineChoice)&&result.enemyEntries1074?.length)){
+     if(!result.error&&(rampageMove||drivingMove||kaelBeyond&&result.enemyEntries1074?.length)){
       const [move]=result.enemyEntries1074;
       const [x,y]=move.fromKey.split(',').map(Number),[tx,ty]=move.toKey.split(',').map(Number);
       const from={x,y},to={x:tx,y:ty};
