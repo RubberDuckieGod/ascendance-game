@@ -1398,6 +1398,61 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 Combustion a
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Combustion pays once at three connections and skips the follow-up when its primary survives`,async({browser},info)=>{
+ const hero='Malachar',primary='Surviving primary',alternate='Same-site alternate',distant='Fourth connection',closed='Closed connection';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:3},
+  cards:{Malachar:['H011-009']},tiles:{
+   '0,0':{edges:{W:true,E:true,S:{open:false}}},
+   '0,1':{edges:{N:{open:false}},revealed:true},
+   '3,0':{edges:{W:true,E:true}},
+   '4,0':{edges:{W:true},revealed:true},
+  },enemies:[
+   {id:'E001',key:'3,0',patch:{name:primary,hp:20,max:20,armor:1}},
+   {id:'E001',key:'3,0',patch:{name:alternate,hp:20,max:20,armor:1}},
+   {id:'E001',key:'4,0',patch:{name:distant,hp:20,max:20,armor:1}},
+   {id:'E001',key:'0,1',patch:{name:closed,hp:20,max:20,armor:1}},
+  ]},multi);
+ const [owner,peer]=room.pages,prompts=[];
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Malachar'),world=ascEnemyWorld1074;
+  return {actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   health:Object.fromEntries(world.all(g).map(({en})=>[en.name,en.hp])),
+   receipt:world.kindledFocusReceipt(g,'Malachar')?.cardUid??null};
+ });
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const message=dialog.message();prompts.push(message);
+  const line=message.split(/\r?\n|\\n/).find(row=>/^\d+\./.test(row)&&row.includes(primary));
+  return line?dialog.accept(line.match(/^\d+/)[0]):dialog.dismiss();
+ });
+ try{
+  const opening=await read(owner),[card]=opening.hand;
+  expect(opening).toEqual({actions:3,hand:[card],discard:[],receipt:null,
+   health:{[primary]:20,[alternate]:20,[distant]:20,[closed]:20}});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Combustion/}).click();
+  const result={actions:1,hand:[],discard:[card],receipt:card,health:{...opening.health,[primary]:13}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(result);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain(alternate);
+  expect(prompts[0]).not.toContain(distant);
+  expect(prompts[0]).not.toContain(closed);
+  const commands=await owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'));
+  if(peer){
+   expect(commands).toHaveLength(1);
+   const hits=commands[0].message.data.enemyEvents1074;
+   expect(hits).toHaveLength(1);
+   expect(hits[0]).toMatchObject({incoming:6,afterDamage:7,attack:{equipmentCard1061:'H011-009'}});
+   const game=await canonical(peer);
+   expect(game.tiles['3,0'].enemies.map(en=>[en.name,en.hp])).toEqual([[primary,13],[alternate,20]]);
+  }
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(result);
+  await info.attach('combustion-surviving-primary-native',{body:JSON.stringify({opening,prompts,commands,result:await read(owner)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno keeps one Kindled Focus across an immune hit and a defeat`,async({browser},info)=>{
  const hero='Malachar',immune='Inferno-resistant Whelp',lethal='Inferno’s first Raider',adjacent='Connected Raider',distant='Distant Raider';
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},
