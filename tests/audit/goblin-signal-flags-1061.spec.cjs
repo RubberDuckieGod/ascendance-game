@@ -2771,6 +2771,7 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
    await page.routeWebSocket(/\/ws(?:\?|$)/,route=>{
     if(disconnected)return route.close();
     upstream=route.connectToServer();
+    route.onMessage(message=>{if(!disconnected)upstream.send(message)});
    });
    await open(page,server.url,errors,dialog=>{
     if(dialog.type()==='confirm'&&dialog.message().startsWith('Forgotten Remains'))return Promise.resolve();
@@ -2790,12 +2791,14 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
    await page.locator('#explore').click();await page.waitForFunction(()=>pLoc?.id==='L005');
    const firstOffer=page.waitForEvent('dialog');
    const placement=page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click().catch(()=>null);
-   expect((await firstOffer).message()).toContain('Forgotten Remains: immediately Search Ancient Ruins');
+   const originalDialog=await firstOffer;
+   expect(originalDialog.message()).toContain('Forgotten Remains: immediately Search Ancient Ruins');
    expect(saved().roomAuthority3300).toMatchObject({turnHero:'Garruk',actions:{Garruk:0}});
    expect(saved().tiles['1,0'].revealResolved).toBe(false);
    expect(upstream).toBeDefined();
    disconnected=true;
-   await upstream.close({code:1000,reason:'Disconnect before the Ancient Ruins choice'});
+   // Discard anything the disconnected client emits when Chromium releases its old modal.
+   await originalDialog.dismiss();
    await page.close();await placement;
    expect(saved().tiles['1,0'].revealResolved).toBe(false);
    expect(saved().roomAuthority3300.turnHero).toBe('Garruk');
