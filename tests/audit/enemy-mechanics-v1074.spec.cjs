@@ -10283,7 +10283,7 @@ for(const multi of [false,true])for(const use of [true,false])test(
  const hero='Seraphine',room=await setup(browser,{quest:'Q004',party:[hero,'Aldric'],cards:{[hero]:['H006-018','H006-018']},
   tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest']}},encounterCard:'EN012',encounterFixedSeverity:5},multi);
  const [owner]=room.pages,dialogs=[];
- const answer=dialog=>{dialogs.push(dialog.message());return dialog.accept(use?'1':'2')};
+ const answer=dialog=>{dialogs.push(dialog.message());return dialog.dismiss()};
  owner.removeAllListeners('dialog');owner.on('dialog',answer);
  const read=page=>page.evaluate(()=>({actions:heroActionCount('Seraphine'),rooted:partyHeroes().filter(hero=>heroHasCondition(hero,'Rooted')),
   hand:g.seraphineHand.filter(card=>card.id==='H006-018').map(card=>card.uid),discard:g.seraphineDiscard.map(card=>card.uid),
@@ -10296,10 +10296,12 @@ for(const multi of [false,true])for(const use of [true,false])test(
   await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Seraphine'}));
   await owner.waitForFunction(()=>pEnc?.card?.id==='EN012'&&pEnc.severity===5);
   await owner.locator('#resolveEnc').click();
+  const picker=owner.getByRole('dialog',{name:'Spider Webs',exact:true});
+  await picker.getByRole('button',{name:use?'Play Stand Firm (0 Actions)':'Decline Stand Firm',exact:true}).click();
   const settled={...before,rooted:use?[]:[hero],hand:use?before.hand.slice(1):before.hand,discard:use?before.hand.slice(0,1):[],
    enemies:['E022','E022'],encounters:['EN012'],webSources:use?0:1};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
-  expect(dialogs).toEqual([expect.stringMatching(/Spider Webs would Root Seraphine/)]);
+  expect(dialogs).toEqual([]);
   await reload(room);await expect.poll(()=>read(owner)).toEqual(settled);
   await info.attach('spider-webs-stand-firm-and-unchanged-combat',{contentType:'application/json',body:JSON.stringify({before,settled,dialogs})});
  }finally{owner.off('dialog',answer);await room.close()}
