@@ -100,9 +100,14 @@ function install(){
     applyEncounterAck(ack);
     result=ack.result;
    }else{
-    const old=g.goldLedger1067||window.ascHotfix1067.ledger(g);window.ascHotfix1067.ledger(preview.game,old,{source:'Encounter reward / cost',hero:h,cardId:p.card.id,detail:p.card.name});
+    const old=g.goldLedger1067||window.ascHotfix1067.ledger(g);
+    const costSource=localSearchGold?.searchId==='SD065'&&preview.result.tollPaid?'Encounter payment':'Encounter reward / cost';
+    window.ascHotfix1067.ledger(preview.game,old,{source:costSource,hero:h,cardId:p.card.id,detail:p.card.name});
     Object.assign(g,preview.game);result=preview.result;
-    if(localSearchGold||result.standaloneWagon)recordSearchGold(searchGold.bind(g,p,result.spawned,{standaloneWagon:result.standaloneWagon}).award,g.goldLedger1067);
+    if(localSearchGold||result.standaloneWagon){
+     const linked=searchGold.bind(g,p,result.spawned,{standaloneWagon:result.standaloneWagon,tollPaid:result.tollPaid});
+     recordSearchGold(linked.award,g.goldLedger1067);
+    }
     if(p.firstVisitTileKey)window.ascFirstVisit1061?.finish?.(g,p.firstVisitTileKey);
    }
    if(pEnc===pending||pEnc?.card?.id===p.card.id)pEnc=null;

@@ -638,22 +638,32 @@ test('EQ133 and EQ143 publish independent paid Attack receipts from real starter
  }
 });
 
-test('EQ143 Flashing Blades pays once and adds Tempo to both targets of the same Attack',async()=>{
- const hero='Lucien',card={id:'H015-004',uid:'physical-tempo-flashing-blades',name:'Flashing Blades',category:'Attack',
-  cost:2,speed:'Action',traits:'Martial; Finesse',range:'Your Location'};
- const {a,b,canonical,restored,move,attack,file}=await starterAttackRoom('TEMPO-GROUP',(g,enemy)=>{
-  g.heroRuntimeStates[hero].hand=[card];
+for(const [hero,cardId,title,trait] of [
+ ['Lucien','H015-004','Flashing Blades','Finesse'],
+ ['Garruk','H012-004','Sweeping Cleave','Heavy'],
+])test(`EQ143 ${title} pays once and adds Tempo to both targets of the same Attack`,async()=>{
+ const card={id:cardId,uid:'physical-tempo-'+cardId,name:title,category:'Attack',
+  cost:2,speed:'Action',traits:'Martial; '+trait,range:'Your Location'};
+ const wrongSource={...card,id:hero==='Garruk'?'H015-004':'H012-004',uid:'other-hero-tempo-card'};
+ const hand=[card,wrongSource];
+ const {a,b,canonical,restored,move,attack,file}=await starterAttackRoom('TEMPO-'+hero.toUpperCase(),(g,enemy)=>{
+  g.heroRuntimeStates[hero].hand=hand;
+  if(hero==='Garruk')g.equipped[hero].Accessory.push('EQ143');
   g.heroRuntimeStates[hero].actions=4;
   g.roomAuthority3300.actions[hero]=4;
   g.tiles['0,0'].enemies=[];
-  g.tiles['1,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'tempo-second-target'}];
+  g.tiles['1,0'].enemies=[enemy,...['tempo-second-target','tempo-spare-target'].map(enemyUid1074=>({...copy(enemy),enemyUid1074}))];
   g.tiles['2,0'].enemies=[{...copy(enemy),enemyUid1074:'tempo-distant-target'}];
+ },hero);
+ const pay=(client,delta,uid=card.uid)=>client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta,reason:'duelist-tempo-card:'+uid,combatPending33621:true,
  });
+ assert.equal((await pay(a,-2)).type,'TURN_COMMAND_REJECTED');
  await move('0,0','1,0');
  const opening=await canonical();
- assert.deepEqual(opening.equipped[hero].Accessory,['EQ143']);
- assert.deepEqual(opening.heroRuntimeStates[hero].hand,[card]);
- const targets=opening.tiles['1,0'].enemies,remote=opening.tiles['2,0'].enemies[0];
+ assert.ok(opening.equipped[hero].Accessory.includes('EQ143'));
+ assert.deepEqual(opening.heroRuntimeStates[hero].hand,hand);
+ const [first,second,spare]=opening.tiles['1,0'].enemies,targets=[first,second],remote=opening.tiles['2,0'].enemies[0];
  const cast={cardUid:card.uid};
  const events=(targets,cardUid=card.uid)=>targets.map((enemy,index)=>({
   enemyId:enemy.roomEnemyId3301,beforeState:enemy.enemyState1074,incoming:5,afterDamage:6,
@@ -667,21 +677,27 @@ test('EQ143 Flashing Blades pays once and adds Tempo to both targets of the same
  });
  assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
  assert.equal((await settle(b)).type,'COMBAT_COMMAND_REJECTED');
- const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'duelist-tempo-card:'+card.uid,combatPending33621:true});
+ assert.equal((await pay(a,-1)).type,'TURN_COMMAND_REJECTED');
+ assert.equal((await pay(a,-2,wrongSource.uid)).type,'TURN_COMMAND_REJECTED');
+ assert.equal((await pay(b,-2)).type,'TURN_COMMAND_REJECTED');
+ const paid=await pay(a,-2);
  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
  assert.equal((await settle(a,events(targets,'wrong-physical-copy'))).type,'COMBAT_COMMAND_REJECTED');
  assert.equal((await settle(a,events([targets[0],targets[0]]))).type,'COMBAT_COMMAND_REJECTED');
  assert.equal((await settle(a,events([targets[0],remote]))).type,'COMBAT_COMMAND_REJECTED');
- assert.equal((await settle(a,events([...targets,remote]))).type,'COMBAT_COMMAND_REJECTED');
- const id='tempo-flashing-settlement';
+ assert.equal((await settle(a,events([...targets,spare]))).type,'COMBAT_COMMAND_REJECTED');
+ const split=events(targets);
+ delete split[1].attack.duelistTempoAttack1061;
+ assert.equal((await settle(a,split)).type,'COMBAT_COMMAND_REJECTED');
+ const id='tempo-grouped-settlement';
  fs.mkdirSync(file+'.tmp');
  try{
   const failed=await settle(a,events(targets),{id});
   assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
-  assert.match(failed.data.reason,/Flashing Blades could not be saved/);
+  assert.ok(failed.data.reason.includes(title+' could not be saved'),failed.data.reason);
   const unchanged=await canonical();
-  assert.deepEqual(unchanged.tiles['1,0'].enemies.map(enemy=>enemy.hp),[35,35]);
-  assert.deepEqual(unchanged.heroRuntimeStates[hero].hand,[card]);
+  assert.deepEqual(unchanged.tiles['1,0'].enemies.map(enemy=>enemy.hp),[35,35,35]);
+  assert.deepEqual(unchanged.heroRuntimeStates[hero].hand,hand);
   assert.equal(starterUsed(unchanged,hero,'EQ143'),undefined);
  }finally{fs.rmdirSync(file+'.tmp')}
  const resolved=await settle(a,events(targets),{id});
@@ -689,15 +705,16 @@ test('EQ143 Flashing Blades pays once and adds Tempo to both targets of the same
  assert.equal((await settle(a,events(targets),{id})).type,'COMBAT_COMMAND_ACK');
  assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
  const after=await canonical();
- assert.deepEqual(after.tiles['1,0'].enemies.map(enemy=>enemy.hp),[29,29]);
- assert.deepEqual(after.heroRuntimeStates[hero].hand,[]);
+ assert.deepEqual(after.tiles['1,0'].enemies.map(enemy=>enemy.hp),[29,29,35]);
+ assert.deepEqual(after.heroRuntimeStates[hero].hand,[wrongSource]);
  assert.deepEqual(after.heroRuntimeStates[hero].discard,[card]);
  assert.equal(after.heroRuntimeStates[hero].actions,1);
  const receipt={round:1,eventId:'flashing-tempo-0'};
+ assert.equal(after.tiles['2,0'].enemies[0].hp,35);
  assert.deepEqual(starterUsed(after,hero,'EQ143'),receipt);
  await attack('1,0',5);
  const rejoined=await restored();
- assert.deepEqual(rejoined.tiles['1,0'].enemies.map(enemy=>enemy.hp),[24,29]);
+ assert.deepEqual(rejoined.tiles['1,0'].enemies.map(enemy=>enemy.hp),[24,29,35]);
  assert.equal(rejoined.heroRuntimeStates[hero].actions,0);
  assert.deepEqual(rejoined.heroRuntimeStates[hero].discard,[card]);
  assert.deepEqual(starterUsed(rejoined,hero,'EQ143'),receipt);
@@ -2200,6 +2217,73 @@ test('Storm of Blades shares the same Divine Resolve receipt across separate com
  assert.equal(after.heroRuntimeStates.Lucien.x,1);
 });
 
+test('EQ058 Storm of Blades commits one Force shot and allows an authenticated Sword change',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),Storm=require('../public/lucien-storm-blades-1061.js');
+ const hero='Lucien',instanceId='storm-real-ballista',copyKey='EQ058:copy:'+instanceId,barrier={name:'Barrier',remaining:2};
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:30,max:30,armor:18,conditions:[barrier]},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=11900;g.levels[hero]=15;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ058',Accessory:[]};
+  g.inventory[hero]=[{key:'equipment:EQ003',kind:'equipment',id:'EQ003',qty:1}];
+  g.equippedInstances1061={[hero]:{Weapon:{key:'equipment:EQ058',kind:'equipment',id:'EQ058',qty:1,instanceId,
+   attachment:{id:'CR183'}}}};
+  const enemy=C.get('E001');
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyId:'E001',enemyUid1074:'storm-ballista-second',hp:20,max:20,conditions:[]});
+ }});
+ const read=async(client=a)=>(await client.canonical()).data.game;
+ const before=await read(),[firstId,secondId]=before.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const weapon={id:'EQ058',instanceId},op='LUCIEN_STORM_1061';
+ const request={id:'STORM-BALLISTA-FIRST',choice:'strike',targetId:firstId,weapon};
+ assert.equal((await b.rpc('MECHANICS_COMMAND',op,request)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await a.rpc('MECHANICS_COMMAND',op,{...request,id:'STORM-BALLISTA-FAKE-COPY',weapon:{...weapon,instanceId:'different'}})).data.reason,/Weapon changed/);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('MECHANICS_COMMAND',op,request)).data.reason,/Storm of Blades could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=await read(b);
+ assert.equal(Storm.used(rolledBack),false);
+ assert.equal(A.arcaneBallistaExhausted(rolledBack,hero),false);
+ assert.equal(W.find(rolledBack,firstId).en.hp,30);
+ const shot=await a.rpc('MECHANICS_COMMAND',op,request);
+ assert.equal(shot.type,'MECHANICS_COMMAND_ACK',shot.data.reason);
+ assert.equal(shot.data.result.attack.damageType,'Force');
+ assert.equal(shot.data.result.attack.arcaneBallistaCopy,copyKey);
+ assert.ok(shot.data.result.attack.damage>2);
+ const fired=await read(b);
+ assert.deepEqual(fired[A.arcaneBallistaField],{[copyKey]:true});
+ assert.deepEqual(W.find(fired,firstId).en.conditions,[barrier]);
+ assert.equal(W.find(fired,firstId).en.hp,30-shot.data.result.attack.damage);
+ assert.equal(W.find(fired,secondId).en.hp,20);
+ assert.deepEqual(Storm.options(fired,hero,{turnHero:hero}).targets,[]);
+ assert.match((await a.rpc('MECHANICS_COMMAND',op,{...request,id:'STORM-BALLISTA-REPEAT',targetId:secondId})).data.reason,/Exhausted/);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',op,request)).data.duplicate,true);
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game[A.arcaneBallistaField],{[copyKey]:true});
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=await read(resumed);
+ assert.equal(Storm.pending(joined).attacks.length,1);
+ assert.equal(A.arcaneBallistaExhausted(joined,hero),true);
+ assert.deepEqual(Storm.options(joined,hero,{turnHero:hero}).targets,[]);
+ await resources(resumed,snapshot=>{
+  snapshot.inventory[hero]=[snapshot.equippedInstances1061[hero].Weapon];
+  snapshot.equipped[hero].Weapon='EQ003';
+  delete snapshot.equippedInstances1061;
+ });
+ const reequipped=await read(resumed);
+ assert.equal(reequipped.inventory[hero][0].instanceId,instanceId);
+ assert.deepEqual(Storm.options(reequipped,hero,{turnHero:hero}).targets.map(enemy=>enemy.id),[secondId]);
+ const sword=await resumed.rpc('MECHANICS_COMMAND',op,{choice:'strike',targetId:secondId,weapon:{id:'EQ003',instanceId:null}});
+ assert.equal(sword.type,'MECHANICS_COMMAND_ACK',sword.data.reason);
+ assert.equal(sword.data.result.attack.weaponId,'EQ003');
+ const finished=await read(b);
+ assert.deepEqual(Storm.receipt(finished).attacks.map(hit=>hit.weaponId),['EQ058','EQ003']);
+ assert.equal(Storm.pending(finished),null);
+ assert.equal(finished[A.arcaneBallistaField][copyKey],true);
+ assert.equal(finished.heroRuntimeStates[hero].actions,before.heroRuntimeStates[hero].actions);
+});
+
 test('EQ111 Brace survives authentic Enemy entry, Round changes, rejoin, and one paid Attack',async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js');
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:20,max:20},setup(g,en){
@@ -2859,6 +2943,109 @@ test('EQ121 Kindled Focus commits only the first damaging Fire Hero card through
  assert.equal((await owner.rpc('COMBAT_COMMAND','',{id:'EMBER-WAND-SECOND-FIRE-BOLT',changes:spent.changes,enemyEvents1074:[spent.event]})).type,'COMBAT_COMMAND_ACK');
  assert.deepEqual(health((await b.canonical()).data.game),[13,20]);
  assert.equal(W.kindledFocusReceipt((await b.canonical()).data.game,'Malachar').cardUid,owned.uid);
+});
+
+test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal hit across connected Locations',async t=>{
+ const hero='Malachar',header='const EXTRA_CARDS=';
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const source=index.split('\n').find(line=>line.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(source.slice(header.length,-1))[hero];
+ const inferno={...printed.find(card=>card.id==='H011-006'),uid:'paid-inferno-copy'};
+ const bolt={...printed.find(card=>card.id==='H011-001'),uid:'later-fire-bolt-copy'};
+ const immune='Fire-immune Magma Whelp',lethal='First eligible Goblin',neighbor='Connected Goblin',distant='Distant Goblin';
+ const enemy=(id,name,hp)=>({...copy(C.get(id)),enemyId:id,enemyUid1074:name,name,hp,max:hp,conditions:[],enemyState1074:{}});
+ const {a,b,canonical,restored,file}=await starterAttackRoom('EMBER-WAND-INFERNO',g=>{
+  const unit=S.body(g,hero);
+  unit.hand=[inferno,bolt];unit.actions=5;g.roomAuthority3300.actions[hero]=5;
+  assert.equal(g.equipped[hero].Weapon,'EQ121');
+  g.equipped[hero]={Weapon:'EQ121',Accessory:[]};
+  g.tiles['0,0'].enemies=[enemy('E061',immune,9),enemy('E001',lethal,6)];
+  g.tiles['1,0'].enemies=[enemy('E001',neighbor,20)];
+  g.tiles['2,0'].enemies=[enemy('E001',distant,20)];
+ },hero);
+ const health=game=>Object.fromEntries(W.all(game).map(({en})=>[en.name,en.hp]));
+ const pay=async card=>{
+  const result=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment'});
+  assert.equal(result.type,'TURN_COMMAND_ACK',result.data.reason);
+ };
+ const discard=async card=>{
+  const at=a.send('REQUEST_RESOURCE_STATE',{});
+  const snapshot=(await a.wait(at,message=>message.type==='RESOURCE_STATE')).data;
+  const resources=copy(snapshot.resources),zones=resources.cards[hero];
+  const index=zones.hand.findIndex(row=>row.uid===card.uid);
+  assert.notEqual(index,-1);
+  zones.discard.push(zones.hand.splice(index,1)[0]);
+  const ack=await a.rpc('RESOURCE_COMMAND','',{baseSeq:snapshot.seq,resources});
+  assert.equal(ack.type,'RESOURCE_COMMAND_ACK',ack.data.reason);
+ };
+ const opening=await canonical(),local=copy(opening),attacks=[];
+ const infernoRuntime=index.slice(index.indexOf('// ===== 3.29.1 COMPLETE H011-H016 HERO DECK MECHANICS ====='));
+ const take=(start,end)=>infernoRuntime.slice(infernoRuntime.indexOf(start),infernoRuntime.indexOf(end));
+ const dispatch=[take(' function st(h)',' function S()'),take(' function locationsWithin',' function chooseLocation'),
+  take(' function bonusState',' function discardOne('),take(' function resolveAction',' // Persistent attack bonuses')];
+ const play=require('node:vm').runInNewContext(dispatch.join('\n')+'\nplayExtraCard(inferno)',{
+  g:local,inferno,playExtraCard:()=>false,controlledHero:()=>hero,mine:card=>card.id===inferno.id,
+  runtimeHeroState:actor=>S.body(local,actor),heroPos:actor=>S.position(local,actor),
+  graphDistance:(x,y,tx,ty)=>W.B.distance(W.context(local,null),`${x},${y}`,`${tx},${ty}`),
+  livingEnemies:tile=>tile.enemies.filter(en=>en.hp>0),busy:()=>false,heroDefeated:()=>false,
+  extraCardActionCost32611:(_actor,card)=>card.cost,heroDisplayName:actor=>actor,
+  confirm:()=>false,log(){},render(){},mpScheduleState(){},
+  discardExtraCard(actor,card){const unit=S.body(local,actor);unit.discard.push(unit.hand.splice(unit.hand.findIndex(row=>row.uid===card.uid),1)[0]);},
+  runtimeHeroAttackEnemy(actor,card,target,bonus,ignore){
+   assert.equal(bonus,2);assert.equal(ignore,0);
+   const en=target.en,before=en.hp,incoming=2+2+bonus-en.armor;
+   const attack={attackerId:actor,attackerKind:'hero',isAttack:true,ranged:target.dist>0,melee:target.dist===0,
+    eventId:'inferno-hit-'+(++eventSerial),damageType:'Fire',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,
+    kindledFocus1061:{cardUid:card.uid,castId:'the-inferno-cast'}};
+   const beforeState=copy(en.enemyState1074||{}),result=W.damageEnemy(local,en,incoming,attack);
+   const enemyId=en.roomEnemyId3301,event={enemyId,incoming,attack,beforeState,afterDamage:result.damage};
+   const changes=result.damage?[{enemyId,hpDelta:en.hp-before,...(en.hp<=0?{remove:true}:{})}]:[];
+   attacks.push({target:en.name,event,changes,used:W.kindledFocusReceipt(local,hero)?.cardUid});
+   return en.hp<=0;
+  },
+ });
+ assert.equal(play,true);
+ assert.equal(S.body(local,hero).actions,2);
+ assert.deepEqual(S.body(local,hero).discard.map(card=>card.uid),[inferno.uid]);
+ assert.deepEqual(attacks.map(({target,event})=>[target,event.incoming,event.afterDamage]),
+  [[immune,6,0],[lethal,5,6],[neighbor,5,6]]);
+ assert.deepEqual(attacks.map(({used})=>used),[undefined,inferno.uid,inferno.uid]);
+ await pay(inferno);
+ const resolve=()=>a.rpc('COMBAT_COMMAND','',{id:'EMBER-WAND-INFERNO-COMMIT',
+  changes:attacks.flatMap(packet=>packet.changes),enemyEvents1074:attacks.map(packet=>packet.event)});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await resolve()).data.reason,/Kindled Focus could not be saved/);
+  const failed=await canonical();
+  assert.deepEqual(health(failed),{[immune]:9,[lethal]:6,[neighbor]:20,[distant]:20});
+  assert.equal(W.kindledFocusReady(failed,hero),true);
+  assert.equal(S.body(failed,hero).actions,2);
+  assert.deepEqual(S.body(failed,hero).hand.map(card=>card.uid),[inferno.uid,bolt.uid]);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const settled=await resolve();
+ assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+ assert.equal((await resolve()).data.duplicate,true);
+ await discard(inferno);
+ const saved=await canonical(b),receipt=W.kindledFocusReceipt(saved,hero);
+ assert.deepEqual(receipt,{cardUid:inferno.uid,castId:'EMBER-WAND-INFERNO-COMMIT:the-inferno-cast',round:1});
+ assert.deepEqual(health(saved),{[immune]:9,[neighbor]:14,[distant]:20});
+ assert.equal(S.body(saved,hero).actions,2);
+ assert.deepEqual(S.body(saved,hero).discard.map(card=>card.uid),[inferno.uid]);
+ await pay(bolt);
+ const beforeBolt=await canonical();
+ const target=beforeBolt.tiles['1,0'].enemies[0];
+ const later=damagePacket(beforeBolt,5,{attackerId:hero,attackerKind:'hero',ranged:true,melee:false,
+  damageType:'Fire',equipmentCard1061:bolt.id,equipmentCardUid1061:bolt.uid},target.roomEnemyId3301);
+ const next=await a.rpc('COMBAT_COMMAND','',{id:'EMBER-WAND-INFERNO-LATER-BOLT',changes:later.changes,enemyEvents1074:[later.event]});
+ assert.equal(next.type,'COMBAT_COMMAND_ACK',next.data.reason);
+ await discard(bolt);
+ for(const game of [await canonical(b),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(health(game),{[immune]:9,[neighbor]:9,[distant]:20});
+  assert.equal(S.body(game,hero).actions,1);
+  assert.deepEqual(S.body(game,hero).discard.map(card=>card.uid),[inferno.uid,bolt.uid]);
+  assert.deepEqual(W.kindledFocusReceipt(game,hero),receipt);
+ }
+ t.diagnostic('Inferno resolved Fire immunity, the first eligible defeat, and a distinct connected target under one cast receipt. A later paid Fire Bolt dealt ordinary damage.');
 });
 
 for(const mode of ['ordinary','arcane','parallel'])test(`EQ116 Channel settles the first Hero card Attack in its ${mode} case`,async()=>{

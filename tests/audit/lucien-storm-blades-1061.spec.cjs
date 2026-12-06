@@ -32,7 +32,7 @@ async function join(page,room,hero){
  await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-function setup({local,maul=false}){
+function setup({local,maul=false,ballista=false}){
  init('Q003',['Lucien','Aldric']);lobbyClose();
  if(local)lobbySetMultiplayerControls('local','LOCAL-STORM-BLADES','Lucien');
  Object.assign(g.campaign,{instanceId32537:'native-storm-of-blades',downtime:false});
@@ -54,7 +54,9 @@ function setup({local,maul=false}){
  }
  g.pool=g.pool.filter(tile=>!fixtures.some(row=>row[1]===tile.id));
  Object.assign(runtimeHeroState('Lucien'),{x:0,y:0,actions:3,conditions:[]});
- const weapon=maul?'EQ023':'EQ004',deck=g.equipmentDecks[maul?'Rare':'Uncommon'],index=deck.indexOf(weapon);
+ const alternate=ballista?g.equipped.Lucien.Weapon:null;
+ const weapon=ballista?'EQ058':maul?'EQ023':'EQ004',deck=g.equipmentDecks[ballista?'Epic':maul?'Rare':'Uncommon'];
+ const index=deck.indexOf(weapon);
  if(index<0)throw Error('The fixture needs the stocked physical Weapon.');
  deck.splice(index,1);
  if(maul){
@@ -80,7 +82,12 @@ function setup({local,maul=false}){
  const mount=ascDowntimeRules33622.craft(g,'Lucien','CR183',{targetReference:target?.reference});
  if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Lucien',weapon)!==1)throw Error(mount.error||'The Weapon was not etched.');
  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;origin.enemies=originEnemies;
- if(maul){
+ if(ballista){
+  const first=g.tiles['0,0'].enemies[0],second=g.tiles['1,0'].enemies.shift();
+  Object.assign(first,{hp:40,armor:18,conditions:[{name:'Barrier',remaining:2}]});
+  second.hp=30;
+  g.tiles['0,0'].enemies.push(second);
+ }else if(maul){
   g.tiles['0,0'].enemies[0].hp=50;g.tiles['1,0'].enemies[0].hp=50;
   g.tiles['1,0'].enemies.push(g.tiles['2,0'].enemies.shift());
  }else{
@@ -90,17 +97,19 @@ function setup({local,maul=false}){
  }
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
- return {state,base,instance:g.equippedInstances1061.Lucien.Weapon.instanceId};
+ return {state,base,instance:g.equippedInstances1061.Lucien.Weapon.instanceId,alternate};
 }
 function state(){
  const body=runtimeHeroState('Lucien');
  const maul=ascMaulOfTheMountain1061.pending(g,'Lucien');
  return {storm:g.lucienStorm1061,kills:Number(g.heroKills3259?.Lucien||0),actions:body.actions,position:[body.x,body.y],weapon:g.equipped.Lucien.Weapon,
-  instance:g.equippedInstances1061.Lucien.Weapon.instanceId,moveActions:ascStatusRules33627.moveActionsUsed(g,'Lucien'),
+  instance:g.equippedInstances1061?.Lucien?.Weapon?.instanceId??null,moveActions:ascStatusRules33627.moveActionsUsed(g,'Lucien'),
   tempo:Number(g.heroAbilityRuntime3362?.counters?.['Lucien::Tempo']||0),
   hp:Object.fromEntries(Object.entries(g.tiles).map(([key,tile])=>[key,tile.enemies.find(enemy=>enemy.workbookId==='E001')?.hp||0])),
   foes:Object.fromEntries(Object.entries(g.tiles).flatMap(([tileKey,tile])=>tile.enemies.map(enemy=>[enemy.name,{tileKey,hp:enemy.hp}]))),
   maul,maulTargets:maul.map(offer=>{const row=ascEnemyWorld1074.find(g,offer.target);return row?.en.roomEnemyId3301||row?.uid;}),
+  barrier:g.tiles['0,0'].enemies.find(enemy=>enemy.name==='First Raider')?.conditions.find(condition=>ascStatusRules33627.name(condition)==='Barrier')??null,
+  ballista:g.arcaneBallistaExhausted1061??null,carriedBallista:g.inventory.Lucien.find(item=>item.id==='EQ058')?.instanceId??null,
   ember:g.dragonfireEmber1061?.Lucien||null};
 }
 async function choose(page,button,name,absent=[]){
@@ -244,5 +253,58 @@ for(const online of [false,true])test(`An etched Maul Push opens Lucien’s next
   const finished=await lucien.evaluate(state);
   expect(finished).toMatchObject({actions:before.actions,foes:terminal.foes,ember:waiting.ember,maul:[]});
   if(peer)await expect.poll(()=>peer.evaluate(state)).toEqual(finished);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const online of [false,true])test(`EQ058 ${online?'Room':'Solo'} native Storm of Blades fires once and continues with a legally equipped Sword`,async({browser},info)=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [lucien,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await visit(lucien);
+  const {state:seed,base,instance,alternate}=await lucien.evaluate(setup,{local:!online,ballista:true});
+  const room='BALLISTASTORM'+Date.now(),copy='EQ058:copy:'+instance,barrier={name:'Barrier',remaining:2};
+  if(peer){
+   await visit(peer);
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:seed}));
+   await join(lucien,room,'Lucien');await join(peer,room,'Aldric');
+   await lucien.evaluate(()=>ascRoomTurn33618.claim());
+   await lucien.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lucien');
+  }
+  const button=lucien.locator('#heroAbilities3360 button[data-lv3360="15"]'),before=await lucien.evaluate(state);
+  expect(before).toMatchObject({weapon:'EQ058',instance,ballista:null,barrier,position:[0,0]});
+  await choose(lucien,button,'First Raider',['Closed Route Raider','Third Raider']);
+  await expect.poll(async()=>(await lucien.evaluate(state)).storm?.attacks.length).toBe(1);
+  const fired=await lucien.evaluate(state);
+  expect(fired).toMatchObject({actions:before.actions,position:[0,0],barrier,ballista:{[copy]:true},
+   foes:{'First Raider':{hp:40-base-1},'Second Raider':{hp:30}},storm:{finished:false,attacks:[
+    {weaponId:'EQ058',weaponInstanceId:instance,damageType:'Force',damage:base+1,arcaneBallistaCopy:copy}]}});
+  if(peer){
+   await expect.poll(()=>peer.evaluate(state)).toEqual(fired);
+   await visit(lucien);await join(lucien,room,'Lucien');
+  }else await lucien.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>lucien.evaluate(state)).toEqual(fired);
+  const waiting=lucien.waitForEvent('dialog'),click=button.click(),prompt=await waiting;
+  try{
+   expect(prompt.message()).toContain('0. Finish Storm of Blades');
+   expect(prompt.message()).not.toContain('Second Raider');
+  }finally{await prompt.dismiss();}
+  await click;
+  expect(await lucien.evaluate(state)).toEqual(fired);
+  await lucien.locator('#inventoryBtn').click();
+  const inventory=lucien.locator('#inventoryOverlay');
+  await inventory.locator('#inventoryList .invCard').filter({hasText:alternate}).getByRole('button',{name:'Equip',exact:true}).click();
+  await inventory.getByRole('button',{name:'Close',exact:true}).click();
+  await expect.poll(()=>lucien.evaluate(state)).toMatchObject({weapon:alternate,carriedBallista:instance,ballista:{[copy]:true}});
+  if(peer)await expect.poll(()=>peer.evaluate(state)).toMatchObject({weapon:alternate,carriedBallista:instance});
+  await choose(lucien,button,'Second Raider',['First Raider','Third Raider']);
+  await expect.poll(async()=>(await lucien.evaluate(state)).storm?.attacks.length).toBe(2);
+  const completed=await lucien.evaluate(state);
+  expect(completed).toMatchObject({actions:before.actions,position:[0,0],weapon:alternate,carriedBallista:instance,
+   ballista:{[copy]:true},barrier,storm:{finished:true,attacks:[{weaponId:'EQ058'},{weaponId:alternate}]}});
+  expect(completed.foes['Second Raider'].hp).toBeLessThan(30);
+  expect(completed.foes['First Raider']).toEqual(fired.foes['First Raider']);
+  await expect(button).toBeDisabled();
+  if(peer)await expect.poll(()=>peer.evaluate(state)).toEqual(completed);
+  await info.attach('storm-of-blades-ballista-and-sword',{body:JSON.stringify({before,fired,completed},null,2),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

@@ -327,6 +327,7 @@ const suppressedTravelSearches=[
   control:{quest:'Q003',event:'WE001',encounter:'EN002',modifier:0,ambush:{modifier:0,bearer:'Lyra'}}},
  {id:'SD063',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:1}},
  {id:'SD064',encounter:'EN012',linkedEffects:true,control:{quest:'Q003',event:'WE001',encounter:'EN012',modifier:0,fixed:1,gold:10}},
+ {id:'SD065',encounter:'EN003',linkedEffects:true},
  {id:'SD066',site:lookoutSearchSite,control:{quest:'Q004',event:'WE002',encounter:'EN030',modifier:-1,fixed:1}},
  {id:'SD067',site:caveSearchSite,control:{quest:'Q009',event:'WE003',encounter:'EN012',modifier:0}},
  {id:'SD068',encounter:'EN004',linkedEffects:true,
@@ -469,6 +470,7 @@ for(const id of ['SD062','SD068','SD072'])test(`${id} WE004 skips its card at th
 
 const earlierTravelSearches=[...suppressedTravelSearches.filter(row=>row.control),
  {id:'SD064',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0,fixed:1,gold:0}},
+ {id:'SD065',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0,fixed:1,gold:0}},
  {id:'SD068',control:{quest:'Q009',event:'WE003',site:caveSearchSite,encounter:'EN012',modifier:0,fixed:1,guarded:true}},
  {id:'SD068',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0,fixed:1,guarded:false}},
  {id:'SD062',control:{quest:'Q003',event:'WE001',encounter:'EN002',modifier:0,ambush:{modifier:1}}},
@@ -548,11 +550,129 @@ for(const expected of earlierTravelSearches)test(
    const roster=pending.severity<=4?['E004','E004']:pending.severity<=6?['E004','E004','E001']:['E011','E004','E004'];
    assert.deepEqual(enemies,roster);
   }
+  if(expected.id==='SD065')assert.equal(read().searchTravelGold1061,undefined);
   t.diagnostic(JSON.stringify({quest,event,site:game.tiles['0,0'].id,encounter,baseRoll:pending.baseRoll,fixed,
    modifier,severity:pending.severity,actionPayment:[3,2],searchCount:1,goldBeforeResolve:game.gold,
    goldAfterResolve:gold===undefined?undefined:read().gold,heroCardsBeforeResolve:heroCards?[game.heroHand[0].uid,game.lyraHand[0].uid]:undefined,
    ambush,enemiesAfterRejoin:enemies,guardBeforeSetup:guarded}));
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+const goblinCampfireCases=[
+ {id:'EN003',label:'after the Scout Patrol choice',quest:'Q003',event:'WE001',site:regionalEncounterSites.FOREST,followUp:'EN028'},
+ {id:'EN015',label:'after paying the Goblin toll',quest:'Q007',event:'WE003',site:caravanSearchSite},
+ {id:'EN027',label:'does not pay for the separate mandatory Goblin child',quest:'Q007',event:'WE003',site:caravanSearchSite,followUp:'EN003'},
+];
+for(const scenario of goblinCampfireCases)test(`SD065 ${scenario.id} ${scenario.label}`,{timeout:25000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-campfire-search-')),port=await freePort(),g=fixture();
+ const room='CAMPFIRE-SEARCH',file=path.join(dir,room+'.json');
+ const W=require('../public/enemy-world-v1074.js'),scoutRules=require('../public/scout-patrol-1061.js');
+ let child,actor,peer;
+ const stored=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function join(hero){
+  const socket=await connect(port,room,hero);
+  await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+  return socket;
+ }
+ async function defeat(enemy){
+  const id=`campfire-attack-${enemy.roomEnemyId3301}`,enemyId=enemy.roomEnemyId3301;
+  const paid=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const hit=await actor.rpc('COMBAT_COMMAND',null,{id,sourceHash1074:W.C.source.sha256,
+   changes:[{enemyId,hpDelta:-enemy.hp,remove:true}],enemyEvents1074:[{enemyId,incoming:enemy.hp,afterDamage:enemy.hp,
+    beforeState:enemy.enemyState1074||{},attack:{attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,
+     melee:true,damageType:'Physical',eventId:id+'-hit'}}]});
+  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ }
+ async function resolveAfterRollback(command){
+  const before=stored();
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rollback=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+   assert.equal(rollback.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(rollback.data.reason,/could not be saved/i);
+   assert.deepEqual(stored(),before);
+   assert.equal((await peer.canonical()).data.game.gold,before.game.gold);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const answer=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(answer.type,'EXPLORATION_COMMAND_ACK',answer.data.reason);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+  return answer.data.result;
+ }
+ try{
+  configureTravelSearch(g,{id:'SD065',site:scenario.site},scenario.quest,scenario.event);
+  const cards=regionalEncounterCards.catalog(g);
+  g.encDeck=[{...cards.find(card=>card.id===scenario.id),fixedSeverity:scenario.id==='EN027'?7:1}];
+  if(scenario.followUp)g.encDeck.push(cards.find(card=>card.id===scenario.followUp));
+  if(scenario.id==='EN027')g.equipmentDecks={Rare:['EQ024']};
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);actor=await join('Aldric');peer=await join('Lyra');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD065']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'SD065');assert.equal(draw.data.turn.actions.Aldric,2);
+  const search=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+  const pending=search.data.result.pending;
+  assert.equal(pending.card.id,scenario.id);assert.equal(stored().game.gold,100);
+  const serial=pending.encounterSerial33621;
+  const root={id:'campfire-root',encounterSerial33621:serial};
+  if(scenario.id==='EN015')root.encounterChoices1070={'pay-toll':'pay'};
+  if(scenario.id==='EN027')root.encounterChoices1070={'wreck-equipment-hero':'Aldric'};
+  const result=await resolveAfterRollback(root);
+  if(scenario.id==='EN015'){
+   assert.equal(result.tollPaid,5);
+   const after=stored().game;
+   assert.equal(after.gold,105);
+   assert.deepEqual(after.tiles['0,0'].enemies,[]);
+   assert.deepEqual(after.goldLedger1067.entries.slice(-2).map(row=>[row.cardId,row.delta,row.balance]),[['EN015',-5,95],['SD065',10,105]]);
+   assert.equal(after.searchTravelGold1061.entries[serial].status,'awarded');
+  }else if(scenario.id==='EN027'){
+   const childPrompt=result.pending,through=stored().game;
+   assert.equal(result.standaloneWagon,true);
+   assert.equal(childPrompt.card.id,'EN003');assert.equal(childPrompt.severity,3);assert.equal(childPrompt.severityMode,'fixed');
+   assert.deepEqual(through.encDiscard,[]);
+   assert.equal(through.searchTravelGold1061.entries[serial].wagonWreck,true);
+   assert.equal(through.searchTravelGold1061.entries[serial].searchId,null);
+   assert.equal(through.inventory.Aldric.filter(row=>row.id==='EQ024').length,1);
+   assert.deepEqual(through.equipmentDecks.Rare,[]);
+   assert.equal(through.gold,100);
+   actor.close();peer.close();await stop(child);child=await start(dir,port);actor=await join('Aldric');peer=await join('Lyra');
+   assert.equal((await actor.canonical()).data.explorationAuthority3305.pendingByHero.Aldric.encounterSerial33621,childPrompt.encounterSerial33621);
+   await resolveAfterRollback({id:'campfire-child',encounterSerial33621:childPrompt.encounterSerial33621});
+   const enemies=stored().game.tiles['0,0'].enemies;
+   assert.deepEqual(enemies.map(unit=>unit.workbookId),['E004','E004']);
+   await defeat(enemies[0]);assert.equal(stored().game.gold,100);
+   await defeat(enemies[1]);
+   const after=stored().game;
+   assert.equal(after.gold,110);
+   assert.deepEqual(after.encDiscard.map(card=>card.id).sort(),['EN003','EN027']);
+   assert.equal(after.searchTravelGold1061.entries[serial].status,'awarded');
+   assert.ok(after.goldLedger1067.entries.every(row=>row.cardId!=='SD065'));
+  }else{
+   const setup=stored().game;
+   assert.equal(setup.gold,100);assert.equal(setup.searchTravelGold1061.entries[serial].status,'combat');
+   assert.deepEqual(setup.tiles['0,0'].enemies.map(unit=>unit.workbookId),['E004']);
+   await defeat(setup.tiles['0,0'].enemies[0]);
+   const afterDefeat=stored().game;
+   assert.equal(afterDefeat.gold,110);
+   assert.equal(afterDefeat.searchTravelGold1061.entries[serial].status,'combat');
+   const offer=scoutRules.offer(afterDefeat,'Aldric');assert.ok(offer);
+   const choice={id:'campfire-patrol-choice',receipt:offer.id,expected:offer.expected,choice:'keep'};
+   const accepted=await actor.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',choice);
+   assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','SCOUT_PATROL_TOP_CARD_1061',choice)).data.duplicate,true);
+   assert.equal(stored().game.gold,120);
+   assert.equal(stored().game.searchTravelGold1061.entries[serial].status,'awarded');
+  }
+  const final=stored().game;
+  assert.equal(final.tiles['0,0'].searchCount,1);
+  assert.equal((await peer.canonical()).data.game.gold,final.gold);
+  t.diagnostic(JSON.stringify({root:scenario.id,quest:scenario.quest,event:scenario.event,site:scenario.site.id,
+   finalGold:final.gold,discard:final.encDiscard.map(card=>card.id),rewards:final.goldLedger1067.entries.map(row=>[row.cardId,row.delta]),
+   ...(scenario.id==='EN027'?{child:result.pending.card.id,fixedChild:result.pending.severity}:{}),
+   ...(scenario.id==='EN015'?{paidToll:result.tollPaid}:{}),savedRollbackAndRetry:true}));
+ }finally{actor?.close();peer?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
 const terrainReceiptCases=[

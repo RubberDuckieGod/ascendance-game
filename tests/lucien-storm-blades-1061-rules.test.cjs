@@ -145,3 +145,52 @@ test('EQ114 Storm of Blades finishes at the second committed Attack, preserving 
  assert.equal(g.heroRuntimeStates.Lucien.actions,3);
  assert.equal(W.find(g,'second').en.hp,1);
 });
+
+test('EQ058 Storm of Blades fires a ready copy once and keeps the continuation for another Weapon',()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lucien',barrier={name:'Barrier',remaining:2},g=setup(40);
+ g.equipped[hero].Weapon='EQ058';
+ const first=W.find(g,'first').en,second=W.find(g,'second').en;
+ Object.assign(first,{armor:18,conditions:[barrier]});
+ g.tiles['1,0'].enemies=[];g.tiles['0,0'].enemies.push(second);
+ const opening=strike(g,'first');
+ assert.equal(opening.attack.damageType,'Force');
+ assert.equal(opening.attack.arcaneBallistaCopy,'EQ058');
+ assert.equal(opening.attack.damage,9);
+ assert.equal(first.hp,31);
+ assert.deepEqual(first.conditions,[barrier]);
+ assert.equal(A.arcaneBallistaExhausted(g,hero),true);
+ assert.equal(opening.stormPending,true);
+ assert.deepEqual(Rules.options(g,hero,turn).targets,[]);
+ const awaitingWeapon=structuredClone(g);
+ assert.match(strike(g,'second').error,/Exhausted/);
+ assert.deepEqual(g,awaitingWeapon);
+ g.equipped[hero].Weapon='EQ003';
+ assert.equal(Rules.options(g,hero,turn).targets[0].id,'second');
+ assert.equal(strike(g,'second').attack.hpAfter,0);
+ assert.equal(g[A.arcaneBallistaField].EQ058,true);
+ assert.deepEqual(Rules.receipt(g).attacks.map(hit=>hit.weaponId),['EQ058','EQ003']);
+ assert.equal(g.heroRuntimeStates[hero].actions,3);
+});
+
+test('EQ058 Storm of Blades rejects an exhausted opening and still exhausts a prevented shot',()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lucien',barrier={name:'Barrier',remaining:2},g=setup(40);
+ g.equipped[hero].Weapon='EQ058';
+ const first=W.find(g,'first').en;
+ Object.assign(first,{id:'E031',armor:18,conditions:[barrier]});
+ g[A.arcaneBallistaField]={EQ058:true};
+ const exhausted=structuredClone(g);
+ assert.match(strike(g,'first').error,/Exhausted/);
+ assert.deepEqual(g,exhausted);
+ assert.equal(Rules.used(g),false);
+ A.readyArcaneBallista(g,hero);
+ const opening=strike(g,'first');
+ assert.equal(opening.attack.damage,0);
+ assert.equal(opening.attack.damageType,'Force');
+ assert.equal(opening.attack.arcaneBallistaCopy,'EQ058');
+ assert.equal(first.hp,40);
+ assert.deepEqual(first.conditions,[barrier]);
+ assert.equal(A.arcaneBallistaExhausted(g,hero),true);
+ assert.equal(opening.stormPending,false);
+ assert.equal(Rules.receipt(g).attacks.length,1);
+ assert.equal(Rules.used(g),true);
+});

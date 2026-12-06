@@ -103,6 +103,12 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
   }
+  if(options.stockedTempoOwner===hero){
+   const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ143');
+   if(index<0)throw Error('Missing the physical Common Duelist’s Token.');
+   stock.splice(index,1);
+   addInventoryItem(hero,'EQ143','equipment',1);
+  }
   if(options.bannerOwner===hero){
    const index=g.lootDeck.indexOf('LT142');
    if(index<0)throw Error('Missing the stocked Banner of Unity.');
@@ -876,78 +882,94 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ116 Channel adds
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ143 Flashing Blades adds Tempo to both targets of one paid Attack`,async({browser},info)=>{
- const hero='Lucien',first='First Tempo Raider',second='Second Tempo Raider',spare='Untargeted Raider';
- const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],keepStartingEquipment:hero,turnActions:{Lucien:5},
-  cards:{Lucien:['H015-004']},enemies:[first,second,spare].map(name=>({
+for(const [hero,cardId,title,multi,twoTargets] of [
+ ['Lucien','H015-004','Flashing Blades',false,true],
+ ['Lucien','H015-004','Flashing Blades',true,true],
+ ['Garruk','H012-004','Sweeping Cleave',false,true],
+ ['Garruk','H012-004','Sweeping Cleave',true,true],
+ ['Garruk','H012-004','Sweeping Cleave',false,false],
+])test(`${multi?'Room':'Solo'}: EQ143 ${title} adds Tempo to ${twoTargets?'both targets':'the one chosen target'} of one paid Attack`,async({browser},info)=>{
+ const first='First Tempo Raider',second='Second Tempo Raider',spare='Untargeted Raider';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],keepStartingEquipment:hero,turnActions:{[hero]:5},
+  stockedTempoOwner:hero==='Garruk'?hero:undefined,cards:{[hero]:[cardId]},enemies:[first,second,spare].map(name=>({
    id:'E001',key:'1,0',patch:{name,hp:30,max:30,armor:2},
   }))},multi);
  const [owner,peer]=room.pages;
- const read=page=>page.evaluate(()=>{
-  const hero='Lucien',world=ascEnemyWorld1074,unit=runtimeHeroState(hero);
+ const read=page=>page.evaluate(hero=>{
+  const world=ascEnemyWorld1074,unit=runtimeHeroState(hero);
   return {round:g.round,actions:unit.actions,token:g.equipped[hero].Accessory.includes('EQ143'),x:unit.x,
    hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
    hp:Object.fromEntries(world.all(g).map(({en})=>[en.name,en.hp])),
    receipt:g.enemyRules1074.receipts.starterAttackBonuses1061?.[hero]?.EQ143??null};
- });
- const choices=[];
+ },hero);
+ const selected=twoTargets?[first,second]:[first];
+ const planned=[...selected,spare],choices=[];
  owner.removeAllListeners('dialog');
  owner.on('dialog',dialog=>{
   const title=dialog.message();
-  if(dialog.type()==='confirm')return title.includes('Attack a second different Enemy')?dialog.accept():dialog.dismiss();
+  if(dialog.type()==='confirm')return twoTargets&&title.includes('Attack a second different Enemy')?dialog.accept():dialog.dismiss();
   if(dialog.type()!=='prompt')return dialog.dismiss();
-  const target=choices.length===0?first:choices.length===1?second:spare;
+  const target=planned[choices.length];
   const option=title.split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(target));
   if(!option)return dialog.dismiss();
   choices.push(target);
   return dialog.accept(option.match(/^\s*(\d+)/)[1]);
  });
  try{
+  if(hero==='Garruk'){
+   expect((await read(owner)).token).toBe(false);
+   const inventory=owner.locator('#inventoryOverlay');
+   await owner.locator('#inventoryBtn').click();
+   await inventory.locator('#inventoryList .invCard').filter({hasText:'EQ143'})
+    .getByRole('button',{name:'Equip',exact:true}).click();
+   await inventory.getByRole('button',{name:'Close',exact:true}).click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({token:true});
+  }
   const opening=await read(owner);
   expect(opening).toMatchObject({actions:5,x:0,token:true,receipt:null,discard:[],
    hp:{[first]:30,[second]:30,[spare]:30}});
   await owner.evaluate(()=>runtimeHeroMove(1,0));
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,actions:4,receipt:null});
-  await owner.evaluate(()=>{
+  await owner.evaluate(({hero,cardId})=>{
    const status=ascStatusRules33627,damage=status.damage;
    enemyAudit1074.tempoDamage=[];
    status.damage=function(enemy,incoming,options){
     const frame=ascEnemyRuntime1074.equipmentAttackSource();
     const receipt=damage.apply(this,arguments);
-    if(frame?.attackerId==='Lucien'&&frame.equipmentCard1061==='H015-004')
+    if(frame?.attackerId===hero&&frame.equipmentCard1061===cardId)
      enemyAudit1074.tempoDamage.push({enemy:enemy.name,incoming,damage:receipt});
     return receipt;
    };
-  });
-  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Flashing Blades/}).click();
+  },{hero,cardId});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)}).click();
   const capture=()=>owner.evaluate(()=>enemyAudit1074.tempoDamage);
-  await expect.poll(capture).toHaveLength(2);
+  await expect.poll(capture).toHaveLength(selected.length);
   const hits=await capture();
-  expect(hits.map(hit=>hit.enemy)).toEqual([first,second]);
-  expect(hits.map(hit=>hit.damage-hit.incoming)).toEqual([1,1]);
-  const cast={x:1,actions:2,round:opening.round,hp:{[first]:30-hits[0].damage,[second]:30-hits[1].damage,[spare]:30},
+  expect(hits.map(hit=>hit.enemy)).toEqual(selected);
+  expect(hits.map(hit=>hit.damage-hit.incoming)).toEqual(selected.map(()=>1));
+  const cast={x:1,actions:2,round:opening.round,hp:{...opening.hp,...Object.fromEntries(hits.map(hit=>[hit.enemy,30-hit.damage]))},
    discard:[opening.hand[0]],receipt:{round:opening.round,eventId:expect.any(String)}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
   expect((await read(owner)).hand).not.toContain(opening.hand[0]);
   if(peer){
    const castEvents=await owner.evaluate(()=>enemyAudit1074.commands.find(({message})=>
     message.type==='COMBAT_COMMAND'&&message.data.weaponAttack33621?.duelistTempoAttack1061)?.message.data.enemyEvents1074);
-   expect(castEvents?.map(e=>[e.attack.duelistTempoAttack1061.cardUid,e.afterDamage-e.incoming])).toEqual([
-    [opening.hand[0],1],[opening.hand[0],1]]);
+   expect(castEvents?.map(e=>[e.attack.duelistTempoAttack1061.cardUid,e.afterDamage-e.incoming]))
+    .toEqual(selected.map(()=>[opening.hand[0],1]));
    expect((await canonical(peer)).enemyRules1074.receipts.starterAttackBonuses1061[hero].EQ143.eventId).toBe(castEvents[0].attack.eventId);
   }
   const receipt=(await read(owner)).receipt;
-  const ordinary=await owner.evaluate(name=>{
+  const ordinary=await owner.evaluate(({name,hero})=>{
    const target=ascEnemyWorld1074.all(g).find(({en})=>en.name===name).en;
-   return Math.max(1,extraAttack('Lucien')-effArmor(target));
-  },spare);
+   return Math.max(1,extraAttack(hero)-effArmor(target));
+  },{name:spare,hero});
   await owner.locator('#attack').click();
   const final={...cast,actions:1,receipt,hp:{...cast.hp,[spare]:30-ordinary}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
-  expect(choices).toEqual([first,second,spare]);
+  expect(choices).toEqual(planned);
   await reload(room);
   await expect.poll(()=>read(owner)).toMatchObject(final);
-  await info.attach('duelist-token-flashing-blades',{body:JSON.stringify({opening,hits,choices,final:await read(owner)}),
+  await info.attach('duelist-token-grouped-melee',{body:JSON.stringify({opening,hits,choices,final:await read(owner)}),
    contentType:'application/json'});
  }finally{await room.close()}
 });
@@ -1370,6 +1392,74 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 Combustion a
   await expect.poll(()=>read(owner)).toMatchObject(final);
   await info.attach('ember-wand-combustion-native',{body:JSON.stringify({opening,baseline,hits,chosen,final:await read(owner)}),
    contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno keeps one Kindled Focus across an immune hit and a defeat`,async({browser},info)=>{
+ const hero='Malachar',immune='Inferno-resistant Whelp',lethal='Inferno’s first Raider',adjacent='Connected Raider',distant='Distant Raider';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},
+  cards:{Malachar:['H011-006','H011-001']},enemies:[
+   {id:'E061',key:'0,0',patch:{name:immune,hp:9,max:9}},
+   {id:'E001',key:'0,0',patch:{name:lethal,hp:6,max:6,armor:1}},
+   {id:'E001',key:'1,0',patch:{name:adjacent,hp:20,max:20,armor:1}},
+   {id:'E001',key:'2,0',patch:{name:distant,hp:20,max:20,armor:1}},
+  ]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const actor='Malachar',world=ascEnemyWorld1074,body=runtimeHeroState(actor);
+  return {weapon:g.equipped[actor].Weapon,actions:body.actions,round:g.round,ready:world.kindledFocusReady(g,actor),
+   receipt:world.kindledFocusReceipt(g,actor),hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   hp:Object.fromEntries(world.all(g).filter(({en})=>en.hp>0).map(({en})=>[en.name,en.hp]))};
+ });
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const choice=dialog.message().split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(adjacent));
+  return choice?dialog.accept(choice.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+ });
+ try{
+  const opening=await read(owner);
+  expect(opening).toMatchObject({weapon:'EQ121',actions:5,ready:true,receipt:null,discard:[],
+   hp:{[immune]:9,[lethal]:6,[adjacent]:20,[distant]:20}});
+  await owner.evaluate(()=>{
+   const world=ascEnemyWorld1074,damage=world.damageEnemy;
+   enemyAudit1074.infernoHits=[];
+   world.damageEnemy=function(game,enemy,amount,frame){
+    const result=damage.apply(this,arguments);
+    if(frame?.attackerId==='Malachar'&&frame.isAttack)
+     enemyAudit1074.infernoHits.push({name:enemy.name,card:frame.equipmentCard1061,amount,damage:result.damage,
+      readyAfter:world.kindledFocusReady(game,'Malachar'),claim:frame.kindledFocus1061});
+    return result;
+   };
+  });
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Inferno/}).click();
+  const cast={actions:2,round:opening.round,ready:false,discard:[opening.hand[0]],
+   hp:{[immune]:9,[adjacent]:14,[distant]:20},receipt:{cardUid:opening.hand[0],round:opening.round}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
+  expect((await read(owner)).hp[lethal]).toBeUndefined();
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  const final={...cast,actions:1,discard:opening.hand,hp:{[immune]:9,[adjacent]:9,[distant]:20}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
+  const hits=await owner.evaluate(()=>enemyAudit1074.infernoHits);
+  expect(hits.map(({name,card,amount,damage,readyAfter})=>[name,card,amount,damage,readyAfter])).toEqual([
+   [immune,'H011-006',6,0,true],[lethal,'H011-006',5,6,false],[adjacent,'H011-006',5,6,false],
+   [adjacent,'H011-001',5,5,false],
+  ]);
+  expect(hits.slice(0,3).map(hit=>hit.claim)).toEqual(Array(3).fill({cardUid:opening.hand[0],castId:expect.any(String)}));
+  expect(new Set(hits.slice(0,3).map(hit=>hit.claim.castId)).size).toBe(1);
+  expect(hits[3].claim).toBeUndefined();
+  if(peer){
+   const commands=await owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'&&
+    message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061==='H011-006')));
+   expect(commands).toHaveLength(1);
+   expect(commands[0].message.data.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061==='H011-006')).toHaveLength(3);
+   const saved=await canonical(peer);
+   expect(saved.heroRuntimeStates.Malachar.discard.map(card=>card.uid)).toEqual(opening.hand);
+   expect(saved.tiles['1,0'].enemies.map(en=>[en.name,en.hp])).toEqual([[adjacent,9]]);
+  }
+  await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject(final);
+  await info.attach('ember-wand-inferno-native',{body:JSON.stringify({opening,hits,final:await read(owner)}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
