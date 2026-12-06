@@ -207,13 +207,15 @@ async function command(op,args={},h=controlledHero()){
  const earthbreaker=op==='MAUL_PUSH_1061';
  const trident=window.ascTridentOfTheTides1061,tidalPull=op===trident?.op;
  const equipmentMovement=earthbreaker||tidalPull;
- const countermeasure=window.ascAutomaticCountermeasure1061,entryReaction=op===countermeasure?.forcedChoice;
+ const countermeasure=window.ascAutomaticCountermeasure1061,fallen=window.ascCommandTheFallen1061;
+ const entryRule=op===countermeasure?.forcedChoice?countermeasure:op===fallen?.forcedChoice?fallen:null;
+ const entryReaction=!!entryRule;
  if(!equipmentMovement&&!entryReaction&&op!=='CHOOSE_LIVING_ARROW_1061'&&window.ascWorldTreeBow1061?.pending(G(),h))
   return fail('Choose a Living Arrow mode before taking an Action.');
  if(boundRoom()&&!roomReady())return fail('Reconnect to the room before using this action.');
  if(entryReaction){
-  if(!remote()||h!==countermeasure.hero||!mpCanControl(h)||countermeasure.pendingForced(G())?.entryId!==args.entryId)
-   return fail('That Automatic Countermeasure entry has expired.');
+  if(!remote()||h!==entryRule.hero||!mpCanControl(h)||entryRule.pendingForced(G())?.entryId!==args.entryId)
+   return fail(`That ${entryRule.name||'Automatic Countermeasure'} entry has expired.`);
  }else if(equipmentMovement){
   const rules=tidalPull?trident:window.ascMaulOfTheMountain1061;
   if(!remote()||!mpCanControl(h)||!rules?.pending(G(),h).some(offer=>offer.id===args.offerId))

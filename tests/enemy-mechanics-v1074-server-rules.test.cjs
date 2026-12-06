@@ -17748,3 +17748,56 @@ for(const lethal of [false,true])test(`Command the Fallen authorizes the ownerâ€
  await survivor.wait(survivor.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
  assert.deepEqual(S.body((await survivor.canonical()).data.game,hero).discard,[card]);
 });
+
+for(const tidal of [false,true])test(`A paid ${tidal?'Tidal Pull':'Earthbreaker Push'} saves Command the Fallen for Mordren before Lyra continues`,async()=>{
+ const rules=require('../public/command-the-fallen-1061.js'),B=require('../public/battlefield-support-v1071.js');
+ const moveRule=tidal?require('../public/trident-of-the-tides-1061.js'):require('../public/maul-of-the-mountain-1061.js');
+ const hero=rules.hero,weapon=tidal?moveRule.id:'EQ023',op=tidal?moveRule.op:'MAUL_PUSH_1061';
+ const card={id:rules.cardId,name:rules.name,uid:'command-the-fallen-after-push',cost:1,speed:'Reaction',category:'Attack'};
+ const {a:b,b:a,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:8},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Lyra'];g.activeHero=hero;g.equipped.Lyra.Weapon=weapon;g.levels[hero]=2;g.xp[hero]=200;
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,x:2,y:0,actions:2,conditions:[],hand:[card],discard:[],deck:[]}};
+  assert.ok(B.place(g,'1,0'));assert.ok(B.place(g,'2,0'));
+ }});
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:tidal?'paid-trident-attack':'maul-attack-payment',...(tidal?{combatPending33621:true}:{})})).type,'TURN_COMMAND_ACK');
+ const attack=await hit(a,4,{weaponAttack:true,attackerKind:'hero',...(tidal?{}:{maulAttack1061:{weapon}})});
+ assert.equal(attack.ack.type,'COMBAT_COMMAND_ACK',attack.ack.data.reason);
+ const beforePush=(await a.canonical()).data.game,[offer]=moveRule.pending(beforePush,'Lyra');
+ assert.ok(S.body(beforePush,hero).actions>0);
+ assert.ok(offer);
+ const push={id:'earthbreaker-push-for-mordren',offerId:offer.id,destination:'1,0'};
+ const moved=await a.rpc('MECHANICS_COMMAND',op,push);
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+ assert.equal(moved.data.result.commandTheFallenPending,true);
+ const afterPush=(await b.canonical()).data.game,pending=rules.pendingForced(afterPush),[chosen,other]=B.pieces(afterPush);
+ assert.equal(afterPush.tiles['1,0'].enemies[0].hp,4);assert.equal(pending.cardUid,card.uid);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+ assert.equal((await a.rpc('MECHANICS_COMMAND',op,push)).data.duplicate,true);
+ const decision={id:'command-fallen-after-earthbreaker',entryId:pending.entryId,pieceId:chosen.id};
+ assert.equal((await a.rpc('MECHANICS_COMMAND',rules.forcedChoice,decision)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rules.forcedChoice,{...decision,id:'invalid-other-servant',pieceId:other.id})).type,
+  'MECHANICS_COMMAND_REJECTED');
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(rules.pendingForced((await owner.canonical()).data.game),pending);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  const rejected=await owner.rpc('MECHANICS_COMMAND',rules.forcedChoice,decision);
+  assert.equal(rejected.type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(rules.pendingForced(JSON.parse(fs.readFileSync(file,'utf8')).state.game),pending);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const accepted=await owner.rpc('MECHANICS_COMMAND',rules.forcedChoice,decision);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.commandTheFallen.pieceId,chosen.id);
+ assert.equal(accepted.data.result.commandTheFallen.damage,2);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(rules.pendingForced(saved),null);assert.equal(saved.tiles['1,0'].enemies[0].hp,2);
+ assert.equal(S.body(saved,hero).actions,S.body(afterPush,hero).actions-1);
+ assert.deepEqual(S.body(saved,hero).discard,[card]);assert.deepEqual(B.pieces(saved),[chosen,other]);
+ assert.equal((await owner.rpc('MECHANICS_COMMAND',rules.forcedChoice,decision)).data.duplicate,true);
+});
