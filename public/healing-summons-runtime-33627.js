@@ -171,14 +171,15 @@ async function cancelRestoration1061(h,draftId){
  finally{pending=false;render()}
 }
 let grandInFlight=null;
-function miraDirectDamage(h,q,amount,label,arcCannon){
+function miraDirectDamage(h,q,amount,label,arcCannon,ballista){
  if(!q?.en||Number(q.en.hp)<=0)return;
  const W=globalThis.ascEnemyWorld1074,S=globalThis.ascStatusRules33627;
  const sunhammer=arcCannon&&S.wearWeapon(g,h,'EQ115');
- const source=sunhammer||W?.flamingLongswordCopy(g,h)||W?.bloodletterAxe(g,h)?
+ const source=sunhammer||ballista||W?.flamingLongswordCopy(g,h)||W?.bloodletterAxe(g,h)?
   {attackerId:h,attackerKind:'hero',isAttack:false,weaponAttack:false,
    ...(sunhammer?{equipmentCard1061:arcCannon.card.id,damageType:'Physical',
-    miraArcCannon1061:{receiptId:arcCannon.id,cardUid:arcCannon.card.uid}}:{})}:undefined;
+    miraArcCannon1061:{receiptId:arcCannon.id,cardUid:arcCannon.card.uid}}:{}),
+   ...(ballista?{damageType:'Physical',arcCannonSecondary1061:arcCannon.id}:{})}:undefined;
  const damage=S.damage(q.en,amount,source);
  log(label+': '+q.en.name+' suffers '+damage+' direct damage.');
  if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(e=>e!==q.en);creditKill(h,q.en,label);window.q001AfterEnemyDefeat?.()}
@@ -186,6 +187,9 @@ function miraDirectDamage(h,q,amount,label,arcCannon){
 function resolveGrand(){
  const h=controlledHero(),receipt=R.grandReceipt(g,h);if(!receipt||!permitted(h)||grandInFlight===receipt.id)return {error:'No Grand Invention Attack is ready.'};
  if(remote()&&!window.ascCombat33621?.flush)return {error:'Reconnect before resolving Grand Invention.'};
+ const gear=globalThis.ascEnemyHeroAttack1074;
+ const ballista=receipt.attack1069&&gear?.arcaneBallistaMiraCard(receipt.card.id)&&gear.arcaneBallistaCopy(g,h);
+ if(ballista&&gear.arcaneBallistaExhausted(g,h))return {error:gear.arcaneBallistaError};
  const t=g.tiles?.[receipt.tileKey];if(!t)return {error:'Grand Invention Location unavailable.'};
  grandInFlight=receipt.id;const prior=window.ascApplyingRoom33621;window.ascApplyingRoom33621=true;
  try{
@@ -196,7 +200,8 @@ function resolveGrand(){
     if(q.en.hp>0&&before>q.en.hp&&onHit)addCond(q.en,onHit);
     if(q.en.hp>0&&post)miraDirectDamage(h,q,post,receipt.card.name);
    }
-   if(second?.en.hp>0)miraDirectDamage(h,second,2,'Arc Cannon',receipt);
+   if(ballista&&!gear.arcaneBallistaExhausted(g,h)){grandInFlight=null;return {error:'The paid Arcane Ballista Attack has not resolved.'}}
+   if(second?.en.hp>0)miraDirectDamage(h,second,2,'Arc Cannon',receipt,ballista);
   }else{
    const [x,y]=receipt.tileKey.split(',').map(Number),targets=(t.enemies||[]).filter(e=>Number(e.hp)>0);
    for(const en of targets){if(en.hp>0)window.runtimeHeroAttackEnemy(h,receipt.card,{en,t,x,y,d:0},2,0);if(en.hp>0&&!globalThis.ascStatusRules33627.has(en,'Burning'))addCond(en,'Burning')}

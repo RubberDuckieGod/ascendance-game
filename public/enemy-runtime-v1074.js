@@ -2730,12 +2730,20 @@ function wrapAttack(name,identify){
   const trackedSword=['EQ006','EQ008','EQ010'].includes(slots?.Weapon);
   const trackedStarterCard=slots?.Armor==='EQ136'||slots?.Accessory?.includes('EQ139');
   const printedId=printed?.['Card ID']??info.card?.id;
-  const held=(trackedSword||trackedStarterCard)&&printedId?cardHand(info.hero).filter(card=>card.id===printedId):[];
+  const trackedEquipmentCard=trackedSword||trackedStarterCard||gear?.arcaneBallistaCopy(G(),info.hero);
+  const held=trackedEquipmentCard&&printedId?cardHand(info.hero).filter(card=>card.id===printedId):[];
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const primaryWeapon=G()?.equipped?.[info.hero]?.Weapon;
   const basicAttack=name==='attack'||info.owlbearBasic1061===true||info.card?.id==='BASIC'||info.label==='Basic Attack'||
    !printedId&&heroicChargeBasicActor===info.hero;
+  const inheritBallista=!printedId&&prior?.attackerId===info.hero&&prior.arcaneBallista1061&&!prior.arcaneBallista1061.cardUid;
+  const ballista=!activeGrant&&G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
+   basic:basicAttack||!!inheritBallista||(!printedId&&info.weaponAttack===true),
+   card:info.card?.uid?info.card:held.length===1?held[0]:null,
+   tileKey:info.enemy?W.find(G(),info.enemy)?.key:W.key(S.position(G(),info.hero)),
+  });
+  if(ballista&&gear.arcaneBallistaExhausted(G(),info.hero)){log(gear.arcaneBallistaError);return false}
   const wandBasic=['EQ070','EQ122'].includes(primaryWeapon)&&S.wearWeapon(G(),info.hero,primaryWeapon)&&
    basicAttack;
   const hexwoodBasic=(basicAttack||!printedId&&prior?.attackerId===info.hero&&prior.weaponId==='EQ123')&&
@@ -2763,6 +2771,11 @@ function wrapAttack(name,identify){
    eventId:'HA1074-'+(++sequence),damageType:lightningCard||wandBasic?'Lightning':
     /\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':hexwoodBasic?'Shadow':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
+  if(ballista){
+   frame.weaponId='EQ058';frame.weaponAttack=true;frame.damageType='Force';frame.arcaneBallista1061=ballista;
+   frame.equipmentCard1061=ballista.cardUid?printedId:'BASIC';
+   if(ballista.cardUid)frame.equipmentCardUid1061=ballista.cardUid;
+  }
   const mastersHunt=globalThis.ascHeroCardParity33611?.mastersHuntProof?.(info.hero);
   if(mastersHunt)frame.mastersHunt1061=mastersHunt;
   const perfectForm=globalThis.ascHeroCardParity33611?.perfectFormAttackProof?.(info.hero,info.card);
@@ -3831,6 +3844,10 @@ function install(){
    const gear=globalThis.ascEnemyHeroAttack1074,h=controlledHero();
    if(W.wargHunterAttackBlocked(G(),h)&&card?.category==='Attack'){log(W.wargHunterSlowReload);return false}
    if(gear?.crossbowUnloaded(G(),h)&&gear.crossbowCard(G(),h,card)){log(gear.reloadError(G(),h));return false}
+   if(gear?.arcaneBallistaExhausted(G(),h)&&
+      Object.keys(G().tiles||{}).some(tileKey=>gear.arcaneBallistaPlan(G(),h,{card,tileKey}))){
+    log(gear.arcaneBallistaError);return false;
+   }
    return play.apply(this,arguments);
   };
  }

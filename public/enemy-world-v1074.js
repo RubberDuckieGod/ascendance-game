@@ -550,7 +550,7 @@ function activationEnd(g,en,options={}){
   return r;
  }finally{activeEnemyActivations.delete(en)}
 }
-function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};titanUnbound()?.heroStart(g,h,token);wandShadows()?.forfeit(g,h);for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});for(const effect of [...s.effects])if(effect.duration==='nextDarkHexHeroStart'&&effect.sourceHero===h)retire(g,effect);pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
+function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};heroAttacks()?.readyArcaneBallista(g,h);titanUnbound()?.heroStart(g,h,token);wandShadows()?.forfeit(g,h);for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});for(const effect of [...s.effects])if(effect.duration==='nextDarkHexHeroStart'&&effect.sourceHero===h)retire(g,effect);pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
 function heroEnd(g,h,options={}){
  const s=state(g),unit=body(g,h),token=options.token??unit?.statusActivation33627?.start??S.activationToken(g,h);
  if(s.heroTokens[h]?.end===token)return false;
@@ -861,6 +861,7 @@ function enemyArmor(g,en,attack={},options={}){
  return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep-sunderingArmorLoss(g,en)-crossbowArmorPiercer(g,attack)-beastBolt;
 }
 function effectiveEnemyArmor(g,en,attack={},options={}){
+ if(heroAttacks()?.usesArcaneBallista(g,attack.attackerId,attack))return 0;
  const printed=C.byId[enemyId(en)];
  const base=num(en.__c34BaseArmor??en.__c56BaseArmor??en.armor,printed?.armor);
  return Math.max(0,S.armorValue(en,base+Number(S.has(en,'Guarded')))+enemyArmor(g,en,attack,options));
@@ -1790,6 +1791,13 @@ function takeRadiantImpact(g,hero,enemy,attack,options){
 }
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};
+ const arcaneBallista=heroAttacks()?.usesArcaneBallista(g,attack.attackerId,attack);
+ if(arcaneBallista&&heroAttacks().arcaneBallistaExhausted(g,attack.attackerId))
+  return {damage:0,defeated:false,error:heroAttacks().arcaneBallistaError};
+ if(arcaneBallista){
+  heroAttacks().exhaustArcaneBallista(g,attack.attackerId);
+  attack={...attack,damageType:'Force'};
+ }
  if(!recordWargHunterAttack(g,attack,options.wargHunterAttackId??options.equipmentAttackId))
   return {damage:0,defeated:false,error:wargHunterSlowReload};
  if(attack.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero'))
@@ -1849,7 +1857,8 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(goblinKing?.remaining>=2)r.minimumHp=num(en.hp);
  const reduction=options.ignoreDamageReduction===true?0:num(r.damageReduction);
  const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-reduction),before=num(en.hp);
- const ceiling=Math.max(0,before-num(r.minimumHp)),ordinary=Math.min(adjusted,ceiling),damageOptions={...attack,enemyRules1074:true};
+ const ceiling=Math.max(0,before-num(r.minimumHp)),ordinary=Math.min(adjusted,ceiling),
+  damageOptions={...attack,enemyRules1074:true,ignoreMagicalBarriers1061:arcaneBallista===true};
  const Maul=options.maulAttack&&attack.isAttack===true&&attack.weaponAttack===true&&
   (typeof module==='object'&&module.exports?require('./maul-of-the-mountain-1061.js'):globalThis.ascMaulOfTheMountain1061);
  const cleaver=attack.isAttack===true&&attack.attackerKind==='hero'&&!attack.equipmentRider1061&&

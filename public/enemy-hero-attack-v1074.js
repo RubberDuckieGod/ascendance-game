@@ -49,6 +49,47 @@
  function runtime(g){const r=g.heroAbilityRuntime3362??={};for(const k of ['round','quest','turn','buffs','counters','flags'])r[k]??={};return r}
  const explosiveCrossbowField='explosiveCrossbow1061',explosiveCrossbowId='EQ057';
  const heavyCrossbowId='EQ054';
+ const arcaneBallistaId='EQ058',arcaneBallistaField='arcaneBallistaExhausted1061';
+ const ballistaMiraCards=new Set(['H010-001','H010-002','H010-007']);
+ const arcaneBallistaMiraCard=id=>ballistaMiraCards.has(id);
+ const ballistaCardShots=new Set(['H005-001','H005-002','H005-003','H005-005',...ballistaMiraCards]);
+ const ballistaKey=instance=>instance?.id===arcaneBallistaId&&typeof instance.instanceId==='string'?
+  arcaneBallistaId+':copy:'+instance.instanceId:arcaneBallistaId;
+ function arcaneBallistaCopy(g,h){
+  return g?.equipped?.[h]?.Weapon===arcaneBallistaId&&S.wearWeapon(g,h,arcaneBallistaId)?ballistaKey(g.equippedInstances1061?.[h]?.Weapon):null;
+ }
+ function arcaneBallistaPlan(g,h,source){
+  const copy=arcaneBallistaCopy(g,h);
+  if(!copy)return null;
+  const oil=typeof module==='object'&&module.exports?require('./goblinbane-oil-1061.js'):globalThis.ascGoblinbaneOil1061;
+  const attack=oil?.equippedWeaponAttack(g,h,source,{isWeaponCard:card=>ballistaCardShots.has(card?.id)&&
+   card.category==='Attack'&&card.speed==='Action'&&typeof card.uid==='string'&&!!card.uid});
+  return attack?.weaponId===arcaneBallistaId?{copy,...(attack.cardUid?{cardUid:attack.cardUid}:{})}:null;
+ }
+ function usesArcaneBallista(g,h,attack){
+  const copy=arcaneBallistaCopy(g,h);
+  return !!copy&&attack?.weaponId===arcaneBallistaId&&attack.isAttack===true&&attack.attackerKind!=='enemy'&&
+   attack.attackerKind!=='environment'&&!attack.equipmentRider1061&&party(g).includes(h)&&live(g,h);
+ }
+ function arcaneBallistaExhausted(g,h){
+  return g?.[arcaneBallistaField]?.[arcaneBallistaCopy(g,h)]===true;
+ }
+ const arcaneBallistaError='The Arcane Ballista is Exhausted until the start of its owner’s next turn.';
+ function exhaustArcaneBallista(g,h){
+  (g[arcaneBallistaField]??={})[arcaneBallistaCopy(g,h)]=true;
+ }
+ function readyArcaneBallista(g,h){
+  const exhausted=g[arcaneBallistaField];
+  if(!exhausted)return;
+  if(g.equipped?.[h]?.Weapon===arcaneBallistaId)delete exhausted[ballistaKey(g.equippedInstances1061?.[h]?.Weapon)];
+  for(const row of g.inventory?.[h]||[])if(row?.kind==='equipment'&&row.id===arcaneBallistaId)delete exhausted[ballistaKey(row)];
+  if(!Object.keys(exhausted).length)delete g[arcaneBallistaField];
+ }
+ function preserveArcaneBallista(before,after){
+  const saved=before?.campaign?.instanceId32537===after.campaign?.instanceId32537?before?.[arcaneBallistaField]:null;
+  if(saved)after[arcaneBallistaField]={...saved};
+  else delete after[arcaneBallistaField];
+ }
  const crossbowNames={EQ054:'Heavy Crossbow',EQ057:'Explosive Crossbow'};
  const crossbowError='Reload the Explosive Crossbow before firing it again.';
  function reloadableCrossbow(g,h,id=g?.equipped?.[h]?.Weapon){
@@ -331,5 +372,5 @@
  function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });

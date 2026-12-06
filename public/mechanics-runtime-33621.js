@@ -443,6 +443,10 @@ function renderControls(){
  if(eq(h,'EQ055')){add('Rapid Fire · 1 Action',()=>window.rapidFire33621(h));add('Reload · 1 Action',()=>command('RELOAD',{},h))}
  const crossbow=window.ascEnemyHeroAttack1074;
  const reloadableCrossbow=crossbow?.reloadableCrossbow(g,h);
+ if(crossbow?.arcaneBallistaExhausted(g,h)){
+  const exhausted=document.createElement('div');exhausted.className='muted';
+  exhausted.textContent=crossbow.arcaneBallistaError;panel.appendChild(exhausted);
+ }
  if(reloadableCrossbow){
   const heavy=reloadableCrossbow.id==='EQ054';
   if(crossbow.crossbowUnloaded(g,h))add(`Reload ${reloadableCrossbow.name} · 1 Action`,()=>command(heavy?'RELOAD_HEAVY_CROSSBOW_1061':'RELOAD_EXPLOSIVE_CROSSBOW_1061',{},h));

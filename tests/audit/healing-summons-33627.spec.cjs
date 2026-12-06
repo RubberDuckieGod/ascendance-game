@@ -844,3 +844,106 @@ for(const hosted of [false,true])test(`H007-006 Spirit Wolf takes the legal Enem
   await info.attach('spirit-wolf-printed-targeting',{body:JSON.stringify({hosted,before,after:await actor.evaluate(state)}),contentType:'application/json'});
  }finally{if(room)await room.close()}
 });
+function configureMiraBallista(cannon){
+ const primary=encounterEnemy320('E004');
+ Object.assign(primary,{name:'Armored Ballista target',hp:40,maxHp:40,armor:8,conditions:['Barrier']});
+ const origin=g.tiles['0,0'];origin.enemies=[];origin.edges={E:true};
+ const road=g.tiles['1,0'];road.edges={W:true,E:true};road.enemies=[];
+ g.tiles['2,0']={...structuredClone(road),name:'Far Road',edges:{W:true,E:true}};
+ g.tiles['3,0']={...structuredClone(road),name:'Cannon Range',edges:{W:true},enemies:[primary]};
+ if(cannon){
+  const secondary=encounterEnemy320('E002');
+  Object.assign(secondary,{name:'Arc Cannon direct target',hp:40,maxHp:40,armor:8,conditions:[{name:'Barrier',remaining:1}]});
+  g.tiles['3,0'].enemies.push(secondary);
+  if(cannon==='bodyguard'||cannon==='lethal-bodyguard'){
+   const leader=encounterEnemy320('E006'),guard=encounterEnemy320('E018');
+   Object.assign(leader,{name:'Cannon selected leader',hp:40,maxHp:40,armor:8,conditions:['Barrier']});
+   Object.assign(guard,{name:'Cannon intercepting Bodyguard',hp:40,maxHp:40,armor:8,conditions:['Barrier']});
+   g.tiles['3,0'].enemies[0]=leader;
+   if(cannon==='lethal-bodyguard'){guard.hp=1;g.tiles['3,0'].enemies[1]=guard}
+   else g.tiles['3,0'].enemies.push(guard);
+  }
+ }
+ g.equipped.Mira.Weapon='EQ058';
+ g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ058');
+ const unit=runtimeHeroState('Mira');
+ unit.hand.push({...HERO_RUNTIME_CARDS.Mira.find(card=>card.id==='H010-003'),uid:'exhausted-mira-ballista-control'});
+ unit.deck=unit.deck.filter(card=>card.id!=='H010-003');
+}
+async function miraBallistaBrowserState(page){
+ return page.evaluate(()=>({hp:g.tiles['3,0'].enemies.map(enemy=>enemy.hp),conditions:g.tiles['3,0'].enemies.map(enemy=>enemy.conditions),
+  actions:heroActionCount('Mira'),exhausted:g.arcaneBallistaExhausted1061,pending:!!runtimeHeroState('Mira').miraAttack1069,
+  discards:runtimeHeroState('Mira').discard.filter(card=>card.uid==='healing-summon-card').length}));
+}
+for(const [id,title,price,bonus] of [['H010-001','Precision Bolt',1,1],['H010-002','Repeating Shot',1,0],['H010-007','Arc Cannon',2,2]]){
+ test(`EQ058 Mira ${title} uses the native paid card and one physical shot in a room`,async({browser})=>{
+  test.setTimeout(55000);
+  const cannon=id==='H010-007';
+  const room=await nativeRoom(browser,'Mira',id,configureMiraBallista,cannon),[actor,peer]=room.pages;
+  actor.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+  peer.on('dialog',dialog=>dialog.dismiss());
+  try{
+   const before=await miraBallistaBrowserState(peer),baseAttack=await actor.evaluate(()=>extraAttack('Mira'));
+   await actor.evaluate(()=>{
+    window.miraBallistaCommands=[];
+    const send=mpSocket.send;
+    mpSocket.send=function(payload){
+     const message=JSON.parse(payload);
+     if(['COMBAT_COMMAND','MECHANICS_COMMAND','TURN_COMMAND'].includes(message.type))miraBallistaCommands.push(message);
+     return send.apply(this,arguments);
+    };
+   });
+   await actor.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)}).click();
+   const expected={hp:[40-baseAttack-bonus,...(cannon?[39]:[])],conditions:[['Barrier'],...(cannon?[[]]:[])],
+    actions:before.actions-price,exhausted:{EQ058:true},pending:false,discards:1};
+   await expect.poll(()=>miraBallistaBrowserState(peer)).toEqual(expected);
+   const sent=await actor.evaluate(()=>miraBallistaCommands);
+   const paid=sent.find(message=>message.type==='MECHANICS_COMMAND'&&message.data.op==='PLAY_HEAL_SUMMON');
+   expect(paid?.data).toMatchObject({cardId:id,cardUid:'healing-summon-card'});
+   expect(sent.filter(message=>message.type==='TURN_COMMAND'&&message.data.reason==='arcane-ballista-attack-payment')).toHaveLength(0);
+   const combat=sent.find(message=>message.type==='COMBAT_COMMAND');
+   expect(combat?.data.weaponAttack33621.grandInventionId).toBe(paid.data.id);
+   const [primary,secondary]=combat.data.enemyEvents1074;
+   expect(primary.attack).toMatchObject({isAttack:true,weaponId:'EQ058',weaponAttack:true,damageType:'Force',
+    arcaneBallista1061:{copy:'EQ058',cardUid:'healing-summon-card'}});
+   if(cannon){
+    expect(secondary).toMatchObject({incoming:2,afterDamage:1,attack:{attackerId:'Mira',isAttack:false,weaponAttack:false,
+     arcCannonSecondary1061:paid.data.id}});
+    expect(secondary.attack.arcaneBallista1061).toBeUndefined();
+   }else expect(secondary).toBeUndefined();
+   const canonical=await summonRoomSave(peer);
+   expect(canonical.arcaneBallistaExhausted1061).toEqual({EQ058:true});
+   expect(canonical.heroRuntimeStates.Mira.miraAttack1069).toBeUndefined();
+   expect(actor.healSummonErrors).toEqual([]);expect(peer.healSummonErrors).toEqual([]);
+  }finally{await room.close()}
+ });
+}
+
+test('EQ058 solo Arc Cannon fires once, resolves its direct rider, and persists the exhausted copy',async({page})=>{
+ await solo(page,'Mira','H010-007',['Mira']);
+ page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ await page.evaluate(source=>(0,eval)('('+source+')')(true),configureMiraBallista.toString());
+ const before=await miraBallistaBrowserState(page),baseAttack=await page.evaluate(()=>extraAttack('Mira'));
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:/Arc Cannon/}).click();
+ const expected={hp:[40-baseAttack-2,39],conditions:[['Barrier'],[]],actions:before.actions-2,exhausted:{EQ058:true},pending:false,discards:1};
+ await expect.poll(()=>miraBallistaBrowserState(page)).toEqual(expected);
+ await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+ expect(await miraBallistaBrowserState(page)).toEqual(expected);
+ expect(page.healSummonErrors).toEqual([]);
+});
+
+
+for(const lethal of [false,true])test(`EQ058 native Arc Cannon follows Bodyguard interception and ${lethal?'skips the defeated secondary':'damages the selected second Enemy'}`,async({browser})=>{
+ test.setTimeout(55000);
+ const room=await nativeRoom(browser,'Mira','H010-007',configureMiraBallista,lethal?'lethal-bodyguard':'bodyguard'),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ peer.on('dialog',dialog=>dialog.dismiss());
+ try{
+  const before=await miraBallistaBrowserState(peer),baseAttack=await actor.evaluate(()=>extraAttack('Mira'));
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Arc Cannon/}).click();
+  await expect.poll(()=>miraBallistaBrowserState(peer)).toEqual({hp:lethal?[40]:[40,39,40-baseAttack-2],
+   conditions:lethal?[['Barrier']]:[['Barrier'],[],['Barrier']],
+   actions:before.actions-2,exhausted:{EQ058:true},pending:false,discards:1});
+  expect(actor.healSummonErrors).toEqual([]);expect(peer.healSummonErrors).toEqual([]);
+ }finally{await room.close()}
+});
