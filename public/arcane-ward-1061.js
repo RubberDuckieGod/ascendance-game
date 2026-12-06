@@ -53,13 +53,15 @@
   else {const history=g.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250);}
  }
  function price(g,body,{free,encounterToken}={}){
-  if(free)return {cost:0};
+  const archmage=status().wearWeapon(g,hero,'EQ067')&&body.archmageStaffRound32612!==g.round;
+  if(free)return {cost:0,archmage};
+  const base=Math.max(1,2-Math.max(0,Number(body.nextCardDiscount)||0));
+  if(archmage)return {cost:base-1,archmage};
   const enemies=world().all(g),encounter=g.activeEncounter320,weapon=g.equipped?.[hero]?.Weapon;
   const quest=g.campaign?.currentQuest||g.scenario;
   const token=encounterToken||
    (encounter?.token&&enemies.some(({en})=>en.encounterToken===encounter.token)?encounter.token:null)||
    (weapon==='EQ061'&&!encounter&&quest&&enemies.length?'QUEST:'+quest:null);
-  const base=Math.max(1,2-Math.max(0,Number(body.nextCardDiscount)||0));
   if(token&&status().wearWeapon(g,hero,weapon)){
    const store=g.enemyRules1074;
    if(weapon==='EQ061'&&body.apprenticeStaffUsedEncounter32611!==token&&store?.runicApprenticeCasts1061?.[hero]?.encounter!==token)
@@ -82,7 +84,7 @@
   const copies=Array.isArray(body.hand)&&typeof cardUid==='string'&&cardUid?(body.hand.filter(card=>card.uid===cardUid)):[];
   const card=copies.length===1?copies[0]:null;
   if(card?.id!==cardId||card.cost!==2||card.speed!=='Action')return {error:'Vaelis must hold the exact printed Arcane Ward card.'};
-  const {cost,staff,wand}=price(g,body,context);
+  const {cost,staff,wand,archmage}=price(g,body,context);
   if(cost&&actions-Number(body.attackOnlyActions||0)<cost)return {error:`Arcane Ward requires ${cost} general Action${cost===1?'':'s'}.`};
   if(typeof context.commandId!=='string'||!context.commandId)return {error:'Arcane Ward requires a placement identifier.'};
   const replaced=!!active(g);
@@ -91,6 +93,7 @@
   if(!context.free){body.nextCardDiscount=0;body.leylineDiscount32517=false;}
   if(staff)body.apprenticeStaffUsedEncounter32611=staff;
   if(wand)body.wandTimeEncounter32612=wand;
+  if(archmage)body.archmageStaffRound32612=g.round;
   (body.discard??=[]).push(body.hand.splice(body.hand.indexOf(card),1)[0]);
   sync(g,ward);
   writeLog(g,`Arcane Ward: ${tile.name||tile.id} becomes Arcane. The first Enemy entering each Round suffers 2 damage.`,context);

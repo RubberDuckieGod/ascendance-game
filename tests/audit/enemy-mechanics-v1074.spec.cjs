@@ -452,6 +452,50 @@ for(const [weapon,price,printedDamage,moveFirst] of [['EQ128',40,5,false],['EQ13
   }finally{await room.close();}
  });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ067 Arcane Ward spends 1 and leaves the next card its own price`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:['Vaelis','Aldric'],turnActions:{Vaelis:3},equipped:{Vaelis:{Weapon:'EQ067'}},
+  cards:{Vaelis:['H004-019','H004-004']},tiles:{'0,0':{id:'L001'}},enemies:[{id:'E001',patch:{hp:40,max:40}}]},multi);
+ const [owner,peer]=room.pages;
+ const fields=game=>{
+  const body=game.heroRuntimeStates.Vaelis;
+  const enemy=Object.values(game.tiles).flatMap(tile=>tile.enemies).find(target=>
+   target.enemyUid1074==='fixture-E001-0'||target.roomEnemyId3301==='fixture-E001-0');
+  return {round:game.round,actions:body.actions,archmage:body.archmageStaffRound32612??null,
+   encounter:game.activeEncounter320?.token??null,discard:body.discard.map(card=>card.id),
+   ward:game.arcaneWard3259??null,enemy:enemy?.hp};
+ };
+ const read=async page=>fields(multi?await canonical(page):await page.evaluate(()=>serializableGameState().game));
+ const current=()=>read(owner);
+ const hand=owner.locator('#runtimeHeroHand');
+ try{
+  const before=await current();
+  expect(before).toMatchObject({round:3,actions:3,archmage:null,encounter:null,discard:[],ward:null,enemy:40});
+  await expect(hand.getByRole('button',{name:'Arcane Surge · 0',exact:true})).toBeVisible();
+  await hand.getByRole('button',{name:'Arcane Ward · 1',exact:true}).click();
+  await expect.poll(current).toMatchObject({actions:2,archmage:3,discard:['H004-019'],ward:{owner:'Vaelis',triggers:0},enemy:40});
+  const ward=await current();
+  if(peer)await expect.poll(()=>read(peer)).toEqual(ward);
+  await hand.getByRole('button',{name:'Arcane Surge · 1',exact:true}).click();
+  await expect.poll(current).toMatchObject({actions:1,archmage:3,discard:['H004-019','H004-004']});
+  const after=await current();
+  expect(after.enemy).toBeLessThan(before.enemy);
+  expect(after.ward).toEqual(ward.ward);
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(after);
+   expect(fields(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(after);
+   await reload(room,0);
+  }else{
+   const save=await owner.evaluate(()=>buildSaveFile('Archmage Arcane Ward'));
+   expect(fields(save.state.game)).toEqual(after);
+   await owner.reload({waitUntil:'domcontentloaded'});
+   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready());
+   await owner.evaluate(payload=>{lobbySetMultiplayerControls('local','','Vaelis');applyLoadedSave(payload);lobbyClose()},save);
+  }
+  await expect.poll(current).toEqual(after);
+  await info.attach('eq067-ward-then-arcane-surge',{body:JSON.stringify({before,ward,after},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on rejoin, and resets on the next Encounter',async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:6},equipped:{Vaelis:{Weapon:'EQ061'}},
