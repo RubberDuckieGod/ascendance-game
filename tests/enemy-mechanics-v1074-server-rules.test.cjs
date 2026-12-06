@@ -11093,6 +11093,72 @@ for(const weapon of ['EQ007','EQ019','EQ115'])test(`Paid Arcane Missile with ${w
  if(bloodletter)assert.deepEqual(saved.tiles['1,0'].enemies[1].conditions,['Bleeding']);
 });
 
+for(const arcane of [false,true])test(`LT147 Archmage Arcane Missile saves the exact free card and primary Ember ${arcane?'with its optional Arcane splash':'from an ordinary Location'}`,async()=>{
+ const hero='Vaelis',card={id:'H004-002',name:'Arcane Missile',uid:'archmage-primary-copy',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'};
+ const spare={...card,uid:'archmage-spare-copy'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:20,max:20,armor:0},setup(game,enemy){
+  game.partyHeroes=[hero,'Lyra'];game.activeHero=hero;
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.heroRuntimeStates={[hero]:{x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:[card,spare],deck:[],discard:[]}};
+  game.equipped[hero]={Weapon:'EQ067',Accessory:[]};game.inventory[hero]=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
+  game.levels[hero]=1;game.xp[hero]=0;
+  if(arcane)game.tiles['0,0'].traits=['Arcane'];
+  game.tiles['1,0'].enemies=[enemy];
+  game.tiles['0,0'].enemies=[{...copy(enemy),enemyUid1074:'second-missile-enemy'}];
+  game.tiles['2,0'].enemies=[{...copy(enemy),enemyUid1074:'outside-missile-range'}];
+ }});
+ const state=(await a.canonical()).data.game;
+ const primary=state.tiles['1,0'].enemies[0],second=state.tiles['0,0'].enemies[0],outside=state.tiles['2,0'].enemies[0];
+ const target=primary.roomEnemyId3301,splashTarget=second.roomEnemyId3301;
+ const body=game=>game.heroRuntimeStates[hero];
+ const proposal=({selected=target,uid=card.uid,addSplash=arcane}={})=>{
+  const prior=W.find(state,selected,false).en;
+  const primaryEventId='printed-first-arcane-missile',secondaryEventId='optional-arcane-missile-splash';
+  const hits=[{enemyId:selected,incoming:2,afterDamage:3,beforeState:prior.enemyState1074||{},
+   attack:{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,equipmentCard1061:card.id,
+    arcaneMissileCardUid1061:uid,dragonfireEmber1061:true,ranged:true,damageType:'Physical',eventId:primaryEventId}}];
+  const changes=[{enemyId:selected,hpDelta:-3}];
+  if(addSplash){
+   hits.push({enemyId:splashTarget,incoming:1,afterDamage:1,beforeState:second.enemyState1074||{},
+    attack:{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,arcaneMissileSecond1061:true,
+     ranged:false,damageType:'Physical',eventId:secondaryEventId}});
+   changes.push({enemyId:splashTarget,hpDelta:-1});
+  }
+  return {changes,enemyEvents1074:hits,weaponAttack33621:{arcaneMissile1061:{cardUid:uid,primaryEventId,
+   ...(addSplash?{secondaryEventId}:{})}}};
+ };
+ const use=(client,id,patch)=>client.rpc('COMBAT_COMMAND','',{id,...proposal(patch)});
+ assert.equal((await use(b,'ARCHMAGE-FOREIGN')).type,'COMBAT_COMMAND_REJECTED');
+ assert.match((await use(a,'ARCHMAGE-WRONG-CARD',{uid:'unknown-copy'})).data.reason,/exact held card/);
+ assert.match((await use(a,'ARCHMAGE-OUTSIDE',{selected:outside.roomEnemyId3301})).data.reason,/revealed open connection/);
+ if(arcane){
+  const unqualified=proposal();
+  unqualified.enemyEvents1074[1].attack.dragonfireEmber1061=true;
+  assert.match((await a.rpc('COMBAT_COMMAND','',{id:'ARCHMAGE-EMBER-ON-SPLASH',...unqualified})).data.reason,/Dragonfire Ember needs/);
+ }else assert.match((await use(a,'ARCHMAGE-INVALID-SPLASH',{addSplash:true})).data.reason,/second Enemy.*Arcane Location/);
+ const expectedBefore={health:20,splash:20,actions:body(state).actions,hand:[card.uid,spare.uid],discard:[],discount:null,mark:null};
+ const view=game=>({health:W.find(game,target,false).en.hp,splash:W.find(game,splashTarget,false).en.hp,actions:body(game).actions,
+  hand:body(game).hand.map(row=>row.uid),discard:body(game).discard.map(row=>row.uid),
+  discount:body(game).archmageStaffRound32612??null,mark:game[W.dragonfireField]?.[hero]?.eventId??null});
+ assert.deepEqual(view((await b.canonical()).data.game),expectedBefore);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await use(a,'ARCHMAGE-SAVE')).data.reason,/Arcane Missile could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(view((await b.canonical()).data.game),expectedBefore);
+ const accepted=await use(a,'ARCHMAGE-SAVE');
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const expected={...expectedBefore,health:17,splash:arcane?19:20,hand:[spare.uid],discard:[card.uid],discount:state.round,mark:'printed-first-arcane-missile'};
+ assert.deepEqual(view((await b.canonical()).data.game),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ assert.equal((await use(a,'ARCHMAGE-SAVE')).data.duplicate,true);
+ assert.match((await use(a,'ARCHMAGE-SECOND-FREE',{uid:spare.uid})).data.reason,/current Action or Staff discount/);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+});
+
 test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the two-Action charge',async()=>{
  const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
  const physical={id:'H015-014',uid:'room-arrows-sidestep',name:'Sidestep',cost:1,speed:'Reaction'};

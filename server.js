@@ -1954,26 +1954,31 @@ function planArcaneMissile1061(g,cmd,hero,events){
  const claim=cmd.weaponAttack33621?.arcaneMissile1061;
  const tagged=events.filter(event=>event?.attack?.arcaneMissileCardUid1061!==undefined||event?.attack?.arcaneMissileSecond1061!==undefined);
  if(claim===undefined&&!tagged.length)return null;
- const fail={error:'Arcane Missile needs Vaelis’s exact paid card, its resolved Attack, and one different Enemy.'};
+ const fail={error:'Arcane Missile needs Vaelis’s exact held card, its current Action or Staff discount, and legal Enemy targets.'};
+ const archmage=statusRules33627.wearWeapon(g,hero,'EQ067');
  if(hero!=='Vaelis'||g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||
-    (!enemyWorld1074.vampiricLongsword(g,hero)&&!enemyWorld1074.bloodletterAxe(g,hero)&&!statusRules33627.wearWeapon(g,hero,'EQ115'))||
-    !claim||tagged.length!==2||
-    !isDeepStrictEqual(claim,{cardUid:claim.cardUid,primaryEventId:claim.primaryEventId,secondaryEventId:claim.secondaryEventId}))return fail;
- const [primary,secondary]=tagged,first=primary.attack,second=secondary.attack;
- if(first.eventId!==claim.primaryEventId||second.eventId!==claim.secondaryEventId||
+    (!archmage&&!enemyWorld1074.vampiricLongsword(g,hero)&&!enemyWorld1074.bloodletterAxe(g,hero)&&!statusRules33627.wearWeapon(g,hero,'EQ115'))||
+    !claim||tagged.length<1||tagged.length>2||!archmage&&tagged.length!==2||
+    !isDeepStrictEqual(claim,{cardUid:claim.cardUid,primaryEventId:claim.primaryEventId,
+     ...(tagged.length===2?{secondaryEventId:claim.secondaryEventId}:{})}))return fail;
+ const [primary,secondary]=tagged,first=primary.attack,second=secondary?.attack;
+ if(first.eventId!==claim.primaryEventId||
     first.arcaneMissileCardUid1061!==claim.cardUid||first.arcaneMissileSecond1061!==undefined||
     first.attackerId!==hero||first.attackerKind!=='hero'||first.equipmentCard1061!=='H004-002'||first.isAttack!==true||
-    second.arcaneMissileSecond1061!==true||second.arcaneMissileCardUid1061!==undefined||
+    first.grant||first.equipmentRider1061||archmage&&(first.weaponAttack===true||Number(primary.incoming)<1||
+     events.some(event=>event!==primary&&event?.attack?.isAttack===true&&!event.attack.equipmentRider1061)))return fail;
+ if(second&&(second.eventId!==claim.secondaryEventId||second.arcaneMissileSecond1061!==true||second.arcaneMissileCardUid1061!==undefined||
     second.attackerId!==hero||second.attackerKind!=='hero'||second.isAttack!==false||second.weaponAttack!==false||
-    first.grant||second.grant||first.equipmentRider1061||second.equipmentRider1061||first.eventId===second.eventId||
-    primary.enemyId===secondary.enemyId||secondary.incoming!==1||second.damageType!=='Physical')return fail;
+    second.grant||second.equipmentRider1061||first.eventId===second.eventId||
+    primary.enemyId===secondary.enemyId||secondary.incoming!==1||second.damageType!=='Physical'))return fail;
  const held=heroCardZones3310(g,hero).hand.filter(row=>row.uid===claim.cardUid);
  const card=held.length===1&&held[0];
- const body=statusRules33627.body(g,hero);
+ const body=statusRules33627.body(g,hero),cost=archmage?0:1;
  if(card?.id!=='H004-002'||Number(card.cost)!==1||!runicVaelisSpell1061(card)||
-    !body||statusRules33627.actionError(body)||getHeroActions3300(g,hero)-Number(body.attackOnlyActions||0)<1||
-    runicVaelisParallel1061(g,hero,card))return fail;
- return {card,primary,secondary,claim};
+    !body||statusRules33627.actionError(body)||getHeroActions3300(g,hero)-Number(body.attackOnlyActions||0)<cost||
+    (!archmage&&runicVaelisParallel1061(g,hero,card))||archmage&&(!/\bArcane\b/i.test(card.traits||'')||
+     body.archmageStaffRound32612===g.round||g.campaign?.downtime||g.campaign?.campaignEnded))return fail;
+ return {card,primary,secondary,claim,archmage,cost};
 }
 function settleSacrificialAttack1061(game,hero,attack,incoming){
  const claimed=attack.sacrificialPower1061;
@@ -2387,8 +2392,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  const lavaAttacks=[];
  const trial=clone3301(g),before=enemyMap3301(trial),beforeHp=new Map([...before].map(([id,q])=>[id,Number(q.enemy.hp||0)])),applied=[],store=enemyStore1074(trial),verifiedAttackers=new Set(),verifiedAttackDamage=[],divineResolve=[];
  if(missile){
-  setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-1);
-  recordEnemyActionSpend1074(trial,hero,1,{combatPending33621:true});
+  setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-missile.cost);
+  recordEnemyActionSpend1074(trial,hero,missile.cost,{combatPending33621:true});
  }
  if(mordrenArea){
   if(corpseExplosion&&!battlefield1071.remove(trial,corpseExplosion.locationKey,corpseExplosion.servantId))
@@ -2954,8 +2959,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   const freeSpell=timeStopCard||realityCard;
   const freeMordrenAttack=mordrenArea?.cost===0&&mordrenArea.hits.includes(ev)||
    mordrenSpell?.cost===0&&mordrenSpell.hit===ev;
+  const freeArchmageMissile=missile?.archmage&&missile.primary===ev;
   const authorizedAlternate=emberHero===hero&&(paidFinaleStrike||freeSpell&&freeSpell.id===attack.equipmentCard1061||
-   etching&&attack.etchedWeapon1061?.cardUid&&etchedPaidCards.has(attack.etchedWeapon1061.cardUid)||freeMordrenAttack);
+   etching&&attack.etchedWeapon1061?.cardUid&&etchedPaidCards.has(attack.etchedWeapon1061.cardUid)||freeMordrenAttack||freeArchmageMissile);
   if(dragonfire&&(attack.isAttack!==true||attack.equipmentRider1061||!enemyWorld1074.dragonfireAvailable(trial,emberHero)||
      !attack.grant&&(emberHero!==hero||trial.roomAuthority3300?.turnHero!==emberHero||!paidEmber&&!authorizedAlternate)))
    return {error:'Dragonfire Ember needs the carried relic and a successful paid or granted Attack this Round.'};
@@ -3032,6 +3038,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
     recordDeepWoundsRoll1061:(kind,value)=>{usedDeepWoundsRolls[kind]=value},
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
   if(result.error===enemyWorld1074.wargHunterSlowReload)return {error:result.error};
+  if(ev===missile?.primary&&!missile.secondary)arcaneMissile1061={...missile.claim,primaryEnemyId:id,damage:result.damage,killed:q.enemy.hp===0};
   if(ev===missile?.secondary)arcaneMissile1061={...missile.claim,secondaryEnemyId:id,damage:result.damage,killed:q.enemy.hp===0};
   if(ev===missile?.primary||ev===missile?.secondary){
    if(q.enemy.hp===0&&!q.enemy._killOwner32521&&!q.enemy.noXp1074&&!q.enemy.noLoot1074){
@@ -3322,6 +3329,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   writeHeroCardZones3310(trial,hero,{...zones,hand:zones.hand.filter(row=>row!==card),discard:[...zones.discard,card]});
   recordRunicVaelisSpell1061(trial,hero,card);
   const caster=statusRules33627.body(trial,hero);
+  if(missile.archmage)caster.archmageStaffRound32612=trial.round;
   if(caster.playedSpellRound!==trial.round&&store.runicSpellweaver1061?.round!==trial.round)
    store.runicSpellweaver1061={cardId:card.id,cardUid:card.uid,round:trial.round,attack:true};
   caster.playedSpellRound=trial.round;

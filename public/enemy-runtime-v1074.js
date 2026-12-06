@@ -3208,6 +3208,16 @@ function runicCardCombatPending(){
   !!meteorShardGame1061&&meteorShardGame1061===G()||
   activeRunicCardPlays.size>0&&G()?.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)===true;
 }
+function arcaneMissilePrimary1061(play,enemyId){
+ return (play.game.pendingEnemyEvents1074||[]).slice(play.firstEvent).find(event=>
+  (!enemyId||event.enemyId===enemyId)&&event.attack?.isAttack===true&&
+  event.attack.attackerId==='Vaelis'&&event.attack.equipmentCard1061==='H004-002');
+}
+function claimArcaneMissile1061(play,primary,secondary){
+ primary.attack.arcaneMissileCardUid1061=play.cardUid;
+ (play.game.pendingWeaponAttack33621??={}).arcaneMissile1061={cardUid:play.cardUid,
+  primaryEventId:primary.attack.eventId,...(secondary?{secondaryEventId:secondary.attack.eventId}:{})};
+}
 function arcaneMissileDamage1061(hero,card,original,target){
  const game=G(),origin=W.arcaneMissileOrigin(game,hero);
  if(!origin||card?.id!=='H004-002'||original===target||!W.arcaneMissileTarget(game,origin,target))return null;
@@ -3216,16 +3226,12 @@ function arcaneMissileDamage1061(hero,card,original,target){
  const play=arcaneMissilePlay1061;
  if(play?.game!==game||play.cardUid!==card.uid||!target.roomEnemyId3301||!original.roomEnemyId3301)return null;
  const events=game.pendingEnemyEvents1074||[];
- const primary=events.slice(play.firstEvent).find(event=>event.enemyId===original.roomEnemyId3301&&
-  event.attack?.isAttack===true&&event.attack.attackerId===hero&&event.attack.equipmentCard1061===card.id);
+ const primary=arcaneMissilePrimary1061(play,original.roomEnemyId3301);
  if(!primary)return null;
  const result=incoming(target,1,{...frame,arcaneMissileSecond1061:true});
  const secondary=events.at(-1);
  if(result===null||!secondary?.attack?.arcaneMissileSecond1061)return null;
- primary.attack.arcaneMissileCardUid1061=card.uid;
- (game.pendingWeaponAttack33621??={}).arcaneMissile1061={
-  cardUid:card.uid,primaryEventId:primary.attack.eventId,secondaryEventId:secondary.attack.eventId,
- };
+ claimArcaneMissile1061(play,primary,secondary);
  return result;
 }
 function renderTimeStop1061(){
@@ -4433,7 +4439,10 @@ function installRoom(){
   if(message.type==='ADVENTURE_RESUME'||arcaneMissileSettlement1061&&data.id===arcaneMissileSettlement1061.id&&
      ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
    arcaneMissileSettlement1061=null;
-   if(message.type==='COMBAT_COMMAND_REJECTED'&&data.reason)log(data.reason);
+   if(message.type==='COMBAT_COMMAND_REJECTED'&&data.reason){
+    log(data.reason);
+    if(online()&&S.wearWeapon(G(),'Vaelis','EQ067'))mpSend('REQUEST_STATE',{});
+   }
   }
   if(message.type==='ADVENTURE_RESUME'||mordrenAreaPending1061?.id&&data.id===mordrenAreaPending1061.id&&
      ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
@@ -4539,9 +4548,16 @@ function install(){
    game.enemyRules1074?.apprenticeWandCasts1061?.[hero]?.round!==game.round?{cardId:card.id,cardUid:card.uid,round:game.round}:undefined;
   const claims=unknown?(quickCast?{quickCast}:null):{wand,staff,quickCast,spellweaver:firstSpell,progression,parallel,vaelis};
   const wearsRune=online()&&globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,game?.equipped?.[hero]?.Weapon);
-  const arcaneMissile=hero==='Vaelis'&&card.id==='H004-002'&&online()&&game.phase==='Hero Phase'&&
-   (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'))&&!free&&!realityClaim&&
-   window.extraCardActionCost32611?.(hero,card,S.body(game,hero))===1;
+  const ownMissile=hero==='Vaelis'&&card.id==='H004-002'&&online()&&game.phase==='Hero Phase'&&!free&&!realityClaim;
+  if(ownMissile&&arcaneMissileSettlement1061?.game===game)return false;
+  const caster=ownMissile&&S.body(game,hero);
+  const missileCost=caster&&window.extraCardActionCost32611?.(hero,card,caster);
+  const archmageMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid)&&
+   window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
+  const arcaneMissile=archmageMissile||caster&&missileCost===1&&
+   (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'));
+  const priorMissile=archmageMissile&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
+   archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound};
   if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0};
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
@@ -4567,6 +4583,11 @@ function install(){
    kindledCast1061=priorKindled;
    channelCast1061=priorChannel;
    duelistTempo1061=priorTempo;
+   if(archmageMissile&&G()===game&&!caster.hand.some(held=>held.uid===card.uid)){
+    const primary=arcaneMissilePrimary1061(arcaneMissilePlay1061);
+    if(primary&&!game.pendingWeaponAttack33621?.arcaneMissile1061)claimArcaneMissile1061(arcaneMissilePlay1061,primary);
+    if(primary)Object.assign(caster,priorMissile);
+   }
    const roomMissile=arcaneMissile&&game.pendingWeaponAttack33621?.arcaneMissile1061?.cardUid===card.uid;
    unverifiedEtchingCardCosts.delete(key);
    activeRunicCasts.delete(key);
