@@ -953,8 +953,11 @@ function applyTurnAuthorityToGame3300(r,targetState=r.latestState){
 }
 function turnPublic3300(r){
  const t=ensureTurnAuthority3300(r);if(!t)return null;
- const sequenceActions=kaelSequence1061.types(gameFromRoom3300(r),true);
- return {...(sequenceActions.length?{kaelSequenceActions1061:sequenceActions}:{}),version:ROOM_ENGINE_VERSION_3300,serverBuild:SERVER_BUILD_33621,damageConsumables1089:true,turnProtocol:'room-turn-owner-v2',round:t.round,phase:t.phase,actions:{...t.actions},started:{...t.started},startSeqByHero:{...t.startSeqByHero},passed:{...t.passed},pendingByHero:{...t.pendingByHero},turnHero:t.turnHero||null,activationSeq:Number(t.activationSeq||0),seq:t.seq,resolving:!!t.resolving,resolverRole:t.resolverRole||null};
+ const game=gameFromRoom3300(r),sequenceActions=kaelSequence1061.types(game,true);
+ const mountainHeartReady1061=questRewards33622.mountainHeartReady(game)&&finaleActionSettled1061(r,t)?
+  {campaignId:String(game.campaign.instanceId32537||''),questEpoch33626:questEpoch33626(r)}:null;
+ return {...(sequenceActions.length?{kaelSequenceActions1061:sequenceActions}:{}),
+  ...(mountainHeartReady1061?{mountainHeartReady1061}:{}),version:ROOM_ENGINE_VERSION_3300,serverBuild:SERVER_BUILD_33621,damageConsumables1089:true,turnProtocol:'room-turn-owner-v2',round:t.round,phase:t.phase,actions:{...t.actions},started:{...t.started},startSeqByHero:{...t.startSeqByHero},passed:{...t.passed},pendingByHero:{...t.pendingByHero},turnHero:t.turnHero||null,activationSeq:Number(t.activationSeq||0),seq:t.seq,resolving:!!t.resolving,resolverRole:t.resolverRole||null};
 }
 function broadcastTurn3300(r,rn,extra={}){const data={...turnPublic3300(r),...extra};for(const peer of r.clients)send(peer,{type:'TURN_STATE',room:rn,from:'SERVER',data})}
 function pruneProcessed3300(r){if(!r.processedCommands3300)r.processedCommands3300=new Map();while(r.processedCommands3300.size>1500){const first=r.processedCommands3300.keys().next().value;r.processedCommands3300.delete(first)}}
@@ -8848,6 +8851,10 @@ const finaleChoiceCommands={
  Q072_FALLEN_CROWN_CHOICE:{name:'Fallen Crown',reason:'fallen-sun-choice',
   receipt:questRewards33622.fallenSunChoiceReceipt,finish:questRewards33622.finishFallenSun},
 };
+function finaleActionSettled1061(r,turn){
+ return !!turn&&!turn.resolving&&!r.phaseTxn3320&&!r.enemyActivation1074&&!pendingEnemyActivation1074(gameFromRoom3300(r))&&
+  !canonicalChoicePending1074(r)&&!Object.values(turn.pendingByHero||{}).some(Boolean)&&!terminalPromptPending1061(r);
+}
 function commitFinaleChoice(r,rn,ws,cmd,finale){
  const g=gameFromRoom3300(r),c=g?.campaign,actor=String(ws.role||'');
  if(!c||!r.adventureStarted||!ws.joinReady||ws!==r.host||!party3300(g).includes(actor))return {error:`Only the room host may record the party’s ${finale.name} choice.`};
@@ -8857,8 +8864,7 @@ function commitFinaleChoice(r,rn,ws,cmd,finale){
  if(finale.receipt(g))return finale.finish(g,cmd.choice,choiceOptions);
  if(cmd.baseRevision!==r.revision)return {error:'The room changed. Review the latest state before choosing.'};
  const turn=ensureTurnAuthority3300(r);
- if(!turn||turn.resolving||r.phaseTxn3320||r.enemyActivation1074||pendingEnemyActivation1074(g)||canonicalChoicePending1074(r)||
-    Object.values(turn.pendingByHero||{}).some(Boolean)||terminalPromptPending1061(r))return {error:'Finish the current action and outstanding prompts before choosing.'};
+ if(!finaleActionSettled1061(r,turn))return {error:'Finish the current action and outstanding prompts before choosing.'};
  const result=finale.finish(g,cmd.choice,choiceOptions);
  if(result.error)return result;
  const deaths=questTransition33626.settlePermanentDeaths(result.game);if(deaths.error)return deaths;
@@ -13589,7 +13595,9 @@ wss.on('connection',ws=>{
    }
    if(grand){if(grand.discardUid)broadcastResources3310(r,rn,{reason:'mira-cycle'});broadcastTurn3300(r,rn,{reason:'mira-attack-complete'});for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState})}
    if(encounterClosed33627.closed||gold1065.granted)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,encounterClosedOnly33627:true,data:r.latestState});
-   announceEnemyActivation1074(r,rn,ws);maybeRequestRoundResolution3300(r,rn,'combat-command',hero);return;
+   announceEnemyActivation1074(r,rn,ws);
+   if(questRewards33622.mountainHeartReady(g))broadcastTurn3300(r,rn,{reason:'mountain-heart-combat-settled'});
+   maybeRequestRoundResolution3300(r,rn,'combat-command',hero);return;
   }
 
   if(m.type==='PARTY_LORE_COMMAND'){

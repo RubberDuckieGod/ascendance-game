@@ -21069,3 +21069,59 @@ for(const branch of ['draw','reveal'])test(`H001-017 Battlefield Assessment auth
  }
  t.diagnostic(JSON.stringify({branch,initial:view(initial),open:view(open),final:view(final),persistedAfterRejoin:true}));
 });
+
+test('Q036 room advertises Mountain Heart choices after the paid E068 Attack settles',async t=>{
+ const hero='Aldric';
+ const seeded=fixture('E068',{enemy:{hp:1,armor:0},setup(g){
+  const instance='q036-combat-readiness';
+  Object.assign(g.campaign,{currentQuest:'Q036',activeEvent:'WE012',instanceId32537:instance,day:3,
+   questStatus:{Q012:'Completed',Q025:'Completed',Q035:'Completed',Q036:'Available'},
+   history:[{quest:'Q035',event:'WE012',day:2,outcome:'Completed'}],c3SavedFacilities:{L089:true},
+   c34Quest:{id:'Q036',resolved:false,flags:{transformed:true,heartforgedSurge:true},
+    objectives:Object.fromEntries(Array.from({length:3},(_,index)=>[`L124#${index}`,{loc:'L124',hp:0,max:2}]))},
+   q012Trophies1061:{quest:'Q012',event:'WE004',instance,day:3,source:'Q012-victory',
+    items:{LT094:{status:'awarded',hero},LT160:{status:'awarded',hero}}}});
+  Object.assign(g.tiles['0,0'],{id:'L124',name:'Mountain Heart Chamber',revealed:true});
+  g.inventory[hero]=['LT094','LT098','LT070','LT160'].map(id=>({id,key:'loot:'+id,kind:'loot',qty:1}));
+  g.gold=320;g.equipmentDecks={Legendary:['EQ008','EQ027','EQ059']};g.lootDeck=['LT155','LT159'];
+  g.questTransitionAuthority33626={version:'3.36.26',epoch:4,commands:{}};
+ }});
+ const name='Q036-COMBAT-READINESS';
+ fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const a=await connect(name,hero);
+ await a.wait(a.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const readTurn=async()=> (await a.wait(a.send('REQUEST_TURN_STATE',{}),message=>message.type==='TURN_STATE')).data;
+ assert.equal((await readTurn()).mountainHeartReady1061,undefined);
+ const turn=await a.rpc('TURN_COMMAND','CLAIM_TURN',{questEpoch33626:4});
+ assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true,questEpoch33626:4});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const match=(op,id)=>packet=>packet.type.startsWith(op)&&packet.data?.id===id;
+ const choose=({revision},id)=>a.wait(a.send('Q036_MOUNTAIN_HEART_CHOICE',{id,choice:'Harmonize',baseRevision:revision,
+  campaignId:'q036-combat-readiness',questEpoch33626:4}),match('Q036_MOUNTAIN_HEART_CHOICE',id));
+ const before=await readTurn();
+ assert.equal(before.pendingByHero.Aldric,true);
+ assert.equal(before.mountainHeartReady1061,undefined);
+ const pending=await a.canonical();
+ const early=await choose(pending,'cr187-q036-choice-before-lethal');
+ assert.match(early.data.reason,/Finish the current action/);
+ const lethal=damagePacket(pending.data.game,1,{attackerId:hero,attackerKind:'hero'});
+ const combatAt=a.messages.length;
+ const accepted=await a.rpc('COMBAT_COMMAND','',{changes:lethal.changes,enemyEvents1074:[lethal.event],questEpoch33626:4});
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.applied[0].hpAfter,0);
+ const settled=await a.canonical();
+ assert.equal(settled.data.game.campaign.c34Quest.flags.heartforgedDefeated,true);
+ const settledTurn=(await a.wait(combatAt,message=>message.type==='TURN_STATE'&&message.data.reason==='mountain-heart-combat-settled')).data;
+ assert.equal(Object.values(settledTurn.pendingByHero).some(Boolean),false);
+ assert.deepEqual(settledTurn.mountainHeartReady1061,{campaignId:'q036-combat-readiness',questEpoch33626:4});
+ assert.deepEqual((await readTurn()).mountainHeartReady1061,settledTurn.mountainHeartReady1061);
+ const choice=await choose(settled,'cr187-q036-choice-after-lethal');
+ assert.equal(choice.type,'Q036_MOUNTAIN_HEART_CHOICE_ACK',choice.data.reason);
+ const result=await a.canonical();
+ assert.equal(result.data.game.campaign.questStatus.Q036,'Completed');
+ assert.equal(result.data.game.campaign.c3MountainHeartChoice,'Harmonize');
+ assert.equal((await readTurn()).mountainHeartReady1061,undefined);
+ t.diagnostic(JSON.stringify({early:early.data.reason,late:choice.type,revisions:[pending.revision,settled.revision,result.revision],
+  paidAttack:accepted.data.applied,room:settledTurn}));
+});

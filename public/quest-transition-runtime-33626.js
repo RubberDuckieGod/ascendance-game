@@ -5,7 +5,7 @@
  const mutating=new Set(['STATE','GAME_PATCH_3322','TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','EXPLORATION_COMMAND','MECHANICS_COMMAND','MECHANICS_COMMAND_33621','DOWNTIME_COMMAND','DOWNTIME_COMMAND_33622','RECONNAISSANCE_1061','QUEST_RETREAT_1061','ROUND_RESOLVE_RESULT','ROUND_RESOLVE_ERROR','LEAVE_PARTY','SET_AWAY']);
  const snapshots=new Set(['STATE','ROOM_STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','HERO_STATE','COMBAT_STATE','RESOURCE_STATE','EXPLORATION_STATE','PHASE_STATE','TURN_STATE','DOWNTIME_STATE','TURN_COMMAND_ACK','TURN_COMMAND_REJECTED','HERO_COMMAND_ACK','HERO_COMMAND_REJECTED','COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','RESOURCE_COMMAND_ACK','RESOURCE_COMMAND_REJECTED','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED','MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED','DOWNTIME_COMMAND_ACK','DOWNTIME_COMMAND_REJECTED']);
  let installed=false,preparing=false,applying=false,pending=null,recoveryError=null,retryTimer=null,lastResult=null,lastTransitionEpoch=0;
- let retreatPending=null,finaleRequest=null,failedResolutionDepth=0;
+ let retreatPending=null,finaleRequest=null,mountainHeartRefresh=null,failedResolutionDepth=0;
  let setupChoice=null;
  const finales={
   Q024:{name:'Veiled Crown',type:'Q024_VEILED_CROWN_CHOICE',key:'c2CrownOutcome',ready:'veiledCrownReady',finish:'finishVeiledCrown'},
@@ -339,6 +339,27 @@
   if(result.changed||result.error)window.render?.();
  }
  function finalePending(quest){return !!finaleRequest&&finaleRequest.room===mpRoom&&finaleRequest.quest===quest&&!g?.campaign?.[finales[quest].key]}
+ function mountainHeartScope(){
+  return {room:mpRoom,campaignId:String(g?.campaign?.instanceId32537||''),questEpoch33626:epoch()};
+ }
+ function currentMountainHeartRefresh(scope){
+  return mountainHeartRefresh?.room===scope.room&&mountainHeartRefresh?.campaignId===scope.campaignId&&
+   mountainHeartRefresh?.questEpoch33626===scope.questEpoch33626?mountainHeartRefresh:null;
+ }
+ function mountainHeartWaiting(){
+  if(!roomMode())return false;
+  const scope=mountainHeartScope(),turn=window.ascRoomTurn33618?.state(),ready=turn?.mountainHeartReady1061;
+  return !!(currentMountainHeartRefresh(scope)||pLoc||pSearch||pEnc||window.ascRoomPhaseWorker33625?.pending?.()||
+   window.ascMechanics33621?.commandPending?.()||!turn||turn.round!==g.round||turn.phase!=='Hero Phase'||turn.resolving||
+   Object.values(turn.pendingByHero||{}).some(Boolean)||ready?.campaignId!==scope.campaignId||ready?.questEpoch33626!==scope.questEpoch33626);
+ }
+ function refreshMountainHeartChoice(message){
+  const refresh=currentMountainHeartRefresh(mountainHeartScope());
+  if(!refresh||message.from!=='SERVER')return;
+  if(message.type==='ROOM_STATE')refresh.state=true;
+  if(message.type==='TURN_STATE')refresh.turn=true;
+  if(refresh.state&&refresh.turn){mountainHeartRefresh=null;window.render?.();}
+ }
  function showFinaleLoot(receipt){
   const fragment=receipt?.q024CrownFragment1061;
   if(fragment?.status==='awarded'){
@@ -372,12 +393,16 @@
    return true;
   }
   if(!remote()||!mpJoinReady){log(`Reconnect to the room before choosing the ${finale.name} outcome.`);window.render?.();return false}
+  if(quest==='Q036'&&mountainHeartWaiting()){window.render?.();return false;}
   const request={room:mpRoom,id,quest};
   finaleRequest=request;
   request.timer=setTimeout(()=>{
    if(finaleRequest!==request)return;
    finaleRequest=null;
-   if(request.room===mpRoom){window.mpSend('REQUEST_STATE',{});window.render?.()}
+   if(request.room===mpRoom){
+    if(quest==='Q036')mountainHeartRefresh=mountainHeartScope();
+    window.mpSend('REQUEST_STATE',{});window.render?.();
+   }
   },10000);
   window.mpSend(finale.type,{id,choice,campaignId:String(g.campaign.instanceId32537||''),baseRevision:Number(mpRoomRevision||0),questEpoch33626:epoch()});
   window.render?.();
@@ -554,7 +579,10 @@
      if(applyCanonical(message)&&!message.data.duplicate)showFinaleLoot(message.data.receipt);
     }
     else{
-     log(message.data.reason||`The room rejected the ${finale.name} choice.`);
+     const reason=message.data.reason||`The room rejected the ${finale.name} choice.`;
+     if(finale.type==='Q036_MOUNTAIN_HEART_CHOICE'&&
+        /^(The room changed\.|Finish the current action and outstanding prompts)/.test(reason))mountainHeartRefresh=mountainHeartScope();
+     log(reason);
      window.mpSend('REQUEST_STATE',{});window.render?.();
     }
     return;
@@ -608,12 +636,14 @@
    if(snapshots.has(message.type)&&snapshotGame?.campaign&&Number(snapshotGame.questTransitionAuthority33626?.epoch||0)<epoch()){
     diag('QUEST_TRANSITION_OLD_EPOCH_SUPPRESSED_33626',{type:message.type,incoming:Number(snapshotGame.questTransitionAuthority33626?.epoch||0),current:epoch()});return;
    }
-   return receiveBefore.apply(this,arguments);
+   const out=receiveBefore.apply(this,arguments);
+   if(message.type==='ROOM_STATE'||message.type==='TURN_STATE')refreshMountainHeartChoice(message);
+   return out;
   };
  }
  window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:setupChoice?{quest:setupChoice.quest,choosing:true}:null,result:()=>clone(lastResult),
   chooseVeiledCrown:choice=>chooseFinale('Q024',choice),veiledCrownPending:()=>finalePending('Q024'),
-  chooseMountainHeart:choice=>chooseFinale('Q036',choice),mountainHeartPending:()=>finalePending('Q036'),
+  chooseMountainHeart:choice=>chooseFinale('Q036',choice),mountainHeartPending:()=>finalePending('Q036'),mountainHeartWaiting,
   chooseHollowBloom:choice=>chooseFinale('Q048',choice),hollowBloomPending:()=>finalePending('Q048'),
   chooseDrownedTide:choice=>chooseFinale('Q060',choice),drownedTidePending:()=>finalePending('Q060'),
   chooseFallenSun:choice=>chooseFinale('Q072',choice),fallenSunPending:()=>finalePending('Q072'),
