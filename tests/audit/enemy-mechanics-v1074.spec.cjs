@@ -878,7 +878,7 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ116 Channel adds
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ143 Flashing Blades adds Tempo to both targets of one paid Attack`,async({browser},info)=>{
  const hero='Lucien',first='First Tempo Raider',second='Second Tempo Raider',spare='Untargeted Raider';
- const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],keepStartingEquipment:hero,turnActions:{Lucien:4},
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],keepStartingEquipment:hero,turnActions:{Lucien:5},
   cards:{Lucien:['H015-004']},enemies:[first,second,spare].map(name=>({
    id:'E001',key:'1,0',patch:{name,hp:30,max:30,armor:2},
   }))},multi);
@@ -904,10 +904,10 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ143 Flashing Bla
  });
  try{
   const opening=await read(owner);
-  expect(opening).toMatchObject({actions:4,x:0,token:true,receipt:null,discard:[],
+  expect(opening).toMatchObject({actions:5,x:0,token:true,receipt:null,discard:[],
    hp:{[first]:30,[second]:30,[spare]:30}});
   await owner.evaluate(()=>runtimeHeroMove(1,0));
-  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,actions:3,receipt:null});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,actions:4,receipt:null});
   await owner.evaluate(()=>{
    const status=ascStatusRules33627,damage=status.damage;
    enemyAudit1074.tempoDamage=[];
@@ -925,7 +925,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ143 Flashing Bla
   const hits=await capture();
   expect(hits.map(hit=>hit.enemy)).toEqual([first,second]);
   expect(hits.map(hit=>hit.damage-hit.incoming)).toEqual([1,1]);
-  const cast={x:1,actions:1,round:opening.round,hp:{[first]:30-hits[0].damage,[second]:30-hits[1].damage,[spare]:30},
+  const cast={x:1,actions:2,round:opening.round,hp:{[first]:30-hits[0].damage,[second]:30-hits[1].damage,[spare]:30},
    discard:[opening.hand[0]],receipt:{round:opening.round,eventId:expect.any(String)}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
   expect((await read(owner)).hand).not.toContain(opening.hand[0]);
@@ -942,7 +942,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ143 Flashing Bla
    return Math.max(1,extraAttack('Lucien')-effArmor(target));
   },spare);
   await owner.locator('#attack').click();
-  const final={...cast,actions:0,receipt,hp:{...cast.hp,[spare]:30-ordinary}};
+  const final={...cast,actions:1,receipt,hp:{...cast.hp,[spare]:30-ordinary}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   expect(choices).toEqual([first,second,spare]);
   await reload(room);
