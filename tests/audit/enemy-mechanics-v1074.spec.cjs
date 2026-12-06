@@ -100,7 +100,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ015','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -6053,6 +6053,42 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Refle
  }finally{await room.close();}
 });
 
+test('EQ015 native room Spell Reflection cancels Crude Hex and sunders the surviving source',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:2},
+  heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
+   traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
+  cards:{Vaelis:['H004-009']},equipped:{Vaelis:{Weapon:'EQ015'}},activeEncounterToken:'native-steel-reflection',
+  enemies:[{id:'E005',patch:{hp:6,max:6,armor:2}}]},true);
+ const [aldric,vaelis]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,enemy=g.tiles['0,0'].enemies.find(row=>enemyId322(row)==='E005');
+  return {hp:enemy?.hp,armor:enemy?.armor,id:enemy?.roomEnemyId3301,effectiveArmor:enemy&&enemy.armor+W.enemyArmor(g,enemy),
+   weakened:heroHasCondition('Aldric','Weakened'),stock:g.equipmentDecks.Uncommon.includes('EQ015'),
+   hand:W.S.body(g,'Vaelis').hand.filter(card=>card.id==='H004-009').map(card=>card.uid),
+   discard:W.S.body(g,'Vaelis').discard.filter(card=>card.id==='H004-009').map(card=>card.uid),
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ });
+ try{
+  const before=await read(vaelis),[cardUid]=before.hand;
+  expect(before).toMatchObject({hp:6,armor:2,effectiveArmor:2,stock:false,uses:[]});
+  const round=finishRound(room),choice=vaelis.locator('#reactionOverlay');
+  await expect(choice).toContainText('Crude Hex on Aldric');
+  await expect(aldric.locator('#reactionOverlay')).toBeHidden();
+  await choice.getByRole('button',{name:'Play Spell Reflection (1 Action)',exact:true}).click();
+  await round;
+  const expected={hp:4,armor:2,effectiveArmor:1,id:before.id,stock:false,weakened:false,
+   uses:[{hero:'Vaelis',enemyId:before.id,applied:true}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const result=await aldric.evaluate(()=>enemyAudit1074.packets.find(
+   packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.spellReflection1061)?.data.spellReflection1061);
+  expect(result).toMatchObject({cardUid,targets:['Aldric'],arcane:true,ability:'E005.CrudeHex',
+   retaliation:{damage:2,sunderingBlow:{hero:'Vaelis',enemyId:before.id,applied:true,eventId:result?.activationToken}}});
+  await reload(room,1);
+  await expect.poll(()=>read(vaelis)).toMatchObject(expected);
+  await info.attach('steel-spell-reflection',{contentType:'application/json',body:JSON.stringify({before,result,after:await read(vaelis)})});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Spell Reflection keeps the first accepted cast`,async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:multi?1:0},
   heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
@@ -8389,4 +8425,61 @@ for(const multi of [false,true])for(const shield of [true,false])test(
   await info.attach('mordren-paid-bone-protection',{contentType:'application/json',
    body:JSON.stringify({warning,before,after,cardId,pay,chosen},null,2)});
  }finally{await room.close();await roundCompletion?.catch(()=>{})}
+});
+
+for(const multi of [false,true])for(const shield of [true,false])test(
+ `${multi?'Room':'Solo'}: ${shield?'Bone Shield':'Dead Interpose'} spends one retained Action on a Burning end tick`,
+ async({browser},info)=>{
+ const hero='Mordren',victim=shield?hero:'Aldric',name=shield?'Bone Shield':'Dead Interpose',cardId=shield?'H014-012':'H014-013';
+ const room=await setup(browser,{party:[hero,'Aldric','Lyra'],actor:multi?hero:victim,threeClients:true,
+  heroes:{[victim]:{hp:7,maxHp:12,conditions:['Burning']}},
+  heroXp:{[hero]:200},heroLevels:{[hero]:2},turnActions:{Aldric:2,[hero]:2},
+  cards:{[hero]:[cardId]},deckCards:{[hero]:['H014-001','H014-002','H014-003','H014-004','H014-005','H014-006']},
+  boneServants:['0,0','0,0'],firstServantWounded:true,
+ },multi);
+ const [owner,ally=owner]=room.pages,actor=shield?owner:ally,windows=[];
+ const read=page=>page.evaluate(({hero,victim})=>{
+  const mordren=ascStatusRules33627.body(g,hero),target=ascStatusRules33627.body(g,victim);
+  return {round:g.round,actions:mordren.actions,hp:target.hp,hand:mordren.hand.map(card=>card.uid),
+   discard:mordren.discard.map(card=>card.uid),retired:g.boneRetired1071||[],
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp,locationKey})=>({id,hp,locationKey}))};
+ },{hero,victim});
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(/would suffer 1 Burning damage/.test(message)){
+     windows.push({owner:page===owner,message});
+     const pick=message.split('\n').find(line=>line.includes(name)&&line.includes('2/2 Health'))?.match(/^\d+/)?.[0];
+     return pick?dialog.accept(pick):dialog.dismiss();
+    }
+    return dialog.dismiss();
+   });
+  }
+  if(multi&&!shield){
+   await owner.evaluate(()=>ascRoomTurn33618.end());
+   await claim(room,victim);
+  }
+  const before=await read(actor),[wounded,chosen]=before.bones,pay=before.hand.find(uid=>uid.includes(cardId));
+  expect([wounded.hp,chosen.hp]).toEqual([1,2]);
+  expect(before.actions).toBeGreaterThan(0);
+  expect(pay).toBeTruthy();
+  if(multi)await actor.evaluate(()=>ascRoomTurn33618.end());
+  else await actor.evaluate(()=>passHero32521());
+  const after={...before,actions:before.actions-1,hand:before.hand.filter(uid=>uid!==pay),
+   discard:[...before.discard,pay],bones:[wounded],retired:[chosen.id]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  expect(windows).toHaveLength(1);expect(windows[0]).toMatchObject({owner:true,message:expect.stringContaining(name)});
+  if(multi){
+   const wire=await owner.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='BONE_END_STATUS_OFFER1071')?.data);
+   expect(wire).toMatchObject({status:'Burning',damage:1,victim});
+   const saved=await canonical(owner);
+   expect(saved.boneRetired1071).toEqual([chosen.id]);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('mordren-paid-burning-end-status',{contentType:'application/json',
+   body:JSON.stringify({name,victim,before,after,windows},null,2)});
+ }finally{await room.close()}
 });

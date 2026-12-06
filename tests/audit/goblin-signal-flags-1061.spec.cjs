@@ -166,6 +166,78 @@ async function drawSearch(page, cardId, name) {
   await expect(page.locator('#searchName')).toHaveText(name);
 }
 
+function hiddenPrisonRouteView(game=g){
+ const actor=game.heroRuntimeStates.Garruk;
+ return {actions:actor.actions,position:[actor.x,actor.y],searches:game.tiles['0,0'].searchCount,gold:game.gold,
+  map:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>[key,{id:tile.id,visited:tile.visited===true,ready:tile.revealResolved===true}])),
+  pool:game.pool.map(tile=>tile.id).sort(),searchDeck:game.searchDeck.map(card=>card.id),
+  encounters:game.encDeck.map(card=>card.id),encounterDiscard:game.encDiscard.map(card=>card.id)};
+}
+
+for(const scenario of [
+ {quest:'Q009',event:'WE003',location:'L012',pool:['L023','L031','L026'],target:'L031',edge:'N',tileKey:'0,-1',gain:true,rejoin:true},
+ {quest:'Q009',event:'WE003',location:'L031',pool:['L023'],target:'L023',edge:'E',tileKey:'1,0',gain:true},
+ {quest:'Q011',event:'WE004',location:'L020',pool:['L025'],target:'L025',edge:'N',tileKey:'0,-1',gain:true},
+ {quest:'Q009',event:'WE003',location:'L012',pool:['L026'],target:'L026',edge:'N',tileKey:'0,-1'},
+])for(const online of [false,true])signalTest(`SD096 actual paid Hidden Prison Route reveals ${scenario.target} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD096',encounter:'EN001',location:scenario.location,quest:scenario.quest,event:scenario.event,
+   actions:2,searchLimit:1,online});
+  const prepared=await page.evaluate(({pool,edge})=>{
+   g.tiles['0,0'].edges=Object.fromEntries(['N','E','S','W'].map(direction=>[direction,Number(direction===edge)]));
+   g.pool=pool.map(id=>structuredClone(LOCS.find(tile=>tile.id===id)));
+   g.campaign.questStatus.Q010='Completed';
+   render();return {tile:structuredClone(g.tiles['0,0']),pool:structuredClone(g.pool),questStatus:structuredClone(g.campaign.questStatus)};
+  },scenario);
+  initial.game.tiles['0,0']=prepared.tile;initial.game.pool=prepared.pool;initial.game.campaign.questStatus=prepared.questStatus;
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(hiddenPrisonRouteView);
+  expect(before).toMatchObject({actions:2,position:[0,0],searches:0,gold:100,pool:[...scenario.pool].sort(),searchDeck:['SD096']});
+  await drawSearch(page,'SD096','Hidden Prison Route');
+  await page.locator('#resolveSearch').click();
+  const placement=()=>page.waitForFunction(id=>pLoc?.id===id&&!pSearch,scenario.target);
+  await placement();
+  expect(await page.evaluate(hiddenPrisonRouteView)).toMatchObject({actions:1,position:[0,0],searches:0,map:before.map,searchDeck:[]});
+  if(scenario.rejoin){
+   if(peer){
+    const ownerContext=page.context();await page.close();page=await ownerContext.newPage();
+    await open(page,server.url,errors);await join(page,'Garruk');
+   }else{
+    const saved=path.join(server.dir,'hidden-prison-route-pending.ascendance.json');
+    await saveFile(page,saved);await loadFileAfterReload(page,saved);
+   }
+   await placement();
+  }
+  const staged=await page.evaluate(hiddenPrisonRouteView);
+  expect(staged).toMatchObject({actions:1,position:[0,0],searches:0,map:before.map,searchDeck:[]});
+  const choices=page.locator('#placements').getByRole('button',{name:new RegExp(`^Place ${scenario.edge} · rotate`)});
+  await expect(choices.first()).toBeEnabled();await choices.first().click();
+  await page.waitForFunction(()=>!pLoc&&!pSearch&&!pEnc);
+  const expected={actions:1+Number(!!scenario.gain),position:[0,0],searches:1,gold:100,
+   map:{...before.map,[scenario.tileKey]:{id:scenario.target,visited:false,ready:true}},
+   pool:scenario.pool.filter(id=>id!==scenario.target).sort(),searchDeck:['SD096'],encounters:before.encounters,encounterDiscard:[]};
+  const check=client=>expect.poll(()=>client.evaluate(hiddenPrisonRouteView)).toEqual(expected);
+  await check(page);
+  if(peer){
+   await check(peer);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(hiddenPrisonRouteView,disk.game)).toEqual(expected);
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+  }
+  expect(errors).toEqual([]);
+  await info.attach('hidden-prison-route-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({scenario,online,before,staged,placed:await page.evaluate(hiddenPrisonRouteView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
 function inspectionSearchView(game=g){
  return {gold:game.gold,actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
   searchDeck:game.searchDeck.map(card=>card.id),deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
@@ -2093,6 +2165,66 @@ for(const online of [false,true])signalTest('SD088 actual paid Search draws one 
   expect(errors).toEqual([]);
   await info.attach('burned-farmstead-native-receipt',{contentType:'application/json',
    body:JSON.stringify({online,before,settled,next,expired:await page.evaluate(inspiredSearchView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
+function goblinKingEvidenceView(game=g){
+ const cards=rows=>rows.map(card=>card.uid??card.id);
+ return {actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,gold:game.gold,
+  lootDeck:game.lootDeck,lootCount:game.inventory.Garruk.filter(item=>item.id==='LT002').reduce((qty,item)=>qty+item.qty,0),
+  heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
+   const unit=game.heroRuntimeStates[hero];return [hero,{hand:cards(unit.hand),deck:cards(unit.deck),position:[unit.x,unit.y]}];
+  })),searchDeck:game.searchDeck.map(card=>card.id),encDeck:game.encDeck.map(card=>card.id),encDiscard:game.encDiscard.map(card=>card.id)};
+}
+
+for(const scenario of [{quest:'Q010',event:'WE004',location:'L020',drawHeroes:true},{quest:'Q005',event:'WE002',location:'L019'}])
+for(const online of [false,true])signalTest(`SD099 actual paid Evidence of the Goblin King in ${scenario.event} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),stock=['LT034','LT002','LT117'];
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD099',location:scenario.location,quest:scenario.quest,event:scenario.event,
+   actions:2,searchLimit:1,online,party:['Garruk','Rowan']});
+  const scene=await page.evaluate(stock=>{
+   g.lootDeck=stock;runtimeHeroState('Rowan').x=1;
+   const tile=LOCS.find(tile=>tile.id==='L001');
+   g.tiles['1,0']={...tile,visited:true,revealed:true,revealResolved:true,enemies:[]};
+   render();return structuredClone(g.tiles);
+  },stock);
+  initial.game.tiles=scene;initial.game.lootDeck=stock;initial.game.heroRuntimeStates.Rowan.x=1;
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(goblinKingEvidenceView);
+  expect(before).toMatchObject({actions:2,searches:0,gold:100,lootDeck:stock,searchDeck:['SD099'],
+   heroes:{Garruk:{position:[0,0]},Rowan:{position:[1,0]}}});
+  await drawSearch(page,'SD099','Evidence of the Goblin King');
+  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const extra=Number(!!scenario.drawHeroes);
+  const heroes=Object.fromEntries(Object.entries(before.heroes).map(([hero,unit])=>{
+   expect(unit.deck.length).toBeGreaterThan(0);
+   return [hero,{...unit,hand:[...unit.hand,...unit.deck.slice(0,extra)],deck:unit.deck.slice(extra)}];
+  }));
+  const expected={...before,actions:1,searches:1,gold:130,lootDeck:['LT034','LT117'],lootCount:before.lootCount+1,heroes};
+  const check=client=>expect.poll(()=>client.evaluate(goblinKingEvidenceView)).toEqual(expected);
+  await check(page);
+  const settled=await page.evaluate(goblinKingEvidenceView);
+  if(peer){
+   await check(peer);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(goblinKingEvidenceView,disk.game)).toEqual(expected);
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+  }else{
+   const save=path.join(server.dir,'goblin-king-evidence.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('goblin-king-evidence-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({scenario,online,before,settled,restored:await (peer??page).evaluate(goblinKingEvidenceView)})});
  }finally{if(peerContext)await peerContext.close()}
 });
 

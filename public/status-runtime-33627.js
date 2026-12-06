@@ -24,7 +24,14 @@ function applyRoomMetadata(message){
  if(Number.isInteger(message.revision)&&message.revision<Number(mpRoomRevision||0))return true;
  if(window.ascPhaseSync33625?.suppress?.(message))return true;
  if(message.statusOnly33627===true){
-  globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
+  const battlefield=globalThis.ascBattlefieldSupport1071;
+  if(message.boneStatusOnly1071&&battlefield){
+   (gg.asc329??={}).bone=clone(source.asc329?.bone)||{};
+   gg.heroCreatedPieces3294=[...(gg.heroCreatedPieces3294||[]).filter(piece=>!battlefield.isBone(piece)),...clone(battlefield.pieces(source))];
+   gg.boneRetired1071=clone(source.boneRetired1071)||[];
+   gg.boneServantSequence1071=source.boneServantSequence1071;
+  }
+  battlefield?.copyStand(source,gg);
   globalThis.ascEnemyWorld1074?.preserveFlowingArmor(source,gg);
   globalThis.ascEnemyHeroAttack1074?.preserveArcaneBallista(source,gg);
   R.preserveSmoke?.(source,gg);
@@ -71,6 +78,15 @@ function applyRoomMetadata(message){
 function scope(){const gg=G();return `${gg?.campaign?.instanceId32537||''}:${gg?.campaign?.currentQuest||''}:${gg?.campaign?.day||0}:${gg?.round||1}`}
 function logEvents(label,out){for(const event of out?.events||[]){if(event.kind==='damage')log(`${label} suffers ${event.amount} ${event.status} damage.`);else if(event.kind==='heal')log(`${label} recovers ${event.amount} Health from ${event.status}.`);else if(event.kind==='remove')log(`${event.status} ends on ${label}.`)}}
 function ledger(){const gg=G();if(!gg)return null;const value=gg.statusHeroes33627??={};if(value.scope!==scope()){value.scope=scope();value.started={};value.ended={};value.tokens={};value.serial={};delete value.selected}return value}
+function askBoneEndStatusChoice({victim,status,damage,options}){
+ const menu=options.map(({label},index)=>`${index+1}. ${label}`).join('\n');
+ const answer=prompt(`${heroDisplayName(victim)} would suffer ${damage} ${status} damage. Spend 1 saved Action and remove a Bone Servant?\n\n${menu}\nCancel to decline.`);
+ return options[Number(answer)-1]?.id??'decline';
+}
+function boneEndStatusChoice(game,victim){
+ return window.ascBattlefieldSupport1071?.boneStatusReaction(game,victim,({status,damage,choices})=>
+  askBoneEndStatusChoice({victim,status,damage,options:choices}));
+}
 function heroStart(h,{extra=false}={}){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!gg||!state||!b||online())return null;
  if(state.started[h]&&!extra)return null;
@@ -103,7 +119,9 @@ function heroEnd(h){
  state.ended[h]=true;
  const token=state.tokens[h];
  const beforeStatusDefeat=h==='Garruk'?(status,loss)=>window.ascTooAngryToFall1061?.soloChoice(gg,status,token+':end:'+status)?.(loss):undefined;
- const out=R.heroEnd(gg,h,{token,log,beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
+ const boneReaction=boneEndStatusChoice(gg,h);
+ const out=R.heroEnd(gg,h,{token,log,beforeStatusDefeat,
+  beforeStatusDamage:boneReaction?.beforeStatusDamage,onDefeat:()=>handleHeroZero(h)});
  window.ascMechanicsRules33621?.expireDeathPatience?.(gg,h);
  window.ascWhetstone1061?.expire(gg,h);
  logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;return out;
@@ -161,8 +179,28 @@ function install(){
  if(installed)return;if(!R||!window.ascMechanics33621||!window.ascPhaseSync33625?.ready()){setTimeout(install,20);return}installed=true;
  if(typeof STATUS_RULES!=='undefined')Object.assign(STATUS_RULES,R.TEXT);
  if(typeof WORKBOOK_DATABASE!=='undefined'){const row=WORKBOOK_DATABASE['Status Effects']?.find(row=>row.Name==='Bleeding');if(row)row.Effect='Suffer 1 damage at the start of your activation.'}
- const receive=window.mpHandleMessage,answeredOffers=new Map();
+ const receive=window.mpHandleMessage,answeredOffers=new Map(),boneAnswers=new Map();
  window.mpHandleMessage=function(message){
+  if(message?.from==='SERVER'&&message.room===mpRoom){
+   if(message.type==='BONE_END_STATUS_OFFER1071'&&controlledHero()==='Mordren'){
+    const offer=message.data;
+    if(!offer?.id||!Array.isArray(offer.options)||!offer.options.length)return;
+    queueMicrotask(()=>{
+     if(!boneAnswers.has(offer.id)){
+      boneAnswers.set(offer.id,askBoneEndStatusChoice(offer));
+      while(boneAnswers.size>16)boneAnswers.delete(boneAnswers.keys().next().value);
+     }
+     mpSend('BONE_END_STATUS_CHOICE1071',{id:offer.id,optionId:boneAnswers.get(offer.id)});
+    });
+    return;
+   }
+   if(message.type==='BONE_END_STATUS_RESUME1071'&&message.data?.command?.hero===controlledHero()){
+    mpSend('TURN_COMMAND',message.data.command);return;
+   }
+   if(message.type==='BONE_END_STATUS_CHOICE_REJECTED1071'){
+    log(message.data?.reason||'The Bone Servant Reaction was rejected.');return;
+   }
+  }
   if(message?.type==='GARRUK_STATUS_OFFER1061'&&message.from==='SERVER'&&message.room===mpRoom&&controlledHero()==='Garruk'){
    const {requestId,source,command,extraTurnSource}=message.data||{};
    if(!requestId||!command?.id)return;

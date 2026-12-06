@@ -17,6 +17,7 @@ const cards=Object.freeze({
  SD093:{name:'Supply Route',gold:20,loot:0,eligible:['Road','Goblin Camp','Mine']},
  SD094:{name:"Chieftain's Orders",gold:10,loot:0,eligible:['Fortress','Goblin Camp']},
  SD097:{name:"Merchant's Ledger",gold:15,loot:0,eligible:['Road','Settlement','Goblin Camp']},
+ SD099:{name:'Evidence of the Goblin King',gold:30,loot:1,eligible:['Fortress','Goblin Stronghold']},
 });
 // Retain the printed tags for saves and early tile templates that omit Location Keywords.
 const ancientOrRuins=new Set('L005 L011 L017 L032 L035 L039 L060 L063 L072 L082 L084 L085 L086 L087 L092 L098 L100 L101 L102 L104 L147 L152 L189 L196 L210 L219'.split(' '));
@@ -74,5 +75,9 @@ function award(g,id,tile,drawLoot,recordGold){
  for(let n=0;n<result.loot;n++)loot.push(drawLoot()?.itemId??null);
  return {...result,loot};
 }
-return {handles,beforeTravel,eligible,inspect,applyInspection,plan,award};
+function drawHeroCards(g,id,draw){
+ if(id!=='SD099'||g.campaign?.activeEvent!=='WE004')return null;
+ return (g.partyHeroes??[]).map(hero=>({hero,drawn:draw(hero)}));
+}
+return {handles,beforeTravel,eligible,inspect,applyInspection,plan,award,drawHeroCards};
 });

@@ -37,7 +37,7 @@ async function open(page,wire=[],role='solo',accept=true){
 }
 function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[],tidal=false,stormwoven=false}){
  init('Q003',room?['Aldric','Vaelis']:['Vaelis']);lobbyClose();
- const hero='Vaelis',stock=g.equipmentDecks.Epic,index=stock.indexOf(weapon);
+ const hero='Vaelis',stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
  if(index<0)throw Error('Expected the single physical weapon.');
  stock.splice(index,1);addInventoryItem(hero,weapon,'equipment',1);equipInventoryItem(hero,'equipment:'+weapon);
  const caster=ascStatusRules33627.body(g,hero);
@@ -51,6 +51,11 @@ function seed({room,arcane,weapon='EQ007',enemyHp=1,conditions=[],tidal=false,st
  const row=LOCS.find(location=>location.id===(arcane?'L068':'L052'));
  if(!row||row.traits.includes('Arcane')!==arcane)throw Error('Expected the printed Arcane or ordinary Location.');
  const enemy={...encounterEnemy320('E001'),enemyUid1074:'barrier-native-original',hp:enemyHp,conditions};
+ if(weapon==='EQ015'){
+  enemy.encounterToken='native-steel-barrier';
+  enemy.armor=2;
+  g.activeEncounter320={id:'EN001',token:enemy.encounterToken,origin:{x:0,y:0}};
+ }
  g.tiles={'0,0':{...structuredClone(row),edges:{},enc:false,revealed:true,visited:true,revealResolved:true,enemies:[enemy]}};
  const adjacent=tidal&&LOCS.find(location=>location.id==='L003');
  if(adjacent){
@@ -143,6 +148,52 @@ test('Arcane Barrier native room protects Aldric and gives the original attacker
  }catch(error){
   const views=await Promise.all([aldric,vaelis].map(page=>page.evaluate(view,uid).catch(()=>null)));
   await info.attach('Arcane Barrier room',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()));}
+});
+
+test('EQ015 native room Arcane Barrier sunders the surviving original attacker after one paid Reaction',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [aldric,vaelis]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,caster=W.S.body(g,'Vaelis'),enemy=g.tiles['0,0'].enemies[0];
+  return {round:g.round,actions:caster.actions,discard:caster.discard.map(card=>card.id),
+   stock:g.equipmentDecks.Uncommon.includes('EQ015'),weapon:g.equipped.Vaelis.Weapon,
+   enemy:{id:enemy?.roomEnemyId3301,hp:enemy?.hp,armor:enemy?.armor,
+    effectiveArmor:enemy&&enemy.armor+W.enemyArmor(g,enemy)},
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ });
+ try{
+  await Promise.all([open(aldric,wire,'Aldric'),open(vaelis,wire,'Vaelis')]);
+  const seeded=await aldric.evaluate(seed,{room:true,arcane:true,weapon:'EQ015',enemyHp:6});
+  const room='STEELBARRIER-'+Date.now(),file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
+  await join(aldric,room,'Aldric');await join(vaelis,room,'Vaelis');
+  const before=await read(vaelis),original=before.enemy.id;
+  expect(before).toMatchObject({stock:false,weapon:'EQ015',enemy:{hp:6,armor:2,effectiveArmor:2},uses:[]});
+  await pass(aldric);await vaelis.evaluate(()=>ascRoomTurn33618.claim());
+  await vaelis.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
+  const savedActions=(await read(vaelis)).actions;
+  await pass(vaelis);
+  const choice=vaelis.locator('#reactionOverlay'),defender=aldric.locator('#reactionOverlay');
+  await expect(choice).toContainText('attacks Aldric in Vaelis’s Location');
+  await expect(defender).toBeHidden();
+  await choice.getByRole('button',{name:'Play Arcane Barrier (1 Action)',exact:true}).click();
+  await expect(defender).toContainText('is attacking Aldric');
+  expect(await read(aldric)).toMatchObject({actions:savedActions-1,discard:['H004-007'],uses:[]});
+  await defender.locator('#declineReaction').click();
+  const expected={round:2,stock:false,weapon:'EQ015',discard:['H004-007'],
+   enemy:{id:original,hp:5,armor:2,effectiveArmor:1},uses:[{hero:'Vaelis',enemyId:original,applied:true}]};
+  for(const page of [aldric,vaelis])await expect.poll(()=>read(page),{timeout:15000}).toMatchObject(expected);
+  const proof=wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data.arcaneBarrier1061?.retaliation)?.data.arcaneBarrier1061;
+  expect(proof).toMatchObject({cardUid:seeded.uid,enemyId:original,retaliation:{damage:1,
+   sunderingBlow:{hero:'Vaelis',enemyId:original,applied:true,eventId:proof?.hitId}}});
+  await vaelis.reload({waitUntil:'domcontentloaded'});await join(vaelis,room,'Vaelis');
+  await expect.poll(()=>read(vaelis)).toMatchObject(expected);
+  await info.attach('steel-arcane-barrier',{contentType:'application/json',body:JSON.stringify({before,proof,after:await read(vaelis)})});
+ }catch(error){
+  const views=await Promise.all([aldric,vaelis].map(page=>read(page).catch(()=>null)));
+  await info.attach('steel-arcane-barrier-debug',{contentType:'application/json',body:JSON.stringify({wire,views,server:server.output()})});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()));}
 });

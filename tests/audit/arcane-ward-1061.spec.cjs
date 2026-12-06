@@ -367,7 +367,7 @@ for(const online of [false,true])test(`Arrows of the Dead charges the first nati
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-007':'H015-014',withEvasive=false,ordinary=false,solo=false}={}){
+function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-007':'H015-014',withEvasive=false,ordinary=false,solo=false,prevent=false}={}){
  init('Q019',solo?[reactor]:['Aldric',reactor]);lobbyClose();
  const actor=solo?reactor:'Aldric';
  lobbySetMultiplayerControls('local','EVASIVE-AMBUSH-SETUP',actor);
@@ -406,6 +406,12 @@ function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-
  deck.sort((a,b)=>Number(a.speed==='Reaction')-Number(b.speed==='Reaction'));
  Object.assign(unit,{x:2,y:0,actions:3,stealth:false,conditions:[]});
  if(ordinary)Object.assign(unit,{hp:20,maxHp:20});
+ if(prevent){
+  archer.attack=0;
+  g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ094');
+  g.equipped.Lyra.Armor='EQ094';
+  unit.conditions=['Protected'];
+ }
  if(isLyra){g.lyraHand=hand;g.lyraDeck=deck;g.lyraDiscard=[]}
  else Object.assign(unit,{hand:[action],deck,discard:[]});
  g.hero={x:3,y:-1};g.heroDeck.unshift(...g.heroHand);g.heroHand=[];
@@ -472,6 +478,76 @@ for(const [solo,branch] of [[true,'stay'],[false,'stay'],[true,'out of range'],[
  }catch(error){
   const views=cardUid?await Promise.all([owner,actor].map(page=>page.evaluate(evasiveState,cardUid).catch(()=>null))):[];
   await info.attach('ordinary-smoke-bomb',{body:JSON.stringify({wire,decisions,views}),contentType:'application/json'});throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
+for(const solo of [true,false])for(const branch of ['stealth','move','prevented'])test(`Ordinary Acrobatic Escape ${solo?'solo':'room'} ${branch} uses actual Attack damage`,async({browser},info)=>{
+ test.setTimeout(45000);
+ const contexts=await Promise.all(Array.from({length:solo?1:2},()=>browser.newContext()));
+ const [owner,actor=owner]=await Promise.all(contexts.map(context=>context.newPage()));
+ const wire=[],decisions=[],room='ORDINARY-ESCAPE-'+Date.now()+Math.floor(Math.random()*100000),file=path.join(server.dir,room+'.json');
+ const moved=branch==='move',prevent=branch==='prevented',label=moved?'Move to Sealed Archive (1 Action)':'Gain Stealth (1 Action)';
+ let cardUid;
+ try{
+  await Promise.all([owner,...(solo?[]:[actor])].map(page=>open(page,[])));
+  for(const [page,role] of [[owner,solo?'Lyra':'Aldric'],...(solo?[]:[[actor,'Lyra']])])page.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    const message=JSON.parse(String(payload));
+    if(/^(?:ROUND_RESOLVE|ENEMY_CHOICE)/.test(message.type))wire.push({role,direction,type:message.type,data:message.data});
+   });
+  });
+  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{
+   if(dialog.message().includes('Acrobatic Escape'))decisions.push(dialog.message());
+   const option=dialog.type()==='prompt'&&dialog.message().split('\n').find(line=>line.trim().endsWith('. '+label));
+   if(!option)return dialog.dismiss();
+   return dialog.accept(option.trim().split('.')[0]);
+  });
+  const seed=await owner.evaluate(seedArrowsReactionAmbush,{cardId:'H002-011',ordinary:true,solo,prevent});cardUid=seed.cardUid;
+  if(!solo){await fs.writeFile(file,JSON.stringify({room,state:seed.state}));await join(owner,room,'Aldric');await join(actor,room,'Lyra')}
+  const before=await actor.evaluate(evasiveState,cardUid);
+  expect(before).toMatchObject({phase:'Hero Phase',round:1,position:[2,0],inHand:true,discarded:0,lyraHp:20,stealth:false,stage:null});
+  await pass(owner);
+  if(!solo){
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
+   await actor.evaluate(()=>ascRoomTurn33618.claim());await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+   await pass(actor);
+   if(!prevent){
+    const overlay=actor.locator('#reactionOverlay');await expect(overlay).toContainText('Acrobatic Escape');
+    await expect(owner.locator('#reactionOverlay')).toBeHidden();
+    await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H002-011.AcrobaticEscape'))
+     .toMatchObject({role:'Lyra',direction:'framereceived',data:{responderRole:'Lyra',resolverRole:'Aldric',options:expect.arrayContaining([{id:moved?'move:3,0':'stealth',label}])}});
+    await overlay.locator('#useReaction').click();
+   }
+  }
+  const committed={round:2,phase:'Hero Phase',position:moved?[3,0]:[2,0],stealth:branch==='stealth',inHand:prevent,discarded:prevent?0:1,stage:null};
+  for(const page of new Set([owner,actor]))await expect.poll(()=>page.evaluate(evasiveState,cardUid),{timeout:15000}).toMatchObject(committed);
+  const after=await actor.evaluate(evasiveState,cardUid);
+  const hit=after.lastLog.map(line=>line.match(/Crypt Archer: (\d+) \+ Attack (\d+) − Lyra Armor (\d+) = (\d+) damage to Lyra/)).find(Boolean);
+  expect(hit).toBeTruthy();
+  if(prevent){
+   expect(Number(hit[3])).toBeGreaterThanOrEqual(6);
+   expect(Number(hit[4])).toBe(0);expect(after.lyraHp).toBe(before.lyraHp);
+   expect(decisions).toEqual([]);
+   expect(wire.some(packet=>packet.data?.lyraStage==='escape'||packet.data?.ability==='H002-011.AcrobaticEscape')).toBe(false);
+  }else{
+   const unmitigated=Math.max(1,Number(hit[1])+Number(hit[2])-Number(hit[3]));
+   expect(Number(hit[4])).toBe(unmitigated-1);
+   expect(after.lyraHp).toBe(before.lyraHp-unmitigated+1);
+   expect(after.lastLog.some(line=>line.includes('Acrobatic Escape: reduces the damage by 1'))).toBe(true);
+   if(solo){expect(decisions).toHaveLength(1);expect(decisions[0]).toContain(`dealt ${unmitigated} damage to Lyra`)}
+   else{
+    const trigger=wire.find(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='escape');
+    const settlement=wire.find(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='settle-escape');
+    expect(trigger?.data.escapeProof.hit).toEqual({before:20,after:20-unmitigated});
+    expect(settlement?.data.escapeResult).toEqual({beforeActions:3,afterActions:2,to:moved?'3,0':null,reduced:1,beforeHealth:20,afterHealth:after.lyraHp});
+   }
+  }
+  if(solo)await actor.evaluate(()=>applyLoadedSave(buildSaveFile('Ordinary Acrobatic Escape')));
+  else{await actor.reload({waitUntil:'domcontentloaded'});await join(actor,room,'Lyra')}
+  await expect.poll(()=>actor.evaluate(evasiveState,cardUid)).toMatchObject({...committed,lyraHp:after.lyraHp});
+  await info.attach('ordinary-acrobatic-escape',{body:JSON.stringify({before,after,wire,decisions}),contentType:'application/json'});
+ }catch(error){
+  const views=cardUid?await Promise.all([owner,actor].map(page=>page.evaluate(evasiveState,cardUid).catch(()=>null))):[];
+  await info.attach('ordinary-acrobatic-escape',{body:JSON.stringify({wire,decisions,views}),contentType:'application/json'});throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 function evasiveState(cardUid){

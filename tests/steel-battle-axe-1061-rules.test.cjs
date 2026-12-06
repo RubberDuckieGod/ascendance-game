@@ -3,6 +3,8 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const W=require('../public/enemy-world-v1074.js');
+const Barrier=require('../public/arcane-barrier-1061.js');
+const Reflection=require('../public/spell-reflection-1061.js');
 
 const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,eventId:'steel-axe-hit'};
 const enemy=(uid,token='crypt',hp=12)=>({enemyId:'E040',name:'Gravebound Soldier',
@@ -113,4 +115,39 @@ test('Verified Shield Bash Sundering distinguishes prevented, surviving and leth
  assert.equal(lethal.result.defeated,true);
  assert.equal(lethal.result.sunderingBlow.applied,false);
  assert.equal(option(4,[],[lethal.result]).result.sunderingBlow,undefined);
+});
+
+test('Paid Arcane reactions share the first actual Sundering Blow in a connected Enemy phase',()=>{
+ const blocked=enemy('blocked','crypt',8),survivor=enemy('survivor','crypt',8),next=enemy('next','crypt',8);
+ for(const target of [blocked,survivor,next])target.roomEnemyId3301=target.enemyUid1074;
+ blocked.conditions=[{name:'Barrier',remaining:1}];
+ const g=game(blocked,survivor,next);
+ g.partyHeroes=['Aldric','Vaelis'];
+ g.equipped={Aldric:{},Vaelis:{Weapon:'EQ015'}};
+ g.roomAuthority3300={};
+ g.phase='World Phase';
+ g.tiles['0,0'].traits=['Arcane'];
+ const held=(rule,uid)=>({id:rule.cardId,uid,speed:'Reaction',cost:1});
+ const caster=g.heroRuntimeStates={Vaelis:{hp:9,x:0,y:0,actions:3,conditions:[],discard:[],
+  hand:[held(Barrier,'barrier-blocked'),held(Reflection,'reflection-first'),held(Barrier,'barrier-next')]}};
+ const playBarrier=(uid,target)=>{
+  const proof=Barrier.play(g,'Aldric',uid);
+  assert.equal(proof.arcane,true);
+  return Barrier.retaliate(g,target,{...proof,enemyId:target.roomEnemyId3301,hitId:uid});
+ };
+ assert.equal(playBarrier('barrier-blocked',blocked).damage,0);
+ assert.equal(receipt(g),undefined);
+ const reflection=Reflection.offer(g,['Aldric'],'reflection-first');
+ assert.equal(Reflection.play(g,reflection),true);
+ const hit=Reflection.retaliate(g,survivor);
+ assert.equal(hit.damage,2);
+ assert.equal(hit.sunderingBlow?.hero,'Vaelis');
+ assert.equal(hit.sunderingBlow.enemyId,'survivor');
+ assert.equal(hit.sunderingBlow.applied,true);
+ assert.equal(survivor.armor,2);
+ assert.equal(loss(g,survivor),-1);
+ assert.equal(playBarrier('barrier-next',next).sunderingBlow,undefined);
+ assert.equal(loss(g,next),0);
+ assert.equal(caster.Vaelis.actions,0);
+ assert.deepEqual(caster.Vaelis.discard.map(card=>card.uid),['barrier-blocked','reflection-first','barrier-next']);
 });

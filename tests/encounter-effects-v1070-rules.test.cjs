@@ -1315,6 +1315,30 @@ test('Smoke Bomb applies Stealth before quoting its optional paid route and leav
  assert.equal(E.applyArrowsReaction(fight,hero,physical.uid,move),null);
 });
 
+test('Acrobatic Escape reduces an actual positive Health loss by one and chooses exactly one legal benefit',()=>{
+ const game=fixture(card('EN040')),uid='actual-escape';
+ const held={id:'H002-011',uid,cost:1,speed:'Reaction',name:'Acrobatic Escape'};
+ game.partyHeroes.push('Lyra');game.lyra={x:0,y:0,hp:3,maxHp:8,actions:1,conditions:[],stealth:false};
+ game.lyraHand=[held];game.lyraDiscard=[];
+ Object.assign(game.tiles['0,0'],{id:'L082',revealed:true,visited:true,enemies:[]});
+ Object.assign(game.tiles['1,0'],{id:'L084',revealed:true,visited:true,enemies:[]});
+ const options=E.arrowsReactionChoices(game,'Lyra',uid);
+ const [stealth,move]=options;assert.deepEqual(options.map(option=>option.id),['stealth','move:1,0']);
+ const before=structuredClone(game);
+ assert.equal(E.applyArrowsReaction(game,'Lyra',uid,stealth,{hit:{before:3,after:3}}),null);
+ assert.equal(E.applyArrowsReaction(game,'Lyra',uid,stealth,{hit:{before:4,after:2}}),null);
+ assert.deepEqual(game,before);
+ const moved=structuredClone(game),hit={before:6,after:3};
+ assert.deepEqual(E.applyArrowsReaction(moved,'Lyra',uid,move,{hit}),{beforeActions:1,afterActions:0,to:'1,0',reduced:1,beforeHealth:6,afterHealth:4});
+ assert.equal(moved.lyra.x,1);assert.equal(moved.lyra.hp,4);assert.equal(moved.lyra.stealth,false);
+ assert.equal(E.applyArrowsReaction(moved,'Lyra',uid,stealth,{hit}),null);
+ game.tiles['0,0'].enemies=[{hp:6}];
+ assert.deepEqual(E.arrowsReactionChoices(game,'Lyra',uid).map(option=>option.id),['stealth']);
+ assert.equal(E.applyArrowsReaction(game,'Lyra',uid,stealth,{hit}).reduced,1);
+ assert.equal(game.lyra.stealth,true);assert.equal(game.lyra.hp,4);assert.equal(game.lyra.x,0);
+ assert.deepEqual(game.lyraDiscard,[held]);assert.deepEqual(game.lyraHand,[]);
+});
+
 test('SD090 waits while the late Flooded Crossing prepares and resolves the exact follow-up',()=>{
  const search=require('../public/search-travel-gold-1061.js'),crossing=card('EN021'),g=fixture(crossing);
  g.gold=100;

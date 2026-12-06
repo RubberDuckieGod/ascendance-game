@@ -56,3 +56,42 @@ test('Bone protection rejects damage that is already zero, wrong owner/site, dup
   assert.deepEqual(game,before);
  }
 });
+
+test('Bone Shield can use a retained Action on Mordren’s own Burning end tick without replaying it',()=>{
+ const Status=require('../public/status-rules-33627.js');
+ const {game,mordren,shield,spare,wounded,healthy,remote}=fixture();
+ game.phase='Hero Phase';mordren.actions=1;mordren.conditions=['Burning'];
+ const observed=[];
+ const reaction=battlefield.boneStatusReaction(game,'Mordren',({status,choices})=>{
+  observed.push(status);
+  return choices.find(choice=>choice.cardUid===spare.uid&&choice.pieceId===healthy.id)?.id;
+ });
+ const outcome=Status.heroEnd(game,'Mordren',{token:'real-end-turn',beforeStatusDamage:reaction.beforeStatusDamage});
+ assert.deepEqual(observed,['Burning']);
+ assert.deepEqual(outcome.events[0],{status:'Burning',kind:'damage',amount:0});
+ assert.equal(mordren.actions,0);assert.equal(reaction.spent(),1);assert.equal(mordren.hp,8);
+ assert.deepEqual(mordren.discard,[spare]);assert.ok(mordren.hand.includes(shield));
+ assert.deepEqual(battlefield.pieces(game),[wounded,remote]);
+ const saved=structuredClone(game);
+ const duplicate=Status.heroEnd(game,'Mordren',{token:'real-end-turn',beforeStatusDamage:reaction.beforeStatusDamage});
+ assert.equal(duplicate.duplicate,true);assert.deepEqual(game,saved);
+});
+
+test('Dead Interpose can use Mordren’s retained Action during Aldric’s real Burning end tick',()=>{
+ const Status=require('../public/status-rules-33627.js');
+ const {game,mordren,interpose,wounded,healthy,remote}=fixture();
+ game.phase='Hero Phase';game.conditions=['Burning'];
+ const accepted=battlefield.boneStatusReaction(game,'Aldric',({status,choices})=>{
+  assert.equal(status,'Burning');
+  assert.ok(choices.every(choice=>choice.cardUid===interpose.uid));
+  return choices.find(choice=>choice.pieceId===healthy.id).id;
+ });
+ const result=Status.heroEnd(game,'Aldric',{token:'real-turn-end',beforeStatusDamage:accepted.beforeStatusDamage});
+ assert.deepEqual(result.events[0],{status:'Burning',kind:'damage',amount:0});
+ assert.equal(game.hp,8);assert.equal(mordren.actions,2);assert.deepEqual(mordren.discard,[interpose]);
+ assert.deepEqual(battlefield.pieces(game),[wounded,remote]);
+ const decline=battlefield.boneStatusReaction(game,'Aldric',()=>undefined);
+ const after=Status.heroEnd(game,'Aldric',{token:'different-turn-end',beforeStatusDamage:decline.beforeStatusDamage});
+ assert.deepEqual(after.events[0],{status:'Burning',kind:'damage',amount:1});
+ assert.equal(game.hp,7);assert.equal(mordren.actions,2);assert.deepEqual(battlefield.pieces(game),[wounded,remote]);
+});
