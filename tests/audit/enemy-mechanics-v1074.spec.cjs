@@ -4600,8 +4600,10 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E011 actual
 for(const multi of [false,true])for(const play of [true,false])test(
  `${multi?'Two clients':'Solo'}: Cassian can ${play?'cancel E005 Crude Hex with the actual Counter Melody Reaction':'keep Counter Melody when E005 uses Crude Hex'}`,
  async({browser},info)=>{
+ // Keep the next Hero Phase's two-card draw from recycling the paid Reaction.
  const room=await setup(browser,{party:multi?['Mira','Cassian']:['Cassian','Mira'],
-  cards:{Cassian:['H008-017']},enemies:[{id:'E005'}]},multi),browserDialogs=[];
+  cards:{Cassian:['H008-017']},deckCards:{Cassian:['H008-002','H008-003','H008-011']},
+  enemies:[{id:'E005'}]},multi),browserDialogs=[];
  const [worker,owner=worker]=room.pages;
  try{
   for(const page of room.pages){
@@ -4631,14 +4633,15 @@ for(const multi of [false,true])for(const play of [true,false])test(
    expect(await worker.evaluate(()=>enemyAudit1074.packets.some(m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.ability==='H008-017.CounterMelody'))).toBe(false);
   }
   expect(browserDialogs).toEqual([]);
+  const reactions=await worker.evaluate(()=>enemyAudit1074.reactions.filter(r=>r.id==='H008-017'));
+  await info.attach('non-attack-ability-reaction-offer',{body:JSON.stringify({before,offers,play,reactions},null,2),contentType:'application/json'});
+  expect(reactions).toEqual(
+   play?[{hero:'Cassian',id:'H008-017',accepted:true,before:3,after:2,inHand:false,inDiscard:true}]:[]);
   for(const page of room.pages)expect(await page.evaluate(({copy,play,hp})=>{
    const unit=runtimeHeroState('Cassian');
    return {copyInExpectedZone:(play?unit.discard:unit.hand).filter(card=>card.uid===copy).length,
     weakened:partyHeroes().filter(hero=>heroHasCondition(hero,'Weakened')).length,hpUnchanged:unit.hp===hp};
   },{...before,play})).toEqual({copyInExpectedZone:1,weakened:play?0:1,hpUnchanged:true});
-  expect(await worker.evaluate(()=>enemyAudit1074.reactions.filter(r=>r.id==='H008-017'))).toEqual(
-   play?[{hero:'Cassian',id:'H008-017',accepted:true,before:3,after:2,inHand:false,inDiscard:true}]:[]);
-  await info.attach('non-attack-ability-reaction-offer',{body:JSON.stringify({before,offers,play},null,2),contentType:'application/json'});
   await evidence(info,room,[{enemy:'E005',clauses:['Crude Hex uses the normal non-Attack Enemy ability reaction gate',
    play?'Counter Melody is offered and spends the exact card, preventing the status':'Keeping the card lets Crude Hex apply normally']}]);
  }finally{await room.close()}

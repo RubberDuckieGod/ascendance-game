@@ -69,7 +69,8 @@ for (const {id, name, connected, damage, burning = false} of [
    render();openInventory();
   }, {id, connected});
   const inventory=page.locator('#inventoryOverlay');
-  const use=inventory.locator('#inventoryList .invCard').filter({hasText:id}).getByRole('button',{name:'Use',exact:true});
+  const list=id==='LT016'?'#materialsList':'#inventoryList';
+  const use=inventory.locator(`${list} .invCard`).filter({hasText:id}).getByRole('button',{name:'Use',exact:true});
   const choice=page.getByRole('dialog',{name,exact:true});
   const read=()=>page.evaluate(()=>offensiveItemRead());
   const before=await read();

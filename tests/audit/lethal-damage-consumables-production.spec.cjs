@@ -134,7 +134,7 @@ for(const [itemId,finalDay] of [['LT016',false],['LT019',false],['LT020',false],
    await actor.locator('#inventoryBtn').click();
    const inventory=actor.locator('#inventoryOverlay');
    await inventory.locator('#invTabInventory').click();
-   await inventory.locator('#inventoryList .invCard').filter({hasText:'Fire Flask'}).getByRole('button',{name:'Use',exact:true}).click();
+   await inventory.locator('#materialsList .invCard').filter({hasText:'Fire Flask'}).getByRole('button',{name:'Use',exact:true}).click();
    const picker=actor.getByRole('dialog',{name:'Fire Flask',exact:true});
    await expect(picker.getByRole('button',{name:'Nearby Goblin Raider',exact:true})).toBeVisible();
    await expect(peer.getByRole('dialog',{name:'Fire Flask',exact:true})).toHaveCount(0);
