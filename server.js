@@ -9371,6 +9371,7 @@ function assignSearchChoiceToken3305(pending){
  const searchId=exploreCardKey3305(pending.card);
  if(searchRecovery1061.handles(searchId))pending[searchRecovery1061.tokenKey]=crypto.randomUUID();
  if(searchId==='SD082')pending.goblinDeserterToken1061=crypto.randomUUID();
+ if(searchId===searchGoldRewards1061.spoilsId)pending.oldBattlefieldSpoilsToken1061=crypto.randomUUID();
 }
 const unstableGroundTerrain3305={elig:['Mine','Cave','Battlefield']};
 const unstableGroundEligible3305=tile=>C1058.eligible(unstableGroundTerrain3305,tile);
@@ -9636,6 +9637,13 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const spoilsSearch=!cancel&&!manifest&&searchId===searchGoldRewards1061.spoilsId;
+ const spoilsChoice=cmd.oldBattlefieldSpoilsChoice;
+ if((spoilsSearch||spoilsChoice!==undefined)&&(!spoilsSearch||!searchGoldRewards1061.spoilsChoice(spoilsChoice)||
+    cmd.oldBattlefieldSpoilsToken1061!==p.oldBattlefieldSpoilsToken1061||p.hero!==hero||p.round!==Number(g.round||1)||
+    !searchGoldRewards1061.spoilsEligible(searchSite)||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
+    !p.free&&(p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))))
+  return {error:'Choose a reward from your current Old Battlefield Spoils Search.'};
  const armorySearch=!cancel&&!manifest&&searchId===forgottenArmory1061.id;
  let armoryOffer;
  const armoryChoice=cmd.forgottenArmoryChoice1061;
@@ -10001,6 +10009,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   if(searchGoldReward.gold)r.goldContext1067={source:'Search reward',hero,cardId:searchId,detail:searchGoldReward.name};
  }
  if(crateReward?.kind==='gold')r.goldContext1067={source:'Search reward',hero,cardId:'SD004',detail:'Old Supply Crate'};
+ const spoilsReward=spoilsSearch?searchGoldRewards1061.awardSpoils(g,hero,spoilsChoice,()=>crypto.randomInt(0,0x100000000)/0x100000000):null;
+ if(spoilsReward?.gold)r.goldContext1067={source:'Search reward',hero,cardId:searchId,detail:p.card.name};
  if(crateReward?.dragonlordsHoard1061||hiddenCacheReward?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  const prisonerActions=prisonerMessage&&locationQuest33627.captiveRescueActive(g);
  const prisonerLoot=prisonerMessage&&!prisonerActions?drawSearchLoot3305(g,hero,tile,{physical:true}):null;
@@ -10138,6 +10148,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),
   ...(crateReward?{oldSupplyCrateReward:crateReward,resourceChanged:true}:{}),
+  ...(spoilsReward?{oldBattlefieldSpoils1061:spoilsReward,fullStateChanged:true,resourceChanged:true}:{}),
   ...(hiddenCacheReward?{hiddenCacheReward,resourceChanged:true}:{}),
   ...(searchGoldReward?{searchGoldReward,resourceChanged:true,...(searchGoldReward.heroDraws?{fullStateChanged:true,heroChanged:true}:{})}:{}),
   ...(manifest?{q002ManifestAward1061:true}:{}),
@@ -13784,6 +13795,7 @@ wss.on('connection',ws=>{
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
     ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD042','SD045','SD054','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
+    exploreCardKey3305(pending.card)===searchGoldRewards1061.spoilsId||
     exploreCardKey3305(pending.card)===forgottenArmory1061.id||
     searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||

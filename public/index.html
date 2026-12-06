@@ -6209,12 +6209,24 @@ async function chooseOldSupplyCrate1061(){
   acceptLabel:'Gain 20 Gold',declineLabel:'Draw 1 Loot card'});
  return gold?'gold':'loot';
 }
-async function chooseOldBattlefieldSpoils1061(){
- const choice=await window.ascGameChoice?.choose({title:'Old Battlefield Spoils',options:[
-  {id:'gold',label:'Gain 30 Gold'},
-  {id:'equipment',label:'Draw Common Equipment'},
- ],cancelLabel:'Cancel'});
- return choice==='gold'||choice==='equipment'?{oldBattlefieldSpoilsChoice:choice}:null;
+async function chooseOldBattlefieldSpoils1061(current){
+ if(!current()||!window.ascGameChoice)return null;
+ const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ try{
+  const choice=await window.ascGameChoice.choose({title:'Old Battlefield Spoils',options:[
+   {id:'gold',label:'Gain 30 Gold'},
+   {id:'equipment',label:'Draw 1 Equipment card',description:'Keep the card if it is Common.'},
+  ],cancelLabel:'Cancel',signal:controller.signal});
+  return current()&&window.ascSearchGoldRewards1061.spoilsChoice(choice)?{oldBattlefieldSpoilsChoice:choice}:null;
+ }finally{clearInterval(monitor)}
+}
+function describeOldBattlefieldSpoils1061(hero,reward){
+ if(reward.gold){log('Old Battlefield Spoils: +30 Gold.');return;}
+ const card=equipmentById(reward.drawn);
+ if(!card){log('Old Battlefield Spoils: no available Equipment to draw.');return;}
+ if(!reward.kept){log(`Old Battlefield Spoils: drew ${card.name} (${card.rarity}).`);return;}
+ log(`Old Battlefield Spoils: ${heroDisplayName(hero)} keeps ${card.name}.`);
+ showLootNotice(`${heroDisplayName(hero)} gained ${card.name}`,`${card.type} · ${card.rarity}`);
 }
 async function chooseTravelingTinker1061(current){
  if(!current()||!window.ascGameChoice)return null;
@@ -6266,8 +6278,11 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD012':drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Hidden Compartment: two Loot cards drawn; choose one to keep from Inventory and discard the other manually if needed.');break;
  case'SD017':{
   const choice=localSearchChoices1061.get(state)?.oldBattlefieldSpoilsChoice;
-  if(choice==='gold')g.gold+=30;
-  if(choice==='equipment')searchDrawEquipment(h,['Common']);
+  ensureLootState();
+  const previous=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
+  const reward=searchRewards.awardSpoils(g,h,choice);
+  if(reward?.gold)window.ascHotfix1067?.ledger(g,previous,{source:'Search reward',hero:h,cardId:id,detail:c.name});
+  if(reward)describeOldBattlefieldSpoils1061(h,reward);
   break;
  }
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
@@ -6548,7 +6563,7 @@ function describeForgottenArmory1061(hero,reward){
 async function prepareLocalSearchChoices1061(state,current){
  const id=state.card.id,hunter=window.ascSearchWoundedHunter1061,rules=window.ascSearchRecovery1061;
  if(!window.ascGameChoice)return null;
- if(id==='SD017')return chooseOldBattlefieldSpoils1061();
+ if(id==='SD017')return chooseOldBattlefieldSpoils1061(current);
  if(id==='SD077')return chooseTravelingTinker1061(current);
  if(id==='SD082'){
   const goblinDeserterChoice1061=await chooseGoblinDeserter1061(g.tiles[key(state.x,state.y)],current);
@@ -13205,7 +13220,28 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
   return JSON.stringify([mpRoom,mpRole,g.campaign?.instanceId32537,g.campaign?.currentQuest,g.round,g.phase,
    pending.hero,pending.round,pending.tileKey,g.tiles?.[pending.tileKey]?.searchCount,cardKey(pending.card),pending.card?.uid,
    pending.searchRecoveryToken1061,pending.woundedHunter1061,pending.grottoInspection1061?.token,pending.trailMarkerOffer1061?.token,
-   pending.forgottenArmoryOffer1061?.token,pending.goblinDeserterToken1061]);
+   pending.forgottenArmoryOffer1061?.token,pending.goblinDeserterToken1061,pending.oldBattlefieldSpoilsToken1061]);
+ }
+ let resolvingOldBattlefieldSpoils1061=false;
+ async function resolveRoomOldBattlefieldSpoils1061(){
+  const pending=ownPending(),choiceKey=ownedSearchChoiceKey1061();
+  if(resolvingOldBattlefieldSpoils1061||!choiceKey||!pSearch?.roomAuthority3305||cardKey(pending?.card)!=='SD017')return false;
+  const manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey]);
+  const current=()=>ownedSearchChoiceKey1061()===choiceKey;
+  resolvingOldBattlefieldSpoils1061=true;
+  try{
+   const choice=manifest?null:await chooseOldBattlefieldSpoils1061(current);
+   if(!current()||!manifest&&!choice)return false;
+   const ack=await sendCommand('SEARCH_RESOLVE',choice?{...choice,oldBattlefieldSpoilsToken1061:pending.oldBattlefieldSpoilsToken1061}:{},true);
+   if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false;}
+   if(applyManifestSearch1061(ack))return true;
+   const reward=ack.result?.oldBattlefieldSpoils1061;
+   if(!reward)return false;
+   if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+   if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+   describeOldBattlefieldSpoils1061(pending.hero,reward);
+   return apply(ack.exploration,'old-battlefield-spoils');
+  }finally{resolvingOldBattlefieldSpoils1061=false;}
  }
  let resolvingGoblinDeserter1061=false;
  async function resolveRoomGoblinDeserter1061(){
@@ -13550,7 +13586,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const inspectionId=cardKey(pSearch?.card);
    if(window.ascPartyResourceExtras1058.handlesSearchInspection(inspectionId)&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
     return resolveSearchDeckInspection1061(inspectionId);
-   if(['SD017','SD077'].includes(inspectionId)&&pSearch?.roomAuthority3305&&!remote())return false;
+   if(inspectionId==='SD017'&&(scoutKitRoomMode1061()||pSearch?.roomAuthority3305))return resolveRoomOldBattlefieldSpoils1061();
+   if(inspectionId==='SD077'&&pSearch?.roomAuthority3305&&!remote())return false;
    if(['SD042','SD081'].includes(cardKey(pSearch?.card))&&pSearch.roomAuthority3305&&!remote()){
     log(`Reconnect before resolving ${pSearch.card.name}.`);return false;
    }
@@ -13636,7 +13673,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles[key(pSearch.x,pSearch.y)]);
    const choice=roomSearchStats?{canonicalSearchStats1061:true}:{};
    const needsChoice=!manifest&&rootedSearch1061(searchId)&&offersRootedSearchChoice1061(searchingHero,searchId);
-   const namedSearchReward=!manifest&&['SD017','SD077'].includes(searchId);
+   const namedSearchReward=!manifest&&searchId==='SD077';
    const resolvingGame=g,resolvingRoom=mpRoom,resolvingRole=mpRole,resolvingSearch=pSearch,resolvingRound=g.round;
    let ack,preparedRewardChoice;
    if(needsChoice||namedSearchReward){
@@ -13651,8 +13688,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(!current())return false;
     resolvingRoomSearchChoice1061=true;
     try{
-     const answer=!namedSearchReward?await chooseRootedSearch1061(searchingHero,searchId,current):
-      searchId==='SD017'?await chooseOldBattlefieldSpoils1061():await chooseTravelingTinker1061(current);
+     const answer=namedSearchReward?await chooseTravelingTinker1061(current):await chooseRootedSearch1061(searchingHero,searchId,current);
      if(!answer||!current())return false;
      if(namedSearchReward)preparedRewardChoice=answer;
      ack=await sendCommand('SEARCH_RESOLVE',namedSearchReward?choice:{...choice,...answer},true);
