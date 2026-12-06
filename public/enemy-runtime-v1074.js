@@ -2648,11 +2648,11 @@ function applyPhaseDivineResolve1061(game,hero,enemy,receipt,{exactHeal=true}={}
  if(!game.divineResolve1061?.includes(receipt.encounter)||exactHeal&&recovered!==receipt.heal)
   throw Error('Divine Resolve recovery changed during the Enemy phase.');
 }
-function resolveArcaneWard1061(game,enemy,fromKey,toKey){
+function resolveArcaneWard1061(game,enemy,fromKey,toKey,context){
  const rules=window.ascArcaneWard1061;
  if(!boundObjectiveRoom()&&!rules.active(game)&&(game[rules.field]||game.tiles?.[toKey]?.arcaneWard32527))rules.restore(game);
  damageDepth++;
- try{return rules.enter(game,enemy,fromKey,toKey,options())}finally{damageDepth--}
+ try{return rules.enter(game,enemy,fromKey,toKey,options(context))}finally{damageDepth--}
 }
 async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false}={}){
  const rules=window.ascArcaneWard1061;
@@ -2670,9 +2670,10 @@ async function moveArcaneWard1061(game,enemy,fromKey,toKey,route,{forced=false}=
   wardId:ward.id,enemyId:enemy.roomEnemyId3301,tileKey:toKey,route,beforeHp:Number(enemy.hp),
  });
  if(G()!==game||!reply.wardEntry)return null;
- const result=resolveArcaneWard1061(game,enemy,fromKey,toKey);
+ const result=resolveArcaneWard1061(game,enemy,fromKey,toKey,{sunderingBlow:!!reply.wardEntry.sunderingBlow});
  if(!result||result.enemyId!==reply.wardEntry.enemyId||result.afterHp!==reply.wardEntry.afterHp||result.credited!==reply.wardEntry.credited||
-    JSON.stringify(result.vampiricDefeat1061)!==JSON.stringify(reply.wardEntry.vampiricDefeat1061))
+    JSON.stringify(result.vampiricDefeat1061)!==JSON.stringify(reply.wardEntry.vampiricDefeat1061)||
+    JSON.stringify(result.sunderingBlow)!==JSON.stringify(reply.wardEntry.sunderingBlow))
   throw Error('The Arcane Ward entry changed during the Enemy phase.');
  applyPhaseDivineResolve1061(game,rules.hero,enemy,reply.divineResolve,{exactHeal:false});
  if(result.killed)window.q001AfterEnemyDefeat?.();

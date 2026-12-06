@@ -3526,7 +3526,11 @@ function phaseArcaneSundering1061(job,game){
 }
 function phaseSunderingDamage1061(job,game){
  return [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game),...phaseArcaneSundering1061(job,game),
-  ...phaseStormwovenSundering1061(job,game),...phaseBraceSundering1061(job,game)];
+  ...phaseStormwovenSundering1061(job,game),...phaseBraceSundering1061(job,game),...phaseWardSundering1061(job,game)];
+}
+function phaseWardSundering1061(job,game){
+ const entry=job?.arcaneWardEntry1061;
+ return entry?.scope===enemyWorld1074.scope(game)&&entry.result.sunderingBlow?[entry.result]:[];
 }
 function phaseStormwovenSundering1061(job,game){
  return job?.stormwovenSunderingScope1061===enemyWorld1074.scope(game)?
@@ -3541,15 +3545,17 @@ function validatePhaseSundering1061(job,before,next){
  const shield=phaseShieldBashSteel1061(job,before).length;
  const stormwoven=phaseStormwovenSundering1061(job,before).length;
  const brace=phaseBraceSundering1061(job,before).length;
+ const ward=phaseWardSundering1061(job,before).length;
  if(W.scope(before)!==W.scope(next))return null;
  if([...(job?.bracePlays?.values()||[])].some(play=>play.counter?.steelBrace1061&&!play.settled))
   return 'The Enemy job must settle the approved Steel Battle Axe Brace counterattack.';
- if(!shield&&!stormwoven&&!brace&&!phaseArcaneSundering1061(job,before).length)return null;
+ if(!shield&&!stormwoven&&!brace&&!ward&&!phaseArcaneSundering1061(job,before).length)return null;
  const expected={...before,[field]:clone3301(before[field])};
  for(const {sunderingBlow} of phaseSunderingDamage1061(job,before))W.rememberSteelDamage(expected,{sunderingBlow});
  if(!isDeepStrictEqual(next[field],expected[field]))return shield?'The Enemy job must retain the exact approved Shield Bash Sundering Blow.':
   stormwoven?'The Enemy job must retain the exact approved Static Reprisal Sundering Blow.':
   brace?'The Enemy job must retain the exact approved Brace Sundering Blow.':
+  ward?'The Enemy job must retain the exact approved Arcane Ward Sundering Blow.':
   'The Enemy job must retain the exact approved Arcane Barrier or Spell Reflection Sundering Blow.';
  return null;
 }
@@ -4397,10 +4403,11 @@ function arcaneWardEntryChoice1061(r,rn,ws,id,cmd,g,reject){
  if(enemy.hp>0&&trial.tiles[hit.tileKey].caltrops>0)
   withEnemyRules1074(trial,()=>enemyWorld1074.entryLoot1061(trial,enemy));
  if(Number(enemy.hp)!==hit.beforeHp){answer(null);return;}
- const result=withEnemyRules1074(trial,()=>arcaneWard1061.enter(trial,enemy,from,hit.tileKey));
+ for(const {sunderingBlow} of phaseSunderingDamage1061(job,g))enemyWorld1074.rememberSteelDamage(trial,{sunderingBlow});
+ const result=withEnemyRules1074(trial,()=>arcaneWard1061.enter(trial,enemy,from,hit.tileKey,{sunderingBlow:true}));
  if(!result){answer(null);return;}
  const reward=result.credited&&stagePhaseDivineResolve1061(g,job,trial,hero,enemy);
- const play={hit:clone3301(hit),result,reward:reward||null};
+ const play={hit:clone3301(hit),result,reward:reward||null,scope:enemyWorld1074.scope(g)};
  job.arcaneWardEntry1061=play;answer(play);
 }
 function validateArcaneWardPhase1061(job,before,next){

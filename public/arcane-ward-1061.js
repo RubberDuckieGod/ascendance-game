@@ -105,12 +105,13 @@
   const round=context.entryRound??g.round;
   if(!ready(g,fromKey,toKey,round)||!(Number(enemy?.hp)>0)||!g.tiles[toKey].enemies?.includes(enemy))return null;
   const W=world(),ward=active(g),beforeHp=Number(enemy.hp);
+  const enemyId=enemy.roomEnemyId3301||W.uid(g,enemy);
   const next={...ward,triggers:ward.triggers+1,roundTriggered:round};
   sync(g,next.triggers===3?null:next);
-  const result=W.damageEnemy(g,enemy,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId},
-   {...context,vampiricLongsword:false,deepWounds:false});
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,sourceId:cardId,
+   ...(context.sunderingBlow===true?{eventId:`arcane-ward:${ward.id}:${round}:${enemyId}`}:{})};
+  const result=W.damageEnemy(g,enemy,2,attack,{...context,vampiricLongsword:false,deepWounds:false});
   const afterHp=Number(enemy.hp),killed=beforeHp>0&&afterHp===0,credited=killed&&!enemy._killOwner32521;
-  const enemyId=enemy.roomEnemyId3301||W.uid(g,enemy);
   let vampiricDefeat1061;
   if(credited){
    enemy._killOwner32521=enemy._heroKillCredited32519=hero;
@@ -126,7 +127,8 @@
   writeLog(g,`Arcane Ward: ${enemy.name} enters ${g.tiles[toKey].name} and suffers ${result.damage} damage (${next.triggers}/3).`,context);
   if(next.triggers===3)writeLog(g,'Arcane Ward: third trigger resolved; token removed.',context);
   return {ward:next.triggers===3?null:clone(next),wardId:ward.id,hero,tileKey:toKey,round,
-   enemyId,beforeHp,afterHp,damage:result.damage,credited,killed,...(vampiricDefeat1061?{vampiricDefeat1061}:{})};
+   enemyId,beforeHp,afterHp,damage:result.damage,credited,killed,...(vampiricDefeat1061?{vampiricDefeat1061}:{}),
+   ...(result.sunderingBlow?{sunderingBlow:result.sunderingBlow}:{})};
  }
  // Q058 Crisis waves arrive at an unresolved Site after the Enemy Phase. Setup figures have no wave source.
  function q058CrisisArrivals(g){

@@ -7458,6 +7458,69 @@ test('A paid Arcane Ward verifies its Enemy entry, credited defeat, recovery and
  assert.equal((await entry(a,'WARD-STALE-ENTRY',evidence)).type,'ENEMY_CHOICE_REJECTED1074');
 });
 
+for(const blocked of [false,true])test(`EQ015 Arcane Ward authenticates ${blocked?'fully prevented':'actual surviving'} Enemy entry damage`,async()=>{
+ const Ward=require('../public/arcane-ward-1061.js'),field=W.steelBattleAxeField;
+ const card={id:Ward.cardId,uid:'STEEL-ARCANE-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
+ const conditions=blocked?[{name:'Barrier',remaining:2}]:[],startingHp=6;
+ const {a,b,name}=await room('E040',{owner:'Vaelis',enemy:{hp:startingHp,armor:2,encounterToken:'steel-ward-crypt',conditions},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
+  g.heroRuntimeStates={Vaelis:{hp:6,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Vaelis={Weapon:'EQ015',Accessory:[]};g.inventory.Vaelis=[];
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+ }});
+ const wardId='STEEL-WARD-PLACEMENT',place=await a.rpc('MECHANICS_COMMAND',Ward.op,{id:wardId,cardUid:card.uid,tileKey:'1,0'});
+ assert.equal(place.type,'MECHANICS_COMMAND_ACK',place.data.reason);
+ assert.equal(place.data.result.cost,2);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const evidence={wardId,enemyId,tileKey:'1,0',route:['2,0','1,0'],beforeHp:startingHp};
+ const ask=(id,hit=evidence,client=a)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{
+  id,phaseTxnId:job.phaseTxnId,targetId:'Vaelis',sourceHash1074:C.source.sha256,sourceUid:enemyId,arcaneWardEntry1061:hit,
+ }),m=>m.data.id===id);
+ assert.equal((await ask('STEEL-WARD-FOREIGN-WORKER',evidence,b)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await ask('STEEL-WARD-WRONG-ROUTE',{...evidence,route:['0,0','1,0']})).data.wardEntry,null);
+ const proof=(await ask('STEEL-WARD-APPROVED')).data.wardEntry,damage=blocked?0:2;
+ assert.equal(proof.damage,damage);
+ assert.equal(proof.ward.triggers,1);
+ if(blocked)assert.equal(proof.sunderingBlow,undefined);
+ else assert.deepEqual(proof.sunderingBlow,{hero:'Vaelis',enemyId,eventId:`arcane-ward:${wardId}:1:${enemyId}`,
+  applied:true,encounter:require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,enemy)});
+ assert.deepEqual((await ask('STEEL-WARD-ENTRY-REPLAY')).data.wardEntry,proof);
+ assert.equal((await ask('STEEL-WARD-OTHER-ENTRY',{...evidence,beforeHp:5})).data.wardEntry,null);
+ game.phase='World Phase';
+ game.tiles['2,0'].enemies=[];game.tiles['1,0'].enemies=[enemy];
+ const applied=Ward.enter(game,enemy,'2,0','1,0',{sunderingBlow:!!proof.sunderingBlow});
+ assert.deepEqual(applied,proof);
+ const ledger=copy(game[field]);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ if(ledger){
+  delete game[field];assert.match((await commit()).data.reason,/Arcane Ward Sundering Blow/);
+  game[field]=copy(ledger);Object.values(game[field].uses)[0].enemyId='wrong-enemy';
+  assert.match((await commit()).data.reason,/Arcane Ward Sundering Blow/);
+  game[field]=ledger;
+ }
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Ward could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game[field],undefined);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const returning=await connect(name,'Vaelis');await returning.wait(returning.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const saved=(await returning.canonical()).data.game,target=W.find(saved,enemyId,false).en;
+ assert.equal(target.hp,startingHp-damage);assert.equal(target.armor,2);
+ assert.equal(W.enemyArmor(saved,target),blocked?0:-1);
+ assert.deepEqual(saved[field],ledger);assert.equal(Ward.active(saved).triggers,1);
+ assert.deepEqual(S.body(saved,'Vaelis').discard,[card]);
+});
+
 test('A paid Arcane Ward proves the exact owned Vampiric Longsword defeat without Life Drain through phase rollback',async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
  const card={id:Ward.cardId,uid:'VAMPIRIC-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'},weapon='vaelis-ward-sword';
