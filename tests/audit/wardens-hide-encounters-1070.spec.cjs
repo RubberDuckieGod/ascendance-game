@@ -63,6 +63,11 @@ function setup({id,severity,online=false,rope=false,followUp=false}){
   if(g.equipped.Aldric.Weapon)addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
   g.equipped.Aldric.Weapon=weapon;
  }
+ if(followUp){
+  // This encounter exercises the round boundary without an unrelated randomly dealt Reaction.
+  g.heroDeck.unshift(...g.heroHand.splice(0));
+  g.lyraDeck.unshift(...g.lyraHand.splice(0));
+ }
  const card=ENCS.find(row=>row.id===id);
  if(!card)throw Error('Missing authored '+id+'.');
  g.encDeck=[{...structuredClone(card),fixedSeverity:severity}];
@@ -350,7 +355,7 @@ for(const extinguish of [false,true]){
  });
 }
 
-gameTest('EN021 room Flooded Crossing draws one follow-up only after the surviving Giant Snake is defeated',async({browser,server})=>{
+gameTest('EN021 room Flooded Crossing draws one follow-up only after the surviving Giant Snake is defeated',async({browser,server},info)=>{
  test.setTimeout(95000);
  await room(browser,server,{id:'EN021',severity:7,followUp:true},async(owner,peer,{code,file,packets})=>{
   for(const client of [owner,peer]){
@@ -368,10 +373,26 @@ gameTest('EN021 room Flooded Crossing draws one follow-up only after the survivi
   const before={round:1,phase:'Hero Phase',snake:expect.any(Number),deck:['EN020'],discard:[]};
   await expect.poll(crossing).toEqual(before);
   await expect(owner.locator('#encPanel')).toBeHidden();
-  await owner.locator('#pass32521').click();
-  await claim(peer,'Lyra');
-  await peer.locator('#pass32521').click();
-  await expect.poll(crossing,{timeout:25000}).toEqual({...before,round:2});
+  try{
+   await owner.locator('#pass32521').click();
+   await expect.poll(()=>owner.evaluate(()=>ascRoomTurn33618.state()?.passed?.Aldric)).toBe(true);
+   await claim(peer,'Lyra');
+   await peer.locator('#pass32521').click();
+   await expect.poll(()=>peer.evaluate(()=>{
+    const turn=ascRoomTurn33618.state();
+    return !!turn&&(turn.round>1||turn.passed?.Lyra===true);
+   })).toBe(true);
+   await expect.poll(crossing,{timeout:25000}).toEqual({...before,round:2});
+  }catch(error){
+   const phase=await Promise.all([owner,peer].map(page=>page.evaluate(()=>({
+    role:mpRole,round:g.round,phase:g.phase,turn:ascRoomTurn33618.state(),
+    dialogs:[...document.querySelectorAll('dialog[open]')].map(dialog=>dialog.innerText.slice(0,400)),
+    reaction:document.querySelector('#reactionOverlay:not(.hidden) #reactionText')?.textContent,
+    log:g.adventureLog.slice(0,8),
+   })).catch(()=>null)));
+   await info.attach('flooded-crossing-round-transition',{contentType:'application/json',body:JSON.stringify(phase,null,2)});
+   throw error;
+  }
   expect((await crossing()).snake).toBeGreaterThan(0);
   await expect(owner.locator('#encPanel')).toBeHidden();
   await claim(owner,'Aldric');
