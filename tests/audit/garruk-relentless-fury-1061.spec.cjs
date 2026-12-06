@@ -108,11 +108,13 @@ async function attack(page,followup,useCard){
   await button.click();
   const primary=page.getByRole('dialog',{name:useCard?'Savage Chop: choose an Enemy':'Choose attack target',exact:true});
   await primary.getByRole('button',{name:'Primary Raider',exact:true}).click();
+  const momentum=page.getByRole('dialog',{name:'Reckless Momentum',exact:true});
+  await momentum.getByRole('button',{name:'Decline free Move',exact:true}).click();
   const extra=page.getByRole('dialog',{name:'Relentless Fury',exact:true});
   await expect(extra.getByRole('button',{name:'Extra Raider',exact:true})).toBeVisible();
   await expect(extra.getByRole('button',{name:/^(Primary|Adjacent) Raider$/})).toHaveCount(0);
   await extra.getByRole('button',{name:followup??'Decline extra Attack',exact:true}).click();
-  expect(prompts.filter(message=>message!=='Reckless Momentum: free Move?')).toEqual([]);
+  expect(prompts).toEqual([]);
  }finally{page.off('dialog',handler)}
 }
 for(const [online,useCard] of [[false,false],[true,false],[true,true]])test(`Relentless Fury holds a real last-Action ${useCard?'Savage Chop':'Basic Attack'} defeat and makes one exact etched Basic in ${online?'two clients':'solo'}`,async({browser},info)=>{
@@ -197,5 +199,48 @@ test('An etched Maul and carried Ember follow the actual Relentless Fury defeat 
   const committed=await garruk.evaluate(state);
   expect(committed).toMatchObject({actions:0,maul:[],hp:waiting.hp,ember:waiting.ember});
   await expect.poll(()=>peer.evaluate(state)).toEqual(committed);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+
+for(const online of [false,true])test(`Reckless Momentum offers a legal zero-Action Move on the last paid defeat in ${online?'a room':'solo'}`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const dialogs=[];
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const unit=runtimeHeroState('Garruk'),row=ascGarrukRecklessMomentum1061.receipt(g);
+  return {round:g.round,actions:unit.actions,position:key(unit.x,unit.y),used:row?.used??false,declined:row?.declined??false};
+ });
+ try{
+  await visit(owner);
+  const seed=await owner.evaluate(({setupSource,local})=>{
+   (0,eval)('('+setupSource+')')({local,useCard:false});
+   g.xp.Garruk=200;g.levels.Garruk=2;
+   g.tiles['1,0'].enemies=[];
+   g.tiles['1,0'].name='Connected Move target';
+   render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+  },{setupSource:setup.toString(),local:!online});
+  if(peer){
+   await visit(peer);
+   const code='RECKLESSMOMENTUM'+Date.now();
+   await fs.writeFile(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:seed}));
+   await join(owner,code,'Garruk');await join(peer,code,'Aldric');
+  }
+  const before=await read(owner);
+  await owner.locator('#attack').click();
+  await owner.getByRole('dialog',{name:'Choose attack target',exact:true}).getByRole('button',{name:'Primary Raider',exact:true}).click();
+  const move=owner.getByRole('dialog',{name:'Reckless Momentum',exact:true});
+  await expect(move).toBeVisible();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:0,position:'0,0',used:false,declined:false});
+  if(peer){
+   await expect(peer.getByRole('dialog',{name:'Reckless Momentum',exact:true})).toHaveCount(0);
+   expect(await peer.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Garruk');
+  }
+  await move.getByRole('button',{name:'Connected Move target',exact:true}).click();
+  const settled={round:before.round,actions:0,position:'1,0',used:true,declined:false};
+  await expect.poll(()=>read(owner)).toEqual(settled);
+  if(peer)await expect.poll(()=>read(peer)).toEqual(settled);
+  expect(dialogs).toEqual([]);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

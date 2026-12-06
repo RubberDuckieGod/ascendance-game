@@ -632,7 +632,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,consecrationCard33627,
   ...(roomRotCloud?{holdTheLineDamage:(effect,context)=>effect.ability==='E069.RotCloud'&&context.rotCloudDefeat?{pending:true}:null}:{}),
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
@@ -5156,7 +5156,7 @@ function install(){
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
  const busy0=window.busy;
  window.busy=function(){return busy0.apply(this,arguments)||!!timeShiftHolder1061(G())};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderArchmageEcho1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
@@ -5398,10 +5398,71 @@ async function chooseGarrukFollowUp1061(game,hero,rules,offer,ability,label){
   return {offerId:offer.id,targetId};
  }finally{clearInterval(monitor);controller.abort()}
 }
+let momentumPrompted1061=null;
+function renderRecklessMomentum1061(){
+ const game=G(),rules=window.ascGarrukRecklessMomentum1061,hero=controlledHero(),offer=rules?.pending(game,hero);
+ if(!offer||momentumPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
+    window.ascMaulOfTheMountain1061?.pending(game,hero).length||
+    window.ascGarrukRampage1061?.current(game,hero)||window.ascHealingSummonsRules33627?.hasPending(game,hero))return;
+ momentumPrompted1061=offer.id;
+ queueMicrotask(()=>resolveRecklessMomentum1061(game,rules,offer).catch(error=>log(error.message)));
+}
+async function resolveRecklessMomentum1061(game,rules,offer){
+ const hero=rules.hero,room=mpRoom,hosted=online(),controller=new AbortController();
+ const current=()=>G()===game&&mpRoom===room&&online()===hosted&&controlledHero()===hero&&
+  (!boundObjectiveRoom()||hosted&&mpJoinReady)&&rules.pending(game,hero)?.id===offer.id;
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ let result;
+ try{
+  if(!current())return;
+  const options=rules.moves(game,hero);
+  const tileKey=options.length?await window.ascGameChoice.choose({
+   title:'Reckless Momentum',message:'Garruk defeated an Enemy. Choose a connected Location for the free Move.',
+   options:options.map(move=>({id:move.tileKey,label:move.name,
+    ...(move.cost?{description:`${move.cost} additional Action${move.cost===1?'':'s'}`}:{})})),
+   cancelLabel:'Decline free Move',signal:controller.signal,
+  }):null;
+  if(!current()||controller.signal.aborted)return;
+  const choices={};
+  if(tileKey){
+   const entry=window.ascQuickStrike1061.entryOptions(game,hero,tileKey);
+   if(entry.fog){
+    choices.fog=await window.ascGameChoice.choose({title:'Foggy Meadow: Choose a Movement benefit',
+     options:[{id:'Hidden',label:'Gain Hidden'},{id:'Armor',label:'Gain +1 Armor'}],cancelLabel:'Decline free Move',signal:controller.signal});
+   }
+   if((!entry.fog||choices.fog)&&entry.wildGrowth&&current()){
+    choices.wildGrowth=await window.ascGameChoice.confirm({title:'Wild Growth: Grant Regenerating?',
+     acceptLabel:'Grant Regenerating',declineLabel:'Skip Regenerating',signal:controller.signal});
+   }
+   if(!current()||controller.signal.aborted)return;
+   if(entry.fog&&!choices.fog)result={cancelled:true};
+  }
+  const request={offerId:offer.id,tileKey:result?.cancelled?null:tileKey,choices};
+  if(hosted)result=await window.ascMechanics33621.command(rules.op,request,hero);
+  else{
+   const from=offer.fromKey.split(',').map(Number);
+   result=rules.decide(game,hero,request,{log,random:Math.random});
+   if(result.moved&&G()===game){
+    const [x,y]=from,[nx,ny]=tileKey.split(',').map(Number);
+    window.ascPartyResourceEntry1058?.(hero,{x,y},{x:nx,y:ny});
+    await window.ascHealingSummons33627?.resolvePassives?.(hero);
+    if(result.entryReceipt)await window.ascHealingSummons33627?.processEntry?.(result.entryReceipt);
+   }
+  }
+  if(result?.error&&!hosted)log(result.error);
+ }finally{
+  clearInterval(monitor);controller.abort();
+  if(momentumPrompted1061===offer.id)momentumPrompted1061=null;
+  if(result&&!result.error){
+   if(!hosted)window.ascMechanics33621?.localPendingExtra(hero);
+   render();mpScheduleState();
+  }
+ }
+}
 let furyPrompted1061=null;
 function renderRelentlessFury1061(){
  const rules=window.ascGarrukRelentlessFury1061,game=G(),h=controlledHero(),offer=rules?.pending(game,h);
- if(!offer||window.ascMaulOfTheMountain1061?.pending(game).length||furyPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
+ if(!offer||window.ascGarrukRecklessMomentum1061?.pending(game,h)||window.ascMaulOfTheMountain1061?.pending(game).length||furyPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
     online()&&window.ascRoomTurn33618?.state()?.turnHero!==h||
     window.ascHealingSummonsRules33627?.hasPending(game,h))return;
  furyPrompted1061=offer.id;
@@ -5432,7 +5493,7 @@ function renderTitanFollowUp1061(){
  const titan=window.ascGarrukTitan1061,game=G();
  if(!game)return;
  const offer=titan?.pending(game,controlledHero());
- if(!offer||window.ascMaulOfTheMountain1061?.pending(game).length||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
+ if(!offer||window.ascGarrukRecklessMomentum1061?.pending(game,'Garruk')||window.ascMaulOfTheMountain1061?.pending(game).length||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
     online()&&window.ascRoomTurn33618?.state()?.turnHero!=='Garruk')return;
  titanPrompted1061=offer.id;
  queueMicrotask(async()=>{

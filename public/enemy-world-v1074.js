@@ -20,6 +20,7 @@ const q004Journal=()=>typeof module==='object'&&module.exports?require('./q004-s
 const healingRules=()=>typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
+const momentumRules=()=>typeof module==='object'&&module.exports?require('./garruk-reckless-momentum-1061.js'):globalThis.ascGarrukRecklessMomentum1061;
 const quickStrikeRules=()=>typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
 const heroAttacks=()=>typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
 const wandShadows=()=>typeof module==='object'&&module.exports?require('./wand-shadows-1061.js'):globalThis.ascWandShadows1061;
@@ -2291,6 +2292,8 @@ function damageEnemy(g,en,amount,attack={},options={}){
   run(g,en,'enemyDefeat',[hero?normalHero(g,hero,options):null],rotCloudDefeat?{...options,rotCloudDefeat}:options);
   reconcileTethers(g);
   if(before>0&&options.recordQuickStrike!==false&&attack.attackerKind!=='enemy')quickStrikeRules()?.arm(g,hero,en.roomEnemyId3301||q.uid);
+  if(before>0&&hero==='Garruk'&&options.recordRecklessMomentum!==false&&attack.attackerKind==='hero')
+   momentumRules()?.noteDefeat(g,hero,en.roomEnemyId3301||q.uid);
  }
  const consecrated=damage>0&&attack.isAttack&&hero==='Elara'&&options.consecrationCard33627&&
   healingRules()?.createConsecratedGround(g,hero,key(pos(g,hero)),options.consecrationCard33627,options);

@@ -3,6 +3,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const Fury=require('../public/garruk-relentless-fury-1061.js');
+const Momentum=require('../public/garruk-reckless-momentum-1061.js');
 const W=require('../public/enemy-world-v1074.js');
 const A=require('../public/enemy-hero-attack-v1074.js');
 const D=require('../public/downtime-rules-33622.js');
@@ -87,4 +88,36 @@ test('A loaded etched Crossbow keeps the additional Fire damage separate during 
  assert.equal(W.find(g,'splash').en.hp,28);
  assert.equal(A.crossbowUnloaded(g,hero),true);
  assert.equal(result.enemyDamage.filter(row=>row.enemyId==='splash').length,1);
+});
+
+
+test('Reckless Momentum waits for a real defeat and lets Garruk leave an engaged Location for zero Actions',()=>{
+ const {g}=fixture(),unit=g.heroRuntimeStates.Garruk;
+ assert.equal(Momentum.pending(g,hero),null);
+ defeat(g);
+ const offer=Momentum.pending(g,hero);
+ assert.equal(offer.enemyId,'original');
+ assert.deepEqual(Momentum.moves(g,hero).map(({tileKey,cost})=>({tileKey,cost})),[{tileKey:'1,0',cost:0}]);
+ unit.conditions.push('Rooted');
+ assert.deepEqual(Momentum.moves(g,hero),[]);
+ assert.match(Momentum.decide(g,hero,{offerId:offer.id,tileKey:'1,0'}).error,/connected revealed Location/);
+ unit.conditions=[];
+ const result=Momentum.decide(g,hero,{offerId:offer.id,tileKey:'1,0'},{commandId:'momentum-test'});
+ assert.equal(result.cost,0);
+ assert.equal(unit.actions,0);assert.equal(unit.x,1);
+ assert.equal(Momentum.pending(g,hero),null);
+ assert.equal(Momentum.noteDefeat(g,hero,'extra'),null);
+});
+
+test('Declining Reckless Momentum once is preserved on rejoin and a new Round restores it',()=>{
+ const {g}=fixture();
+ defeat(g);
+ const first=Momentum.pending(g,hero);
+ assert.equal(Momentum.decide(g,hero,{offerId:first.id,tileKey:null}).declined,true);
+ const restored=structuredClone(g);
+ delete restored[Momentum.field];Momentum.preserve(g,restored);
+ assert.equal(Momentum.pending(restored,hero),null);
+ assert.equal(Momentum.noteDefeat(restored,hero,'extra'),null);
+ restored.round++;
+ assert.ok(Momentum.noteDefeat(restored,hero,'different-round'));
 });

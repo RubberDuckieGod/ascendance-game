@@ -89,6 +89,48 @@ for(const [enemyId,ability] of [['E021','E021.SavagePounce'],['E024','E024.BoarC
   rejectedWrongOwner:true,rejectedUnsupportedEffect:true,rolledBack:true,proof:approved.standFirmEnemy1061}));
 });
 
+for(const decline of [false,true])test(`Reckless Momentum owns the last Action combat receipt and ${decline?'decline':'connected free Move'}`,async()=>{
+ const rule=require('../public/garruk-reckless-momentum-1061.js'),hero='Garruk';
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:1,max:1,armor:0},setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,actions:3,x:0,y:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.xp[hero]=200;g.levels[hero]=2;g.equipped[hero]={Weapon:'EQ004',Armor:null,Shield:null,Accessory:[]};
+  g.inventory[hero]=[];
+ }});
+ const initial=(await a.canonical()).data.game;
+ const actions=initial.heroRuntimeStates[hero].actions;
+ if(actions>1)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-actions})).type,'TURN_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const before=(await a.canonical()).data.game,target=one(before),enemyId=target.roomEnemyId3301;
+ assert.equal(before.roomAuthority3300.turnHero,hero);assert.equal(before.heroRuntimeStates[hero].actions,0);
+ assert.match((await a.rpc('MECHANICS_COMMAND',rule.op,{offerId:'early',tileKey:'1,0'})).data.reason,/current offer/);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,ranged:false,eventId:'momentum-defeat'};
+ const combat=await a.rpc('COMBAT_COMMAND','',{changes:[{enemyId,remove:true}],
+  enemyEvents1074:[{enemyId,attack,incoming:3,afterDamage:1,beforeState:target.enemyState1074}]});
+ assert.equal(combat.type,'COMBAT_COMMAND_ACK',combat.data.reason);
+ const waiting=(await b.canonical()).data.game,offer=rule.pending(waiting,hero);
+ assert.equal(waiting.roomAuthority3300.turnHero,hero);assert.equal(waiting.heroRuntimeStates[hero].actions,0);
+ assert.equal(offer.enemyId,enemyId);assert.equal(offer.fromKey,'0,0');
+ assert.deepEqual(rule.moves(waiting,hero).map(({tileKey,cost})=>({tileKey,cost})),[{tileKey:'1,0',cost:0}]);
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Reckless Momentum/);
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rule.op,{offerId:offer.id,tileKey:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await a.rpc('MECHANICS_COMMAND',rule.op,{offerId:offer.id,tileKey:'2,0'})).data.reason,/connected revealed Location/);
+ const id='reckless-momentum-result',request={id,offerId:offer.id,tileKey:decline?null:'1,0'};
+ const moved=await a.rpc('MECHANICS_COMMAND',rule.op,request);
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);assert.equal(moved.data.result.cost,0);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',rule.op,request)).data.duplicate,true);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.heroRuntimeStates[hero].actions,0);
+ assert.equal(saved.heroRuntimeStates[hero].x,decline?0:1);
+ assert.equal(rule.receipt(saved).declined,decline);
+ assert.equal(rule.receipt(saved).used,!decline);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(rule.receipt((await rejoined.canonical()).data.game),rule.receipt(saved));
+});
+
 test('EQ107 Vanguard follows the paid wearer’s entry and first Attack in the canonical room',async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
  const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:28,max:28,armor:0},setup(g,enemy){

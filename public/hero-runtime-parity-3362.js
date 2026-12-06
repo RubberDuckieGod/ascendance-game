@@ -249,7 +249,14 @@ function typedRelentlessFury1061(h,card){
 function afterAttack(h,en,dead,c,defeatPosition){let L=lvl(h),r=root();
  maestroAfter(h);
  if(h==='Rowan'&&quarry()===en&&L>=7&&!usedR(h,'Relentless Hunter')&&en.hp<=(en.maxHp||999)){markR(h,'Relentless Hunter');if(confirm('Relentless Hunter: move 1 connection without spending an Action?'))freeMove(h,1,'Relentless Hunter',true)}
- if(h==='Garruk'&&dead){if(L>=2&&!usedR(h,'Reckless Momentum')){markR(h,'Reckless Momentum');if(confirm('Reckless Momentum: free Move?'))freeMove(h,1,'Reckless Momentum',true)}if(L>=9&&!typedRelentlessFury1061(h,c)&&!usedR(h,'Relentless Fury')&&half(h)){markR(h,'Relentless Fury');let q=chooseEnemy(enemyOpts(h,0),'Relentless Fury: choose another Enemy');if(q)basic(h,q,'Relentless Fury')}if(L>=11&&!usedR(h,'Warpath Eternal')){markR(h,'Warpath Eternal');healHeroBy(h,1,'Warpath Eternal');r.buffs[k(h,'Warpath Attack')]=1}}
+ if(h==='Garruk'&&dead){
+  const momentum=globalThis.ascGarrukRecklessMomentum1061;
+  // This continuation owns Garruk's regular Hero turn. Preserve older reaction paths.
+  if(L>=2&&!momentum?.active(G(),h)&&!momentum?.receipt(G())&&!usedR(h,'Reckless Momentum')){
+   markR(h,'Reckless Momentum');
+   if(confirm('Reckless Momentum: free Move?'))freeMove(h,1,'Reckless Momentum',true);
+  }
+  if(L>=9&&!typedRelentlessFury1061(h,c)&&!usedR(h,'Relentless Fury')&&half(h)){markR(h,'Relentless Fury');let q=chooseEnemy(enemyOpts(h,0),'Relentless Fury: choose another Enemy');if(q)basic(h,q,'Relentless Fury')}if(L>=11&&!usedR(h,'Warpath Eternal')){markR(h,'Warpath Eternal');healHeroBy(h,1,'Warpath Eternal');r.buffs[k(h,'Warpath Attack')]=1}}
  if(h==='Veyra'&&dead&&L>=3&&(en?.conditions||[]).some(globalThis.ascStatusRules33627.isHarmful)&&!usedR(h,'Soul Siphon')){markR(h,'Soul Siphon');if(confirm('Soul Siphon: OK = recover 1 Health; Cancel = draw 1 card'))healHeroBy(h,1,'Soul Siphon');else drawCardsForHero(h,1)}
  if(h==='Lucien'){
   if(L>=2&&!window.ascHealingSummons33627?.playingPerfectFinaleAttack?.()&&!usedR(h,'Fancy Footwork')&&confirm("Fancy Footwork: free Move after dealing damage?")){markR(h,'Fancy Footwork');freeMove(h,1,'Fancy Footwork',true)}
