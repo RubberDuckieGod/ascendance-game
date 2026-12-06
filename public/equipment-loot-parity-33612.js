@@ -90,9 +90,14 @@ function twinStrikeActivation1061(hero){
  const game=G(),status=globalThis.ascStatusRules33627;
  return status.body(game,hero)?.statusActivation33627?.start||status.activationToken(game,hero);
 }
+function twinStrikeState1061(game,hero){
+ const body=globalThis.ascStatusRules33627.body(game,hero);
+ if(!body)return {};
+ return body.equipmentLoot33612??={};
+}
 function twinStrikeUsed1061(hero){
- const state=es(hero),game=G(),activation=twinStrikeActivation1061(hero);
- if(state.eq041Turn1061===activation||!state.eq041Turn1061&&used(hero,'eq041','round'))return true;
+ const game=G(),state=twinStrikeState1061(game,hero),activation=twinStrikeActivation1061(hero);
+ if(state.eq041Turn1061===activation||!state.eq041Turn1061&&state['eq041:round']===Number(game.round||0))return true;
  const payment=game.enemyRules1074?.heroActionSpends?.[hero],room=game.roomAuthority3300;
  return !!room&&payment?.activation===[globalThis.ascEnemyWorld1074.scope(game),game.round,hero,room.startSeqByHero?.[hero]||0].join(':')&&
   payment.etchedFollowups1061?.EQ041===true;
@@ -126,10 +131,10 @@ function resolveRapidShot1061(hero,target,previous,namedBasic=false){
 }
 function resolveTwinStrike1061(hero,target,previous,namedBasic=false){
  const inFlight=hero+':EQ041',activation=twinStrikeActivation1061(hero);
- es(hero).eq041Turn1061=activation;
+ twinStrikeState1061(G(),hero).eq041Turn1061=activation;
  equipmentFollowupsInFlight.add(inFlight);
  try{freeBasic33612(hero,target,'Twin Strike',-1,previous,namedBasic)}
- finally{equipmentFollowupsInFlight.delete(inFlight);es(hero).eq041Turn1061=activation}
+ finally{equipmentFollowupsInFlight.delete(inFlight);twinStrikeState1061(G(),hero).eq041Turn1061=activation}
  if(globalThis.ascHealingSummonsRules33627?.ordinaryFreeMoves1061(G(),hero).length&&
     confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(hero,'Flurry',1);
 }
@@ -646,7 +651,25 @@ function installDefenseHealing(){
   };
  }
  // Equipment defensive riders that know the attacking Enemy/range.
- if(typeof globalThis.runtimeHeroReactionWindow==='function'){const old=globalThis.runtimeHeroReactionWindow;globalThis.runtimeHeroReactionWindow=async function(en,target,die,atk,raw,range){let out=await old.apply(this,arguments)||{},h=target?.id;if(!h)return out;out.reduce=Number(out.reduce||0);out.armor=Number(out.armor||0);if(eq(h,'EQ003')&&Number(range||0)===0&&markOnce(h,'eq003','round'))out.reduce+=1;if(!arguments[6]?.typedAttack){const game=G(),world=globalThis.ascEnemyWorld1074,suppressed=!!world?.heroEffects(game,h,'suppressDefense').length;const armor=world?.closeGuardArmor?.(game,h,en,{armorSuppressed:suppressed})||0;if(world?.spendCloseGuard?.(game,h,en)&&armor){out.armor+=armor;logx('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.')}}return out}}
+ if(typeof globalThis.runtimeHeroReactionWindow==='function'){
+  const old=globalThis.runtimeHeroReactionWindow;
+  globalThis.runtimeHeroReactionWindow=async function(en,target,die,atk,raw,range,options){
+   const out=await old.apply(this,arguments)||{},hero=target?.id;
+   if(!hero)return out;
+   out.reduce=Number(out.reduce||0);
+   out.armor=Number(out.armor||0);
+   if(eq(hero,'EQ003')&&Number(range||0)===0&&markOnce(hero,'eq003','round'))out.reduce+=1;
+   if(!options?.typedAttack&&!options?.closeGuardHandled1061){
+    const game=G(),world=globalThis.ascEnemyWorld1074,suppressed=!!world?.heroEffects(game,hero,'suppressDefense').length;
+    const armor=world?.closeGuardArmor?.(game,hero,en,{armorSuppressed:suppressed})||0;
+    if(world?.spendCloseGuard?.(game,hero,en)&&armor){
+     out.armor+=armor;
+     logx('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.');
+    }
+   }
+   return out;
+  };
+ }
  // Enemy post-damage riders.
  if(typeof globalThis.enemyAfterDamage322==='function'){const old=globalThis.enemyAfterDamage322;globalThis.enemyAfterDamage322=function(en,p,target,dmg){let r=old.apply(this,arguments),h=target?.id;if(h&&dmg>0&&eq(h,'EQ108')&&!used(h,'eq108','enc')){markOnce(h,'eq108','enc');globalThis.addHeroCondition?.(h,'Hidden');if(confirm('Cloak of Vanishing — Vanish: move to a connected revealed Location?'))freeMove(h,'Vanish',1)}return r}}
 }

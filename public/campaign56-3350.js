@@ -159,7 +159,7 @@ async function c56ImmediateActivation(e,label='Immediate activation'){try{
     atk=Math.max(0,atk-attackPenalty);armor+=Number(reaction?.armorBonus||0);
     dmg=Math.max(1,die+atk-armor);
    }else if(typeof runtimeHeroReactionWindow==='function'&&target.id!=='Seraphine'){
-    const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng);
+    const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng,{closeGuardHandled1061:true});
     if(reaction?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}
     armor+=Number(reaction?.armor||0);dmg=Math.max(0,die+atk-armor-Number(reaction?.reduce||0));
    }

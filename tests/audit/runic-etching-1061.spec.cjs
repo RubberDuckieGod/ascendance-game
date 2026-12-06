@@ -1094,6 +1094,10 @@ test('EQ041 native solo names the exact Twin Strike target and can decline witho
  await dialog.getByRole('button',{name:'Adjacent Raider',exact:true}).click();
  await expect(dialog).toBeHidden();
  await expect.poll(state).toMatchObject({actions:1,hp:afterDecline.hp-(2*firstDamage-1)});
- expect((await state()).use).toBeTruthy();
+ const settled=await state();
+ expect(settled.use).toBeTruthy();
+ await attack.click();
+ await expect.poll(state).toEqual({actions:0,hp:settled.hp-firstDamage,use:settled.use});
+ await expect(dialog).toBeHidden();
  expect(dialogs).toEqual([]);
 });

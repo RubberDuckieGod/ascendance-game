@@ -14,7 +14,7 @@ function fixture({choose,hosted=false}){
  if(hosted)game.roomAuthority3300={turnHero:'Aldric',startSeqByHero:{Aldric:1}};
  let copy={instanceId:'exact-weapons'};
  const choices=[],attacks=[],confirmation=[];
- const context={AbortController,setInterval,clearInterval,G:()=>game,es:()=>state.equipmentLoot33612,pos:()=>({x:0,y:0}),
+ const context={AbortController,setInterval,clearInterval,G:()=>game,es:()=>({}),pos:()=>({x:0,y:0}),
   curTile:()=>tile,tileRef:()=>({k:'0,0'}),livingEnemies:row=>row.enemies.filter(target=>target.hp>0),
   used:()=>false,equipmentFollowupsInFlight:new Set(),mpMode:hosted?'remote':'local',mpRoom:hosted?'ROOM':null,
   ascStatusRules33627:{

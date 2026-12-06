@@ -152,6 +152,7 @@ test('CR103 solo turns both earned scales into one stocked Dragonhide Cuirass at
  test.setTimeout(65000);
  const {before,receipt}=await claimScaleHoard(page);
  await page.evaluate(prepareHighForge,true);
+ await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
  await act(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
  await act(page.locator('#invTabDowntime'));
  await act(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
