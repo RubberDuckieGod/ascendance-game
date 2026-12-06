@@ -13051,7 +13051,29 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
   try{render();mpScheduleState()}catch(_){}return r};
 
  // Q003 — source-accurate Watchtower reinforcements + LT118 Vault Key/armory.
- window.q003EndWorldPhase=function(){if(!g?.campaign||g.campaign.currentQuest!=='Q003'||questStatus('Q003')!=='Available'||campaignDowntimeActive())return;let q=q003State();if(q.resolved||!q.watchtowerRevealed)return;let w=q003WatchtowerEntry();if(q003HeroOccupiesWatchtower())q.emptyRounds=0;else q.emptyRounds=(q.emptyRounds||0)+1;if(q.emptyRounds>=3){q.resolved=true;log('Q003 FAILED: 3 consecutive rounds passed after the Watchtower was revealed with no Hero occupying it.');resolveQuestAttempt('Failed');return}if(!q.beaconLit&&w){q.reinforcementCount=(q.reinforcementCount||0)+1;w.t.enemies=w.t.enemies||[];w.t.enemies.push(enemy('Scout'));let extra='';if(q.reinforcementCount===1){w.t.enemies.push(enemy('Raider'));extra=' + 1 Goblin Raider'}else if(q.reinforcementCount===2){w.t.enemies.push(enemy('Archer'));extra=' + 1 Goblin Archer'}else if(q.reinforcementCount===3){w.t.enemies.push(enemy('Raider'));extra=' + 1 Goblin Raider'}log(`Q003 WATCHTOWER REINFORCEMENTS ${q.reinforcementCount}: spawn 1 Goblin Scout${extra} at Fallen Watchtower.`)}checkQ003Objective()};
+ window.q003EndWorldPhase=function(){
+  if(!g?.campaign||g.campaign.currentQuest!=='Q003'||questStatus('Q003')!=='Available'||campaignDowntimeActive())return;
+  const q=q003State();
+  if(q.resolved||!q.watchtowerRevealed)return;
+  q.emptyRounds=q003HeroOccupiesWatchtower()?0:(q.emptyRounds||0)+1;
+  if(q.emptyRounds>=3){
+   q.resolved=true;
+   log('Q003 FAILED: 3 consecutive rounds passed after the Watchtower was revealed with no Hero occupying it.');
+   resolveQuestAttempt('Failed');
+   return;
+  }
+  const watchtower=q003WatchtowerEntry();
+  if(!q.beaconLit&&watchtower){
+   q.reinforcementCount=(q.reinforcementCount||0)+1;
+   const {x,y,t}=watchtower,tileKey=key(x,y);
+   placeQuestEnemy1061(t,tileKey,enemy('Scout'));
+   const wave=q.reinforcementCount;
+   const extra=wave===1||wave===3?'Raider':wave===2?'Archer':null;
+   if(extra)placeQuestEnemy1061(t,tileKey,enemy(extra));
+   log(`Q003 WATCHTOWER REINFORCEMENTS ${wave}: spawn 1 Goblin Scout${extra?' + 1 Goblin '+extra:''} at Fallen Watchtower.`);
+  }
+  checkQ003Objective();
+ };
  function q003OpenArmory3304(){if(g?.campaign?.currentQuest!=='Q003'||questStatus('Q003')!=='Available')return;let h=controlledHero(),w=q003WatchtowerEntry(),q=q003State(),p=heroPos(h);if(!w||p.x!==w.x||p.y!==w.y){log(`Q003: ${heroDisplayName(h)} must be at Fallen Watchtower to open the sealed armory.`);return}if(q.armoryOpened3304){log('Q003: sealed armory is already open.');return}if(!qitem('LT118')){log('Q003: LT118 Watchtower Vault Key is required.');return}if(actions(h)<1){log(`Q003: ${heroDisplayName(h)} needs 1 Action to open the sealed armory.`);return}if(spendHeroActions(h,1)===false)return;removeQItem('LT118');q.armoryOpened3304=true;let e=searchDrawEquipment(h);log(`Q003 SEALED ARMORY: ${heroDisplayName(h)} spends 1 Action, returns LT118 to the Loot Deck${e?`, and gains ${e.id} — ${e.name}`:''}.`);render();mpScheduleState()}
  window.q003OpenArmory3304=q003OpenArmory3304;
 
