@@ -9226,6 +9226,7 @@ if(typeof addHeroCondition==='function'){
   'H016-001','H016-002','H016-003','H016-004','H016-005','H016-007',
  ]);
  const clickableTwoTargetAttacks=new Set(['H012-004','H015-004']);
+ const clickableSequentialAttacks=new Set(['H011-003','H011-004']);
  const clickableExactTargetAttacks=new Set([
   'H003-001','H003-004','H004-001',
   'H005-001','H005-002','H005-003','H005-005',
@@ -9259,15 +9260,19 @@ if(typeof addHeroCondition==='function'){
   return true;
  }
  function sameHandAttackTarget(a,b){return a.en===b.en&&a.key===b.key}
- function playAgainstHandTargets(h,card,targets,site=null){
-  selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets,site};
+ function playAgainstHandTargets(h,card,targets,site=null,overloadAttack=null){
+  selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets,site,overloadAttack};
   try{return playExtraCard(card)}finally{selectedHandAttack=null}
  }
- function takeHandAttackSelection(h,card,location=false){
+ function takeHandAttackPlan(h,card,location=false){
   const selected=selectedHandAttack;
   if(selected?.hero!==h||selected.uid!==card.uid||selected.cardId!==card.id||Boolean(selected.site)!==location)return null;
   selectedHandAttack=null;
-  return location?selected:selected.targets;
+  return selected;
+ }
+ function takeHandAttackSelection(h,card,location=false){
+  const selected=takeHandAttackPlan(h,card,location);
+  return location?selected:selected?.targets??null;
  }
  window.ascTakeHandLocationAttack=(hero,card)=>takeHandAttackSelection(hero,card,true);
  window.ascTakeHandExactAttack=(hero,card)=>clickableExactTargetAttacks.has(card.id)?
@@ -9336,17 +9341,61 @@ if(typeof addHeroCondition==='function'){
   if(legal?.some(target=>!target))return false;
   return playAgainstHandTargets(hero,card,legal,ready);
  }
+ function predictedHandStrikeTarget(target){
+  const world=window.ascEnemyWorld1074;
+  const guard=world?.A.redirectTarget(world.context(g,target.en),{isAttack:true}).redirectUid;
+  return guard?world.find(g,guard)?.en??target.en:target.en;
+ }
+ function sequentialSecondTargets(card,targets,first,recipient){
+  if(card.id==='H011-003')return targets;
+  return targets.filter(target=>target.t===first.t&&target.en!==recipient);
+ }
+ // Declare the surviving and lethal branches before the synchronous combat settlement.
+ async function chooseSequentialHandAttack(hero,card,targets,chooser,stillMine,signal){
+  const first=targets.length===1?targets[0]:await chooseHandAttackTarget(chooser,
+   `${card.name}: choose the first Enemy`,targets,'Cancel',signal);
+  if(!first||!stillMine())return false;
+  const current=handAttackTargets(hero,card),primary=current.find(target=>sameHandAttackTarget(target,first));
+  if(!primary)return false;
+  const recipient=predictedHandStrikeTarget(primary);
+  const follow=sequentialSecondTargets(card,current,primary,recipient);
+  let second=null,fallback=null,overloadAttack=0;
+  if(follow.length){
+   second=follow.length===1?follow[0]:await chooseHandAttackTarget(chooser,
+    `${card.name}: choose the second Enemy`,follow,'Cancel',signal);
+   if(!second||!stillMine())return false;
+   if(card.id==='H011-003'&&second.en===recipient){
+    const alternatives=follow.filter(target=>target.en!==recipient);
+    if(alternatives.length)fallback=alternatives.length===1?alternatives[0]:await chooseHandAttackTarget(chooser,
+     `${card.name}: choose a target if the first Enemy falls`,alternatives,'Cancel',signal);
+    if(alternatives.length&&(!fallback||!stillMine()))return false;
+   }
+  }
+  if(Number(card.cost)>=2&&st(hero).overloadRound!==g.round){
+   const options=[{id:1,label:'Overload the first Attack'},{id:0,label:'Cast without Overload'}];
+   if(second)options.splice(1,0,{id:2,label:'Overload the second Attack if it occurs'});
+   overloadAttack=await chooser.choose({title:'Arcane Overload',message:'Add 2 Attack and suffer 1 damage after that Attack.',
+    options,cancelLabel:'Cancel card play',signal});
+   if(overloadAttack===null)return false;
+  }
+  if(!stillMine())return false;
+  const ready=handAttackTargets(hero,card),legal=[primary,second,fallback].map(pick=>
+   pick?ready.find(target=>sameHandAttackTarget(target,pick)):null);
+  if(legal.includes(undefined))return false;
+  return playAgainstHandTargets(hero,card,legal,null,overloadAttack);
+ }
  window.ascPlayTargetedHandAttack=async function(card){
   const twoTargets=clickableTwoTargetAttacks.has(card.id);
+  const sequential=clickableSequentialAttacks.has(card.id);
   const area=clickableLocationAttacks.has(card.id);
   const missile=card.id==='H004-002';
-  if((!area&&!twoTargets&&!missile&&!clickableSingleTargetAttacks.has(card.id)&&!clickableExactTargetAttacks.has(card.id))||
+  if((!area&&!twoTargets&&!sequential&&!missile&&!clickableSingleTargetAttacks.has(card.id)&&!clickableExactTargetAttacks.has(card.id))||
      card.speed!=='Action')return playExtraCard(card);
   const game=g,h=controlledHero();
   if(pendingHandAttack||!handAttackAvailable(h,card))return false;
   const targets=area?null:handAttackTargets(h,card);
   if(targets&&!targets.length){log(`${card.name}: no legal Enemy.`);return false}
-  if(targets?.length===1)return playAgainstHandTargets(h,card,targets);
+  if(targets?.length===1&&!sequential)return playAgainstHandTargets(h,card,targets);
   const chooser=window.ascGameChoice;
   if(!chooser?.choose)return false;
   const turn=window.ascStatusRules33627.activationToken(game,h),room=mpRoom,round=game.round,actions=heroActionCount(h);
@@ -9357,6 +9406,7 @@ if(typeof addHeroCondition==='function'){
   pendingHandAttack=pending;
   try{
    if(area)return await chooseHandLocationAttack(h,card,chooser,stillMine,controller.signal);
+   if(sequential)return await chooseSequentialHandAttack(h,card,targets,chooser,stillMine,controller.signal);
    const first=await chooseHandAttackTarget(chooser,`${card.name}: choose ${twoTargets?'the first':'an'} Enemy`,targets,'Cancel',controller.signal);
    if(!first||!stillMine())return false;
    const current=handAttackTargets(h,card);
@@ -9393,7 +9443,31 @@ if(typeof addHeroCondition==='function'){
   return globalThis.ascStatusRules33627.heroDamage(g,h,amount,{ownEffectHero1061:h},
    pending=>damageHeroBy(h,pending,label));
  }
- function atk(h,c,q,b=0,ignore=0){if(!q)return {dead:false,damage:0};let x=st(h),before=q.en.hp;b+=bonusState(h,c,q);if(h==='Malachar'&&Number(c.cost)>=2&&x.overloadRound!==g.round&&confirm(`Arcane Overload: give ${c.name} +2 Attack, then Malachar suffers 1 damage?`)){b+=2;x.overloadRound=g.round;x.overloaded=true}let dead=runtimeHeroAttackEnemy(h,c,q,b,ignore),damage=Math.max(0,before-q.en.hp);if(h==='Malachar'&&x.overloaded){x.overloaded=false;ownEffectDamage(h,1,'Arcane Overload')}if(x.volatileAfter){x.volatileAfter=false;ownEffectDamage(h,1,'Volatile Magic')}if(h==='Lucien'&&x.openingDraw){if(x.movedTurn)drawCardsForHero(h,1);x.openingDraw=false}return {dead,damage}}
+ function atk(h,c,q,b=0,ignore=0,overload=null){
+  if(!q)return {dead:false,damage:0};
+  const x=st(h),before=q.en.hp;
+  b+=bonusState(h,c,q);
+  if(h==='Malachar'&&Number(c.cost)>=2&&x.overloadRound!==g.round&&
+     (overload??confirm(`Arcane Overload: give ${c.name} +2 Attack, then Malachar suffers 1 damage?`))){
+   b+=2;x.overloadRound=g.round;x.overloaded=true;
+  }
+  const dead=runtimeHeroAttackEnemy(h,c,q,b,ignore),damage=Math.max(0,before-q.en.hp);
+  if(h==='Malachar'&&x.overloaded){x.overloaded=false;ownEffectDamage(h,1,'Arcane Overload')}
+  if(x.volatileAfter){x.volatileAfter=false;ownEffectDamage(h,1,'Volatile Magic')}
+  if(h==='Lucien'&&x.openingDraw){if(x.movedTurn)drawCardsForHero(h,1);x.openingDraw=false}
+  return {dead,damage};
+ }
+ function resolveSequentialHandAttack(h,c,plan){
+  const [picked,second,fallback]=plan.targets;
+  const first=handAttackTargets(h,c).find(target=>sameHandAttackTarget(target,picked));
+  if(!first)return false;
+  atk(h,c,first,c.id==='H011-004'?2:1,0,plan.overloadAttack===1);
+  const remaining=sequentialSecondTargets(c,handAttackTargets(h,c),first,first.en);
+  const next=[second,fallback].filter(Boolean).map(pick=>remaining.find(target=>sameHandAttackTarget(target,pick))).find(Boolean)||
+   (remaining.length===1?remaining[0]:null);
+  if(next)atk(h,c,next,1,0,plan.overloadAttack===2);
+  return true;
+ }
  function area(h,c,qs,b=0){for(const q of [...qs])if(q.en.hp>0)atk(h,c,q,b,0)}
  function sacrificialAttackOrder(h,c,targets){
   if(!globalThis.ascMechanicsRules33621?.sacrificialPower(g,h)||targets.length<2)return targets;
@@ -9434,6 +9508,8 @@ if(typeof addHeroCondition==='function'){
    // Generic single-target and area Attack cards, with exact card exceptions below.
    if(c.category==='Attack'||['H011-020','H012-019','H013-020','H014-020','H015-020'].includes(id)){
      if(['H011-020','H012-020','H013-020','H014-020','H015-020'].includes(id)&&usedOnce(c))return false;
+     const sequenced=clickableSequentialAttacks.has(id)?takeHandAttackPlan(h,c):null;
+     if(sequenced)return resolveSequentialHandAttack(h,c,sequenced);
      if(id==='H011-003'){for(let i=0;i<2;i++){q=chooseEnemy(h,3,`${c.name}: Attack ${i+1}`);if(q)atk(h,c,q,1)}return true}
      if(id==='H011-004'){q=chooseEnemy(h,3,c.name);if(!q)return false;atk(h,c,q,2);let q2=chooseEnemy(h,3,`${c.name}: second target`,q.t,q.en);if(q2)atk(h,c,q2,1);return true}
      if(['H012-004','H015-004'].includes(id)){

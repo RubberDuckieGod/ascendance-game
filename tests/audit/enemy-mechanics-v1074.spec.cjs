@@ -1334,6 +1334,11 @@ for(const [hero,id,title,multi,grouped] of [
    await chooseAttackTarget(owner,`${title}: choose an Enemy`,'Channel First Raider');
    await chooseAttackTarget(owner,`${title}: choose another Enemy`,'Channel Second Raider');
    clicks.push('Channel First Raider','Channel Second Raider');
+  }else if(id==='H011-003'){
+   await chooseAttackTarget(owner,`${title}: choose the first Enemy`,'Channel First Raider');
+   await chooseAttackTarget(owner,`${title}: choose the second Enemy`,'Channel Second Raider');
+   await chooseAttackTarget(owner,'Arcane Overload','Cast without Overload');
+   clicks.push('Channel First Raider','Channel Second Raider');
   }
   const captured=()=>owner.evaluate(()=>enemyAudit1074.channelHits);
   await expect.poll(captured).toHaveLength(2);
@@ -1351,6 +1356,64 @@ for(const [hero,id,title,multi,grouped] of [
   await reload(room);
   await expect.poll(()=>read(owner)).toMatchObject(result);
   await info.attach('channel-card-attack-native',{body:JSON.stringify({initial,result,hits,clicks},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const variant of ['repeat','fallback','chain'])test(`${multi?'Room':'Solo'}: ${variant==='chain'?'Chain Lightning limits its second Attack to a different Enemy at the first site':
+ variant==='repeat'?'Scorching Ray can attack the surviving first Enemy twice':'Scorching Ray uses the chosen alternate when its first hit defeats the Enemy'}`,async({browser})=>{
+ const hero='Malachar',chain=variant==='chain',id=chain?'H011-004':'H011-003',title=chain?'Chain Lightning':'Scorching Ray';
+ const first='First spell Raider',next='Same-site Archer',spare='Same-site Skirmisher',offsite='Offsite Raider',hidden='Hidden Raider';
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:3,Aldric:3},cards:{[hero]:[id]},enemies:[
+  {id:'E001',key:'1,0',patch:{name:first,hp:variant==='fallback'?1:25,max:25,armor:0}},
+  {id:'E002',key:'1,0',patch:{name:next,hp:25,max:25,armor:0}},
+  {id:'E001',key:'1,0',patch:{name:spare,hp:25,max:25,armor:0}},
+  {id:'E001',key:'2,0',patch:{name:offsite,hp:25,max:25,armor:0}},
+  {id:'E039',key:'1,0',patch:{name:hidden,hp:25,max:25,armor:0,conditions:['Hidden']}},
+ ]},multi);
+ const [owner,peer]=room.pages,prompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Malachar');
+  return {hp:body.hp,actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
+ });
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  const value=await owner.evaluate(()=>extraAttack('Malachar'));
+  const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:`${title} · 2`,exact:true});
+  const secondChoice=owner.getByRole('dialog',{name:`${title}: choose the second Enemy`});
+  await card.click();
+  await chooseAttackTarget(owner,`${title}: choose the first Enemy`,first);
+  await expect(secondChoice.getByRole('button',{name:new RegExp(`^${next}`)})).toBeVisible();
+  await expect(secondChoice.getByRole('button',{name:new RegExp(`^${hidden}`)})).toHaveCount(0);
+  if(chain)await expect(secondChoice.getByRole('button',{name:new RegExp(`^(${first}|${offsite})`)})).toHaveCount(0);
+  await secondChoice.getByRole('button',{name:'Cancel',exact:true}).click();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+
+  await card.click();
+  await chooseAttackTarget(owner,`${title}: choose the first Enemy`,first);
+  await chooseAttackTarget(owner,`${title}: choose the second Enemy`,chain?next:first);
+  if(!chain)await chooseAttackTarget(owner,`${title}: choose a target if the first Enemy falls`,next);
+  const overload=owner.getByRole('dialog',{name:'Arcane Overload'});
+  await expect(overload).toBeVisible();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  await overload.getByRole('button',{name:'Cast without Overload',exact:true}).click();
+
+  const after={...before,actions:1,hand:[],discard:[uid],enemies:{...before.enemies}};
+  if(variant==='fallback')delete after.enemies[first];
+  else after.enemies[first]-=variant==='repeat'?2*(value+1):value+2;
+  if(variant!=='repeat')after.enemies[next]-=value+1;
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  expect(prompts).toEqual([]);
+  if(peer){
+   const paid=await owner.evaluate(({hero,id})=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'&&
+    message.data.enemyEvents1074?.some(event=>event.attack?.attackerId===hero&&event.attack?.equipmentCard1061===id)),{hero,id});
+   expect(paid).toHaveLength(1);
+   expect(paid[0].message.data.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061===id)).toHaveLength(2);
+  }
+  await reload(room);
+  for(const page of room.pages)expect(await read(page)).toEqual(after);
  }finally{await room.close()}
 });
 
@@ -1644,6 +1707,12 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focu
   await expect(first).toBeEnabled();
   await first.evaluate(button=>button.click());
   if(multi){await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy','Immune Magma Whelp');targets.push('Immune Magma Whelp')}
+  else{
+   await chooseAttackTarget(owner,'Scorching Ray: choose the first Enemy','First Fire Target');
+   await chooseAttackTarget(owner,'Scorching Ray: choose the second Enemy','Second Fire Target');
+   await chooseAttackTarget(owner,'Arcane Overload','Cast without Overload');
+   targets.push('First Fire Target','Second Fire Target');
+  }
   await expect.poll(captured).toHaveLength(multi?1:2);
   await expect.poll(()=>read(owner)).toMatchObject({actions:initial.actions-(multi?1:2),discard:[initial.hand[0]]});
   const firstHits=await captured();
