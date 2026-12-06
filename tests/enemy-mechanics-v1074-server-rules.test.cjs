@@ -9497,15 +9497,18 @@ for(const fixedSeverity of [null,2])test(
  assert.equal(ordinary.data.result.pending.severity,ordinary.data.result.pending.baseRoll+1);
 });
 
-test('SD075 blocks a voluntary room Retreat after its peaceful Encounter until a real Enemy defeat',{timeout:25000},async()=>{
+for(const suppressed of [false,true])test(suppressed?
+ 'SD075 WE004 saves its independent Retreat lock until a real Enemy defeat without drawing Travel':
+ 'SD075 blocks a voluntary room Retreat after its peaceful Encounter until a real Enemy defeat',{timeout:25000},async t=>{
  const Ambush=require('../public/search-prepared-ambush-1061.js');
+ const quest=suppressed?'Q010':'Q003',event=suppressed?'WE004':'WE001';
  const name='ENEMY1074-'+(++roomSerial),game=fixture('E001',{enemy:{hp:2,max:2},setup(g){
-  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'},
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},
    masterworksDowntime1061:true,masterworksDowntimeAuthority1061:g.campaign.instanceId32537});
   const site=g.tiles['0,0'],road=g.tiles['1,0'];
   road.enemies=site.enemies.splice(0);
   Object.assign(site,{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],searchLimit:2,searchCount:0,revealed:true});
-  Object.assign(road,{id:'L003',name:'Dirt Road',terrain:'Road',revealed:true});
+  Object.assign(road,{id:'L003',name:suppressed?'Woodland Clearing':'Dirt Road',terrain:suppressed?'Forest':'Road',revealed:true});
   g.searchDeck=[{id:'SD075',name:'Prepared Ambush',elig:['Forest','Road','Ruins']}];
   g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',a:'Recover 1 Health each',b:'One Hero may Rest'}];
  }});
@@ -9544,21 +9547,28 @@ test('SD075 blocks a voluntary room Retreat after its peaceful Encounter until a
  const resolved=await resolveSearch();
  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
  const {result}=resolved.data,pending=result.pending;
- assert.equal(result.directTravelSearch,'SD075');
  assert.equal(result.preparedAmbush1061,true);
- assert.equal(pending.card.id,'EN030');
- assert.equal(pending.worldModifier,2);
- assert.equal(pending.severity,pending.baseRoll+2);
  assert.equal((await resolveSearch()).data.duplicate,true);
- const quiet=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621,
-  encounterChoices1070:{rest:'decline'}});
- assert.equal(quiet.type,'EXPLORATION_COMMAND_ACK',quiet.data.reason);
+ if(suppressed){
+  assert.deepEqual(result.suppressedTravelSearch,{cardId:'SD075',gold:0});
+  assert.equal(pending,undefined);
+ }else{
+  assert.equal(result.directTravelSearch,'SD075');
+  assert.equal(pending.card.id,'EN030');
+  assert.equal(pending.worldModifier,2);
+  assert.equal(pending.severity,pending.baseRoll+2);
+  const quiet=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621,
+   encounterChoices1070:{rest:'decline'}});
+  assert.equal(quiet.type,'EXPLORATION_COMMAND_ACK',quiet.data.reason);
+ }
  const afterSearch=(await read(b)).data;
  assert.equal(Ambush.blocked(afterSearch.game),true);
- assert.deepEqual(afterSearch.game.encDiscard.map(c=>c.id),['EN030']);
+ assert.deepEqual(afterSearch.game.encDiscard.map(c=>c.id),suppressed?[]:['EN030']);
+ assert.deepEqual(afterSearch.game.encDeck.map(c=>c.id),suppressed?['EN030']:[]);
  assert.equal(afterSearch.game.tiles['0,0'].enemies.length,0);
- assert.match((await retreat(a,'AFTER-PEACEFUL-SEARCH')).data.reason,/Prepared Ambush/);
- assert.match((await retreat(b,'ALLY-RETREAT-BLOCKED')).data.reason,/Prepared Ambush/);
+ const retreatReason=suppressed?/Retreat is unavailable in this Quest/:/Prepared Ambush/;
+ assert.match((await retreat(a,'AFTER-SEARCH')).data.reason,retreatReason);
+ assert.match((await retreat(b,'ALLY-RETREAT-BLOCKED')).data.reason,retreatReason);
  const forged=copy(afterSearch);
  delete forged.game[Ambush.field];
  forged.game.heroKills3259={Lyra:5};
@@ -9597,11 +9607,19 @@ test('SD075 blocks a voluntary room Retreat after its peaceful Encounter until a
  assert.equal(Ambush.blocked(JSON.parse(fs.readFileSync(file,'utf8')).state.game),false);
  assert.ok(await patch(peer,afterSearch));
  assert.equal(Ambush.blocked((await read(a)).data.game),false);
- const accepted=await retreat(a,'AFTER-REAL-DEFEAT');
- assert.equal(accepted.type,'QUEST_RETREAT_1061_ACK',accepted.data.reason);
+ const afterDefeat=await retreat(a,'AFTER-REAL-DEFEAT');
  const withdrawn=(await read(peer)).data.game;
- assert.equal(withdrawn.campaign.downtime,true);
- assert.deepEqual(withdrawn.campaign.lastQuestOutcome,{quest:'Q003',outcome:'Retreated',day:1});
+ if(suppressed){
+  assert.equal(afterDefeat.type,'QUEST_RETREAT_1061_REJECTED');
+  assert.match(afterDefeat.data.reason,retreatReason);
+  assert.equal(withdrawn.campaign.downtime,false);
+  t.diagnostic(JSON.stringify({quest,event,retainedEncounter:withdrawn.encDeck[0].id,lockSurvivedRejoin:true,
+   survivingEnemyRetainedLock:true,defeatClearedLock:true,wholeQuestRetreatStillProhibited:true}));
+ }else{
+  assert.equal(afterDefeat.type,'QUEST_RETREAT_1061_ACK',afterDefeat.data.reason);
+  assert.equal(withdrawn.campaign.downtime,true);
+  assert.deepEqual(withdrawn.campaign.lastQuestOutcome,{quest,outcome:'Retreated',day:1});
+ }
 });
 
 for(const condition of ['Bleeding',null])test(

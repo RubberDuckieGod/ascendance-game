@@ -29,11 +29,11 @@ test('WE004 retains only the independent printed reward of each supported Search
  const g=game('Q010');
  g.campaign.activeEvent='WE004';
  assert.deepEqual(rules.suppressedSearchTravel(g,'SD057'),{cardId:'SD057',gold:10});
- assert.deepEqual(rules.suppressedSearchTravel(g,'SD061'),{cardId:'SD061',gold:0});
- assert.deepEqual(rules.suppressedSearchTravel(g,'SD090'),{cardId:'SD090',gold:0});
- assert.equal(rules.suppressedSearchTravel(g,'SD099'),null);
+ const withoutGold=['SD060','SD061','SD063','SD066','SD067','SD074','SD075','SD090'];
+ for(const cardId of withoutGold)assert.deepEqual(rules.suppressedSearchTravel(g,cardId),{cardId,gold:0});
+ for(const cardId of ['SD014','SD062','SD069','SD099'])assert.equal(rules.suppressedSearchTravel(g,cardId),null);
  g.campaign.activeEvent='WE001';
- assert.equal(rules.suppressedSearchTravel(g,'SD057'),null);
+ for(const cardId of ['SD057',...withoutGold])assert.equal(rules.suppressedSearchTravel(g,cardId),null);
 });
 test('Regional repair preserves legal deck/discard order, duplicate copies, and is idempotent',()=>{
  const g=game('Q001');g.encDeck=[{id:'EN003',uid:'a'},{id:'EN097'},{id:'EN003',uid:'b'},{id:'EN002'}];g.encDiscard=[{id:'EN061'},{id:'EN001'}];
