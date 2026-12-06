@@ -1529,10 +1529,10 @@ async function blinkReaction1061(en,target,range){
   if(!approved)return null;
   selection=approved.tileKey;choiceId=answer.id;
  }else{
-  if(!confirm(`${en.name} targets Vaelis.\n\nPlay Blink for ${plan.cost} Action${plan.cost===1?'':'s'}?`))return null;
-  const moves=plan.options.map(({tileKey})=>game.tiles[tileKey].name||tileKey);
-  const raw=prompt('Blink: choose connected Location\n'+moves.map((name,index)=>`${index+1}. ${name}`).join('\n'));
-  selection=plan.options[Number(raw)-1]?.tileKey;
+  const cost=`${plan.cost} Action${plan.cost===1?'':'s'}`;
+  selection=await window.ascGameChoice.choose({title:'Blink',message:`${en.name} targets Vaelis. Choose a connected Location.`,
+   options:plan.options.map(({tileKey})=>({id:tileKey,label:`Blink to ${game.tiles[tileKey].name||tileKey} (${cost})`})),
+   cancelLabel:'Decline Blink'});
   if(!selection)return null;
  }
  if(G()!==game)throw Error('The room changed before Blink could resolve.');
@@ -2832,9 +2832,15 @@ async function chooseSharedDefenseOrder1061(game,en){
  const aldric=brace||shield,barrier=window.ascArcaneBarrier1061?.offer(game,'Aldric');
  if(!aldric||brace&&shield||!barrier)return null;
  if(!boundObjectiveRoom()){
-  const chosen=prompt(`${en.name} targets Aldric. Which Reaction should come first?\n1. ${aldric.name} first\n2. Arcane Barrier first\n3. Only ${aldric.name}\n4. Only Arcane Barrier\nCancel = decline both.`);
-  const orders=new Map([['1',['Aldric','Vaelis']],['2',['Vaelis','Aldric']],['3',['Aldric']],['4',['Vaelis']]]);
-  return orders.get(chosen)??[];
+  const choices=[
+   {id:'aldric-first',label:`${aldric.name} first`,order:['Aldric','Vaelis']},
+   {id:'vaelis-first',label:'Arcane Barrier first',order:['Vaelis','Aldric']},
+   {id:'aldric-only',label:`Only ${aldric.name}`,order:['Aldric']},
+   {id:'vaelis-only',label:'Only Arcane Barrier',order:['Vaelis']},
+  ];
+  const chosen=await window.ascGameChoice.choose({title:'Reaction order',
+   message:`${en.name} targets Aldric. Which Reaction should come first?`,options:choices,cancelLabel:'Decline both'});
+  return G()===game?choices.find(choice=>choice.id===chosen)?.order??[]:[];
  }
  const phaseTxnId=equipmentPhaseId(),{attack}=aldricDefenseWitness1061(game,en,false);
  if(!online()||!phaseTxnId||!attack||!en.roomEnemyId3301)return null;

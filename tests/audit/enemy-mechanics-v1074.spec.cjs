@@ -725,13 +725,13 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
  });
  try{
   const before=await read(owner),draw=await owner.evaluate(()=>runtimeHeroState('Vaelis').deck[0].uid);
-  const confirmed=[];
+  const browserBlinkDialogs=[];
   owner.removeAllListeners('dialog');
   owner.on('dialog',dialog=>{
    const message=dialog.message();
-   if(dialog.type()==='confirm'&&message.includes('Play Blink')){confirmed.push(message);return dialog.accept();}
+   if(/Blink/.test(message)){browserBlinkDialogs.push(message);return dialog.dismiss();}
    if(dialog.type()==='prompt'){
-    const line=message.split('\n').find(line=>line.includes(message.includes('Blink:')?'Scholar’s Row':'Goblin King'));
+    const line=message.split('\n').find(line=>line.includes('Goblin King'));
     return dialog.accept(line?.match(/^\s*(\d+)[.)]/)?.[1]||'1');
    }
    return dialog.dismiss();
@@ -740,11 +740,14 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
   if(multi){
    await owner.locator('#reactionOverlay').getByRole('button',{name:'Blink to Scholar’s Row (1 Action)'}).click();
    await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  }else{
+   const blink=owner.getByRole('dialog',{name:'Blink',exact:true});
+   await blink.getByRole('button',{name:'Blink to Scholar’s Row (0 Actions)',exact:true}).click();
   }
   const first=before.hand[0],moved={...before,x:1,actions:multi?2:0,kingHp:13,hand:[...before.hand.slice(1),draw],discard:[first],
    staff:multi?undefined:'native-blink-encounter',wand:multi?{cardId:'H004-008',cardUid:first,round:3}:undefined};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(moved);
-  if(!multi)expect(confirmed).toEqual([expect.stringContaining('for 0 Actions?')]);
+  expect(browserBlinkDialogs).toEqual([]);
   await reload(room,0);
   expect(await read(owner)).toEqual(moved);
   if(multi){
@@ -6256,19 +6259,12 @@ test('EQ087 saves Overlapping Plates for real damage when Blink cancels a ranged
  });
  const [page]=room.pages;
  try{
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{
-   const message=dialog.message();
-   if(message.includes('Play Blink for'))return dialog.accept();
-   if(message.includes('Blink: choose connected')){
-    const choice=message.split('\n').find(line=>line.endsWith('Enemy rules road 2'));
-    return choice?dialog.accept(choice.split('.')[0]):dialog.dismiss();
-   }
-   return dialog.dismiss();
-  });
   await trackIncomingArmor(room,'Vaelis');
   const before=await page.evaluate(()=>heroCurrentHp('Vaelis'));
-  await finishRound(room);
+  const end=finishRound(room);
+  const blink=page.getByRole('dialog',{name:'Blink',exact:true});
+  await blink.getByRole('button',{name:/^Blink to Enemy rules road 2/}).click();
+  await end;
   expect(await page.evaluate(()=>({
    hp:heroCurrentHp('Vaelis'),x:heroPos('Vaelis').x,armor:ascStatusRules33627.body(g,'Vaelis').armorDefense1061?.rounds.EQ087,
    hits:enemyAudit1074.armorHits,log:g.adventureLog,

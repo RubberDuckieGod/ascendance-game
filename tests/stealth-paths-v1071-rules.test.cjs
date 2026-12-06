@@ -482,7 +482,8 @@ test(mode==='Last Bastion damage transfer'?'Last Bastion does not make the Raise
 });
 
 for(const [choice,expected,damage] of [
- ['1',['Aldric','Vaelis'],2],['2',['Vaelis','Aldric'],2],['3',['Aldric'],4],['4',['Vaelis'],4],[null,[],6],
+ ['aldric-first',['Aldric','Vaelis'],2],['vaelis-first',['Vaelis','Aldric'],2],
+ ['aldric-only',['Aldric'],4],['vaelis-only',['Vaelis'],4],[null,[],6],
 ])test(`The same declared Attack honors the chosen solo defense order ${expected.join(' then ')||'with both declined'}`,async()=>{
  const Barrier=require('../public/arcane-barrier-1061.js'),g=game();
  const shield={id:'H001-007',uid:'solo-shared-shield',name:'Raise Shield',speed:'Reaction',cost:1};
@@ -491,7 +492,7 @@ for(const [choice,expected,damage] of [
  g.heroRuntimeStates.Vaelis={hp:7,maxHp:7,actions:1,x:0,y:0,conditions:[],hand:[barrier],discard:[]};
  const enemy={...W.C.byId.E001,enemyId:'E001',enemyUid1074:'real-declaration-raider',conditions:[]};
  g.tiles['0,0'].enemies=[enemy];
- const {c}=context(g),elements=new Map(),prompts=[],order=[],hits=[];
+ const {c}=context(g),elements=new Map(),pickers=[],order=[],hits=[];
  function element(id){
   if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){if(id==='#reactionOverlay')order.push('Aldric');}}});
   return elements.get(id);
@@ -511,7 +512,7 @@ for(const [choice,expected,damage] of [
    hits.push({target:target.id,amount});const before=g.hp;g.hp-=amount;return {before,after:g.hp,dealt:amount};
   },findHandCard:name=>g.heroHand.find(card=>card.name===name),
   discardHeroCard(card){g.heroHand=g.heroHand.filter(held=>held!==card);g.heroDiscard.push(card)},
-  $:element,prompt:text=>{prompts.push(text);return choice},
+  $:element,ascGameChoice:{choose:async request=>{pickers.push(request);return choice;}},
  });
  const index=source('index.html'),runtime=source('enemy-runtime-v1074.js');
  for(const [input,start,end] of [[index,'async function reactionWindow(','function allyProtectionWindow('],
@@ -522,11 +523,14 @@ for(const [choice,expected,damage] of [
  await new Promise(resolve=>setImmediate(resolve));
  if(expected.includes('Aldric')){
   assert.equal(element('#useReaction').textContent,'Use Raise Shield — 1 Action');
-  if(choice==='1')assert.equal(S.body(g,'Vaelis').actions,1);
+  if(choice==='aldric-first')assert.equal(S.body(g,'Vaelis').actions,1);
   element('#useReaction').onclick();
  }
  await resolution;
- assert.equal(prompts.length,1);assert.match(prompts[0],/Raise Shield first[\s\S]*Arcane Barrier first/);
+ assert.equal(pickers.length,1);
+ assert.equal(pickers[0].cancelLabel,'Decline both');
+ assert.deepEqual(Array.from(pickers[0].options,option=>option.label),
+  ['Raise Shield first','Arcane Barrier first','Only Raise Shield','Only Arcane Barrier']);
  assert.deepEqual(order,expected);assert.deepEqual(hits,[{target:'Aldric',amount:damage}]);
  assert.deepEqual(g.heroDiscard,expected.includes('Aldric')?[shield]:[]);
  assert.deepEqual(S.body(g,'Vaelis').discard,expected.includes('Vaelis')?[barrier]:[]);
