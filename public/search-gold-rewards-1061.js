@@ -1,4 +1,4 @@
-/* Workbook Search Deck rows 3, 8, 12, 14, 15, 24, 29, 94, and 98. */
+/* Search rewards that award the printed Gold to the party. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627);
@@ -13,7 +13,9 @@ const cards=Object.freeze({
  SD014:{name:"Smuggler's Stash",gold:25,loot:1,eligible:['Road','Cave','Ruins'],beforeTravel:true},
  SD023:{name:'Crumbling Wall Niche',gold:15,loot:0,eligible:['Ruins','Fortress','Crypt']},
  SD028:{name:'Sealed Coffer',gold:25,loot:2,eligible:['Fortress','Vault','Ruins']},
+ SD086:{name:'Signs of the Uprising',gold:10,loot:0,eligible:['Any Outdoor']},
  SD093:{name:'Supply Route',gold:20,loot:0,eligible:['Road','Goblin Camp','Mine']},
+ SD094:{name:"Chieftain's Orders",gold:10,loot:0,eligible:['Fortress','Goblin Camp']},
  SD097:{name:"Merchant's Ledger",gold:15,loot:0,eligible:['Road','Settlement','Goblin Camp']},
 });
 // Retain the printed tags for saves and early tile templates that omit Location Keywords.
@@ -25,7 +27,29 @@ const words=(...fields)=>new Set(fields.flat().filter(Boolean).flatMap(field=>St
 function eligible(id,tile){
  if(!handles(id)||!tile)return false;
  const traits=words(tile.terrain,tile.type,tile.traits,tile.keywords,tile.poi,tile.resources);
- return cards[id].eligible.some(term=>term==='Any'||traits.has(term.toLowerCase()));
+ return cards[id].eligible.some(term=>term==='Any'||(term==='Any Outdoor'?traits.has('outdoor'):traits.has(term.toLowerCase())));
+}
+function inspect(g,id){
+ const early=['WE001','WE002'].includes(g.campaign?.activeEvent);
+ const limit=id==='SD094'?3:id==='SD086'&&early?1:0;
+ const top=g.encDeck?.slice(0,limit);
+ return top?.length?{names:top.map(card=>card.name),expected:JSON.stringify(top)}:null;
+}
+function applyInspection(g,id,choice){
+ const current=inspect(g,id);
+ if(!current)return !choice;
+ if(choice?.expected!==current.expected)return false;
+ if(id==='SD086'){
+  if(!['keep','bottom'].includes(choice.action))return false;
+  if(choice.action==='bottom')g.encDeck.push(g.encDeck.shift());
+  return true;
+ }
+ const order=choice.order,count=current.names.length;
+ if(!Array.isArray(order)||order.length!==count||new Set(order).size!==count||
+    order.some(index=>!Number.isInteger(index)||index<0||index>=count))return false;
+ const top=order.map(index=>g.encDeck[index]);
+ g.encDeck.splice(0,count,...top);
+ return true;
 }
 function plan(g,id,tile){
  if(!handles(id)||!tile)return null;
@@ -50,5 +74,5 @@ function award(g,id,tile,drawLoot,recordGold){
  for(let n=0;n<result.loot;n++)loot.push(drawLoot()?.itemId??null);
  return {...result,loot};
 }
-return {handles,beforeTravel,eligible,plan,award};
+return {handles,beforeTravel,eligible,inspect,applyInspection,plan,award};
 });

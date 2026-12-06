@@ -5354,9 +5354,21 @@ function searchStartEncounter(state,c,mod=0,after=null){
 const _resolveEnc319=resolveEnc;resolveEnc=function(){let after=g.searchEncounterAfter;g.searchEncounterAfter=null;_resolveEnc319();if(after){if(after.gold){g.gold+=after.gold;log(`SEARCH FOLLOW-UP: +${after.gold} Gold.`)}if(after.loot)for(let i=0;i<after.loot;i++)drawLootForHero(after.hero||controlledHero(),{tags:['Exploration']});render()}}
 function searchRevealNote(c){log(`${c.name}: connected unrevealed-Location inspection/reveal is recorded, but the current scenario map draws locations through the Explore placement interface; no location is auto-placed or Reveal Effect invented.`)}
 function drawSearchLootForHero(hero,tile,tags=[]){return drawLootForHero(hero,{tile,tags:['Exploration',...tags]})}
+function chooseSearchGoldInspection1061(rules,id){
+ const offer=rules.inspect(g,id);
+ if(!offer)return null;
+ if(id==='SD086')return {expected:offer.expected,action:confirm(`Top Encounter: ${offer.names[0]}. Put it on the bottom?`)?'bottom':'keep'};
+ const current=offer.names.map((_,index)=>index);
+ const pick=prompt(`Top ${current.length} Encounter cards:\n`+offer.names.map((name,index)=>`${index+1}. ${name}`).join('\n')+
+  '\nEnter the new order, or Cancel to keep the current order.');
+ const order=pick?.split(',').map(value=>Number(value.trim())-1);
+ const valid=order?.length===current.length&&new Set(order).size===current.length&&order.every(index=>current.includes(index));
+ return {expected:offer.expected,order:valid?order:current};
+}
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const searchRewards=window.ascSearchGoldRewards1061;
  if(searchRewards?.handles(id)){
+  searchRewards.applyInspection(g,id,chooseSearchGoldInspection1061(searchRewards,id));
   const previous=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
   searchRewards.award(g,id,t,()=>({itemId:drawSearchLootForHero(h,t)?.id}),reward=>{
    window.ascHotfix1067?.ledger(g,previous,{source:'Search reward',hero:h,cardId:id,detail:reward.name});
@@ -5405,10 +5417,9 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD081':window.ascPartyResourceExtras1058?.grantVillageScout(g);log('Village Scout: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD082':if(confirm('Goblin Deserter: OK = let flee for 25 Gold; Cancel = Encounter at -1 Severity + Loot after.'))g.gold+=25;else trigger={mod:-1,after:{loot:1,hero:h}};break;
  case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
- case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;
  case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
  case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
- case'SD092':g.searchConditionWardRound=g.round;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
+ case'SD092':g.searchConditionWardRound=g.round;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(!window.ascLocationQuestRules33627?.grantBeaconInstructions(g))searchDrawHero(h,1);break;
  case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;
  default:log(`${c.id} ${c.name}: ${c.text}`)
@@ -11670,11 +11681,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const searchRewards=window.ascSearchGoldRewards1061;
    if(searchRewards?.handles(searchId)&&!searchRewards.beforeTravel(searchId)){
     if(resolvingSearchGold1061)return false;
-    resolvingSearchGold1061=true;
-    const hero=pSearch.hero;
-    try{
-     const ack=await sendCommand('SEARCH_RESOLVE',{},true);
-     if(!ack||ack.rejected)return false;
+   resolvingSearchGold1061=true;
+   const hero=pSearch.hero;
+   try{
+     const inspection=chooseSearchGoldInspection1061(searchRewards,searchId);
+     const ack=await sendCommand('SEARCH_RESOLVE',inspection?{searchGoldInspection1061:inspection}:{},true);
+     if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
      if(applyManifestSearch1061(ack))return true;
      const reward=ack.result?.searchGoldReward;
      if(!reward)return false;
@@ -11706,9 +11718,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const roomSearchStats=['SD044','SD047','SD049','SD051'].includes(searchId)&&heroActionCount(searchingHero)===0;
    const ack=await sendCommand('SEARCH_RESOLVE',roomSearchStats?{canonicalSearchStats1061:true}:{},true);if(!ack||ack.rejected)return false;
    if(applyManifestSearch1061(ack))return true;
-   if(ack.result?.beaconInstructions1061){
+   if(ack.result?.beaconInstructions1061||Object.hasOwn(ack.result||{},'beaconInstructionsDraw1061')){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
     if(ack.exploration)apply(ack.exploration,'beacon-instructions');
+    if(ack.result.beaconInstructionsDraw1061)log(`Beacon Instructions: ${heroDisplayName(searchingHero)} draws 1 Hero card.`);
     render();return true;
    }
    if(ack.result?.lostMerchant1061){

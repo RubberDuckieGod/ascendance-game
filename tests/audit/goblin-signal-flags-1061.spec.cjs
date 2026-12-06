@@ -166,6 +166,73 @@ async function drawSearch(page, cardId, name) {
   await expect(page.locator('#searchName')).toHaveText(name);
 }
 
+function inspectionSearchView(game=g){
+ return {gold:game.gold,actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
+  searchDeck:game.searchDeck.map(card=>card.id),deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+}
+
+for(const scenario of [
+ {id:'SD086',name:'Signs of the Uprising',quest:'Q003',event:'WE001',location:'L001',answer:'bottom',deck:['EN030','EN003','EN004','EN001']},
+ {id:'SD086',name:'Signs of the Uprising',quest:'Q004',event:'WE002',location:'L001',answer:'keep'},
+ {id:'SD086',name:'Signs of the Uprising',quest:'Q008',event:'WE003',location:'L001'},
+ {id:'SD094',name:"Chieftain's Orders",quest:'Q010',event:'WE004',location:'L020',answer:'3,1,2',deck:['EN003','EN001','EN030','EN004']},
+])for(const online of [false,true])signalTest(
+ `${scenario.id} actual paid Encounter deck inspection ${scenario.answer??'without a peek'} in ${scenario.event} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],prompts=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),starting=['EN001','EN030','EN003','EN004'];
+ try{
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('dialog',dialog=>{
+   const message=dialog.message();
+   if(message.startsWith('Top Encounter: ')){
+    prompts.push(message);return scenario.answer==='bottom'?dialog.accept():dialog.dismiss();
+   }
+   if(message.startsWith('Top 3 Encounter cards:')){prompts.push(message);return dialog.accept(scenario.answer)}
+   if(dialog.type()==='prompt')return dialog.accept('1');
+   if(dialog.type()==='alert')errors.push(message);
+   return dialog.dismiss();
+  });
+  await page.goto(server.url,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascDowntime33622);
+  const initial=await seed(page,{search:scenario.id,location:scenario.location,quest:scenario.quest,event:scenario.event,
+   actions:2,searchLimit:1,online});
+  initial.game.encDeck=await page.evaluate(ids=>{
+   g.encDeck=ids.map(id=>structuredClone(ENCS.find(card=>card.id===id)));return structuredClone(g.encDeck);
+  },starting);
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(inspectionSearchView);
+  expect(before).toEqual({gold:100,actions:2,searches:0,searchDeck:[scenario.id],deck:starting,discard:[]});
+  await drawSearch(page,scenario.id,scenario.name);
+  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const expected={...before,gold:110,actions:1,searches:1,deck:scenario.deck??starting};
+  const check=client=>expect.poll(()=>client.evaluate(inspectionSearchView)).toEqual(expected);
+  await check(page);
+  const settled=await page.evaluate(inspectionSearchView);
+  if(scenario.id==='SD094'){
+   expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Goblin Roadblock');
+   expect(prompts[0]).toContain('Quiet Road');expect(prompts[0]).toContain('Scout Patrol');expect(prompts[0]).not.toContain('Wolf Pack');
+  }else expect(prompts).toEqual(scenario.answer?['Top Encounter: Goblin Roadblock. Put it on the bottom?']:[]);
+  if(peer){
+   await check(peer);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(inspectionSearchView,disk.game)).toEqual(expected);
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+  }else{
+   const save=path.join(server.dir,'inspection-search.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('paid-encounter-deck-inspection',{contentType:'application/json',
+   body:JSON.stringify({scenario,online,prompts,before,settled,restored:await (peer??page).evaluate(inspectionSearchView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
 async function encounterPending(page, encounterId = 'EN030', name = 'Quiet Road') {
   await page.waitForFunction(encounterId => pEnc?.card?.id === encounterId, encounterId);
   await expect(page.locator('#encName')).toHaveText(name);
@@ -1832,6 +1899,72 @@ async function claimInspiredSearchTurn(page,hero,round){
  expect(await page.evaluate(()=>ascRoomTurn33618.claim())).toBe(true);
  await page.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,hero);
 }
+
+function beaconInstructionsView(game=g){
+ const unit=game.heroRuntimeStates.Garruk,cards=rows=>rows.map(card=>card.uid??card.id);
+ return {round:game.round,actions:unit.actions,searches:game.tiles['0,0'].searchCount,searchDeck:game.searchDeck.map(card=>card.id),
+  hand:cards(unit.hand),deck:cards(unit.deck),discount:game.q003BeaconDiscountRound??null,
+  beaconLit:game.campaign.q003?.beaconLit??false,receipt:game.campaign.q003?.beaconReceipt1061??null,
+  status:game.campaign.questStatus?.Q003??null,victoryExploration:game.campaign.afterQuestExplore32920?.active===true};
+}
+
+for(const discount of [true,false])for(const online of [false,true])signalTest(
+ `SD098 actual paid Beacon Instructions ${discount?'discounts the Watchtower Beacon':'draws one Hero card outside Q003'} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD098',location:'L017',quest:discount?'Q003':'Q005',
+   event:discount?'WE001':'WE002',actions:2,searchLimit:1,online});
+  if(discount)initial.game.campaign.q003=await page.evaluate(()=>{
+   Object.assign(g.campaign.q003,{watchtowerRevealed:true,spawned:true,beaconLit:false,resolved:false});
+   render();return structuredClone(g.campaign.q003);
+  });
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(beaconInstructionsView);
+  expect(before).toMatchObject({round:10,actions:2,searches:0,discount:null,searchDeck:['SD098']});
+  expect(before.deck.length).toBeGreaterThan(0);
+  if(discount)await expect(page.locator('#lightBeacon')).toHaveText('Light Beacon · 2 Actions');
+  await drawSearch(page,'SD098','Beacon Instructions');
+  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
+  const expected={...before,actions:1,searches:1,discount:discount?10:null,
+   hand:discount?before.hand:[...before.hand,before.deck[0]],deck:discount?before.deck:before.deck.slice(1)};
+  const check=(client,view=expected)=>expect.poll(()=>client.evaluate(beaconInstructionsView)).toMatchObject(view);
+  await check(page);
+  const settled=await page.evaluate(beaconInstructionsView);
+  if(peer){
+   await check(peer);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(beaconInstructionsView,disk.game)).toMatchObject(expected);
+   expect(disk.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+  }else{
+   const save=path.join(server.dir,'beacon-instructions.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+  }
+  const restored=await (peer??page).evaluate(beaconInstructionsView);
+  if(discount){
+   await info.attach('beacon-instructions-restored-cost',{
+    contentType:'application/json',body:JSON.stringify(await page.evaluate(()=>({
+     round:g.round,stamp:g.q003BeaconDiscountRound,cost:ascLocationQuestRules33627.beaconCost(g),
+     runtimeReady:!!window.ascLocationQuest33627,button:document.getElementById('lightBeacon').textContent,
+    }))),
+   });
+   const beacon=page.locator('#lightBeacon');await expect(beacon).toHaveText('Light Beacon · 1 Action');
+   await expect(beacon).toBeEnabled();await beacon.click();
+   const lit={searches:1,beaconLit:true,receipt:{hero:'Garruk',cost:1,tileKey:'0,0'},status:'Completed',victoryExploration:true};
+   await check(page,lit);if(peer)await check(peer,lit);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('beacon-instructions-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({discount,online,before,settled,restored,final:await page.evaluate(beaconInstructionsView)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
 
 function inspiredSearchView(game=g){
  const rules=ascStatusRules33627,attack=ascEnemyHeroAttack1074,hero=game.heroRuntimeStates.Garruk;

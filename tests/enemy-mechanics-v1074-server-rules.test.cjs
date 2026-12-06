@@ -12646,6 +12646,52 @@ for(const scenario of [
  }
 });
 
+test('EQ015 Merchant Caravan authenticates one paid copy, rollback, replay and owner rejoin',async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',traits:['Outdoor','Caravan'],enemies:[],revealed:true});
+  g.gold=300;
+  g.equipmentDecks={Common:['EQ097'],Uncommon:['EQ014','EQ015','EQ016']};
+ }});
+ const file=path.join(dir,name+'.json');
+ const snapshot=game=>({
+  gold:game.gold,stock:game.equipmentDecks.Uncommon,
+  owners:Object.fromEntries(['Lyra','Aldric'].map(hero=>[hero,game.inventory[hero].filter(row=>row.id==='EQ015')])),
+ });
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const initial=await read(),before=snapshot(initial),baseResourceSeq=initial.resourceAuthority3310.seq;
+ const item={itemId:'EQ015',kind:'equipment',quotedPrice:140,baseResourceSeq};
+ const buy=(client,id,changes={})=>client.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{...item,id,...changes});
+ assert.equal(initial.activeMerchant,undefined);
+ assert.match((await buy(a,'axe-merchant-old-price',{quotedPrice:139})).data.reason,/price changed/);
+ assert.match((await buy(a,'axe-merchant-stale',{baseResourceSeq:baseResourceSeq-1})).data.reason,/resources changed/);
+ assert.deepEqual(snapshot(await read()),before);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await buy(a,'axe-merchant-transfer');
+  assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(snapshot(await read()),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const paid=await buy(a,'axe-merchant-transfer');
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal((await buy(a,'axe-merchant-transfer')).data.duplicate,true);
+ const expected={gold:160,stock:['EQ014','EQ016'],owners:{
+  Lyra:[{key:'equipment:EQ015',kind:'equipment',id:'EQ015',qty:1}],Aldric:[],
+ }};
+ assert.deepEqual(snapshot(await read()),expected);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const another=await buy(b,'axe-merchant-another-hero',{baseResourceSeq:(await read()).resourceAuthority3310.seq});
+ assert.equal(another.type,'MECHANICS_COMMAND_REJECTED');
+ assert.match(another.data.reason,/out of stock/);
+ assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const returning=await connect(name,'Lyra');
+ await returning.wait(returning.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(snapshot(await read(returning)),expected);
+});
+
 test('EN011 remains in the physical Encounter Deck when a Forest draw reaches it',async()=>{
  const {a,b}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
