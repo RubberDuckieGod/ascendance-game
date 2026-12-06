@@ -22412,6 +22412,7 @@ test('EQ042 paid Shadowfang handles the authenticated nonlethal Throwing Knife f
  const {a,b}=await room('E001',{enemy:{hp:7,max:7,armor:0},setup(game,enemy){
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   game.equipped[hero].Weapon='EQ042';
+  enemy.activatedRound=game.round;
   game.lyraHand=[card];
   game.tiles['0,0'].enemies=[];
   game.tiles['1,0'].enemies=[enemy];
@@ -22442,4 +22443,45 @@ test('EQ042 paid Shadowfang handles the authenticated nonlethal Throwing Knife f
  assert.equal(S.position(after,hero).y,-1);
  assert.equal(after.tiles['1,0'].enemies[0].hp,4);
  assert.equal(S.body(after,hero).actions,S.body(ready,hero).actions);
+});
+
+for(const activated of [false,true])test(`EQ042 Strike from Darkness settles the paid Attack ${activated?'without the bonus after activation':'with the lethal bonus and Fade Away'}`,async()=>{
+ const rules=require('../public/shadowfang-fade-away-1061.js'),hero='Lyra';
+ const {a,b,name}=await room('E001',{enemy:{hp:5,max:5,armor:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.equipped[hero].Weapon='EQ042';
+  if(activated){
+   W.activationStart(game,enemy);
+   W.activationEnd(game,enemy);
+  }
+ }});
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'shadowfang-attack-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const before=(await a.canonical()).data.game,target=one(before);
+ const hit=damagePacket(before,3,{attackerKind:'hero',weaponAttack:true},target.roomEnemyId3301);
+ assert.equal(hit.event.afterDamage,activated?3:5);
+ const request={id:'exact-shadowfang-strike',changes:hit.changes,enemyEvents1074:[hit.event]};
+ const roomPath=path.join(dir,name+'.json'),backup=roomPath+'.bak';
+ fs.renameSync(roomPath,backup);
+ fs.mkdirSync(roomPath);
+ try{
+  const failed=await a.rpc('COMBAT_COMMAND','',request);
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Shadowfang Attack could not be saved/);
+  const rolledBack=(await b.canonical()).data.game;
+  assert.equal(one(rolledBack).hp,5);
+  assert.equal(rules.offer(rolledBack,hero),null);
+  assert.equal(rolledBack.lyra.actions,before.lyra.actions);
+ }finally{fs.rmdirSync(roomPath);fs.renameSync(backup,roomPath);}
+ const valid=await a.rpc('COMBAT_COMMAND','',request);
+ assert.equal(valid.type,'COMBAT_COMMAND_ACK',valid.data.reason);
+ const after=(await b.canonical()).data.game;
+ assert.equal(one(after)?.hp??0,activated?2:0);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ const offer=rules.offer(after,hero);
+ assert.equal(offer?.eventId,activated?undefined:hit.eventId);
+ const saved=JSON.parse(fs.readFileSync(roomPath,'utf8')).state.game;
+ assert.equal(one(saved)?.hp??0,activated?2:0);
+ assert.deepEqual(rules.offer(saved,hero),offer);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',request)).data.duplicate,true);
 });

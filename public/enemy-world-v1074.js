@@ -2239,7 +2239,9 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const runicDamage=attack.isAttack===true&&!attack.equipmentRider1061&&etched&&
   gear?.equippedAt(g,hero,etched.slot)?.instanceId===etched.instanceId&&
   !S.has(body(g,hero),'Disarmed')?gear.weaponEtchingDamage(g,hero,etched.weaponId,etched.slot):0;
- const incoming=hit+reactorBonus+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+Number(huntersEye)+(beastTouched?1:0)+(backstab?2:0)+runicDamage+consecratedBlow,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
+ const shadowfangDamage=shadowfangFadeAway()?.strikeFromDarkness(g,en,attack)||0;
+ if(shadowfangDamage)log(options,'Shadowfang — Strike from Darkness: +2 Damage.');
+ const incoming=hit+reactorBonus+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+Number(huntersEye)+(beastTouched?1:0)+(backstab?2:0)+runicDamage+consecratedBlow+shadowfangDamage,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
  const finale=finalePhases[g.campaign?.currentQuest];
  const transformedLegacyDuplicate=finale?.replaceDuplicateOpening&&g.campaign.c34Quest?.flags?.transformed===true;

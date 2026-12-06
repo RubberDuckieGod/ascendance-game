@@ -391,7 +391,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const quickDraw=statusRules?.takeIronDaggerQuickDraw(G(),h)||0;
  if(quickDraw){bonus+=quickDraw;notes.push(`Quick Draw +${quickDraw}`)}
  if(eq(h,'EQ039')&&harmfulEnemy(en)&&markOnce(h,'eq039','round'))bonus+=1
- if(eq(h,'EQ042')&&Number(en.activatedRound33612||0)!==Number(G().round||0))post+=2
+ if(eq(h,'EQ042')&&!globalThis.ascEnemyRuntime1074?.handles(en))
+  post+=globalThis.ascShadowfangFadeAway1061?.strikeFromDarkness(G(),en,{attackerId:h,attackerKind:'hero',isAttack:true})||0;
  const deadlyAim=globalThis.ascStatusRules33627?.deadlyAim(G(),h)||0;
  if(deadlyAim){bonus+=deadlyAim;notes.push('Deadly Aim +1')}
  if(eq(h,'EQ050'))post+=1

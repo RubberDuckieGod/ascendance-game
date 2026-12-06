@@ -323,3 +323,33 @@ test('EQ042 native room Shadowfang preserves a last-Action hit and settles two n
   await Promise.allSettled(contexts.map(context=>context.close()));
  }
 });
+
+for(const activated of [false,true])test(`EQ042 native Strike from Darkness ${activated?'respects a current Round activation':'adds the lethal +2 and offers Fade Away'}`,async({page})=>{
+ const dialogs=[];
+ page.on('dialog',dialog=>dialogs.push(dialog.message()));
+ await open(page);await setBoard(page,{shadowfang:true});
+ await page.evaluate(activated=>{
+  const enemy=g.tiles['0,0'].enemies[0];
+  enemy.hp=enemy.max=Number(activeAttackValue())+1;
+  if(activated){
+   ascEnemyWorld1074.activationStart(g,enemy);
+   ascEnemyWorld1074.activationEnd(g,enemy);
+  }
+  render();
+ },activated);
+ await attack(page);
+ const snapshot=()=>page.evaluate(()=>({
+  hp:g.tiles['0,0'].enemies[0]?.hp??0,
+  paid:g.actions,
+  bonus:(g.adventureLog||[]).filter(line=>String(line).includes('Shadowfang — Strike from Darkness')).length
+ }));
+ await expect.poll(snapshot).toEqual({hp:activated?1:0,paid:2,bonus:Number(!activated)});
+ if(activated){
+  await expect(fadeChoice(page,'1,0')).toHaveCount(0);
+ }else{
+  await expect(fadeChoice(page,'1,0')).toHaveText('Fade Away → Shadowfang Crossing · 0 Actions');
+  await page.getByRole('button',{name:'Finish Fade Away',exact:true}).click();
+  await expect.poll(()=>fadeState(page)).toMatchObject({x:0,actions:2,offer:null});
+ }
+ expect(dialogs).toEqual([]);
+});

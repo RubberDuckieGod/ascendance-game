@@ -164,7 +164,7 @@ function shadowfangHit(game,enemy,amount,eventId,attack={}){
 test('EQ042 Fade Away handles positive Attack damage, exact held Weapon, and actual movement restrictions',()=>{
  const g=game();
  g.equipped.Aldric.Weapon='EQ042';
- const enemy={...foe('E001','fade-away-victim'),hp:7,max:7};
+ const enemy={...foe('E001','fade-away-victim'),hp:7,max:7,activatedRound:g.round};
  g.tiles['0,0'].enemies.push(enemy);
  assert.equal(shadowfangHit(g,enemy,0,'zero').damage,0);
  assert.equal(FadeAway.offer(g,'Aldric'),null);
@@ -227,4 +227,46 @@ test('EQ042 Fade Away suppresses the Movement Reaction while counting a Heavy Ar
  assert.equal(W.buffs(g,W.uid(g,spearman),'armor'),1);
  assert.deepEqual(FadeAway.moves(g,'Aldric'),[]);
  assert.equal(FadeAway.decide(g,'Aldric',{eventId:'move-into-enemies',step:1,tileKey:null}).finished,true);
+});
+
+
+test('EQ042 Strike from Darkness applies the same Attack’s +2 before defeat and Fade Away',()=>{
+ const g=game(),enemy={...foe('E001','shadowfang-bonus-defeat'),hp:5,max:5};
+ g.equipped.Aldric.Weapon='EQ042';
+ g.tiles['0,0'].enemies.push(enemy);
+ const hit=shadowfangHit(g,enemy,3,'bonus-defeat');
+ assert.equal(hit.incoming,5);
+ assert.equal(hit.damage,5);
+ assert.equal(hit.defeated,true);
+ assert.equal(FadeAway.offer(g,'Aldric')?.eventId,'bonus-defeat');
+ assert.equal(FadeAway.decide(g,'Aldric',{eventId:'bonus-defeat',step:0,tileKey:'1,0'}).cost,0);
+ assert.equal(g.hero.x,1);
+});
+
+test('EQ042 Strike from Darkness uses the exact current target’s actual activation and resets next Round',()=>{
+ const g=game();
+ g.equipped.Aldric.Weapon='EQ042';
+ const earlier={...foe('E001','already-acted'),hp:7,max:7};
+ const untouched={...foe('E001','not-yet-acted'),hp:7,max:7};
+ g.tiles['0,0'].enemies.push(earlier,untouched);
+ W.activationStart(g,earlier);
+ W.activationEnd(g,earlier);
+ assert.equal(shadowfangHit(g,earlier,1,'this-round').damage,1);
+ assert.equal(shadowfangHit(g,untouched,1,'different-target').damage,3);
+ g.round++;
+ assert.equal(shadowfangHit(g,earlier,1,'next-round').damage,3);
+ assert.equal(shadowfangHit(g,untouched,1,'outside-Attack',{isAttack:false}).damage,1);
+ g.conditions.push('Disarmed');
+ assert.equal(shadowfangHit(g,earlier,1,'disarmed').damage,1);
+});
+
+test('EQ042 Strike from Darkness remains part of an Attack that its target can negate',()=>{
+ const g=game(),enemy={...foe('E061','ignores-fire'),hp:7,max:7};
+ g.equipped.Aldric.Weapon='EQ042';
+ g.tiles['1,0'].enemies.push(enemy);
+ const hit=shadowfangHit(g,enemy,2,'fire-negated',{damageType:'Fire'});
+ assert.equal(hit.incoming,4);
+ assert.equal(hit.damage,0);
+ assert.equal(enemy.hp,7);
+ assert.equal(FadeAway.offer(g,'Aldric'),null);
 });

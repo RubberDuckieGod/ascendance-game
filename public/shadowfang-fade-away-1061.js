@@ -13,6 +13,15 @@
   if(!S().wearWeapon(game,hero,'EQ042'))return null;
   return I().equippedAt(game,hero,'Weapon')?.instanceId??'EQ042';
  }
+ function strikeFromDarkness(game,enemy,attack){
+  if(attack?.isAttack!==true||attack.attackerKind!=='hero'||attack.equipmentRider1061||!enemy)return 0;
+  const hero=attack.attackerId,round=Number(game.round);
+  if(!game.partyHeroes?.includes(hero)||!(Number(S().body(game,hero)?.hp)>0)||!copyId(game,hero))return 0;
+  const activation=enemy.enemyState1074?.activationToken;
+  const activated=Number(enemy.activatedRound)===round||Number(enemy.activatedRound33612)===round||
+   typeof activation==='string'&&activation.startsWith(W().phaseToken(game)+':');
+  return Number.isSafeInteger(round)&&round>=1&&!activated?2:0;
+ }
  function offer(game,hero){
   const store=game?.enemyRules1074,receipt=store?.[field]?.[hero];
   if(!receipt||store.scope!==W().scope(game)||receipt.round!==game.round||
@@ -60,6 +69,6 @@
   if(context.log)context.log(message);else (game.adventureLog??=[]).unshift(message);
   return {...result,steps:receipt.steps};
  }
- const api={field,op,copyId,arm,offer,pending,moves,forfeit,decide};
+ const api={field,op,copyId,strikeFromDarkness,arm,offer,pending,moves,forfeit,decide};
  if(node)module.exports=api;else root.ascShadowfangFadeAway1061=api;
 })(globalThis);
